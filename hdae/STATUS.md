@@ -314,6 +314,8 @@ Confirmed project-owner direction now includes:
   intermediate, or higher-resolution client rendering. Those alternatives add
   CPU/memory cost and were not silently introduced under the CPU-primary rule;
   no dependency patch or prohibited duplicate preview path was added.
+- The project owner chose to retain bilinear Overview filtering for now;
+  higher-quality thumbnail minification is not remaining Gate 4 work.
 
 ## Incomplete or unverified
 
@@ -339,7 +341,6 @@ remains unresolved.
 - Open decisions or limitations: human visual/interaction acceptance and a
   fresh full QEMU verification are pending; actual-hardware budgets remain Gate
   8 work
-- Exact next action: project owner confirms the open Overview always uses the
-  arrow over live application content and decides whether higher-quality
-  thumbnail minification warrants a separately measured CPU/memory tradeoff;
-  then demonstrate multi-window tiled swapping before completing Gate 4 review
+- Exact next action: demonstrate multi-window tiled swapping and any remaining
+  popup/modal and empty-state visual spot-checks, then run a fresh full
+  `make qemu-verify` before requesting final Gate 4 acceptance

@@ -297,6 +297,9 @@ owned by one clean architecture.
   software intermediate or rendering clients at higher scale would increase
   CPU/memory and conflict with the CPU-primary rule unless separately approved
   and measured. No duplicate preview path or dependency patch was added.
+- Project-owner decision -> retain the released renderer's bilinear Overview
+  filtering for Gate 4. Higher-quality thumbnail minification is deferred unless
+  later actual-hardware evidence justifies its CPU and memory cost.
 
 ## Decisions and limitations
 - Only Gate 2 and Gate 3 accepted contracts may shape implementation.
