@@ -45,17 +45,21 @@ owned by one clean architecture.
   sibling collapse, tile swap, focus/raise behavior, modal order and hit
   testing, final close, shared Work/Overview identity, damage coalescing, and
   true idle behavior.
+- [x] Replaced the Gate 3 adapter-owned model with `outpost-core` as the only
+  owner of Workspace layout, scene order, focus, hit testing, live framebuffer
+  identity, and scheduling in the production Smithay compositor.
+- [x] Added the native GTK 4 shell rail and empty state, typed shell controls,
+  configurable tiled/floating and click/pointer focus modes, exact client
+  configuration, popup placement and grabs, modal scrim composition, floating
+  move/resize, live tiled swapping, and authoritative client lifecycle cleanup.
+- [x] Passed the full Rocky QEMU build, real-client, changing Overview,
+  final-close, recovery, five-minute active, and five-minute idle matrix.
 
 ## Remaining work
-- [ ] Replace disposable Gate 3 probes with production model, scene, renderer,
-  input, shell, and session modules behind the accepted interfaces.
-- [ ] Implement Workspace lifecycle, exact tiled/floating behavior, focus,
-  grabs, popups, modals, rail, empty state, and recovery.
-- [ ] Satisfy Gate 2 visual, interaction, and accessibility references without
-  introducing a second rendering, preview, hit-test, or token path.
-- [ ] Pass the deterministic functional/failure suite and the Rocky QEMU
-  real-client, parity, recovery, soak, and performance matrix.
 - [ ] Present the runnable Rocky QEMU demonstration for project-owner review.
+- [ ] Receive explicit project-owner acceptance or rejection of visual,
+  interaction, live Overview, popup/modal, tiled/floating, and empty-state
+  behavior.
 
 ## Acceptance criteria
 - Overview displays every complete Workspace live and exactly as Work displays it.
@@ -85,19 +89,35 @@ owned by one clean architecture.
 - Human QEMU review -> visual and interaction conformance accepted.
 
 ## Evidence
-- `./tests/check-runtime.sh` -> seven production core contract tests pass;
+- `./tests/check-runtime.sh` -> eight production core contract tests pass;
   strict Clippy and dependency-source audits pass.
 - `./tests/check-foundation.sh`, `./tests/check-experience.sh`, and
   `./tests/check-architecture.sh` -> all accepted Gate 1-3 regressions pass
   after introducing the production core.
+- Linux compositor suite -> five renderer, transform, floating move, and
+  floating resize tests pass; strict Clippy passes for compositor and shell.
+- Short Rocky smoke -> active workload, exact idle, shell controls, final
+  close, and forced session recovery pass after every production integration
+  milestone.
+- Full default `make qemu-test` -> five active minutes pass at 16.03% of one
+  vCPU, 64,548 KiB RSS with zero growth, 48.03 context switches/s, 59.54
+  frames/s, 12,957 us maximum render time, and 2,867 us maximum
+  input-to-present time. Five idle minutes pass at 0.02% CPU, zero RSS growth,
+  0.99 context switches/s, and exact zero commit, Workspace-frame,
+  output-frame, or callback changes.
+- Controlled final close -> both native GTK Workspace empty states appear;
+  forced session recovery replaces PID 7440 with PID 11552 and restores both
+  changing clients and live Overview counters.
+- Raw fixed-run evidence -> `evidence/PERFORMANCE.txt`.
 
 ## Decisions and limitations
 - Only Gate 2 and Gate 3 accepted contracts may shape implementation.
 - A defect requiring a parallel path fails this gate; it does not justify one.
 - Prototype crates remain retained evidence; production adapters depend only on
   `outpost-core` and do not import a prototype model.
-- The production core is implemented and host-verified. Smithay, GTK, direct
-  session, real-client, performance, and recovery integration remain pending.
+- Production Smithay, GTK, direct-session, real-client, performance, lifecycle,
+  and recovery integration are implemented and verified. Project-owner visual
+  and interaction acceptance remains pending.
 
 ## Delivery strategy
 - Working branch: `hdae/4-core-desktop-runtime`
@@ -107,8 +127,10 @@ owned by one clean architecture.
   deterministic tests; renderer and authoritative Workspace framebuffers;
   input/window management; native shell and session recovery; integration,
   performance, and evidence checkpoint
-- Actual commits: `d523046` (Gate 4 authorization and checkpoint), followed by
-  the production core/model commit containing this record
+- Actual commits: `d523046` (authorization), `996e6d6` (runtime model),
+  `56d970c` (Smithay runtime), `93bd0c4` (native GTK shell), `22886b9`
+  (scene surface lifecycle), and `c797304` (native window interactions),
+  followed by the evidence checkpoint containing this record
 
 ## Review policy and outcome
 Gate 4 execution and a human QEMU demonstration checkpoint were approved by the

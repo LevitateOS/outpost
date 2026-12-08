@@ -52,3 +52,28 @@ typed transitions and render the exact plans it returns.
 `tests/check-runtime.sh` runs the dependency-free model contract on every host.
 Linux and Rocky QEMU checks add Smithay, GTK, real-client, rendering, input,
 performance, failure, and recovery evidence without changing the core model.
+
+## Implemented production adapters
+
+- Smithay renders the `ScenePlan` returned by `outpost-core` into one live
+  `MemoryRenderBuffer` per Workspace. Work and Overview sample that same buffer.
+- Rendering and pointer targeting use the same `View` transform. There is no
+  screenshot, preview cache, reconstructed card, or second hit-test path.
+- XDG toplevels map once to core windows. XDG popups use Smithay's released
+  popup manager and grabs; parented dialogs compose over the real scene with a
+  shared-token scrim.
+- Floating XDG move/resize requests update core geometry; tiled move requests
+  swap core tile identities without changing tile geometry.
+- The native GTK 4 shell supplies one rail and one real empty-state surface per
+  Workspace and sends typed Overview, Workspace, layout, and focus commands.
+- Explicit XDG destruction, Wayland client disconnect, controlled close, and
+  forced session restart all converge on core lifecycle transitions.
+
+## Fixed performance result
+
+The full default Rocky Linux 10.3 AArch64 `make qemu-test` run on 2026-12-08
+passed five active minutes at 16.03% of one vCPU and 64,548 KiB RSS, with zero
+RSS growth, 12.957 ms maximum render time, and 2.867 ms maximum
+input-to-present latency. Five idle minutes passed at 0.02% CPU with exact zero
+commit, render, output-frame, or callback drift. The raw retained record is in
+`hdae/gates-todo/4-core-desktop-runtime/evidence/PERFORMANCE.txt`.

@@ -132,9 +132,23 @@ Confirmed project-owner direction now includes:
   owns Workspace/window state, persistent tiling, floating stacks, focus,
   scene order and hit testing, shared Work/Overview views, and damage
   scheduling.
-- `./tests/check-runtime.sh` -> seven deterministic runtime contract tests and
+- `./tests/check-runtime.sh` -> eight deterministic runtime contract tests and
   strict Clippy pass; dependency audits pass.
 - Gate 1-3 regression checks all pass after the production core addition.
+- Production Smithay now consumes `outpost-core` as the single Workspace,
+  layout, scene, hit-test, focus, live framebuffer, and scheduling owner.
+- Native GTK 4 rails and empty states, typed shell controls, popup placement
+  and grabs, modal scrims, floating move/resize, live tiled swapping, exact
+  final-close lifecycle, and direct-session recovery are implemented.
+- Full default Gate 4 `make qemu-test` -> five active minutes pass at 16.03% of
+  one vCPU, 64,548 KiB RSS with zero growth, 48.03 context switches/s, 59.54
+  frames/s, 12,957 us maximum render time, and 2,867 us maximum
+  input-to-present latency. Five idle minutes pass at 0.02% CPU, zero RSS
+  growth, 0.99 context switches/s, and exact zero commit, Workspace-frame,
+  output-frame, or callback changes.
+- Controlled final close reveals both native GTK Workspace empty states;
+  systemd recovery replaces PID 7440 with PID 11552 and restores both changing
+  clients and live Overview counters.
 
 ## Incomplete or unverified
 
@@ -142,20 +156,20 @@ Confirmed project-owner direction now includes:
   configuration precedence remain decisions for their recorded gates;
   actual-hardware budgets and multi-monitor behavior remain Gate 8 work.
 - Delivery strategy for Gates 5 through 8 before their implementation.
-- Gate 4 Smithay renderer/input, GTK shell, direct-session, real-client,
-  performance, soak, failure, and recovery integration remain pending.
+- Gate 4 project-owner visual and interaction review remains pending; technical
+  implementation and the fixed Rocky verification matrix have passed.
 
 ## Required decision and next action
 
-Implement the production Smithay adapter against `outpost-core`, replacing the
-Gate 3 adapter-owned Workspace layout, scene, focus, hit-test, and scheduler
-state without adding a parallel path.
+Review the live Rocky QEMU Gate 4 demonstration and record explicit
+project-owner acceptance or rejection. Do not move the gate to `gates-done/`
+until that decision is received.
 
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
 - Active gate: `hdae/gates-todo/4-core-desktop-runtime/GATE.md`
-- Open decisions or limitations: production core passes host checks; platform
-  integration is unverified; actual-hardware budgets remain Gate 8 work
-- Exact next action: integrate the Smithay compositor adapter with
-  `outpost-core` as the sole model and scene owner
+- Open decisions or limitations: human visual and interaction acceptance is
+  pending; actual-hardware budgets remain Gate 8 work
+- Exact next action: project owner tests the open live QEMU demonstration and
+  accepts or rejects Gate 4
