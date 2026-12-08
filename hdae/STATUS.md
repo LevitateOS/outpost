@@ -222,6 +222,13 @@ Confirmed project-owner direction now includes:
   compositor tests and strict Clippy pass, including a regression that requires
   the Overview source to remain the complete Workspace; the release is active
   on Overview for project-owner review.
+- Project-owner physical-keyboard review found `Control+Shift+O/J/K` still did
+  not navigate. The compositor compared evdev event codes with XKB codes that
+  are offset by eight; synthetic checks had used the wrong XKB-number inputs
+  and therefore masked the defect. Navigation now resolves layout-aware raw
+  Latin XKB key symbols and preserves optional F1/F2/F3 handling. Eleven Rocky
+  compositor tests and strict Clippy pass, and the corrected release is active
+  on Overview for renewed physical Mac/QEMU confirmation.
 
 ## Incomplete or unverified
 
@@ -248,6 +255,6 @@ remains unresolved.
   fresh full QEMU verification are pending; actual-hardware budgets remain Gate
   8 work
 - Exact next action: project owner confirms every Overview card shows its
-  complete Workspace and the visible mouse cursor moves without trails, then
-  tests card clicks plus physical `Control+Shift+O/J/K` and completes the
-  remaining Gate 4 interaction review
+  complete Workspace, the visible mouse cursor moves without trails, and
+  physical `Control+Shift+O/J/K` navigation works; then demonstrate floating
+  move/resize and tiled swapping before completing Gate 4 interaction review

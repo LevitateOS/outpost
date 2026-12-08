@@ -193,6 +193,12 @@ owned by one clean architecture.
   supplies the complete 1280x800 Workspace source and the smaller 16:10 card as
   distinct rectangles. Eleven Rocky compositor tests and strict Clippy pass,
   including a full-source regression; renewed human visual review is pending.
+- Project-owner physical-keyboard review -> `Control+Shift+O/J/K` did not
+  navigate. The input filter compared evdev codes against XKB codes offset by
+  eight, while synthetic tests supplied those incorrect XKB numbers and hid
+  the defect. Navigation now uses layout-aware raw Latin XKB symbols; eleven
+  Rocky compositor tests and strict Clippy pass, and physical Mac/QEMU
+  confirmation remains pending.
 
 ## Decisions and limitations
 - Only Gate 2 and Gate 3 accepted contracts may shape implementation.

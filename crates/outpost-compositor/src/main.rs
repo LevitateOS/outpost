@@ -40,6 +40,7 @@ use smithay::{
     desktop::{PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab},
     input::{
         Seat, SeatHandler, SeatState,
+        keyboard::keysyms,
         pointer::{CursorImageStatus, CursorImageSurfaceData},
     },
     output::{Mode as OutputMode, Output, PhysicalProperties, Subpixel},
@@ -108,14 +109,14 @@ impl ViewMode {
     }
 }
 
-fn navigation_shortcut(key_code: u32, ctrl: bool, shift: bool) -> Option<ViewMode> {
-    match key_code {
-        67 => Some(ViewMode::Overview),
-        68 => Some(ViewMode::Workspace(0)),
-        69 => Some(ViewMode::Workspace(1)),
-        32 if ctrl && shift => Some(ViewMode::Overview),
-        44 if ctrl && shift => Some(ViewMode::Workspace(0)),
-        45 if ctrl && shift => Some(ViewMode::Workspace(1)),
+fn navigation_shortcut(keysym: u32, ctrl: bool, shift: bool) -> Option<ViewMode> {
+    match keysym {
+        keysyms::KEY_F1 => Some(ViewMode::Overview),
+        keysyms::KEY_F2 => Some(ViewMode::Workspace(0)),
+        keysyms::KEY_F3 => Some(ViewMode::Workspace(1)),
+        keysyms::KEY_o if ctrl && shift => Some(ViewMode::Overview),
+        keysyms::KEY_j if ctrl && shift => Some(ViewMode::Workspace(0)),
+        keysyms::KEY_k if ctrl && shift => Some(ViewMode::Workspace(1)),
         _ => None,
     }
 }
@@ -1403,10 +1404,13 @@ impl State {
                         key_state,
                         serial,
                         time,
-                        move |state, modifiers, _| {
-                            if let Some(view) =
-                                navigation_shortcut(key_code.raw(), modifiers.ctrl, modifiers.shift)
-                            {
+                        move |state, modifiers, key| {
+                            let keysym = key
+                                .raw_latin_sym_or_raw_current_sym()
+                                .map(|keysym| keysym.raw());
+                            if let Some(view) = keysym.and_then(|keysym| {
+                                navigation_shortcut(keysym, modifiers.ctrl, modifiers.shift)
+                            }) {
                                 if key_state == smithay::backend::input::KeyState::Pressed {
                                     state.set_view_mode(view, input_at);
                                 }
@@ -2716,34 +2720,34 @@ mod tests {
     }
 
     #[test]
-    fn navigation_defaults_to_overview_and_avoids_qemu_console_shortcuts() {
+    fn navigation_uses_keysyms_and_avoids_qemu_console_shortcuts() {
         assert_eq!(DEFAULT_VIEW_MODE, ViewMode::Overview);
         assert_eq!(
-            navigation_shortcut(67, false, false),
+            navigation_shortcut(keysyms::KEY_F1, false, false),
             Some(ViewMode::Overview)
         );
         assert_eq!(
-            navigation_shortcut(68, false, false),
+            navigation_shortcut(keysyms::KEY_F2, false, false),
             Some(ViewMode::Workspace(0))
         );
         assert_eq!(
-            navigation_shortcut(69, false, false),
+            navigation_shortcut(keysyms::KEY_F3, false, false),
             Some(ViewMode::Workspace(1))
         );
         assert_eq!(
-            navigation_shortcut(32, true, true),
+            navigation_shortcut(keysyms::KEY_o, true, true),
             Some(ViewMode::Overview)
         );
         assert_eq!(
-            navigation_shortcut(44, true, true),
+            navigation_shortcut(keysyms::KEY_j, true, true),
             Some(ViewMode::Workspace(0))
         );
         assert_eq!(
-            navigation_shortcut(45, true, true),
+            navigation_shortcut(keysyms::KEY_k, true, true),
             Some(ViewMode::Workspace(1))
         );
-        assert_eq!(navigation_shortcut(11, true, true), None);
-        assert_eq!(navigation_shortcut(44, false, false), None);
+        assert_eq!(navigation_shortcut(24, true, true), None);
+        assert_eq!(navigation_shortcut(keysyms::KEY_j, false, false), None);
     }
 
     #[test]
