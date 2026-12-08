@@ -196,6 +196,15 @@ Confirmed project-owner direction now includes:
   regression that prohibits destructive per-frame clearing; the corrected VM
   is open for renewed motion review. The project owner confirmed the live
   Overview no longer flickers after this correction.
+- Project-owner review then found that pointer motion and clicks worked without
+  any visible mouse cursor. The compositor's cursor-image callback had been a
+  no-op and the direct output contained no cursor element. The direct renderer
+  now composites a default software cursor or a client-provided cursor surface
+  above the authoritative output, damages only bounded old/new cursor regions,
+  and starts the pointer at output center. Ten Rocky compositor tests pass,
+  including visible/transparent cursor pixels and output-clipped cursor damage;
+  the release build is active in the open VM without service errors and awaits
+  project-owner visual confirmation.
 
 ## Incomplete or unverified
 
@@ -221,5 +230,6 @@ remains unresolved.
 - Open decisions or limitations: human visual/interaction acceptance and a
   fresh full QEMU verification are pending; actual-hardware budgets remain Gate
   8 work
-- Exact next action: project owner tests card clicks plus physical
-  `Control+Shift+O/J/K` and completes the remaining Gate 4 interaction review
+- Exact next action: project owner confirms the visible mouse cursor, then
+  tests card clicks plus physical `Control+Shift+O/J/K` and completes the
+  remaining Gate 4 interaction review

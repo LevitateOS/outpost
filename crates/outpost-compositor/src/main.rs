@@ -38,7 +38,10 @@ use smithay::{
     delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm,
     delegate_xdg_shell,
     desktop::{PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab},
-    input::{Seat, SeatHandler, SeatState},
+    input::{
+        Seat, SeatHandler, SeatState,
+        pointer::{CursorImageStatus, CursorImageSurfaceData},
+    },
     output::{Mode as OutputMode, Output, PhysicalProperties, Subpixel},
     reexports::{
         calloop::{EventLoop, Interest, Mode, PostAction, generic::Generic},
@@ -224,12 +227,16 @@ struct DirectOutput {
 }
 
 impl DirectOutput {
+    #[allow(clippy::too_many_arguments)]
     fn render(
         &mut self,
         renderer: &mut PixmanRenderer,
         workspaces: &[MemoryRenderBuffer; 2],
         workspace_models: &[Workspace; 2],
         view_mode: ViewMode,
+        pointer_location: Point<f64, Logical>,
+        cursor_image: &CursorImageStatus,
+        cursor_buffer: &MemoryRenderBuffer,
         damage: &[Rectangle<i32, Physical>],
         clear_background: bool,
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -274,12 +281,53 @@ impl DirectOutput {
                     )
                 })
                 .collect::<Result<Vec<_>, _>>()?;
+            let named_cursor = matches!(cursor_image, CursorImageStatus::Named(_))
+                .then(|| {
+                    MemoryRenderBufferRenderElement::from_buffer(
+                        renderer,
+                        pointer_location.to_physical(1.0),
+                        cursor_buffer,
+                        None,
+                        None,
+                        None,
+                        Kind::Cursor,
+                    )
+                })
+                .transpose()?;
+            let surface_cursor: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> =
+                if let CursorImageStatus::Surface(surface) = cursor_image {
+                    let hotspot = with_states(surface, |states| {
+                        states
+                            .data_map
+                            .get::<CursorImageSurfaceData>()
+                            .map(|attributes| attributes.lock().unwrap().hotspot)
+                            .unwrap_or_default()
+                    });
+                    let location = (
+                        (pointer_location.x - f64::from(hotspot.x)).round() as i32,
+                        (pointer_location.y - f64::from(hotspot.y)).round() as i32,
+                    );
+                    render_elements_from_surface_tree(
+                        renderer,
+                        surface,
+                        location,
+                        1.0,
+                        1.0,
+                        Kind::Cursor,
+                    )
+                } else {
+                    Vec::new()
+                };
             let mut target = renderer.bind(&mut image)?;
             let mut frame = renderer.render(&mut target, self.size, Transform::Normal)?;
             if clear_background {
                 frame.clear(Color32F::new(0.035, 0.028, 0.025, 1.0), &damage)?;
             }
             draw_render_elements(&mut frame, 1.0, &elements, &damage)?;
+            if let Some(cursor) = named_cursor {
+                draw_render_elements(&mut frame, 1.0, &[cursor], &damage)?;
+            }
+            draw_render_elements(&mut frame, 1.0, &surface_cursor, &damage)?;
             frame.finish()?.wait()?;
         }
         self.device.page_flip(
@@ -316,6 +364,9 @@ struct State {
     seat_state: SeatState<Self>,
     seat: Seat<Self>,
     pointer_location: Point<f64, Logical>,
+    cursor_image: CursorImageStatus,
+    cursor_buffer: MemoryRenderBuffer,
+    cursor_damage: Vec<Rectangle<i32, Physical>>,
     renderer: PixmanRenderer,
     output_dirty: bool,
     full_output_damage: bool,
@@ -949,13 +1000,14 @@ impl State {
             self.metrics.workspace_frames[index] += 1;
         }
         let full_output_damage = self.full_output_damage;
-        let output_damage = output_damage(
+        let mut output_damage = output_damage(
             &self.workspace_models,
             self.output.size,
             self.view_mode,
             &frame_result.rendered,
             full_output_damage,
         );
+        output_damage.extend(self.cursor_damage.iter().copied());
         if !output_damage.is_empty() {
             let output_render_started = Instant::now();
             self.output.render(
@@ -963,9 +1015,17 @@ impl State {
                 &self.workspace_buffers,
                 &self.workspace_models,
                 self.view_mode,
+                self.pointer_location,
+                &self.cursor_image,
+                &self.cursor_buffer,
                 &output_damage,
                 full_output_damage,
             )?;
+            self.cursor_damage.clear();
+            if let CursorImageStatus::Surface(surface) = &self.cursor_image {
+                let elapsed = self.start_time.elapsed().as_millis() as u32;
+                self.metrics.frame_callbacks += send_frames(surface, elapsed) as u64;
+            }
             self.metrics.max_output_render_us = self
                 .metrics
                 .max_output_render_us
@@ -1052,6 +1112,10 @@ impl State {
 
     fn mark_surface_dirty(&mut self, surface: &WlSurface) {
         let root = Self::root_surface(surface);
+        if matches!(&self.cursor_image, CursorImageStatus::Surface(cursor) if *cursor == root) {
+            self.damage_cursor_at(self.pointer_location);
+            return;
+        }
         let workspace_damage = self
             .surfaces
             .iter()
@@ -1087,6 +1151,18 @@ impl State {
             }
         }
         self.output_dirty = true;
+    }
+
+    fn damage_cursor_at(&mut self, location: Point<f64, Logical>) {
+        if let Some(damage) = cursor_damage(location, self.output.size) {
+            self.cursor_damage.push(damage);
+            self.output_dirty = true;
+        }
+    }
+
+    fn damage_cursor_motion(&mut self, previous: Point<f64, Logical>) {
+        self.damage_cursor_at(previous);
+        self.damage_cursor_at(self.pointer_location);
     }
 
     fn set_view_mode(&mut self, view_mode: ViewMode, input_at: Instant) {
@@ -1349,13 +1425,18 @@ impl State {
                 }
             }
             InputEvent::PointerMotion { event } => {
+                let previous = self.pointer_location;
                 self.pointer_location += event.delta();
                 self.clamp_pointer();
+                self.damage_cursor_motion(previous);
                 self.update_interactive_action();
                 self.send_pointer_motion(event.time_msec());
             }
             InputEvent::PointerMotionAbsolute { event } => {
+                let previous = self.pointer_location;
                 self.pointer_location = event.position_transformed(self.output.size.to_logical(1));
+                self.clamp_pointer();
+                self.damage_cursor_motion(previous);
                 self.update_interactive_action();
                 self.send_pointer_motion(event.time_msec());
             }
@@ -1452,6 +1533,73 @@ impl State {
             pointer.frame(self);
         }
     }
+}
+
+const CURSOR_WIDTH: usize = 24;
+const CURSOR_HEIGHT: usize = 32;
+
+fn default_cursor_buffer() -> MemoryRenderBuffer {
+    MemoryRenderBuffer::from_slice(
+        &default_cursor_pixels(),
+        Fourcc::Argb8888,
+        (CURSOR_WIDTH as i32, CURSOR_HEIGHT as i32),
+        1,
+        Transform::Normal,
+        None,
+    )
+}
+
+fn default_cursor_pixels() -> Vec<u8> {
+    let mut mask = [[false; CURSOR_WIDTH]; CURSOR_HEIGHT];
+    for (y, row) in mask.iter_mut().enumerate().take(22) {
+        for pixel in row.iter_mut().take((y / 2).min(10) + 1) {
+            *pixel = true;
+        }
+    }
+    for row in mask.iter_mut().take(29).skip(14) {
+        for pixel in row.iter_mut().take(12).skip(7) {
+            *pixel = true;
+        }
+    }
+
+    let mut pixels = vec![0; CURSOR_WIDTH * CURSOR_HEIGHT * 4];
+    for y in 0..CURSOR_HEIGHT {
+        for x in 0..CURSOR_WIDTH {
+            if !mask[y][x] {
+                continue;
+            }
+            let border = x == 0
+                || y == 0
+                || x + 1 == CURSOR_WIDTH
+                || y + 1 == CURSOR_HEIGHT
+                || !mask[y][x - 1]
+                || !mask[y - 1][x]
+                || !mask[y][x + 1]
+                || !mask[y + 1][x];
+            let shade = if border { 24 } else { 244 };
+            let offset = (y * CURSOR_WIDTH + x) * 4;
+            pixels[offset] = shade;
+            pixels[offset + 1] = shade;
+            pixels[offset + 2] = shade;
+            pixels[offset + 3] = 255;
+        }
+    }
+    pixels
+}
+
+fn cursor_damage(
+    location: Point<f64, Logical>,
+    output_size: Size<i32, Physical>,
+) -> Option<Rectangle<i32, Physical>> {
+    Rectangle::new(
+        (
+            location.x.floor() as i32 - 32,
+            location.y.floor() as i32 - 32,
+        )
+            .into(),
+        (96, 96).into(),
+    )
+    .intersection(Rectangle::from_size(output_size))
 }
 
 fn core_rect(size: Size<i32, Physical>) -> CoreRect {
@@ -1806,11 +1954,12 @@ impl SeatHandler for State {
         set_data_device_focus(&self.display_handle, seat, client);
     }
 
-    fn cursor_image(
-        &mut self,
-        _seat: &Seat<Self>,
-        _image: smithay::input::pointer::CursorImageStatus,
-    ) {
+    fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
+        if self.cursor_image != image {
+            self.damage_cursor_at(self.pointer_location);
+            self.cursor_image = image;
+            self.damage_cursor_at(self.pointer_location);
+        }
     }
 }
 
@@ -1986,7 +2135,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         data_device_state,
         seat_state,
         seat,
-        pointer_location: (0.0, 0.0).into(),
+        pointer_location: (f64::from(mode.size.w) / 2.0, f64::from(mode.size.h) / 2.0).into(),
+        cursor_image: CursorImageStatus::default_named(),
+        cursor_buffer: default_cursor_buffer(),
+        cursor_damage: Vec::new(),
         renderer: PixmanRenderer::new()?,
         output_dirty: true,
         full_output_damage: true,
@@ -2543,6 +2695,27 @@ mod tests {
     fn live_terminal_updates_in_place_without_blank_intermediate_frames() {
         assert!(LIVE_TERMINAL_SCRIPT.contains("\\033[H"));
         assert!(!LIVE_TERMINAL_SCRIPT.contains("clear"));
+    }
+
+    #[test]
+    fn default_pointer_cursor_is_visible_and_transparent_outside_its_shape() {
+        let pixels = default_cursor_pixels();
+        assert_eq!(pixels.len(), CURSOR_WIDTH * CURSOR_HEIGHT * 4);
+        assert!(pixels.iter().skip(3).step_by(4).any(|alpha| *alpha == 255));
+        assert!(pixels.iter().skip(3).step_by(4).any(|alpha| *alpha == 0));
+    }
+
+    #[test]
+    fn cursor_damage_is_clipped_to_the_output() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        assert_eq!(
+            cursor_damage((0.0, 0.0).into(), size),
+            Some(Rectangle::new((0, 0).into(), (64, 64).into()))
+        );
+        assert_eq!(
+            cursor_damage((640.0, 400.0).into(), size),
+            Some(Rectangle::new((608, 368).into(), (96, 96).into()))
+        );
     }
 
     #[test]

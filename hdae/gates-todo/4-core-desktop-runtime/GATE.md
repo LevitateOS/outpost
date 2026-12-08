@@ -86,6 +86,8 @@ owned by one clean architecture.
   modals, and final close update correctly without navigation-boundary capture.
 - Pointer clicking and keyboard typing remain reliable under idle, motion,
   animation, and multiple-Workspace load.
+- A visible pointer cursor follows pointer motion in Overview and Workspaces;
+  client cursor surfaces and cursor hiding are honored.
 - Tiled and floating geometry, focus, rail icons, and input targets are exact.
 - Tiled layouts cover the full work area with no visible wallpaper whenever one
   or more applications are present.
@@ -170,6 +172,13 @@ owned by one clean architecture.
   Eight Rocky compositor tests pass, including a regression that rejects
   destructive per-frame clearing. The project owner confirmed the corrected
   live Overview no longer flickers.
+- Project-owner pointer review -> motion and clicks worked but no mouse cursor
+  was visible. Source inspection found the cursor-image callback empty and no
+  cursor element in direct-output composition. The renderer now draws a
+  default software cursor or the client's cursor surface above the same output,
+  with bounded old/new cursor damage rather than full-output redraws. Ten Rocky
+  compositor tests pass, the release service is active without journal errors,
+  and human visual cursor confirmation remains pending.
 
 ## Decisions and limitations
 - Only Gate 2 and Gate 3 accepted contracts may shape implementation.
