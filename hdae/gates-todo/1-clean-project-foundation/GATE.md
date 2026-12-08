@@ -84,7 +84,8 @@ architecture boundaries, and deterministic foundation validation.
   refinement; final evidence reconciliation
 - Actual commits: source-repository lineage `a7bc1ee` (foundation), `0c0993f`
   (initial checkpoint), `2a1ac6b` (architecture and gate refinement), and
-  `d97ff2a` (Outpost terminology); standalone repository baseline pending
+  `d97ff2a` (Outpost terminology); standalone repository baseline `abc993f`;
+  final evidence reconciliation is the signed commit containing this record
 
 ## Review policy and outcome
 Human checkpoint. Automated passage does not close this gate. Explicit

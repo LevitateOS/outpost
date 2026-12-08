@@ -51,6 +51,8 @@ Confirmed project-owner direction now includes:
 - Architecture/gate refinement commit -> `2a1ac6b` (`Refine New Desktop architecture and gates`).
 - The complete project tree moved from the temporary `new-desktop/` directory
   into the standalone Outpost repository; the temporary directory was removed.
+- Standalone repository baseline commit -> `abc993f` (`Establish standalone
+  Outpost foundation`).
 
 ## Incomplete or unverified
 
