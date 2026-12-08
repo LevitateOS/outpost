@@ -92,6 +92,8 @@ enum ViewMode {
     Workspace(usize),
 }
 
+const DEFAULT_VIEW_MODE: ViewMode = ViewMode::Overview;
+
 impl ViewMode {
     fn label(self) -> &'static str {
         match self {
@@ -103,14 +105,14 @@ impl ViewMode {
     }
 }
 
-fn navigation_shortcut(key_code: u32, ctrl: bool, alternate: bool) -> Option<ViewMode> {
+fn navigation_shortcut(key_code: u32, ctrl: bool, option: bool) -> Option<ViewMode> {
     match key_code {
         67 => Some(ViewMode::Overview),
         68 => Some(ViewMode::Workspace(0)),
         69 => Some(ViewMode::Workspace(1)),
-        19 if ctrl && alternate => Some(ViewMode::Overview),
-        10 if ctrl && alternate => Some(ViewMode::Workspace(0)),
-        11 if ctrl && alternate => Some(ViewMode::Workspace(1)),
+        32 if ctrl && option => Some(ViewMode::Overview),
+        10 if ctrl && option => Some(ViewMode::Workspace(0)),
+        11 if ctrl && option => Some(ViewMode::Workspace(1)),
         _ => None,
     }
 }
@@ -303,6 +305,7 @@ struct State {
     next_window_id: u64,
     next_surface_id: u64,
     pressed_serial: Option<Serial>,
+    overview_click_intercepted: bool,
     interactive_action: Option<InteractiveAction>,
     disconnected_clients: Arc<Mutex<Vec<ClientId>>>,
 }
@@ -1296,11 +1299,9 @@ impl State {
                         serial,
                         time,
                         move |state, modifiers, _| {
-                            if let Some(view) = navigation_shortcut(
-                                key_code.raw(),
-                                modifiers.ctrl,
-                                modifiers.alt || modifiers.shift,
-                            ) {
+                            if let Some(view) =
+                                navigation_shortcut(key_code.raw(), modifiers.ctrl, modifiers.alt)
+                            {
                                 if key_state == smithay::backend::input::KeyState::Pressed {
                                     state.set_view_mode(view, input_at);
                                 }
@@ -1327,6 +1328,18 @@ impl State {
                 let serial = SERIAL_COUNTER.next_serial();
                 match event.state() {
                     ButtonState::Pressed => {
+                        if let Some(view) = overview_click_target(
+                            &self.workspace_models,
+                            self.output.size,
+                            self.view_mode,
+                            self.pointer_location,
+                            event.button_code(),
+                        ) {
+                            self.overview_click_intercepted = true;
+                            self.set_view_mode(view, Instant::now());
+                            self.send_pointer_motion(event.time_msec());
+                            return;
+                        }
                         self.pressed_serial = Some(serial);
                         if let Some((surface, _, _, workspace, window)) = self.view_target() {
                             if let Some(window) = window {
@@ -1339,6 +1352,10 @@ impl State {
                         }
                     }
                     ButtonState::Released => {
+                        if self.overview_click_intercepted {
+                            self.overview_click_intercepted = false;
+                            return;
+                        }
                         self.update_interactive_action();
                         self.interactive_action = None;
                         self.pressed_serial = None;
@@ -1578,6 +1595,20 @@ fn view_hit(
                 .output_to_workspace(CorePoint::new(point.x, point.y))
                 .map(|workspace| (view.index, Point::from((workspace.x, workspace.y))))
         })
+}
+
+fn overview_click_target(
+    workspaces: &[Workspace; 2],
+    size: Size<i32, Physical>,
+    view_mode: ViewMode,
+    point: Point<f64, Logical>,
+    button: u32,
+) -> Option<ViewMode> {
+    if button != 0x110 || view_mode != ViewMode::Overview {
+        return None;
+    }
+    view_hit(workspaces, size, view_mode, point)
+        .map(|(workspace, _)| ViewMode::Workspace(workspace))
 }
 
 struct WaylandClientState {
@@ -1917,7 +1948,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         full_output_damage: true,
         scheduler,
         overview_announced: false,
-        view_mode: ViewMode::Overview,
+        view_mode: DEFAULT_VIEW_MODE,
         metrics: Metrics::default(),
         last_metrics_write: Instant::now() - Duration::from_secs(1),
         pending_input_at: None,
@@ -1948,6 +1979,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         next_window_id: 1,
         next_surface_id: 1,
         pressed_serial: None,
+        overview_click_intercepted: false,
         interactive_action: None,
         disconnected_clients,
     };
@@ -1979,7 +2011,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--",
             "sh",
             "-lc",
-            "i=0; while :; do i=$((i + 1)); clear; printf 'Outpost Workspace 1\\n\\nTerminal frame: %06d\\n\\nRail: OV / 1 / 2\\nKeys: Ctrl+Shift+0 / 1 / 2\\n' \"$i\"; sleep 0.25; done",
+            "i=0; while :; do i=$((i + 1)); clear; printf 'Outpost Workspace 1\\n\\nTerminal frame: %06d\\n\\nRail: OV / 1 / 2\\nMac: Control+Option+O / 1 / 2\\n' \"$i\"; sleep 0.25; done",
         ])
         .env("WAYLAND_DISPLAY", &socket_name)
         .env("GDK_BACKEND", "wayland")
@@ -2158,7 +2190,7 @@ html,body{height:100%;margin:0;background:#111923;color:#eee8e0;font:28px sans-s
 body{display:grid;place-items:center}.card{width:70%;padding:8%;background:#192636;border-left:12px solid #d08a53}
 #pulse{height:18px;background:#d08a53;transform-origin:left}.small{font-size:18px;color:#aaa29a}
 </style>
-<div class="card"><h1>Outpost Workspace 2</h1><p>Browser frame: <b id="frame">000000</b></p><div id="pulse"></div><p class="small">Rail: OV / 1 / 2<br>Keys: Ctrl+Shift+0 / 1 / 2</p></div>
+<div class="card"><h1>Outpost Workspace 2</h1><p>Browser frame: <b id="frame">000000</b></p><div id="pulse"></div><p class="small">Rail: OV / 1 / 2<br>Mac: Control+Option+O / 1 / 2</p></div>
 <script>
 let frame=0; setInterval(()=>{frame++; document.querySelector('#frame').textContent=String(frame).padStart(6,'0'); document.querySelector('#pulse').style.transform=`scaleX(${0.1+(frame%10)/10})`;},250);
 </script>"#;
@@ -2447,7 +2479,8 @@ mod tests {
     }
 
     #[test]
-    fn navigation_has_function_and_qemu_friendly_shortcuts() {
+    fn navigation_defaults_to_overview_and_has_mac_friendly_shortcuts() {
+        assert_eq!(DEFAULT_VIEW_MODE, ViewMode::Overview);
         assert_eq!(
             navigation_shortcut(67, false, false),
             Some(ViewMode::Overview)
@@ -2461,7 +2494,7 @@ mod tests {
             Some(ViewMode::Workspace(1))
         );
         assert_eq!(
-            navigation_shortcut(19, true, true),
+            navigation_shortcut(32, true, true),
             Some(ViewMode::Overview)
         );
         assert_eq!(
@@ -2488,6 +2521,14 @@ mod tests {
             view_hit(&models, size, ViewMode::Overview, point).expect("second card target");
         assert_eq!(index, 1);
         assert_eq!(workspace, Point::from((640.0, 400.0)));
+        assert_eq!(
+            overview_click_target(&models, size, ViewMode::Overview, point, 0x110),
+            Some(ViewMode::Workspace(1))
+        );
+        assert_eq!(
+            overview_click_target(&models, size, ViewMode::Overview, point, 0x111),
+            None
+        );
         assert!(view_hit(&models, size, ViewMode::Overview, (0.0, 0.0).into()).is_none());
 
         let (index, workspace) = view_hit(

@@ -66,9 +66,10 @@ owned by one clean architecture.
   `make qemu-verify` runs regression, performance, lifecycle, and recovery
   evidence.
 - [x] Removed the Mac/QEMU function-key dependency from human review: the
-  visible `OV`, `1`, and `2` rail controls remain authoritative, and
-  `Ctrl+Shift+0`, `Ctrl+Shift+1`, and `Ctrl+Shift+2` provide verified keyboard
-  navigation while F1 through F3 remain optional.
+  session explicitly starts in Overview, clicking either live Workspace card
+  enters it, and `Control+Option+O`, `Control+Option+1`, and
+  `Control+Option+2` provide Mac-safe keyboard navigation. F1 through F3 and
+  the visible `OV`, `1`, and `2` rail controls remain optional alternatives.
 
 ## Remaining work
 - [ ] Present the runnable Rocky QEMU demonstration for project-owner review.
@@ -146,10 +147,16 @@ owned by one clean architecture.
   compositor and shell, started the direct Outpost session, reached the exact
   two-live-Workspace readiness state, and remained open for project-owner
   review without running prior-gate suites or the automated soak matrix.
-- Running Rocky compositor tests -> seven tests pass, including deterministic
-  mapping for both optional F keys and modifier-based navigation. Live QEMU
-  key injection verified `Ctrl+Shift+1` selected Workspace 1,
-  `Ctrl+Shift+2` selected Workspace 2, and `Ctrl+Shift+0` returned to Overview.
+- The first modifier fallback passed synthetic QEMU injection but failed the
+  project owner's physical Mac input review because Control-number and Shift-
+  number combinations conflict with host behavior; it was replaced rather
+  than treated as accepted evidence.
+- Fresh Rocky compositor tests -> seven tests pass, including explicit
+  Overview startup, primary-click card targeting, optional F keys, and
+  Control+Option navigation. A new ephemeral VM started in Overview; live QEMU
+  injection verified `Control+Option+1` selected Workspace 1,
+  `Control+Option+2` selected Workspace 2, and `Control+Option+O` returned to
+  Overview. Physical Mac review remains the human checkpoint.
 
 ## Decisions and limitations
 - Only Gate 2 and Gate 3 accepted contracts may shape implementation.

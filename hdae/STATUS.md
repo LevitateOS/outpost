@@ -175,10 +175,14 @@ Confirmed project-owner direction now includes:
   ephemeral overlay, skipped all prior-gate suites and long automated probes,
   built the current release compositor and shell, and reached the live direct
   Outpost Overview. The QEMU desktop remains open for project-owner review.
-- Function-key usability correction -> the open VM was hot-updated with
-  visible rail navigation plus `Ctrl+Shift+0/1/2`. Seven Rocky compositor tests
-  pass, and injected live input reached Workspace 1, Workspace 2, then Overview
-  in that order. F1 through F3 remain optional rather than required.
+- The first modifier fallback passed injected QEMU input but failed the project
+  owner's physical Mac review because Control-number and Shift-number input
+  conflicted with host behavior.
+- Fresh `make qemu-test` after correction -> a new ephemeral VM explicitly
+  started in Overview. Primary clicks on live Overview cards now enter their
+  Workspace, and Mac navigation uses `Control+Option+O/1/2`. Seven Rocky
+  compositor tests pass; live injection reached Workspace 1, Workspace 2, then
+  Overview. The VM remains open for physical Mac review.
 
 ## Incomplete or unverified
 
@@ -203,5 +207,5 @@ verification or visual review remains unresolved.
 - Open decisions or limitations: human visual/interaction acceptance and a
   fresh full QEMU verification are pending; actual-hardware budgets remain Gate
   8 work
-- Exact next action: project owner reviews the open live desktop using rail
-  `OV`/`1`/`2` or `Ctrl+Shift+0/1/2` and reports acceptance or requested changes
+- Exact next action: project owner reviews the open live Overview using card
+  clicks or `Control+Option+O/1/2` and reports acceptance or requested changes
