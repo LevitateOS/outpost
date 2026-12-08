@@ -314,21 +314,23 @@ impl DirectOutput {
                     )
                 })
                 .collect::<Result<Vec<_>, _>>()?;
-            let named_cursor = matches!(cursor_image, CursorImageStatus::Named(_))
-                .then(|| {
-                    MemoryRenderBufferRenderElement::from_buffer(
-                        renderer,
-                        pointer_location.to_physical(1.0),
-                        cursor_buffer,
-                        None,
-                        None,
-                        None,
-                        Kind::Cursor,
-                    )
-                })
-                .transpose()?;
+            let force_default_cursor = overview_uses_default_cursor(view_mode);
+            let named_cursor = (force_default_cursor
+                || matches!(cursor_image, CursorImageStatus::Named(_)))
+            .then(|| {
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    pointer_location.to_physical(1.0),
+                    cursor_buffer,
+                    None,
+                    None,
+                    None,
+                    Kind::Cursor,
+                )
+            })
+            .transpose()?;
             let surface_cursor: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> =
-                if let CursorImageStatus::Surface(surface) = cursor_image {
+                if !force_default_cursor && let CursorImageStatus::Surface(surface) = cursor_image {
                     let hotspot = with_states(surface, |states| {
                         states
                             .data_map
@@ -1674,6 +1676,10 @@ fn default_cursor_pixels() -> Vec<u8> {
     pixels
 }
 
+const fn overview_uses_default_cursor(view_mode: ViewMode) -> bool {
+    matches!(view_mode, ViewMode::Overview)
+}
+
 fn cursor_damage(
     location: Point<f64, Logical>,
     output_size: Size<i32, Physical>,
@@ -2885,6 +2891,12 @@ mod tests {
         assert_eq!(pixel(2, 4), [244, 244, 244, 255]);
         assert_eq!(pixel(8, 18), [48, 48, 48, 255]);
         assert_eq!(pixel(18, 18), [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn overview_always_uses_the_outpost_arrow_cursor() {
+        assert!(overview_uses_default_cursor(ViewMode::Overview));
+        assert!(!overview_uses_default_cursor(ViewMode::Workspace(0)));
     }
 
     #[test]

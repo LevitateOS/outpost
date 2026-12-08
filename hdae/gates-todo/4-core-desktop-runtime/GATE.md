@@ -91,7 +91,8 @@ owned by one clean architecture.
 - Pointer clicking and keyboard typing remain reliable under idle, motion,
   animation, and multiple-Workspace load.
 - A visible pointer cursor follows pointer motion in Overview and Workspaces;
-  client cursor surfaces and cursor hiding are honored.
+  Overview always uses the Outpost arrow, while client cursor surfaces and
+  cursor hiding are honored inside Workspaces.
 - Tiled and floating geometry, focus, rail icons, and input targets are exact.
 - Tiled layouts cover the full work area with no visible wallpaper whenever one
   or more applications are present.
@@ -282,6 +283,20 @@ owned by one clean architecture.
   active with `NRestarts=0`; the captured Overview shows the conventional arrow
   and no outline on the clicked OV control. Project-owner confirmation remains
   pending.
+- Project-owner Overview cursor review -> moving over the live terminal card
+  exposed the terminal's text cursor in Overview. Overview composition now
+  always selects the Outpost arrow while full-size Workspace composition still
+  honors client cursor surfaces and hiding. Seventeen Rocky compositor tests
+  and strict Clippy pass; a real hover over the terminal card shows the arrow,
+  with the service active and `NRestarts=0`.
+- Overview thumbnail filtering assessment -> Smithay 0.7's released Pixman
+  renderer already applies bilinear texture filtering by default. The visible
+  softness/pixel structure is minification of a 1280x800 raster into a roughly
+  half-size card, not an unfiltered nearest-neighbor path. Higher-quality area
+  or mipmap filtering is not exposed by the released renderer API; adding a
+  software intermediate or rendering clients at higher scale would increase
+  CPU/memory and conflict with the CPU-primary rule unless separately approved
+  and measured. No duplicate preview path or dependency patch was added.
 
 ## Decisions and limitations
 - Only Gate 2 and Gate 3 accepted contracts may shape implementation.

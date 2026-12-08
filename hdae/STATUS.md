@@ -303,6 +303,17 @@ Confirmed project-owner direction now includes:
   release builds, runtime and QEMU harness checks pass. A real Workspace 2 ->
   OV click journey produced an Overview capture with no focused-button outline
   and a conventional arrow; the session remains active with `NRestarts=0`.
+- Project-owner review then found the terminal's text cursor appearing over its
+  live Overview card. Overview now always renders the Outpost arrow, while
+  full-size Workspaces continue honoring client cursors and hiding. Seventeen
+  Rocky compositor tests and strict Clippy pass; a real terminal-card hover
+  shows the arrow with the service active and `NRestarts=0`.
+- The reported thumbnail pixelation is not nearest-neighbor rendering: released
+  Smithay 0.7/Pixman already uses bilinear filtering. Better minification would
+  require an area/mipmap filter the released API does not expose, a software
+  intermediate, or higher-resolution client rendering. Those alternatives add
+  CPU/memory cost and were not silently introduced under the CPU-primary rule;
+  no dependency patch or prohibited duplicate preview path was added.
 
 ## Incomplete or unverified
 
@@ -328,6 +339,7 @@ remains unresolved.
 - Open decisions or limitations: human visual/interaction acceptance and a
   fresh full QEMU verification are pending; actual-hardware budgets remain Gate
   8 work
-- Exact next action: project owner confirms the open Overview has no rail-button
-  borders and uses a conventional arrow pointer; then demonstrate multi-window
-  tiled swapping before completing Gate 4 interaction review
+- Exact next action: project owner confirms the open Overview always uses the
+  arrow over live application content and decides whether higher-quality
+  thumbnail minification warrants a separately measured CPU/memory tradeoff;
+  then demonstrate multi-window tiled swapping before completing Gate 4 review
