@@ -116,8 +116,8 @@ runtime implementation.
 - Pull request: intended, but creation and publication are not authorized
 - Planned commits: decisions, isolated probes, deterministic tests, evidence
 - Actual commits: `d7cac8a` (dependency decisions and deterministic scene
-  contract), `41a386a` (direct DRM/Wayland session), followed by the pending
-  signed real-client composition milestone commit containing this record
+  contract), `41a386a` (direct DRM/Wayland session), and `1b0834e` (real XDG
+  client composition and input milestone)
 
 ## Review policy and outcome
 Human QEMU demonstration checkpoint confirmed by the project owner on

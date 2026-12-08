@@ -87,6 +87,7 @@ Confirmed project-owner direction now includes:
   inputs, used a new ephemeral overlay, passed Gate 1-3 tests and strict Linux
   Clippy, and required the direct service, Wayland socket, and controlled
   Ptyxis process before reporting readiness.
+- Real-client composition milestone commit -> `1b0834e`.
 
 ## Incomplete or unverified
 
