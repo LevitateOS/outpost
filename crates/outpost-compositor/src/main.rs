@@ -2050,13 +2050,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
     let client = Command::new("ptyxis")
-        .args([
-            "--standalone",
-            "--",
-            "sh",
-            "-lc",
-            "i=0; while :; do i=$((i + 1)); clear; printf 'Outpost Workspace 1\\n\\nTerminal frame: %06d\\n\\nRail: OV / 1 / 2\\nMac: Control+Shift+O / J / K\\n' \"$i\"; sleep 0.25; done",
-        ])
+        .args(["--standalone", "--", "sh", "-lc", LIVE_TERMINAL_SCRIPT])
         .env("WAYLAND_DISPLAY", &socket_name)
         .env("GDK_BACKEND", "wayland")
         .env("GSK_RENDERER", "cairo")
@@ -2238,6 +2232,8 @@ body{display:grid;place-items:center}.card{width:70%;padding:8%;background:#1926
 <script>
 let frame=0; setInterval(()=>{frame++; document.querySelector('#frame').textContent=String(frame).padStart(6,'0'); document.querySelector('#pulse').style.transform=`scaleX(${0.1+(frame%10)/10})`;},250);
 </script>"#;
+
+const LIVE_TERMINAL_SCRIPT: &str = "i=0; printf '\\033[2J\\033[H\\033[?25l'; while :; do i=$((i + 1)); printf '\\033[HOutpost Workspace 1\\n\\nTerminal frame: %06d\\n\\nRail: OV / 1 / 2\\nMac: Control+Shift+O / J / K\\n' \"$i\"; sleep 0.25; done";
 
 fn create_direct_output(
     session: &mut LibSeatSession,
@@ -2541,6 +2537,12 @@ mod tests {
         paint_outpost(&mut second, 320 * 4, 320, 200);
         assert_eq!(first, second);
         assert!(first.iter().any(|byte| *byte != 0));
+    }
+
+    #[test]
+    fn live_terminal_updates_in_place_without_blank_intermediate_frames() {
+        assert!(LIVE_TERMINAL_SCRIPT.contains("\\033[H"));
+        assert!(!LIVE_TERMINAL_SCRIPT.contains("clear"));
     }
 
     #[test]

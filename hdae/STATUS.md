@@ -187,6 +187,15 @@ Confirmed project-owner direction now includes:
   in Overview. Injected `Control+Shift+J`, `Control+Shift+K`, and
   `Control+Shift+O` reached Workspace 1, Workspace 2, and Overview. The VM is
   open for project-owner motion/flicker and physical-keyboard confirmation.
+- Project-owner restart review still reported flicker during live updates.
+  Twelve consecutive QEMU framebuffer captures showed expected terminal and
+  browser changes without stale or blank scanout frames, which isolated the
+  remaining visible blank transition to the demonstration terminal issuing
+  `clear` before every 250 ms update. The terminal now clears once at startup
+  and updates in place. Eight Rocky compositor tests pass, including a
+  regression that prohibits destructive per-frame clearing; the corrected VM
+  is open for renewed motion review. The project owner confirmed the live
+  Overview no longer flickers after this correction.
 
 ## Incomplete or unverified
 
@@ -212,5 +221,5 @@ remains unresolved.
 - Open decisions or limitations: human visual/interaction acceptance and a
   fresh full QEMU verification are pending; actual-hardware budgets remain Gate
   8 work
-- Exact next action: project owner reviews the open double-buffered Overview
-  for flicker and tests card clicks plus physical `Control+Shift+O/J/K`
+- Exact next action: project owner tests card clicks plus physical
+  `Control+Shift+O/J/K` and completes the remaining Gate 4 interaction review

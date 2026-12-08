@@ -162,6 +162,14 @@ owned by one clean architecture.
   Workspace renditions in Overview. Injected `Control+Shift+J/K/O` navigated
   Workspace 1, Workspace 2, then Overview. Project-owner motion/flicker and
   physical-keyboard confirmation remain pending.
+- Project-owner restart review -> flicker remained during live updates.
+  Twelve successive displayed-frame captures contained consistent Overview
+  geometry and only expected application changes, while source inspection
+  found the terminal workload deliberately issued `clear` before every 250 ms
+  redraw. The workload now performs one startup clear and updates in place.
+  Eight Rocky compositor tests pass, including a regression that rejects
+  destructive per-frame clearing. The project owner confirmed the corrected
+  live Overview no longer flickers.
 
 ## Decisions and limitations
 - Only Gate 2 and Gate 3 accepted contracts may shape implementation.
