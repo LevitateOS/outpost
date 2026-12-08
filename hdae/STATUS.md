@@ -178,11 +178,15 @@ Confirmed project-owner direction now includes:
 - The first modifier fallback passed injected QEMU input but failed the project
   owner's physical Mac review because Control-number and Shift-number input
   conflicted with host behavior.
-- Fresh `make qemu-test` after correction -> a new ephemeral VM explicitly
-  started in Overview. Primary clicks on live Overview cards now enter their
-  Workspace, and Mac navigation uses `Control+Option+O/1/2`. Seven Rocky
-  compositor tests pass; live injection reached Workspace 1, Workspace 2, then
-  Overview. The VM remains open for physical Mac review.
+- Physical Mac review exposed that synthetic input and internal frame metrics
+  were insufficient evidence: QEMU still displayed the boot splash, and
+  `Control+Option+2` switched to QEMU's `parallel0` console. The correction
+  replaces single-buffer redraw with vblank-synchronized double-buffer page
+  flips and replaces QEMU-reserved shortcuts with `Control+Shift+O/J/K`.
+- A fresh framebuffer capture now shows two complete live Workspace renditions
+  in Overview. Injected `Control+Shift+J`, `Control+Shift+K`, and
+  `Control+Shift+O` reached Workspace 1, Workspace 2, and Overview. The VM is
+  open for project-owner motion/flicker and physical-keyboard confirmation.
 
 ## Incomplete or unverified
 
@@ -195,10 +199,11 @@ Confirmed project-owner direction now includes:
 
 ## Required decision and next action
 
-The live `make qemu-test` desktop is open for project-owner visual and
-interaction review. Run `make qemu-verify` separately for fresh automated
-evidence. Do not move the gate to `gates-done/` while either performance
-verification or visual review remains unresolved.
+Gate 4 remains open. The corrected live Overview is open for project-owner
+motion/flicker, card-click, and physical-keyboard review. Run
+`make qemu-verify` separately for fresh automated evidence. Do not move the
+gate to `gates-done/` while either performance verification or visual review
+remains unresolved.
 
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
@@ -207,5 +212,5 @@ verification or visual review remains unresolved.
 - Open decisions or limitations: human visual/interaction acceptance and a
   fresh full QEMU verification are pending; actual-hardware budgets remain Gate
   8 work
-- Exact next action: project owner reviews the open live Overview using card
-  clicks or `Control+Option+O/1/2` and reports acceptance or requested changes
+- Exact next action: project owner reviews the open double-buffered Overview
+  for flicker and tests card clicks plus physical `Control+Shift+O/J/K`

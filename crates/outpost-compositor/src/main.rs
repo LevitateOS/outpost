@@ -15,7 +15,7 @@ use outpost_core::{
 use smithay::{
     backend::{
         allocator::Fourcc,
-        drm::{self, DrmDeviceFd},
+        drm::{self, DrmDeviceFd, DrmEvent},
         input::{
             AbsolutePositionEvent, ButtonState, Event, InputBackend, InputEvent, KeyboardKeyEvent,
             PointerButtonEvent, PointerMotionEvent,
@@ -105,14 +105,14 @@ impl ViewMode {
     }
 }
 
-fn navigation_shortcut(key_code: u32, ctrl: bool, option: bool) -> Option<ViewMode> {
+fn navigation_shortcut(key_code: u32, ctrl: bool, shift: bool) -> Option<ViewMode> {
     match key_code {
         67 => Some(ViewMode::Overview),
         68 => Some(ViewMode::Workspace(0)),
         69 => Some(ViewMode::Workspace(1)),
-        32 if ctrl && option => Some(ViewMode::Overview),
-        10 if ctrl && option => Some(ViewMode::Workspace(0)),
-        11 if ctrl && option => Some(ViewMode::Workspace(1)),
+        32 if ctrl && shift => Some(ViewMode::Overview),
+        44 if ctrl && shift => Some(ViewMode::Workspace(0)),
+        45 if ctrl && shift => Some(ViewMode::Workspace(1)),
         _ => None,
     }
 }
@@ -207,11 +207,19 @@ struct Metrics {
     max_input_to_present_us: u64,
 }
 
+struct ScanoutBuffer {
+    framebuffer: control::framebuffer::Handle,
+    buffer: control::dumbbuffer::DumbBuffer,
+}
+
 struct DirectOutput {
     device: drm::DrmDevice,
     crtc: crtc::Handle,
-    framebuffer: control::framebuffer::Handle,
-    buffer: control::dumbbuffer::DumbBuffer,
+    scanouts: [ScanoutBuffer; 2],
+    front: usize,
+    flip_pending: bool,
+    pending_damage: [Vec<Rectangle<i32, Physical>>; 2],
+    clear_pending: [bool; 2],
     size: Size<i32, Physical>,
 }
 
@@ -225,43 +233,63 @@ impl DirectOutput {
         damage: &[Rectangle<i32, Physical>],
         clear_background: bool,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let pitch = self.buffer.pitch() as usize;
-        let mut mapping = self.device.map_dumb_buffer(&mut self.buffer)?;
-        let bytes = mapping.as_mut();
-        // SAFETY: the Pixman image is dropped before the DRM mapping below.
-        // The pitch and dimensions come from the same dumb buffer allocation.
-        let mut image: pixman::Image<'static, 'static> = unsafe {
-            pixman::Image::from_raw_mut(
-                pixman::FormatCode::X8R8G8B8,
-                self.size.w as usize,
-                self.size.h as usize,
-                bytes.as_mut_ptr().cast(),
-                pitch,
-                false,
-            )?
-        };
-        let views = workspace_views(workspace_models, self.size, view_mode);
-        let elements = views
-            .iter()
-            .map(|view| {
-                MemoryRenderBufferRenderElement::from_buffer(
-                    renderer,
-                    view.rect.loc.to_f64().to_physical(1.0),
-                    &workspaces[view.index],
-                    None,
-                    None,
-                    Some(view.rect.size),
-                    Kind::Unspecified,
-                )
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut target = renderer.bind(&mut image)?;
-        let mut frame = renderer.render(&mut target, self.size, Transform::Normal)?;
-        if clear_background {
-            frame.clear(Color32F::new(0.035, 0.028, 0.025, 1.0), damage)?;
+        for pending in &mut self.pending_damage {
+            pending.extend_from_slice(damage);
         }
-        draw_render_elements(&mut frame, 1.0, &elements, damage)?;
-        frame.finish()?.wait()?;
+        for pending in &mut self.clear_pending {
+            *pending |= clear_background;
+        }
+        let back = 1 - self.front;
+        let damage = std::mem::take(&mut self.pending_damage[back]);
+        let clear_background = std::mem::replace(&mut self.clear_pending[back], false);
+        {
+            let scanout = &mut self.scanouts[back];
+            let pitch = scanout.buffer.pitch() as usize;
+            let mut mapping = self.device.map_dumb_buffer(&mut scanout.buffer)?;
+            let bytes = mapping.as_mut();
+            // SAFETY: the Pixman image is dropped before the DRM mapping.
+            // The pitch and dimensions come from this dumb buffer allocation.
+            let mut image: pixman::Image<'static, 'static> = unsafe {
+                pixman::Image::from_raw_mut(
+                    pixman::FormatCode::X8R8G8B8,
+                    self.size.w as usize,
+                    self.size.h as usize,
+                    bytes.as_mut_ptr().cast(),
+                    pitch,
+                    false,
+                )?
+            };
+            let views = workspace_views(workspace_models, self.size, view_mode);
+            let elements = views
+                .iter()
+                .map(|view| {
+                    MemoryRenderBufferRenderElement::from_buffer(
+                        renderer,
+                        view.rect.loc.to_f64().to_physical(1.0),
+                        &workspaces[view.index],
+                        None,
+                        None,
+                        Some(view.rect.size),
+                        Kind::Unspecified,
+                    )
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut target = renderer.bind(&mut image)?;
+            let mut frame = renderer.render(&mut target, self.size, Transform::Normal)?;
+            if clear_background {
+                frame.clear(Color32F::new(0.035, 0.028, 0.025, 1.0), &damage)?;
+            }
+            draw_render_elements(&mut frame, 1.0, &elements, &damage)?;
+            frame.finish()?.wait()?;
+        }
+        self.device.page_flip(
+            self.crtc,
+            self.scanouts[back].framebuffer,
+            control::PageFlipFlags::EVENT,
+            None,
+        )?;
+        self.front = back;
+        self.flip_pending = true;
         Ok(())
     }
 }
@@ -269,8 +297,12 @@ impl DirectOutput {
 impl Drop for DirectOutput {
     fn drop(&mut self) {
         let _ = self.device.set_crtc(self.crtc, None, (0, 0), &[], None);
-        let _ = self.device.destroy_framebuffer(self.framebuffer);
-        let _ = self.device.destroy_dumb_buffer(self.buffer);
+        for scanout in &self.scanouts {
+            let _ = self.device.destroy_framebuffer(scanout.framebuffer);
+        }
+        for scanout in &mut self.scanouts {
+            let _ = self.device.destroy_dumb_buffer(scanout.buffer);
+        }
     }
 }
 
@@ -890,6 +922,9 @@ impl State {
 
     fn render_if_dirty(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         self.prune_dead_surfaces();
+        if self.output.flip_pending {
+            return Ok(());
+        }
         if !self.output_dirty && !self.scheduler.frame_needed() {
             return Ok(());
         }
@@ -1300,7 +1335,7 @@ impl State {
                         time,
                         move |state, modifiers, _| {
                             if let Some(view) =
-                                navigation_shortcut(key_code.raw(), modifiers.ctrl, modifiers.alt)
+                                navigation_shortcut(key_code.raw(), modifiers.ctrl, modifiers.shift)
                             {
                                 if key_state == smithay::backend::input::KeyState::Pressed {
                                     state.set_view_mode(view, input_at);
@@ -1825,7 +1860,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .handle()
         .insert_source(session_notifier, |_, _, _| {})?;
 
-    let output = create_direct_output(&mut session)?;
+    let (output, output_notifier) = create_direct_output(&mut session)?;
+    event_loop
+        .handle()
+        .insert_source(output_notifier, |event, _, state| match event {
+            DrmEvent::VBlank(crtc) if crtc == state.output.crtc => {
+                state.output.flip_pending = false;
+            }
+            DrmEvent::VBlank(_) => {}
+            DrmEvent::Error(error) => tracing::warn!(?error, "DRM event error"),
+        })?;
     let compositor_state = CompositorState::new::<State>(&display_handle);
     let xdg_shell_state = XdgShellState::new::<State>(&display_handle);
     let shm_state = ShmState::new::<State>(&display_handle, vec![]);
@@ -2011,7 +2055,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--",
             "sh",
             "-lc",
-            "i=0; while :; do i=$((i + 1)); clear; printf 'Outpost Workspace 1\\n\\nTerminal frame: %06d\\n\\nRail: OV / 1 / 2\\nMac: Control+Option+O / 1 / 2\\n' \"$i\"; sleep 0.25; done",
+            "i=0; while :; do i=$((i + 1)); clear; printf 'Outpost Workspace 1\\n\\nTerminal frame: %06d\\n\\nRail: OV / 1 / 2\\nMac: Control+Shift+O / J / K\\n' \"$i\"; sleep 0.25; done",
         ])
         .env("WAYLAND_DISPLAY", &socket_name)
         .env("GDK_BACKEND", "wayland")
@@ -2190,14 +2234,14 @@ html,body{height:100%;margin:0;background:#111923;color:#eee8e0;font:28px sans-s
 body{display:grid;place-items:center}.card{width:70%;padding:8%;background:#192636;border-left:12px solid #d08a53}
 #pulse{height:18px;background:#d08a53;transform-origin:left}.small{font-size:18px;color:#aaa29a}
 </style>
-<div class="card"><h1>Outpost Workspace 2</h1><p>Browser frame: <b id="frame">000000</b></p><div id="pulse"></div><p class="small">Rail: OV / 1 / 2<br>Mac: Control+Option+O / 1 / 2</p></div>
+<div class="card"><h1>Outpost Workspace 2</h1><p>Browser frame: <b id="frame">000000</b></p><div id="pulse"></div><p class="small">Rail: OV / 1 / 2<br>Mac: Control+Shift+O / J / K</p></div>
 <script>
 let frame=0; setInterval(()=>{frame++; document.querySelector('#frame').textContent=String(frame).padStart(6,'0'); document.querySelector('#pulse').style.transform=`scaleX(${0.1+(frame%10)/10})`;},250);
 </script>"#;
 
 fn create_direct_output(
     session: &mut LibSeatSession,
-) -> Result<DirectOutput, Box<dyn std::error::Error>> {
+) -> Result<(DirectOutput, drm::DrmDeviceNotifier), Box<dyn std::error::Error>> {
     let path = primary_gpu(session.seat())?
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no DRM GPU found"))?;
     tracing::info!(device = %path.display(), "opening direct DRM device");
@@ -2206,7 +2250,7 @@ fn create_direct_output(
         OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK,
     )?;
     let fd = DrmDeviceFd::new(DeviceFd::from(fd));
-    let (device, _notifier) = drm::DrmDevice::new(fd, false)?;
+    let (device, notifier) = drm::DrmDevice::new(fd, false)?;
 
     let resources = device.resource_handles()?;
     let connector = resources
@@ -2224,6 +2268,42 @@ fn create_direct_output(
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "DRM output has no mode"))?;
     let crtc = select_crtc(&device, &resources, &connector)?;
     let (width, height) = mode.size();
+    let scanouts = [
+        create_scanout_buffer(&device, width, height)?,
+        create_scanout_buffer(&device, width, height)?,
+    ];
+    device.set_crtc(
+        crtc,
+        Some(scanouts[0].framebuffer),
+        (0, 0),
+        &[connector.handle()],
+        Some(mode),
+    )?;
+    tracing::info!(?crtc, width, height, "Outpost direct framebuffer active");
+    announce(&format!(
+        "Outpost direct framebuffer active: {width}x{height}"
+    ))?;
+
+    Ok((
+        DirectOutput {
+            device,
+            crtc,
+            scanouts,
+            front: 0,
+            flip_pending: false,
+            pending_damage: [Vec::new(), Vec::new()],
+            clear_pending: [false, false],
+            size: (i32::from(width), i32::from(height)).into(),
+        },
+        notifier,
+    ))
+}
+
+fn create_scanout_buffer(
+    device: &drm::DrmDevice,
+    width: u16,
+    height: u16,
+) -> Result<ScanoutBuffer, Box<dyn std::error::Error>> {
     let mut buffer = device.create_dumb_buffer(
         (u32::from(width), u32::from(height)),
         DrmFourcc::Xrgb8888,
@@ -2235,24 +2315,9 @@ fn create_direct_output(
         paint_outpost(mapping.as_mut(), pitch, width.into(), height.into());
     }
     let framebuffer = device.add_framebuffer(&buffer, 24, 32)?;
-    device.set_crtc(
-        crtc,
-        Some(framebuffer),
-        (0, 0),
-        &[connector.handle()],
-        Some(mode),
-    )?;
-    tracing::info!(?crtc, width, height, "Outpost direct framebuffer active");
-    announce(&format!(
-        "Outpost direct framebuffer active: {width}x{height}"
-    ))?;
-
-    Ok(DirectOutput {
-        device,
-        crtc,
+    Ok(ScanoutBuffer {
         framebuffer,
         buffer,
-        size: (i32::from(width), i32::from(height)).into(),
     })
 }
 
@@ -2479,7 +2544,7 @@ mod tests {
     }
 
     #[test]
-    fn navigation_defaults_to_overview_and_has_mac_friendly_shortcuts() {
+    fn navigation_defaults_to_overview_and_avoids_qemu_console_shortcuts() {
         assert_eq!(DEFAULT_VIEW_MODE, ViewMode::Overview);
         assert_eq!(
             navigation_shortcut(67, false, false),
@@ -2498,14 +2563,15 @@ mod tests {
             Some(ViewMode::Overview)
         );
         assert_eq!(
-            navigation_shortcut(10, true, true),
+            navigation_shortcut(44, true, true),
             Some(ViewMode::Workspace(0))
         );
         assert_eq!(
-            navigation_shortcut(11, true, true),
+            navigation_shortcut(45, true, true),
             Some(ViewMode::Workspace(1))
         );
-        assert_eq!(navigation_shortcut(10, false, false), None);
+        assert_eq!(navigation_shortcut(11, true, true), None);
+        assert_eq!(navigation_shortcut(44, false, false), None);
     }
 
     #[test]

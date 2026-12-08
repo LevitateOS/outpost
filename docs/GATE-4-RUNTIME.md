@@ -64,6 +64,10 @@ final-close lifecycle, and forced recovery.
 
 - Smithay renders the `ScenePlan` returned by `outpost-core` into one live
   `MemoryRenderBuffer` per Workspace. Work and Overview sample that same buffer.
+- The direct DRM output uses two scanout buffers and vblank page-flip events;
+  Outpost never redraws into the framebuffer QEMU is currently displaying.
+  Damage remains pending independently for each buffer, so alternating buffers
+  cannot resurrect pixels from an older frame.
 - Rendering and pointer targeting use the same `View` transform. There is no
   screenshot, preview cache, reconstructed card, or second hit-test path.
 - XDG toplevels map once to core windows. XDG popups use Smithay's released

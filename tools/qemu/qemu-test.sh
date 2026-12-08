@@ -742,7 +742,7 @@ run_test() {
     fi
     test_passed=true
     say 'direct Outpost Overview is rendering changing Ptyxis and Firefox clients without GNOME/Mutter'
-    say 'click an Overview card or use Control+Option+O/1/2 to navigate on macOS'
+    say 'click an Overview card or use Control+Shift+O/J/K to navigate on macOS'
     say 'close the QEMU window or press Ctrl-C to discard the VM'
     wait "$qemu_pid"
     qemu_pid=

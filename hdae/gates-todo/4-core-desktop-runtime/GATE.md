@@ -67,8 +67,8 @@ owned by one clean architecture.
   evidence.
 - [x] Removed the Mac/QEMU function-key dependency from human review: the
   session explicitly starts in Overview, clicking either live Workspace card
-  enters it, and `Control+Option+O`, `Control+Option+1`, and
-  `Control+Option+2` provide Mac-safe keyboard navigation. F1 through F3 and
+  enters it, and `Control+Shift+O`, `Control+Shift+J`, and
+  `Control+Shift+K` provide host-safe keyboard navigation. F1 through F3 and
   the visible `OV`, `1`, and `2` rail controls remain optional alternatives.
 
 ## Remaining work
@@ -151,12 +151,17 @@ owned by one clean architecture.
   project owner's physical Mac input review because Control-number and Shift-
   number combinations conflict with host behavior; it was replaced rather
   than treated as accepted evidence.
-- Fresh Rocky compositor tests -> seven tests pass, including explicit
-  Overview startup, primary-click card targeting, optional F keys, and
-  Control+Option navigation. A new ephemeral VM started in Overview; live QEMU
-  injection verified `Control+Option+1` selected Workspace 1,
-  `Control+Option+2` selected Workspace 2, and `Control+Option+O` returned to
-  Overview. Physical Mac review remains the human checkpoint.
+- The project owner's physical Mac screenshots invalidated the synthetic-input
+  conclusion: the visible output remained on the boot splash, while
+  `Control+Option+2` selected QEMU's `parallel0` console instead of Workspace
+  2. Gate 4 remains open. The corrective implementation now uses two scanout
+  buffers with vblank page-flip completion instead of modifying the displayed
+  framebuffer, and uses host-safe letter shortcuts: `Control+Shift+O/J/K`.
+- Fresh corrected QEMU evidence -> the service remains active while both live
+  clients advance; a QEMU framebuffer capture shows two complete live
+  Workspace renditions in Overview. Injected `Control+Shift+J/K/O` navigated
+  Workspace 1, Workspace 2, then Overview. Project-owner motion/flicker and
+  physical-keyboard confirmation remain pending.
 
 ## Decisions and limitations
 - Only Gate 2 and Gate 3 accepted contracts may shape implementation.

@@ -22,7 +22,7 @@ runtime checks, shell and live-view probes, active and idle performance soaks,
 final close, and forced recovery before leaving the desktop open for review.
 Overview is the startup view. Click either live Workspace card to enter it,
 then use the visible rail buttons (`OV`, `1`, and `2`) or the macOS-safe
-`Control+Option+O`, `Control+Option+1`, and `Control+Option+2` shortcuts. F1
+`Control+Shift+O`, `Control+Shift+J`, and `Control+Shift+K` shortcuts. F1
 through F3 remain supported when the host forwards them, but are not required.
 
 GNOME/Mutter is not started or present in the runtime chain. The visible
