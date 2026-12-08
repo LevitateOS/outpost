@@ -68,7 +68,13 @@ grep -Fq 'wait_for_outpost' tools/qemu/qemu-test.sh ||
 grep -Fq 'verify_live_metrics' tools/qemu/qemu-test.sh ||
     fail 'test does not verify changing Workspace frame and callback metrics'
 grep -Fq 'verify_view_switching' tools/qemu/qemu-test.sh ||
-    fail 'test does not verify native F1/F2/F3 view switching'
+    fail 'test does not verify native keyboard view switching'
+grep -Fq "monitor_command 'sendkey ctrl-shift-spc'" tools/qemu/qemu-test.sh ||
+    fail 'test does not verify the accepted Overview shortcut'
+grep -Fq "monitor_command 'sendkey ctrl-1'" tools/qemu/qemu-test.sh ||
+    fail 'test does not verify the accepted Workspace 1 shortcut'
+grep -Fq "monitor_command 'sendkey ctrl-2'" tools/qemu/qemu-test.sh ||
+    fail 'test does not verify the accepted Workspace 2 shortcut'
 grep -Fq 'soak_seconds=${OUTPOST_QEMU_SOAK_SECONDS:-300}' \
     tools/qemu/qemu-test.sh || fail 'Gate 4 soak does not default to five minutes'
 grep -Fq 'verify_performance_soaks' tools/qemu/qemu-test.sh ||

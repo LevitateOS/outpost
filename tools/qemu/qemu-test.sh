@@ -385,15 +385,19 @@ wait_for_view() {
 }
 
 verify_view_switching() {
-    monitor_command 'sendkey f2'
+    monitor_command 'sendkey ctrl-shift-spc'
+    wait_for_view overview
+    monitor_command 'sendkey ctrl-1'
     wait_for_view workspace-1
-    monitor_command 'sendkey f3'
+    monitor_command 'sendkey ctrl-shift-spc'
+    wait_for_view overview
+    monitor_command 'sendkey ctrl-2'
     wait_for_view workspace-2
-    monitor_command 'sendkey f1'
+    monitor_command 'sendkey ctrl-shift-spc'
     wait_for_view overview
     samples=$(ssh_guest "sed -n 's/^input_to_present_samples=//p' /run/user/1000/outpost-gate4-metrics")
-    test "$samples" -ge 3 || fail 'view switching did not record input-to-present samples'
-    say "F1/F2/F3 switching recorded $samples input-to-present samples"
+    test "$samples" -ge 5 || fail 'view switching did not record input-to-present samples'
+    say "accepted keyboard navigation recorded $samples input-to-present samples"
 }
 
 send_shell_command() {
