@@ -88,6 +88,14 @@ Confirmed project-owner direction now includes:
   Clippy, and required the direct service, Wayland socket, and controlled
   Ptyxis process before reporting readiness.
 - Real-client composition milestone commit -> `1b0834e`.
+- Two-Workspace runtime probe -> Ptyxis and Firefox stayed active; the
+  compositor registered two XDG surfaces, rendered them into two independent
+  authoritative `MemoryRenderBuffer` framebuffers, sampled those same buffers
+  side by side in Overview, and emitted the harness-checked exact readiness
+  state `2 live Workspace framebuffers`.
+- Latest clean `make qemu-test` -> a fresh ephemeral overlay passed every Gate
+  1-3 regression and strict Linux Clippy before reaching that two-live-
+  Workspace readiness state.
 
 ## Incomplete or unverified
 
@@ -95,24 +103,25 @@ Confirmed project-owner direction now includes:
   precedence, QEMU invocation, and dependency versions remain decisions for
   their recorded gates.
 - Delivery strategy for Gates 4 through 8 before their implementation.
-- Gate 3 two-live-Workspace scenes, direct Work/Overview sampling, simultaneous
-  terminal/browser workload, failure behavior, quantitative budgets, and
-  five-minute soaks remain incomplete.
+- Gate 3 simultaneous terminal/browser changes, inverse-scaled Overview input,
+  Work/Overview switching and pixel parity, failure behavior, quantitative
+  budgets, and five-minute soaks remain incomplete.
 - The current direct-session real-client framebuffer is a visible architecture
   milestone, not the Gate 3 acceptance demonstration.
 - Gate 4 and all production implementation remain unstarted.
 
 ## Required decision and next action
 
-Connect the proven XDG/render/input path to two live Workspace framebuffers and
-show both framebuffers simultaneously in Overview.
+Drive visible independent changes in both real Workspace framebuffers, add
+inverse-scaled Overview input and Work/Overview switching, then retain damage
+and frame-callback evidence.
 
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
 - Active gate: `hdae/gates-todo/3-architecture-performance-feasibility/GATE.md`
 - Open decisions or limitations: initial QEMU budgets require the complete
-  real-client workload; only one Workspace/client is composed and this is not a
-  Gate 3 pass
-- Exact next action: create two authoritative Workspace framebuffers, compose
-  Ptyxis and Firefox independently, and sample both live in Overview
+  real-client workload; two buffers are composed but change/input/parity and
+  performance evidence remain incomplete, so this is not a Gate 3 pass
+- Exact next action: add a controlled changing terminal/browser workload and
+  inverse-transform Overview input, then record damage/frame callback counts

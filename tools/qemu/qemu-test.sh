@@ -315,7 +315,7 @@ wait_for_qemu_exit() {
 wait_for_outpost() {
     attempts=60
     while [ "$attempts" -gt 0 ]; do
-        if ssh_guest "systemctl is-active --quiet outpost-session.service && find /run/user/1000 -maxdepth 1 -type s -name 'wayland-*' | grep -q . && pgrep -x ptyxis >/dev/null"; then
+        if ssh_guest "systemctl is-active --quiet outpost-session.service && find /run/user/1000 -maxdepth 1 -type s -name 'wayland-*' | grep -q . && pgrep -x ptyxis >/dev/null && pgrep -x firefox >/dev/null && test -f /run/user/1000/outpost-overview-ready && grep -qx '2 live Workspace framebuffers' /run/user/1000/outpost-overview-ready"; then
             return
         fi
         if ! kill -0 "$qemu_pid" 2>/dev/null; then
@@ -419,7 +419,7 @@ run_test() {
     ssh_guest 'sudo systemctl start graphical.target'
     wait_for_outpost
     test_passed=true
-    say 'direct Outpost Smithay session is rendering a controlled Ptyxis client without GNOME/Mutter'
+    say 'direct Outpost Overview is rendering controlled Ptyxis and Firefox clients without GNOME/Mutter'
     say 'close the QEMU window or press Ctrl-C to discard the VM'
     wait "$qemu_pid"
     qemu_pid=

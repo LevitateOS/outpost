@@ -8,6 +8,7 @@ use std::{
 
 use smithay::{
     backend::{
+        allocator::Fourcc,
         drm::{self, DrmDeviceFd},
         input::{
             AbsolutePositionEvent, ButtonState, Event, InputBackend, InputEvent, KeyboardKeyEvent,
@@ -18,6 +19,7 @@ use smithay::{
             Bind, Color32F, Frame, Renderer,
             element::{
                 Kind,
+                memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
                 surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
             },
             pixman::PixmanRenderer,
@@ -82,7 +84,7 @@ impl DirectOutput {
     fn render(
         &mut self,
         renderer: &mut PixmanRenderer,
-        surfaces: &[WlSurface],
+        workspaces: &[MemoryRenderBuffer; 2],
     ) -> Result<(), Box<dyn std::error::Error>> {
         let pitch = self.buffer.pitch() as usize;
         let mut mapping = self.device.map_dumb_buffer(&mut self.buffer)?;
@@ -99,23 +101,31 @@ impl DirectOutput {
                 false,
             )?
         };
-        let mut target = renderer.bind(&mut image)?;
         let damage = Rectangle::from_size(self.size);
-        let elements = surfaces
+        let margin = 32;
+        let gap = 24;
+        let card_width = (self.size.w - margin * 2 - gap) / 2;
+        let card_height = (card_width * self.size.h / self.size.w).min(self.size.h - margin * 2);
+        let card_y = (self.size.h - card_height) / 2;
+        let elements = workspaces
             .iter()
-            .flat_map(|surface| {
-                render_elements_from_surface_tree(
+            .enumerate()
+            .map(|(index, workspace)| {
+                let x = margin + index as i32 * (card_width + gap);
+                MemoryRenderBufferRenderElement::from_buffer(
                     renderer,
-                    surface,
-                    (0, 0),
-                    1.0,
-                    1.0,
+                    (f64::from(x), f64::from(card_y)),
+                    workspace,
+                    None,
+                    None,
+                    Some((card_width, card_height).into()),
                     Kind::Unspecified,
                 )
             })
-            .collect::<Vec<WaylandSurfaceRenderElement<PixmanRenderer>>>();
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut target = renderer.bind(&mut image)?;
         let mut frame = renderer.render(&mut target, self.size, Transform::Normal)?;
-        frame.clear(Color32F::new(0.07, 0.05, 0.04, 1.0), &[damage])?;
+        frame.clear(Color32F::new(0.035, 0.028, 0.025, 1.0), &[damage])?;
         draw_render_elements(&mut frame, 1.0, &elements, &[damage])?;
         frame.finish()?.wait()?;
         Ok(())
@@ -142,10 +152,12 @@ struct State {
     pointer_location: Point<f64, Logical>,
     renderer: PixmanRenderer,
     dirty: bool,
+    overview_announced: bool,
     start_time: Instant,
     _session: LibSeatSession,
     output: DirectOutput,
     _wl_output: Output,
+    workspaces: [MemoryRenderBuffer; 2],
 }
 
 impl State {
@@ -171,7 +183,28 @@ impl State {
             .iter()
             .map(|surface| surface.wl_surface().clone())
             .collect::<Vec<_>>();
-        self.output.render(&mut self.renderer, &surfaces)?;
+        for index in 0..self.workspaces.len() {
+            render_workspace(
+                &mut self.renderer,
+                &mut self.workspaces[index],
+                surfaces.get(index),
+                self.output.size,
+                index,
+            )?;
+        }
+        self.output.render(&mut self.renderer, &self.workspaces)?;
+        if surfaces.len() >= self.workspaces.len() && !self.overview_announced {
+            tracing::info!(
+                workspaces = self.workspaces.len(),
+                "Outpost Overview is sampling two live Workspace framebuffers"
+            );
+            announce("Outpost Overview active: 2 live Workspace framebuffers")?;
+            std::fs::write(
+                "/run/user/1000/outpost-overview-ready",
+                b"2 live Workspace framebuffers\n",
+            )?;
+            self.overview_announced = true;
+        }
         let elapsed = self.start_time.elapsed().as_millis() as u32;
         for surface in &surfaces {
             send_frames(surface, elapsed);
@@ -377,6 +410,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .unwrap_or_else(|_| "outpost_compositor_spike=info,smithay=warn".into()),
         )
         .init();
+    let _ = std::fs::remove_file("/run/user/1000/outpost-overview-ready");
 
     let mut event_loop: EventLoop<State> = EventLoop::try_new()?;
     let display: Display<State> = Display::new()?;
@@ -466,10 +500,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pointer_location: (0.0, 0.0).into(),
         renderer: PixmanRenderer::new()?,
         dirty: false,
+        overview_announced: false,
         start_time: Instant::now(),
         _session: session,
         output,
         _wl_output: wl_output,
+        workspaces: [
+            MemoryRenderBuffer::new(
+                Fourcc::Xrgb8888,
+                (mode.size.w, mode.size.h),
+                1,
+                Transform::Normal,
+                None,
+            ),
+            MemoryRenderBuffer::new(
+                Fourcc::Xrgb8888,
+                (mode.size.w, mode.size.h),
+                1,
+                Transform::Normal,
+                None,
+            ),
+        ],
     };
 
     tracing::info!(socket = ?socket_name, "Outpost owns the direct Wayland session");
@@ -487,11 +538,71 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .stderr(Stdio::null())
         .spawn()?;
     tracing::info!(pid = client.id(), "launched controlled Ptyxis client");
+    let browser = Command::new("firefox")
+        .args(["--new-instance", "--no-remote", "about:blank"])
+        .env("WAYLAND_DISPLAY", &socket_name)
+        .env("MOZ_ENABLE_WAYLAND", "1")
+        .env("MOZ_WEBRENDER", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    tracing::info!(pid = browser.id(), "launched controlled Firefox client");
     loop {
         event_loop.dispatch(Some(Duration::from_secs(1)), &mut state)?;
         state.render_if_dirty()?;
         state.display_handle.flush_clients()?;
     }
+}
+
+fn render_workspace(
+    renderer: &mut PixmanRenderer,
+    workspace: &mut MemoryRenderBuffer,
+    surface: Option<&WlSurface>,
+    size: Size<i32, Physical>,
+    index: usize,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut context = workspace.render();
+    context.draw(|bytes| -> Result<_, Box<dyn std::error::Error>> {
+        // SAFETY: the image and renderer frame are dropped before this draw
+        // closure returns and releases the Workspace framebuffer slice.
+        let mut image: pixman::Image<'static, 'static> = unsafe {
+            pixman::Image::from_raw_mut(
+                pixman::FormatCode::X8R8G8B8,
+                size.w as usize,
+                size.h as usize,
+                bytes.as_mut_ptr().cast(),
+                size.w as usize * 4,
+                false,
+            )?
+        };
+        let elements = surface
+            .into_iter()
+            .flat_map(|surface| {
+                render_elements_from_surface_tree(
+                    renderer,
+                    surface,
+                    (0, 0),
+                    1.0,
+                    1.0,
+                    Kind::Unspecified,
+                )
+            })
+            .collect::<Vec<WaylandSurfaceRenderElement<PixmanRenderer>>>();
+        let damage = Rectangle::from_size(size);
+        let mut target = renderer.bind(&mut image)?;
+        let mut frame = renderer.render(&mut target, size, Transform::Normal)?;
+        let background = if index == 0 {
+            Color32F::new(0.07, 0.05, 0.04, 1.0)
+        } else {
+            Color32F::new(0.04, 0.055, 0.07, 1.0)
+        };
+        frame.clear(background, &[damage])?;
+        draw_render_elements(&mut frame, 1.0, &elements, &[damage])?;
+        frame.finish()?.wait()?;
+        Ok(vec![Rectangle::from_size((size.w, size.h).into())])
+    })?;
+    Ok(())
 }
 
 fn create_direct_output(
