@@ -229,6 +229,23 @@ Confirmed project-owner direction now includes:
   Latin XKB key symbols and preserves optional F1/F2/F3 handling. Eleven Rocky
   compositor tests and strict Clippy pass, and the corrected release is active
   on Overview for renewed physical Mac/QEMU confirmation.
+- Project-owner physical-keyboard review confirmed navigation works and set the
+  final interaction: `Control+Shift+Space` opens Overview from anywhere;
+  Overview-scoped `Control+1` through `Control+9` then `Control+Q` through
+  `Control+P` select Workspaces 1 through 19 when present. Injected Rocky QEMU
+  smoke reached Overview and Workspace 2 through the new bindings; physical
+  confirmation of these exact replacement bindings remains pending.
+- Project-owner review confirmed floating move/resize works and identified the
+  actual remaining defect: tiled clients looked floating because their visible
+  content was inset and off-center. Outpost positioned each outer Wayland
+  surface at the tile origin without compensating for the client's declared
+  XDG window-geometry offset. Rendering and pointer targeting now position the
+  declared window geometry at the authoritative tile. A fresh framebuffer
+  capture shows Ptyxis filling the complete 1208x800 work area beside the
+  72-pixel rail. The rail's always-visible `T/C` behavior control now opens a
+  native popover and visibly reports Tiled/Floating and Click/Pointer state.
+  Twelve Rocky compositor tests and strict compositor/shell Clippy pass; the
+  corrected release is active for project-owner review.
 
 ## Incomplete or unverified
 
@@ -254,7 +271,7 @@ remains unresolved.
 - Open decisions or limitations: human visual/interaction acceptance and a
   fresh full QEMU verification are pending; actual-hardware budgets remain Gate
   8 work
-- Exact next action: project owner confirms every Overview card shows its
-  complete Workspace, the visible mouse cursor moves without trails, and
-  physical `Control+Shift+O/J/K` navigation works; then demonstrate floating
-  move/resize and tiled swapping before completing Gate 4 interaction review
+- Exact next action: project owner confirms the corrected full-area tiled
+  geometry and physical `Control+Shift+Space`, then Overview-scoped
+  `Control+1/2`, in the open VM; demonstrate multi-window tiled swapping before
+  completing Gate 4 interaction review

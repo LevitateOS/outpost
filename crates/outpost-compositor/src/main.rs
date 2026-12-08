@@ -37,7 +37,9 @@ use smithay::{
     },
     delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm,
     delegate_xdg_shell,
-    desktop::{PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab},
+    desktop::{
+        PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab, utils::bbox_from_surface_tree,
+    },
     input::{
         Seat, SeatHandler, SeatState,
         keyboard::keysyms,
@@ -78,8 +80,8 @@ use smithay::{
             },
         },
         shell::xdg::{
-            PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
-            XdgToplevelSurfaceData,
+            PopupSurface, PositionerState, SurfaceCachedState, ToplevelSurface, XdgShellHandler,
+            XdgShellState, XdgToplevelSurfaceData,
         },
         shm::{ShmHandler, ShmState},
         socket::ListeningSocketSource,
@@ -109,16 +111,49 @@ impl ViewMode {
     }
 }
 
-fn navigation_shortcut(keysym: u32, ctrl: bool, shift: bool) -> Option<ViewMode> {
-    match keysym {
-        keysyms::KEY_F1 => Some(ViewMode::Overview),
-        keysyms::KEY_F2 => Some(ViewMode::Workspace(0)),
-        keysyms::KEY_F3 => Some(ViewMode::Workspace(1)),
-        keysyms::KEY_o if ctrl && shift => Some(ViewMode::Overview),
-        keysyms::KEY_j if ctrl && shift => Some(ViewMode::Workspace(0)),
-        keysyms::KEY_k if ctrl && shift => Some(ViewMode::Workspace(1)),
-        _ => None,
+fn workspace_shortcut_index(keysym: u32) -> Option<usize> {
+    const WORKSPACE_KEYS: [u32; 19] = [
+        keysyms::KEY_1,
+        keysyms::KEY_2,
+        keysyms::KEY_3,
+        keysyms::KEY_4,
+        keysyms::KEY_5,
+        keysyms::KEY_6,
+        keysyms::KEY_7,
+        keysyms::KEY_8,
+        keysyms::KEY_9,
+        keysyms::KEY_q,
+        keysyms::KEY_w,
+        keysyms::KEY_e,
+        keysyms::KEY_r,
+        keysyms::KEY_t,
+        keysyms::KEY_y,
+        keysyms::KEY_u,
+        keysyms::KEY_i,
+        keysyms::KEY_o,
+        keysyms::KEY_p,
+    ];
+    WORKSPACE_KEYS
+        .iter()
+        .position(|candidate| *candidate == keysym)
+}
+
+fn navigation_shortcut(
+    view_mode: ViewMode,
+    workspace_count: usize,
+    keysym: u32,
+    ctrl: bool,
+    shift: bool,
+) -> Option<ViewMode> {
+    if ctrl && shift && keysym == keysyms::KEY_space {
+        return Some(ViewMode::Overview);
     }
+    if view_mode != ViewMode::Overview || !ctrl || shift {
+        return None;
+    }
+    workspace_shortcut_index(keysym)
+        .filter(|index| *index < workspace_count)
+        .map(ViewMode::Workspace)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -651,7 +686,9 @@ impl State {
                 .surface
                 .clone(),
         };
-        let surface_origin = Point::from((f64::from(geometry.x), f64::from(geometry.y)));
+        let surface_origin = surface_tree_origin(geometry, xdg_window_geometry(&surface));
+        let surface_origin =
+            Point::from((f64::from(surface_origin.0), f64::from(surface_origin.1)));
         Some((
             surface,
             workspace_point,
@@ -1409,7 +1446,13 @@ impl State {
                                 .raw_latin_sym_or_raw_current_sym()
                                 .map(|keysym| keysym.raw());
                             if let Some(view) = keysym.and_then(|keysym| {
-                                navigation_shortcut(keysym, modifiers.ctrl, modifiers.shift)
+                                navigation_shortcut(
+                                    state.view_mode,
+                                    state.workspace_models.len(),
+                                    keysym,
+                                    modifiers.ctrl,
+                                    modifiers.shift,
+                                )
                             }) {
                                 if key_state == smithay::backend::input::KeyState::Pressed {
                                     state.set_view_mode(view, input_at);
@@ -1674,6 +1717,26 @@ fn resized_geometry(
         y = geometry.y;
     }
     CoreRect::new(x, y, width, height)
+}
+
+fn surface_tree_origin(geometry: CoreRect, window_geometry: Rectangle<i32, Logical>) -> (i32, i32) {
+    (
+        geometry.x.saturating_sub(window_geometry.loc.x),
+        geometry.y.saturating_sub(window_geometry.loc.y),
+    )
+}
+
+fn xdg_window_geometry(surface: &WlSurface) -> Rectangle<i32, Logical> {
+    let bounding_box = bbox_from_surface_tree(surface, (0, 0));
+    with_states(surface, |states| {
+        states
+            .cached_state
+            .get::<SurfaceCachedState>()
+            .current()
+            .geometry
+            .and_then(|geometry| geometry.intersection(bounding_box))
+            .unwrap_or(bounding_box)
+    })
 }
 
 fn parse_workspace(value: &str, count: usize) -> Option<usize> {
@@ -2287,10 +2350,11 @@ fn render_workspace(
                 _ => None,
             })
             .flat_map(|(surface, geometry)| {
+                let origin = surface_tree_origin(geometry, xdg_window_geometry(surface));
                 render_elements_from_surface_tree(
                     renderer,
                     surface,
-                    (geometry.x, geometry.y),
+                    origin,
                     1.0,
                     1.0,
                     Kind::Unspecified,
@@ -2312,10 +2376,11 @@ fn render_workspace(
                     .map(|record| (&record.surface, entry.geometry))
             })
             .map(|(surface, geometry)| {
+                let origin = surface_tree_origin(geometry, xdg_window_geometry(surface));
                 render_elements_from_surface_tree(
                     renderer,
                     surface,
-                    (geometry.x, geometry.y),
+                    origin,
                     1.0,
                     1.0,
                     Kind::Unspecified,
@@ -2382,12 +2447,12 @@ html,body{height:100%;margin:0;background:#111923;color:#eee8e0;font:28px sans-s
 body{display:grid;place-items:center}.card{width:70%;padding:8%;background:#192636;border-left:12px solid #d08a53}
 #pulse{height:18px;background:#d08a53;transform-origin:left}.small{font-size:18px;color:#aaa29a}
 </style>
-<div class="card"><h1>Outpost Workspace 2</h1><p>Browser frame: <b id="frame">000000</b></p><div id="pulse"></div><p class="small">Rail: OV / 1 / 2<br>Mac: Control+Shift+O / J / K</p></div>
+<div class="card"><h1>Outpost Workspace 2</h1><p>Browser frame: <b id="frame">000000</b></p><div id="pulse"></div><p class="small">Overview: Control+Shift+Space<br>From Overview: Control+1 / 2<br>Window behavior: rail T/C control</p></div>
 <script>
 let frame=0; setInterval(()=>{frame++; document.querySelector('#frame').textContent=String(frame).padStart(6,'0'); document.querySelector('#pulse').style.transform=`scaleX(${0.1+(frame%10)/10})`;},250);
 </script>"#;
 
-const LIVE_TERMINAL_SCRIPT: &str = "i=0; printf '\\033[2J\\033[H\\033[?25l'; while :; do i=$((i + 1)); printf '\\033[HOutpost Workspace 1\\n\\nTerminal frame: %06d\\n\\nRail: OV / 1 / 2\\nMac: Control+Shift+O / J / K\\n' \"$i\"; sleep 0.25; done";
+const LIVE_TERMINAL_SCRIPT: &str = "i=0; printf '\\033[2J\\033[H\\033[?25l'; while :; do i=$((i + 1)); printf '\\033[HOutpost Workspace 1\\n\\nTerminal frame: %06d\\n\\nOverview: Control+Shift+Space\\nFrom Overview: Control+1 / 2\\nWindow behavior: rail T/C control\\n' \"$i\"; sleep 0.25; done";
 
 fn create_direct_output(
     session: &mut LibSeatSession,
@@ -2720,34 +2785,44 @@ mod tests {
     }
 
     #[test]
-    fn navigation_uses_keysyms_and_avoids_qemu_console_shortcuts() {
+    fn navigation_uses_overview_scoped_workspace_keysyms() {
         assert_eq!(DEFAULT_VIEW_MODE, ViewMode::Overview);
         assert_eq!(
-            navigation_shortcut(keysyms::KEY_F1, false, false),
+            navigation_shortcut(ViewMode::Workspace(0), 2, keysyms::KEY_space, true, true,),
             Some(ViewMode::Overview)
         );
         assert_eq!(
-            navigation_shortcut(keysyms::KEY_F2, false, false),
+            navigation_shortcut(ViewMode::Overview, 2, keysyms::KEY_1, true, false),
             Some(ViewMode::Workspace(0))
         );
         assert_eq!(
-            navigation_shortcut(keysyms::KEY_F3, false, false),
+            navigation_shortcut(ViewMode::Overview, 2, keysyms::KEY_2, true, false),
             Some(ViewMode::Workspace(1))
         );
         assert_eq!(
-            navigation_shortcut(keysyms::KEY_o, true, true),
-            Some(ViewMode::Overview)
+            navigation_shortcut(ViewMode::Overview, 19, keysyms::KEY_q, true, false),
+            Some(ViewMode::Workspace(9))
         );
         assert_eq!(
-            navigation_shortcut(keysyms::KEY_j, true, true),
-            Some(ViewMode::Workspace(0))
+            navigation_shortcut(ViewMode::Overview, 19, keysyms::KEY_p, true, false),
+            Some(ViewMode::Workspace(18))
         );
         assert_eq!(
-            navigation_shortcut(keysyms::KEY_k, true, true),
-            Some(ViewMode::Workspace(1))
+            navigation_shortcut(ViewMode::Overview, 2, keysyms::KEY_3, true, false),
+            None
         );
-        assert_eq!(navigation_shortcut(24, true, true), None);
-        assert_eq!(navigation_shortcut(keysyms::KEY_j, false, false), None);
+        assert_eq!(
+            navigation_shortcut(ViewMode::Workspace(0), 2, keysyms::KEY_2, true, false),
+            None
+        );
+        assert_eq!(
+            navigation_shortcut(ViewMode::Overview, 2, keysyms::KEY_1, true, true),
+            None
+        );
+        assert_eq!(
+            navigation_shortcut(ViewMode::Overview, 2, keysyms::KEY_1, false, false),
+            None
+        );
     }
 
     #[test]
@@ -2860,6 +2935,16 @@ mod tests {
                 xdg_toplevel::ResizeEdge::BottomRight,
             ),
             CoreRect::new(200, 100, 160, 120)
+        );
+    }
+
+    #[test]
+    fn tiled_geometry_positions_the_client_window_not_its_outer_surface() {
+        let tile = CoreRect::new(72, 0, 1208, 800);
+        let client_window_geometry = Rectangle::new((84, 76).into(), (1208, 800).into());
+        assert_eq!(
+            surface_tree_origin(tile, client_window_geometry),
+            (-12, -76)
         );
     }
 }

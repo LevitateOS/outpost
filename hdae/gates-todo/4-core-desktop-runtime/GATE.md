@@ -66,10 +66,11 @@ owned by one clean architecture.
   `make qemu-verify` runs regression, performance, lifecycle, and recovery
   evidence.
 - [x] Removed the Mac/QEMU function-key dependency from human review: the
-  session explicitly starts in Overview, clicking either live Workspace card
-  enters it, and `Control+Shift+O`, `Control+Shift+J`, and
-  `Control+Shift+K` provide host-safe keyboard navigation. F1 through F3 and
-  the visible `OV`, `1`, and `2` rail controls remain optional alternatives.
+  session explicitly starts in Overview, clicking a live Workspace card enters
+  it, `Control+Shift+Space` returns to Overview, and Overview-scoped
+  `Control+1` through `Control+9` then `Control+Q` through `Control+P` select
+  Workspaces 1 through 19. The visible `OV`, `1`, and `2` rail controls remain
+  direct alternatives for the current two-Workspace runtime.
 
 ## Remaining work
 - [ ] Present the runnable Rocky QEMU demonstration for project-owner review.
@@ -199,6 +200,22 @@ owned by one clean architecture.
   the defect. Navigation now uses layout-aware raw Latin XKB symbols; eleven
   Rocky compositor tests and strict Clippy pass, and physical Mac/QEMU
   confirmation remains pending.
+- Project-owner follow-up -> the corrected symbol path works, but the requested
+  final bindings are now `Control+Shift+Space` for Overview and Overview-only
+  `Control+1` through `Control+9` then `Control+Q` through `Control+P` for
+  Workspaces 1 through 19. The current two-Workspace runtime bounds unavailable
+  targets. Rocky QEMU injection reached Overview and Workspace 2 through the
+  replacement bindings; exact physical-keyboard confirmation remains pending.
+- Project-owner tiled/floating clarification -> floating move/resize works.
+  Tiled clients nevertheless appeared floating because the renderer aligned
+  the outer Wayland surface, including client decoration offsets, to the core
+  tile instead of aligning the client's declared XDG window geometry. Render
+  and pointer origins now compensate for that offset. A fresh QEMU framebuffer
+  capture shows the tiled Ptyxis window filling the complete 1208x800 work area
+  beside the 72-pixel rail. The visible rail behavior control now opens a native
+  popover and reports its current Tiled/Floating and Click/Pointer choices.
+  Twelve Rocky compositor tests, strict compositor/shell Clippy, both release
+  builds, runtime and QEMU harness checks pass; human review remains pending.
 
 ## Decisions and limitations
 - Only Gate 2 and Gate 3 accepted contracts may shape implementation.

@@ -43,10 +43,12 @@ Every core journey is evaluated in this order:
 
 ### Move between Workspaces
 
-1. Select Overview from the rail or press `Super+O`.
+1. Select Overview from the rail or press `Control+Shift+Space`.
 2. Overview displays every whole Workspace framebuffer in a flat grid with its
    name and status outside the live viewport.
-3. Select a live view or press its number to return directly to that Workspace.
+3. Select a live view or press `Control+1` through `Control+9`, then
+   `Control+Q` through `Control+P`, to return directly to Workspaces 1 through
+   19. These direct Workspace shortcuts are active only while in Overview.
 4. Focus returns to the previously focused application when it still exists.
 
 ### Change window behavior
@@ -85,8 +87,10 @@ view; they are never inserted into or used to reconstruct it.
 ## Interaction and accessibility
 
 - All rail and behavior controls have persistent accessible names and tooltips.
-- `Super+O` toggles Overview; `Super+1` through `Super+9` select Workspaces;
-  `Escape` returns to the active Workspace or dismisses the topmost modal.
+- `Control+Shift+Space` opens Overview from anywhere. While Overview is active,
+  `Control+1` through `Control+9` then `Control+Q` through `Control+P` select
+  Workspaces 1 through 19 when present. `Escape` returns to the active
+  Workspace or dismisses the topmost modal.
 - Keyboard focus uses a two-pixel high-contrast ring and is never communicated
   by color alone.
 - Pointer targets are at least 44 logical pixels. Text and layout support 100,

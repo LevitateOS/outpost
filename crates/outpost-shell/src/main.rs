@@ -1,10 +1,10 @@
 #![forbid(unsafe_code)]
 
-use std::{env, io::Write, os::unix::net::UnixStream};
+use std::{cell::Cell, env, io::Write, os::unix::net::UnixStream, rc::Rc};
 
 use gtk::{
-    Align, Application, ApplicationWindow, Box as GtkBox, Button, CheckButton, Label, Orientation,
-    gdk, glib, prelude::*,
+    Align, Application, ApplicationWindow, Box as GtkBox, Button, CheckButton, Label, MenuButton,
+    Orientation, Popover, gdk, glib, prelude::*,
 };
 use outpost_tokens::{CONTROL_TARGET, RAIL_WIDTH};
 
@@ -61,38 +61,11 @@ fn build_ui(application: &Application, workspace: usize) {
         rail.append(&button);
     }
 
+    rail.append(&behavior_menu(workspace));
+
     let spacer = GtkBox::new(Orientation::Vertical, 0);
     spacer.set_vexpand(true);
     rail.append(&spacer);
-    let tiled = choice_button(
-        "T",
-        "Tiled windows selected",
-        &format!("v1 layout {workspace} tiled\n"),
-    );
-    let floating = choice_button(
-        "F",
-        "Use floating windows",
-        &format!("v1 layout {workspace} floating\n"),
-    );
-    floating.set_group(Some(&tiled));
-    tiled.set_active(true);
-    rail.append(&tiled);
-    rail.append(&floating);
-
-    let click = choice_button(
-        "C",
-        "Click focus selected",
-        &format!("v1 focus {workspace} click\n"),
-    );
-    let pointer = choice_button(
-        "P",
-        "Use pointer focus",
-        &format!("v1 focus {workspace} pointer\n"),
-    );
-    pointer.set_group(Some(&click));
-    click.set_active(true);
-    rail.append(&click);
-    rail.append(&pointer);
     let status = Label::new(Some(&format!("W{workspace}")));
     status.add_css_class("outpost-status");
     status.set_tooltip_text(Some(&format!("Workspace {workspace} shell")));
@@ -101,6 +74,132 @@ fn build_ui(application: &Application, workspace: usize) {
     window.set_child(Some(&rail));
     window.present();
     build_empty_state(application, workspace);
+}
+
+fn behavior_menu(workspace: usize) -> MenuButton {
+    let button = MenuButton::builder()
+        .label("T/C")
+        .tooltip_text("Workspace behavior: Tiled, Click focus")
+        .build();
+    button.set_size_request(CONTROL_TARGET, CONTROL_TARGET);
+    button.set_halign(Align::Center);
+
+    let content = GtkBox::new(Orientation::Vertical, 8);
+    content.set_margin_top(12);
+    content.set_margin_bottom(12);
+    content.set_margin_start(12);
+    content.set_margin_end(12);
+    content.append(&Label::new(Some("Window layout")));
+    let tiled = CheckButton::with_label("Tiled");
+    let floating = CheckButton::with_label("Floating");
+    floating.set_group(Some(&tiled));
+    tiled.set_active(true);
+    content.append(&tiled);
+    content.append(&floating);
+    content.append(&Label::new(Some("Focus behavior")));
+    let click = CheckButton::with_label("Click focus");
+    let pointer = CheckButton::with_label("Pointer focus");
+    pointer.set_group(Some(&click));
+    click.set_active(true);
+    content.append(&click);
+    content.append(&pointer);
+
+    let tiled_mode = Rc::new(Cell::new(true));
+    let click_focus = Rc::new(Cell::new(true));
+    connect_behavior_choice(
+        &tiled,
+        &button,
+        Rc::clone(&tiled_mode),
+        Rc::clone(&click_focus),
+        true,
+        &format!("v1 layout {workspace} tiled\n"),
+    );
+    connect_behavior_choice(
+        &floating,
+        &button,
+        Rc::clone(&tiled_mode),
+        Rc::clone(&click_focus),
+        false,
+        &format!("v1 layout {workspace} floating\n"),
+    );
+    connect_focus_choice(
+        &click,
+        &button,
+        Rc::clone(&tiled_mode),
+        Rc::clone(&click_focus),
+        true,
+        &format!("v1 focus {workspace} click\n"),
+    );
+    connect_focus_choice(
+        &pointer,
+        &button,
+        tiled_mode,
+        click_focus,
+        false,
+        &format!("v1 focus {workspace} pointer\n"),
+    );
+
+    let popover = Popover::new();
+    popover.set_child(Some(&content));
+    button.set_popover(Some(&popover));
+    button
+}
+
+fn connect_behavior_choice(
+    choice: &CheckButton,
+    menu: &MenuButton,
+    tiled_mode: Rc<Cell<bool>>,
+    click_focus: Rc<Cell<bool>>,
+    selected_tiled: bool,
+    command: &str,
+) {
+    let menu = menu.clone();
+    let command = command.to_owned();
+    choice.connect_toggled(move |choice| {
+        if !choice.is_active() {
+            return;
+        }
+        tiled_mode.set(selected_tiled);
+        update_behavior_label(&menu, tiled_mode.get(), click_focus.get());
+        if let Err(error) = send_command(&command) {
+            eprintln!("Outpost shell command failed: {error}");
+        }
+    });
+}
+
+fn connect_focus_choice(
+    choice: &CheckButton,
+    menu: &MenuButton,
+    tiled_mode: Rc<Cell<bool>>,
+    click_focus: Rc<Cell<bool>>,
+    selected_click: bool,
+    command: &str,
+) {
+    let menu = menu.clone();
+    let command = command.to_owned();
+    choice.connect_toggled(move |choice| {
+        if !choice.is_active() {
+            return;
+        }
+        click_focus.set(selected_click);
+        update_behavior_label(&menu, tiled_mode.get(), click_focus.get());
+        if let Err(error) = send_command(&command) {
+            eprintln!("Outpost shell command failed: {error}");
+        }
+    });
+}
+
+fn update_behavior_label(menu: &MenuButton, tiled: bool, click: bool) {
+    let layout = if tiled { "T" } else { "F" };
+    let focus = if click { "C" } else { "P" };
+    menu.set_label(&format!("{layout}/{focus}"));
+    let layout = if tiled { "Tiled" } else { "Floating" };
+    let focus = if click {
+        "Click focus"
+    } else {
+        "Pointer focus"
+    };
+    menu.set_tooltip_text(Some(&format!("Workspace behavior: {layout}, {focus}")));
 }
 
 fn build_empty_state(application: &Application, workspace: usize) {
@@ -137,22 +236,6 @@ fn command_button(label: &str, tooltip: &str, command: &str) -> Button {
     let command = command.to_owned();
     button.connect_clicked(move |_| {
         if let Err(error) = send_command(&command) {
-            eprintln!("Outpost shell command failed: {error}");
-        }
-    });
-    button
-}
-
-fn choice_button(label: &str, tooltip: &str, command: &str) -> CheckButton {
-    let button = CheckButton::with_label(label);
-    button.set_size_request(CONTROL_TARGET, CONTROL_TARGET);
-    button.set_halign(Align::Center);
-    button.set_tooltip_text(Some(tooltip));
-    let command = command.to_owned();
-    button.connect_toggled(move |button| {
-        if button.is_active()
-            && let Err(error) = send_command(&command)
-        {
             eprintln!("Outpost shell command failed: {error}");
         }
     });
