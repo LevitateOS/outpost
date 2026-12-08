@@ -10,13 +10,15 @@
 4. copies the current checkout and its local Git metadata into that disposable
    guest so repository contract checks run against the exact branch state;
 5. runs the earlier regression suites and Gate 3 checks in Rocky;
-6. builds and installs the pinned Smithay compositor spike; and
-7. starts Outpost on `tty1` as the direct DRM/libseat Wayland session.
+6. builds and installs the pinned Smithay compositor spike;
+7. starts Outpost on `tty1` as the direct DRM/libseat Wayland session; and
+8. requires the compositor-managed Ptyxis client to remain connected before
+   reporting the session ready.
 
-GNOME/Mutter is not started or present in the runtime chain. The first visible
-milestone is an Outpost-owned direct framebuffer and Wayland socket. Client
-composition, input, live Workspaces, and performance evidence remain required
-before Gate 3 can pass.
+GNOME/Mutter is not started or present in the runtime chain. The visible
+milestone is a real XDG client composed into the Outpost-owned DRM framebuffer,
+with libinput routed through the same geometry. Two live Workspaces, Overview,
+and performance evidence remain required before Gate 3 can pass.
 
 Closing QEMU or pressing `Ctrl-C` destroys the test overlay. The downloaded
 cloud image, VM-only SSH key, and prepared base remain under

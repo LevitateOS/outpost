@@ -1,35 +1,67 @@
 use std::{
     io::{self, Write},
+    os::fd::OwnedFd,
+    process::{Command, Stdio},
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use smithay::{
     backend::{
         drm::{self, DrmDeviceFd},
+        input::{
+            AbsolutePositionEvent, ButtonState, Event, InputBackend, InputEvent, KeyboardKeyEvent,
+            PointerButtonEvent, PointerMotionEvent,
+        },
+        libinput::{LibinputInputBackend, LibinputSessionInterface},
+        renderer::{
+            Bind, Color32F, Frame, Renderer,
+            element::{
+                Kind,
+                surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+            },
+            pixman::PixmanRenderer,
+            utils::{draw_render_elements, on_commit_buffer_handler},
+        },
         session::{Session, libseat::LibSeatSession},
         udev::primary_gpu,
     },
-    delegate_compositor, delegate_seat, delegate_shm, delegate_xdg_shell,
+    delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm,
+    delegate_xdg_shell,
     input::{Seat, SeatHandler, SeatState},
+    output::{Mode as OutputMode, Output, PhysicalProperties, Subpixel},
     reexports::{
         calloop::{EventLoop, Interest, Mode, PostAction, generic::Generic},
         drm::{
             buffer::{Buffer, DrmFourcc},
             control::{self, Device as ControlDevice, ModeTypeFlags, connector, crtc},
         },
+        input::Libinput,
         rustix::fs::OFlags,
         wayland_protocols::xdg::shell::server::xdg_toplevel,
         wayland_server::{
-            Client, Display, DisplayHandle,
+            Client, Display, DisplayHandle, Resource,
             backend::{ClientData, ClientId, DisconnectReason},
             protocol::{wl_buffer, wl_seat, wl_surface::WlSurface},
         },
     },
-    utils::{DeviceFd, Serial},
+    utils::{
+        DeviceFd, Logical, Physical, Point, Rectangle, SERIAL_COUNTER, Serial, Size, Transform,
+    },
     wayland::{
         buffer::BufferHandler,
-        compositor::{CompositorClientState, CompositorHandler, CompositorState},
+        compositor::{
+            CompositorClientState, CompositorHandler, CompositorState, SurfaceAttributes,
+            TraversalAction, with_surface_tree_downward,
+        },
+        output::{OutputHandler, OutputManagerState},
+        selection::{
+            SelectionHandler,
+            data_device::{
+                ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
+                set_data_device_focus,
+            },
+        },
         shell::xdg::{
             PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
         },
@@ -43,6 +75,51 @@ struct DirectOutput {
     crtc: crtc::Handle,
     framebuffer: control::framebuffer::Handle,
     buffer: control::dumbbuffer::DumbBuffer,
+    size: Size<i32, Physical>,
+}
+
+impl DirectOutput {
+    fn render(
+        &mut self,
+        renderer: &mut PixmanRenderer,
+        surfaces: &[WlSurface],
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let pitch = self.buffer.pitch() as usize;
+        let mut mapping = self.device.map_dumb_buffer(&mut self.buffer)?;
+        let bytes = mapping.as_mut();
+        // SAFETY: the Pixman image is dropped before the DRM mapping below.
+        // The pitch and dimensions come from the same dumb buffer allocation.
+        let mut image: pixman::Image<'static, 'static> = unsafe {
+            pixman::Image::from_raw_mut(
+                pixman::FormatCode::X8R8G8B8,
+                self.size.w as usize,
+                self.size.h as usize,
+                bytes.as_mut_ptr().cast(),
+                pitch,
+                false,
+            )?
+        };
+        let mut target = renderer.bind(&mut image)?;
+        let damage = Rectangle::from_size(self.size);
+        let elements = surfaces
+            .iter()
+            .flat_map(|surface| {
+                render_elements_from_surface_tree(
+                    renderer,
+                    surface,
+                    (0, 0),
+                    1.0,
+                    1.0,
+                    Kind::Unspecified,
+                )
+            })
+            .collect::<Vec<WaylandSurfaceRenderElement<PixmanRenderer>>>();
+        let mut frame = renderer.render(&mut target, self.size, Transform::Normal)?;
+        frame.clear(Color32F::new(0.07, 0.05, 0.04, 1.0), &[damage])?;
+        draw_render_elements(&mut frame, 1.0, &elements, &[damage])?;
+        frame.finish()?.wait()?;
+        Ok(())
+    }
 }
 
 impl Drop for DirectOutput {
@@ -58,10 +135,126 @@ struct State {
     compositor_state: CompositorState,
     xdg_shell_state: XdgShellState,
     shm_state: ShmState,
+    _output_manager_state: OutputManagerState,
+    data_device_state: DataDeviceState,
     seat_state: SeatState<Self>,
-    _seat: Seat<Self>,
+    seat: Seat<Self>,
+    pointer_location: Point<f64, Logical>,
+    renderer: PixmanRenderer,
+    dirty: bool,
+    start_time: Instant,
     _session: LibSeatSession,
-    _output: DirectOutput,
+    output: DirectOutput,
+    _wl_output: Output,
+}
+
+impl State {
+    fn top_surface(&self) -> Option<WlSurface> {
+        self.xdg_shell_state
+            .toplevel_surfaces()
+            .last()
+            .map(|surface| surface.wl_surface().clone())
+    }
+
+    fn surface_under(&self) -> Option<(WlSurface, Point<f64, Logical>)> {
+        self.top_surface()
+            .map(|surface| (surface, (0.0, 0.0).into()))
+    }
+
+    fn render_if_dirty(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if !self.dirty {
+            return Ok(());
+        }
+        let surfaces = self
+            .xdg_shell_state
+            .toplevel_surfaces()
+            .iter()
+            .map(|surface| surface.wl_surface().clone())
+            .collect::<Vec<_>>();
+        self.output.render(&mut self.renderer, &surfaces)?;
+        let elapsed = self.start_time.elapsed().as_millis() as u32;
+        for surface in &surfaces {
+            send_frames(surface, elapsed);
+        }
+        self.dirty = false;
+        Ok(())
+    }
+
+    fn process_input<I: InputBackend>(&mut self, event: InputEvent<I>) {
+        match event {
+            InputEvent::Keyboard { event } => {
+                let serial = SERIAL_COUNTER.next_serial();
+                let time = event.time_msec();
+                if let Some(keyboard) = self.seat.get_keyboard() {
+                    keyboard.input::<(), _>(
+                        self,
+                        event.key_code(),
+                        event.state(),
+                        serial,
+                        time,
+                        |_, _, _| smithay::input::keyboard::FilterResult::Forward,
+                    );
+                }
+            }
+            InputEvent::PointerMotion { event } => {
+                self.pointer_location += event.delta();
+                self.clamp_pointer();
+                self.send_pointer_motion(event.time_msec());
+            }
+            InputEvent::PointerMotionAbsolute { event } => {
+                self.pointer_location = event.position_transformed(self.output.size.to_logical(1));
+                self.send_pointer_motion(event.time_msec());
+            }
+            InputEvent::PointerButton { event } => {
+                let serial = SERIAL_COUNTER.next_serial();
+                if event.state() == ButtonState::Pressed
+                    && let Some(surface) = self.top_surface()
+                    && let Some(keyboard) = self.seat.get_keyboard()
+                {
+                    keyboard.set_focus(self, Some(surface), serial);
+                }
+                if let Some(pointer) = self.seat.get_pointer() {
+                    pointer.button(
+                        self,
+                        &smithay::input::pointer::ButtonEvent {
+                            button: event.button_code(),
+                            state: event.state(),
+                            serial,
+                            time: event.time_msec(),
+                        },
+                    );
+                    pointer.frame(self);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn clamp_pointer(&mut self) {
+        self.pointer_location.x = self
+            .pointer_location
+            .x
+            .clamp(0.0, self.output.size.w as f64);
+        self.pointer_location.y = self
+            .pointer_location
+            .y
+            .clamp(0.0, self.output.size.h as f64);
+    }
+
+    fn send_pointer_motion(&mut self, time: u32) {
+        if let Some(pointer) = self.seat.get_pointer() {
+            pointer.motion(
+                self,
+                self.surface_under(),
+                &smithay::input::pointer::MotionEvent {
+                    location: self.pointer_location,
+                    serial: SERIAL_COUNTER.next_serial(),
+                    time,
+                },
+            );
+            pointer.frame(self);
+        }
+    }
 }
 
 #[derive(Default)]
@@ -91,7 +284,10 @@ impl CompositorHandler for State {
             .compositor_state
     }
 
-    fn commit(&mut self, _surface: &WlSurface) {}
+    fn commit(&mut self, surface: &WlSurface) {
+        on_commit_buffer_handler::<Self>(surface);
+        self.dirty = true;
+    }
 }
 
 impl ShmHandler for State {
@@ -108,8 +304,10 @@ impl XdgShellHandler for State {
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
         surface.with_pending_state(|state| {
             state.states.set(xdg_toplevel::State::Activated);
+            state.size = Some(self.output.size.to_logical(1));
         });
         surface.send_configure();
+        self.dirty = true;
     }
 
     fn new_popup(&mut self, _surface: PopupSurface, _positioner: PositionerState) {}
@@ -134,7 +332,10 @@ impl SeatHandler for State {
         &mut self.seat_state
     }
 
-    fn focus_changed(&mut self, _seat: &Seat<Self>, _focused: Option<&WlSurface>) {}
+    fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
+        let client = focused.and_then(|surface| self.display_handle.get_client(surface.id()).ok());
+        set_data_device_focus(&self.display_handle, seat, client);
+    }
 
     fn cursor_image(
         &mut self,
@@ -144,7 +345,27 @@ impl SeatHandler for State {
     }
 }
 
+impl OutputHandler for State {}
+
+impl SelectionHandler for State {
+    type SelectionUserData = ();
+}
+
+impl DataDeviceHandler for State {
+    fn data_device_state(&self) -> &DataDeviceState {
+        &self.data_device_state
+    }
+}
+
+impl ClientDndGrabHandler for State {}
+
+impl ServerDndGrabHandler for State {
+    fn send(&mut self, _mime_type: String, _fd: OwnedFd, _seat: Seat<Self>) {}
+}
+
 delegate_compositor!(State);
+delegate_data_device!(State);
+delegate_output!(State);
 delegate_seat!(State);
 delegate_shm!(State);
 delegate_xdg_shell!(State);
@@ -170,8 +391,45 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let compositor_state = CompositorState::new::<State>(&display_handle);
     let xdg_shell_state = XdgShellState::new::<State>(&display_handle);
     let shm_state = ShmState::new::<State>(&display_handle, vec![]);
+    let output_manager_state = OutputManagerState::new_with_xdg_output::<State>(&display_handle);
+    let data_device_state = DataDeviceState::new::<State>(&display_handle);
+    let mode = OutputMode {
+        size: output.size,
+        refresh: 60_000,
+    };
+    let wl_output = Output::new(
+        "Outpost-1".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "Outpost".into(),
+            model: "QEMU".into(),
+        },
+    );
+    wl_output.create_global::<State>(&display_handle);
+    wl_output.change_current_state(
+        Some(mode),
+        Some(Transform::Normal),
+        None,
+        Some((0, 0).into()),
+    );
+    wl_output.set_preferred(mode);
     let mut seat_state = SeatState::new();
-    let seat = seat_state.new_wl_seat(&display_handle, "outpost");
+    let mut seat = seat_state.new_wl_seat(&display_handle, "outpost");
+    seat.add_keyboard(Default::default(), 200, 25)?;
+    seat.add_pointer();
+
+    let mut libinput_context =
+        Libinput::new_with_udev::<LibinputSessionInterface<LibSeatSession>>(session.clone().into());
+    libinput_context
+        .udev_assign_seat(&session.seat())
+        .map_err(|()| io::Error::other("libinput could not assign the Outpost seat"))?;
+    let libinput_backend = LibinputInputBackend::new(libinput_context);
+    event_loop
+        .handle()
+        .insert_source(libinput_backend, |event, _, state| {
+            state.process_input(event)
+        })?;
 
     let socket = ListeningSocketSource::new_auto()?;
     let socket_name = socket.socket_name().to_os_string();
@@ -201,10 +459,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         compositor_state,
         xdg_shell_state,
         shm_state,
+        _output_manager_state: output_manager_state,
+        data_device_state,
         seat_state,
-        _seat: seat,
+        seat,
+        pointer_location: (0.0, 0.0).into(),
+        renderer: PixmanRenderer::new()?,
+        dirty: false,
+        start_time: Instant::now(),
         _session: session,
-        _output: output,
+        output,
+        _wl_output: wl_output,
     };
 
     tracing::info!(socket = ?socket_name, "Outpost owns the direct Wayland session");
@@ -212,8 +477,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "Outpost direct Wayland socket active: {}",
         socket_name.to_string_lossy()
     ))?;
+    let client = Command::new("ptyxis")
+        .arg("--standalone")
+        .env("WAYLAND_DISPLAY", &socket_name)
+        .env("GDK_BACKEND", "wayland")
+        .env("GSK_RENDERER", "cairo")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    tracing::info!(pid = client.id(), "launched controlled Ptyxis client");
     loop {
         event_loop.dispatch(Some(Duration::from_secs(1)), &mut state)?;
+        state.render_if_dirty()?;
         state.display_handle.flush_clients()?;
     }
 }
@@ -275,7 +551,28 @@ fn create_direct_output(
         crtc,
         framebuffer,
         buffer,
+        size: (i32::from(width), i32::from(height)).into(),
     })
+}
+
+fn send_frames(surface: &WlSurface, time: u32) {
+    with_surface_tree_downward(
+        surface,
+        (),
+        |_, _, &()| TraversalAction::DoChildren(()),
+        |_, states, &()| {
+            for callback in states
+                .cached_state
+                .get::<SurfaceAttributes>()
+                .current()
+                .frame_callbacks
+                .drain(..)
+            {
+                callback.done(time);
+            }
+        },
+        |_, _, &()| true,
+    );
 }
 
 fn announce(message: &str) -> io::Result<()> {

@@ -79,6 +79,14 @@ Confirmed project-owner direction now includes:
   unprivileged Outpost Smithay process directly on `tty1` with its own DRM
   framebuffer and `wayland-1` socket. GDM is inactive; GDM and GNOME Shell are
   not installed; no GNOME Shell or Mutter process is running.
+- Direct real-client probe -> Smithay's Pixman renderer imports committed XDG
+  surface buffers into the Outpost-owned DRM framebuffer; libinput pointer and
+  keyboard events use the same full-output geometry; controlled Ptyxis and its
+  agent remained active under the direct session.
+- Fresh `make qemu-test` after the real-client change -> rebuilt the Rocky base
+  inputs, used a new ephemeral overlay, passed Gate 1-3 tests and strict Linux
+  Clippy, and required the direct service, Wayland socket, and controlled
+  Ptyxis process before reporting readiness.
 
 ## Incomplete or unverified
 
@@ -86,24 +94,24 @@ Confirmed project-owner direction now includes:
   precedence, QEMU invocation, and dependency versions remain decisions for
   their recorded gates.
 - Delivery strategy for Gates 4 through 8 before their implementation.
-- Gate 3 client-surface rendering, libinput routing, two live Workspace scenes,
-  direct Work/Overview sampling, terminal/browser workload, failure behavior,
-  quantitative budgets, and five-minute soaks remain incomplete.
-- The current direct-session framebuffer is a visible architecture milestone,
-  not the Gate 3 acceptance demonstration.
+- Gate 3 two-live-Workspace scenes, direct Work/Overview sampling, simultaneous
+  terminal/browser workload, failure behavior, quantitative budgets, and
+  five-minute soaks remain incomplete.
+- The current direct-session real-client framebuffer is a visible architecture
+  milestone, not the Gate 3 acceptance demonstration.
 - Gate 4 and all production implementation remain unstarted.
 
 ## Required decision and next action
 
-Extend the direct session to render XDG client surfaces and route libinput with
-the same geometry, then connect that path to two live Workspace scenes.
+Connect the proven XDG/render/input path to two live Workspace framebuffers and
+show both framebuffers simultaneously in Overview.
 
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
 - Active gate: `hdae/gates-todo/3-architecture-performance-feasibility/GATE.md`
 - Open decisions or limitations: initial QEMU budgets require the complete
-  real-client workload; the direct-session spike does not yet render clients or
-  accept input and is not a Gate 3 pass
-- Exact next action: add XDG surface composition and libinput routing to the
-  direct session, launching Ptyxis and Firefox as controlled client workloads
+  real-client workload; only one Workspace/client is composed and this is not a
+  Gate 3 pass
+- Exact next action: create two authoritative Workspace framebuffers, compose
+  Ptyxis and Firefox independently, and sample both live in Overview

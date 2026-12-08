@@ -45,10 +45,11 @@ runtime implementation.
   exposes a Wayland socket, and runs without GDM, GNOME Shell, or Mutter.
 - [x] Reduced the prepared Rocky base from the full desktop environment to the
   exact build/session stack plus Firefox and Ptyxis real-client inputs.
+- [x] Composed a real Ptyxis XDG client through Smithay's Pixman renderer into
+  the direct DRM framebuffer and routed libinput keyboard/pointer events using
+  the same full-output surface geometry.
 
 ## Remaining work
-- [ ] Compose real Wayland client surfaces through the selected renderer and
-  route libinput pointer/keyboard events through shared scene geometry.
 - [ ] Integrate two authoritative Workspace scenes with direct Work/Overview
   sampling, simultaneous terminal/browser changes, and visible damage behavior.
 - [ ] Establish latency, frame-time, CPU, memory, wakeup, and damage budgets.
@@ -91,15 +92,22 @@ runtime implementation.
   exact-name GNOME Shell/Mutter process check returned none.
 - Initial direct-session observation -> 8.6 MiB resident memory after 21 seconds;
   this is diagnostic evidence only, not an accepted budget or soak result.
+- `make qemu-test` after the client/input change -> rebuilt the cached base from
+  the pinned Rocky cloud image inputs, created a fresh overlay, passed all Gate
+  1-3 tests and strict Linux Clippy, then kept the direct Outpost service and
+  its controlled Ptyxis client active after XDG configuration and buffer
+  commits. The harness requires both the Wayland socket and `ptyxis` before it
+  reports the session ready.
 
 ## Decisions and limitations
 - Quantitative budgets remain open until baseline evidence exists.
 - Disposable probes are removed or rewritten before Gate 4 production code.
 - Actual-hardware budgets are established in Gate 8, not inferred from QEMU.
 - The current visible session is the earliest direct-session milestone: it
-  presents an Outpost framebuffer and owns a Wayland socket, but does not yet
-  render client surfaces or provide input. It cannot satisfy the Gate 3 human
-  checkpoint until the live terminal/browser Workspace workload is complete.
+  owns the framebuffer, renders one real client, and routes direct input. It
+  cannot satisfy the Gate 3 human checkpoint until two authoritative live
+  Workspace framebuffers and the terminal/browser Overview workload are
+  complete.
 
 ## Delivery strategy
 - Working branch: `hdae/3-architecture-performance-feasibility`
@@ -108,8 +116,8 @@ runtime implementation.
 - Pull request: intended, but creation and publication are not authorized
 - Planned commits: decisions, isolated probes, deterministic tests, evidence
 - Actual commits: `d7cac8a` (dependency decisions and deterministic scene
-  contract), followed by the signed direct-session milestone commit containing
-  this record
+  contract), `41a386a` (direct DRM/Wayland session), followed by the pending
+  signed real-client composition milestone commit containing this record
 
 ## Review policy and outcome
 Human QEMU demonstration checkpoint confirmed by the project owner on
