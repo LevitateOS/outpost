@@ -53,8 +53,9 @@ pub fn shell_stylesheet() -> String {
          .outpost-rail {{ background: {}; padding: {}px; }}\n\
          .outpost-mark {{ color: {}; font-size: 20px; font-weight: 700; }}\n\
          button, checkbutton {{ min-width: {}px; min-height: {}px; padding: 0; border-radius: {}px; }}\n\
+         .outpost-rail button, .outpost-rail button:hover, .outpost-rail button:focus, .outpost-rail button:focus-visible, .outpost-rail button:active, .outpost-rail button:checked {{ border: none; outline: none; box-shadow: none; }}\n\
          button.active, checkbutton:checked {{ background: {}; color: {}; }}\n\
-         button:focus, checkbutton:focus {{ outline: {}px solid {}; }}\n\
+         checkbutton:focus {{ outline: {}px solid {}; }}\n\
          .outpost-empty {{ background: {}; }}\n\
          .outpost-empty-mark {{ color: {}; font-size: 46px; }}\n\
          .outpost-empty-title {{ color: {}; font-size: 24px; font-weight: 700; }}\n\
@@ -88,5 +89,13 @@ mod tests {
         assert!(css.contains(&SURFACE.css()));
         assert!(css.contains(&ACCENT.css()));
         assert!(!css.contains("var("));
+    }
+
+    #[test]
+    fn rail_buttons_never_draw_focus_or_state_borders() {
+        let css = shell_stylesheet();
+        assert!(css.contains(".outpost-rail button:focus-visible"));
+        assert!(css.contains("border: none; outline: none; box-shadow: none"));
+        assert!(!css.contains("button:focus, checkbutton:focus"));
     }
 }

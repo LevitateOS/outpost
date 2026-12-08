@@ -293,6 +293,16 @@ Confirmed project-owner direction now includes:
   sibling-collapse contract, fifteen Rocky compositor tests, and strict Clippy
   pass. A real two-window QEMU close immediately expanded the survivor to the
   complete 1208x800 work area beside the rail with `NRestarts=0`.
+- Project-owner visual review then found a changing yellow border around the
+  last-clicked rail button and a lightning-like fallback cursor in Overview.
+  The border was the shell's explicit GTK focus outline, while the cursor came
+  from two overlapping procedural masks. Rail buttons now suppress border,
+  outline, and shadow styling in every state without losing selected fills;
+  the fallback cursor is one conventional arrow glyph. Sixteen Rocky
+  compositor tests, two token tests, strict compositor/shell Clippy, both
+  release builds, runtime and QEMU harness checks pass. A real Workspace 2 ->
+  OV click journey produced an Overview capture with no focused-button outline
+  and a conventional arrow; the session remains active with `NRestarts=0`.
 
 ## Incomplete or unverified
 
@@ -318,6 +328,6 @@ remains unresolved.
 - Open decisions or limitations: human visual/interaction acceptance and a
   fresh full QEMU verification are pending; actual-hardware budgets remain Gate
   8 work
-- Exact next action: project owner confirms the open Workspace 2 survivor fills
-  the entire tiled work area after its sibling closes; demonstrate
-  multi-window tiled swapping before completing Gate 4 interaction review
+- Exact next action: project owner confirms the open Overview has no rail-button
+  borders and uses a conventional arrow pointer; then demonstrate multi-window
+  tiled swapping before completing Gate 4 interaction review

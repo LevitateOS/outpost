@@ -271,6 +271,17 @@ owned by one clean architecture.
   compositor tests, and strict Clippy pass. In the real QEMU journey, closing
   the left tiled Firefox window immediately expanded the survivor from half
   width to the complete 1208x800 work area beside the rail with `NRestarts=0`.
+- Project-owner visual review -> GTK's explicit focus rule drew a changing
+  yellow outline around the last-clicked rail control, and the fallback cursor
+  combined overlapping triangle and stem masks into a lightning-like shape.
+  Rail buttons now suppress border, outline, and shadow styling for every
+  interaction state while preserving the selected fill, and the fallback is a
+  single classic arrow glyph. Sixteen Rocky compositor tests, two token tests,
+  strict compositor/shell Clippy, both release builds, runtime and QEMU harness
+  checks pass. A real Workspace 2 -> OV pointer journey leaves the service
+  active with `NRestarts=0`; the captured Overview shows the conventional arrow
+  and no outline on the clicked OV control. Project-owner confirmation remains
+  pending.
 
 ## Decisions and limitations
 - Only Gate 2 and Gate 3 accepted contracts may shape implementation.

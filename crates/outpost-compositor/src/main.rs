@@ -1618,6 +1618,27 @@ impl State {
 
 const CURSOR_WIDTH: usize = 24;
 const CURSOR_HEIGHT: usize = 32;
+const DEFAULT_CURSOR_GLYPH: [&str; 19] = [
+    "##",
+    "#+#",
+    "#++#",
+    "#+++#",
+    "#++++#",
+    "#+++++#",
+    "#++++++#",
+    "#+++++++#",
+    "#++++++++#",
+    "#+++++++++#",
+    "#++++++#####",
+    "#+++#++#",
+    "#++# #++#",
+    "#+#  #++#",
+    "##    #++#",
+    "#      #++#",
+    "       #++#",
+    "       #++#",
+    "        ##",
+];
 
 fn default_cursor_buffer() -> MemoryRenderBuffer {
     MemoryRenderBuffer::from_slice(
@@ -1631,33 +1652,18 @@ fn default_cursor_buffer() -> MemoryRenderBuffer {
 }
 
 fn default_cursor_pixels() -> Vec<u8> {
-    let mut mask = [[false; CURSOR_WIDTH]; CURSOR_HEIGHT];
-    for (y, row) in mask.iter_mut().enumerate().take(22) {
-        for pixel in row.iter_mut().take((y / 2).min(10) + 1) {
-            *pixel = true;
-        }
-    }
-    for row in mask.iter_mut().take(29).skip(14) {
-        for pixel in row.iter_mut().take(12).skip(7) {
-            *pixel = true;
-        }
-    }
-
     let mut pixels = vec![0; CURSOR_WIDTH * CURSOR_HEIGHT * 4];
-    for y in 0..CURSOR_HEIGHT {
-        for x in 0..CURSOR_WIDTH {
-            if !mask[y][x] {
+    for (y, row) in DEFAULT_CURSOR_GLYPH.iter().enumerate() {
+        for (x, pixel) in row.bytes().enumerate() {
+            let shade = match pixel {
+                b'#' => 48,
+                b'+' => 244,
+                b' ' => continue,
+                _ => unreachable!("default cursor glyph contains only #, +, and spaces"),
+            };
+            if x >= CURSOR_WIDTH || y >= CURSOR_HEIGHT {
                 continue;
             }
-            let border = x == 0
-                || y == 0
-                || x + 1 == CURSOR_WIDTH
-                || y + 1 == CURSOR_HEIGHT
-                || !mask[y][x - 1]
-                || !mask[y - 1][x]
-                || !mask[y][x + 1]
-                || !mask[y + 1][x];
-            let shade = if border { 24 } else { 244 };
             let offset = (y * CURSOR_WIDTH + x) * 4;
             pixels[offset] = shade;
             pixels[offset + 1] = shade;
@@ -2865,6 +2871,20 @@ mod tests {
         assert_eq!(pixels.len(), CURSOR_WIDTH * CURSOR_HEIGHT * 4);
         assert!(pixels.iter().skip(3).step_by(4).any(|alpha| *alpha == 255));
         assert!(pixels.iter().skip(3).step_by(4).any(|alpha| *alpha == 0));
+    }
+
+    #[test]
+    fn default_pointer_cursor_has_a_classic_arrow_tip_and_stem() {
+        let pixels = default_cursor_pixels();
+        let pixel = |x: usize, y: usize| {
+            let offset = (y * CURSOR_WIDTH + x) * 4;
+            &pixels[offset..offset + 4]
+        };
+
+        assert_eq!(pixel(0, 0), [48, 48, 48, 255]);
+        assert_eq!(pixel(2, 4), [244, 244, 244, 255]);
+        assert_eq!(pixel(8, 18), [48, 48, 48, 255]);
+        assert_eq!(pixel(18, 18), [0, 0, 0, 0]);
     }
 
     #[test]
