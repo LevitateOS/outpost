@@ -41,21 +41,37 @@ pub const ACCENT_SOFT: Color = Color(94, 68, 42, 255);
 pub const FOCUS: Color = Color(255, 211, 133, 255);
 
 pub const RADIUS_SMALL: i32 = 8;
+pub const RADIUS_PANEL: i32 = 18;
 pub const SPACE_2: i32 = 8;
 pub const SPACE_3: i32 = 12;
-pub const RAIL_WIDTH: i32 = 72;
+pub const SPACE_4: i32 = 16;
+pub const SPACE_6: i32 = 24;
+pub const RAIL_WIDTH: i32 = 56;
 pub const CONTROL_TARGET: i32 = 44;
+pub const PANEL_WIDTH: i32 = 760;
+pub const PANEL_HEIGHT: i32 = 700;
 pub const STROKE_SELECTION: i32 = 2;
 
 pub fn shell_stylesheet() -> String {
     format!(
         "window {{ background: {}; color: {}; }}\n\
-         .outpost-rail {{ background: {}; padding: {}px; }}\n\
-         .outpost-mark {{ color: {}; font-size: 20px; font-weight: 700; }}\n\
+         .outpost-rail {{ background: {}; padding: {}px 6px; }}\n\
          button, checkbutton {{ min-width: {}px; min-height: {}px; padding: 0; border-radius: {}px; }}\n\
          .outpost-rail button, .outpost-rail button:hover, .outpost-rail button:focus, .outpost-rail button:focus-visible, .outpost-rail button:active, .outpost-rail button:checked {{ border: none; outline: none; box-shadow: none; }}\n\
+         .outpost-rail button {{ background: transparent; color: {}; }}\n\
+         .outpost-rail button:hover {{ background: {}; }}\n\
          button.active, checkbutton:checked {{ background: {}; color: {}; }}\n\
          checkbutton:focus {{ outline: {}px solid {}; }}\n\
+         popover.outpost-panel > contents {{ background: {}; border: 1px solid {}; border-radius: {}px; padding: 0; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.48); }}\n\
+         .outpost-panel-content {{ padding: {}px; }}\n\
+         .outpost-panel-title {{ color: {}; font-size: 32px; font-weight: 700; }}\n\
+         .outpost-panel-subtitle {{ color: {}; font-size: 13px; }}\n\
+         .outpost-section-title {{ color: {}; font-size: 16px; font-weight: 700; }}\n\
+         .outpost-card {{ background: {}; border: 1px solid {}; border-radius: {}px; padding: {}px; }}\n\
+         .outpost-card:hover {{ background: {}; border-color: {}; }}\n\
+         .outpost-card-title {{ color: {}; font-size: 15px; font-weight: 600; }}\n\
+         .outpost-card-detail {{ color: {}; font-size: 12px; }}\n\
+         .outpost-divider {{ background: {}; min-height: 1px; }}\n\
          .outpost-empty {{ background: {}; }}\n\
          .outpost-empty-mark {{ color: {}; font-size: 46px; }}\n\
          .outpost-empty-title {{ color: {}; font-size: 24px; font-weight: 700; }}\n\
@@ -64,14 +80,31 @@ pub fn shell_stylesheet() -> String {
         TEXT.css(),
         SURFACE.css(),
         SPACE_2,
-        ACCENT.css(),
         CONTROL_TARGET,
         CONTROL_TARGET,
         RADIUS_SMALL,
+        TEXT.css(),
+        SURFACE_RAISED.css(),
         ACCENT_SOFT.css(),
         TEXT.css(),
         STROKE_SELECTION,
         FOCUS.css(),
+        SURFACE.css(),
+        BORDER.css(),
+        RADIUS_PANEL,
+        SPACE_6,
+        TEXT.css(),
+        TEXT_MUTED.css(),
+        TEXT.css(),
+        SURFACE_RAISED.css(),
+        BORDER.css(),
+        RADIUS_SMALL,
+        SPACE_4,
+        ACCENT_SOFT.css(),
+        ACCENT.css(),
+        TEXT.css(),
+        TEXT_MUTED.css(),
+        BORDER.css(),
         CANVAS.css(),
         ACCENT.css(),
         TEXT.css(),

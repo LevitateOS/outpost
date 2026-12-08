@@ -3,10 +3,12 @@
 use std::{cell::Cell, env, io::Write, os::unix::net::UnixStream, rc::Rc};
 
 use gtk::{
-    Align, Application, ApplicationWindow, Box as GtkBox, Button, CheckButton, Label, MenuButton,
-    Orientation, Popover, gdk, glib, prelude::*,
+    Align, Application, ApplicationWindow, Box as GtkBox, CheckButton, Label, MenuButton,
+    Orientation, Popover, Separator, gdk, glib, prelude::*,
 };
 use outpost_tokens::{CONTROL_TARGET, RAIL_WIDTH};
+
+mod ui;
 
 const CONTROL_SOCKET: &str = "/run/user/1000/outpost-shell-v1.sock";
 
@@ -39,41 +41,151 @@ fn build_ui(application: &Application, workspace: usize) {
         .decorated(false)
         .resizable(false)
         .build();
-    let rail = GtkBox::new(Orientation::Vertical, 10);
+    let rail = GtkBox::new(Orientation::Vertical, 4);
     rail.add_css_class("outpost-rail");
     rail.set_width_request(RAIL_WIDTH);
 
-    let mark = Label::new(Some("O"));
-    mark.add_css_class("outpost-mark");
-    mark.set_tooltip_text(Some("Outpost Overview"));
-    rail.append(&mark);
-
-    rail.append(&command_button("OV", "Show Overview", "v1 overview\n"));
-    for index in 1..=2 {
-        let button = command_button(
-            &index.to_string(),
-            &format!("Enter Workspace {index}"),
-            &format!("v1 workspace {index}\n"),
-        );
-        if index == workspace {
-            button.add_css_class("active");
-        }
-        rail.append(&button);
-    }
-
-    rail.append(&behavior_menu(workspace));
+    let overview = ui::icon_button("view-grid-symbolic", "Show Overview");
+    overview.connect_clicked(|_| issue_command("v1 overview\n"));
+    rail.append(&overview);
+    rail.append(&ui::panel_button(
+        "view-app-grid-symbolic",
+        "Applications",
+        &applications_panel(),
+    ));
+    rail.append(&ui::panel_button(
+        "folder-symbolic",
+        "Files",
+        &files_panel(),
+    ));
+    rail.append(&ui::panel_button(
+        "system-search-symbolic",
+        "Search",
+        &search_panel(),
+    ));
+    rail.append(&ui::panel_button(
+        "preferences-system-symbolic",
+        "Settings",
+        &settings_panel(workspace),
+    ));
 
     let spacer = GtkBox::new(Orientation::Vertical, 0);
     spacer.set_vexpand(true);
     rail.append(&spacer);
-    let status = Label::new(Some(&format!("W{workspace}")));
-    status.add_css_class("outpost-status");
-    status.set_tooltip_text(Some(&format!("Workspace {workspace} shell")));
-    rail.append(&status);
+    rail.append(&Separator::new(Orientation::Horizontal));
+    rail.append(&ui::panel_button(
+        "audio-volume-high-symbolic",
+        "Audio",
+        &ui::small_panel("Audio", "Output volume 68%"),
+    ));
+    rail.append(&ui::panel_button(
+        "network-wireless-signal-excellent-symbolic",
+        "Wi-Fi",
+        &ui::small_panel("Wi-Fi", "Connected to Outpost Lab"),
+    ));
+    rail.append(&ui::panel_button(
+        "battery-good-symbolic",
+        "Battery",
+        &ui::small_panel("Battery", "92% remaining"),
+    ));
+    rail.append(&ui::panel_button(
+        "x-office-calendar-symbolic",
+        "Date and time",
+        &ui::small_panel("Monday, December 8", "10:24 PM  ·  Notifications"),
+    ));
 
     window.set_child(Some(&rail));
     window.present();
     build_empty_state(application, workspace);
+}
+
+fn applications_panel() -> GtkBox {
+    let panel = ui::large_panel(
+        "Applications",
+        "Applications launched here belong to this Workspace.",
+    );
+    panel.append(&ui::search_field("Search applications"));
+    panel.append(&ui::section_title("All applications"));
+    let cards = [
+        ui::card("utilities-terminal-symbolic", "Terminal", "Command line"),
+        ui::card("web-browser-symbolic", "Browser", "Browse the web"),
+        ui::card("folder-symbolic", "Files", "Workspace files"),
+        ui::card(
+            "preferences-system-symbolic",
+            "Settings",
+            "Workspace settings",
+        ),
+        ui::card("document-new-symbolic", "Text Editor", "Write a document"),
+        ui::card("x-office-calendar-symbolic", "Calendar", "Plan your work"),
+        ui::card(
+            "system-software-install-symbolic",
+            "Software",
+            "Available tools",
+        ),
+    ];
+    panel.append(&ui::card_grid(4, &cards));
+    panel
+}
+
+fn files_panel() -> GtkBox {
+    let panel = ui::large_panel(
+        "Files",
+        "Files made available to this Workspace appear here.",
+    );
+    panel.append(&ui::search_field("Search Workspace files"));
+    panel.append(&ui::section_title("Locations"));
+    let cards = [
+        ui::card("folder-symbolic", "Workspace", "Private working files"),
+        ui::card("folder-download-symbolic", "Downloads", "Recent downloads"),
+        ui::card("document-open-recent-symbolic", "Recent", "Recently opened"),
+    ];
+    panel.append(&ui::card_grid(3, &cards));
+    panel
+}
+
+fn search_panel() -> GtkBox {
+    let panel = ui::large_panel(
+        "Search",
+        "Find applications, files, and activity inside this Workspace.",
+    );
+    panel.append(&ui::search_field("Search this Workspace"));
+    panel.append(&ui::section_title("Search in"));
+    let cards = [
+        ui::card("view-app-grid-symbolic", "Applications", "Installed tools"),
+        ui::card("folder-symbolic", "Files", "Names and contents"),
+        ui::card(
+            "document-open-recent-symbolic",
+            "Recent",
+            "Workspace activity",
+        ),
+    ];
+    panel.append(&ui::card_grid(3, &cards));
+    panel
+}
+
+fn settings_panel(workspace: usize) -> GtkBox {
+    let panel = ui::large_panel(
+        "Settings",
+        "Preferences apply to this Workspace unless marked as system-wide.",
+    );
+    panel.append(&ui::section_title("Window behavior"));
+    panel.append(&behavior_menu(workspace));
+    panel.append(&ui::section_title("Workspace"));
+    let cards = [
+        ui::card("video-display-symbolic", "Appearance", "Display and rail"),
+        ui::card(
+            "preferences-desktop-accessibility-symbolic",
+            "Accessibility",
+            "Input and visibility",
+        ),
+        ui::card(
+            "security-high-symbolic",
+            "Permissions",
+            "Application access",
+        ),
+    ];
+    panel.append(&ui::card_grid(3, &cards));
+    panel
 }
 
 fn behavior_menu(workspace: usize) -> MenuButton {
@@ -219,7 +331,7 @@ fn build_empty_state(application: &Application, workspace: usize) {
     mark.add_css_class("outpost-empty-mark");
     let title = Label::new(Some("This Workspace is ready"));
     title.add_css_class("outpost-empty-title");
-    let guidance = Label::new(Some("Open an application from the rail."));
+    let guidance = Label::new(Some("Open an application, file, or search from the rail."));
     guidance.add_css_class("outpost-status");
     content.append(&mark);
     content.append(&title);
@@ -228,18 +340,10 @@ fn build_empty_state(application: &Application, workspace: usize) {
     window.present();
 }
 
-fn command_button(label: &str, tooltip: &str, command: &str) -> Button {
-    let button = Button::with_label(label);
-    button.set_size_request(CONTROL_TARGET, CONTROL_TARGET);
-    button.set_halign(Align::Center);
-    button.set_tooltip_text(Some(tooltip));
-    let command = command.to_owned();
-    button.connect_clicked(move |_| {
-        if let Err(error) = send_command(&command) {
-            eprintln!("Outpost shell command failed: {error}");
-        }
-    });
-    button
+fn issue_command(command: &str) {
+    if let Err(error) = send_command(command) {
+        eprintln!("Outpost shell command failed: {error}");
+    }
 }
 
 fn send_command(command: &str) -> std::io::Result<()> {
