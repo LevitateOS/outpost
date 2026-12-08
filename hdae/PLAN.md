@@ -1,0 +1,85 @@
+# Gate plan
+
+The restart consolidates thirty-five legacy gates into twelve reviewable gates.
+The mapping is complete in [`LEGACY-GATE-MAP.md`](LEGACY-GATE-MAP.md).
+
+## Order
+
+1. **Clean project foundation** — repository, HDAE ledger, references,
+   validation, and restart boundaries.
+2. **Experience and design system** — accepted core journeys, backgrounds,
+   tokens, components, responsive states, and accessibility.
+3. **Architecture and performance feasibility** — pristine upstream Rust,
+   Smithay, and GTK 4 stack; owned scene/framebuffer model; input; damage
+   scheduling; ARM64 Rocky QEMU baseline; and fixed initial budgets.
+4. **Core Outpost runtime** — compositor, shell, Workspaces, Overview, rail,
+   tiled/floating windows, input, modals, lifecycle, and recovery.
+5. **Outpost workflows and application platform** — Applications, Files,
+   Search, Settings, notifications, portals, accessibility, and extensions.
+6. **Isolation, agents, and policy** — one application container per Workspace,
+   explicit sharing, remote API-based AI providers, agent off-state,
+   personal/root/managed policy, auditing, and recovery.
+7. **System-care experience** — accepted health, update, failure, rollback,
+   safe-mode, diagnostic, and recovery journeys.
+7.1. **Privileged transaction broker** — one narrow real operation with policy,
+   authorization, audit, interruption, denial, and restart evidence.
+7.2. **Update and rollback** — a real QEMU update with injected download,
+   transaction, power-loss, reboot, and boot-failure recovery evidence.
+7.3. **Safe mode, diagnostics, and recovery** — offline and agent-off diagnosis,
+    support evidence, safe mode, repair, and unrecoverable-state behavior.
+7.4. **Reproducible distribution** — Rocky packages, image inputs, installation,
+    first boot, provenance, rebuild, and local/managed customization boundaries.
+8. **Integrated alpha and hardware qualification** — reproducible image,
+   actual hardware, multi-monitor return decision, end-to-end evidence, and
+   release readiness without release authorization.
+
+## Dependencies
+
+- Gate 1 precedes all work.
+- Gates 2 and 3 may be planned in parallel but both must be accepted before
+  Gate 4 implementation.
+- Gate 4 precedes Gate 5.
+- Gates 5 and 6 precede Gate 7.
+- Gate 7 precedes Gate 7.1.
+- Gate 7.1 precedes Gates 7.2 and 7.3.
+- Gates 7.2 and 7.3 precede Gate 7.4.
+- Gates 4 through 7.4 precede Gate 8.
+
+## Checkpoint map
+
+Every gate is a human checkpoint with a runnable demonstration that the project
+owner can approve or reject. Gate 1 demonstrates the deterministic foundation
+validator. Gate 2 uses an interactive experience prototype where behavior is
+at issue. Gate 3 is the earliest real Rocky QEMU demonstration and must show
+multiple changing Workspaces simultaneously live in Overview. Every later gate
+demonstrates its behavior in Rocky QEMU, including relevant denial, failure,
+restart, and recovery paths. Screenshots, prose, or automated tests alone do not
+satisfy the demonstration checkpoint.
+
+Nothing is delegated for automatic closure. Gate 1 is the only active gate.
+Creating the other manifests does not authorize their implementation.
+
+## Universal evidence contract
+
+Every implementation gate must include:
+
+- clean local and Rocky Linux 10 AArch64/ARM64 QEMU builds on macOS from the
+  documented cloud QCOW base image and recorded inputs;
+- deterministic unit, contract, integration, and regression tests;
+- fixed real-client pointer and keyboard journeys;
+- visual evidence compared with accepted references;
+- idle and active CPU, memory, frame-time, input-latency, and wakeup evidence;
+- failure, restart, and recovery evidence;
+- a repeatable runnable demonstration with an explicit launch procedure and
+  expected visible behavior; and
+- a criterion-by-criterion record in its `GATE.md`.
+
+Human visual judgment is required for beauty and interaction quality but never
+replaces deterministic checks that can be automated.
+
+## Delivery
+
+Gate 1 establishes the standalone Outpost repository on local `main`. Before
+implementation of any later gate, its dedicated branch, intended base, commit
+sequence, and pull request intent must be confirmed and recorded. No push,
+merge, close, release, or publication is implied by this plan.
