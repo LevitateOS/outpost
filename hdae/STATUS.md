@@ -101,6 +101,7 @@ Confirmed project-owner direction now includes:
   the same card rectangles; pointer coordinates are inverse-scaled into the
   selected Workspace surface. The exact midpoint/outside-card test and a fresh
   Rocky QEMU run passed.
+- Shared Overview transform milestone commit -> `3cc3a63`.
 
 ## Incomplete or unverified
 

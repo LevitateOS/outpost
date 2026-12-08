@@ -136,8 +136,8 @@ runtime implementation.
 - Actual commits: `d7cac8a` (dependency decisions and deterministic scene
   contract), `41a386a` (direct DRM/Wayland session), and `1b0834e` (real XDG
   client composition and input milestone), and `87e49fa` (two authoritative
-  Workspace framebuffers sampled in Overview), followed by the pending signed
-  shared Overview transform milestone commit containing this record
+  Workspace framebuffers sampled in Overview), and `3cc3a63` (shared Overview
+  render and inverse-input geometry)
 
 ## Review policy and outcome
 Human QEMU demonstration checkpoint confirmed by the project owner on
