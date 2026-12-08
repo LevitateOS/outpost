@@ -12,10 +12,9 @@ remain pristine and unpatched.
 
 ## Current gate
 
-Gates 1, 2, and 3 were accepted by the project owner and moved to
-`gates-done/`. Gate 4, Core Outpost runtime, was accepted by the project owner
-on `hdae/4-core-desktop-runtime`; its fresh full verification passed and its
-pull request and closure record are being finalized.
+Gates 1 through 4 were accepted by the project owner and moved to
+`gates-done/`. Gate 4 pull request #3 is open against `main`; merge is not
+authorized. No implementation gate is active.
 
 Confirmed project-owner direction now includes:
 
@@ -324,21 +323,18 @@ Confirmed project-owner direction now includes:
   configuration precedence remain decisions for their recorded gates;
   actual-hardware budgets and multi-monitor behavior remain Gate 8 work.
 - Delivery strategy for Gates 5 through 8 before their implementation.
-- Gate 4 is accepted; its pull request URL must be recorded before its ledger
-  entry is moved unchanged to `gates-done/`.
+- Gate 4 pull request #3 remains open for human review and merge direction.
 
 ## Required decision and next action
 
-Publish the authorized Gate 4 pull request, record its URL, and move the final
-ledger entry to `gates-done/`. Do not begin Gate 5; discuss the project owner's
-proposed gate changes first.
+Discuss the project owner's proposed gate changes before authorizing or
+starting Gate 5. Pull request #3 remains open and unmerged.
 
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: `hdae/gates-todo/4-core-desktop-runtime/GATE.md` until the
-  authorized pull request URL is recorded
+- Active gate: none
 - Open decisions or limitations: actual-hardware budgets remain Gate 8 work;
   proposed changes to later gates require discussion before Gate 5 begins
-- Exact next action: create the Gate 4 pull request, record its URL, close the
-  ledger entry, then discuss the project owner's gate ideas
+- Exact next action: discuss the project owner's gate ideas and update the plan
+  before deciding whether to authorize Gate 5

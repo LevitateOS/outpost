@@ -340,8 +340,8 @@ owned by one clean architecture.
 ## Delivery strategy
 - Working branch: `hdae/4-core-desktop-runtime`
 - Intended base: `main` at accepted Gate 3 merge commit `8bc9e2b`
-- Pull request: creation and publication authorized by the project owner on
-  2026-12-08; URL pending creation
+- Pull request: https://github.com/gmkurtzer/outpost/pull/3, created with
+  project-owner authorization on 2026-12-08; merge not authorized
 - Planned commits: gate alignment and production boundaries; model/scene and
   deterministic tests; renderer and authoritative Workspace framebuffers;
   input/window management; native shell and session recovery; integration,
@@ -357,5 +357,5 @@ Gate 4 execution and a human QEMU demonstration checkpoint were approved by the
 project owner on 2026-12-08. The project owner accepted the visual, input,
 always-live Overview, popup/modal, tiled/floating, empty-state, and runtime
 behavior and explicitly requested closure. The fresh full automated criterion
-also passed, so Gate 4 is accepted and eligible for closure after its pull
-request URL is recorded.
+also passed. Gate 4 is accepted and closed. Pull request #3 records the accepted
+branch for human review; it remains open and unmerged.
