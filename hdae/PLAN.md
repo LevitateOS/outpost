@@ -56,10 +56,9 @@ demonstrates its behavior in Rocky QEMU, including relevant denial, failure,
 restart, and recovery paths. Screenshots, prose, or automated tests alone do not
 satisfy the demonstration checkpoint.
 
-Nothing is delegated for automatic closure. The project owner approved Gates 2
-and 3 as one sequential execution batch on 2026-12-07, with a separate human
-demonstration checkpoint after each gate. Gate 2 was accepted on 2026-12-07.
-Gate 3 is active and stops at its runnable Rocky QEMU demonstration checkpoint.
+Nothing is delegated for automatic closure. Gates 2 and 3 were accepted and
+merged. The project owner approved Gate 4 on 2026-12-08 as a dedicated-branch
+implementation that stops at its runnable Rocky QEMU demonstration checkpoint.
 
 ## Universal evidence contract
 

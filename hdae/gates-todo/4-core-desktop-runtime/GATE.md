@@ -34,12 +34,21 @@ owned by one clean architecture.
 - Multi-monitor before Gate 8 returns it.
 
 ## Completed work
-- [ ] None.
+- [x] Project owner approved Gate 4 scope, dedicated-branch delivery, evidence,
+  and the human QEMU demonstration stopping point on 2026-12-08.
+- [x] Verified accepted Gate 2 and Gate 3 pull requests merged to `main` and
+  created the Gate 4 branch from merge commit `8bc9e2b`.
 
 ## Remaining work
-- [ ] Implement each approved module behind its Gate 3 interface.
-- [ ] Satisfy Gate 2 visual and accessibility references.
-- [ ] Pass the full functional, failure, soak, and performance matrix.
+- [ ] Replace disposable Gate 3 probes with production model, scene, renderer,
+  input, shell, and session modules behind the accepted interfaces.
+- [ ] Implement Workspace lifecycle, exact tiled/floating behavior, focus,
+  grabs, popups, modals, rail, empty state, and recovery.
+- [ ] Satisfy Gate 2 visual, interaction, and accessibility references without
+  introducing a second rendering, preview, hit-test, or token path.
+- [ ] Pass the deterministic functional/failure suite and the Rocky QEMU
+  real-client, parity, recovery, soak, and performance matrix.
+- [ ] Present the runnable Rocky QEMU demonstration for project-owner review.
 
 ## Acceptance criteria
 - Overview displays every complete Workspace live and exactly as Work displays it.
@@ -76,12 +85,16 @@ owned by one clean architecture.
 - A defect requiring a parallel path fails this gate; it does not justify one.
 
 ## Delivery strategy
-- Working branch: must be confirmed before execution
-- Intended base: must be confirmed before execution
-- Pull request: not authorized
-- Planned commits: model/scene, renderer, input/windows, shell, integration/evidence
+- Working branch: `hdae/4-core-desktop-runtime`
+- Intended base: `main` at accepted Gate 3 merge commit `8bc9e2b`
+- Pull request: intended, but creation and publication are not authorized
+- Planned commits: gate alignment and production boundaries; model/scene and
+  deterministic tests; renderer and authoritative Workspace framebuffers;
+  input/window management; native shell and session recovery; integration,
+  performance, and evidence checkpoint
 - Actual commits: pending
 
 ## Review policy and outcome
-Human QEMU demonstration checkpoint. Visual, input, always-live Overview,
-performance, and runtime behavior require explicit project-owner acceptance.
+Gate 4 execution and a human QEMU demonstration checkpoint were approved by the
+project owner on 2026-12-08. Visual, input, always-live Overview, performance,
+and runtime behavior require explicit project-owner acceptance before closure.

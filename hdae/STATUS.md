@@ -13,8 +13,8 @@ remain pristine and unpatched.
 ## Current gate
 
 Gates 1, 2, and 3 were accepted by the project owner and moved to
-`gates-done/`. Gate 4, Core Outpost runtime, is the earliest open gate and is
-awaiting exact delivery-strategy and execution alignment before implementation.
+`gates-done/`. Gate 4, Core Outpost runtime, is active on
+`hdae/4-core-desktop-runtime` from merged `main` commit `8bc9e2b`.
 
 Confirmed project-owner direction now includes:
 
@@ -125,26 +125,29 @@ Confirmed project-owner direction now includes:
 - Gate 3 technical-passage checkpoint commit -> `4189197`.
 - Gate 3 accepted by the project owner on 2026-12-08 after review of the live
   Rocky QEMU demonstration.
+- Gate 2 PR #1 and Gate 3 PR #2 verified merged into `main`; Gate 4 scope,
+  dedicated branch, planned commits, evidence, and human demonstration stop
+  were approved by the project owner on 2026-12-08.
 
 ## Incomplete or unverified
 
 - Exact container mechanism, cross-Workspace sharing behavior, and
   configuration precedence remain decisions for their recorded gates;
   actual-hardware budgets and multi-monitor behavior remain Gate 8 work.
-- Delivery strategy for Gates 4 through 8 before their implementation.
-- Gate 4 and all production implementation remain unstarted.
+- Delivery strategy for Gates 5 through 8 before their implementation.
+- Gate 4 production implementation and all Gate 4 verification remain pending.
 
 ## Required decision and next action
 
-Align Gate 4's dedicated branch, intended base, planned commits, exact scope,
-acceptance evidence, and human demonstration stopping point with the project
-owner before implementation begins.
+Audit the accepted Gate 2 experience contracts and Gate 3 spike, record the
+production module boundaries, then implement the narrowest coherent production
+model/scene slice with deterministic tests.
 
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: none; Gate 4 is the earliest open gate pending alignment
-- Open decisions or limitations: Gate 4 delivery strategy and execution
-  authorization; actual-hardware budgets remain Gate 8 work
-- Exact next action: present Gate 4 scope, evidence, branch, commit, and
-  checkpoint proposal for project-owner correction or approval
+- Active gate: `hdae/gates-todo/4-core-desktop-runtime/GATE.md`
+- Open decisions or limitations: Gate 4 production work is unverified;
+  actual-hardware budgets remain Gate 8 work
+- Exact next action: audit Gate 2 and Gate 3 implementation boundaries and
+  begin the production model/scene slice with deterministic tests
