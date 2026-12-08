@@ -103,6 +103,18 @@ impl ViewMode {
     }
 }
 
+fn navigation_shortcut(key_code: u32, ctrl: bool, alternate: bool) -> Option<ViewMode> {
+    match key_code {
+        67 => Some(ViewMode::Overview),
+        68 => Some(ViewMode::Workspace(0)),
+        69 => Some(ViewMode::Workspace(1)),
+        19 if ctrl && alternate => Some(ViewMode::Overview),
+        10 if ctrl && alternate => Some(ViewMode::Workspace(0)),
+        11 if ctrl && alternate => Some(ViewMode::Workspace(1)),
+        _ => None,
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct WorkspaceView {
     index: usize,
@@ -1274,22 +1286,29 @@ impl State {
                 let input_at = Instant::now();
                 let serial = SERIAL_COUNTER.next_serial();
                 let time = event.time_msec();
-                if event.state() == smithay::backend::input::KeyState::Pressed {
-                    match event.key_code().raw() {
-                        67 => self.set_view_mode(ViewMode::Overview, input_at),
-                        68 => self.set_view_mode(ViewMode::Workspace(0), input_at),
-                        69 => self.set_view_mode(ViewMode::Workspace(1), input_at),
-                        _ => {}
-                    }
-                }
+                let key_code = event.key_code();
+                let key_state = event.state();
                 if let Some(keyboard) = self.seat.get_keyboard() {
                     keyboard.input::<(), _>(
                         self,
-                        event.key_code(),
-                        event.state(),
+                        key_code,
+                        key_state,
                         serial,
                         time,
-                        |_, _, _| smithay::input::keyboard::FilterResult::Forward,
+                        move |state, modifiers, _| {
+                            if let Some(view) = navigation_shortcut(
+                                key_code.raw(),
+                                modifiers.ctrl,
+                                modifiers.alt || modifiers.shift,
+                            ) {
+                                if key_state == smithay::backend::input::KeyState::Pressed {
+                                    state.set_view_mode(view, input_at);
+                                }
+                                smithay::input::keyboard::FilterResult::Intercept(())
+                            } else {
+                                smithay::input::keyboard::FilterResult::Forward
+                            }
+                        },
                     );
                 }
             }
@@ -1960,7 +1979,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--",
             "sh",
             "-lc",
-            "i=0; while :; do i=$((i + 1)); clear; printf 'Outpost Workspace 1\\n\\nTerminal frame: %06d\\n\\nF1 Overview  F2 Workspace 1  F3 Workspace 2\\n' \"$i\"; sleep 0.25; done",
+            "i=0; while :; do i=$((i + 1)); clear; printf 'Outpost Workspace 1\\n\\nTerminal frame: %06d\\n\\nRail: OV / 1 / 2\\nKeys: Ctrl+Shift+0 / 1 / 2\\n' \"$i\"; sleep 0.25; done",
         ])
         .env("WAYLAND_DISPLAY", &socket_name)
         .env("GDK_BACKEND", "wayland")
@@ -2139,7 +2158,7 @@ html,body{height:100%;margin:0;background:#111923;color:#eee8e0;font:28px sans-s
 body{display:grid;place-items:center}.card{width:70%;padding:8%;background:#192636;border-left:12px solid #d08a53}
 #pulse{height:18px;background:#d08a53;transform-origin:left}.small{font-size:18px;color:#aaa29a}
 </style>
-<div class="card"><h1>Outpost Workspace 2</h1><p>Browser frame: <b id="frame">000000</b></p><div id="pulse"></div><p class="small">F1 Overview &nbsp; F2 Workspace 1 &nbsp; F3 Workspace 2</p></div>
+<div class="card"><h1>Outpost Workspace 2</h1><p>Browser frame: <b id="frame">000000</b></p><div id="pulse"></div><p class="small">Rail: OV / 1 / 2<br>Keys: Ctrl+Shift+0 / 1 / 2</p></div>
 <script>
 let frame=0; setInterval(()=>{frame++; document.querySelector('#frame').textContent=String(frame).padStart(6,'0'); document.querySelector('#pulse').style.transform=`scaleX(${0.1+(frame%10)/10})`;},250);
 </script>"#;
@@ -2425,6 +2444,35 @@ mod tests {
         paint_outpost(&mut second, 320 * 4, 320, 200);
         assert_eq!(first, second);
         assert!(first.iter().any(|byte| *byte != 0));
+    }
+
+    #[test]
+    fn navigation_has_function_and_qemu_friendly_shortcuts() {
+        assert_eq!(
+            navigation_shortcut(67, false, false),
+            Some(ViewMode::Overview)
+        );
+        assert_eq!(
+            navigation_shortcut(68, false, false),
+            Some(ViewMode::Workspace(0))
+        );
+        assert_eq!(
+            navigation_shortcut(69, false, false),
+            Some(ViewMode::Workspace(1))
+        );
+        assert_eq!(
+            navigation_shortcut(19, true, true),
+            Some(ViewMode::Overview)
+        );
+        assert_eq!(
+            navigation_shortcut(10, true, true),
+            Some(ViewMode::Workspace(0))
+        );
+        assert_eq!(
+            navigation_shortcut(11, true, true),
+            Some(ViewMode::Workspace(1))
+        );
+        assert_eq!(navigation_shortcut(10, false, false), None);
     }
 
     #[test]

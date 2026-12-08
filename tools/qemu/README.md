@@ -20,6 +20,9 @@ final-close, and recovery matrix. Use `make qemu-verify` when fresh automated
 Gate 4 evidence is required. That target runs the accepted regressions, current
 runtime checks, shell and live-view probes, active and idle performance soaks,
 final close, and forced recovery before leaving the desktop open for review.
+Navigate with the visible rail buttons (`OV`, `1`, and `2`) or with
+`Ctrl+Shift+0`, `Ctrl+Shift+1`, and `Ctrl+Shift+2`. F1 through F3 remain supported
+when the host forwards them, but they are not required for review.
 
 GNOME/Mutter is not started or present in the runtime chain. The visible
 milestone is two real XDG clients rendered into independent authoritative

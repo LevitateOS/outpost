@@ -65,6 +65,10 @@ owned by one clean architecture.
   `make qemu-test` builds and opens the current live desktop, while
   `make qemu-verify` runs regression, performance, lifecycle, and recovery
   evidence.
+- [x] Removed the Mac/QEMU function-key dependency from human review: the
+  visible `OV`, `1`, and `2` rail controls remain authoritative, and
+  `Ctrl+Shift+0`, `Ctrl+Shift+1`, and `Ctrl+Shift+2` provide verified keyboard
+  navigation while F1 through F3 remain optional.
 
 ## Remaining work
 - [ ] Present the runnable Rocky QEMU demonstration for project-owner review.
@@ -142,6 +146,10 @@ owned by one clean architecture.
   compositor and shell, started the direct Outpost session, reached the exact
   two-live-Workspace readiness state, and remained open for project-owner
   review without running prior-gate suites or the automated soak matrix.
+- Running Rocky compositor tests -> seven tests pass, including deterministic
+  mapping for both optional F keys and modifier-based navigation. Live QEMU
+  key injection verified `Ctrl+Shift+1` selected Workspace 1,
+  `Ctrl+Shift+2` selected Workspace 2, and `Ctrl+Shift+0` returned to Overview.
 
 ## Decisions and limitations
 - Only Gate 2 and Gate 3 accepted contracts may shape implementation.
