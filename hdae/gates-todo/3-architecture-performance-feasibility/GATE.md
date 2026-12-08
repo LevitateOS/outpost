@@ -57,11 +57,16 @@ runtime implementation.
 - [x] Added independently changing Ptyxis and Firefox workloads, F1/F2/F3
   Overview/Workspace switching, one shared render/input view layout, and
   Workspace-specific commit/render plus frame-callback evidence.
+- [x] Established and enforced fixed CPU, memory, wakeup-proxy, frame-rate,
+  render-time, input-to-present, damage-coalescing, and idle budgets.
+- [x] Passed five-minute active and five-minute idle soaks and retained the raw
+  start/end trace.
+- [x] Forced the direct session to fail and proved systemd restored a different
+  compositor PID, both live clients, native switching, and advancing counters.
 
 ## Remaining work
-- [ ] Establish latency, frame-time, CPU, memory, wakeup, and damage budgets.
-- [ ] Run the five-minute idle/active soak and complete the clean Rocky ARM64
-  QEMU human demonstration on macOS.
+- [ ] Project-owner visual review and acceptance of the runnable Rocky ARM64
+  QEMU demonstration.
 
 ## Acceptance criteria
 - Dependency graph contains no product patch or fork.
@@ -128,17 +133,26 @@ runtime implementation.
   clients and verified that total commits, each Workspace's commits and
   renders, output frames, and frame callbacks all advanced during one fixed
   two-second Overview interval.
+- Full default `make qemu-test` performance run -> a fresh ephemeral Rocky
+  Linux 10.3 AArch64 overlay passed the five-minute active and five-minute idle
+  phases. Active measured 15.53% of one vCPU, 56,832 KiB RSS with zero growth,
+  49.06 context switches/s, 60.26 frames/s, 13,282 us maximum render time, and
+  1,438 us maximum input-to-present time. Idle measured 0.01% CPU, 56,832 KiB
+  RSS with zero growth, 1.21 context switches/s, and exact zero changes to
+  commits, Workspace renders, output frames, and callbacks. Raw snapshots are
+  retained in [`evidence/PERFORMANCE.txt`](evidence/PERFORMANCE.txt).
+- Forced recovery probe -> a separate fresh-overlay run killed the complete
+  session cgroup; systemd replaced compositor PID 6102 with PID 7615, after
+  which both changing clients, F1/F2/F3 switching, and live counter advancement
+  passed again. The shortened soak in this recovery-only run used an explicit
+  debug CPU-budget override and does not replace the retained default-budget
+  five-minute evidence.
 
 ## Decisions and limitations
-- Quantitative budgets remain open until baseline evidence exists.
 - Disposable probes are removed or rewritten before Gate 4 production code.
 - Actual-hardware budgets are established in Gate 8, not inferred from QEMU.
-- The current visible session is the earliest direct-session milestone: it
-  owns the output framebuffer, renders two changing real clients through two
-  Workspace framebuffers, switches Overview/Work by sampling those same
-  buffers, and routes direct input through the same view layout. It cannot
-  satisfy the Gate 3 human checkpoint until quantitative budgets and the
-  idle/active performance workload are proven.
+- Gate 3 is technically passed. It remains in `gates-todo/` until the project
+  owner visually reviews and accepts the live QEMU checkpoint.
 
 ## Delivery strategy
 - Working branch: `hdae/3-architecture-performance-feasibility`
@@ -151,9 +165,11 @@ runtime implementation.
   client composition and input milestone), and `87e49fa` (two authoritative
   Workspace framebuffers sampled in Overview), and `3cc3a63` (shared Overview
   render and inverse-input geometry), and `8c3ad1f` (changing real-client
-  workloads, Work/Overview switching, and runtime counters)
+  workloads, Work/Overview switching, and runtime counters), and `d72043d`
+  (fixed performance budgets, full retained trace, and recovery probe)
 
 ## Review policy and outcome
 Human QEMU demonstration checkpoint confirmed by the project owner on
 2026-12-07. The project owner must observe and accept the live multi-Workspace
 Overview, architecture choices, and initial performance budgets before Gate 4.
+Technical status: passed; human acceptance: pending.

@@ -113,6 +113,16 @@ Confirmed project-owner direction now includes:
   advancing total commits, each Workspace's commits and renders, output frames,
   and frame callbacks while Overview remained visible.
 - Changing live Workspace milestone commit -> `8c3ad1f`.
+- Full default Gate 3 performance run -> five active minutes passed at 15.53%
+  of one vCPU, 56,832 KiB RSS with zero growth, 49.06 context switches/s,
+  60.26 frames/s, 13,282 us maximum render time, and 1,438 us maximum
+  input-to-present time. Five idle minutes passed at 0.01% CPU, zero RSS
+  growth, 1.21 context switches/s, and exact zero commit, render, output-frame,
+  or callback changes. Raw evidence is retained in the Gate 3 bundle.
+- Forced session recovery -> systemd replaced killed compositor PID 6102 with
+  PID 7615; both changing clients, native F1/F2/F3 switching, and advancing
+  counters passed again on the recovered direct session.
+- Performance and recovery milestone commit -> `d72043d`.
 
 ## Incomplete or unverified
 
@@ -120,23 +130,20 @@ Confirmed project-owner direction now includes:
   precedence, QEMU invocation, and dependency versions remain decisions for
   their recorded gates.
 - Delivery strategy for Gates 4 through 8 before their implementation.
-- Gate 3 quantitative latency, frame-time, CPU, memory, wakeup, and damage
-  budgets plus five-minute idle/active soaks remain incomplete.
-- The current direct-session real-client framebuffer is a visible architecture
-  milestone, not the Gate 3 acceptance demonstration.
+- Gate 3 is technically passed but remains open pending the project owner's
+  required visual demonstration review and acceptance.
 - Gate 4 and all production implementation remain unstarted.
 
 ## Required decision and next action
 
-Establish quantitative QEMU budgets from the fixed changing-client workload,
-then run and retain the five-minute idle and active soaks.
+Project owner reviews the live Gate 3 QEMU demonstration and accepts or rejects
+the checkpoint. Gate 4 must not begin before acceptance.
 
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
 - Active gate: `hdae/gates-todo/3-architecture-performance-feasibility/GATE.md`
-- Open decisions or limitations: the complete real-client workload and
-  Work/Overview buffer path are proven, but quantitative budgets and soak
-  evidence remain incomplete, so this is not a Gate 3 pass
-- Exact next action: instrument frame time and process resource sampling,
-  establish fixed QEMU budgets, then run five-minute idle and active soaks
+- Open decisions or limitations: technical criteria pass; actual-hardware
+  budgets remain Gate 8 work; human visual acceptance remains pending
+- Exact next action: present the Gate 3 runnable demonstration and retained
+  evidence for project-owner acceptance or rejection
