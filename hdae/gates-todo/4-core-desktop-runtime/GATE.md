@@ -262,6 +262,15 @@ owned by one clean architecture.
   Firefox tab drag produced three client windows; Overview showed Ptyxis alone
   in Workspace 1 and both Firefox windows tiled in Workspace 2 with
   `NRestarts=0`.
+- Project-owner tiled-close review -> after closing one of two tiled Firefox
+  windows, the authoritative layout collapsed correctly but the compositor did
+  not send the surviving toplevel its new full-work-area configure. Every
+  client-removal path now reconfigures each affected Workspace after all
+  removals, covering normal XDG destruction, explicit client cleanup, and dead
+  client pruning. The deterministic sibling-collapse contract, fifteen Rocky
+  compositor tests, and strict Clippy pass. In the real QEMU journey, closing
+  the left tiled Firefox window immediately expanded the survivor from half
+  width to the complete 1208x800 work area beside the rail with `NRestarts=0`.
 
 ## Decisions and limitations
 - Only Gate 2 and Gate 3 accepted contracts may shape implementation.

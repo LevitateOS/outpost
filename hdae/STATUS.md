@@ -285,6 +285,14 @@ Confirmed project-owner direction now includes:
   showed Ptyxis alone in Workspace 1 and both Firefox windows tiled in
   Workspace 2 with `NRestarts=0`. This is a Gate 4 placement invariant, not a
   claim that Gate 6 process/container isolation is already implemented.
+- Project-owner review then found that closing one of two tiled Firefox windows
+  left the survivor at half width. The core model had already collapsed the
+  layout, but the compositor did not reconfigure the surviving XDG toplevel.
+  Normal destruction, explicit client cleanup, and dead-client pruning now
+  reconfigure every affected Workspace after removal. The deterministic
+  sibling-collapse contract, fifteen Rocky compositor tests, and strict Clippy
+  pass. A real two-window QEMU close immediately expanded the survivor to the
+  complete 1208x800 work area beside the rail with `NRestarts=0`.
 
 ## Incomplete or unverified
 
@@ -310,6 +318,6 @@ remains unresolved.
 - Open decisions or limitations: human visual/interaction acceptance and a
   fresh full QEMU verification are pending; actual-hardware budgets remain Gate
   8 work
-- Exact next action: project owner confirms in the open Overview that the
-  detached Firefox window remains in Workspace 2; demonstrate multi-window
-  tiled swapping before completing Gate 4 interaction review
+- Exact next action: project owner confirms the open Workspace 2 survivor fills
+  the entire tiled work area after its sibling closes; demonstrate
+  multi-window tiled swapping before completing Gate 4 interaction review

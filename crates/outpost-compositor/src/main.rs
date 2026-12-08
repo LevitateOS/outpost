@@ -511,7 +511,12 @@ impl State {
         let record = self.surfaces.remove(index);
         match record.role {
             SurfaceRole::Client(window) => {
-                let _ = self.workspace_models[record.workspace].unmap_window(window);
+                if self.workspace_models[record.workspace]
+                    .unmap_window(window)
+                    .is_ok()
+                {
+                    self.configure_workspace(record.workspace);
+                }
             }
             SurfaceRole::Modal(_) => self.workspace_models[record.workspace].set_modal(None),
             SurfaceRole::Pending | SurfaceRole::Rail | SurfaceRole::Empty => {}
@@ -528,15 +533,25 @@ impl State {
             .collect::<Vec<_>>();
         self.surfaces
             .retain(|record| !clients.contains(&record.client));
+        let mut affected_workspaces = Vec::new();
         for record in removed {
             match record.role {
                 SurfaceRole::Client(window) => {
-                    let _ = self.workspace_models[record.workspace].unmap_window(window);
+                    if self.workspace_models[record.workspace]
+                        .unmap_window(window)
+                        .is_ok()
+                        && !affected_workspaces.contains(&record.workspace)
+                    {
+                        affected_workspaces.push(record.workspace);
+                    }
                 }
                 SurfaceRole::Modal(_) => self.workspace_models[record.workspace].set_modal(None),
                 SurfaceRole::Pending | SurfaceRole::Rail | SurfaceRole::Empty => {}
             }
             self.damage_workspace(record.workspace, false);
+        }
+        for workspace in affected_workspaces {
+            self.configure_workspace(workspace);
         }
         let popup_surfaces = self
             .popups
@@ -613,13 +628,19 @@ impl State {
             return;
         }
         self.surfaces.retain(|record| !surface_dead(record));
+        let mut affected_workspaces = Vec::new();
         for (workspace, window) in dead {
-            let _ = self.workspace_models[workspace].unmap_window(window);
-            self.scheduler.damage(
-                self.workspace_models[workspace].id(),
-                core_rect(self.output.size),
-                false,
-            );
+            if self.workspace_models[workspace]
+                .unmap_window(window)
+                .is_ok()
+                && !affected_workspaces.contains(&workspace)
+            {
+                affected_workspaces.push(workspace);
+            }
+        }
+        for workspace in affected_workspaces {
+            self.configure_workspace(workspace);
+            self.damage_workspace(workspace, false);
         }
         for workspace in dead_modals {
             self.workspace_models[workspace].set_modal(None);
