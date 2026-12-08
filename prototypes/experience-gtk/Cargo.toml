@@ -1,0 +1,10 @@
+[package]
+name = "outpost-experience-gtk"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+cairo-rs = { version = "0.22", features = ["freetype", "png"] }
+gtk = { package = "gtk4", version = "0.11" }
+outpost-experience-model = { path = "../experience-model" }

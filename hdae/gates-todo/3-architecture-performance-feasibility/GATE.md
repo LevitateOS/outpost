@@ -31,7 +31,10 @@ runtime implementation.
 - Full security, agent, or distribution implementation.
 
 ## Completed work
-- [ ] None.
+- [x] Project owner approved Gate 3 as the second gate in a sequential Gate 2/3
+  batch with a human demonstration checkpoint after each gate.
+- [x] Gate 2 was accepted and the project owner explicitly authorized Gate 3 to
+  begin on 2026-12-07.
 
 ## Remaining work
 - [ ] Record dependency and protocol decisions with rejected alternatives.
@@ -71,13 +74,14 @@ runtime implementation.
 - Actual-hardware budgets are established in Gate 8, not inferred from QEMU.
 
 ## Delivery strategy
-- Working branch: must be confirmed before execution
-- Intended base: must be confirmed before execution
-- Pull request: not authorized
+- Working branch: `hdae/3-architecture-performance-feasibility`
+- Intended base: `main` after Gate 2 lands; initial work is stacked from the
+  accepted Gate 2 commit so its contracts and QEMU harness remain available
+- Pull request: intended, but creation and publication are not authorized
 - Planned commits: decisions, isolated probes, deterministic tests, evidence
 - Actual commits: pending
 
 ## Review policy and outcome
-Human QEMU demonstration checkpoint. The project owner must observe and accept
-the live multi-Workspace Overview, architecture choices, and initial performance
-budgets before Gate 4.
+Human QEMU demonstration checkpoint confirmed by the project owner on
+2026-12-07. The project owner must observe and accept the live multi-Workspace
+Overview, architecture choices, and initial performance budgets before Gate 4.

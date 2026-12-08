@@ -57,5 +57,20 @@ project. The previous repository remains historical evidence only.
 ./tests/check-foundation.sh
 ```
 
+Run the accepted Gate 2 GTK prototype in an ephemeral Rocky Linux 10 AArch64
+QEMU guest:
+
+```sh
+make qemu-test
+```
+
+The first run prepares a reusable local base image; every test run copies the
+current checkout into a fresh disposable overlay, builds and verifies it in
+Rocky Linux, and then enters a GNOME/Mutter Wayland session hosting the Gate 2
+prototype. This is not the Outpost compositor. Gate 3 replaces that hosted
+session with the first direct Outpost/Smithay session. See
+[`tools/qemu/README.md`](tools/qemu/README.md) for host prerequisites and
+configuration.
+
 Implementation may begin only after the relevant gate is approved. A gate that
 passes automated checks remains open until its recorded review boundary is met.

@@ -12,11 +12,10 @@ remain pristine and unpatched.
 
 ## Current gate
 
-Gate 1, Clean project foundation, is **partial** and remains in
-`gates-todo/`. The project structure, twelve-gate map, architecture,
-design-system boundaries, retained basic mockups, backgrounds, self-contained
-HDAE discovery, and foundation validator have been prepared. Human review has
-not occurred. The project now has its final standalone repository boundary.
+Gates 1 and 2 were accepted by the project owner and moved to `gates-done/`.
+The project owner approved Gates 2 and 3 as a sequential batch with a separate
+human checkpoint after each gate. Gate 3, Architecture and performance
+feasibility, is active.
 
 Confirmed project-owner direction now includes:
 
@@ -53,25 +52,48 @@ Confirmed project-owner direction now includes:
   into the standalone Outpost repository; the temporary directory was removed.
 - Standalone repository baseline commit -> `abc993f` (`Establish standalone
   Outpost foundation`).
+- Initial standalone commits `abc993f` and `3530a64` were pushed to `main`.
+- Gate 1 accepted by the project owner after review of the foundation and gate
+  map.
+- Gate 2 and Gate 3 batch, dedicated-branch strategy, and separate human
+  checkpoints approved by the project owner on 2026-12-07.
+- Gate 2 experience contract, deterministic tiling model, shared token source,
+  native GTK 4 prototype, and eight canonical references implemented on
+  `hdae/2-experience-design-system`.
+- `./tests/check-experience.sh` -> all six model tests, audits, native GTK build,
+  Clippy, and byte-for-byte reference regeneration passed.
+- Native prototype launch -> application remained running on macOS with GTK
+  4.24.2 until stopped after verification.
+- `make qemu-test` -> clean Gate 2 build and verification in an ephemeral Rocky
+  Linux 10 AArch64 guest; GDM started an auto-login Wayland session and the GTK
+  prototype remained running. GNOME/Mutter hosted this prototype and was not
+  represented as the Outpost compositor.
+- Gate 2 accepted by the project owner on 2026-12-07 with direction to replace
+  the hosted GNOME session with the direct Outpost Wayland session in Gate 3.
 
 ## Incomplete or unverified
 
-- Human confirmation of the revised gate boundaries and retained visual
-  references.
 - Exact container mechanism, cross-Workspace sharing behavior, configuration
-  precedence, higher-count tiling subdivision, QEMU invocation, and dependency
-  versions remain decisions for their recorded gates.
-- Delivery strategy for Gates 2 through 8 before their implementation.
-- All product implementation; no source code has been imported or created.
+  precedence, QEMU invocation, and dependency versions remain decisions for
+  their recorded gates.
+- Delivery strategy for Gates 4 through 8 before their implementation.
+- Gate 3 dependency, protocol, renderer, shell-contract, and performance-budget
+  decisions remain open pending reproducible evidence.
+- The current QEMU entry point still boots GNOME/Mutter to host the accepted
+  Gate 2 prototype; it does not yet boot Outpost directly.
+- Gate 4 and all production implementation remain unstarted.
 
 ## Required decision and next action
 
-Review Gate 1 and the twelve-gate map. If accepted, move Gate 1 unchanged to
-`gates-done/`, then align Gate 2 and Gate 3 scope/checkpoints before execution.
+Pin the pristine-upstream Gate 3 dependency and protocol set, then boot the
+first minimal Smithay-based Outpost session directly in the Rocky QEMU guest.
 
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: `hdae/gates-todo/1-clean-project-foundation/GATE.md`
-- Open decisions or limitations: Gate 1 human acceptance; future branch policy
-- Exact next action: present Gate 1 for human review
+- Active gate: `hdae/gates-todo/3-architecture-performance-feasibility/GATE.md`
+- Open decisions or limitations: exact Smithay/gtk-rs/renderer/protocol versions
+  and initial QEMU budgets require Gate 3 evidence; the accepted Gate 2 GTK
+  prototype is hosted by GNOME/Mutter until the direct session is implemented
+- Exact next action: record dependency decisions and replace the hosted QEMU
+  launch with a minimal direct Outpost/Smithay Wayland session

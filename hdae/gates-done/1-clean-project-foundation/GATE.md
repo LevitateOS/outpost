@@ -36,7 +36,7 @@ architecture boundaries, and deterministic foundation validation.
 - [x] Added foundation validation.
 
 ## Remaining work
-- [ ] Obtain project-owner review of the foundation and gate map.
+- [x] Project owner reviewed and accepted the foundation and gate map.
 
 ## Acceptance criteria
 - The new project is self-contained and contains no legacy source code, build
@@ -68,6 +68,10 @@ architecture boundaries, and deterministic foundation validation.
 - Signed foundation commit -> `a7bc1ee`.
 - Signed initial checkpoint commit -> `0c0993f`.
 - Signed architecture and gate refinement commit -> `2a1ac6b`.
+- Standalone repository commits `abc993f` and `3530a64` are present on
+  `origin/main`.
+- Project owner directed the project to continue after pushing the initial
+  commits to `main`.
 
 ## Decisions and limitations
 - The legacy repository remains historical evidence and is not imported.
@@ -85,8 +89,9 @@ architecture boundaries, and deterministic foundation validation.
 - Actual commits: source-repository lineage `a7bc1ee` (foundation), `0c0993f`
   (initial checkpoint), `2a1ac6b` (architecture and gate refinement), and
   `d97ff2a` (Outpost terminology); standalone repository baseline `abc993f`;
-  final evidence reconciliation is the signed commit containing this record
+  final evidence reconciliation `3530a64`; closure state is recorded by the
+  signed commit containing this record
 
 ## Review policy and outcome
-Human checkpoint. Automated passage does not close this gate. Explicit
-project-owner acceptance is required before Gate 2 or Gate 3 execution.
+Accepted by the project owner on 2026-12-07 after the standalone repository
+foundation was pushed to `main` and the project owner directed work to continue.
