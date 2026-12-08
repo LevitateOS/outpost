@@ -10,7 +10,8 @@
 4. copies the current checkout and its local Git metadata into that disposable
    guest so repository contract checks run against the exact branch state;
 5. runs every accepted regression suite and the Gate 4 production checks;
-6. builds and installs the pinned Smithay compositor and native GTK 4 shell;
+6. builds and installs the pinned Smithay compositor and native GTK 4 shell in
+   the production release profile;
 7. starts Outpost on `tty1` as the direct DRM/libseat Wayland session; and
 8. requires two compositor-owned GTK shell rails, compositor-managed Ptyxis
    and Firefox clients, and the exact two-live-Workspace readiness state before

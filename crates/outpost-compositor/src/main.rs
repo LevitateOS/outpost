@@ -184,6 +184,10 @@ struct Metrics {
     last_render_us: u64,
     max_render_us: u64,
     total_render_us: u64,
+    max_workspace_render_us: u64,
+    max_output_render_us: u64,
+    render_frames_over_16ms: u64,
+    render_frames_over_33ms: u64,
     input_to_present_samples: u64,
     last_input_to_present_us: u64,
     max_input_to_present_us: u64,
@@ -204,6 +208,8 @@ impl DirectOutput {
         workspaces: &[MemoryRenderBuffer; 2],
         workspace_models: &[Workspace; 2],
         view_mode: ViewMode,
+        damage: &[Rectangle<i32, Physical>],
+        clear_background: bool,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let pitch = self.buffer.pitch() as usize;
         let mut mapping = self.device.map_dumb_buffer(&mut self.buffer)?;
@@ -220,7 +226,6 @@ impl DirectOutput {
                 false,
             )?
         };
-        let damage = Rectangle::from_size(self.size);
         let views = workspace_views(workspace_models, self.size, view_mode);
         let elements = views
             .iter()
@@ -238,8 +243,10 @@ impl DirectOutput {
             .collect::<Result<Vec<_>, _>>()?;
         let mut target = renderer.bind(&mut image)?;
         let mut frame = renderer.render(&mut target, self.size, Transform::Normal)?;
-        frame.clear(Color32F::new(0.035, 0.028, 0.025, 1.0), &[damage])?;
-        draw_render_elements(&mut frame, 1.0, &elements, &[damage])?;
+        if clear_background {
+            frame.clear(Color32F::new(0.035, 0.028, 0.025, 1.0), damage)?;
+        }
+        draw_render_elements(&mut frame, 1.0, &elements, damage)?;
         frame.finish()?.wait()?;
         Ok(())
     }
@@ -265,6 +272,7 @@ struct State {
     pointer_location: Point<f64, Logical>,
     renderer: PixmanRenderer,
     output_dirty: bool,
+    full_output_damage: bool,
     scheduler: FrameScheduler,
     overview_announced: bool,
     view_mode: ViewMode,
@@ -872,29 +880,53 @@ impl State {
         }
         let render_started = Instant::now();
         let frame_result = self.scheduler.finish_frame();
-        for (workspace_id, _) in &frame_result.rendered {
+        for (workspace_id, damage) in &frame_result.rendered {
             let index = usize::try_from(workspace_id.0.saturating_sub(1))?;
+            let workspace_render_started = Instant::now();
             render_workspace(
                 &mut self.renderer,
                 &mut self.workspace_buffers[index],
                 &self.workspace_models[index],
                 &self.surfaces,
                 &self.popups,
-                self.output.size,
                 index,
+                *damage,
             )?;
+            self.metrics.max_workspace_render_us = self
+                .metrics
+                .max_workspace_render_us
+                .max(workspace_render_started.elapsed().as_micros() as u64);
             self.metrics.workspace_frames[index] += 1;
         }
-        self.output.render(
-            &mut self.renderer,
-            &self.workspace_buffers,
+        let full_output_damage = self.full_output_damage;
+        let output_damage = output_damage(
             &self.workspace_models,
+            self.output.size,
             self.view_mode,
-        )?;
+            &frame_result.rendered,
+            full_output_damage,
+        );
+        if !output_damage.is_empty() {
+            let output_render_started = Instant::now();
+            self.output.render(
+                &mut self.renderer,
+                &self.workspace_buffers,
+                &self.workspace_models,
+                self.view_mode,
+                &output_damage,
+                full_output_damage,
+            )?;
+            self.metrics.max_output_render_us = self
+                .metrics
+                .max_output_render_us
+                .max(output_render_started.elapsed().as_micros() as u64);
+        }
         let render_us = render_started.elapsed().as_micros() as u64;
         self.metrics.last_render_us = render_us;
         self.metrics.max_render_us = self.metrics.max_render_us.max(render_us);
         self.metrics.total_render_us += render_us;
+        self.metrics.render_frames_over_16ms += u64::from(render_us > 16_667);
+        self.metrics.render_frames_over_33ms += u64::from(render_us > 33_333);
         if let Some(input_at) = self.pending_input_at.take() {
             let latency_us = input_at.elapsed().as_micros() as u64;
             self.metrics.input_to_present_samples += 1;
@@ -964,26 +996,39 @@ impl State {
         }
         self.write_metrics()?;
         self.output_dirty = false;
+        self.full_output_damage = false;
         Ok(())
     }
 
     fn mark_surface_dirty(&mut self, surface: &WlSurface) {
-        if let Some(index) = self
-            .record_for_surface(surface)
-            .map(|record| record.workspace)
+        let root = Self::root_surface(surface);
+        let workspace_damage = self
+            .surfaces
+            .iter()
+            .find(|record| record.surface == root)
+            .map(|record| {
+                let damage = surface_role_target(record.role)
+                    .and_then(|target| {
+                        self.workspace_models[record.workspace]
+                            .scene_plan()
+                            .entries()
+                            .iter()
+                            .find(|entry| entry.target == target)
+                            .map(|entry| entry.geometry)
+                    })
+                    .unwrap_or_else(|| core_rect(self.output.size));
+                (record.workspace, damage)
+            })
             .or_else(|| {
                 self.popups
                     .iter()
-                    .find(|popup| popup.surface == *surface)
-                    .map(|popup| popup.workspace)
-            })
-        {
+                    .find(|popup| popup.surface == root)
+                    .map(|popup| (popup.workspace, popup.geometry))
+            });
+        if let Some((index, damage)) = workspace_damage {
             self.workspace_models[index].mark_content_changed();
-            self.scheduler.damage(
-                self.workspace_models[index].id(),
-                core_rect(self.output.size),
-                true,
-            );
+            self.scheduler
+                .damage(self.workspace_models[index].id(), damage, true);
             self.metrics.workspace_commits[index] += 1;
         } else {
             for model in &self.workspace_models {
@@ -1000,6 +1045,7 @@ impl State {
             self.pending_input_at = Some(input_at);
             self.sync_visibility();
             self.output_dirty = true;
+            self.full_output_damage = true;
             tracing::info!(view = view_mode.label(), "Outpost view changed");
         }
     }
@@ -1179,7 +1225,7 @@ impl State {
         std::fs::write(
             METRICS_PATH,
             format!(
-                "view={}\nshell_rails={}\nshell_empty_states={}\npending_surfaces={}\nclient_windows={}\nsurface_commits={}\nworkspace_1_commits={}\nworkspace_2_commits={}\noutput_frames={}\nworkspace_1_frames={}\nworkspace_2_frames={}\nframe_callbacks={}\nlast_render_us={}\nmax_render_us={}\ntotal_render_us={}\ninput_to_present_samples={}\nlast_input_to_present_us={}\nmax_input_to_present_us={}\n",
+                "view={}\nshell_rails={}\nshell_empty_states={}\npending_surfaces={}\nclient_windows={}\noutput_width={}\noutput_height={}\nsurface_commits={}\nworkspace_1_commits={}\nworkspace_2_commits={}\noutput_frames={}\nworkspace_1_frames={}\nworkspace_2_frames={}\nframe_callbacks={}\nlast_render_us={}\nmax_render_us={}\ntotal_render_us={}\nmax_workspace_render_us={}\nmax_output_render_us={}\nrender_frames_over_16ms={}\nrender_frames_over_33ms={}\ninput_to_present_samples={}\nlast_input_to_present_us={}\nmax_input_to_present_us={}\n",
                 self.view_mode.label(),
                 self.surfaces
                     .iter()
@@ -1197,6 +1243,8 @@ impl State {
                     .iter()
                     .filter(|record| matches!(record.role, SurfaceRole::Client(_)))
                     .count(),
+                self.output.size.w,
+                self.output.size.h,
                 self.metrics.surface_commits,
                 self.metrics.workspace_commits[0],
                 self.metrics.workspace_commits[1],
@@ -1207,6 +1255,10 @@ impl State {
                 self.metrics.last_render_us,
                 self.metrics.max_render_us,
                 self.metrics.total_render_us,
+                self.metrics.max_workspace_render_us,
+                self.metrics.max_output_render_us,
+                self.metrics.render_frames_over_16ms,
+                self.metrics.render_frames_over_33ms,
                 self.metrics.input_to_present_samples,
                 self.metrics.last_input_to_present_us,
                 self.metrics.max_input_to_present_us,
@@ -1471,6 +1523,27 @@ fn workspace_views(
             .into_iter()
             .collect(),
     }
+}
+
+fn output_damage(
+    workspaces: &[Workspace; 2],
+    size: Size<i32, Physical>,
+    view_mode: ViewMode,
+    rendered: &[(WorkspaceId, CoreRect)],
+    full: bool,
+) -> Vec<Rectangle<i32, Physical>> {
+    if full {
+        return vec![Rectangle::from_size(size)];
+    }
+    workspace_views(workspaces, size, view_mode)
+        .into_iter()
+        .filter(|view| {
+            rendered
+                .iter()
+                .any(|(workspace, _)| *workspace == view.view.frame.workspace)
+        })
+        .map(|view| view.rect.to_physical(1))
+        .collect()
 }
 
 fn view_hit(
@@ -1822,6 +1895,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pointer_location: (0.0, 0.0).into(),
         renderer: PixmanRenderer::new()?,
         output_dirty: true,
+        full_output_damage: true,
         scheduler,
         overview_announced: false,
         view_mode: ViewMode::Overview,
@@ -1926,9 +2000,10 @@ fn render_workspace(
     workspace: &Workspace,
     surfaces: &[SurfaceRecord],
     popups: &[PopupRecord],
-    size: Size<i32, Physical>,
     index: usize,
+    damage: CoreRect,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let size = Size::<i32, Physical>::from((workspace.output().width, workspace.output().height));
     let mut context = workspace_buffer.render();
     context.draw(|bytes| -> Result<_, Box<dyn std::error::Error>> {
         // SAFETY: the image and renderer frame are dropped before this draw
@@ -2006,7 +2081,7 @@ fn render_workspace(
             .into_iter()
             .flatten()
             .collect::<Vec<WaylandSurfaceRenderElement<PixmanRenderer>>>();
-        let damage = Rectangle::from_size(size);
+        let damage = smithay_rect(damage).to_physical(1);
         let mut target = renderer.bind(&mut image)?;
         let mut frame = renderer.render(&mut target, size, Transform::Normal)?;
         let background = if index == 0 {
@@ -2024,10 +2099,12 @@ fn render_workspace(
                 .into(),
         );
         let rail_color = outpost_tokens::SURFACE.as_srgba_f32();
-        frame.clear(
-            Color32F::new(rail_color[0], rail_color[1], rail_color[2], rail_color[3]),
-            &[rail],
-        )?;
+        if let Some(rail_damage) = rail.intersection(damage) {
+            frame.clear(
+                Color32F::new(rail_color[0], rail_color[1], rail_color[2], rail_color[3]),
+                &[rail_damage],
+            )?;
+        }
         draw_render_elements(&mut frame, 1.0, &elements, &[damage])?;
         if !modal_elements.is_empty() {
             let scrim_color = outpost_tokens::Color(4, 5, 6, 184).as_srgba_f32();
@@ -2046,7 +2123,10 @@ fn render_workspace(
             draw_render_elements(&mut frame, 1.0, &modal_elements, &[damage])?;
         }
         frame.finish()?.wait()?;
-        Ok(vec![Rectangle::from_size((size.w, size.h).into())])
+        Ok(vec![Rectangle::new(
+            (damage.loc.x, damage.loc.y).into(),
+            (damage.size.w, damage.size.h).into(),
+        )])
     })?;
     Ok(())
 }
@@ -2382,6 +2462,24 @@ mod tests {
         assert_eq!(overview[1].index, work[0].index);
         assert_eq!(overview[1].view.frame, work[0].view.frame);
         assert_eq!(work[0].rect, Rectangle::from_size((1280, 800).into()));
+    }
+
+    #[test]
+    fn output_damage_uses_the_same_live_view_geometry() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let models = models(size);
+        let cards = workspace_views(&models, size, ViewMode::Overview);
+        let changed = vec![(models[1].id(), core_rect(size))];
+
+        assert_eq!(
+            output_damage(&models, size, ViewMode::Overview, &changed, false),
+            vec![cards[1].rect.to_physical(1)]
+        );
+        assert!(output_damage(&models, size, ViewMode::Workspace(0), &changed, false).is_empty());
+        assert_eq!(
+            output_damage(&models, size, ViewMode::Overview, &changed, true),
+            vec![Rectangle::from_size(size)]
+        );
     }
 
     #[test]

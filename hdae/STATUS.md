@@ -149,6 +149,16 @@ Confirmed project-owner direction now includes:
 - Controlled final close reveals both native GTK Workspace empty states;
   systemd recovery replaces PID 7440 with PID 11552 and restores both changing
   clients and live Overview counters.
+- A later project-owner `make qemu-test` failed the accepted active CPU budget
+  at 48.32%. The failure reproduced locally; the harness now retains failed
+  snapshots, installs locked release binaries, records output dimensions and
+  phase timing, and renders only exact authoritative scene/output damage.
+- The complete 30-second matrix passes at 11.23% active CPU and 0.00% idle CPU,
+  including final close and forced recovery. Three fresh five-minute optimized
+  runs remain inconsistent: 28.71%, 32.19%, and 37.84% active CPU. The first
+  two pass CPU but fail the strict 33,333 us maximum render criterion; phase
+  timing shows independent Workspace and output stalls. The third also fails
+  CPU. A macOS foreground-scheduling experiment did not help and was removed.
 
 ## Incomplete or unverified
 
@@ -157,19 +167,23 @@ Confirmed project-owner direction now includes:
   actual-hardware budgets and multi-monitor behavior remain Gate 8 work.
 - Delivery strategy for Gates 5 through 8 before their implementation.
 - Gate 4 project-owner visual and interaction review remains pending; technical
-  implementation and the fixed Rocky verification matrix have passed.
+  implementation is present, but the fixed Rocky performance matrix is newly
+  failed and must be resolved before visual acceptance can close the gate.
 
 ## Required decision and next action
 
-Review the live Rocky QEMU Gate 4 demonstration and record explicit
-project-owner acceptance or rejection. Do not move the gate to `gates-done/`
-until that decision is received.
+Decide whether Gate 4 must continue enforcing the accepted absolute 33,333 us
+QEMU wall-clock render maximum, or whether QEMU should use a human-approved
+percentile/outlier allowance while retaining the strict CPU, memory, idle, and
+input-latency limits. Do not move the gate to `gates-done/` while performance or
+visual review remains unresolved.
 
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
 - Active gate: `hdae/gates-todo/4-core-desktop-runtime/GATE.md`
-- Open decisions or limitations: human visual and interaction acceptance is
-  pending; actual-hardware budgets remain Gate 8 work
-- Exact next action: project owner tests the open live QEMU demonstration and
-  accepts or rejects Gate 4
+- Open decisions or limitations: QEMU wall-clock render criterion and human
+  visual/interaction acceptance are pending; actual-hardware budgets remain
+  Gate 8 work
+- Exact next action: project owner decides whether to retain the absolute QEMU
+  render maximum or authorize a QEMU-only percentile/outlier criterion

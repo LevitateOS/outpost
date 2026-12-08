@@ -1,0 +1,42 @@
+Outpost Gate 4 performance regression investigation
+Date: 2026-12-08
+Platform: Rocky Linux 10.3 AArch64 under QEMU 10.1.2 HVF on Apple M4 Max
+
+Observed failure
+- Project-owner `make qemu-test`: active CPU 48.32% > 35%.
+- The original harness deleted failed snapshots and left the older successful
+  report in `.cache/outpost-qemu/last-gate4-performance.txt`.
+
+Reproduction and diagnosis
+- 30-second unchanged-budget reproduction: 58.47% CPU, 64,424 KiB RSS,
+  90.50 context switches/s. The new failure report retained both snapshots.
+- Locked release build alone: 52.03% CPU, 61,040 KiB RSS, 60.50 frames/s.
+- Damage-aware Overview output: 41.00% CPU.
+- Redundant incremental output clear removed: 37.47% CPU.
+- Exact authoritative scene-entry damage for Workspace composition: 30-second
+  matrix passed at 11.23% CPU, 61,044 KiB RSS with zero growth, 62.87 frames/s,
+  9,492 us maximum render time, and 2,818 us maximum input-to-present time.
+  Thirty-second idle passed at 0.00% CPU and 1.00 context switch/s; final close
+  and forced session recovery passed.
+
+Full-run evidence
+- First 300-second optimized run: 28.71% CPU and zero RSS growth passed, but
+  one 168,738 us render exceeded the strict 33,333 us maximum.
+- Instrumented 300-second run: 32.19% CPU and zero RSS growth passed. Of 19,224
+  frames, 13 exceeded 16,667 us and 8 exceeded 33,333 us. Maximum Workspace
+  composition was 73,577 us and maximum output composition was 62,716 us,
+  showing stalls in independent phases rather than one renderer operation.
+- A macOS `taskpolicy -B` experiment did not resolve the behavior and was
+  removed. That 300-second run reached 37.84% CPU; 53 interval frames exceeded
+  16,667 us and 17 exceeded 33,333 us. Maximum Workspace composition was
+  83,087 us and maximum output composition was 90,763 us.
+
+Current conclusion
+- Exact scene and output damage are a real, verified improvement, and the
+  accepted CPU budget passes in two of three full optimized runs.
+- The strict full-run matrix remains failed because CPU and maximum wall-clock
+  render time are not repeatably within the accepted Gate 3 limits under HVF.
+- No budget was raised and no failed criterion was waived.
+- Failed-run snapshots are now retained at
+  `.cache/outpost-qemu/last-gate4-performance.txt` with a stage marker, output
+  dimensions, phase maxima, and slow-frame counts.

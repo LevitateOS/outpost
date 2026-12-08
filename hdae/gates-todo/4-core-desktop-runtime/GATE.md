@@ -54,12 +54,18 @@ owned by one clean architecture.
   move/resize, live tiled swapping, and authoritative client lifecycle cleanup.
 - [x] Passed the full Rocky QEMU build, real-client, changing Overview,
   final-close, recovery, five-minute active, and five-minute idle matrix.
+- [x] Reproduced the project-owner's later 48.32% active-CPU failure, retained
+  failed snapshots, switched the installed runtime to locked release builds,
+  and implemented exact scene/output damage instead of full-output redraws.
 
 ## Remaining work
 - [ ] Present the runnable Rocky QEMU demonstration for project-owner review.
 - [ ] Receive explicit project-owner acceptance or rejection of visual,
   interaction, live Overview, popup/modal, tiled/floating, and empty-state
   behavior.
+- [ ] Resolve the newly reproduced QEMU performance instability without
+  weakening an accepted Gate 3 budget, or obtain explicit project-owner
+  direction for a revised QEMU-only latency criterion.
 
 ## Acceptance criteria
 - Overview displays every complete Workspace live and exactly as Work displays it.
@@ -109,6 +115,11 @@ owned by one clean architecture.
   forced session recovery replaces PID 7440 with PID 11552 and restores both
   changing clients and live Overview counters.
 - Raw fixed-run evidence -> `evidence/PERFORMANCE.txt`.
+- Performance regression investigation ->
+  `evidence/PERFORMANCE-REGRESSION.txt`; the original 48.32% CPU failure was
+  reproduced, exact damage reduced short-run CPU to 11.23%, but three full
+  optimized runs produced 28.71%, 32.19%, and 37.84% CPU and repeatable
+  cross-phase wall-clock render outliers above 33,333 us.
 
 ## Decisions and limitations
 - Only Gate 2 and Gate 3 accepted contracts may shape implementation.
@@ -118,6 +129,9 @@ owned by one clean architecture.
 - Production Smithay, GTK, direct-session, real-client, performance, lifecycle,
   and recovery integration are implemented and verified. Project-owner visual
   and interaction acceptance remains pending.
+- The earlier five-minute pass is retained as historical evidence, but the
+  project-owner failure and repeated fresh runs show that the QEMU performance
+  criterion is not currently repeatable. Gate 4 is partial, not passed.
 
 ## Delivery strategy
 - Working branch: `hdae/4-core-desktop-runtime`

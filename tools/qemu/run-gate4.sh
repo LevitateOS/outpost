@@ -8,14 +8,14 @@ cd "$project_dir"
 ./tests/check-foundation.sh
 ./tests/check-experience.sh
 ./tests/check-architecture.sh
-cargo build --manifest-path crates/outpost-compositor/Cargo.toml --locked
-cargo build --manifest-path crates/outpost-shell/Cargo.toml --locked
+cargo build --release --manifest-path crates/outpost-compositor/Cargo.toml --locked
+cargo build --release --manifest-path crates/outpost-shell/Cargo.toml --locked
 
 sudo install -m 0755 \
-    crates/outpost-compositor/target/debug/outpost-compositor \
+    crates/outpost-compositor/target/release/outpost-compositor \
     /usr/local/bin/outpost-compositor
 sudo install -m 0755 \
-    crates/outpost-shell/target/debug/outpost-shell \
+    crates/outpost-shell/target/release/outpost-shell \
     /usr/local/bin/outpost-shell
 
 sudo tee /etc/systemd/system/outpost-session.service >/dev/null <<'EOF'

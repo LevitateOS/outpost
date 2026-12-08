@@ -31,6 +31,7 @@ idle_switches_per_second_budget=5
 qemu_pid=
 run_dir=
 test_passed=false
+diagnostic_report=
 
 say() {
     printf 'outpost-qemu: %s\n' "$*"
@@ -38,6 +39,10 @@ say() {
 
 fail() {
     printf 'outpost-qemu: %s\n' "$*" >&2
+    if [ -n "$diagnostic_report" ] && [ -f "$diagnostic_report" ]; then
+        printf 'outpost-qemu: retained failure evidence: %s\n' \
+            "$diagnostic_report" >&2
+    fi
     exit 1
 }
 
@@ -137,7 +142,6 @@ check_host() {
         arm64|aarch64) ;;
         *) fail "this target requires an ARM64 host; found $host_arch" ;;
     esac
-
     firmware=$(find_firmware)
     acceleration=$(select_acceleration)
     display=$(select_display)
@@ -477,13 +481,40 @@ measure_interval() {
         -v seconds="$soak_seconds" 'BEGIN { printf "%.2f", delta / seconds }')
     rss_growth=$((rss_end - rss_start))
 
+    say "$interval_name: cpu=$cpu_percent% rss=${rss_end}KiB growth=${rss_growth}KiB switches=$switches_per_second/s"
     assert_number_le "$cpu_percent" "$cpu_budget" "$interval_name CPU percent"
     assert_number_le "$rss_end" "$active_rss_kib_budget" "$interval_name RSS KiB"
     assert_number_le "$hwm_end" "$active_rss_kib_budget" "$interval_name high-water RSS KiB"
     assert_number_le "$rss_growth" "$rss_growth_budget" "$interval_name RSS growth KiB"
     assert_number_le "$switches_per_second" "$switches_budget" \
         "$interval_name context switches per second"
-    say "$interval_name: cpu=$cpu_percent% rss=${rss_end}KiB growth=${rss_growth}KiB switches=$switches_per_second/s"
+}
+
+write_performance_report() {
+    report_stage=$1
+    report_path=$2
+    shift 2
+
+    {
+        printf 'Outpost Gate 4 performance report\n'
+        printf 'stage=%s\n' "$report_stage"
+        printf 'soak_seconds=%s\n' "$soak_seconds"
+        printf 'budgets: active_cpu_percent<=%s active_rss_kib<=%s active_rss_growth_kib<=%s active_switches_per_second<=%s active_frames_per_second<=%s max_render_us<=%s max_input_to_present_us<=%s idle_cpu_percent<=%s idle_rss_growth_kib<=%s idle_switches_per_second<=%s\n' \
+            "$active_cpu_percent_budget" "$active_rss_kib_budget" \
+            "$active_rss_growth_kib_budget" "$active_switches_per_second_budget" \
+            "$active_frames_per_second_budget" "$render_us_budget" \
+            "$input_to_present_us_budget" "$idle_cpu_percent_budget" \
+            "$idle_rss_growth_kib_budget" "$idle_switches_per_second_budget"
+        while [ "$#" -ge 2 ]; do
+            snapshot_label=$1
+            snapshot_path=$2
+            shift 2
+            if [ -f "$snapshot_path" ]; then
+                printf '\n[%s]\n' "$snapshot_label"
+                cat "$snapshot_path"
+            fi
+        done
+    } >"$report_path"
 }
 
 set_workload_signal() {
@@ -508,6 +539,7 @@ verify_performance_soaks() {
     idle_start="$run_dir/idle-start"
     idle_end="$run_dir/idle-end"
     performance_report="$cache_dir/last-gate4-performance.txt"
+    diagnostic_report=$performance_report
 
     say "stabilizing the active workload for ${performance_warmup_seconds}s"
     sleep "$performance_warmup_seconds"
@@ -515,6 +547,8 @@ verify_performance_soaks() {
     capture_snapshot "$active_start"
     sleep "$soak_seconds"
     capture_snapshot "$active_end"
+    write_performance_report active-captured "$performance_report" \
+        active-start "$active_start" active-end "$active_end"
     measure_interval active "$active_start" "$active_end" \
         "$active_cpu_percent_budget" "$active_rss_growth_kib_budget" \
         "$active_switches_per_second_budget"
@@ -543,6 +577,9 @@ verify_performance_soaks() {
     sleep "$soak_seconds"
     capture_snapshot "$idle_end"
     set_workload_signal CONT
+    write_performance_report idle-captured "$performance_report" \
+        active-start "$active_start" active-end "$active_end" \
+        idle-start "$idle_start" idle-end "$idle_end"
     measure_interval idle "$idle_start" "$idle_end" \
         "$idle_cpu_percent_budget" "$idle_rss_growth_kib_budget" \
         "$idle_switches_per_second_budget"
@@ -552,20 +589,9 @@ verify_performance_soaks() {
     done
     say 'idle: commits, Workspace renders, output frames, and callbacks stayed unchanged'
 
-    {
-        printf 'Outpost Gate 4 performance report\n'
-        printf 'soak_seconds=%s\n' "$soak_seconds"
-        printf 'budgets: active_cpu_percent<=%s active_rss_kib<=%s active_rss_growth_kib<=%s active_switches_per_second<=%s active_frames_per_second<=%s max_render_us<=%s max_input_to_present_us<=%s idle_cpu_percent<=%s idle_rss_growth_kib<=%s idle_switches_per_second<=%s\n' \
-            "$active_cpu_percent_budget" "$active_rss_kib_budget" \
-            "$active_rss_growth_kib_budget" "$active_switches_per_second_budget" \
-            "$active_frames_per_second_budget" "$render_us_budget" \
-            "$input_to_present_us_budget" "$idle_cpu_percent_budget" \
-            "$idle_rss_growth_kib_budget" "$idle_switches_per_second_budget"
-        printf '\n[active-start]\n'; cat "$active_start"
-        printf '\n[active-end]\n'; cat "$active_end"
-        printf '\n[idle-start]\n'; cat "$idle_start"
-        printf '\n[idle-end]\n'; cat "$idle_end"
-    } >"$performance_report"
+    write_performance_report passed "$performance_report" \
+        active-start "$active_start" active-end "$active_end" \
+        idle-start "$idle_start" idle-end "$idle_end"
     say "retained performance trace: $performance_report"
 }
 
