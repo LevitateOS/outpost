@@ -12,11 +12,9 @@ remain pristine and unpatched.
 
 ## Current gate
 
-Gate 1, Clean project foundation, is **partial** and remains in
-`gates-todo/`. The project structure, twelve-gate map, architecture,
-design-system boundaries, retained basic mockups, backgrounds, self-contained
-HDAE discovery, and foundation validator have been prepared. Human review has
-not occurred. The project now has its final standalone repository boundary.
+Gate 1, Clean project foundation, was accepted by the project owner and moved
+to `gates-done/`. Gates 2 and 3 are awaiting batch, branch, and checkpoint
+alignment before execution.
 
 Confirmed project-owner direction now includes:
 
@@ -53,11 +51,12 @@ Confirmed project-owner direction now includes:
   into the standalone Outpost repository; the temporary directory was removed.
 - Standalone repository baseline commit -> `abc993f` (`Establish standalone
   Outpost foundation`).
+- Initial standalone commits `abc993f` and `3530a64` were pushed to `main`.
+- Gate 1 accepted by the project owner after review of the foundation and gate
+  map.
 
 ## Incomplete or unverified
 
-- Human confirmation of the revised gate boundaries and retained visual
-  references.
 - Exact container mechanism, cross-Workspace sharing behavior, configuration
   precedence, higher-count tiling subdivision, QEMU invocation, and dependency
   versions remain decisions for their recorded gates.
@@ -66,12 +65,14 @@ Confirmed project-owner direction now includes:
 
 ## Required decision and next action
 
-Review Gate 1 and the twelve-gate map. If accepted, move Gate 1 unchanged to
-`gates-done/`, then align Gate 2 and Gate 3 scope/checkpoints before execution.
+Align Gate 2 and Gate 3 scope, delivery branches, and demonstration checkpoints
+before execution.
 
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: `hdae/gates-todo/1-clean-project-foundation/GATE.md`
-- Open decisions or limitations: Gate 1 human acceptance; future branch policy
-- Exact next action: present Gate 1 for human review
+- Active gate: Gate 2 and Gate 3 alignment; execution not yet authorized
+- Open decisions or limitations: branch and pull-request policy for Gates 2
+  and 3; exact approved batch and checkpoint map
+- Exact next action: present the Gate 2 and Gate 3 batch for project-owner
+  confirmation
