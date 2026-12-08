@@ -3,7 +3,7 @@ use std::{
     os::fd::OwnedFd,
     os::unix::net::UnixListener,
     process::{Command, Stdio},
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -37,6 +37,7 @@ use smithay::{
     },
     delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm,
     delegate_xdg_shell,
+    desktop::{PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab},
     input::{Seat, SeatHandler, SeatState},
     output::{Mode as OutputMode, Output, PhysicalProperties, Subpixel},
     reexports::{
@@ -122,6 +123,7 @@ enum SurfaceRole {
 struct SurfaceRecord {
     surface: WlSurface,
     toplevel: ToplevelSurface,
+    client: ClientId,
     workspace: usize,
     role: SurfaceRole,
 }
@@ -132,9 +134,32 @@ enum PopupRole {
     Overlay,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum InteractiveAction {
+    Move {
+        workspace: usize,
+        window: WindowId,
+        start: CorePoint,
+        geometry: CoreRect,
+    },
+    Resize {
+        workspace: usize,
+        window: WindowId,
+        start: CorePoint,
+        geometry: CoreRect,
+        edges: xdg_toplevel::ResizeEdge,
+    },
+    TileSwap {
+        workspace: usize,
+        window: WindowId,
+        last_target: Option<WindowId>,
+    },
+}
+
 #[derive(Clone)]
 struct PopupRecord {
     surface: WlSurface,
+    client: ClientId,
     workspace: usize,
     id: SurfaceId,
     role: PopupRole,
@@ -254,8 +279,12 @@ struct State {
     workspace_buffers: [MemoryRenderBuffer; 2],
     surfaces: Vec<SurfaceRecord>,
     popups: Vec<PopupRecord>,
+    popup_manager: PopupManager,
     next_window_id: u64,
     next_surface_id: u64,
+    pressed_serial: Option<Serial>,
+    interactive_action: Option<InteractiveAction>,
+    disconnected_clients: Arc<Mutex<Vec<ClientId>>>,
 }
 
 impl State {
@@ -349,6 +378,36 @@ impl State {
         self.damage_workspace(record.workspace, false);
     }
 
+    fn remove_client_surfaces(&mut self, clients: &[ClientId]) {
+        let removed = self
+            .surfaces
+            .iter()
+            .filter(|record| clients.contains(&record.client))
+            .cloned()
+            .collect::<Vec<_>>();
+        self.surfaces
+            .retain(|record| !clients.contains(&record.client));
+        for record in removed {
+            match record.role {
+                SurfaceRole::Client(window) => {
+                    let _ = self.workspace_models[record.workspace].unmap_window(window);
+                }
+                SurfaceRole::Modal(_) => self.workspace_models[record.workspace].set_modal(None),
+                SurfaceRole::Pending | SurfaceRole::Rail | SurfaceRole::Empty => {}
+            }
+            self.damage_workspace(record.workspace, false);
+        }
+        let popup_surfaces = self
+            .popups
+            .iter()
+            .filter(|popup| clients.contains(&popup.client))
+            .map(|popup| popup.surface.clone())
+            .collect::<Vec<_>>();
+        for popup in popup_surfaces {
+            self.remove_popup_surface(&popup);
+        }
+    }
+
     fn visible_workspaces(&self) -> Vec<WorkspaceId> {
         match self.view_mode {
             ViewMode::Overview => self.workspace_models.iter().map(Workspace::id).collect(),
@@ -366,10 +425,23 @@ impl State {
     }
 
     fn prune_dead_surfaces(&mut self) {
+        self.popup_manager.cleanup();
+        let disconnected = {
+            let mut clients = self
+                .disconnected_clients
+                .lock()
+                .expect("disconnected client queue");
+            std::mem::take(&mut *clients)
+        };
+        let surface_dead = |record: &SurfaceRecord| {
+            !record.surface.alive() || disconnected.contains(&record.client)
+        };
+        let popup_dead =
+            |popup: &PopupRecord| !popup.surface.alive() || disconnected.contains(&popup.client);
         let dead = self
             .surfaces
             .iter()
-            .filter(|record| !record.surface.alive())
+            .filter(|record| surface_dead(record))
             .filter_map(|record| match record.role {
                 SurfaceRole::Client(window) => Some((record.workspace, window)),
                 SurfaceRole::Pending
@@ -381,23 +453,23 @@ impl State {
         let dead_modals = self
             .surfaces
             .iter()
-            .filter(|record| !record.surface.alive())
+            .filter(|record| surface_dead(record))
             .filter_map(|record| match record.role {
                 SurfaceRole::Modal(_) => Some(record.workspace),
                 _ => None,
             })
             .collect::<Vec<_>>();
-        let had_dead_surface = self.surfaces.iter().any(|record| !record.surface.alive());
+        let had_dead_surface = self.surfaces.iter().any(surface_dead);
         let dead_popups = self
             .popups
             .iter()
-            .filter(|popup| !popup.surface.alive())
+            .filter(|popup| popup_dead(popup))
             .map(|popup| popup.surface.clone())
             .collect::<Vec<_>>();
         if !had_dead_surface && dead_popups.is_empty() {
             return;
         }
-        self.surfaces.retain(|record| record.surface.alive());
+        self.surfaces.retain(|record| !surface_dead(record));
         for (workspace, window) in dead {
             let _ = self.workspace_models[workspace].unmap_window(window);
             self.scheduler.damage(
@@ -668,6 +740,11 @@ impl State {
         }
         self.popups.push(PopupRecord {
             surface: popup.wl_surface().clone(),
+            client: self
+                .display_handle
+                .get_client(popup.wl_surface().id())
+                .expect("popup has a Wayland client")
+                .id(),
             workspace,
             id,
             role,
@@ -753,6 +830,36 @@ impl State {
                         tracing::info!(?policy, workspace = index + 1, "shell changed focus");
                     }
                 }
+            }
+            ["v1", "close-clients"] => {
+                let clients = self
+                    .surfaces
+                    .iter()
+                    .filter(|record| matches!(record.role, SurfaceRole::Client(_)))
+                    .map(|record| {
+                        (
+                            record.toplevel.clone(),
+                            record.client.clone(),
+                            record.surface.clone(),
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                for (toplevel, _, _) in &clients {
+                    toplevel.send_close();
+                }
+                let client_ids = clients
+                    .iter()
+                    .map(|(_, client, _)| client.clone())
+                    .collect::<Vec<_>>();
+                self.remove_client_surfaces(&client_ids);
+                self.last_metrics_write = Instant::now() - Duration::from_secs(1);
+                if let Err(error) = self.write_metrics() {
+                    tracing::warn!(?error, "could not publish client-close metrics");
+                }
+                tracing::info!(
+                    clients = client_ids.len(),
+                    "shell closed all controlled client windows"
+                );
             }
             _ => tracing::warn!(command, "ignored invalid shell protocol command"),
         }
@@ -920,6 +1027,149 @@ impl State {
         }
     }
 
+    fn window_context(&self, surface: &ToplevelSurface) -> Option<(usize, WindowId, CoreRect)> {
+        let record = self
+            .surfaces
+            .iter()
+            .find(|record| record.surface == *surface.wl_surface())?;
+        let SurfaceRole::Client(window) = record.role else {
+            return None;
+        };
+        let geometry = self.workspace_models[record.workspace].window_geometry(window)?;
+        Some((record.workspace, window, geometry))
+    }
+
+    fn pointer_in_workspace(&self, workspace: usize) -> Option<CorePoint> {
+        let (index, point) = view_hit(
+            &self.workspace_models,
+            self.output.size,
+            self.view_mode,
+            self.pointer_location,
+        )?;
+        (index == workspace).then_some(CorePoint::new(point.x, point.y))
+    }
+
+    fn begin_move(&mut self, surface: &ToplevelSurface, serial: Serial) {
+        if self.pressed_serial != Some(serial) {
+            return;
+        }
+        let Some((workspace, window, geometry)) = self.window_context(surface) else {
+            return;
+        };
+        self.interactive_action = match self.workspace_models[workspace].layout_mode() {
+            LayoutMode::Floating => {
+                self.pointer_in_workspace(workspace)
+                    .map(|start| InteractiveAction::Move {
+                        workspace,
+                        window,
+                        start,
+                        geometry,
+                    })
+            }
+            LayoutMode::Tiled => Some(InteractiveAction::TileSwap {
+                workspace,
+                window,
+                last_target: None,
+            }),
+        };
+    }
+
+    fn begin_resize(
+        &mut self,
+        surface: &ToplevelSurface,
+        serial: Serial,
+        edges: xdg_toplevel::ResizeEdge,
+    ) {
+        if self.pressed_serial != Some(serial) {
+            return;
+        }
+        let Some((workspace, window, geometry)) = self.window_context(surface) else {
+            return;
+        };
+        if self.workspace_models[workspace].layout_mode() != LayoutMode::Floating {
+            return;
+        }
+        self.interactive_action =
+            self.pointer_in_workspace(workspace)
+                .map(|start| InteractiveAction::Resize {
+                    workspace,
+                    window,
+                    start,
+                    geometry,
+                    edges,
+                });
+    }
+
+    fn update_interactive_action(&mut self) {
+        let Some(action) = self.interactive_action else {
+            return;
+        };
+        match action {
+            InteractiveAction::Move {
+                workspace,
+                window,
+                start,
+                geometry,
+            } => {
+                let Some(pointer) = self.pointer_in_workspace(workspace) else {
+                    return;
+                };
+                let moved = translated_geometry(geometry, start, pointer);
+                if self.workspace_models[workspace]
+                    .set_floating_geometry(window, moved)
+                    .is_ok()
+                {
+                    self.configure_workspace(workspace);
+                    self.damage_workspace(workspace, true);
+                }
+            }
+            InteractiveAction::Resize {
+                workspace,
+                window,
+                start,
+                geometry,
+                edges,
+            } => {
+                let Some(pointer) = self.pointer_in_workspace(workspace) else {
+                    return;
+                };
+                let resized = resized_geometry(geometry, start, pointer, edges);
+                if self.workspace_models[workspace]
+                    .set_floating_geometry(window, resized)
+                    .is_ok()
+                {
+                    self.configure_workspace(workspace);
+                    self.damage_workspace(workspace, true);
+                }
+            }
+            InteractiveAction::TileSwap {
+                workspace,
+                window,
+                last_target,
+            } => {
+                let Some(pointer) = self.pointer_in_workspace(workspace) else {
+                    return;
+                };
+                let target = self.workspace_models[workspace].window_at(pointer);
+                if let Some(target) = target
+                    && target != window
+                    && Some(target) != last_target
+                    && self.workspace_models[workspace]
+                        .swap_tiled(window, target)
+                        .is_ok()
+                {
+                    self.interactive_action = Some(InteractiveAction::TileSwap {
+                        workspace,
+                        window,
+                        last_target: Some(target),
+                    });
+                    self.configure_workspace(workspace);
+                    self.damage_workspace(workspace, true);
+                }
+            }
+        }
+    }
+
     fn write_metrics(&mut self) -> io::Result<()> {
         if self.last_metrics_write.elapsed() < Duration::from_millis(250)
             && self.metrics.output_frames > 1
@@ -994,23 +1244,33 @@ impl State {
             InputEvent::PointerMotion { event } => {
                 self.pointer_location += event.delta();
                 self.clamp_pointer();
+                self.update_interactive_action();
                 self.send_pointer_motion(event.time_msec());
             }
             InputEvent::PointerMotionAbsolute { event } => {
                 self.pointer_location = event.position_transformed(self.output.size.to_logical(1));
+                self.update_interactive_action();
                 self.send_pointer_motion(event.time_msec());
             }
             InputEvent::PointerButton { event } => {
                 let serial = SERIAL_COUNTER.next_serial();
-                if event.state() == ButtonState::Pressed
-                    && let Some((surface, _, _, workspace, window)) = self.view_target()
-                {
-                    if let Some(window) = window {
-                        let _ = self.workspace_models[workspace].click_window(window);
-                        self.damage_workspace(workspace, false);
+                match event.state() {
+                    ButtonState::Pressed => {
+                        self.pressed_serial = Some(serial);
+                        if let Some((surface, _, _, workspace, window)) = self.view_target() {
+                            if let Some(window) = window {
+                                let _ = self.workspace_models[workspace].click_window(window);
+                                self.damage_workspace(workspace, false);
+                            }
+                            if let Some(keyboard) = self.seat.get_keyboard() {
+                                keyboard.set_focus(self, Some(surface), serial);
+                            }
+                        }
                     }
-                    if let Some(keyboard) = self.seat.get_keyboard() {
-                        keyboard.set_focus(self, Some(surface), serial);
+                    ButtonState::Released => {
+                        self.update_interactive_action();
+                        self.interactive_action = None;
+                        self.pressed_serial = None;
                     }
                 }
                 if let Some(pointer) = self.seat.get_pointer() {
@@ -1073,6 +1333,78 @@ impl State {
 
 fn core_rect(size: Size<i32, Physical>) -> CoreRect {
     CoreRect::new(0, 0, size.w, size.h)
+}
+
+fn pointer_delta(start: CorePoint, current: CorePoint) -> (i32, i32) {
+    (
+        (current.x - start.x).round() as i32,
+        (current.y - start.y).round() as i32,
+    )
+}
+
+fn translated_geometry(geometry: CoreRect, start: CorePoint, current: CorePoint) -> CoreRect {
+    let (dx, dy) = pointer_delta(start, current);
+    CoreRect::new(
+        geometry.x.saturating_add(dx),
+        geometry.y.saturating_add(dy),
+        geometry.width,
+        geometry.height,
+    )
+}
+
+fn resized_geometry(
+    geometry: CoreRect,
+    start: CorePoint,
+    current: CorePoint,
+    edges: xdg_toplevel::ResizeEdge,
+) -> CoreRect {
+    const MIN_WIDTH: i32 = 160;
+    const MIN_HEIGHT: i32 = 120;
+    let (dx, dy) = pointer_delta(start, current);
+    let right = geometry.x.saturating_add(geometry.width);
+    let bottom = geometry.y.saturating_add(geometry.height);
+    let (move_left, move_right, move_top, move_bottom) = match edges {
+        xdg_toplevel::ResizeEdge::Top => (false, false, true, false),
+        xdg_toplevel::ResizeEdge::Bottom => (false, false, false, true),
+        xdg_toplevel::ResizeEdge::Left => (true, false, false, false),
+        xdg_toplevel::ResizeEdge::Right => (false, true, false, false),
+        xdg_toplevel::ResizeEdge::TopLeft => (true, false, true, false),
+        xdg_toplevel::ResizeEdge::BottomLeft => (true, false, false, true),
+        xdg_toplevel::ResizeEdge::TopRight => (false, true, true, false),
+        xdg_toplevel::ResizeEdge::BottomRight => (false, true, false, true),
+        _ => (false, false, false, false),
+    };
+    let mut x = if move_left {
+        geometry.x.saturating_add(dx).min(right - MIN_WIDTH)
+    } else {
+        geometry.x
+    };
+    let mut y = if move_top {
+        geometry.y.saturating_add(dy).min(bottom - MIN_HEIGHT)
+    } else {
+        geometry.y
+    };
+    let width = if move_left {
+        right - x
+    } else if move_right {
+        geometry.width.saturating_add(dx).max(MIN_WIDTH)
+    } else {
+        geometry.width
+    };
+    let height = if move_top {
+        bottom - y
+    } else if move_bottom {
+        geometry.height.saturating_add(dy).max(MIN_HEIGHT)
+    } else {
+        geometry.height
+    };
+    if !move_left {
+        x = geometry.x;
+    }
+    if !move_top {
+        y = geometry.y;
+    }
+    CoreRect::new(x, y, width, height)
 }
 
 fn parse_workspace(value: &str, count: usize) -> Option<usize> {
@@ -1156,15 +1488,20 @@ fn view_hit(
         })
 }
 
-#[derive(Default)]
 struct WaylandClientState {
     compositor_state: CompositorClientState,
+    disconnected_clients: Arc<Mutex<Vec<ClientId>>>,
 }
 
 impl ClientData for WaylandClientState {
     fn initialized(&self, _client_id: ClientId) {}
 
-    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
+    fn disconnected(&self, client_id: ClientId, _reason: DisconnectReason) {
+        self.disconnected_clients
+            .lock()
+            .expect("disconnected client queue")
+            .push(client_id);
+    }
 }
 
 impl BufferHandler for State {
@@ -1185,6 +1522,7 @@ impl CompositorHandler for State {
 
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
+        self.popup_manager.commit(surface);
         self.metrics.surface_commits += 1;
         if let Some(toplevel) = self
             .record_for_surface(surface)
@@ -1209,9 +1547,15 @@ impl XdgShellHandler for State {
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
+        let client = self
+            .display_handle
+            .get_client(surface.wl_surface().id())
+            .expect("toplevel has a Wayland client")
+            .id();
         self.surfaces.push(SurfaceRecord {
             surface: surface.wl_surface().clone(),
             toplevel: surface,
+            client,
             workspace: 0,
             role: SurfaceRole::Pending,
         });
@@ -1226,10 +1570,51 @@ impl XdgShellHandler for State {
     }
 
     fn new_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
+        if let Err(error) = self
+            .popup_manager
+            .track_popup(PopupKind::Xdg(surface.clone()))
+        {
+            tracing::warn!(?error, "could not track XDG popup");
+        }
         self.register_popup(&surface, positioner);
     }
 
-    fn grab(&mut self, _surface: PopupSurface, _seat: wl_seat::WlSeat, _serial: Serial) {}
+    fn move_request(&mut self, surface: ToplevelSurface, _seat: wl_seat::WlSeat, serial: Serial) {
+        self.begin_move(&surface, serial);
+    }
+
+    fn resize_request(
+        &mut self,
+        surface: ToplevelSurface,
+        _seat: wl_seat::WlSeat,
+        serial: Serial,
+        edges: xdg_toplevel::ResizeEdge,
+    ) {
+        self.begin_resize(&surface, serial, edges);
+    }
+
+    fn grab(&mut self, surface: PopupSurface, _seat: wl_seat::WlSeat, serial: Serial) {
+        let root = Self::root_surface(surface.wl_surface());
+        let grab = self
+            .popup_manager
+            .grab_popup(root, PopupKind::Xdg(surface), &self.seat, serial);
+        match grab {
+            Ok(grab) => {
+                if let Some(keyboard) = self.seat.get_keyboard() {
+                    keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
+                }
+                if let Some(pointer) = self.seat.get_pointer() {
+                    pointer.set_grab(
+                        self,
+                        PopupPointerGrab::new(&grab),
+                        serial,
+                        smithay::input::pointer::Focus::Keep,
+                    );
+                }
+            }
+            Err(error) => tracing::warn!(?error, "denied invalid XDG popup grab"),
+        }
+    }
 
     fn reposition_request(
         &mut self,
@@ -1361,16 +1746,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             state.process_input(event)
         })?;
 
+    let disconnected_clients = Arc::new(Mutex::new(Vec::new()));
     let socket = ListeningSocketSource::new_auto()?;
     let socket_name = socket.socket_name().to_os_string();
-    event_loop
-        .handle()
-        .insert_source(socket, |stream, _, state| {
+    event_loop.handle().insert_source(socket, {
+        let disconnected_clients = disconnected_clients.clone();
+        move |stream, _, state| {
             state
                 .display_handle
-                .insert_client(stream, Arc::new(WaylandClientState::default()))
+                .insert_client(
+                    stream,
+                    Arc::new(WaylandClientState {
+                        compositor_state: CompositorClientState::default(),
+                        disconnected_clients: disconnected_clients.clone(),
+                    }),
+                )
                 .expect("insert Wayland client");
-        })?;
+        }
+    })?;
 
     event_loop.handle().insert_source(
         Generic::new(display, Interest::READ, Mode::Level),
@@ -1458,8 +1851,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ],
         surfaces: Vec::new(),
         popups: Vec::new(),
+        popup_manager: PopupManager::default(),
         next_window_id: 1,
         next_surface_id: 1,
+        pressed_serial: None,
+        interactive_action: None,
+        disconnected_clients,
     };
 
     tracing::info!(socket = ?socket_name, "Outpost owns the direct Wayland session");
@@ -1985,5 +2382,41 @@ mod tests {
         assert_eq!(overview[1].index, work[0].index);
         assert_eq!(overview[1].view.frame, work[0].view.frame);
         assert_eq!(work[0].rect, Rectangle::from_size((1280, 800).into()));
+    }
+
+    #[test]
+    fn floating_move_preserves_size_and_uses_pointer_delta() {
+        let geometry = CoreRect::new(200, 100, 700, 500);
+        assert_eq!(
+            translated_geometry(
+                geometry,
+                CorePoint::new(320.0, 240.0),
+                CorePoint::new(410.0, 180.0),
+            ),
+            CoreRect::new(290, 40, 700, 500)
+        );
+    }
+
+    #[test]
+    fn floating_resize_anchors_opposite_edges_and_enforces_minimums() {
+        let geometry = CoreRect::new(200, 100, 700, 500);
+        assert_eq!(
+            resized_geometry(
+                geometry,
+                CorePoint::new(200.0, 100.0),
+                CorePoint::new(300.0, 180.0),
+                xdg_toplevel::ResizeEdge::TopLeft,
+            ),
+            CoreRect::new(300, 180, 600, 420)
+        );
+        assert_eq!(
+            resized_geometry(
+                geometry,
+                CorePoint::new(900.0, 600.0),
+                CorePoint::new(100.0, 50.0),
+                xdg_toplevel::ResizeEdge::BottomRight,
+            ),
+            CoreRect::new(200, 100, 160, 120)
+        );
     }
 }

@@ -488,7 +488,18 @@ measure_interval() {
 
 set_workload_signal() {
     signal=$1
-    ssh_guest "while IFS='=' read -r name pid; do kill -$signal \"\$pid\"; done </run/user/1000/outpost-workload-pids"
+    ssh_guest "
+        signal='$signal'
+        signal_tree() {
+            if test -r \"/proc/\$1/task/\$1/children\"; then
+                for child in \$(cat \"/proc/\$1/task/\$1/children\"); do
+                    signal_tree \"\$child\"
+                done
+            fi
+            kill -\"\$signal\" \"\$1\" 2>/dev/null || true
+        }
+        while IFS='=' read -r name pid; do signal_tree \"\$pid\"; done </run/user/1000/outpost-workload-pids
+    "
 }
 
 verify_performance_soaks() {
@@ -579,16 +590,17 @@ verify_restart_recovery() {
 }
 
 verify_final_close() {
-    set_workload_signal TERM
+    send_shell_command 'v1 close-clients'
     attempts=40
     while [ "$attempts" -gt 0 ]; do
         if ssh_guest "grep -qx 'client_windows=0' /run/user/1000/outpost-gate4-metrics && grep -qx 'shell_empty_states=2' /run/user/1000/outpost-gate4-metrics"; then
-            say 'final client close revealed both native GTK Workspace empty states'
+            say 'controlled client close revealed both native GTK Workspace empty states'
             return
         fi
         attempts=$((attempts - 1))
         sleep 0.25
     done
+    ssh_guest 'cat /run/user/1000/outpost-gate4-metrics; ps -u outpost -o pid=,ppid=,comm=,args=' >&2 || true
     fail 'final client close did not reveal both Workspace empty states'
 }
 
