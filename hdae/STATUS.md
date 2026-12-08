@@ -70,6 +70,15 @@ Confirmed project-owner direction now includes:
   represented as the Outpost compositor.
 - Gate 2 accepted by the project owner on 2026-12-07 with direction to replace
   the hosted GNOME session with the direct Outpost Wayland session in Gate 3.
+- Gate 3 dependency/protocol/renderer/direct-session decisions are recorded in
+  `docs/GATE-3-ARCHITECTURE.md`; released Smithay 0.7.0 and gtk-rs 0.11.5 are
+  pinned without patches, forks, or Git dependencies.
+- `./tests/check-architecture.sh` -> six scene/scheduler tests and strict Clippy
+  pass; dependency override and Git-source audits pass.
+- `make qemu-test` -> fresh Rocky Linux 10.3 AArch64 build passes and starts the
+  unprivileged Outpost Smithay process directly on `tty1` with its own DRM
+  framebuffer and `wayland-1` socket. GDM is inactive; GDM and GNOME Shell are
+  not installed; no GNOME Shell or Mutter process is running.
 
 ## Incomplete or unverified
 
@@ -77,23 +86,24 @@ Confirmed project-owner direction now includes:
   precedence, QEMU invocation, and dependency versions remain decisions for
   their recorded gates.
 - Delivery strategy for Gates 4 through 8 before their implementation.
-- Gate 3 dependency, protocol, renderer, shell-contract, and performance-budget
-  decisions remain open pending reproducible evidence.
-- The current QEMU entry point still boots GNOME/Mutter to host the accepted
-  Gate 2 prototype; it does not yet boot Outpost directly.
+- Gate 3 client-surface rendering, libinput routing, two live Workspace scenes,
+  direct Work/Overview sampling, terminal/browser workload, failure behavior,
+  quantitative budgets, and five-minute soaks remain incomplete.
+- The current direct-session framebuffer is a visible architecture milestone,
+  not the Gate 3 acceptance demonstration.
 - Gate 4 and all production implementation remain unstarted.
 
 ## Required decision and next action
 
-Pin the pristine-upstream Gate 3 dependency and protocol set, then boot the
-first minimal Smithay-based Outpost session directly in the Rocky QEMU guest.
+Extend the direct session to render XDG client surfaces and route libinput with
+the same geometry, then connect that path to two live Workspace scenes.
 
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
 - Active gate: `hdae/gates-todo/3-architecture-performance-feasibility/GATE.md`
-- Open decisions or limitations: exact Smithay/gtk-rs/renderer/protocol versions
-  and initial QEMU budgets require Gate 3 evidence; the accepted Gate 2 GTK
-  prototype is hosted by GNOME/Mutter until the direct session is implemented
-- Exact next action: record dependency decisions and replace the hosted QEMU
-  launch with a minimal direct Outpost/Smithay Wayland session
+- Open decisions or limitations: initial QEMU budgets require the complete
+  real-client workload; the direct-session spike does not yet render clients or
+  accept input and is not a Gate 3 pass
+- Exact next action: add XDG surface composition and libinput routing to the
+  direct session, launching Ptyxis and Firefox as controlled client workloads

@@ -1,0 +1,11 @@
+[package]
+name = "outpost-compositor-spike"
+version = "0.1.0"
+edition = "2024"
+publish = false
+rust-version = "1.88"
+
+[dependencies]
+smithay = { version = "=0.7.0", default-features = false, features = ["backend_drm", "backend_session_libseat", "backend_udev", "wayland_frontend"] }
+tracing = "0.1.41"
+tracing-subscriber = { version = "0.3.20", features = ["env-filter"] }

@@ -244,7 +244,7 @@ start_qemu() {
     if [ "$mode" = gui ]; then
         display=$(select_display)
         qemu-system-aarch64 \
-            -name 'Outpost Gate 2' \
+            -name 'Outpost Gate 3' \
             -machine "virt,accel=$acceleration,gic-version=3" \
             -cpu "$cpu" -smp "$guest_cpus" -m "$guest_memory" \
             -bios "$firmware" \
@@ -312,21 +312,21 @@ wait_for_qemu_exit() {
     qemu_pid=
 }
 
-wait_for_desktop() {
+wait_for_outpost() {
     attempts=60
-    prototype=/home/outpost/src/prototypes/experience-gtk/target/debug/outpost-experience-gtk
     while [ "$attempts" -gt 0 ]; do
-        if ssh_guest "systemctl is-active --quiet gdm.service && pgrep -f '^$prototype$' >/dev/null"; then
+        if ssh_guest "systemctl is-active --quiet outpost-session.service && find /run/user/1000 -maxdepth 1 -type s -name 'wayland-*' | grep -q ."; then
             return
         fi
         if ! kill -0 "$qemu_pid" 2>/dev/null; then
             tail -n 80 "$run_dir/qemu.log" "$run_dir/serial.log" >&2 || true
-            fail 'QEMU exited before the auto-login desktop became ready'
+            fail 'QEMU exited before the direct Outpost session became ready'
         fi
         attempts=$((attempts - 1))
         sleep 2
     done
-    fail 'auto-login desktop started, but the Gate 2 prototype did not appear'
+    ssh_guest 'sudo journalctl -u outpost-session.service -b --no-pager' >&2 || true
+    fail 'direct Outpost session did not acquire the QEMU display'
 }
 
 prepare_base() {
@@ -340,7 +340,7 @@ prepare_base() {
         return
     fi
 
-    say 'preparing Rocky desktop base (first run installs the graphical environment)'
+    say 'preparing Rocky Outpost base (first run installs the exact test dependencies)'
     base_build="$run_dir/prepared.qcow2"
     qemu-img create -q -f qcow2 -F qcow2 -b "$cloud_image" "$base_build"
     qemu-img resize -q "$base_build" "$guest_disk_size"
@@ -349,7 +349,7 @@ prepare_base() {
     start_qemu headless "$base_build" "$run_dir/base-seed.iso" \
         "$run_dir/serial.log"
     wait_for_ssh
-    say 'installing the Rocky desktop, GTK 4 development files, and Rust'
+    say 'installing the Rocky Outpost test dependencies and Rust'
     ssh_guest 'sudo sh -s' <"$project_root/tools/qemu/provision-base.sh"
     ssh_guest 'sudo poweroff' >/dev/null 2>&1 || true
     wait_for_qemu_exit
@@ -368,8 +368,8 @@ copy_and_build() {
         -e "$ssh_transport" \
         "$project_root/" outpost@127.0.0.1:/home/outpost/src/
 
-    say 'building and checking Gate 2 inside Rocky Linux'
-    ssh_guest 'sh -s' <"$project_root/tools/qemu/run-gate2.sh"
+    say 'building and checking Gate 3 inside Rocky Linux'
+    ssh_guest 'sh -s' <"$project_root/tools/qemu/run-gate3.sh"
 }
 
 cleanup() {
@@ -415,11 +415,11 @@ run_test() {
     wait_for_ssh
     copy_and_build
 
-    say 'Gate 2 passed in Rocky Linux; starting the auto-login desktop'
+    say 'Gate 3 checks passed in Rocky Linux; starting Outpost directly'
     ssh_guest 'sudo systemctl start graphical.target'
-    wait_for_desktop
+    wait_for_outpost
     test_passed=true
-    say 'auto-login Wayland desktop and Gate 2 prototype are running'
+    say 'direct Outpost Smithay Wayland session is running without GNOME/Mutter'
     say 'close the QEMU window or press Ctrl-C to discard the VM'
     wait "$qemu_pid"
     qemu_pid=

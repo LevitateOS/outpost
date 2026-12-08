@@ -9,11 +9,12 @@ turn the disposable probes into Gate 4 production code.
 | --- | --- | --- |
 | Language | Rust 2024, minimum Rust 1.88 | Required by Smithay 0.7.0. |
 | Compositor library | `smithay` 0.7.0 from crates.io | Immutable released source with checksums; no Git revision, fork, patch, or vendored copy. |
-| GTK client toolkit | `gtk4` crate 0.11.5, `glib` 0.22.11, `cairo-rs` 0.22.11 | Already locked and proven by the accepted Gate 2 artifact. |
+| GTK client toolkit | `gtk4` crate 0.11.5, `glib` 0.22.11, `cairo-rs` 0.22.11; Rocky GTK 4.16.7-6.el10_3 | Locked client crates and the exact pristine Rocky 10.3 system toolkit proven in QEMU. |
 | Event loop | Smithay's `calloop` 0.14 line | One sequential owner for compositor state; no global mutable state. |
 | Direct session | libseat/logind, udev, libinput, DRM/KMS, GBM | Standard Smithay direct-session path; GNOME/Mutter is not in the runtime chain. |
 | Primary renderer | Smithay GLES renderer over EGL/GBM | Hardware path supplied by pristine Smithay. |
 | Fallback renderer | Smithay Pixman renderer | Explicit software path for the QEMU reference guest. |
+| Seat library | EPEL 10 `libseat` 0.9.3-1.el10_3 using its logind backend | Smithay's supported direct-session boundary; pristine signed distribution package. |
 
 The committed Cargo lockfile is the exact transitive dependency record. Cargo
 `[patch]`, path replacement of upstream crates, and vendored dependency trees
@@ -70,4 +71,3 @@ interfaces with the production contract.
   debugging and cannot satisfy the direct-session QEMU criterion.
 - Screenshot, screencopy, readback, or reconstructed Overview cards: prohibited
   because they create a second preview path or stale representation.
-

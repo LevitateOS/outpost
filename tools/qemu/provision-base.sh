@@ -1,8 +1,12 @@
 #!/bin/sh
 set -eux
 
-dnf -y group install 'Server with GUI'
-dnf -y install curl gcc git gtk4-devel pkgconf-pkg-config rsync
+dnf -y install epel-release
+crb enable
+dnf -y install \
+    curl firefox gcc git gtk4-devel libdrm-devel \
+    libinput-devel libseat-devel libxkbcommon-devel pkgconf-pkg-config \
+    ptyxis ripgrep rsync systemd-devel wayland-devel
 
 install -d -o outpost -g outpost /home/outpost/.config
 touch /home/outpost/.config/gnome-initial-setup-done
@@ -15,24 +19,7 @@ fi
 su - outpost -c \
     '. "$HOME/.cargo/env" && rustup default stable && rustup component add clippy'
 
-cat >/etc/gdm/custom.conf <<'EOF'
-[daemon]
-AutomaticLoginEnable=True
-AutomaticLogin=outpost
-WaylandEnable=True
-DefaultSession=gnome.desktop
-
-[security]
-
-[xdmcp]
-
-[chooser]
-
-[debug]
-EOF
-
 passwd -d outpost
-systemctl enable gdm.service
 systemctl set-default multi-user.target
 printf '%s\n' 'Rocky Linux desktop base prepared for Outpost' \
     >/etc/outpost-qemu-base

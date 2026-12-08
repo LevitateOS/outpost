@@ -40,12 +40,20 @@ runtime implementation.
 - [x] Added a deterministic owned-scene model proving shared Work/Overview
   frame identity, transform-derived hit testing, damage coalescing, simultaneous
   Workspace changes, and callback behavior without an idle repaint loop.
+- [x] Replaced the GNOME-hosted QEMU launch with a direct Smithay/libseat
+  session on `tty1` that acquires DRM/KMS, presents an Outpost-owned framebuffer,
+  exposes a Wayland socket, and runs without GDM, GNOME Shell, or Mutter.
+- [x] Reduced the prepared Rocky base from the full desktop environment to the
+  exact build/session stack plus Firefox and Ptyxis real-client inputs.
 
 ## Remaining work
-- [ ] Record dependency and protocol decisions with rejected alternatives.
-- [ ] Implement isolated feasibility probes and tests.
+- [ ] Compose real Wayland client surfaces through the selected renderer and
+  route libinput pointer/keyboard events through shared scene geometry.
+- [ ] Integrate two authoritative Workspace scenes with direct Work/Overview
+  sampling, simultaneous terminal/browser changes, and visible damage behavior.
 - [ ] Establish latency, frame-time, CPU, memory, wakeup, and damage budgets.
-- [ ] Demonstrate clean Rocky ARM64 QEMU evidence on macOS.
+- [ ] Run the five-minute idle/active soak and complete the clean Rocky ARM64
+  QEMU human demonstration on macOS.
 
 ## Acceptance criteria
 - Dependency graph contains no product patch or fork.
@@ -73,11 +81,25 @@ runtime implementation.
 ## Evidence
 - `./tests/check-architecture.sh` -> six owned-scene and scheduler tests pass;
   Clippy passes with warnings denied; Cargo dependency override audit passes.
+- `make qemu-test` on Apple Silicon macOS -> prepared a Rocky Linux 10.3
+  AArch64 base, built every Gate 1-3 regression, passed Smithay Clippy/tests,
+  installed the session, and reported the direct Outpost Smithay Wayland session
+  running without GNOME/Mutter.
+- Guest inspection -> `outpost-session.service` active; compositor owned `tty1`
+  as the unprivileged `outpost` user; `/run/user/1000/wayland-1` was owned by
+  `outpost`; GDM was inactive and both `gdm` and `gnome-shell` were absent;
+  exact-name GNOME Shell/Mutter process check returned none.
+- Initial direct-session observation -> 8.6 MiB resident memory after 21 seconds;
+  this is diagnostic evidence only, not an accepted budget or soak result.
 
 ## Decisions and limitations
 - Quantitative budgets remain open until baseline evidence exists.
 - Disposable probes are removed or rewritten before Gate 4 production code.
 - Actual-hardware budgets are established in Gate 8, not inferred from QEMU.
+- The current visible session is the earliest direct-session milestone: it
+  presents an Outpost framebuffer and owns a Wayland socket, but does not yet
+  render client surfaces or provide input. It cannot satisfy the Gate 3 human
+  checkpoint until the live terminal/browser Workspace workload is complete.
 
 ## Delivery strategy
 - Working branch: `hdae/3-architecture-performance-feasibility`
@@ -85,7 +107,9 @@ runtime implementation.
   accepted Gate 2 commit so its contracts and QEMU harness remain available
 - Pull request: intended, but creation and publication are not authorized
 - Planned commits: decisions, isolated probes, deterministic tests, evidence
-- Actual commits: pending
+- Actual commits: `d7cac8a` (dependency decisions and deterministic scene
+  contract), followed by the signed direct-session milestone commit containing
+  this record
 
 ## Review policy and outcome
 Human QEMU demonstration checkpoint confirmed by the project owner on
