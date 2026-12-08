@@ -226,6 +226,19 @@ owned by one clean architecture.
   pointer activation in the running QEMU guest leaves the service active with
   `NRestarts=0`; project-owner confirmation that the popover remains visible
   and its choices work is pending.
+- Project-owner follow-up -> the crash was gone, but Tiled/Floating still did
+  not toggle. Direct shell IPC changed the authoritative layout correctly,
+  isolating the defect to popup presentation and input. The popup was mapped
+  at `0,259` with a committed `149x310` buffer, but Outpost supplied its
+  bottom-to-top scene order to Smithay's front-to-back occlusion API, so the
+  opaque tiled client suppressed the popup. Rendering now reverses the one
+  authoritative scene order while hit testing continues to consume that same
+  order from the top. The released Smithay popup-grab pattern also transfers
+  focus to the active popup and validates the initiating grabs. Thirteen Rocky
+  compositor tests and strict Clippy pass. A real pointer journey opened the
+  visible popover, selected Floating and then Tiled, changed the rail label and
+  client geometry, reported the matching authoritative layout each time, and
+  retained `NRestarts=0`; project-owner confirmation remains pending.
 
 ## Decisions and limitations
 - Only Gate 2 and Gate 3 accepted contracts may shape implementation.

@@ -38,8 +38,8 @@ use smithay::{
     delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm,
     delegate_xdg_shell,
     desktop::{
-        PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab, find_popup_root_surface,
-        utils::bbox_from_surface_tree,
+        PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab, PopupUngrabStrategy,
+        find_popup_root_surface, utils::bbox_from_surface_tree,
     },
     input::{
         Seat, SeatHandler, SeatState,
@@ -1384,7 +1384,7 @@ impl State {
         std::fs::write(
             METRICS_PATH,
             format!(
-                "view={}\nshell_rails={}\nshell_empty_states={}\npending_surfaces={}\nclient_windows={}\noutput_width={}\noutput_height={}\nsurface_commits={}\nworkspace_1_commits={}\nworkspace_2_commits={}\noutput_frames={}\nworkspace_1_frames={}\nworkspace_2_frames={}\nframe_callbacks={}\nlast_render_us={}\nmax_render_us={}\ntotal_render_us={}\nmax_workspace_render_us={}\nmax_output_render_us={}\nrender_frames_over_16ms={}\nrender_frames_over_33ms={}\ninput_to_present_samples={}\nlast_input_to_present_us={}\nmax_input_to_present_us={}\n",
+                "view={}\nshell_rails={}\nshell_empty_states={}\npending_surfaces={}\npopup_surfaces={}\nclient_windows={}\nworkspace_1_layout={}\nworkspace_2_layout={}\noutput_width={}\noutput_height={}\nsurface_commits={}\nworkspace_1_commits={}\nworkspace_2_commits={}\noutput_frames={}\nworkspace_1_frames={}\nworkspace_2_frames={}\nframe_callbacks={}\nlast_render_us={}\nmax_render_us={}\ntotal_render_us={}\nmax_workspace_render_us={}\nmax_output_render_us={}\nrender_frames_over_16ms={}\nrender_frames_over_33ms={}\ninput_to_present_samples={}\nlast_input_to_present_us={}\nmax_input_to_present_us={}\n",
                 self.view_mode.label(),
                 self.surfaces
                     .iter()
@@ -1398,10 +1398,13 @@ impl State {
                     .iter()
                     .filter(|record| record.role == SurfaceRole::Pending)
                     .count(),
+                self.popups.len(),
                 self.surfaces
                     .iter()
                     .filter(|record| matches!(record.role, SurfaceRole::Client(_)))
                     .count(),
+                layout_mode_label(self.workspace_models[0].layout_mode()),
+                layout_mode_label(self.workspace_models[1].layout_mode()),
                 self.output.size.w,
                 self.output.size.h,
                 self.metrics.surface_commits,
@@ -1646,6 +1649,13 @@ fn cursor_damage(
 
 fn core_rect(size: Size<i32, Physical>) -> CoreRect {
     CoreRect::new(0, 0, size.w, size.h)
+}
+
+const fn layout_mode_label(mode: LayoutMode) -> &'static str {
+    match mode {
+        LayoutMode::Tiled => "tiled",
+        LayoutMode::Floating => "floating",
+    }
 }
 
 fn pointer_delta(start: CorePoint, current: CorePoint) -> (i32, i32) {
@@ -1965,7 +1975,11 @@ impl XdgShellHandler for State {
         self.begin_resize(&surface, serial, edges);
     }
 
-    fn grab(&mut self, surface: PopupSurface, _seat: wl_seat::WlSeat, serial: Serial) {
+    fn grab(&mut self, surface: PopupSurface, seat: wl_seat::WlSeat, serial: Serial) {
+        let Some(seat) = Seat::from_resource(&seat) else {
+            tracing::warn!("could not resolve XDG popup seat");
+            return;
+        };
         let popup = PopupKind::Xdg(surface);
         let root = match find_popup_root_surface(&popup) {
             Ok(root) => root,
@@ -1974,15 +1988,29 @@ impl XdgShellHandler for State {
                 return;
             }
         };
-        let grab = self
-            .popup_manager
-            .grab_popup(root, popup, &self.seat, serial);
+        let grab = self.popup_manager.grab_popup(root, popup, &seat, serial);
         match grab {
-            Ok(grab) => {
-                if let Some(keyboard) = self.seat.get_keyboard() {
+            Ok(mut grab) => {
+                if let Some(keyboard) = seat.get_keyboard() {
+                    if keyboard.is_grabbed()
+                        && !(keyboard.has_grab(serial)
+                            || keyboard.has_grab(grab.previous_serial().unwrap_or(serial)))
+                    {
+                        grab.ungrab(PopupUngrabStrategy::All);
+                        return;
+                    }
+                    keyboard.set_focus(self, grab.current_grab(), serial);
                     keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
                 }
-                if let Some(pointer) = self.seat.get_pointer() {
+                if let Some(pointer) = seat.get_pointer() {
+                    if pointer.is_grabbed()
+                        && !(pointer.has_grab(serial)
+                            || pointer
+                                .has_grab(grab.previous_serial().unwrap_or_else(|| grab.serial())))
+                    {
+                        grab.ungrab(PopupUngrabStrategy::All);
+                        return;
+                    }
                     pointer.set_grab(
                         self,
                         PopupPointerGrab::new(&grab),
@@ -2333,9 +2361,7 @@ fn render_workspace(
             )?
         };
         let scene = workspace.scene_plan();
-        let elements = scene
-            .entries()
-            .iter()
+        let elements = scene_entries_front_to_back(&scene)
             .filter_map(|entry| match entry.target {
                 SceneTarget::Client(window) => surfaces
                     .iter()
@@ -2445,6 +2471,12 @@ fn render_workspace(
         )])
     })?;
     Ok(())
+}
+
+fn scene_entries_front_to_back(
+    scene: &outpost_core::ScenePlan,
+) -> impl Iterator<Item = &outpost_core::SceneEntry> {
+    scene.entries().iter().rev()
 }
 
 const LIVE_BROWSER_PAGE: &str = r#"<!doctype html>
@@ -2943,6 +2975,45 @@ mod tests {
                 xdg_toplevel::ResizeEdge::BottomRight,
             ),
             CoreRect::new(200, 100, 160, 120)
+        );
+    }
+
+    #[test]
+    fn renderer_consumes_the_authoritative_scene_front_to_back() {
+        let output = CoreRect::new(0, 0, 1280, 800);
+        let mut workspace = Workspace::new(WorkspaceId(1), "Workspace 1", output, 72);
+        workspace
+            .map_window(WindowId(1), CoreRect::new(140, 80, 700, 500))
+            .expect("first client");
+        workspace
+            .map_window(WindowId(2), CoreRect::new(220, 140, 700, 500))
+            .expect("second client");
+        workspace
+            .add_popup(
+                SurfaceId(10),
+                WindowId(2),
+                CoreRect::new(240, 180, 180, 240),
+            )
+            .expect("client popup");
+        workspace.add_overlay(SurfaceId(11), CoreRect::new(0, 240, 180, 300));
+
+        let scene = workspace.scene_plan();
+        let targets = scene_entries_front_to_back(&scene)
+            .map(|entry| entry.target)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            targets,
+            vec![
+                SceneTarget::Overlay(SurfaceId(11)),
+                SceneTarget::Popup {
+                    surface: SurfaceId(10),
+                    owner: WindowId(2),
+                },
+                SceneTarget::Client(WindowId(2)),
+                SceneTarget::Client(WindowId(1)),
+                SceneTarget::Rail,
+                SceneTarget::Wallpaper,
+            ]
         );
     }
 

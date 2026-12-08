@@ -27,5 +27,13 @@ if grep -Fq 'Self::root_surface(surface.wl_surface())' crates/outpost-compositor
     printf '%s\n' 'Gate 4 compositor incorrectly treats a popup as its own grab root' >&2
     exit 1
 fi
+grep -Fq 'keyboard.set_focus(self, grab.current_grab(), serial)' crates/outpost-compositor/src/main.rs || {
+    printf '%s\n' 'Gate 4 popup grab does not transfer keyboard focus to the active popup' >&2
+    exit 1
+}
+grep -Fq 'pointer.has_grab(serial)' crates/outpost-compositor/src/main.rs || {
+    printf '%s\n' 'Gate 4 popup grab does not validate the initiating pointer grab' >&2
+    exit 1
+}
 
 printf '%s\n' 'Outpost Gate 4 production runtime contract passed'

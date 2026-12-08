@@ -254,6 +254,16 @@ Confirmed project-owner direction now includes:
   compositor tests, strict Clippy, and a release build pass; repeated pointer
   activation leaves the deployed service active with `NRestarts=0`. Human
   confirmation of the visible popover and its choices remains pending.
+- Project-owner follow-up found that the stable control still did not toggle
+  Tiled/Floating. Direct shell IPC proved the compositor transition worked.
+  Runtime geometry then showed a mapped `149x310` popup with a committed buffer
+  hidden by incorrect renderer ordering: Outpost passed its bottom-to-top scene
+  to Smithay's front-to-back occlusion API. Rendering now reverses the same
+  authoritative scene order used by hit testing, and popup grabs follow the
+  released Smithay focus/validation pattern. Thirteen Rocky compositor tests
+  and strict Clippy pass. An end-to-end pointer journey visibly opened the
+  popover, selected Floating and Tiled, changed the rail label and client
+  geometry, and reported each authoritative layout with `NRestarts=0`.
 
 ## Incomplete or unverified
 
@@ -280,6 +290,6 @@ remains unresolved.
   fresh full QEMU verification are pending; actual-hardware budgets remain Gate
   8 work
 - Exact next action: project owner presses `T/C` in the open VM and confirms
-  the popover stays visible without restarting Outpost, then verifies its
-  Tiled/Floating choice; demonstrate multi-window tiled swapping before
+  the visible popover toggles Tiled/Floating and geometry without restarting
+  Outpost; demonstrate multi-window tiled swapping before
   completing Gate 4 interaction review
