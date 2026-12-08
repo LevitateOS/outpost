@@ -259,8 +259,12 @@ start_qemu() {
     acceleration=$(select_acceleration)
     cpu=$(select_cpu "$acceleration")
 
-    if [ "$mode" = gui ]; then
-        display=$(select_display)
+    if [ "$mode" = gui ] || [ "$mode" = verify ]; then
+        if [ "$mode" = gui ]; then
+            display=$(select_display)
+        else
+            display=none
+        fi
         qemu-system-aarch64 \
             -name 'Outpost Gate 4' \
             -machine "virt,accel=$acceleration,gic-version=3" \
@@ -727,7 +731,11 @@ run_test() {
     qemu-img resize -q "$run_dir/test.qcow2" "$guest_disk_size"
     make_cloud_init "outpost-test-$(date +%s)" \
         "$run_dir/test-seed" "$run_dir/test-seed.iso"
-    start_qemu gui "$run_dir/test.qcow2" "$run_dir/test-seed.iso" \
+    qemu_mode=gui
+    if [ "$run_mode" = verify ]; then
+        qemu_mode=verify
+    fi
+    start_qemu "$qemu_mode" "$run_dir/test.qcow2" "$run_dir/test-seed.iso" \
         "$run_dir/serial.log"
     wait_for_ssh
     copy_and_build "$run_mode"

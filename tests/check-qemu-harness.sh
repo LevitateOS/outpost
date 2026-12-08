@@ -22,6 +22,10 @@ grep -Fq './tools/qemu/qemu-test.sh test' Makefile ||
 grep -Eq '^qemu-verify:' Makefile || fail 'Makefile lacks qemu-verify target'
 grep -Fq './tools/qemu/qemu-test.sh verify' Makefile ||
     fail 'qemu-verify does not call the verification harness'
+grep -Fq 'display=none' tools/qemu/qemu-test.sh ||
+    fail 'automated verification does not isolate performance from host display stalls'
+grep -Fq 'qemu_mode=verify' tools/qemu/qemu-test.sh ||
+    fail 'automated verification does not select the headless QEMU path'
 grep -Fq 'qemu-img create -q -f qcow2 -F qcow2 -b "$prepared_image"' \
     tools/qemu/qemu-test.sh || fail 'test disk is not a prepared-base overlay'
 grep -Fq 'rsync -a --delete' tools/qemu/qemu-test.sh ||
