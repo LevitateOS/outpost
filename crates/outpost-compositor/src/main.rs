@@ -28,6 +28,7 @@ use smithay::{
                 memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
                 solid::{SolidColorBuffer, SolidColorRenderElement},
                 surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+                utils::CropRenderElement,
             },
             pixman::PixmanRenderer,
             utils::{draw_render_elements, on_commit_buffer_handler},
@@ -2385,6 +2386,7 @@ fn render_workspace(
             })
             .flat_map(|(surface, geometry)| {
                 let origin = surface_tree_origin(geometry, xdg_window_geometry(surface));
+                let clip = smithay_rect(geometry).to_physical(1);
                 render_elements_from_surface_tree(
                     renderer,
                     surface,
@@ -2393,8 +2395,10 @@ fn render_workspace(
                     1.0,
                     Kind::Unspecified,
                 )
+                .into_iter()
+                .filter_map(move |element| CropRenderElement::from_element(element, 1.0, clip))
             })
-            .collect::<Vec<WaylandSurfaceRenderElement<PixmanRenderer>>>();
+            .collect::<Vec<CropRenderElement<WaylandSurfaceRenderElement<PixmanRenderer>>>>();
         let modal_elements = scene
             .entries()
             .iter()
@@ -2411,6 +2415,7 @@ fn render_workspace(
             })
             .map(|(surface, geometry)| {
                 let origin = surface_tree_origin(geometry, xdg_window_geometry(surface));
+                let clip = smithay_rect(geometry).to_physical(1);
                 render_elements_from_surface_tree(
                     renderer,
                     surface,
@@ -2419,10 +2424,12 @@ fn render_workspace(
                     1.0,
                     Kind::Unspecified,
                 )
+                .into_iter()
+                .filter_map(move |element| CropRenderElement::from_element(element, 1.0, clip))
             })
             .into_iter()
             .flatten()
-            .collect::<Vec<WaylandSurfaceRenderElement<PixmanRenderer>>>();
+            .collect::<Vec<CropRenderElement<WaylandSurfaceRenderElement<PixmanRenderer>>>>();
         let damage = smithay_rect(damage).to_physical(1);
         let mut target = renderer.bind(&mut image)?;
         let mut frame = renderer.render(&mut target, size, Transform::Normal)?;
@@ -2778,6 +2785,7 @@ fn glyph(character: char) -> [u8; 7] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use smithay::backend::renderer::element::Element;
 
     fn models(size: Size<i32, Physical>) -> [Workspace; 2] {
         let output = core_rect(size);
@@ -3024,6 +3032,26 @@ mod tests {
         assert_eq!(
             surface_tree_origin(tile, client_window_geometry),
             (-12, -76)
+        );
+    }
+
+    #[test]
+    fn transitional_client_buffers_are_clipped_to_authoritative_window_geometry() {
+        let buffer = SolidColorBuffer::new((1208, 800), [1.0, 1.0, 1.0, 1.0]);
+        let stale_tiled_buffer =
+            SolidColorRenderElement::from_buffer(&buffer, (256, 120), 1.0, 1.0, Kind::Unspecified);
+        let floating_geometry = Rectangle::new((256, 120).into(), (840, 560).into());
+
+        let clipped = CropRenderElement::from_element(
+            stale_tiled_buffer,
+            1.0,
+            floating_geometry.to_physical(1),
+        )
+        .expect("stale client buffer overlaps the floating window");
+
+        assert_eq!(
+            clipped.geometry(1.0.into()),
+            floating_geometry.to_physical(1)
         );
     }
 }

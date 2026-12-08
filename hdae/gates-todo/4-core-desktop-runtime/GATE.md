@@ -239,6 +239,17 @@ owned by one clean architecture.
   visible popover, selected Floating and then Tiled, changed the rail label and
   client geometry, reported the matching authoritative layout each time, and
   retained `NRestarts=0`; project-owner confirmation remains pending.
+- Project-owner floating-window review -> after a tiled-to-floating transition
+  with the behavior popover open and several Workspace switches, Firefox's
+  previously committed tiled-size buffer remained visible to the right of its
+  authoritative floating rectangle. The renderer now crops every Wayland
+  surface-tree element to its one authoritative scene geometry, so a client
+  may finish its asynchronous resize without exposing transitional pixels or
+  creating a second geometry path. Fourteen Rocky compositor tests and strict
+  Clippy pass, including an oversized-buffer regression. The deployed release
+  repeated the reported sequence with the popover still mapped, no pixels
+  outside the floating window, and `NRestarts=0`; project-owner confirmation
+  remains pending.
 
 ## Decisions and limitations
 - Only Gate 2 and Gate 3 accepted contracts may shape implementation.
