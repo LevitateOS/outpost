@@ -16,6 +16,18 @@ ssh_port=${OUTPOST_QEMU_SSH_PORT:-2222}
 guest_cpus=${OUTPOST_QEMU_CPUS:-4}
 guest_memory=${OUTPOST_QEMU_MEMORY:-8192}
 guest_disk_size=${OUTPOST_QEMU_DISK_SIZE:-40G}
+soak_seconds=${OUTPOST_QEMU_SOAK_SECONDS:-300}
+performance_warmup_seconds=${OUTPOST_QEMU_WARMUP_SECONDS:-15}
+active_cpu_percent_budget=${OUTPOST_QEMU_ACTIVE_CPU_PERCENT_BUDGET:-35}
+active_rss_kib_budget=98304
+active_rss_growth_kib_budget=8192
+active_switches_per_second_budget=120
+active_frames_per_second_budget=90
+render_us_budget=33333
+input_to_present_us_budget=25000
+idle_cpu_percent_budget=1
+idle_rss_growth_kib_budget=1024
+idle_switches_per_second_budget=5
 qemu_pid=
 run_dir=
 test_passed=false
@@ -109,6 +121,7 @@ check_host() {
     require_command ssh-keygen
     require_command rsync
     require_command awk
+    require_command nc
     if ! command -v sha256sum >/dev/null 2>&1; then
         require_command shasum
     fi
@@ -261,7 +274,8 @@ start_qemu() {
             -device usb-tablet \
             -display "$display" \
             -serial "file:$serial_log" \
-            -monitor none -no-reboot >"$run_dir/qemu.log" 2>&1 &
+            -monitor "unix:$run_dir/monitor.sock,server=on,wait=off" \
+            -no-reboot >"$run_dir/qemu.log" 2>&1 &
     else
         qemu-system-aarch64 \
             -name 'Outpost Rocky base preparation' \
@@ -345,6 +359,208 @@ verify_live_metrics() {
             fail "$metric did not advance while both Workspace clients changed"
         say "$metric advanced from $first_value to $second_value"
     done
+}
+
+monitor_command() {
+    printf '%s\n' "$1" | nc -U -w 1 "$run_dir/monitor.sock" >/dev/null 2>&1 ||
+        fail "QEMU monitor command failed: $1"
+}
+
+wait_for_view() {
+    expected_view=$1
+    attempts=20
+    while [ "$attempts" -gt 0 ]; do
+        if ssh_guest "grep -qx 'view=$expected_view' /run/user/1000/outpost-gate3-metrics"; then
+            return
+        fi
+        attempts=$((attempts - 1))
+        sleep 0.1
+    done
+    fail "Outpost did not switch to $expected_view"
+}
+
+verify_view_switching() {
+    monitor_command 'sendkey f2'
+    wait_for_view workspace-1
+    monitor_command 'sendkey f3'
+    wait_for_view workspace-2
+    monitor_command 'sendkey f1'
+    wait_for_view overview
+    samples=$(ssh_guest "sed -n 's/^input_to_present_samples=//p' /run/user/1000/outpost-gate3-metrics")
+    test "$samples" -ge 3 || fail 'view switching did not record input-to-present samples'
+    say "F1/F2/F3 switching recorded $samples input-to-present samples"
+}
+
+snapshot_value() {
+    key=$1
+    file=$2
+    sed -n "s/^$key=//p" "$file"
+}
+
+capture_snapshot() {
+    destination=$1
+    ssh_guest '
+        pid=$(systemctl show -p MainPID --value outpost-session.service)
+        set -- $(cut -d " " -f14,15 /proc/$pid/stat)
+        printf "clock_ticks=%s\n" "$(getconf CLK_TCK)"
+        printf "cpu_ticks=%s\n" "$(( $1 + $2 ))"
+        printf "rss_kib=%s\n" "$(grep "^VmRSS:" /proc/$pid/status | tr -cd "0-9")"
+        printf "hwm_kib=%s\n" "$(grep "^VmHWM:" /proc/$pid/status | tr -cd "0-9")"
+        printf "switches=%s\n" "$(( $(grep "^voluntary_ctxt_switches:" /proc/$pid/status | tr -cd "0-9") + $(grep "^nonvoluntary_ctxt_switches:" /proc/$pid/status | tr -cd "0-9") ))"
+        cat /run/user/1000/outpost-gate3-metrics
+    ' >"$destination"
+}
+
+assert_number_le() {
+    value=$1
+    budget=$2
+    assertion_label=$3
+    awk -v value="$value" -v budget="$budget" 'BEGIN { exit !(value <= budget) }' ||
+        fail "$assertion_label exceeded budget: $value > $budget"
+}
+
+assert_counter_advanced() {
+    key=$1
+    start_file=$2
+    end_file=$3
+    start_value=$(snapshot_value "$key" "$start_file")
+    end_value=$(snapshot_value "$key" "$end_file")
+    test "$end_value" -gt "$start_value" ||
+        fail "$key did not advance during the active soak"
+}
+
+assert_counter_stable() {
+    key=$1
+    start_file=$2
+    end_file=$3
+    start_value=$(snapshot_value "$key" "$start_file")
+    end_value=$(snapshot_value "$key" "$end_file")
+    test "$end_value" = "$start_value" ||
+        fail "$key changed during the idle soak: $start_value -> $end_value"
+}
+
+measure_interval() {
+    interval_name=$1
+    start_file=$2
+    end_file=$3
+    cpu_budget=$4
+    rss_growth_budget=$5
+    switches_budget=$6
+
+    clock_ticks=$(snapshot_value clock_ticks "$start_file")
+    cpu_start=$(snapshot_value cpu_ticks "$start_file")
+    cpu_end=$(snapshot_value cpu_ticks "$end_file")
+    rss_start=$(snapshot_value rss_kib "$start_file")
+    rss_end=$(snapshot_value rss_kib "$end_file")
+    hwm_end=$(snapshot_value hwm_kib "$end_file")
+    switches_start=$(snapshot_value switches "$start_file")
+    switches_end=$(snapshot_value switches "$end_file")
+    cpu_percent=$(awk -v delta="$((cpu_end - cpu_start))" \
+        -v hz="$clock_ticks" -v seconds="$soak_seconds" \
+        'BEGIN { printf "%.2f", delta * 100 / (hz * seconds) }')
+    switches_per_second=$(awk -v delta="$((switches_end - switches_start))" \
+        -v seconds="$soak_seconds" 'BEGIN { printf "%.2f", delta / seconds }')
+    rss_growth=$((rss_end - rss_start))
+
+    assert_number_le "$cpu_percent" "$cpu_budget" "$interval_name CPU percent"
+    assert_number_le "$rss_end" "$active_rss_kib_budget" "$interval_name RSS KiB"
+    assert_number_le "$hwm_end" "$active_rss_kib_budget" "$interval_name high-water RSS KiB"
+    assert_number_le "$rss_growth" "$rss_growth_budget" "$interval_name RSS growth KiB"
+    assert_number_le "$switches_per_second" "$switches_budget" \
+        "$interval_name context switches per second"
+    say "$interval_name: cpu=$cpu_percent% rss=${rss_end}KiB growth=${rss_growth}KiB switches=$switches_per_second/s"
+}
+
+set_workload_signal() {
+    signal=$1
+    ssh_guest "while IFS='=' read -r name pid; do kill -$signal \"\$pid\"; done </run/user/1000/outpost-workload-pids"
+}
+
+verify_performance_soaks() {
+    active_start="$run_dir/active-start"
+    active_end="$run_dir/active-end"
+    idle_start="$run_dir/idle-start"
+    idle_end="$run_dir/idle-end"
+    performance_report="$cache_dir/last-gate3-performance.txt"
+
+    say "stabilizing the active workload for ${performance_warmup_seconds}s"
+    sleep "$performance_warmup_seconds"
+    say "starting ${soak_seconds}s active Gate 3 soak"
+    capture_snapshot "$active_start"
+    sleep "$soak_seconds"
+    capture_snapshot "$active_end"
+    measure_interval active "$active_start" "$active_end" \
+        "$active_cpu_percent_budget" "$active_rss_growth_kib_budget" \
+        "$active_switches_per_second_budget"
+    for metric in surface_commits workspace_1_commits workspace_2_commits \
+        output_frames workspace_1_frames workspace_2_frames frame_callbacks; do
+        assert_counter_advanced "$metric" "$active_start" "$active_end"
+    done
+    active_commits=$(( $(snapshot_value surface_commits "$active_end") - $(snapshot_value surface_commits "$active_start") ))
+    active_frames=$(( $(snapshot_value output_frames "$active_end") - $(snapshot_value output_frames "$active_start") ))
+    active_frame_rate=$(awk -v frames="$active_frames" -v seconds="$soak_seconds" \
+        'BEGIN { printf "%.2f", frames / seconds }')
+    assert_number_le "$active_frames" "$active_commits" \
+        'active output frames versus coalesced surface commits'
+    assert_number_le "$active_frame_rate" "$active_frames_per_second_budget" \
+        'active output frames per second'
+    assert_number_le "$(snapshot_value max_render_us "$active_end")" \
+        "$render_us_budget" 'maximum render microseconds'
+    assert_number_le "$(snapshot_value max_input_to_present_us "$active_end")" \
+        "$input_to_present_us_budget" 'maximum input-to-present microseconds'
+    say "active: frames=$active_frames commits=$active_commits rate=$active_frame_rate/s max_render=$(snapshot_value max_render_us "$active_end")us max_input=$(snapshot_value max_input_to_present_us "$active_end")us"
+
+    set_workload_signal STOP
+    sleep 2
+    say "starting ${soak_seconds}s idle Gate 3 soak"
+    capture_snapshot "$idle_start"
+    sleep "$soak_seconds"
+    capture_snapshot "$idle_end"
+    set_workload_signal CONT
+    measure_interval idle "$idle_start" "$idle_end" \
+        "$idle_cpu_percent_budget" "$idle_rss_growth_kib_budget" \
+        "$idle_switches_per_second_budget"
+    for metric in surface_commits output_frames workspace_1_frames \
+        workspace_2_frames frame_callbacks; do
+        assert_counter_stable "$metric" "$idle_start" "$idle_end"
+    done
+    say 'idle: commits, Workspace renders, output frames, and callbacks stayed unchanged'
+
+    {
+        printf 'Outpost Gate 3 performance report\n'
+        printf 'soak_seconds=%s\n' "$soak_seconds"
+        printf 'budgets: active_cpu_percent<=%s active_rss_kib<=%s active_rss_growth_kib<=%s active_switches_per_second<=%s active_frames_per_second<=%s max_render_us<=%s max_input_to_present_us<=%s idle_cpu_percent<=%s idle_rss_growth_kib<=%s idle_switches_per_second<=%s\n' \
+            "$active_cpu_percent_budget" "$active_rss_kib_budget" \
+            "$active_rss_growth_kib_budget" "$active_switches_per_second_budget" \
+            "$active_frames_per_second_budget" "$render_us_budget" \
+            "$input_to_present_us_budget" "$idle_cpu_percent_budget" \
+            "$idle_rss_growth_kib_budget" "$idle_switches_per_second_budget"
+        printf '\n[active-start]\n'; cat "$active_start"
+        printf '\n[active-end]\n'; cat "$active_end"
+        printf '\n[idle-start]\n'; cat "$idle_start"
+        printf '\n[idle-end]\n'; cat "$idle_end"
+    } >"$performance_report"
+    say "retained performance trace: $performance_report"
+}
+
+verify_restart_recovery() {
+    old_pid=$(ssh_guest 'systemctl show -p MainPID --value outpost-session.service')
+    test "$old_pid" -gt 0 || fail 'Outpost service had no main PID before recovery probe'
+    ssh_guest 'sudo systemctl kill --kill-whom=all --signal=KILL outpost-session.service'
+    attempts=30
+    while [ "$attempts" -gt 0 ]; do
+        new_pid=$(ssh_guest 'systemctl show -p MainPID --value outpost-session.service')
+        if test "$new_pid" -gt 0 && test "$new_pid" != "$old_pid"; then
+            break
+        fi
+        attempts=$((attempts - 1))
+        sleep 1
+    done
+    test "$attempts" -gt 0 || fail 'Outpost did not restart with a new compositor PID'
+    wait_for_outpost
+    verify_view_switching
+    verify_live_metrics
+    say "Outpost recovered from forced session failure: pid $old_pid -> $new_pid"
 }
 
 prepare_base() {
@@ -436,7 +652,10 @@ run_test() {
     say 'Gate 3 checks passed in Rocky Linux; starting Outpost directly'
     ssh_guest 'sudo systemctl start graphical.target'
     wait_for_outpost
+    verify_view_switching
     verify_live_metrics
+    verify_performance_soaks
+    verify_restart_recovery
     test_passed=true
     say 'direct Outpost Overview is rendering changing Ptyxis and Firefox clients without GNOME/Mutter'
     say 'press F1 for Overview, F2 for Workspace 1, or F3 for Workspace 2'

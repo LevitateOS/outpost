@@ -42,6 +42,14 @@ grep -Fq 'wait_for_outpost' tools/qemu/qemu-test.sh ||
     fail 'test does not verify the direct Outpost session'
 grep -Fq 'verify_live_metrics' tools/qemu/qemu-test.sh ||
     fail 'test does not verify changing Workspace frame and callback metrics'
+grep -Fq 'verify_view_switching' tools/qemu/qemu-test.sh ||
+    fail 'test does not verify native F1/F2/F3 view switching'
+grep -Fq 'soak_seconds=${OUTPOST_QEMU_SOAK_SECONDS:-300}' \
+    tools/qemu/qemu-test.sh || fail 'Gate 3 soak does not default to five minutes'
+grep -Fq 'verify_performance_soaks' tools/qemu/qemu-test.sh ||
+    fail 'test does not enforce active and idle performance budgets'
+grep -Fq 'verify_restart_recovery' tools/qemu/qemu-test.sh ||
+    fail 'test does not verify direct-session failure recovery'
 if grep -Fq 'systemctl enable gdm.service' tools/qemu/provision-base.sh; then
     fail 'prepared base still enables GNOME display management'
 fi

@@ -51,6 +51,32 @@ Workspace and mapped into every currently visible view. A clean scene does not
 schedule a frame. Frame callbacks are issued only as part of a scheduled frame,
 preventing a callback-driven idle repaint loop.
 
+## Initial Rocky ARM64 QEMU budgets
+
+The Gate 3 reference workload is the direct Pixman fallback session at the
+QEMU output's preferred mode with Overview visible, Ptyxis updating its
+terminal counter, and Firefox updating its local browser counter and pulse.
+After a 15-second startup stabilization, the active and idle phases each run
+for 300 seconds.
+
+| Metric | Initial budget |
+| --- | ---: |
+| Active compositor CPU | <= 35% of one vCPU |
+| Active compositor RSS and high-water RSS | <= 96 MiB |
+| Active RSS growth | <= 8 MiB |
+| Active context switches | <= 120/s |
+| Active output frames | <= 90/s and no more than surface commits |
+| Maximum render time | <= 33,333 us |
+| Maximum input-to-present time | <= 25,000 us |
+| Idle compositor CPU | <= 1% of one vCPU |
+| Idle RSS growth | <= 1 MiB |
+| Idle context switches | <= 5/s |
+| Idle commits, Workspace renders, output frames, callbacks | exactly zero change |
+
+These are feasibility budgets for the Rocky 10.3 ARM64 QEMU software-renderer
+reference, not hardware targets. Gate 8 establishes hardware budgets. The
+retained raw counter snapshots are in the active Gate 3 evidence directory.
+
 ## Shell boundary
 
 The compositor owns outputs, Workspace scene identities, surface placement,

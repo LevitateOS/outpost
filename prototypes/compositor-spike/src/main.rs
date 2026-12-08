@@ -73,6 +73,7 @@ use smithay::{
 };
 
 const METRICS_PATH: &str = "/run/user/1000/outpost-gate3-metrics";
+const WORKLOAD_PIDS_PATH: &str = "/run/user/1000/outpost-workload-pids";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum ViewMode {
@@ -104,6 +105,12 @@ struct Metrics {
     output_frames: u64,
     workspace_frames: [u64; 2],
     frame_callbacks: u64,
+    last_render_us: u64,
+    max_render_us: u64,
+    total_render_us: u64,
+    input_to_present_samples: u64,
+    last_input_to_present_us: u64,
+    max_input_to_present_us: u64,
 }
 
 struct DirectOutput {
@@ -186,6 +193,7 @@ struct State {
     view_mode: ViewMode,
     metrics: Metrics,
     last_metrics_write: Instant,
+    pending_input_at: Option<Instant>,
     start_time: Instant,
     _session: LibSeatSession,
     output: DirectOutput,
@@ -215,6 +223,7 @@ impl State {
         if !self.dirty {
             return Ok(());
         }
+        let render_started = Instant::now();
         let surfaces = self
             .xdg_shell_state
             .toplevel_surfaces()
@@ -236,6 +245,17 @@ impl State {
         }
         self.output
             .render(&mut self.renderer, &self.workspaces, self.view_mode)?;
+        let render_us = render_started.elapsed().as_micros() as u64;
+        self.metrics.last_render_us = render_us;
+        self.metrics.max_render_us = self.metrics.max_render_us.max(render_us);
+        self.metrics.total_render_us += render_us;
+        if let Some(input_at) = self.pending_input_at.take() {
+            let latency_us = input_at.elapsed().as_micros() as u64;
+            self.metrics.input_to_present_samples += 1;
+            self.metrics.last_input_to_present_us = latency_us;
+            self.metrics.max_input_to_present_us =
+                self.metrics.max_input_to_present_us.max(latency_us);
+        }
         self.metrics.output_frames += 1;
         if surfaces.len() >= self.workspaces.len() && !self.overview_announced {
             tracing::info!(
@@ -278,9 +298,10 @@ impl State {
         self.dirty = true;
     }
 
-    fn set_view_mode(&mut self, view_mode: ViewMode) {
+    fn set_view_mode(&mut self, view_mode: ViewMode, input_at: Instant) {
         if self.view_mode != view_mode {
             self.view_mode = view_mode;
+            self.pending_input_at = Some(input_at);
             self.dirty = true;
             tracing::info!(view = view_mode.label(), "Outpost view changed");
         }
@@ -295,7 +316,7 @@ impl State {
         std::fs::write(
             METRICS_PATH,
             format!(
-                "view={}\nsurface_commits={}\nworkspace_1_commits={}\nworkspace_2_commits={}\noutput_frames={}\nworkspace_1_frames={}\nworkspace_2_frames={}\nframe_callbacks={}\n",
+                "view={}\nsurface_commits={}\nworkspace_1_commits={}\nworkspace_2_commits={}\noutput_frames={}\nworkspace_1_frames={}\nworkspace_2_frames={}\nframe_callbacks={}\nlast_render_us={}\nmax_render_us={}\ntotal_render_us={}\ninput_to_present_samples={}\nlast_input_to_present_us={}\nmax_input_to_present_us={}\n",
                 self.view_mode.label(),
                 self.metrics.surface_commits,
                 self.metrics.workspace_commits[0],
@@ -304,6 +325,12 @@ impl State {
                 self.metrics.workspace_frames[0],
                 self.metrics.workspace_frames[1],
                 self.metrics.frame_callbacks,
+                self.metrics.last_render_us,
+                self.metrics.max_render_us,
+                self.metrics.total_render_us,
+                self.metrics.input_to_present_samples,
+                self.metrics.last_input_to_present_us,
+                self.metrics.max_input_to_present_us,
             ),
         )?;
         self.last_metrics_write = Instant::now();
@@ -313,13 +340,14 @@ impl State {
     fn process_input<I: InputBackend>(&mut self, event: InputEvent<I>) {
         match event {
             InputEvent::Keyboard { event } => {
+                let input_at = Instant::now();
                 let serial = SERIAL_COUNTER.next_serial();
                 let time = event.time_msec();
                 if event.state() == smithay::backend::input::KeyState::Pressed {
                     match event.key_code().raw() {
-                        67 => self.set_view_mode(ViewMode::Overview),
-                        68 => self.set_view_mode(ViewMode::Workspace(0)),
-                        69 => self.set_view_mode(ViewMode::Workspace(1)),
+                        67 => self.set_view_mode(ViewMode::Overview, input_at),
+                        68 => self.set_view_mode(ViewMode::Workspace(0), input_at),
+                        69 => self.set_view_mode(ViewMode::Workspace(1), input_at),
                         _ => {}
                     }
                 }
@@ -572,6 +600,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
     let _ = std::fs::remove_file("/run/user/1000/outpost-overview-ready");
     let _ = std::fs::remove_file(METRICS_PATH);
+    let _ = std::fs::remove_file(WORKLOAD_PIDS_PATH);
 
     let mut event_loop: EventLoop<State> = EventLoop::try_new()?;
     let display: Display<State> = Display::new()?;
@@ -666,6 +695,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         view_mode: ViewMode::Overview,
         metrics: Metrics::default(),
         last_metrics_write: Instant::now() - Duration::from_secs(1),
+        pending_input_at: None,
         start_time: Instant::now(),
         _session: session,
         output,
@@ -722,6 +752,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .stderr(Stdio::null())
         .spawn()?;
     tracing::info!(pid = browser.id(), "launched controlled Firefox client");
+    std::fs::write(
+        WORKLOAD_PIDS_PATH,
+        format!("ptyxis={}\nfirefox={}\n", client.id(), browser.id()),
+    )?;
     loop {
         event_loop.dispatch(Some(Duration::from_secs(1)), &mut state)?;
         state.render_if_dirty()?;
