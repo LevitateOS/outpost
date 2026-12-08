@@ -246,6 +246,14 @@ Confirmed project-owner direction now includes:
   native popover and visibly reports Tiled/Floating and Click/Pointer state.
   Twelve Rocky compositor tests and strict compositor/shell Clippy pass; the
   corrected release is active for project-owner review.
+- Project-owner review then found that pressing the `T/C` control crashed and
+  restarted the desktop. Five journaled failures traced to an invalid XDG
+  popup-grab root: the compositor supplied the popup instead of its owning
+  top-level rail surface. The implementation now uses Smithay's released
+  `find_popup_root_surface` API without patching dependencies. Twelve Rocky
+  compositor tests, strict Clippy, and a release build pass; repeated pointer
+  activation leaves the deployed service active with `NRestarts=0`. Human
+  confirmation of the visible popover and its choices remains pending.
 
 ## Incomplete or unverified
 
@@ -271,7 +279,7 @@ remains unresolved.
 - Open decisions or limitations: human visual/interaction acceptance and a
   fresh full QEMU verification are pending; actual-hardware budgets remain Gate
   8 work
-- Exact next action: project owner confirms the corrected full-area tiled
-  geometry and physical `Control+Shift+Space`, then Overview-scoped
-  `Control+1/2`, in the open VM; demonstrate multi-window tiled swapping before
+- Exact next action: project owner presses `T/C` in the open VM and confirms
+  the popover stays visible without restarting Outpost, then verifies its
+  Tiled/Floating choice; demonstrate multi-window tiled swapping before
   completing Gate 4 interaction review

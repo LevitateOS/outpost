@@ -216,6 +216,16 @@ owned by one clean architecture.
   popover and reports its current Tiled/Floating and Click/Pointer choices.
   Twelve Rocky compositor tests, strict compositor/shell Clippy, both release
   builds, runtime and QEMU harness checks pass; human review remains pending.
+- Project-owner behavior-control review -> pressing the `T/C` button crashed
+  the compositor and systemd restarted the desktop. The journal recorded five
+  failures at Smithay's popup-grab root assertion: Outpost passed the popup
+  surface itself where the owning XDG top-level rail surface was required.
+  The compositor now resolves the root with Smithay's released
+  `find_popup_root_surface` API; no dependency is patched. Twelve Rocky
+  compositor tests, strict Clippy, and a release build pass. Repeated real
+  pointer activation in the running QEMU guest leaves the service active with
+  `NRestarts=0`; project-owner confirmation that the popover remains visible
+  and its choices work is pending.
 
 ## Decisions and limitations
 - Only Gate 2 and Gate 3 accepted contracts may shape implementation.

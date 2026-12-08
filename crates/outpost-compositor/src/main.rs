@@ -38,7 +38,8 @@ use smithay::{
     delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm,
     delegate_xdg_shell,
     desktop::{
-        PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab, utils::bbox_from_surface_tree,
+        PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab, find_popup_root_surface,
+        utils::bbox_from_surface_tree,
     },
     input::{
         Seat, SeatHandler, SeatState,
@@ -1965,10 +1966,17 @@ impl XdgShellHandler for State {
     }
 
     fn grab(&mut self, surface: PopupSurface, _seat: wl_seat::WlSeat, serial: Serial) {
-        let root = Self::root_surface(surface.wl_surface());
+        let popup = PopupKind::Xdg(surface);
+        let root = match find_popup_root_surface(&popup) {
+            Ok(root) => root,
+            Err(error) => {
+                tracing::warn!(?error, "could not resolve XDG popup grab root");
+                return;
+            }
+        };
         let grab = self
             .popup_manager
-            .grab_popup(root, PopupKind::Xdg(surface), &self.seat, serial);
+            .grab_popup(root, popup, &self.seat, serial);
         match grab {
             Ok(grab) => {
                 if let Some(keyboard) = self.seat.get_keyboard() {
