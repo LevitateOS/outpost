@@ -101,6 +101,10 @@ impl Workspace {
         self.revision
     }
 
+    pub fn mark_content_changed(&mut self) {
+        self.bump();
+    }
+
     pub const fn layout_mode(&self) -> LayoutMode {
         self.layout_mode
     }
@@ -117,11 +121,7 @@ impl Workspace {
         &self.stack
     }
 
-    pub fn map_window(
-        &mut self,
-        id: WindowId,
-        floating: Rect,
-    ) -> Result<(), WorkspaceError> {
+    pub fn map_window(&mut self, id: WindowId, floating: Rect) -> Result<(), WorkspaceError> {
         if self.windows.contains_key(&id) {
             return Err(WorkspaceError::DuplicateWindow);
         }
@@ -189,14 +189,8 @@ impl Workspace {
         Ok(())
     }
 
-    pub fn swap_tiled(
-        &mut self,
-        first: WindowId,
-        second: WindowId,
-    ) -> Result<(), WorkspaceError> {
-        self.tiled
-            .swap(first, second)
-            .map_err(map_layout_error)?;
+    pub fn swap_tiled(&mut self, first: WindowId, second: WindowId) -> Result<(), WorkspaceError> {
+        self.tiled.swap(first, second).map_err(map_layout_error)?;
         self.bump();
         Ok(())
     }
@@ -262,11 +256,13 @@ impl Workspace {
     }
 
     pub fn window_at(&self, point: Point) -> Option<WindowId> {
-        self.scene_plan().hit_test(point).and_then(|target| match target {
-            crate::SceneTarget::Client(id) => Some(id),
-            crate::SceneTarget::Popup { owner, .. } => Some(owner),
-            _ => None,
-        })
+        self.scene_plan()
+            .hit_test(point)
+            .and_then(|target| match target {
+                crate::SceneTarget::Client(id) => Some(id),
+                crate::SceneTarget::Popup { owner, .. } => Some(owner),
+                _ => None,
+            })
     }
 
     pub(crate) fn window_geometries(&self) -> BTreeMap<WindowId, Rect> {

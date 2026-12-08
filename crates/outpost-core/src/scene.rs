@@ -71,21 +71,27 @@ impl Workspace {
                 })
             }));
         }
-        entries.extend(self.popups().iter().map(|(surface, owner, geometry)| {
-            SceneEntry {
-                target: SceneTarget::Popup {
-                    surface: *surface,
-                    owner: *owner,
-                },
-                geometry: *geometry,
-                accepts_pointer: true,
-            }
-        }));
-        entries.extend(self.overlays().iter().map(|(surface, geometry)| SceneEntry {
-            target: SceneTarget::Overlay(*surface),
-            geometry: *geometry,
-            accepts_pointer: true,
-        }));
+        entries.extend(
+            self.popups()
+                .iter()
+                .map(|(surface, owner, geometry)| SceneEntry {
+                    target: SceneTarget::Popup {
+                        surface: *surface,
+                        owner: *owner,
+                    },
+                    geometry: *geometry,
+                    accepts_pointer: true,
+                }),
+        );
+        entries.extend(
+            self.overlays()
+                .iter()
+                .map(|(surface, geometry)| SceneEntry {
+                    target: SceneTarget::Overlay(*surface),
+                    geometry: *geometry,
+                    accepts_pointer: true,
+                }),
+        );
         if let Some((surface, geometry)) = self.modal() {
             entries.push(SceneEntry {
                 target: SceneTarget::Scrim,

@@ -8,11 +8,11 @@ cd "$project_dir"
 ./tests/check-foundation.sh
 ./tests/check-experience.sh
 ./tests/check-architecture.sh
-cargo build --manifest-path prototypes/compositor-spike/Cargo.toml --locked
+cargo build --manifest-path crates/outpost-compositor/Cargo.toml --locked
 
 sudo install -m 0755 \
-    prototypes/compositor-spike/target/debug/outpost-compositor-spike \
-    /usr/local/bin/outpost-compositor-spike
+    crates/outpost-compositor/target/debug/outpost-compositor \
+    /usr/local/bin/outpost-compositor
 
 sudo tee /etc/systemd/system/outpost-session.service >/dev/null <<'EOF'
 [Unit]
@@ -35,7 +35,7 @@ SupplementaryGroups=video render input
 Environment=LIBSEAT_BACKEND=logind
 Environment=XDG_RUNTIME_DIR=/run/user/1000
 Environment=XDG_SESSION_TYPE=wayland
-ExecStart=/usr/local/bin/outpost-compositor-spike
+ExecStart=/usr/local/bin/outpost-compositor
 Restart=on-failure
 RestartSec=1
 

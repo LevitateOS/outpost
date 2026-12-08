@@ -27,7 +27,7 @@ if grep -Fq -- '--exclude .git' tools/qemu/qemu-test.sh; then
 fi
 grep -Fq './tests/check-architecture.sh' tools/qemu/run-gate3.sh ||
     fail 'guest does not run the Gate 3 architecture checks'
-grep -Fq 'prototypes/compositor-spike/Cargo.toml' tools/qemu/run-gate3.sh ||
+grep -Fq 'crates/outpost-compositor/Cargo.toml' tools/qemu/run-gate3.sh ||
     fail 'guest does not build the direct Smithay session'
 grep -Fq 'rustup component add clippy' tools/qemu/provision-base.sh ||
     fail 'prepared base lacks Clippy required by the Gate checks'

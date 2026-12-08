@@ -102,7 +102,10 @@ fn scene_order_is_also_the_hit_test_order() {
     workspace.set_modal(Some((SurfaceId(12), Rect::new(500, 250, 500, 300))));
     let plan = workspace.scene_plan();
     assert_eq!(
-        plan.entries().iter().map(|entry| entry.target).collect::<Vec<_>>(),
+        plan.entries()
+            .iter()
+            .map(|entry| entry.target)
+            .collect::<Vec<_>>(),
         vec![
             SceneTarget::Wallpaper,
             SceneTarget::Rail,
@@ -135,11 +138,13 @@ fn final_close_reveals_the_real_empty_state() {
     workspace.unmap_window(window(1)).unwrap();
     assert_eq!(workspace.focused(), None);
     assert!(workspace.stack().is_empty());
-    assert!(workspace
-        .scene_plan()
-        .entries()
-        .iter()
-        .any(|entry| entry.target == SceneTarget::EmptyState));
+    assert!(
+        workspace
+            .scene_plan()
+            .entries()
+            .iter()
+            .any(|entry| entry.target == SceneTarget::EmptyState)
+    );
 }
 
 #[test]

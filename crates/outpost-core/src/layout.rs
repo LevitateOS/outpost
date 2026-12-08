@@ -8,7 +8,10 @@ enum Axis {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum Node {
-    Leaf { window: WindowId, sequence: u64 },
+    Leaf {
+        window: WindowId,
+        sequence: u64,
+    },
     Split {
         axis: Axis,
         first: Box<Node>,
@@ -121,9 +124,7 @@ impl Node {
     fn contains(&self, target: WindowId) -> bool {
         match self {
             Self::Leaf { window, .. } => *window == target,
-            Self::Split { first, second, .. } => {
-                first.contains(target) || second.contains(target)
-            }
+            Self::Split { first, second, .. } => first.contains(target) || second.contains(target),
         }
     }
 
