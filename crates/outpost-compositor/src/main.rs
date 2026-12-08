@@ -9,7 +9,7 @@ use std::{
 
 use outpost_core::{
     FocusPolicy, FrameId, FrameScheduler, LayoutMode, Point as CorePoint, Rect as CoreRect,
-    SceneTarget, View, ViewMode as CoreViewMode, WindowId, Workspace, WorkspaceId,
+    SceneTarget, SurfaceId, View, ViewMode as CoreViewMode, WindowId, Workspace, WorkspaceId,
     overview_viewports,
 };
 use smithay::{
@@ -26,6 +26,7 @@ use smithay::{
             element::{
                 Kind,
                 memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
+                solid::{SolidColorBuffer, SolidColorRenderElement},
                 surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
             },
             pixman::PixmanRenderer,
@@ -113,6 +114,8 @@ enum SurfaceRole {
     Pending,
     Client(WindowId),
     Rail,
+    Empty,
+    Modal(SurfaceId),
 }
 
 #[derive(Clone)]
@@ -121,6 +124,21 @@ struct SurfaceRecord {
     toplevel: ToplevelSurface,
     workspace: usize,
     role: SurfaceRole,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum PopupRole {
+    Client(WindowId),
+    Overlay,
+}
+
+#[derive(Clone)]
+struct PopupRecord {
+    surface: WlSurface,
+    workspace: usize,
+    id: SurfaceId,
+    role: PopupRole,
+    geometry: CoreRect,
 }
 
 type ViewTarget = (
@@ -235,7 +253,9 @@ struct State {
     workspace_models: [Workspace; 2],
     workspace_buffers: [MemoryRenderBuffer; 2],
     surfaces: Vec<SurfaceRecord>,
+    popups: Vec<PopupRecord>,
     next_window_id: u64,
+    next_surface_id: u64,
 }
 
 impl State {
@@ -250,6 +270,83 @@ impl State {
     fn record_for_surface(&self, surface: &WlSurface) -> Option<&SurfaceRecord> {
         let root = Self::root_surface(surface);
         self.surfaces.iter().find(|record| record.surface == root)
+    }
+
+    fn popup_parent_context(&self, parent: &WlSurface) -> Option<(usize, PopupRole, CorePoint)> {
+        if let Some(popup) = self.popups.iter().find(|popup| popup.surface == *parent) {
+            return Some((
+                popup.workspace,
+                popup.role,
+                CorePoint::new(f64::from(popup.geometry.x), f64::from(popup.geometry.y)),
+            ));
+        }
+        let record = self
+            .surfaces
+            .iter()
+            .find(|record| record.surface == *parent)?;
+        match record.role {
+            SurfaceRole::Client(window) => {
+                let geometry = self.workspace_models[record.workspace].window_geometry(window)?;
+                Some((
+                    record.workspace,
+                    PopupRole::Client(window),
+                    CorePoint::new(f64::from(geometry.x), f64::from(geometry.y)),
+                ))
+            }
+            SurfaceRole::Rail => Some((
+                record.workspace,
+                PopupRole::Overlay,
+                CorePoint::new(0.0, 0.0),
+            )),
+            SurfaceRole::Empty => Some((
+                record.workspace,
+                PopupRole::Overlay,
+                CorePoint::new(
+                    f64::from(self.workspace_models[record.workspace].work_area().x),
+                    0.0,
+                ),
+            )),
+            SurfaceRole::Pending | SurfaceRole::Modal(_) => None,
+        }
+    }
+
+    fn remove_popup_surface(&mut self, surface: &WlSurface) {
+        let Some(index) = self
+            .popups
+            .iter()
+            .position(|popup| popup.surface == *surface)
+        else {
+            return;
+        };
+        let popup = self.popups.remove(index);
+        match popup.role {
+            PopupRole::Client(_) => {
+                let _ = self.workspace_models[popup.workspace].remove_popup(popup.id);
+            }
+            PopupRole::Overlay => {
+                let _ = self.workspace_models[popup.workspace].remove_overlay(popup.id);
+            }
+        }
+        self.damage_workspace(popup.workspace, false);
+    }
+
+    fn remove_toplevel_surface(&mut self, surface: &WlSurface) {
+        let Some(index) = self
+            .surfaces
+            .iter()
+            .position(|record| record.surface == *surface)
+        else {
+            return;
+        };
+        let record = self.surfaces.remove(index);
+        match record.role {
+            SurfaceRole::Client(window) => {
+                let _ = self.workspace_models[record.workspace].unmap_window(window);
+            }
+            SurfaceRole::Modal(_) => self.workspace_models[record.workspace].set_modal(None),
+            SurfaceRole::Pending | SurfaceRole::Rail | SurfaceRole::Empty => {}
+        }
+        self.damage_workspace(record.workspace, false);
     }
 
     fn visible_workspaces(&self) -> Vec<WorkspaceId> {
@@ -275,11 +372,29 @@ impl State {
             .filter(|record| !record.surface.alive())
             .filter_map(|record| match record.role {
                 SurfaceRole::Client(window) => Some((record.workspace, window)),
-                SurfaceRole::Pending | SurfaceRole::Rail => None,
+                SurfaceRole::Pending
+                | SurfaceRole::Rail
+                | SurfaceRole::Empty
+                | SurfaceRole::Modal(_) => None,
+            })
+            .collect::<Vec<_>>();
+        let dead_modals = self
+            .surfaces
+            .iter()
+            .filter(|record| !record.surface.alive())
+            .filter_map(|record| match record.role {
+                SurfaceRole::Modal(_) => Some(record.workspace),
+                _ => None,
             })
             .collect::<Vec<_>>();
         let had_dead_surface = self.surfaces.iter().any(|record| !record.surface.alive());
-        if !had_dead_surface {
+        let dead_popups = self
+            .popups
+            .iter()
+            .filter(|popup| !popup.surface.alive())
+            .map(|popup| popup.surface.clone())
+            .collect::<Vec<_>>();
+        if !had_dead_surface && dead_popups.is_empty() {
             return;
         }
         self.surfaces.retain(|record| record.surface.alive());
@@ -290,6 +405,13 @@ impl State {
                 core_rect(self.output.size),
                 false,
             );
+        }
+        for workspace in dead_modals {
+            self.workspace_models[workspace].set_modal(None);
+            self.damage_workspace(workspace, false);
+        }
+        for popup in dead_popups {
+            self.remove_popup_surface(&popup);
         }
         self.output_dirty = true;
     }
@@ -321,14 +443,40 @@ impl State {
                 ),
                 None,
             ),
+            SceneTarget::EmptyState => (SurfaceRole::Empty, model.work_area(), None),
+            SceneTarget::Popup { surface, owner } => {
+                let popup = self.popups.iter().find(|popup| popup.id == surface)?;
+                (SurfaceRole::Pending, popup.geometry, Some(owner))
+            }
+            SceneTarget::Overlay(surface) => {
+                let popup = self.popups.iter().find(|popup| popup.id == surface)?;
+                (SurfaceRole::Pending, popup.geometry, None)
+            }
+            SceneTarget::Modal(surface) => {
+                let geometry = model
+                    .scene_plan()
+                    .entries()
+                    .iter()
+                    .find(|entry| entry.target == SceneTarget::Modal(surface))?
+                    .geometry;
+                (SurfaceRole::Modal(surface), geometry, None)
+            }
             _ => return None,
         };
-        let surface = self
-            .surfaces
-            .iter()
-            .find(|record| record.workspace == workspace_index && record.role == role)?
-            .surface
-            .clone();
+        let surface = match target {
+            SceneTarget::Popup { surface, .. } | SceneTarget::Overlay(surface) => self
+                .popups
+                .iter()
+                .find(|popup| popup.workspace == workspace_index && popup.id == surface)?
+                .surface
+                .clone(),
+            _ => self
+                .surfaces
+                .iter()
+                .find(|record| record.workspace == workspace_index && record.role == role)?
+                .surface
+                .clone(),
+        };
         let surface_origin = Point::from((f64::from(geometry.x), f64::from(geometry.y)));
         Some((
             surface,
@@ -350,29 +498,95 @@ impl State {
         if self.surfaces[record_index].role != SurfaceRole::Pending {
             return;
         }
-        let app_id = with_states(surface.wl_surface(), |states| {
+        let metadata = with_states(surface.wl_surface(), |states| {
             states
                 .data_map
                 .get::<XdgToplevelSurfaceData>()
-                .and_then(|data| data.lock().ok()?.app_id.clone())
+                .and_then(|data| {
+                    let data = data.lock().ok()?;
+                    Some((
+                        data.app_id.clone(),
+                        data.title.clone(),
+                        data.parent.clone(),
+                        data.modal,
+                    ))
+                })
         });
-        let Some(app_id) = app_id else {
+        let Some((Some(app_id), title, parent, modal_hint)) = metadata else {
             return;
         };
-        if let Some(workspace) = app_id
+        let shell_workspace = app_id
             .strip_prefix("org.resf.outpost.Shell.Workspace")
             .and_then(|suffix| suffix.parse::<usize>().ok())
             .and_then(|number| number.checked_sub(1))
-            .filter(|index| *index < self.workspace_models.len())
-        {
+            .filter(|index| *index < self.workspace_models.len());
+        if shell_workspace.is_some() && title.is_none() {
+            return;
+        }
+        if let Some(workspace) = shell_workspace {
             self.surfaces[record_index].workspace = workspace;
-            self.surfaces[record_index].role = SurfaceRole::Rail;
+            let empty = title
+                .as_deref()
+                .is_some_and(|title| title.starts_with("Outpost Empty Workspace"));
+            self.surfaces[record_index].role = if empty {
+                SurfaceRole::Empty
+            } else {
+                SurfaceRole::Rail
+            };
+            let size = if empty {
+                let work_area = self.workspace_models[workspace].work_area();
+                (work_area.width, work_area.height)
+            } else {
+                (outpost_tokens::RAIL_WIDTH, self.output.size.h)
+            };
             surface.with_pending_state(|state| {
                 state.states.set(xdg_toplevel::State::Activated);
-                state.size = Some((outpost_tokens::RAIL_WIDTH, self.output.size.h).into());
+                state.size = Some(size.into());
             });
             surface.send_configure();
-            tracing::info!(workspace = workspace + 1, "mapped native GTK shell rail");
+            tracing::info!(
+                workspace = workspace + 1,
+                empty,
+                "mapped native GTK shell surface"
+            );
+            self.damage_workspace(workspace, true);
+            return;
+        }
+
+        if let Some((workspace, _owner)) = parent.as_ref().and_then(|parent| {
+            self.surfaces.iter().find_map(|record| {
+                (record.surface == *parent)
+                    .then_some(record)
+                    .and_then(|record| {
+                        let SurfaceRole::Client(owner) = record.role else {
+                            return None;
+                        };
+                        Some((record.workspace, owner))
+                    })
+            })
+        }) {
+            let work_area = self.workspace_models[workspace].work_area();
+            let geometry = CoreRect::new(
+                work_area.x + work_area.width / 5,
+                work_area.y + work_area.height / 4,
+                (work_area.width * 3 / 5).max(1),
+                (work_area.height / 2).max(1),
+            );
+            let id = SurfaceId(self.next_surface_id);
+            self.next_surface_id += 1;
+            self.workspace_models[workspace].set_modal(Some((id, geometry)));
+            self.surfaces[record_index].workspace = workspace;
+            self.surfaces[record_index].role = SurfaceRole::Modal(id);
+            surface.with_pending_state(|state| {
+                state.states.set(xdg_toplevel::State::Activated);
+                state.size = Some((geometry.width, geometry.height).into());
+            });
+            surface.send_configure();
+            tracing::info!(
+                workspace = workspace + 1,
+                modal_hint,
+                "mapped parented dialog as Workspace modal"
+            );
             self.damage_workspace(workspace, true);
             return;
         }
@@ -413,6 +627,93 @@ impl State {
             callback,
         );
         self.output_dirty = true;
+    }
+
+    fn popup_placement(
+        &self,
+        parent: &WlSurface,
+        positioner: PositionerState,
+    ) -> Option<(usize, PopupRole, CoreRect)> {
+        let (workspace, role, parent_origin) = self.popup_parent_context(parent)?;
+        let local = positioner.get_geometry();
+        let geometry = CoreRect::new(
+            parent_origin.x as i32 + local.loc.x,
+            parent_origin.y as i32 + local.loc.y,
+            local.size.w,
+            local.size.h,
+        )
+        .clamp_within(self.workspace_models[workspace].output());
+        Some((workspace, role, geometry))
+    }
+
+    fn register_popup(&mut self, popup: &PopupSurface, positioner: PositionerState) {
+        let Some(parent) = popup.get_parent_surface() else {
+            return;
+        };
+        let Some((workspace, role, geometry)) = self.popup_placement(&parent, positioner) else {
+            return;
+        };
+        let id = SurfaceId(self.next_surface_id);
+        self.next_surface_id += 1;
+        match role {
+            PopupRole::Client(owner) => {
+                if self.workspace_models[workspace]
+                    .add_popup(id, owner, geometry)
+                    .is_err()
+                {
+                    return;
+                }
+            }
+            PopupRole::Overlay => self.workspace_models[workspace].add_overlay(id, geometry),
+        }
+        self.popups.push(PopupRecord {
+            surface: popup.wl_surface().clone(),
+            workspace,
+            id,
+            role,
+            geometry,
+        });
+        let local = positioner.get_geometry();
+        popup.with_pending_state(|state| {
+            state.positioner = positioner;
+            state.geometry = local;
+        });
+        if let Err(error) = popup.send_configure() {
+            tracing::warn!(?error, "could not configure XDG popup");
+        }
+        self.damage_workspace(workspace, true);
+    }
+
+    fn reposition_popup(&mut self, popup: &PopupSurface, positioner: PositionerState, token: u32) {
+        let Some(parent) = popup.get_parent_surface() else {
+            return;
+        };
+        let Some((workspace, role, geometry)) = self.popup_placement(&parent, positioner) else {
+            return;
+        };
+        let Some(record_index) = self
+            .popups
+            .iter()
+            .position(|record| record.surface == *popup.wl_surface())
+        else {
+            return;
+        };
+        let id = self.popups[record_index].id;
+        let result = match role {
+            PopupRole::Client(_) => self.workspace_models[workspace].update_popup(id, geometry),
+            PopupRole::Overlay => self.workspace_models[workspace].update_overlay(id, geometry),
+        };
+        if result.is_err() {
+            return;
+        }
+        self.popups[record_index].geometry = geometry;
+        let local = positioner.get_geometry();
+        popup.with_pending_state(|state| {
+            state.positioner = positioner;
+            state.geometry = local;
+        });
+        popup.send_repositioned(token);
+        self.damage_workspace(workspace, true);
     }
 
     fn apply_shell_command(&mut self, command: &str) {
@@ -471,6 +772,7 @@ impl State {
                 &mut self.workspace_buffers[index],
                 &self.workspace_models[index],
                 &self.surfaces,
+                &self.popups,
                 self.output.size,
                 index,
             )?;
@@ -504,7 +806,13 @@ impl State {
             .iter()
             .filter(|record| matches!(record.role, SurfaceRole::Client(_)))
             .count();
+        let empty_states = self
+            .surfaces
+            .iter()
+            .filter(|record| record.role == SurfaceRole::Empty)
+            .count();
         if shell_rails == self.workspace_models.len()
+            && empty_states == self.workspace_models.len()
             && client_windows >= self.workspace_models.len()
             && !self.overview_announced
         {
@@ -522,12 +830,29 @@ impl State {
         let elapsed = self.start_time.elapsed().as_millis() as u32;
         for workspace_id in frame_result.callbacks {
             let index = usize::try_from(workspace_id.0.saturating_sub(1))?;
-            for record in self
-                .surfaces
-                .iter()
-                .filter(|record| record.workspace == index)
-            {
+            let scene = self.workspace_models[index].scene_plan();
+            for record in self.surfaces.iter().filter(|record| {
+                record.workspace == index
+                    && surface_role_target(record.role).is_some_and(|target| {
+                        scene.entries().iter().any(|entry| entry.target == target)
+                    })
+            }) {
                 self.metrics.frame_callbacks += send_frames(&record.surface, elapsed) as u64;
+            }
+            for popup in self.popups.iter().filter(|popup| {
+                popup.workspace == index
+                    && scene.entries().iter().any(|entry| match popup.role {
+                        PopupRole::Client(owner) => {
+                            entry.target
+                                == SceneTarget::Popup {
+                                    surface: popup.id,
+                                    owner,
+                                }
+                        }
+                        PopupRole::Overlay => entry.target == SceneTarget::Overlay(popup.id),
+                    })
+            }) {
+                self.metrics.frame_callbacks += send_frames(&popup.surface, elapsed) as u64;
             }
         }
         self.write_metrics()?;
@@ -539,6 +864,12 @@ impl State {
         if let Some(index) = self
             .record_for_surface(surface)
             .map(|record| record.workspace)
+            .or_else(|| {
+                self.popups
+                    .iter()
+                    .find(|popup| popup.surface == *surface)
+                    .map(|popup| popup.workspace)
+            })
         {
             self.workspace_models[index].mark_content_changed();
             self.scheduler.damage(
@@ -598,11 +929,15 @@ impl State {
         std::fs::write(
             METRICS_PATH,
             format!(
-                "view={}\nshell_rails={}\npending_surfaces={}\nclient_windows={}\nsurface_commits={}\nworkspace_1_commits={}\nworkspace_2_commits={}\noutput_frames={}\nworkspace_1_frames={}\nworkspace_2_frames={}\nframe_callbacks={}\nlast_render_us={}\nmax_render_us={}\ntotal_render_us={}\ninput_to_present_samples={}\nlast_input_to_present_us={}\nmax_input_to_present_us={}\n",
+                "view={}\nshell_rails={}\nshell_empty_states={}\npending_surfaces={}\nclient_windows={}\nsurface_commits={}\nworkspace_1_commits={}\nworkspace_2_commits={}\noutput_frames={}\nworkspace_1_frames={}\nworkspace_2_frames={}\nframe_callbacks={}\nlast_render_us={}\nmax_render_us={}\ntotal_render_us={}\ninput_to_present_samples={}\nlast_input_to_present_us={}\nmax_input_to_present_us={}\n",
                 self.view_mode.label(),
                 self.surfaces
                     .iter()
                     .filter(|record| record.role == SurfaceRole::Rail)
+                    .count(),
+                self.surfaces
+                    .iter()
+                    .filter(|record| record.role == SurfaceRole::Empty)
                     .count(),
                 self.surfaces
                     .iter()
@@ -748,6 +1083,16 @@ fn parse_workspace(value: &str, count: usize) -> Option<usize> {
         .filter(|index| *index < count)
 }
 
+fn surface_role_target(role: SurfaceRole) -> Option<SceneTarget> {
+    match role {
+        SurfaceRole::Client(window) => Some(SceneTarget::Client(window)),
+        SurfaceRole::Rail => Some(SceneTarget::Rail),
+        SurfaceRole::Empty => Some(SceneTarget::EmptyState),
+        SurfaceRole::Modal(surface) => Some(SceneTarget::Modal(surface)),
+        SurfaceRole::Pending => None,
+    }
+}
+
 fn smithay_rect(rect: CoreRect) -> Rectangle<i32, Logical> {
     Rectangle::new((rect.x, rect.y).into(), (rect.width, rect.height).into())
 }
@@ -880,16 +1225,27 @@ impl XdgShellHandler for State {
         self.classify_toplevel(&surface);
     }
 
-    fn new_popup(&mut self, _surface: PopupSurface, _positioner: PositionerState) {}
+    fn new_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
+        self.register_popup(&surface, positioner);
+    }
 
     fn grab(&mut self, _surface: PopupSurface, _seat: wl_seat::WlSeat, _serial: Serial) {}
 
     fn reposition_request(
         &mut self,
-        _surface: PopupSurface,
-        _positioner: PositionerState,
-        _token: u32,
+        surface: PopupSurface,
+        positioner: PositionerState,
+        token: u32,
     ) {
+        self.reposition_popup(&surface, positioner, token);
+    }
+
+    fn popup_destroyed(&mut self, surface: PopupSurface) {
+        self.remove_popup_surface(surface.wl_surface());
+    }
+
+    fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        self.remove_toplevel_surface(surface.wl_surface());
     }
 }
 
@@ -1101,7 +1457,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ),
         ],
         surfaces: Vec::new(),
+        popups: Vec::new(),
         next_window_id: 1,
+        next_surface_id: 1,
     };
 
     tracing::info!(socket = ?socket_name, "Outpost owns the direct Wayland session");
@@ -1170,6 +1528,7 @@ fn render_workspace(
     workspace_buffer: &mut MemoryRenderBuffer,
     workspace: &Workspace,
     surfaces: &[SurfaceRecord],
+    popups: &[PopupRecord],
     size: Size<i32, Physical>,
     index: usize,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -1202,6 +1561,14 @@ fn render_workspace(
                     .iter()
                     .find(|record| record.workspace == index && record.role == SurfaceRole::Rail)
                     .map(|record| (&record.surface, entry.geometry)),
+                SceneTarget::EmptyState => surfaces
+                    .iter()
+                    .find(|record| record.workspace == index && record.role == SurfaceRole::Empty)
+                    .map(|record| (&record.surface, entry.geometry)),
+                SceneTarget::Popup { surface, .. } | SceneTarget::Overlay(surface) => popups
+                    .iter()
+                    .find(|popup| popup.workspace == index && popup.id == surface)
+                    .map(|popup| (&popup.surface, entry.geometry)),
                 _ => None,
             })
             .flat_map(|(surface, geometry)| {
@@ -1214,6 +1581,33 @@ fn render_workspace(
                     Kind::Unspecified,
                 )
             })
+            .collect::<Vec<WaylandSurfaceRenderElement<PixmanRenderer>>>();
+        let modal_elements = scene
+            .entries()
+            .iter()
+            .find_map(|entry| {
+                let SceneTarget::Modal(surface) = entry.target else {
+                    return None;
+                };
+                surfaces
+                    .iter()
+                    .find(|record| {
+                        record.workspace == index && record.role == SurfaceRole::Modal(surface)
+                    })
+                    .map(|record| (&record.surface, entry.geometry))
+            })
+            .map(|(surface, geometry)| {
+                render_elements_from_surface_tree(
+                    renderer,
+                    surface,
+                    (geometry.x, geometry.y),
+                    1.0,
+                    1.0,
+                    Kind::Unspecified,
+                )
+            })
+            .into_iter()
+            .flatten()
             .collect::<Vec<WaylandSurfaceRenderElement<PixmanRenderer>>>();
         let damage = Rectangle::from_size(size);
         let mut target = renderer.bind(&mut image)?;
@@ -1238,6 +1632,22 @@ fn render_workspace(
             &[rail],
         )?;
         draw_render_elements(&mut frame, 1.0, &elements, &[damage])?;
+        if !modal_elements.is_empty() {
+            let scrim_color = outpost_tokens::Color(4, 5, 6, 184).as_srgba_f32();
+            let scrim_buffer = SolidColorBuffer::new(
+                (workspace.work_area().width, workspace.work_area().height),
+                scrim_color,
+            );
+            let scrim = SolidColorRenderElement::from_buffer(
+                &scrim_buffer,
+                (workspace.work_area().x, workspace.work_area().y),
+                1.0,
+                1.0,
+                Kind::Unspecified,
+            );
+            draw_render_elements::<PixmanRenderer, _, _>(&mut frame, 1.0, &[scrim], &[damage])?;
+            draw_render_elements(&mut frame, 1.0, &modal_elements, &[damage])?;
+        }
         frame.finish()?.wait()?;
         Ok(vec![Rectangle::from_size((size.w, size.h).into())])
     })?;

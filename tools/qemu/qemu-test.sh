@@ -329,7 +329,7 @@ wait_for_qemu_exit() {
 wait_for_outpost() {
     attempts=60
     while [ "$attempts" -gt 0 ]; do
-        if ssh_guest "systemctl is-active --quiet outpost-session.service && find /run/user/1000 -maxdepth 1 -type s -name 'wayland-*' | grep -q . && test \"\$(pgrep -x outpost-shell | wc -l)\" -eq 2 && pgrep -x ptyxis >/dev/null && pgrep -x firefox >/dev/null && grep -qx 'shell_rails=2' /run/user/1000/outpost-gate4-metrics && grep -qx 'pending_surfaces=0' /run/user/1000/outpost-gate4-metrics && grep -qx 'client_windows=2' /run/user/1000/outpost-gate4-metrics && test -f /run/user/1000/outpost-overview-ready && grep -qx '2 live Workspace framebuffers' /run/user/1000/outpost-overview-ready"; then
+        if ssh_guest "systemctl is-active --quiet outpost-session.service && find /run/user/1000 -maxdepth 1 -type s -name 'wayland-*' | grep -q . && test \"\$(pgrep -x outpost-shell | wc -l)\" -eq 2 && pgrep -x ptyxis >/dev/null && pgrep -x firefox >/dev/null && grep -qx 'shell_rails=2' /run/user/1000/outpost-gate4-metrics && grep -qx 'shell_empty_states=2' /run/user/1000/outpost-gate4-metrics && grep -qx 'pending_surfaces=0' /run/user/1000/outpost-gate4-metrics && grep -qx 'client_windows=2' /run/user/1000/outpost-gate4-metrics && test -f /run/user/1000/outpost-overview-ready && grep -qx '2 live Workspace framebuffers' /run/user/1000/outpost-overview-ready"; then
             return
         fi
         if ! kill -0 "$qemu_pid" 2>/dev/null; then
@@ -578,6 +578,20 @@ verify_restart_recovery() {
     say "Outpost recovered from forced session failure: pid $old_pid -> $new_pid"
 }
 
+verify_final_close() {
+    set_workload_signal TERM
+    attempts=40
+    while [ "$attempts" -gt 0 ]; do
+        if ssh_guest "grep -qx 'client_windows=0' /run/user/1000/outpost-gate4-metrics && grep -qx 'shell_empty_states=2' /run/user/1000/outpost-gate4-metrics"; then
+            say 'final client close revealed both native GTK Workspace empty states'
+            return
+        fi
+        attempts=$((attempts - 1))
+        sleep 0.25
+    done
+    fail 'final client close did not reveal both Workspace empty states'
+}
+
 prepare_base() {
     provision_hash=$(sha256_file "$project_root/tools/qemu/provision-base.sh")
     printf '%s\n%s\n%s\n' "$rocky_checksum" "$provision_hash" "$guest_disk_size" \
@@ -671,6 +685,7 @@ run_test() {
     verify_view_switching
     verify_live_metrics
     verify_performance_soaks
+    verify_final_close
     verify_restart_recovery
     test_passed=true
     say 'direct Outpost Overview is rendering changing Ptyxis and Firefox clients without GNOME/Mutter'

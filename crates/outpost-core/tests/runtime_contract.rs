@@ -130,6 +130,45 @@ fn scene_order_is_also_the_hit_test_order() {
 }
 
 #[test]
+fn popup_geometry_and_lifecycle_update_the_authoritative_scene() {
+    let mut workspace = workspace();
+    workspace
+        .map_window(window(1), Rect::new(100, 100, 900, 600))
+        .unwrap();
+    workspace
+        .add_popup(SurfaceId(20), window(1), Rect::new(300, 200, 240, 180))
+        .unwrap();
+    assert_eq!(
+        workspace.scene_plan().hit_test(Point::new(320.0, 220.0)),
+        Some(SceneTarget::Popup {
+            surface: SurfaceId(20),
+            owner: window(1),
+        })
+    );
+    workspace
+        .update_popup(SurfaceId(20), Rect::new(600, 400, 240, 180))
+        .unwrap();
+    assert_eq!(
+        workspace.scene_plan().hit_test(Point::new(620.0, 420.0)),
+        Some(SceneTarget::Popup {
+            surface: SurfaceId(20),
+            owner: window(1),
+        })
+    );
+    workspace.remove_popup(SurfaceId(20)).unwrap();
+    assert!(workspace.remove_popup(SurfaceId(20)).is_err());
+    assert!(workspace.scene_plan().entries().iter().all(|entry| {
+        !matches!(
+            entry.target,
+            SceneTarget::Popup {
+                surface: SurfaceId(20),
+                ..
+            }
+        )
+    }));
+}
+
+#[test]
 fn final_close_reveals_the_real_empty_state() {
     let mut workspace = workspace();
     workspace

@@ -27,6 +27,7 @@ pub enum FocusPolicy {
 pub enum WorkspaceError {
     DuplicateWindow,
     UnknownWindow,
+    UnknownSurface,
     InvalidGeometry,
     LayoutFull,
 }
@@ -232,9 +233,68 @@ impl Workspace {
         Ok(())
     }
 
+    pub fn update_popup(
+        &mut self,
+        surface: SurfaceId,
+        geometry: Rect,
+    ) -> Result<(), WorkspaceError> {
+        let Some((_, _, current)) = self
+            .popups
+            .iter_mut()
+            .find(|(candidate, _, _)| *candidate == surface)
+        else {
+            return Err(WorkspaceError::UnknownSurface);
+        };
+        if *current != geometry {
+            *current = geometry;
+            self.bump();
+        }
+        Ok(())
+    }
+
+    pub fn remove_popup(&mut self, surface: SurfaceId) -> Result<(), WorkspaceError> {
+        let previous_len = self.popups.len();
+        self.popups
+            .retain(|(candidate, _, _)| *candidate != surface);
+        if self.popups.len() == previous_len {
+            return Err(WorkspaceError::UnknownSurface);
+        }
+        self.bump();
+        Ok(())
+    }
+
     pub fn add_overlay(&mut self, surface: SurfaceId, geometry: Rect) {
         self.overlays.push((surface, geometry));
         self.bump();
+    }
+
+    pub fn update_overlay(
+        &mut self,
+        surface: SurfaceId,
+        geometry: Rect,
+    ) -> Result<(), WorkspaceError> {
+        let Some((_, current)) = self
+            .overlays
+            .iter_mut()
+            .find(|(candidate, _)| *candidate == surface)
+        else {
+            return Err(WorkspaceError::UnknownSurface);
+        };
+        if *current != geometry {
+            *current = geometry;
+            self.bump();
+        }
+        Ok(())
+    }
+
+    pub fn remove_overlay(&mut self, surface: SurfaceId) -> Result<(), WorkspaceError> {
+        let previous_len = self.overlays.len();
+        self.overlays.retain(|(candidate, _)| *candidate != surface);
+        if self.overlays.len() == previous_len {
+            return Err(WorkspaceError::UnknownSurface);
+        }
+        self.bump();
+        Ok(())
     }
 
     pub fn set_modal(&mut self, modal: Option<(SurfaceId, Rect)>) {

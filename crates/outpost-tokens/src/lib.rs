@@ -55,6 +55,9 @@ pub fn shell_stylesheet() -> String {
          button, checkbutton {{ min-width: {}px; min-height: {}px; padding: 0; border-radius: {}px; }}\n\
          button.active, checkbutton:checked {{ background: {}; color: {}; }}\n\
          button:focus, checkbutton:focus {{ outline: {}px solid {}; }}\n\
+         .outpost-empty {{ background: {}; }}\n\
+         .outpost-empty-mark {{ color: {}; font-size: 46px; }}\n\
+         .outpost-empty-title {{ color: {}; font-size: 24px; font-weight: 700; }}\n\
          .outpost-status {{ color: {}; font-size: 11px; }}",
         CANVAS.css(),
         TEXT.css(),
@@ -68,6 +71,9 @@ pub fn shell_stylesheet() -> String {
         TEXT.css(),
         STROKE_SELECTION,
         FOCUS.css(),
+        CANVAS.css(),
+        ACCENT.css(),
+        TEXT.css(),
         TEXT_MUTED.css(),
     )
 }

@@ -100,6 +100,33 @@ fn build_ui(application: &Application, workspace: usize) {
 
     window.set_child(Some(&rail));
     window.present();
+    build_empty_state(application, workspace);
+}
+
+fn build_empty_state(application: &Application, workspace: usize) {
+    let window = ApplicationWindow::builder()
+        .application(application)
+        .title(format!("Outpost Empty Workspace {workspace}"))
+        .default_width(1200)
+        .default_height(900)
+        .decorated(false)
+        .resizable(false)
+        .build();
+    let content = GtkBox::new(Orientation::Vertical, 12);
+    content.add_css_class("outpost-empty");
+    content.set_halign(Align::Center);
+    content.set_valign(Align::Center);
+    let mark = Label::new(Some("◇"));
+    mark.add_css_class("outpost-empty-mark");
+    let title = Label::new(Some("This Workspace is ready"));
+    title.add_css_class("outpost-empty-title");
+    let guidance = Label::new(Some("Open an application from the rail."));
+    guidance.add_css_class("outpost-status");
+    content.append(&mark);
+    content.append(&title);
+    content.append(&guidance);
+    window.set_child(Some(&content));
+    window.present();
 }
 
 fn command_button(label: &str, tooltip: &str, command: &str) -> Button {
