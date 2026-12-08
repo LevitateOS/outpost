@@ -91,10 +91,11 @@ if find design -type f | grep -Ei '/[^/]*(settings|dialog|modal|launcher|applica
     fail 'excluded Settings/dialog/launcher mockup found in design assets'
 fi
 
-if find . -path './.hdae' -prune -o -type f \
-    \( -name '*.rs' -o -name '*.c' -o -name '*.cc' -o -name '*.cpp' \
-       -o -name '*.h' -o -name '*.vala' -o -name '*.go' \) -print | grep . >/dev/null; then
-    fail 'product source exists in the clean foundation'
+if test -d hdae/gates-todo/1-clean-project-foundation && \
+    find . -path './.hdae' -prune -o -type f \
+        \( -name '*.rs' -o -name '*.c' -o -name '*.cc' -o -name '*.cpp' \
+           -o -name '*.h' -o -name '*.vala' -o -name '*.go' \) -print | grep . >/dev/null; then
+    fail 'product source exists while the clean-foundation gate is open'
 fi
 
 if find . -type f \( -name '*.patch' -o -name '*.diff' \) -print | grep . >/dev/null; then
