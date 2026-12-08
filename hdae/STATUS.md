@@ -12,10 +12,9 @@ remain pristine and unpatched.
 
 ## Current gate
 
-Gates 1 and 2 were accepted by the project owner and moved to `gates-done/`.
-The project owner approved Gates 2 and 3 as a sequential batch with a separate
-human checkpoint after each gate. Gate 3, Architecture and performance
-feasibility, is active.
+Gates 1, 2, and 3 were accepted by the project owner and moved to
+`gates-done/`. Gate 4, Core Outpost runtime, is the earliest open gate and is
+awaiting exact delivery-strategy and execution alignment before implementation.
 
 Confirmed project-owner direction now includes:
 
@@ -123,27 +122,29 @@ Confirmed project-owner direction now includes:
   PID 7615; both changing clients, native F1/F2/F3 switching, and advancing
   counters passed again on the recovered direct session.
 - Performance and recovery milestone commit -> `d72043d`.
+- Gate 3 technical-passage checkpoint commit -> `4189197`.
+- Gate 3 accepted by the project owner on 2026-12-08 after review of the live
+  Rocky QEMU demonstration.
 
 ## Incomplete or unverified
 
-- Exact container mechanism, cross-Workspace sharing behavior, configuration
-  precedence, QEMU invocation, and dependency versions remain decisions for
-  their recorded gates.
+- Exact container mechanism, cross-Workspace sharing behavior, and
+  configuration precedence remain decisions for their recorded gates;
+  actual-hardware budgets and multi-monitor behavior remain Gate 8 work.
 - Delivery strategy for Gates 4 through 8 before their implementation.
-- Gate 3 is technically passed but remains open pending the project owner's
-  required visual demonstration review and acceptance.
 - Gate 4 and all production implementation remain unstarted.
 
 ## Required decision and next action
 
-Project owner reviews the live Gate 3 QEMU demonstration and accepts or rejects
-the checkpoint. Gate 4 must not begin before acceptance.
+Align Gate 4's dedicated branch, intended base, planned commits, exact scope,
+acceptance evidence, and human demonstration stopping point with the project
+owner before implementation begins.
 
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: `hdae/gates-todo/3-architecture-performance-feasibility/GATE.md`
-- Open decisions or limitations: technical criteria pass; actual-hardware
-  budgets remain Gate 8 work; human visual acceptance remains pending
-- Exact next action: present the Gate 3 runnable demonstration and retained
-  evidence for project-owner acceptance or rejection
+- Active gate: none; Gate 4 is the earliest open gate pending alignment
+- Open decisions or limitations: Gate 4 delivery strategy and execution
+  authorization; actual-hardware budgets remain Gate 8 work
+- Exact next action: present Gate 4 scope, evidence, branch, commit, and
+  checkpoint proposal for project-owner correction or approval

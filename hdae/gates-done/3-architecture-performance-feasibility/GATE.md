@@ -65,8 +65,8 @@ runtime implementation.
   compositor PID, both live clients, native switching, and advancing counters.
 
 ## Remaining work
-- [ ] Project-owner visual review and acceptance of the runnable Rocky ARM64
-  QEMU demonstration.
+- [x] Project owner visually reviewed and accepted the runnable Rocky ARM64
+  QEMU demonstration on 2026-12-08.
 
 ## Acceptance criteria
 - Dependency graph contains no product patch or fork.
@@ -151,8 +151,8 @@ runtime implementation.
 ## Decisions and limitations
 - Disposable probes are removed or rewritten before Gate 4 production code.
 - Actual-hardware budgets are established in Gate 8, not inferred from QEMU.
-- Gate 3 is technically passed. It remains in `gates-todo/` until the project
-  owner visually reviews and accepts the live QEMU checkpoint.
+- Gate 3 technically passed and was accepted by the project owner after visual
+  review of the live QEMU checkpoint on 2026-12-08.
 
 ## Delivery strategy
 - Working branch: `hdae/3-architecture-performance-feasibility`
@@ -166,10 +166,11 @@ runtime implementation.
   Workspace framebuffers sampled in Overview), and `3cc3a63` (shared Overview
   render and inverse-input geometry), and `8c3ad1f` (changing real-client
   workloads, Work/Overview switching, and runtime counters), and `d72043d`
-  (fixed performance budgets, full retained trace, and recovery probe)
+  (fixed performance budgets, full retained trace, and recovery probe),
+  and `4189197` (technical-passage checkpoint)
 
 ## Review policy and outcome
 Human QEMU demonstration checkpoint confirmed by the project owner on
-2026-12-07. The project owner must observe and accept the live multi-Workspace
-Overview, architecture choices, and initial performance budgets before Gate 4.
-Technical status: passed; human acceptance: pending.
+2026-12-07. The project owner observed and accepted the live multi-Workspace
+Overview, architecture choices, and initial performance budgets on 2026-12-08.
+Technical status: passed; human acceptance: accepted; gate status: closed.
