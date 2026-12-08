@@ -13,8 +13,9 @@ remain pristine and unpatched.
 ## Current gate
 
 Gate 1, Clean project foundation, was accepted by the project owner and moved
-to `gates-done/`. Gates 2 and 3 are awaiting batch, branch, and checkpoint
-alignment before execution.
+to `gates-done/`. The project owner approved Gates 2 and 3 as a sequential
+batch with a separate human checkpoint after each gate. Gate 2, Experience and
+design system, is active; Gate 3 may begin only after Gate 2 acceptance.
 
 Confirmed project-owner direction now includes:
 
@@ -54,25 +55,29 @@ Confirmed project-owner direction now includes:
 - Initial standalone commits `abc993f` and `3530a64` were pushed to `main`.
 - Gate 1 accepted by the project owner after review of the foundation and gate
   map.
+- Gate 2 and Gate 3 batch, dedicated-branch strategy, and separate human
+  checkpoints approved by the project owner on 2026-12-07.
 
 ## Incomplete or unverified
 
 - Exact container mechanism, cross-Workspace sharing behavior, configuration
   precedence, higher-count tiling subdivision, QEMU invocation, and dependency
   versions remain decisions for their recorded gates.
-- Delivery strategy for Gates 2 through 8 before their implementation.
+- Delivery strategy for Gates 4 through 8 before their implementation.
 - All product implementation; no source code has been imported or created.
 
 ## Required decision and next action
 
-Align Gate 2 and Gate 3 scope, delivery branches, and demonstration checkpoints
-before execution.
+Execute Gate 2 on its dedicated branch and stop at its runnable native GTK4
+demonstration checkpoint for project-owner review.
 
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: Gate 2 and Gate 3 alignment; execution not yet authorized
-- Open decisions or limitations: branch and pull-request policy for Gates 2
-  and 3; exact approved batch and checkpoint map
-- Exact next action: present the Gate 2 and Gate 3 batch for project-owner
-  confirmation
+- Active gate: `hdae/gates-todo/2-experience-design-system/GATE.md`
+- Open decisions or limitations: final visual and interaction choices remain
+  subject to the Gate 2 demonstration; GTK 4 is not installed on the macOS
+  development host
+- Exact next action: create `hdae/2-experience-design-system`, implement the
+  Gate 2 experience contract and native prototype, verify it, and stop for
+  project-owner review

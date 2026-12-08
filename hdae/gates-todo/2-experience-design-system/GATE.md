@@ -36,6 +36,8 @@ user-facing implementation begins.
 
 ## Completed work
 - [x] Retained basic visual inputs and documented their non-authoritative status.
+- [x] Project owner approved Gate 2 as the first gate in a sequential Gate 2/3
+  batch with a human demonstration checkpoint after each gate.
 
 ## Remaining work
 - [ ] Confirm the experience scorecard and terminology.
@@ -71,13 +73,15 @@ user-facing implementation begins.
 - Settings and chooser design begins in Gate 5 to avoid importing rejected work.
 
 ## Delivery strategy
-- Working branch: must be confirmed before execution
-- Intended base: must be confirmed before execution
-- Pull request: not authorized
-- Planned commits: design contract, component system, accepted reference set
+- Working branch: `hdae/2-experience-design-system`
+- Intended base: `main`
+- Pull request: intended, but creation and publication are not authorized
+- Planned commits: approved gate alignment; experience contract and deterministic
+  audits; native GTK 4 prototype; canonical references and evidence checkpoint
 - Actual commits: pending
 
 ## Review policy and outcome
-Human demonstration checkpoint. Gate 4 may not implement user-facing behavior
-until the project owner explicitly accepts the runnable interaction prototype
-and canonical references.
+Human demonstration checkpoint confirmed by the project owner on 2026-12-07.
+Gate 3 may not begin, and Gate 4 may not implement user-facing behavior, until
+the project owner explicitly accepts the runnable interaction prototype and
+canonical references.
