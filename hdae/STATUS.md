@@ -96,6 +96,7 @@ Confirmed project-owner direction now includes:
 - Latest clean `make qemu-test` -> a fresh ephemeral overlay passed every Gate
   1-3 regression and strict Linux Clippy before reaching that two-live-
   Workspace readiness state.
+- Two-Workspace Overview milestone commit -> `87e49fa`.
 
 ## Incomplete or unverified
 
