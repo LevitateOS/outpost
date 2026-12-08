@@ -27,10 +27,17 @@ shell coupling.
 - Agent, managed-policy, or system-care implementation.
 
 ## Completed work
-- [ ] None.
+- [x] Confirmed that the retained original mockups define the intended final
+  visual quality; Gate 2 canonical images define behavior and state coverage,
+  not a replacement end theme.
+- [x] Established the initial Overview and Applications visual direction using
+  the mineral backgrounds, original atmospheric treatment, and accepted flat
+  live-Workspace model.
 
 ## Remaining work
-- [ ] Approve workflow and platform designs.
+- [ ] Complete and approve workflow and platform designs, including Files,
+  Search, Settings, notification, permission, accessibility, failure, and
+  recovery states.
 - [ ] Implement contracts and native surfaces.
 - [ ] Validate real GTK applications, failures, accessibility, and performance.
 
@@ -59,11 +66,27 @@ shell coupling.
 ## Decisions and limitations
 - Design checkpoint occurs before implementation within this gate; implementation
   may not begin until the project owner accepts the references.
+- Replaceable shell experiences and theme modules remain deferred and are not
+  part of Gate 5.
+- Overview has no rail. It uses sparse transparent bottom commands, and each
+  correctly proportioned complete live Workspace view has a shell-owned close
+  control.
+- A Workspace uses a narrow rail with Overview, Applications, Files, Search,
+  and Settings at the top and Audio, Wi-Fi, Battery, and Date/Time at the
+  bottom. The future agent control is omitted for now; Workspace-number and
+  decorative status-dot controls are omitted.
+- Shell workflows use corner-anchored, dismissible panels near their invoking
+  rail control. Blocking modals remain reserved for confirmations and
+  permission decisions.
+- Current design candidates are
+  [`mockups/overview-direction.png`](mockups/overview-direction.png) and
+  [`mockups/applications-direction.png`](mockups/applications-direction.png);
+  the complete Gate 5 design checkpoint remains pending.
 
 ## Delivery strategy
-- Working branch: must be confirmed before execution
-- Intended base: must be confirmed before execution
-- Pull request: not authorized
+- Working branch: `hdae/5-workflows-application-platform`
+- Intended base: `main`
+- Pull request: intended, but creation is not authorized
 - Planned commits: design/contract, shared components, workflows, platform, evidence
 - Actual commits: pending
 

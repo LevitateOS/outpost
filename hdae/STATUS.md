@@ -13,8 +13,9 @@ remain pristine and unpatched.
 ## Current gate
 
 Gates 1 through 4 were accepted by the project owner and moved to
-`gates-done/`. Gate 4 pull request #3 is open against `main`; merge is not
-authorized. No implementation gate is active.
+`gates-done/`. Gate 4 pull request #3 was merged into `main` on 2026-12-08.
+Gate 5 is active on `hdae/5-workflows-application-platform` at its required
+design checkpoint; implementation has not begun.
 
 Confirmed project-owner direction now includes:
 
@@ -322,19 +323,23 @@ Confirmed project-owner direction now includes:
 - Exact container mechanism, cross-Workspace sharing behavior, and
   configuration precedence remain decisions for their recorded gates;
   actual-hardware budgets and multi-monitor behavior remain Gate 8 work.
-- Delivery strategy for Gates 5 through 8 before their implementation.
-- Gate 4 pull request #3 remains open for human review and merge direction.
+- Gate 5 Files, Search, Settings, notification, permission, accessibility,
+  failure, and recovery references remain to be designed and accepted.
+- Gate 5 implementation and all Gate 5 verification remain not run.
+- Delivery strategy for Gates 6 through 8 before their implementation.
 
 ## Required decision and next action
 
-Discuss the project owner's proposed gate changes before authorizing or
-starting Gate 5. Pull request #3 remains open and unmerged.
+Complete the Gate 5 design reference set and runnable design demonstration,
+then stop for project-owner approval before implementation.
 
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: none
+- Active gate: Gate 5, design checkpoint in progress
 - Open decisions or limitations: actual-hardware budgets remain Gate 8 work;
-  proposed changes to later gates require discussion before Gate 5 begins
-- Exact next action: discuss the project owner's gate ideas and update the plan
-  before deciding whether to authorize Gate 5
+  replaceable shell experiences remain deferred; Gate 5 implementation cannot
+  begin until the complete design checkpoint is accepted
+- Exact next action: design Files, Search, Settings, notification, permission,
+  accessibility, failure, and recovery references in the accepted visual
+  direction
