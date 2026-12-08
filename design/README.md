@@ -1,14 +1,39 @@
 # Design references
 
+## Accepted visual architecture
+
+The files in [`architecture/`](architecture/) are the authoritative visual
+architecture for Outpost. They define the product being built:
+
+- [`overview.png`](architecture/overview.png) — flat Overview with complete,
+  correctly proportioned live Workspace views and sparse bottom commands;
+- [`applications.png`](architecture/applications.png) — Applications panel and
+  the narrow Workspace rail;
+- [`files.png`](architecture/files.png) — Files panel and chooser workflow;
+- [`search.png`](architecture/search.png) — unified local Search results; and
+- [`settings.png`](architecture/settings.png) — compact Settings and
+  accessibility controls.
+
+These images define visual hierarchy, composition, rail structure, surface
+placement, materials, color, typography, and intended polish. Production must
+preserve the established runtime invariants: Overview samples complete live
+Workspace framebuffers, shell panels are native GTK 4, and rendering and input
+retain one authoritative geometry path.
+
 ## Mockups
 
-The seven files in `mockups/` are retained basic Workspace and Overview
-references from the earlier project. They cover populated work, adaptive rail
-behavior, Overview composition, offline behavior, and system-update context.
+The seven files in `mockups/` are retained visual-lineage references from the
+earlier project. They cover populated work, adaptive rail behavior, Overview
+composition, offline behavior, and system-update context.
 
-They are inputs to Gate 2, not automatically accepted specifications. In
-particular, the old projected-field treatment may inform composition but does
-not authorize a pseudo-3D or reconstructed preview path.
+They established the intended end-theme quality and informed the accepted
+visual architecture. They are not literal behavior specifications. In
+particular, the old projected-field treatment does not authorize a pseudo-3D
+or reconstructed preview path.
+
+The files in `canonical/` are Gate 2 behavioral and state references. They were
+never intended to replace the original visual direction or define the final
+theme.
 
 Settings, dialog, modal, Applications, Files, and Search mockups were
 intentionally not moved into this project.

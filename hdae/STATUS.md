@@ -17,6 +17,12 @@ Gates 1 through 4 were accepted by the project owner and moved to
 Gate 5 is active on `hdae/5-workflows-application-platform` at its required
 design checkpoint; implementation has not begun.
 
+The project owner accepted the Gate 5 Overview, Applications, Files, Search,
+and Settings mockups on 2026-12-08 as the authoritative Outpost visual
+architecture and directed the project to build them. They are retained under
+`design/architecture/`. Remaining state designs and the interactive design
+demonstration still precede production implementation.
+
 Confirmed project-owner direction now includes:
 
 - the product is named Outpost;

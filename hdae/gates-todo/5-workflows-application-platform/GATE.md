@@ -36,6 +36,8 @@ shell coupling.
 - [x] Drafted the complete primary surface family for Overview, Applications,
   Files, Search, and Settings with one narrow Workspace rail and corner-anchored
   dismissible panels.
+- [x] Project owner accepted the five primary surface mockups on 2026-12-08 as
+  the authoritative Outpost visual architecture and directed implementation.
 
 ## Remaining work
 - [ ] Complete and approve workflow and platform designs, including Files,
@@ -81,14 +83,15 @@ shell coupling.
 - Shell workflows use corner-anchored, dismissible panels near their invoking
   rail control. Blocking modals remain reserved for confirmations and
   permission decisions.
-- Current design candidates are
-  [`mockups/overview-direction.png`](mockups/overview-direction.png) and
-  [`mockups/applications-direction.png`](mockups/applications-direction.png),
-  [`mockups/files-direction.png`](mockups/files-direction.png),
-  [`mockups/search-direction.png`](mockups/search-direction.png), and
-  [`mockups/settings-direction.png`](mockups/settings-direction.png). The
-  notification, permission, failure, recovery, and interactive design evidence
-  remain pending.
+- The accepted visual architecture is
+  [`../../../design/architecture/overview.png`](../../../design/architecture/overview.png),
+  [`../../../design/architecture/applications.png`](../../../design/architecture/applications.png),
+  [`../../../design/architecture/files.png`](../../../design/architecture/files.png),
+  [`../../../design/architecture/search.png`](../../../design/architecture/search.png),
+  and
+  [`../../../design/architecture/settings.png`](../../../design/architecture/settings.png).
+  The notification, permission, failure, recovery, and interactive design
+  evidence remain pending before production implementation begins.
 
 ## Delivery strategy
 - Working branch: `hdae/5-workflows-application-platform`
