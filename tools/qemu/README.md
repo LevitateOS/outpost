@@ -1,6 +1,6 @@
 # Rocky Linux QEMU test laboratory
 
-`make qemu-test` is the Gate 3 Linux test and review entry point. It:
+`make qemu-test` is the current Gate 4 Linux test and review entry point. It:
 
 1. downloads and verifies the pinned Rocky Linux 10.3 AArch64 GenericCloud
    image;
@@ -9,19 +9,21 @@
 3. creates a new copy-on-write overlay for every run;
 4. copies the current checkout and its local Git metadata into that disposable
    guest so repository contract checks run against the exact branch state;
-5. runs the earlier regression suites and Gate 3 checks in Rocky;
-6. builds and installs the pinned Smithay compositor spike;
+5. runs every accepted regression suite and the Gate 4 production checks;
+6. builds and installs the pinned Smithay compositor and native GTK 4 shell;
 7. starts Outpost on `tty1` as the direct DRM/libseat Wayland session; and
-8. requires compositor-managed Ptyxis and Firefox clients plus the
-   compositor's exact two-live-Workspace readiness state before reporting the
-   session ready.
+8. requires two compositor-owned GTK shell rails, compositor-managed Ptyxis
+   and Firefox clients, and the exact two-live-Workspace readiness state before
+   reporting the session ready; and
+9. exercises the versioned shell controls, live views, fixed performance
+   workload, true idle behavior, and forced session recovery.
 
 GNOME/Mutter is not started or present in the runtime chain. The visible
 milestone is two real XDG clients rendered into independent authoritative
 Workspace framebuffers and sampled side by side in Overview, with libinput
 routed through the same card geometry and inverse transform used for rendering.
-Controlled live changes, Work/Overview parity, and performance evidence remain
-required before Gate 3 can pass.
+Gate 4 remains pending until the complete runtime matrix and human checkpoint
+are accepted.
 
 Closing QEMU or pressing `Ctrl-C` destroys the test overlay. The downloaded
 cloud image, VM-only SSH key, and prepared base remain under
@@ -54,5 +56,5 @@ Useful overrides are:
 - `OUTPOST_QEMU_FIRMWARE` (explicit AArch64 UEFI firmware path)
 - `OUTPOST_QEMU_CACHE_DIR` (downloaded and prepared image location)
 
-The cached image is a test laboratory input, not a performance result. Gate 3
+The cached image is a test laboratory input, not a performance result. Gate 4
 still requires the real-client workload and performance budgets before review.

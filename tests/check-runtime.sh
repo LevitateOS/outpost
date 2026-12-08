@@ -6,6 +6,8 @@ cd "$project_root"
 
 cargo test --manifest-path crates/outpost-core/Cargo.toml --locked
 cargo clippy --manifest-path crates/outpost-core/Cargo.toml --locked -- -D warnings
+cargo test --manifest-path crates/outpost-tokens/Cargo.toml --locked
+cargo clippy --manifest-path crates/outpost-tokens/Cargo.toml --locked -- -D warnings
 
 if rg -n --glob Cargo.toml '^\[patch\.|git = |path = .*smithay|vendor' crates prototypes; then
     printf '%s\n' 'Gate 4 dependency audit found a prohibited override' >&2

@@ -1,6 +1,7 @@
 use std::{
-    io::{self, Write},
+    io::{self, Read, Write},
     os::fd::OwnedFd,
+    os::unix::net::UnixListener,
     process::{Command, Stdio},
     sync::Arc,
     time::{Duration, Instant},
@@ -60,7 +61,7 @@ use smithay::{
         buffer::BufferHandler,
         compositor::{
             CompositorClientState, CompositorHandler, CompositorState, SurfaceAttributes,
-            TraversalAction, get_parent, with_surface_tree_downward,
+            TraversalAction, get_parent, with_states, with_surface_tree_downward,
         },
         output::{OutputHandler, OutputManagerState},
         selection::{
@@ -72,14 +73,16 @@ use smithay::{
         },
         shell::xdg::{
             PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
+            XdgToplevelSurfaceData,
         },
         shm::{ShmHandler, ShmState},
         socket::ListeningSocketSource,
     },
 };
 
-const METRICS_PATH: &str = "/run/user/1000/outpost-gate3-metrics";
+const METRICS_PATH: &str = "/run/user/1000/outpost-gate4-metrics";
 const WORKLOAD_PIDS_PATH: &str = "/run/user/1000/outpost-workload-pids";
+const SHELL_SOCKET_PATH: &str = "/run/user/1000/outpost-shell-v1.sock";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum ViewMode {
@@ -105,11 +108,19 @@ struct WorkspaceView {
     view: View,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SurfaceRole {
+    Pending,
+    Client(WindowId),
+    Rail,
+}
+
 #[derive(Clone)]
 struct SurfaceRecord {
     surface: WlSurface,
+    toplevel: ToplevelSurface,
     workspace: usize,
-    window: WindowId,
+    role: SurfaceRole,
 }
 
 type ViewTarget = (
@@ -117,7 +128,7 @@ type ViewTarget = (
     Point<f64, Logical>,
     Point<f64, Logical>,
     usize,
-    WindowId,
+    Option<WindowId>,
 );
 
 #[derive(Default)]
@@ -262,9 +273,13 @@ impl State {
             .surfaces
             .iter()
             .filter(|record| !record.surface.alive())
-            .map(|record| (record.workspace, record.window))
+            .filter_map(|record| match record.role {
+                SurfaceRole::Client(window) => Some((record.workspace, window)),
+                SurfaceRole::Pending | SurfaceRole::Rail => None,
+            })
             .collect::<Vec<_>>();
-        if dead.is_empty() {
+        let had_dead_surface = self.surfaces.iter().any(|record| !record.surface.alive());
+        if !had_dead_surface {
             return;
         }
         self.surfaces.retain(|record| record.surface.alive());
@@ -287,12 +302,31 @@ impl State {
             self.pointer_location,
         )?;
         let model = self.workspace_models.get(workspace_index)?;
-        let window = model.window_at(CorePoint::new(workspace_point.x, workspace_point.y))?;
-        let geometry = model.window_geometry(window)?;
+        let target = model
+            .scene_plan()
+            .hit_test(CorePoint::new(workspace_point.x, workspace_point.y))?;
+        let (role, geometry, window) = match target {
+            SceneTarget::Client(window) => (
+                SurfaceRole::Client(window),
+                model.window_geometry(window)?,
+                Some(window),
+            ),
+            SceneTarget::Rail => (
+                SurfaceRole::Rail,
+                CoreRect::new(
+                    model.output().x,
+                    model.output().y,
+                    model.work_area().x - model.output().x,
+                    model.output().height,
+                ),
+                None,
+            ),
+            _ => return None,
+        };
         let surface = self
             .surfaces
             .iter()
-            .find(|record| record.workspace == workspace_index && record.window == window)?
+            .find(|record| record.workspace == workspace_index && record.role == role)?
             .surface
             .clone();
         let surface_origin = Point::from((f64::from(geometry.x), f64::from(geometry.y)));
@@ -303,6 +337,124 @@ impl State {
             workspace_index,
             window,
         ))
+    }
+
+    fn classify_toplevel(&mut self, surface: &ToplevelSurface) {
+        let Some(record_index) = self
+            .surfaces
+            .iter()
+            .position(|record| record.surface == *surface.wl_surface())
+        else {
+            return;
+        };
+        if self.surfaces[record_index].role != SurfaceRole::Pending {
+            return;
+        }
+        let app_id = with_states(surface.wl_surface(), |states| {
+            states
+                .data_map
+                .get::<XdgToplevelSurfaceData>()
+                .and_then(|data| data.lock().ok()?.app_id.clone())
+        });
+        let Some(app_id) = app_id else {
+            return;
+        };
+        if let Some(workspace) = app_id
+            .strip_prefix("org.resf.outpost.Shell.Workspace")
+            .and_then(|suffix| suffix.parse::<usize>().ok())
+            .and_then(|number| number.checked_sub(1))
+            .filter(|index| *index < self.workspace_models.len())
+        {
+            self.surfaces[record_index].workspace = workspace;
+            self.surfaces[record_index].role = SurfaceRole::Rail;
+            surface.with_pending_state(|state| {
+                state.states.set(xdg_toplevel::State::Activated);
+                state.size = Some((outpost_tokens::RAIL_WIDTH, self.output.size.h).into());
+            });
+            surface.send_configure();
+            tracing::info!(workspace = workspace + 1, "mapped native GTK shell rail");
+            self.damage_workspace(workspace, true);
+            return;
+        }
+
+        let workspace = (0..self.workspace_models.len())
+            .min_by_key(|index| {
+                self.surfaces
+                    .iter()
+                    .filter(|record| {
+                        record.workspace == *index && matches!(record.role, SurfaceRole::Client(_))
+                    })
+                    .count()
+            })
+            .expect("Outpost has a Workspace");
+        let window = WindowId(self.next_window_id);
+        self.next_window_id += 1;
+        let work_area = self.workspace_models[workspace].work_area();
+        let inset = i32::try_from((self.next_window_id % 4) * 36).unwrap_or(0);
+        let floating = CoreRect::new(
+            work_area.x + 64 + inset,
+            work_area.y + 64 + inset,
+            (work_area.width * 3 / 4).max(1),
+            (work_area.height * 3 / 4).max(1),
+        );
+        self.workspace_models[workspace]
+            .map_window(window, floating)
+            .expect("new Wayland window maps into its Workspace");
+        self.surfaces[record_index].workspace = workspace;
+        self.surfaces[record_index].role = SurfaceRole::Client(window);
+        self.configure_workspace(workspace);
+        self.damage_workspace(workspace, true);
+    }
+
+    fn damage_workspace(&mut self, index: usize, callback: bool) {
+        self.scheduler.damage(
+            self.workspace_models[index].id(),
+            core_rect(self.output.size),
+            callback,
+        );
+        self.output_dirty = true;
+    }
+
+    fn apply_shell_command(&mut self, command: &str) {
+        let words = command.split_whitespace().collect::<Vec<_>>();
+        match words.as_slice() {
+            ["v1", "overview"] => self.set_view_mode(ViewMode::Overview, Instant::now()),
+            ["v1", "workspace", workspace] => {
+                if let Some(index) = parse_workspace(workspace, self.workspace_models.len()) {
+                    self.set_view_mode(ViewMode::Workspace(index), Instant::now());
+                }
+            }
+            ["v1", "layout", workspace, mode] => {
+                if let Some(index) = parse_workspace(workspace, self.workspace_models.len()) {
+                    let mode = match *mode {
+                        "tiled" => Some(LayoutMode::Tiled),
+                        "floating" => Some(LayoutMode::Floating),
+                        _ => None,
+                    };
+                    if let Some(mode) = mode {
+                        self.workspace_models[index].set_layout_mode(mode);
+                        self.configure_workspace(index);
+                        self.damage_workspace(index, true);
+                        tracing::info!(?mode, workspace = index + 1, "shell changed layout");
+                    }
+                }
+            }
+            ["v1", "focus", workspace, policy] => {
+                if let Some(index) = parse_workspace(workspace, self.workspace_models.len()) {
+                    let policy = match *policy {
+                        "click" => Some(FocusPolicy::Click),
+                        "pointer" => Some(FocusPolicy::Pointer),
+                        _ => None,
+                    };
+                    if let Some(policy) = policy {
+                        self.workspace_models[index].set_focus_policy(policy);
+                        self.damage_workspace(index, false);
+                        tracing::info!(?policy, workspace = index + 1, "shell changed focus");
+                    }
+                }
+            }
+            _ => tracing::warn!(command, "ignored invalid shell protocol command"),
+        }
     }
 
     fn render_if_dirty(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -342,10 +494,23 @@ impl State {
                 self.metrics.max_input_to_present_us.max(latency_us);
         }
         self.metrics.output_frames += 1;
-        if self.surfaces.len() >= self.workspace_models.len() && !self.overview_announced {
+        let shell_rails = self
+            .surfaces
+            .iter()
+            .filter(|record| record.role == SurfaceRole::Rail)
+            .count();
+        let client_windows = self
+            .surfaces
+            .iter()
+            .filter(|record| matches!(record.role, SurfaceRole::Client(_)))
+            .count();
+        if shell_rails == self.workspace_models.len()
+            && client_windows >= self.workspace_models.len()
+            && !self.overview_announced
+        {
             tracing::info!(
                 workspaces = self.workspace_models.len(),
-                "Outpost Overview is sampling two live Workspace framebuffers"
+                "Outpost Overview is sampling two live Workspace framebuffers with GTK shell rails"
             );
             announce("Outpost Overview active: 2 live Workspace framebuffers")?;
             std::fs::write(
@@ -401,70 +566,26 @@ impl State {
         }
     }
 
-    fn toggle_layout_mode(&mut self, input_at: Instant) {
-        let ViewMode::Workspace(index) = self.view_mode else {
-            return;
-        };
-        let mode = match self.workspace_models[index].layout_mode() {
-            LayoutMode::Tiled => LayoutMode::Floating,
-            LayoutMode::Floating => LayoutMode::Tiled,
-        };
-        self.workspace_models[index].set_layout_mode(mode);
-        self.configure_workspace(index);
-        self.scheduler.damage(
-            self.workspace_models[index].id(),
-            core_rect(self.output.size),
-            true,
-        );
-        self.pending_input_at = Some(input_at);
-        self.output_dirty = true;
-        tracing::info!(?mode, workspace = index + 1, "Outpost layout mode changed");
-    }
-
-    fn toggle_focus_policy(&mut self) {
-        let ViewMode::Workspace(index) = self.view_mode else {
-            return;
-        };
-        let policy = match self.workspace_models[index].focus_policy() {
-            FocusPolicy::Click => FocusPolicy::Pointer,
-            FocusPolicy::Pointer => FocusPolicy::Click,
-        };
-        self.workspace_models[index].set_focus_policy(policy);
-        self.scheduler.damage(
-            self.workspace_models[index].id(),
-            core_rect(self.output.size),
-            false,
-        );
-        self.output_dirty = true;
-        tracing::info!(
-            ?policy,
-            workspace = index + 1,
-            "Outpost focus policy changed"
-        );
-    }
-
     fn configure_workspace(&mut self, index: usize) {
         let configurations = self
             .surfaces
             .iter()
             .filter(|record| record.workspace == index)
             .filter_map(|record| {
+                let SurfaceRole::Client(window) = record.role else {
+                    return None;
+                };
                 self.workspace_models[index]
-                    .window_geometry(record.window)
-                    .map(|geometry| (record.surface.clone(), geometry))
+                    .window_geometry(window)
+                    .map(|geometry| (record.toplevel.clone(), geometry))
             })
             .collect::<Vec<_>>();
-        for toplevel in self.xdg_shell_state.toplevel_surfaces() {
-            if let Some((_, geometry)) = configurations
-                .iter()
-                .find(|(surface, _)| *surface == *toplevel.wl_surface())
-            {
-                toplevel.with_pending_state(|state| {
-                    state.states.set(xdg_toplevel::State::Activated);
-                    state.size = Some((geometry.width, geometry.height).into());
-                });
-                toplevel.send_configure();
-            }
+        for (toplevel, geometry) in configurations {
+            toplevel.with_pending_state(|state| {
+                state.states.set(xdg_toplevel::State::Activated);
+                state.size = Some((geometry.width, geometry.height).into());
+            });
+            toplevel.send_configure();
         }
     }
 
@@ -477,8 +598,20 @@ impl State {
         std::fs::write(
             METRICS_PATH,
             format!(
-                "view={}\nsurface_commits={}\nworkspace_1_commits={}\nworkspace_2_commits={}\noutput_frames={}\nworkspace_1_frames={}\nworkspace_2_frames={}\nframe_callbacks={}\nlast_render_us={}\nmax_render_us={}\ntotal_render_us={}\ninput_to_present_samples={}\nlast_input_to_present_us={}\nmax_input_to_present_us={}\n",
+                "view={}\nshell_rails={}\npending_surfaces={}\nclient_windows={}\nsurface_commits={}\nworkspace_1_commits={}\nworkspace_2_commits={}\noutput_frames={}\nworkspace_1_frames={}\nworkspace_2_frames={}\nframe_callbacks={}\nlast_render_us={}\nmax_render_us={}\ntotal_render_us={}\ninput_to_present_samples={}\nlast_input_to_present_us={}\nmax_input_to_present_us={}\n",
                 self.view_mode.label(),
+                self.surfaces
+                    .iter()
+                    .filter(|record| record.role == SurfaceRole::Rail)
+                    .count(),
+                self.surfaces
+                    .iter()
+                    .filter(|record| record.role == SurfaceRole::Pending)
+                    .count(),
+                self.surfaces
+                    .iter()
+                    .filter(|record| matches!(record.role, SurfaceRole::Client(_)))
+                    .count(),
                 self.metrics.surface_commits,
                 self.metrics.workspace_commits[0],
                 self.metrics.workspace_commits[1],
@@ -509,8 +642,6 @@ impl State {
                         67 => self.set_view_mode(ViewMode::Overview, input_at),
                         68 => self.set_view_mode(ViewMode::Workspace(0), input_at),
                         69 => self.set_view_mode(ViewMode::Workspace(1), input_at),
-                        70 => self.toggle_layout_mode(input_at),
-                        71 => self.toggle_focus_policy(),
                         _ => {}
                     }
                 }
@@ -539,13 +670,10 @@ impl State {
                 if event.state() == ButtonState::Pressed
                     && let Some((surface, _, _, workspace, window)) = self.view_target()
                 {
-                    let _ = self.workspace_models[workspace].click_window(window);
-                    self.scheduler.damage(
-                        self.workspace_models[workspace].id(),
-                        core_rect(self.output.size),
-                        false,
-                    );
-                    self.output_dirty = true;
+                    if let Some(window) = window {
+                        let _ = self.workspace_models[workspace].click_window(window);
+                        self.damage_workspace(workspace, false);
+                    }
                     if let Some(keyboard) = self.seat.get_keyboard() {
                         keyboard.set_focus(self, Some(surface), serial);
                     }
@@ -580,7 +708,7 @@ impl State {
 
     fn send_pointer_motion(&mut self, time: u32) {
         let target = self.view_target();
-        if let Some((surface, _, _, workspace, window)) = &target
+        if let Some((surface, _, _, workspace, Some(window))) = &target
             && self.workspace_models[*workspace].focus_policy() == FocusPolicy::Pointer
         {
             let _ = self.workspace_models[*workspace].pointer_enter(*window);
@@ -610,6 +738,14 @@ impl State {
 
 fn core_rect(size: Size<i32, Physical>) -> CoreRect {
     CoreRect::new(0, 0, size.w, size.h)
+}
+
+fn parse_workspace(value: &str, count: usize) -> Option<usize> {
+    value
+        .parse::<usize>()
+        .ok()
+        .and_then(|number| number.checked_sub(1))
+        .filter(|index| *index < count)
 }
 
 fn smithay_rect(rect: CoreRect) -> Rectangle<i32, Logical> {
@@ -705,6 +841,13 @@ impl CompositorHandler for State {
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
         self.metrics.surface_commits += 1;
+        if let Some(toplevel) = self
+            .record_for_surface(surface)
+            .filter(|record| record.role == SurfaceRole::Pending)
+            .map(|record| record.toplevel.clone())
+        {
+            self.classify_toplevel(&toplevel);
+        }
         self.mark_surface_dirty(surface);
     }
 }
@@ -721,39 +864,20 @@ impl XdgShellHandler for State {
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
-        let workspace = (0..self.workspace_models.len())
-            .min_by_key(|index| {
-                self.surfaces
-                    .iter()
-                    .filter(|record| record.workspace == *index)
-                    .count()
-            })
-            .expect("Outpost has a Workspace");
-        let window = WindowId(self.next_window_id);
-        self.next_window_id += 1;
-        let work_area = self.workspace_models[workspace].work_area();
-        let inset = i32::try_from((self.next_window_id % 4) * 36).unwrap_or(0);
-        let floating = CoreRect::new(
-            work_area.x + 64 + inset,
-            work_area.y + 64 + inset,
-            (work_area.width * 3 / 4).max(1),
-            (work_area.height * 3 / 4).max(1),
-        );
-        self.workspace_models[workspace]
-            .map_window(window, floating)
-            .expect("new Wayland window maps into its Workspace");
         self.surfaces.push(SurfaceRecord {
             surface: surface.wl_surface().clone(),
-            workspace,
-            window,
+            toplevel: surface,
+            workspace: 0,
+            role: SurfaceRole::Pending,
         });
-        self.configure_workspace(workspace);
-        self.scheduler.damage(
-            self.workspace_models[workspace].id(),
-            core_rect(self.output.size),
-            true,
-        );
-        self.output_dirty = true;
+    }
+
+    fn app_id_changed(&mut self, surface: ToplevelSurface) {
+        self.classify_toplevel(&surface);
+    }
+
+    fn title_changed(&mut self, surface: ToplevelSurface) {
+        self.classify_toplevel(&surface);
     }
 
     fn new_popup(&mut self, _surface: PopupSurface, _positioner: PositionerState) {}
@@ -826,6 +950,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = std::fs::remove_file("/run/user/1000/outpost-overview-ready");
     let _ = std::fs::remove_file(METRICS_PATH);
     let _ = std::fs::remove_file(WORKLOAD_PIDS_PATH);
+    let _ = std::fs::remove_file(SHELL_SOCKET_PATH);
 
     let mut event_loop: EventLoop<State> = EventLoop::try_new()?;
     let display: Display<State> = Display::new()?;
@@ -903,6 +1028,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
 
+    let shell_listener = UnixListener::bind(SHELL_SOCKET_PATH)?;
+    shell_listener.set_nonblocking(true)?;
+    event_loop.handle().insert_source(
+        Generic::new(shell_listener, Interest::READ, Mode::Level),
+        |_, listener, state| {
+            // SAFETY: the listener remains registered in this event source for
+            // the full event-loop lifetime.
+            let listener = unsafe { listener.get_mut() };
+            loop {
+                match listener.accept() {
+                    Ok((stream, _)) => {
+                        let mut command = String::new();
+                        stream.take(256).read_to_string(&mut command)?;
+                        state.apply_shell_command(&command);
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(error) => return Err(error),
+                }
+            }
+            Ok(PostAction::Continue)
+        },
+    )?;
+
     let output_geometry = core_rect(output.size);
     let workspace_models = [
         Workspace::new(WorkspaceId(1), "Workspace 1", output_geometry, 72),
@@ -961,6 +1109,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "Outpost direct Wayland socket active: {}",
         socket_name.to_string_lossy()
     ))?;
+    for workspace in 1..=2 {
+        let shell = Command::new("outpost-shell")
+            .arg(workspace.to_string())
+            .env("WAYLAND_DISPLAY", &socket_name)
+            .env("GDK_BACKEND", "wayland")
+            .env("GSK_RENDERER", "cairo")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        tracing::info!(
+            pid = shell.id(),
+            workspace,
+            "launched native GTK shell rail"
+        );
+    }
     let client = Command::new("ptyxis")
         .args([
             "--standalone",
@@ -1030,7 +1194,13 @@ fn render_workspace(
             .filter_map(|entry| match entry.target {
                 SceneTarget::Client(window) => surfaces
                     .iter()
-                    .find(|record| record.workspace == index && record.window == window)
+                    .find(|record| {
+                        record.workspace == index && record.role == SurfaceRole::Client(window)
+                    })
+                    .map(|record| (&record.surface, entry.geometry)),
+                SceneTarget::Rail => surfaces
+                    .iter()
+                    .find(|record| record.workspace == index && record.role == SurfaceRole::Rail)
                     .map(|record| (&record.surface, entry.geometry)),
                 _ => None,
             })
@@ -1062,7 +1232,11 @@ fn render_workspace(
             )
                 .into(),
         );
-        frame.clear(Color32F::new(0.082, 0.094, 0.118, 1.0), &[rail])?;
+        let rail_color = outpost_tokens::SURFACE.as_srgba_f32();
+        frame.clear(
+            Color32F::new(rail_color[0], rail_color[1], rail_color[2], rail_color[3]),
+            &[rail],
+        )?;
         draw_render_elements(&mut frame, 1.0, &elements, &[damage])?;
         frame.finish()?.wait()?;
         Ok(vec![Rectangle::from_size((size.w, size.h).into())])

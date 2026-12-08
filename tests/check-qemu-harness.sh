@@ -10,7 +10,7 @@ fail() {
 }
 
 for script in tools/qemu/qemu-test.sh tools/qemu/provision-base.sh \
-    tools/qemu/run-gate2.sh tools/qemu/run-gate3.sh; do
+    tools/qemu/run-gate2.sh tools/qemu/run-gate4.sh; do
     test -x "$script" || fail "$script is not executable"
     sh -n "$script" || fail "$script has invalid shell syntax"
 done
@@ -25,10 +25,16 @@ grep -Fq 'rsync -a --delete' tools/qemu/qemu-test.sh ||
 if grep -Fq -- '--exclude .git' tools/qemu/qemu-test.sh; then
     fail 'guest copy excludes Git metadata required by the foundation check'
 fi
-grep -Fq './tests/check-architecture.sh' tools/qemu/run-gate3.sh ||
-    fail 'guest does not run the Gate 3 architecture checks'
-grep -Fq 'crates/outpost-compositor/Cargo.toml' tools/qemu/run-gate3.sh ||
+grep -Fq './tests/check-architecture.sh' tools/qemu/run-gate4.sh ||
+    fail 'guest does not run the accepted architecture checks'
+grep -Fq 'crates/outpost-compositor/Cargo.toml' tools/qemu/run-gate4.sh ||
     fail 'guest does not build the direct Smithay session'
+grep -Fq 'crates/outpost-shell/Cargo.toml' tools/qemu/run-gate4.sh ||
+    fail 'guest does not build the native GTK shell'
+grep -Fq 'verify_shell_controls' tools/qemu/qemu-test.sh ||
+    fail 'Gate 4 does not exercise the native shell protocol'
+grep -Fq 'shell_rails=2' tools/qemu/qemu-test.sh ||
+    fail 'Gate 4 does not require both GTK shell rails'
 grep -Fq 'rustup component add clippy' tools/qemu/provision-base.sh ||
     fail 'prepared base lacks Clippy required by the Gate checks'
 grep -Fq 'libseat-devel' tools/qemu/provision-base.sh ||
@@ -45,7 +51,7 @@ grep -Fq 'verify_live_metrics' tools/qemu/qemu-test.sh ||
 grep -Fq 'verify_view_switching' tools/qemu/qemu-test.sh ||
     fail 'test does not verify native F1/F2/F3 view switching'
 grep -Fq 'soak_seconds=${OUTPOST_QEMU_SOAK_SECONDS:-300}' \
-    tools/qemu/qemu-test.sh || fail 'Gate 3 soak does not default to five minutes'
+    tools/qemu/qemu-test.sh || fail 'Gate 4 soak does not default to five minutes'
 grep -Fq 'verify_performance_soaks' tools/qemu/qemu-test.sh ||
     fail 'test does not enforce active and idle performance budgets'
 grep -Fq 'verify_restart_recovery' tools/qemu/qemu-test.sh ||
