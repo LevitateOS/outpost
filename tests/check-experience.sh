@@ -33,6 +33,18 @@ grep -Fq 'never rebuilds a Workspace' design/EXPERIENCE.md ||
     fail 'experience contract does not forbid reconstruction'
 grep -Fq '50% + 25% + 25%' design/TILING.md ||
     fail 'tiling contract lacks the required three-window layout'
+for state in Normal Empty Active Offline Modal Error Recovery; do
+    grep -Fq "| $state |" design/EXPERIENCE.md ||
+        fail "state matrix lacks $state"
+done
+for component in 'Rail item' 'Workspace viewport' 'Segmented choice' 'Status strip' 'Modal'; do
+    grep -Fq "| $component |" design/COMPONENTS.md ||
+        fail "component gallery lacks $component"
+done
+for behavior in Tiled Floating 'Click focus' 'Pointer focus' 'Reduced motion'; do
+    grep -Fq "\"$behavior\"" prototypes/experience-gtk/src/main.rs ||
+        fail "interactive prototype lacks $behavior control"
+done
 
 if grep -REn --include='*.rs' '#[0-9a-fA-F]{3,8}' \
     prototypes/experience-gtk/src | grep -v '/tokens.rs:' >/dev/null; then

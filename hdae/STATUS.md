@@ -15,7 +15,8 @@ remain pristine and unpatched.
 Gate 1, Clean project foundation, was accepted by the project owner and moved
 to `gates-done/`. The project owner approved Gates 2 and 3 as a sequential
 batch with a separate human checkpoint after each gate. Gate 2, Experience and
-design system, is active; Gate 3 may begin only after Gate 2 acceptance.
+design system, has reached its runnable demonstration checkpoint and remains
+open pending project-owner acceptance. Gate 3 may begin only after that review.
 
 Confirmed project-owner direction now includes:
 
@@ -57,27 +58,36 @@ Confirmed project-owner direction now includes:
   map.
 - Gate 2 and Gate 3 batch, dedicated-branch strategy, and separate human
   checkpoints approved by the project owner on 2026-12-07.
+- Gate 2 experience contract, deterministic tiling model, shared token source,
+  native GTK 4 prototype, and eight canonical references implemented on
+  `hdae/2-experience-design-system`.
+- `./tests/check-experience.sh` -> all six model tests, audits, native GTK build,
+  Clippy, and byte-for-byte reference regeneration passed.
+- Native prototype launch -> application remained running on macOS with GTK
+  4.24.2 until stopped after verification.
 
 ## Incomplete or unverified
 
 - Exact container mechanism, cross-Workspace sharing behavior, configuration
-  precedence, higher-count tiling subdivision, QEMU invocation, and dependency
-  versions remain decisions for their recorded gates.
+  precedence, QEMU invocation, and dependency versions remain decisions for
+  their recorded gates.
+- Gate 2 visual quality, interaction quality, journeys, states, tokens,
+  components, and motion direction have not yet received project-owner
+  acceptance.
 - Delivery strategy for Gates 4 through 8 before their implementation.
-- All product implementation; no source code has been imported or created.
+- Gate 3 and all production implementation remain unstarted.
 
 ## Required decision and next action
 
-Execute Gate 2 on its dedicated branch and stop at its runnable native GTK4
-demonstration checkpoint for project-owner review.
+Project owner runs and reviews the Gate 2 native GTK 4 demonstration, then
+accepts it or provides changes before Gate 3 begins.
 
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
 - Active gate: `hdae/gates-todo/2-experience-design-system/GATE.md`
-- Open decisions or limitations: final visual and interaction choices remain
-  subject to the Gate 2 demonstration; GTK 4 is not installed on the macOS
-  development host
-- Exact next action: create `hdae/2-experience-design-system`, implement the
-  Gate 2 experience contract and native prototype, verify it, and stop for
-  project-owner review
+- Open decisions or limitations: human visual and interaction acceptance;
+  prototype versions are not Gate 3 dependency selections; one macOS GDK
+  skipped-frame timing warning was observed during launch
+- Exact next action: run the documented prototype, review Work and Overview,
+  exercise every control/state, and accept or reject Gate 2
