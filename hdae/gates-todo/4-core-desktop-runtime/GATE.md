@@ -85,6 +85,9 @@ owned by one clean architecture.
   in Overview without navigation, capture, or refresh steps.
 - Window maps, unmaps, motion, video, terminal output, focus, raise, popups,
   modals, and final close update correctly without navigation-boundary capture.
+- Every additional toplevel from an already assigned Wayland application client
+  remains in that client's Workspace; detaching a browser tab cannot move its
+  new window into another Workspace.
 - Pointer clicking and keyboard typing remain reliable under idle, motion,
   animation, and multiple-Workspace load.
 - A visible pointer cursor follows pointer motion in Overview and Workspaces;
@@ -250,6 +253,15 @@ owned by one clean architecture.
   repeated the reported sequence with the popover still mapped, no pixels
   outside the floating window, and `NRestarts=0`; project-owner confirmation
   remains pending.
+- Project-owner detached-tab review -> detaching Firefox's active tab created a
+  new unparented XDG toplevel, and the bootstrap compositor assigned it to the
+  least-populated Workspace instead of Firefox's existing Workspace. Outpost
+  now retains a Workspace affinity for each application Wayland client until
+  disconnect and applies it before any first-window bootstrap assignment.
+  Fifteen Rocky compositor tests and strict Clippy pass. A controlled real
+  Firefox tab drag produced three client windows; Overview showed Ptyxis alone
+  in Workspace 1 and both Firefox windows tiled in Workspace 2 with
+  `NRestarts=0`.
 
 ## Decisions and limitations
 - Only Gate 2 and Gate 3 accepted contracts may shape implementation.
@@ -269,6 +281,10 @@ owned by one clean architecture.
 - `make qemu-test` is intentionally a fast human-review path. Exhaustive gate
   evidence is explicit through `make qemu-verify`, so routine visual review
   does not repeatedly execute accepted gate suites and ten-minute soaks.
+- Gate 4 client affinity is a compositor placement invariant, not the security
+  boundary promised by Workspace isolation. Per-Workspace process/container,
+  namespace, cgroup, SELinux, resource, and sharing enforcement remains Gate 6
+  work and must not be represented as implemented here.
 
 ## Delivery strategy
 - Working branch: `hdae/4-core-desktop-runtime`

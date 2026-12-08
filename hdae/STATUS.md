@@ -275,6 +275,16 @@ Confirmed project-owner direction now includes:
   deployed release repeated tiled-to-floating plus multiple Workspace switches
   while the popover remained mapped; a framebuffer capture shows no content
   outside the floating rectangle and the service reports `NRestarts=0`.
+- Project-owner review then found that detaching Firefox's active tab on
+  Workspace 2 moved the new window into Workspace 1. New unparented toplevels
+  had used a least-populated-Workspace bootstrap rule with no application
+  affinity. The compositor now persists each application Wayland client's
+  Workspace until disconnect and gives that affinity precedence for every
+  later toplevel. Fifteen Rocky compositor tests and strict Clippy pass. A
+  controlled real Firefox tab drag created a third client window; Overview
+  showed Ptyxis alone in Workspace 1 and both Firefox windows tiled in
+  Workspace 2 with `NRestarts=0`. This is a Gate 4 placement invariant, not a
+  claim that Gate 6 process/container isolation is already implemented.
 
 ## Incomplete or unverified
 
@@ -300,7 +310,6 @@ remains unresolved.
 - Open decisions or limitations: human visual/interaction acceptance and a
   fresh full QEMU verification are pending; actual-hardware budgets remain Gate
   8 work
-- Exact next action: project owner confirms the open Workspace 2 floating view
-  no longer exposes content to the right while the `F/C` popover is open and
-  after Workspace switching; demonstrate multi-window tiled swapping before
-  completing Gate 4 interaction review
+- Exact next action: project owner confirms in the open Overview that the
+  detached Firefox window remains in Workspace 2; demonstrate multi-window
+  tiled swapping before completing Gate 4 interaction review

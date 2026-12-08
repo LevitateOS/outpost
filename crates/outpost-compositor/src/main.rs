@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     io::{self, Read, Write},
     os::fd::OwnedFd,
     os::unix::net::UnixListener,
@@ -417,6 +418,7 @@ struct State {
     workspace_buffers: [MemoryRenderBuffer; 2],
     surfaces: Vec<SurfaceRecord>,
     popups: Vec<PopupRecord>,
+    client_workspaces: HashMap<ClientId, usize>,
     popup_manager: PopupManager,
     next_window_id: u64,
     next_surface_id: u64,
@@ -572,6 +574,8 @@ impl State {
                 .expect("disconnected client queue");
             std::mem::take(&mut *clients)
         };
+        self.client_workspaces
+            .retain(|client, _| !disconnected.contains(client));
         let surface_dead = |record: &SurfaceRecord| {
             !record.surface.alive() || disconnected.contains(&record.client)
         };
@@ -804,16 +808,26 @@ impl State {
             return;
         }
 
-        let workspace = (0..self.workspace_models.len())
-            .min_by_key(|index| {
+        let client = self.surfaces[record_index].client.clone();
+        let client_counts = (0..self.workspace_models.len())
+            .map(|index| {
                 self.surfaces
                     .iter()
                     .filter(|record| {
-                        record.workspace == *index && matches!(record.role, SurfaceRole::Client(_))
+                        record.workspace == index && matches!(record.role, SurfaceRole::Client(_))
                     })
                     .count()
             })
+            .collect::<Vec<_>>();
+        let existing_workspace = self.client_workspaces.get(&client).copied();
+        let workspace = choose_client_workspace(existing_workspace, &client_counts)
             .expect("Outpost has a Workspace");
+        self.client_workspaces.entry(client).or_insert(workspace);
+        tracing::info!(
+            workspace = workspace + 1,
+            inherited = existing_workspace.is_some(),
+            "assigned application to Workspace"
+        );
         let window = WindowId(self.next_window_id);
         self.next_window_id += 1;
         let work_area = self.workspace_models[workspace].work_area();
@@ -1759,6 +1773,18 @@ fn parse_workspace(value: &str, count: usize) -> Option<usize> {
         .filter(|index| *index < count)
 }
 
+fn choose_client_workspace(existing: Option<usize>, client_counts: &[usize]) -> Option<usize> {
+    existing
+        .filter(|workspace| *workspace < client_counts.len())
+        .or_else(|| {
+            client_counts
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, count)| *count)
+                .map(|(workspace, _)| workspace)
+        })
+}
+
 fn surface_role_target(role: SurfaceRole) -> Option<SceneTarget> {
     match role {
         SurfaceRole::Client(window) => Some(SceneTarget::Client(window)),
@@ -2273,6 +2299,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ],
         surfaces: Vec::new(),
         popups: Vec::new(),
+        client_workspaces: HashMap::new(),
         popup_manager: PopupManager::default(),
         next_window_id: 1,
         next_surface_id: 1,
@@ -3053,5 +3080,12 @@ mod tests {
             clipped.geometry(1.0.into()),
             floating_geometry.to_physical(1)
         );
+    }
+
+    #[test]
+    fn later_toplevels_inherit_their_wayland_clients_workspace() {
+        assert_eq!(choose_client_workspace(Some(1), &[0, 1]), Some(1));
+        assert_eq!(choose_client_workspace(Some(0), &[3, 0]), Some(0));
+        assert_eq!(choose_client_workspace(None, &[1, 0]), Some(1));
     }
 }
