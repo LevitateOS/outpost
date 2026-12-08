@@ -10,7 +10,8 @@ fail() {
 }
 
 for script in tools/qemu/qemu-test.sh tools/qemu/provision-base.sh \
-    tools/qemu/run-gate2.sh tools/qemu/run-gate3.sh; do
+    tools/qemu/run-gate2.sh tools/qemu/run-gate4.sh \
+    tools/qemu/run-gate4-verify.sh; do
     test -x "$script" || fail "$script is not executable"
     sh -n "$script" || fail "$script has invalid shell syntax"
 done
@@ -18,6 +19,13 @@ done
 grep -Eq '^qemu-test:' Makefile || fail 'Makefile lacks qemu-test target'
 grep -Fq './tools/qemu/qemu-test.sh test' Makefile ||
     fail 'qemu-test does not call the VM harness'
+grep -Eq '^qemu-verify:' Makefile || fail 'Makefile lacks qemu-verify target'
+grep -Fq './tools/qemu/qemu-test.sh verify' Makefile ||
+    fail 'qemu-verify does not call the verification harness'
+grep -Fq 'display=none' tools/qemu/qemu-test.sh ||
+    fail 'automated verification does not isolate performance from host display stalls'
+grep -Fq 'qemu_mode=verify' tools/qemu/qemu-test.sh ||
+    fail 'automated verification does not select the headless QEMU path'
 grep -Fq 'qemu-img create -q -f qcow2 -F qcow2 -b "$prepared_image"' \
     tools/qemu/qemu-test.sh || fail 'test disk is not a prepared-base overlay'
 grep -Fq 'rsync -a --delete' tools/qemu/qemu-test.sh ||
@@ -25,10 +33,31 @@ grep -Fq 'rsync -a --delete' tools/qemu/qemu-test.sh ||
 if grep -Fq -- '--exclude .git' tools/qemu/qemu-test.sh; then
     fail 'guest copy excludes Git metadata required by the foundation check'
 fi
-grep -Fq './tests/check-architecture.sh' tools/qemu/run-gate3.sh ||
-    fail 'guest does not run the Gate 3 architecture checks'
-grep -Fq 'prototypes/compositor-spike/Cargo.toml' tools/qemu/run-gate3.sh ||
+if grep -Fq './tests/check-' tools/qemu/run-gate4.sh; then
+    fail 'qemu-test production build still replays regression suites'
+fi
+grep -Fq './tests/check-architecture.sh' tools/qemu/run-gate4-verify.sh ||
+    fail 'qemu-verify does not run the accepted architecture checks'
+grep -Fq './tests/check-runtime.sh' tools/qemu/run-gate4-verify.sh ||
+    fail 'qemu-verify does not run the current runtime checks'
+grep -Fq 'crates/outpost-compositor/Cargo.toml' tools/qemu/run-gate4.sh ||
     fail 'guest does not build the direct Smithay session'
+grep -Fq 'crates/outpost-shell/Cargo.toml' tools/qemu/run-gate4.sh ||
+    fail 'guest does not build the native GTK shell'
+grep -Fq 'cargo build --release --manifest-path crates/outpost-compositor/Cargo.toml --locked' \
+    tools/qemu/run-gate4.sh || fail 'performance-tested compositor is not a locked release build'
+grep -Fq 'target/release/outpost-compositor' tools/qemu/run-gate4.sh ||
+    fail 'direct session does not install the release compositor'
+grep -Fq 'target/release/outpost-shell' tools/qemu/run-gate4.sh ||
+    fail 'direct session does not install the release shell'
+grep -Fq 'verify_shell_controls' tools/qemu/qemu-test.sh ||
+    fail 'Gate 4 does not exercise the native shell protocol'
+grep -Fq 'verify_final_close' tools/qemu/qemu-test.sh ||
+    fail 'Gate 4 does not exercise final-close lifecycle'
+grep -Fq 'shell_rails=2' tools/qemu/qemu-test.sh ||
+    fail 'Gate 4 does not require both GTK shell rails'
+grep -Fq 'shell_empty_states=2' tools/qemu/qemu-test.sh ||
+    fail 'Gate 4 does not require both GTK empty states'
 grep -Fq 'rustup component add clippy' tools/qemu/provision-base.sh ||
     fail 'prepared base lacks Clippy required by the Gate checks'
 grep -Fq 'libseat-devel' tools/qemu/provision-base.sh ||
@@ -43,11 +72,25 @@ grep -Fq 'wait_for_outpost' tools/qemu/qemu-test.sh ||
 grep -Fq 'verify_live_metrics' tools/qemu/qemu-test.sh ||
     fail 'test does not verify changing Workspace frame and callback metrics'
 grep -Fq 'verify_view_switching' tools/qemu/qemu-test.sh ||
-    fail 'test does not verify native F1/F2/F3 view switching'
+    fail 'test does not verify native keyboard view switching'
+grep -Fq "monitor_command 'sendkey ctrl-shift-spc'" tools/qemu/qemu-test.sh ||
+    fail 'test does not verify the accepted Overview shortcut'
+grep -Fq "monitor_command 'sendkey ctrl-1'" tools/qemu/qemu-test.sh ||
+    fail 'test does not verify the accepted Workspace 1 shortcut'
+grep -Fq "monitor_command 'sendkey ctrl-2'" tools/qemu/qemu-test.sh ||
+    fail 'test does not verify the accepted Workspace 2 shortcut'
 grep -Fq 'soak_seconds=${OUTPOST_QEMU_SOAK_SECONDS:-300}' \
-    tools/qemu/qemu-test.sh || fail 'Gate 3 soak does not default to five minutes'
+    tools/qemu/qemu-test.sh || fail 'Gate 4 soak does not default to five minutes'
 grep -Fq 'verify_performance_soaks' tools/qemu/qemu-test.sh ||
     fail 'test does not enforce active and idle performance budgets'
+grep -Fq 'active_slow_frames * 1000' tools/qemu/qemu-test.sh ||
+    fail 'verification does not enforce the 99.9% QEMU frame-time criterion'
+grep -Fq 'render_absolute_us_budget=100000' tools/qemu/qemu-test.sh ||
+    fail 'verification lacks the QEMU absolute render-time ceiling'
+grep -Fq 'write_performance_report active-captured' tools/qemu/qemu-test.sh ||
+    fail 'active soak failure evidence is not retained before budget checks'
+grep -Fq 'retained failure evidence:' tools/qemu/qemu-test.sh ||
+    fail 'QEMU failures do not identify their retained diagnostic report'
 grep -Fq 'verify_restart_recovery' tools/qemu/qemu-test.sh ||
     fail 'test does not verify direct-session failure recovery'
 if grep -Fq 'systemctl enable gdm.service' tools/qemu/provision-base.sh; then

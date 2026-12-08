@@ -1,0 +1,240 @@
+use outpost_core::{
+    FocusPolicy, FrameId, FrameScheduler, LayoutMode, Point, Rect, SceneTarget, SurfaceId,
+    TileTree, View, ViewMode, WindowId, Workspace, WorkspaceId, overview_viewports,
+};
+
+const OUTPUT: Rect = Rect::new(0, 0, 1600, 900);
+const WORK: Rect = Rect::new(72, 0, 1528, 900);
+
+fn window(id: u64) -> WindowId {
+    WindowId(id)
+}
+
+fn workspace() -> Workspace {
+    Workspace::new(WorkspaceId(1), "Workspace 1", OUTPUT, 72)
+}
+
+#[test]
+fn required_tiled_layouts_cover_the_complete_work_area() {
+    for count in 1..=64 {
+        let mut tree = TileTree::default();
+        for id in 1..=count {
+            tree.insert(window(id as u64), WORK).unwrap();
+        }
+        let layout = tree.layout(WORK);
+        assert_eq!(layout.len(), count);
+        assert_eq!(
+            layout.iter().map(|(_, rect)| rect.area()).sum::<i64>(),
+            WORK.area()
+        );
+        for (index, (_, rect)) in layout.iter().enumerate() {
+            assert!(!rect.is_empty());
+            for (_, other) in layout.iter().skip(index + 1) {
+                assert!(!rect.intersects(*other));
+            }
+        }
+    }
+
+    let mut tree = TileTree::default();
+    for id in 1..=3 {
+        tree.insert(window(id), WORK).unwrap();
+    }
+    assert_eq!(
+        tree.layout(WORK),
+        vec![
+            (window(1), Rect::new(72, 0, 764, 900)),
+            (window(2), Rect::new(836, 0, 764, 450)),
+            (window(3), Rect::new(836, 450, 764, 450)),
+        ]
+    );
+}
+
+#[test]
+fn close_collapses_the_sibling_branch_and_swap_preserves_geometry() {
+    let mut tree = TileTree::default();
+    for id in 1..=3 {
+        tree.insert(window(id), WORK).unwrap();
+    }
+    let before = tree.layout(WORK);
+    tree.swap(window(1), window(3)).unwrap();
+    let after = tree.layout(WORK);
+    assert_eq!(before[0].1, after[0].1);
+    assert_eq!(after[0].0, window(3));
+    tree.remove(window(2)).unwrap();
+    assert_eq!(
+        tree.layout(WORK),
+        vec![
+            (window(3), Rect::new(72, 0, 764, 900)),
+            (window(1), Rect::new(836, 0, 764, 900)),
+        ]
+    );
+}
+
+#[test]
+fn floating_click_raises_but_pointer_focus_does_not() {
+    let mut workspace = workspace();
+    workspace
+        .map_window(window(1), Rect::new(200, 100, 700, 600))
+        .unwrap();
+    workspace
+        .map_window(window(2), Rect::new(500, 200, 700, 600))
+        .unwrap();
+    workspace.set_layout_mode(LayoutMode::Floating);
+    workspace.click_window(window(1)).unwrap();
+    assert_eq!(workspace.stack(), &[window(2), window(1)]);
+    workspace.set_focus_policy(FocusPolicy::Pointer);
+    workspace.pointer_enter(window(2)).unwrap();
+    assert_eq!(workspace.focused(), Some(window(2)));
+    assert_eq!(workspace.stack(), &[window(2), window(1)]);
+}
+
+#[test]
+fn scene_order_is_also_the_hit_test_order() {
+    let mut workspace = workspace();
+    workspace
+        .map_window(window(1), Rect::new(200, 100, 700, 600))
+        .unwrap();
+    workspace.set_layout_mode(LayoutMode::Floating);
+    workspace
+        .add_popup(SurfaceId(10), window(1), Rect::new(300, 200, 240, 180))
+        .unwrap();
+    workspace.add_overlay(SurfaceId(11), Rect::new(900, 20, 300, 80));
+    workspace.set_modal(Some((SurfaceId(12), Rect::new(500, 250, 500, 300))));
+    let plan = workspace.scene_plan();
+    assert_eq!(
+        plan.entries()
+            .iter()
+            .map(|entry| entry.target)
+            .collect::<Vec<_>>(),
+        vec![
+            SceneTarget::Wallpaper,
+            SceneTarget::Rail,
+            SceneTarget::Client(window(1)),
+            SceneTarget::Popup {
+                surface: SurfaceId(10),
+                owner: window(1),
+            },
+            SceneTarget::Overlay(SurfaceId(11)),
+            SceneTarget::Scrim,
+            SceneTarget::Modal(SurfaceId(12)),
+        ]
+    );
+    assert_eq!(
+        plan.hit_test(Point::new(600.0, 300.0)),
+        Some(SceneTarget::Modal(SurfaceId(12)))
+    );
+    assert_eq!(
+        plan.hit_test(Point::new(400.0, 300.0)),
+        Some(SceneTarget::Scrim)
+    );
+}
+
+#[test]
+fn popup_geometry_and_lifecycle_update_the_authoritative_scene() {
+    let mut workspace = workspace();
+    workspace
+        .map_window(window(1), Rect::new(100, 100, 900, 600))
+        .unwrap();
+    workspace
+        .add_popup(SurfaceId(20), window(1), Rect::new(300, 200, 240, 180))
+        .unwrap();
+    assert_eq!(
+        workspace.scene_plan().hit_test(Point::new(320.0, 220.0)),
+        Some(SceneTarget::Popup {
+            surface: SurfaceId(20),
+            owner: window(1),
+        })
+    );
+    workspace
+        .update_popup(SurfaceId(20), Rect::new(600, 400, 240, 180))
+        .unwrap();
+    assert_eq!(
+        workspace.scene_plan().hit_test(Point::new(620.0, 420.0)),
+        Some(SceneTarget::Popup {
+            surface: SurfaceId(20),
+            owner: window(1),
+        })
+    );
+    workspace.remove_popup(SurfaceId(20)).unwrap();
+    assert!(workspace.remove_popup(SurfaceId(20)).is_err());
+    assert!(workspace.scene_plan().entries().iter().all(|entry| {
+        !matches!(
+            entry.target,
+            SceneTarget::Popup {
+                surface: SurfaceId(20),
+                ..
+            }
+        )
+    }));
+}
+
+#[test]
+fn final_close_reveals_the_real_empty_state() {
+    let mut workspace = workspace();
+    workspace
+        .map_window(window(1), Rect::new(200, 100, 700, 600))
+        .unwrap();
+    workspace.unmap_window(window(1)).unwrap();
+    assert_eq!(workspace.focused(), None);
+    assert!(workspace.stack().is_empty());
+    assert!(
+        workspace
+            .scene_plan()
+            .entries()
+            .iter()
+            .any(|entry| entry.target == SceneTarget::EmptyState)
+    );
+}
+
+#[test]
+fn work_and_overview_use_the_same_frame_identity_and_inverse_transform() {
+    let frame = FrameId {
+        workspace: WorkspaceId(2),
+        revision: 41,
+    };
+    let work = View {
+        frame,
+        mode: ViewMode::Work,
+        viewport: OUTPUT,
+        source: OUTPUT,
+    };
+    let viewport = overview_viewports(OUTPUT, 2)[1];
+    let overview = View {
+        frame,
+        mode: ViewMode::Overview,
+        viewport,
+        source: OUTPUT,
+    };
+    assert_eq!(work.frame, overview.frame);
+    assert_eq!(
+        overview.output_to_workspace(Point::new(
+            f64::from(viewport.x) + f64::from(viewport.width) / 2.0,
+            f64::from(viewport.y) + f64::from(viewport.height) / 2.0,
+        )),
+        Some(Point::new(800.0, 450.0))
+    );
+}
+
+#[test]
+fn scheduler_coalesces_damage_and_is_truly_idle() {
+    let first = WorkspaceId(1);
+    let second = WorkspaceId(2);
+    let mut scheduler = FrameScheduler::default();
+    scheduler.set_visible([first]);
+    assert!(!scheduler.frame_needed());
+    scheduler.damage(first, Rect::new(0, 0, 10, 10), true);
+    scheduler.damage(first, Rect::new(90, 90, 10, 10), false);
+    scheduler.damage(second, Rect::new(0, 0, 50, 50), true);
+    assert!(scheduler.frame_needed());
+    let result = scheduler.finish_frame();
+    assert_eq!(result.rendered, vec![(first, Rect::new(0, 0, 100, 100))]);
+    assert_eq!(result.callbacks, vec![first]);
+    assert!(!scheduler.frame_needed());
+    assert!(scheduler.finish_frame().rendered.is_empty());
+    scheduler.set_visible([first, second]);
+    assert!(scheduler.frame_needed());
+    let result = scheduler.finish_frame();
+    assert_eq!(result.rendered, vec![(second, Rect::new(0, 0, 50, 50))]);
+    assert_eq!(result.callbacks, vec![second]);
+    assert!(!scheduler.frame_needed());
+}

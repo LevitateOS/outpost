@@ -1,27 +1,37 @@
 # Rocky Linux QEMU test laboratory
 
-`make qemu-test` is the Gate 3 Linux test and review entry point. It:
+`make qemu-test` is the current Gate 4 visual-review entry point. It:
 
 1. downloads and verifies the pinned Rocky Linux 10.3 AArch64 GenericCloud
    image;
 2. prepares and caches a reusable Rocky base with pristine Rocky/EPEL
    direct-session development packages, GTK 4, and upstream Rust;
 3. creates a new copy-on-write overlay for every run;
-4. copies the current checkout and its local Git metadata into that disposable
-   guest so repository contract checks run against the exact branch state;
-5. runs the earlier regression suites and Gate 3 checks in Rocky;
-6. builds and installs the pinned Smithay compositor spike;
-7. starts Outpost on `tty1` as the direct DRM/libseat Wayland session; and
-8. requires compositor-managed Ptyxis and Firefox clients plus the
-   compositor's exact two-live-Workspace readiness state before reporting the
-   session ready.
+4. copies the current checkout into that disposable guest;
+5. builds and installs the pinned Smithay compositor and native GTK 4 shell in
+   the production release profile;
+6. starts Outpost on `tty1` as the direct DRM/libseat Wayland session; and
+7. requires two compositor-owned GTK shell rails, compositor-managed Ptyxis
+   and Firefox clients, and the exact two-live-Workspace readiness state before
+   reporting the session ready for human validation.
+
+It intentionally does not replay prior gate suites or run the performance,
+final-close, and recovery matrix. Use `make qemu-verify` when fresh automated
+Gate 4 evidence is required. That target runs the accepted regressions, current
+runtime checks, shell and live-view probes, active and idle performance soaks,
+final close, and forced recovery before leaving the desktop open for review.
+Overview is the startup view. Click either live Workspace card to enter it,
+then use the visible rail buttons (`OV`, `1`, and `2`) or the macOS-safe
+`Control+Shift+Space` shortcut to return to Overview. From Overview,
+`Control+1` through `Control+9` then `Control+Q` through `Control+P` select
+Workspaces 1 through 19 when present.
 
 GNOME/Mutter is not started or present in the runtime chain. The visible
 milestone is two real XDG clients rendered into independent authoritative
 Workspace framebuffers and sampled side by side in Overview, with libinput
 routed through the same card geometry and inverse transform used for rendering.
-Controlled live changes, Work/Overview parity, and performance evidence remain
-required before Gate 3 can pass.
+Gate 4 remains pending until the complete runtime matrix and human checkpoint
+are accepted.
 
 Closing QEMU or pressing `Ctrl-C` destroys the test overlay. The downloaded
 cloud image, VM-only SSH key, and prepared base remain under
@@ -36,6 +46,8 @@ The supported reference host is an Apple Silicon Mac with Homebrew QEMU:
 brew install qemu
 make qemu-check
 make qemu-test
+# For the complete automated Gate 4 matrix:
+make qemu-verify
 ```
 
 The target also supports an AArch64 Linux host with QEMU, AArch64 UEFI firmware,
@@ -54,5 +66,9 @@ Useful overrides are:
 - `OUTPOST_QEMU_FIRMWARE` (explicit AArch64 UEFI firmware path)
 - `OUTPOST_QEMU_CACHE_DIR` (downloaded and prepared image location)
 
-The cached image is a test laboratory input, not a performance result. Gate 3
-still requires the real-client workload and performance budgets before review.
+The cached image is a test laboratory input, not a performance result. Gate 4
+verification keeps active CPU at or below 35% of one vCPU as its primary QEMU
+constraint. At least 99.9% of active frames must complete within 33,333 us and
+no render may exceed 100,000 us; these redraw limits may not be met by forcing
+extra work or increasing CPU use. Memory, idle, input-latency, and wakeup
+budgets remain unchanged.

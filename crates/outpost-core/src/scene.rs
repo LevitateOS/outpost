@@ -1,0 +1,109 @@
+use crate::{Point, Rect, SurfaceId, WindowId, Workspace};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SceneTarget {
+    Wallpaper,
+    Rail,
+    EmptyState,
+    Client(WindowId),
+    Popup { surface: SurfaceId, owner: WindowId },
+    Overlay(SurfaceId),
+    Scrim,
+    Modal(SurfaceId),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SceneEntry {
+    pub target: SceneTarget,
+    pub geometry: Rect,
+    pub accepts_pointer: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ScenePlan {
+    entries: Vec<SceneEntry>,
+}
+
+impl ScenePlan {
+    pub fn entries(&self) -> &[SceneEntry] {
+        &self.entries
+    }
+
+    pub fn hit_test(&self, point: Point) -> Option<SceneTarget> {
+        self.entries.iter().rev().find_map(|entry| {
+            (entry.accepts_pointer && entry.geometry.contains(point)).then_some(entry.target)
+        })
+    }
+}
+
+impl Workspace {
+    pub fn scene_plan(&self) -> ScenePlan {
+        let mut entries = vec![
+            SceneEntry {
+                target: SceneTarget::Wallpaper,
+                geometry: self.output(),
+                accepts_pointer: false,
+            },
+            SceneEntry {
+                target: SceneTarget::Rail,
+                geometry: Rect::new(
+                    self.output().x,
+                    self.output().y,
+                    self.work_area().x - self.output().x,
+                    self.output().height,
+                ),
+                accepts_pointer: true,
+            },
+        ];
+        let geometries = self.window_geometries();
+        if self.stack().is_empty() {
+            entries.push(SceneEntry {
+                target: SceneTarget::EmptyState,
+                geometry: self.work_area(),
+                accepts_pointer: true,
+            });
+        } else {
+            entries.extend(self.stack().iter().filter_map(|window| {
+                geometries.get(window).copied().map(|geometry| SceneEntry {
+                    target: SceneTarget::Client(*window),
+                    geometry,
+                    accepts_pointer: true,
+                })
+            }));
+        }
+        entries.extend(
+            self.popups()
+                .iter()
+                .map(|(surface, owner, geometry)| SceneEntry {
+                    target: SceneTarget::Popup {
+                        surface: *surface,
+                        owner: *owner,
+                    },
+                    geometry: *geometry,
+                    accepts_pointer: true,
+                }),
+        );
+        entries.extend(
+            self.overlays()
+                .iter()
+                .map(|(surface, geometry)| SceneEntry {
+                    target: SceneTarget::Overlay(*surface),
+                    geometry: *geometry,
+                    accepts_pointer: true,
+                }),
+        );
+        if let Some((surface, geometry)) = self.modal() {
+            entries.push(SceneEntry {
+                target: SceneTarget::Scrim,
+                geometry: self.work_area(),
+                accepts_pointer: true,
+            });
+            entries.push(SceneEntry {
+                target: SceneTarget::Modal(surface),
+                geometry,
+                accepts_pointer: true,
+            });
+        }
+        ScenePlan { entries }
+    }
+}

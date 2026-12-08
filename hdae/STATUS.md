@@ -12,9 +12,9 @@ remain pristine and unpatched.
 
 ## Current gate
 
-Gates 1, 2, and 3 were accepted by the project owner and moved to
-`gates-done/`. Gate 4, Core Outpost runtime, is the earliest open gate and is
-awaiting exact delivery-strategy and execution alignment before implementation.
+Gates 1 through 4 were accepted by the project owner and moved to
+`gates-done/`. Gate 4 pull request #3 is open against `main`; merge is not
+authorized. No implementation gate is active.
 
 Confirmed project-owner direction now includes:
 
@@ -125,26 +125,216 @@ Confirmed project-owner direction now includes:
 - Gate 3 technical-passage checkpoint commit -> `4189197`.
 - Gate 3 accepted by the project owner on 2026-12-08 after review of the live
   Rocky QEMU demonstration.
+- Gate 2 PR #1 and Gate 3 PR #2 verified merged into `main`; Gate 4 scope,
+  dedicated branch, planned commits, evidence, and human demonstration stop
+  were approved by the project owner on 2026-12-08.
+- Gate 4 production boundary documented; dependency-free `outpost-core` now
+  owns Workspace/window state, persistent tiling, floating stacks, focus,
+  scene order and hit testing, shared Work/Overview views, and damage
+  scheduling.
+- `./tests/check-runtime.sh` -> eight deterministic runtime contract tests and
+  strict Clippy pass; dependency audits pass.
+- Gate 1-3 regression checks all pass after the production core addition.
+- Production Smithay now consumes `outpost-core` as the single Workspace,
+  layout, scene, hit-test, focus, live framebuffer, and scheduling owner.
+- Native GTK 4 rails and empty states, typed shell controls, popup placement
+  and grabs, modal scrims, floating move/resize, live tiled swapping, exact
+  final-close lifecycle, and direct-session recovery are implemented.
+- Full default Gate 4 `make qemu-test` -> five active minutes pass at 16.03% of
+  one vCPU, 64,548 KiB RSS with zero growth, 48.03 context switches/s, 59.54
+  frames/s, 12,957 us maximum render time, and 2,867 us maximum
+  input-to-present latency. Five idle minutes pass at 0.02% CPU, zero RSS
+  growth, 0.99 context switches/s, and exact zero commit, Workspace-frame,
+  output-frame, or callback changes.
+- Controlled final close reveals both native GTK Workspace empty states;
+  systemd recovery replaces PID 7440 with PID 11552 and restores both changing
+  clients and live Overview counters.
+- A later project-owner `make qemu-test` failed the accepted active CPU budget
+  at 48.32%. The failure reproduced locally; the harness now retains failed
+  snapshots, installs locked release binaries, records output dimensions and
+  phase timing, and renders only exact authoritative scene/output damage.
+- The complete 30-second matrix passes at 11.23% active CPU and 0.00% idle CPU,
+  including final close and forced recovery. Three fresh five-minute optimized
+  runs remain inconsistent: 28.71%, 32.19%, and 37.84% active CPU. The first
+  two pass CPU but fail the strict 33,333 us maximum render criterion; phase
+  timing shows independent Workspace and output stalls. The third also fails
+  CPU. A macOS foreground-scheduling experiment did not help and was removed.
+- The project owner approved a QEMU-only bounded-outlier criterion while
+  retaining CPU as the primary constraint: active CPU remains capped at 35% of
+  one vCPU, at least 99.9% of active frames must complete within 33,333 us, and
+  no render may exceed 100,000 us. Existing memory, idle, input-latency, and
+  wakeup limits remain unchanged; forced redraws or higher CPU use are not an
+  acceptable way to meet frame timing.
+- The QEMU entry points are separated: `make qemu-test` builds and opens the
+  current live Outpost desktop for human review without prior-gate suites or
+  long soaks; `make qemu-verify` runs the complete regression, performance,
+  final-close, and recovery matrix.
+- `./tests/check-qemu-harness.sh` passes with the command split and approved
+  performance rule enforced.
+- Fresh `make qemu-test` -> reused the prepared Rocky base, created a new
+  ephemeral overlay, skipped all prior-gate suites and long automated probes,
+  built the current release compositor and shell, and reached the live direct
+  Outpost Overview. The QEMU desktop remains open for project-owner review.
+- The first modifier fallback passed injected QEMU input but failed the project
+  owner's physical Mac review because Control-number and Shift-number input
+  conflicted with host behavior.
+- Physical Mac review exposed that synthetic input and internal frame metrics
+  were insufficient evidence: QEMU still displayed the boot splash, and
+  `Control+Option+2` switched to QEMU's `parallel0` console. The correction
+  replaces single-buffer redraw with vblank-synchronized double-buffer page
+  flips and replaces QEMU-reserved shortcuts with `Control+Shift+O/J/K`.
+- A fresh framebuffer capture now shows two complete live Workspace renditions
+  in Overview. Injected `Control+Shift+J`, `Control+Shift+K`, and
+  `Control+Shift+O` reached Workspace 1, Workspace 2, and Overview. The VM is
+  open for project-owner motion/flicker and physical-keyboard confirmation.
+- Project-owner restart review still reported flicker during live updates.
+  Twelve consecutive QEMU framebuffer captures showed expected terminal and
+  browser changes without stale or blank scanout frames, which isolated the
+  remaining visible blank transition to the demonstration terminal issuing
+  `clear` before every 250 ms update. The terminal now clears once at startup
+  and updates in place. Eight Rocky compositor tests pass, including a
+  regression that prohibits destructive per-frame clearing; the corrected VM
+  is open for renewed motion review. The project owner confirmed the live
+  Overview no longer flickers after this correction.
+- Project-owner review then found that pointer motion and clicks worked without
+  any visible mouse cursor. The compositor's cursor-image callback had been a
+  no-op and the direct output contained no cursor element. The direct renderer
+  now composites a default software cursor or a client-provided cursor surface
+  above the authoritative output, damages only bounded old/new cursor regions,
+  and starts the pointer at output center. Ten Rocky compositor tests pass,
+  including visible/transparent cursor pixels and output-clipped cursor damage;
+  the release build is active in the open VM without service errors and awaits
+  project-owner visual confirmation.
+- Project-owner visual review exposed persistent cursor trails across the
+  uncovered Overview background. Cursor damage redrew live Workspace elements
+  but only restored the output background during a full redraw, leaving each
+  old cursor image behind outside the cards. Every bounded output-damage region
+  now restores the background before compositing the same live elements; this
+  does not force full-output redraws. Ten Rocky compositor tests and strict
+  Clippy pass, and the corrected release is active on Overview for renewed
+  visual review.
+- Project-owner review then corrected the earlier claim that Overview showed
+  complete Workspaces: the cards were cropped. Smithay had been given the
+  smaller card size as the destination without an explicit source rectangle,
+  so it inferred that same smaller rectangle as the source and sampled only
+  the Workspace's top-left. Overview now explicitly samples the complete
+  1280x800 Workspace framebuffer into each smaller 16:10 card. Eleven Rocky
+  compositor tests and strict Clippy pass, including a regression that requires
+  the Overview source to remain the complete Workspace; the release is active
+  on Overview for project-owner review.
+- Project-owner physical-keyboard review found `Control+Shift+O/J/K` still did
+  not navigate. The compositor compared evdev event codes with XKB codes that
+  are offset by eight; synthetic checks had used the wrong XKB-number inputs
+  and therefore masked the defect. Navigation now resolves layout-aware raw
+  Latin XKB key symbols and preserves optional F1/F2/F3 handling. Eleven Rocky
+  compositor tests and strict Clippy pass, and the corrected release is active
+  on Overview for renewed physical Mac/QEMU confirmation.
+- Project-owner physical-keyboard review confirmed navigation works and set the
+  final interaction: `Control+Shift+Space` opens Overview from anywhere;
+  Overview-scoped `Control+1` through `Control+9` then `Control+Q` through
+  `Control+P` select Workspaces 1 through 19 when present. Injected Rocky QEMU
+  smoke reached Overview and Workspace 2 through the new bindings; physical
+  confirmation of these exact replacement bindings remains pending.
+- Project-owner review confirmed floating move/resize works and identified the
+  actual remaining defect: tiled clients looked floating because their visible
+  content was inset and off-center. Outpost positioned each outer Wayland
+  surface at the tile origin without compensating for the client's declared
+  XDG window-geometry offset. Rendering and pointer targeting now position the
+  declared window geometry at the authoritative tile. A fresh framebuffer
+  capture shows Ptyxis filling the complete 1208x800 work area beside the
+  72-pixel rail. The rail's always-visible `T/C` behavior control now opens a
+  native popover and visibly reports Tiled/Floating and Click/Pointer state.
+  Twelve Rocky compositor tests and strict compositor/shell Clippy pass; the
+  corrected release is active for project-owner review.
+- Project-owner review then found that pressing the `T/C` control crashed and
+  restarted the desktop. Five journaled failures traced to an invalid XDG
+  popup-grab root: the compositor supplied the popup instead of its owning
+  top-level rail surface. The implementation now uses Smithay's released
+  `find_popup_root_surface` API without patching dependencies. Twelve Rocky
+  compositor tests, strict Clippy, and a release build pass; repeated pointer
+  activation leaves the deployed service active with `NRestarts=0`. Human
+  confirmation of the visible popover and its choices remains pending.
+- Project-owner follow-up found that the stable control still did not toggle
+  Tiled/Floating. Direct shell IPC proved the compositor transition worked.
+  Runtime geometry then showed a mapped `149x310` popup with a committed buffer
+  hidden by incorrect renderer ordering: Outpost passed its bottom-to-top scene
+  to Smithay's front-to-back occlusion API. Rendering now reverses the same
+  authoritative scene order used by hit testing, and popup grabs follow the
+  released Smithay focus/validation pattern. Thirteen Rocky compositor tests
+  and strict Clippy pass. An end-to-end pointer journey visibly opened the
+  popover, selected Floating and Tiled, changed the rail label and client
+  geometry, and reported each authoritative layout with `NRestarts=0`.
+- Project-owner review then found intermittent browser content to the right of
+  the floating window after toggling from tiled to floating and switching
+  Workspaces with the behavior popover open. The compositor was rendering the
+  client's previously committed tiled-size buffer without clipping it to the
+  new authoritative floating rectangle. Every Wayland surface-tree render
+  element is now cropped to its scene geometry through Smithay's released
+  `CropRenderElement`; no dependency is patched and no second geometry path is
+  introduced. Fourteen Rocky compositor tests and strict Clippy pass. The
+  deployed release repeated tiled-to-floating plus multiple Workspace switches
+  while the popover remained mapped; a framebuffer capture shows no content
+  outside the floating rectangle and the service reports `NRestarts=0`.
+- Project-owner review then found that detaching Firefox's active tab on
+  Workspace 2 moved the new window into Workspace 1. New unparented toplevels
+  had used a least-populated-Workspace bootstrap rule with no application
+  affinity. The compositor now persists each application Wayland client's
+  Workspace until disconnect and gives that affinity precedence for every
+  later toplevel. Fifteen Rocky compositor tests and strict Clippy pass. A
+  controlled real Firefox tab drag created a third client window; Overview
+  showed Ptyxis alone in Workspace 1 and both Firefox windows tiled in
+  Workspace 2 with `NRestarts=0`. This is a Gate 4 placement invariant, not a
+  claim that Gate 6 process/container isolation is already implemented.
+- Project-owner review then found that closing one of two tiled Firefox windows
+  left the survivor at half width. The core model had already collapsed the
+  layout, but the compositor did not reconfigure the surviving XDG toplevel.
+  Normal destruction, explicit client cleanup, and dead-client pruning now
+  reconfigure every affected Workspace after removal. The deterministic
+  sibling-collapse contract, fifteen Rocky compositor tests, and strict Clippy
+  pass. A real two-window QEMU close immediately expanded the survivor to the
+  complete 1208x800 work area beside the rail with `NRestarts=0`.
+- Project-owner visual review then found a changing yellow border around the
+  last-clicked rail button and a lightning-like fallback cursor in Overview.
+  The border was the shell's explicit GTK focus outline, while the cursor came
+  from two overlapping procedural masks. Rail buttons now suppress border,
+  outline, and shadow styling in every state without losing selected fills;
+  the fallback cursor is one conventional arrow glyph. Sixteen Rocky
+  compositor tests, two token tests, strict compositor/shell Clippy, both
+  release builds, runtime and QEMU harness checks pass. A real Workspace 2 ->
+  OV click journey produced an Overview capture with no focused-button outline
+  and a conventional arrow; the session remains active with `NRestarts=0`.
+- Project-owner review then found the terminal's text cursor appearing over its
+  live Overview card. Overview now always renders the Outpost arrow, while
+  full-size Workspaces continue honoring client cursors and hiding. Seventeen
+  Rocky compositor tests and strict Clippy pass; a real terminal-card hover
+  shows the arrow with the service active and `NRestarts=0`.
+- The reported thumbnail pixelation is not nearest-neighbor rendering: released
+  Smithay 0.7/Pixman already uses bilinear filtering. Better minification would
+  require an area/mipmap filter the released API does not expose, a software
+  intermediate, or higher-resolution client rendering. Those alternatives add
+  CPU/memory cost and were not silently introduced under the CPU-primary rule;
+  no dependency patch or prohibited duplicate preview path was added.
+- The project owner chose to retain bilinear Overview filtering for now;
+  higher-quality thumbnail minification is not remaining Gate 4 work.
 
 ## Incomplete or unverified
 
 - Exact container mechanism, cross-Workspace sharing behavior, and
   configuration precedence remain decisions for their recorded gates;
   actual-hardware budgets and multi-monitor behavior remain Gate 8 work.
-- Delivery strategy for Gates 4 through 8 before their implementation.
-- Gate 4 and all production implementation remain unstarted.
+- Delivery strategy for Gates 5 through 8 before their implementation.
+- Gate 4 pull request #3 remains open for human review and merge direction.
 
 ## Required decision and next action
 
-Align Gate 4's dedicated branch, intended base, planned commits, exact scope,
-acceptance evidence, and human demonstration stopping point with the project
-owner before implementation begins.
+Discuss the project owner's proposed gate changes before authorizing or
+starting Gate 5. Pull request #3 remains open and unmerged.
 
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: none; Gate 4 is the earliest open gate pending alignment
-- Open decisions or limitations: Gate 4 delivery strategy and execution
-  authorization; actual-hardware budgets remain Gate 8 work
-- Exact next action: present Gate 4 scope, evidence, branch, commit, and
-  checkpoint proposal for project-owner correction or approval
+- Active gate: none
+- Open decisions or limitations: actual-hardware budgets remain Gate 8 work;
+  proposed changes to later gates require discussion before Gate 5 begins
+- Exact next action: discuss the project owner's gate ideas and update the plan
+  before deciding whether to authorize Gate 5

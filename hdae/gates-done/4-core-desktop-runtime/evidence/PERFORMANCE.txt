@@ -1,0 +1,35 @@
+Outpost Gate 4 performance report
+Date: 2026-12-08
+Platform: Rocky Linux 10.3 AArch64, fresh ephemeral QEMU overlay on macOS
+Command: make qemu-verify
+Mode: headless automated timing over the same virtio-gpu DRM framebuffer used
+by the separate live Cocoa review path
+
+Active soak: 300 seconds
+- CPU: 9.05% of one vCPU (budget: 35%)
+- RSS: 53,372 KiB, zero growth (budget: 98,304 KiB; growth: 8,192 KiB)
+- Context switches: 93.26/s (budget: 120/s)
+- Output frames: 8,091, 26.97/s (budget: 90/s)
+- Surface commits: 10,588
+- Frames over 33,333 us: zero (budget: at most 0.1%)
+- Maximum render time: 8,726 us (absolute budget: 100,000 us)
+- Maximum input-to-present time: 13,256 us (budget: 25,000 us)
+
+Idle soak: 300 seconds
+- CPU: 0.01% of one vCPU (budget: 1%)
+- RSS: 53,372 KiB, zero growth (budget: 1,024 KiB growth)
+- Context switches: 1.00/s (budget: 5/s)
+- Surface commits: unchanged at 11,394
+- Workspace 1 frames: unchanged at 1,303
+- Workspace 2 frames: unchanged at 8,660
+- Output frames: unchanged at 8,682
+- Frame callbacks: unchanged at 10,085
+
+Lifecycle and recovery
+- Controlled client close removed both client windows and revealed both native
+  GTK Workspace empty states.
+- systemd recovered the forced Outpost session failure from PID 10277 to PID
+  13267.
+- After recovery, the accepted keyboard sequence recorded four fresh
+  input-to-present samples and changing Ptyxis and Firefox content advanced
+  every expected commit, Workspace-frame, output-frame, and callback counter.

@@ -1,0 +1,3185 @@
+use std::{
+    collections::HashMap,
+    io::{self, Read, Write},
+    os::fd::OwnedFd,
+    os::unix::net::UnixListener,
+    process::{Command, Stdio},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+use outpost_core::{
+    FocusPolicy, FrameId, FrameScheduler, LayoutMode, Point as CorePoint, Rect as CoreRect,
+    SceneTarget, SurfaceId, View, ViewMode as CoreViewMode, WindowId, Workspace, WorkspaceId,
+    overview_viewports,
+};
+use smithay::{
+    backend::{
+        allocator::Fourcc,
+        drm::{self, DrmDeviceFd, DrmEvent},
+        input::{
+            AbsolutePositionEvent, ButtonState, Event, InputBackend, InputEvent, KeyboardKeyEvent,
+            PointerButtonEvent, PointerMotionEvent,
+        },
+        libinput::{LibinputInputBackend, LibinputSessionInterface},
+        renderer::{
+            Bind, Color32F, Frame, Renderer,
+            element::{
+                Kind,
+                memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
+                solid::{SolidColorBuffer, SolidColorRenderElement},
+                surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+                utils::CropRenderElement,
+            },
+            pixman::PixmanRenderer,
+            utils::{draw_render_elements, on_commit_buffer_handler},
+        },
+        session::{Session, libseat::LibSeatSession},
+        udev::primary_gpu,
+    },
+    delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm,
+    delegate_xdg_shell,
+    desktop::{
+        PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab, PopupUngrabStrategy,
+        find_popup_root_surface, utils::bbox_from_surface_tree,
+    },
+    input::{
+        Seat, SeatHandler, SeatState,
+        keyboard::keysyms,
+        pointer::{CursorImageStatus, CursorImageSurfaceData},
+    },
+    output::{Mode as OutputMode, Output, PhysicalProperties, Subpixel},
+    reexports::{
+        calloop::{EventLoop, Interest, Mode, PostAction, generic::Generic},
+        drm::{
+            buffer::{Buffer, DrmFourcc},
+            control::{self, Device as ControlDevice, ModeTypeFlags, connector, crtc},
+        },
+        input::Libinput,
+        rustix::fs::OFlags,
+        wayland_protocols::xdg::shell::server::xdg_toplevel,
+        wayland_server::{
+            Client, Display, DisplayHandle, Resource,
+            backend::{ClientData, ClientId, DisconnectReason},
+            protocol::{wl_buffer, wl_seat, wl_surface::WlSurface},
+        },
+    },
+    utils::{
+        DeviceFd, IsAlive, Logical, Physical, Point, Rectangle, SERIAL_COUNTER, Serial, Size,
+        Transform,
+    },
+    wayland::{
+        buffer::BufferHandler,
+        compositor::{
+            CompositorClientState, CompositorHandler, CompositorState, SurfaceAttributes,
+            TraversalAction, get_parent, with_states, with_surface_tree_downward,
+        },
+        output::{OutputHandler, OutputManagerState},
+        selection::{
+            SelectionHandler,
+            data_device::{
+                ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
+                set_data_device_focus,
+            },
+        },
+        shell::xdg::{
+            PopupSurface, PositionerState, SurfaceCachedState, ToplevelSurface, XdgShellHandler,
+            XdgShellState, XdgToplevelSurfaceData,
+        },
+        shm::{ShmHandler, ShmState},
+        socket::ListeningSocketSource,
+    },
+};
+
+const METRICS_PATH: &str = "/run/user/1000/outpost-gate4-metrics";
+const WORKLOAD_PIDS_PATH: &str = "/run/user/1000/outpost-workload-pids";
+const SHELL_SOCKET_PATH: &str = "/run/user/1000/outpost-shell-v1.sock";
+const CONTENT_FRAME_INTERVAL: Duration = Duration::from_millis(33);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ViewMode {
+    Overview,
+    Workspace(usize),
+}
+
+const DEFAULT_VIEW_MODE: ViewMode = ViewMode::Overview;
+
+impl ViewMode {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Overview => "overview",
+            Self::Workspace(0) => "workspace-1",
+            Self::Workspace(1) => "workspace-2",
+            Self::Workspace(_) => "invalid-workspace",
+        }
+    }
+}
+
+fn workspace_shortcut_index(keysym: u32) -> Option<usize> {
+    const WORKSPACE_KEYS: [u32; 19] = [
+        keysyms::KEY_1,
+        keysyms::KEY_2,
+        keysyms::KEY_3,
+        keysyms::KEY_4,
+        keysyms::KEY_5,
+        keysyms::KEY_6,
+        keysyms::KEY_7,
+        keysyms::KEY_8,
+        keysyms::KEY_9,
+        keysyms::KEY_q,
+        keysyms::KEY_w,
+        keysyms::KEY_e,
+        keysyms::KEY_r,
+        keysyms::KEY_t,
+        keysyms::KEY_y,
+        keysyms::KEY_u,
+        keysyms::KEY_i,
+        keysyms::KEY_o,
+        keysyms::KEY_p,
+    ];
+    WORKSPACE_KEYS
+        .iter()
+        .position(|candidate| *candidate == keysym)
+}
+
+fn navigation_shortcut(
+    view_mode: ViewMode,
+    workspace_count: usize,
+    keysym: u32,
+    ctrl: bool,
+    shift: bool,
+) -> Option<ViewMode> {
+    if ctrl && shift && keysym == keysyms::KEY_space {
+        return Some(ViewMode::Overview);
+    }
+    if view_mode != ViewMode::Overview || !ctrl || shift {
+        return None;
+    }
+    workspace_shortcut_index(keysym)
+        .filter(|index| *index < workspace_count)
+        .map(ViewMode::Workspace)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct WorkspaceView {
+    index: usize,
+    rect: Rectangle<i32, Logical>,
+    view: View,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SurfaceRole {
+    Pending,
+    Client(WindowId),
+    Rail,
+    Empty,
+    Modal(SurfaceId),
+}
+
+#[derive(Clone)]
+struct SurfaceRecord {
+    surface: WlSurface,
+    toplevel: ToplevelSurface,
+    client: ClientId,
+    workspace: usize,
+    role: SurfaceRole,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum PopupRole {
+    Client(WindowId),
+    Overlay,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum InteractiveAction {
+    Move {
+        workspace: usize,
+        window: WindowId,
+        start: CorePoint,
+        geometry: CoreRect,
+    },
+    Resize {
+        workspace: usize,
+        window: WindowId,
+        start: CorePoint,
+        geometry: CoreRect,
+        edges: xdg_toplevel::ResizeEdge,
+    },
+    TileSwap {
+        workspace: usize,
+        window: WindowId,
+        last_target: Option<WindowId>,
+    },
+}
+
+#[derive(Clone)]
+struct PopupRecord {
+    surface: WlSurface,
+    client: ClientId,
+    workspace: usize,
+    id: SurfaceId,
+    role: PopupRole,
+    geometry: CoreRect,
+}
+
+type ViewTarget = (
+    WlSurface,
+    Point<f64, Logical>,
+    Point<f64, Logical>,
+    usize,
+    Option<WindowId>,
+);
+
+#[derive(Default)]
+struct Metrics {
+    surface_commits: u64,
+    workspace_commits: [u64; 2],
+    output_frames: u64,
+    workspace_frames: [u64; 2],
+    frame_callbacks: u64,
+    last_render_us: u64,
+    max_render_us: u64,
+    total_render_us: u64,
+    max_workspace_render_us: u64,
+    max_output_render_us: u64,
+    render_frames_over_16ms: u64,
+    render_frames_over_33ms: u64,
+    input_to_present_samples: u64,
+    last_input_to_present_us: u64,
+    max_input_to_present_us: u64,
+}
+
+struct ScanoutBuffer {
+    framebuffer: control::framebuffer::Handle,
+    buffer: control::dumbbuffer::DumbBuffer,
+}
+
+struct DirectOutput {
+    device: drm::DrmDevice,
+    crtc: crtc::Handle,
+    scanouts: [ScanoutBuffer; 2],
+    front: usize,
+    flip_pending: bool,
+    pending_damage: [Vec<Rectangle<i32, Physical>>; 2],
+    size: Size<i32, Physical>,
+}
+
+impl DirectOutput {
+    #[allow(clippy::too_many_arguments)]
+    fn render(
+        &mut self,
+        renderer: &mut PixmanRenderer,
+        workspaces: &[MemoryRenderBuffer; 2],
+        workspace_models: &[Workspace; 2],
+        view_mode: ViewMode,
+        pointer_location: Point<f64, Logical>,
+        cursor_image: &CursorImageStatus,
+        cursor_buffer: &MemoryRenderBuffer,
+        damage: &[Rectangle<i32, Physical>],
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        for pending in &mut self.pending_damage {
+            pending.extend_from_slice(damage);
+        }
+        let back = 1 - self.front;
+        let damage = std::mem::take(&mut self.pending_damage[back]);
+        {
+            let scanout = &mut self.scanouts[back];
+            let pitch = scanout.buffer.pitch() as usize;
+            let mut mapping = self.device.map_dumb_buffer(&mut scanout.buffer)?;
+            let bytes = mapping.as_mut();
+            // SAFETY: the Pixman image is dropped before the DRM mapping.
+            // The pitch and dimensions come from this dumb buffer allocation.
+            let mut image: pixman::Image<'static, 'static> = unsafe {
+                pixman::Image::from_raw_mut(
+                    pixman::FormatCode::X8R8G8B8,
+                    self.size.w as usize,
+                    self.size.h as usize,
+                    bytes.as_mut_ptr().cast(),
+                    pitch,
+                    false,
+                )?
+            };
+            let views = workspace_views(workspace_models, self.size, view_mode);
+            let elements = views
+                .iter()
+                .map(|view| {
+                    MemoryRenderBufferRenderElement::from_buffer(
+                        renderer,
+                        view.rect.loc.to_f64().to_physical(1.0),
+                        &workspaces[view.index],
+                        None,
+                        Some(workspace_view_source(view)),
+                        Some(view.rect.size),
+                        Kind::Unspecified,
+                    )
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let force_default_cursor = overview_uses_default_cursor(view_mode);
+            let named_cursor = (force_default_cursor
+                || matches!(cursor_image, CursorImageStatus::Named(_)))
+            .then(|| {
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    pointer_location.to_physical(1.0),
+                    cursor_buffer,
+                    None,
+                    None,
+                    None,
+                    Kind::Cursor,
+                )
+            })
+            .transpose()?;
+            let surface_cursor: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> =
+                if !force_default_cursor && let CursorImageStatus::Surface(surface) = cursor_image {
+                    let hotspot = with_states(surface, |states| {
+                        states
+                            .data_map
+                            .get::<CursorImageSurfaceData>()
+                            .map(|attributes| attributes.lock().unwrap().hotspot)
+                            .unwrap_or_default()
+                    });
+                    let location = (
+                        (pointer_location.x - f64::from(hotspot.x)).round() as i32,
+                        (pointer_location.y - f64::from(hotspot.y)).round() as i32,
+                    );
+                    render_elements_from_surface_tree(
+                        renderer,
+                        surface,
+                        location,
+                        1.0,
+                        1.0,
+                        Kind::Cursor,
+                    )
+                } else {
+                    Vec::new()
+                };
+            let mut target = renderer.bind(&mut image)?;
+            let mut frame = renderer.render(&mut target, self.size, Transform::Normal)?;
+            // Overview intentionally leaves background around its Workspace
+            // cards, so cursor-only damage must restore those uncovered pixels
+            // before the visible elements are composited.
+            frame.clear(Color32F::new(0.035, 0.028, 0.025, 1.0), &damage)?;
+            draw_render_elements(&mut frame, 1.0, &elements, &damage)?;
+            if let Some(cursor) = named_cursor {
+                draw_render_elements(&mut frame, 1.0, &[cursor], &damage)?;
+            }
+            draw_render_elements(&mut frame, 1.0, &surface_cursor, &damage)?;
+            frame.finish()?.wait()?;
+        }
+        self.device.page_flip(
+            self.crtc,
+            self.scanouts[back].framebuffer,
+            control::PageFlipFlags::EVENT,
+            None,
+        )?;
+        self.front = back;
+        self.flip_pending = true;
+        Ok(())
+    }
+}
+
+impl Drop for DirectOutput {
+    fn drop(&mut self) {
+        let _ = self.device.set_crtc(self.crtc, None, (0, 0), &[], None);
+        for scanout in &self.scanouts {
+            let _ = self.device.destroy_framebuffer(scanout.framebuffer);
+        }
+        for scanout in &mut self.scanouts {
+            let _ = self.device.destroy_dumb_buffer(scanout.buffer);
+        }
+    }
+}
+
+struct State {
+    display_handle: DisplayHandle,
+    compositor_state: CompositorState,
+    xdg_shell_state: XdgShellState,
+    shm_state: ShmState,
+    _output_manager_state: OutputManagerState,
+    data_device_state: DataDeviceState,
+    seat_state: SeatState<Self>,
+    seat: Seat<Self>,
+    pointer_location: Point<f64, Logical>,
+    cursor_image: CursorImageStatus,
+    cursor_buffer: MemoryRenderBuffer,
+    cursor_damage: Vec<Rectangle<i32, Physical>>,
+    renderer: PixmanRenderer,
+    output_dirty: bool,
+    full_output_damage: bool,
+    scheduler: FrameScheduler,
+    overview_announced: bool,
+    view_mode: ViewMode,
+    metrics: Metrics,
+    last_metrics_write: Instant,
+    next_content_frame_at: Instant,
+    pending_input_at: Option<Instant>,
+    start_time: Instant,
+    _session: LibSeatSession,
+    output: DirectOutput,
+    _wl_output: Output,
+    workspace_models: [Workspace; 2],
+    workspace_buffers: [MemoryRenderBuffer; 2],
+    surfaces: Vec<SurfaceRecord>,
+    popups: Vec<PopupRecord>,
+    client_workspaces: HashMap<ClientId, usize>,
+    popup_manager: PopupManager,
+    next_window_id: u64,
+    next_surface_id: u64,
+    pressed_serial: Option<Serial>,
+    overview_click_intercepted: bool,
+    interactive_action: Option<InteractiveAction>,
+    disconnected_clients: Arc<Mutex<Vec<ClientId>>>,
+}
+
+impl State {
+    fn frame_is_urgent(&self) -> bool {
+        self.full_output_damage || !self.cursor_damage.is_empty() || self.pending_input_at.is_some()
+    }
+
+    fn render_timeout(&self) -> Duration {
+        if self.output.flip_pending || (!self.output_dirty && !self.scheduler.frame_needed()) {
+            return Duration::from_secs(1);
+        }
+        if self.frame_is_urgent() {
+            return Duration::ZERO;
+        }
+        frame_pacing_wait(Instant::now(), self.next_content_frame_at, false)
+    }
+
+    fn root_surface(surface: &WlSurface) -> WlSurface {
+        let mut root = surface.clone();
+        while let Some(parent) = get_parent(&root) {
+            root = parent;
+        }
+        root
+    }
+
+    fn record_for_surface(&self, surface: &WlSurface) -> Option<&SurfaceRecord> {
+        let root = Self::root_surface(surface);
+        self.surfaces.iter().find(|record| record.surface == root)
+    }
+
+    fn popup_parent_context(&self, parent: &WlSurface) -> Option<(usize, PopupRole, CorePoint)> {
+        if let Some(popup) = self.popups.iter().find(|popup| popup.surface == *parent) {
+            return Some((
+                popup.workspace,
+                popup.role,
+                CorePoint::new(f64::from(popup.geometry.x), f64::from(popup.geometry.y)),
+            ));
+        }
+        let record = self
+            .surfaces
+            .iter()
+            .find(|record| record.surface == *parent)?;
+        match record.role {
+            SurfaceRole::Client(window) => {
+                let geometry = self.workspace_models[record.workspace].window_geometry(window)?;
+                Some((
+                    record.workspace,
+                    PopupRole::Client(window),
+                    CorePoint::new(f64::from(geometry.x), f64::from(geometry.y)),
+                ))
+            }
+            SurfaceRole::Rail => Some((
+                record.workspace,
+                PopupRole::Overlay,
+                CorePoint::new(0.0, 0.0),
+            )),
+            SurfaceRole::Empty => Some((
+                record.workspace,
+                PopupRole::Overlay,
+                CorePoint::new(
+                    f64::from(self.workspace_models[record.workspace].work_area().x),
+                    0.0,
+                ),
+            )),
+            SurfaceRole::Pending | SurfaceRole::Modal(_) => None,
+        }
+    }
+
+    fn remove_popup_surface(&mut self, surface: &WlSurface) {
+        let Some(index) = self
+            .popups
+            .iter()
+            .position(|popup| popup.surface == *surface)
+        else {
+            return;
+        };
+        let popup = self.popups.remove(index);
+        match popup.role {
+            PopupRole::Client(_) => {
+                let _ = self.workspace_models[popup.workspace].remove_popup(popup.id);
+            }
+            PopupRole::Overlay => {
+                let _ = self.workspace_models[popup.workspace].remove_overlay(popup.id);
+            }
+        }
+        self.damage_workspace(popup.workspace, false);
+    }
+
+    fn remove_toplevel_surface(&mut self, surface: &WlSurface) {
+        let Some(index) = self
+            .surfaces
+            .iter()
+            .position(|record| record.surface == *surface)
+        else {
+            return;
+        };
+        let record = self.surfaces.remove(index);
+        match record.role {
+            SurfaceRole::Client(window) => {
+                if self.workspace_models[record.workspace]
+                    .unmap_window(window)
+                    .is_ok()
+                {
+                    self.configure_workspace(record.workspace);
+                }
+            }
+            SurfaceRole::Modal(_) => self.workspace_models[record.workspace].set_modal(None),
+            SurfaceRole::Pending | SurfaceRole::Rail | SurfaceRole::Empty => {}
+        }
+        self.damage_workspace(record.workspace, false);
+    }
+
+    fn remove_client_surfaces(&mut self, clients: &[ClientId]) {
+        let removed = self
+            .surfaces
+            .iter()
+            .filter(|record| clients.contains(&record.client))
+            .cloned()
+            .collect::<Vec<_>>();
+        self.surfaces
+            .retain(|record| !clients.contains(&record.client));
+        let mut affected_workspaces = Vec::new();
+        for record in removed {
+            match record.role {
+                SurfaceRole::Client(window) => {
+                    if self.workspace_models[record.workspace]
+                        .unmap_window(window)
+                        .is_ok()
+                        && !affected_workspaces.contains(&record.workspace)
+                    {
+                        affected_workspaces.push(record.workspace);
+                    }
+                }
+                SurfaceRole::Modal(_) => self.workspace_models[record.workspace].set_modal(None),
+                SurfaceRole::Pending | SurfaceRole::Rail | SurfaceRole::Empty => {}
+            }
+            self.damage_workspace(record.workspace, false);
+        }
+        for workspace in affected_workspaces {
+            self.configure_workspace(workspace);
+        }
+        let popup_surfaces = self
+            .popups
+            .iter()
+            .filter(|popup| clients.contains(&popup.client))
+            .map(|popup| popup.surface.clone())
+            .collect::<Vec<_>>();
+        for popup in popup_surfaces {
+            self.remove_popup_surface(&popup);
+        }
+    }
+
+    fn visible_workspaces(&self) -> Vec<WorkspaceId> {
+        match self.view_mode {
+            ViewMode::Overview => self.workspace_models.iter().map(Workspace::id).collect(),
+            ViewMode::Workspace(index) => self
+                .workspace_models
+                .get(index)
+                .map(Workspace::id)
+                .into_iter()
+                .collect(),
+        }
+    }
+
+    fn sync_visibility(&mut self) {
+        self.scheduler.set_visible(self.visible_workspaces());
+    }
+
+    fn prune_dead_surfaces(&mut self) {
+        self.popup_manager.cleanup();
+        let disconnected = {
+            let mut clients = self
+                .disconnected_clients
+                .lock()
+                .expect("disconnected client queue");
+            std::mem::take(&mut *clients)
+        };
+        self.client_workspaces
+            .retain(|client, _| !disconnected.contains(client));
+        let surface_dead = |record: &SurfaceRecord| {
+            !record.surface.alive() || disconnected.contains(&record.client)
+        };
+        let popup_dead =
+            |popup: &PopupRecord| !popup.surface.alive() || disconnected.contains(&popup.client);
+        let dead = self
+            .surfaces
+            .iter()
+            .filter(|record| surface_dead(record))
+            .filter_map(|record| match record.role {
+                SurfaceRole::Client(window) => Some((record.workspace, window)),
+                SurfaceRole::Pending
+                | SurfaceRole::Rail
+                | SurfaceRole::Empty
+                | SurfaceRole::Modal(_) => None,
+            })
+            .collect::<Vec<_>>();
+        let dead_modals = self
+            .surfaces
+            .iter()
+            .filter(|record| surface_dead(record))
+            .filter_map(|record| match record.role {
+                SurfaceRole::Modal(_) => Some(record.workspace),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let had_dead_surface = self.surfaces.iter().any(surface_dead);
+        let dead_popups = self
+            .popups
+            .iter()
+            .filter(|popup| popup_dead(popup))
+            .map(|popup| popup.surface.clone())
+            .collect::<Vec<_>>();
+        if !had_dead_surface && dead_popups.is_empty() {
+            return;
+        }
+        self.surfaces.retain(|record| !surface_dead(record));
+        let mut affected_workspaces = Vec::new();
+        for (workspace, window) in dead {
+            if self.workspace_models[workspace]
+                .unmap_window(window)
+                .is_ok()
+                && !affected_workspaces.contains(&workspace)
+            {
+                affected_workspaces.push(workspace);
+            }
+        }
+        for workspace in affected_workspaces {
+            self.configure_workspace(workspace);
+            self.damage_workspace(workspace, false);
+        }
+        for workspace in dead_modals {
+            self.workspace_models[workspace].set_modal(None);
+            self.damage_workspace(workspace, false);
+        }
+        for popup in dead_popups {
+            self.remove_popup_surface(&popup);
+        }
+        self.output_dirty = true;
+    }
+
+    fn view_target(&self) -> Option<ViewTarget> {
+        let (workspace_index, workspace_point) = view_hit(
+            &self.workspace_models,
+            self.output.size,
+            self.view_mode,
+            self.pointer_location,
+        )?;
+        let model = self.workspace_models.get(workspace_index)?;
+        let target = model
+            .scene_plan()
+            .hit_test(CorePoint::new(workspace_point.x, workspace_point.y))?;
+        let (role, geometry, window) = match target {
+            SceneTarget::Client(window) => (
+                SurfaceRole::Client(window),
+                model.window_geometry(window)?,
+                Some(window),
+            ),
+            SceneTarget::Rail => (
+                SurfaceRole::Rail,
+                CoreRect::new(
+                    model.output().x,
+                    model.output().y,
+                    model.work_area().x - model.output().x,
+                    model.output().height,
+                ),
+                None,
+            ),
+            SceneTarget::EmptyState => (SurfaceRole::Empty, model.work_area(), None),
+            SceneTarget::Popup { surface, owner } => {
+                let popup = self.popups.iter().find(|popup| popup.id == surface)?;
+                (SurfaceRole::Pending, popup.geometry, Some(owner))
+            }
+            SceneTarget::Overlay(surface) => {
+                let popup = self.popups.iter().find(|popup| popup.id == surface)?;
+                (SurfaceRole::Pending, popup.geometry, None)
+            }
+            SceneTarget::Modal(surface) => {
+                let geometry = model
+                    .scene_plan()
+                    .entries()
+                    .iter()
+                    .find(|entry| entry.target == SceneTarget::Modal(surface))?
+                    .geometry;
+                (SurfaceRole::Modal(surface), geometry, None)
+            }
+            _ => return None,
+        };
+        let surface = match target {
+            SceneTarget::Popup { surface, .. } | SceneTarget::Overlay(surface) => self
+                .popups
+                .iter()
+                .find(|popup| popup.workspace == workspace_index && popup.id == surface)?
+                .surface
+                .clone(),
+            _ => self
+                .surfaces
+                .iter()
+                .find(|record| record.workspace == workspace_index && record.role == role)?
+                .surface
+                .clone(),
+        };
+        let surface_origin = surface_tree_origin(geometry, xdg_window_geometry(&surface));
+        let surface_origin =
+            Point::from((f64::from(surface_origin.0), f64::from(surface_origin.1)));
+        Some((
+            surface,
+            workspace_point,
+            surface_origin,
+            workspace_index,
+            window,
+        ))
+    }
+
+    fn classify_toplevel(&mut self, surface: &ToplevelSurface) {
+        let Some(record_index) = self
+            .surfaces
+            .iter()
+            .position(|record| record.surface == *surface.wl_surface())
+        else {
+            return;
+        };
+        if self.surfaces[record_index].role != SurfaceRole::Pending {
+            return;
+        }
+        let metadata = with_states(surface.wl_surface(), |states| {
+            states
+                .data_map
+                .get::<XdgToplevelSurfaceData>()
+                .and_then(|data| {
+                    let data = data.lock().ok()?;
+                    Some((
+                        data.app_id.clone(),
+                        data.title.clone(),
+                        data.parent.clone(),
+                        data.modal,
+                    ))
+                })
+        });
+        let Some((Some(app_id), title, parent, modal_hint)) = metadata else {
+            return;
+        };
+        let shell_workspace = app_id
+            .strip_prefix("org.resf.outpost.Shell.Workspace")
+            .and_then(|suffix| suffix.parse::<usize>().ok())
+            .and_then(|number| number.checked_sub(1))
+            .filter(|index| *index < self.workspace_models.len());
+        if shell_workspace.is_some() && title.is_none() {
+            return;
+        }
+        if let Some(workspace) = shell_workspace {
+            self.surfaces[record_index].workspace = workspace;
+            let empty = title
+                .as_deref()
+                .is_some_and(|title| title.starts_with("Outpost Empty Workspace"));
+            self.surfaces[record_index].role = if empty {
+                SurfaceRole::Empty
+            } else {
+                SurfaceRole::Rail
+            };
+            let size = if empty {
+                let work_area = self.workspace_models[workspace].work_area();
+                (work_area.width, work_area.height)
+            } else {
+                (outpost_tokens::RAIL_WIDTH, self.output.size.h)
+            };
+            surface.with_pending_state(|state| {
+                state.states.set(xdg_toplevel::State::Activated);
+                state.size = Some(size.into());
+            });
+            surface.send_configure();
+            tracing::info!(
+                workspace = workspace + 1,
+                empty,
+                "mapped native GTK shell surface"
+            );
+            self.damage_workspace(workspace, true);
+            return;
+        }
+
+        if let Some((workspace, _owner)) = parent.as_ref().and_then(|parent| {
+            self.surfaces.iter().find_map(|record| {
+                (record.surface == *parent)
+                    .then_some(record)
+                    .and_then(|record| {
+                        let SurfaceRole::Client(owner) = record.role else {
+                            return None;
+                        };
+                        Some((record.workspace, owner))
+                    })
+            })
+        }) {
+            let work_area = self.workspace_models[workspace].work_area();
+            let geometry = CoreRect::new(
+                work_area.x + work_area.width / 5,
+                work_area.y + work_area.height / 4,
+                (work_area.width * 3 / 5).max(1),
+                (work_area.height / 2).max(1),
+            );
+            let id = SurfaceId(self.next_surface_id);
+            self.next_surface_id += 1;
+            self.workspace_models[workspace].set_modal(Some((id, geometry)));
+            self.surfaces[record_index].workspace = workspace;
+            self.surfaces[record_index].role = SurfaceRole::Modal(id);
+            surface.with_pending_state(|state| {
+                state.states.set(xdg_toplevel::State::Activated);
+                state.size = Some((geometry.width, geometry.height).into());
+            });
+            surface.send_configure();
+            tracing::info!(
+                workspace = workspace + 1,
+                modal_hint,
+                "mapped parented dialog as Workspace modal"
+            );
+            self.damage_workspace(workspace, true);
+            return;
+        }
+
+        let client = self.surfaces[record_index].client.clone();
+        let client_counts = (0..self.workspace_models.len())
+            .map(|index| {
+                self.surfaces
+                    .iter()
+                    .filter(|record| {
+                        record.workspace == index && matches!(record.role, SurfaceRole::Client(_))
+                    })
+                    .count()
+            })
+            .collect::<Vec<_>>();
+        let existing_workspace = self.client_workspaces.get(&client).copied();
+        let workspace = choose_client_workspace(existing_workspace, &client_counts)
+            .expect("Outpost has a Workspace");
+        self.client_workspaces.entry(client).or_insert(workspace);
+        tracing::info!(
+            workspace = workspace + 1,
+            inherited = existing_workspace.is_some(),
+            "assigned application to Workspace"
+        );
+        let window = WindowId(self.next_window_id);
+        self.next_window_id += 1;
+        let work_area = self.workspace_models[workspace].work_area();
+        let inset = i32::try_from((self.next_window_id % 4) * 36).unwrap_or(0);
+        let floating = CoreRect::new(
+            work_area.x + 64 + inset,
+            work_area.y + 64 + inset,
+            (work_area.width * 3 / 4).max(1),
+            (work_area.height * 3 / 4).max(1),
+        );
+        self.workspace_models[workspace]
+            .map_window(window, floating)
+            .expect("new Wayland window maps into its Workspace");
+        self.surfaces[record_index].workspace = workspace;
+        self.surfaces[record_index].role = SurfaceRole::Client(window);
+        self.configure_workspace(workspace);
+        self.damage_workspace(workspace, true);
+    }
+
+    fn damage_workspace(&mut self, index: usize, callback: bool) {
+        self.scheduler.damage(
+            self.workspace_models[index].id(),
+            core_rect(self.output.size),
+            callback,
+        );
+        self.output_dirty = true;
+    }
+
+    fn popup_placement(
+        &self,
+        parent: &WlSurface,
+        positioner: PositionerState,
+    ) -> Option<(usize, PopupRole, CoreRect)> {
+        let (workspace, role, parent_origin) = self.popup_parent_context(parent)?;
+        let local = positioner.get_geometry();
+        let geometry = CoreRect::new(
+            parent_origin.x as i32 + local.loc.x,
+            parent_origin.y as i32 + local.loc.y,
+            local.size.w,
+            local.size.h,
+        )
+        .clamp_within(self.workspace_models[workspace].output());
+        Some((workspace, role, geometry))
+    }
+
+    fn register_popup(&mut self, popup: &PopupSurface, positioner: PositionerState) {
+        let Some(parent) = popup.get_parent_surface() else {
+            return;
+        };
+        let Some((workspace, role, geometry)) = self.popup_placement(&parent, positioner) else {
+            return;
+        };
+        let id = SurfaceId(self.next_surface_id);
+        self.next_surface_id += 1;
+        match role {
+            PopupRole::Client(owner) => {
+                if self.workspace_models[workspace]
+                    .add_popup(id, owner, geometry)
+                    .is_err()
+                {
+                    return;
+                }
+            }
+            PopupRole::Overlay => self.workspace_models[workspace].add_overlay(id, geometry),
+        }
+        self.popups.push(PopupRecord {
+            surface: popup.wl_surface().clone(),
+            client: self
+                .display_handle
+                .get_client(popup.wl_surface().id())
+                .expect("popup has a Wayland client")
+                .id(),
+            workspace,
+            id,
+            role,
+            geometry,
+        });
+        let local = positioner.get_geometry();
+        popup.with_pending_state(|state| {
+            state.positioner = positioner;
+            state.geometry = local;
+        });
+        if let Err(error) = popup.send_configure() {
+            tracing::warn!(?error, "could not configure XDG popup");
+        }
+        self.damage_workspace(workspace, true);
+    }
+
+    fn reposition_popup(&mut self, popup: &PopupSurface, positioner: PositionerState, token: u32) {
+        let Some(parent) = popup.get_parent_surface() else {
+            return;
+        };
+        let Some((workspace, role, geometry)) = self.popup_placement(&parent, positioner) else {
+            return;
+        };
+        let Some(record_index) = self
+            .popups
+            .iter()
+            .position(|record| record.surface == *popup.wl_surface())
+        else {
+            return;
+        };
+        let id = self.popups[record_index].id;
+        let result = match role {
+            PopupRole::Client(_) => self.workspace_models[workspace].update_popup(id, geometry),
+            PopupRole::Overlay => self.workspace_models[workspace].update_overlay(id, geometry),
+        };
+        if result.is_err() {
+            return;
+        }
+        self.popups[record_index].geometry = geometry;
+        let local = positioner.get_geometry();
+        popup.with_pending_state(|state| {
+            state.positioner = positioner;
+            state.geometry = local;
+        });
+        popup.send_repositioned(token);
+        self.damage_workspace(workspace, true);
+    }
+
+    fn apply_shell_command(&mut self, command: &str) {
+        let words = command.split_whitespace().collect::<Vec<_>>();
+        match words.as_slice() {
+            ["v1", "overview"] => self.set_view_mode(ViewMode::Overview, Instant::now()),
+            ["v1", "workspace", workspace] => {
+                if let Some(index) = parse_workspace(workspace, self.workspace_models.len()) {
+                    self.set_view_mode(ViewMode::Workspace(index), Instant::now());
+                }
+            }
+            ["v1", "layout", workspace, mode] => {
+                if let Some(index) = parse_workspace(workspace, self.workspace_models.len()) {
+                    let mode = match *mode {
+                        "tiled" => Some(LayoutMode::Tiled),
+                        "floating" => Some(LayoutMode::Floating),
+                        _ => None,
+                    };
+                    if let Some(mode) = mode {
+                        self.workspace_models[index].set_layout_mode(mode);
+                        self.configure_workspace(index);
+                        self.damage_workspace(index, true);
+                        tracing::info!(?mode, workspace = index + 1, "shell changed layout");
+                    }
+                }
+            }
+            ["v1", "focus", workspace, policy] => {
+                if let Some(index) = parse_workspace(workspace, self.workspace_models.len()) {
+                    let policy = match *policy {
+                        "click" => Some(FocusPolicy::Click),
+                        "pointer" => Some(FocusPolicy::Pointer),
+                        _ => None,
+                    };
+                    if let Some(policy) = policy {
+                        self.workspace_models[index].set_focus_policy(policy);
+                        self.damage_workspace(index, false);
+                        tracing::info!(?policy, workspace = index + 1, "shell changed focus");
+                    }
+                }
+            }
+            ["v1", "close-clients"] => {
+                let clients = self
+                    .surfaces
+                    .iter()
+                    .filter(|record| matches!(record.role, SurfaceRole::Client(_)))
+                    .map(|record| {
+                        (
+                            record.toplevel.clone(),
+                            record.client.clone(),
+                            record.surface.clone(),
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                for (toplevel, _, _) in &clients {
+                    toplevel.send_close();
+                }
+                let client_ids = clients
+                    .iter()
+                    .map(|(_, client, _)| client.clone())
+                    .collect::<Vec<_>>();
+                self.remove_client_surfaces(&client_ids);
+                self.last_metrics_write = Instant::now() - Duration::from_secs(1);
+                if let Err(error) = self.write_metrics() {
+                    tracing::warn!(?error, "could not publish client-close metrics");
+                }
+                tracing::info!(
+                    clients = client_ids.len(),
+                    "shell closed all controlled client windows"
+                );
+            }
+            _ => tracing::warn!(command, "ignored invalid shell protocol command"),
+        }
+    }
+
+    fn render_if_dirty(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        self.prune_dead_surfaces();
+        if self.output.flip_pending {
+            return Ok(());
+        }
+        if !self.output_dirty && !self.scheduler.frame_needed() {
+            return Ok(());
+        }
+        if !self.frame_is_urgent() && Instant::now() < self.next_content_frame_at {
+            return Ok(());
+        }
+        let render_started = Instant::now();
+        let frame_result = self.scheduler.finish_frame();
+        for (workspace_id, damage) in &frame_result.rendered {
+            let index = usize::try_from(workspace_id.0.saturating_sub(1))?;
+            let workspace_render_started = Instant::now();
+            render_workspace(
+                &mut self.renderer,
+                &mut self.workspace_buffers[index],
+                &self.workspace_models[index],
+                &self.surfaces,
+                &self.popups,
+                index,
+                *damage,
+            )?;
+            self.metrics.max_workspace_render_us = self
+                .metrics
+                .max_workspace_render_us
+                .max(workspace_render_started.elapsed().as_micros() as u64);
+            self.metrics.workspace_frames[index] += 1;
+        }
+        let full_output_damage = self.full_output_damage;
+        let mut output_damage = output_damage(
+            &self.workspace_models,
+            self.output.size,
+            self.view_mode,
+            &frame_result.rendered,
+            full_output_damage,
+        );
+        output_damage.extend(self.cursor_damage.iter().copied());
+        if !output_damage.is_empty() {
+            let output_render_started = Instant::now();
+            self.output.render(
+                &mut self.renderer,
+                &self.workspace_buffers,
+                &self.workspace_models,
+                self.view_mode,
+                self.pointer_location,
+                &self.cursor_image,
+                &self.cursor_buffer,
+                &output_damage,
+            )?;
+            self.next_content_frame_at = Instant::now() + CONTENT_FRAME_INTERVAL;
+            self.cursor_damage.clear();
+            if let CursorImageStatus::Surface(surface) = &self.cursor_image {
+                let elapsed = self.start_time.elapsed().as_millis() as u32;
+                self.metrics.frame_callbacks += send_frames(surface, elapsed) as u64;
+            }
+            self.metrics.max_output_render_us = self
+                .metrics
+                .max_output_render_us
+                .max(output_render_started.elapsed().as_micros() as u64);
+        }
+        let render_us = render_started.elapsed().as_micros() as u64;
+        self.metrics.last_render_us = render_us;
+        self.metrics.max_render_us = self.metrics.max_render_us.max(render_us);
+        self.metrics.total_render_us += render_us;
+        self.metrics.render_frames_over_16ms += u64::from(render_us > 16_667);
+        self.metrics.render_frames_over_33ms += u64::from(render_us > 33_333);
+        if let Some(input_at) = self.pending_input_at.take() {
+            let latency_us = input_at.elapsed().as_micros() as u64;
+            self.metrics.input_to_present_samples += 1;
+            self.metrics.last_input_to_present_us = latency_us;
+            self.metrics.max_input_to_present_us =
+                self.metrics.max_input_to_present_us.max(latency_us);
+        }
+        self.metrics.output_frames += 1;
+        let shell_rails = self
+            .surfaces
+            .iter()
+            .filter(|record| record.role == SurfaceRole::Rail)
+            .count();
+        let client_windows = self
+            .surfaces
+            .iter()
+            .filter(|record| matches!(record.role, SurfaceRole::Client(_)))
+            .count();
+        let empty_states = self
+            .surfaces
+            .iter()
+            .filter(|record| record.role == SurfaceRole::Empty)
+            .count();
+        if shell_rails == self.workspace_models.len()
+            && empty_states == self.workspace_models.len()
+            && client_windows >= self.workspace_models.len()
+            && !self.overview_announced
+        {
+            tracing::info!(
+                workspaces = self.workspace_models.len(),
+                "Outpost Overview is sampling two live Workspace framebuffers with GTK shell rails"
+            );
+            announce("Outpost Overview active: 2 live Workspace framebuffers")?;
+            std::fs::write(
+                "/run/user/1000/outpost-overview-ready",
+                b"2 live Workspace framebuffers\n",
+            )?;
+            self.overview_announced = true;
+        }
+        let elapsed = self.start_time.elapsed().as_millis() as u32;
+        for workspace_id in frame_result.callbacks {
+            let index = usize::try_from(workspace_id.0.saturating_sub(1))?;
+            let scene = self.workspace_models[index].scene_plan();
+            for record in self.surfaces.iter().filter(|record| {
+                record.workspace == index
+                    && surface_role_target(record.role).is_some_and(|target| {
+                        scene.entries().iter().any(|entry| entry.target == target)
+                    })
+            }) {
+                self.metrics.frame_callbacks += send_frames(&record.surface, elapsed) as u64;
+            }
+            for popup in self.popups.iter().filter(|popup| {
+                popup.workspace == index
+                    && scene.entries().iter().any(|entry| match popup.role {
+                        PopupRole::Client(owner) => {
+                            entry.target
+                                == SceneTarget::Popup {
+                                    surface: popup.id,
+                                    owner,
+                                }
+                        }
+                        PopupRole::Overlay => entry.target == SceneTarget::Overlay(popup.id),
+                    })
+            }) {
+                self.metrics.frame_callbacks += send_frames(&popup.surface, elapsed) as u64;
+            }
+        }
+        self.write_metrics()?;
+        self.output_dirty = false;
+        self.full_output_damage = false;
+        Ok(())
+    }
+
+    fn mark_surface_dirty(&mut self, surface: &WlSurface) {
+        let root = Self::root_surface(surface);
+        if matches!(&self.cursor_image, CursorImageStatus::Surface(cursor) if *cursor == root) {
+            self.damage_cursor_at(self.pointer_location);
+            return;
+        }
+        let workspace_damage = self
+            .surfaces
+            .iter()
+            .find(|record| record.surface == root)
+            .map(|record| {
+                let damage = surface_role_target(record.role)
+                    .and_then(|target| {
+                        self.workspace_models[record.workspace]
+                            .scene_plan()
+                            .entries()
+                            .iter()
+                            .find(|entry| entry.target == target)
+                            .map(|entry| entry.geometry)
+                    })
+                    .unwrap_or_else(|| core_rect(self.output.size));
+                (record.workspace, damage)
+            })
+            .or_else(|| {
+                self.popups
+                    .iter()
+                    .find(|popup| popup.surface == root)
+                    .map(|popup| (popup.workspace, popup.geometry))
+            });
+        if let Some((index, damage)) = workspace_damage {
+            self.workspace_models[index].mark_content_changed();
+            self.scheduler
+                .damage(self.workspace_models[index].id(), damage, true);
+            self.metrics.workspace_commits[index] += 1;
+        } else {
+            for model in &self.workspace_models {
+                self.scheduler
+                    .damage(model.id(), core_rect(self.output.size), true);
+            }
+        }
+        self.output_dirty = true;
+    }
+
+    fn damage_cursor_at(&mut self, location: Point<f64, Logical>) {
+        if let Some(damage) = cursor_damage(location, self.output.size) {
+            self.cursor_damage.push(damage);
+            self.output_dirty = true;
+        }
+    }
+
+    fn damage_cursor_motion(&mut self, previous: Point<f64, Logical>) {
+        self.damage_cursor_at(previous);
+        self.damage_cursor_at(self.pointer_location);
+    }
+
+    fn set_view_mode(&mut self, view_mode: ViewMode, input_at: Instant) {
+        if self.view_mode != view_mode {
+            self.view_mode = view_mode;
+            self.pending_input_at = Some(input_at);
+            self.sync_visibility();
+            self.output_dirty = true;
+            self.full_output_damage = true;
+            tracing::info!(view = view_mode.label(), "Outpost view changed");
+        }
+    }
+
+    fn configure_workspace(&mut self, index: usize) {
+        let configurations = self
+            .surfaces
+            .iter()
+            .filter(|record| record.workspace == index)
+            .filter_map(|record| {
+                let SurfaceRole::Client(window) = record.role else {
+                    return None;
+                };
+                self.workspace_models[index]
+                    .window_geometry(window)
+                    .map(|geometry| (record.toplevel.clone(), geometry))
+            })
+            .collect::<Vec<_>>();
+        for (toplevel, geometry) in configurations {
+            toplevel.with_pending_state(|state| {
+                state.states.set(xdg_toplevel::State::Activated);
+                state.size = Some((geometry.width, geometry.height).into());
+            });
+            toplevel.send_configure();
+        }
+    }
+
+    fn window_context(&self, surface: &ToplevelSurface) -> Option<(usize, WindowId, CoreRect)> {
+        let record = self
+            .surfaces
+            .iter()
+            .find(|record| record.surface == *surface.wl_surface())?;
+        let SurfaceRole::Client(window) = record.role else {
+            return None;
+        };
+        let geometry = self.workspace_models[record.workspace].window_geometry(window)?;
+        Some((record.workspace, window, geometry))
+    }
+
+    fn pointer_in_workspace(&self, workspace: usize) -> Option<CorePoint> {
+        let (index, point) = view_hit(
+            &self.workspace_models,
+            self.output.size,
+            self.view_mode,
+            self.pointer_location,
+        )?;
+        (index == workspace).then_some(CorePoint::new(point.x, point.y))
+    }
+
+    fn begin_move(&mut self, surface: &ToplevelSurface, serial: Serial) {
+        if self.pressed_serial != Some(serial) {
+            return;
+        }
+        let Some((workspace, window, geometry)) = self.window_context(surface) else {
+            return;
+        };
+        self.interactive_action = match self.workspace_models[workspace].layout_mode() {
+            LayoutMode::Floating => {
+                self.pointer_in_workspace(workspace)
+                    .map(|start| InteractiveAction::Move {
+                        workspace,
+                        window,
+                        start,
+                        geometry,
+                    })
+            }
+            LayoutMode::Tiled => Some(InteractiveAction::TileSwap {
+                workspace,
+                window,
+                last_target: None,
+            }),
+        };
+    }
+
+    fn begin_resize(
+        &mut self,
+        surface: &ToplevelSurface,
+        serial: Serial,
+        edges: xdg_toplevel::ResizeEdge,
+    ) {
+        if self.pressed_serial != Some(serial) {
+            return;
+        }
+        let Some((workspace, window, geometry)) = self.window_context(surface) else {
+            return;
+        };
+        if self.workspace_models[workspace].layout_mode() != LayoutMode::Floating {
+            return;
+        }
+        self.interactive_action =
+            self.pointer_in_workspace(workspace)
+                .map(|start| InteractiveAction::Resize {
+                    workspace,
+                    window,
+                    start,
+                    geometry,
+                    edges,
+                });
+    }
+
+    fn update_interactive_action(&mut self) {
+        let Some(action) = self.interactive_action else {
+            return;
+        };
+        match action {
+            InteractiveAction::Move {
+                workspace,
+                window,
+                start,
+                geometry,
+            } => {
+                let Some(pointer) = self.pointer_in_workspace(workspace) else {
+                    return;
+                };
+                let moved = translated_geometry(geometry, start, pointer);
+                if self.workspace_models[workspace]
+                    .set_floating_geometry(window, moved)
+                    .is_ok()
+                {
+                    self.configure_workspace(workspace);
+                    self.damage_workspace(workspace, true);
+                }
+            }
+            InteractiveAction::Resize {
+                workspace,
+                window,
+                start,
+                geometry,
+                edges,
+            } => {
+                let Some(pointer) = self.pointer_in_workspace(workspace) else {
+                    return;
+                };
+                let resized = resized_geometry(geometry, start, pointer, edges);
+                if self.workspace_models[workspace]
+                    .set_floating_geometry(window, resized)
+                    .is_ok()
+                {
+                    self.configure_workspace(workspace);
+                    self.damage_workspace(workspace, true);
+                }
+            }
+            InteractiveAction::TileSwap {
+                workspace,
+                window,
+                last_target,
+            } => {
+                let Some(pointer) = self.pointer_in_workspace(workspace) else {
+                    return;
+                };
+                let target = self.workspace_models[workspace].window_at(pointer);
+                if let Some(target) = target
+                    && target != window
+                    && Some(target) != last_target
+                    && self.workspace_models[workspace]
+                        .swap_tiled(window, target)
+                        .is_ok()
+                {
+                    self.interactive_action = Some(InteractiveAction::TileSwap {
+                        workspace,
+                        window,
+                        last_target: Some(target),
+                    });
+                    self.configure_workspace(workspace);
+                    self.damage_workspace(workspace, true);
+                }
+            }
+        }
+    }
+
+    fn write_metrics(&mut self) -> io::Result<()> {
+        if self.last_metrics_write.elapsed() < Duration::from_millis(250)
+            && self.metrics.output_frames > 1
+        {
+            return Ok(());
+        }
+        std::fs::write(
+            METRICS_PATH,
+            format!(
+                "view={}\nshell_rails={}\nshell_empty_states={}\npending_surfaces={}\npopup_surfaces={}\nclient_windows={}\nworkspace_1_layout={}\nworkspace_2_layout={}\noutput_width={}\noutput_height={}\nsurface_commits={}\nworkspace_1_commits={}\nworkspace_2_commits={}\noutput_frames={}\nworkspace_1_frames={}\nworkspace_2_frames={}\nframe_callbacks={}\nlast_render_us={}\nmax_render_us={}\ntotal_render_us={}\nmax_workspace_render_us={}\nmax_output_render_us={}\nrender_frames_over_16ms={}\nrender_frames_over_33ms={}\ninput_to_present_samples={}\nlast_input_to_present_us={}\nmax_input_to_present_us={}\n",
+                self.view_mode.label(),
+                self.surfaces
+                    .iter()
+                    .filter(|record| record.role == SurfaceRole::Rail)
+                    .count(),
+                self.surfaces
+                    .iter()
+                    .filter(|record| record.role == SurfaceRole::Empty)
+                    .count(),
+                self.surfaces
+                    .iter()
+                    .filter(|record| record.role == SurfaceRole::Pending)
+                    .count(),
+                self.popups.len(),
+                self.surfaces
+                    .iter()
+                    .filter(|record| matches!(record.role, SurfaceRole::Client(_)))
+                    .count(),
+                layout_mode_label(self.workspace_models[0].layout_mode()),
+                layout_mode_label(self.workspace_models[1].layout_mode()),
+                self.output.size.w,
+                self.output.size.h,
+                self.metrics.surface_commits,
+                self.metrics.workspace_commits[0],
+                self.metrics.workspace_commits[1],
+                self.metrics.output_frames,
+                self.metrics.workspace_frames[0],
+                self.metrics.workspace_frames[1],
+                self.metrics.frame_callbacks,
+                self.metrics.last_render_us,
+                self.metrics.max_render_us,
+                self.metrics.total_render_us,
+                self.metrics.max_workspace_render_us,
+                self.metrics.max_output_render_us,
+                self.metrics.render_frames_over_16ms,
+                self.metrics.render_frames_over_33ms,
+                self.metrics.input_to_present_samples,
+                self.metrics.last_input_to_present_us,
+                self.metrics.max_input_to_present_us,
+            ),
+        )?;
+        self.last_metrics_write = Instant::now();
+        Ok(())
+    }
+
+    fn process_input<I: InputBackend>(&mut self, event: InputEvent<I>) {
+        match event {
+            InputEvent::Keyboard { event } => {
+                let input_at = Instant::now();
+                let serial = SERIAL_COUNTER.next_serial();
+                let time = event.time_msec();
+                let key_code = event.key_code();
+                let key_state = event.state();
+                if let Some(keyboard) = self.seat.get_keyboard() {
+                    keyboard.input::<(), _>(
+                        self,
+                        key_code,
+                        key_state,
+                        serial,
+                        time,
+                        move |state, modifiers, key| {
+                            let keysym = key
+                                .raw_latin_sym_or_raw_current_sym()
+                                .map(|keysym| keysym.raw());
+                            if let Some(view) = keysym.and_then(|keysym| {
+                                navigation_shortcut(
+                                    state.view_mode,
+                                    state.workspace_models.len(),
+                                    keysym,
+                                    modifiers.ctrl,
+                                    modifiers.shift,
+                                )
+                            }) {
+                                if key_state == smithay::backend::input::KeyState::Pressed {
+                                    state.set_view_mode(view, input_at);
+                                }
+                                smithay::input::keyboard::FilterResult::Intercept(())
+                            } else {
+                                smithay::input::keyboard::FilterResult::Forward
+                            }
+                        },
+                    );
+                }
+            }
+            InputEvent::PointerMotion { event } => {
+                let previous = self.pointer_location;
+                self.pointer_location += event.delta();
+                self.clamp_pointer();
+                self.damage_cursor_motion(previous);
+                self.update_interactive_action();
+                self.send_pointer_motion(event.time_msec());
+            }
+            InputEvent::PointerMotionAbsolute { event } => {
+                let previous = self.pointer_location;
+                self.pointer_location = event.position_transformed(self.output.size.to_logical(1));
+                self.clamp_pointer();
+                self.damage_cursor_motion(previous);
+                self.update_interactive_action();
+                self.send_pointer_motion(event.time_msec());
+            }
+            InputEvent::PointerButton { event } => {
+                let serial = SERIAL_COUNTER.next_serial();
+                match event.state() {
+                    ButtonState::Pressed => {
+                        if let Some(view) = overview_click_target(
+                            &self.workspace_models,
+                            self.output.size,
+                            self.view_mode,
+                            self.pointer_location,
+                            event.button_code(),
+                        ) {
+                            self.overview_click_intercepted = true;
+                            self.set_view_mode(view, Instant::now());
+                            self.send_pointer_motion(event.time_msec());
+                            return;
+                        }
+                        self.pressed_serial = Some(serial);
+                        if let Some((surface, _, _, workspace, window)) = self.view_target() {
+                            if let Some(window) = window {
+                                let _ = self.workspace_models[workspace].click_window(window);
+                                self.damage_workspace(workspace, false);
+                            }
+                            if let Some(keyboard) = self.seat.get_keyboard() {
+                                keyboard.set_focus(self, Some(surface), serial);
+                            }
+                        }
+                    }
+                    ButtonState::Released => {
+                        if self.overview_click_intercepted {
+                            self.overview_click_intercepted = false;
+                            return;
+                        }
+                        self.update_interactive_action();
+                        self.interactive_action = None;
+                        self.pressed_serial = None;
+                    }
+                }
+                if let Some(pointer) = self.seat.get_pointer() {
+                    pointer.button(
+                        self,
+                        &smithay::input::pointer::ButtonEvent {
+                            button: event.button_code(),
+                            state: event.state(),
+                            serial,
+                            time: event.time_msec(),
+                        },
+                    );
+                    pointer.frame(self);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn clamp_pointer(&mut self) {
+        self.pointer_location.x = self
+            .pointer_location
+            .x
+            .clamp(0.0, self.output.size.w as f64);
+        self.pointer_location.y = self
+            .pointer_location
+            .y
+            .clamp(0.0, self.output.size.h as f64);
+    }
+
+    fn send_pointer_motion(&mut self, time: u32) {
+        let target = self.view_target();
+        if let Some((surface, _, _, workspace, Some(window))) = &target
+            && self.workspace_models[*workspace].focus_policy() == FocusPolicy::Pointer
+        {
+            let _ = self.workspace_models[*workspace].pointer_enter(*window);
+            if let Some(keyboard) = self.seat.get_keyboard() {
+                keyboard.set_focus(self, Some(surface.clone()), SERIAL_COUNTER.next_serial());
+            }
+        }
+        if let Some(pointer) = self.seat.get_pointer() {
+            let event_location = target
+                .as_ref()
+                .map(|(_, workspace_point, _, _, _)| *workspace_point)
+                .unwrap_or(self.pointer_location);
+            let under = target.map(|(surface, _, surface_origin, _, _)| (surface, surface_origin));
+            pointer.motion(
+                self,
+                under,
+                &smithay::input::pointer::MotionEvent {
+                    location: event_location,
+                    serial: SERIAL_COUNTER.next_serial(),
+                    time,
+                },
+            );
+            pointer.frame(self);
+        }
+    }
+}
+
+const CURSOR_WIDTH: usize = 24;
+const CURSOR_HEIGHT: usize = 32;
+const DEFAULT_CURSOR_GLYPH: [&str; 19] = [
+    "##",
+    "#+#",
+    "#++#",
+    "#+++#",
+    "#++++#",
+    "#+++++#",
+    "#++++++#",
+    "#+++++++#",
+    "#++++++++#",
+    "#+++++++++#",
+    "#++++++#####",
+    "#+++#++#",
+    "#++# #++#",
+    "#+#  #++#",
+    "##    #++#",
+    "#      #++#",
+    "       #++#",
+    "       #++#",
+    "        ##",
+];
+
+fn default_cursor_buffer() -> MemoryRenderBuffer {
+    MemoryRenderBuffer::from_slice(
+        &default_cursor_pixels(),
+        Fourcc::Argb8888,
+        (CURSOR_WIDTH as i32, CURSOR_HEIGHT as i32),
+        1,
+        Transform::Normal,
+        None,
+    )
+}
+
+fn default_cursor_pixels() -> Vec<u8> {
+    let mut pixels = vec![0; CURSOR_WIDTH * CURSOR_HEIGHT * 4];
+    for (y, row) in DEFAULT_CURSOR_GLYPH.iter().enumerate() {
+        for (x, pixel) in row.bytes().enumerate() {
+            let shade = match pixel {
+                b'#' => 48,
+                b'+' => 244,
+                b' ' => continue,
+                _ => unreachable!("default cursor glyph contains only #, +, and spaces"),
+            };
+            if x >= CURSOR_WIDTH || y >= CURSOR_HEIGHT {
+                continue;
+            }
+            let offset = (y * CURSOR_WIDTH + x) * 4;
+            pixels[offset] = shade;
+            pixels[offset + 1] = shade;
+            pixels[offset + 2] = shade;
+            pixels[offset + 3] = 255;
+        }
+    }
+    pixels
+}
+
+const fn overview_uses_default_cursor(view_mode: ViewMode) -> bool {
+    matches!(view_mode, ViewMode::Overview)
+}
+
+fn cursor_damage(
+    location: Point<f64, Logical>,
+    output_size: Size<i32, Physical>,
+) -> Option<Rectangle<i32, Physical>> {
+    Rectangle::new(
+        (
+            location.x.floor() as i32 - 32,
+            location.y.floor() as i32 - 32,
+        )
+            .into(),
+        (96, 96).into(),
+    )
+    .intersection(Rectangle::from_size(output_size))
+}
+
+fn core_rect(size: Size<i32, Physical>) -> CoreRect {
+    CoreRect::new(0, 0, size.w, size.h)
+}
+
+const fn layout_mode_label(mode: LayoutMode) -> &'static str {
+    match mode {
+        LayoutMode::Tiled => "tiled",
+        LayoutMode::Floating => "floating",
+    }
+}
+
+fn pointer_delta(start: CorePoint, current: CorePoint) -> (i32, i32) {
+    (
+        (current.x - start.x).round() as i32,
+        (current.y - start.y).round() as i32,
+    )
+}
+
+fn translated_geometry(geometry: CoreRect, start: CorePoint, current: CorePoint) -> CoreRect {
+    let (dx, dy) = pointer_delta(start, current);
+    CoreRect::new(
+        geometry.x.saturating_add(dx),
+        geometry.y.saturating_add(dy),
+        geometry.width,
+        geometry.height,
+    )
+}
+
+fn resized_geometry(
+    geometry: CoreRect,
+    start: CorePoint,
+    current: CorePoint,
+    edges: xdg_toplevel::ResizeEdge,
+) -> CoreRect {
+    const MIN_WIDTH: i32 = 160;
+    const MIN_HEIGHT: i32 = 120;
+    let (dx, dy) = pointer_delta(start, current);
+    let right = geometry.x.saturating_add(geometry.width);
+    let bottom = geometry.y.saturating_add(geometry.height);
+    let (move_left, move_right, move_top, move_bottom) = match edges {
+        xdg_toplevel::ResizeEdge::Top => (false, false, true, false),
+        xdg_toplevel::ResizeEdge::Bottom => (false, false, false, true),
+        xdg_toplevel::ResizeEdge::Left => (true, false, false, false),
+        xdg_toplevel::ResizeEdge::Right => (false, true, false, false),
+        xdg_toplevel::ResizeEdge::TopLeft => (true, false, true, false),
+        xdg_toplevel::ResizeEdge::BottomLeft => (true, false, false, true),
+        xdg_toplevel::ResizeEdge::TopRight => (false, true, true, false),
+        xdg_toplevel::ResizeEdge::BottomRight => (false, true, false, true),
+        _ => (false, false, false, false),
+    };
+    let mut x = if move_left {
+        geometry.x.saturating_add(dx).min(right - MIN_WIDTH)
+    } else {
+        geometry.x
+    };
+    let mut y = if move_top {
+        geometry.y.saturating_add(dy).min(bottom - MIN_HEIGHT)
+    } else {
+        geometry.y
+    };
+    let width = if move_left {
+        right - x
+    } else if move_right {
+        geometry.width.saturating_add(dx).max(MIN_WIDTH)
+    } else {
+        geometry.width
+    };
+    let height = if move_top {
+        bottom - y
+    } else if move_bottom {
+        geometry.height.saturating_add(dy).max(MIN_HEIGHT)
+    } else {
+        geometry.height
+    };
+    if !move_left {
+        x = geometry.x;
+    }
+    if !move_top {
+        y = geometry.y;
+    }
+    CoreRect::new(x, y, width, height)
+}
+
+fn surface_tree_origin(geometry: CoreRect, window_geometry: Rectangle<i32, Logical>) -> (i32, i32) {
+    (
+        geometry.x.saturating_sub(window_geometry.loc.x),
+        geometry.y.saturating_sub(window_geometry.loc.y),
+    )
+}
+
+fn xdg_window_geometry(surface: &WlSurface) -> Rectangle<i32, Logical> {
+    let bounding_box = bbox_from_surface_tree(surface, (0, 0));
+    with_states(surface, |states| {
+        states
+            .cached_state
+            .get::<SurfaceCachedState>()
+            .current()
+            .geometry
+            .and_then(|geometry| geometry.intersection(bounding_box))
+            .unwrap_or(bounding_box)
+    })
+}
+
+fn parse_workspace(value: &str, count: usize) -> Option<usize> {
+    value
+        .parse::<usize>()
+        .ok()
+        .and_then(|number| number.checked_sub(1))
+        .filter(|index| *index < count)
+}
+
+fn choose_client_workspace(existing: Option<usize>, client_counts: &[usize]) -> Option<usize> {
+    existing
+        .filter(|workspace| *workspace < client_counts.len())
+        .or_else(|| {
+            client_counts
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, count)| *count)
+                .map(|(workspace, _)| workspace)
+        })
+}
+
+fn surface_role_target(role: SurfaceRole) -> Option<SceneTarget> {
+    match role {
+        SurfaceRole::Client(window) => Some(SceneTarget::Client(window)),
+        SurfaceRole::Rail => Some(SceneTarget::Rail),
+        SurfaceRole::Empty => Some(SceneTarget::EmptyState),
+        SurfaceRole::Modal(surface) => Some(SceneTarget::Modal(surface)),
+        SurfaceRole::Pending => None,
+    }
+}
+
+fn smithay_rect(rect: CoreRect) -> Rectangle<i32, Logical> {
+    Rectangle::new((rect.x, rect.y).into(), (rect.width, rect.height).into())
+}
+
+fn workspace_views(
+    workspaces: &[Workspace; 2],
+    size: Size<i32, Physical>,
+    view_mode: ViewMode,
+) -> Vec<WorkspaceView> {
+    let output = core_rect(size);
+    match view_mode {
+        ViewMode::Overview => overview_viewports(output, workspaces.len())
+            .into_iter()
+            .enumerate()
+            .map(|(index, viewport)| WorkspaceView {
+                index,
+                rect: smithay_rect(viewport),
+                view: View {
+                    frame: FrameId {
+                        workspace: workspaces[index].id(),
+                        revision: workspaces[index].revision(),
+                    },
+                    mode: CoreViewMode::Overview,
+                    viewport,
+                    source: workspaces[index].output(),
+                },
+            })
+            .collect(),
+        ViewMode::Workspace(index) => workspaces
+            .get(index)
+            .map(|workspace| WorkspaceView {
+                index,
+                rect: Rectangle::from_size(size.to_logical(1)),
+                view: View {
+                    frame: FrameId {
+                        workspace: workspace.id(),
+                        revision: workspace.revision(),
+                    },
+                    mode: CoreViewMode::Work,
+                    viewport: output,
+                    source: workspace.output(),
+                },
+            })
+            .into_iter()
+            .collect(),
+    }
+}
+
+fn workspace_view_source(view: &WorkspaceView) -> Rectangle<f64, Logical> {
+    smithay_rect(view.view.source).to_f64()
+}
+
+fn output_damage(
+    workspaces: &[Workspace; 2],
+    size: Size<i32, Physical>,
+    view_mode: ViewMode,
+    rendered: &[(WorkspaceId, CoreRect)],
+    full: bool,
+) -> Vec<Rectangle<i32, Physical>> {
+    if full {
+        return vec![Rectangle::from_size(size)];
+    }
+    workspace_views(workspaces, size, view_mode)
+        .into_iter()
+        .filter(|view| {
+            rendered
+                .iter()
+                .any(|(workspace, _)| *workspace == view.view.frame.workspace)
+        })
+        .map(|view| view.rect.to_physical(1))
+        .collect()
+}
+
+fn view_hit(
+    workspaces: &[Workspace; 2],
+    size: Size<i32, Physical>,
+    view_mode: ViewMode,
+    point: Point<f64, Logical>,
+) -> Option<(usize, Point<f64, Logical>)> {
+    workspace_views(workspaces, size, view_mode)
+        .into_iter()
+        .find_map(|view| {
+            view.view
+                .output_to_workspace(CorePoint::new(point.x, point.y))
+                .map(|workspace| (view.index, Point::from((workspace.x, workspace.y))))
+        })
+}
+
+fn overview_click_target(
+    workspaces: &[Workspace; 2],
+    size: Size<i32, Physical>,
+    view_mode: ViewMode,
+    point: Point<f64, Logical>,
+    button: u32,
+) -> Option<ViewMode> {
+    if button != 0x110 || view_mode != ViewMode::Overview {
+        return None;
+    }
+    view_hit(workspaces, size, view_mode, point)
+        .map(|(workspace, _)| ViewMode::Workspace(workspace))
+}
+
+struct WaylandClientState {
+    compositor_state: CompositorClientState,
+    disconnected_clients: Arc<Mutex<Vec<ClientId>>>,
+}
+
+impl ClientData for WaylandClientState {
+    fn initialized(&self, _client_id: ClientId) {}
+
+    fn disconnected(&self, client_id: ClientId, _reason: DisconnectReason) {
+        self.disconnected_clients
+            .lock()
+            .expect("disconnected client queue")
+            .push(client_id);
+    }
+}
+
+impl BufferHandler for State {
+    fn buffer_destroyed(&mut self, _buffer: &wl_buffer::WlBuffer) {}
+}
+
+impl CompositorHandler for State {
+    fn compositor_state(&mut self) -> &mut CompositorState {
+        &mut self.compositor_state
+    }
+
+    fn client_compositor_state<'a>(&self, client: &'a Client) -> &'a CompositorClientState {
+        &client
+            .get_data::<WaylandClientState>()
+            .expect("Outpost client data")
+            .compositor_state
+    }
+
+    fn commit(&mut self, surface: &WlSurface) {
+        on_commit_buffer_handler::<Self>(surface);
+        self.popup_manager.commit(surface);
+        self.metrics.surface_commits += 1;
+        if let Some(toplevel) = self
+            .record_for_surface(surface)
+            .filter(|record| record.role == SurfaceRole::Pending)
+            .map(|record| record.toplevel.clone())
+        {
+            self.classify_toplevel(&toplevel);
+        }
+        self.mark_surface_dirty(surface);
+    }
+}
+
+impl ShmHandler for State {
+    fn shm_state(&self) -> &ShmState {
+        &self.shm_state
+    }
+}
+
+impl XdgShellHandler for State {
+    fn xdg_shell_state(&mut self) -> &mut XdgShellState {
+        &mut self.xdg_shell_state
+    }
+
+    fn new_toplevel(&mut self, surface: ToplevelSurface) {
+        let client = self
+            .display_handle
+            .get_client(surface.wl_surface().id())
+            .expect("toplevel has a Wayland client")
+            .id();
+        self.surfaces.push(SurfaceRecord {
+            surface: surface.wl_surface().clone(),
+            toplevel: surface,
+            client,
+            workspace: 0,
+            role: SurfaceRole::Pending,
+        });
+    }
+
+    fn app_id_changed(&mut self, surface: ToplevelSurface) {
+        self.classify_toplevel(&surface);
+    }
+
+    fn title_changed(&mut self, surface: ToplevelSurface) {
+        self.classify_toplevel(&surface);
+    }
+
+    fn new_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
+        if let Err(error) = self
+            .popup_manager
+            .track_popup(PopupKind::Xdg(surface.clone()))
+        {
+            tracing::warn!(?error, "could not track XDG popup");
+        }
+        self.register_popup(&surface, positioner);
+    }
+
+    fn move_request(&mut self, surface: ToplevelSurface, _seat: wl_seat::WlSeat, serial: Serial) {
+        self.begin_move(&surface, serial);
+    }
+
+    fn resize_request(
+        &mut self,
+        surface: ToplevelSurface,
+        _seat: wl_seat::WlSeat,
+        serial: Serial,
+        edges: xdg_toplevel::ResizeEdge,
+    ) {
+        self.begin_resize(&surface, serial, edges);
+    }
+
+    fn grab(&mut self, surface: PopupSurface, seat: wl_seat::WlSeat, serial: Serial) {
+        let Some(seat) = Seat::from_resource(&seat) else {
+            tracing::warn!("could not resolve XDG popup seat");
+            return;
+        };
+        let popup = PopupKind::Xdg(surface);
+        let root = match find_popup_root_surface(&popup) {
+            Ok(root) => root,
+            Err(error) => {
+                tracing::warn!(?error, "could not resolve XDG popup grab root");
+                return;
+            }
+        };
+        let grab = self.popup_manager.grab_popup(root, popup, &seat, serial);
+        match grab {
+            Ok(mut grab) => {
+                if let Some(keyboard) = seat.get_keyboard() {
+                    if keyboard.is_grabbed()
+                        && !(keyboard.has_grab(serial)
+                            || keyboard.has_grab(grab.previous_serial().unwrap_or(serial)))
+                    {
+                        grab.ungrab(PopupUngrabStrategy::All);
+                        return;
+                    }
+                    keyboard.set_focus(self, grab.current_grab(), serial);
+                    keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
+                }
+                if let Some(pointer) = seat.get_pointer() {
+                    if pointer.is_grabbed()
+                        && !(pointer.has_grab(serial)
+                            || pointer
+                                .has_grab(grab.previous_serial().unwrap_or_else(|| grab.serial())))
+                    {
+                        grab.ungrab(PopupUngrabStrategy::All);
+                        return;
+                    }
+                    pointer.set_grab(
+                        self,
+                        PopupPointerGrab::new(&grab),
+                        serial,
+                        smithay::input::pointer::Focus::Keep,
+                    );
+                }
+            }
+            Err(error) => tracing::warn!(?error, "denied invalid XDG popup grab"),
+        }
+    }
+
+    fn reposition_request(
+        &mut self,
+        surface: PopupSurface,
+        positioner: PositionerState,
+        token: u32,
+    ) {
+        self.reposition_popup(&surface, positioner, token);
+    }
+
+    fn popup_destroyed(&mut self, surface: PopupSurface) {
+        self.remove_popup_surface(surface.wl_surface());
+    }
+
+    fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        self.remove_toplevel_surface(surface.wl_surface());
+    }
+}
+
+impl SeatHandler for State {
+    type KeyboardFocus = WlSurface;
+    type PointerFocus = WlSurface;
+    type TouchFocus = WlSurface;
+
+    fn seat_state(&mut self) -> &mut SeatState<Self> {
+        &mut self.seat_state
+    }
+
+    fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
+        let client = focused.and_then(|surface| self.display_handle.get_client(surface.id()).ok());
+        set_data_device_focus(&self.display_handle, seat, client);
+    }
+
+    fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
+        if self.cursor_image != image {
+            self.damage_cursor_at(self.pointer_location);
+            self.cursor_image = image;
+            self.damage_cursor_at(self.pointer_location);
+        }
+    }
+}
+
+impl OutputHandler for State {}
+
+impl SelectionHandler for State {
+    type SelectionUserData = ();
+}
+
+impl DataDeviceHandler for State {
+    fn data_device_state(&self) -> &DataDeviceState {
+        &self.data_device_state
+    }
+}
+
+impl ClientDndGrabHandler for State {}
+
+impl ServerDndGrabHandler for State {
+    fn send(&mut self, _mime_type: String, _fd: OwnedFd, _seat: Seat<Self>) {}
+}
+
+delegate_compositor!(State);
+delegate_data_device!(State);
+delegate_output!(State);
+delegate_seat!(State);
+delegate_shm!(State);
+delegate_xdg_shell!(State);
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "outpost_compositor=info,smithay=warn".into()),
+        )
+        .init();
+    let _ = std::fs::remove_file("/run/user/1000/outpost-overview-ready");
+    let _ = std::fs::remove_file(METRICS_PATH);
+    let _ = std::fs::remove_file(WORKLOAD_PIDS_PATH);
+    let _ = std::fs::remove_file(SHELL_SOCKET_PATH);
+
+    let mut event_loop: EventLoop<State> = EventLoop::try_new()?;
+    let display: Display<State> = Display::new()?;
+    let display_handle = display.handle();
+
+    let (mut session, session_notifier) = LibSeatSession::new()?;
+    event_loop
+        .handle()
+        .insert_source(session_notifier, |_, _, _| {})?;
+
+    let (output, output_notifier) = create_direct_output(&mut session)?;
+    event_loop
+        .handle()
+        .insert_source(output_notifier, |event, _, state| match event {
+            DrmEvent::VBlank(crtc) if crtc == state.output.crtc => {
+                state.output.flip_pending = false;
+            }
+            DrmEvent::VBlank(_) => {}
+            DrmEvent::Error(error) => tracing::warn!(?error, "DRM event error"),
+        })?;
+    let compositor_state = CompositorState::new::<State>(&display_handle);
+    let xdg_shell_state = XdgShellState::new::<State>(&display_handle);
+    let shm_state = ShmState::new::<State>(&display_handle, vec![]);
+    let output_manager_state = OutputManagerState::new_with_xdg_output::<State>(&display_handle);
+    let data_device_state = DataDeviceState::new::<State>(&display_handle);
+    let mode = OutputMode {
+        size: output.size,
+        refresh: 60_000,
+    };
+    let wl_output = Output::new(
+        "Outpost-1".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "Outpost".into(),
+            model: "QEMU".into(),
+        },
+    );
+    wl_output.create_global::<State>(&display_handle);
+    wl_output.change_current_state(
+        Some(mode),
+        Some(Transform::Normal),
+        None,
+        Some((0, 0).into()),
+    );
+    wl_output.set_preferred(mode);
+    let mut seat_state = SeatState::new();
+    let mut seat = seat_state.new_wl_seat(&display_handle, "outpost");
+    seat.add_keyboard(Default::default(), 200, 25)?;
+    seat.add_pointer();
+
+    let mut libinput_context =
+        Libinput::new_with_udev::<LibinputSessionInterface<LibSeatSession>>(session.clone().into());
+    libinput_context
+        .udev_assign_seat(&session.seat())
+        .map_err(|()| io::Error::other("libinput could not assign the Outpost seat"))?;
+    let libinput_backend = LibinputInputBackend::new(libinput_context);
+    event_loop
+        .handle()
+        .insert_source(libinput_backend, |event, _, state| {
+            state.process_input(event)
+        })?;
+
+    let disconnected_clients = Arc::new(Mutex::new(Vec::new()));
+    let socket = ListeningSocketSource::new_auto()?;
+    let socket_name = socket.socket_name().to_os_string();
+    event_loop.handle().insert_source(socket, {
+        let disconnected_clients = disconnected_clients.clone();
+        move |stream, _, state| {
+            state
+                .display_handle
+                .insert_client(
+                    stream,
+                    Arc::new(WaylandClientState {
+                        compositor_state: CompositorClientState::default(),
+                        disconnected_clients: disconnected_clients.clone(),
+                    }),
+                )
+                .expect("insert Wayland client");
+        }
+    })?;
+
+    event_loop.handle().insert_source(
+        Generic::new(display, Interest::READ, Mode::Level),
+        |_, display, state| {
+            // SAFETY: the display remains registered in this event source for
+            // the full event-loop lifetime.
+            unsafe {
+                display.get_mut().dispatch_clients(state)?;
+            }
+            Ok(PostAction::Continue)
+        },
+    )?;
+
+    let shell_listener = UnixListener::bind(SHELL_SOCKET_PATH)?;
+    shell_listener.set_nonblocking(true)?;
+    event_loop.handle().insert_source(
+        Generic::new(shell_listener, Interest::READ, Mode::Level),
+        |_, listener, state| {
+            // SAFETY: the listener remains registered in this event source for
+            // the full event-loop lifetime.
+            let listener = unsafe { listener.get_mut() };
+            loop {
+                match listener.accept() {
+                    Ok((stream, _)) => {
+                        let mut command = String::new();
+                        stream.take(256).read_to_string(&mut command)?;
+                        state.apply_shell_command(&command);
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(error) => return Err(error),
+                }
+            }
+            Ok(PostAction::Continue)
+        },
+    )?;
+
+    let output_geometry = core_rect(output.size);
+    let workspace_models = [
+        Workspace::new(WorkspaceId(1), "Workspace 1", output_geometry, 72),
+        Workspace::new(WorkspaceId(2), "Workspace 2", output_geometry, 72),
+    ];
+    let mut scheduler = FrameScheduler::default();
+    scheduler.set_visible(workspace_models.iter().map(Workspace::id));
+    for workspace in &workspace_models {
+        scheduler.damage(workspace.id(), output_geometry, false);
+    }
+    let mut state = State {
+        display_handle,
+        compositor_state,
+        xdg_shell_state,
+        shm_state,
+        _output_manager_state: output_manager_state,
+        data_device_state,
+        seat_state,
+        seat,
+        pointer_location: (f64::from(mode.size.w) / 2.0, f64::from(mode.size.h) / 2.0).into(),
+        cursor_image: CursorImageStatus::default_named(),
+        cursor_buffer: default_cursor_buffer(),
+        cursor_damage: Vec::new(),
+        renderer: PixmanRenderer::new()?,
+        output_dirty: true,
+        full_output_damage: true,
+        scheduler,
+        overview_announced: false,
+        view_mode: DEFAULT_VIEW_MODE,
+        metrics: Metrics::default(),
+        last_metrics_write: Instant::now() - Duration::from_secs(1),
+        next_content_frame_at: Instant::now(),
+        pending_input_at: None,
+        start_time: Instant::now(),
+        _session: session,
+        output,
+        _wl_output: wl_output,
+        workspace_models,
+        workspace_buffers: [
+            MemoryRenderBuffer::new(
+                Fourcc::Xrgb8888,
+                (mode.size.w, mode.size.h),
+                1,
+                Transform::Normal,
+                None,
+            ),
+            MemoryRenderBuffer::new(
+                Fourcc::Xrgb8888,
+                (mode.size.w, mode.size.h),
+                1,
+                Transform::Normal,
+                None,
+            ),
+        ],
+        surfaces: Vec::new(),
+        popups: Vec::new(),
+        client_workspaces: HashMap::new(),
+        popup_manager: PopupManager::default(),
+        next_window_id: 1,
+        next_surface_id: 1,
+        pressed_serial: None,
+        overview_click_intercepted: false,
+        interactive_action: None,
+        disconnected_clients,
+    };
+
+    tracing::info!(socket = ?socket_name, "Outpost owns the direct Wayland session");
+    announce(&format!(
+        "Outpost direct Wayland socket active: {}",
+        socket_name.to_string_lossy()
+    ))?;
+    for workspace in 1..=2 {
+        let shell = Command::new("outpost-shell")
+            .arg(workspace.to_string())
+            .env("WAYLAND_DISPLAY", &socket_name)
+            .env("GDK_BACKEND", "wayland")
+            .env("GSK_RENDERER", "cairo")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        tracing::info!(
+            pid = shell.id(),
+            workspace,
+            "launched native GTK shell rail"
+        );
+    }
+    let client = Command::new("ptyxis")
+        .args(["--standalone", "--", "sh", "-lc", LIVE_TERMINAL_SCRIPT])
+        .env("WAYLAND_DISPLAY", &socket_name)
+        .env("GDK_BACKEND", "wayland")
+        .env("GSK_RENDERER", "cairo")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    tracing::info!(pid = client.id(), "launched controlled Ptyxis client");
+    let live_page = "/run/user/1000/outpost-live.html";
+    std::fs::write(live_page, LIVE_BROWSER_PAGE)?;
+    let browser_url = format!("file://{live_page}");
+    let browser = Command::new("firefox")
+        .args(["--new-instance", "--no-remote", &browser_url])
+        .env("WAYLAND_DISPLAY", &socket_name)
+        .env("MOZ_ENABLE_WAYLAND", "1")
+        .env("MOZ_WEBRENDER", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    tracing::info!(pid = browser.id(), "launched controlled Firefox client");
+    std::fs::write(
+        WORKLOAD_PIDS_PATH,
+        format!("ptyxis={}\nfirefox={}\n", client.id(), browser.id()),
+    )?;
+    loop {
+        event_loop.dispatch(Some(state.render_timeout()), &mut state)?;
+        state.render_if_dirty()?;
+        state.display_handle.flush_clients()?;
+    }
+}
+
+fn frame_pacing_wait(now: Instant, next_content_frame_at: Instant, urgent: bool) -> Duration {
+    if urgent {
+        Duration::ZERO
+    } else {
+        next_content_frame_at.saturating_duration_since(now)
+    }
+}
+
+fn render_workspace(
+    renderer: &mut PixmanRenderer,
+    workspace_buffer: &mut MemoryRenderBuffer,
+    workspace: &Workspace,
+    surfaces: &[SurfaceRecord],
+    popups: &[PopupRecord],
+    index: usize,
+    damage: CoreRect,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let size = Size::<i32, Physical>::from((workspace.output().width, workspace.output().height));
+    let mut context = workspace_buffer.render();
+    context.draw(|bytes| -> Result<_, Box<dyn std::error::Error>> {
+        // SAFETY: the image and renderer frame are dropped before this draw
+        // closure returns and releases the Workspace framebuffer slice.
+        let mut image: pixman::Image<'static, 'static> = unsafe {
+            pixman::Image::from_raw_mut(
+                pixman::FormatCode::X8R8G8B8,
+                size.w as usize,
+                size.h as usize,
+                bytes.as_mut_ptr().cast(),
+                size.w as usize * 4,
+                false,
+            )?
+        };
+        let scene = workspace.scene_plan();
+        let elements = scene_entries_front_to_back(&scene)
+            .filter_map(|entry| match entry.target {
+                SceneTarget::Client(window) => surfaces
+                    .iter()
+                    .find(|record| {
+                        record.workspace == index && record.role == SurfaceRole::Client(window)
+                    })
+                    .map(|record| (&record.surface, entry.geometry)),
+                SceneTarget::Rail => surfaces
+                    .iter()
+                    .find(|record| record.workspace == index && record.role == SurfaceRole::Rail)
+                    .map(|record| (&record.surface, entry.geometry)),
+                SceneTarget::EmptyState => surfaces
+                    .iter()
+                    .find(|record| record.workspace == index && record.role == SurfaceRole::Empty)
+                    .map(|record| (&record.surface, entry.geometry)),
+                SceneTarget::Popup { surface, .. } | SceneTarget::Overlay(surface) => popups
+                    .iter()
+                    .find(|popup| popup.workspace == index && popup.id == surface)
+                    .map(|popup| (&popup.surface, entry.geometry)),
+                _ => None,
+            })
+            .flat_map(|(surface, geometry)| {
+                let origin = surface_tree_origin(geometry, xdg_window_geometry(surface));
+                let clip = smithay_rect(geometry).to_physical(1);
+                render_elements_from_surface_tree(
+                    renderer,
+                    surface,
+                    origin,
+                    1.0,
+                    1.0,
+                    Kind::Unspecified,
+                )
+                .into_iter()
+                .filter_map(move |element| CropRenderElement::from_element(element, 1.0, clip))
+            })
+            .collect::<Vec<CropRenderElement<WaylandSurfaceRenderElement<PixmanRenderer>>>>();
+        let modal_elements = scene
+            .entries()
+            .iter()
+            .find_map(|entry| {
+                let SceneTarget::Modal(surface) = entry.target else {
+                    return None;
+                };
+                surfaces
+                    .iter()
+                    .find(|record| {
+                        record.workspace == index && record.role == SurfaceRole::Modal(surface)
+                    })
+                    .map(|record| (&record.surface, entry.geometry))
+            })
+            .map(|(surface, geometry)| {
+                let origin = surface_tree_origin(geometry, xdg_window_geometry(surface));
+                let clip = smithay_rect(geometry).to_physical(1);
+                render_elements_from_surface_tree(
+                    renderer,
+                    surface,
+                    origin,
+                    1.0,
+                    1.0,
+                    Kind::Unspecified,
+                )
+                .into_iter()
+                .filter_map(move |element| CropRenderElement::from_element(element, 1.0, clip))
+            })
+            .into_iter()
+            .flatten()
+            .collect::<Vec<CropRenderElement<WaylandSurfaceRenderElement<PixmanRenderer>>>>();
+        let damage = smithay_rect(damage).to_physical(1);
+        let mut target = renderer.bind(&mut image)?;
+        let mut frame = renderer.render(&mut target, size, Transform::Normal)?;
+        let background = if index == 0 {
+            Color32F::new(0.07, 0.05, 0.04, 1.0)
+        } else {
+            Color32F::new(0.04, 0.055, 0.07, 1.0)
+        };
+        frame.clear(background, &[damage])?;
+        let rail = Rectangle::new(
+            (workspace.output().x, workspace.output().y).into(),
+            (
+                workspace.work_area().x - workspace.output().x,
+                workspace.output().height,
+            )
+                .into(),
+        );
+        let rail_color = outpost_tokens::SURFACE.as_srgba_f32();
+        if let Some(rail_damage) = rail.intersection(damage) {
+            frame.clear(
+                Color32F::new(rail_color[0], rail_color[1], rail_color[2], rail_color[3]),
+                &[rail_damage],
+            )?;
+        }
+        draw_render_elements(&mut frame, 1.0, &elements, &[damage])?;
+        if !modal_elements.is_empty() {
+            let scrim_color = outpost_tokens::Color(4, 5, 6, 184).as_srgba_f32();
+            let scrim_buffer = SolidColorBuffer::new(
+                (workspace.work_area().width, workspace.work_area().height),
+                scrim_color,
+            );
+            let scrim = SolidColorRenderElement::from_buffer(
+                &scrim_buffer,
+                (workspace.work_area().x, workspace.work_area().y),
+                1.0,
+                1.0,
+                Kind::Unspecified,
+            );
+            draw_render_elements::<PixmanRenderer, _, _>(&mut frame, 1.0, &[scrim], &[damage])?;
+            draw_render_elements(&mut frame, 1.0, &modal_elements, &[damage])?;
+        }
+        frame.finish()?.wait()?;
+        Ok(vec![Rectangle::new(
+            (damage.loc.x, damage.loc.y).into(),
+            (damage.size.w, damage.size.h).into(),
+        )])
+    })?;
+    Ok(())
+}
+
+fn scene_entries_front_to_back(
+    scene: &outpost_core::ScenePlan,
+) -> impl Iterator<Item = &outpost_core::SceneEntry> {
+    scene.entries().iter().rev()
+}
+
+const LIVE_BROWSER_PAGE: &str = r#"<!doctype html>
+<meta charset="utf-8">
+<title>Outpost Workspace 2</title>
+<style>
+html,body{height:100%;margin:0;background:#111923;color:#eee8e0;font:28px sans-serif}
+body{display:grid;place-items:center}.card{width:70%;padding:8%;background:#192636;border-left:12px solid #d08a53}
+#pulse{height:18px;background:#d08a53;transform-origin:left}.small{font-size:18px;color:#aaa29a}
+</style>
+<div class="card"><h1>Outpost Workspace 2</h1><p>Browser frame: <b id="frame">000000</b></p><div id="pulse"></div><p class="small">Overview: Control+Shift+Space<br>From Overview: Control+1 / 2<br>Window behavior: rail T/C control</p></div>
+<script>
+let frame=0; setInterval(()=>{frame++; document.querySelector('#frame').textContent=String(frame).padStart(6,'0'); document.querySelector('#pulse').style.transform=`scaleX(${0.1+(frame%10)/10})`;},250);
+</script>"#;
+
+const LIVE_TERMINAL_SCRIPT: &str = "i=0; printf '\\033[2J\\033[H\\033[?25l'; while :; do i=$((i + 1)); printf '\\033[HOutpost Workspace 1\\n\\nTerminal frame: %06d\\n\\nOverview: Control+Shift+Space\\nFrom Overview: Control+1 / 2\\nWindow behavior: rail T/C control\\n' \"$i\"; sleep 0.25; done";
+
+fn create_direct_output(
+    session: &mut LibSeatSession,
+) -> Result<(DirectOutput, drm::DrmDeviceNotifier), Box<dyn std::error::Error>> {
+    let path = primary_gpu(session.seat())?
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no DRM GPU found"))?;
+    tracing::info!(device = %path.display(), "opening direct DRM device");
+    let fd = session.open(
+        &path,
+        OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK,
+    )?;
+    let fd = DrmDeviceFd::new(DeviceFd::from(fd));
+    let (device, notifier) = drm::DrmDevice::new(fd, false)?;
+
+    let resources = device.resource_handles()?;
+    let connector = resources
+        .connectors()
+        .iter()
+        .filter_map(|handle| device.get_connector(*handle, true).ok())
+        .find(|connector| connector.state() == connector::State::Connected)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no connected DRM output"))?;
+    let mode = connector
+        .modes()
+        .iter()
+        .find(|mode| mode.mode_type().contains(ModeTypeFlags::PREFERRED))
+        .or_else(|| connector.modes().first())
+        .copied()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "DRM output has no mode"))?;
+    let crtc = select_crtc(&device, &resources, &connector)?;
+    let (width, height) = mode.size();
+    let scanouts = [
+        create_scanout_buffer(&device, width, height)?,
+        create_scanout_buffer(&device, width, height)?,
+    ];
+    device.set_crtc(
+        crtc,
+        Some(scanouts[0].framebuffer),
+        (0, 0),
+        &[connector.handle()],
+        Some(mode),
+    )?;
+    tracing::info!(?crtc, width, height, "Outpost direct framebuffer active");
+    announce(&format!(
+        "Outpost direct framebuffer active: {width}x{height}"
+    ))?;
+
+    Ok((
+        DirectOutput {
+            device,
+            crtc,
+            scanouts,
+            front: 0,
+            flip_pending: false,
+            pending_damage: [Vec::new(), Vec::new()],
+            size: (i32::from(width), i32::from(height)).into(),
+        },
+        notifier,
+    ))
+}
+
+fn create_scanout_buffer(
+    device: &drm::DrmDevice,
+    width: u16,
+    height: u16,
+) -> Result<ScanoutBuffer, Box<dyn std::error::Error>> {
+    let mut buffer = device.create_dumb_buffer(
+        (u32::from(width), u32::from(height)),
+        DrmFourcc::Xrgb8888,
+        32,
+    )?;
+    {
+        let pitch = buffer.pitch() as usize;
+        let mut mapping = device.map_dumb_buffer(&mut buffer)?;
+        paint_outpost(mapping.as_mut(), pitch, width.into(), height.into());
+    }
+    let framebuffer = device.add_framebuffer(&buffer, 24, 32)?;
+    Ok(ScanoutBuffer {
+        framebuffer,
+        buffer,
+    })
+}
+
+fn send_frames(surface: &WlSurface, time: u32) -> usize {
+    let mut count = 0;
+    with_surface_tree_downward(
+        surface,
+        (),
+        |_, _, &()| TraversalAction::DoChildren(()),
+        |_, states, &()| {
+            for callback in states
+                .cached_state
+                .get::<SurfaceAttributes>()
+                .current()
+                .frame_callbacks
+                .drain(..)
+            {
+                callback.done(time);
+                count += 1;
+            }
+        },
+        |_, _, &()| true,
+    );
+    count
+}
+
+fn announce(message: &str) -> io::Result<()> {
+    let mut stdout = io::stdout().lock();
+    writeln!(stdout, "{message}")?;
+    stdout.flush()
+}
+
+fn select_crtc(
+    device: &drm::DrmDevice,
+    resources: &control::ResourceHandles,
+    connector: &connector::Info,
+) -> Result<crtc::Handle, Box<dyn std::error::Error>> {
+    if let Some(encoder) = connector
+        .current_encoder()
+        .and_then(|handle| device.get_encoder(handle).ok())
+        && let Some(crtc) = encoder.crtc()
+    {
+        return Ok(crtc);
+    }
+    for handle in connector.encoders() {
+        let encoder = device.get_encoder(*handle)?;
+        if let Some(crtc) = resources
+            .filter_crtcs(encoder.possible_crtcs())
+            .first()
+            .copied()
+        {
+            return Ok(crtc);
+        }
+    }
+    Err(io::Error::new(io::ErrorKind::NotFound, "connector has no usable CRTC").into())
+}
+
+fn paint_outpost(bytes: &mut [u8], pitch: usize, width: usize, height: usize) {
+    for y in 0..height {
+        for x in 0..width {
+            let offset = y * pitch + x * 4;
+            let horizon = y as f32 / height.max(1) as f32;
+            let glow = (x as f32 / width.max(1) as f32 - 0.64).abs();
+            bytes[offset] = (44.0 + 34.0 * (1.0 - glow).max(0.0)) as u8;
+            bytes[offset + 1] = (28.0 + 22.0 * (1.0 - horizon)) as u8;
+            bytes[offset + 2] = (18.0 + 18.0 * (1.0 - horizon)) as u8;
+            bytes[offset + 3] = 0;
+        }
+    }
+
+    let card_width = width.saturating_mul(3) / 5;
+    let card_height = height / 3;
+    let card_x = (width.saturating_sub(card_width)) / 2;
+    let card_y = (height.saturating_sub(card_height)) / 2;
+    fill_rect(
+        bytes,
+        pitch,
+        width,
+        height,
+        card_x,
+        card_y,
+        card_width,
+        card_height,
+        [32, 27, 23],
+    );
+    fill_rect(
+        bytes,
+        pitch,
+        width,
+        height,
+        card_x,
+        card_y,
+        8,
+        card_height,
+        [196, 122, 72],
+    );
+
+    let scale = (height / 90).clamp(3, 12);
+    draw_text(
+        bytes,
+        pitch,
+        width,
+        height,
+        card_x + card_width / 10,
+        card_y + card_height / 3,
+        scale,
+        "OUTPOST",
+        [238, 232, 224],
+    );
+    draw_text(
+        bytes,
+        pitch,
+        width,
+        height,
+        card_x + card_width / 10,
+        card_y + card_height * 2 / 3,
+        (scale / 2).max(2),
+        "DIRECT WAYLAND SESSION",
+        [174, 164, 153],
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn fill_rect(
+    bytes: &mut [u8],
+    pitch: usize,
+    width: usize,
+    height: usize,
+    x: usize,
+    y: usize,
+    rect_width: usize,
+    rect_height: usize,
+    rgb: [u8; 3],
+) {
+    for row in y..(y + rect_height).min(height) {
+        for column in x..(x + rect_width).min(width) {
+            let offset = row * pitch + column * 4;
+            bytes[offset] = rgb[2];
+            bytes[offset + 1] = rgb[1];
+            bytes[offset + 2] = rgb[0];
+            bytes[offset + 3] = 0;
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_text(
+    bytes: &mut [u8],
+    pitch: usize,
+    width: usize,
+    height: usize,
+    x: usize,
+    y: usize,
+    scale: usize,
+    text: &str,
+    rgb: [u8; 3],
+) {
+    let mut cursor = x;
+    for character in text.chars() {
+        let glyph = glyph(character);
+        for (row, bits) in glyph.iter().copied().enumerate() {
+            for column in 0..5 {
+                if bits & (1 << (4 - column)) != 0 {
+                    fill_rect(
+                        bytes,
+                        pitch,
+                        width,
+                        height,
+                        cursor + column * scale,
+                        y + row * scale,
+                        scale,
+                        scale,
+                        rgb,
+                    );
+                }
+            }
+        }
+        cursor += 6 * scale;
+    }
+}
+
+fn glyph(character: char) -> [u8; 7] {
+    match character {
+        'A' => [0x0e, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11],
+        'C' => [0x0e, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0e],
+        'D' => [0x1e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1e],
+        'E' => [0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x1f],
+        'I' => [0x1f, 0x04, 0x04, 0x04, 0x04, 0x04, 0x1f],
+        'L' => [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1f],
+        'N' => [0x11, 0x19, 0x19, 0x15, 0x13, 0x13, 0x11],
+        'O' => [0x0e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e],
+        'P' => [0x1e, 0x11, 0x11, 0x1e, 0x10, 0x10, 0x10],
+        'R' => [0x1e, 0x11, 0x11, 0x1e, 0x14, 0x12, 0x11],
+        'S' => [0x0f, 0x10, 0x10, 0x0e, 0x01, 0x01, 0x1e],
+        'T' => [0x1f, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
+        'U' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e],
+        'W' => [0x11, 0x11, 0x11, 0x15, 0x15, 0x1b, 0x11],
+        'Y' => [0x11, 0x11, 0x0a, 0x04, 0x04, 0x04, 0x04],
+        ' ' => [0; 7],
+        _ => [0x1f, 0x01, 0x02, 0x04, 0x08, 0x00, 0x08],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use smithay::backend::renderer::element::Element;
+
+    fn models(size: Size<i32, Physical>) -> [Workspace; 2] {
+        let output = core_rect(size);
+        [
+            Workspace::new(WorkspaceId(1), "Workspace 1", output, 72),
+            Workspace::new(WorkspaceId(2), "Workspace 2", output, 72),
+        ]
+    }
+
+    #[test]
+    fn content_frames_coalesce_but_input_remains_immediate() {
+        let now = Instant::now();
+        let next = now + CONTENT_FRAME_INTERVAL;
+        assert_eq!(frame_pacing_wait(now, next, false), CONTENT_FRAME_INTERVAL);
+        assert_eq!(frame_pacing_wait(now, next, true), Duration::ZERO);
+        assert_eq!(
+            frame_pacing_wait(next + Duration::from_millis(1), next, false),
+            Duration::ZERO
+        );
+    }
+
+    #[test]
+    fn splash_renderer_is_deterministic_and_nonempty() {
+        let mut first = vec![0; 320 * 200 * 4];
+        let mut second = vec![0; 320 * 200 * 4];
+        paint_outpost(&mut first, 320 * 4, 320, 200);
+        paint_outpost(&mut second, 320 * 4, 320, 200);
+        assert_eq!(first, second);
+        assert!(first.iter().any(|byte| *byte != 0));
+    }
+
+    #[test]
+    fn live_terminal_updates_in_place_without_blank_intermediate_frames() {
+        assert!(LIVE_TERMINAL_SCRIPT.contains("\\033[H"));
+        assert!(!LIVE_TERMINAL_SCRIPT.contains("clear"));
+    }
+
+    #[test]
+    fn default_pointer_cursor_is_visible_and_transparent_outside_its_shape() {
+        let pixels = default_cursor_pixels();
+        assert_eq!(pixels.len(), CURSOR_WIDTH * CURSOR_HEIGHT * 4);
+        assert!(pixels.iter().skip(3).step_by(4).any(|alpha| *alpha == 255));
+        assert!(pixels.iter().skip(3).step_by(4).any(|alpha| *alpha == 0));
+    }
+
+    #[test]
+    fn default_pointer_cursor_has_a_classic_arrow_tip_and_stem() {
+        let pixels = default_cursor_pixels();
+        let pixel = |x: usize, y: usize| {
+            let offset = (y * CURSOR_WIDTH + x) * 4;
+            &pixels[offset..offset + 4]
+        };
+
+        assert_eq!(pixel(0, 0), [48, 48, 48, 255]);
+        assert_eq!(pixel(2, 4), [244, 244, 244, 255]);
+        assert_eq!(pixel(8, 18), [48, 48, 48, 255]);
+        assert_eq!(pixel(18, 18), [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn overview_always_uses_the_outpost_arrow_cursor() {
+        assert!(overview_uses_default_cursor(ViewMode::Overview));
+        assert!(!overview_uses_default_cursor(ViewMode::Workspace(0)));
+    }
+
+    #[test]
+    fn cursor_damage_is_clipped_to_the_output() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        assert_eq!(
+            cursor_damage((0.0, 0.0).into(), size),
+            Some(Rectangle::new((0, 0).into(), (64, 64).into()))
+        );
+        assert_eq!(
+            cursor_damage((640.0, 400.0).into(), size),
+            Some(Rectangle::new((608, 368).into(), (96, 96).into()))
+        );
+    }
+
+    #[test]
+    fn navigation_uses_overview_scoped_workspace_keysyms() {
+        assert_eq!(DEFAULT_VIEW_MODE, ViewMode::Overview);
+        assert_eq!(
+            navigation_shortcut(ViewMode::Workspace(0), 2, keysyms::KEY_space, true, true,),
+            Some(ViewMode::Overview)
+        );
+        assert_eq!(
+            navigation_shortcut(ViewMode::Overview, 2, keysyms::KEY_1, true, false),
+            Some(ViewMode::Workspace(0))
+        );
+        assert_eq!(
+            navigation_shortcut(ViewMode::Overview, 2, keysyms::KEY_2, true, false),
+            Some(ViewMode::Workspace(1))
+        );
+        assert_eq!(
+            navigation_shortcut(ViewMode::Overview, 19, keysyms::KEY_q, true, false),
+            Some(ViewMode::Workspace(9))
+        );
+        assert_eq!(
+            navigation_shortcut(ViewMode::Overview, 19, keysyms::KEY_p, true, false),
+            Some(ViewMode::Workspace(18))
+        );
+        assert_eq!(
+            navigation_shortcut(ViewMode::Overview, 2, keysyms::KEY_3, true, false),
+            None
+        );
+        assert_eq!(
+            navigation_shortcut(ViewMode::Workspace(0), 2, keysyms::KEY_2, true, false),
+            None
+        );
+        assert_eq!(
+            navigation_shortcut(ViewMode::Overview, 2, keysyms::KEY_1, true, true),
+            None
+        );
+        assert_eq!(
+            navigation_shortcut(ViewMode::Overview, 2, keysyms::KEY_1, false, false),
+            None
+        );
+    }
+
+    #[test]
+    fn view_hit_uses_the_render_layout_transform() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let models = models(size);
+        let cards = workspace_views(&models, size, ViewMode::Overview);
+        let point = Point::from((
+            f64::from(cards[1].rect.loc.x) + f64::from(cards[1].rect.size.w) / 2.0,
+            f64::from(cards[1].rect.loc.y) + f64::from(cards[1].rect.size.h) / 2.0,
+        ));
+        let (index, workspace) =
+            view_hit(&models, size, ViewMode::Overview, point).expect("second card target");
+        assert_eq!(index, 1);
+        assert_eq!(workspace, Point::from((640.0, 400.0)));
+        assert_eq!(
+            overview_click_target(&models, size, ViewMode::Overview, point, 0x110),
+            Some(ViewMode::Workspace(1))
+        );
+        assert_eq!(
+            overview_click_target(&models, size, ViewMode::Overview, point, 0x111),
+            None
+        );
+        assert!(view_hit(&models, size, ViewMode::Overview, (0.0, 0.0).into()).is_none());
+
+        let (index, workspace) = view_hit(
+            &models,
+            size,
+            ViewMode::Workspace(1),
+            Point::from((640.0, 400.0)),
+        )
+        .expect("full Workspace target");
+        assert_eq!(index, 1);
+        assert_eq!(workspace, Point::from((640.0, 400.0)));
+    }
+
+    #[test]
+    fn work_and_overview_reference_the_same_workspace_index() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let models = models(size);
+        let overview = workspace_views(&models, size, ViewMode::Overview);
+        let work = workspace_views(&models, size, ViewMode::Workspace(1));
+        assert_eq!(overview[1].index, work[0].index);
+        assert_eq!(overview[1].view.frame, work[0].view.frame);
+        assert_eq!(work[0].rect, Rectangle::from_size((1280, 800).into()));
+    }
+
+    #[test]
+    fn overview_scales_the_full_workspace_source_instead_of_cropping_it() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let models = models(size);
+        let cards = workspace_views(&models, size, ViewMode::Overview);
+
+        assert!(cards[0].rect.size.w < size.w);
+        assert!(cards[0].rect.size.h < size.h);
+        assert_eq!(
+            workspace_view_source(&cards[0]),
+            Rectangle::from_size((1280.0, 800.0).into())
+        );
+    }
+
+    #[test]
+    fn output_damage_uses_the_same_live_view_geometry() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let models = models(size);
+        let cards = workspace_views(&models, size, ViewMode::Overview);
+        let changed = vec![(models[1].id(), core_rect(size))];
+
+        assert_eq!(
+            output_damage(&models, size, ViewMode::Overview, &changed, false),
+            vec![cards[1].rect.to_physical(1)]
+        );
+        assert!(output_damage(&models, size, ViewMode::Workspace(0), &changed, false).is_empty());
+        assert_eq!(
+            output_damage(&models, size, ViewMode::Overview, &changed, true),
+            vec![Rectangle::from_size(size)]
+        );
+    }
+
+    #[test]
+    fn floating_move_preserves_size_and_uses_pointer_delta() {
+        let geometry = CoreRect::new(200, 100, 700, 500);
+        assert_eq!(
+            translated_geometry(
+                geometry,
+                CorePoint::new(320.0, 240.0),
+                CorePoint::new(410.0, 180.0),
+            ),
+            CoreRect::new(290, 40, 700, 500)
+        );
+    }
+
+    #[test]
+    fn floating_resize_anchors_opposite_edges_and_enforces_minimums() {
+        let geometry = CoreRect::new(200, 100, 700, 500);
+        assert_eq!(
+            resized_geometry(
+                geometry,
+                CorePoint::new(200.0, 100.0),
+                CorePoint::new(300.0, 180.0),
+                xdg_toplevel::ResizeEdge::TopLeft,
+            ),
+            CoreRect::new(300, 180, 600, 420)
+        );
+        assert_eq!(
+            resized_geometry(
+                geometry,
+                CorePoint::new(900.0, 600.0),
+                CorePoint::new(100.0, 50.0),
+                xdg_toplevel::ResizeEdge::BottomRight,
+            ),
+            CoreRect::new(200, 100, 160, 120)
+        );
+    }
+
+    #[test]
+    fn renderer_consumes_the_authoritative_scene_front_to_back() {
+        let output = CoreRect::new(0, 0, 1280, 800);
+        let mut workspace = Workspace::new(WorkspaceId(1), "Workspace 1", output, 72);
+        workspace
+            .map_window(WindowId(1), CoreRect::new(140, 80, 700, 500))
+            .expect("first client");
+        workspace
+            .map_window(WindowId(2), CoreRect::new(220, 140, 700, 500))
+            .expect("second client");
+        workspace
+            .add_popup(
+                SurfaceId(10),
+                WindowId(2),
+                CoreRect::new(240, 180, 180, 240),
+            )
+            .expect("client popup");
+        workspace.add_overlay(SurfaceId(11), CoreRect::new(0, 240, 180, 300));
+
+        let scene = workspace.scene_plan();
+        let targets = scene_entries_front_to_back(&scene)
+            .map(|entry| entry.target)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            targets,
+            vec![
+                SceneTarget::Overlay(SurfaceId(11)),
+                SceneTarget::Popup {
+                    surface: SurfaceId(10),
+                    owner: WindowId(2),
+                },
+                SceneTarget::Client(WindowId(2)),
+                SceneTarget::Client(WindowId(1)),
+                SceneTarget::Rail,
+                SceneTarget::Wallpaper,
+            ]
+        );
+    }
+
+    #[test]
+    fn tiled_geometry_positions_the_client_window_not_its_outer_surface() {
+        let tile = CoreRect::new(72, 0, 1208, 800);
+        let client_window_geometry = Rectangle::new((84, 76).into(), (1208, 800).into());
+        assert_eq!(
+            surface_tree_origin(tile, client_window_geometry),
+            (-12, -76)
+        );
+    }
+
+    #[test]
+    fn transitional_client_buffers_are_clipped_to_authoritative_window_geometry() {
+        let buffer = SolidColorBuffer::new((1208, 800), [1.0, 1.0, 1.0, 1.0]);
+        let stale_tiled_buffer =
+            SolidColorRenderElement::from_buffer(&buffer, (256, 120), 1.0, 1.0, Kind::Unspecified);
+        let floating_geometry = Rectangle::new((256, 120).into(), (840, 560).into());
+
+        let clipped = CropRenderElement::from_element(
+            stale_tiled_buffer,
+            1.0,
+            floating_geometry.to_physical(1),
+        )
+        .expect("stale client buffer overlaps the floating window");
+
+        assert_eq!(
+            clipped.geometry(1.0.into()),
+            floating_geometry.to_physical(1)
+        );
+    }
+
+    #[test]
+    fn later_toplevels_inherit_their_wayland_clients_workspace() {
+        assert_eq!(choose_client_workspace(Some(1), &[0, 1]), Some(1));
+        assert_eq!(choose_client_workspace(Some(0), &[3, 0]), Some(0));
+        assert_eq!(choose_client_workspace(None, &[1, 0]), Some(1));
+    }
+}
