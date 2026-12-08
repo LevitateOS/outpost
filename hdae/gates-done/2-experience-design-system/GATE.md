@@ -51,9 +51,7 @@ user-facing implementation begins.
   Clippy, and canonical-reference audits.
 
 ## Remaining work
-- [ ] Project owner exercises the runnable prototype and approves or rejects
-  the experience scorecard, journeys, state matrix, token/component system,
-  canonical references, and motion/reduced-motion direction.
+- None.
 
 ## Acceptance criteria
 - Representative novice journeys are predictable without explanatory narration.
@@ -88,6 +86,9 @@ user-facing implementation begins.
   `design/canonical/`, including the complete live Overview and normal, active,
   empty, offline, modal, error, and recovery Workspace states.
 - `git diff --check` -> passed with no output.
+- `make qemu-test` -> all foundation and experience checks passed inside a
+  fresh Rocky Linux 10 AArch64 overlay; GDM created an auto-login Wayland
+  session and the Gate 2 GTK prototype remained running for review.
 
 ## Decisions and limitations
 - Retained mockups are inputs only.
@@ -101,6 +102,9 @@ user-facing implementation begins.
 - The macOS GDK backend emitted one skipped-frame timing warning during launch;
   the prototype remained running. Gate 3 owns measurable rendering behavior in
   Rocky Linux ARM64 QEMU.
+- The QEMU Gate 2 demonstration was intentionally hosted by GNOME/Mutter. It
+  proved the GTK experience artifact on Rocky Linux, not the Outpost compositor;
+  Gate 3 owns the direct Smithay session.
 
 ## Delivery strategy
 - Working branch: `hdae/2-experience-design-system`
@@ -113,8 +117,6 @@ user-facing implementation begins.
   tokens and geometry), and the signed checkpoint commit containing this record
 
 ## Review policy and outcome
-Human demonstration checkpoint confirmed by the project owner on 2026-12-07.
-Gate 3 may not begin, and Gate 4 may not implement user-facing behavior, until
-the project owner explicitly accepts the runnable interaction prototype and
-canonical references. Technical evidence is complete; human visual and
-interaction acceptance is pending, so Gate 2 remains open in `gates-todo/`.
+Accepted by the project owner on 2026-12-07 after the runnable interaction and
+Rocky QEMU demonstrations. Gate 3 was explicitly authorized to begin. Gate 4
+still requires Gate 3 acceptance.

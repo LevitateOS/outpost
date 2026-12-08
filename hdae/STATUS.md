@@ -12,11 +12,10 @@ remain pristine and unpatched.
 
 ## Current gate
 
-Gate 1, Clean project foundation, was accepted by the project owner and moved
-to `gates-done/`. The project owner approved Gates 2 and 3 as a sequential
-batch with a separate human checkpoint after each gate. Gate 2, Experience and
-design system, has reached its runnable demonstration checkpoint and remains
-open pending project-owner acceptance. Gate 3 may begin only after that review.
+Gates 1 and 2 were accepted by the project owner and moved to `gates-done/`.
+The project owner approved Gates 2 and 3 as a sequential batch with a separate
+human checkpoint after each gate. Gate 3, Architecture and performance
+feasibility, is active.
 
 Confirmed project-owner direction now includes:
 
@@ -65,29 +64,36 @@ Confirmed project-owner direction now includes:
   Clippy, and byte-for-byte reference regeneration passed.
 - Native prototype launch -> application remained running on macOS with GTK
   4.24.2 until stopped after verification.
+- `make qemu-test` -> clean Gate 2 build and verification in an ephemeral Rocky
+  Linux 10 AArch64 guest; GDM started an auto-login Wayland session and the GTK
+  prototype remained running. GNOME/Mutter hosted this prototype and was not
+  represented as the Outpost compositor.
+- Gate 2 accepted by the project owner on 2026-12-07 with direction to replace
+  the hosted GNOME session with the direct Outpost Wayland session in Gate 3.
 
 ## Incomplete or unverified
 
 - Exact container mechanism, cross-Workspace sharing behavior, configuration
   precedence, QEMU invocation, and dependency versions remain decisions for
   their recorded gates.
-- Gate 2 visual quality, interaction quality, journeys, states, tokens,
-  components, and motion direction have not yet received project-owner
-  acceptance.
 - Delivery strategy for Gates 4 through 8 before their implementation.
-- Gate 3 and all production implementation remain unstarted.
+- Gate 3 dependency, protocol, renderer, shell-contract, and performance-budget
+  decisions remain open pending reproducible evidence.
+- The current QEMU entry point still boots GNOME/Mutter to host the accepted
+  Gate 2 prototype; it does not yet boot Outpost directly.
+- Gate 4 and all production implementation remain unstarted.
 
 ## Required decision and next action
 
-Project owner runs and reviews the Gate 2 native GTK 4 demonstration, then
-accepts it or provides changes before Gate 3 begins.
+Pin the pristine-upstream Gate 3 dependency and protocol set, then boot the
+first minimal Smithay-based Outpost session directly in the Rocky QEMU guest.
 
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: `hdae/gates-todo/2-experience-design-system/GATE.md`
-- Open decisions or limitations: human visual and interaction acceptance;
-  prototype versions are not Gate 3 dependency selections; one macOS GDK
-  skipped-frame timing warning was observed during launch
-- Exact next action: run the documented prototype, review Work and Overview,
-  exercise every control/state, and accept or reject Gate 2
+- Active gate: `hdae/gates-todo/3-architecture-performance-feasibility/GATE.md`
+- Open decisions or limitations: exact Smithay/gtk-rs/renderer/protocol versions
+  and initial QEMU budgets require Gate 3 evidence; the accepted Gate 2 GTK
+  prototype is hosted by GNOME/Mutter until the direct session is implemented
+- Exact next action: record dependency decisions and replace the hosted QEMU
+  launch with a minimal direct Outpost/Smithay Wayland session

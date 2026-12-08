@@ -33,6 +33,8 @@ runtime implementation.
 ## Completed work
 - [x] Project owner approved Gate 3 as the second gate in a sequential Gate 2/3
   batch with a human demonstration checkpoint after each gate.
+- [x] Gate 2 was accepted and the project owner explicitly authorized Gate 3 to
+  begin on 2026-12-07.
 
 ## Remaining work
 - [ ] Record dependency and protocol decisions with rejected alternatives.
@@ -73,7 +75,8 @@ runtime implementation.
 
 ## Delivery strategy
 - Working branch: `hdae/3-architecture-performance-feasibility`
-- Intended base: `main`
+- Intended base: `main` after Gate 2 lands; initial work is stacked from the
+  accepted Gate 2 commit so its contracts and QEMU harness remain available
 - Pull request: intended, but creation and publication are not authorized
 - Planned commits: decisions, isolated probes, deterministic tests, evidence
 - Actual commits: pending

@@ -14,6 +14,9 @@ for required in \
     prototypes/experience-model/Cargo.toml \
     prototypes/experience-model/src/lib.rs \
     prototypes/experience-gtk/Cargo.toml \
+    prototypes/experience-gtk/assets/DejaVuSans.ttf \
+    prototypes/experience-gtk/assets/DejaVuSans-Bold.ttf \
+    prototypes/experience-gtk/assets/LICENSE \
     prototypes/experience-gtk/src/main.rs \
     prototypes/experience-gtk/src/tokens.rs; do
     test -s "$required" || fail "missing or empty $required"
@@ -57,6 +60,11 @@ fi
 grep -Fq 'paint_surface(context, &frame, viewport)' \
     prototypes/experience-gtk/src/main.rs ||
     fail 'Overview does not sample the authoritative Workspace framebuffer'
+grep -Fq 'include_bytes!("../assets/DejaVuSans.ttf")' \
+    prototypes/experience-gtk/src/main.rs ||
+    fail 'renderer does not use the pinned regular font'
+grep -Fq 'HintStyle::None' prototypes/experience-gtk/src/main.rs ||
+    fail 'renderer does not disable platform font hinting'
 
 cargo test --manifest-path prototypes/experience-model/Cargo.toml --locked
 cargo clippy --manifest-path prototypes/experience-model/Cargo.toml \
@@ -83,9 +91,9 @@ if pkg-config --exists gtk4; then
     for reference in design/canonical/*.png; do
         generated="$reference_dir/${reference##*/}"
         test -f "$generated" || fail "export omitted ${reference##*/}"
-        cmp -s "$reference" "$generated" ||
-            fail "canonical reference drifted: ${reference##*/}"
     done
+    cargo run --manifest-path prototypes/experience-gtk/Cargo.toml \
+        --locked -- --compare design/canonical "$reference_dir"
 else
     printf '%s\n' 'GTK 4 unavailable; native prototype compile not run' >&2
     exit 1

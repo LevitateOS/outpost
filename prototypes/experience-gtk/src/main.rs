@@ -15,7 +15,9 @@ use std::{
 use gtk::{
     Application, ApplicationWindow, Box as GtkBox, Button, CheckButton, DrawingArea, DropDown,
     EventControllerKey, GestureClick, Label, Orientation,
-    cairo::{Context, Format, ImageSurface},
+    cairo::{
+        Antialias, Context, FontFace, FontOptions, Format, HintMetrics, HintStyle, ImageSurface,
+    },
     gdk, glib,
     prelude::*,
 };
@@ -26,6 +28,26 @@ use outpost_experience_model::{
 const APP_ID: &str = "org.resf.outpost.ExperiencePrototype";
 const FRAME_WIDTH: i32 = 1440;
 const FRAME_HEIGHT: i32 = 900;
+const FONT_REGULAR: &[u8] = include_bytes!("../assets/DejaVuSans.ttf");
+const FONT_BOLD: &[u8] = include_bytes!("../assets/DejaVuSans-Bold.ttf");
+
+thread_local! {
+    static FONT_FACES: (FontFace, FontFace) = load_font_faces();
+}
+
+fn load_font_faces() -> (FontFace, FontFace) {
+    let library = cairo::freetype::Library::init().expect("initialize bundled font library");
+    let regular = library
+        .new_memory_face(FONT_REGULAR.to_vec(), 0)
+        .expect("load bundled regular font");
+    let bold = library
+        .new_memory_face(FONT_BOLD.to_vec(), 0)
+        .expect("load bundled bold font");
+    (
+        FontFace::create_from_ft(&regular).expect("create regular Cairo font face"),
+        FontFace::create_from_ft(&bold).expect("create bold Cairo font face"),
+    )
+}
 
 struct PrototypeState {
     experience: Experience,
@@ -73,10 +95,62 @@ fn main() -> glib::ExitCode {
         }
         return glib::ExitCode::SUCCESS;
     }
+    if arguments.len() == 4 && arguments[1] == "--compare" {
+        if let Err(error) = compare_references(Path::new(&arguments[2]), Path::new(&arguments[3])) {
+            eprintln!("reference comparison failed: {error}");
+            return glib::ExitCode::FAILURE;
+        }
+        return glib::ExitCode::SUCCESS;
+    }
 
     let application = Application::builder().application_id(APP_ID).build();
     application.connect_activate(build_ui);
     application.run()
+}
+
+fn compare_references(expected_dir: &Path, actual_dir: &Path) -> Result<(), Box<dyn Error>> {
+    let names = [
+        "overview-live.png",
+        "workspace-active.png",
+        "workspace-empty.png",
+        "workspace-error.png",
+        "workspace-modal.png",
+        "workspace-normal.png",
+        "workspace-offline.png",
+        "workspace-recovery.png",
+    ];
+    for name in names {
+        let mut expected_file = File::open(expected_dir.join(name))?;
+        let mut actual_file = File::open(actual_dir.join(name))?;
+        let mut expected = ImageSurface::create_from_png(&mut expected_file)?;
+        let mut actual = ImageSurface::create_from_png(&mut actual_file)?;
+        let expected_geometry = (expected.width(), expected.height(), expected.stride());
+        let actual_geometry = (actual.width(), actual.height(), actual.stride());
+        if expected_geometry != actual_geometry {
+            return Err(format!(
+                "{name} geometry differs: expected {expected_geometry:?}, actual {actual_geometry:?}"
+            )
+            .into());
+        }
+        let expected_data = expected.data()?;
+        let actual_data = actual.data()?;
+        if expected_data.as_ref() != actual_data.as_ref() {
+            let mut differing_bytes = 0usize;
+            let mut maximum_delta = 0u8;
+            for (expected_byte, actual_byte) in expected_data.iter().zip(actual_data.iter()) {
+                if expected_byte != actual_byte {
+                    differing_bytes += 1;
+                    maximum_delta = maximum_delta.max(expected_byte.abs_diff(*actual_byte));
+                }
+            }
+            return Err(format!(
+                "{name} pixels differ in {differing_bytes} channel bytes; maximum delta {maximum_delta}"
+            )
+            .into());
+        }
+    }
+    println!("Canonical Outpost references match decoded pixels");
+    Ok(())
 }
 
 fn export_references(directory: &Path) -> Result<(), Box<dyn Error>> {
@@ -822,18 +896,16 @@ fn draw_text(
     bold: bool,
 ) {
     color.set(context);
-    context.select_font_face(
-        "Sans",
-        gtk::cairo::FontSlant::Normal,
-        if bold {
-            gtk::cairo::FontWeight::Bold
-        } else {
-            gtk::cairo::FontWeight::Normal
-        },
-    );
+    FONT_FACES.with(|faces| context.set_font_face(if bold { &faces.1 } else { &faces.0 }));
+    let mut options = FontOptions::new().expect("create deterministic font options");
+    options.set_antialias(Antialias::Gray);
+    options.set_hint_metrics(HintMetrics::Off);
+    options.set_hint_style(HintStyle::None);
+    context.set_font_options(&options);
     context.set_font_size(size);
     context.move_to(x, y);
-    context.show_text(text).expect("draw text");
+    context.text_path(text);
+    context.fill().expect("draw text");
 }
 
 fn state_label(state: SurfaceState) -> &'static str {

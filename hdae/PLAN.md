@@ -58,9 +58,8 @@ satisfy the demonstration checkpoint.
 
 Nothing is delegated for automatic closure. The project owner approved Gates 2
 and 3 as one sequential execution batch on 2026-12-07, with a separate human
-demonstration checkpoint after each gate. Gate 2 is active; Gate 3 remains
-authorized but may not begin until Gate 2 reaches its checkpoint and is
-accepted.
+demonstration checkpoint after each gate. Gate 2 was accepted on 2026-12-07.
+Gate 3 is active and stops at its runnable Rocky QEMU demonstration checkpoint.
 
 ## Universal evidence contract
 

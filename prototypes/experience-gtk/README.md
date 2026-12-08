@@ -3,6 +3,10 @@
 This is the runnable Gate 2 interaction demonstration. It is intentionally a
 prototype, not production compositor or shell code.
 
+The renderer uses the included pristine DejaVu Sans 2.37 regular and bold font
+files for identical typography inputs on macOS and Rocky Linux. Their license
+is retained in `assets/LICENSE`.
+
 The prototype renders each Workspace exactly once into one authoritative Cairo
 image surface. Work paints that surface at full size; Overview paints the same
 surface scaled into the viewport geometry shared with hit testing. It does not
@@ -43,3 +47,7 @@ cargo run --manifest-path prototypes/experience-gtk/Cargo.toml --locked -- \
 
 This writes Work references for every required state plus the flat live
 Overview reference.
+
+The contract check compares decoded dimensions and pixel buffers rather than
+PNG container bytes, so harmless encoder differences cannot hide or create a
+visual mismatch.
