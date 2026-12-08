@@ -1,4 +1,4 @@
-.PHONY: architecture-check qemu-check qemu-test runtime-check
+.PHONY: architecture-check qemu-check qemu-test qemu-verify runtime-check
 
 architecture-check:
 	./tests/check-architecture.sh
@@ -11,3 +11,6 @@ qemu-check:
 
 qemu-test:
 	./tools/qemu/qemu-test.sh test
+
+qemu-verify:
+	./tools/qemu/qemu-test.sh verify

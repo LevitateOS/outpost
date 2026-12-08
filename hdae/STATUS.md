@@ -159,6 +159,18 @@ Confirmed project-owner direction now includes:
   two pass CPU but fail the strict 33,333 us maximum render criterion; phase
   timing shows independent Workspace and output stalls. The third also fails
   CPU. A macOS foreground-scheduling experiment did not help and was removed.
+- The project owner approved a QEMU-only bounded-outlier criterion while
+  retaining CPU as the primary constraint: active CPU remains capped at 35% of
+  one vCPU, at least 99.9% of active frames must complete within 33,333 us, and
+  no render may exceed 100,000 us. Existing memory, idle, input-latency, and
+  wakeup limits remain unchanged; forced redraws or higher CPU use are not an
+  acceptable way to meet frame timing.
+- The QEMU entry points are separated: `make qemu-test` builds and opens the
+  current live Outpost desktop for human review without prior-gate suites or
+  long soaks; `make qemu-verify` runs the complete regression, performance,
+  final-close, and recovery matrix.
+- `./tests/check-qemu-harness.sh` passes with the command split and approved
+  performance rule enforced.
 
 ## Incomplete or unverified
 
@@ -166,24 +178,22 @@ Confirmed project-owner direction now includes:
   configuration precedence remain decisions for their recorded gates;
   actual-hardware budgets and multi-monitor behavior remain Gate 8 work.
 - Delivery strategy for Gates 5 through 8 before their implementation.
-- Gate 4 project-owner visual and interaction review remains pending; technical
-  implementation is present, but the fixed Rocky performance matrix is newly
-  failed and must be resolved before visual acceptance can close the gate.
+- Gate 4 project-owner visual and interaction review remains pending. A fresh
+  full `make qemu-verify` under the approved QEMU criterion is also pending.
 
 ## Required decision and next action
 
-Decide whether Gate 4 must continue enforcing the accepted absolute 33,333 us
-QEMU wall-clock render maximum, or whether QEMU should use a human-approved
-percentile/outlier allowance while retaining the strict CPU, memory, idle, and
-input-latency limits. Do not move the gate to `gates-done/` while performance or
-visual review remains unresolved.
+Launch `make qemu-test` for project-owner visual and interaction review. Run
+`make qemu-verify` separately for fresh automated evidence. Do not move the
+gate to `gates-done/` while either performance verification or visual review
+remains unresolved.
 
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
 - Active gate: `hdae/gates-todo/4-core-desktop-runtime/GATE.md`
-- Open decisions or limitations: QEMU wall-clock render criterion and human
-  visual/interaction acceptance are pending; actual-hardware budgets remain
-  Gate 8 work
-- Exact next action: project owner decides whether to retain the absolute QEMU
-  render maximum or authorize a QEMU-only percentile/outlier criterion
+- Open decisions or limitations: human visual/interaction acceptance and a
+  fresh full QEMU verification are pending; actual-hardware budgets remain Gate
+  8 work
+- Exact next action: run `make qemu-test` and leave the live desktop open for
+  project-owner review

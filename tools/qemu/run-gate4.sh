@@ -5,9 +5,6 @@ project_dir=/home/outpost/src
 cd "$project_dir"
 . /home/outpost/.cargo/env
 
-./tests/check-foundation.sh
-./tests/check-experience.sh
-./tests/check-architecture.sh
 cargo build --release --manifest-path crates/outpost-compositor/Cargo.toml --locked
 cargo build --release --manifest-path crates/outpost-shell/Cargo.toml --locked
 

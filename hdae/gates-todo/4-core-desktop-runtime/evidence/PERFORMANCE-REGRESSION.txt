@@ -40,3 +40,13 @@ Current conclusion
 - Failed-run snapshots are now retained at
   `.cache/outpost-qemu/last-gate4-performance.txt` with a stage marker, output
   dimensions, phase maxima, and slow-frame counts.
+
+Project-owner decision
+- On 2026-12-08 the project owner approved a QEMU-only criterion that keeps
+  active CPU at or below 35% of one vCPU as the primary constraint, requires at
+  least 99.9% of active frames at or below 33,333 us, and imposes a 100,000 us
+  absolute render maximum.
+- Memory, idle, input-to-present, and wakeup limits remain unchanged. The
+  frame-time criterion may not be met by forced redraws or increased CPU use.
+- `make qemu-test` is the live human-review launcher; the complete automated
+  matrix and retained performance report run through `make qemu-verify`.

@@ -10,7 +10,8 @@ fail() {
 }
 
 for script in tools/qemu/qemu-test.sh tools/qemu/provision-base.sh \
-    tools/qemu/run-gate2.sh tools/qemu/run-gate4.sh; do
+    tools/qemu/run-gate2.sh tools/qemu/run-gate4.sh \
+    tools/qemu/run-gate4-verify.sh; do
     test -x "$script" || fail "$script is not executable"
     sh -n "$script" || fail "$script has invalid shell syntax"
 done
@@ -18,6 +19,9 @@ done
 grep -Eq '^qemu-test:' Makefile || fail 'Makefile lacks qemu-test target'
 grep -Fq './tools/qemu/qemu-test.sh test' Makefile ||
     fail 'qemu-test does not call the VM harness'
+grep -Eq '^qemu-verify:' Makefile || fail 'Makefile lacks qemu-verify target'
+grep -Fq './tools/qemu/qemu-test.sh verify' Makefile ||
+    fail 'qemu-verify does not call the verification harness'
 grep -Fq 'qemu-img create -q -f qcow2 -F qcow2 -b "$prepared_image"' \
     tools/qemu/qemu-test.sh || fail 'test disk is not a prepared-base overlay'
 grep -Fq 'rsync -a --delete' tools/qemu/qemu-test.sh ||
@@ -25,8 +29,13 @@ grep -Fq 'rsync -a --delete' tools/qemu/qemu-test.sh ||
 if grep -Fq -- '--exclude .git' tools/qemu/qemu-test.sh; then
     fail 'guest copy excludes Git metadata required by the foundation check'
 fi
-grep -Fq './tests/check-architecture.sh' tools/qemu/run-gate4.sh ||
-    fail 'guest does not run the accepted architecture checks'
+if grep -Fq './tests/check-' tools/qemu/run-gate4.sh; then
+    fail 'qemu-test production build still replays regression suites'
+fi
+grep -Fq './tests/check-architecture.sh' tools/qemu/run-gate4-verify.sh ||
+    fail 'qemu-verify does not run the accepted architecture checks'
+grep -Fq './tests/check-runtime.sh' tools/qemu/run-gate4-verify.sh ||
+    fail 'qemu-verify does not run the current runtime checks'
 grep -Fq 'crates/outpost-compositor/Cargo.toml' tools/qemu/run-gate4.sh ||
     fail 'guest does not build the direct Smithay session'
 grep -Fq 'crates/outpost-shell/Cargo.toml' tools/qemu/run-gate4.sh ||
@@ -64,6 +73,10 @@ grep -Fq 'soak_seconds=${OUTPOST_QEMU_SOAK_SECONDS:-300}' \
     tools/qemu/qemu-test.sh || fail 'Gate 4 soak does not default to five minutes'
 grep -Fq 'verify_performance_soaks' tools/qemu/qemu-test.sh ||
     fail 'test does not enforce active and idle performance budgets'
+grep -Fq 'active_slow_frames * 1000' tools/qemu/qemu-test.sh ||
+    fail 'verification does not enforce the 99.9% QEMU frame-time criterion'
+grep -Fq 'render_absolute_us_budget=100000' tools/qemu/qemu-test.sh ||
+    fail 'verification lacks the QEMU absolute render-time ceiling'
 grep -Fq 'write_performance_report active-captured' tools/qemu/qemu-test.sh ||
     fail 'active soak failure evidence is not retained before budget checks'
 grep -Fq 'retained failure evidence:' tools/qemu/qemu-test.sh ||

@@ -53,6 +53,13 @@ typed transitions and render the exact plans it returns.
 Linux and Rocky QEMU checks add Smithay, GTK, real-client, rendering, input,
 performance, failure, and recovery evidence without changing the core model.
 
+`make qemu-test` is the routine human-review path: it builds the current
+production compositor and shell in a fresh Rocky overlay, boots directly into
+Outpost, verifies readiness, and leaves the live desktop open. It does not
+replay accepted gate suites or run long soaks. `make qemu-verify` is the
+explicit evidence path for regression suites, runtime checks, performance,
+final-close lifecycle, and forced recovery.
+
 ## Implemented production adapters
 
 - Smithay renders the `ScenePlan` returned by `outpost-core` into one live
@@ -77,3 +84,10 @@ RSS growth, 12.957 ms maximum render time, and 2.867 ms maximum
 input-to-present latency. Five idle minutes passed at 0.02% CPU with exact zero
 commit, render, output-frame, or callback drift. The raw retained record is in
 `hdae/gates-todo/4-core-desktop-runtime/evidence/PERFORMANCE.txt`.
+
+For current QEMU verification, active CPU is the primary performance
+constraint and remains capped at 35% of one vCPU. At least 99.9% of active
+frames must complete within 33.333 ms and no render may exceed 100 ms. The
+frame-time bounds may not be reached through forced redraws or increased CPU
+utilization; existing memory, idle, input-latency, and wakeup limits remain in
+force. Actual-hardware qualification remains Gate 8 work.

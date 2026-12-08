@@ -57,15 +57,21 @@ owned by one clean architecture.
 - [x] Reproduced the project-owner's later 48.32% active-CPU failure, retained
   failed snapshots, switched the installed runtime to locked release builds,
   and implemented exact scene/output damage instead of full-output redraws.
+- [x] Recorded the project-owner-approved QEMU performance rule: active CPU is
+  primary and remains capped at 35% of one vCPU; at least 99.9% of active frames
+  complete within 33,333 us and none exceeds 100,000 us, without forced redraws
+  or increased CPU use.
+- [x] Split the human review launcher from exhaustive verification:
+  `make qemu-test` builds and opens the current live desktop, while
+  `make qemu-verify` runs regression, performance, lifecycle, and recovery
+  evidence.
 
 ## Remaining work
 - [ ] Present the runnable Rocky QEMU demonstration for project-owner review.
 - [ ] Receive explicit project-owner acceptance or rejection of visual,
   interaction, live Overview, popup/modal, tiled/floating, and empty-state
   behavior.
-- [ ] Resolve the newly reproduced QEMU performance instability without
-  weakening an accepted Gate 3 budget, or obtain explicit project-owner
-  direction for a revised QEMU-only latency criterion.
+- [ ] Pass a fresh full `make qemu-verify` under the approved QEMU criterion.
 
 ## Acceptance criteria
 - Overview displays every complete Workspace live and exactly as Work displays it.
@@ -79,19 +85,28 @@ owned by one clean architecture.
 - Tiled layouts cover the full work area with no visible wallpaper whenever one
   or more applications are present.
 - Modal surfaces dim but do not replace the real scene beneath them.
-- Idle and active workloads meet Gate 3 budgets with no progressive slowdown.
+- QEMU active CPU remains at or below 35% of one vCPU as the primary
+  performance constraint; at least 99.9% of active frames complete within
+  33,333 us and no render exceeds 100,000 us. Redraw behavior may not meet
+  those limits by forcing extra work or increasing CPU utilization. Existing
+  memory, idle, input-latency, wakeup, and no-progressive-slowdown budgets hold.
 - Clean restart and component failure recover without corrupting Workspace state.
 - No prohibited duplicate render/input/preview path exists.
 
 ## Verification plan
 - Unit/property tests -> model, layout, transforms, stack, and state transitions.
 - Scene/input golden tests -> rendered order equals hit-test/focus order.
-- Rocky QEMU real-client suite -> all normal and regression journeys pass.
+- `make qemu-test` -> build the current production desktop and leave its direct
+  Rocky QEMU session open for project-owner visual and interaction review,
+  without replaying prior gate suites or the long automated matrix.
+- `make qemu-verify` -> all regression journeys and the fixed Gate 4 automated
+  matrix pass; active CPU is checked before the bounded frame-time allowance.
 - Runnable QEMU demonstration -> project owner can change content concurrently
   in multiple Workspaces, observe every view live in Overview, switch focus and
   window modes, and approve or reject the behavior.
 - Pixel parity tests -> Work and Overview differ only by accepted scale/filtering.
-- Fixed performance and soak suite -> all Gate 3 thresholds pass.
+- Fixed performance and soak suite -> the approved QEMU CPU-primary rule plus
+  existing memory, idle, input-latency, and wakeup thresholds pass.
 - Human QEMU review -> visual and interaction conformance accepted.
 
 ## Evidence
@@ -120,6 +135,8 @@ owned by one clean architecture.
   reproduced, exact damage reduced short-run CPU to 11.23%, but three full
   optimized runs produced 28.71%, 32.19%, and 37.84% CPU and repeatable
   cross-phase wall-clock render outliers above 33,333 us.
+- `./tests/check-qemu-harness.sh` -> launcher/verification separation and the
+  approved CPU-primary QEMU performance contract pass static enforcement.
 
 ## Decisions and limitations
 - Only Gate 2 and Gate 3 accepted contracts may shape implementation.
@@ -132,6 +149,13 @@ owned by one clean architecture.
 - The earlier five-minute pass is retained as historical evidence, but the
   project-owner failure and repeated fresh runs show that the QEMU performance
   criterion is not currently repeatable. Gate 4 is partial, not passed.
+- On 2026-12-08 the project owner approved a QEMU-only bounded-outlier rule
+  while explicitly prioritizing CPU overhead and utilization. This does not
+  relax the 35% active CPU ceiling and does not authorize redraw work merely to
+  improve frame timing. Actual-hardware performance remains Gate 8 work.
+- `make qemu-test` is intentionally a fast human-review path. Exhaustive gate
+  evidence is explicit through `make qemu-verify`, so routine visual review
+  does not repeatedly execute accepted gate suites and ten-minute soaks.
 
 ## Delivery strategy
 - Working branch: `hdae/4-core-desktop-runtime`
