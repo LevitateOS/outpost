@@ -269,7 +269,7 @@ impl DirectOutput {
                         view.rect.loc.to_f64().to_physical(1.0),
                         &workspaces[view.index],
                         None,
-                        None,
+                        Some(workspace_view_source(view)),
                         Some(view.rect.size),
                         Kind::Unspecified,
                     )
@@ -1738,6 +1738,10 @@ fn workspace_views(
     }
 }
 
+fn workspace_view_source(view: &WorkspaceView) -> Rectangle<f64, Logical> {
+    smithay_rect(view.view.source).to_f64()
+}
+
 fn output_damage(
     workspaces: &[Workspace; 2],
     size: Size<i32, Physical>,
@@ -2785,6 +2789,20 @@ mod tests {
         assert_eq!(overview[1].index, work[0].index);
         assert_eq!(overview[1].view.frame, work[0].view.frame);
         assert_eq!(work[0].rect, Rectangle::from_size((1280, 800).into()));
+    }
+
+    #[test]
+    fn overview_scales_the_full_workspace_source_instead_of_cropping_it() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let models = models(size);
+        let cards = workspace_views(&models, size, ViewMode::Overview);
+
+        assert!(cards[0].rect.size.w < size.w);
+        assert!(cards[0].rect.size.h < size.h);
+        assert_eq!(
+            workspace_view_source(&cards[0]),
+            Rectangle::from_size((1280.0, 800.0).into())
+        );
     }
 
     #[test]

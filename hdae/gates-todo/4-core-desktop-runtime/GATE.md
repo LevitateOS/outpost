@@ -186,6 +186,13 @@ owned by one clean architecture.
   to the canonical background before compositing its elements, preserving the
   small cursor-damage path. Ten Rocky compositor tests and strict Clippy pass;
   the corrected release is active for renewed human review.
+- Project-owner Overview review -> Workspace cards were cropped despite the
+  model carrying a complete-Workspace source transform. The Smithay render
+  element received a reduced destination size but no explicit source, causing
+  it to sample only an equally sized top-left source region. Rendering now
+  supplies the complete 1280x800 Workspace source and the smaller 16:10 card as
+  distinct rectangles. Eleven Rocky compositor tests and strict Clippy pass,
+  including a full-source regression; renewed human visual review is pending.
 
 ## Decisions and limitations
 - Only Gate 2 and Gate 3 accepted contracts may shape implementation.

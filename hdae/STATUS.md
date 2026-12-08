@@ -213,6 +213,15 @@ Confirmed project-owner direction now includes:
   does not force full-output redraws. Ten Rocky compositor tests and strict
   Clippy pass, and the corrected release is active on Overview for renewed
   visual review.
+- Project-owner review then corrected the earlier claim that Overview showed
+  complete Workspaces: the cards were cropped. Smithay had been given the
+  smaller card size as the destination without an explicit source rectangle,
+  so it inferred that same smaller rectangle as the source and sampled only
+  the Workspace's top-left. Overview now explicitly samples the complete
+  1280x800 Workspace framebuffer into each smaller 16:10 card. Eleven Rocky
+  compositor tests and strict Clippy pass, including a regression that requires
+  the Overview source to remain the complete Workspace; the release is active
+  on Overview for project-owner review.
 
 ## Incomplete or unverified
 
@@ -238,6 +247,7 @@ remains unresolved.
 - Open decisions or limitations: human visual/interaction acceptance and a
   fresh full QEMU verification are pending; actual-hardware budgets remain Gate
   8 work
-- Exact next action: project owner confirms the visible mouse cursor moves
-  without trails, then tests card clicks plus physical `Control+Shift+O/J/K`
-  and completes the remaining Gate 4 interaction review
+- Exact next action: project owner confirms every Overview card shows its
+  complete Workspace and the visible mouse cursor moves without trails, then
+  tests card clicks plus physical `Control+Shift+O/J/K` and completes the
+  remaining Gate 4 interaction review
