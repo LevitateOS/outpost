@@ -15,6 +15,7 @@ pub enum FocusPolicy {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SurfaceState {
     Normal,
+    Active,
     Empty,
     Offline,
     Modal,
@@ -111,6 +112,58 @@ fn split(rect: Rect) -> (Rect, Rect) {
     }
 }
 
+/// Geometry shared by Overview rendering and hit testing. The rectangles are
+/// flat, preserve the canonical 16:10 Workspace aspect ratio, and reserve label
+/// space outside the live framebuffer pixels.
+pub fn overview_viewports(
+    area: Rect,
+    count: usize,
+    gap: i32,
+    header_height: i32,
+    label_height: i32,
+) -> Vec<Rect> {
+    if count == 0 || area.width <= 0 || area.height <= header_height + label_height {
+        return Vec::new();
+    }
+
+    let columns = if count == 1 { 1 } else { 2 };
+    let rows = count.div_ceil(columns);
+    let columns = columns as i32;
+    let rows = rows as i32;
+    let content = Rect::new(
+        area.x + gap,
+        area.y + header_height,
+        area.width - gap * 2,
+        area.height - header_height - gap,
+    );
+    let cell_width = (content.width - gap * (columns - 1)) / columns;
+    let cell_height = (content.height - gap * (rows - 1)) / rows;
+
+    (0..count)
+        .map(|index| {
+            let column = index as i32 % columns;
+            let row = index as i32 / columns;
+            let available_height = cell_height - label_height;
+            let width_from_height = available_height * 16 / 10;
+            let (width, height) = if width_from_height <= cell_width {
+                let height = available_height - available_height.rem_euclid(10);
+                (height / 10 * 16, height)
+            } else {
+                let width = cell_width - cell_width.rem_euclid(16);
+                (width, width / 16 * 10)
+            };
+            let cell_x = content.x + column * (cell_width + gap);
+            let cell_y = content.y + row * (cell_height + gap);
+            Rect::new(
+                cell_x + (cell_width - width) / 2,
+                cell_y + (available_height - height) / 2,
+                width,
+                height,
+            )
+        })
+        .collect()
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Workspace {
     pub name: String,
@@ -136,7 +189,7 @@ impl Default for Experience {
                 Workspace {
                     name: "Workspace 1".into(),
                     window_count: 3,
-                    state: SurfaceState::Normal,
+                    state: SurfaceState::Active,
                     revision: 0,
                 },
                 Workspace {
@@ -233,7 +286,10 @@ mod tests {
         for count in 1..=64 {
             let rects = tiled_rects(area, count);
             assert_eq!(rects.len(), count);
-            assert_eq!(rects.iter().map(|rect| rect.area()).sum::<i64>(), area.area());
+            assert_eq!(
+                rects.iter().map(|rect| rect.area()).sum::<i64>(),
+                area.area()
+            );
             for (index, rect) in rects.iter().enumerate() {
                 assert!(rect.width > 0 && rect.height > 0);
                 assert!(rect.x >= area.x && rect.y >= area.y);
@@ -259,6 +315,21 @@ mod tests {
         assert!(experience.select_workspace(2));
         assert_eq!(experience.active_workspace, 2);
         assert!(!experience.overview_visible);
+    }
+
+    #[test]
+    fn overview_geometry_is_shared_flat_and_non_overlapping() {
+        let area = Rect::new(0, 0, 1440, 900);
+        let views = overview_viewports(area, 3, 24, 88, 36);
+        assert_eq!(views.len(), 3);
+        for (index, view) in views.iter().enumerate() {
+            assert_eq!(view.width * 10, view.height * 16);
+            assert!(view.x >= area.x && view.y >= area.y);
+            assert!(view.right() <= area.right() && view.bottom() <= area.bottom());
+            for other in views.iter().skip(index + 1) {
+                assert!(!view.intersects(*other));
+            }
+        }
     }
 
     #[test]

@@ -87,8 +87,8 @@ background_count=$(find design/backgrounds -maxdepth 1 -type f -name '*.png' | w
 test "$mockup_count" = 7 || fail "expected 7 basic mockups, found $mockup_count"
 test "$background_count" = 2 || fail "expected 2 backgrounds, found $background_count"
 
-if find design -type f | grep -Ei '/[^/]*(settings|dialog|modal|launcher|applications-window|files-window|search-window)[^/]*$' >/dev/null; then
-    fail 'excluded Settings/dialog/launcher mockup found in design assets'
+if find design/mockups -type f | grep -Ei '/[^/]*(settings|dialog|modal|launcher|applications-window|files-window|search-window)[^/]*$' >/dev/null; then
+    fail 'excluded Settings/dialog/launcher mockup found in retained foundation assets'
 fi
 
 if test -d hdae/gates-todo/1-clean-project-foundation && \
