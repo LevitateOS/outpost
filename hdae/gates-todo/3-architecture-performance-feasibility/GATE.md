@@ -35,6 +35,11 @@ runtime implementation.
   batch with a human demonstration checkpoint after each gate.
 - [x] Gate 2 was accepted and the project owner explicitly authorized Gate 3 to
   begin on 2026-12-07.
+- [x] Selected and documented the pristine released dependency, renderer,
+  direct-session, protocol, scene/framebuffer, scheduler, and shell boundaries.
+- [x] Added a deterministic owned-scene model proving shared Work/Overview
+  frame identity, transform-derived hit testing, damage coalescing, simultaneous
+  Workspace changes, and callback behavior without an idle repaint loop.
 
 ## Remaining work
 - [ ] Record dependency and protocol decisions with rejected alternatives.
@@ -66,7 +71,8 @@ runtime implementation.
 - Five-minute idle and active soak -> no unbounded CPU, memory, wakeup, or latency trend.
 
 ## Evidence
-- Not run.
+- `./tests/check-architecture.sh` -> six owned-scene and scheduler tests pass;
+  Clippy passes with warnings denied; Cargo dependency override audit passes.
 
 ## Decisions and limitations
 - Quantitative budgets remain open until baseline evidence exists.
