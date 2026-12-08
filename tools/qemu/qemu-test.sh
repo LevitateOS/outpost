@@ -329,6 +329,24 @@ wait_for_outpost() {
     fail 'direct Outpost session did not acquire the QEMU display'
 }
 
+verify_live_metrics() {
+    first_metrics="$run_dir/metrics-first"
+    second_metrics="$run_dir/metrics-second"
+    ssh_guest 'cat /run/user/1000/outpost-gate3-metrics' >"$first_metrics"
+    sleep 2
+    ssh_guest 'cat /run/user/1000/outpost-gate3-metrics' >"$second_metrics"
+    for metric in surface_commits workspace_1_commits workspace_2_commits \
+        output_frames workspace_1_frames workspace_2_frames frame_callbacks; do
+        first_value=$(sed -n "s/^$metric=//p" "$first_metrics")
+        second_value=$(sed -n "s/^$metric=//p" "$second_metrics")
+        test -n "$first_value" && test -n "$second_value" ||
+            fail "Gate 3 metrics omitted $metric"
+        test "$second_value" -gt "$first_value" ||
+            fail "$metric did not advance while both Workspace clients changed"
+        say "$metric advanced from $first_value to $second_value"
+    done
+}
+
 prepare_base() {
     provision_hash=$(sha256_file "$project_root/tools/qemu/provision-base.sh")
     printf '%s\n%s\n%s\n' "$rocky_checksum" "$provision_hash" "$guest_disk_size" \
@@ -418,8 +436,10 @@ run_test() {
     say 'Gate 3 checks passed in Rocky Linux; starting Outpost directly'
     ssh_guest 'sudo systemctl start graphical.target'
     wait_for_outpost
+    verify_live_metrics
     test_passed=true
-    say 'direct Outpost Overview is rendering controlled Ptyxis and Firefox clients without GNOME/Mutter'
+    say 'direct Outpost Overview is rendering changing Ptyxis and Firefox clients without GNOME/Mutter'
+    say 'press F1 for Overview, F2 for Workspace 1, or F3 for Workspace 2'
     say 'close the QEMU window or press Ctrl-C to discard the VM'
     wait "$qemu_pid"
     qemu_pid=

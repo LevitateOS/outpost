@@ -54,7 +54,7 @@ use smithay::{
         buffer::BufferHandler,
         compositor::{
             CompositorClientState, CompositorHandler, CompositorState, SurfaceAttributes,
-            TraversalAction, with_surface_tree_downward,
+            TraversalAction, get_parent, with_surface_tree_downward,
         },
         output::{OutputHandler, OutputManagerState},
         selection::{
@@ -72,6 +72,40 @@ use smithay::{
     },
 };
 
+const METRICS_PATH: &str = "/run/user/1000/outpost-gate3-metrics";
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ViewMode {
+    Overview,
+    Workspace(usize),
+}
+
+impl ViewMode {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Overview => "overview",
+            Self::Workspace(0) => "workspace-1",
+            Self::Workspace(1) => "workspace-2",
+            Self::Workspace(_) => "invalid-workspace",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct WorkspaceView {
+    index: usize,
+    rect: Rectangle<i32, Logical>,
+}
+
+#[derive(Default)]
+struct Metrics {
+    surface_commits: u64,
+    workspace_commits: [u64; 2],
+    output_frames: u64,
+    workspace_frames: [u64; 2],
+    frame_callbacks: u64,
+}
+
 struct DirectOutput {
     device: drm::DrmDevice,
     crtc: crtc::Handle,
@@ -85,6 +119,7 @@ impl DirectOutput {
         &mut self,
         renderer: &mut PixmanRenderer,
         workspaces: &[MemoryRenderBuffer; 2],
+        view_mode: ViewMode,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let pitch = self.buffer.pitch() as usize;
         let mut mapping = self.device.map_dumb_buffer(&mut self.buffer)?;
@@ -102,19 +137,17 @@ impl DirectOutput {
             )?
         };
         let damage = Rectangle::from_size(self.size);
-        let cards = overview_cards(self.size);
-        let elements = workspaces
+        let views = workspace_views(self.size, view_mode);
+        let elements = views
             .iter()
-            .enumerate()
-            .map(|(index, workspace)| {
-                let card = cards[index];
+            .map(|view| {
                 MemoryRenderBufferRenderElement::from_buffer(
                     renderer,
-                    card.loc.to_f64().to_physical(1.0),
-                    workspace,
+                    view.rect.loc.to_f64().to_physical(1.0),
+                    &workspaces[view.index],
                     None,
                     None,
-                    Some(card.size),
+                    Some(view.rect.size),
                     Kind::Unspecified,
                 )
             })
@@ -148,7 +181,11 @@ struct State {
     pointer_location: Point<f64, Logical>,
     renderer: PixmanRenderer,
     dirty: bool,
+    dirty_workspaces: [bool; 2],
     overview_announced: bool,
+    view_mode: ViewMode,
+    metrics: Metrics,
+    last_metrics_write: Instant,
     start_time: Instant,
     _session: LibSeatSession,
     output: DirectOutput,
@@ -165,8 +202,9 @@ impl State {
             .collect()
     }
 
-    fn overview_target(&self) -> Option<(WlSurface, Point<f64, Logical>)> {
-        let (index, workspace_point) = overview_hit(self.output.size, self.pointer_location)?;
+    fn view_target(&self) -> Option<(WlSurface, Point<f64, Logical>)> {
+        let (index, workspace_point) =
+            view_hit(self.output.size, self.view_mode, self.pointer_location)?;
         self.surfaces()
             .get(index)
             .cloned()
@@ -184,6 +222,9 @@ impl State {
             .map(|surface| surface.wl_surface().clone())
             .collect::<Vec<_>>();
         for index in 0..self.workspaces.len() {
+            if !self.dirty_workspaces[index] {
+                continue;
+            }
             render_workspace(
                 &mut self.renderer,
                 &mut self.workspaces[index],
@@ -191,8 +232,11 @@ impl State {
                 self.output.size,
                 index,
             )?;
+            self.metrics.workspace_frames[index] += 1;
         }
-        self.output.render(&mut self.renderer, &self.workspaces)?;
+        self.output
+            .render(&mut self.renderer, &self.workspaces, self.view_mode)?;
+        self.metrics.output_frames += 1;
         if surfaces.len() >= self.workspaces.len() && !self.overview_announced {
             tracing::info!(
                 workspaces = self.workspaces.len(),
@@ -207,9 +251,62 @@ impl State {
         }
         let elapsed = self.start_time.elapsed().as_millis() as u32;
         for surface in &surfaces {
-            send_frames(surface, elapsed);
+            self.metrics.frame_callbacks += send_frames(surface, elapsed) as u64;
         }
+        self.write_metrics()?;
+        self.dirty_workspaces = [false; 2];
         self.dirty = false;
+        Ok(())
+    }
+
+    fn mark_surface_dirty(&mut self, surface: &WlSurface) {
+        let mut root = surface.clone();
+        while let Some(parent) = get_parent(&root) {
+            root = parent;
+        }
+        if let Some(index) = self
+            .surfaces()
+            .iter()
+            .position(|toplevel| *toplevel == root)
+            .filter(|index| *index < self.dirty_workspaces.len())
+        {
+            self.dirty_workspaces[index] = true;
+            self.metrics.workspace_commits[index] += 1;
+        } else {
+            self.dirty_workspaces = [true; 2];
+        }
+        self.dirty = true;
+    }
+
+    fn set_view_mode(&mut self, view_mode: ViewMode) {
+        if self.view_mode != view_mode {
+            self.view_mode = view_mode;
+            self.dirty = true;
+            tracing::info!(view = view_mode.label(), "Outpost view changed");
+        }
+    }
+
+    fn write_metrics(&mut self) -> io::Result<()> {
+        if self.last_metrics_write.elapsed() < Duration::from_millis(250)
+            && self.metrics.output_frames > 1
+        {
+            return Ok(());
+        }
+        std::fs::write(
+            METRICS_PATH,
+            format!(
+                "view={}\nsurface_commits={}\nworkspace_1_commits={}\nworkspace_2_commits={}\noutput_frames={}\nworkspace_1_frames={}\nworkspace_2_frames={}\nframe_callbacks={}\n",
+                self.view_mode.label(),
+                self.metrics.surface_commits,
+                self.metrics.workspace_commits[0],
+                self.metrics.workspace_commits[1],
+                self.metrics.output_frames,
+                self.metrics.workspace_frames[0],
+                self.metrics.workspace_frames[1],
+                self.metrics.frame_callbacks,
+            ),
+        )?;
+        self.last_metrics_write = Instant::now();
         Ok(())
     }
 
@@ -218,6 +315,14 @@ impl State {
             InputEvent::Keyboard { event } => {
                 let serial = SERIAL_COUNTER.next_serial();
                 let time = event.time_msec();
+                if event.state() == smithay::backend::input::KeyState::Pressed {
+                    match event.key_code().raw() {
+                        67 => self.set_view_mode(ViewMode::Overview),
+                        68 => self.set_view_mode(ViewMode::Workspace(0)),
+                        69 => self.set_view_mode(ViewMode::Workspace(1)),
+                        _ => {}
+                    }
+                }
                 if let Some(keyboard) = self.seat.get_keyboard() {
                     keyboard.input::<(), _>(
                         self,
@@ -241,7 +346,7 @@ impl State {
             InputEvent::PointerButton { event } => {
                 let serial = SERIAL_COUNTER.next_serial();
                 if event.state() == ButtonState::Pressed
-                    && let Some((surface, _)) = self.overview_target()
+                    && let Some((surface, _)) = self.view_target()
                     && let Some(keyboard) = self.seat.get_keyboard()
                 {
                     keyboard.set_focus(self, Some(surface), serial);
@@ -276,7 +381,7 @@ impl State {
 
     fn send_pointer_motion(&mut self, time: u32) {
         if let Some(pointer) = self.seat.get_pointer() {
-            let target = self.overview_target();
+            let target = self.view_target();
             let event_location = target
                 .as_ref()
                 .map(|(_, workspace_point)| *workspace_point)
@@ -311,21 +416,35 @@ fn overview_cards(size: Size<i32, Physical>) -> [Rectangle<i32, Logical>; 2] {
     ]
 }
 
-fn overview_hit(
+fn workspace_views(size: Size<i32, Physical>, view_mode: ViewMode) -> Vec<WorkspaceView> {
+    match view_mode {
+        ViewMode::Overview => overview_cards(size)
+            .into_iter()
+            .enumerate()
+            .map(|(index, rect)| WorkspaceView { index, rect })
+            .collect(),
+        ViewMode::Workspace(index) => vec![WorkspaceView {
+            index,
+            rect: Rectangle::from_size(size.to_logical(1)),
+        }],
+    }
+}
+
+fn view_hit(
     size: Size<i32, Physical>,
+    view_mode: ViewMode,
     point: Point<f64, Logical>,
 ) -> Option<(usize, Point<f64, Logical>)> {
-    overview_cards(size)
+    workspace_views(size, view_mode)
         .into_iter()
-        .enumerate()
-        .find(|(_, card)| card.to_f64().contains(point))
-        .map(|(index, card)| {
-            let local = point - card.loc.to_f64();
+        .find(|view| view.rect.to_f64().contains(point))
+        .map(|view| {
+            let local = point - view.rect.loc.to_f64();
             let workspace = Point::from((
-                local.x * f64::from(size.w) / f64::from(card.size.w),
-                local.y * f64::from(size.h) / f64::from(card.size.h),
+                local.x * f64::from(size.w) / f64::from(view.rect.size.w),
+                local.y * f64::from(size.h) / f64::from(view.rect.size.h),
             ));
-            (index, workspace)
+            (view.index, workspace)
         })
 }
 
@@ -358,7 +477,8 @@ impl CompositorHandler for State {
 
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
-        self.dirty = true;
+        self.metrics.surface_commits += 1;
+        self.mark_surface_dirty(surface);
     }
 }
 
@@ -379,6 +499,7 @@ impl XdgShellHandler for State {
             state.size = Some(self.output.size.to_logical(1));
         });
         surface.send_configure();
+        self.dirty_workspaces = [true; 2];
         self.dirty = true;
     }
 
@@ -450,6 +571,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .init();
     let _ = std::fs::remove_file("/run/user/1000/outpost-overview-ready");
+    let _ = std::fs::remove_file(METRICS_PATH);
 
     let mut event_loop: EventLoop<State> = EventLoop::try_new()?;
     let display: Display<State> = Display::new()?;
@@ -539,7 +661,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pointer_location: (0.0, 0.0).into(),
         renderer: PixmanRenderer::new()?,
         dirty: false,
+        dirty_workspaces: [true; 2],
         overview_announced: false,
+        view_mode: ViewMode::Overview,
+        metrics: Metrics::default(),
+        last_metrics_write: Instant::now() - Duration::from_secs(1),
         start_time: Instant::now(),
         _session: session,
         output,
@@ -568,7 +694,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         socket_name.to_string_lossy()
     ))?;
     let client = Command::new("ptyxis")
-        .arg("--standalone")
+        .args([
+            "--standalone",
+            "--",
+            "sh",
+            "-lc",
+            "i=0; while :; do i=$((i + 1)); clear; printf 'Outpost Workspace 1\\n\\nTerminal frame: %06d\\n\\nF1 Overview  F2 Workspace 1  F3 Workspace 2\\n' \"$i\"; sleep 0.25; done",
+        ])
         .env("WAYLAND_DISPLAY", &socket_name)
         .env("GDK_BACKEND", "wayland")
         .env("GSK_RENDERER", "cairo")
@@ -577,8 +709,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .stderr(Stdio::null())
         .spawn()?;
     tracing::info!(pid = client.id(), "launched controlled Ptyxis client");
+    let live_page = "/run/user/1000/outpost-live.html";
+    std::fs::write(live_page, LIVE_BROWSER_PAGE)?;
+    let browser_url = format!("file://{live_page}");
     let browser = Command::new("firefox")
-        .args(["--new-instance", "--no-remote", "about:blank"])
+        .args(["--new-instance", "--no-remote", &browser_url])
         .env("WAYLAND_DISPLAY", &socket_name)
         .env("MOZ_ENABLE_WAYLAND", "1")
         .env("MOZ_WEBRENDER", "0")
@@ -644,6 +779,19 @@ fn render_workspace(
     Ok(())
 }
 
+const LIVE_BROWSER_PAGE: &str = r#"<!doctype html>
+<meta charset="utf-8">
+<title>Outpost Workspace 2</title>
+<style>
+html,body{height:100%;margin:0;background:#111923;color:#eee8e0;font:28px sans-serif}
+body{display:grid;place-items:center}.card{width:70%;padding:8%;background:#192636;border-left:12px solid #d08a53}
+#pulse{height:18px;background:#d08a53;transform-origin:left}.small{font-size:18px;color:#aaa29a}
+</style>
+<div class="card"><h1>Outpost Workspace 2</h1><p>Browser frame: <b id="frame">000000</b></p><div id="pulse"></div><p class="small">F1 Overview &nbsp; F2 Workspace 1 &nbsp; F3 Workspace 2</p></div>
+<script>
+let frame=0; setInterval(()=>{frame++; document.querySelector('#frame').textContent=String(frame).padStart(6,'0'); document.querySelector('#pulse').style.transform=`scaleX(${0.1+(frame%10)/10})`;},250);
+</script>"#;
+
 fn create_direct_output(
     session: &mut LibSeatSession,
 ) -> Result<DirectOutput, Box<dyn std::error::Error>> {
@@ -705,7 +853,8 @@ fn create_direct_output(
     })
 }
 
-fn send_frames(surface: &WlSurface, time: u32) {
+fn send_frames(surface: &WlSurface, time: u32) -> usize {
+    let mut count = 0;
     with_surface_tree_downward(
         surface,
         (),
@@ -719,10 +868,12 @@ fn send_frames(surface: &WlSurface, time: u32) {
                 .drain(..)
             {
                 callback.done(time);
+                count += 1;
             }
         },
         |_, _, &()| true,
     );
+    count
 }
 
 fn announce(message: &str) -> io::Result<()> {
@@ -917,16 +1068,32 @@ mod tests {
     }
 
     #[test]
-    fn overview_hit_uses_the_render_card_transform() {
+    fn view_hit_uses_the_render_layout_transform() {
         let size = Size::<i32, Physical>::from((1280, 800));
         let cards = overview_cards(size);
         let point = Point::from((
             f64::from(cards[1].loc.x) + f64::from(cards[1].size.w) / 2.0,
             f64::from(cards[1].loc.y) + f64::from(cards[1].size.h) / 2.0,
         ));
-        let (index, workspace) = overview_hit(size, point).expect("second card target");
+        let (index, workspace) =
+            view_hit(size, ViewMode::Overview, point).expect("second card target");
         assert_eq!(index, 1);
         assert_eq!(workspace, Point::from((640.0, 400.0)));
-        assert!(overview_hit(size, (0.0, 0.0).into()).is_none());
+        assert!(view_hit(size, ViewMode::Overview, (0.0, 0.0).into()).is_none());
+
+        let (index, workspace) =
+            view_hit(size, ViewMode::Workspace(1), Point::from((640.0, 400.0)))
+                .expect("full Workspace target");
+        assert_eq!(index, 1);
+        assert_eq!(workspace, Point::from((640.0, 400.0)));
+    }
+
+    #[test]
+    fn work_and_overview_reference_the_same_workspace_index() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let overview = workspace_views(size, ViewMode::Overview);
+        let work = workspace_views(size, ViewMode::Workspace(1));
+        assert_eq!(overview[1].index, work[0].index);
+        assert_eq!(work[0].rect, Rectangle::from_size((1280, 800).into()));
     }
 }

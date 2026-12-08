@@ -40,6 +40,8 @@ grep -Fq 'systemctl start graphical.target' tools/qemu/qemu-test.sh ||
     fail 'test does not start Outpost after the Linux build'
 grep -Fq 'wait_for_outpost' tools/qemu/qemu-test.sh ||
     fail 'test does not verify the direct Outpost session'
+grep -Fq 'verify_live_metrics' tools/qemu/qemu-test.sh ||
+    fail 'test does not verify changing Workspace frame and callback metrics'
 if grep -Fq 'systemctl enable gdm.service' tools/qemu/provision-base.sh; then
     fail 'prepared base still enables GNOME display management'
 fi
