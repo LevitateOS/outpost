@@ -115,14 +115,11 @@ fn split(rect: Rect) -> (Rect, Rect) {
 /// Geometry shared by Overview rendering and hit testing. The rectangles are
 /// flat, preserve the canonical 16:10 Workspace aspect ratio, and reserve label
 /// space outside the live framebuffer pixels.
-pub fn overview_viewports(
-    area: Rect,
-    count: usize,
-    gap: i32,
-    header_height: i32,
-    label_height: i32,
-) -> Vec<Rect> {
-    if count == 0 || area.width <= 0 || area.height <= header_height + label_height {
+pub fn overview_viewports(area: Rect, count: usize) -> Vec<Rect> {
+    const GAP: i32 = 24;
+    const HEADER_HEIGHT: i32 = 88;
+    const LABEL_HEIGHT: i32 = 36;
+    if count == 0 || area.width <= 0 || area.height <= HEADER_HEIGHT + LABEL_HEIGHT {
         return Vec::new();
     }
 
@@ -131,19 +128,19 @@ pub fn overview_viewports(
     let columns = columns as i32;
     let rows = rows as i32;
     let content = Rect::new(
-        area.x + gap,
-        area.y + header_height,
-        area.width - gap * 2,
-        area.height - header_height - gap,
+        area.x + GAP,
+        area.y + HEADER_HEIGHT,
+        area.width - GAP * 2,
+        area.height - HEADER_HEIGHT - GAP,
     );
-    let cell_width = (content.width - gap * (columns - 1)) / columns;
-    let cell_height = (content.height - gap * (rows - 1)) / rows;
+    let cell_width = (content.width - GAP * (columns - 1)) / columns;
+    let cell_height = (content.height - GAP * (rows - 1)) / rows;
 
     (0..count)
         .map(|index| {
             let column = index as i32 % columns;
             let row = index as i32 / columns;
-            let available_height = cell_height - label_height;
+            let available_height = cell_height - LABEL_HEIGHT;
             let width_from_height = available_height * 16 / 10;
             let (width, height) = if width_from_height <= cell_width {
                 let height = available_height - available_height.rem_euclid(10);
@@ -152,8 +149,8 @@ pub fn overview_viewports(
                 let width = cell_width - cell_width.rem_euclid(16);
                 (width, width / 16 * 10)
             };
-            let cell_x = content.x + column * (cell_width + gap);
-            let cell_y = content.y + row * (cell_height + gap);
+            let cell_x = content.x + column * (cell_width + GAP);
+            let cell_y = content.y + row * (cell_height + GAP);
             Rect::new(
                 cell_x + (cell_width - width) / 2,
                 cell_y + (available_height - height) / 2,
@@ -320,7 +317,7 @@ mod tests {
     #[test]
     fn overview_geometry_is_shared_flat_and_non_overlapping() {
         let area = Rect::new(0, 0, 1440, 900);
-        let views = overview_viewports(area, 3, 24, 88, 36);
+        let views = overview_viewports(area, 3);
         assert_eq!(views.len(), 3);
         for (index, view) in views.iter().enumerate() {
             assert_eq!(view.width * 10, view.height * 16);

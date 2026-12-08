@@ -281,9 +281,6 @@ fn build_ui(application: &Application) {
             let viewports = overview_viewports(
                 Rect::new(0, 0, allocation.width(), allocation.height()),
                 state.experience.workspaces.len(),
-                24,
-                88,
-                36,
             );
             if let Some(index) = viewports.iter().position(|rect| {
                 x >= rect.x as f64
@@ -370,13 +367,21 @@ fn connect_choice<F>(
 fn render_overview(context: &Context, width: i32, height: i32, state: &mut PrototypeState) {
     tokens::CANVAS.set(context);
     context.paint().expect("paint Overview background");
-    draw_text(context, "Overview", 32.0, 44.0, 34.0, tokens::TEXT, true);
+    draw_text(
+        context,
+        "Overview",
+        32.0,
+        44.0,
+        tokens::TYPE_DISPLAY,
+        tokens::TEXT,
+        true,
+    );
     draw_text(
         context,
         "Every view below is the complete live Workspace framebuffer.",
         32.0,
         72.0,
-        16.0,
+        tokens::TYPE_BODY,
         tokens::TEXT_MUTED,
         false,
     );
@@ -384,9 +389,6 @@ fn render_overview(context: &Context, width: i32, height: i32, state: &mut Proto
     let viewports = overview_viewports(
         Rect::new(0, 0, width, height),
         state.experience.workspaces.len(),
-        24,
-        88,
-        36,
     );
     for (index, viewport) in viewports.into_iter().enumerate() {
         rounded_rect(
@@ -402,7 +404,7 @@ fn render_overview(context: &Context, width: i32, height: i32, state: &mut Proto
         } else {
             tokens::BORDER.set(context);
         }
-        context.set_line_width(2.0);
+        context.set_line_width(tokens::STROKE_SELECTION);
         context.stroke().expect("stroke Workspace viewport");
 
         let frame = state.frame(index);
@@ -413,7 +415,7 @@ fn render_overview(context: &Context, width: i32, height: i32, state: &mut Proto
             &workspace.name,
             viewport.x as f64,
             (viewport.bottom() + 25) as f64,
-            17.0,
+            tokens::TYPE_LABEL,
             tokens::TEXT,
             true,
         );
@@ -422,7 +424,7 @@ fn render_overview(context: &Context, width: i32, height: i32, state: &mut Proto
             state_label(workspace.state),
             (viewport.right() - 110) as f64,
             (viewport.bottom() + 25) as f64,
-            14.0,
+            tokens::TYPE_CAPTION,
             state_color(workspace.state),
             false,
         );
@@ -473,7 +475,15 @@ fn draw_rail(context: &Context, height: i32, active: usize, count: usize) {
     context.rectangle(0.0, 0.0, tokens::RAIL_WIDTH as f64, height as f64);
     context.fill().expect("fill rail");
 
-    draw_text(context, "O", 26.0, 42.0, 22.0, tokens::ACCENT, true);
+    draw_text(
+        context,
+        "O",
+        26.0,
+        42.0,
+        tokens::TYPE_SECTION,
+        tokens::ACCENT,
+        true,
+    );
     for index in 0..count {
         let y = 88.0 + index as f64 * 58.0;
         if index == active {
@@ -486,7 +496,7 @@ fn draw_rail(context: &Context, height: i32, active: usize, count: usize) {
             &(index + 1).to_string(),
             30.0,
             y,
-            18.0,
+            tokens::TYPE_LABEL_STRONG,
             if index == active {
                 tokens::TEXT
             } else {
@@ -500,7 +510,7 @@ fn draw_rail(context: &Context, height: i32, active: usize, count: usize) {
         "●",
         27.0,
         (height - 34) as f64,
-        16.0,
+        tokens::TYPE_BODY,
         tokens::SUCCESS,
         false,
     );
@@ -525,10 +535,10 @@ fn draw_application(context: &Context, rect: Rect, index: usize, revision: u64, 
     context.fill_preserve().expect("fill application surface");
     if focused {
         tokens::FOCUS.set(context);
-        context.set_line_width(3.0);
+        context.set_line_width(tokens::STROKE_FOCUS);
     } else {
         tokens::BORDER.set(context);
-        context.set_line_width(1.0);
+        context.set_line_width(tokens::STROKE_HAIRLINE);
     }
     context.stroke().expect("stroke application surface");
 
@@ -546,7 +556,7 @@ fn draw_application(context: &Context, rect: Rect, index: usize, revision: u64, 
         title,
         rect.x as f64 + 18.0,
         rect.y as f64 + 30.0,
-        16.0,
+        tokens::TYPE_BODY,
         tokens::TEXT,
         true,
     );
@@ -560,7 +570,7 @@ fn draw_application(context: &Context, rect: Rect, index: usize, revision: u64, 
                 "Project dashboard",
                 content_x,
                 content_y,
-                24.0,
+                tokens::TYPE_HEADLINE,
                 tokens::TEXT,
                 true,
             );
@@ -593,7 +603,7 @@ fn draw_application(context: &Context, rect: Rect, index: usize, revision: u64, 
                     ),
                     content_x,
                     content_y + row as f64 * 25.0,
-                    15.0,
+                    tokens::TYPE_BODY_SMALL,
                     if row == 5 {
                         tokens::ACCENT
                     } else {
@@ -609,7 +619,7 @@ fn draw_application(context: &Context, rect: Rect, index: usize, revision: u64, 
                 "Today",
                 content_x,
                 content_y,
-                24.0,
+                tokens::TYPE_HEADLINE,
                 tokens::TEXT,
                 true,
             );
@@ -633,7 +643,7 @@ fn draw_empty_state(
         &format!("{} is ready", workspace.name),
         area.x as f64 + 80.0,
         area.y as f64 + 180.0,
-        46.0,
+        tokens::TYPE_HERO,
         tokens::TEXT,
         true,
     );
@@ -647,7 +657,15 @@ fn draw_empty_state(
         context.fill_preserve().expect("fill empty action");
         tokens::BORDER.set(context);
         context.stroke().expect("stroke empty action");
-        draw_text(context, label, x + 28.0, 320.0, 20.0, tokens::TEXT, true);
+        draw_text(
+            context,
+            label,
+            x + 28.0,
+            320.0,
+            tokens::TYPE_TITLE,
+            tokens::TEXT,
+            true,
+        );
     }
 }
 
@@ -677,7 +695,7 @@ fn draw_state(context: &Context, area: Rect, state: SurfaceState) {
                 "Keep this Workspace open?",
                 x + 30.0,
                 y + 65.0,
-                25.0,
+                tokens::TYPE_DIALOG_TITLE,
                 tokens::TEXT,
                 true,
             );
@@ -686,7 +704,7 @@ fn draw_state(context: &Context, area: Rect, state: SurfaceState) {
                 "Your applications and work are preserved.",
                 x + 30.0,
                 y + 103.0,
-                16.0,
+                tokens::TYPE_BODY,
                 tokens::TEXT_MUTED,
                 false,
             );
@@ -695,7 +713,7 @@ fn draw_state(context: &Context, area: Rect, state: SurfaceState) {
                 "Cancel        Keep open",
                 x + 175.0,
                 y + 168.0,
-                17.0,
+                tokens::TYPE_LABEL,
                 tokens::ACCENT,
                 true,
             );
@@ -727,14 +745,14 @@ fn draw_state(context: &Context, area: Rect, state: SurfaceState) {
             tokens::SURFACE_RAISED.set(context);
             context.fill_preserve().expect("fill status strip");
             state_color(other).set(context);
-            context.set_line_width(2.0);
+            context.set_line_width(tokens::STROKE_SELECTION);
             context.stroke().expect("stroke status strip");
             draw_text(
                 context,
                 heading,
                 area.x as f64 + 56.0,
                 area.bottom() as f64 - 66.0,
-                19.0,
+                tokens::TYPE_HEADING,
                 tokens::TEXT,
                 true,
             );
@@ -743,7 +761,7 @@ fn draw_state(context: &Context, area: Rect, state: SurfaceState) {
                 detail,
                 area.x as f64 + 420.0,
                 area.bottom() as f64 - 66.0,
-                16.0,
+                tokens::TYPE_BODY,
                 tokens::TEXT_MUTED,
                 false,
             );

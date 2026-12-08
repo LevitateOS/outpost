@@ -10,7 +10,7 @@ fail() {
 }
 
 for required in \
-    design/EXPERIENCE.md design/TILING.md design/COMPONENTS.md \
+    design/EXPERIENCE.md design/TILING.md design/COMPONENTS.md design/TOKENS.md \
     prototypes/experience-model/Cargo.toml \
     prototypes/experience-model/src/lib.rs \
     prototypes/experience-gtk/Cargo.toml \
@@ -37,6 +37,10 @@ grep -Fq '50% + 25% + 25%' design/TILING.md ||
 if grep -REn --include='*.rs' '#[0-9a-fA-F]{3,8}' \
     prototypes/experience-gtk/src | grep -v '/tokens.rs:' >/dev/null; then
     fail 'raw product color found outside the semantic token source'
+fi
+if grep -REn --include='*.rs' 'Color\(' prototypes/experience-gtk/src |
+    grep -v '/tokens.rs:' >/dev/null; then
+    fail 'private product color found outside the semantic token source'
 fi
 grep -Fq 'paint_surface(context, &frame, viewport)' \
     prototypes/experience-gtk/src/main.rs ||

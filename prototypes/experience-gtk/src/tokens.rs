@@ -3,28 +3,47 @@
 use gtk::cairo::Context;
 
 #[derive(Clone, Copy)]
-pub struct Color(pub f64, pub f64, pub f64, pub f64);
+pub struct Color(pub u8, pub u8, pub u8, pub u8);
 
 impl Color {
     pub fn set(self, context: &Context) {
-        context.set_source_rgba(self.0, self.1, self.2, self.3);
+        context.set_source_rgba(
+            self.0 as f64 / 255.0,
+            self.1 as f64 / 255.0,
+            self.2 as f64 / 255.0,
+            self.3 as f64 / 255.0,
+        );
+    }
+
+    fn css(self) -> String {
+        if self.3 == 255 {
+            format!("#{:02x}{:02x}{:02x}", self.0, self.1, self.2)
+        } else {
+            format!(
+                "rgba({}, {}, {}, {:.3})",
+                self.0,
+                self.1,
+                self.2,
+                self.3 as f64 / 255.0
+            )
+        }
     }
 }
 
-pub const CANVAS: Color = Color(0.055, 0.063, 0.078, 1.0);
-pub const SURFACE: Color = Color(0.082, 0.094, 0.116, 1.0);
-pub const SURFACE_RAISED: Color = Color(0.118, 0.133, 0.160, 1.0);
-pub const SURFACE_SOFT: Color = Color(0.155, 0.172, 0.202, 1.0);
-pub const TEXT: Color = Color(0.957, 0.945, 0.918, 1.0);
-pub const TEXT_MUTED: Color = Color(0.690, 0.710, 0.745, 1.0);
-pub const BORDER: Color = Color(0.310, 0.337, 0.380, 1.0);
-pub const ACCENT: Color = Color(0.929, 0.663, 0.337, 1.0);
-pub const ACCENT_SOFT: Color = Color(0.370, 0.267, 0.165, 1.0);
-pub const SUCCESS: Color = Color(0.397, 0.792, 0.594, 1.0);
-pub const WARNING: Color = Color(0.965, 0.746, 0.322, 1.0);
-pub const ERROR: Color = Color(0.925, 0.404, 0.404, 1.0);
-pub const SCRIM: Color = Color(0.015, 0.018, 0.024, 0.72);
-pub const FOCUS: Color = Color(1.0, 0.828, 0.520, 1.0);
+pub const CANVAS: Color = Color(14, 16, 20, 255);
+pub const SURFACE: Color = Color(21, 24, 30, 255);
+pub const SURFACE_RAISED: Color = Color(30, 34, 41, 255);
+pub const SURFACE_SOFT: Color = Color(40, 44, 52, 255);
+pub const TEXT: Color = Color(244, 241, 234, 255);
+pub const TEXT_MUTED: Color = Color(176, 181, 190, 255);
+pub const BORDER: Color = Color(79, 86, 97, 255);
+pub const ACCENT: Color = Color(237, 169, 86, 255);
+pub const ACCENT_SOFT: Color = Color(94, 68, 42, 255);
+pub const SUCCESS: Color = Color(101, 202, 151, 255);
+pub const WARNING: Color = Color(246, 190, 82, 255);
+pub const ERROR: Color = Color(236, 103, 103, 255);
+pub const SCRIM: Color = Color(4, 5, 6, 184);
+pub const FOCUS: Color = Color(255, 211, 133, 255);
 
 pub const RADIUS_SMALL: f64 = 8.0;
 pub const RADIUS_MEDIUM: f64 = 14.0;
@@ -35,14 +54,49 @@ pub const SPACE_4: f64 = 16.0;
 pub const SPACE_6: f64 = 24.0;
 pub const SPACE_8: f64 = 32.0;
 pub const RAIL_WIDTH: i32 = 72;
+pub const CONTROL_TARGET: i32 = 44;
+pub const STROKE_HAIRLINE: f64 = 1.0;
+pub const STROKE_SELECTION: f64 = 2.0;
+pub const STROKE_FOCUS: f64 = 3.0;
+
+pub const TYPE_CAPTION: f64 = 14.0;
+pub const TYPE_BODY_SMALL: f64 = 15.0;
+pub const TYPE_BODY: f64 = 16.0;
+pub const TYPE_LABEL: f64 = 17.0;
+pub const TYPE_LABEL_STRONG: f64 = 18.0;
+pub const TYPE_HEADING: f64 = 19.0;
+pub const TYPE_TITLE: f64 = 20.0;
+pub const TYPE_SECTION: f64 = 22.0;
+pub const TYPE_HEADLINE: f64 = 24.0;
+pub const TYPE_DIALOG_TITLE: f64 = 25.0;
+pub const TYPE_DISPLAY: f64 = 34.0;
+pub const TYPE_HERO: f64 = 46.0;
+
+pub const MOTION_REDUCED_MS: u64 = 80;
+pub const MOTION_CONTROL_MS: u64 = 120;
+pub const MOTION_STATUS_MS: u64 = 140;
+pub const MOTION_EXIT_MS: u64 = 160;
+pub const MOTION_ENTER_MS: u64 = 180;
 
 pub fn stylesheet() -> String {
-    String::from(
-        "window { background: #0e1014; color: #f4f1ea; }\n\
-         .outpost-toolbar { background: #15181e; padding: 8px 12px; }\n\
-         button, checkbutton { min-height: 34px; border-radius: 8px; }\n\
-         button.suggested-action { background: #edaa56; color: #17130d; }\n\
-         button:focus, checkbutton:focus, dropdown:focus { outline: 2px solid #ffd485; }\n\
-         .outpost-caption { color: #b0b5be; }",
+    format!(
+        "window {{ background: {}; color: {}; }}\n\
+         .outpost-toolbar {{ background: {}; padding: {}px {}px; }}\n\
+         button, checkbutton {{ min-height: {}px; border-radius: {}px; }}\n\
+         button.suggested-action {{ background: {}; color: {}; }}\n\
+         button:focus, checkbutton:focus, dropdown:focus {{ outline: {}px solid {}; }}\n\
+         .outpost-caption {{ color: {}; }}",
+        CANVAS.css(),
+        TEXT.css(),
+        SURFACE.css(),
+        SPACE_2,
+        SPACE_3,
+        CONTROL_TARGET,
+        RADIUS_SMALL,
+        ACCENT.css(),
+        CANVAS.css(),
+        STROKE_SELECTION,
+        FOCUS.css(),
+        TEXT_MUTED.css(),
     )
 }
