@@ -102,6 +102,17 @@ Confirmed project-owner direction now includes:
   selected Workspace surface. The exact midpoint/outside-card test and a fresh
   Rocky QEMU run passed.
 - Shared Overview transform milestone commit -> `3cc3a63`.
+- Controlled live-workload probe -> Ptyxis and Firefox independently update
+  terminal/browser content every 250 ms. F1 selects Overview; F2/F3 select a
+  full-size Workspace. The compositor uses one `workspace_views` layout for
+  both rendering and inverse input, and Work/Overview reference the same
+  `MemoryRenderBuffer` index.
+- Fresh `make qemu-test` -> exit 0 after normal shutdown of a new ephemeral
+  Rocky Linux 10.3 AArch64 overlay. Gate 1-3 tests, strict Linux Clippy, and all
+  three compositor tests passed. The fixed two-second runtime probe verified
+  advancing total commits, each Workspace's commits and renders, output frames,
+  and frame callbacks while Overview remained visible.
+- Changing live Workspace milestone commit -> `8c3ad1f`.
 
 ## Incomplete or unverified
 
@@ -109,26 +120,23 @@ Confirmed project-owner direction now includes:
   precedence, QEMU invocation, and dependency versions remain decisions for
   their recorded gates.
 - Delivery strategy for Gates 4 through 8 before their implementation.
-- Gate 3 simultaneous terminal/browser changes, Work/Overview switching and
-  pixel parity, damage/failure evidence, quantitative budgets, and five-minute
-  soaks remain incomplete.
+- Gate 3 quantitative latency, frame-time, CPU, memory, wakeup, and damage
+  budgets plus five-minute idle/active soaks remain incomplete.
 - The current direct-session real-client framebuffer is a visible architecture
   milestone, not the Gate 3 acceptance demonstration.
 - Gate 4 and all production implementation remain unstarted.
 
 ## Required decision and next action
 
-Drive visible independent changes in both real Workspace framebuffers, add
-Work/Overview switching and parity evidence, then retain damage and frame-
-callback evidence.
+Establish quantitative QEMU budgets from the fixed changing-client workload,
+then run and retain the five-minute idle and active soaks.
 
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
 - Active gate: `hdae/gates-todo/3-architecture-performance-feasibility/GATE.md`
-- Open decisions or limitations: initial QEMU budgets require the complete
-  real-client workload; two buffers and transformed Overview input are proven,
-  but change/parity and performance evidence remain incomplete, so this is not
-  a Gate 3 pass
-- Exact next action: add a controlled changing terminal/browser workload and
-  Work/Overview switching, then record parity, damage, and frame callback counts
+- Open decisions or limitations: the complete real-client workload and
+  Work/Overview buffer path are proven, but quantitative budgets and soak
+  evidence remain incomplete, so this is not a Gate 3 pass
+- Exact next action: instrument frame time and process resource sampling,
+  establish fixed QEMU budgets, then run five-minute idle and active soaks

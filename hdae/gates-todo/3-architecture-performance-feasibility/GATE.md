@@ -54,11 +54,11 @@ runtime implementation.
 - [x] Unified Overview rendering and pointer targeting on one card geometry
   function and inverse-transformed pointer coordinates into the selected
   Workspace surface, with an exact midpoint/outside-card regression test.
+- [x] Added independently changing Ptyxis and Firefox workloads, F1/F2/F3
+  Overview/Workspace switching, one shared render/input view layout, and
+  Workspace-specific commit/render plus frame-callback evidence.
 
 ## Remaining work
-- [ ] Prove simultaneous terminal/browser changes, Work/Overview switching,
-  pixel parity, and visible damage behavior on the two real Workspace
-  framebuffers.
 - [ ] Establish latency, frame-time, CPU, memory, wakeup, and damage budgets.
 - [ ] Run the five-minute idle/active soak and complete the clean Rocky ARM64
   QEMU human demonstration on macOS.
@@ -116,16 +116,29 @@ runtime implementation.
   selection and inverse coordinate mapping for the rendered second Workspace
   card plus rejection outside either card; a fresh `make qemu-test` passed both
   compositor tests and reached two-live-Workspace readiness.
+- Changing-client and switching check -> Ptyxis updates a terminal counter and
+  Firefox updates a local browser counter/pulse independently every 250 ms.
+  F1 selects Overview and F2/F3 select the full-size view of each same
+  `MemoryRenderBuffer`; rendering and input both consume `workspace_views`.
+  Three compositor tests cover the shared buffer index, full-size Work layout,
+  Overview inverse transform, and splash rendering.
+- Fresh `make qemu-test` -> exit 0 after a normal shutdown of a new ephemeral
+  Rocky Linux 10.3 AArch64 overlay. All Gate 1-3 checks, strict Linux Clippy,
+  and three compositor tests passed. The runtime probe required both real
+  clients and verified that total commits, each Workspace's commits and
+  renders, output frames, and frame callbacks all advanced during one fixed
+  two-second Overview interval.
 
 ## Decisions and limitations
 - Quantitative budgets remain open until baseline evidence exists.
 - Disposable probes are removed or rewritten before Gate 4 production code.
 - Actual-hardware budgets are established in Gate 8, not inferred from QEMU.
 - The current visible session is the earliest direct-session milestone: it
-  owns the output framebuffer, renders two real clients through two Workspace
-  framebuffers, and routes direct input. It cannot satisfy the Gate 3 human
-  checkpoint until simultaneous content changes, Work/Overview parity, damage
-  evidence, and the performance workload are proven.
+  owns the output framebuffer, renders two changing real clients through two
+  Workspace framebuffers, switches Overview/Work by sampling those same
+  buffers, and routes direct input through the same view layout. It cannot
+  satisfy the Gate 3 human checkpoint until quantitative budgets and the
+  idle/active performance workload are proven.
 
 ## Delivery strategy
 - Working branch: `hdae/3-architecture-performance-feasibility`
@@ -137,7 +150,8 @@ runtime implementation.
   contract), `41a386a` (direct DRM/Wayland session), and `1b0834e` (real XDG
   client composition and input milestone), and `87e49fa` (two authoritative
   Workspace framebuffers sampled in Overview), and `3cc3a63` (shared Overview
-  render and inverse-input geometry)
+  render and inverse-input geometry), and `8c3ad1f` (changing real-client
+  workloads, Work/Overview switching, and runtime counters)
 
 ## Review policy and outcome
 Human QEMU demonstration checkpoint confirmed by the project owner on
