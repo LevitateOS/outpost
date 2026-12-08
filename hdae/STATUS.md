@@ -12,10 +12,9 @@ remain pristine and unpatched.
 
 ## Current gate
 
-Gates 1 and 2 were accepted by the project owner and moved to `gates-done/`.
-The project owner approved Gates 2 and 3 as a sequential batch with a separate
-human checkpoint after each gate. Gate 3, Architecture and performance
-feasibility, is active.
+Gates 1, 2, and 3 were accepted by the project owner and moved to
+`gates-done/`. Gate 4, Core Outpost runtime, is the earliest open gate and is
+awaiting exact delivery-strategy and execution alignment before implementation.
 
 Confirmed project-owner direction now includes:
 
@@ -70,30 +69,82 @@ Confirmed project-owner direction now includes:
   represented as the Outpost compositor.
 - Gate 2 accepted by the project owner on 2026-12-07 with direction to replace
   the hosted GNOME session with the direct Outpost Wayland session in Gate 3.
+- Gate 3 dependency/protocol/renderer/direct-session decisions are recorded in
+  `docs/GATE-3-ARCHITECTURE.md`; released Smithay 0.7.0 and gtk-rs 0.11.5 are
+  pinned without patches, forks, or Git dependencies.
+- `./tests/check-architecture.sh` -> six scene/scheduler tests and strict Clippy
+  pass; dependency override and Git-source audits pass.
+- `make qemu-test` -> fresh Rocky Linux 10.3 AArch64 build passes and starts the
+  unprivileged Outpost Smithay process directly on `tty1` with its own DRM
+  framebuffer and `wayland-1` socket. GDM is inactive; GDM and GNOME Shell are
+  not installed; no GNOME Shell or Mutter process is running.
+- Direct real-client probe -> Smithay's Pixman renderer imports committed XDG
+  surface buffers into the Outpost-owned DRM framebuffer; libinput pointer and
+  keyboard events use the same full-output geometry; controlled Ptyxis and its
+  agent remained active under the direct session.
+- Fresh `make qemu-test` after the real-client change -> rebuilt the Rocky base
+  inputs, used a new ephemeral overlay, passed Gate 1-3 tests and strict Linux
+  Clippy, and required the direct service, Wayland socket, and controlled
+  Ptyxis process before reporting readiness.
+- Real-client composition milestone commit -> `1b0834e`.
+- Two-Workspace runtime probe -> Ptyxis and Firefox stayed active; the
+  compositor registered two XDG surfaces, rendered them into two independent
+  authoritative `MemoryRenderBuffer` framebuffers, sampled those same buffers
+  side by side in Overview, and emitted the harness-checked exact readiness
+  state `2 live Workspace framebuffers`.
+- Latest clean `make qemu-test` -> a fresh ephemeral overlay passed every Gate
+  1-3 regression and strict Linux Clippy before reaching that two-live-
+  Workspace readiness state.
+- Two-Workspace Overview milestone commit -> `87e49fa`.
+- Shared Overview transform probe -> rendering and pointer targeting now use
+  the same card rectangles; pointer coordinates are inverse-scaled into the
+  selected Workspace surface. The exact midpoint/outside-card test and a fresh
+  Rocky QEMU run passed.
+- Shared Overview transform milestone commit -> `3cc3a63`.
+- Controlled live-workload probe -> Ptyxis and Firefox independently update
+  terminal/browser content every 250 ms. F1 selects Overview; F2/F3 select a
+  full-size Workspace. The compositor uses one `workspace_views` layout for
+  both rendering and inverse input, and Work/Overview reference the same
+  `MemoryRenderBuffer` index.
+- Fresh `make qemu-test` -> exit 0 after normal shutdown of a new ephemeral
+  Rocky Linux 10.3 AArch64 overlay. Gate 1-3 tests, strict Linux Clippy, and all
+  three compositor tests passed. The fixed two-second runtime probe verified
+  advancing total commits, each Workspace's commits and renders, output frames,
+  and frame callbacks while Overview remained visible.
+- Changing live Workspace milestone commit -> `8c3ad1f`.
+- Full default Gate 3 performance run -> five active minutes passed at 15.53%
+  of one vCPU, 56,832 KiB RSS with zero growth, 49.06 context switches/s,
+  60.26 frames/s, 13,282 us maximum render time, and 1,438 us maximum
+  input-to-present time. Five idle minutes passed at 0.01% CPU, zero RSS
+  growth, 1.21 context switches/s, and exact zero commit, render, output-frame,
+  or callback changes. Raw evidence is retained in the Gate 3 bundle.
+- Forced session recovery -> systemd replaced killed compositor PID 6102 with
+  PID 7615; both changing clients, native F1/F2/F3 switching, and advancing
+  counters passed again on the recovered direct session.
+- Performance and recovery milestone commit -> `d72043d`.
+- Gate 3 technical-passage checkpoint commit -> `4189197`.
+- Gate 3 accepted by the project owner on 2026-12-08 after review of the live
+  Rocky QEMU demonstration.
 
 ## Incomplete or unverified
 
-- Exact container mechanism, cross-Workspace sharing behavior, configuration
-  precedence, QEMU invocation, and dependency versions remain decisions for
-  their recorded gates.
+- Exact container mechanism, cross-Workspace sharing behavior, and
+  configuration precedence remain decisions for their recorded gates;
+  actual-hardware budgets and multi-monitor behavior remain Gate 8 work.
 - Delivery strategy for Gates 4 through 8 before their implementation.
-- Gate 3 dependency, protocol, renderer, shell-contract, and performance-budget
-  decisions remain open pending reproducible evidence.
-- The current QEMU entry point still boots GNOME/Mutter to host the accepted
-  Gate 2 prototype; it does not yet boot Outpost directly.
 - Gate 4 and all production implementation remain unstarted.
 
 ## Required decision and next action
 
-Pin the pristine-upstream Gate 3 dependency and protocol set, then boot the
-first minimal Smithay-based Outpost session directly in the Rocky QEMU guest.
+Align Gate 4's dedicated branch, intended base, planned commits, exact scope,
+acceptance evidence, and human demonstration stopping point with the project
+owner before implementation begins.
 
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: `hdae/gates-todo/3-architecture-performance-feasibility/GATE.md`
-- Open decisions or limitations: exact Smithay/gtk-rs/renderer/protocol versions
-  and initial QEMU budgets require Gate 3 evidence; the accepted Gate 2 GTK
-  prototype is hosted by GNOME/Mutter until the direct session is implemented
-- Exact next action: record dependency decisions and replace the hosted QEMU
-  launch with a minimal direct Outpost/Smithay Wayland session
+- Active gate: none; Gate 4 is the earliest open gate pending alignment
+- Open decisions or limitations: Gate 4 delivery strategy and execution
+  authorization; actual-hardware budgets remain Gate 8 work
+- Exact next action: present Gate 4 scope, evidence, branch, commit, and
+  checkpoint proposal for project-owner correction or approval

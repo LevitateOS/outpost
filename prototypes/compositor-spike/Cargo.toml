@@ -1,0 +1,13 @@
+[package]
+name = "outpost-compositor-spike"
+version = "0.1.0"
+edition = "2024"
+publish = false
+rust-version = "1.88"
+
+[dependencies]
+input = { version = "=0.9.1", default-features = false, features = ["libinput_1_19"] }
+pixman = { version = "=0.2.1", features = ["drm-fourcc", "sync"] }
+smithay = { version = "=0.7.0", default-features = false, features = ["backend_drm", "backend_libinput", "backend_session_libseat", "backend_udev", "renderer_pixman", "wayland_frontend"] }
+tracing = "0.1.41"
+tracing-subscriber = { version = "0.3.20", features = ["env-filter"] }

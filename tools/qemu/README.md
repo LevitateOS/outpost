@@ -1,23 +1,27 @@
 # Rocky Linux QEMU test laboratory
 
-Until the Gate 3 session lands, `make qemu-test` is the Gate 2 Linux test and
-review entry point. It:
+`make qemu-test` is the Gate 3 Linux test and review entry point. It:
 
 1. downloads and verifies the pinned Rocky Linux 10.3 AArch64 GenericCloud
    image;
-2. prepares and caches a reusable Rocky desktop base with pristine distribution
-   GTK 4 packages and upstream Rust;
+2. prepares and caches a reusable Rocky base with pristine Rocky/EPEL
+   direct-session development packages, GTK 4, and upstream Rust;
 3. creates a new copy-on-write overlay for every run;
 4. copies the current checkout and its local Git metadata into that disposable
    guest so repository contract checks run against the exact branch state;
-5. runs the foundation and Gate 2 checks and builds the GTK prototype in Rocky;
-6. starts GNOME with the `outpost` test user automatically logged in; and
-7. launches the Gate 2 prototype from that user's desktop session.
+5. runs the earlier regression suites and Gate 3 checks in Rocky;
+6. builds and installs the pinned Smithay compositor spike;
+7. starts Outpost on `tty1` as the direct DRM/libseat Wayland session; and
+8. requires compositor-managed Ptyxis and Firefox clients plus the
+   compositor's exact two-live-Workspace readiness state before reporting the
+   session ready.
 
-This proves the native GTK prototype on Rocky Linux under a Wayland session,
-but GNOME/Mutter is still the compositor. It does not claim to boot Outpost.
-Gate 3 changes this same entry point to boot the Smithay-based Outpost session
-directly.
+GNOME/Mutter is not started or present in the runtime chain. The visible
+milestone is two real XDG clients rendered into independent authoritative
+Workspace framebuffers and sampled side by side in Overview, with libinput
+routed through the same card geometry and inverse transform used for rendering.
+Controlled live changes, Work/Overview parity, and performance evidence remain
+required before Gate 3 can pass.
 
 Closing QEMU or pressing `Ctrl-C` destroys the test overlay. The downloaded
 cloud image, VM-only SSH key, and prepared base remain under
@@ -50,6 +54,5 @@ Useful overrides are:
 - `OUTPOST_QEMU_FIRMWARE` (explicit AArch64 UEFI firmware path)
 - `OUTPOST_QEMU_CACHE_DIR` (downloaded and prepared image location)
 
-The cached image is a test laboratory input, not a Gate 3 dependency or
-performance decision. Gate 3 still owns the production Smithay stack, exact
-dependency selection, real-client workload, and performance budgets.
+The cached image is a test laboratory input, not a performance result. Gate 3
+still requires the real-client workload and performance budgets before review.

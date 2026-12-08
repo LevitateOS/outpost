@@ -1,0 +1,47 @@
+#!/bin/sh
+set -eux
+
+project_dir=/home/outpost/src
+cd "$project_dir"
+. /home/outpost/.cargo/env
+
+./tests/check-foundation.sh
+./tests/check-experience.sh
+./tests/check-architecture.sh
+cargo build --manifest-path prototypes/compositor-spike/Cargo.toml --locked
+
+sudo install -m 0755 \
+    prototypes/compositor-spike/target/debug/outpost-compositor-spike \
+    /usr/local/bin/outpost-compositor-spike
+
+sudo tee /etc/systemd/system/outpost-session.service >/dev/null <<'EOF'
+[Unit]
+Description=Outpost direct Smithay Wayland session
+After=systemd-logind.service systemd-user-sessions.service
+Conflicts=getty@tty1.service gdm.service
+
+[Service]
+Type=simple
+User=outpost
+PAMName=login
+TTYPath=/dev/tty1
+StandardInput=tty-force
+StandardOutput=journal
+StandardError=journal
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+SupplementaryGroups=video render input
+Environment=LIBSEAT_BACKEND=logind
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=XDG_SESSION_TYPE=wayland
+ExecStart=/usr/local/bin/outpost-compositor-spike
+Restart=on-failure
+RestartSec=1
+
+[Install]
+WantedBy=graphical.target
+EOF
+
+sudo systemctl daemon-reload
+sudo systemctl enable outpost-session.service
