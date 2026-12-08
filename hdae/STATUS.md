@@ -128,6 +128,13 @@ Confirmed project-owner direction now includes:
 - Gate 2 PR #1 and Gate 3 PR #2 verified merged into `main`; Gate 4 scope,
   dedicated branch, planned commits, evidence, and human demonstration stop
   were approved by the project owner on 2026-12-08.
+- Gate 4 production boundary documented; dependency-free `outpost-core` now
+  owns Workspace/window state, persistent tiling, floating stacks, focus,
+  scene order and hit testing, shared Work/Overview views, and damage
+  scheduling.
+- `./tests/check-runtime.sh` -> seven deterministic runtime contract tests and
+  strict Clippy pass; dependency audits pass.
+- Gate 1-3 regression checks all pass after the production core addition.
 
 ## Incomplete or unverified
 
@@ -135,19 +142,20 @@ Confirmed project-owner direction now includes:
   configuration precedence remain decisions for their recorded gates;
   actual-hardware budgets and multi-monitor behavior remain Gate 8 work.
 - Delivery strategy for Gates 5 through 8 before their implementation.
-- Gate 4 production implementation and all Gate 4 verification remain pending.
+- Gate 4 Smithay renderer/input, GTK shell, direct-session, real-client,
+  performance, soak, failure, and recovery integration remain pending.
 
 ## Required decision and next action
 
-Audit the accepted Gate 2 experience contracts and Gate 3 spike, record the
-production module boundaries, then implement the narrowest coherent production
-model/scene slice with deterministic tests.
+Implement the production Smithay adapter against `outpost-core`, replacing the
+Gate 3 adapter-owned Workspace layout, scene, focus, hit-test, and scheduler
+state without adding a parallel path.
 
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
 - Active gate: `hdae/gates-todo/4-core-desktop-runtime/GATE.md`
-- Open decisions or limitations: Gate 4 production work is unverified;
-  actual-hardware budgets remain Gate 8 work
-- Exact next action: audit Gate 2 and Gate 3 implementation boundaries and
-  begin the production model/scene slice with deterministic tests
+- Open decisions or limitations: production core passes host checks; platform
+  integration is unverified; actual-hardware budgets remain Gate 8 work
+- Exact next action: integrate the Smithay compositor adapter with
+  `outpost-core` as the sole model and scene owner

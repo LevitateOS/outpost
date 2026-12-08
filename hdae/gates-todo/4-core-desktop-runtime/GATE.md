@@ -38,6 +38,13 @@ owned by one clean architecture.
   and the human QEMU demonstration stopping point on 2026-12-08.
 - [x] Verified accepted Gate 2 and Gate 3 pull requests merged to `main` and
   created the Gate 4 branch from merge commit `8bc9e2b`.
+- [x] Defined the production dependency direction and implemented the
+  dependency-free `outpost-core` owner for Workspace/window state, persistent
+  tiling, floating stacks, focus, scene order, shared views, and scheduling.
+- [x] Added deterministic tests for exact full-area tiling through 64 windows,
+  sibling collapse, tile swap, focus/raise behavior, modal order and hit
+  testing, final close, shared Work/Overview identity, damage coalescing, and
+  true idle behavior.
 
 ## Remaining work
 - [ ] Replace disposable Gate 3 probes with production model, scene, renderer,
@@ -78,11 +85,19 @@ owned by one clean architecture.
 - Human QEMU review -> visual and interaction conformance accepted.
 
 ## Evidence
-- Not run.
+- `./tests/check-runtime.sh` -> seven production core contract tests pass;
+  strict Clippy and dependency-source audits pass.
+- `./tests/check-foundation.sh`, `./tests/check-experience.sh`, and
+  `./tests/check-architecture.sh` -> all accepted Gate 1-3 regressions pass
+  after introducing the production core.
 
 ## Decisions and limitations
 - Only Gate 2 and Gate 3 accepted contracts may shape implementation.
 - A defect requiring a parallel path fails this gate; it does not justify one.
+- Prototype crates remain retained evidence; production adapters depend only on
+  `outpost-core` and do not import a prototype model.
+- The production core is implemented and host-verified. Smithay, GTK, direct
+  session, real-client, performance, and recovery integration remain pending.
 
 ## Delivery strategy
 - Working branch: `hdae/4-core-desktop-runtime`
@@ -92,7 +107,8 @@ owned by one clean architecture.
   deterministic tests; renderer and authoritative Workspace framebuffers;
   input/window management; native shell and session recovery; integration,
   performance, and evidence checkpoint
-- Actual commits: pending
+- Actual commits: `d523046` (Gate 4 authorization and checkpoint), followed by
+  the production core/model commit containing this record
 
 ## Review policy and outcome
 Gate 4 execution and a human QEMU demonstration checkpoint were approved by the
