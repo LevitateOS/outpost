@@ -3,7 +3,7 @@
 use std::{cell::Cell, env, io::Write, os::unix::net::UnixStream, rc::Rc};
 
 use gtk::{
-    Align, Application, ApplicationWindow, Box as GtkBox, CheckButton, Label, MenuButton,
+    Align, Application, ApplicationWindow, Box as GtkBox, Button, CheckButton, Label, MenuButton,
     Orientation, Popover, Separator, gdk, glib, prelude::*,
 };
 use outpost_tokens::{CONTROL_TARGET, RAIL_WIDTH};
@@ -51,12 +51,12 @@ fn build_ui(application: &Application, workspace: usize) {
     rail.append(&ui::panel_button(
         "view-app-grid-symbolic",
         "Applications",
-        &applications_panel(),
+        &applications_panel(workspace),
     ));
     rail.append(&ui::panel_button(
         "folder-symbolic",
         "Files",
-        &files_panel(),
+        &files_panel(workspace),
     ));
     rail.append(&ui::panel_button(
         "system-search-symbolic",
@@ -99,7 +99,7 @@ fn build_ui(application: &Application, workspace: usize) {
     build_empty_state(application, workspace);
 }
 
-fn applications_panel() -> GtkBox {
+fn applications_panel(workspace: usize) -> GtkBox {
     let panel = ui::large_panel(
         "Applications",
         "Applications launched here belong to this Workspace.",
@@ -107,9 +107,27 @@ fn applications_panel() -> GtkBox {
     panel.append(&ui::search_field("Search applications"));
     panel.append(&ui::section_title("All applications"));
     let cards = [
-        ui::card("utilities-terminal-symbolic", "Terminal", "Command line"),
-        ui::card("web-browser-symbolic", "Browser", "Browse the web"),
-        ui::card("folder-symbolic", "Files", "Workspace files"),
+        launcher_card(
+            "utilities-terminal-symbolic",
+            "Terminal",
+            "Command line",
+            workspace,
+            "terminal",
+        ),
+        launcher_card(
+            "web-browser-symbolic",
+            "Browser",
+            "Browse the web",
+            workspace,
+            "browser",
+        ),
+        launcher_card(
+            "folder-symbolic",
+            "Files",
+            "Workspace files",
+            workspace,
+            "files",
+        ),
         ui::card(
             "preferences-system-symbolic",
             "Settings",
@@ -127,7 +145,7 @@ fn applications_panel() -> GtkBox {
     panel
 }
 
-fn files_panel() -> GtkBox {
+fn files_panel(workspace: usize) -> GtkBox {
     let panel = ui::large_panel(
         "Files",
         "Files made available to this Workspace appear here.",
@@ -135,12 +153,32 @@ fn files_panel() -> GtkBox {
     panel.append(&ui::search_field("Search Workspace files"));
     panel.append(&ui::section_title("Locations"));
     let cards = [
-        ui::card("folder-symbolic", "Workspace", "Private working files"),
+        launcher_card(
+            "folder-symbolic",
+            "Workspace",
+            "Private working files",
+            workspace,
+            "files",
+        ),
         ui::card("folder-download-symbolic", "Downloads", "Recent downloads"),
         ui::card("document-open-recent-symbolic", "Recent", "Recently opened"),
     ];
     panel.append(&ui::card_grid(3, &cards));
     panel
+}
+
+fn launcher_card(
+    icon: &str,
+    title: &str,
+    detail: &str,
+    workspace: usize,
+    application: &'static str,
+) -> Button {
+    let button = ui::card(icon, title, detail);
+    button.connect_clicked(move |_| {
+        issue_command(&format!("v1 launch {workspace} {application}\n"));
+    });
+    button
 }
 
 fn search_panel() -> GtkBox {

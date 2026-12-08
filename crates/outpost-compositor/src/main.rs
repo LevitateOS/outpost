@@ -1,8 +1,8 @@
 use std::{
     collections::HashMap,
     io::{self, Read, Write},
-    os::fd::OwnedFd,
-    os::unix::net::UnixListener,
+    os::fd::{AsRawFd, OwnedFd},
+    os::unix::net::{UnixListener, UnixStream},
     process::{Command, Stdio},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -56,7 +56,10 @@ use smithay::{
             control::{self, Device as ControlDevice, ModeTypeFlags, connector, crtc},
         },
         input::Libinput,
-        rustix::fs::OFlags,
+        rustix::{
+            fs::OFlags,
+            io::{FdFlags, fcntl_setfd},
+        },
         wayland_protocols::xdg::shell::server::xdg_toplevel,
         wayland_server::{
             Client, Display, DisplayHandle, Resource,
@@ -95,6 +98,24 @@ const METRICS_PATH: &str = "/run/user/1000/outpost-gate4-metrics";
 const WORKLOAD_PIDS_PATH: &str = "/run/user/1000/outpost-workload-pids";
 const SHELL_SOCKET_PATH: &str = "/run/user/1000/outpost-shell-v1.sock";
 const CONTENT_FRAME_INTERVAL: Duration = Duration::from_millis(33);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum LaunchApplication {
+    Terminal,
+    Browser,
+    Files,
+}
+
+impl LaunchApplication {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "terminal" => Some(Self::Terminal),
+            "browser" => Some(Self::Browser),
+            "files" => Some(Self::Files),
+            _ => None,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum ViewMode {
@@ -1025,6 +1046,24 @@ impl State {
                     }
                 }
             }
+            ["v1", "launch", workspace, application] => {
+                let Some(index) = parse_workspace(workspace, self.workspace_models.len()) else {
+                    tracing::warn!(command, "ignored launch for an unknown Workspace");
+                    return;
+                };
+                let Some(application) = LaunchApplication::parse(application) else {
+                    tracing::warn!(command, "ignored launch for an unknown application");
+                    return;
+                };
+                if let Err(error) = self.launch_application(index, application) {
+                    tracing::warn!(
+                        ?error,
+                        ?application,
+                        workspace = index + 1,
+                        "application launch failed"
+                    );
+                }
+            }
             ["v1", "close-clients"] => {
                 let clients = self
                     .surfaces
@@ -1057,6 +1096,66 @@ impl State {
             }
             _ => tracing::warn!(command, "ignored invalid shell protocol command"),
         }
+    }
+
+    fn launch_application(
+        &mut self,
+        workspace: usize,
+        application: LaunchApplication,
+    ) -> io::Result<()> {
+        let (server_stream, client_stream) = UnixStream::pair()?;
+        fcntl_setfd(&client_stream, FdFlags::empty())?;
+        let client = self.display_handle.insert_client(
+            server_stream,
+            Arc::new(WaylandClientState {
+                compositor_state: CompositorClientState::default(),
+                disconnected_clients: self.disconnected_clients.clone(),
+            }),
+        )?;
+        self.client_workspaces.insert(client.id(), workspace);
+
+        let mut command = match application {
+            LaunchApplication::Terminal => {
+                let mut command = Command::new("ptyxis");
+                command.arg("--standalone");
+                command
+            }
+            LaunchApplication::Browser => {
+                let profile = format!("/run/user/1000/outpost-firefox-workspace-{}", workspace + 1);
+                std::fs::create_dir_all(&profile)?;
+                let mut command = Command::new("firefox");
+                command.args([
+                    "--new-instance",
+                    "--no-remote",
+                    "--profile",
+                    &profile,
+                    "about:blank",
+                ]);
+                command.env("MOZ_ENABLE_WAYLAND", "1");
+                command.env("MOZ_WEBRENDER", "0");
+                command
+            }
+            LaunchApplication::Files => {
+                let mut command = Command::new("nautilus");
+                command.arg("--new-window");
+                command
+            }
+        };
+        command
+            .env("WAYLAND_SOCKET", client_stream.as_raw_fd().to_string())
+            .env("GDK_BACKEND", "wayland")
+            .env("GSK_RENDERER", "cairo")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let child = command.spawn()?;
+        tracing::info!(
+            pid = child.id(),
+            ?application,
+            workspace = workspace + 1,
+            "launched Workspace application"
+        );
+        Ok(())
     }
 
     fn render_if_dirty(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -2299,8 +2398,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let output_geometry = core_rect(output.size);
     let workspace_models = [
-        Workspace::new(WorkspaceId(1), "Workspace 1", output_geometry, 72),
-        Workspace::new(WorkspaceId(2), "Workspace 2", output_geometry, 72),
+        Workspace::new(
+            WorkspaceId(1),
+            "Workspace 1",
+            output_geometry,
+            outpost_tokens::RAIL_WIDTH,
+        ),
+        Workspace::new(
+            WorkspaceId(2),
+            "Workspace 2",
+            output_geometry,
+            outpost_tokens::RAIL_WIDTH,
+        ),
     ];
     let mut scheduler = FrameScheduler::default();
     scheduler.set_visible(workspace_models.iter().map(Workspace::id));
@@ -2879,9 +2988,36 @@ mod tests {
     fn models(size: Size<i32, Physical>) -> [Workspace; 2] {
         let output = core_rect(size);
         [
-            Workspace::new(WorkspaceId(1), "Workspace 1", output, 72),
-            Workspace::new(WorkspaceId(2), "Workspace 2", output, 72),
+            Workspace::new(
+                WorkspaceId(1),
+                "Workspace 1",
+                output,
+                outpost_tokens::RAIL_WIDTH,
+            ),
+            Workspace::new(
+                WorkspaceId(2),
+                "Workspace 2",
+                output,
+                outpost_tokens::RAIL_WIDTH,
+            ),
         ]
+    }
+
+    #[test]
+    fn shell_launch_protocol_accepts_only_supported_applications() {
+        assert_eq!(
+            LaunchApplication::parse("terminal"),
+            Some(LaunchApplication::Terminal)
+        );
+        assert_eq!(
+            LaunchApplication::parse("browser"),
+            Some(LaunchApplication::Browser)
+        );
+        assert_eq!(
+            LaunchApplication::parse("files"),
+            Some(LaunchApplication::Files)
+        );
+        assert_eq!(LaunchApplication::parse("arbitrary-command"), None);
     }
 
     #[test]
@@ -3110,7 +3246,12 @@ mod tests {
     #[test]
     fn renderer_consumes_the_authoritative_scene_front_to_back() {
         let output = CoreRect::new(0, 0, 1280, 800);
-        let mut workspace = Workspace::new(WorkspaceId(1), "Workspace 1", output, 72);
+        let mut workspace = Workspace::new(
+            WorkspaceId(1),
+            "Workspace 1",
+            output,
+            outpost_tokens::RAIL_WIDTH,
+        );
         workspace
             .map_window(WindowId(1), CoreRect::new(140, 80, 700, 500))
             .expect("first client");
@@ -3148,8 +3289,8 @@ mod tests {
 
     #[test]
     fn tiled_geometry_positions_the_client_window_not_its_outer_surface() {
-        let tile = CoreRect::new(72, 0, 1208, 800);
-        let client_window_geometry = Rectangle::new((84, 76).into(), (1208, 800).into());
+        let tile = CoreRect::new(outpost_tokens::RAIL_WIDTH, 0, 1224, 800);
+        let client_window_geometry = Rectangle::new((68, 76).into(), (1224, 800).into());
         assert_eq!(
             surface_tree_origin(tile, client_window_geometry),
             (-12, -76)
