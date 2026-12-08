@@ -137,6 +137,11 @@ owned by one clean architecture.
   cross-phase wall-clock render outliers above 33,333 us.
 - `./tests/check-qemu-harness.sh` -> launcher/verification separation and the
   approved CPU-primary QEMU performance contract pass static enforcement.
+- `make qemu-test` after the command split -> reused the prepared Rocky base,
+  created a fresh ephemeral overlay, built only the current production
+  compositor and shell, started the direct Outpost session, reached the exact
+  two-live-Workspace readiness state, and remained open for project-owner
+  review without running prior-gate suites or the automated soak matrix.
 
 ## Decisions and limitations
 - Only Gate 2 and Gate 3 accepted contracts may shape implementation.

@@ -171,6 +171,10 @@ Confirmed project-owner direction now includes:
   final-close, and recovery matrix.
 - `./tests/check-qemu-harness.sh` passes with the command split and approved
   performance rule enforced.
+- Fresh `make qemu-test` -> reused the prepared Rocky base, created a new
+  ephemeral overlay, skipped all prior-gate suites and long automated probes,
+  built the current release compositor and shell, and reached the live direct
+  Outpost Overview. The QEMU desktop remains open for project-owner review.
 
 ## Incomplete or unverified
 
@@ -183,10 +187,10 @@ Confirmed project-owner direction now includes:
 
 ## Required decision and next action
 
-Launch `make qemu-test` for project-owner visual and interaction review. Run
-`make qemu-verify` separately for fresh automated evidence. Do not move the
-gate to `gates-done/` while either performance verification or visual review
-remains unresolved.
+The live `make qemu-test` desktop is open for project-owner visual and
+interaction review. Run `make qemu-verify` separately for fresh automated
+evidence. Do not move the gate to `gates-done/` while either performance
+verification or visual review remains unresolved.
 
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
@@ -195,5 +199,5 @@ remains unresolved.
 - Open decisions or limitations: human visual/interaction acceptance and a
   fresh full QEMU verification are pending; actual-hardware budgets remain Gate
   8 work
-- Exact next action: run `make qemu-test` and leave the live desktop open for
-  project-owner review
+- Exact next action: project owner reviews the open live desktop and reports
+  acceptance or requested changes
