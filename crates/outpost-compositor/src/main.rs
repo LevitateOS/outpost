@@ -94,6 +94,7 @@ use smithay::{
 const METRICS_PATH: &str = "/run/user/1000/outpost-gate4-metrics";
 const WORKLOAD_PIDS_PATH: &str = "/run/user/1000/outpost-workload-pids";
 const SHELL_SOCKET_PATH: &str = "/run/user/1000/outpost-shell-v1.sock";
+const CONTENT_FRAME_INTERVAL: Duration = Duration::from_millis(33);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum ViewMode {
@@ -411,6 +412,7 @@ struct State {
     view_mode: ViewMode,
     metrics: Metrics,
     last_metrics_write: Instant,
+    next_content_frame_at: Instant,
     pending_input_at: Option<Instant>,
     start_time: Instant,
     _session: LibSeatSession,
@@ -431,6 +433,20 @@ struct State {
 }
 
 impl State {
+    fn frame_is_urgent(&self) -> bool {
+        self.full_output_damage || !self.cursor_damage.is_empty() || self.pending_input_at.is_some()
+    }
+
+    fn render_timeout(&self) -> Duration {
+        if self.output.flip_pending || (!self.output_dirty && !self.scheduler.frame_needed()) {
+            return Duration::from_secs(1);
+        }
+        if self.frame_is_urgent() {
+            return Duration::ZERO;
+        }
+        frame_pacing_wait(Instant::now(), self.next_content_frame_at, false)
+    }
+
     fn root_surface(surface: &WlSurface) -> WlSurface {
         let mut root = surface.clone();
         while let Some(parent) = get_parent(&root) {
@@ -1051,6 +1067,9 @@ impl State {
         if !self.output_dirty && !self.scheduler.frame_needed() {
             return Ok(());
         }
+        if !self.frame_is_urgent() && Instant::now() < self.next_content_frame_at {
+            return Ok(());
+        }
         let render_started = Instant::now();
         let frame_result = self.scheduler.finish_frame();
         for (workspace_id, damage) in &frame_result.rendered {
@@ -1092,6 +1111,7 @@ impl State {
                 &self.cursor_buffer,
                 &output_damage,
             )?;
+            self.next_content_frame_at = Instant::now() + CONTENT_FRAME_INTERVAL;
             self.cursor_damage.clear();
             if let CursorImageStatus::Surface(surface) = &self.cursor_image {
                 let elapsed = self.start_time.elapsed().as_millis() as u32;
@@ -2308,6 +2328,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         view_mode: DEFAULT_VIEW_MODE,
         metrics: Metrics::default(),
         last_metrics_write: Instant::now() - Duration::from_secs(1),
+        next_content_frame_at: Instant::now(),
         pending_input_at: None,
         start_time: Instant::now(),
         _session: session,
@@ -2391,9 +2412,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         format!("ptyxis={}\nfirefox={}\n", client.id(), browser.id()),
     )?;
     loop {
-        event_loop.dispatch(Some(Duration::from_secs(1)), &mut state)?;
+        event_loop.dispatch(Some(state.render_timeout()), &mut state)?;
         state.render_if_dirty()?;
         state.display_handle.flush_clients()?;
+    }
+}
+
+fn frame_pacing_wait(now: Instant, next_content_frame_at: Instant, urgent: bool) -> Duration {
+    if urgent {
+        Duration::ZERO
+    } else {
+        next_content_frame_at.saturating_duration_since(now)
     }
 }
 
@@ -2853,6 +2882,18 @@ mod tests {
             Workspace::new(WorkspaceId(1), "Workspace 1", output, 72),
             Workspace::new(WorkspaceId(2), "Workspace 2", output, 72),
         ]
+    }
+
+    #[test]
+    fn content_frames_coalesce_but_input_remains_immediate() {
+        let now = Instant::now();
+        let next = now + CONTENT_FRAME_INTERVAL;
+        assert_eq!(frame_pacing_wait(now, next, false), CONTENT_FRAME_INTERVAL);
+        assert_eq!(frame_pacing_wait(now, next, true), Duration::ZERO);
+        assert_eq!(
+            frame_pacing_wait(next + Duration::from_millis(1), next, false),
+            Duration::ZERO
+        );
     }
 
     #[test]
