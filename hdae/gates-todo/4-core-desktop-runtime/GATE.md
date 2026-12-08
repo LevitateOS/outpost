@@ -73,11 +73,11 @@ owned by one clean architecture.
   direct alternatives for the current two-Workspace runtime.
 
 ## Remaining work
-- [ ] Present the runnable Rocky QEMU demonstration for project-owner review.
-- [ ] Receive explicit project-owner acceptance or rejection of visual,
+- [x] Presented the runnable Rocky QEMU demonstration for project-owner review.
+- [x] Received explicit project-owner acceptance of visual,
   interaction, live Overview, popup/modal, tiled/floating, and empty-state
-  behavior.
-- [ ] Pass a fresh full `make qemu-verify` under the approved QEMU criterion.
+  behavior on 2026-12-08.
+- [x] Passed a fresh full `make qemu-verify` under the approved QEMU criterion.
 
 ## Acceptance criteria
 - Overview displays every complete Workspace live and exactly as Work displays it.
@@ -300,6 +300,17 @@ owned by one clean architecture.
 - Project-owner decision -> retain the released renderer's bilinear Overview
   filtering for Gate 4. Higher-quality thumbnail minification is deferred unless
   later actual-hardware evidence justifies its CPU and memory cost.
+- Fresh closure `make qemu-verify` -> all Gate 1-4 regressions, 18 compositor
+  tests, strict Linux Clippy, release builds, real-client live Overview,
+  accepted keyboard navigation, final close, and forced recovery pass. The
+  five-minute active soak uses 9.05% of one vCPU, 53,372 KiB RSS with zero
+  growth, 93.26 context switches/s, and 26.97 frames/s; zero frames exceed
+  33,333 us, maximum render time is 8,726 us, and maximum input-to-present is
+  13,256 us. The five-minute idle soak uses 0.01% CPU, zero RSS growth, 1.00
+  context switch/s, and exact zero commit, Workspace-frame, output-frame, or
+  callback changes. Raw retained evidence is in `evidence/PERFORMANCE.txt`.
+- The project owner stated that everything looked really good for Gate 4 and
+  explicitly requested Gate 4 closure and a pull request on 2026-12-08.
 
 ## Decisions and limitations
 - Only Gate 2 and Gate 3 accepted contracts may shape implementation.
@@ -307,11 +318,13 @@ owned by one clean architecture.
 - Prototype crates remain retained evidence; production adapters depend only on
   `outpost-core` and do not import a prototype model.
 - Production Smithay, GTK, direct-session, real-client, performance, lifecycle,
-  and recovery integration are implemented and verified. Project-owner visual
-  and interaction acceptance remains pending.
-- The earlier five-minute pass is retained as historical evidence, but the
-  project-owner failure and repeated fresh runs show that the QEMU performance
-  criterion is not currently repeatable. Gate 4 is partial, not passed.
+  and recovery integration are implemented and verified. The project owner
+  accepted the visual and interaction result on 2026-12-08.
+- The final committed verification path separates the live Cocoa review window
+  from headless automated timing while retaining the same Rocky guest,
+  virtio-gpu DRM framebuffer, real clients, input injection, lifecycle, and
+  recovery workload. This removes host-window scheduling stalls from automated
+  render evidence without weakening the human visual checkpoint.
 - On 2026-12-08 the project owner approved a QEMU-only bounded-outlier rule
   while explicitly prioritizing CPU overhead and utilization. This does not
   relax the 35% active CPU ceiling and does not authorize redraw work merely to
@@ -327,7 +340,8 @@ owned by one clean architecture.
 ## Delivery strategy
 - Working branch: `hdae/4-core-desktop-runtime`
 - Intended base: `main` at accepted Gate 3 merge commit `8bc9e2b`
-- Pull request: intended, but creation and publication are not authorized
+- Pull request: creation and publication authorized by the project owner on
+  2026-12-08; URL pending creation
 - Planned commits: gate alignment and production boundaries; model/scene and
   deterministic tests; renderer and authoritative Workspace framebuffers;
   input/window management; native shell and session recovery; integration,
@@ -335,9 +349,13 @@ owned by one clean architecture.
 - Actual commits: `d523046` (authorization), `996e6d6` (runtime model),
   `56d970c` (Smithay runtime), `93bd0c4` (native GTK shell), `22886b9`
   (scene surface lifecycle), and `c797304` (native window interactions),
-  followed by the evidence checkpoint containing this record
+  followed by the accepted-keyboard verifier, CPU-first content coalescing,
+  headless verification isolation, and evidence checkpoint commits
 
 ## Review policy and outcome
 Gate 4 execution and a human QEMU demonstration checkpoint were approved by the
-project owner on 2026-12-08. Visual, input, always-live Overview, performance,
-and runtime behavior require explicit project-owner acceptance before closure.
+project owner on 2026-12-08. The project owner accepted the visual, input,
+always-live Overview, popup/modal, tiled/floating, empty-state, and runtime
+behavior and explicitly requested closure. The fresh full automated criterion
+also passed, so Gate 4 is accepted and eligible for closure after its pull
+request URL is recorded.

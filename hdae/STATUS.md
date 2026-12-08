@@ -13,8 +13,9 @@ remain pristine and unpatched.
 ## Current gate
 
 Gates 1, 2, and 3 were accepted by the project owner and moved to
-`gates-done/`. Gate 4, Core Outpost runtime, is active on
-`hdae/4-core-desktop-runtime` from merged `main` commit `8bc9e2b`.
+`gates-done/`. Gate 4, Core Outpost runtime, was accepted by the project owner
+on `hdae/4-core-desktop-runtime`; its fresh full verification passed and its
+pull request and closure record are being finalized.
 
 Confirmed project-owner direction now includes:
 
@@ -323,24 +324,21 @@ Confirmed project-owner direction now includes:
   configuration precedence remain decisions for their recorded gates;
   actual-hardware budgets and multi-monitor behavior remain Gate 8 work.
 - Delivery strategy for Gates 5 through 8 before their implementation.
-- Gate 4 project-owner visual and interaction review remains pending. A fresh
-  full `make qemu-verify` under the approved QEMU criterion is also pending.
+- Gate 4 is accepted; its pull request URL must be recorded before its ledger
+  entry is moved unchanged to `gates-done/`.
 
 ## Required decision and next action
 
-Gate 4 remains open. The corrected live Overview is open for project-owner
-motion/flicker, card-click, and physical-keyboard review. Run
-`make qemu-verify` separately for fresh automated evidence. Do not move the
-gate to `gates-done/` while either performance verification or visual review
-remains unresolved.
+Publish the authorized Gate 4 pull request, record its URL, and move the final
+ledger entry to `gates-done/`. Do not begin Gate 5; discuss the project owner's
+proposed gate changes first.
 
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: `hdae/gates-todo/4-core-desktop-runtime/GATE.md`
-- Open decisions or limitations: human visual/interaction acceptance and a
-  fresh full QEMU verification are pending; actual-hardware budgets remain Gate
-  8 work
-- Exact next action: demonstrate multi-window tiled swapping and any remaining
-  popup/modal and empty-state visual spot-checks, then run a fresh full
-  `make qemu-verify` before requesting final Gate 4 acceptance
+- Active gate: `hdae/gates-todo/4-core-desktop-runtime/GATE.md` until the
+  authorized pull request URL is recorded
+- Open decisions or limitations: actual-hardware budgets remain Gate 8 work;
+  proposed changes to later gates require discussion before Gate 5 begins
+- Exact next action: create the Gate 4 pull request, record its URL, close the
+  ledger entry, then discuss the project owner's gate ideas
