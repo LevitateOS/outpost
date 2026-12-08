@@ -222,7 +222,6 @@ struct DirectOutput {
     front: usize,
     flip_pending: bool,
     pending_damage: [Vec<Rectangle<i32, Physical>>; 2],
-    clear_pending: [bool; 2],
     size: Size<i32, Physical>,
 }
 
@@ -238,17 +237,12 @@ impl DirectOutput {
         cursor_image: &CursorImageStatus,
         cursor_buffer: &MemoryRenderBuffer,
         damage: &[Rectangle<i32, Physical>],
-        clear_background: bool,
     ) -> Result<(), Box<dyn std::error::Error>> {
         for pending in &mut self.pending_damage {
             pending.extend_from_slice(damage);
         }
-        for pending in &mut self.clear_pending {
-            *pending |= clear_background;
-        }
         let back = 1 - self.front;
         let damage = std::mem::take(&mut self.pending_damage[back]);
-        let clear_background = std::mem::replace(&mut self.clear_pending[back], false);
         {
             let scanout = &mut self.scanouts[back];
             let pitch = scanout.buffer.pitch() as usize;
@@ -320,9 +314,10 @@ impl DirectOutput {
                 };
             let mut target = renderer.bind(&mut image)?;
             let mut frame = renderer.render(&mut target, self.size, Transform::Normal)?;
-            if clear_background {
-                frame.clear(Color32F::new(0.035, 0.028, 0.025, 1.0), &damage)?;
-            }
+            // Overview intentionally leaves background around its Workspace
+            // cards, so cursor-only damage must restore those uncovered pixels
+            // before the visible elements are composited.
+            frame.clear(Color32F::new(0.035, 0.028, 0.025, 1.0), &damage)?;
             draw_render_elements(&mut frame, 1.0, &elements, &damage)?;
             if let Some(cursor) = named_cursor {
                 draw_render_elements(&mut frame, 1.0, &[cursor], &damage)?;
@@ -1019,7 +1014,6 @@ impl State {
                 &self.cursor_image,
                 &self.cursor_buffer,
                 &output_damage,
-                full_output_damage,
             )?;
             self.cursor_damage.clear();
             if let CursorImageStatus::Surface(surface) = &self.cursor_image {
@@ -2440,7 +2434,6 @@ fn create_direct_output(
             front: 0,
             flip_pending: false,
             pending_damage: [Vec::new(), Vec::new()],
-            clear_pending: [false, false],
             size: (i32::from(width), i32::from(height)).into(),
         },
         notifier,

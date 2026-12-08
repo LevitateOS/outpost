@@ -205,6 +205,14 @@ Confirmed project-owner direction now includes:
   including visible/transparent cursor pixels and output-clipped cursor damage;
   the release build is active in the open VM without service errors and awaits
   project-owner visual confirmation.
+- Project-owner visual review exposed persistent cursor trails across the
+  uncovered Overview background. Cursor damage redrew live Workspace elements
+  but only restored the output background during a full redraw, leaving each
+  old cursor image behind outside the cards. Every bounded output-damage region
+  now restores the background before compositing the same live elements; this
+  does not force full-output redraws. Ten Rocky compositor tests and strict
+  Clippy pass, and the corrected release is active on Overview for renewed
+  visual review.
 
 ## Incomplete or unverified
 
@@ -230,6 +238,6 @@ remains unresolved.
 - Open decisions or limitations: human visual/interaction acceptance and a
   fresh full QEMU verification are pending; actual-hardware budgets remain Gate
   8 work
-- Exact next action: project owner confirms the visible mouse cursor, then
-  tests card clicks plus physical `Control+Shift+O/J/K` and completes the
-  remaining Gate 4 interaction review
+- Exact next action: project owner confirms the visible mouse cursor moves
+  without trails, then tests card clicks plus physical `Control+Shift+O/J/K`
+  and completes the remaining Gate 4 interaction review

@@ -179,6 +179,13 @@ owned by one clean architecture.
   with bounded old/new cursor damage rather than full-output redraws. Ten Rocky
   compositor tests pass, the release service is active without journal errors,
   and human visual cursor confirmation remains pending.
+- Project-owner cursor review -> the newly visible cursor left permanent trails
+  over uncovered Overview background. Bounded cursor damage repainted the live
+  Workspace elements but did not restore background pixels unless the whole
+  output was dirty. The output renderer now clears every bounded damaged region
+  to the canonical background before compositing its elements, preserving the
+  small cursor-damage path. Ten Rocky compositor tests and strict Clippy pass;
+  the corrected release is active for renewed human review.
 
 ## Decisions and limitations
 - Only Gate 2 and Gate 3 accepted contracts may shape implementation.
