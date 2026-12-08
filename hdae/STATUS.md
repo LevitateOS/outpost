@@ -97,6 +97,10 @@ Confirmed project-owner direction now includes:
   1-3 regression and strict Linux Clippy before reaching that two-live-
   Workspace readiness state.
 - Two-Workspace Overview milestone commit -> `87e49fa`.
+- Shared Overview transform probe -> rendering and pointer targeting now use
+  the same card rectangles; pointer coordinates are inverse-scaled into the
+  selected Workspace surface. The exact midpoint/outside-card test and a fresh
+  Rocky QEMU run passed.
 
 ## Incomplete or unverified
 
@@ -104,9 +108,9 @@ Confirmed project-owner direction now includes:
   precedence, QEMU invocation, and dependency versions remain decisions for
   their recorded gates.
 - Delivery strategy for Gates 4 through 8 before their implementation.
-- Gate 3 simultaneous terminal/browser changes, inverse-scaled Overview input,
-  Work/Overview switching and pixel parity, failure behavior, quantitative
-  budgets, and five-minute soaks remain incomplete.
+- Gate 3 simultaneous terminal/browser changes, Work/Overview switching and
+  pixel parity, damage/failure evidence, quantitative budgets, and five-minute
+  soaks remain incomplete.
 - The current direct-session real-client framebuffer is a visible architecture
   milestone, not the Gate 3 acceptance demonstration.
 - Gate 4 and all production implementation remain unstarted.
@@ -114,15 +118,16 @@ Confirmed project-owner direction now includes:
 ## Required decision and next action
 
 Drive visible independent changes in both real Workspace framebuffers, add
-inverse-scaled Overview input and Work/Overview switching, then retain damage
-and frame-callback evidence.
+Work/Overview switching and parity evidence, then retain damage and frame-
+callback evidence.
 
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
 - Active gate: `hdae/gates-todo/3-architecture-performance-feasibility/GATE.md`
 - Open decisions or limitations: initial QEMU budgets require the complete
-  real-client workload; two buffers are composed but change/input/parity and
-  performance evidence remain incomplete, so this is not a Gate 3 pass
+  real-client workload; two buffers and transformed Overview input are proven,
+  but change/parity and performance evidence remain incomplete, so this is not
+  a Gate 3 pass
 - Exact next action: add a controlled changing terminal/browser workload and
-  inverse-transform Overview input, then record damage/frame callback counts
+  Work/Overview switching, then record parity, damage, and frame callback counts

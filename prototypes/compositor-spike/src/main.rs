@@ -102,23 +102,19 @@ impl DirectOutput {
             )?
         };
         let damage = Rectangle::from_size(self.size);
-        let margin = 32;
-        let gap = 24;
-        let card_width = (self.size.w - margin * 2 - gap) / 2;
-        let card_height = (card_width * self.size.h / self.size.w).min(self.size.h - margin * 2);
-        let card_y = (self.size.h - card_height) / 2;
+        let cards = overview_cards(self.size);
         let elements = workspaces
             .iter()
             .enumerate()
             .map(|(index, workspace)| {
-                let x = margin + index as i32 * (card_width + gap);
+                let card = cards[index];
                 MemoryRenderBufferRenderElement::from_buffer(
                     renderer,
-                    (f64::from(x), f64::from(card_y)),
+                    card.loc.to_f64().to_physical(1.0),
                     workspace,
                     None,
                     None,
-                    Some((card_width, card_height).into()),
+                    Some(card.size),
                     Kind::Unspecified,
                 )
             })
@@ -161,16 +157,20 @@ struct State {
 }
 
 impl State {
-    fn top_surface(&self) -> Option<WlSurface> {
+    fn surfaces(&self) -> Vec<WlSurface> {
         self.xdg_shell_state
             .toplevel_surfaces()
-            .last()
+            .iter()
             .map(|surface| surface.wl_surface().clone())
+            .collect()
     }
 
-    fn surface_under(&self) -> Option<(WlSurface, Point<f64, Logical>)> {
-        self.top_surface()
-            .map(|surface| (surface, (0.0, 0.0).into()))
+    fn overview_target(&self) -> Option<(WlSurface, Point<f64, Logical>)> {
+        let (index, workspace_point) = overview_hit(self.output.size, self.pointer_location)?;
+        self.surfaces()
+            .get(index)
+            .cloned()
+            .map(|surface| (surface, workspace_point))
     }
 
     fn render_if_dirty(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -241,7 +241,7 @@ impl State {
             InputEvent::PointerButton { event } => {
                 let serial = SERIAL_COUNTER.next_serial();
                 if event.state() == ButtonState::Pressed
-                    && let Some(surface) = self.top_surface()
+                    && let Some((surface, _)) = self.overview_target()
                     && let Some(keyboard) = self.seat.get_keyboard()
                 {
                     keyboard.set_focus(self, Some(surface), serial);
@@ -276,11 +276,17 @@ impl State {
 
     fn send_pointer_motion(&mut self, time: u32) {
         if let Some(pointer) = self.seat.get_pointer() {
+            let target = self.overview_target();
+            let event_location = target
+                .as_ref()
+                .map(|(_, workspace_point)| *workspace_point)
+                .unwrap_or(self.pointer_location);
+            let under = target.map(|(surface, _)| (surface, (0.0, 0.0).into()));
             pointer.motion(
                 self,
-                self.surface_under(),
+                under,
                 &smithay::input::pointer::MotionEvent {
-                    location: self.pointer_location,
+                    location: event_location,
                     serial: SERIAL_COUNTER.next_serial(),
                     time,
                 },
@@ -288,6 +294,39 @@ impl State {
             pointer.frame(self);
         }
     }
+}
+
+fn overview_cards(size: Size<i32, Physical>) -> [Rectangle<i32, Logical>; 2] {
+    let margin = 32;
+    let gap = 24;
+    let card_width = (size.w - margin * 2 - gap) / 2;
+    let card_height = (card_width * size.h / size.w).min(size.h - margin * 2);
+    let card_y = (size.h - card_height) / 2;
+    [
+        Rectangle::new((margin, card_y).into(), (card_width, card_height).into()),
+        Rectangle::new(
+            (margin + card_width + gap, card_y).into(),
+            (card_width, card_height).into(),
+        ),
+    ]
+}
+
+fn overview_hit(
+    size: Size<i32, Physical>,
+    point: Point<f64, Logical>,
+) -> Option<(usize, Point<f64, Logical>)> {
+    overview_cards(size)
+        .into_iter()
+        .enumerate()
+        .find(|(_, card)| card.to_f64().contains(point))
+        .map(|(index, card)| {
+            let local = point - card.loc.to_f64();
+            let workspace = Point::from((
+                local.x * f64::from(size.w) / f64::from(card.size.w),
+                local.y * f64::from(size.h) / f64::from(card.size.h),
+            ));
+            (index, workspace)
+        })
 }
 
 #[derive(Default)]
@@ -875,5 +914,19 @@ mod tests {
         paint_outpost(&mut second, 320 * 4, 320, 200);
         assert_eq!(first, second);
         assert!(first.iter().any(|byte| *byte != 0));
+    }
+
+    #[test]
+    fn overview_hit_uses_the_render_card_transform() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let cards = overview_cards(size);
+        let point = Point::from((
+            f64::from(cards[1].loc.x) + f64::from(cards[1].size.w) / 2.0,
+            f64::from(cards[1].loc.y) + f64::from(cards[1].size.h) / 2.0,
+        ));
+        let (index, workspace) = overview_hit(size, point).expect("second card target");
+        assert_eq!(index, 1);
+        assert_eq!(workspace, Point::from((640.0, 400.0)));
+        assert!(overview_hit(size, (0.0, 0.0).into()).is_none());
     }
 }

@@ -19,9 +19,9 @@
 GNOME/Mutter is not started or present in the runtime chain. The visible
 milestone is two real XDG clients rendered into independent authoritative
 Workspace framebuffers and sampled side by side in Overview, with libinput
-routed through the compositor. Controlled live changes, transformed Overview
-input, Work/Overview parity, and performance evidence remain required before
-Gate 3 can pass.
+routed through the same card geometry and inverse transform used for rendering.
+Controlled live changes, Work/Overview parity, and performance evidence remain
+required before Gate 3 can pass.
 
 Closing QEMU or pressing `Ctrl-C` destroys the test overlay. The downloaded
 cloud image, VM-only SSH key, and prepared base remain under

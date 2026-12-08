@@ -51,11 +51,14 @@ runtime implementation.
 - [x] Added two independent authoritative Workspace memory framebuffers and an
   Overview that scales those same buffers through Smithay's renderer; a
   compositor-owned readiness marker requires both Ptyxis and Firefox surfaces.
+- [x] Unified Overview rendering and pointer targeting on one card geometry
+  function and inverse-transformed pointer coordinates into the selected
+  Workspace surface, with an exact midpoint/outside-card regression test.
 
 ## Remaining work
-- [ ] Prove simultaneous terminal/browser changes, inverse-scaled Overview
-  input, Work/Overview switching, and visible damage behavior on the two real
-  Workspace framebuffers.
+- [ ] Prove simultaneous terminal/browser changes, Work/Overview switching,
+  pixel parity, and visible damage behavior on the two real Workspace
+  framebuffers.
 - [ ] Establish latency, frame-time, CPU, memory, wakeup, and damage budgets.
 - [ ] Run the five-minute idle/active soak and complete the clean Rocky ARM64
   QEMU human demonstration on macOS.
@@ -109,6 +112,10 @@ runtime implementation.
 - Latest clean `make qemu-test` -> a new ephemeral overlay passed all Gate 1-3
   tests and strict Linux Clippy, then reached the compositor-produced two-live-
   Workspace readiness state with both controlled clients active.
+- Shared Overview transform check -> Linux compositor tests now include exact
+  selection and inverse coordinate mapping for the rendered second Workspace
+  card plus rejection outside either card; a fresh `make qemu-test` passed both
+  compositor tests and reached two-live-Workspace readiness.
 
 ## Decisions and limitations
 - Quantitative budgets remain open until baseline evidence exists.
@@ -117,8 +124,8 @@ runtime implementation.
 - The current visible session is the earliest direct-session milestone: it
   owns the output framebuffer, renders two real clients through two Workspace
   framebuffers, and routes direct input. It cannot satisfy the Gate 3 human
-  checkpoint until simultaneous content changes, inverse Overview input,
-  Work/Overview parity, and the performance workload are proven.
+  checkpoint until simultaneous content changes, Work/Overview parity, damage
+  evidence, and the performance workload are proven.
 
 ## Delivery strategy
 - Working branch: `hdae/3-architecture-performance-feasibility`
@@ -129,7 +136,8 @@ runtime implementation.
 - Actual commits: `d7cac8a` (dependency decisions and deterministic scene
   contract), `41a386a` (direct DRM/Wayland session), and `1b0834e` (real XDG
   client composition and input milestone), and `87e49fa` (two authoritative
-  Workspace framebuffers sampled in Overview)
+  Workspace framebuffers sampled in Overview), followed by the pending signed
+  shared Overview transform milestone commit containing this record
 
 ## Review policy and outcome
 Human QEMU demonstration checkpoint confirmed by the project owner on
