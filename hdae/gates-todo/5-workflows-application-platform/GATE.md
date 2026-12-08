@@ -38,11 +38,11 @@ shell coupling.
   dismissible panels.
 - [x] Project owner accepted the five primary surface mockups on 2026-12-08 as
   the authoritative Outpost visual architecture and directed implementation.
+- [x] Project owner accepted the Date/Time and Notifications reference on
+  2026-12-08, requested no further mockup generation, and directed that
+  remaining behavior be proven in the runnable implementation.
 
 ## Remaining work
-- [ ] Complete and approve workflow and platform designs, including Files,
-  Search, Settings, notification, permission, accessibility, failure, and
-  recovery states.
 - [ ] Implement contracts and native surfaces.
 - [ ] Validate real GTK applications, failures, accessibility, and performance.
 
@@ -69,8 +69,8 @@ shell coupling.
 - Not run.
 
 ## Decisions and limitations
-- Design checkpoint occurs before implementation within this gate; implementation
-  may not begin until the project owner accepts the references.
+- The project owner accepted the design checkpoint. No additional static
+  mockups are required; remaining states are reviewed in the runnable desktop.
 - Replaceable shell experiences and theme modules remain deferred and are not
   part of Gate 5.
 - Overview has no rail. It uses sparse transparent bottom commands, and each
@@ -88,10 +88,15 @@ shell coupling.
   [`../../../design/architecture/applications.png`](../../../design/architecture/applications.png),
   [`../../../design/architecture/files.png`](../../../design/architecture/files.png),
   [`../../../design/architecture/search.png`](../../../design/architecture/search.png),
+  [`../../../design/architecture/settings.png`](../../../design/architecture/settings.png),
   and
-  [`../../../design/architecture/settings.png`](../../../design/architecture/settings.png).
-  The notification, permission, failure, recovery, and interactive design
-  evidence remain pending before production implementation begins.
+  [`../../../design/architecture/notifications.png`](../../../design/architecture/notifications.png).
+  The generated permission and recovery references are retained as supporting
+  implementation inputs at
+  [`mockups/permission-candidate.png`](mockups/permission-candidate.png) and
+  [`mockups/recovery-candidate.png`](mockups/recovery-candidate.png). No more
+  static mockups are required; final behavior is evaluated in the runnable
+  implementation.
 
 ## Delivery strategy
 - Working branch: `hdae/5-workflows-application-platform`

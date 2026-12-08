@@ -20,8 +20,11 @@ design checkpoint; implementation has not begun.
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
 architecture and directed the project to build them. They are retained under
-`design/architecture/`. Remaining state designs and the interactive design
-demonstration still precede production implementation.
+`design/architecture/`. The project owner then closed the static design
+checkpoint, accepted the Date/Time and Notifications reference, requested no
+more mockup generation, and directed that remaining states be proved in the
+runnable implementation. Existing permission and recovery images remain
+retained as supporting Gate 5 implementation inputs.
 
 Confirmed project-owner direction now includes:
 
@@ -329,23 +332,21 @@ Confirmed project-owner direction now includes:
 - Exact container mechanism, cross-Workspace sharing behavior, and
   configuration precedence remain decisions for their recorded gates;
   actual-hardware budgets and multi-monitor behavior remain Gate 8 work.
-- Gate 5 Files, Search, Settings, notification, permission, accessibility,
-  failure, and recovery references remain to be designed and accepted.
 - Gate 5 implementation and all Gate 5 verification remain not run.
 - Delivery strategy for Gates 6 through 8 before their implementation.
 
 ## Required decision and next action
 
-Complete the Gate 5 design reference set and runnable design demonstration,
-then stop for project-owner approval before implementation.
+Implement the accepted Gate 5 visual architecture and workflow/platform
+contracts, then provide the runnable Rocky QEMU checkpoint.
 
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: Gate 5, design checkpoint in progress
+- Active gate: Gate 5, design checkpoint accepted; implementation authorized
 - Open decisions or limitations: actual-hardware budgets remain Gate 8 work;
-  replaceable shell experiences remain deferred; Gate 5 implementation cannot
-  begin until the complete design checkpoint is accepted
-- Exact next action: design Files, Search, Settings, notification, permission,
-  accessibility, failure, and recovery references in the accepted visual
-  direction
+  replaceable shell experiences remain deferred; no additional Gate 5 static
+  mockups are required
+- Exact next action: implement the shared GTK component and shell-panel
+  foundation for the accepted Applications, Files, Search, and Settings
+  architecture

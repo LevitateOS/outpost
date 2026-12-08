@@ -12,7 +12,9 @@ architecture for Outpost. They define the product being built:
 - [`files.png`](architecture/files.png) — Files panel and chooser workflow;
 - [`search.png`](architecture/search.png) — unified local Search results; and
 - [`settings.png`](architecture/settings.png) — compact Settings and
-  accessibility controls.
+  accessibility controls; and
+- [`notifications.png`](architecture/notifications.png) — Date/Time,
+  notification history, and transient-toast placement.
 
 These images define visual hierarchy, composition, rail structure, surface
 placement, materials, color, typography, and intended polish. Production must
