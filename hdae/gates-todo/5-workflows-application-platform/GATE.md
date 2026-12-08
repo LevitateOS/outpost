@@ -33,6 +33,9 @@ shell coupling.
 - [x] Established the initial Overview and Applications visual direction using
   the mineral backgrounds, original atmospheric treatment, and accepted flat
   live-Workspace model.
+- [x] Drafted the complete primary surface family for Overview, Applications,
+  Files, Search, and Settings with one narrow Workspace rail and corner-anchored
+  dismissible panels.
 
 ## Remaining work
 - [ ] Complete and approve workflow and platform designs, including Files,
@@ -80,8 +83,12 @@ shell coupling.
   permission decisions.
 - Current design candidates are
   [`mockups/overview-direction.png`](mockups/overview-direction.png) and
-  [`mockups/applications-direction.png`](mockups/applications-direction.png);
-  the complete Gate 5 design checkpoint remains pending.
+  [`mockups/applications-direction.png`](mockups/applications-direction.png),
+  [`mockups/files-direction.png`](mockups/files-direction.png),
+  [`mockups/search-direction.png`](mockups/search-direction.png), and
+  [`mockups/settings-direction.png`](mockups/settings-direction.png). The
+  notification, permission, failure, recovery, and interactive design evidence
+  remain pending.
 
 ## Delivery strategy
 - Working branch: `hdae/5-workflows-application-platform`
