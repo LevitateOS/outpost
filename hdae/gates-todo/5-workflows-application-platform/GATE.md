@@ -147,9 +147,10 @@ shell coupling.
   keyboard focus: the typable window uses a muted mineral-gold edge and every
   other window remains gray. The border follows the configured Click or Pointer
   policy through the existing authoritative focus path.
-- [x] Standardized rail-launched panels: every panel now has the shared close
-  control and GTK transition path, Applications, Files, Search, and Settings
-  use one primary size contract, and an outside click dismisses a panel through
+- [x] Standardized rail-launched panels on the accepted Settings behavior:
+  every panel uses one fixed footprint and 200-millisecond crossfade, no panel
+  carries a redundant close control, Applications category changes crossfade
+  without changing geometry, and an outside click still dismisses through
   compositor hit testing without consuming the one click that opens a peer.
 - [x] Implemented compositor-owned window minimization: the XDG minimize
   request removes the window from its Workspace scene without destroying it,
@@ -426,6 +427,12 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   Workspace background and rail: no heading, guidance, Applications, Files,
   or Search cards remain. The minimized rail item remains present and the
   service reports `NRestarts=0`.
+- Rocky Linux animated-panel validation -> eleven shell tests and twelve token
+  tests pass locally and on Rocky with strict Clippy. Applications, its Work
+  category, and Settings retain the same measured 855x592 live footprint; no
+  rail panel renders a close control. Panel map and coordinated dismissal use
+  the shared 200-millisecond crossfade, rapid category changes discard stale
+  delayed updates, and the deployed release remains active with `NRestarts=0`.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -461,13 +468,12 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   preferences, while Tiled remains an explicit persisted choice.
 - Shell workflows use corner-anchored, dismissible panels near their invoking
   rail control. Each panel abuts the rail and retains the GTK popover pointer
-  that identifies its invoking control. Primary workflow panels share one
-  size, close control, and native GTK transition; compact status and Date/Time
-  panels retain content-appropriate sizes but use the same close and transition
-  behavior. Panels remain non-modal so one rail click can replace another;
-  the compositor dismisses them on an outside click through its existing scene
-  hit test. Blocking modals remain reserved for confirmations and permission
-  decisions.
+  that identifies its invoking control. Every rail panel uses one fixed
+  855x592 live footprint and one 200-millisecond crossfade contract; none has a
+  redundant close control. Panels remain non-modal so one rail click can
+  replace another, while the compositor dismisses them on an outside click
+  through its existing scene hit test. Blocking modals remain reserved for
+  confirmations and permission decisions.
 - The empty Workspace does not duplicate rail workflows. It remains visually
   empty apart from its background and rail, and Applications, Files, and Search
   are invoked only from their persistent rail controls.
@@ -547,7 +553,8 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   `a87c058`, `9e1344c`, `eb51a25`, `21243b3`, `27129de`, `40153c7`,
   `c2f0759`, `e2cf86b`, `c91562f`, `ecd8331`, `3de648e`, `6813674`,
   `5fa72d9`, `5c834b3`, `a5a114b`, `a9aa8ba`, `b7f041d`, `c715697`,
-  `7f4b13c`, `db73b6f`, `a125497`, `53b254e`, `704343c`
+  `7f4b13c`, `db73b6f`, `a125497`, `53b254e`, `7e6f37f`, `704343c`,
+  `00d58e4`, `740c194`, `380027d`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.

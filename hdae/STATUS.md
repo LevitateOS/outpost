@@ -621,6 +621,13 @@ Confirmed project-owner direction now includes:
   optimized ARM64 shell is deployed, and a live capture with the terminal
   minimized shows only the mineral background and rail with its muted window
   item retained and `NRestarts=0`.
+- Every rail-launched panel now follows one Settings-derived interaction and
+  geometry contract: a fixed 855x592 live footprint, no redundant close
+  control, and a 200-millisecond crossfade on map, coordinated dismissal, and
+  Applications category changes. Eleven shell tests and twelve token tests pass
+  locally and on Rocky with strict Clippy. Live Applications, Work-category,
+  and Settings captures retain identical bounds, and the deployed release is
+  active with `NRestarts=0`.
 
 ## Incomplete or unverified
 
@@ -633,7 +640,7 @@ Confirmed project-owner direction now includes:
   application appearance including the corrected Text Editor surface, focused
   window borders, minimize/rail restore behavior, rail-panel pointer alignment,
   the new Settings controls,
-  refined rail/date presentation, shared panel sizing/dismissal, and the
+  refined rail/date presentation, updated shared panel motion/dismissal, and the
   remaining workflow/platform
   acceptance matrix are pending.
 - The shared decoration/terminal ownership boundary requires project-owner
