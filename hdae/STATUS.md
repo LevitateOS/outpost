@@ -68,12 +68,14 @@ Confirmed project-owner direction now includes:
 
 - Compact application-density checkpoint -> supported GTK application headers
   are reduced from 40 to 34 pixels, header controls from 28 to 24 pixels, and
-  application fonts to 10 point with an 80-percent text baseline; Firefox uses
-  the same 80-percent compact UI baseline. The 64-pixel rail and its controls
+  application fonts to 10 point with a 90-percent text baseline; Firefox uses
+  the same 90-percent compact UI baseline. The 64-pixel rail and its controls
   are unchanged. Twelve token tests, 40
   Rocky compositor tests, strict Clippy, and the Rocky release build pass. The
-  deployed QEMU service is active with `NRestarts=0` and awaits project-owner
-  visual review.
+  deployed QEMU session reports `text-scaling-factor=0.9`, Firefox receives
+  `layout.css.devPixelsPerPx=0.9`, the controlled Ptyxis terminal remains above
+  the required minimum at 109x29, and the service is active with `NRestarts=0`
+  for project-owner visual review.
 - Compact initial-window correction -> the screenshot comparison showed that
   the dominant remaining size difference was the compositor forcing every new
   floating window to a percentage of the usable Workspace. New windows now use

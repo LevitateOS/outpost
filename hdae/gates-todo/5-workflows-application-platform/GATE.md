@@ -172,8 +172,8 @@ shell coupling.
 - [x] Reduced default application density without changing the accepted
   64-pixel Workspace rail: supported GTK applications use 34-pixel headers,
   24-pixel header controls, 10-point interface/monospace fonts, and an
-  80-percent application text baseline, while Firefox retains compact chrome
-  and renders at the same 80-percent UI baseline.
+  90-percent application text baseline, while Firefox retains compact chrome
+  and renders at the same 90-percent UI baseline.
 - [x] Corrected oversized initial floating windows: new applications now begin
   at a bounded 912x600 logical-pixel target rather than a percentage of the
   display. This matches the former 75-percent footprint at 1280x800, remains
@@ -237,8 +237,9 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 - Compact application-density checkpoint -> twelve token tests and 40 Rocky
   compositor tests pass with strict Clippy. The release compositor is active in
   QEMU with `NRestarts=0`; GNOME settings report `Cantarell 10`, `Monospace 10`,
-  and `text-scaling-factor=0.8`, Firefox receives
-  `layout.css.devPixelsPerPx=0.8`, and the rail token remains 64 pixels. Human
+  and `text-scaling-factor=0.9`, Firefox receives
+  `layout.css.devPixelsPerPx=0.9`, the controlled Ptyxis terminal remains above
+  the 80x24 requirement at 109x29, and the rail token remains 64 pixels. Human
   visual acceptance remains pending.
 - Compact initial-window checkpoint -> 40 Rocky compositor tests and strict
   Clippy pass, including an exact 912x600 default inside the 1216x800 work area
