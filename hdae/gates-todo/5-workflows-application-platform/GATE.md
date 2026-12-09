@@ -93,6 +93,14 @@ shell coupling.
   occupy the corresponding half without changing Tiled mode.
 - [x] Replaced the forced-dark keyfile backend with live standard desktop
   settings and shared dark/light mineral GTK and shell palettes.
+- [x] Implemented the primary workflow checkpoint: Applications supports live
+  category/query filtering and seven explicit actions; Files supports location,
+  selection, and query state; Search filters and activates application, file,
+  and Settings results; every Settings category is navigable; and the shell
+  shows compositor-returned launch failures without dismissing the workflow.
+- [x] Added Nautilus, GNOME Text Editor, and GNOME Software to the reproducible
+  Rocky QEMU base so every external catalog card has a real installed launch
+  target. Calendar and Settings route to their native first-party surfaces.
 - [x] Reduced the hovered Workspace glow radius and opacity while preserving
   the bright perimeter, close control, and subdued idle state.
 - [x] Replaced the uniform hover layers with a broader distance-based falloff,
@@ -296,6 +304,14 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   deployed with `button-layout=':minimize,maximize,close'`, an active service,
   `NRestarts=0`, and no GTK/CSS parser warning. Runnable interaction review is
   the project-owner checkpoint.
+- Rocky Linux primary-workflow validation -> eight shell tests and all 37
+  compositor tests pass with strict Clippy; optimized ARM64 shell and compositor
+  builds pass. The versioned shell socket returns explicit success or bounded
+  failure text. Live launches of Nautilus, GNOME Text Editor, and GNOME Software
+  registered three additional Workspace-owned surfaces with zero pending
+  surfaces, bringing the live Overview to five real client windows. The direct
+  session remains active with `NRestarts=0`; interaction quality is the current
+  project-owner checkpoint.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -381,7 +397,8 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   `f5f2b88`, `48fbf61`, `c093ee6`, `0e01433`, `6715115`, `bb52405`,
   `f6834dd`, `baf33e0`, `24f1088`, `b813af7`, `f97ed50`, `918a986`,
   `a87c058`, `9e1344c`, `eb51a25`, `21243b3`, `27129de`, `40153c7`,
-  `c2f0759`, `e2cf86b`, `c91562f`, `ecd8331`, `3de648e`, `6813674`
+  `c2f0759`, `e2cf86b`, `c91562f`, `ecd8331`, `3de648e`, `6813674`,
+  `5fa72d9`, `5c834b3`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.

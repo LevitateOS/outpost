@@ -522,13 +522,25 @@ Confirmed project-owner direction now includes:
   strict Clippy for every affected crate, and the optimized ARM64 compositor
   build pass. The implementation is live with `NRestarts=0` and no GTK/CSS
   warning; physical drag and button interaction remain the human checkpoint.
+- Gate 5 primary workflows are now live. Applications filters by category and
+  query and routes every card to an installed application or native Outpost
+  surface; Files supports location, result selection, query filtering, and a
+  real Nautilus launch; Search filters and activates application, file, and
+  Settings results; every Settings category is navigable. The versioned shell
+  socket now acknowledges success and returns bounded failure text that remains
+  visible in the invoking panel. Nautilus, GNOME Text Editor, and GNOME Software
+  are versioned QEMU base dependencies. Eight shell tests and all 37 compositor
+  tests pass with strict Clippy and optimized ARM64 builds; live launch probing
+  registered all three applications as Workspace-owned windows with no pending
+  surfaces and `NRestarts=0`. Project-owner interaction review is pending.
 
 ## Incomplete or unverified
 
 - Exact container mechanism, cross-Workspace sharing behavior, and
   configuration precedence remain decisions for their recorded gates;
   actual-hardware budgets and multi-monitor behavior remain Gate 8 work.
-- Gate 5 remains partial; physical wheel/trackpad confirmation, project-owner
+- Gate 5 remains partial; project-owner review of the primary workflow
+  checkpoint, physical wheel/trackpad confirmation,
   review of tuned browser scrolling, hover/deletion, mineral GTK behavior,
   application appearance, window borders, rail-panel pointer alignment, the
   new Settings controls, refined rail/date presentation, and the remaining
@@ -551,9 +563,6 @@ contracts, then provide the runnable Rocky QEMU checkpoint.
   replaceable shell experiences remain deferred; no additional Gate 5 static
   mockups are required; common application-decoration ownership is awaiting
   project-owner direction
-- Exact next action: obtain project-owner confirmation of the shared compact
-  headers, maximize/restore control, and top/left/right floating snap behavior,
-  plus the 64-pixel rail, 24-pixel thin-stroke SVGs, compact Firefox chrome,
-  and date/time card along
-  with the other open runnable reviews; then continue the remaining Gate 5
-  workflow/platform contracts and runnable acceptance matrix
+- Exact next action: obtain project-owner confirmation of Applications, Files,
+  Search, Settings, and real application launches in the live QEMU desktop;
+  then implement the notifications and fail-closed portal/permission checkpoint
