@@ -364,13 +364,27 @@ Confirmed project-owner direction now includes:
   no dependency patch or prohibited duplicate preview path was added.
 - The project owner chose to retain bilinear Overview filtering for now;
   higher-quality thumbnail minification is not remaining Gate 4 work.
+- Gate 5 Overview input now owns secondary clicks: right-clicking a live
+  Workspace opens an Outpost context menu instead of forwarding the click to
+  its application. The menu exposes implemented open, tiled, and floating
+  actions; the title is centered and close controls are more visible. Twenty
+  Rocky compositor tests and strict Clippy pass; commit `a3ffd51` is deployed.
+- Project-owner review then found scrolling absent in the browser and likely
+  every client. The compositor had no `PointerAxis` branch, so libinput wheel
+  and touchpad frames were discarded. Axis routing now preserves smooth
+  values, wheel `v120` steps, natural direction, and touchpad stop frames while
+  Overview retains input from its live previews. Twenty-one Rocky compositor
+  tests, strict Clippy, and the optimized AArch64 build pass; commit `150c1e2`
+  is deployed with the service active and `NRestarts=0`.
 
 ## Incomplete or unverified
 
 - Exact container mechanism, cross-Workspace sharing behavior, and
   configuration precedence remain decisions for their recorded gates;
   actual-hardware budgets and multi-monitor behavior remain Gate 8 work.
-- Gate 5 implementation and all Gate 5 verification remain not run.
+- Gate 5 remains partial; physical wheel/trackpad confirmation of the deployed
+  scroll route and the remaining workflow/platform acceptance matrix are
+  pending.
 - Delivery strategy for Gates 6 through 8 before their implementation.
 
 ## Required decision and next action
@@ -385,6 +399,6 @@ contracts, then provide the runnable Rocky QEMU checkpoint.
 - Open decisions or limitations: actual-hardware budgets remain Gate 8 work;
   replaceable shell experiences remain deferred; no additional Gate 5 static
   mockups are required
-- Exact next action: implement the shared GTK component and shell-panel
-  foundation for the accepted Applications, Files, Search, and Settings
-  architecture
+- Exact next action: obtain project-owner confirmation that wheel/trackpad
+  scrolling reaches the browser, then continue the remaining Gate 5
+  workflow/platform contracts and runnable acceptance matrix

@@ -54,6 +54,11 @@ shell coupling.
   controls without covering live pixels.
 - [x] Bound representative terminal, browser, and file launches to the
   originating Workspace's private Wayland connection.
+- [x] Added an Overview-owned Workspace context menu so secondary clicks never
+  leak into live applications, and exposed only implemented open and layout
+  actions.
+- [x] Routed wheel and touchpad axis frames through the compositor to the
+  focused Wayland client while keeping Overview previews non-interactive.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -100,6 +105,11 @@ shell coupling.
   contained above rather than clipped by the live framebuffer.
 - Refined compositor validation -> all 19 Rocky compositor tests and strict
   Clippy pass; eight local `outpost-core` tests and shell tests/Clippy pass.
+- Rocky Linux compositor input validation -> 21 tests pass, including
+  Workspace context-menu ownership and wheel/touchpad axis semantics; strict
+  Clippy and the optimized AArch64 build pass. The deployed direct session is
+  active with `NRestarts=0`; physical scrolling remains a human demonstration
+  checkpoint.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -141,7 +151,7 @@ shell coupling.
 - Pull request: intended, but creation is not authorized
 - Planned commits: design/contract, shared components, workflows, platform, evidence
 - Actual commits: `01d75ab`, `16fa124`, `1e5c29e`, `7db11b7`, `20aaec8`,
-  `46a22f1`, `ce9ad2c`, `f9ccc48`, `a26af73`
+  `46a22f1`, `ce9ad2c`, `f9ccc48`, `a26af73`, `a3ffd51`, `150c1e2`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.
