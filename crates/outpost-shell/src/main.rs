@@ -701,5 +701,13 @@ mod tests {
         assert_eq!(ui::panel_pointer_y(4.0, 551.0), 10.0);
         assert_eq!(ui::panel_pointer_y(220.0, 551.0), 220.0);
         assert_eq!(ui::panel_pointer_y(548.0, 551.0), 541.0);
+        assert_eq!(
+            ui::panel_pointer_y_from_surfaces(300.0, 44.0, 40.0, 551.0),
+            282.0
+        );
+        assert_eq!(
+            ui::panel_pointer_y_from_surfaces(720.0, 52.0, 249.0, 551.0),
+            497.0
+        );
     }
 }

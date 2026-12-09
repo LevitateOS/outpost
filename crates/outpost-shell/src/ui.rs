@@ -1,3 +1,4 @@
+use gtk::gdk::prelude::PopupExt;
 use gtk::{
     Align, ArrowType, Box as GtkBox, Button, DrawingArea, Grid, Image, Label, MenuButton,
     Orientation, Overlay, Popover, SearchEntry, Separator, Widget, prelude::*,
@@ -16,6 +17,15 @@ pub fn panel_pointer_y(target_y: f64, panel_height: f64) -> f64 {
     )
 }
 
+pub fn panel_pointer_y_from_surfaces(
+    control_y: f64,
+    control_height: f64,
+    popup_y: f64,
+    panel_height: f64,
+) -> f64 {
+    panel_pointer_y(control_y + control_height / 2.0 - popup_y, panel_height)
+}
+
 fn attach_panel_popover(button: &MenuButton, popover: &Popover, content: &impl IsA<Widget>) {
     let root = Overlay::new();
     let surface = GtkBox::new(Orientation::Horizontal, 0);
@@ -24,7 +34,7 @@ fn attach_panel_popover(button: &MenuButton, popover: &Popover, content: &impl I
     surface.append(content);
     root.set_child(Some(&surface));
 
-    let pointer_y = Rc::new(Cell::new(0.0));
+    let pointer_y = Rc::new(Cell::new(None));
     let pointer = DrawingArea::new();
     pointer.set_can_target(false);
     pointer.set_halign(Align::Fill);
@@ -33,8 +43,10 @@ fn attach_panel_popover(button: &MenuButton, popover: &Popover, content: &impl I
     pointer.set_vexpand(true);
     pointer.set_draw_func({
         let pointer_y = Rc::clone(&pointer_y);
-        move |area, context, _width, height| {
-            let y = panel_pointer_y(pointer_y.get(), f64::from(height));
+        move |area, context, _width, _height| {
+            let Some(y) = pointer_y.get() else {
+                return;
+            };
             let style = area.style_context();
             let surface = style
                 .lookup_color("outpost_panel_surface")
@@ -80,12 +92,27 @@ fn attach_panel_popover(button: &MenuButton, popover: &Popover, content: &impl I
             let pointer = pointer.clone();
             let pointer_y = Rc::clone(&pointer_y);
             gtk::glib::idle_add_local_once(move || {
-                let target =
-                    gtk::graphene::Point::new(button.width() as f32, button.height() as f32 / 2.0);
-                if let Some(point) = button.compute_point(&root, &target) {
-                    pointer_y.set(f64::from(point.y()));
-                    pointer.queue_draw();
-                }
+                let Some(rail_root) = button.root() else {
+                    return;
+                };
+                let Some(control) =
+                    button.compute_point(&rail_root, &gtk::graphene::Point::new(0.0, 0.0))
+                else {
+                    return;
+                };
+                let Some(surface) = root.native().and_then(|native| native.surface()) else {
+                    return;
+                };
+                let Ok(popup) = surface.dynamic_cast::<gtk::gdk::Popup>() else {
+                    return;
+                };
+                pointer_y.set(Some(panel_pointer_y_from_surfaces(
+                    f64::from(control.y()),
+                    f64::from(button.height()),
+                    f64::from(popup.position_y()),
+                    f64::from(root.height()),
+                )));
+                pointer.queue_draw();
             });
         }
     });
