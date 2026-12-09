@@ -252,6 +252,14 @@ shell coupling.
   header bars, 22-pixel controls, Firefox compact density, the bordered
   Date/Time card, and `NRestarts=0`. The session journal contains no resource,
   icon, or CSS warning.
+- Rocky Linux terminal-header refinement -> Ptyxis 47.13 identifies its title
+  surface as `AdwHeaderBar.main-header-bar`, whose bundled libadwaita styling
+  superseded the generic theme dimensions. A user-priority GTK 4 rule now
+  targets only `window.ptyxis-window` and compacts that header, its title, and
+  its controls without changing Firefox or the accepted Workspace rail. Ten
+  shared-token tests, all 36 compositor tests, strict compositor Clippy, and
+  the optimized ARM64 build pass. The build is deployed with `NRestarts=0` and
+  no GTK/CSS parser warning; project-owner visual confirmation remains pending.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static

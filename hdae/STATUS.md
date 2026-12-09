@@ -502,6 +502,14 @@ Confirmed project-owner direction now includes:
   `NRestarts=0` and no
   resource, icon, or CSS warning in the session journal; final visual judgment
   remains the project-owner checkpoint.
+- Ptyxis's bundled libadwaita `AdwHeaderBar.main-header-bar` did not inherit the
+  generic theme's compact dimensions. Outpost now installs a user-priority GTK
+  4 override scoped only to `window.ptyxis-window` that reduces its header,
+  title, and controls without changing the accepted rail or Firefox chrome.
+  Ten shared-token tests, all 36 compositor tests, strict compositor Clippy,
+  and the optimized ARM64 build pass. The build is deployed with
+  `NRestarts=0`; the session journal reports no GTK or CSS parser warning, and
+  final terminal-header height remains a project-owner visual checkpoint.
 
 ## Incomplete or unverified
 
@@ -531,7 +539,8 @@ contracts, then provide the runnable Rocky QEMU checkpoint.
   replaceable shell experiences remain deferred; no additional Gate 5 static
   mockups are required; common application-decoration ownership is awaiting
   project-owner direction
-- Exact next action: obtain project-owner confirmation of the 64-pixel rail,
-  24-pixel thin-stroke SVGs, compact GTK/Firefox chrome, and date/time card along
+- Exact next action: obtain project-owner confirmation of the terminal-only
+  compact Ptyxis header, 64-pixel rail, 24-pixel thin-stroke SVGs, compact
+  Firefox chrome, and date/time card along
   with the other open runnable reviews; then continue the remaining Gate 5
   workflow/platform contracts and runnable acceptance matrix
