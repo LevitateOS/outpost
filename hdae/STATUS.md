@@ -510,6 +510,16 @@ Confirmed project-owner direction now includes:
   and the optimized ARM64 build pass. The build is deployed with
   `NRestarts=0`; the session journal reports no GTK or CSS parser warning, and
   final terminal-header height remains a project-owner visual checkpoint.
+- The project owner accepted the compact terminal header and directed the same
+  size across supported headers plus floating maximize and edge snapping.
+  Outpost now applies a 26-pixel user-priority GTK 4 header rule, publishes
+  minimize/maximize/close controls, honors XDG maximize/unmaximize requests,
+  preserves normal floating geometry for restore, and snaps top-center to the
+  full Workspace work area or the left/right edge to exact halves. Tiled mode
+  is unchanged. Ten core tests, ten token tests, all 37 compositor tests,
+  strict Clippy for every affected crate, and the optimized ARM64 compositor
+  build pass. The implementation is live with `NRestarts=0` and no GTK/CSS
+  warning; physical drag and button interaction remain the human checkpoint.
 
 ## Incomplete or unverified
 
@@ -539,8 +549,9 @@ contracts, then provide the runnable Rocky QEMU checkpoint.
   replaceable shell experiences remain deferred; no additional Gate 5 static
   mockups are required; common application-decoration ownership is awaiting
   project-owner direction
-- Exact next action: obtain project-owner confirmation of the terminal-only
-  compact Ptyxis header, 64-pixel rail, 24-pixel thin-stroke SVGs, compact
-  Firefox chrome, and date/time card along
+- Exact next action: obtain project-owner confirmation of the shared compact
+  headers, maximize/restore control, and top/left/right floating snap behavior,
+  plus the 64-pixel rail, 24-pixel thin-stroke SVGs, compact Firefox chrome,
+  and date/time card along
   with the other open runnable reviews; then continue the remaining Gate 5
   workflow/platform contracts and runnable acceptance matrix

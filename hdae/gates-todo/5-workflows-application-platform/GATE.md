@@ -86,6 +86,11 @@ shell coupling.
   panel instead of leaving it over the newly launched application.
 - [x] Added compositor-owned floating-window edge and corner resize zones so
   resizing does not depend on application-provided window decorations.
+- [x] Standardize supported GTK application headers at the accepted compact
+  height and publish a maximize control beside the standard window controls.
+- [x] Implement floating-window maximize/restore and drag-to-snap behavior:
+  top-center fills the Workspace work area, while the left and right edges
+  occupy the corresponding half without changing Tiled mode.
 - [x] Replaced the forced-dark keyfile backend with live standard desktop
   settings and shared dark/light mineral GTK and shell palettes.
 - [x] Reduced the hovered Workspace glow radius and opacity while preserving
@@ -260,6 +265,16 @@ shell coupling.
   shared-token tests, all 36 compositor tests, strict compositor Clippy, and
   the optimized ARM64 build pass. The build is deployed with `NRestarts=0` and
   no GTK/CSS parser warning; project-owner visual confirmation remains pending.
+- Rocky Linux floating maximize/snap validation -> supported GTK 3/4 headers
+  share a 26-pixel target and the standard decoration layout publishes
+  minimize, maximize, and close controls. Floating windows preserve their
+  normal geometry across maximize/restore; top-center drag fills the Workspace
+  work area, and left/right drag occupies the corresponding exact half. Ten
+  core tests, ten token tests, all 37 compositor tests, every affected strict
+  Clippy check, and the optimized ARM64 compositor build pass. The build is
+  deployed with `button-layout=':minimize,maximize,close'`, an active service,
+  `NRestarts=0`, and no GTK/CSS parser warning. Runnable interaction review is
+  the project-owner checkpoint.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
