@@ -287,6 +287,19 @@ struct DirectOutput {
     overview_chrome: MemoryRenderBuffer,
 }
 
+#[derive(Clone, Copy, Debug)]
+struct OverviewContextMenu {
+    workspace: usize,
+    origin: CorePoint,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum OverviewMenuAction {
+    Open,
+    Tiled,
+    Floating,
+}
+
 impl DirectOutput {
     #[allow(clippy::too_many_arguments)]
     fn render(
@@ -298,6 +311,7 @@ impl DirectOutput {
         pointer_location: Point<f64, Logical>,
         cursor_image: &CursorImageStatus,
         cursor_buffer: &MemoryRenderBuffer,
+        overview_context_menu: Option<OverviewContextMenu>,
         damage: &[Rectangle<i32, Physical>],
     ) -> Result<(), Box<dyn std::error::Error>> {
         for pending in &mut self.pending_damage {
@@ -311,6 +325,24 @@ impl DirectOutput {
                     renderer,
                     (0.0, 0.0),
                     &self.overview_chrome,
+                    None,
+                    None,
+                    Some(self.size.to_logical(1)),
+                    Kind::Unspecified,
+                )
+            })
+            .transpose()?;
+        let overview_menu_buffer = overview_context_menu
+            .filter(|_| matches!(view_mode, ViewMode::Overview))
+            .map(|menu| create_overview_context_menu(self.size, menu))
+            .transpose()?;
+        let overview_menu = overview_menu_buffer
+            .as_ref()
+            .map(|buffer| {
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    (0.0, 0.0),
+                    buffer,
                     None,
                     None,
                     Some(self.size.to_logical(1)),
@@ -399,6 +431,9 @@ impl DirectOutput {
                 draw_render_elements(&mut frame, 1.0, &[chrome], &damage)?;
             }
             draw_render_elements(&mut frame, 1.0, &elements, &damage)?;
+            if let Some(menu) = overview_menu {
+                draw_render_elements(&mut frame, 1.0, &[menu], &damage)?;
+            }
             if let Some(cursor) = named_cursor {
                 draw_render_elements(&mut frame, 1.0, &[cursor], &damage)?;
             }
@@ -466,6 +501,7 @@ struct State {
     next_surface_id: u64,
     pressed_serial: Option<Serial>,
     overview_click_intercepted: bool,
+    overview_context_menu: Option<OverviewContextMenu>,
     interactive_action: Option<InteractiveAction>,
     disconnected_clients: Arc<Mutex<Vec<ClientId>>>,
 }
@@ -1225,6 +1261,7 @@ impl State {
                 self.pointer_location,
                 &self.cursor_image,
                 &self.cursor_buffer,
+                self.overview_context_menu,
                 &output_damage,
             )?;
             self.next_content_frame_at = Instant::now() + CONTENT_FRAME_INTERVAL;
@@ -1374,6 +1411,7 @@ impl State {
 
     fn set_view_mode(&mut self, view_mode: ViewMode, input_at: Instant) {
         if self.view_mode != view_mode {
+            self.overview_context_menu = None;
             self.view_mode = view_mode;
             self.pending_input_at = Some(input_at);
             self.sync_visibility();
@@ -1663,6 +1701,61 @@ impl State {
                 let serial = SERIAL_COUNTER.next_serial();
                 match event.state() {
                     ButtonState::Pressed => {
+                        if self.view_mode == ViewMode::Overview && event.button_code() == 0x111 {
+                            self.overview_click_intercepted = true;
+                            self.overview_context_menu = overview_context_target(
+                                &self.workspace_models,
+                                self.output.size,
+                                self.view_mode,
+                                self.pointer_location,
+                                event.button_code(),
+                            )
+                            .map(|workspace| OverviewContextMenu {
+                                workspace,
+                                origin: CorePoint::new(
+                                    self.pointer_location.x,
+                                    self.pointer_location.y,
+                                ),
+                            });
+                            self.output_dirty = true;
+                            self.full_output_damage = true;
+                            self.send_pointer_motion(event.time_msec());
+                            return;
+                        }
+                        if let Some(menu) = self.overview_context_menu {
+                            self.overview_click_intercepted = true;
+                            let action = overview_menu_action(
+                                self.output.size,
+                                menu,
+                                self.pointer_location,
+                                event.button_code(),
+                            );
+                            self.overview_context_menu = None;
+                            self.output_dirty = true;
+                            self.full_output_damage = true;
+                            match action {
+                                Some(OverviewMenuAction::Open) => {
+                                    self.set_view_mode(
+                                        ViewMode::Workspace(menu.workspace),
+                                        Instant::now(),
+                                    );
+                                }
+                                Some(OverviewMenuAction::Tiled) => {
+                                    self.workspace_models[menu.workspace]
+                                        .set_layout_mode(LayoutMode::Tiled);
+                                    self.configure_workspace(menu.workspace);
+                                    self.damage_workspace(menu.workspace, true);
+                                }
+                                Some(OverviewMenuAction::Floating) => {
+                                    self.workspace_models[menu.workspace]
+                                        .set_layout_mode(LayoutMode::Floating);
+                                    self.configure_workspace(menu.workspace);
+                                    self.damage_workspace(menu.workspace, true);
+                                }
+                                None => {}
+                            }
+                            return;
+                        }
                         if let Some(view) = overview_click_target(
                             &self.workspace_models,
                             self.output.size,
@@ -1725,7 +1818,11 @@ impl State {
     }
 
     fn send_pointer_motion(&mut self, time: u32) {
-        let target = self.view_target();
+        let target = self
+            .overview_context_menu
+            .is_none()
+            .then(|| self.view_target())
+            .flatten();
         if let Some((surface, _, _, workspace, Some(window))) = &target
             && self.workspace_models[*workspace].focus_policy() == FocusPolicy::Pointer
         {
@@ -2064,6 +2161,59 @@ fn overview_click_target(
     }
     view_hit(workspaces, size, view_mode, point)
         .map(|(workspace, _)| ViewMode::Workspace(workspace))
+}
+
+fn overview_context_target(
+    workspaces: &[Workspace; 2],
+    size: Size<i32, Physical>,
+    view_mode: ViewMode,
+    point: Point<f64, Logical>,
+    button: u32,
+) -> Option<usize> {
+    if button != 0x111 || view_mode != ViewMode::Overview {
+        return None;
+    }
+    view_hit(workspaces, size, view_mode, point).map(|(workspace, _)| workspace)
+}
+
+const OVERVIEW_MENU_WIDTH: i32 = 208;
+const OVERVIEW_MENU_HEIGHT: i32 = 132;
+const OVERVIEW_MENU_TITLE_HEIGHT: i32 = 36;
+const OVERVIEW_MENU_ITEM_HEIGHT: i32 = 30;
+
+fn overview_menu_rect(size: Size<i32, Physical>, menu: OverviewContextMenu) -> CoreRect {
+    let x = (menu.origin.x.round() as i32 + 10).clamp(12, size.w - OVERVIEW_MENU_WIDTH - 12);
+    let y = (menu.origin.y.round() as i32 + 10).clamp(12, size.h - OVERVIEW_MENU_HEIGHT - 12);
+    CoreRect::new(x, y, OVERVIEW_MENU_WIDTH, OVERVIEW_MENU_HEIGHT)
+}
+
+fn overview_menu_action(
+    size: Size<i32, Physical>,
+    menu: OverviewContextMenu,
+    point: Point<f64, Logical>,
+    button: u32,
+) -> Option<OverviewMenuAction> {
+    if button != 0x110 {
+        return None;
+    }
+    let frame = overview_menu_rect(size, menu);
+    let point = CorePoint::new(point.x, point.y);
+    [
+        OverviewMenuAction::Open,
+        OverviewMenuAction::Tiled,
+        OverviewMenuAction::Floating,
+    ]
+    .into_iter()
+    .enumerate()
+    .find_map(|(index, action)| {
+        let item = CoreRect::new(
+            frame.x + 7,
+            frame.y + OVERVIEW_MENU_TITLE_HEIGHT + index as i32 * OVERVIEW_MENU_ITEM_HEIGHT,
+            frame.width - 14,
+            OVERVIEW_MENU_ITEM_HEIGHT,
+        );
+        item.contains(point).then_some(action)
+    })
 }
 
 struct WaylandClientState {
@@ -2485,6 +2635,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         next_surface_id: 1,
         pressed_serial: None,
         overview_click_intercepted: false,
+        overview_context_menu: None,
         interactive_action: None,
         disconnected_clients,
     };
@@ -2805,8 +2956,13 @@ fn create_overview_chrome(
         context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
         context.set_source_rgb(0.882, 0.847, 0.808);
         context.set_font_size(40.0);
-        context.move_to(131.0, 80.0);
-        context.show_text("Overview")?;
+        let title = "Overview";
+        let title_extents = context.text_extents(title)?;
+        context.move_to(
+            (f64::from(size.w) - title_extents.width()) / 2.0 - title_extents.x_bearing(),
+            80.0,
+        );
+        context.show_text(title)?;
         context.set_font_size(22.0);
         for (index, view) in views.iter().enumerate() {
             context.move_to(f64::from(view.x - 8), f64::from(view.y + view.height + 57));
@@ -2915,17 +3071,87 @@ fn draw_overview_card(context: &cairo::Context, frame: CoreRect) -> Result<(), c
 }
 
 fn draw_close_control(context: &cairo::Context, x: i32, y: i32) -> Result<(), cairo::Error> {
-    let button = CoreRect::new(x - 8, y - 8, 16, 16);
-    rounded_rectangle(context, button, 5.0);
-    context.set_source_rgba(0.0, 0.0, 0.0, 0.24);
+    let button = CoreRect::new(x - 9, y - 8, 18, 17);
+    rounded_rectangle(context, button, 6.0);
+    context.set_source_rgba(0.008, 0.019, 0.021, 0.78);
     context.fill()?;
-    context.set_source_rgba(0.91, 0.89, 0.85, 0.82);
-    context.set_line_width(1.35);
-    context.move_to(f64::from(x - 4), f64::from(y - 4));
-    context.line_to(f64::from(x + 4), f64::from(y + 4));
-    context.move_to(f64::from(x + 4), f64::from(y - 4));
-    context.line_to(f64::from(x - 4), f64::from(y + 4));
+    rounded_rectangle(context, button, 6.0);
+    context.set_source_rgba(1.0, 0.70, 0.26, 0.88);
+    context.set_line_width(1.1);
+    context.stroke()?;
+    context.set_source_rgba(0.97, 0.95, 0.91, 0.96);
+    context.set_line_width(1.65);
+    context.move_to(f64::from(x - 5), f64::from(y - 5));
+    context.line_to(f64::from(x + 5), f64::from(y + 5));
+    context.move_to(f64::from(x + 5), f64::from(y - 5));
+    context.line_to(f64::from(x - 5), f64::from(y + 5));
     context.stroke()
+}
+
+fn create_overview_context_menu(
+    size: Size<i32, Physical>,
+    menu: OverviewContextMenu,
+) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
+    let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, size.w, size.h)?;
+    {
+        let context = cairo::Context::new(&surface)?;
+        let frame = overview_menu_rect(size, menu);
+
+        for spread in (2..=14).rev().step_by(2) {
+            let shadow = CoreRect::new(
+                frame.x - spread,
+                frame.y - spread + 4,
+                frame.width + spread * 2,
+                frame.height + spread * 2,
+            );
+            rounded_rectangle(&context, shadow, 10.0 + f64::from(spread));
+            context.set_source_rgba(0.0, 0.0, 0.0, 0.035);
+            context.fill()?;
+        }
+
+        rounded_rectangle(&context, frame, 10.0);
+        context.set_source_rgba(0.025, 0.055, 0.058, 0.97);
+        context.fill()?;
+        rounded_rectangle(&context, frame, 10.0);
+        context.set_source_rgba(1.0, 0.70, 0.26, 0.88);
+        context.set_line_width(1.25);
+        context.stroke()?;
+
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+        context.set_font_size(14.0);
+        context.set_source_rgb(0.96, 0.94, 0.90);
+        context.move_to(f64::from(frame.x + 14), f64::from(frame.y + 23));
+        context.show_text(&format!("Workspace {}", menu.workspace + 1))?;
+
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+        context.set_font_size(13.0);
+        for (index, label) in ["Open Workspace", "Use Tiled Layout", "Use Floating Layout"]
+            .iter()
+            .enumerate()
+        {
+            let y = frame.y + OVERVIEW_MENU_TITLE_HEIGHT + index as i32 * OVERVIEW_MENU_ITEM_HEIGHT;
+            if index > 0 {
+                context.set_source_rgba(0.87, 0.84, 0.78, 0.12);
+                context.set_line_width(1.0);
+                context.move_to(f64::from(frame.x + 10), f64::from(y));
+                context.line_to(f64::from(frame.x + frame.width - 10), f64::from(y));
+                context.stroke()?;
+            }
+            context.set_source_rgb(0.90, 0.88, 0.83);
+            context.move_to(f64::from(frame.x + 14), f64::from(y + 20));
+            context.show_text(label)?;
+        }
+    }
+    surface.flush();
+    let data = surface.data()?;
+    Ok(MemoryRenderBuffer::from_slice(
+        &data,
+        Fourcc::Argb8888,
+        (size.w, size.h),
+        1,
+        Transform::Normal,
+        Some(vec![Rectangle::from_size((size.w, size.h).into())]),
+    ))
 }
 
 fn draw_overview_actions(
@@ -3368,6 +3594,14 @@ mod tests {
             overview_click_target(&models, size, ViewMode::Overview, point, 0x111),
             None
         );
+        assert_eq!(
+            overview_context_target(&models, size, ViewMode::Overview, point, 0x111),
+            Some(1)
+        );
+        assert_eq!(
+            overview_context_target(&models, size, ViewMode::Overview, point, 0x110),
+            None
+        );
         assert!(view_hit(&models, size, ViewMode::Overview, (0.0, 0.0).into()).is_none());
 
         let (index, workspace) = view_hit(
@@ -3379,6 +3613,45 @@ mod tests {
         .expect("full Workspace target");
         assert_eq!(index, 1);
         assert_eq!(workspace, Point::from((640.0, 400.0)));
+    }
+
+    #[test]
+    fn overview_context_menu_owns_its_workspace_actions() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let menu = OverviewContextMenu {
+            workspace: 1,
+            origin: CorePoint::new(700.0, 360.0),
+        };
+        let frame = overview_menu_rect(size, menu);
+        let action_point = |row: i32| {
+            Point::from((
+                f64::from(frame.x + 20),
+                f64::from(
+                    frame.y + OVERVIEW_MENU_TITLE_HEIGHT + row * OVERVIEW_MENU_ITEM_HEIGHT + 15,
+                ),
+            ))
+        };
+
+        assert_eq!(
+            overview_menu_action(size, menu, action_point(0), 0x110),
+            Some(OverviewMenuAction::Open)
+        );
+        assert_eq!(
+            overview_menu_action(size, menu, action_point(1), 0x110),
+            Some(OverviewMenuAction::Tiled)
+        );
+        assert_eq!(
+            overview_menu_action(size, menu, action_point(2), 0x110),
+            Some(OverviewMenuAction::Floating)
+        );
+        assert_eq!(
+            overview_menu_action(size, menu, action_point(0), 0x111),
+            None
+        );
+        assert_eq!(
+            overview_menu_action(size, menu, (0.0, 0.0).into(), 0x110),
+            None
+        );
     }
 
     #[test]
