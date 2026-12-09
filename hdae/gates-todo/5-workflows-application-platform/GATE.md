@@ -191,6 +191,8 @@ shell coupling.
   expands to the top maximize or left/right half target while the pointer
   remains in its edge zone, cancels immediately when the pointer leaves that
   zone, and commits only when the button is released over an active target.
+  Live review then narrowed only the top maximize zone to eight pixels while
+  retaining the accepted 24-pixel left/right zones.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -255,11 +257,12 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 
 - Animated floating snap checkpoint -> 43 Rocky compositor tests pass with
   strict Clippy and an optimized AArch64 build. Deterministic tests cover the
-  top maximize and left/right half targets, the 160-millisecond outline
+  eight-pixel top maximize and 24-pixel left/right half targets, including a
+  negative check 12 pixels below the top edge, the 160-millisecond outline
   interpolation endpoints, the three-pixel gold preview edge, and cancellation
   away from all target zones. The verified release is deployed in QEMU with
-  `NRestarts=0`; pointer feel and visual timing remain a project-owner live
-  interaction checkpoint.
+  `NRestarts=0`; top-edge sensitivity remains a project-owner live interaction
+  checkpoint.
 - Natural-scrolling correction -> 41 Rocky compositor tests and 12 shell tests
   pass with strict Clippy. The live versioned protocol accepted both disabled
   and enabled states and persisted each immediately. Enabled was restored,

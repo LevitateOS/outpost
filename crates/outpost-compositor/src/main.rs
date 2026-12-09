@@ -579,7 +579,8 @@ const WINDOW_BORDER_WIDTH: i32 = 1;
 const SNAP_PREVIEW_BORDER_WIDTH: i32 = 3;
 const SNAP_PREVIEW_DURATION: Duration = Duration::from_millis(160);
 const FLOATING_RESIZE_MARGIN: i32 = 10;
-const FLOATING_SNAP_MARGIN: i32 = 24;
+const FLOATING_TOP_SNAP_MARGIN: i32 = 8;
+const FLOATING_SIDE_SNAP_MARGIN: i32 = 24;
 const OVERVIEW_CARD_INSET: i32 = 0;
 const DEFAULT_FLOATING_WIDTH: i32 = 912;
 const DEFAULT_FLOATING_HEIGHT: i32 = 600;
@@ -3024,7 +3025,12 @@ impl State {
                     .window_geometry(window)
                     .unwrap_or(moved);
                 let work_area = self.workspace_models[workspace].work_area();
-                let placement = floating_snap_placement(work_area, pointer, FLOATING_SNAP_MARGIN);
+                let placement = floating_snap_placement(
+                    work_area,
+                    pointer,
+                    FLOATING_TOP_SNAP_MARGIN,
+                    FLOATING_SIDE_SNAP_MARGIN,
+                );
                 match placement {
                     Some(placement)
                         if !self.snap_preview.is_some_and(|preview| {
@@ -3883,23 +3889,24 @@ fn floating_placement_geometry(work_area: CoreRect, placement: FloatingPlacement
 fn floating_snap_placement(
     work_area: CoreRect,
     point: CorePoint,
-    margin: i32,
+    top_margin: i32,
+    side_margin: i32,
 ) -> Option<FloatingPlacement> {
-    if margin <= 0 || !work_area.contains(point) {
+    if top_margin <= 0 || side_margin <= 0 || !work_area.contains(point) {
         return None;
     }
     let center_start = work_area.x + work_area.width / 3;
     let center_end = work_area.x + work_area.width * 2 / 3;
-    if point.y <= f64::from(work_area.y.saturating_add(margin))
+    if point.y <= f64::from(work_area.y.saturating_add(top_margin))
         && point.x >= f64::from(center_start)
         && point.x < f64::from(center_end)
     {
         return Some(FloatingPlacement::Maximized);
     }
-    if point.x <= f64::from(work_area.x.saturating_add(margin)) {
+    if point.x <= f64::from(work_area.x.saturating_add(side_margin)) {
         return Some(FloatingPlacement::LeftHalf);
     }
-    if point.x >= f64::from(work_area.right().saturating_sub(margin)) {
+    if point.x >= f64::from(work_area.right().saturating_sub(side_margin)) {
         return Some(FloatingPlacement::RightHalf);
     }
     None
@@ -6879,19 +6886,23 @@ mod tests {
     fn floating_drag_edges_choose_maximize_and_half_workspace_placements() {
         let work_area = CoreRect::new(64, 0, 1216, 800);
         assert_eq!(
-            floating_snap_placement(work_area, CorePoint::new(672.0, 4.0), 24),
+            floating_snap_placement(work_area, CorePoint::new(672.0, 4.0), 8, 24),
             Some(FloatingPlacement::Maximized)
         );
         assert_eq!(
-            floating_snap_placement(work_area, CorePoint::new(66.0, 300.0), 24),
+            floating_snap_placement(work_area, CorePoint::new(672.0, 12.0), 8, 24),
+            None
+        );
+        assert_eq!(
+            floating_snap_placement(work_area, CorePoint::new(66.0, 300.0), 8, 24),
             Some(FloatingPlacement::LeftHalf)
         );
         assert_eq!(
-            floating_snap_placement(work_area, CorePoint::new(1278.0, 300.0), 24),
+            floating_snap_placement(work_area, CorePoint::new(1278.0, 300.0), 8, 24),
             Some(FloatingPlacement::RightHalf)
         );
         assert_eq!(
-            floating_snap_placement(work_area, CorePoint::new(400.0, 400.0), 24),
+            floating_snap_placement(work_area, CorePoint::new(400.0, 400.0), 8, 24),
             None
         );
         assert_eq!(WINDOW_BUTTON_LAYOUT, ":minimize,maximize,close");
@@ -6941,7 +6952,7 @@ mod tests {
             CoreRect::new(672, 0, 608, 800)
         );
         assert_eq!(
-            floating_snap_placement(work_area, CorePoint::new(500.0, 300.0), 24),
+            floating_snap_placement(work_area, CorePoint::new(500.0, 300.0), 8, 24),
             None
         );
     }

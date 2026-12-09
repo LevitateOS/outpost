@@ -70,10 +70,12 @@ Confirmed project-owner direction now includes:
   release-only top maximize and left/right half placements while adding a
   compositor-owned three-pixel mineral-gold outline. It interpolates to the
   target over 160 milliseconds, never resizes the client during preview, and
-  is removed as soon as the pointer leaves the edge zone. Forty-three Rocky
-  compositor tests, strict Clippy, and the optimized AArch64 build pass. The
-  release is deployed in QEMU with `NRestarts=0` for project-owner interaction
-  review.
+  is removed as soon as the pointer leaves the edge zone. Project-owner review
+  accepted the 24-pixel side zones and found top maximize too sensitive, so the
+  top zone is now eight pixels with a negative regression check at 12 pixels.
+  Forty-three Rocky compositor tests, strict Clippy, and the optimized AArch64
+  build pass. The release is deployed in QEMU with `NRestarts=0` for renewed
+  top-edge interaction review.
 - Natural-scrolling correction -> the Settings choice is now one GTK switch
   and remains enabled by default. The compositor corrects the previously
   reversed Outpost-to-libinput direction mapping, so On now means content moves
@@ -727,6 +729,6 @@ contracts, then provide the runnable Rocky QEMU checkpoint.
   replaceable shell experiences remain deferred; no additional Gate 5 static
   mockups are required; common application-decoration ownership is awaiting
   project-owner direction
-- Exact next action: obtain project-owner review of the animated floating snap
-  preview and its drag-away cancellation, then continue the notifications and
-  fail-closed portal/permission checkpoint
+- Exact next action: obtain project-owner review of the narrowed top maximize
+  zone, then continue the notifications and fail-closed portal/permission
+  checkpoint
