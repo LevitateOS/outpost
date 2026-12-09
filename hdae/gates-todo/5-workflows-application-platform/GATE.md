@@ -88,6 +88,8 @@ shell coupling.
   resizing does not depend on application-provided window decorations.
 - [x] Replaced the forced-dark keyfile backend with live standard desktop
   settings and shared dark/light mineral GTK and shell palettes.
+- [x] Reduced the hovered Workspace glow radius and opacity while preserving
+  the bright perimeter, close control, and subdued idle state.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -185,6 +187,9 @@ shell coupling.
   Dark to Light and back through the shell protocol without a restart;
   `color-scheme`, `gtk-theme`, Ptyxis `interface-style`, and the first-party
   shell palette changed together, and the service remained at `NRestarts=0`.
+- Rocky Linux hover-glow refinement -> 30 compositor tests and strict Clippy
+  pass; the optimized ARM64 compositor is deployed with a 16-pixel glow spread
+  at reduced opacity, and the review service remains active with `NRestarts=0`.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -257,7 +262,7 @@ shell coupling.
 - Actual commits: `01d75ab`, `16fa124`, `1e5c29e`, `7db11b7`, `20aaec8`,
   `46a22f1`, `ce9ad2c`, `f9ccc48`, `a26af73`, `a3ffd51`, `150c1e2`,
   `0825689`, `7bf2f1d`, `e5ea322`, `a7835a7`, `1958a90`, `c6d8e42`,
-  `f5f2b88`, `48fbf61`
+  `f5f2b88`, `48fbf61`, `c093ee6`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.
