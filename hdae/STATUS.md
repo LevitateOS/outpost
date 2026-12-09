@@ -400,6 +400,12 @@ Confirmed project-owner direction now includes:
   rectangle. Twenty-seven Rocky compositor tests and strict Clippy pass; the
   optimized ARM64 build is deployed, the live terminal canvas is dark without
   escape-code styling, and the service is active with `NRestarts=0`.
+- Gate 5 Settings now exposes real Dark/Light, Tiled/Floating, and
+  Click/Pointer controls. Twenty-nine Rocky compositor tests, one shell
+  protocol test, strict compositor/shell Clippy, and optimized builds pass.
+  The live Rocky matrix changed every choice, verified the standard desktop
+  and Ptyxis appearance values, persisted all choices across a session restart,
+  and restored the review VM to dark, tiled, click focus with `NRestarts=0`.
 
 ## Incomplete or unverified
 
@@ -407,9 +413,9 @@ Confirmed project-owner direction now includes:
   configuration precedence remain decisions for their recorded gates;
   actual-hardware budgets and multi-monitor behavior remain Gate 8 work.
 - Gate 5 remains partial; physical wheel/trackpad confirmation, project-owner
-  review of hover/deletion, mineral GTK behavior, dark application settings,
-  and window borders, and the remaining workflow/platform acceptance matrix
-  are pending.
+  review of hover/deletion, mineral GTK behavior, application appearance,
+  window borders, the new Settings controls, and the remaining
+  workflow/platform acceptance matrix are pending.
 - Delivery strategy for Gates 6 through 8 before their implementation.
 
 ## Required decision and next action
@@ -425,6 +431,7 @@ contracts, then provide the runnable Rocky QEMU checkpoint.
   replaceable shell experiences remain deferred; no additional Gate 5 static
   mockups are required
 - Exact next action: obtain project-owner confirmation of wheel/trackpad
-  scrolling and the hover/deletion/mineral-theme/application-border interaction
-  in the open QEMU desktop, then continue the remaining Gate 5
-  workflow/platform contracts and runnable acceptance matrix
+  scrolling, hover/deletion/mineral-theme/application-border behavior, and the
+  working appearance/layout/focus Settings controls in the open QEMU desktop;
+  then continue the remaining Gate 5 workflow/platform contracts and runnable
+  acceptance matrix

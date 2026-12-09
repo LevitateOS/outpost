@@ -74,6 +74,8 @@ shell coupling.
 - [x] Published the default dark appearance through the standard desktop
   `color-scheme` setting, supplied Ptyxis its supported dark interface setting,
   and added a thin compositor-owned mineral edge around every client window.
+- [x] Replaced the placeholder Settings controls with working, persisted
+  application appearance, Workspace layout, and Workspace focus choices.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -144,6 +146,12 @@ shell coupling.
   the live terminal canvas is dark without terminal escape-code styling, every
   client window has a one-pixel mineral border inside its authoritative scene
   rectangle, and the service remains active with `NRestarts=0`.
+- Rocky Linux Settings validation -> 29 compositor tests, one shell protocol
+  test, and strict compositor/shell Clippy pass. The live settings matrix
+  changed application appearance between standard dark/light values, changed
+  Workspace 1 between tiled/floating and click/pointer focus, persisted all
+  choices across a systemd session restart, and restored the review session to
+  dark, tiled, click focus with `NRestarts=0`.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -175,6 +183,11 @@ shell coupling.
   the corresponding dark interface value. Web pages and unsupported
   third-party toolkit internals are not restyled. No terminal escape override
   or GTK, libadwaita, or application dependency patch is used.
+- Application appearance is a session-wide user preference published through
+  the standard desktop color-scheme setting and supported application-specific
+  preferences. Layout and focus remain per-Workspace preferences. All four
+  settings persist in the local Outpost user configuration; root and managed
+  override precedence remains Gate 6 scope.
 - The accepted visual architecture is
   [`../../../design/architecture/overview.png`](../../../design/architecture/overview.png),
   [`../../../design/architecture/applications.png`](../../../design/architecture/applications.png),
@@ -197,7 +210,7 @@ shell coupling.
 - Planned commits: design/contract, shared components, workflows, platform, evidence
 - Actual commits: `01d75ab`, `16fa124`, `1e5c29e`, `7db11b7`, `20aaec8`,
   `46a22f1`, `ce9ad2c`, `f9ccc48`, `a26af73`, `a3ffd51`, `150c1e2`,
-  `0825689`, `7bf2f1d`, `e5ea322`
+  `0825689`, `7bf2f1d`, `e5ea322`, `a7835a7`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.
