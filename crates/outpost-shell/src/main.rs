@@ -11,9 +11,8 @@ use std::{
 };
 
 use gtk::{
-    Align, Application, ApplicationWindow, Box as GtkBox, Button, DropDown, Grid, Label,
-    Orientation, PositionType, Scale as GtkScale, Separator, Switch, ToggleButton, gdk, glib,
-    prelude::*,
+    Align, Application, ApplicationWindow, Box as GtkBox, Button, Grid, Image, Label, Orientation,
+    PositionType, Scale as GtkScale, Separator, Switch, ToggleButton, gdk, glib, prelude::*,
 };
 use outpost_tokens::{Appearance, RAIL_WIDTH};
 
@@ -909,8 +908,9 @@ fn setting_choice_row<const N: usize>(
 }
 
 fn application_scale_dropdown_row(application_scale_percent: u16) -> GtkBox {
-    let row = GtkBox::new(Orientation::Horizontal, 12);
+    let row = GtkBox::new(Orientation::Vertical, 4);
     row.add_css_class("outpost-setting-row");
+    let heading = GtkBox::new(Orientation::Horizontal, 12);
     let labels = GtkBox::new(Orientation::Vertical, 2);
     labels.set_hexpand(true);
     let title = Label::new(Some("Application scale"));
@@ -923,43 +923,74 @@ fn application_scale_dropdown_row(application_scale_percent: u16) -> GtkBox {
     detail.set_halign(Align::Start);
     labels.append(&title);
     labels.append(&detail);
-    row.append(&labels);
+    heading.append(&labels);
 
     let selected = APPLICATION_SCALE_STEPS
         .iter()
         .position(|percent| *percent == application_scale_percent)
         .unwrap_or(1) as u32;
-    let dropdown = DropDown::from_strings(&APPLICATION_SCALE_LABELS);
-    dropdown.add_css_class("outpost-setting-dropdown");
-    dropdown.set_selected(selected);
-    dropdown.set_valign(Align::Center);
-    dropdown.set_size_request(176, -1);
-    let accepted = std::rc::Rc::new(Cell::new(selected));
-    let syncing = std::rc::Rc::new(Cell::new(false));
-    dropdown.connect_selected_notify({
-        let accepted = std::rc::Rc::clone(&accepted);
-        let syncing = std::rc::Rc::clone(&syncing);
-        move |dropdown| {
-            if syncing.get() {
-                return;
-            }
-            let selected = dropdown.selected();
-            let Some(percent) = APPLICATION_SCALE_STEPS.get(selected as usize) else {
-                return;
-            };
-            if selected == accepted.get() {
-                return;
-            }
-            if issue_command(&PreferenceCommand::ApplicationScale(*percent).encode()) {
-                accepted.set(selected);
-            } else {
-                syncing.set(true);
-                dropdown.set_selected(accepted.get());
-                syncing.set(false);
-            }
-        }
+    let selected_label = Label::new(Some(APPLICATION_SCALE_LABELS[selected as usize]));
+    selected_label.set_hexpand(true);
+    selected_label.set_halign(Align::Start);
+    let arrow = Image::from_icon_name("pan-down-symbolic");
+    let button_content = GtkBox::new(Orientation::Horizontal, 8);
+    button_content.append(&selected_label);
+    button_content.append(&arrow);
+    let dropdown_button = Button::new();
+    dropdown_button.add_css_class("outpost-setting-dropdown");
+    dropdown_button.set_child(Some(&button_content));
+    dropdown_button.set_valign(Align::Center);
+    dropdown_button.set_size_request(176, -1);
+    heading.append(&dropdown_button);
+    row.append(&heading);
+
+    let options = GtkBox::new(Orientation::Vertical, 0);
+    options.add_css_class("outpost-dropdown-options");
+    options.set_halign(Align::End);
+    options.set_size_request(176, -1);
+    let revealer = gtk::Revealer::new();
+    revealer.set_transition_type(gtk::RevealerTransitionType::SlideDown);
+    revealer.set_transition_duration(140);
+    revealer.set_reveal_child(false);
+    revealer.set_child(Some(&options));
+    dropdown_button.connect_clicked({
+        let revealer = revealer.clone();
+        move |_| revealer.set_reveal_child(!revealer.reveals_child())
     });
-    row.append(&dropdown);
+
+    let accepted = std::rc::Rc::new(Cell::new(selected));
+    let option_buttons = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Button>::new()));
+    for (index, label) in APPLICATION_SCALE_LABELS.iter().enumerate() {
+        let option = Button::with_label(label);
+        option.add_css_class("outpost-dropdown-option");
+        if index as u32 == selected {
+            option.add_css_class("active");
+        }
+        let accepted = std::rc::Rc::clone(&accepted);
+        let option_buttons_for_click = std::rc::Rc::clone(&option_buttons);
+        let selected_option = option.clone();
+        let selected_label = selected_label.clone();
+        let revealer = revealer.clone();
+        option.connect_clicked(move |_| {
+            let selected = index as u32;
+            if selected == accepted.get()
+                || issue_command(
+                    &PreferenceCommand::ApplicationScale(APPLICATION_SCALE_STEPS[index]).encode(),
+                )
+            {
+                accepted.set(selected);
+                selected_label.set_text(APPLICATION_SCALE_LABELS[index]);
+                for button in option_buttons_for_click.borrow().iter() {
+                    button.remove_css_class("active");
+                }
+                selected_option.add_css_class("active");
+            }
+            revealer.set_reveal_child(false);
+        });
+        option_buttons.borrow_mut().push(option.clone());
+        options.append(&option);
+    }
+    row.append(&revealer);
     row
 }
 
