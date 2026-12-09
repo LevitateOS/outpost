@@ -164,11 +164,13 @@ shell coupling.
   Workspace. The empty scene now contains only its mineral background and rail;
   Applications, Files, and Search remain available through their canonical
   rail controls.
+- [x] Made every newly mapped client or parented dialog foreground and keyboard
+  focused, including the intentional exception to Pointer focus until the next
+  pointer motion. Added persisted per-Workspace Efficient and Stacked placement;
+  Efficient is the default and minimizes overlap through the authoritative
+  Workspace model, while Stacked produces a bounded card cascade.
 
 ## Remaining work
-- [ ] Implement deterministic foreground focus for newly mapped windows and
-  persisted per-Workspace Efficient/Stacked placement, including Settings and
-  live Rocky QEMU evidence.
 - [ ] Complete workflow contracts and interactive behavior behind every
   accepted native surface.
 - [ ] Implement notifications, portals, permissions, and extension lifecycle.
@@ -448,6 +450,15 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   rail panel renders a close control. Panel map and coordinated dismissal use
   the shared 200-millisecond crossfade, rapid category changes discard stale
   delayed updates, and the deployed release remains active with `NRestarts=0`.
+- Rocky Linux new-window validation -> seventeen core tests, all 39 compositor
+  tests, and eleven shell tests pass; strict Clippy and optimized ARM64 builds
+  pass. Stacked persisted across a complete session restart, then both
+  Workspaces were restored to Efficient. With Workspace 1 configured for
+  Pointer focus, launching GNOME Text Editor changed actual Smithay keyboard
+  focus to the new `WindowId 3` even though the pointer was elsewhere; the
+  first controlled pointer motion over Ptyxis transferred focus to `WindowId
+  1`. The review session is back on Overview with two clients, Efficient on
+  both Workspaces, and `NRestarts=0`.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -540,6 +551,12 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   keyboard focus, so Click and Pointer policies cannot disagree with the window
   that receives typing; shell overlays leave client borders gray while they own
   keyboard focus.
+- New-window placement is per Workspace. Efficient is the default and scores
+  bounded edge-aligned candidates by total overlap, largest individual overlap,
+  then distance from the requested centered geometry. Stacked uses a bounded
+  36-pixel cascade. Minimized windows do not reserve placement space. Mapping
+  always raises and focuses the new window; Pointer focus resumes only on the
+  next real pointer motion over another client.
 - The accepted visual architecture is
   [`../../../design/architecture/overview.png`](../../../design/architecture/overview.png),
   [`../../../design/architecture/applications.png`](../../../design/architecture/applications.png),
@@ -569,7 +586,7 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   `c2f0759`, `e2cf86b`, `c91562f`, `ecd8331`, `3de648e`, `6813674`,
   `5fa72d9`, `5c834b3`, `a5a114b`, `a9aa8ba`, `b7f041d`, `c715697`,
   `7f4b13c`, `db73b6f`, `a125497`, `53b254e`, `7e6f37f`, `704343c`,
-  `00d58e4`, `740c194`, `380027d`
+  `00d58e4`, `740c194`, `380027d`, `1d9cfd7`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.

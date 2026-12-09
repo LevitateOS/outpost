@@ -633,6 +633,14 @@ Confirmed project-owner direction now includes:
   Pointer focus resuming on the next pointer motion over another window.
   Placement is a per-Workspace preference; Efficient is the default and
   minimizes overlap, while Stacked provides a bounded card cascade.
+- New-window focus and placement are implemented and live in Rocky QEMU.
+  Seventeen core, 39 compositor, and eleven shell tests pass with strict
+  Clippy; optimized ARM64 builds pass. Stacked persisted across restart, then
+  both Workspaces returned to Efficient. Under Pointer focus, a newly launched
+  GNOME Text Editor received actual Smithay keyboard focus as `WindowId 3`;
+  the next controlled pointer motion over Ptyxis transferred focus to
+  `WindowId 1`. The service remained at `NRestarts=0` and the review desktop is
+  ready on Overview.
 
 ## Incomplete or unverified
 
@@ -673,6 +681,6 @@ contracts, then provide the runnable Rocky QEMU checkpoint.
   replaceable shell experiences remain deferred; no additional Gate 5 static
   mockups are required; common application-decoration ownership is awaiting
   project-owner direction
-- Exact next action: implement and validate foreground new-window focus plus
-  persisted per-Workspace Efficient/Stacked placement, then return to the
-  notifications and fail-closed portal/permission checkpoint
+- Exact next action: obtain project-owner review of new-window focus and
+  Efficient/Stacked placement, then implement the notifications and fail-closed
+  portal/permission checkpoint
