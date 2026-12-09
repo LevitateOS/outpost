@@ -533,6 +533,13 @@ Confirmed project-owner direction now includes:
   tests pass with strict Clippy and optimized ARM64 builds; live launch probing
   registered all three applications as Workspace-owned windows with no pending
   surfaces and `NRestarts=0`. Project-owner interaction review is pending.
+- Repeated Browser launch initially failed because the existing controlled
+  Firefox instance used a locked Workspace profile while the launcher requested
+  another `--no-remote` instance and supplied no named display for Firefox's
+  remote helper. The launcher now publishes the active Outpost display name and
+  requests a new window from that Workspace profile. All 37 compositor tests
+  and strict Clippy pass; a live action increased client windows from two to
+  three with no pending surface or service restart.
 
 ## Incomplete or unverified
 
@@ -548,6 +555,10 @@ Confirmed project-owner direction now includes:
 - The shared decoration/terminal ownership boundary requires project-owner
   direction: compositor-owned server decorations for all applications versus
   an Outpost-native terminal plus supported shared GTK application theming.
+- Window corner policy requires project-owner confirmation. The recommended
+  contract is compositor-owned rounded normal floating windows and square
+  tiled, snapped, and maximized windows; the existing rounded client surface
+  inside a square compositor border is intentionally not considered final.
 - Delivery strategy for Gates 6 through 8 before their implementation.
 
 ## Required decision and next action

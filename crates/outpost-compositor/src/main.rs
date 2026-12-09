@@ -1,5 +1,6 @@
 use std::{
     collections::HashMap,
+    ffi::OsString,
     io::{self, Cursor, Read, Write},
     os::fd::{AsRawFd, OwnedFd},
     os::unix::net::{UnixListener, UnixStream},
@@ -108,6 +109,7 @@ const SHELL_SOCKET_PATH: &str = "/run/user/1000/outpost-shell-v1.sock";
 const CONTENT_FRAME_INTERVAL: Duration = Duration::from_millis(33);
 const FIREFOX_USER_JS: &str = "user_pref(\"browser.uidensity\", 1);\n\
 user_pref(\"browser.compactmode.show\", true);\n";
+const FIREFOX_NEW_WINDOW_ARGS: [&str; 2] = ["--new-window", "about:blank"];
 const WINDOW_BUTTON_LAYOUT: &str = ":minimize,maximize,close";
 
 fn prepare_firefox_profile(profile: &str) -> io::Result<()> {
@@ -938,6 +940,7 @@ impl Drop for DirectOutput {
 
 struct State {
     display_handle: DisplayHandle,
+    wayland_display: OsString,
     compositor_state: CompositorState,
     xdg_shell_state: XdgShellState,
     shm_state: ShmState,
@@ -1714,13 +1717,9 @@ impl State {
                 let profile = format!("/run/user/1000/outpost-firefox-workspace-{}", workspace + 1);
                 prepare_firefox_profile(&profile)?;
                 let mut command = Command::new("firefox");
-                command.args([
-                    "--new-instance",
-                    "--no-remote",
-                    "--profile",
-                    &profile,
-                    "about:blank",
-                ]);
+                command.args(["--profile", &profile]);
+                command.args(FIREFOX_NEW_WINDOW_ARGS);
+                command.env("WAYLAND_DISPLAY", &self.wayland_display);
                 command.env("MOZ_ENABLE_WAYLAND", "1");
                 command.env("MOZ_WEBRENDER", "0");
                 command
@@ -3895,6 +3894,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let mut state = State {
         display_handle,
+        wayland_display: socket_name.clone(),
         compositor_state,
         xdg_shell_state,
         shm_state,
@@ -5311,6 +5311,8 @@ mod tests {
     fn launched_firefox_uses_supported_compact_chrome_preferences() {
         assert!(FIREFOX_USER_JS.contains("browser.uidensity\", 1"));
         assert!(FIREFOX_USER_JS.contains("browser.compactmode.show\", true"));
+        assert_eq!(FIREFOX_NEW_WINDOW_ARGS, ["--new-window", "about:blank"]);
+        assert!(!FIREFOX_NEW_WINDOW_ARGS.contains(&"--no-remote"));
     }
 
     #[test]

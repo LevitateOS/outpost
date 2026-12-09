@@ -101,6 +101,10 @@ shell coupling.
 - [x] Added Nautilus, GNOME Text Editor, and GNOME Software to the reproducible
   Rocky QEMU base so every external catalog card has a real installed launch
   target. Calendar and Settings route to their native first-party surfaces.
+- [x] Corrected repeated Browser launches so Firefox receives the compositor's
+  named Wayland display and asks the existing Workspace-scoped profile for a
+  new window instead of starting a second `--no-remote` process against the
+  locked profile.
 - [x] Reduced the hovered Workspace glow radius and opacity while preserving
   the bright perimeter, close control, and subdued idle state.
 - [x] Replaced the uniform hover layers with a broader distance-based falloff,
@@ -312,6 +316,10 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   surfaces, bringing the live Overview to five real client windows. The direct
   session remains active with `NRestarts=0`; interaction quality is the current
   project-owner checkpoint.
+- Rocky Linux Browser launch correction -> all 37 compositor tests and strict
+  Clippy pass; the optimized ARM64 compositor is deployed. A live Browser
+  action increased registered client windows from two to three with zero
+  pending surfaces, an active service, and `NRestarts=0`.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -371,6 +379,11 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   application, or Outpost supplies a purpose-built native terminal while
   third-party applications use the shared supported GTK theme. No upstream
   application or toolkit will be patched for either approach.
+- Window-corner ownership remains a product decision. The recommended policy
+  is compositor-owned rounded corners for normal floating windows and square
+  corners for tiled, snapped, and maximized windows so edge-to-edge layouts do
+  not reveal the Workspace background. The current GTK radius plus square
+  compositor border is not an accepted final combination.
 - The accepted visual architecture is
   [`../../../design/architecture/overview.png`](../../../design/architecture/overview.png),
   [`../../../design/architecture/applications.png`](../../../design/architecture/applications.png),
