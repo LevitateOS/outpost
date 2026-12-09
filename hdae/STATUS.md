@@ -66,6 +66,15 @@ Confirmed project-owner direction now includes:
 
 ## Last evidence
 
+- Configurable application-scale checkpoint -> Settings now exposes a distinct
+  five-step Application Scale control at 75, 90, 100, 125, and 150 percent,
+  with 100 percent at the physical midpoint and 90 percent retained as the
+  default. The preference persists independently of Desktop Zoom and never
+  changes the 64-pixel rail. Forty-one Rocky compositor tests, twelve shell
+  tests, strict Clippy, and release builds pass. Every step was exercised over
+  the live versioned protocol and matched both the standard GTK text scale and
+  Workspace Firefox profile; 90 percent was restored and the service remains
+  active with `NRestarts=0` for project-owner review.
 - Compact application-density checkpoint -> supported GTK application headers
   are reduced from 40 to 34 pixels, header controls from 28 to 24 pixels, and
   application fonts to 10 point with a 90-percent text baseline; Firefox uses

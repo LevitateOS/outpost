@@ -179,6 +179,12 @@ shell coupling.
   display. This matches the former 75-percent footprint at 1280x800, remains
   fixed on larger logical outputs, and clamps to a 32-pixel margin on smaller
   outputs. The controlled terminal proves the default exceeds an 80x24 grid.
+- [x] Added a persisted Application Scale control independent of Desktop Zoom.
+  Its five equal-position steps are 75, 90, 100, 125, and 150 percent, placing
+  100 percent at the slider midpoint while retaining the project-owner-selected
+  90-percent default. Changes update standard GTK scaling immediately and
+  prepare each Workspace Firefox profile for its next browser launch without
+  changing the 64-pixel rail.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -234,6 +240,13 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 
 ## Evidence
 
+- Configurable application-scale checkpoint -> 41 Rocky compositor tests and
+  12 shell tests pass with strict Clippy. The versioned live protocol accepted
+  75, 90, 100, 125, and 150 percent; after each command the persisted
+  `application-scale-percent`, GTK `text-scaling-factor`, and both Workspace
+  Firefox profile values matched. The release session was restored to 90
+  percent and remains active with `NRestarts=0`. Existing Firefox processes
+  retain their current profile scale until their next browser launch.
 - Compact application-density checkpoint -> twelve token tests and 40 Rocky
   compositor tests pass with strict Clippy. The release compositor is active in
   QEMU with `NRestarts=0`; GNOME settings report `Cantarell 10`, `Monospace 10`,

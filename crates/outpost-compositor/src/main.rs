@@ -110,15 +110,41 @@ const WORKLOAD_PIDS_PATH: &str = "/run/user/1000/outpost-workload-pids";
 const SHELL_SOCKET_PATH: &str = "/run/user/1000/outpost-shell-v1.sock";
 const WINDOW_STATE_PATH_PREFIX: &str = "/run/user/1000/outpost-windows-v2-";
 const CONTENT_FRAME_INTERVAL: Duration = Duration::from_millis(33);
-const FIREFOX_USER_JS: &str = "user_pref(\"browser.uidensity\", 1);\n\
-user_pref(\"browser.compactmode.show\", true);\n\
-user_pref(\"layout.css.devPixelsPerPx\", \"0.9\");\n";
 const FIREFOX_NEW_WINDOW_ARGS: [&str; 2] = ["--new-window", "about:blank"];
 const WINDOW_BUTTON_LAYOUT: &str = ":minimize,maximize,close";
 const APPLICATION_FONT_NAME: &str = "Cantarell 10";
 const APPLICATION_MONOSPACE_FONT_NAME: &str = "Monospace 10";
-const APPLICATION_TEXT_SCALE: &str = "0.9";
+const DEFAULT_APPLICATION_SCALE_PERCENT: u16 = 90;
+const APPLICATION_SCALE_STEPS: [u16; 5] = [75, 90, 100, 125, 150];
 const ZOOM_STEPS: [u16; 7] = [100, 125, 150, 175, 200, 225, 250];
+
+fn parse_application_scale_percent(value: &str) -> Option<u16> {
+    value
+        .parse::<u16>()
+        .ok()
+        .filter(|value| APPLICATION_SCALE_STEPS.contains(value))
+}
+
+fn application_scale_value(percent: u16) -> String {
+    let whole = percent / 100;
+    let fraction = percent % 100;
+    if fraction == 0 {
+        format!("{whole}.0")
+    } else if fraction.is_multiple_of(10) {
+        format!("{whole}.{}", fraction / 10)
+    } else {
+        format!("{whole}.{fraction:02}")
+    }
+}
+
+fn firefox_user_js(application_scale_percent: u16) -> String {
+    format!(
+        "user_pref(\"browser.uidensity\", 1);\n\
+         user_pref(\"browser.compactmode.show\", true);\n\
+         user_pref(\"layout.css.devPixelsPerPx\", \"{}\");\n",
+        application_scale_value(application_scale_percent)
+    )
+}
 
 fn parse_zoom_percent(value: &str) -> Option<u16> {
     value
@@ -176,9 +202,12 @@ fn state_field(value: &str) -> String {
         .collect()
 }
 
-fn prepare_firefox_profile(profile: &str) -> io::Result<()> {
+fn prepare_firefox_profile(profile: &str, application_scale_percent: u16) -> io::Result<()> {
     std::fs::create_dir_all(profile)?;
-    std::fs::write(format!("{profile}/user.js"), FIREFOX_USER_JS)
+    std::fs::write(
+        format!("{profile}/user.js"),
+        firefox_user_js(application_scale_percent),
+    )
 }
 
 fn install_gtk_theme() -> io::Result<()> {
@@ -276,6 +305,7 @@ impl ScrollSpeed {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Preferences {
     appearance: AppearanceMode,
+    application_scale_percent: u16,
     scroll_speed: ScrollSpeed,
     natural_scroll: bool,
     zoom_percent: u16,
@@ -289,6 +319,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             appearance: AppearanceMode::Dark,
+            application_scale_percent: DEFAULT_APPLICATION_SCALE_PERCENT,
             scroll_speed: ScrollSpeed::Standard,
             natural_scroll: true,
             zoom_percent: 100,
@@ -311,6 +342,11 @@ impl Preferences {
                 "appearance" => {
                     if let Some(mode) = AppearanceMode::parse(value.trim()) {
                         preferences.appearance = mode;
+                    }
+                }
+                "application-scale-percent" => {
+                    if let Some(percent) = parse_application_scale_percent(value.trim()) {
+                        preferences.application_scale_percent = percent;
                     }
                 }
                 "scroll-speed" => {
@@ -372,8 +408,9 @@ impl Preferences {
 
     fn serialize(&self) -> String {
         format!(
-            "version=1\nappearance={}\nscroll-speed={}\nnatural-scroll={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace.1.layout={}\nworkspace.1.focus={}\nworkspace.1.placement={}\nworkspace.2.layout={}\nworkspace.2.focus={}\nworkspace.2.placement={}\n",
+            "version=1\nappearance={}\napplication-scale-percent={}\nscroll-speed={}\nnatural-scroll={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace.1.layout={}\nworkspace.1.focus={}\nworkspace.1.placement={}\nworkspace.2.layout={}\nworkspace.2.focus={}\nworkspace.2.placement={}\n",
             self.appearance.label(),
+            self.application_scale_percent,
             self.scroll_speed.label(),
             if self.natural_scroll {
                 "enabled"
@@ -466,8 +503,12 @@ fn set_gsetting(schema: &str, key: &str, value: &str) -> io::Result<()> {
     }
 }
 
-fn publish_desktop_settings(mode: AppearanceMode) -> io::Result<()> {
+fn publish_desktop_settings(
+    mode: AppearanceMode,
+    application_scale_percent: u16,
+) -> io::Result<()> {
     let (color_scheme, gtk_theme, ptyxis_style, text_editor_style) = desktop_setting_values(mode);
+    let application_scale = application_scale_value(application_scale_percent);
     for (schema, key, value) in [
         ("org.gnome.desktop.interface", "color-scheme", color_scheme),
         ("org.gnome.desktop.interface", "gtk-theme", gtk_theme),
@@ -484,7 +525,7 @@ fn publish_desktop_settings(mode: AppearanceMode) -> io::Result<()> {
         (
             "org.gnome.desktop.interface",
             "text-scaling-factor",
-            APPLICATION_TEXT_SCALE,
+            application_scale.as_str(),
         ),
         (
             "org.gnome.desktop.wm.preferences",
@@ -1395,6 +1436,26 @@ impl State {
         }
     }
 
+    fn apply_application_scale(&mut self, percent: u16) -> Result<(), String> {
+        if !APPLICATION_SCALE_STEPS.contains(&percent) {
+            return Err("The requested application scale is not available.".to_owned());
+        }
+        if self.preferences.application_scale_percent == percent {
+            return Ok(());
+        }
+        publish_desktop_settings(self.preferences.appearance, percent)
+            .map_err(|error| format!("Application scale could not be applied: {error}"))?;
+        for workspace in 1..=self.workspace_models.len() {
+            let profile = format!("/run/user/1000/outpost-firefox-workspace-{workspace}");
+            prepare_firefox_profile(&profile, percent)
+                .map_err(|error| format!("Firefox scale could not be prepared: {error}"))?;
+        }
+        self.preferences.application_scale_percent = percent;
+        self.persist_preferences();
+        tracing::info!(percent, "shell changed application scale");
+        Ok(())
+    }
+
     fn apply_zoom(&mut self, zoom_percent: u16) -> Result<(), String> {
         if !ZOOM_STEPS.contains(&zoom_percent) {
             return Err("The requested desktop zoom is not available.".to_owned());
@@ -2157,7 +2218,9 @@ impl State {
             ["v1", "appearance", mode] => {
                 if let Some(mode) = AppearanceMode::parse(mode) {
                     self.preferences.appearance = mode;
-                    if let Err(error) = publish_desktop_settings(mode) {
+                    if let Err(error) =
+                        publish_desktop_settings(mode, self.preferences.application_scale_percent)
+                    {
                         tracing::warn!(?error, "could not publish application appearance");
                     }
                     self.persist_preferences();
@@ -2172,6 +2235,9 @@ impl State {
                     Err("The requested appearance is not available.".to_owned())
                 }
             }
+            ["v1", "application-scale", percent] => parse_application_scale_percent(percent)
+                .ok_or_else(|| "The requested application scale is not available.".to_owned())
+                .and_then(|percent| self.apply_application_scale(percent)),
             ["v1", "scroll-speed", speed] => {
                 if let Some(speed) = ScrollSpeed::parse(speed) {
                     self.preferences.scroll_speed = speed;
@@ -2294,7 +2360,7 @@ impl State {
             }
             LaunchApplication::Browser => {
                 let profile = format!("/run/user/1000/outpost-firefox-workspace-{}", workspace + 1);
-                prepare_firefox_profile(&profile)?;
+                prepare_firefox_profile(&profile, self.preferences.application_scale_percent)?;
                 let mut command = Command::new("firefox");
                 command.args(["--profile", &profile]);
                 command.args(FIREFOX_NEW_WINDOW_ARGS);
@@ -4713,7 +4779,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         socket_name.to_string_lossy()
     ))?;
     install_gtk_theme()?;
-    publish_desktop_settings(state.preferences.appearance)?;
+    publish_desktop_settings(
+        state.preferences.appearance,
+        state.preferences.application_scale_percent,
+    )?;
     state.publish_all_window_state();
     for workspace in 1..=2 {
         let mut shell_command = Command::new("outpost-shell");
@@ -4727,6 +4796,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .stderr(Stdio::null());
         shell_command
             .env("OUTPOST_APPEARANCE", state.preferences.appearance.label())
+            .env(
+                "OUTPOST_APPLICATION_SCALE_PERCENT",
+                state.preferences.application_scale_percent.to_string(),
+            )
             .env(
                 "OUTPOST_SCROLL_SPEED",
                 state.preferences.scroll_speed.label(),
@@ -4779,7 +4852,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::fs::write(live_page, LIVE_BROWSER_PAGE)?;
     let browser_url = format!("file://{live_page}");
     let browser_profile = "/run/user/1000/outpost-firefox-workspace-2";
-    prepare_firefox_profile(browser_profile)?;
+    prepare_firefox_profile(browser_profile, state.preferences.application_scale_percent)?;
     let mut browser_command = Command::new("firefox");
     browser_command
         .args([
@@ -6224,17 +6297,33 @@ mod tests {
 
     #[test]
     fn launched_firefox_uses_supported_compact_chrome_preferences() {
-        assert!(FIREFOX_USER_JS.contains("browser.uidensity\", 1"));
-        assert!(FIREFOX_USER_JS.contains("browser.compactmode.show\", true"));
-        assert!(FIREFOX_USER_JS.contains("layout.css.devPixelsPerPx\", \"0.9\""));
+        let preferences = firefox_user_js(90);
+        assert!(preferences.contains("browser.uidensity\", 1"));
+        assert!(preferences.contains("browser.compactmode.show\", true"));
+        assert!(preferences.contains("layout.css.devPixelsPerPx\", \"0.9\""));
+        assert!(firefox_user_js(75).contains("layout.css.devPixelsPerPx\", \"0.75\""));
+        assert!(firefox_user_js(100).contains("layout.css.devPixelsPerPx\", \"1.0\""));
+        assert!(firefox_user_js(150).contains("layout.css.devPixelsPerPx\", \"1.5\""));
         assert_eq!(FIREFOX_NEW_WINDOW_ARGS, ["--new-window", "about:blank"]);
         assert!(!FIREFOX_NEW_WINDOW_ARGS.contains(&"--no-remote"));
+    }
+
+    #[test]
+    fn application_scale_accepts_only_the_configured_steps() {
+        assert_eq!(parse_application_scale_percent("75"), Some(75));
+        assert_eq!(parse_application_scale_percent("90"), Some(90));
+        assert_eq!(parse_application_scale_percent("100"), Some(100));
+        assert_eq!(parse_application_scale_percent("125"), Some(125));
+        assert_eq!(parse_application_scale_percent("150"), Some(150));
+        assert_eq!(parse_application_scale_percent("80"), None);
+        assert_eq!(parse_application_scale_percent("175"), None);
     }
 
     #[test]
     fn preferences_round_trip_all_supported_settings() {
         let preferences = Preferences {
             appearance: AppearanceMode::Light,
+            application_scale_percent: 125,
             scroll_speed: ScrollSpeed::Fast,
             natural_scroll: false,
             layouts: [LayoutMode::Floating, LayoutMode::Tiled],
