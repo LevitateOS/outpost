@@ -2796,9 +2796,9 @@ fn create_overview_chrome(
         context.restore()?;
 
         let views = overview_viewports(core_rect(size), 2);
-        for (index, view) in views.iter().enumerate() {
+        for view in &views {
             let frame = CoreRect::new(view.x - 18, view.y - 20, view.width + 36, view.height + 49);
-            draw_overview_card(&context, frame, index == 0)?;
+            draw_overview_card(&context, frame)?;
             draw_close_control(&context, frame.x + frame.width - 13, frame.y + 10)?;
         }
 
@@ -2863,14 +2863,9 @@ fn rounded_rectangle(context: &cairo::Context, rect: CoreRect, radius: f64) {
     context.close_path();
 }
 
-fn draw_overview_card(
-    context: &cairo::Context,
-    frame: CoreRect,
-    selected: bool,
-) -> Result<(), cairo::Error> {
-    // Build depth from translucent layers instead of a perimeter stroke. This
-    // keeps the live Workspace visually embedded in the mineral background
-    // without turning it into an outlined window.
+fn draw_overview_card(context: &cairo::Context, frame: CoreRect) -> Result<(), cairo::Error> {
+    // Build broad ambient depth beneath the explicit perimeter so the strong
+    // mineral edge remains luminous instead of reading as a flat rule.
     for spread in (2..=18).rev().step_by(2) {
         let shadow = CoreRect::new(
             frame.x - spread,
@@ -2883,22 +2878,20 @@ fn draw_overview_card(
         context.fill()?;
     }
 
-    if selected {
-        for spread in (2..=16).rev().step_by(2) {
-            let glow = CoreRect::new(
-                frame.x - spread,
-                frame.y - spread,
-                frame.width + spread * 2,
-                frame.height + spread * 2,
-            );
-            rounded_rectangle(context, glow, 14.0 + f64::from(spread));
-            context.set_source_rgba(0.969, 0.686, 0.278, 0.011);
-            context.fill()?;
-        }
+    for spread in (2..=28).rev().step_by(2) {
+        let glow = CoreRect::new(
+            frame.x - spread,
+            frame.y - spread,
+            frame.width + spread * 2,
+            frame.height + spread * 2,
+        );
+        rounded_rectangle(context, glow, 14.0 + f64::from(spread));
+        context.set_source_rgba(1.0, 0.67, 0.20, 0.018);
+        context.fill()?;
     }
 
     rounded_rectangle(context, frame, 14.0);
-    context.set_source_rgba(0.018, 0.039, 0.043, if selected { 0.78 } else { 0.66 });
+    context.set_source_rgba(0.018, 0.039, 0.043, 0.74);
     context.fill()?;
 
     // A faint top wash provides the soft optical edge seen in the accepted
@@ -2909,11 +2902,16 @@ fn draw_overview_card(
         f64::from(frame.x),
         f64::from(frame.y + 48),
     );
-    wash.add_color_stop_rgba(0.0, 1.0, 0.94, 0.84, if selected { 0.055 } else { 0.035 });
+    wash.add_color_stop_rgba(0.0, 1.0, 0.94, 0.84, 0.055);
     wash.add_color_stop_rgba(1.0, 1.0, 0.94, 0.84, 0.0);
     rounded_rectangle(context, frame, 14.0);
     context.set_source(&wash)?;
-    context.fill()
+    context.fill()?;
+
+    rounded_rectangle(context, frame, 14.0);
+    context.set_source_rgba(1.0, 0.70, 0.26, 0.98);
+    context.set_line_width(3.0);
+    context.stroke()
 }
 
 fn draw_close_control(context: &cairo::Context, x: i32, y: i32) -> Result<(), cairo::Error> {
