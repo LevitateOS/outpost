@@ -435,11 +435,14 @@ Confirmed project-owner direction now includes:
   and optimized ARM64 builds pass. A live Dark to Light to Dark matrix changed
   the GTK theme, desktop color scheme, Ptyxis preference, and shell palette
   without restarting Outpost; `NRestarts=0` throughout.
-- The project owner requested a less blurred hover treatment. The hovered
-  Workspace glow now uses a 16-pixel spread and lower opacity while retaining
-  the accepted bright border and close control. Thirty Rocky compositor tests,
-  strict Clippy, and the optimized ARM64 build pass; the deployed review
-  service remains active with `NRestarts=0`.
+- Project-owner review found the reduced hover treatment too weak and visibly
+  layered, the Overview frame too far from its live Workspace, and the GTK
+  panel shadow boxy in Light mode. The hover now uses a 24-pixel quadratic
+  opacity falloff, the shared render/hit-test frame uses an even 8-pixel inset,
+  and shell panels retain their rounded mineral border without a drop shadow.
+  Thirty Rocky compositor tests, seven token tests, strict Clippy, and both
+  optimized ARM64 builds pass; the deployed review service remains active with
+  `NRestarts=0`.
 
 ## Incomplete or unverified
 

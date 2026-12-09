@@ -90,6 +90,9 @@ shell coupling.
   settings and shared dark/light mineral GTK and shell palettes.
 - [x] Reduced the hovered Workspace glow radius and opacity while preserving
   the bright perimeter, close control, and subdued idle state.
+- [x] Replaced the uniform hover layers with a broader distance-based falloff,
+  tightened the shared Workspace frame to an even 8-pixel inset, and removed
+  the boxy GTK panel shadow in both Dark and Light appearances.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -190,6 +193,11 @@ shell coupling.
 - Rocky Linux hover-glow refinement -> 30 compositor tests and strict Clippy
   pass; the optimized ARM64 compositor is deployed with a 16-pixel glow spread
   at reduced opacity, and the review service remains active with `NRestarts=0`.
+- Rocky Linux Overview depth refinement -> 30 compositor tests and seven shared
+  token tests pass; strict compositor/token Clippy and optimized compositor and
+  shell ARM64 builds pass. The deployed session uses a 24-pixel quadratic glow
+  falloff, an 8-pixel shared frame inset, and shadow-free rounded shell panels;
+  the service is active with `NRestarts=0`.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -201,9 +209,10 @@ shell coupling.
   control.
 - The latest project-owner direction supersedes the neutral idle edge: every
   Workspace keeps a thin subdued yellow perimeter. Hover promotes that edge to
-  bright yellow and adds the broad gold back-glow and larger circular close
-  control. The close control remains integrated into the pane's top inset
-  rather than detached from it.
+  bright yellow and adds a broad gold back-glow with opacity increasing
+  smoothly toward the pane plus the larger circular close control. The close
+  control remains integrated into the pane's tight top inset rather than
+  detached from it.
 - The Overview wallpaper keeps the accepted dark teal, emerald, cyan, and warm
   gold composition. Its fold transitions are intentionally soft and its center
   detail remains sparse and low contrast so live Workspace views stay primary.
@@ -262,7 +271,7 @@ shell coupling.
 - Actual commits: `01d75ab`, `16fa124`, `1e5c29e`, `7db11b7`, `20aaec8`,
   `46a22f1`, `ce9ad2c`, `f9ccc48`, `a26af73`, `a3ffd51`, `150c1e2`,
   `0825689`, `7bf2f1d`, `e5ea322`, `a7835a7`, `1958a90`, `c6d8e42`,
-  `f5f2b88`, `48fbf61`, `c093ee6`
+  `f5f2b88`, `48fbf61`, `c093ee6`, `0e01433`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.
