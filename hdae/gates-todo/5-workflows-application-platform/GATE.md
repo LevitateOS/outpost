@@ -71,6 +71,9 @@ shell coupling.
 - [x] Added one token-generated Outpost GTK 3/4 theme for supported launched
   applications, including dark windows, mineral header bars, controls,
   popovers, selections, scrollbars, and client-side window borders.
+- [x] Published the default dark appearance through the standard desktop
+  `color-scheme` setting, supplied Ptyxis its supported dark interface setting,
+  and added a thin compositor-owned mineral edge around every client window.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -135,6 +138,12 @@ shell coupling.
   CSS parser warnings. The deployed session is active with `NRestarts=0` and
   shows dark GTK client chrome, a subdued idle Workspace edge, and the gold
   perimeter/glow/close control only on the hovered Workspace.
+- Rocky Linux application appearance validation -> 27 compositor tests and
+  strict Clippy pass; the optimized ARM64 build is deployed. GSettings reports
+  desktop `color-scheme='prefer-dark'` and Ptyxis `interface-style='dark'`;
+  the live terminal canvas is dark without terminal escape-code styling, every
+  client window has a one-pixel mineral border inside its authoritative scene
+  rectangle, and the service remains active with `NRestarts=0`.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -161,9 +170,11 @@ shell coupling.
   permission decisions.
 - Supported Outpost-launched GTK 3/4 applications inherit the generated
   mineral dark theme and client-side window chrome from the shared token crate.
-  Application-owned content such as terminal color palettes, Firefox chrome or
-  web pages, and unsupported third-party toolkit internals is not restyled.
-  No GTK, libadwaita, or application dependency is patched.
+  They also receive the standard desktop appearance setting; representative
+  applications with a separate supported preference, such as Ptyxis, receive
+  the corresponding dark interface value. Web pages and unsupported
+  third-party toolkit internals are not restyled. No terminal escape override
+  or GTK, libadwaita, or application dependency patch is used.
 - The accepted visual architecture is
   [`../../../design/architecture/overview.png`](../../../design/architecture/overview.png),
   [`../../../design/architecture/applications.png`](../../../design/architecture/applications.png),
@@ -186,7 +197,7 @@ shell coupling.
 - Planned commits: design/contract, shared components, workflows, platform, evidence
 - Actual commits: `01d75ab`, `16fa124`, `1e5c29e`, `7db11b7`, `20aaec8`,
   `46a22f1`, `ce9ad2c`, `f9ccc48`, `a26af73`, `a3ffd51`, `150c1e2`,
-  `0825689`, `7bf2f1d`
+  `0825689`, `7bf2f1d`, `e5ea322`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.

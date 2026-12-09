@@ -392,6 +392,14 @@ Confirmed project-owner direction now includes:
   compositor tests pass, strict shell/compositor Clippy and optimized ARM64
   builds pass, a direct GTK launch emits no theme lookup or CSS parser warning,
   and the deployed review session is active with `NRestarts=0`.
+- Project-owner review clarified that dark/light is an application appearance
+  setting rather than terminal content styling and required thin real-window
+  borders. Outpost now publishes desktop `color-scheme='prefer-dark'`, supplies
+  Ptyxis its supported `interface-style='dark'` preference, and draws a
+  one-pixel mineral edge inside every client window's authoritative scene
+  rectangle. Twenty-seven Rocky compositor tests and strict Clippy pass; the
+  optimized ARM64 build is deployed, the live terminal canvas is dark without
+  escape-code styling, and the service is active with `NRestarts=0`.
 
 ## Incomplete or unverified
 
@@ -399,8 +407,9 @@ Confirmed project-owner direction now includes:
   configuration precedence remain decisions for their recorded gates;
   actual-hardware budgets and multi-monitor behavior remain Gate 8 work.
 - Gate 5 remains partial; physical wheel/trackpad confirmation, project-owner
-  review of hover/deletion and mineral GTK behavior, and the remaining
-  workflow/platform acceptance matrix are pending.
+  review of hover/deletion, mineral GTK behavior, dark application settings,
+  and window borders, and the remaining workflow/platform acceptance matrix
+  are pending.
 - Delivery strategy for Gates 6 through 8 before their implementation.
 
 ## Required decision and next action
@@ -416,6 +425,6 @@ contracts, then provide the runnable Rocky QEMU checkpoint.
   replaceable shell experiences remain deferred; no additional Gate 5 static
   mockups are required
 - Exact next action: obtain project-owner confirmation of wheel/trackpad
-  scrolling and the hover/deletion/mineral-theme interaction in the open QEMU
-  desktop, then continue the remaining Gate 5 workflow/platform contracts and
-  runnable acceptance matrix
+  scrolling and the hover/deletion/mineral-theme/application-border interaction
+  in the open QEMU desktop, then continue the remaining Gate 5
+  workflow/platform contracts and runnable acceptance matrix
