@@ -605,6 +605,17 @@ Confirmed project-owner direction now includes:
   Clippy runs, and both optimized ARM64 builds pass. A controlled live sequence
   proved open, outside-dismiss, one-click Applications-to-Settings replacement,
   and explicit close with `NRestarts=0`; Applications is open for review.
+- Window minimization is now owned by the compositor rather than treated as a
+  close or hidden client-side state. A minimized window leaves the authoritative
+  Workspace scene while retaining its floating geometry, tiled-tree slot, and
+  exact per-window rail identity; the rail item becomes visibly muted and
+  restores, raises, and focuses that window. Fourteen core, ten shell, twelve
+  token, and all 39 Rocky compositor tests pass with strict compositor/shell
+  Clippy and optimized ARM64 builds. A live Ptyxis minimize changed the v2 rail
+  record to `minimized`, revealed the empty Workspace state, and stopped all
+  Workspace/output frame advances for a measured three-second interval. Its
+  muted rail item restored the same 912x600 window at 200,136 with the gold
+  keyboard-focus edge and `NRestarts=0`.
 
 ## Incomplete or unverified
 
@@ -615,7 +626,8 @@ Confirmed project-owner direction now includes:
   checkpoint, physical Mac wheel/trackpad feel,
   review of tuned browser scrolling, hover/deletion, mineral GTK behavior,
   application appearance including the corrected Text Editor surface, focused
-  window borders, rail-panel pointer alignment, the new Settings controls,
+  window borders, minimize/rail restore behavior, rail-panel pointer alignment,
+  the new Settings controls,
   refined rail/date presentation, shared panel sizing/dismissal, and the
   remaining workflow/platform
   acceptance matrix are pending.

@@ -151,6 +151,10 @@ shell coupling.
   control and GTK transition path, Applications, Files, Search, and Settings
   use one primary size contract, and an outside click dismisses a panel through
   compositor hit testing without consuming the one click that opens a peer.
+- [x] Implemented compositor-owned window minimization: the XDG minimize
+  request removes the window from its Workspace scene without destroying it,
+  preserves floating geometry and tiled placement, mutes its per-window rail
+  item, and restores, raises, and focuses the exact window from that item.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -402,6 +406,16 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   Settings in one click (`popup_surfaces=1`). The Applications close control
   also returned the count to zero. The final release remains active with
   `NRestarts=0`, and Applications is open for project-owner review.
+- Rocky Linux minimize/restore validation -> fourteen core tests, ten shell
+  tests, twelve shared-token tests, and all 39 compositor tests pass; strict
+  compositor and shell Clippy pass and optimized ARM64 builds are deployed.
+  Clicking Ptyxis's real XDG minimize control changed its versioned rail state
+  from `visible` to `minimized`, removed it from the Workspace scene, revealed
+  the empty state, and visibly muted its retained rail icon. Clicking that icon
+  restored the same 912x600 window at its original 200,136 position with
+  keyboard focus. During a second three-second minimized interval, Workspace
+  commits, Workspace frames, and output frames remained unchanged despite the
+  live terminal workload. The service remained active with `NRestarts=0`.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -481,7 +495,9 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   scope.
 - Rail window discovery is event-driven through an atomically replaced,
   versioned per-Workspace state file. Each item represents one WindowId, not an
-  application group. Hover previews are omitted because the authoritative
+  application group. Its visible/minimized state is explicit; minimized items
+  remain addressable but use a muted presentation. Hover previews are omitted
+  because the authoritative
   framebuffer is a final composited scene and cannot provide an unoccluded
   individual-window image; creating one would violate the single-preview path
   and add avoidable rendering cost.
@@ -518,7 +534,7 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   `a87c058`, `9e1344c`, `eb51a25`, `21243b3`, `27129de`, `40153c7`,
   `c2f0759`, `e2cf86b`, `c91562f`, `ecd8331`, `3de648e`, `6813674`,
   `5fa72d9`, `5c834b3`, `a5a114b`, `a9aa8ba`, `b7f041d`, `c715697`,
-  `7f4b13c`
+  `7f4b13c`, `db73b6f`, `a125497`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.
