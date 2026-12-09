@@ -111,8 +111,6 @@ pub fn shell_stylesheet() -> String {
          button.outpost-card:hover {{ background-color: {}; background-image: none; border-color: {}; }}\n\
          .outpost-card-title {{ color: {}; font-size: 15px; font-weight: 600; }}\n\
          .outpost-card-detail {{ color: {}; font-size: 12px; }}\n\
-         .outpost-close {{ min-width: 32px; min-height: 32px; background: transparent; border: none; box-shadow: none; }}\n\
-         .outpost-close image {{ -gtk-icon-size: 20px; }}\n\
          .outpost-tab {{ min-width: 56px; min-height: 32px; background: transparent; border: none; border-radius: 0; }}\n\
          .outpost-tab.active {{ color: #f7af47; box-shadow: inset 0 -3px #f7af47; }}\n\
          .outpost-list-row {{ min-height: 48px; background: transparent; border: none; border-radius: 8px; }}\n\

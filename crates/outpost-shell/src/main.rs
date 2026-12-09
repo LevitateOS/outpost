@@ -353,7 +353,13 @@ fn applications_panel(
     let grid = ui::card_grid(4, &cards);
     grid.set_margin_top(9);
     grid.set_margin_bottom(18);
-    panel.append(&grid);
+    let grid_transition = gtk::Revealer::new();
+    grid_transition.set_transition_type(gtk::RevealerTransitionType::Crossfade);
+    grid_transition.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
+    grid_transition.set_reveal_child(true);
+    grid_transition.set_child(Some(&grid));
+    panel.append(&grid_transition);
+    let filter_generation = std::rc::Rc::new(std::cell::Cell::new(0_u64));
     panel.append(&status);
     panel.append(&ui::divider());
     panel.append(&ui::section_title("Recent"));
@@ -381,6 +387,8 @@ fn applications_panel(
             let category_buttons = std::rc::Rc::clone(&category_buttons);
             let active_category = std::rc::Rc::clone(&active_category);
             let apply_filter = std::rc::Rc::clone(&apply_filter);
+            let grid_transition = grid_transition.clone();
+            let filter_generation = std::rc::Rc::clone(&filter_generation);
             move |selected| {
                 for button in category_buttons.borrow().iter() {
                     button.remove_css_class("active");
@@ -389,7 +397,22 @@ fn applications_panel(
                 *active_category.borrow_mut() = selected
                     .label()
                     .map_or_else(|| "All".to_owned(), |label| label.to_string());
-                apply_filter();
+                grid_transition.set_reveal_child(false);
+                let generation = filter_generation.get().wrapping_add(1);
+                filter_generation.set(generation);
+                let apply_filter = std::rc::Rc::clone(&apply_filter);
+                let grid_transition = grid_transition.clone();
+                let filter_generation = std::rc::Rc::clone(&filter_generation);
+                gtk::glib::timeout_add_local_once(
+                    std::time::Duration::from_millis(u64::from(ui::PANEL_CONTRACT.transition_ms)),
+                    move || {
+                        if filter_generation.get() != generation {
+                            return;
+                        }
+                        apply_filter();
+                        grid_transition.set_reveal_child(true);
+                    },
+                );
             }
         });
     }
@@ -729,6 +752,7 @@ fn settings_panel(workspace: usize) -> GtkBox {
     stack.set_hexpand(true);
     stack.set_vexpand(true);
     stack.set_transition_type(gtk::StackTransitionType::Crossfade);
+    stack.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
     stack.add_named(&appearance_page, Some("appearance"));
     stack.add_named(&workspace_page, Some("workspace"));
     for (name, title, detail) in [
@@ -963,7 +987,6 @@ fn zoom_setting_row(zoom_percent: u16) -> GtkBox {
 fn date_panel() -> GtkBox {
     let panel = ui::large_panel("Tuesday, January 26", "");
     panel.add_css_class("outpost-date-panel");
-    panel.set_size_request(692, 361);
     let body = GtkBox::new(Orientation::Horizontal, 24);
     let calendar = GtkBox::new(Orientation::Vertical, 10);
     calendar.set_size_request(226, -1);
@@ -1223,6 +1246,19 @@ mod tests {
         assert_eq!(
             ui::panel_pointer_y_from_surfaces(720.0, 52.0, 249.0, 551.0),
             497.0
+        );
+    }
+
+    #[test]
+    fn rail_panels_share_stable_crossfade_contract_without_close_controls() {
+        assert_eq!(
+            ui::PANEL_CONTRACT,
+            ui::PanelContract {
+                width: outpost_tokens::PANEL_WIDTH,
+                height: outpost_tokens::PANEL_HEIGHT,
+                transition_ms: 200,
+                has_close_control: false,
+            }
         );
     }
 }

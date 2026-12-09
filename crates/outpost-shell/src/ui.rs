@@ -1,15 +1,31 @@
 use gtk::gdk::prelude::PopupExt;
 use gtk::{
     Align, ArrowType, Box as GtkBox, Button, DrawingArea, Grid, Image, Label, MenuButton,
-    Orientation, Overlay, Popover, SearchEntry, Separator, Widget, prelude::*,
+    Orientation, Overlay, PolicyType, Popover, Revealer, RevealerTransitionType, ScrolledWindow,
+    SearchEntry, Separator, Widget, prelude::*,
 };
 use outpost_tokens::{CONTROL_TARGET, PANEL_HEIGHT, PANEL_WIDTH};
-use std::{cell::Cell, rc::Rc};
+use std::{cell::Cell, rc::Rc, time::Duration};
 
 pub const PANEL_RAIL_OFFSET: i32 = 0;
 pub const PANEL_AUTOHIDE: bool = false;
 const PANEL_POINTER_SIZE: i32 = 12;
 const PANEL_POINTER_HALF_HEIGHT: f64 = 9.0;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PanelContract {
+    pub width: i32,
+    pub height: i32,
+    pub transition_ms: u32,
+    pub has_close_control: bool,
+}
+
+pub const PANEL_CONTRACT: PanelContract = PanelContract {
+    width: PANEL_WIDTH,
+    height: PANEL_HEIGHT,
+    transition_ms: 200,
+    has_close_control: false,
+};
 
 pub fn panel_pointer_y(target_y: f64, panel_height: f64) -> f64 {
     target_y.clamp(
@@ -32,7 +48,22 @@ fn attach_panel_popover(button: &MenuButton, popover: &Popover, content: &impl I
     let surface = GtkBox::new(Orientation::Horizontal, 0);
     surface.add_css_class("outpost-panel-surface");
     surface.set_margin_start(PANEL_POINTER_SIZE - 1);
-    surface.append(content);
+    let transition = Revealer::new();
+    transition.set_transition_type(RevealerTransitionType::Crossfade);
+    transition.set_transition_duration(PANEL_CONTRACT.transition_ms);
+    transition.set_reveal_child(false);
+    transition.set_child(Some(content));
+
+    let viewport = ScrolledWindow::new();
+    viewport.set_policy(PolicyType::Never, PolicyType::Never);
+    viewport.set_min_content_width(PANEL_CONTRACT.width);
+    viewport.set_max_content_width(PANEL_CONTRACT.width);
+    viewport.set_min_content_height(PANEL_CONTRACT.height);
+    viewport.set_max_content_height(PANEL_CONTRACT.height);
+    viewport.set_propagate_natural_width(false);
+    viewport.set_propagate_natural_height(false);
+    viewport.set_child(Some(&transition));
+    surface.append(&viewport);
     root.set_child(Some(&surface));
 
     let pointer_y = Rc::new(Cell::new(None));
@@ -87,12 +118,15 @@ fn attach_panel_popover(button: &MenuButton, popover: &Popover, content: &impl I
         let button = button.clone();
         let root = root.clone();
         let pointer = pointer.clone();
+        let transition = transition.clone();
         move |_| {
             let button = button.clone();
             let root = root.clone();
             let pointer = pointer.clone();
+            let transition = transition.clone();
             let pointer_y = Rc::clone(&pointer_y);
             gtk::glib::idle_add_local_once(move || {
+                transition.set_reveal_child(true);
                 let Some(rail_root) = button.root() else {
                     return;
                 };
@@ -117,6 +151,34 @@ fn attach_panel_popover(button: &MenuButton, popover: &Popover, content: &impl I
             });
         }
     });
+    popover.connect_unmap(move |_| transition.set_reveal_child(false));
+}
+
+fn find_revealer(widget: &Widget) -> Option<Revealer> {
+    if let Ok(revealer) = widget.clone().downcast::<Revealer>() {
+        return Some(revealer);
+    }
+    let mut child = widget.first_child();
+    while let Some(current) = child {
+        if let Some(revealer) = find_revealer(&current) {
+            return Some(revealer);
+        }
+        child = current.next_sibling();
+    }
+    None
+}
+
+fn animated_popdown(popover: &Popover) {
+    let Some(revealer) = find_revealer(popover.upcast_ref()) else {
+        popover.popdown();
+        return;
+    };
+    revealer.set_reveal_child(false);
+    let popover = popover.clone();
+    gtk::glib::timeout_add_local_once(
+        Duration::from_millis(u64::from(PANEL_CONTRACT.transition_ms)),
+        move || popover.popdown(),
+    );
 }
 
 pub fn icon_button(icon: &str, tooltip: &str) -> Button {
@@ -192,7 +254,7 @@ pub fn coordinate_panel_buttons(buttons: &[MenuButton]) {
         active.clone().connect_map(move |_| {
             for peer in &peers {
                 if peer != &active {
-                    peer.popdown();
+                    animated_popdown(peer);
                 }
             }
         });
@@ -208,7 +270,7 @@ pub fn dismiss_containing_panel(widget: &impl IsA<Widget>) {
         return;
     };
     if let Ok(popover) = widget.downcast::<Popover>() {
-        popover.popdown();
+        animated_popdown(&popover);
     }
 }
 
@@ -217,17 +279,11 @@ fn panel(title: &str, subtitle: &str) -> GtkBox {
     content.add_css_class("outpost-panel-content");
     content.set_size_request(PANEL_WIDTH, PANEL_HEIGHT);
 
-    let header = GtkBox::new(Orientation::Horizontal, 12);
     let heading = Label::new(Some(title));
     heading.add_css_class("outpost-panel-title");
     heading.set_halign(Align::Start);
     heading.set_hexpand(true);
-    header.append(&heading);
-    let close = icon_button("window-close-symbolic", "Close");
-    close.add_css_class("outpost-close");
-    close.connect_clicked(dismiss_containing_panel);
-    header.append(&close);
-    content.append(&header);
+    content.append(&heading);
 
     if !subtitle.is_empty() {
         let description = Label::new(Some(subtitle));
@@ -270,28 +326,7 @@ pub fn recent_strip() -> GtkBox {
 }
 
 pub fn small_panel(title: &str, detail: &str) -> GtkBox {
-    let content = GtkBox::new(Orientation::Vertical, 12);
-    content.add_css_class("outpost-panel-content");
-    content.set_size_request(320, -1);
-
-    let header = GtkBox::new(Orientation::Horizontal, 12);
-    let heading = Label::new(Some(title));
-    heading.add_css_class("outpost-section-title");
-    heading.set_halign(Align::Start);
-    heading.set_hexpand(true);
-    header.append(&heading);
-    let close = icon_button("window-close-symbolic", "Close");
-    close.add_css_class("outpost-close");
-    close.connect_clicked(dismiss_containing_panel);
-    header.append(&close);
-
-    let description = Label::new(Some(detail));
-    description.add_css_class("outpost-panel-subtitle");
-    description.set_halign(Align::Start);
-    description.set_wrap(true);
-    content.append(&header);
-    content.append(&description);
-    content
+    panel(title, detail)
 }
 
 pub fn search_field(placeholder: &str) -> SearchEntry {
