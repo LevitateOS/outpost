@@ -78,7 +78,7 @@ pub fn shell_stylesheet() -> String {
     format!(
         "@define-color outpost_panel_surface #181f21;\n\
          @define-color outpost_panel_border rgba(255, 255, 255, 0.17);\n\
-         window {{ background: transparent; color: {}; font-family: Inter, Cantarell, sans-serif; }}\n\
+         window, window.background, window.popup, popover, popover.background {{ background: transparent; color: {}; font-family: Inter, Cantarell, sans-serif; }}\n\
          .outpost-rail {{ background: {}; padding: 14px 10px 10px 10px; }}\n\
          button, checkbutton {{ min-width: {}px; min-height: {}px; padding: 0; border-radius: {}px; }}\n\
          .outpost-rail button, .outpost-rail button:hover, .outpost-rail button:focus, .outpost-rail button:focus-visible, .outpost-rail button:active, .outpost-rail button:checked {{ border: none; outline: none; box-shadow: none; }}\n\
@@ -122,6 +122,10 @@ pub fn shell_stylesheet() -> String {
          .outpost-segmented button {{ min-width: 72px; min-height: 38px; background: transparent; border: none; box-shadow: none; }}\n\
          .outpost-segmented button.active, .outpost-segmented button:checked {{ background: rgba(225, 216, 206, 0.36); color: #fffaf4; }}\n\
          .outpost-setting-row {{ min-height: 58px; border-bottom: 1px solid rgba(255, 255, 255, 0.17); }}\n\
+         scale {{ min-height: 34px; padding: 0; }}\n\
+         scale trough {{ min-height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); }}\n\
+         scale highlight {{ min-height: 5px; border-radius: 3px; background: #f7af47; }}\n\
+         scale slider {{ min-width: 18px; min-height: 18px; margin: -7px; border-radius: 9px; background: #d8d2ca; border: 1px solid rgba(255, 255, 255, 0.20); }}\n\
          button.outpost-configure {{ min-width: 104px; min-height: 38px; background: transparent; border: 1px solid #f7af47; box-shadow: 0 0 10px rgba(247, 175, 71, 0.28); }}\n\
          button.outpost-path {{ min-height: 42px; background-color: rgba(255, 255, 255, 0.045); background-image: none; border: 1px solid rgba(255, 255, 255, 0.17); }}\n\
          button.suggested-action {{ min-width: 92px; background: #f7af47; color: #17130e; font-weight: 700; }}\n\
@@ -203,6 +207,8 @@ pub fn shell_stylesheet_for(appearance: Appearance) -> String {
              .outpost-segmented, .outpost-setting-row { border-color: rgba(36, 48, 47, 0.20); }\n\
              .outpost-segmented button { color: #1d2929; }\n\
              .outpost-segmented button.active, .outpost-segmented button:checked { background: #d5d9d3; color: #172120; }\n\
+             scale trough { background: rgba(36, 48, 47, 0.14); }\n\
+             scale slider { background: #5f6967; border-color: rgba(36, 48, 47, 0.24); }\n\
              entry.outpost-search { background-color: rgba(255, 255, 255, 0.72); color: #1d2929; border-color: rgba(36, 48, 47, 0.24); }\n\
              .outpost-divider { background: rgba(36, 48, 47, 0.20); }\n",
         );
@@ -413,5 +419,35 @@ mod tests {
         assert!(gtk.contains("window.csd"));
         assert_eq!(gtk_theme_name(Appearance::Light), "Outpost-Light");
         assert_ne!(shell, shell_stylesheet_for(Appearance::Dark));
+    }
+
+    #[test]
+    fn appearance_variants_do_not_override_widget_geometry() {
+        let dark_shell = shell_stylesheet_for(Appearance::Dark);
+        let light_shell = shell_stylesheet_for(Appearance::Light);
+        let light_overrides = &light_shell[dark_shell.len()..];
+        for property in [
+            "min-width:",
+            "min-height:",
+            "padding:",
+            "margin:",
+            "font-size:",
+            "border-radius:",
+        ] {
+            assert!(
+                !light_overrides.contains(property),
+                "light palette changed geometry through {property}"
+            );
+        }
+
+        let dark_gtk = gtk_theme_stylesheet_for(Appearance::Dark);
+        let light_gtk = gtk_theme_stylesheet_for(Appearance::Light);
+        for property in ["min-width:", "min-height:", "padding:", "margin:"] {
+            assert_eq!(
+                dark_gtk.matches(property).count(),
+                light_gtk.matches(property).count(),
+                "GTK appearance variants disagree on {property}"
+            );
+        }
     }
 }

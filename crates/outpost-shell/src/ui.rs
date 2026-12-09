@@ -156,7 +156,7 @@ pub fn date_panel_button(
     popover.add_css_class("outpost-panel");
     popover.set_position(gtk::PositionType::Right);
     popover.set_offset(PANEL_RAIL_OFFSET, 0);
-    popover.set_autohide(true);
+    popover.set_autohide(false);
     attach_panel_popover(&button, &popover, content);
     button
 }
@@ -173,9 +173,29 @@ pub fn panel_button(icon: &str, tooltip: &str, content: &impl IsA<Widget>) -> Me
     popover.add_css_class("outpost-panel");
     popover.set_position(gtk::PositionType::Right);
     popover.set_offset(PANEL_RAIL_OFFSET, 0);
-    popover.set_autohide(true);
+    popover.set_autohide(false);
     attach_panel_popover(&button, &popover, content);
     button
+}
+
+/// Keep rail panels non-modal so one rail click can replace another panel.
+/// Mapping a panel closes every peer in the same rail group.
+pub fn coordinate_panel_buttons(buttons: &[MenuButton]) {
+    let popovers = buttons
+        .iter()
+        .filter_map(MenuButton::popover)
+        .collect::<Vec<_>>();
+    for active in &popovers {
+        let peers = popovers.clone();
+        let active = active.clone();
+        active.clone().connect_map(move |_| {
+            for peer in &peers {
+                if peer != &active {
+                    peer.popdown();
+                }
+            }
+        });
+    }
 }
 
 pub fn large_panel(title: &str, subtitle: &str) -> GtkBox {

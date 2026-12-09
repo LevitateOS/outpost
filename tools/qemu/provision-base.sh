@@ -10,6 +10,10 @@ dnf -y install \
     nautilus pkgconf-pkg-config \
     ptyxis ripgrep rsync systemd-devel wayland-devel
 
+for application in firefox gnome-text-editor nautilus ptyxis; do
+    command -v "$application" >/dev/null
+done
+
 install -d -o outpost -g outpost /home/outpost/.config
 touch /home/outpost/.config/gnome-initial-setup-done
 chown outpost:outpost /home/outpost/.config/gnome-initial-setup-done

@@ -879,7 +879,6 @@ impl DirectOutput {
         overview_hovered: Option<usize>,
         overview_context_menu: Option<OverviewContextMenu>,
         workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
-        window_preview: Option<(usize, WindowId)>,
         damage: &[Rectangle<i32, Physical>],
     ) -> Result<(), Box<dyn std::error::Error>> {
         for pending in &mut self.pending_damage {
@@ -1008,56 +1007,6 @@ impl DirectOutput {
                 )
             })
             .transpose()?;
-        let window_preview = window_preview
-            .filter(|(workspace, _)| matches!(view_mode, ViewMode::Workspace(active) if active == *workspace))
-            .and_then(|(workspace, window)| {
-                let geometry = workspace_models[workspace].window_geometry(window)?;
-                let max_width =
-                    (self.size.w - outpost_tokens::RAIL_WIDTH - 32).clamp(1, 360);
-                let max_height = (self.size.h - 32).clamp(1, 240);
-                let ratio = (f64::from(max_width) / f64::from(geometry.width))
-                    .min(f64::from(max_height) / f64::from(geometry.height))
-                    .min(1.0);
-                let preview_size: Size<i32, Logical> = (
-                    (f64::from(geometry.width) * ratio).round() as i32,
-                    (f64::from(geometry.height) * ratio).round() as i32,
-                )
-                    .into();
-                let location: Point<i32, Logical> =
-                    (outpost_tokens::RAIL_WIDTH + 12, 16).into();
-                let source = smithay_rect(geometry).to_f64();
-                let source = Rectangle::<f64, Logical>::new(
-                    (source.loc.x * self.scale, source.loc.y * self.scale).into(),
-                    (source.size.w * self.scale, source.size.h * self.scale).into(),
-                );
-                Some((workspace, source, preview_size, location))
-            })
-            .map(|(workspace, source, preview_size, location)| {
-                let border_color = outpost_tokens::ACCENT_SUBTLE.as_srgba_f32();
-                let border_buffer = SolidColorBuffer::new(
-                    (preview_size.w + 4, preview_size.h + 4),
-                    border_color,
-                );
-                let border = SolidColorRenderElement::from_buffer(
-                    &border_buffer,
-                    Point::<i32, Logical>::from((location.x - 2, location.y - 2))
-                        .to_physical_precise_round(self.scale),
-                    1.0,
-                    self.scale as f32,
-                    Kind::Unspecified,
-                );
-                MemoryRenderBufferRenderElement::from_buffer(
-                    renderer,
-                    location.to_f64().to_physical(self.scale),
-                    &workspaces[workspace].framebuffer,
-                    None,
-                    Some(source),
-                    Some(preview_size),
-                    Kind::Unspecified,
-                )
-                .map(|content| (border, content))
-            })
-            .transpose()?;
         {
             let scanout = &mut self.scanouts[back];
             let pitch = scanout.buffer.pitch() as usize;
@@ -1153,15 +1102,6 @@ impl DirectOutput {
             if let Some(notice) = zoom_notice {
                 draw_render_elements(&mut frame, self.scale, &[notice], &damage)?;
             }
-            if let Some((border, preview)) = window_preview {
-                draw_render_elements::<PixmanRenderer, _, _>(
-                    &mut frame,
-                    self.scale,
-                    &[border],
-                    &damage,
-                )?;
-                draw_render_elements(&mut frame, self.scale, &[preview], &damage)?;
-            }
             if let Some(cursor) = named_cursor {
                 draw_render_elements(&mut frame, self.scale, &[cursor], &damage)?;
             }
@@ -1243,7 +1183,6 @@ struct State {
     compositor_resize_intercepted: bool,
     disconnected_clients: Arc<Mutex<Vec<ClientId>>>,
     zoom_notice_until: Option<Instant>,
-    window_preview: Option<(usize, WindowId)>,
 }
 
 impl State {
@@ -2051,6 +1990,11 @@ impl State {
                         tracing::warn!(?error, "could not publish application appearance");
                     }
                     self.persist_preferences();
+                    for workspace in 0..self.workspace_models.len() {
+                        self.configure_workspace(workspace);
+                        self.damage_workspace(workspace, true);
+                    }
+                    self.full_output_damage = true;
                     tracing::info!(?mode, "shell changed application appearance");
                     Ok(())
                 } else {
@@ -2078,27 +2022,6 @@ impl State {
                     .map(WindowId)
                     .map_err(|_| "That window is not available.".to_owned())?;
                 self.activate_window(workspace, window)
-            }
-            ["v1", "preview-window", workspace, window] => {
-                let workspace = parse_workspace(workspace, self.workspace_models.len())
-                    .ok_or_else(|| "That Workspace is not available.".to_owned())?;
-                let window = window
-                    .parse::<u64>()
-                    .map(WindowId)
-                    .map_err(|_| "That window is not available.".to_owned())?;
-                if !self.workspace_models[workspace].stack().contains(&window) {
-                    return Err("That window is not available.".to_owned());
-                }
-                self.window_preview = Some((workspace, window));
-                self.output_dirty = true;
-                self.full_output_damage = true;
-                Ok(())
-            }
-            ["v1", "preview-clear"] => {
-                self.window_preview = None;
-                self.output_dirty = true;
-                self.full_output_damage = true;
-                Ok(())
             }
             ["v1", "launch", workspace, application] => {
                 let Some(index) = parse_workspace(workspace, self.workspace_models.len())
@@ -2291,7 +2214,6 @@ impl State {
                 self.overview_hovered,
                 self.overview_context_menu,
                 self.workspace_close_confirmation,
-                self.window_preview,
                 &output_damage,
             )?;
             self.next_content_frame_at = Instant::now() + CONTENT_FRAME_INTERVAL;
@@ -2477,7 +2399,6 @@ impl State {
 
     fn set_view_mode(&mut self, view_mode: ViewMode, input_at: Instant) {
         if self.view_mode != view_mode {
-            self.window_preview = None;
             self.overview_context_menu = None;
             self.workspace_close_confirmation = None;
             self.view_mode = view_mode;
@@ -3968,6 +3889,13 @@ fn pointer_axis_frame(
     let horizontal = scaled_axis_value(source, horizontal, horizontal_v120, speed);
     let vertical = scaled_axis_value(source, vertical, vertical_v120, speed);
 
+    if let Some(value) = scaled_axis_v120(source, horizontal_v120, speed) {
+        frame = frame.v120(Axis::Horizontal, value);
+    }
+    if let Some(value) = scaled_axis_v120(source, vertical_v120, speed) {
+        frame = frame.v120(Axis::Vertical, value);
+    }
+
     if let Some(value) = horizontal {
         if source == AxisSource::Finger && value == 0.0 {
             frame = frame.stop(Axis::Horizontal);
@@ -3983,6 +3911,20 @@ fn pointer_axis_frame(
         }
     }
     frame
+}
+
+fn scaled_axis_v120(source: AxisSource, value: Option<f64>, speed: ScrollSpeed) -> Option<i32> {
+    if source != AxisSource::Wheel {
+        return None;
+    }
+    value.filter(|value| *value != 0.0).map(|value| {
+        let scaled = (value * speed.multiplier()).round() as i32;
+        if scaled == 0 {
+            value.signum() as i32
+        } else {
+            scaled
+        }
+    })
 }
 
 fn scaled_axis_value(
@@ -4497,7 +4439,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         compositor_resize_intercepted: false,
         disconnected_clients,
         zoom_notice_until: zoom_recalculated.then(|| Instant::now() + Duration::from_secs(6)),
-        window_preview: None,
     };
 
     tracing::info!(socket = ?socket_name, "Outpost owns the direct Wayland session");
@@ -6244,7 +6185,7 @@ mod tests {
         assert_eq!(wheel.source, Some(AxisSource::Wheel));
         assert_eq!(wheel.axis.0, -10.5);
         assert_eq!(wheel.axis.1, 10.5);
-        assert_eq!(wheel.v120, None);
+        assert_eq!(wheel.v120, Some((-84, 84)));
         assert_eq!(
             wheel.relative_direction,
             (
@@ -6281,7 +6222,7 @@ mod tests {
             AxisRelativeDirection::Identical,
         );
         assert_eq!(v120_fallback.axis, (0.0, 6.75));
-        assert_eq!(v120_fallback.v120, None);
+        assert_eq!(v120_fallback.v120, Some((0, 54)));
 
         let qemu_zero_amount = pointer_axis_frame(
             45,
@@ -6295,7 +6236,7 @@ mod tests {
             AxisRelativeDirection::Identical,
         );
         assert_eq!(qemu_zero_amount.axis, (0.0, 10.5));
-        assert_eq!(qemu_zero_amount.v120, None);
+        assert_eq!(qemu_zero_amount.v120, Some((0, 84)));
 
         let qemu_fast_raw_amount = |speed| {
             pointer_axis_frame(
@@ -6315,6 +6256,26 @@ mod tests {
         assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Slow), 6.75);
         assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Standard), 10.5);
         assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Fast), 15.0);
+
+        let qemu_fast_v120 = |speed| {
+            pointer_axis_frame(
+                47,
+                AxisSource::Wheel,
+                None,
+                Some(240.0),
+                None,
+                Some(120.0),
+                speed,
+                AxisRelativeDirection::Identical,
+                AxisRelativeDirection::Identical,
+            )
+            .v120
+            .expect("wheel metadata")
+            .1
+        };
+        assert_eq!(qemu_fast_v120(ScrollSpeed::Slow), 54);
+        assert_eq!(qemu_fast_v120(ScrollSpeed::Standard), 84);
+        assert_eq!(qemu_fast_v120(ScrollSpeed::Fast), 120);
     }
 
     #[test]

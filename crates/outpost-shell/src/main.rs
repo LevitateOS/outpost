@@ -111,11 +111,12 @@ fn build_ui(application: &Application, workspace: usize) {
     );
     let (date, time) = date_labels();
     let date_button = ui::date_panel_button(&date, &time, "Date and time", &date_panel());
-    rail.append(&ui::panel_button(
+    let applications_button = ui::panel_button(
         "outpost-applications-symbolic",
         "Applications",
         &applications_panel(workspace, &settings_button, &date_button),
-    ));
+    );
+    rail.append(&applications_button);
     rail.append(&files_button);
     rail.append(&search_button);
     rail.append(&settings_button);
@@ -129,22 +130,36 @@ fn build_ui(application: &Application, workspace: usize) {
     spacer.set_vexpand(true);
     rail.append(&spacer);
     rail.append(&Separator::new(Orientation::Horizontal));
-    rail.append(&ui::panel_button(
+    let audio_button = ui::panel_button(
         "outpost-audio-symbolic",
         "Audio",
         &ui::small_panel("Audio", "Output volume 68%"),
-    ));
-    rail.append(&ui::panel_button(
+    );
+    rail.append(&audio_button);
+    let wifi_button = ui::panel_button(
         "outpost-wifi-symbolic",
         "Wi-Fi",
         &ui::small_panel("Wi-Fi", "Connected to Outpost Lab"),
-    ));
-    rail.append(&ui::panel_button(
+    );
+    rail.append(&wifi_button);
+    let battery_button = ui::panel_button(
         "outpost-battery-symbolic",
         "Battery",
         &ui::small_panel("Battery", "92% remaining"),
-    ));
+    );
+    rail.append(&battery_button);
     rail.append(&date_button);
+
+    ui::coordinate_panel_buttons(&[
+        applications_button,
+        files_button,
+        search_button.clone(),
+        settings_button,
+        audio_button,
+        wifi_button,
+        battery_button,
+        date_button,
+    ]);
 
     window.set_child(Some(&rail));
     window.present();
@@ -215,14 +230,6 @@ fn refresh_running_windows(workspace: usize, container: &GtkBox, path: &Path) {
         button.connect_clicked(move |_| {
             issue_command(&format!("v1 activate-window {workspace} {id}\n"));
         });
-        let motion = gtk::EventControllerMotion::new();
-        motion.connect_enter(move |_, _, _| {
-            issue_command(&format!("v1 preview-window {workspace} {id}\n"));
-        });
-        motion.connect_leave(|_| {
-            issue_command("v1 preview-clear\n");
-        });
-        button.add_controller(motion);
         container.append(&button);
     }
 }
@@ -259,7 +266,10 @@ fn apply_shell_appearance(
     provider: &gtk::CssProvider,
     appearance: Appearance,
 ) {
-    settings.set_gtk_application_prefer_dark_theme(appearance == Appearance::Dark);
+    // The shell owns one geometry base. Appearance changes only its palette;
+    // changing the GTK base theme here changes natural widget sizes mid-frame.
+    settings.set_gtk_theme_name(Some(outpost_tokens::GTK_THEME_NAME));
+    settings.set_gtk_application_prefer_dark_theme(true);
     provider.load_from_data(&outpost_tokens::shell_stylesheet_for(appearance));
 }
 
