@@ -131,6 +131,19 @@ fn install_gtk_theme() -> io::Result<()> {
             std::fs::write(format!("{directory}/gtk.css"), &stylesheet)?;
         }
     }
+
+    let config_home = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/home/outpost".into()))
+                .join(".config")
+        });
+    let gtk4_config = config_home.join("gtk-4.0");
+    std::fs::create_dir_all(&gtk4_config)?;
+    std::fs::write(
+        gtk4_config.join("gtk.css"),
+        outpost_tokens::gtk_user_stylesheet(),
+    )?;
     Ok(())
 }
 

@@ -286,6 +286,20 @@ pub fn gtk_theme_stylesheet_for(appearance: Appearance) -> String {
     )
 }
 
+/// User-priority GTK 4 adjustments for application widgets whose bundled
+/// libadwaita styles intentionally take precedence over the selected theme.
+/// Keep these selectors application-specific so unrelated GTK clients retain
+/// their native layout.
+pub fn gtk_user_stylesheet() -> &'static str {
+    "window.ptyxis-window headerbar.main-header-bar { min-height: 26px; padding: 0 3px; }\n\
+     window.ptyxis-window headerbar.main-header-bar windowhandle,\n\
+     window.ptyxis-window headerbar.main-header-bar windowhandle > box { min-height: 26px; padding: 0; margin: 0; }\n\
+     window.ptyxis-window headerbar.main-header-bar windowtitle { min-height: 0; padding: 0; margin: 0; }\n\
+     window.ptyxis-window headerbar.main-header-bar windowtitle > label.title { font-size: 12px; padding: 0; margin: 0; }\n\
+     window.ptyxis-window headerbar.main-header-bar button { min-width: 20px; min-height: 20px; padding: 0 4px; margin: 0 1px; }\n\
+     window.ptyxis-window headerbar.main-header-bar windowcontrols button { min-width: 20px; min-height: 20px; padding: 0; }\n"
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -375,6 +389,16 @@ mod tests {
         assert!(css.contains("min-height: 28px"));
         assert!(css.contains("headerbar windowcontrols button"));
         assert!(css.contains("accent_bg_color"));
+    }
+
+    #[test]
+    fn gtk_user_stylesheet_compacts_only_the_ptyxis_header() {
+        let css = gtk_user_stylesheet();
+        assert!(css.contains("window.ptyxis-window headerbar.main-header-bar"));
+        assert!(css.contains("min-height: 26px"));
+        assert!(css.contains("windowtitle > label.title"));
+        assert!(!css.contains("Firefox"));
+        assert!(!css.contains("outpost-rail"));
     }
 
     #[test]
