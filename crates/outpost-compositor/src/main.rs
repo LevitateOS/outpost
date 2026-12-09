@@ -3078,8 +3078,8 @@ fn pointer_axis_frame(
         .relative_direction(Axis::Horizontal, horizontal_direction)
         .relative_direction(Axis::Vertical, vertical_direction);
 
-    let horizontal = scaled_axis_value(horizontal, horizontal_v120, speed);
-    let vertical = scaled_axis_value(vertical, vertical_v120, speed);
+    let horizontal = scaled_axis_value(source, horizontal, horizontal_v120, speed);
+    let vertical = scaled_axis_value(source, vertical, vertical_v120, speed);
 
     if let Some(value) = horizontal {
         if source == AxisSource::Finger && value == 0.0 {
@@ -3095,30 +3095,23 @@ fn pointer_axis_frame(
             frame = frame.value(Axis::Vertical, value);
         }
     }
-    if source == AxisSource::Wheel {
-        if let Some(value) = scaled_v120_value(horizontal_v120, speed) {
-            frame = frame.v120(Axis::Horizontal, value);
-        }
-        if let Some(value) = scaled_v120_value(vertical_v120, speed) {
-            frame = frame.v120(Axis::Vertical, value);
-        }
-    }
     frame
 }
 
-fn scaled_axis_value(amount: Option<f64>, v120: Option<f64>, speed: ScrollSpeed) -> Option<f64> {
-    match (amount, v120) {
-        (Some(value), _) if value != 0.0 => Some(value * speed.multiplier()),
-        (_, Some(value)) if value != 0.0 => Some(value * 15.0 / 120.0 * speed.multiplier()),
-        (Some(value), _) => Some(value),
-        (None, _) => None,
+fn scaled_axis_value(
+    source: AxisSource,
+    amount: Option<f64>,
+    v120: Option<f64>,
+    speed: ScrollSpeed,
+) -> Option<f64> {
+    match (source, amount, v120) {
+        (AxisSource::Wheel, _, Some(value)) if value != 0.0 => {
+            Some(value * 15.0 / 120.0 * speed.multiplier())
+        }
+        (_, Some(value), _) if value != 0.0 => Some(value * speed.multiplier()),
+        (_, Some(value), _) => Some(value),
+        (_, None, _) => None,
     }
-}
-
-fn scaled_v120_value(v120: Option<f64>, speed: ScrollSpeed) -> Option<i32> {
-    v120.filter(|value| *value != 0.0)
-        .map(|value| (value * speed.multiplier()).round() as i32)
-        .filter(|value| *value != 0)
 }
 
 struct WaylandClientState {
@@ -5082,9 +5075,9 @@ mod tests {
         );
         assert_eq!(wheel.time, 42);
         assert_eq!(wheel.source, Some(AxisSource::Wheel));
-        assert!((wheel.axis.0 + 2.1).abs() < 0.000_001);
+        assert_eq!(wheel.axis.0, -10.5);
         assert_eq!(wheel.axis.1, 10.5);
-        assert_eq!(wheel.v120, Some((-84, 84)));
+        assert_eq!(wheel.v120, None);
         assert_eq!(
             wheel.relative_direction,
             (
@@ -5121,7 +5114,7 @@ mod tests {
             AxisRelativeDirection::Identical,
         );
         assert_eq!(v120_fallback.axis, (0.0, 6.75));
-        assert_eq!(v120_fallback.v120, Some((0, 54)));
+        assert_eq!(v120_fallback.v120, None);
 
         let qemu_zero_amount = pointer_axis_frame(
             45,
@@ -5135,7 +5128,26 @@ mod tests {
             AxisRelativeDirection::Identical,
         );
         assert_eq!(qemu_zero_amount.axis, (0.0, 10.5));
-        assert_eq!(qemu_zero_amount.v120, Some((0, 84)));
+        assert_eq!(qemu_zero_amount.v120, None);
+
+        let qemu_fast_raw_amount = |speed| {
+            pointer_axis_frame(
+                46,
+                AxisSource::Wheel,
+                None,
+                Some(240.0),
+                None,
+                Some(120.0),
+                speed,
+                AxisRelativeDirection::Identical,
+                AxisRelativeDirection::Identical,
+            )
+            .axis
+            .1
+        };
+        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Slow), 6.75);
+        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Standard), 10.5);
+        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Fast), 15.0);
     }
 
     #[test]
