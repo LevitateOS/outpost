@@ -549,6 +549,23 @@ Confirmed project-owner direction now includes:
   compositor tests, strict Clippy, and the optimized ARM64 build pass. The live
   acknowledged Dark -> Light -> Dark sequence changed both values together;
   the editor remained registered with zero pending surfaces and `NRestarts=0`.
+- Overview Workspace frames now use sharp corners with no inset between the
+  border and authoritative live view. Desktop zoom follows logical output
+  scaling in 25-percent steps from 100 through 250, publishes fractional scale
+  and viewporter support to clients, derives a readable default from physical
+  resolution, persists manual selection, and recalculates with a compositor
+  notice when a new output signature is found at session startup.
+- The Workspace rail now has one event-driven item per running WindowId. Two
+  Firefox windows published as two distinct entries; exact-window activation
+  and live hover preview commands succeeded. The preview is sampled from the
+  authoritative Workspace framebuffer rather than reconstructed or captured
+  through a parallel path.
+- Fresh validation -> eleven core tests, nine shell tests, and all 38 Rocky
+  compositor tests pass; strict shell and Rocky compositor Clippy pass; release
+  ARM64 compositor and shell builds pass. The live direct session applied and
+  persisted 125-percent zoom immediately, returned to 100 percent, exercised
+  multi-window activation and preview commands, and remained active with
+  `NRestarts=0`.
 
 ## Incomplete or unverified
 
@@ -569,6 +586,9 @@ Confirmed project-owner direction now includes:
   contract is compositor-owned rounded normal floating windows and square
   tiled, snapped, and maximized windows; the existing rounded client surface
   inside a square compositor border is intentionally not considered final.
+- Runtime DRM hotplug and multi-output topology changes remain Gate 8 scope.
+  Gate 5 recalculates zoom when a changed physical output signature is observed
+  at session startup; it does not yet promise an in-session hotplug transition.
 - Delivery strategy for Gates 6 through 8 before their implementation.
 
 ## Required decision and next action
@@ -585,5 +605,6 @@ contracts, then provide the runnable Rocky QEMU checkpoint.
   mockups are required; common application-decoration ownership is awaiting
   project-owner direction
 - Exact next action: obtain project-owner confirmation of Applications, Files,
-  Search, Settings, and real application launches in the live QEMU desktop;
-  then implement the notifications and fail-closed portal/permission checkpoint
+  Search, Settings, sharp Overview frames, zoom, and per-window rail behavior
+  in the live QEMU desktop; then implement the notifications and fail-closed
+  portal/permission checkpoint

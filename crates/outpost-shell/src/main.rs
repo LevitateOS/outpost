@@ -1,16 +1,17 @@
 #![forbid(unsafe_code)]
 
 use std::{
-    env,
+    env, fs,
     io::{Read, Write},
     net::Shutdown,
     os::unix::net::UnixStream,
+    path::{Path, PathBuf},
     time::Duration,
 };
 
 use gtk::{
     Align, Application, ApplicationWindow, Box as GtkBox, Button, Grid, Label, Orientation,
-    Separator, ToggleButton, gdk, glib, prelude::*,
+    PositionType, Scale as GtkScale, Separator, ToggleButton, gdk, glib, prelude::*,
 };
 use outpost_tokens::{Appearance, RAIL_WIDTH};
 
@@ -18,10 +19,20 @@ mod ui;
 mod workflows;
 
 const CONTROL_SOCKET: &str = "/run/user/1000/outpost-shell-v1.sock";
+const WINDOW_STATE_PATH_PREFIX: &str = "/run/user/1000/outpost-windows-v1-";
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct RunningWindow {
+    id: u64,
+    icon: String,
+    title: String,
+}
+
 #[derive(Clone, Copy)]
 enum PreferenceCommand {
     Appearance(&'static str),
     ScrollSpeed(&'static str),
+    Zoom(u16),
     Layout(usize, &'static str),
     Focus(usize, &'static str),
 }
@@ -31,6 +42,7 @@ impl PreferenceCommand {
         match self {
             Self::Appearance(mode) => format!("v1 appearance {mode}\n"),
             Self::ScrollSpeed(speed) => format!("v1 scroll-speed {speed}\n"),
+            Self::Zoom(percent) => format!("v1 zoom {percent}\n"),
             Self::Layout(workspace, mode) => format!("v1 layout {workspace} {mode}\n"),
             Self::Focus(workspace, policy) => format!("v1 focus {workspace} {policy}\n"),
         }
@@ -105,6 +117,11 @@ fn build_ui(application: &Application, workspace: usize) {
     rail.append(&files_button);
     rail.append(&search_button);
     rail.append(&settings_button);
+    rail.append(&Separator::new(Orientation::Horizontal));
+    let running_windows = GtkBox::new(Orientation::Vertical, 4);
+    running_windows.add_css_class("outpost-running-windows");
+    rail.append(&running_windows);
+    watch_running_windows(workspace, &running_windows);
 
     let spacer = GtkBox::new(Orientation::Vertical, 0);
     spacer.set_vexpand(true);
@@ -130,6 +147,72 @@ fn build_ui(application: &Application, workspace: usize) {
     window.set_child(Some(&rail));
     window.present();
     build_empty_state(application, workspace, &search_button);
+}
+
+fn window_state_path(workspace: usize) -> PathBuf {
+    PathBuf::from(format!("{WINDOW_STATE_PATH_PREFIX}{workspace}"))
+}
+
+fn parse_running_windows(contents: &str) -> Vec<RunningWindow> {
+    let mut lines = contents.lines();
+    if lines.next() != Some("v1") {
+        return Vec::new();
+    }
+    lines
+        .filter_map(|line| {
+            let mut fields = line.splitn(3, '\t');
+            Some(RunningWindow {
+                id: fields.next()?.parse().ok()?,
+                icon: fields.next()?.to_owned(),
+                title: fields.next()?.to_owned(),
+            })
+        })
+        .collect()
+}
+
+fn refresh_running_windows(workspace: usize, container: &GtkBox, path: &Path) {
+    while let Some(child) = container.first_child() {
+        container.remove(&child);
+    }
+    let entries = fs::read_to_string(path)
+        .map(|contents| parse_running_windows(&contents))
+        .unwrap_or_default();
+    for entry in entries {
+        let button = ui::icon_button(&entry.icon, &entry.title);
+        button.add_css_class("outpost-running-window");
+        let id = entry.id;
+        button.connect_clicked(move |_| {
+            issue_command(&format!("v1 activate-window {workspace} {id}\n"));
+        });
+        let motion = gtk::EventControllerMotion::new();
+        motion.connect_enter(move |_, _, _| {
+            issue_command(&format!("v1 preview-window {workspace} {id}\n"));
+        });
+        motion.connect_leave(|_| {
+            issue_command("v1 preview-clear\n");
+        });
+        button.add_controller(motion);
+        container.append(&button);
+    }
+}
+
+fn watch_running_windows(workspace: usize, container: &GtkBox) {
+    let path = window_state_path(workspace);
+    refresh_running_windows(workspace, container, &path);
+    let file = gtk::gio::File::for_path(&path);
+    let Ok(monitor) = file.monitor_file(
+        gtk::gio::FileMonitorFlags::NONE,
+        None::<&gtk::gio::Cancellable>,
+    ) else {
+        return;
+    };
+    let container = container.clone();
+    let path_for_change = path.clone();
+    let keep_alive = monitor.clone();
+    monitor.connect_changed(move |_, _, _, _| {
+        let _ = &keep_alive;
+        refresh_running_windows(workspace, &container, &path_for_change);
+    });
 }
 
 fn appearance_from_label(value: &str) -> Appearance {
@@ -509,6 +592,10 @@ fn settings_panel(workspace: usize) -> GtkBox {
     navigation.set_size_request(98, -1);
     let appearance = env::var("OUTPOST_APPEARANCE").unwrap_or_else(|_| "dark".to_owned());
     let scroll_speed = env::var("OUTPOST_SCROLL_SPEED").unwrap_or_else(|_| "standard".to_owned());
+    let zoom_percent = env::var("OUTPOST_ZOOM_PERCENT")
+        .ok()
+        .and_then(|value| value.parse::<u16>().ok())
+        .unwrap_or(100);
     let layout = env::var("OUTPOST_LAYOUT").unwrap_or_else(|_| "floating".to_owned());
     let focus = env::var("OUTPOST_FOCUS").unwrap_or_else(|_| "click".to_owned());
 
@@ -529,6 +616,7 @@ fn settings_panel(workspace: usize) -> GtkBox {
             ),
         ],
     ));
+    appearance_page.append(&zoom_setting_row(zoom_percent));
     appearance_page.append(&setting_choice_row(
         "Scrolling speed",
         "Adjust wheel and touchpad scrolling without application-specific tuning.",
@@ -717,6 +805,51 @@ fn setting_choice_row<const N: usize>(
     row
 }
 
+fn zoom_setting_row(zoom_percent: u16) -> GtkBox {
+    let row = GtkBox::new(Orientation::Vertical, 8);
+    row.add_css_class("outpost-setting-row");
+    let heading = GtkBox::new(Orientation::Horizontal, 12);
+    let labels = GtkBox::new(Orientation::Vertical, 2);
+    labels.set_hexpand(true);
+    let title = Label::new(Some("Desktop zoom"));
+    title.add_css_class("outpost-card-title");
+    title.set_halign(Align::Start);
+    let detail = Label::new(Some(
+        "Scale the complete Outpost desktop while keeping applications crisp.",
+    ));
+    detail.add_css_class("outpost-card-detail");
+    detail.set_halign(Align::Start);
+    labels.append(&title);
+    labels.append(&detail);
+    let value_label = Label::new(Some(&format!("{zoom_percent}%")));
+    value_label.add_css_class("outpost-card-title");
+    heading.append(&labels);
+    heading.append(&value_label);
+    row.append(&heading);
+
+    let scale = GtkScale::with_range(Orientation::Horizontal, 100.0, 250.0, 25.0);
+    scale.set_draw_value(false);
+    scale.set_round_digits(0);
+    scale.set_value(f64::from(zoom_percent));
+    scale.set_hexpand(true);
+    for percent in [100, 125, 150, 175, 200, 225, 250] {
+        let label = match percent {
+            100 => Some("100%"),
+            175 => Some("175%"),
+            250 => Some("250%"),
+            _ => None,
+        };
+        scale.add_mark(f64::from(percent), PositionType::Bottom, label);
+    }
+    scale.connect_value_changed(move |scale| {
+        let percent = scale.value().round() as u16;
+        value_label.set_text(&format!("{percent}%"));
+        issue_command(&PreferenceCommand::Zoom(percent).encode());
+    });
+    row.append(&scale);
+    row
+}
+
 fn date_panel() -> GtkBox {
     let panel = ui::large_panel_closable("Tuesday, January 26", "");
     panel.add_css_class("outpost-date-panel");
@@ -889,7 +1022,10 @@ fn parse_command_response(response: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{PreferenceCommand, appearance_from_label, parse_command_response, ui};
+    use super::{
+        PreferenceCommand, RunningWindow, appearance_from_label, parse_command_response,
+        parse_running_windows, ui,
+    };
     use outpost_tokens::Appearance;
 
     #[test]
@@ -910,6 +1046,34 @@ mod tests {
             PreferenceCommand::Focus(1, "pointer").encode(),
             "v1 focus 1 pointer\n"
         );
+        assert_eq!(PreferenceCommand::Zoom(175).encode(), "v1 zoom 175\n");
+    }
+
+    #[test]
+    fn running_window_state_keeps_each_window_as_a_distinct_rail_item() {
+        assert_eq!(
+            parse_running_windows(
+                "v1\n41\tfirefox\tResearch\n42\tfirefox\tDocumentation\n43\torg.gnome.Ptyxis\tTerminal\n"
+            ),
+            vec![
+                RunningWindow {
+                    id: 41,
+                    icon: "firefox".to_owned(),
+                    title: "Research".to_owned(),
+                },
+                RunningWindow {
+                    id: 42,
+                    icon: "firefox".to_owned(),
+                    title: "Documentation".to_owned(),
+                },
+                RunningWindow {
+                    id: 43,
+                    icon: "org.gnome.Ptyxis".to_owned(),
+                    title: "Terminal".to_owned(),
+                },
+            ]
+        );
+        assert!(parse_running_windows("v2\n41\tfirefox\tResearch\n").is_empty());
     }
 
     #[test]

@@ -284,3 +284,26 @@ fn scheduler_coalesces_damage_and_is_truly_idle() {
     assert_eq!(result.callbacks, vec![second]);
     assert!(!scheduler.frame_needed());
 }
+
+#[test]
+fn output_resize_reflows_managed_placements_and_clamps_floating_windows() {
+    let mut workspace = workspace();
+    workspace
+        .map_window(window(1), Rect::new(1300, 700, 500, 400))
+        .unwrap();
+    workspace
+        .map_window(window(2), Rect::new(200, 100, 700, 600))
+        .unwrap();
+    workspace
+        .set_floating_placement(window(2), FloatingPlacement::Maximized)
+        .unwrap();
+
+    workspace.resize_output(Rect::new(0, 0, 1280, 720));
+
+    let work_area = workspace.work_area();
+    assert_eq!(workspace.window_geometry(window(2)), Some(work_area));
+    let first = workspace.window_geometry(window(1)).unwrap();
+    assert!(first.x >= work_area.x && first.y >= work_area.y);
+    assert!(first.x + first.width <= work_area.x + work_area.width);
+    assert!(first.y + first.height <= work_area.y + work_area.height);
+}

@@ -124,6 +124,17 @@ shell coupling.
   thin-stroke SVG family rendered at 24 pixels, gave Date/Time a compact
   two-level mineral card, reduced shared GTK header bars and controls, and set
   Firefox's supported compact-density preference for its separate browser chrome.
+- [x] Replaced rounded Overview cards with sharp, tightly fitted Workspace
+  frames so the Overview and active Workspace use the same clean edge language.
+- [x] Added GNOME-style logical output zoom at 100, 125, 150, 175, 200, 225,
+  and 250 percent through Wayland fractional-scale and viewporter protocols.
+  Defaults derive from physical resolution, manual choices persist, and a
+  changed output signature selects a new readable default with a compositor
+  toast.
+- [x] Added one event-driven rail item per running window rather than per
+  application. Clicking an item raises and focuses that exact window; hovering
+  samples a bounded live crop from the authoritative Workspace framebuffer,
+  without a screenshot cache or second application render path.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -333,6 +344,14 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   desktop value and Text Editor value together, retained a registered editor
   surface with zero pending surfaces, and left the service active with
   `NRestarts=0`.
+- Rocky Linux zoom and per-window rail validation -> eleven core tests, nine
+  shell tests, and all 38 compositor tests pass; strict shell and compositor
+  Clippy pass. The optimized ARM64 compositor and shell build successfully.
+  The live 1280x800 session selected 100 percent automatically, accepted and
+  persisted an immediate 125 percent change, then returned to 100 percent with
+  `NRestarts=0`. Two Firefox windows appeared as distinct versioned rail-state
+  entries; exact-window activation and preview show/clear commands all returned
+  `ok` while the service stayed active.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -397,6 +416,16 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   corners for tiled, snapped, and maximized windows so edge-to-edge layouts do
   not reveal the Workspace background. The current GTK radius plus square
   compositor border is not an accepted final combination.
+- Desktop zoom follows Mutter's logical-output model: client surfaces receive
+  fractional preferred scale and viewport support while Outpost keeps one
+  physical scanout framebuffer. Resolution-signature changes are detected at
+  session startup and trigger recalculation plus notice; live DRM hotplug and
+  multi-output topology changes remain part of the recorded Gate 8 display
+  scope.
+- Rail window discovery is event-driven through an atomically replaced,
+  versioned per-Workspace state file. Each item represents one WindowId, not an
+  application group. Hover previews reuse the current authoritative Workspace
+  framebuffer crop and therefore cannot diverge from the live desktop scene.
 - The accepted visual architecture is
   [`../../../design/architecture/overview.png`](../../../design/architecture/overview.png),
   [`../../../design/architecture/applications.png`](../../../design/architecture/applications.png),

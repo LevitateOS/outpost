@@ -109,6 +109,35 @@ impl Workspace {
         )
     }
 
+    pub fn resize_output(&mut self, output: Rect) {
+        assert!(!output.is_empty(), "Workspace output must be nonempty");
+        assert!(self.rail_width >= 0 && self.rail_width < output.width);
+        if self.output == output {
+            return;
+        }
+        self.output = output;
+        let work_area = self.work_area();
+        for window in self.windows.values_mut() {
+            window.floating = match window.placement {
+                FloatingPlacement::Normal => window.floating.clamp_within(work_area),
+                placement => floating_placement_geometry(work_area, placement),
+            };
+            window.restore = window
+                .restore
+                .map(|restore| restore.clamp_within(work_area));
+        }
+        self.popups
+            .iter_mut()
+            .for_each(|(_, _, geometry)| *geometry = geometry.clamp_within(work_area));
+        self.overlays
+            .iter_mut()
+            .for_each(|(_, geometry)| *geometry = geometry.clamp_within(output));
+        if let Some((_, geometry)) = self.modal.as_mut() {
+            *geometry = geometry.clamp_within(work_area);
+        }
+        self.bump();
+    }
+
     pub const fn revision(&self) -> u64 {
         self.revision
     }
