@@ -461,12 +461,14 @@ Confirmed project-owner direction now includes:
   Date/Time. Project-owner review exposed that the first owned-pointer
   implementation attempted a direct conversion between separate GTK native
   surfaces; it failed and left every pointer at the top-edge fallback. The
-  corrected path computes the control in the rail root and subtracts the GDK
-  popup's constrained position in that same parent-surface coordinate system.
-  Three shell tests, eight token tests, and both strict Clippy runs pass locally
-  and on Rocky ARM64; the optimized shell is deployed with `NRestarts=0` and no
-  service or CSS errors. Final visible alignment remains a project-owner
-  demonstration checkpoint.
+  next shell-side calculation still failed because the compositor rendered the
+  popup at a clamped output position while reporting GTK's original off-screen
+  position in `xdg_popup.configure`. The final bounded attempt now reports the
+  same constrained parent-relative geometry that Outpost renders. Thirty-three
+  Rocky compositor tests, including two coordinate regressions, and strict
+  Clippy pass; the optimized compositor is deployed with `NRestarts=0`. Final
+  visible alignment remains a project-owner demonstration checkpoint; if it
+  fails, the pointer will be removed rather than adjusted again.
 
 ## Incomplete or unverified
 
@@ -499,6 +501,8 @@ contracts, then provide the runnable Rocky QEMU checkpoint.
 - Exact next action: obtain project-owner confirmation of wheel/trackpad
   scrolling at Standard and the Slow/Fast Settings choices,
   hover/deletion/mineral-theme/application-border behavior, and the working
-  appearance/layout/focus Settings controls in the open QEMU desktop; then
+  appearance/layout/focus Settings controls and final rail-panel pointer
+  alignment in the open QEMU desktop; remove the pointer if this final
+  compositor correction fails, then
   continue the remaining Gate 5 workflow/platform contracts and runnable
   acceptance matrix
