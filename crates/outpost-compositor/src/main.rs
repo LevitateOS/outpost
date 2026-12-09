@@ -95,9 +95,16 @@ use smithay::{
     },
 };
 
+smithay::backend::renderer::element::render_elements! {
+    WorkspaceRenderElement<=PixmanRenderer>;
+    Surface=CropRenderElement<WaylandSurfaceRenderElement<PixmanRenderer>>,
+    Border=SolidColorRenderElement,
+}
+
 const METRICS_PATH: &str = "/run/user/1000/outpost-gate4-metrics";
 const WORKLOAD_PIDS_PATH: &str = "/run/user/1000/outpost-workload-pids";
 const SHELL_SOCKET_PATH: &str = "/run/user/1000/outpost-shell-v1.sock";
+const SETTINGS_CONFIG_HOME: &str = "/run/user/1000/outpost-settings";
 const CONTENT_FRAME_INTERVAL: Duration = Duration::from_millis(33);
 
 fn install_gtk_theme() -> io::Result<()> {
@@ -115,9 +122,21 @@ fn install_gtk_theme() -> io::Result<()> {
     Ok(())
 }
 
+fn desktop_settings_keyfile() -> &'static str {
+    "[org/gnome/desktop/interface]\ncolor-scheme='prefer-dark'\n\n[org/gnome/Ptyxis]\ninterface-style='dark'\n"
+}
+
+fn install_desktop_settings() -> io::Result<()> {
+    let directory = format!("{SETTINGS_CONFIG_HOME}/glib-2.0/settings");
+    std::fs::create_dir_all(&directory)?;
+    std::fs::write(format!("{directory}/keyfile"), desktop_settings_keyfile())
+}
+
 fn configure_gtk_theme(command: &mut Command) {
     command
         .env("GTK_THEME", outpost_tokens::GTK_THEME_NAME)
+        .env("GSETTINGS_BACKEND", "keyfile")
+        .env("XDG_CONFIG_HOME", SETTINGS_CONFIG_HOME)
         .env(
             "XDG_DATA_DIRS",
             format!(
@@ -133,6 +152,46 @@ fn overview_card_border(hovered: bool) -> (outpost_tokens::Color, f64) {
     } else {
         (outpost_tokens::BORDER_STRONG, 1.5)
     }
+}
+
+const WINDOW_BORDER_WIDTH: i32 = 1;
+
+fn window_border_rects(geometry: CoreRect) -> [CoreRect; 4] {
+    let width = WINDOW_BORDER_WIDTH.min(geometry.width.max(1));
+    let height = WINDOW_BORDER_WIDTH.min(geometry.height.max(1));
+    [
+        CoreRect::new(geometry.x, geometry.y, geometry.width, height),
+        CoreRect::new(
+            geometry.x,
+            geometry.y + geometry.height - height,
+            geometry.width,
+            height,
+        ),
+        CoreRect::new(geometry.x, geometry.y, width, geometry.height),
+        CoreRect::new(
+            geometry.x + geometry.width - width,
+            geometry.y,
+            width,
+            geometry.height,
+        ),
+    ]
+}
+
+fn window_border_elements(geometry: CoreRect) -> Vec<SolidColorRenderElement> {
+    let color = outpost_tokens::BORDER_STRONG.as_srgba_f32();
+    window_border_rects(geometry)
+        .into_iter()
+        .map(|rect| {
+            let buffer = SolidColorBuffer::new((rect.width, rect.height), color);
+            SolidColorRenderElement::from_buffer(
+                &buffer,
+                (rect.x, rect.y),
+                1.0,
+                1.0,
+                Kind::Unspecified,
+            )
+        })
+        .collect()
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -3154,6 +3213,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         socket_name.to_string_lossy()
     ))?;
     install_gtk_theme()?;
+    install_desktop_settings()?;
     for workspace in 1..=2 {
         let mut shell_command = Command::new("outpost-shell");
         shell_command
@@ -3250,25 +3310,25 @@ fn render_workspace(
                     .find(|record| {
                         record.workspace == index && record.role == SurfaceRole::Client(window)
                     })
-                    .map(|record| (&record.surface, entry.geometry)),
+                    .map(|record| (&record.surface, entry.geometry, true)),
                 SceneTarget::Rail => surfaces
                     .iter()
                     .find(|record| record.workspace == index && record.role == SurfaceRole::Rail)
-                    .map(|record| (&record.surface, entry.geometry)),
+                    .map(|record| (&record.surface, entry.geometry, false)),
                 SceneTarget::EmptyState => surfaces
                     .iter()
                     .find(|record| record.workspace == index && record.role == SurfaceRole::Empty)
-                    .map(|record| (&record.surface, entry.geometry)),
+                    .map(|record| (&record.surface, entry.geometry, false)),
                 SceneTarget::Popup { surface, .. } | SceneTarget::Overlay(surface) => popups
                     .iter()
                     .find(|popup| popup.workspace == index && popup.id == surface)
-                    .map(|popup| (&popup.surface, entry.geometry)),
+                    .map(|popup| (&popup.surface, entry.geometry, false)),
                 _ => None,
             })
-            .flat_map(|(surface, geometry)| {
+            .flat_map(|(surface, geometry, bordered)| {
                 let origin = surface_tree_origin(geometry, xdg_window_geometry(surface));
                 let clip = smithay_rect(geometry).to_physical(1);
-                render_elements_from_surface_tree(
+                let surfaces = render_elements_from_surface_tree(
                     renderer,
                     surface,
                     origin,
@@ -3278,8 +3338,18 @@ fn render_workspace(
                 )
                 .into_iter()
                 .filter_map(move |element| CropRenderElement::from_element(element, 1.0, clip))
+                .map(WorkspaceRenderElement::from);
+                let borders = bordered
+                    .then(|| {
+                        window_border_elements(geometry)
+                            .into_iter()
+                            .map(WorkspaceRenderElement::from)
+                    })
+                    .into_iter()
+                    .flatten();
+                borders.chain(surfaces)
             })
-            .collect::<Vec<CropRenderElement<WaylandSurfaceRenderElement<PixmanRenderer>>>>();
+            .collect::<Vec<_>>();
         let modal_elements = scene
             .entries()
             .iter()
@@ -4125,6 +4195,23 @@ mod tests {
     }
 
     #[test]
+    fn client_window_borders_are_thin_and_inside_authoritative_geometry() {
+        let geometry = CoreRect::new(72, 0, 1208, 800);
+        let borders = window_border_rects(geometry);
+
+        assert_eq!(borders[0], CoreRect::new(72, 0, 1208, 1));
+        assert_eq!(borders[1], CoreRect::new(72, 799, 1208, 1));
+        assert_eq!(borders[2], CoreRect::new(72, 0, 1, 800));
+        assert_eq!(borders[3], CoreRect::new(1279, 0, 1, 800));
+        assert!(borders.iter().all(|border| {
+            border.x >= geometry.x
+                && border.y >= geometry.y
+                && border.right() <= geometry.right()
+                && border.bottom() <= geometry.bottom()
+        }));
+    }
+
+    #[test]
     fn default_pointer_cursor_is_visible_and_transparent_outside_its_shape() {
         let pixels = default_cursor_pixels();
         assert_eq!(pixels.len(), CURSOR_WIDTH * CURSOR_HEIGHT * 4);
@@ -4276,6 +4363,18 @@ mod tests {
                 "{}:/usr/local/share:/usr/share",
                 outpost_tokens::GTK_THEME_DATA_DIR
             )))
+        );
+        assert_eq!(
+            environment.get("GSETTINGS_BACKEND"),
+            Some(&Some("keyfile".to_owned()))
+        );
+        assert_eq!(
+            environment.get("XDG_CONFIG_HOME"),
+            Some(&Some(SETTINGS_CONFIG_HOME.to_owned()))
+        );
+        assert_eq!(
+            desktop_settings_keyfile(),
+            "[org/gnome/desktop/interface]\ncolor-scheme='prefer-dark'\n\n[org/gnome/Ptyxis]\ninterface-style='dark'\n"
         );
     }
 
