@@ -548,6 +548,16 @@ enum InteractiveAction {
     },
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+enum CursorShape {
+    #[default]
+    Arrow,
+    HorizontalResize,
+    VerticalResize,
+    DiagonalNwSeResize,
+    DiagonalNeSwResize,
+}
+
 #[derive(Clone)]
 struct PopupRecord {
     surface: WlSurface,
@@ -662,6 +672,7 @@ impl DirectOutput {
         pointer_location: Point<f64, Logical>,
         cursor_image: &CursorImageStatus,
         cursor_buffer: &MemoryRenderBuffer,
+        cursor_shape: CursorShape,
         overview_hovered: Option<usize>,
         overview_context_menu: Option<OverviewContextMenu>,
         workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
@@ -794,13 +805,15 @@ impl DirectOutput {
                     )
                 })
                 .collect::<Result<Vec<_>, _>>()?;
-            let force_default_cursor = overview_uses_default_cursor(view_mode);
-            let named_cursor = (force_default_cursor
+            let force_owned_cursor =
+                overview_uses_default_cursor(view_mode) || cursor_shape != CursorShape::Arrow;
+            let cursor_location = compositor_cursor_location(pointer_location, cursor_shape);
+            let named_cursor = (force_owned_cursor
                 || matches!(cursor_image, CursorImageStatus::Named(_)))
             .then(|| {
                 MemoryRenderBufferRenderElement::from_buffer(
                     renderer,
-                    pointer_location.to_physical(1.0),
+                    cursor_location.to_physical(1.0),
                     cursor_buffer,
                     None,
                     None,
@@ -810,7 +823,7 @@ impl DirectOutput {
             })
             .transpose()?;
             let surface_cursor: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> =
-                if !force_default_cursor && let CursorImageStatus::Surface(surface) = cursor_image {
+                if !force_owned_cursor && let CursorImageStatus::Surface(surface) = cursor_image {
                     let hotspot = with_states(surface, |states| {
                         states
                             .data_map
@@ -894,6 +907,7 @@ struct State {
     pointer_location: Point<f64, Logical>,
     cursor_image: CursorImageStatus,
     cursor_buffer: MemoryRenderBuffer,
+    cursor_shape: CursorShape,
     cursor_damage: Vec<Rectangle<i32, Physical>>,
     renderer: PixmanRenderer,
     output_dirty: bool,
@@ -1521,6 +1535,7 @@ impl State {
                         self.persist_preferences();
                         self.configure_workspace(index);
                         self.damage_workspace(index, true);
+                        self.update_cursor_shape();
                         tracing::info!(?mode, workspace = index + 1, "shell changed layout");
                     }
                 }
@@ -1723,6 +1738,7 @@ impl State {
                 self.pointer_location,
                 &self.cursor_image,
                 &self.cursor_buffer,
+                self.cursor_shape,
                 self.overview_hovered,
                 self.overview_context_menu,
                 self.workspace_close_confirmation,
@@ -1873,6 +1889,42 @@ impl State {
         self.damage_cursor_at(self.pointer_location);
     }
 
+    fn desired_cursor_shape(&self) -> CursorShape {
+        if let Some(InteractiveAction::Resize { edges, .. }) = self.interactive_action {
+            return cursor_shape_for_resize_edge(edges);
+        }
+        let ViewMode::Workspace(_) = self.view_mode else {
+            return CursorShape::Arrow;
+        };
+        let Some((_, workspace_point, _, workspace, Some(window))) = self.view_target() else {
+            return CursorShape::Arrow;
+        };
+        if self.workspace_models[workspace].layout_mode() != LayoutMode::Floating {
+            return CursorShape::Arrow;
+        }
+        self.workspace_models[workspace]
+            .window_geometry(window)
+            .and_then(|geometry| {
+                floating_resize_edge(
+                    geometry,
+                    CorePoint::new(workspace_point.x, workspace_point.y),
+                    FLOATING_RESIZE_MARGIN,
+                )
+            })
+            .map(cursor_shape_for_resize_edge)
+            .unwrap_or(CursorShape::Arrow)
+    }
+
+    fn update_cursor_shape(&mut self) {
+        let shape = self.desired_cursor_shape();
+        if self.cursor_shape != shape {
+            self.damage_cursor_at(self.pointer_location);
+            self.cursor_shape = shape;
+            self.cursor_buffer = cursor_buffer(shape);
+            self.damage_cursor_at(self.pointer_location);
+        }
+    }
+
     fn set_view_mode(&mut self, view_mode: ViewMode, input_at: Instant) {
         if self.view_mode != view_mode {
             self.overview_context_menu = None;
@@ -1889,6 +1941,7 @@ impl State {
             };
             self.pending_input_at = Some(input_at);
             self.sync_visibility();
+            self.update_cursor_shape();
             self.output_dirty = true;
             self.full_output_damage = true;
             tracing::info!(view = view_mode.label(), "Outpost view changed");
@@ -2263,6 +2316,7 @@ impl State {
                 self.update_overview_hover();
                 self.damage_cursor_motion(previous);
                 self.update_interactive_action();
+                self.update_cursor_shape();
                 self.send_pointer_motion(event.time_msec());
             }
             InputEvent::PointerMotionAbsolute { event } => {
@@ -2272,6 +2326,7 @@ impl State {
                 self.update_overview_hover();
                 self.damage_cursor_motion(previous);
                 self.update_interactive_action();
+                self.update_cursor_shape();
                 self.send_pointer_motion(event.time_msec());
             }
             InputEvent::PointerAxis { event } => {
@@ -2447,11 +2502,13 @@ impl State {
                             self.interactive_action = None;
                             self.pressed_serial = None;
                             self.compositor_resize_intercepted = false;
+                            self.update_cursor_shape();
                             return;
                         }
                         self.update_interactive_action();
                         self.interactive_action = None;
                         self.pressed_serial = None;
+                        self.update_cursor_shape();
                     }
                 }
                 if let Some(pointer) = self.seat.get_pointer() {
@@ -2550,6 +2607,128 @@ fn default_cursor_buffer() -> MemoryRenderBuffer {
     )
 }
 
+fn cursor_buffer(shape: CursorShape) -> MemoryRenderBuffer {
+    let pixels = match shape {
+        CursorShape::Arrow => default_cursor_pixels(),
+        _ => resize_cursor_pixels(shape),
+    };
+    MemoryRenderBuffer::from_slice(
+        &pixels,
+        Fourcc::Argb8888,
+        (CURSOR_WIDTH as i32, CURSOR_HEIGHT as i32),
+        1,
+        Transform::Normal,
+        None,
+    )
+}
+
+fn compositor_cursor_location(
+    location: Point<f64, Logical>,
+    shape: CursorShape,
+) -> Point<f64, Logical> {
+    if shape == CursorShape::Arrow {
+        location
+    } else {
+        (location.x - 12.0, location.y - 12.0).into()
+    }
+}
+
+fn resize_cursor_pixels(shape: CursorShape) -> Vec<u8> {
+    let mut core = vec![false; CURSOR_WIDTH * CURSOR_HEIGHT];
+    let lines = match shape {
+        CursorShape::HorizontalResize => [
+            (3, 12, 20, 12),
+            (3, 12, 8, 7),
+            (3, 12, 8, 17),
+            (20, 12, 15, 7),
+            (20, 12, 15, 17),
+        ],
+        CursorShape::VerticalResize => [
+            (12, 3, 12, 20),
+            (12, 3, 7, 8),
+            (12, 3, 17, 8),
+            (12, 20, 7, 15),
+            (12, 20, 17, 15),
+        ],
+        CursorShape::DiagonalNwSeResize => [
+            (4, 4, 19, 19),
+            (4, 4, 4, 10),
+            (4, 4, 10, 4),
+            (19, 19, 13, 19),
+            (19, 19, 19, 13),
+        ],
+        CursorShape::DiagonalNeSwResize => [
+            (19, 4, 4, 19),
+            (19, 4, 13, 4),
+            (19, 4, 19, 10),
+            (4, 19, 4, 13),
+            (4, 19, 10, 19),
+        ],
+        CursorShape::Arrow => unreachable!("arrow has its own cursor pixels"),
+    };
+    for (x0, y0, x1, y1) in lines {
+        mark_cursor_line(&mut core, x0, y0, x1, y1);
+    }
+
+    let mut pixels = vec![0; CURSOR_WIDTH * CURSOR_HEIGHT * 4];
+    for y in 0..CURSOR_HEIGHT {
+        for x in 0..CURSOR_WIDTH {
+            if !core[y * CURSOR_WIDTH + x] {
+                continue;
+            }
+            for dy in -1..=1 {
+                for dx in -1..=1 {
+                    set_cursor_pixel(&mut pixels, x as i32 + dx, y as i32 + dy, 48);
+                }
+            }
+        }
+    }
+    for y in 0..CURSOR_HEIGHT {
+        for x in 0..CURSOR_WIDTH {
+            if core[y * CURSOR_WIDTH + x] {
+                set_cursor_pixel(&mut pixels, x as i32, y as i32, 244);
+            }
+        }
+    }
+    pixels
+}
+
+fn mark_cursor_line(mask: &mut [bool], mut x0: i32, mut y0: i32, x1: i32, y1: i32) {
+    let dx = (x1 - x0).abs();
+    let sx = if x0 < x1 { 1 } else { -1 };
+    let dy = -(y1 - y0).abs();
+    let sy = if y0 < y1 { 1 } else { -1 };
+    let mut error = dx + dy;
+    loop {
+        if x0 >= 0 && y0 >= 0 && x0 < CURSOR_WIDTH as i32 && y0 < CURSOR_HEIGHT as i32 {
+            mask[y0 as usize * CURSOR_WIDTH + x0 as usize] = true;
+        }
+        if x0 == x1 && y0 == y1 {
+            break;
+        }
+        let twice_error = 2 * error;
+        if twice_error >= dy {
+            error += dy;
+            x0 += sx;
+        }
+        if twice_error <= dx {
+            error += dx;
+            y0 += sy;
+        }
+    }
+}
+
+fn set_cursor_pixel(pixels: &mut [u8], x: i32, y: i32, shade: u8) {
+    if x < 0 || y < 0 || x >= CURSOR_WIDTH as i32 || y >= CURSOR_HEIGHT as i32 {
+        return;
+    }
+    let offset = (y as usize * CURSOR_WIDTH + x as usize) * 4;
+    pixels[offset] = shade;
+    pixels[offset + 1] = shade;
+    pixels[offset + 2] = shade;
+    pixels[offset + 3] = 255;
+}
+
 fn default_cursor_pixels() -> Vec<u8> {
     let mut pixels = vec![0; CURSOR_WIDTH * CURSOR_HEIGHT * 4];
     for (y, row) in DEFAULT_CURSOR_GLYPH.iter().enumerate() {
@@ -2571,6 +2750,25 @@ fn default_cursor_pixels() -> Vec<u8> {
         }
     }
     pixels
+}
+
+const fn cursor_shape_for_resize_edge(edge: xdg_toplevel::ResizeEdge) -> CursorShape {
+    match edge {
+        xdg_toplevel::ResizeEdge::Top | xdg_toplevel::ResizeEdge::Bottom => {
+            CursorShape::VerticalResize
+        }
+        xdg_toplevel::ResizeEdge::Left | xdg_toplevel::ResizeEdge::Right => {
+            CursorShape::HorizontalResize
+        }
+        xdg_toplevel::ResizeEdge::TopLeft | xdg_toplevel::ResizeEdge::BottomRight => {
+            CursorShape::DiagonalNwSeResize
+        }
+        xdg_toplevel::ResizeEdge::TopRight | xdg_toplevel::ResizeEdge::BottomLeft => {
+            CursorShape::DiagonalNeSwResize
+        }
+        xdg_toplevel::ResizeEdge::None => CursorShape::Arrow,
+        _ => CursorShape::Arrow,
+    }
 }
 
 const fn overview_uses_default_cursor(view_mode: ViewMode) -> bool {
@@ -3499,6 +3697,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pointer_location: (f64::from(mode.size.w) / 2.0, f64::from(mode.size.h) / 2.0).into(),
         cursor_image: CursorImageStatus::default_named(),
         cursor_buffer: default_cursor_buffer(),
+        cursor_shape: CursorShape::Arrow,
         cursor_damage: Vec::new(),
         renderer: PixmanRenderer::new()?,
         output_dirty: true,
@@ -4695,6 +4894,45 @@ mod tests {
         assert_eq!(pixel(2, 4), [244, 244, 244, 255]);
         assert_eq!(pixel(8, 18), [48, 48, 48, 255]);
         assert_eq!(pixel(18, 18), [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn floating_resize_edges_select_directional_cursors() {
+        assert_eq!(
+            cursor_shape_for_resize_edge(xdg_toplevel::ResizeEdge::Left),
+            CursorShape::HorizontalResize
+        );
+        assert_eq!(
+            cursor_shape_for_resize_edge(xdg_toplevel::ResizeEdge::Bottom),
+            CursorShape::VerticalResize
+        );
+        assert_eq!(
+            cursor_shape_for_resize_edge(xdg_toplevel::ResizeEdge::TopLeft),
+            CursorShape::DiagonalNwSeResize
+        );
+        assert_eq!(
+            cursor_shape_for_resize_edge(xdg_toplevel::ResizeEdge::TopRight),
+            CursorShape::DiagonalNeSwResize
+        );
+    }
+
+    #[test]
+    fn resize_cursors_are_visible_and_centered_on_the_resize_edge() {
+        for shape in [
+            CursorShape::HorizontalResize,
+            CursorShape::VerticalResize,
+            CursorShape::DiagonalNwSeResize,
+            CursorShape::DiagonalNeSwResize,
+        ] {
+            let pixels = resize_cursor_pixels(shape);
+            assert_eq!(pixels.len(), CURSOR_WIDTH * CURSOR_HEIGHT * 4);
+            assert!(pixels.iter().skip(3).step_by(4).any(|alpha| *alpha == 255));
+            assert!(pixels.iter().skip(3).step_by(4).any(|alpha| *alpha == 0));
+            assert_eq!(
+                compositor_cursor_location((320.0, 240.0).into(), shape),
+                (308.0, 228.0).into()
+            );
+        }
     }
 
     #[test]
