@@ -96,9 +96,9 @@ shell coupling.
 - [x] Added compositor-owned mineral Workspace wallpapers with subtly distinct
   per-Workspace crops, anchored every rail panel directly beside its invoking
   control with a visible themed pointer, and made Floating the default layout.
-- [x] Bound each rail-panel pointer to the exact allocation of its invoking
-  icon or Date/Time control so constrained panels do not center the pointer on
-  themselves.
+- [x] Bound every rail-panel pointer to its invoking icon or Date/Time control
+  after `GtkMenuButton` attachment and again when the popover maps, preventing
+  GTK's constrained-panel midpoint fallback through one shared implementation.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -210,10 +210,13 @@ shell coupling.
   VM renders the mineral wallpaper from each authoritative Workspace scene,
   uses a 4.5% alternate crop for Workspace 2, anchors pointed panels directly
   to the rail, and runs both Workspaces in Floating mode with `NRestarts=0`.
-- Rocky Linux rail-pointer validation -> three shell tests and strict shell
-  Clippy pass; the optimized ARM64 shell is deployed with explicit 44-by-44
-  icon-button and 44-by-52 Date/Time pointing rectangles. The session is active
-  with `NRestarts=0` and no service errors.
+- Rocky Linux rail-pointer validation -> the project owner rejected the first
+  explicit-rectangle attempt because every tall panel still pointed to its own
+  midpoint. The corrected shared path assigns the 44-by-44 icon-button or
+  44-by-52 Date/Time rectangle after popover attachment and reapplies it on
+  map. Three local and Rocky shell tests and strict shell Clippy pass; the
+  optimized ARM64 shell is deployed with `NRestarts=0` and no service errors.
+  Final visible alignment remains a human demonstration checkpoint.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -293,7 +296,8 @@ shell coupling.
 - Actual commits: `01d75ab`, `16fa124`, `1e5c29e`, `7db11b7`, `20aaec8`,
   `46a22f1`, `ce9ad2c`, `f9ccc48`, `a26af73`, `a3ffd51`, `150c1e2`,
   `0825689`, `7bf2f1d`, `e5ea322`, `a7835a7`, `1958a90`, `c6d8e42`,
-  `f5f2b88`, `48fbf61`, `c093ee6`, `0e01433`, `6715115`, `bb52405`
+  `f5f2b88`, `48fbf61`, `c093ee6`, `0e01433`, `6715115`, `bb52405`,
+  `f6834dd`, `baf33e0`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.

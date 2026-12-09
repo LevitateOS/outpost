@@ -452,12 +452,16 @@ Confirmed project-owner direction now includes:
   compositor tests, nine core tests, eight token tests, three shell tests, all
   strict Clippy checks, and both optimized ARM64 builds pass; the live VM is in
   Floating mode with `NRestarts=0`.
-- Project-owner review showed that GTK centered the pointer on a vertically
-  constrained Files panel instead of its invoking button. Every rail popover
-  now supplies an explicit pointing rectangle matching the real control:
-  44-by-44 pixels for icon buttons and 44-by-52 for Date/Time. The Rocky shell
-  tests, strict Clippy, and optimized build pass; the deployed session is active
-  with `NRestarts=0` and no service errors.
+- Project-owner review showed that the first rail-pointer correction did not
+  work: Applications, Files, Search, Settings, and the bottom panels still
+  fell back to the vertical midpoint of a constrained popover. The explicit
+  rectangle had been assigned before `GtkMenuButton` adopted and configured
+  the popover. The shared attachment path now applies the 44-by-44 icon or
+  44-by-52 Date/Time rectangle after attachment and reapplies it when the
+  popover maps, covering every rail panel through one implementation. Local
+  and Rocky shell tests and strict Clippy pass; the optimized ARM64 shell is
+  deployed with `NRestarts=0` and no service errors. Final visible alignment
+  remains a project-owner demonstration checkpoint.
 
 ## Incomplete or unverified
 
@@ -466,8 +470,9 @@ Confirmed project-owner direction now includes:
   actual-hardware budgets and multi-monitor behavior remain Gate 8 work.
 - Gate 5 remains partial; physical wheel/trackpad confirmation, project-owner
   review of tuned browser scrolling, hover/deletion, mineral GTK behavior,
-  application appearance, window borders, the new Settings controls, and the
-  remaining workflow/platform acceptance matrix are pending.
+  application appearance, window borders, rail-panel pointer alignment, the
+  new Settings controls, and the remaining workflow/platform acceptance matrix
+  are pending.
 - The shared decoration/terminal ownership boundary requires project-owner
   direction: compositor-owned server decorations for all applications versus
   an Outpost-native terminal plus supported shared GTK application theming.
