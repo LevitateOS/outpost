@@ -34,6 +34,7 @@ struct RunningWindow {
 enum PreferenceCommand {
     Appearance(&'static str),
     ScrollSpeed(&'static str),
+    NaturalScroll(bool),
     Zoom(u16),
     Layout(usize, &'static str),
     Focus(usize, &'static str),
@@ -44,6 +45,8 @@ impl PreferenceCommand {
         match self {
             Self::Appearance(mode) => format!("v1 appearance {mode}\n"),
             Self::ScrollSpeed(speed) => format!("v1 scroll-speed {speed}\n"),
+            Self::NaturalScroll(true) => "v1 natural-scroll enabled\n".to_owned(),
+            Self::NaturalScroll(false) => "v1 natural-scroll disabled\n".to_owned(),
             Self::Zoom(percent) => format!("v1 zoom {percent}\n"),
             Self::Layout(workspace, mode) => format!("v1 layout {workspace} {mode}\n"),
             Self::Focus(workspace, policy) => format!("v1 focus {workspace} {policy}\n"),
@@ -633,6 +636,8 @@ fn settings_panel(workspace: usize) -> GtkBox {
     navigation.set_size_request(98, -1);
     let appearance = env::var("OUTPOST_APPEARANCE").unwrap_or_else(|_| "dark".to_owned());
     let scroll_speed = env::var("OUTPOST_SCROLL_SPEED").unwrap_or_else(|_| "standard".to_owned());
+    let natural_scroll =
+        env::var("OUTPOST_NATURAL_SCROLL").unwrap_or_else(|_| "enabled".to_owned());
     let zoom_percent = env::var("OUTPOST_ZOOM_PERCENT")
         .ok()
         .and_then(|value| value.parse::<u16>().ok())
@@ -660,7 +665,7 @@ fn settings_panel(workspace: usize) -> GtkBox {
     appearance_page.append(&zoom_setting_row(zoom_percent));
     appearance_page.append(&setting_choice_row(
         "Scrolling speed",
-        "Adjust wheel and touchpad scrolling without application-specific tuning.",
+        "Adjust wheel and touchpad scrolling. Changes apply immediately.",
         [
             (
                 "Slow",
@@ -676,6 +681,22 @@ fn settings_panel(workspace: usize) -> GtkBox {
                 "Fast",
                 PreferenceCommand::ScrollSpeed("fast").encode(),
                 scroll_speed == "fast",
+            ),
+        ],
+    ));
+    appearance_page.append(&setting_choice_row(
+        "Natural scrolling",
+        "Move content in the same direction as your fingers.",
+        [
+            (
+                "Enabled",
+                PreferenceCommand::NaturalScroll(true).encode(),
+                natural_scroll == "enabled",
+            ),
+            (
+                "Disabled",
+                PreferenceCommand::NaturalScroll(false).encode(),
+                natural_scroll == "disabled",
             ),
         ],
     ));
@@ -1135,6 +1156,10 @@ mod tests {
         assert_eq!(
             PreferenceCommand::ScrollSpeed("slow").encode(),
             "v1 scroll-speed slow\n"
+        );
+        assert_eq!(
+            PreferenceCommand::NaturalScroll(true).encode(),
+            "v1 natural-scroll enabled\n"
         );
         assert_eq!(
             PreferenceCommand::Layout(2, "floating").encode(),

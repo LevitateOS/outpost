@@ -10,6 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use input::Device as LibinputDevice;
 use outpost_core::{
     FloatingPlacement, FocusPolicy, FrameId, FrameScheduler, LayoutMode, Point as CorePoint,
     Rect as CoreRect, SceneTarget, SurfaceId, View, ViewMode as CoreViewMode, WindowId, Workspace,
@@ -21,8 +22,7 @@ use smithay::{
         drm::{self, DrmDeviceFd, DrmEvent},
         input::{
             AbsolutePositionEvent, Axis, AxisRelativeDirection, AxisSource, ButtonState, Event,
-            InputBackend, InputEvent, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
-            PointerMotionEvent,
+            InputEvent, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
         },
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         renderer::{
@@ -262,9 +262,9 @@ impl ScrollSpeed {
 
     const fn multiplier(self) -> f64 {
         match self {
-            Self::Slow => 0.45,
-            Self::Standard => 0.70,
-            Self::Fast => 1.0,
+            Self::Slow => 0.20,
+            Self::Standard => 0.35,
+            Self::Fast => 0.60,
         }
     }
 }
@@ -273,6 +273,7 @@ impl ScrollSpeed {
 struct Preferences {
     appearance: AppearanceMode,
     scroll_speed: ScrollSpeed,
+    natural_scroll: bool,
     zoom_percent: u16,
     zoom_output: Option<(i32, i32)>,
     layouts: [LayoutMode; 2],
@@ -284,6 +285,7 @@ impl Default for Preferences {
         Self {
             appearance: AppearanceMode::Dark,
             scroll_speed: ScrollSpeed::Standard,
+            natural_scroll: true,
             zoom_percent: 100,
             zoom_output: None,
             layouts: [LayoutMode::Floating; 2],
@@ -310,6 +312,11 @@ impl Preferences {
                         preferences.scroll_speed = speed;
                     }
                 }
+                "natural-scroll" => match value.trim() {
+                    "enabled" => preferences.natural_scroll = true,
+                    "disabled" => preferences.natural_scroll = false,
+                    _ => {}
+                },
                 "zoom-percent" => {
                     if let Some(percent) = parse_zoom_percent(value.trim()) {
                         preferences.zoom_percent = percent;
@@ -349,9 +356,14 @@ impl Preferences {
 
     fn serialize(&self) -> String {
         format!(
-            "version=1\nappearance={}\nscroll-speed={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace.1.layout={}\nworkspace.1.focus={}\nworkspace.2.layout={}\nworkspace.2.focus={}\n",
+            "version=1\nappearance={}\nscroll-speed={}\nnatural-scroll={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace.1.layout={}\nworkspace.1.focus={}\nworkspace.2.layout={}\nworkspace.2.focus={}\n",
             self.appearance.label(),
             self.scroll_speed.label(),
+            if self.natural_scroll {
+                "enabled"
+            } else {
+                "disabled"
+            },
             self.zoom_percent,
             self.zoom_output.unwrap_or((0, 0)).0,
             self.zoom_output.unwrap_or((0, 0)).1,
@@ -1182,6 +1194,7 @@ struct State {
     interactive_action: Option<InteractiveAction>,
     compositor_resize_intercepted: bool,
     disconnected_clients: Arc<Mutex<Vec<ClientId>>>,
+    input_devices: Vec<LibinputDevice>,
     zoom_notice_until: Option<Instant>,
 }
 
@@ -2010,6 +2023,22 @@ impl State {
                 } else {
                     Err("The requested scrolling speed is not available.".to_owned())
                 }
+            }
+            ["v1", "natural-scroll", state] => {
+                let enabled = match *state {
+                    "enabled" => true,
+                    "disabled" => false,
+                    _ => {
+                        return Err(
+                            "The requested scrolling direction is not available.".to_owned()
+                        );
+                    }
+                };
+                self.preferences.natural_scroll = enabled;
+                self.apply_natural_scroll_to_devices();
+                self.persist_preferences();
+                tracing::info!(enabled, "shell changed natural scrolling");
+                Ok(())
             }
             ["v1", "zoom", percent] => parse_zoom_percent(percent)
                 .ok_or_else(|| "The requested desktop zoom is not available.".to_owned())
@@ -2845,8 +2874,20 @@ impl State {
         Ok(())
     }
 
-    fn process_input<I: InputBackend>(&mut self, event: InputEvent<I>) {
+    fn process_input(&mut self, event: InputEvent<LibinputInputBackend>) {
         match event {
+            InputEvent::DeviceAdded { mut device } => {
+                let sysname = device.sysname().to_owned();
+                self.configure_natural_scroll(&mut device);
+                self.input_devices
+                    .retain(|current| current.sysname() != sysname);
+                self.input_devices.push(device);
+            }
+            InputEvent::DeviceRemoved { device } => {
+                let sysname = device.sysname().to_owned();
+                self.input_devices
+                    .retain(|current| current.sysname() != sysname);
+            }
             InputEvent::Keyboard { event } => {
                 let input_at = Instant::now();
                 let serial = SERIAL_COUNTER.next_serial();
@@ -3101,6 +3142,36 @@ impl State {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn configure_natural_scroll(&self, device: &mut LibinputDevice) {
+        if !device.config_scroll_has_natural_scroll() {
+            return;
+        }
+        if let Err(error) =
+            device.config_scroll_set_natural_scroll_enabled(self.preferences.natural_scroll)
+        {
+            tracing::warn!(
+                ?error,
+                device = device.name(),
+                "could not configure natural scrolling"
+            );
+        }
+    }
+
+    fn apply_natural_scroll_to_devices(&mut self) {
+        let enabled = self.preferences.natural_scroll;
+        for device in &mut self.input_devices {
+            if device.config_scroll_has_natural_scroll()
+                && let Err(error) = device.config_scroll_set_natural_scroll_enabled(enabled)
+            {
+                tracing::warn!(
+                    ?error,
+                    device = device.name(),
+                    "could not update natural scrolling"
+                );
+            }
         }
     }
 
@@ -4438,6 +4509,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         interactive_action: None,
         compositor_resize_intercepted: false,
         disconnected_clients,
+        input_devices: Vec::new(),
         zoom_notice_until: zoom_recalculated.then(|| Instant::now() + Duration::from_secs(6)),
     };
 
@@ -4464,6 +4536,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .env(
                 "OUTPOST_SCROLL_SPEED",
                 state.preferences.scroll_speed.label(),
+            )
+            .env(
+                "OUTPOST_NATURAL_SCROLL",
+                if state.preferences.natural_scroll {
+                    "enabled"
+                } else {
+                    "disabled"
+                },
             )
             .env(
                 "OUTPOST_ZOOM_PERCENT",
@@ -5956,6 +6036,7 @@ mod tests {
         let preferences = Preferences {
             appearance: AppearanceMode::Light,
             scroll_speed: ScrollSpeed::Fast,
+            natural_scroll: false,
             layouts: [LayoutMode::Floating, LayoutMode::Tiled],
             focus: [FocusPolicy::Pointer, FocusPolicy::Click],
             zoom_percent: 175,
@@ -6183,9 +6264,9 @@ mod tests {
         );
         assert_eq!(wheel.time, 42);
         assert_eq!(wheel.source, Some(AxisSource::Wheel));
-        assert_eq!(wheel.axis.0, -10.5);
-        assert_eq!(wheel.axis.1, 10.5);
-        assert_eq!(wheel.v120, Some((-84, 84)));
+        assert_eq!(wheel.axis.0, -5.25);
+        assert_eq!(wheel.axis.1, 5.25);
+        assert_eq!(wheel.v120, Some((-42, 42)));
         assert_eq!(
             wheel.relative_direction,
             (
@@ -6221,8 +6302,8 @@ mod tests {
             AxisRelativeDirection::Identical,
             AxisRelativeDirection::Identical,
         );
-        assert_eq!(v120_fallback.axis, (0.0, 6.75));
-        assert_eq!(v120_fallback.v120, Some((0, 54)));
+        assert_eq!(v120_fallback.axis, (0.0, 3.0));
+        assert_eq!(v120_fallback.v120, Some((0, 24)));
 
         let qemu_zero_amount = pointer_axis_frame(
             45,
@@ -6235,8 +6316,8 @@ mod tests {
             AxisRelativeDirection::Identical,
             AxisRelativeDirection::Identical,
         );
-        assert_eq!(qemu_zero_amount.axis, (0.0, 10.5));
-        assert_eq!(qemu_zero_amount.v120, Some((0, 84)));
+        assert_eq!(qemu_zero_amount.axis, (0.0, 5.25));
+        assert_eq!(qemu_zero_amount.v120, Some((0, 42)));
 
         let qemu_fast_raw_amount = |speed| {
             pointer_axis_frame(
@@ -6253,9 +6334,9 @@ mod tests {
             .axis
             .1
         };
-        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Slow), 6.75);
-        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Standard), 10.5);
-        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Fast), 15.0);
+        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Slow), 3.0);
+        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Standard), 5.25);
+        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Fast), 9.0);
 
         let qemu_fast_v120 = |speed| {
             pointer_axis_frame(
@@ -6273,9 +6354,9 @@ mod tests {
             .expect("wheel metadata")
             .1
         };
-        assert_eq!(qemu_fast_v120(ScrollSpeed::Slow), 54);
-        assert_eq!(qemu_fast_v120(ScrollSpeed::Standard), 84);
-        assert_eq!(qemu_fast_v120(ScrollSpeed::Fast), 120);
+        assert_eq!(qemu_fast_v120(ScrollSpeed::Slow), 24);
+        assert_eq!(qemu_fast_v120(ScrollSpeed::Standard), 42);
+        assert_eq!(qemu_fast_v120(ScrollSpeed::Fast), 72);
     }
 
     #[test]
