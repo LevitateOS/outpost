@@ -588,6 +588,14 @@ Confirmed project-owner direction now includes:
   Settings captures have identical 891x539 bounds with no white backing or
   stale-border artifacts. Eleven token, ten shell, and 39 compositor tests pass
   on Rocky Linux; the release remains active with `NRestarts=0`.
+- Gate 5 scrolling is now materially slower and directly measurable. The same
+  eight-detent Ptyxis workload moves approximately 4 lines on Slow, 8 on
+  Standard, and 14 on Fast instead of the former Standard's approximately 18.
+  Natural Scrolling is persisted, enabled by default, exposed in Settings, and
+  applied live through libinput; toggling it reverses the same controlled
+  gesture. Thirty-nine compositor tests, ten shell tests, both strict Clippy
+  runs, and both optimized ARM64 builds pass. Standard plus Natural survived a
+  full service restart and the live session remains at `NRestarts=0`.
 
 ## Incomplete or unverified
 

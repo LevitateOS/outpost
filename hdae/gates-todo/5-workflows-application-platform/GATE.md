@@ -62,6 +62,10 @@ shell coupling.
 - [x] Replaced the delayed dual axis/detent delivery with one immediate
   continuous scroll path and added a persisted Slow/Standard/Fast speed choice
   to Settings.
+- [x] Retuned the QEMU wheel profiles so Slow, Standard, and Fast produce
+  visibly distinct movement at substantially lower rates, and added a
+  persisted Natural Scrolling control that defaults to enabled and configures
+  libinput devices directly.
 - [x] Added hover-owned Workspace chrome: the strong perimeter remains stable,
   while the broad gold glow and larger circular close control appear only for
   the Workspace under the pointer.
@@ -379,6 +383,14 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   78-103; and live Dark/Light Settings captures retain identical 891x539 panel
   bounds with no backing rectangle or stale border. The deployed release is
   active with `NRestarts=0`.
+- Rocky Linux scrolling retune -> all 39 compositor tests and ten shell tests
+  pass with strict Clippy. On the same 120-line Ptyxis workload, eight injected
+  wheel detents moved approximately 4 lines on Slow, 8 on Standard, and 14 on
+  Fast; the former Standard moved approximately 18. Toggling Natural Scrolling
+  reversed the same injected gesture immediately through libinput. Standard
+  plus Natural survived a complete service restart, both shell processes
+  received the persisted values, and the service remained active with
+  `NRestarts=0`.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -429,7 +441,9 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   persists in the local Outpost user configuration; root and managed override
   precedence remains Gate 6 scope.
 - Scrolling speed is a session-wide local preference with Slow, Standard, and
-  Fast choices. Standard is intentionally below the former raw device rate.
+  Fast choices at 20%, 35%, and 60% of the normalized device rate. Standard is
+  intentionally below the former raw device rate, and Natural Scrolling is a
+  separate session-wide preference that defaults to enabled.
   Wheel detents provide a continuous-value fallback rather than a second
   client-facing event stream, so configuration cannot introduce an initial
   accumulation delay followed by a burst.
@@ -487,7 +501,7 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   `f6834dd`, `baf33e0`, `24f1088`, `b813af7`, `f97ed50`, `918a986`,
   `a87c058`, `9e1344c`, `eb51a25`, `21243b3`, `27129de`, `40153c7`,
   `c2f0759`, `e2cf86b`, `c91562f`, `ecd8331`, `3de648e`, `6813674`,
-  `5fa72d9`, `5c834b3`, `a5a114b`, `a9aa8ba`, `b7f041d`
+  `5fa72d9`, `5c834b3`, `a5a114b`, `a9aa8ba`, `b7f041d`, `c715697`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.
