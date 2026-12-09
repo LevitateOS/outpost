@@ -266,7 +266,8 @@ shell coupling.
   the optimized ARM64 build pass. The build is deployed with `NRestarts=0` and
   no GTK/CSS parser warning; project-owner visual confirmation remains pending.
 - Rocky Linux floating maximize/snap validation -> supported GTK 3/4 headers
-  share a 26-pixel target and the standard decoration layout publishes
+  share a 30-pixel target, raised from 26 pixels after project-owner review,
+  and the standard decoration layout publishes
   minimize, maximize, and close controls. Floating windows preserve their
   normal geometry across maximize/restore; top-center drag fills the Workspace
   work area, and left/right drag occupies the corresponding exact half. Ten
