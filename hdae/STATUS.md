@@ -456,13 +456,17 @@ Confirmed project-owner direction now includes:
   failed: explicit pointing rectangles assigned before attachment and then
   after attachment/on map still left every constrained panel pointing at its
   own midpoint. Outpost no longer delegates that visual relationship to GTK.
-  One shared panel wrapper disables the native arrow, computes the invoking
-  control's center in panel coordinates after mapping, and draws a mineral
-  pointer there for Applications, Files, Search, Settings, Audio, Wi-Fi,
-  Battery, and Date/Time. Three shell tests, eight token tests, and both strict
-  Clippy runs pass locally and on Rocky ARM64; the optimized shell is deployed
-  with `NRestarts=0` and no service or CSS errors. Final visible alignment
-  remains a project-owner demonstration checkpoint.
+  One shared panel wrapper disables the native arrow and draws a mineral pointer
+  for Applications, Files, Search, Settings, Audio, Wi-Fi, Battery, and
+  Date/Time. Project-owner review exposed that the first owned-pointer
+  implementation attempted a direct conversion between separate GTK native
+  surfaces; it failed and left every pointer at the top-edge fallback. The
+  corrected path computes the control in the rail root and subtracts the GDK
+  popup's constrained position in that same parent-surface coordinate system.
+  Three shell tests, eight token tests, and both strict Clippy runs pass locally
+  and on Rocky ARM64; the optimized shell is deployed with `NRestarts=0` and no
+  service or CSS errors. Final visible alignment remains a project-owner
+  demonstration checkpoint.
 
 ## Incomplete or unverified
 

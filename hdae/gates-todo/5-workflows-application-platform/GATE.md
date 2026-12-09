@@ -213,11 +213,14 @@ shell coupling.
 - Rocky Linux rail-pointer validation -> the project owner rejected both
   native GTK pointing-rectangle attempts because every tall panel still
   pointed to its own midpoint. The replacement disables that native arrow and
-  draws one shared mineral pointer at the invoking control's computed mapped
-  coordinate. Three shell tests, eight token tests, and strict shell/token
-  Clippy pass locally and on Rocky ARM64. The optimized shell is deployed with
-  `NRestarts=0` and no service or CSS errors; final visible alignment remains
-  a human demonstration checkpoint.
+  draws one shared mineral pointer. Project-owner review then showed every
+  owned pointer at the panel top because direct conversion between separate GTK
+  native surfaces failed. The corrected implementation computes the rail
+  control in its root and subtracts the GDK popup's constrained position in the
+  common parent-surface coordinate system. Three shell tests, eight token tests,
+  and strict shell/token Clippy pass locally and on Rocky ARM64. The optimized
+  shell is deployed with `NRestarts=0` and no service or CSS errors; final
+  visible alignment remains a human demonstration checkpoint.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -298,7 +301,7 @@ shell coupling.
   `46a22f1`, `ce9ad2c`, `f9ccc48`, `a26af73`, `a3ffd51`, `150c1e2`,
   `0825689`, `7bf2f1d`, `e5ea322`, `a7835a7`, `1958a90`, `c6d8e42`,
   `f5f2b88`, `48fbf61`, `c093ee6`, `0e01433`, `6715115`, `bb52405`,
-  `f6834dd`, `baf33e0`, `24f1088`, `b813af7`
+  `f6834dd`, `baf33e0`, `24f1088`, `b813af7`, `f97ed50`, `918a986`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.
