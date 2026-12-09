@@ -96,9 +96,9 @@ shell coupling.
 - [x] Added compositor-owned mineral Workspace wallpapers with subtly distinct
   per-Workspace crops, anchored every rail panel directly beside its invoking
   control with a visible themed pointer, and made Floating the default layout.
-- [x] Bound every rail-panel pointer to its invoking icon or Date/Time control
-  after `GtkMenuButton` attachment and again when the popover maps, preventing
-  GTK's constrained-panel midpoint fallback through one shared implementation.
+- [x] Replaced GTK's constrained native popover arrow with one shared
+  Outpost-owned mineral pointer whose mapped coordinate comes directly from
+  each invoking rail control, covering all top and bottom panels.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -210,13 +210,14 @@ shell coupling.
   VM renders the mineral wallpaper from each authoritative Workspace scene,
   uses a 4.5% alternate crop for Workspace 2, anchors pointed panels directly
   to the rail, and runs both Workspaces in Floating mode with `NRestarts=0`.
-- Rocky Linux rail-pointer validation -> the project owner rejected the first
-  explicit-rectangle attempt because every tall panel still pointed to its own
-  midpoint. The corrected shared path assigns the 44-by-44 icon-button or
-  44-by-52 Date/Time rectangle after popover attachment and reapplies it on
-  map. Three local and Rocky shell tests and strict shell Clippy pass; the
-  optimized ARM64 shell is deployed with `NRestarts=0` and no service errors.
-  Final visible alignment remains a human demonstration checkpoint.
+- Rocky Linux rail-pointer validation -> the project owner rejected both
+  native GTK pointing-rectangle attempts because every tall panel still
+  pointed to its own midpoint. The replacement disables that native arrow and
+  draws one shared mineral pointer at the invoking control's computed mapped
+  coordinate. Three shell tests, eight token tests, and strict shell/token
+  Clippy pass locally and on Rocky ARM64. The optimized shell is deployed with
+  `NRestarts=0` and no service or CSS errors; final visible alignment remains
+  a human demonstration checkpoint.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -297,7 +298,7 @@ shell coupling.
   `46a22f1`, `ce9ad2c`, `f9ccc48`, `a26af73`, `a3ffd51`, `150c1e2`,
   `0825689`, `7bf2f1d`, `e5ea322`, `a7835a7`, `1958a90`, `c6d8e42`,
   `f5f2b88`, `48fbf61`, `c093ee6`, `0e01433`, `6715115`, `bb52405`,
-  `f6834dd`, `baf33e0`
+  `f6834dd`, `baf33e0`, `24f1088`, `b813af7`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.

@@ -452,15 +452,16 @@ Confirmed project-owner direction now includes:
   compositor tests, nine core tests, eight token tests, three shell tests, all
   strict Clippy checks, and both optimized ARM64 builds pass; the live VM is in
   Floating mode with `NRestarts=0`.
-- Project-owner review showed that the first rail-pointer correction did not
-  work: Applications, Files, Search, Settings, and the bottom panels still
-  fell back to the vertical midpoint of a constrained popover. The explicit
-  rectangle had been assigned before `GtkMenuButton` adopted and configured
-  the popover. The shared attachment path now applies the 44-by-44 icon or
-  44-by-52 Date/Time rectangle after attachment and reapplies it when the
-  popover maps, covering every rail panel through one implementation. Local
-  and Rocky shell tests and strict Clippy pass; the optimized ARM64 shell is
-  deployed with `NRestarts=0` and no service errors. Final visible alignment
+- Project-owner review showed that both native GTK rail-pointer corrections
+  failed: explicit pointing rectangles assigned before attachment and then
+  after attachment/on map still left every constrained panel pointing at its
+  own midpoint. Outpost no longer delegates that visual relationship to GTK.
+  One shared panel wrapper disables the native arrow, computes the invoking
+  control's center in panel coordinates after mapping, and draws a mineral
+  pointer there for Applications, Files, Search, Settings, Audio, Wi-Fi,
+  Battery, and Date/Time. Three shell tests, eight token tests, and both strict
+  Clippy runs pass locally and on Rocky ARM64; the optimized shell is deployed
+  with `NRestarts=0` and no service or CSS errors. Final visible alignment
   remains a project-owner demonstration checkpoint.
 
 ## Incomplete or unverified
