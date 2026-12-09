@@ -171,11 +171,13 @@ shell coupling.
   Workspace model, while Stacked produces a bounded card cascade.
 - [x] Reduced default application density without changing the accepted
   64-pixel Workspace rail: supported GTK applications use 34-pixel headers,
-  24-pixel header controls, and 10-point interface/monospace fonts, while
-  Firefox retains compact chrome and renders at a 90-percent UI baseline.
+  24-pixel header controls, 10-point interface/monospace fonts, and an
+  80-percent application text baseline, while Firefox retains compact chrome
+  and renders at the same 80-percent UI baseline.
 - [x] Corrected oversized initial floating windows: new applications now begin
-  at half the usable Workspace width and height instead of three quarters,
-  centered before the selected Efficient or Stacked placement policy runs.
+  at half the usable Workspace width and three fifths of its height instead of
+  three quarters in both dimensions. The controlled terminal proves the
+  compact default exposes at least an 80x24 character grid.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -231,14 +233,16 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 
 ## Evidence
 
-- Compact application-density checkpoint -> twelve token tests and 39 Rocky
+- Compact application-density checkpoint -> twelve token tests and 40 Rocky
   compositor tests pass with strict Clippy. The release compositor is active in
-  QEMU with `NRestarts=0`; GNOME settings report `Cantarell 10` and
-  `Monospace 10`, Firefox receives `layout.css.devPixelsPerPx=0.9`, and the
-  rail token remains 64 pixels. Human visual acceptance remains pending.
+  QEMU with `NRestarts=0`; GNOME settings report `Cantarell 10`, `Monospace 10`,
+  and `text-scaling-factor=0.8`, Firefox receives
+  `layout.css.devPixelsPerPx=0.8`, and the rail token remains 64 pixels. Human
+  visual acceptance remains pending.
 - Compact initial-window checkpoint -> 40 Rocky compositor tests and strict
-  Clippy pass, including an exact 608x400 default inside the 1216x800 work area
-  beside the unchanged 64-pixel rail. The release build is active in QEMU with
+  Clippy pass, including an exact 608x480 default inside the 1216x800 work area
+  beside the unchanged 64-pixel rail. The live Ptyxis workload reports an
+  actual 81x25 terminal grid. The release build is active in QEMU with
   `NRestarts=0` for human visual review.
 - `cargo test --manifest-path crates/outpost-core/Cargo.toml --locked` -> eight
   runtime contract tests pass.

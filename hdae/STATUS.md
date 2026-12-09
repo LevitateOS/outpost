@@ -68,17 +68,20 @@ Confirmed project-owner direction now includes:
 
 - Compact application-density checkpoint -> supported GTK application headers
   are reduced from 40 to 34 pixels, header controls from 28 to 24 pixels, and
-  application fonts to 10 point; Firefox uses a 90-percent compact UI baseline.
-  The 64-pixel rail and its controls are unchanged. Twelve token tests, 39
+  application fonts to 10 point with an 80-percent text baseline; Firefox uses
+  the same 80-percent compact UI baseline. The 64-pixel rail and its controls
+  are unchanged. Twelve token tests, 40
   Rocky compositor tests, strict Clippy, and the Rocky release build pass. The
   deployed QEMU service is active with `NRestarts=0` and awaits project-owner
   visual review.
 - Compact initial-window correction -> the screenshot comparison showed that
   the dominant remaining size difference was the compositor forcing every new
   floating window to three quarters of the usable Workspace. New windows now
-  begin at one half of the work area while the 64-pixel rail remains unchanged.
-  Forty Rocky compositor tests, strict Clippy, and the release build pass; the
-  corrected session is active with `NRestarts=0` for project-owner review.
+  begin at one half of the work-area width and three fifths of its height while
+  the 64-pixel rail remains unchanged. The controlled Ptyxis terminal reports
+  an actual 81x25 grid, satisfying the required 80x24 minimum. Forty Rocky
+  compositor tests, strict Clippy, and the release build pass; the corrected
+  session is active with `NRestarts=0` for project-owner review.
 
 - Gate 5 native theme comparison -> live 1280x800 Rocky QEMU captures were
   iterated against all six accepted architecture references. Applications,

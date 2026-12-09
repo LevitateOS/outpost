@@ -112,11 +112,12 @@ const WINDOW_STATE_PATH_PREFIX: &str = "/run/user/1000/outpost-windows-v2-";
 const CONTENT_FRAME_INTERVAL: Duration = Duration::from_millis(33);
 const FIREFOX_USER_JS: &str = "user_pref(\"browser.uidensity\", 1);\n\
 user_pref(\"browser.compactmode.show\", true);\n\
-user_pref(\"layout.css.devPixelsPerPx\", \"0.9\");\n";
+user_pref(\"layout.css.devPixelsPerPx\", \"0.8\");\n";
 const FIREFOX_NEW_WINDOW_ARGS: [&str; 2] = ["--new-window", "about:blank"];
 const WINDOW_BUTTON_LAYOUT: &str = ":minimize,maximize,close";
 const APPLICATION_FONT_NAME: &str = "Cantarell 10";
 const APPLICATION_MONOSPACE_FONT_NAME: &str = "Monospace 10";
+const APPLICATION_TEXT_SCALE: &str = "0.8";
 const ZOOM_STEPS: [u16; 7] = [100, 125, 150, 175, 200, 225, 250];
 
 fn parse_zoom_percent(value: &str) -> Option<u16> {
@@ -481,6 +482,11 @@ fn publish_desktop_settings(mode: AppearanceMode) -> io::Result<()> {
             APPLICATION_MONOSPACE_FONT_NAME,
         ),
         (
+            "org.gnome.desktop.interface",
+            "text-scaling-factor",
+            APPLICATION_TEXT_SCALE,
+        ),
+        (
             "org.gnome.desktop.wm.preferences",
             "button-layout",
             WINDOW_BUTTON_LAYOUT,
@@ -529,7 +535,7 @@ const OVERVIEW_CARD_INSET: i32 = 0;
 
 fn default_floating_rect(work_area: CoreRect) -> CoreRect {
     let width = (work_area.width / 2).max(1);
-    let height = (work_area.height / 2).max(1);
+    let height = (work_area.height * 3 / 5).max(1);
     CoreRect::new(
         work_area.x + (work_area.width - width) / 2,
         work_area.y + (work_area.height - height) / 2,
@@ -5030,7 +5036,7 @@ body{display:grid;place-items:center}.card{width:70%;padding:8%;background:#1926
 let frame=0; setInterval(()=>{frame++; document.querySelector('#frame').textContent=String(frame).padStart(6,'0'); document.querySelector('#pulse').style.transform=`scaleX(${0.1+(frame%10)/10})`;},250);
 </script>"#;
 
-const LIVE_TERMINAL_SCRIPT: &str = "i=0; printf '\\033[2J\\033[H\\033[?25l'; while :; do i=$((i + 1)); printf '\\033[HOutpost Workspace 1\\n\\nTerminal frame: %06d\\n\\nOverview: Control+Shift+Space\\nFrom Overview: Control+1 / 2\\nWindow behavior: rail T/C control\\n' \"$i\"; sleep 0.25; done";
+const LIVE_TERMINAL_SCRIPT: &str = "i=0; printf '\\033[2J\\033[H\\033[?25l'; while :; do i=$((i + 1)); stty size > /run/user/1000/outpost-terminal-grid; printf '\\033[HOutpost Workspace 1\\n\\nTerminal frame: %06d\\n\\nOverview: Control+Shift+Space\\nFrom Overview: Control+1 / 2\\nWindow behavior: rail T/C control\\n' \"$i\"; sleep 0.25; done";
 
 fn create_direct_output(
     session: &mut LibSeatSession,
@@ -5930,6 +5936,7 @@ mod tests {
     fn live_terminal_updates_in_place_without_blank_intermediate_frames() {
         assert!(LIVE_TERMINAL_SCRIPT.contains("\\033[H"));
         assert!(!LIVE_TERMINAL_SCRIPT.contains("clear"));
+        assert!(LIVE_TERMINAL_SCRIPT.contains("stty size"));
     }
 
     #[test]
@@ -6206,7 +6213,7 @@ mod tests {
     fn launched_firefox_uses_supported_compact_chrome_preferences() {
         assert!(FIREFOX_USER_JS.contains("browser.uidensity\", 1"));
         assert!(FIREFOX_USER_JS.contains("browser.compactmode.show\", true"));
-        assert!(FIREFOX_USER_JS.contains("layout.css.devPixelsPerPx\", \"0.9\""));
+        assert!(FIREFOX_USER_JS.contains("layout.css.devPixelsPerPx\", \"0.8\""));
         assert_eq!(FIREFOX_NEW_WINDOW_ARGS, ["--new-window", "about:blank"]);
         assert!(!FIREFOX_NEW_WINDOW_ARGS.contains(&"--no-remote"));
     }
@@ -6793,12 +6800,12 @@ mod tests {
     }
 
     #[test]
-    fn new_floating_windows_use_half_the_workspace_without_changing_the_rail() {
+    fn new_floating_windows_fit_an_eighty_by_twenty_four_terminal_without_changing_the_rail() {
         let work_area = CoreRect::new(outpost_tokens::RAIL_WIDTH, 0, 1216, 800);
         assert_eq!(outpost_tokens::RAIL_WIDTH, 64);
         assert_eq!(
             default_floating_rect(work_area),
-            CoreRect::new(368, 200, 608, 400)
+            CoreRect::new(368, 160, 608, 480)
         );
     }
 }
