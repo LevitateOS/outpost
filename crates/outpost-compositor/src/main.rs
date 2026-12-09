@@ -532,10 +532,23 @@ const WINDOW_BORDER_WIDTH: i32 = 1;
 const FLOATING_RESIZE_MARGIN: i32 = 10;
 const FLOATING_SNAP_MARGIN: i32 = 24;
 const OVERVIEW_CARD_INSET: i32 = 0;
+const DEFAULT_FLOATING_WIDTH: i32 = 912;
+const DEFAULT_FLOATING_HEIGHT: i32 = 600;
+const DEFAULT_FLOATING_MARGIN: i32 = 32;
 
 fn default_floating_rect(work_area: CoreRect) -> CoreRect {
-    let width = (work_area.width / 2).max(1);
-    let height = (work_area.height * 3 / 5).max(1);
+    let width = DEFAULT_FLOATING_WIDTH.min(
+        work_area
+            .width
+            .saturating_sub(DEFAULT_FLOATING_MARGIN * 2)
+            .max(1),
+    );
+    let height = DEFAULT_FLOATING_HEIGHT.min(
+        work_area
+            .height
+            .saturating_sub(DEFAULT_FLOATING_MARGIN * 2)
+            .max(1),
+    );
     CoreRect::new(
         work_area.x + (work_area.width - width) / 2,
         work_area.y + (work_area.height - height) / 2,
@@ -6800,12 +6813,20 @@ mod tests {
     }
 
     #[test]
-    fn new_floating_windows_fit_an_eighty_by_twenty_four_terminal_without_changing_the_rail() {
+    fn new_floating_windows_use_a_bounded_logical_pixel_default_without_changing_the_rail() {
         let work_area = CoreRect::new(outpost_tokens::RAIL_WIDTH, 0, 1216, 800);
         assert_eq!(outpost_tokens::RAIL_WIDTH, 64);
         assert_eq!(
             default_floating_rect(work_area),
-            CoreRect::new(368, 160, 608, 480)
+            CoreRect::new(216, 100, 912, 600)
+        );
+        assert_eq!(
+            default_floating_rect(CoreRect::new(64, 0, 2130, 1234)),
+            CoreRect::new(673, 317, 912, 600)
+        );
+        assert_eq!(
+            default_floating_rect(CoreRect::new(64, 0, 736, 480)),
+            CoreRect::new(96, 32, 672, 416)
         );
     }
 }

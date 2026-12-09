@@ -175,9 +175,10 @@ shell coupling.
   80-percent application text baseline, while Firefox retains compact chrome
   and renders at the same 80-percent UI baseline.
 - [x] Corrected oversized initial floating windows: new applications now begin
-  at half the usable Workspace width and three fifths of its height instead of
-  three quarters in both dimensions. The controlled terminal proves the
-  compact default exposes at least an 80x24 character grid.
+  at a bounded 912x600 logical-pixel target rather than a percentage of the
+  display. This matches the former 75-percent footprint at 1280x800, remains
+  fixed on larger logical outputs, and clamps to a 32-pixel margin on smaller
+  outputs. The controlled terminal proves the default exceeds an 80x24 grid.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -240,9 +241,10 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   `layout.css.devPixelsPerPx=0.8`, and the rail token remains 64 pixels. Human
   visual acceptance remains pending.
 - Compact initial-window checkpoint -> 40 Rocky compositor tests and strict
-  Clippy pass, including an exact 608x480 default inside the 1216x800 work area
-  beside the unchanged 64-pixel rail. The live Ptyxis workload reports an
-  actual 81x25 terminal grid. The release build is active in QEMU with
+  Clippy pass, including an exact 912x600 default inside the 1216x800 work area
+  beside the unchanged 64-pixel rail, the same 912x600 default on a larger
+  2130x1234 work area, and safe 32-pixel-margin clamping on a 736x480 area. The
+  live Ptyxis workload reports an actual 124x32 terminal grid. The release build is active in QEMU with
   `NRestarts=0` for human visual review.
 - `cargo test --manifest-path crates/outpost-core/Cargo.toml --locked` -> eight
   runtime contract tests pass.

@@ -76,12 +76,14 @@ Confirmed project-owner direction now includes:
   visual review.
 - Compact initial-window correction -> the screenshot comparison showed that
   the dominant remaining size difference was the compositor forcing every new
-  floating window to three quarters of the usable Workspace. New windows now
-  begin at one half of the work-area width and three fifths of its height while
-  the 64-pixel rail remains unchanged. The controlled Ptyxis terminal reports
-  an actual 81x25 grid, satisfying the required 80x24 minimum. Forty Rocky
-  compositor tests, strict Clippy, and the release build pass; the corrected
-  session is active with `NRestarts=0` for project-owner review.
+  floating window to a percentage of the usable Workspace. New windows now use
+  a bounded 912x600 logical-pixel target: it matches the former 75-percent size
+  at 1280x800, does not grow on larger logical outputs, and clamps to a fixed
+  32-pixel margin on smaller outputs. The 64-pixel rail remains unchanged. The
+  controlled Ptyxis terminal reports an actual 124x32 grid, exceeding the
+  required 80x24 minimum. Forty Rocky compositor tests, strict Clippy, and the
+  release build pass; the corrected session is active with `NRestarts=0` for
+  project-owner review.
 
 - Gate 5 native theme comparison -> live 1280x800 Rocky QEMU captures were
   iterated against all six accepted architecture references. Applications,
