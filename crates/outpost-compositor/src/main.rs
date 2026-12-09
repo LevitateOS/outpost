@@ -281,7 +281,7 @@ fn overview_card_border(hovered: bool) -> (outpost_tokens::Color, f64) {
     if hovered {
         (outpost_tokens::ACCENT, 3.0)
     } else {
-        (outpost_tokens::BORDER_STRONG, 1.5)
+        (outpost_tokens::ACCENT_SUBTLE, 1.5)
     }
 }
 
@@ -4508,7 +4508,7 @@ mod tests {
         assert_eq!(overview_card_border(true), (outpost_tokens::ACCENT, 3.0));
         assert_eq!(
             overview_card_border(false),
-            (outpost_tokens::BORDER_STRONG, 1.5)
+            (outpost_tokens::ACCENT_SUBTLE, 1.5)
         );
         assert_eq!(overview_card_hit(size, [true, true], frame_point), Some(1));
         assert_eq!(

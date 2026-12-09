@@ -39,6 +39,7 @@ pub const TEXT_MUTED: Color = Color(174, 168, 161, 255);
 pub const BORDER: Color = Color(255, 255, 255, 44);
 pub const BORDER_STRONG: Color = Color(151, 163, 158, 196);
 pub const ACCENT: Color = Color(247, 175, 71, 255);
+pub const ACCENT_SUBTLE: Color = Color(247, 175, 71, 150);
 pub const ACCENT_SOFT: Color = Color(81, 55, 28, 230);
 pub const FOCUS: Color = Color(255, 198, 107, 255);
 
