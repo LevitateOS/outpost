@@ -68,7 +68,7 @@ shell coupling.
   to Settings.
 - [x] Retuned the QEMU wheel profiles so Slow, Standard, and Fast produce
   visibly distinct movement at substantially lower rates, and added a
-  persisted Natural Scrolling toggle that defaults to On. Corrected the
+  persisted Natural Scrolling switch that defaults to On. Corrected the
   Outpost-to-libinput direction mapping after live review showed that Natural
   and conventional scrolling were presented in reverse.
 - [x] Added hover-owned Workspace chrome: the strong perimeter remains stable,

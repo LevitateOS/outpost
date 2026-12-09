@@ -66,7 +66,7 @@ Confirmed project-owner direction now includes:
 
 ## Last evidence
 
-- Natural-scrolling correction -> the Settings choice is now one On/Off toggle
+- Natural-scrolling correction -> the Settings choice is now one GTK switch
   and remains enabled by default. The compositor corrects the previously
   reversed Outpost-to-libinput direction mapping, so On now means content moves
   with the fingers and Off provides conventional wheel direction. Forty-one

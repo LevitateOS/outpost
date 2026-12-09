@@ -12,7 +12,7 @@ use std::{
 
 use gtk::{
     Align, Application, ApplicationWindow, Box as GtkBox, Button, Grid, Label, Orientation,
-    PositionType, Scale as GtkScale, Separator, ToggleButton, gdk, glib, prelude::*,
+    PositionType, Scale as GtkScale, Separator, Switch, ToggleButton, gdk, glib, prelude::*,
 };
 use outpost_tokens::{Appearance, RAIL_WIDTH};
 
@@ -929,14 +929,13 @@ fn natural_scrolling_toggle_row(enabled: bool) -> GtkBox {
     labels.append(&detail);
     row.append(&labels);
 
-    let toggle_box = GtkBox::new(Orientation::Horizontal, 0);
-    toggle_box.add_css_class("outpost-segmented");
-    toggle_box.set_valign(Align::Center);
-    let toggle = ToggleButton::with_label(if enabled { "On" } else { "Off" });
+    let toggle = Switch::new();
+    toggle.set_valign(Align::Center);
     toggle.set_active(enabled);
+    toggle.set_tooltip_text(Some("Toggle natural scrolling"));
     let accepted = std::rc::Rc::new(Cell::new(enabled));
     let syncing = std::rc::Rc::new(Cell::new(false));
-    toggle.connect_toggled({
+    toggle.connect_active_notify({
         let accepted = std::rc::Rc::clone(&accepted);
         let syncing = std::rc::Rc::clone(&syncing);
         move |toggle| {
@@ -944,19 +943,16 @@ fn natural_scrolling_toggle_row(enabled: bool) -> GtkBox {
                 return;
             }
             let enabled = toggle.is_active();
-            toggle.set_label(if enabled { "On" } else { "Off" });
             if issue_command(&PreferenceCommand::NaturalScroll(enabled).encode()) {
                 accepted.set(enabled);
             } else {
                 syncing.set(true);
                 toggle.set_active(accepted.get());
-                toggle.set_label(if accepted.get() { "On" } else { "Off" });
                 syncing.set(false);
             }
         }
     });
-    toggle_box.append(&toggle);
-    row.append(&toggle_box);
+    row.append(&toggle);
     row
 }
 
