@@ -576,6 +576,8 @@ fn overview_card_border(hovered: bool) -> (outpost_tokens::Color, f64) {
 }
 
 const WINDOW_BORDER_WIDTH: i32 = 1;
+const SNAP_PREVIEW_BORDER_WIDTH: i32 = 3;
+const SNAP_PREVIEW_DURATION: Duration = Duration::from_millis(160);
 const FLOATING_RESIZE_MARGIN: i32 = 10;
 const FLOATING_SNAP_MARGIN: i32 = 24;
 const OVERVIEW_CARD_INSET: i32 = 0;
@@ -613,8 +615,12 @@ fn overview_hover_glow_alpha(spread: i32) -> f64 {
 }
 
 fn window_border_rects(geometry: CoreRect) -> [CoreRect; 4] {
-    let width = WINDOW_BORDER_WIDTH.min(geometry.width.max(1));
-    let height = WINDOW_BORDER_WIDTH.min(geometry.height.max(1));
+    border_rects(geometry, WINDOW_BORDER_WIDTH)
+}
+
+fn border_rects(geometry: CoreRect, thickness: i32) -> [CoreRect; 4] {
+    let width = thickness.min(geometry.width.max(1));
+    let height = thickness.min(geometry.height.max(1));
     [
         CoreRect::new(geometry.x, geometry.y, geometry.width, height),
         CoreRect::new(
@@ -648,6 +654,24 @@ fn window_border_elements(
 ) -> Vec<SolidColorRenderElement> {
     let color = window_border_color(focused).as_srgba_f32();
     window_border_rects(geometry)
+        .into_iter()
+        .map(|rect| {
+            let physical = smithay_rect(rect).to_physical_precise_round(scale);
+            let buffer = SolidColorBuffer::new((physical.size.w, physical.size.h), color);
+            SolidColorRenderElement::from_buffer(
+                &buffer,
+                physical.loc,
+                1.0,
+                scale as f32,
+                Kind::Unspecified,
+            )
+        })
+        .collect()
+}
+
+fn snap_preview_border_elements(geometry: CoreRect, scale: f64) -> Vec<SolidColorRenderElement> {
+    let color = outpost_tokens::ACCENT.as_srgba_f32();
+    border_rects(geometry, SNAP_PREVIEW_BORDER_WIDTH)
         .into_iter()
         .map(|rect| {
             let physical = smithay_rect(rect).to_physical_precise_round(scale);
@@ -831,6 +855,28 @@ enum InteractiveAction {
         window: WindowId,
         last_target: Option<WindowId>,
     },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct SnapPreview {
+    workspace: usize,
+    window: WindowId,
+    placement: FloatingPlacement,
+    from: CoreRect,
+    target: CoreRect,
+    started_at: Instant,
+}
+
+impl SnapPreview {
+    fn geometry_at(self, now: Instant) -> CoreRect {
+        let progress = now.saturating_duration_since(self.started_at).as_secs_f64()
+            / SNAP_PREVIEW_DURATION.as_secs_f64();
+        interpolate_rect(self.from, self.target, smoothstep(progress.clamp(0.0, 1.0)))
+    }
+
+    fn is_animating(self, now: Instant) -> bool {
+        now.saturating_duration_since(self.started_at) < SNAP_PREVIEW_DURATION
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -1296,6 +1342,7 @@ struct State {
     overview_context_menu: Option<OverviewContextMenu>,
     workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
     interactive_action: Option<InteractiveAction>,
+    snap_preview: Option<SnapPreview>,
     compositor_resize_intercepted: bool,
     disconnected_clients: Arc<Mutex<Vec<ClientId>>>,
     input_devices: Vec<LibinputDevice>,
@@ -2422,6 +2469,7 @@ impl State {
             return Ok(());
         }
         let render_started = Instant::now();
+        let animation_now = render_started;
         let frame_result = self.scheduler.finish_frame();
         let focused_client = self.focused_client_window();
         for (workspace_id, damage) in &frame_result.rendered {
@@ -2440,6 +2488,9 @@ impl State {
                 focused_client
                     .filter(|(workspace, _)| *workspace == index)
                     .map(|(_, window)| window),
+                self.snap_preview
+                    .filter(|preview| preview.workspace == index)
+                    .map(|preview| preview.geometry_at(animation_now)),
             )?;
             self.metrics.max_workspace_render_us = self
                 .metrics
@@ -2562,6 +2613,11 @@ impl State {
         self.write_metrics()?;
         self.output_dirty = false;
         self.full_output_damage = false;
+        if let Some(preview) = self.snap_preview
+            && preview.is_animating(Instant::now())
+        {
+            self.damage_workspace(preview.workspace, false);
+        }
         Ok(())
     }
 
@@ -2873,6 +2929,7 @@ impl State {
         let Some((workspace, window, mut geometry)) = self.window_context(surface) else {
             return;
         };
+        self.clear_snap_preview();
         if self.workspace_models[workspace].layout_mode() == LayoutMode::Floating
             && self.workspace_models[workspace].floating_placement(window)
                 != Some(FloatingPlacement::Normal)
@@ -2928,6 +2985,7 @@ impl State {
         if self.workspace_models[workspace].layout_mode() != LayoutMode::Floating {
             return;
         }
+        self.clear_snap_preview();
         self.interactive_action =
             self.pointer_in_workspace(workspace)
                 .map(|start| InteractiveAction::Resize {
@@ -2951,6 +3009,7 @@ impl State {
                 geometry,
             } => {
                 let Some(pointer) = self.pointer_in_workspace(workspace) else {
+                    self.clear_snap_preview();
                     return;
                 };
                 let moved = translated_geometry(geometry, start, pointer);
@@ -2960,6 +3019,31 @@ impl State {
                 {
                     self.configure_workspace(workspace);
                     self.damage_workspace(workspace, true);
+                }
+                let preview_from = self.workspace_models[workspace]
+                    .window_geometry(window)
+                    .unwrap_or(moved);
+                let work_area = self.workspace_models[workspace].work_area();
+                let placement = floating_snap_placement(work_area, pointer, FLOATING_SNAP_MARGIN);
+                match placement {
+                    Some(placement)
+                        if !self.snap_preview.is_some_and(|preview| {
+                            preview.workspace == workspace
+                                && preview.window == window
+                                && preview.placement == placement
+                        }) =>
+                    {
+                        self.snap_preview = Some(SnapPreview {
+                            workspace,
+                            window,
+                            placement,
+                            from: preview_from,
+                            target: floating_placement_geometry(work_area, placement),
+                            started_at: Instant::now(),
+                        });
+                    }
+                    None => self.clear_snap_preview(),
+                    _ => {}
                 }
             }
             InteractiveAction::Resize {
@@ -3016,20 +3100,24 @@ impl State {
         else {
             return;
         };
-        let Some(pointer) = self.pointer_in_workspace(workspace) else {
-            return;
-        };
-        let work_area = self.workspace_models[workspace].work_area();
-        let Some(placement) = floating_snap_placement(work_area, pointer, FLOATING_SNAP_MARGIN)
+        let Some(preview) = self
+            .snap_preview
+            .filter(|preview| preview.workspace == workspace && preview.window == window)
         else {
             return;
         };
         if self.workspace_models[workspace]
-            .set_floating_placement(window, placement)
+            .set_floating_placement(window, preview.placement)
             .is_ok()
         {
             self.configure_workspace(workspace);
             self.damage_workspace(workspace, true);
+        }
+    }
+
+    fn clear_snap_preview(&mut self) {
+        if let Some(preview) = self.snap_preview.take() {
+            self.damage_workspace(preview.workspace, false);
         }
     }
 
@@ -3362,6 +3450,7 @@ impl State {
                         if self.compositor_resize_intercepted {
                             self.update_interactive_action();
                             self.interactive_action = None;
+                            self.clear_snap_preview();
                             self.pressed_serial = None;
                             self.compositor_resize_intercepted = false;
                             self.update_cursor_shape();
@@ -3370,6 +3459,7 @@ impl State {
                         self.update_interactive_action();
                         self.finish_interactive_action();
                         self.interactive_action = None;
+                        self.clear_snap_preview();
                         self.pressed_serial = None;
                         self.update_cursor_shape();
                     }
@@ -3749,6 +3839,45 @@ fn translated_geometry(geometry: CoreRect, start: CorePoint, current: CorePoint)
         geometry.width,
         geometry.height,
     )
+}
+
+fn smoothstep(progress: f64) -> f64 {
+    let progress = progress.clamp(0.0, 1.0);
+    progress * progress * (3.0 - 2.0 * progress)
+}
+
+fn interpolate_rect(from: CoreRect, to: CoreRect, progress: f64) -> CoreRect {
+    fn interpolate(from: i32, to: i32, progress: f64) -> i32 {
+        (f64::from(from) + f64::from(to - from) * progress).round() as i32
+    }
+
+    CoreRect::new(
+        interpolate(from.x, to.x, progress),
+        interpolate(from.y, to.y, progress),
+        interpolate(from.width, to.width, progress),
+        interpolate(from.height, to.height, progress),
+    )
+}
+
+fn floating_placement_geometry(work_area: CoreRect, placement: FloatingPlacement) -> CoreRect {
+    match placement {
+        FloatingPlacement::Normal | FloatingPlacement::Maximized => work_area,
+        FloatingPlacement::LeftHalf => CoreRect::new(
+            work_area.x,
+            work_area.y,
+            work_area.width / 2,
+            work_area.height,
+        ),
+        FloatingPlacement::RightHalf => {
+            let left_width = work_area.width / 2;
+            CoreRect::new(
+                work_area.x + left_width,
+                work_area.y,
+                work_area.width - left_width,
+                work_area.height,
+            )
+        }
+    }
 }
 
 fn floating_snap_placement(
@@ -4773,6 +4902,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         overview_context_menu: None,
         workspace_close_confirmation: None,
         interactive_action: None,
+        snap_preview: None,
         compositor_resize_intercepted: false,
         disconnected_clients,
         input_devices: Vec::new(),
@@ -4908,6 +5038,7 @@ fn render_workspace(
     physical_size: Size<i32, Physical>,
     scale: f64,
     focused_window: Option<WindowId>,
+    snap_preview: Option<CoreRect>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let WorkspaceBuffers {
         framebuffer,
@@ -5045,6 +5176,10 @@ fn render_workspace(
             )?;
         }
         draw_render_elements(&mut frame, scale, &elements, &[damage])?;
+        if let Some(geometry) = snap_preview {
+            let preview = snap_preview_border_elements(geometry, scale);
+            draw_render_elements::<PixmanRenderer, _, _>(&mut frame, scale, &preview, &[damage])?;
+        }
         if !modal_elements.is_empty() {
             let scrim_color = outpost_tokens::Color(4, 5, 6, 184).as_srgba_f32();
             let scrim_buffer = SolidColorBuffer::new(
@@ -6760,6 +6895,55 @@ mod tests {
             None
         );
         assert_eq!(WINDOW_BUTTON_LAYOUT, ":minimize,maximize,close");
+    }
+
+    #[test]
+    fn floating_snap_preview_animates_from_the_dragged_window_to_the_target() {
+        let started_at = Instant::now();
+        let from = CoreRect::new(200, 100, 700, 500);
+        let target = CoreRect::new(64, 0, 608, 800);
+        let preview = SnapPreview {
+            workspace: 0,
+            window: WindowId(9),
+            placement: FloatingPlacement::LeftHalf,
+            from,
+            target,
+            started_at,
+        };
+
+        assert_eq!(preview.geometry_at(started_at), from);
+        assert_eq!(
+            preview.geometry_at(started_at + SNAP_PREVIEW_DURATION / 2),
+            CoreRect::new(132, 50, 654, 650)
+        );
+        assert_eq!(
+            preview.geometry_at(started_at + SNAP_PREVIEW_DURATION),
+            target
+        );
+        assert!(preview.is_animating(started_at + SNAP_PREVIEW_DURATION / 2));
+        assert!(!preview.is_animating(started_at + SNAP_PREVIEW_DURATION));
+        assert_eq!(border_rects(target, SNAP_PREVIEW_BORDER_WIDTH)[0].height, 3);
+    }
+
+    #[test]
+    fn floating_snap_preview_targets_match_committed_placements_and_cancel_away_from_edges() {
+        let work_area = CoreRect::new(64, 0, 1216, 800);
+        assert_eq!(
+            floating_placement_geometry(work_area, FloatingPlacement::Maximized),
+            work_area
+        );
+        assert_eq!(
+            floating_placement_geometry(work_area, FloatingPlacement::LeftHalf),
+            CoreRect::new(64, 0, 608, 800)
+        );
+        assert_eq!(
+            floating_placement_geometry(work_area, FloatingPlacement::RightHalf),
+            CoreRect::new(672, 0, 608, 800)
+        );
+        assert_eq!(
+            floating_snap_placement(work_area, CorePoint::new(500.0, 300.0), 24),
+            None
+        );
     }
 
     #[test]
