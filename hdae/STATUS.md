@@ -14,8 +14,10 @@ remain pristine and unpatched.
 
 Gates 1 through 4 were accepted by the project owner and moved to
 `gates-done/`. Gate 4 pull request #3 was merged into `main` on 2026-12-08.
-Gate 5 is active on `hdae/5-workflows-application-platform` at its required
-design checkpoint; implementation has not begun.
+Gate 5 is active on `hdae/5-workflows-application-platform`. Its required
+design checkpoint is accepted and implementation is underway; the gate remains
+open for workflow contracts, portals, permissions, extensions, failure paths,
+performance evidence, and final human acceptance.
 
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
@@ -25,6 +27,15 @@ checkpoint, accepted the Date/Time and Notifications reference, requested no
 more mockup generation, and directed that remaining states be proved in the
 runnable implementation. Existing permission and recovery images remain
 retained as supporting Gate 5 implementation inputs.
+
+The first runnable Gate 5 theme checkpoint now implements the accepted visual
+architecture rather than the earlier Gate 4 scaffolding: the compositor owns a
+native mineral Overview with complete live Workspace framebuffers and shared
+render/input geometry, while GTK 4 owns the 64-pixel rail and Applications,
+Files, Search, Settings, Date/Time, and Notifications panels. The terminal,
+browser, and file launch path remains bound to the originating Workspace's
+private Wayland connection. This is an implementation checkpoint, not Gate 5
+technical passage or acceptance.
 
 Confirmed project-owner direction now includes:
 
@@ -44,6 +55,21 @@ Confirmed project-owner direction now includes:
 - the former Gate 7 is decomposed into five demonstration gates.
 
 ## Last evidence
+
+- Gate 5 native theme comparison -> live 1280x800 Rocky QEMU captures were
+  iterated against all six accepted architecture references. Applications,
+  Files, Search, Settings, Date/Time/Notifications, rail, and Overview now use
+  the accepted mineral palette, geometry, typography hierarchy, and component
+  states.
+- Overview theme implementation -> Cairo renders the accepted summary
+  wallpaper and static chrome once into a compositor-owned memory buffer; the
+  same two authoritative live Workspace framebuffers are then sampled in full
+  through the shared `overview_viewports` transform. No reconstructed preview,
+  second input path, or dependency patch was introduced.
+- Local Gate 5 checks -> eight `outpost-core` tests, shell build/tests, strict
+  shell Clippy, formatting, and `git diff --check` pass.
+- Rocky Gate 5 compositor checks -> 19 compositor tests pass after the rail
+  width regression expectation was derived from the shared token.
 
 - Legacy inventory: 35 gate manifests reviewed and mapped into twelve new gates.
 - Asset inventory: seven basic Workspace/Overview mockups and two runtime

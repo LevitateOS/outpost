@@ -30,61 +30,97 @@ impl Color {
     }
 }
 
-pub const CANVAS: Color = Color(14, 16, 20, 255);
-pub const SURFACE: Color = Color(21, 24, 30, 255);
-pub const SURFACE_RAISED: Color = Color(30, 34, 41, 255);
-pub const TEXT: Color = Color(244, 241, 234, 255);
-pub const TEXT_MUTED: Color = Color(176, 181, 190, 255);
-pub const BORDER: Color = Color(79, 86, 97, 255);
-pub const ACCENT: Color = Color(237, 169, 86, 255);
-pub const ACCENT_SOFT: Color = Color(94, 68, 42, 255);
-pub const FOCUS: Color = Color(255, 211, 133, 255);
+pub const CANVAS: Color = Color(10, 15, 17, 255);
+pub const RAIL: Color = Color(22, 27, 31, 246);
+pub const SURFACE: Color = Color(24, 31, 33, 255);
+pub const SURFACE_RAISED: Color = Color(255, 255, 255, 12);
+pub const TEXT: Color = Color(225, 216, 206, 255);
+pub const TEXT_MUTED: Color = Color(174, 168, 161, 255);
+pub const BORDER: Color = Color(255, 255, 255, 44);
+pub const ACCENT: Color = Color(247, 175, 71, 255);
+pub const ACCENT_SOFT: Color = Color(81, 55, 28, 230);
+pub const FOCUS: Color = Color(255, 198, 107, 255);
 
 pub const RADIUS_SMALL: i32 = 8;
-pub const RADIUS_PANEL: i32 = 18;
+pub const RADIUS_PANEL: i32 = 15;
 pub const SPACE_2: i32 = 8;
 pub const SPACE_3: i32 = 12;
 pub const SPACE_4: i32 = 16;
 pub const SPACE_6: i32 = 24;
-pub const RAIL_WIDTH: i32 = 56;
+pub const RAIL_WIDTH: i32 = 64;
 pub const CONTROL_TARGET: i32 = 44;
-pub const PANEL_WIDTH: i32 = 760;
-pub const PANEL_HEIGHT: i32 = 700;
+pub const PANEL_WIDTH: i32 = 658;
+pub const PANEL_HEIGHT: i32 = 551;
+pub const PANEL_PADDING: i32 = 36;
 pub const STROKE_SELECTION: i32 = 2;
 
 pub fn shell_stylesheet() -> String {
     format!(
-        "window {{ background: {}; color: {}; }}\n\
-         .outpost-rail {{ background: {}; padding: {}px 6px; }}\n\
+        "window {{ background: transparent; color: {}; font-family: Inter, Cantarell, sans-serif; }}\n\
+         .outpost-rail {{ background: {}; padding: 16px 10px 12px 10px; }}\n\
          button, checkbutton {{ min-width: {}px; min-height: {}px; padding: 0; border-radius: {}px; }}\n\
          .outpost-rail button, .outpost-rail button:hover, .outpost-rail button:focus, .outpost-rail button:focus-visible, .outpost-rail button:active, .outpost-rail button:checked {{ border: none; outline: none; box-shadow: none; }}\n\
          .outpost-rail button {{ background: transparent; color: {}; }}\n\
-         .outpost-rail button:hover {{ background: {}; }}\n\
+         .outpost-rail image {{ -gtk-icon-size: 24px; }}\n\
+         menubutton.outpost-date-button > button label {{ font-size: 11px; line-height: 1.15; }}\n\
+         menubutton.outpost-date-button arrow {{ opacity: 0; min-width: 0; min-height: 0; }}\n\
+         .outpost-rail button:hover {{ background: rgba(255, 255, 255, 0.055); }}\n\
+         .outpost-rail button:checked {{ background: {}; color: {}; }}\n\
          button.active, checkbutton:checked {{ background: {}; color: {}; }}\n\
          checkbutton:focus {{ outline: {}px solid {}; }}\n\
-         popover.outpost-panel > contents {{ background: {}; border: 1px solid {}; border-radius: {}px; padding: 0; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.48); }}\n\
-         .outpost-panel-content {{ padding: {}px; }}\n\
-         .outpost-panel-title {{ color: {}; font-size: 32px; font-weight: 700; }}\n\
+         popover.outpost-panel > arrow {{ background: transparent; border: none; min-width: 0; min-height: 0; }}\n\
+         popover.outpost-panel > contents {{ background-color: {}; background-image: none; border: 1px solid {}; border-radius: {}px; padding: 0; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.48); }}\n\
+         .outpost-panel-content {{ color: {}; padding: 20px {}px 36px {}px; }}\n\
+         .outpost-panel-content.outpost-wide-panel {{ padding-right: 20px; padding-bottom: 20px; }}\n\
+         .outpost-panel-content.outpost-settings-panel {{ border-spacing: 10px; }}\n\
+         .outpost-panel-content.outpost-date-panel {{ padding-left: 28px; padding-right: 28px; }}\n\
+         .outpost-date-panel .outpost-panel-title {{ font-size: 24px; }}\n\
+         .outpost-date-panel .outpost-section-title {{ font-size: 20px; }}\n\
+         .outpost-panel-title {{ color: {}; font-size: 40px; font-weight: 700; letter-spacing: 0.2px; }}\n\
          .outpost-panel-subtitle {{ color: {}; font-size: 13px; }}\n\
          .outpost-section-title {{ color: {}; font-size: 16px; font-weight: 700; }}\n\
-         .outpost-card {{ background: {}; border: 1px solid {}; border-radius: {}px; padding: {}px; }}\n\
-         .outpost-card:hover {{ background: {}; border-color: {}; }}\n\
+         button.outpost-card {{ background-color: {}; background-image: none; border: 1px solid {}; border-radius: {}px; padding: {}px; }}\n\
+         button.outpost-card:hover {{ background-color: {}; background-image: none; border-color: {}; }}\n\
          .outpost-card-title {{ color: {}; font-size: 15px; font-weight: 600; }}\n\
          .outpost-card-detail {{ color: {}; font-size: 12px; }}\n\
+         .outpost-close {{ min-width: 32px; min-height: 32px; background: transparent; border: none; box-shadow: none; }}\n\
+         .outpost-close image {{ -gtk-icon-size: 20px; }}\n\
+         .outpost-tab {{ min-width: 56px; min-height: 32px; background: transparent; border: none; border-radius: 0; }}\n\
+         .outpost-tab.active {{ color: #f7af47; box-shadow: inset 0 -3px #f7af47; }}\n\
+         .outpost-list-row {{ min-height: 48px; background: transparent; border: none; border-radius: 8px; }}\n\
+         .outpost-list-row:hover, .outpost-nav-row:hover {{ background: rgba(255, 255, 255, 0.055); }}\n\
+         .outpost-list-row.selected {{ background: rgba(81, 55, 28, 0.72); border: 1px solid #f7af47; }}\n\
+         .outpost-nav-row {{ min-height: 42px; background: transparent; border: none; padding: 0 10px; }}\n\
+         .outpost-nav-row.active {{ background: rgba(81, 55, 28, 0.90); color: #f7af47; }}\n\
+         .outpost-segmented {{ border: 1px solid rgba(255, 255, 255, 0.17); border-radius: 9px; }}\n\
+         .outpost-segmented button {{ min-width: 72px; min-height: 38px; background: transparent; border: none; box-shadow: none; }}\n\
+         .outpost-segmented button.active {{ background: rgba(225, 216, 206, 0.36); color: #fffaf4; }}\n\
+         .outpost-setting-row {{ min-height: 58px; border-bottom: 1px solid rgba(255, 255, 255, 0.17); }}\n\
+         button.outpost-configure {{ min-width: 104px; min-height: 38px; background: transparent; border: 1px solid #f7af47; box-shadow: 0 0 10px rgba(247, 175, 71, 0.28); }}\n\
+         button.outpost-path {{ min-height: 42px; background-color: rgba(255, 255, 255, 0.045); background-image: none; border: 1px solid rgba(255, 255, 255, 0.17); }}\n\
+         button.suggested-action {{ min-width: 92px; background: #f7af47; color: #17130e; font-weight: 700; }}\n\
+         .outpost-calendar {{ color: #e1d8ce; font-size: 13px; font-family: monospace; }}\n\
+         button.outpost-calendar-day {{ min-width: 28px; min-height: 28px; background: transparent; border: 1px solid transparent; padding: 0; }}\n\
+         button.outpost-calendar-day.selected {{ color: #f7af47; border-color: #f7af47; box-shadow: 0 0 8px rgba(247, 175, 71, 0.30); }}\n\
+         entry.outpost-search {{ min-height: 42px; border: 1px solid {}; border-radius: 10px; background-color: rgba(10, 13, 15, 0.58); background-image: none; color: #e1d8ce; }}\n\
+         entry.outpost-search.outpost-query {{ font-size: 15px; font-weight: 700; }}\n\
+         entry.outpost-search.outpost-query image.right {{ opacity: 0; min-width: 0; }}\n\
+         entry.outpost-search:focus-within, entry.outpost-search:focus {{ border-color: {}; box-shadow: 0 0 12px rgba(247, 175, 71, 0.36); }}\n\
          .outpost-divider {{ background: {}; min-height: 1px; }}\n\
-         .outpost-empty {{ background: {}; }}\n\
+         .outpost-recent-primary {{ background: rgba(225, 216, 206, 0.42); border-radius: 4px; }}\n\
+         .outpost-recent-secondary {{ background: rgba(225, 216, 206, 0.25); border-radius: 4px; }}\n\
+         .outpost-empty {{ background-color: {}; background-image: url('/run/user/1000/outpost-workspace-wallpaper.png'); background-size: cover; background-position: center; }}\n\
          .outpost-empty-mark {{ color: {}; font-size: 46px; }}\n\
-         .outpost-empty-title {{ color: {}; font-size: 24px; font-weight: 700; }}\n\
+         .outpost-empty-title {{ color: {}; font-size: 28px; font-weight: 600; }}\n\
          .outpost-status {{ color: {}; font-size: 11px; }}",
-        CANVAS.css(),
         TEXT.css(),
-        SURFACE.css(),
-        SPACE_2,
+        RAIL.css(),
         CONTROL_TARGET,
         CONTROL_TARGET,
         RADIUS_SMALL,
         TEXT.css(),
-        SURFACE_RAISED.css(),
+        ACCENT_SOFT.css(),
+        ACCENT.css(),
         ACCENT_SOFT.css(),
         TEXT.css(),
         STROKE_SELECTION,
@@ -92,7 +128,9 @@ pub fn shell_stylesheet() -> String {
         SURFACE.css(),
         BORDER.css(),
         RADIUS_PANEL,
-        SPACE_6,
+        TEXT.css(),
+        PANEL_PADDING,
+        PANEL_PADDING,
         TEXT.css(),
         TEXT_MUTED.css(),
         TEXT.css(),
@@ -104,6 +142,8 @@ pub fn shell_stylesheet() -> String {
         ACCENT.css(),
         TEXT.css(),
         TEXT_MUTED.css(),
+        BORDER.css(),
+        ACCENT.css(),
         BORDER.css(),
         CANVAS.css(),
         ACCENT.css(),
@@ -130,5 +170,21 @@ mod tests {
         assert!(css.contains(".outpost-rail button:focus-visible"));
         assert!(css.contains("border: none; outline: none; box-shadow: none"));
         assert!(!css.contains("button:focus, checkbutton:focus"));
+    }
+
+    #[test]
+    fn accepted_architecture_dimensions_scale_to_qemu_output() {
+        assert_eq!(RAIL_WIDTH, 64);
+        assert_eq!(CONTROL_TARGET, 44);
+        assert_eq!(PANEL_WIDTH + PANEL_PADDING * 2, 730);
+        assert_eq!(PANEL_HEIGHT + 20 + 36, 607);
+    }
+
+    #[test]
+    fn workspace_wallpaper_and_translucent_surfaces_share_one_theme() {
+        let css = shell_stylesheet();
+        assert!(css.contains("outpost-workspace-wallpaper.png"));
+        assert!(css.contains(&RAIL.css()));
+        assert!(css.contains(&SURFACE.css()));
     }
 }

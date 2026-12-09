@@ -37,42 +37,31 @@ impl View {
 }
 
 pub fn overview_viewports(area: Rect, count: usize) -> Vec<Rect> {
-    const GAP: i32 = 24;
-    const HEADER_HEIGHT: i32 = 88;
-    const LABEL_HEIGHT: i32 = 36;
-    if count == 0 || area.width <= 0 || area.height <= HEADER_HEIGHT + LABEL_HEIGHT {
+    if count == 0 || area.width <= 0 || area.height <= 0 {
         return Vec::new();
     }
     let columns = if count == 1 { 1 } else { 2 };
     let rows = count.div_ceil(columns);
     let columns = columns as i32;
     let rows = rows as i32;
-    let content = Rect::new(
-        area.x + GAP,
-        area.y + HEADER_HEIGHT,
-        area.width - GAP * 2,
-        area.height - HEADER_HEIGHT - GAP,
-    );
-    let cell_width = (content.width - GAP * (columns - 1)) / columns;
-    let cell_height = (content.height - GAP * (rows - 1)) / rows;
+    let margin_x = (area.width * 82 / 1280).max(1);
+    let gap_x = (area.width * 60 / 1280).max(1);
+    let top = area.y + area.height * 210 / 800;
+    let bottom_reserved = (area.height * 230 / 800).max(1);
+    let row_gap = (area.height * 42 / 800).max(1);
+    let width = ((area.width - margin_x * 2 - gap_x * (columns - 1)) / columns).max(1);
+    let aspect_height = (width * 10 / 16).max(1);
+    let available_height = (area.height - (top - area.y) - bottom_reserved
+        - row_gap * (rows - 1))
+        .max(1);
+    let height = aspect_height.min((available_height / rows).max(1));
     (0..count)
         .map(|index| {
             let column = index as i32 % columns;
             let row = index as i32 / columns;
-            let available_height = cell_height - LABEL_HEIGHT;
-            let width_from_height = available_height * 16 / 10;
-            let (width, height) = if width_from_height <= cell_width {
-                let height = available_height - available_height.rem_euclid(10);
-                (height / 10 * 16, height)
-            } else {
-                let width = cell_width - cell_width.rem_euclid(16);
-                (width, width / 16 * 10)
-            };
-            let cell_x = content.x + column * (cell_width + GAP);
-            let cell_y = content.y + row * (cell_height + GAP);
             Rect::new(
-                cell_x + (cell_width - width) / 2,
-                cell_y + (available_height - height) / 2,
+                area.x + margin_x + column * (width + gap_x),
+                top + row * (height + row_gap),
                 width,
                 height,
             )

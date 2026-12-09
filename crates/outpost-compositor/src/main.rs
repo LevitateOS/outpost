@@ -1,6 +1,6 @@
 use std::{
     collections::HashMap,
-    io::{self, Read, Write},
+    io::{self, Cursor, Read, Write},
     os::fd::{AsRawFd, OwnedFd},
     os::unix::net::{UnixListener, UnixStream},
     process::{Command, Stdio},
@@ -284,6 +284,7 @@ struct DirectOutput {
     flip_pending: bool,
     pending_damage: [Vec<Rectangle<i32, Physical>>; 2],
     size: Size<i32, Physical>,
+    overview_chrome: MemoryRenderBuffer,
 }
 
 impl DirectOutput {
@@ -304,6 +305,19 @@ impl DirectOutput {
         }
         let back = 1 - self.front;
         let damage = std::mem::take(&mut self.pending_damage[back]);
+        let overview_chrome = matches!(view_mode, ViewMode::Overview)
+            .then(|| {
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    (0.0, 0.0),
+                    &self.overview_chrome,
+                    None,
+                    None,
+                    Some(self.size.to_logical(1)),
+                    Kind::Unspecified,
+                )
+            })
+            .transpose()?;
         {
             let scanout = &mut self.scanouts[back];
             let pitch = scanout.buffer.pitch() as usize;
@@ -381,6 +395,9 @@ impl DirectOutput {
             // cards, so cursor-only damage must restore those uncovered pixels
             // before the visible elements are composited.
             frame.clear(Color32F::new(0.035, 0.028, 0.025, 1.0), &damage)?;
+            if let Some(chrome) = overview_chrome {
+                draw_render_elements(&mut frame, 1.0, &[chrome], &damage)?;
+            }
             draw_render_elements(&mut frame, 1.0, &elements, &damage)?;
             if let Some(cursor) = named_cursor {
                 draw_render_elements(&mut frame, 1.0, &[cursor], &damage)?;
@@ -2743,6 +2760,8 @@ fn create_direct_output(
     announce(&format!(
         "Outpost direct framebuffer active: {width}x{height}"
     ))?;
+    let output_size = (i32::from(width), i32::from(height)).into();
+    let overview_chrome = create_overview_chrome(output_size)?;
 
     Ok((
         DirectOutput {
@@ -2752,10 +2771,165 @@ fn create_direct_output(
             front: 0,
             flip_pending: false,
             pending_damage: [Vec::new(), Vec::new()],
-            size: (i32::from(width), i32::from(height)).into(),
+            size: output_size,
+            overview_chrome,
         },
         notifier,
     ))
+}
+
+fn create_overview_chrome(
+    size: Size<i32, Physical>,
+) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
+    const WALLPAPER: &[u8] = include_bytes!("../../../design/backgrounds/summary-wallpaper.png");
+    let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, size.w, size.h)?;
+    {
+        let context = cairo::Context::new(&surface)?;
+        let wallpaper = cairo::ImageSurface::create_from_png(&mut Cursor::new(WALLPAPER))?;
+        context.save()?;
+        context.scale(
+            f64::from(size.w) / f64::from(wallpaper.width()),
+            f64::from(size.h) / f64::from(wallpaper.height()),
+        );
+        context.set_source_surface(&wallpaper, 0.0, 0.0)?;
+        context.paint()?;
+        context.restore()?;
+
+        let views = overview_viewports(core_rect(size), 2);
+        for (index, view) in views.iter().enumerate() {
+            let frame = CoreRect::new(view.x - 18, view.y - 20, view.width + 36, view.height + 49);
+            rounded_rectangle(&context, frame, 14.0);
+            context.set_source_rgba(0.03, 0.06, 0.065, 0.82);
+            context.fill_preserve()?;
+            if index == 0 {
+                context.set_source_rgb(0.969, 0.686, 0.278);
+                context.set_line_width(3.0);
+            } else {
+                context.set_source_rgba(0.75, 0.78, 0.78, 0.72);
+                context.set_line_width(2.0);
+            }
+            context.stroke()?;
+            draw_close_control(&context, frame.x + frame.width - 22, frame.y + 18)?;
+        }
+
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+        context.set_source_rgb(0.882, 0.847, 0.808);
+        context.set_font_size(40.0);
+        context.move_to(131.0, 80.0);
+        context.show_text("Overview")?;
+        context.set_font_size(22.0);
+        for (index, view) in views.iter().enumerate() {
+            context.move_to(f64::from(view.x - 8), f64::from(view.y + view.height + 57));
+            context.show_text(&format!("Workspace {}", index + 1))?;
+        }
+        draw_overview_actions(&context, size)?;
+    }
+    surface.flush();
+    let data = surface.data()?;
+    Ok(MemoryRenderBuffer::from_slice(
+        &data,
+        Fourcc::Argb8888,
+        (size.w, size.h),
+        1,
+        Transform::Normal,
+        Some(vec![Rectangle::from_size((size.w, size.h).into())]),
+    ))
+}
+
+fn rounded_rectangle(context: &cairo::Context, rect: CoreRect, radius: f64) {
+    let x = f64::from(rect.x);
+    let y = f64::from(rect.y);
+    let width = f64::from(rect.width);
+    let height = f64::from(rect.height);
+    context.new_sub_path();
+    context.arc(
+        x + width - radius,
+        y + radius,
+        radius,
+        -std::f64::consts::FRAC_PI_2,
+        0.0,
+    );
+    context.arc(
+        x + width - radius,
+        y + height - radius,
+        radius,
+        0.0,
+        std::f64::consts::FRAC_PI_2,
+    );
+    context.arc(
+        x + radius,
+        y + height - radius,
+        radius,
+        std::f64::consts::FRAC_PI_2,
+        std::f64::consts::PI,
+    );
+    context.arc(
+        x + radius,
+        y + radius,
+        radius,
+        std::f64::consts::PI,
+        std::f64::consts::PI * 1.5,
+    );
+    context.close_path();
+}
+
+fn draw_close_control(context: &cairo::Context, x: i32, y: i32) -> Result<(), cairo::Error> {
+    context.set_source_rgba(0.75, 0.78, 0.78, 0.72);
+    context.set_line_width(1.2);
+    context.arc(f64::from(x), f64::from(y), 14.0, 0.0, std::f64::consts::TAU);
+    context.stroke()?;
+    context.move_to(f64::from(x - 5), f64::from(y - 5));
+    context.line_to(f64::from(x + 5), f64::from(y + 5));
+    context.move_to(f64::from(x + 5), f64::from(y - 5));
+    context.line_to(f64::from(x - 5), f64::from(y + 5));
+    context.stroke()
+}
+
+fn draw_overview_actions(
+    context: &cairo::Context,
+    size: Size<i32, Physical>,
+) -> Result<(), cairo::Error> {
+    let baseline = f64::from(size.h) - 43.0;
+    context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+    context.set_font_size(18.0);
+    context.set_source_rgb(0.882, 0.847, 0.808);
+    context.move_to(438.0, baseline);
+    context.show_text("Search")?;
+    context.move_to(615.0, baseline);
+    context.show_text("New Workspace")?;
+    context.move_to(850.0, baseline);
+    context.show_text("Settings")?;
+    context.set_line_width(1.0);
+    context.set_source_rgba(0.88, 0.85, 0.81, 0.35);
+    for x in [536.0, 771.0] {
+        context.move_to(x, baseline - 23.0);
+        context.line_to(x, baseline + 7.0);
+    }
+    context.stroke()?;
+    context.set_source_rgb(0.882, 0.847, 0.808);
+    context.set_line_width(2.0);
+    context.arc(416.0, baseline - 6.0, 8.0, 0.0, std::f64::consts::TAU);
+    context.stroke()?;
+    context.move_to(422.0, baseline);
+    context.line_to(428.0, baseline + 6.0);
+    context.stroke()?;
+    context.move_to(588.0, baseline - 13.0);
+    context.line_to(588.0, baseline + 5.0);
+    context.move_to(579.0, baseline - 4.0);
+    context.line_to(597.0, baseline - 4.0);
+    context.stroke()?;
+    let gear_x = 824.0;
+    let gear_y = baseline - 5.0;
+    context.arc(gear_x, gear_y, 7.0, 0.0, std::f64::consts::TAU);
+    context.stroke()?;
+    context.arc(gear_x, gear_y, 2.5, 0.0, std::f64::consts::TAU);
+    context.stroke()?;
+    for step in 0..8 {
+        let angle = f64::from(step) * std::f64::consts::FRAC_PI_4;
+        context.move_to(gear_x + angle.cos() * 8.0, gear_y + angle.sin() * 8.0);
+        context.line_to(gear_x + angle.cos() * 11.0, gear_y + angle.sin() * 11.0);
+    }
+    context.stroke()
 }
 
 fn create_scanout_buffer(
@@ -3293,7 +3467,7 @@ mod tests {
         let client_window_geometry = Rectangle::new((68, 76).into(), (1224, 800).into());
         assert_eq!(
             surface_tree_origin(tile, client_window_geometry),
-            (-12, -76)
+            (outpost_tokens::RAIL_WIDTH - 68, -76)
         );
     }
 

@@ -41,9 +41,20 @@ shell coupling.
 - [x] Project owner accepted the Date/Time and Notifications reference on
   2026-12-08, requested no further mockup generation, and directed that
   remaining behavior be proven in the runnable implementation.
+- [x] Implemented the accepted mineral theme as shared semantic tokens and
+  native GTK 4 components for the narrow Workspace rail, Applications, Files,
+  Search, Settings, Date/Time, and Notifications surfaces.
+- [x] Implemented compositor-owned Overview chrome with the accepted summary
+  wallpaper, live full-frame Workspace views, card states, close controls,
+  labels, and bottom actions while retaining one authoritative render/input
+  geometry path.
+- [x] Bound representative terminal, browser, and file launches to the
+  originating Workspace's private Wayland connection.
 
 ## Remaining work
-- [ ] Implement contracts and native surfaces.
+- [ ] Complete workflow contracts and interactive behavior behind every
+  accepted native surface.
+- [ ] Implement notifications, portals, permissions, and extension lifecycle.
 - [ ] Validate real GTK applications, failures, accessibility, and performance.
 
 ## Acceptance criteria
@@ -66,7 +77,19 @@ shell coupling.
 - Human review -> workflow quality and visual conformance accepted.
 
 ## Evidence
-- Not run.
+- `cargo test --manifest-path crates/outpost-core/Cargo.toml --locked` -> eight
+  runtime contract tests pass.
+- `cargo test --manifest-path crates/outpost-shell/Cargo.toml --locked` -> pass.
+- `cargo clippy --manifest-path crates/outpost-shell/Cargo.toml --locked -- -D warnings`
+  -> pass.
+- Rocky Linux 10 AArch64 QEMU live comparison -> Applications panel landmarks,
+  Files/Search/Settings geometry, Date/Time calendar, 64-pixel rail, and native
+  Overview composition were iterated directly against all six accepted visual
+  architecture references at 1280x800.
+- Rocky Linux compositor tests -> 19 tests pass, including authoritative
+  Overview scaling, input transform, damage, cursor, launch, tiling, and
+  surface-geometry regressions.
+- Rocky Linux strict compositor Clippy -> pass with `-D warnings`.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -103,7 +126,8 @@ shell coupling.
 - Intended base: `main`
 - Pull request: intended, but creation is not authorized
 - Planned commits: design/contract, shared components, workflows, platform, evidence
-- Actual commits: pending
+- Actual commits: `01d75ab`, `16fa124`, `1e5c29e`, `7db11b7`, `20aaec8`,
+  `46a22f1`; current native-theme checkpoint pending commit
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.

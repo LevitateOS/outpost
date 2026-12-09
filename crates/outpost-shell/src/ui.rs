@@ -1,15 +1,36 @@
 use gtk::{
     Align, ArrowType, Box as GtkBox, Button, Grid, Image, Label, MenuButton, Orientation, Popover,
-    SearchEntry, Widget, prelude::*,
+    SearchEntry, Separator, Widget, prelude::*,
 };
 use outpost_tokens::{CONTROL_TARGET, PANEL_HEIGHT, PANEL_WIDTH};
 
 pub fn icon_button(icon: &str, tooltip: &str) -> Button {
     let button = Button::new();
-    button.set_child(Some(&Image::from_icon_name(icon)));
+    let image = Image::from_icon_name(icon);
+    image.set_pixel_size(24);
+    button.set_child(Some(&image));
     button.set_size_request(CONTROL_TARGET, CONTROL_TARGET);
     button.set_halign(Align::Center);
     button.set_tooltip_text(Some(tooltip));
+    button
+}
+
+pub fn text_panel_button(label: &str, tooltip: &str, content: &impl IsA<Widget>) -> MenuButton {
+    let button = MenuButton::new();
+    button.set_label(label);
+    button.add_css_class("outpost-date-button");
+    button.set_size_request(CONTROL_TARGET, CONTROL_TARGET + 8);
+    button.set_halign(Align::Center);
+    button.set_tooltip_text(Some(tooltip));
+    button.set_direction(ArrowType::Right);
+
+    let popover = Popover::new();
+    popover.add_css_class("outpost-panel");
+    popover.set_position(gtk::PositionType::Right);
+    popover.set_offset(-7, 135);
+    popover.set_autohide(true);
+    popover.set_child(Some(content));
+    button.set_popover(Some(&popover));
     button
 }
 
@@ -23,6 +44,8 @@ pub fn panel_button(icon: &str, tooltip: &str, content: &impl IsA<Widget>) -> Me
 
     let popover = Popover::new();
     popover.add_css_class("outpost-panel");
+    popover.set_position(gtk::PositionType::Right);
+    popover.set_offset(51, 0);
     popover.set_autohide(true);
     popover.set_child(Some(content));
     button.set_popover(Some(&popover));
@@ -30,21 +53,77 @@ pub fn panel_button(icon: &str, tooltip: &str, content: &impl IsA<Widget>) -> Me
 }
 
 pub fn large_panel(title: &str, subtitle: &str) -> GtkBox {
+    panel(title, subtitle, false)
+}
+
+pub fn large_panel_closable(title: &str, subtitle: &str) -> GtkBox {
+    panel(title, subtitle, true)
+}
+
+fn panel(title: &str, subtitle: &str, closable: bool) -> GtkBox {
     let content = GtkBox::new(Orientation::Vertical, 16);
     content.add_css_class("outpost-panel-content");
     content.set_size_request(PANEL_WIDTH, PANEL_HEIGHT);
 
+    let header = GtkBox::new(Orientation::Horizontal, 12);
     let heading = Label::new(Some(title));
     heading.add_css_class("outpost-panel-title");
     heading.set_halign(Align::Start);
-    content.append(&heading);
+    heading.set_hexpand(true);
+    header.append(&heading);
+    if closable {
+        let close = icon_button("window-close-symbolic", "Close");
+        close.add_css_class("outpost-close");
+        close.connect_clicked(|button| {
+            let Some(widget) = button.ancestor(Popover::static_type()) else {
+                return;
+            };
+            if let Ok(popover) = widget.downcast::<Popover>() {
+                popover.popdown();
+            }
+        });
+        header.append(&close);
+    }
+    content.append(&header);
 
-    let description = Label::new(Some(subtitle));
-    description.add_css_class("outpost-panel-subtitle");
-    description.set_halign(Align::Start);
-    description.set_wrap(true);
-    content.append(&description);
+    if !subtitle.is_empty() {
+        let description = Label::new(Some(subtitle));
+        description.add_css_class("outpost-panel-subtitle");
+        description.set_halign(Align::Start);
+        description.set_wrap(true);
+        content.append(&description);
+    }
     content
+}
+
+pub fn recent_strip() -> GtkBox {
+    let strip = GtkBox::new(Orientation::Horizontal, 24);
+    for icon in [
+        "document-new-symbolic",
+        "folder-symbolic",
+        "document-new-symbolic",
+    ] {
+        let item = GtkBox::new(Orientation::Horizontal, 12);
+        item.set_hexpand(true);
+        let image = Image::from_icon_name(icon);
+        image.set_pixel_size(26);
+        item.append(&image);
+        let lines = GtkBox::new(Orientation::Vertical, 7);
+        lines.set_hexpand(true);
+        let primary = GtkBox::new(Orientation::Horizontal, 0);
+        primary.add_css_class("outpost-recent-primary");
+        primary.set_size_request(106, 9);
+        primary.set_halign(Align::Start);
+        let secondary = GtkBox::new(Orientation::Horizontal, 0);
+        secondary.add_css_class("outpost-recent-secondary");
+        secondary.set_size_request(52, 7);
+        secondary.set_halign(Align::Start);
+        lines.append(&primary);
+        lines.append(&secondary);
+        item.append(&lines);
+        strip.append(&item);
+    }
+    strip
 }
 
 pub fn small_panel(title: &str, detail: &str) -> GtkBox {
@@ -65,16 +144,33 @@ pub fn small_panel(title: &str, detail: &str) -> GtkBox {
 
 pub fn search_field(placeholder: &str) -> SearchEntry {
     let search = SearchEntry::new();
+    search.add_css_class("outpost-search");
     search.set_placeholder_text(Some(placeholder));
     search.set_hexpand(true);
     search
+}
+
+pub fn path_button() -> Button {
+    let row = GtkBox::new(Orientation::Horizontal, 12);
+    let home = Image::from_icon_name("user-home-symbolic");
+    home.set_pixel_size(22);
+    row.append(&home);
+    row.append(&Label::new(Some("Home")));
+    row.append(&Label::new(Some("›")));
+    row.append(&Label::new(Some("Projects")));
+    let button = Button::new();
+    button.add_css_class("outpost-path");
+    button.set_child(Some(&row));
+    button
 }
 
 pub fn card(icon: &str, title: &str, detail: &str) -> Button {
     let content = GtkBox::new(Orientation::Vertical, 8);
     content.set_halign(Align::Center);
     content.set_valign(Align::Center);
-    content.append(&Image::from_icon_name(icon));
+    let image = Image::from_icon_name(icon);
+    image.set_pixel_size(36);
+    content.append(&image);
     let title_label = Label::new(Some(title));
     title_label.add_css_class("outpost-card-title");
     let detail_label = Label::new(Some(detail));
@@ -82,12 +178,14 @@ pub fn card(icon: &str, title: &str, detail: &str) -> Button {
     detail_label.set_wrap(true);
     detail_label.set_justify(gtk::Justification::Center);
     content.append(&title_label);
-    content.append(&detail_label);
+    if !detail.is_empty() {
+        content.append(&detail_label);
+    }
 
     let button = Button::new();
     button.add_css_class("outpost-card");
     button.set_child(Some(&content));
-    button.set_size_request(172, 126);
+    button.set_size_request(153, 110);
     button
 }
 
@@ -108,4 +206,58 @@ pub fn section_title(text: &str) -> Label {
     title.add_css_class("outpost-section-title");
     title.set_halign(Align::Start);
     title
+}
+
+pub fn divider() -> Separator {
+    Separator::new(Orientation::Horizontal)
+}
+
+pub fn list_row(icon: &str, title: &str, detail: &str, trailing: &str) -> Button {
+    let row = GtkBox::new(Orientation::Horizontal, 14);
+    row.set_margin_start(12);
+    row.set_margin_end(12);
+    let image = Image::from_icon_name(icon);
+    image.set_pixel_size(28);
+    row.append(&image);
+
+    let labels = GtkBox::new(Orientation::Vertical, 2);
+    labels.set_hexpand(true);
+    let title_label = Label::new(Some(title));
+    title_label.add_css_class("outpost-card-title");
+    title_label.set_halign(Align::Start);
+    let detail_label = Label::new(Some(detail));
+    detail_label.add_css_class("outpost-card-detail");
+    detail_label.set_halign(Align::Start);
+    labels.append(&title_label);
+    if !detail.is_empty() {
+        labels.append(&detail_label);
+    }
+    row.append(&labels);
+
+    if !trailing.is_empty() {
+        let trailing_label = Label::new(Some(trailing));
+        trailing_label.add_css_class("outpost-card-detail");
+        row.append(&trailing_label);
+    }
+
+    let button = Button::new();
+    button.add_css_class("outpost-list-row");
+    button.set_child(Some(&row));
+    button.set_hexpand(true);
+    button
+}
+
+pub fn nav_row(icon: &str, title: &str) -> Button {
+    let row = GtkBox::new(Orientation::Horizontal, 12);
+    let image = Image::from_icon_name(icon);
+    image.set_pixel_size(22);
+    let label = Label::new(Some(title));
+    label.set_halign(Align::Start);
+    label.set_hexpand(true);
+    row.append(&image);
+    row.append(&label);
+    let button = Button::new();
+    button.add_css_class("outpost-nav-row");
+    button.set_child(Some(&row));
+    button
 }
