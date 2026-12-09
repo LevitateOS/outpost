@@ -182,6 +182,27 @@ fn navigation_shortcut(
         .map(ViewMode::Workspace)
 }
 
+fn active_navigation_shortcut(
+    view_mode: ViewMode,
+    active: [bool; 2],
+    keysym: u32,
+    ctrl: bool,
+    shift: bool,
+) -> Option<ViewMode> {
+    let active_indices = active
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, active)| active.then_some(index))
+        .collect::<Vec<_>>();
+    match navigation_shortcut(view_mode, active_indices.len(), keysym, ctrl, shift)? {
+        ViewMode::Overview => Some(ViewMode::Overview),
+        ViewMode::Workspace(position) => active_indices
+            .get(position)
+            .copied()
+            .map(ViewMode::Workspace),
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct WorkspaceView {
     index: usize,
@@ -286,9 +307,16 @@ struct DirectOutput {
     pending_damage: [Vec<Rectangle<i32, Physical>>; 2],
     size: Size<i32, Physical>,
     overview_chrome: MemoryRenderBuffer,
+    overview_chrome_state: OverviewChromeState,
+    overview_hover_overlay: Option<MemoryRenderBuffer>,
+    overview_hover_state: ([bool; 2], Option<usize>),
+    overview_menu_buffer: Option<MemoryRenderBuffer>,
+    overview_menu_state: Option<OverviewContextMenu>,
+    workspace_close_confirmation_buffer: Option<MemoryRenderBuffer>,
+    workspace_close_confirmation_state: Option<WorkspaceCloseConfirmation>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct OverviewContextMenu {
     workspace: usize,
     origin: CorePoint,
@@ -301,6 +329,30 @@ enum OverviewMenuAction {
     Floating,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct OverviewChromeState {
+    active: [bool; 2],
+    hovered: Option<usize>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct WorkspaceCloseConfirmation {
+    workspace: usize,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum WorkspaceCloseAction {
+    Cancel,
+    Confirm,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum WorkspaceCloseDisposition {
+    Ignore,
+    Immediate,
+    Confirm,
+}
+
 impl DirectOutput {
     #[allow(clippy::too_many_arguments)]
     fn render(
@@ -308,11 +360,14 @@ impl DirectOutput {
         renderer: &mut PixmanRenderer,
         workspaces: &[MemoryRenderBuffer; 2],
         workspace_models: &[Workspace; 2],
+        workspace_active: [bool; 2],
         view_mode: ViewMode,
         pointer_location: Point<f64, Logical>,
         cursor_image: &CursorImageStatus,
         cursor_buffer: &MemoryRenderBuffer,
+        overview_hovered: Option<usize>,
         overview_context_menu: Option<OverviewContextMenu>,
+        workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
         damage: &[Rectangle<i32, Physical>],
     ) -> Result<(), Box<dyn std::error::Error>> {
         for pending in &mut self.pending_damage {
@@ -320,6 +375,23 @@ impl DirectOutput {
         }
         let back = 1 - self.front;
         let damage = std::mem::take(&mut self.pending_damage[back]);
+        let chrome_state = OverviewChromeState {
+            active: workspace_active,
+            hovered: overview_hovered,
+        };
+        if self.overview_chrome_state != chrome_state {
+            self.overview_chrome = create_overview_chrome(self.size, chrome_state)?;
+            self.overview_chrome_state = chrome_state;
+        }
+        let hover_state = (workspace_active, overview_hovered);
+        if self.overview_hover_state != hover_state {
+            self.overview_hover_overlay = overview_hovered
+                .map(|workspace| {
+                    create_overview_hover_overlay(self.size, workspace_active, workspace)
+                })
+                .transpose()?;
+            self.overview_hover_state = hover_state;
+        }
         let overview_chrome = matches!(view_mode, ViewMode::Overview)
             .then(|| {
                 MemoryRenderBufferRenderElement::from_buffer(
@@ -333,11 +405,53 @@ impl DirectOutput {
                 )
             })
             .transpose()?;
-        let overview_menu_buffer = overview_context_menu
-            .filter(|_| matches!(view_mode, ViewMode::Overview))
-            .map(|menu| create_overview_context_menu(self.size, menu))
+        let menu_state = overview_context_menu.filter(|_| matches!(view_mode, ViewMode::Overview));
+        if self.overview_menu_state != menu_state {
+            self.overview_menu_buffer = menu_state
+                .map(|menu| create_overview_context_menu(self.size, menu))
+                .transpose()?;
+            self.overview_menu_state = menu_state;
+        }
+        let overview_menu = self
+            .overview_menu_buffer
+            .as_ref()
+            .map(|buffer| {
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    (0.0, 0.0),
+                    buffer,
+                    None,
+                    None,
+                    Some(self.size.to_logical(1)),
+                    Kind::Unspecified,
+                )
+            })
             .transpose()?;
-        let overview_menu = overview_menu_buffer
+        let overview_hover = matches!(view_mode, ViewMode::Overview)
+            .then(|| self.overview_hover_overlay.as_ref())
+            .flatten()
+            .map(|buffer| {
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    (0.0, 0.0),
+                    buffer,
+                    None,
+                    None,
+                    Some(self.size.to_logical(1)),
+                    Kind::Unspecified,
+                )
+            })
+            .transpose()?;
+        let confirmation_state =
+            workspace_close_confirmation.filter(|_| matches!(view_mode, ViewMode::Overview));
+        if self.workspace_close_confirmation_state != confirmation_state {
+            self.workspace_close_confirmation_buffer = confirmation_state
+                .map(|confirmation| create_workspace_close_confirmation(self.size, confirmation))
+                .transpose()?;
+            self.workspace_close_confirmation_state = confirmation_state;
+        }
+        let confirmation = self
+            .workspace_close_confirmation_buffer
             .as_ref()
             .map(|buffer| {
                 MemoryRenderBufferRenderElement::from_buffer(
@@ -368,7 +482,7 @@ impl DirectOutput {
                     false,
                 )?
             };
-            let views = workspace_views(workspace_models, self.size, view_mode);
+            let views = workspace_views(workspace_models, workspace_active, self.size, view_mode);
             let elements = views
                 .iter()
                 .map(|view| {
@@ -432,8 +546,14 @@ impl DirectOutput {
                 draw_render_elements(&mut frame, 1.0, &[chrome], &damage)?;
             }
             draw_render_elements(&mut frame, 1.0, &elements, &damage)?;
+            if let Some(overlay) = overview_hover {
+                draw_render_elements(&mut frame, 1.0, &[overlay], &damage)?;
+            }
             if let Some(menu) = overview_menu {
                 draw_render_elements(&mut frame, 1.0, &[menu], &damage)?;
+            }
+            if let Some(confirmation) = confirmation {
+                draw_render_elements(&mut frame, 1.0, &[confirmation], &damage)?;
             }
             if let Some(cursor) = named_cursor {
                 draw_render_elements(&mut frame, 1.0, &[cursor], &damage)?;
@@ -493,6 +613,7 @@ struct State {
     output: DirectOutput,
     _wl_output: Output,
     workspace_models: [Workspace; 2],
+    workspace_active: [bool; 2],
     workspace_buffers: [MemoryRenderBuffer; 2],
     surfaces: Vec<SurfaceRecord>,
     popups: Vec<PopupRecord>,
@@ -502,7 +623,9 @@ struct State {
     next_surface_id: u64,
     pressed_serial: Option<Serial>,
     overview_click_intercepted: bool,
+    overview_hovered: Option<usize>,
     overview_context_menu: Option<OverviewContextMenu>,
+    workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
     interactive_action: Option<InteractiveAction>,
     disconnected_clients: Arc<Mutex<Vec<ClientId>>>,
 }
@@ -659,10 +782,17 @@ impl State {
 
     fn visible_workspaces(&self) -> Vec<WorkspaceId> {
         match self.view_mode {
-            ViewMode::Overview => self.workspace_models.iter().map(Workspace::id).collect(),
+            ViewMode::Overview => self
+                .workspace_models
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| self.workspace_active[*index])
+                .map(|(_, workspace)| workspace.id())
+                .collect(),
             ViewMode::Workspace(index) => self
                 .workspace_models
                 .get(index)
+                .filter(|_| self.workspace_active.get(index).copied().unwrap_or(false))
                 .map(Workspace::id)
                 .into_iter()
                 .collect(),
@@ -748,6 +878,7 @@ impl State {
     fn view_target(&self) -> Option<ViewTarget> {
         let (workspace_index, workspace_point) = view_hit(
             &self.workspace_models,
+            self.workspace_active,
             self.output.size,
             self.view_mode,
             self.pointer_location,
@@ -934,8 +1065,9 @@ impl State {
             })
             .collect::<Vec<_>>();
         let existing_workspace = self.client_workspaces.get(&client).copied();
-        let workspace = choose_client_workspace(existing_workspace, &client_counts)
-            .expect("Outpost has a Workspace");
+        let workspace =
+            choose_client_workspace(existing_workspace, &client_counts, &self.workspace_active)
+                .expect("Outpost has a Workspace");
         self.client_workspaces.entry(client).or_insert(workspace);
         tracing::info!(
             workspace = workspace + 1,
@@ -1067,12 +1199,16 @@ impl State {
         match words.as_slice() {
             ["v1", "overview"] => self.set_view_mode(ViewMode::Overview, Instant::now()),
             ["v1", "workspace", workspace] => {
-                if let Some(index) = parse_workspace(workspace, self.workspace_models.len()) {
+                if let Some(index) = parse_workspace(workspace, self.workspace_models.len())
+                    .filter(|index| self.workspace_active[*index])
+                {
                     self.set_view_mode(ViewMode::Workspace(index), Instant::now());
                 }
             }
             ["v1", "layout", workspace, mode] => {
-                if let Some(index) = parse_workspace(workspace, self.workspace_models.len()) {
+                if let Some(index) = parse_workspace(workspace, self.workspace_models.len())
+                    .filter(|index| self.workspace_active[*index])
+                {
                     let mode = match *mode {
                         "tiled" => Some(LayoutMode::Tiled),
                         "floating" => Some(LayoutMode::Floating),
@@ -1087,7 +1223,9 @@ impl State {
                 }
             }
             ["v1", "focus", workspace, policy] => {
-                if let Some(index) = parse_workspace(workspace, self.workspace_models.len()) {
+                if let Some(index) = parse_workspace(workspace, self.workspace_models.len())
+                    .filter(|index| self.workspace_active[*index])
+                {
                     let policy = match *policy {
                         "click" => Some(FocusPolicy::Click),
                         "pointer" => Some(FocusPolicy::Pointer),
@@ -1101,7 +1239,9 @@ impl State {
                 }
             }
             ["v1", "launch", workspace, application] => {
-                let Some(index) = parse_workspace(workspace, self.workspace_models.len()) else {
+                let Some(index) = parse_workspace(workspace, self.workspace_models.len())
+                    .filter(|index| self.workspace_active[*index])
+                else {
                     tracing::warn!(command, "ignored launch for an unknown Workspace");
                     return;
                 };
@@ -1246,6 +1386,7 @@ impl State {
         let full_output_damage = self.full_output_damage;
         let mut output_damage = output_damage(
             &self.workspace_models,
+            self.workspace_active,
             self.output.size,
             self.view_mode,
             &frame_result.rendered,
@@ -1258,11 +1399,14 @@ impl State {
                 &mut self.renderer,
                 &self.workspace_buffers,
                 &self.workspace_models,
+                self.workspace_active,
                 self.view_mode,
                 self.pointer_location,
                 &self.cursor_image,
                 &self.cursor_buffer,
+                self.overview_hovered,
                 self.overview_context_menu,
+                self.workspace_close_confirmation,
                 &output_damage,
             )?;
             self.next_content_frame_at = Instant::now() + CONTENT_FRAME_INTERVAL;
@@ -1413,13 +1557,123 @@ impl State {
     fn set_view_mode(&mut self, view_mode: ViewMode, input_at: Instant) {
         if self.view_mode != view_mode {
             self.overview_context_menu = None;
+            self.workspace_close_confirmation = None;
             self.view_mode = view_mode;
+            self.overview_hovered = if view_mode == ViewMode::Overview {
+                overview_card_hit(
+                    self.output.size,
+                    self.workspace_active,
+                    self.pointer_location,
+                )
+            } else {
+                None
+            };
             self.pending_input_at = Some(input_at);
             self.sync_visibility();
             self.output_dirty = true;
             self.full_output_damage = true;
             tracing::info!(view = view_mode.label(), "Outpost view changed");
         }
+    }
+
+    fn update_overview_hover(&mut self) {
+        let hovered = (self.view_mode == ViewMode::Overview
+            && self.workspace_close_confirmation.is_none()
+            && self.overview_context_menu.is_none())
+        .then(|| {
+            overview_card_hit(
+                self.output.size,
+                self.workspace_active,
+                self.pointer_location,
+            )
+        })
+        .flatten();
+        if self.overview_hovered != hovered {
+            self.overview_hovered = hovered;
+            self.output_dirty = true;
+            self.full_output_damage = true;
+        }
+    }
+
+    fn workspace_has_applications(&self, workspace: usize) -> bool {
+        self.surfaces.iter().any(|record| {
+            record.workspace == workspace && matches!(record.role, SurfaceRole::Client(_))
+        })
+    }
+
+    fn request_close_workspace(&mut self, workspace: usize) {
+        if self
+            .workspace_active
+            .iter()
+            .filter(|active| **active)
+            .count()
+            <= 1
+            || !self
+                .workspace_active
+                .get(workspace)
+                .copied()
+                .unwrap_or(false)
+        {
+            return;
+        }
+        match workspace_close_disposition(
+            self.workspace_active,
+            workspace,
+            self.workspace_has_applications(workspace),
+        ) {
+            WorkspaceCloseDisposition::Ignore => {}
+            WorkspaceCloseDisposition::Immediate => self.close_workspace(workspace),
+            WorkspaceCloseDisposition::Confirm => {
+                self.workspace_close_confirmation = Some(WorkspaceCloseConfirmation { workspace });
+                self.overview_context_menu = None;
+                self.overview_hovered = None;
+                self.output_dirty = true;
+                self.full_output_damage = true;
+            }
+        }
+    }
+
+    fn close_workspace(&mut self, workspace: usize) {
+        if self
+            .workspace_active
+            .iter()
+            .filter(|active| **active)
+            .count()
+            <= 1
+            || !self
+                .workspace_active
+                .get(workspace)
+                .copied()
+                .unwrap_or(false)
+        {
+            return;
+        }
+        let clients = self
+            .surfaces
+            .iter()
+            .filter(|record| {
+                record.workspace == workspace && matches!(record.role, SurfaceRole::Client(_))
+            })
+            .map(|record| (record.toplevel.clone(), record.client.clone()))
+            .collect::<Vec<_>>();
+        for (toplevel, _) in &clients {
+            toplevel.send_close();
+        }
+        let client_ids = clients
+            .into_iter()
+            .map(|(_, client)| client)
+            .collect::<Vec<_>>();
+        self.remove_client_surfaces(&client_ids);
+        self.client_workspaces
+            .retain(|client, _| !client_ids.contains(client));
+        self.workspace_active[workspace] = false;
+        self.overview_context_menu = None;
+        self.workspace_close_confirmation = None;
+        self.overview_hovered = None;
+        self.sync_visibility();
+        self.output_dirty = true;
+        self.full_output_damage = true;
+        tracing::info!(workspace = workspace + 1, "Workspace closed from Overview");
     }
 
     fn configure_workspace(&mut self, index: usize) {
@@ -1460,6 +1714,7 @@ impl State {
     fn pointer_in_workspace(&self, workspace: usize) -> Option<CorePoint> {
         let (index, point) = view_hit(
             &self.workspace_models,
+            self.workspace_active,
             self.output.size,
             self.view_mode,
             self.pointer_location,
@@ -1663,9 +1918,9 @@ impl State {
                                 .raw_latin_sym_or_raw_current_sym()
                                 .map(|keysym| keysym.raw());
                             if let Some(view) = keysym.and_then(|keysym| {
-                                navigation_shortcut(
+                                active_navigation_shortcut(
                                     state.view_mode,
-                                    state.workspace_models.len(),
+                                    state.workspace_active,
                                     keysym,
                                     modifiers.ctrl,
                                     modifiers.shift,
@@ -1686,6 +1941,7 @@ impl State {
                 let previous = self.pointer_location;
                 self.pointer_location += event.delta();
                 self.clamp_pointer();
+                self.update_overview_hover();
                 self.damage_cursor_motion(previous);
                 self.update_interactive_action();
                 self.send_pointer_motion(event.time_msec());
@@ -1694,6 +1950,7 @@ impl State {
                 let previous = self.pointer_location;
                 self.pointer_location = event.position_transformed(self.output.size.to_logical(1));
                 self.clamp_pointer();
+                self.update_overview_hover();
                 self.damage_cursor_motion(previous);
                 self.update_interactive_action();
                 self.send_pointer_motion(event.time_msec());
@@ -1724,10 +1981,43 @@ impl State {
                 let serial = SERIAL_COUNTER.next_serial();
                 match event.state() {
                     ButtonState::Pressed => {
+                        if let Some(confirmation) = self.workspace_close_confirmation {
+                            self.overview_click_intercepted = true;
+                            match workspace_close_confirmation_action(
+                                self.output.size,
+                                self.pointer_location,
+                                event.button_code(),
+                            ) {
+                                Some(WorkspaceCloseAction::Cancel) => {
+                                    self.workspace_close_confirmation = None;
+                                    self.update_overview_hover();
+                                    self.output_dirty = true;
+                                    self.full_output_damage = true;
+                                }
+                                Some(WorkspaceCloseAction::Confirm) => {
+                                    self.close_workspace(confirmation.workspace);
+                                }
+                                None => {}
+                            }
+                            return;
+                        }
+                        if self.view_mode == ViewMode::Overview
+                            && let Some(workspace) = overview_close_hit(
+                                self.output.size,
+                                self.workspace_active,
+                                self.pointer_location,
+                                event.button_code(),
+                            )
+                        {
+                            self.overview_click_intercepted = true;
+                            self.request_close_workspace(workspace);
+                            return;
+                        }
                         if self.view_mode == ViewMode::Overview && event.button_code() == 0x111 {
                             self.overview_click_intercepted = true;
                             self.overview_context_menu = overview_context_target(
                                 &self.workspace_models,
+                                self.workspace_active,
                                 self.output.size,
                                 self.view_mode,
                                 self.pointer_location,
@@ -1781,6 +2071,7 @@ impl State {
                         }
                         if let Some(view) = overview_click_target(
                             &self.workspace_models,
+                            self.workspace_active,
                             self.output.size,
                             self.view_mode,
                             self.pointer_location,
@@ -1841,11 +2132,10 @@ impl State {
     }
 
     fn send_pointer_motion(&mut self, time: u32) {
-        let target = self
-            .overview_context_menu
-            .is_none()
-            .then(|| self.view_target())
-            .flatten();
+        let target = (self.overview_context_menu.is_none()
+            && self.workspace_close_confirmation.is_none())
+        .then(|| self.view_target())
+        .flatten();
         if let Some((surface, _, _, workspace, Some(window))) = &target
             && self.workspace_models[*workspace].focus_policy() == FocusPolicy::Pointer
         {
@@ -2062,16 +2352,39 @@ fn parse_workspace(value: &str, count: usize) -> Option<usize> {
         .filter(|index| *index < count)
 }
 
-fn choose_client_workspace(existing: Option<usize>, client_counts: &[usize]) -> Option<usize> {
+fn choose_client_workspace(
+    existing: Option<usize>,
+    client_counts: &[usize],
+    active: &[bool],
+) -> Option<usize> {
     existing
-        .filter(|workspace| *workspace < client_counts.len())
+        .filter(|workspace| {
+            *workspace < client_counts.len() && active.get(*workspace).copied().unwrap_or(false)
+        })
         .or_else(|| {
             client_counts
                 .iter()
                 .enumerate()
+                .filter(|(workspace, _)| active.get(*workspace).copied().unwrap_or(false))
                 .min_by_key(|(_, count)| *count)
                 .map(|(workspace, _)| workspace)
         })
+}
+
+fn workspace_close_disposition(
+    active: [bool; 2],
+    workspace: usize,
+    has_applications: bool,
+) -> WorkspaceCloseDisposition {
+    if active.into_iter().filter(|active| *active).count() <= 1
+        || !active.get(workspace).copied().unwrap_or(false)
+    {
+        WorkspaceCloseDisposition::Ignore
+    } else if has_applications {
+        WorkspaceCloseDisposition::Confirm
+    } else {
+        WorkspaceCloseDisposition::Immediate
+    }
 }
 
 fn surface_role_target(role: SurfaceRole) -> Option<SceneTarget> {
@@ -2090,15 +2403,15 @@ fn smithay_rect(rect: CoreRect) -> Rectangle<i32, Logical> {
 
 fn workspace_views(
     workspaces: &[Workspace; 2],
+    active: [bool; 2],
     size: Size<i32, Physical>,
     view_mode: ViewMode,
 ) -> Vec<WorkspaceView> {
     let output = core_rect(size);
     match view_mode {
-        ViewMode::Overview => overview_viewports(output, workspaces.len())
+        ViewMode::Overview => overview_layout(size, active)
             .into_iter()
-            .enumerate()
-            .map(|(index, viewport)| WorkspaceView {
+            .map(|(viewport, index)| WorkspaceView {
                 index,
                 rect: smithay_rect(viewport),
                 view: View {
@@ -2114,6 +2427,7 @@ fn workspace_views(
             .collect(),
         ViewMode::Workspace(index) => workspaces
             .get(index)
+            .filter(|_| active.get(index).copied().unwrap_or(false))
             .map(|workspace| WorkspaceView {
                 index,
                 rect: Rectangle::from_size(size.to_logical(1)),
@@ -2132,12 +2446,76 @@ fn workspace_views(
     }
 }
 
+fn overview_layout(size: Size<i32, Physical>, active: [bool; 2]) -> Vec<(CoreRect, usize)> {
+    overview_viewports(
+        core_rect(size),
+        active.into_iter().filter(|active| *active).count(),
+    )
+    .into_iter()
+    .zip(
+        active
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, active)| active.then_some(index)),
+    )
+    .collect()
+}
+
+fn overview_card_frame(viewport: CoreRect) -> CoreRect {
+    CoreRect::new(
+        viewport.x - 18,
+        viewport.y - 20,
+        viewport.width + 36,
+        viewport.height + 49,
+    )
+}
+
+fn overview_close_rect(viewport: CoreRect) -> CoreRect {
+    let frame = overview_card_frame(viewport);
+    CoreRect::new(frame.x + frame.width - 31, frame.y - 1, 32, 32)
+}
+
+fn overview_card_hit(
+    size: Size<i32, Physical>,
+    active: [bool; 2],
+    point: Point<f64, Logical>,
+) -> Option<usize> {
+    let point = CorePoint::new(point.x, point.y);
+    overview_layout(size, active)
+        .into_iter()
+        .find_map(|(viewport, workspace)| {
+            overview_card_frame(viewport)
+                .contains(point)
+                .then_some(workspace)
+        })
+}
+
+fn overview_close_hit(
+    size: Size<i32, Physical>,
+    active: [bool; 2],
+    point: Point<f64, Logical>,
+    button: u32,
+) -> Option<usize> {
+    if button != 0x110 || active.into_iter().filter(|active| *active).count() <= 1 {
+        return None;
+    }
+    let point = CorePoint::new(point.x, point.y);
+    overview_layout(size, active)
+        .into_iter()
+        .find_map(|(viewport, workspace)| {
+            overview_close_rect(viewport)
+                .contains(point)
+                .then_some(workspace)
+        })
+}
+
 fn workspace_view_source(view: &WorkspaceView) -> Rectangle<f64, Logical> {
     smithay_rect(view.view.source).to_f64()
 }
 
 fn output_damage(
     workspaces: &[Workspace; 2],
+    active: [bool; 2],
     size: Size<i32, Physical>,
     view_mode: ViewMode,
     rendered: &[(WorkspaceId, CoreRect)],
@@ -2146,7 +2524,7 @@ fn output_damage(
     if full {
         return vec![Rectangle::from_size(size)];
     }
-    workspace_views(workspaces, size, view_mode)
+    workspace_views(workspaces, active, size, view_mode)
         .into_iter()
         .filter(|view| {
             rendered
@@ -2159,11 +2537,12 @@ fn output_damage(
 
 fn view_hit(
     workspaces: &[Workspace; 2],
+    active: [bool; 2],
     size: Size<i32, Physical>,
     view_mode: ViewMode,
     point: Point<f64, Logical>,
 ) -> Option<(usize, Point<f64, Logical>)> {
-    workspace_views(workspaces, size, view_mode)
+    workspace_views(workspaces, active, size, view_mode)
         .into_iter()
         .find_map(|view| {
             view.view
@@ -2174,6 +2553,7 @@ fn view_hit(
 
 fn overview_click_target(
     workspaces: &[Workspace; 2],
+    active: [bool; 2],
     size: Size<i32, Physical>,
     view_mode: ViewMode,
     point: Point<f64, Logical>,
@@ -2182,12 +2562,13 @@ fn overview_click_target(
     if button != 0x110 || view_mode != ViewMode::Overview {
         return None;
     }
-    view_hit(workspaces, size, view_mode, point)
+    view_hit(workspaces, active, size, view_mode, point)
         .map(|(workspace, _)| ViewMode::Workspace(workspace))
 }
 
 fn overview_context_target(
     workspaces: &[Workspace; 2],
+    active: [bool; 2],
     size: Size<i32, Physical>,
     view_mode: ViewMode,
     point: Point<f64, Logical>,
@@ -2196,7 +2577,7 @@ fn overview_context_target(
     if button != 0x111 || view_mode != ViewMode::Overview {
         return None;
     }
-    view_hit(workspaces, size, view_mode, point).map(|(workspace, _)| workspace)
+    view_hit(workspaces, active, size, view_mode, point).map(|(workspace, _)| workspace)
 }
 
 const OVERVIEW_MENU_WIDTH: i32 = 208;
@@ -2237,6 +2618,31 @@ fn overview_menu_action(
         );
         item.contains(point).then_some(action)
     })
+}
+
+fn workspace_close_confirmation_frame(size: Size<i32, Physical>) -> CoreRect {
+    CoreRect::new((size.w - 480) / 2, (size.h - 220) / 2, 480, 220)
+}
+
+fn workspace_close_confirmation_action(
+    size: Size<i32, Physical>,
+    point: Point<f64, Logical>,
+    button: u32,
+) -> Option<WorkspaceCloseAction> {
+    if button != 0x110 {
+        return None;
+    }
+    let frame = workspace_close_confirmation_frame(size);
+    let point = CorePoint::new(point.x, point.y);
+    let cancel = CoreRect::new(frame.x + 88, frame.y + 157, 132, 40);
+    let confirm = CoreRect::new(frame.x + 232, frame.y + 157, 160, 40);
+    if cancel.contains(point) {
+        Some(WorkspaceCloseAction::Cancel)
+    } else if confirm.contains(point) {
+        Some(WorkspaceCloseAction::Confirm)
+    } else {
+        None
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2674,6 +3080,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         output,
         _wl_output: wl_output,
         workspace_models,
+        workspace_active: [true, true],
         workspace_buffers: [
             MemoryRenderBuffer::new(
                 Fourcc::Xrgb8888,
@@ -2698,7 +3105,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         next_surface_id: 1,
         pressed_serial: None,
         overview_click_intercepted: false,
+        overview_hovered: None,
         overview_context_menu: None,
+        workspace_close_confirmation: None,
         interactive_action: None,
         disconnected_clients,
     };
@@ -2975,7 +3384,11 @@ fn create_direct_output(
         "Outpost direct framebuffer active: {width}x{height}"
     ))?;
     let output_size = (i32::from(width), i32::from(height)).into();
-    let overview_chrome = create_overview_chrome(output_size)?;
+    let overview_chrome_state = OverviewChromeState {
+        active: [true, true],
+        hovered: None,
+    };
+    let overview_chrome = create_overview_chrome(output_size, overview_chrome_state)?;
 
     Ok((
         DirectOutput {
@@ -2987,6 +3400,13 @@ fn create_direct_output(
             pending_damage: [Vec::new(), Vec::new()],
             size: output_size,
             overview_chrome,
+            overview_chrome_state,
+            overview_hover_overlay: None,
+            overview_hover_state: ([true, true], None),
+            overview_menu_buffer: None,
+            overview_menu_state: None,
+            workspace_close_confirmation_buffer: None,
+            workspace_close_confirmation_state: None,
         },
         notifier,
     ))
@@ -2994,6 +3414,7 @@ fn create_direct_output(
 
 fn create_overview_chrome(
     size: Size<i32, Physical>,
+    state: OverviewChromeState,
 ) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
     const WALLPAPER: &[u8] = include_bytes!("../../../design/backgrounds/summary-wallpaper.png");
     let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, size.w, size.h)?;
@@ -3009,11 +3430,13 @@ fn create_overview_chrome(
         context.paint()?;
         context.restore()?;
 
-        let views = overview_viewports(core_rect(size), 2);
-        for view in &views {
-            let frame = CoreRect::new(view.x - 18, view.y - 20, view.width + 36, view.height + 49);
-            draw_overview_card(&context, frame)?;
-            draw_close_control(&context, frame.x + frame.width - 13, frame.y + 10)?;
+        let views = overview_layout(size, state.active);
+        for (view, workspace) in &views {
+            draw_overview_card(
+                &context,
+                overview_card_frame(*view),
+                state.hovered == Some(*workspace),
+            )?;
         }
 
         context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
@@ -3027,9 +3450,9 @@ fn create_overview_chrome(
         );
         context.show_text(title)?;
         context.set_font_size(22.0);
-        for (index, view) in views.iter().enumerate() {
+        for (view, workspace) in &views {
             context.move_to(f64::from(view.x - 8), f64::from(view.y + view.height + 57));
-            context.show_text(&format!("Workspace {}", index + 1))?;
+            context.show_text(&format!("Workspace {}", workspace + 1))?;
         }
         draw_overview_actions(&context, size)?;
     }
@@ -3082,7 +3505,11 @@ fn rounded_rectangle(context: &cairo::Context, rect: CoreRect, radius: f64) {
     context.close_path();
 }
 
-fn draw_overview_card(context: &cairo::Context, frame: CoreRect) -> Result<(), cairo::Error> {
+fn draw_overview_card(
+    context: &cairo::Context,
+    frame: CoreRect,
+    hovered: bool,
+) -> Result<(), cairo::Error> {
     // Build broad ambient depth beneath the explicit perimeter so the strong
     // mineral edge remains luminous instead of reading as a flat rule.
     for spread in (2..=18).rev().step_by(2) {
@@ -3097,16 +3524,18 @@ fn draw_overview_card(context: &cairo::Context, frame: CoreRect) -> Result<(), c
         context.fill()?;
     }
 
-    for spread in (2..=28).rev().step_by(2) {
-        let glow = CoreRect::new(
-            frame.x - spread,
-            frame.y - spread,
-            frame.width + spread * 2,
-            frame.height + spread * 2,
-        );
-        rounded_rectangle(context, glow, 14.0 + f64::from(spread));
-        context.set_source_rgba(1.0, 0.67, 0.20, 0.018);
-        context.fill()?;
+    if hovered {
+        for spread in (2..=28).rev().step_by(2) {
+            let glow = CoreRect::new(
+                frame.x - spread,
+                frame.y - spread,
+                frame.width + spread * 2,
+                frame.height + spread * 2,
+            );
+            rounded_rectangle(context, glow, 14.0 + f64::from(spread));
+            context.set_source_rgba(1.0, 0.67, 0.20, 0.026);
+            context.fill()?;
+        }
     }
 
     rounded_rectangle(context, frame, 14.0);
@@ -3133,22 +3562,113 @@ fn draw_overview_card(context: &cairo::Context, frame: CoreRect) -> Result<(), c
     context.stroke()
 }
 
-fn draw_close_control(context: &cairo::Context, x: i32, y: i32) -> Result<(), cairo::Error> {
-    let button = CoreRect::new(x - 9, y - 8, 18, 17);
-    rounded_rectangle(context, button, 6.0);
-    context.set_source_rgba(0.008, 0.019, 0.021, 0.78);
+fn draw_close_control(context: &cairo::Context, button: CoreRect) -> Result<(), cairo::Error> {
+    let x = f64::from(button.x) + f64::from(button.width) / 2.0;
+    let y = f64::from(button.y) + f64::from(button.height) / 2.0;
+    let radius = f64::from(button.width.min(button.height)) / 2.0 - 1.0;
+    context.arc(x, y, radius, 0.0, std::f64::consts::TAU);
+    context.set_source_rgba(0.008, 0.019, 0.021, 0.94);
     context.fill()?;
-    rounded_rectangle(context, button, 6.0);
-    context.set_source_rgba(1.0, 0.70, 0.26, 0.88);
-    context.set_line_width(1.1);
+    context.arc(x, y, radius, 0.0, std::f64::consts::TAU);
+    context.set_source_rgba(1.0, 0.72, 0.30, 0.98);
+    context.set_line_width(1.6);
     context.stroke()?;
-    context.set_source_rgba(0.97, 0.95, 0.91, 0.96);
-    context.set_line_width(1.65);
-    context.move_to(f64::from(x - 5), f64::from(y - 5));
-    context.line_to(f64::from(x + 5), f64::from(y + 5));
-    context.move_to(f64::from(x + 5), f64::from(y - 5));
-    context.line_to(f64::from(x - 5), f64::from(y + 5));
+    context.set_source_rgba(0.99, 0.97, 0.93, 1.0);
+    context.set_line_width(2.2);
+    context.move_to(x - 6.0, y - 6.0);
+    context.line_to(x + 6.0, y + 6.0);
+    context.move_to(x + 6.0, y - 6.0);
+    context.line_to(x - 6.0, y + 6.0);
     context.stroke()
+}
+
+fn create_overview_hover_overlay(
+    size: Size<i32, Physical>,
+    active: [bool; 2],
+    workspace: usize,
+) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
+    let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, size.w, size.h)?;
+    {
+        let context = cairo::Context::new(&surface)?;
+        if active.into_iter().filter(|active| *active).count() > 1
+            && let Some((viewport, _)) = overview_layout(size, active)
+                .into_iter()
+                .find(|(_, index)| *index == workspace)
+        {
+            draw_close_control(&context, overview_close_rect(viewport))?;
+        }
+    }
+    surface.flush();
+    let data = surface.data()?;
+    Ok(MemoryRenderBuffer::from_slice(
+        &data,
+        Fourcc::Argb8888,
+        (size.w, size.h),
+        1,
+        Transform::Normal,
+        Some(vec![Rectangle::from_size((size.w, size.h).into())]),
+    ))
+}
+
+fn create_workspace_close_confirmation(
+    size: Size<i32, Physical>,
+    confirmation: WorkspaceCloseConfirmation,
+) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
+    let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, size.w, size.h)?;
+    {
+        let context = cairo::Context::new(&surface)?;
+        context.set_source_rgba(0.0, 0.0, 0.0, 0.56);
+        context.paint()?;
+
+        let frame = workspace_close_confirmation_frame(size);
+        rounded_rectangle(&context, frame, 14.0);
+        context.set_source_rgba(0.025, 0.055, 0.058, 0.99);
+        context.fill()?;
+        rounded_rectangle(&context, frame, 14.0);
+        context.set_source_rgba(1.0, 0.70, 0.26, 0.96);
+        context.set_line_width(1.8);
+        context.stroke()?;
+
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+        context.set_source_rgb(0.97, 0.95, 0.91);
+        context.set_font_size(24.0);
+        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 47));
+        context.show_text(&format!("Close Workspace {}?", confirmation.workspace + 1))?;
+
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+        context.set_font_size(15.0);
+        context.set_source_rgb(0.83, 0.81, 0.76);
+        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 88));
+        context.show_text("Applications are still running in this Workspace.")?;
+        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 113));
+        context.show_text("Closing it will ask those applications to quit.")?;
+
+        let cancel = CoreRect::new(frame.x + 88, frame.y + 157, 132, 40);
+        rounded_rectangle(&context, cancel, 8.0);
+        context.set_source_rgba(0.16, 0.20, 0.20, 0.96);
+        context.fill()?;
+        let confirm = CoreRect::new(frame.x + 232, frame.y + 157, 160, 40);
+        rounded_rectangle(&context, confirm, 8.0);
+        context.set_source_rgba(0.62, 0.30, 0.12, 0.98);
+        context.fill()?;
+
+        context.set_font_size(14.0);
+        context.set_source_rgb(0.96, 0.94, 0.90);
+        context.move_to(f64::from(cancel.x + 42), f64::from(cancel.y + 25));
+        context.show_text("Cancel")?;
+        context.move_to(f64::from(confirm.x + 25), f64::from(confirm.y + 25));
+        context.show_text("Close Workspace")?;
+    }
+    surface.flush();
+    let data = surface.data()?;
+    Ok(MemoryRenderBuffer::from_slice(
+        &data,
+        Fourcc::Argb8888,
+        (size.w, size.h),
+        1,
+        Transform::Normal,
+        Some(vec![Rectangle::from_size((size.w, size.h).into())]),
+    ))
 }
 
 fn create_overview_context_menu(
@@ -3634,41 +4154,189 @@ mod tests {
             navigation_shortcut(ViewMode::Overview, 2, keysyms::KEY_1, false, false),
             None
         );
+        assert_eq!(
+            active_navigation_shortcut(
+                ViewMode::Overview,
+                [false, true],
+                keysyms::KEY_1,
+                true,
+                false,
+            ),
+            Some(ViewMode::Workspace(1))
+        );
+    }
+
+    #[test]
+    fn overview_hover_and_close_share_the_card_geometry() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let (viewport, workspace) = overview_layout(size, [true, true])[1];
+        let frame = overview_card_frame(viewport);
+        let frame_point = Point::from((
+            f64::from(frame.x + frame.width / 2),
+            f64::from(frame.y + frame.height / 2),
+        ));
+        let close = overview_close_rect(viewport);
+        let close_point = Point::from((
+            f64::from(close.x + close.width / 2),
+            f64::from(close.y + close.height / 2),
+        ));
+
+        assert_eq!(workspace, 1);
+        assert_eq!(overview_card_hit(size, [true, true], frame_point), Some(1));
+        assert_eq!(
+            overview_close_hit(size, [true, true], close_point, 0x110),
+            Some(1)
+        );
+        assert_eq!(
+            overview_close_hit(size, [true, true], close_point, 0x111),
+            None
+        );
+        assert_eq!(
+            overview_close_hit(size, [false, true], close_point, 0x110),
+            None
+        );
+    }
+
+    #[test]
+    fn closing_a_workspace_requires_confirmation_only_for_running_apps() {
+        assert_eq!(
+            workspace_close_disposition([true, true], 0, false),
+            WorkspaceCloseDisposition::Immediate
+        );
+        assert_eq!(
+            workspace_close_disposition([true, true], 0, true),
+            WorkspaceCloseDisposition::Confirm
+        );
+        assert_eq!(
+            workspace_close_disposition([false, true], 1, true),
+            WorkspaceCloseDisposition::Ignore
+        );
+        assert_eq!(
+            workspace_close_disposition([true, true], 9, false),
+            WorkspaceCloseDisposition::Ignore
+        );
+    }
+
+    #[test]
+    fn close_confirmation_owns_only_its_explicit_buttons() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let frame = workspace_close_confirmation_frame(size);
+        assert_eq!(
+            workspace_close_confirmation_action(
+                size,
+                (f64::from(frame.x + 154), f64::from(frame.y + 177)).into(),
+                0x110,
+            ),
+            Some(WorkspaceCloseAction::Cancel)
+        );
+        assert_eq!(
+            workspace_close_confirmation_action(
+                size,
+                (f64::from(frame.x + 312), f64::from(frame.y + 177)).into(),
+                0x110,
+            ),
+            Some(WorkspaceCloseAction::Confirm)
+        );
+        assert_eq!(
+            workspace_close_confirmation_action(size, (0.0, 0.0).into(), 0x110),
+            None
+        );
+        assert_eq!(
+            workspace_close_confirmation_action(
+                size,
+                (f64::from(frame.x + 312), f64::from(frame.y + 177)).into(),
+                0x111,
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn deleting_a_workspace_reflows_the_remaining_live_view() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let models = models(size);
+        let views = workspace_views(&models, [false, true], size, ViewMode::Overview);
+
+        assert_eq!(views.len(), 1);
+        assert_eq!(views[0].index, 1);
+        assert_eq!(views[0].view.source, core_rect(size));
+        assert_eq!(
+            views[0].view.viewport,
+            overview_viewports(core_rect(size), 1)[0]
+        );
     }
 
     #[test]
     fn view_hit_uses_the_render_layout_transform() {
         let size = Size::<i32, Physical>::from((1280, 800));
         let models = models(size);
-        let cards = workspace_views(&models, size, ViewMode::Overview);
+        let cards = workspace_views(&models, [true, true], size, ViewMode::Overview);
         let point = Point::from((
             f64::from(cards[1].rect.loc.x) + f64::from(cards[1].rect.size.w) / 2.0,
             f64::from(cards[1].rect.loc.y) + f64::from(cards[1].rect.size.h) / 2.0,
         ));
-        let (index, workspace) =
-            view_hit(&models, size, ViewMode::Overview, point).expect("second card target");
+        let (index, workspace) = view_hit(&models, [true, true], size, ViewMode::Overview, point)
+            .expect("second card target");
         assert_eq!(index, 1);
         assert_eq!(workspace, Point::from((640.0, 400.0)));
         assert_eq!(
-            overview_click_target(&models, size, ViewMode::Overview, point, 0x110),
+            overview_click_target(
+                &models,
+                [true, true],
+                size,
+                ViewMode::Overview,
+                point,
+                0x110
+            ),
             Some(ViewMode::Workspace(1))
         );
         assert_eq!(
-            overview_click_target(&models, size, ViewMode::Overview, point, 0x111),
+            overview_click_target(
+                &models,
+                [true, true],
+                size,
+                ViewMode::Overview,
+                point,
+                0x111
+            ),
             None
         );
         assert_eq!(
-            overview_context_target(&models, size, ViewMode::Overview, point, 0x111),
+            overview_context_target(
+                &models,
+                [true, true],
+                size,
+                ViewMode::Overview,
+                point,
+                0x111
+            ),
             Some(1)
         );
         assert_eq!(
-            overview_context_target(&models, size, ViewMode::Overview, point, 0x110),
+            overview_context_target(
+                &models,
+                [true, true],
+                size,
+                ViewMode::Overview,
+                point,
+                0x110
+            ),
             None
         );
-        assert!(view_hit(&models, size, ViewMode::Overview, (0.0, 0.0).into()).is_none());
+        assert!(
+            view_hit(
+                &models,
+                [true, true],
+                size,
+                ViewMode::Overview,
+                (0.0, 0.0).into(),
+            )
+            .is_none()
+        );
 
         let (index, workspace) = view_hit(
             &models,
+            [true, true],
             size,
             ViewMode::Workspace(1),
             Point::from((640.0, 400.0)),
@@ -3761,8 +4429,8 @@ mod tests {
     fn work_and_overview_reference_the_same_workspace_index() {
         let size = Size::<i32, Physical>::from((1280, 800));
         let models = models(size);
-        let overview = workspace_views(&models, size, ViewMode::Overview);
-        let work = workspace_views(&models, size, ViewMode::Workspace(1));
+        let overview = workspace_views(&models, [true, true], size, ViewMode::Overview);
+        let work = workspace_views(&models, [true, true], size, ViewMode::Workspace(1));
         assert_eq!(overview[1].index, work[0].index);
         assert_eq!(overview[1].view.frame, work[0].view.frame);
         assert_eq!(work[0].rect, Rectangle::from_size((1280, 800).into()));
@@ -3772,7 +4440,7 @@ mod tests {
     fn overview_scales_the_full_workspace_source_instead_of_cropping_it() {
         let size = Size::<i32, Physical>::from((1280, 800));
         let models = models(size);
-        let cards = workspace_views(&models, size, ViewMode::Overview);
+        let cards = workspace_views(&models, [true, true], size, ViewMode::Overview);
 
         assert!(cards[0].rect.size.w < size.w);
         assert!(cards[0].rect.size.h < size.h);
@@ -3786,16 +4454,40 @@ mod tests {
     fn output_damage_uses_the_same_live_view_geometry() {
         let size = Size::<i32, Physical>::from((1280, 800));
         let models = models(size);
-        let cards = workspace_views(&models, size, ViewMode::Overview);
+        let cards = workspace_views(&models, [true, true], size, ViewMode::Overview);
         let changed = vec![(models[1].id(), core_rect(size))];
 
         assert_eq!(
-            output_damage(&models, size, ViewMode::Overview, &changed, false),
+            output_damage(
+                &models,
+                [true, true],
+                size,
+                ViewMode::Overview,
+                &changed,
+                false,
+            ),
             vec![cards[1].rect.to_physical(1)]
         );
-        assert!(output_damage(&models, size, ViewMode::Workspace(0), &changed, false).is_empty());
+        assert!(
+            output_damage(
+                &models,
+                [true, true],
+                size,
+                ViewMode::Workspace(0),
+                &changed,
+                false,
+            )
+            .is_empty()
+        );
         assert_eq!(
-            output_damage(&models, size, ViewMode::Overview, &changed, true),
+            output_damage(
+                &models,
+                [true, true],
+                size,
+                ViewMode::Overview,
+                &changed,
+                true,
+            ),
             vec![Rectangle::from_size(size)]
         );
     }
@@ -3912,8 +4604,21 @@ mod tests {
 
     #[test]
     fn later_toplevels_inherit_their_wayland_clients_workspace() {
-        assert_eq!(choose_client_workspace(Some(1), &[0, 1]), Some(1));
-        assert_eq!(choose_client_workspace(Some(0), &[3, 0]), Some(0));
-        assert_eq!(choose_client_workspace(None, &[1, 0]), Some(1));
+        assert_eq!(
+            choose_client_workspace(Some(1), &[0, 1], &[true, true]),
+            Some(1)
+        );
+        assert_eq!(
+            choose_client_workspace(Some(0), &[3, 0], &[true, true]),
+            Some(0)
+        );
+        assert_eq!(
+            choose_client_workspace(None, &[1, 0], &[true, true]),
+            Some(1)
+        );
+        assert_eq!(
+            choose_client_workspace(Some(0), &[3, 0], &[false, true]),
+            Some(1)
+        );
     }
 }
