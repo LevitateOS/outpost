@@ -40,9 +40,9 @@ technical passage or acceptance.
 Project-owner review further refined the Overview presentation: the background
 now derives from the accepted mockup itself so its upper-left and lower-right
 gold seams retain the accepted position and intensity. Both Workspace panes
-carry the same strong yellow perimeter and broad yellow back-glow, while compact
-close controls remain entirely in the pane inset without covering or being
-clipped by the authoritative live Workspace pixels.
+carry the same strong yellow perimeter; the broad yellow back-glow and larger
+circular close control appear only on hover and remain in the pane inset
+without covering or being clipped by the authoritative live Workspace pixels.
 
 Confirmed project-owner direction now includes:
 
@@ -376,15 +376,23 @@ Confirmed project-owner direction now includes:
   Overview retains input from its live previews. Twenty-one Rocky compositor
   tests, strict Clippy, and the optimized AArch64 build pass; commit `150c1e2`
   is deployed with the service active and `NRestarts=0`.
+- Project-owner direction then made the Overview glow and close control
+  hover-only and required confirmation before deleting a Workspace containing
+  applications. The compositor now uses the shared Overview card geometry for
+  hover, rendering, and close hit testing; empty Workspaces delete immediately,
+  application-bearing Workspaces show a blocking confirmation, the final
+  Workspace is protected, and the remaining live view reflows. Twenty-five
+  Rocky compositor tests, strict Clippy, and the optimized ARM64 build pass;
+  the restored QEMU review session is active with `NRestarts=0`.
 
 ## Incomplete or unverified
 
 - Exact container mechanism, cross-Workspace sharing behavior, and
   configuration precedence remain decisions for their recorded gates;
   actual-hardware budgets and multi-monitor behavior remain Gate 8 work.
-- Gate 5 remains partial; physical wheel/trackpad confirmation of the deployed
-  scroll route and the remaining workflow/platform acceptance matrix are
-  pending.
+- Gate 5 remains partial; physical wheel/trackpad confirmation, project-owner
+  review of hover/deletion behavior, and the remaining workflow/platform
+  acceptance matrix are pending.
 - Delivery strategy for Gates 6 through 8 before their implementation.
 
 ## Required decision and next action
@@ -399,6 +407,7 @@ contracts, then provide the runnable Rocky QEMU checkpoint.
 - Open decisions or limitations: actual-hardware budgets remain Gate 8 work;
   replaceable shell experiences remain deferred; no additional Gate 5 static
   mockups are required
-- Exact next action: obtain project-owner confirmation that wheel/trackpad
-  scrolling reaches the browser, then continue the remaining Gate 5
-  workflow/platform contracts and runnable acceptance matrix
+- Exact next action: obtain project-owner confirmation of wheel/trackpad
+  scrolling and the hover/deletion interaction in the open QEMU desktop, then
+  continue the remaining Gate 5 workflow/platform contracts and runnable
+  acceptance matrix

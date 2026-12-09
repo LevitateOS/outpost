@@ -59,6 +59,12 @@ shell coupling.
   actions.
 - [x] Routed wheel and touchpad axis frames through the compositor to the
   focused Wayland client while keeping Overview previews non-interactive.
+- [x] Added hover-owned Workspace chrome: the strong perimeter remains stable,
+  while the broad gold glow and larger circular close control appear only for
+  the Workspace under the pointer.
+- [x] Implemented Overview Workspace deletion with immediate removal for an
+  empty Workspace, an explicit confirmation when applications are running,
+  last-Workspace protection, live-view reflow, and inactive-Workspace routing.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -110,6 +116,12 @@ shell coupling.
   Clippy and the optimized AArch64 build pass. The deployed direct session is
   active with `NRestarts=0`; physical scrolling remains a human demonstration
   checkpoint.
+- Rocky Linux Workspace lifecycle validation -> 25 compositor tests pass,
+  including shared hover/close geometry, immediate-versus-confirmed deletion,
+  modal button ownership, last-Workspace protection, live-view reflow, and
+  inactive-Workspace routing. Strict Clippy and the optimized AArch64 build
+  pass; the deployed direct session is active with `NRestarts=0` and awaits
+  project-owner visual review.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -119,10 +131,14 @@ shell coupling.
 - Overview has no rail. It uses sparse transparent bottom commands, and each
   correctly proportioned complete live Workspace view has a shell-owned close
   control.
-- The latest project-owner direction supersedes the intermediate outline-free
-  treatment: every Workspace uses the same strong yellow perimeter and broad
-  yellow back-glow. The close control remains integrated into the pane's top
-  inset rather than detached from it.
+- The latest project-owner direction supersedes the always-glowing treatment:
+  every Workspace retains the same strong yellow perimeter, while the broad
+  yellow back-glow and larger circular close control appear only on hover. The
+  close control remains integrated into the pane's top inset rather than
+  detached from it.
+- Closing an empty Workspace is immediate. Closing a Workspace with running
+  applications requires explicit confirmation and sends those applications a
+  Wayland close request. The final remaining Workspace cannot be deleted.
 - A Workspace uses a narrow rail with Overview, Applications, Files, Search,
   and Settings at the top and Audio, Wi-Fi, Battery, and Date/Time at the
   bottom. The future agent control is omitted for now; Workspace-number and
@@ -151,7 +167,8 @@ shell coupling.
 - Pull request: intended, but creation is not authorized
 - Planned commits: design/contract, shared components, workflows, platform, evidence
 - Actual commits: `01d75ab`, `16fa124`, `1e5c29e`, `7db11b7`, `20aaec8`,
-  `46a22f1`, `ce9ad2c`, `f9ccc48`, `a26af73`, `a3ffd51`, `150c1e2`
+  `46a22f1`, `ce9ad2c`, `f9ccc48`, `a26af73`, `a3ffd51`, `150c1e2`,
+  `0825689`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.
