@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <gresource prefix="/org/resf/outpost">
+    <file>icons/scalable/actions/outpost-applications-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-audio-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-battery-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-files-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-overview-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-search-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-settings-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-wifi-symbolic.svg</file>
+  </gresource>
+</gresources>

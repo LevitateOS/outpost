@@ -121,7 +121,7 @@ fn attach_panel_popover(button: &MenuButton, popover: &Popover, content: &impl I
 pub fn icon_button(icon: &str, tooltip: &str) -> Button {
     let button = Button::new();
     let image = Image::from_icon_name(icon);
-    image.set_pixel_size(24);
+    image.set_pixel_size(20);
     button.set_child(Some(&image));
     button.set_size_request(CONTROL_TARGET, CONTROL_TARGET);
     button.set_halign(Align::Center);
@@ -129,14 +129,28 @@ pub fn icon_button(icon: &str, tooltip: &str) -> Button {
     button
 }
 
-pub fn text_panel_button(label: &str, tooltip: &str, content: &impl IsA<Widget>) -> MenuButton {
+pub fn date_panel_button(
+    date: &str,
+    time: &str,
+    tooltip: &str,
+    content: &impl IsA<Widget>,
+) -> MenuButton {
     let button = MenuButton::new();
-    button.set_label(label);
     button.add_css_class("outpost-date-button");
-    button.set_size_request(CONTROL_TARGET, CONTROL_TARGET + 8);
+    button.set_size_request(CONTROL_TARGET, CONTROL_TARGET + 6);
     button.set_halign(Align::Center);
     button.set_tooltip_text(Some(tooltip));
     button.set_direction(ArrowType::Right);
+
+    let clock = GtkBox::new(Orientation::Vertical, 0);
+    clock.set_halign(Align::Center);
+    let date = Label::new(Some(date));
+    date.add_css_class("outpost-date-day");
+    let time = Label::new(Some(time));
+    time.add_css_class("outpost-date-time");
+    clock.append(&date);
+    clock.append(&time);
+    MenuButton::set_child(&button, Some(&clock));
 
     let popover = Popover::new();
     popover.add_css_class("outpost-panel");

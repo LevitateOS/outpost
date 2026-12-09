@@ -66,7 +66,7 @@ pub const SPACE_2: i32 = 8;
 pub const SPACE_3: i32 = 12;
 pub const SPACE_4: i32 = 16;
 pub const SPACE_6: i32 = 24;
-pub const RAIL_WIDTH: i32 = 64;
+pub const RAIL_WIDTH: i32 = 56;
 pub const CONTROL_TARGET: i32 = 44;
 pub const PANEL_WIDTH: i32 = 658;
 pub const PANEL_HEIGHT: i32 = 551;
@@ -78,12 +78,15 @@ pub fn shell_stylesheet() -> String {
         "@define-color outpost_panel_surface #181f21;\n\
          @define-color outpost_panel_border rgba(255, 255, 255, 0.17);\n\
          window {{ background: transparent; color: {}; font-family: Inter, Cantarell, sans-serif; }}\n\
-         .outpost-rail {{ background: {}; padding: 16px 10px 12px 10px; }}\n\
+         .outpost-rail {{ background: {}; padding: 14px 6px 10px 6px; }}\n\
          button, checkbutton {{ min-width: {}px; min-height: {}px; padding: 0; border-radius: {}px; }}\n\
          .outpost-rail button, .outpost-rail button:hover, .outpost-rail button:focus, .outpost-rail button:focus-visible, .outpost-rail button:active, .outpost-rail button:checked {{ border: none; outline: none; box-shadow: none; }}\n\
          .outpost-rail button {{ background: transparent; color: {}; }}\n\
-         .outpost-rail image {{ -gtk-icon-size: 24px; }}\n\
-         menubutton.outpost-date-button > button label {{ font-size: 11px; line-height: 1.15; }}\n\
+         .outpost-rail image {{ -gtk-icon-size: 20px; }}\n\
+         .outpost-rail menubutton.outpost-date-button > button, .outpost-rail menubutton.outpost-date-button > button:focus, .outpost-rail menubutton.outpost-date-button > button:focus-visible, .outpost-rail menubutton.outpost-date-button > button:active {{ background: rgba(255, 255, 255, 0.028); border: 1px solid rgba(209, 181, 139, 0.30); border-top-color: rgba(255, 255, 255, 0.16); border-bottom-color: rgba(122, 94, 58, 0.54); border-radius: 8px; padding: 4px 2px; }}\n\
+         .outpost-rail menubutton.outpost-date-button > button:hover {{ background: rgba(255, 255, 255, 0.055); border-color: rgba(247, 175, 71, 0.52); }}\n\
+         .outpost-date-day {{ color: {}; font-size: 9px; font-weight: 600; }}\n\
+         .outpost-date-time {{ color: {}; font-size: 10px; font-weight: 500; font-feature-settings: 'tnum'; }}\n\
          menubutton.outpost-date-button arrow {{ opacity: 0; min-width: 0; min-height: 0; }}\n\
          .outpost-rail button:hover {{ background: rgba(255, 255, 255, 0.055); }}\n\
          .outpost-rail button:checked {{ background: {}; color: {}; }}\n\
@@ -141,6 +144,8 @@ pub fn shell_stylesheet() -> String {
         CONTROL_TARGET,
         RADIUS_SMALL,
         TEXT.css(),
+        TEXT_MUTED.css(),
+        TEXT.css(),
         ACCENT_SOFT.css(),
         ACCENT.css(),
         ACCENT_SOFT.css(),
@@ -181,6 +186,9 @@ pub fn shell_stylesheet_for(appearance: Appearance) -> String {
              .outpost-rail { background: rgba(232, 235, 229, 0.97); }\n\
              .outpost-rail button { color: #24302f; }\n\
              .outpost-rail button:hover { background: rgba(20, 43, 40, 0.08); }\n\
+             .outpost-rail menubutton.outpost-date-button > button, .outpost-rail menubutton.outpost-date-button > button:focus, .outpost-rail menubutton.outpost-date-button > button:focus-visible, .outpost-rail menubutton.outpost-date-button > button:active { background: rgba(255, 255, 255, 0.20); border-color: rgba(122, 94, 58, 0.30); border-top-color: rgba(255, 255, 255, 0.72); border-bottom-color: rgba(75, 50, 24, 0.42); }\n\
+             .outpost-date-day { color: #5f6967; }\n\
+             .outpost-date-time { color: #24302f; }\n\
              .outpost-rail button:checked, button.active, checkbutton:checked { background: #efd6ae; color: #4b3218; }\n\
              .outpost-panel-surface { background-color: @outpost_panel_surface; border-color: @outpost_panel_border; }\n\
              .outpost-panel-content, .outpost-panel-title, .outpost-section-title, .outpost-card-title { color: #1d2929; }\n\
@@ -292,7 +300,7 @@ mod tests {
 
     #[test]
     fn accepted_architecture_dimensions_scale_to_qemu_output() {
-        assert_eq!(RAIL_WIDTH, 64);
+        assert_eq!(RAIL_WIDTH, 56);
         assert_eq!(CONTROL_TARGET, 44);
         assert_eq!(PANEL_WIDTH + PANEL_PADDING * 2, 730);
         assert_eq!(PANEL_HEIGHT + 20 + 36, 607);

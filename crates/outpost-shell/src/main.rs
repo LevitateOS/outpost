@@ -43,6 +43,10 @@ fn main() -> glib::ExitCode {
 }
 
 fn build_ui(application: &Application, workspace: usize) {
+    gtk::gio::resources_register_include!("outpost-shell.gresource")
+        .expect("Outpost shell resources");
+    let display = gdk::Display::default().expect("GTK display");
+    gtk::IconTheme::for_display(&display).add_resource_path("/org/resf/outpost/icons");
     let settings = gtk::Settings::default().expect("GTK settings");
     let provider = gtk::CssProvider::new();
     let initial_appearance = appearance_from_label(
@@ -50,7 +54,7 @@ fn build_ui(application: &Application, workspace: usize) {
     );
     apply_shell_appearance(&settings, &provider, initial_appearance);
     gtk::style_context_add_provider_for_display(
-        &gdk::Display::default().expect("GTK display"),
+        &display,
         &provider,
         gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
     );
@@ -68,28 +72,28 @@ fn build_ui(application: &Application, workspace: usize) {
     rail.add_css_class("outpost-rail");
     rail.set_width_request(RAIL_WIDTH);
 
-    let overview = ui::icon_button("view-grid-symbolic", "Show Overview");
+    let overview = ui::icon_button("outpost-overview-symbolic", "Show Overview");
     overview.connect_clicked(|_| {
         issue_command("v1 overview\n");
     });
     rail.append(&overview);
     rail.append(&ui::panel_button(
-        "view-app-grid-symbolic",
+        "outpost-applications-symbolic",
         "Applications",
         &applications_panel(workspace),
     ));
     rail.append(&ui::panel_button(
-        "folder-symbolic",
+        "outpost-files-symbolic",
         "Files",
         &files_panel(workspace),
     ));
     rail.append(&ui::panel_button(
-        "system-search-symbolic",
+        "outpost-search-symbolic",
         "Search",
         &search_panel(),
     ));
     rail.append(&ui::panel_button(
-        "preferences-system-symbolic",
+        "outpost-settings-symbolic",
         "Settings",
         &settings_panel(workspace),
     ));
@@ -99,22 +103,24 @@ fn build_ui(application: &Application, workspace: usize) {
     rail.append(&spacer);
     rail.append(&Separator::new(Orientation::Horizontal));
     rail.append(&ui::panel_button(
-        "audio-volume-high-symbolic",
+        "outpost-audio-symbolic",
         "Audio",
         &ui::small_panel("Audio", "Output volume 68%"),
     ));
     rail.append(&ui::panel_button(
-        "network-wireless-signal-excellent-symbolic",
+        "outpost-wifi-symbolic",
         "Wi-Fi",
         &ui::small_panel("Wi-Fi", "Connected to Outpost Lab"),
     ));
     rail.append(&ui::panel_button(
-        "battery-good-symbolic",
+        "outpost-battery-symbolic",
         "Battery",
         &ui::small_panel("Battery", "92% remaining"),
     ));
-    rail.append(&ui::text_panel_button(
-        &date_label(),
+    let (date, time) = date_labels();
+    rail.append(&ui::date_panel_button(
+        &date,
+        &time,
         "Date and time",
         &date_panel(),
     ));
@@ -640,12 +646,17 @@ fn build_empty_state(application: &Application, workspace: usize) {
     window.present();
 }
 
-fn date_label() -> String {
+fn date_labels() -> (String, String) {
     let Ok(now) = glib::DateTime::now_local() else {
-        return "Date\nTime".to_owned();
+        return ("Date".to_owned(), "Time".to_owned());
     };
-    now.format("%b %-d\n%H:%M")
-        .map_or_else(|_| "Date\nTime".to_owned(), |value| value.to_string())
+    let date = now
+        .format("%b %-d")
+        .map_or_else(|_| "Date".to_owned(), |value| value.to_string());
+    let time = now
+        .format("%H:%M")
+        .map_or_else(|_| "Time".to_owned(), |value| value.to_string());
+    (date, time)
 }
 
 fn issue_command(command: &str) -> bool {
