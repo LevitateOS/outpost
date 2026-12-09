@@ -187,6 +187,10 @@ shell coupling.
   Comfortable as the default. Changes update standard GTK scaling immediately,
   prepare each Workspace Firefox profile for its next browser launch, and do
   not change the 64-pixel rail.
+- [x] Refined floating drag-to-snap with an animated mineral-gold outline that
+  expands to the top maximize or left/right half target while the pointer
+  remains in its edge zone, cancels immediately when the pointer leaves that
+  zone, and commits only when the button is released over an active target.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -219,6 +223,10 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 - Core workflows complete with representative real applications.
 - Newly mapped windows are raised and receive keyboard focus even under Pointer
   focus; the next pointer motion over another window transfers focus normally.
+- Floating window drags expose only top maximize and left/right half previews;
+  the outline animates without resizing the client, cancels on drag-away, and
+  the placement is applied only on release over the active target. Tiled mode
+  is unchanged.
 - Efficient placement is the default and deterministically minimizes overlap;
   Stacked placement produces a bounded card cascade. Both persist per
   Workspace and are available in Settings.
@@ -235,6 +243,9 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 - Core and compositor placement/focus tests -> new-window focus, pointer-policy
   handoff, efficient minimum-overlap placement, bounded stacking, protocol,
   persistence, and safe defaults pass.
+- Compositor snap-preview tests -> target geometry, animation endpoints,
+  drag-away cancellation, release-only placement, and no Tiled-mode effect
+  pass.
 - Rocky QEMU real-application matrix -> success, crash, denial, offline, restart, recovery pass.
 - Runnable QEMU demonstration -> terminal, browser, and any bounded example
   clients complete the accepted workflows and failure/recovery journeys.
@@ -242,6 +253,13 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 
 ## Evidence
 
+- Animated floating snap checkpoint -> 43 Rocky compositor tests pass with
+  strict Clippy and an optimized AArch64 build. Deterministic tests cover the
+  top maximize and left/right half targets, the 160-millisecond outline
+  interpolation endpoints, the three-pixel gold preview edge, and cancellation
+  away from all target zones. The verified release is deployed in QEMU with
+  `NRestarts=0`; pointer feel and visual timing remain a project-owner live
+  interaction checkpoint.
 - Natural-scrolling correction -> 41 Rocky compositor tests and 12 shell tests
   pass with strict Clippy. The live versioned protocol accepted both disabled
   and enabled states and persisted each immediately. Enabled was restored,
@@ -632,7 +650,7 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   `c2f0759`, `e2cf86b`, `c91562f`, `ecd8331`, `3de648e`, `6813674`,
   `5fa72d9`, `5c834b3`, `a5a114b`, `a9aa8ba`, `b7f041d`, `c715697`,
   `7f4b13c`, `db73b6f`, `a125497`, `53b254e`, `7e6f37f`, `704343c`,
-  `00d58e4`, `740c194`, `380027d`, `1d9cfd7`
+  `00d58e4`, `740c194`, `380027d`, `1d9cfd7`, `e9bd99e`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.

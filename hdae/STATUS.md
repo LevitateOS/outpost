@@ -66,6 +66,14 @@ Confirmed project-owner direction now includes:
 
 ## Last evidence
 
+- Animated floating snap checkpoint -> floating drags now retain the existing
+  release-only top maximize and left/right half placements while adding a
+  compositor-owned three-pixel mineral-gold outline. It interpolates to the
+  target over 160 milliseconds, never resizes the client during preview, and
+  is removed as soon as the pointer leaves the edge zone. Forty-three Rocky
+  compositor tests, strict Clippy, and the optimized AArch64 build pass. The
+  release is deployed in QEMU with `NRestarts=0` for project-owner interaction
+  review.
 - Natural-scrolling correction -> the Settings choice is now one GTK switch
   and remains enabled by default. The compositor corrects the previously
   reversed Outpost-to-libinput direction mapping, so On now means content moves
@@ -690,7 +698,8 @@ Confirmed project-owner direction now includes:
   application appearance including the corrected Text Editor surface, focused
   window borders, minimize/rail restore behavior, rail-panel pointer alignment,
   the new Settings controls,
-  refined rail/date presentation, updated shared panel motion/dismissal, and the
+  refined rail/date presentation, updated shared panel motion/dismissal,
+  animated floating snap preview, and the
   remaining workflow/platform
   acceptance matrix are pending.
 - The shared decoration/terminal ownership boundary requires project-owner
@@ -718,6 +727,6 @@ contracts, then provide the runnable Rocky QEMU checkpoint.
   replaceable shell experiences remain deferred; no additional Gate 5 static
   mockups are required; common application-decoration ownership is awaiting
   project-owner direction
-- Exact next action: obtain project-owner review of new-window focus and
-  Efficient/Stacked placement, then implement the notifications and fail-closed
-  portal/permission checkpoint
+- Exact next action: obtain project-owner review of the animated floating snap
+  preview and its drag-away cancellation, then continue the notifications and
+  fail-closed portal/permission checkpoint
