@@ -556,10 +556,10 @@ Confirmed project-owner direction now includes:
   resolution, persists manual selection, and recalculates with a compositor
   notice when a new output signature is found at session startup.
 - The Workspace rail now has one event-driven item per running WindowId. Two
-  Firefox windows published as two distinct entries; exact-window activation
-  and live hover preview commands succeeded. The preview is sampled from the
-  authoritative Workspace framebuffer rather than reconstructed or captured
-  through a parallel path.
+  Firefox windows published as two distinct entries and exact-window activation
+  succeeds. The former hover crop was removed after live review showed that a
+  final-scene framebuffer crop includes occluding windows; Outpost does not add
+  a screenshot cache or parallel per-window render path.
 - Fresh validation -> eleven core tests, ten shell tests, and all 39 Rocky
   compositor tests pass; strict shell and Rocky compositor Clippy pass; release
   ARM64 compositor and shell builds pass. The Settings slider now snaps to the
@@ -575,6 +575,19 @@ Confirmed project-owner direction now includes:
   gold edge under exact activation in Click mode and real libinput pointer
   motion in Pointer mode; the review desktop is restored to Click mode with
   `NRestarts=0`.
+- The Gate 5 regression pass corrected five live issues together. The Rocky
+  base now verifies GNOME Text Editor and every other declared representative
+  application at provision time; a real Applications-card action opens the
+  editor. Rail popovers are non-modal and coordinated, so one click replaces
+  Settings with Applications. Misleading occluded window-hover crops and their
+  protocol were removed. Wheel frames now carry both scaled continuous and
+  scaled `v120` semantics; a real uinput/libinput/Smithay sequence moved Ptyxis
+  scrollback from lines 96-120 to 78-103. The shell keeps one fixed GTK geometry
+  base while Dark/Light changes only the palette, and the compositor forces a
+  complete damage/configure pass on appearance changes. Live Dark and Light
+  Settings captures have identical 891x539 bounds with no white backing or
+  stale-border artifacts. Eleven token, ten shell, and 39 compositor tests pass
+  on Rocky Linux; the release remains active with `NRestarts=0`.
 
 ## Incomplete or unverified
 
@@ -582,7 +595,7 @@ Confirmed project-owner direction now includes:
   configuration precedence remain decisions for their recorded gates;
   actual-hardware budgets and multi-monitor behavior remain Gate 8 work.
 - Gate 5 remains partial; project-owner review of the primary workflow
-  checkpoint, physical wheel/trackpad confirmation,
+  checkpoint, physical Mac wheel/trackpad feel,
   review of tuned browser scrolling, hover/deletion, mineral GTK behavior,
   application appearance including the corrected Text Editor surface, focused
   window borders, rail-panel pointer alignment, the new Settings controls,

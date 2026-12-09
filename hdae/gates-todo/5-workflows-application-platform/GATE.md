@@ -135,9 +135,10 @@ shell coupling.
   supported steps, failed changes revert visibly, and both Workspace shells
   synchronize from the persisted setting without polling or a session restart.
 - [x] Added one event-driven rail item per running window rather than per
-  application. Clicking an item raises and focuses that exact window; hovering
-  samples a bounded live crop from the authoritative Workspace framebuffer,
-  without a screenshot cache or second application render path.
+  application. Clicking an item raises and focuses that exact window. The
+  misleading hover crop was removed after live review showed that a final-scene
+  crop necessarily includes occluding windows; Outpost does not add a cached
+  screenshot or second application render path.
 - [x] Made the existing one-pixel compositor-owned client border reflect actual
   keyboard focus: the typable window uses a muted mineral-gold edge and every
   other window remains gray. The border follows the configured Click or Pointer
@@ -369,6 +370,15 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   followed the pointer-owned keyboard focus while the other window returned to
   gray. The review desktop is restored to Click mode with the service active
   and `NRestarts=0`.
+- Rocky Linux Gate 5 regression correction -> eleven token tests, ten shell
+  tests, and all 39 compositor tests pass. A real Applications-card action
+  opens GNOME Text Editor from the declared Rocky base dependency; Settings
+  changes directly to Applications with one click; running-window hover crops
+  and their compositor protocol are removed; a real uinput wheel sequence
+  through libinput and Smithay moved Ptyxis scrollback from lines 96-120 to
+  78-103; and live Dark/Light Settings captures retain identical 891x539 panel
+  bounds with no backing rectangle or stale border. The deployed release is
+  active with `NRestarts=0`.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -441,8 +451,10 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   scope.
 - Rail window discovery is event-driven through an atomically replaced,
   versioned per-Workspace state file. Each item represents one WindowId, not an
-  application group. Hover previews reuse the current authoritative Workspace
-  framebuffer crop and therefore cannot diverge from the live desktop scene.
+  application group. Hover previews are omitted because the authoritative
+  framebuffer is a final composited scene and cannot provide an unoccluded
+  individual-window image; creating one would violate the single-preview path
+  and add avoidable rendering cost.
 - Client focus indication is a one-pixel muted mineral-gold compositor border,
   not a glow or the bright Overview accent. It is derived from Smithay's actual
   keyboard focus, so Click and Pointer policies cannot disagree with the window

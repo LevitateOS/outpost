@@ -43,9 +43,10 @@ until that signature changes.
 
 The shell's running-window rail is a projection of compositor-owned WindowIds,
 not a process or application grouping. Each visible item activates one exact
-window. Hover previews sample the matching rectangle from the same current
-Workspace framebuffer used by Work and Overview, preserving the single-preview
-invariant.
+window. Rail items intentionally do not show hover previews: sampling the final
+Workspace framebuffer includes any occluding window, while rendering an
+isolated window would create a second application-preview path and additional
+work. Exact activation remains deterministic and inexpensive.
 
 Every Workspace also owns one containerized isolation domain. Every application
 and descendant process launched in that Workspace executes inside that domain.
