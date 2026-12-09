@@ -220,7 +220,7 @@ pub fn gtk_theme_stylesheet() -> String {
          window, .background {{ background-color: {canvas}; color: {text}; }}\n\
          window.csd, window.solid-csd {{ border: 1px solid {border_strong}; border-radius: 10px; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.52); }}\n\
          window.csd:backdrop, window.solid-csd:backdrop {{ border-color: {border}; box-shadow: 0 12px 36px rgba(0, 0, 0, 0.38); }}\n\
-         headerbar, .titlebar {{ min-height: 28px; padding: 0 4px; background-color: {surface}; background-image: none; color: {text}; border-bottom: 1px solid {border}; box-shadow: none; }}\n\
+         headerbar, .titlebar {{ min-height: 26px; padding: 0 4px; background-color: {surface}; background-image: none; color: {text}; border-bottom: 1px solid {border}; box-shadow: none; }}\n\
          headerbar .title {{ font-size: 12px; font-weight: 600; }}\n\
          headerbar image {{ -gtk-icon-size: 16px; }}\n\
          headerbar button {{ min-width: 22px; min-height: 22px; padding: 0 5px; margin: 0 1px; border-radius: 5px; }}\n\
@@ -270,7 +270,7 @@ pub fn gtk_theme_stylesheet_for(appearance: Appearance) -> String {
          window, .background {{ background-color: {canvas}; color: {text}; }}\n\
          window.csd, window.solid-csd {{ border: 1px solid {border_strong}; border-radius: 10px; box-shadow: 0 18px 48px rgba(13, 27, 26, 0.24); }}\n\
          window.csd:backdrop, window.solid-csd:backdrop {{ border-color: {border}; box-shadow: 0 12px 36px rgba(13, 27, 26, 0.17); }}\n\
-         headerbar, .titlebar {{ min-height: 28px; padding: 0 4px; background-color: {surface}; background-image: none; color: {text}; border-bottom: 1px solid {border}; box-shadow: none; }}\n\
+         headerbar, .titlebar {{ min-height: 26px; padding: 0 4px; background-color: {surface}; background-image: none; color: {text}; border-bottom: 1px solid {border}; box-shadow: none; }}\n\
          headerbar .title {{ font-size: 12px; font-weight: 600; }}\n\
          headerbar image {{ -gtk-icon-size: 16px; }}\n\
          headerbar button {{ min-width: 22px; min-height: 22px; padding: 0 5px; margin: 0 1px; border-radius: 5px; }}\n\
@@ -291,13 +291,12 @@ pub fn gtk_theme_stylesheet_for(appearance: Appearance) -> String {
 /// Keep these selectors application-specific so unrelated GTK clients retain
 /// their native layout.
 pub fn gtk_user_stylesheet() -> &'static str {
-    "window.ptyxis-window headerbar.main-header-bar { min-height: 26px; padding: 0 3px; }\n\
-     window.ptyxis-window headerbar.main-header-bar windowhandle,\n\
-     window.ptyxis-window headerbar.main-header-bar windowhandle > box { min-height: 26px; padding: 0; margin: 0; }\n\
-     window.ptyxis-window headerbar.main-header-bar windowtitle { min-height: 0; padding: 0; margin: 0; }\n\
-     window.ptyxis-window headerbar.main-header-bar windowtitle > label.title { font-size: 12px; padding: 0; margin: 0; }\n\
-     window.ptyxis-window headerbar.main-header-bar button { min-width: 20px; min-height: 20px; padding: 0 4px; margin: 0 1px; }\n\
-     window.ptyxis-window headerbar.main-header-bar windowcontrols button { min-width: 20px; min-height: 20px; padding: 0; }\n"
+    "headerbar { min-height: 26px; padding: 0 3px; }\n\
+     headerbar windowhandle, headerbar windowhandle > box { min-height: 26px; padding: 0; margin: 0; }\n\
+     headerbar windowtitle { min-height: 0; padding: 0; margin: 0; }\n\
+     headerbar windowtitle > label.title { font-size: 12px; padding: 0; margin: 0; }\n\
+     headerbar button { min-width: 20px; min-height: 20px; padding: 0 4px; margin: 0 1px; }\n\
+     headerbar windowcontrols button { min-width: 20px; min-height: 20px; padding: 0; }\n"
 }
 
 #[cfg(test)]
@@ -386,15 +385,15 @@ mod tests {
         assert!(css.contains(&BORDER_STRONG.css()));
         assert!(css.contains("window.csd"));
         assert!(css.contains("headerbar"));
-        assert!(css.contains("min-height: 28px"));
+        assert!(css.contains("min-height: 26px"));
         assert!(css.contains("headerbar windowcontrols button"));
         assert!(css.contains("accent_bg_color"));
     }
 
     #[test]
-    fn gtk_user_stylesheet_compacts_only_the_ptyxis_header() {
+    fn gtk_user_stylesheet_gives_supported_gtk_headers_one_compact_height() {
         let css = gtk_user_stylesheet();
-        assert!(css.contains("window.ptyxis-window headerbar.main-header-bar"));
+        assert!(css.contains("headerbar { min-height: 26px"));
         assert!(css.contains("min-height: 26px"));
         assert!(css.contains("windowtitle > label.title"));
         assert!(!css.contains("Firefox"));

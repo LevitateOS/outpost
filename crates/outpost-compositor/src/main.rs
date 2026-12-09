@@ -10,9 +10,9 @@ use std::{
 };
 
 use outpost_core::{
-    FocusPolicy, FrameId, FrameScheduler, LayoutMode, Point as CorePoint, Rect as CoreRect,
-    SceneTarget, SurfaceId, View, ViewMode as CoreViewMode, WindowId, Workspace, WorkspaceId,
-    overview_viewports,
+    FloatingPlacement, FocusPolicy, FrameId, FrameScheduler, LayoutMode, Point as CorePoint,
+    Rect as CoreRect, SceneTarget, SurfaceId, View, ViewMode as CoreViewMode, WindowId, Workspace,
+    WorkspaceId, overview_viewports,
 };
 use smithay::{
     backend::{
@@ -108,6 +108,7 @@ const SHELL_SOCKET_PATH: &str = "/run/user/1000/outpost-shell-v1.sock";
 const CONTENT_FRAME_INTERVAL: Duration = Duration::from_millis(33);
 const FIREFOX_USER_JS: &str = "user_pref(\"browser.uidensity\", 1);\n\
 user_pref(\"browser.compactmode.show\", true);\n";
+const WINDOW_BUTTON_LAYOUT: &str = ":minimize,maximize,close";
 
 fn prepare_firefox_profile(profile: &str) -> io::Result<()> {
     std::fs::create_dir_all(profile)?;
@@ -337,6 +338,11 @@ fn publish_desktop_settings(mode: AppearanceMode) -> io::Result<()> {
     for (schema, key, value) in [
         ("org.gnome.desktop.interface", "color-scheme", color_scheme),
         ("org.gnome.desktop.interface", "gtk-theme", gtk_theme),
+        (
+            "org.gnome.desktop.wm.preferences",
+            "button-layout",
+            WINDOW_BUTTON_LAYOUT,
+        ),
         ("org.gnome.Ptyxis", "interface-style", ptyxis_style),
     ] {
         set_gsetting(schema, key, value)?;
@@ -364,6 +370,7 @@ fn overview_card_border(hovered: bool) -> (outpost_tokens::Color, f64) {
 
 const WINDOW_BORDER_WIDTH: i32 = 1;
 const FLOATING_RESIZE_MARGIN: i32 = 10;
+const FLOATING_SNAP_MARGIN: i32 = 24;
 const OVERVIEW_CARD_INSET: i32 = 8;
 const OVERVIEW_HOVER_GLOW_SPREAD: i32 = 24;
 
@@ -2069,6 +2076,7 @@ impl State {
     }
 
     fn configure_workspace(&mut self, index: usize) {
+        let floating = self.workspace_models[index].layout_mode() == LayoutMode::Floating;
         let configurations = self
             .surfaces
             .iter()
@@ -2079,12 +2087,46 @@ impl State {
                 };
                 self.workspace_models[index]
                     .window_geometry(window)
-                    .map(|geometry| (record.toplevel.clone(), geometry))
+                    .map(|geometry| {
+                        let placement = if floating {
+                            self.workspace_models[index]
+                                .floating_placement(window)
+                                .unwrap_or_default()
+                        } else {
+                            FloatingPlacement::Normal
+                        };
+                        (record.toplevel.clone(), geometry, placement)
+                    })
             })
             .collect::<Vec<_>>();
-        for (toplevel, geometry) in configurations {
+        for (toplevel, geometry, placement) in configurations {
             toplevel.with_pending_state(|state| {
                 state.states.set(xdg_toplevel::State::Activated);
+                for tiled in [
+                    xdg_toplevel::State::TiledTop,
+                    xdg_toplevel::State::TiledRight,
+                    xdg_toplevel::State::TiledBottom,
+                    xdg_toplevel::State::TiledLeft,
+                ] {
+                    state.states.unset(tiled);
+                }
+                state.states.unset(xdg_toplevel::State::Maximized);
+                match placement {
+                    FloatingPlacement::Maximized => {
+                        state.states.set(xdg_toplevel::State::Maximized);
+                    }
+                    FloatingPlacement::LeftHalf => {
+                        state.states.set(xdg_toplevel::State::TiledTop);
+                        state.states.set(xdg_toplevel::State::TiledBottom);
+                        state.states.set(xdg_toplevel::State::TiledLeft);
+                    }
+                    FloatingPlacement::RightHalf => {
+                        state.states.set(xdg_toplevel::State::TiledTop);
+                        state.states.set(xdg_toplevel::State::TiledRight);
+                        state.states.set(xdg_toplevel::State::TiledBottom);
+                    }
+                    FloatingPlacement::Normal => {}
+                }
                 state.size = Some((geometry.width, geometry.height).into());
             });
             toplevel.send_configure();
@@ -2118,9 +2160,31 @@ impl State {
         if self.pressed_serial != Some(serial) {
             return;
         }
-        let Some((workspace, window, geometry)) = self.window_context(surface) else {
+        let Some((workspace, window, mut geometry)) = self.window_context(surface) else {
             return;
         };
+        if self.workspace_models[workspace].layout_mode() == LayoutMode::Floating
+            && self.workspace_models[workspace].floating_placement(window)
+                != Some(FloatingPlacement::Normal)
+            && let Some(pointer) = self.pointer_in_workspace(workspace)
+        {
+            let _ = self.workspace_models[workspace]
+                .set_floating_placement(window, FloatingPlacement::Normal);
+            if let Some(restored) = self.workspace_models[workspace].window_geometry(window) {
+                let anchored = CoreRect::new(
+                    (pointer.x.round() as i32).saturating_sub(restored.width / 2),
+                    (pointer.y.round() as i32).saturating_sub(13),
+                    restored.width,
+                    restored.height,
+                );
+                let _ = self.workspace_models[workspace].set_floating_geometry(window, anchored);
+                geometry = self.workspace_models[workspace]
+                    .window_geometry(window)
+                    .unwrap_or(restored);
+                self.configure_workspace(workspace);
+                self.damage_workspace(workspace, true);
+            }
+        }
         self.interactive_action = match self.workspace_models[workspace].layout_mode() {
             LayoutMode::Floating => {
                 self.pointer_in_workspace(workspace)
@@ -2232,6 +2296,52 @@ impl State {
                     self.damage_workspace(workspace, true);
                 }
             }
+        }
+    }
+
+    fn finish_interactive_action(&mut self) {
+        let Some(InteractiveAction::Move {
+            workspace, window, ..
+        }) = self.interactive_action
+        else {
+            return;
+        };
+        let Some(pointer) = self.pointer_in_workspace(workspace) else {
+            return;
+        };
+        let work_area = self.workspace_models[workspace].work_area();
+        let Some(placement) = floating_snap_placement(work_area, pointer, FLOATING_SNAP_MARGIN)
+        else {
+            return;
+        };
+        if self.workspace_models[workspace]
+            .set_floating_placement(window, placement)
+            .is_ok()
+        {
+            self.configure_workspace(workspace);
+            self.damage_workspace(workspace, true);
+        }
+    }
+
+    fn set_requested_floating_placement(
+        &mut self,
+        surface: &ToplevelSurface,
+        placement: FloatingPlacement,
+    ) {
+        let Some((workspace, window, _)) = self.window_context(surface) else {
+            surface.send_configure();
+            return;
+        };
+        if self.workspace_models[workspace].layout_mode() != LayoutMode::Floating {
+            surface.send_configure();
+            return;
+        }
+        if self.workspace_models[workspace]
+            .set_floating_placement(window, placement)
+            .is_ok()
+        {
+            self.configure_workspace(workspace);
+            self.damage_workspace(workspace, true);
         }
     }
 
@@ -2526,6 +2636,7 @@ impl State {
                             return;
                         }
                         self.update_interactive_action();
+                        self.finish_interactive_action();
                         self.interactive_action = None;
                         self.pressed_serial = None;
                         self.update_cursor_shape();
@@ -2859,6 +2970,31 @@ fn translated_geometry(geometry: CoreRect, start: CorePoint, current: CorePoint)
         geometry.width,
         geometry.height,
     )
+}
+
+fn floating_snap_placement(
+    work_area: CoreRect,
+    point: CorePoint,
+    margin: i32,
+) -> Option<FloatingPlacement> {
+    if margin <= 0 || !work_area.contains(point) {
+        return None;
+    }
+    let center_start = work_area.x + work_area.width / 3;
+    let center_end = work_area.x + work_area.width * 2 / 3;
+    if point.y <= f64::from(work_area.y.saturating_add(margin))
+        && point.x >= f64::from(center_start)
+        && point.x < f64::from(center_end)
+    {
+        return Some(FloatingPlacement::Maximized);
+    }
+    if point.x <= f64::from(work_area.x.saturating_add(margin)) {
+        return Some(FloatingPlacement::LeftHalf);
+    }
+    if point.x >= f64::from(work_area.right().saturating_sub(margin)) {
+        return Some(FloatingPlacement::RightHalf);
+    }
+    None
 }
 
 fn floating_resize_edge(
@@ -3435,6 +3571,14 @@ impl XdgShellHandler for State {
         edges: xdg_toplevel::ResizeEdge,
     ) {
         self.begin_resize(&surface, serial, edges);
+    }
+
+    fn maximize_request(&mut self, surface: ToplevelSurface) {
+        self.set_requested_floating_placement(&surface, FloatingPlacement::Maximized);
+    }
+
+    fn unmaximize_request(&mut self, surface: ToplevelSurface) {
+        self.set_requested_floating_placement(&surface, FloatingPlacement::Normal);
     }
 
     fn grab(&mut self, surface: PopupSurface, seat: wl_seat::WlSeat, serial: Serial) {
@@ -5500,6 +5644,28 @@ mod tests {
             ),
             CoreRect::new(290, 40, 700, 500)
         );
+    }
+
+    #[test]
+    fn floating_drag_edges_choose_maximize_and_half_workspace_placements() {
+        let work_area = CoreRect::new(64, 0, 1216, 800);
+        assert_eq!(
+            floating_snap_placement(work_area, CorePoint::new(672.0, 4.0), 24),
+            Some(FloatingPlacement::Maximized)
+        );
+        assert_eq!(
+            floating_snap_placement(work_area, CorePoint::new(66.0, 300.0), 24),
+            Some(FloatingPlacement::LeftHalf)
+        );
+        assert_eq!(
+            floating_snap_placement(work_area, CorePoint::new(1278.0, 300.0), 24),
+            Some(FloatingPlacement::RightHalf)
+        );
+        assert_eq!(
+            floating_snap_placement(work_area, CorePoint::new(400.0, 400.0), 24),
+            None
+        );
+        assert_eq!(WINDOW_BUTTON_LAYOUT, ":minimize,maximize,close");
     }
 
     #[test]

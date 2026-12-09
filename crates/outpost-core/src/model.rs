@@ -23,6 +23,15 @@ pub enum FocusPolicy {
     Pointer,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum FloatingPlacement {
+    #[default]
+    Normal,
+    Maximized,
+    LeftHalf,
+    RightHalf,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorkspaceError {
     DuplicateWindow,
@@ -35,6 +44,8 @@ pub enum WorkspaceError {
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct Window {
     floating: Rect,
+    restore: Option<Rect>,
+    placement: FloatingPlacement,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -136,6 +147,8 @@ impl Workspace {
             id,
             Window {
                 floating: floating.clamp_within(self.work_area()),
+                restore: None,
+                placement: FloatingPlacement::Normal,
             },
         );
         self.stack.push(id);
@@ -186,8 +199,40 @@ impl Workspace {
             .get_mut(&id)
             .ok_or(WorkspaceError::UnknownWindow)?;
         window.floating = geometry.clamp_within(work_area);
+        window.restore = None;
+        window.placement = FloatingPlacement::Normal;
         self.bump();
         Ok(())
+    }
+
+    pub fn set_floating_placement(
+        &mut self,
+        id: WindowId,
+        placement: FloatingPlacement,
+    ) -> Result<(), WorkspaceError> {
+        let work_area = self.work_area();
+        let window = self
+            .windows
+            .get_mut(&id)
+            .ok_or(WorkspaceError::UnknownWindow)?;
+        if placement == FloatingPlacement::Normal {
+            if let Some(restore) = window.restore.take() {
+                window.floating = restore.clamp_within(work_area);
+            }
+            window.placement = FloatingPlacement::Normal;
+        } else {
+            if window.placement == FloatingPlacement::Normal {
+                window.restore = Some(window.floating);
+            }
+            window.floating = floating_placement_geometry(work_area, placement);
+            window.placement = placement;
+        }
+        self.bump();
+        Ok(())
+    }
+
+    pub fn floating_placement(&self, id: WindowId) -> Option<FloatingPlacement> {
+        self.windows.get(&id).map(|window| window.placement)
     }
 
     pub fn swap_tiled(&mut self, first: WindowId, second: WindowId) -> Result<(), WorkspaceError> {
@@ -359,5 +404,26 @@ fn map_layout_error(error: LayoutError) -> WorkspaceError {
         LayoutError::DuplicateWindow => WorkspaceError::DuplicateWindow,
         LayoutError::UnknownWindow => WorkspaceError::UnknownWindow,
         LayoutError::NoSpace => WorkspaceError::LayoutFull,
+    }
+}
+
+fn floating_placement_geometry(work_area: Rect, placement: FloatingPlacement) -> Rect {
+    match placement {
+        FloatingPlacement::Normal | FloatingPlacement::Maximized => work_area,
+        FloatingPlacement::LeftHalf => Rect::new(
+            work_area.x,
+            work_area.y,
+            work_area.width / 2,
+            work_area.height,
+        ),
+        FloatingPlacement::RightHalf => {
+            let left_width = work_area.width / 2;
+            Rect::new(
+                work_area.x + left_width,
+                work_area.y,
+                work_area.width - left_width,
+                work_area.height,
+            )
+        }
     }
 }

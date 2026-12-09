@@ -1,6 +1,6 @@
 use outpost_core::{
-    FocusPolicy, FrameId, FrameScheduler, LayoutMode, Point, Rect, SceneTarget, SurfaceId,
-    TileTree, View, ViewMode, WindowId, Workspace, WorkspaceId, overview_viewports,
+    FloatingPlacement, FocusPolicy, FrameId, FrameScheduler, LayoutMode, Point, Rect, SceneTarget,
+    SurfaceId, TileTree, View, ViewMode, WindowId, Workspace, WorkspaceId, overview_viewports,
 };
 
 const OUTPUT: Rect = Rect::new(0, 0, 1600, 900);
@@ -91,6 +91,47 @@ fn floating_click_raises_but_pointer_focus_does_not() {
     workspace.pointer_enter(window(2)).unwrap();
     assert_eq!(workspace.focused(), Some(window(2)));
     assert_eq!(workspace.stack(), &[window(2), window(1)]);
+}
+
+#[test]
+fn floating_placements_fill_and_restore_the_work_area() {
+    let mut workspace = workspace();
+    let original = Rect::new(240, 120, 700, 600);
+    workspace.map_window(window(1), original).unwrap();
+
+    workspace
+        .set_floating_placement(window(1), FloatingPlacement::LeftHalf)
+        .unwrap();
+    assert_eq!(
+        workspace.window_geometry(window(1)),
+        Some(Rect::new(72, 0, 764, 900))
+    );
+    assert_eq!(
+        workspace.floating_placement(window(1)),
+        Some(FloatingPlacement::LeftHalf)
+    );
+
+    workspace
+        .set_floating_placement(window(1), FloatingPlacement::RightHalf)
+        .unwrap();
+    assert_eq!(
+        workspace.window_geometry(window(1)),
+        Some(Rect::new(836, 0, 764, 900))
+    );
+
+    workspace
+        .set_floating_placement(window(1), FloatingPlacement::Maximized)
+        .unwrap();
+    assert_eq!(workspace.window_geometry(window(1)), Some(WORK));
+
+    workspace
+        .set_floating_placement(window(1), FloatingPlacement::Normal)
+        .unwrap();
+    assert_eq!(workspace.window_geometry(window(1)), Some(original));
+    assert_eq!(
+        workspace.floating_placement(window(1)),
+        Some(FloatingPlacement::Normal)
+    );
 }
 
 #[test]
