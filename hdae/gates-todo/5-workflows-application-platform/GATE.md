@@ -48,6 +48,9 @@ shell coupling.
   wallpaper, live full-frame Workspace views, card states, close controls,
   labels, and bottom actions while retaining one authoritative render/input
   geometry path.
+- [x] Refined the runnable Overview after project-owner review: removed hard
+  pane outlines, replaced them with soft shadow and selected-state mineral
+  glow, and integrated compact close controls without covering live pixels.
 - [x] Bound representative terminal, browser, and file launches to the
   originating Workspace's private Wayland connection.
 
@@ -90,6 +93,11 @@ shell coupling.
   Overview scaling, input transform, damage, cursor, launch, tiling, and
   surface-geometry regressions.
 - Rocky Linux strict compositor Clippy -> pass with `-D warnings`.
+- Rocky Linux 10 AArch64 QEMU Overview refinement -> release build runs with
+  two complete live Workspace views, outline-free soft pane depth, and close
+  controls contained above rather than clipped by the live framebuffer.
+- Refined compositor validation -> all 19 Rocky compositor tests and strict
+  Clippy pass; eight local `outpost-core` tests and shell tests/Clippy pass.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -99,6 +107,10 @@ shell coupling.
 - Overview has no rail. It uses sparse transparent bottom commands, and each
   correctly proportioned complete live Workspace view has a shell-owned close
   control.
+- Project-owner review superseded the reference's hard active/inactive pane
+  outlines. Workspace state is now expressed through soft ambient depth and a
+  restrained selected glow; the close control is integrated into the pane's
+  top inset rather than detached from it.
 - A Workspace uses a narrow rail with Overview, Applications, Files, Search,
   and Settings at the top and Audio, Wi-Fi, Battery, and Date/Time at the
   bottom. The future agent control is omitted for now; Workspace-number and
@@ -127,7 +139,7 @@ shell coupling.
 - Pull request: intended, but creation is not authorized
 - Planned commits: design/contract, shared components, workflows, platform, evidence
 - Actual commits: `01d75ab`, `16fa124`, `1e5c29e`, `7db11b7`, `20aaec8`,
-  `46a22f1`, `ce9ad2c`
+  `46a22f1`, `ce9ad2c`, `f9ccc48`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.

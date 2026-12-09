@@ -37,6 +37,11 @@ browser, and file launch path remains bound to the originating Workspace's
 private Wayland connection. This is an implementation checkpoint, not Gate 5
 technical passage or acceptance.
 
+Project-owner review further refined the Overview presentation: hard pane
+outlines are removed, soft shadow and mineral glow provide depth and selection,
+and compact close controls live entirely in the pane inset without covering or
+being clipped by the authoritative live Workspace pixels.
+
 Confirmed project-owner direction now includes:
 
 - the product is named Outpost;
@@ -70,6 +75,10 @@ Confirmed project-owner direction now includes:
   shell Clippy, formatting, and `git diff --check` pass.
 - Rocky Gate 5 compositor checks -> 19 compositor tests pass after the rail
   width regression expectation was derived from the shared token.
+- Refined Overview chrome -> the Rocky release build is active in QEMU with
+  outline-free soft pane depth and integrated close controls; all 19 compositor
+  tests and strict Clippy pass, and a fresh framebuffer capture verifies both
+  complete live Workspace views remain intact.
 
 - Legacy inventory: 35 gate manifests reviewed and mapped into twelve new gates.
 - Asset inventory: seven basic Workspace/Overview mockups and two runtime
