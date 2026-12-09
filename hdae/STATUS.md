@@ -452,6 +452,12 @@ Confirmed project-owner direction now includes:
   compositor tests, nine core tests, eight token tests, three shell tests, all
   strict Clippy checks, and both optimized ARM64 builds pass; the live VM is in
   Floating mode with `NRestarts=0`.
+- Project-owner review showed that GTK centered the pointer on a vertically
+  constrained Files panel instead of its invoking button. Every rail popover
+  now supplies an explicit pointing rectangle matching the real control:
+  44-by-44 pixels for icon buttons and 44-by-52 for Date/Time. The Rocky shell
+  tests, strict Clippy, and optimized build pass; the deployed session is active
+  with `NRestarts=0` and no service errors.
 
 ## Incomplete or unverified
 
