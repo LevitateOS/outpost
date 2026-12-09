@@ -105,6 +105,9 @@ shell coupling.
   named Wayland display and asks the existing Workspace-scoped profile for a
   new window instead of starting a second `--no-remote` process against the
   locked profile.
+- [x] Bound GNOME Text Editor's supported `style-variant` preference to the
+  Outpost Dark/Light appearance setting so the editor follows changes
+  immediately even before the Gate 5 portal backend is completed.
 - [x] Reduced the hovered Workspace glow radius and opacity while preserving
   the bright perimeter, close control, and subdued idle state.
 - [x] Replaced the uniform hover layers with a broader distance-based falloff,
@@ -320,6 +323,16 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   Clippy pass; the optimized ARM64 compositor is deployed. A live Browser
   action increased registered client windows from two to three with zero
   pending surfaces, an active service, and `NRestarts=0`.
+- Rocky Linux Text Editor appearance correction -> the standard desktop value
+  was already `color-scheme='prefer-dark'` and Text Editor was configured to
+  follow it, but the GTK portal backend could not open the Outpost display and
+  the appearance portal returned `NotFound`. Outpost now publishes Text
+  Editor's supported `style-variant` alongside Ptyxis and the desktop setting.
+  All 37 compositor tests and strict Clippy pass; an optimized ARM64 build is
+  deployed. The acknowledged live sequence Dark -> Light -> Dark changed the
+  desktop value and Text Editor value together, retained a registered editor
+  surface with zero pending surfaces, and left the service active with
+  `NRestarts=0`.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static

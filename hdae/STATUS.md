@@ -540,6 +540,15 @@ Confirmed project-owner direction now includes:
   requests a new window from that Workspace profile. All 37 compositor tests
   and strict Clippy pass; a live action increased client windows from two to
   three with no pending surface or service restart.
+- GNOME Text Editor remained light even though the desktop published
+  `color-scheme='prefer-dark'` and the editor used `style-variant='follow'`.
+  The GTK portal backend lacked an Outpost display in the user-manager
+  environment, failed to start, and left the standard appearance portal without
+  a color-scheme value. Outpost now updates Text Editor's supported
+  `style-variant` directly with the session Dark/Light setting. All 37 Rocky
+  compositor tests, strict Clippy, and the optimized ARM64 build pass. The live
+  acknowledged Dark -> Light -> Dark sequence changed both values together;
+  the editor remained registered with zero pending surfaces and `NRestarts=0`.
 
 ## Incomplete or unverified
 
@@ -549,9 +558,10 @@ Confirmed project-owner direction now includes:
 - Gate 5 remains partial; project-owner review of the primary workflow
   checkpoint, physical wheel/trackpad confirmation,
   review of tuned browser scrolling, hover/deletion, mineral GTK behavior,
-  application appearance, window borders, rail-panel pointer alignment, the
-  new Settings controls, refined rail/date presentation, and the remaining
-  workflow/platform acceptance matrix are pending.
+  application appearance including the corrected Text Editor surface, window
+  borders, rail-panel pointer alignment, the new Settings controls, refined
+  rail/date presentation, and the remaining workflow/platform acceptance
+  matrix are pending.
 - The shared decoration/terminal ownership boundary requires project-owner
   direction: compositor-owned server decorations for all applications versus
   an Outpost-native terminal plus supported shared GTK application theming.

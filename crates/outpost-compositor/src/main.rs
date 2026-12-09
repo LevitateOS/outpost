@@ -314,10 +314,22 @@ fn preferences_path() -> PathBuf {
         .join(".config/outpost/preferences.conf")
 }
 
-fn desktop_setting_values(mode: AppearanceMode) -> (&'static str, &'static str, &'static str) {
+fn desktop_setting_values(
+    mode: AppearanceMode,
+) -> (&'static str, &'static str, &'static str, &'static str) {
     match mode {
-        AppearanceMode::Dark => ("prefer-dark", outpost_tokens::GTK_THEME_NAME, "dark"),
-        AppearanceMode::Light => ("default", outpost_tokens::GTK_THEME_LIGHT_NAME, "light"),
+        AppearanceMode::Dark => (
+            "prefer-dark",
+            outpost_tokens::GTK_THEME_NAME,
+            "dark",
+            "dark",
+        ),
+        AppearanceMode::Light => (
+            "default",
+            outpost_tokens::GTK_THEME_LIGHT_NAME,
+            "light",
+            "light",
+        ),
     }
 }
 
@@ -336,7 +348,7 @@ fn set_gsetting(schema: &str, key: &str, value: &str) -> io::Result<()> {
 }
 
 fn publish_desktop_settings(mode: AppearanceMode) -> io::Result<()> {
-    let (color_scheme, gtk_theme, ptyxis_style) = desktop_setting_values(mode);
+    let (color_scheme, gtk_theme, ptyxis_style, text_editor_style) = desktop_setting_values(mode);
     for (schema, key, value) in [
         ("org.gnome.desktop.interface", "color-scheme", color_scheme),
         ("org.gnome.desktop.interface", "gtk-theme", gtk_theme),
@@ -346,6 +358,7 @@ fn publish_desktop_settings(mode: AppearanceMode) -> io::Result<()> {
             WINDOW_BUTTON_LAYOUT,
         ),
         ("org.gnome.Ptyxis", "interface-style", ptyxis_style),
+        ("org.gnome.TextEditor", "style-variant", text_editor_style),
     ] {
         set_gsetting(schema, key, value)?;
     }
@@ -5299,11 +5312,11 @@ mod tests {
         );
         assert_eq!(
             desktop_setting_values(AppearanceMode::Dark),
-            ("prefer-dark", "Outpost", "dark")
+            ("prefer-dark", "Outpost", "dark", "dark")
         );
         assert_eq!(
             desktop_setting_values(AppearanceMode::Light),
-            ("default", "Outpost-Light", "light")
+            ("default", "Outpost-Light", "light", "light")
         );
     }
 
