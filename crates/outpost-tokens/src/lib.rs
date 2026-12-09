@@ -90,6 +90,8 @@ pub fn shell_stylesheet() -> String {
          .outpost-date-time {{ color: {}; font-size: 10px; font-weight: 500; font-feature-settings: 'tnum'; }}\n\
          menubutton.outpost-date-button arrow {{ opacity: 0; min-width: 0; min-height: 0; }}\n\
          .outpost-rail button:hover {{ background: rgba(255, 255, 255, 0.055); }}\n\
+         .outpost-rail button.outpost-running-window.minimized {{ opacity: 0.46; }}\n\
+         .outpost-rail button.outpost-running-window.minimized:hover {{ opacity: 0.72; }}\n\
          .outpost-rail button:checked {{ background: {}; color: {}; }}\n\
          button.active, checkbutton:checked {{ background: {}; color: {}; }}\n\
          checkbutton:focus {{ outline: {}px solid {}; }}\n\
@@ -326,6 +328,13 @@ mod tests {
         assert!(css.contains(".outpost-rail button:focus-visible"));
         assert!(css.contains("border: none; outline: none; box-shadow: none"));
         assert!(!css.contains("button:focus, checkbutton:focus"));
+    }
+
+    #[test]
+    fn minimized_window_items_are_muted_but_remain_interactive() {
+        let css = shell_stylesheet();
+        assert!(css.contains("button.outpost-running-window.minimized { opacity: 0.46; }"));
+        assert!(css.contains("button.outpost-running-window.minimized:hover { opacity: 0.72; }"));
     }
 
     #[test]

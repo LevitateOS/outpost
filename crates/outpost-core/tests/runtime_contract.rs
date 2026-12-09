@@ -135,6 +135,71 @@ fn floating_placements_fill_and_restore_the_work_area() {
 }
 
 #[test]
+fn minimize_preserves_floating_geometry_and_restores_focus_and_stack() {
+    let mut workspace = workspace();
+    let first = Rect::new(180, 90, 600, 500);
+    let second = Rect::new(420, 180, 700, 560);
+    workspace.map_window(window(1), first).unwrap();
+    workspace.map_window(window(2), second).unwrap();
+
+    workspace.set_minimized(window(2), true).unwrap();
+    assert_eq!(workspace.window_geometry(window(2)), None);
+    assert_eq!(workspace.focused(), Some(window(1)));
+    assert_eq!(workspace.is_minimized(window(2)), Some(true));
+
+    workspace.set_minimized(window(2), false).unwrap();
+    assert_eq!(workspace.window_geometry(window(2)), Some(second));
+    assert_eq!(workspace.focused(), Some(window(2)));
+    assert_eq!(workspace.stack().last(), Some(&window(2)));
+}
+
+#[test]
+fn minimized_tiles_collapse_without_losing_their_restore_slot() {
+    let mut workspace = workspace();
+    for id in 1..=3 {
+        workspace
+            .map_window(window(id), Rect::new(200, 100, 700, 600))
+            .unwrap();
+    }
+    workspace.set_layout_mode(LayoutMode::Tiled);
+    let original = workspace.window_geometry(window(2)).unwrap();
+
+    workspace.set_minimized(window(2), true).unwrap();
+    assert_eq!(workspace.window_geometry(window(2)), None);
+    let visible_area = [window(1), window(3)]
+        .into_iter()
+        .map(|id| workspace.window_geometry(id).unwrap().area())
+        .sum::<i64>();
+    assert_eq!(visible_area, WORK.area());
+
+    workspace.set_minimized(window(2), false).unwrap();
+    assert_eq!(workspace.window_geometry(window(2)), Some(original));
+}
+
+#[test]
+fn minimizing_the_final_visible_window_reveals_the_empty_state() {
+    let mut workspace = workspace();
+    workspace
+        .map_window(window(1), Rect::new(200, 100, 700, 600))
+        .unwrap();
+    workspace.set_minimized(window(1), true).unwrap();
+    assert!(
+        workspace
+            .scene_plan()
+            .entries()
+            .iter()
+            .any(|entry| { entry.target == SceneTarget::EmptyState })
+    );
+    assert!(
+        workspace
+            .scene_plan()
+            .entries()
+            .iter()
+            .all(|entry| { entry.target != SceneTarget::Client(window(1)) })
+    );
+}
+
+#[test]
 fn scene_order_is_also_the_hit_test_order() {
     let mut workspace = workspace();
     workspace

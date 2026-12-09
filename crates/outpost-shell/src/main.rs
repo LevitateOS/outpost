@@ -20,7 +20,7 @@ mod ui;
 mod workflows;
 
 const CONTROL_SOCKET: &str = "/run/user/1000/outpost-shell-v1.sock";
-const WINDOW_STATE_PATH_PREFIX: &str = "/run/user/1000/outpost-windows-v1-";
+const WINDOW_STATE_PATH_PREFIX: &str = "/run/user/1000/outpost-windows-v2-";
 const ZOOM_STEPS: [u16; 7] = [100, 125, 150, 175, 200, 225, 250];
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -28,6 +28,7 @@ struct RunningWindow {
     id: u64,
     icon: String,
     title: String,
+    minimized: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -204,15 +205,20 @@ fn nearest_zoom_step(value: f64) -> u16 {
 
 fn parse_running_windows(contents: &str) -> Vec<RunningWindow> {
     let mut lines = contents.lines();
-    if lines.next() != Some("v1") {
+    if lines.next() != Some("v2") {
         return Vec::new();
     }
     lines
         .filter_map(|line| {
-            let mut fields = line.splitn(3, '\t');
+            let mut fields = line.splitn(4, '\t');
             Some(RunningWindow {
                 id: fields.next()?.parse().ok()?,
                 icon: fields.next()?.to_owned(),
+                minimized: match fields.next()? {
+                    "visible" => false,
+                    "minimized" => true,
+                    _ => return None,
+                },
                 title: fields.next()?.to_owned(),
             })
         })
@@ -229,6 +235,9 @@ fn refresh_running_windows(workspace: usize, container: &GtkBox, path: &Path) {
     for entry in entries {
         let button = ui::icon_button(&entry.icon, &entry.title);
         button.add_css_class("outpost-running-window");
+        if entry.minimized {
+            button.add_css_class("minimized");
+        }
         let id = entry.id;
         button.connect_clicked(move |_| {
             issue_command(&format!("v1 activate-window {workspace} {id}\n"));
@@ -1188,27 +1197,31 @@ mod tests {
     fn running_window_state_keeps_each_window_as_a_distinct_rail_item() {
         assert_eq!(
             parse_running_windows(
-                "v1\n41\tfirefox\tResearch\n42\tfirefox\tDocumentation\n43\torg.gnome.Ptyxis\tTerminal\n"
+                "v2\n41\tfirefox\tvisible\tResearch\n42\tfirefox\tminimized\tDocumentation\n43\torg.gnome.Ptyxis\tvisible\tTerminal\n"
             ),
             vec![
                 RunningWindow {
                     id: 41,
                     icon: "firefox".to_owned(),
                     title: "Research".to_owned(),
+                    minimized: false,
                 },
                 RunningWindow {
                     id: 42,
                     icon: "firefox".to_owned(),
                     title: "Documentation".to_owned(),
+                    minimized: true,
                 },
                 RunningWindow {
                     id: 43,
                     icon: "org.gnome.Ptyxis".to_owned(),
                     title: "Terminal".to_owned(),
+                    minimized: false,
                 },
             ]
         );
-        assert!(parse_running_windows("v2\n41\tfirefox\tResearch\n").is_empty());
+        assert!(parse_running_windows("v1\n41\tfirefox\tResearch\n").is_empty());
+        assert!(parse_running_windows("v2\n41\tfirefox\thidden\tResearch\n").is_empty());
     }
 
     #[test]

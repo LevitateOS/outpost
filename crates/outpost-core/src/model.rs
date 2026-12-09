@@ -46,6 +46,7 @@ struct Window {
     floating: Rect,
     restore: Option<Rect>,
     placement: FloatingPlacement,
+    minimized: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -178,6 +179,7 @@ impl Workspace {
                 floating: floating.clamp_within(self.work_area()),
                 restore: None,
                 placement: FloatingPlacement::Normal,
+                minimized: false,
             },
         );
         self.stack.push(id);
@@ -262,6 +264,42 @@ impl Workspace {
 
     pub fn floating_placement(&self, id: WindowId) -> Option<FloatingPlacement> {
         self.windows.get(&id).map(|window| window.placement)
+    }
+
+    pub fn is_minimized(&self, id: WindowId) -> Option<bool> {
+        self.windows.get(&id).map(|window| window.minimized)
+    }
+
+    pub fn set_minimized(&mut self, id: WindowId, minimized: bool) -> Result<(), WorkspaceError> {
+        let window = self
+            .windows
+            .get_mut(&id)
+            .ok_or(WorkspaceError::UnknownWindow)?;
+        if window.minimized == minimized {
+            return Ok(());
+        }
+        window.minimized = minimized;
+        if minimized {
+            self.popups.retain(|(_, owner, _)| *owner != id);
+            if self.focused == Some(id) {
+                self.focused = self.stack.iter().rev().copied().find(|candidate| {
+                    self.windows
+                        .get(candidate)
+                        .is_some_and(|window| !window.minimized)
+                });
+            }
+        } else {
+            self.focused = Some(id);
+            if self.layout_mode == LayoutMode::Floating {
+                self.raise(id);
+            }
+        }
+        self.bump();
+        Ok(())
+    }
+
+    pub fn has_visible_windows(&self) -> bool {
+        self.windows.values().any(|window| !window.minimized)
     }
 
     pub fn swap_tiled(&mut self, first: WindowId, second: WindowId) -> Result<(), WorkspaceError> {
@@ -379,13 +417,20 @@ impl Workspace {
     }
 
     pub fn window_geometry(&self, id: WindowId) -> Option<Rect> {
+        if self.windows.get(&id)?.minimized {
+            return None;
+        }
         match self.layout_mode {
             LayoutMode::Tiled => self
                 .tiled
-                .layout(self.work_area())
+                .layout_visible(self.work_area(), |window| {
+                    self.windows
+                        .get(&window)
+                        .is_some_and(|window| !window.minimized)
+                })
                 .into_iter()
                 .find_map(|(window, geometry)| (window == id).then_some(geometry)),
-            LayoutMode::Floating => self.windows.get(&id).map(|window| window.floating),
+            LayoutMode::Floating => Some(self.windows.get(&id)?.floating),
         }
     }
 

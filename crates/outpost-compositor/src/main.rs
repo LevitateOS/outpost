@@ -108,7 +108,7 @@ smithay::backend::renderer::element::render_elements! {
 const METRICS_PATH: &str = "/run/user/1000/outpost-gate4-metrics";
 const WORKLOAD_PIDS_PATH: &str = "/run/user/1000/outpost-workload-pids";
 const SHELL_SOCKET_PATH: &str = "/run/user/1000/outpost-shell-v1.sock";
-const WINDOW_STATE_PATH_PREFIX: &str = "/run/user/1000/outpost-windows-v1-";
+const WINDOW_STATE_PATH_PREFIX: &str = "/run/user/1000/outpost-windows-v2-";
 const CONTENT_FRAME_INTERVAL: Duration = Duration::from_millis(33);
 const FIREFOX_USER_JS: &str = "user_pref(\"browser.uidensity\", 1);\n\
 user_pref(\"browser.compactmode.show\", true);\n";
@@ -1200,7 +1200,7 @@ struct State {
 
 impl State {
     fn publish_window_state(&self, workspace: usize) -> io::Result<()> {
-        let mut contents = String::from("v1\n");
+        let mut contents = String::from("v2\n");
         for window in self.workspace_models[workspace].stack() {
             let Some(record) = self.surfaces.iter().find(|record| {
                 record.workspace == workspace && record.role == SurfaceRole::Client(*window)
@@ -1223,9 +1223,17 @@ impl State {
                     .unwrap_or_default()
             });
             contents.push_str(&format!(
-                "{}\t{}\t{}\n",
+                "{}\t{}\t{}\t{}\n",
                 window.0,
                 window_icon_name(&app_id),
+                if self.workspace_models[workspace]
+                    .is_minimized(*window)
+                    .unwrap_or(false)
+                {
+                    "minimized"
+                } else {
+                    "visible"
+                },
                 state_field(&title)
             ));
         }
@@ -1257,6 +1265,16 @@ impl State {
         {
             return Err("That window is not available.".to_owned());
         }
+        let was_minimized = self.workspace_models[workspace]
+            .is_minimized(window)
+            .unwrap_or(false);
+        if was_minimized {
+            self.workspace_models[workspace]
+                .set_minimized(window, false)
+                .map_err(|_| "That window is not available.".to_owned())?;
+            self.configure_workspace(workspace);
+            self.publish_all_window_state();
+        }
         self.workspace_models[workspace]
             .click_window(window)
             .map_err(|_| "That window is not available.".to_owned())?;
@@ -1274,6 +1292,44 @@ impl State {
         }
         self.damage_workspace(workspace, false);
         Ok(())
+    }
+
+    fn minimize_window(&mut self, surface: &ToplevelSurface) {
+        let Some(record) = self
+            .surfaces
+            .iter()
+            .find(|record| record.surface == *surface.wl_surface())
+        else {
+            return;
+        };
+        let SurfaceRole::Client(window) = record.role else {
+            return;
+        };
+        let workspace = record.workspace;
+        let was_focused = self.focused_client_window() == Some((workspace, window));
+        if self.workspace_models[workspace]
+            .set_minimized(window, true)
+            .is_err()
+        {
+            return;
+        }
+        self.configure_workspace(workspace);
+        if was_focused && let Some(keyboard) = self.seat.get_keyboard() {
+            let next_surface = self.workspace_models[workspace]
+                .focused()
+                .and_then(|focused| {
+                    self.surfaces
+                        .iter()
+                        .find(|record| {
+                            record.workspace == workspace
+                                && record.role == SurfaceRole::Client(focused)
+                        })
+                        .map(|record| record.surface.clone())
+                });
+            keyboard.set_focus(self, next_surface, SERIAL_COUNTER.next_serial());
+        }
+        self.damage_workspace(workspace, true);
+        self.publish_all_window_state();
     }
 
     fn persist_preferences(&self) {
@@ -2359,6 +2415,12 @@ impl State {
         let root = Self::root_surface(surface);
         if matches!(&self.cursor_image, CursorImageStatus::Surface(cursor) if *cursor == root) {
             self.damage_cursor_at(self.pointer_location);
+            return;
+        }
+        if self.surfaces.iter().any(|record| {
+            record.surface == root
+                && matches!(record.role, SurfaceRole::Client(window) if self.workspace_models[record.workspace].is_minimized(window) == Some(true))
+        }) {
             return;
         }
         let workspace_damage = self
@@ -4149,6 +4211,10 @@ impl XdgShellHandler for State {
 
     fn unmaximize_request(&mut self, surface: ToplevelSurface) {
         self.set_requested_floating_placement(&surface, FloatingPlacement::Normal);
+    }
+
+    fn minimize_request(&mut self, surface: ToplevelSurface) {
+        self.minimize_window(&surface);
     }
 
     fn grab(&mut self, surface: PopupSurface, seat: wl_seat::WlSeat, serial: Serial) {
