@@ -100,6 +100,41 @@ const WORKLOAD_PIDS_PATH: &str = "/run/user/1000/outpost-workload-pids";
 const SHELL_SOCKET_PATH: &str = "/run/user/1000/outpost-shell-v1.sock";
 const CONTENT_FRAME_INTERVAL: Duration = Duration::from_millis(33);
 
+fn install_gtk_theme() -> io::Result<()> {
+    let theme_root = format!(
+        "{}/themes/{}",
+        outpost_tokens::GTK_THEME_DATA_DIR,
+        outpost_tokens::GTK_THEME_NAME
+    );
+    let stylesheet = outpost_tokens::gtk_theme_stylesheet();
+    for version in ["gtk-4.0", "gtk-3.0"] {
+        let directory = format!("{theme_root}/{version}");
+        std::fs::create_dir_all(&directory)?;
+        std::fs::write(format!("{directory}/gtk.css"), &stylesheet)?;
+    }
+    Ok(())
+}
+
+fn configure_gtk_theme(command: &mut Command) {
+    command
+        .env("GTK_THEME", outpost_tokens::GTK_THEME_NAME)
+        .env(
+            "XDG_DATA_DIRS",
+            format!(
+                "{}:/usr/local/share:/usr/share",
+                outpost_tokens::GTK_THEME_DATA_DIR
+            ),
+        );
+}
+
+fn overview_card_border(hovered: bool) -> (outpost_tokens::Color, f64) {
+    if hovered {
+        (outpost_tokens::ACCENT, 3.0)
+    } else {
+        (outpost_tokens::BORDER_STRONG, 1.5)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum LaunchApplication {
     Terminal,
@@ -1342,6 +1377,7 @@ impl State {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
+        configure_gtk_theme(&mut command);
         let child = command.spawn()?;
         tracing::info!(
             pid = child.id(),
@@ -3117,44 +3153,51 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "Outpost direct Wayland socket active: {}",
         socket_name.to_string_lossy()
     ))?;
+    install_gtk_theme()?;
     for workspace in 1..=2 {
-        let shell = Command::new("outpost-shell")
+        let mut shell_command = Command::new("outpost-shell");
+        shell_command
             .arg(workspace.to_string())
             .env("WAYLAND_DISPLAY", &socket_name)
             .env("GDK_BACKEND", "wayland")
             .env("GSK_RENDERER", "cairo")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()?;
+            .stderr(Stdio::null());
+        configure_gtk_theme(&mut shell_command);
+        let shell = shell_command.spawn()?;
         tracing::info!(
             pid = shell.id(),
             workspace,
             "launched native GTK shell rail"
         );
     }
-    let client = Command::new("ptyxis")
+    let mut client_command = Command::new("ptyxis");
+    client_command
         .args(["--standalone", "--", "sh", "-lc", LIVE_TERMINAL_SCRIPT])
         .env("WAYLAND_DISPLAY", &socket_name)
         .env("GDK_BACKEND", "wayland")
         .env("GSK_RENDERER", "cairo")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
+        .stderr(Stdio::null());
+    configure_gtk_theme(&mut client_command);
+    let client = client_command.spawn()?;
     tracing::info!(pid = client.id(), "launched controlled Ptyxis client");
     let live_page = "/run/user/1000/outpost-live.html";
     std::fs::write(live_page, LIVE_BROWSER_PAGE)?;
     let browser_url = format!("file://{live_page}");
-    let browser = Command::new("firefox")
+    let mut browser_command = Command::new("firefox");
+    browser_command
         .args(["--new-instance", "--no-remote", &browser_url])
         .env("WAYLAND_DISPLAY", &socket_name)
         .env("MOZ_ENABLE_WAYLAND", "1")
         .env("MOZ_WEBRENDER", "0")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
+        .stderr(Stdio::null());
+    configure_gtk_theme(&mut browser_command);
+    let browser = browser_command.spawn()?;
     tracing::info!(pid = browser.id(), "launched controlled Firefox client");
     std::fs::write(
         WORKLOAD_PIDS_PATH,
@@ -3557,8 +3600,15 @@ fn draw_overview_card(
     context.fill()?;
 
     rounded_rectangle(context, frame, 14.0);
-    context.set_source_rgba(1.0, 0.70, 0.26, 0.98);
-    context.set_line_width(3.0);
+    let (border, line_width) = overview_card_border(hovered);
+    let border = border.as_srgba_f32();
+    context.set_source_rgba(
+        f64::from(border[0]),
+        f64::from(border[1]),
+        f64::from(border[2]),
+        f64::from(border[3]),
+    );
+    context.set_line_width(line_width);
     context.stroke()
 }
 
@@ -4182,6 +4232,11 @@ mod tests {
         ));
 
         assert_eq!(workspace, 1);
+        assert_eq!(overview_card_border(true), (outpost_tokens::ACCENT, 3.0));
+        assert_eq!(
+            overview_card_border(false),
+            (outpost_tokens::BORDER_STRONG, 1.5)
+        );
         assert_eq!(overview_card_hit(size, [true, true], frame_point), Some(1));
         assert_eq!(
             overview_close_hit(size, [true, true], close_point, 0x110),
@@ -4194,6 +4249,33 @@ mod tests {
         assert_eq!(
             overview_close_hit(size, [false, true], close_point, 0x110),
             None
+        );
+    }
+
+    #[test]
+    fn launched_gtk_clients_inherit_the_generated_mineral_theme() {
+        let mut command = Command::new("true");
+        configure_gtk_theme(&mut command);
+        let environment = command
+            .get_envs()
+            .map(|(name, value)| {
+                (
+                    name.to_string_lossy().into_owned(),
+                    value.map(|value| value.to_string_lossy().into_owned()),
+                )
+            })
+            .collect::<HashMap<_, _>>();
+
+        assert_eq!(
+            environment.get("GTK_THEME"),
+            Some(&Some(outpost_tokens::GTK_THEME_NAME.to_owned()))
+        );
+        assert_eq!(
+            environment.get("XDG_DATA_DIRS"),
+            Some(&Some(format!(
+                "{}:/usr/local/share:/usr/share",
+                outpost_tokens::GTK_THEME_DATA_DIR
+            )))
         );
     }
 

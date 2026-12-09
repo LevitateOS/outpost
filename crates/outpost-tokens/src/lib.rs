@@ -37,9 +37,13 @@ pub const SURFACE_RAISED: Color = Color(255, 255, 255, 12);
 pub const TEXT: Color = Color(225, 216, 206, 255);
 pub const TEXT_MUTED: Color = Color(174, 168, 161, 255);
 pub const BORDER: Color = Color(255, 255, 255, 44);
+pub const BORDER_STRONG: Color = Color(151, 163, 158, 196);
 pub const ACCENT: Color = Color(247, 175, 71, 255);
 pub const ACCENT_SOFT: Color = Color(81, 55, 28, 230);
 pub const FOCUS: Color = Color(255, 198, 107, 255);
+
+pub const GTK_THEME_NAME: &str = "Outpost";
+pub const GTK_THEME_DATA_DIR: &str = "/run/user/1000/outpost-theme";
 
 pub const RADIUS_SMALL: i32 = 8;
 pub const RADIUS_PANEL: i32 = 15;
@@ -152,6 +156,40 @@ pub fn shell_stylesheet() -> String {
     )
 }
 
+pub fn gtk_theme_stylesheet() -> String {
+    format!(
+        "@define-color theme_bg_color {canvas};\n\
+         @define-color theme_fg_color {text};\n\
+         @define-color window_bg_color {canvas};\n\
+         @define-color window_fg_color {text};\n\
+         @define-color view_bg_color {surface};\n\
+         @define-color view_fg_color {text};\n\
+         @define-color accent_bg_color {accent};\n\
+         @define-color accent_fg_color #17130e;\n\
+         window, .background {{ background-color: {canvas}; color: {text}; }}\n\
+         window.csd, window.solid-csd {{ border: 1px solid {border_strong}; border-radius: 10px; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.52); }}\n\
+         window.csd:backdrop, window.solid-csd:backdrop {{ border-color: {border}; box-shadow: 0 12px 36px rgba(0, 0, 0, 0.38); }}\n\
+         headerbar, .titlebar {{ background-color: {surface}; background-image: none; color: {text}; border-bottom: 1px solid {border}; box-shadow: none; }}\n\
+         headerbar:backdrop, .titlebar:backdrop {{ background-color: {canvas}; color: {muted}; }}\n\
+         popover > contents, menu, .menu {{ background-color: {surface}; color: {text}; border: 1px solid {border}; border-radius: 10px; box-shadow: 0 16px 42px rgba(0, 0, 0, 0.50); }}\n\
+         entry, textview, treeview.view, listview, columnview {{ background-color: {surface}; color: {text}; }}\n\
+         button {{ background-color: {raised}; background-image: none; color: {text}; border: 1px solid {border}; border-radius: 8px; box-shadow: none; }}\n\
+         button:hover {{ background-color: {accent_soft}; border-color: {accent}; }}\n\
+         button:checked, button:active, .suggested-action {{ background-color: {accent}; color: #17130e; border-color: {accent}; }}\n\
+         selection, *:selected {{ background-color: {accent_soft}; color: {text}; }}\n\
+         scrollbar slider {{ background-color: {border_strong}; border-radius: 8px; min-width: 8px; min-height: 8px; }}",
+        canvas = CANVAS.css(),
+        surface = SURFACE.css(),
+        raised = SURFACE_RAISED.css(),
+        text = TEXT.css(),
+        muted = TEXT_MUTED.css(),
+        border = BORDER.css(),
+        border_strong = BORDER_STRONG.css(),
+        accent = ACCENT.css(),
+        accent_soft = ACCENT_SOFT.css(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -186,5 +224,16 @@ mod tests {
         assert!(css.contains("outpost-workspace-wallpaper.png"));
         assert!(css.contains(&RAIL.css()));
         assert!(css.contains(&SURFACE.css()));
+    }
+
+    #[test]
+    fn gtk_theme_uses_the_same_mineral_tokens_and_dark_window_chrome() {
+        let css = gtk_theme_stylesheet();
+        assert!(css.contains(&CANVAS.css()));
+        assert!(css.contains(&SURFACE.css()));
+        assert!(css.contains(&BORDER_STRONG.css()));
+        assert!(css.contains("window.csd"));
+        assert!(css.contains("headerbar"));
+        assert!(css.contains("accent_bg_color"));
     }
 }

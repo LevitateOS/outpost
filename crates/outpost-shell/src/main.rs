@@ -30,6 +30,8 @@ fn build_ui(application: &Application, workspace: usize) {
     if let Err(error) = std::fs::write(WALLPAPER_PATH, WALLPAPER) {
         eprintln!("Outpost could not install its Workspace wallpaper: {error}");
     }
+    let settings = gtk::Settings::default().expect("GTK settings");
+    settings.set_gtk_application_prefer_dark_theme(true);
     let provider = gtk::CssProvider::new();
     provider.load_from_data(&outpost_tokens::shell_stylesheet());
     gtk::style_context_add_provider_for_display(
