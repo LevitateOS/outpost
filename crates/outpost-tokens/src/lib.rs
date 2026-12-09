@@ -48,6 +48,7 @@ pub const ACCENT: Color = Color(247, 175, 71, 255);
 pub const ACCENT_SUBTLE: Color = Color(247, 175, 71, 150);
 pub const ACCENT_SOFT: Color = Color(81, 55, 28, 230);
 pub const FOCUS: Color = Color(255, 198, 107, 255);
+pub const FOCUS_BORDER: Color = Color(191, 133, 48, 255);
 
 pub const GTK_THEME_NAME: &str = "Outpost";
 pub const GTK_THEME_LIGHT_NAME: &str = "Outpost-Light";

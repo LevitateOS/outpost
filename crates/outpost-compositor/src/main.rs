@@ -517,8 +517,20 @@ fn window_border_rects(geometry: CoreRect) -> [CoreRect; 4] {
     ]
 }
 
-fn window_border_elements(geometry: CoreRect, scale: f64) -> Vec<SolidColorRenderElement> {
-    let color = outpost_tokens::BORDER_STRONG.as_srgba_f32();
+fn window_border_color(focused: bool) -> outpost_tokens::Color {
+    if focused {
+        outpost_tokens::FOCUS_BORDER
+    } else {
+        outpost_tokens::BORDER_STRONG
+    }
+}
+
+fn window_border_elements(
+    geometry: CoreRect,
+    scale: f64,
+    focused: bool,
+) -> Vec<SolidColorRenderElement> {
+    let color = window_border_color(focused).as_srgba_f32();
     window_border_rects(geometry)
         .into_iter()
         .map(|rect| {
@@ -1427,6 +1439,23 @@ impl State {
         self.surfaces.iter().find(|record| record.surface == root)
     }
 
+    fn focused_client_window(&self) -> Option<(usize, WindowId)> {
+        let surface = self.seat.get_keyboard()?.current_focus()?;
+        let root = Self::root_surface(&surface);
+        if let Some(record) = self.surfaces.iter().find(|record| record.surface == root)
+            && let SurfaceRole::Client(window) = record.role
+        {
+            return Some((record.workspace, window));
+        }
+        self.popups
+            .iter()
+            .find(|popup| popup.surface == root)
+            .and_then(|popup| match popup.role {
+                PopupRole::Client(window) => Some((popup.workspace, window)),
+                PopupRole::Overlay => None,
+            })
+    }
+
     fn popup_parent_context(&self, parent: &WlSurface) -> Option<(usize, PopupRole, CorePoint)> {
         if let Some(popup) = self.popups.iter().find(|popup| popup.surface == *parent) {
             return Some((
@@ -2212,6 +2241,7 @@ impl State {
         }
         let render_started = Instant::now();
         let frame_result = self.scheduler.finish_frame();
+        let focused_client = self.focused_client_window();
         for (workspace_id, damage) in &frame_result.rendered {
             let index = usize::try_from(workspace_id.0.saturating_sub(1))?;
             let workspace_render_started = Instant::now();
@@ -2225,6 +2255,9 @@ impl State {
                 *damage,
                 self.output.physical_size,
                 self.output.scale,
+                focused_client
+                    .filter(|(workspace, _)| *workspace == index)
+                    .map(|(_, window)| window),
             )?;
             self.metrics.max_workspace_render_us = self
                 .metrics
@@ -4161,6 +4194,11 @@ impl SeatHandler for State {
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         let client = focused.and_then(|surface| self.display_handle.get_client(surface.id()).ok());
         set_data_device_focus(&self.display_handle, seat, client);
+        for workspace in 0..self.workspace_models.len() {
+            if self.workspace_active[workspace] {
+                self.damage_workspace(workspace, false);
+            }
+        }
     }
 
     fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
@@ -4571,6 +4609,7 @@ fn render_workspace(
     damage: CoreRect,
     physical_size: Size<i32, Physical>,
     scale: f64,
+    focused_window: Option<WindowId>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let WorkspaceBuffers {
         framebuffer,
@@ -4598,22 +4637,28 @@ fn render_workspace(
                     .find(|record| {
                         record.workspace == index && record.role == SurfaceRole::Client(window)
                     })
-                    .map(|record| (&record.surface, entry.geometry, true)),
+                    .map(|record| {
+                        (
+                            &record.surface,
+                            entry.geometry,
+                            Some(focused_window == Some(window)),
+                        )
+                    }),
                 SceneTarget::Rail => surfaces
                     .iter()
                     .find(|record| record.workspace == index && record.role == SurfaceRole::Rail)
-                    .map(|record| (&record.surface, entry.geometry, false)),
+                    .map(|record| (&record.surface, entry.geometry, None)),
                 SceneTarget::EmptyState => surfaces
                     .iter()
                     .find(|record| record.workspace == index && record.role == SurfaceRole::Empty)
-                    .map(|record| (&record.surface, entry.geometry, false)),
+                    .map(|record| (&record.surface, entry.geometry, None)),
                 SceneTarget::Popup { surface, .. } | SceneTarget::Overlay(surface) => popups
                     .iter()
                     .find(|popup| popup.workspace == index && popup.id == surface)
-                    .map(|popup| (&popup.surface, entry.geometry, false)),
+                    .map(|popup| (&popup.surface, entry.geometry, None)),
                 _ => None,
             })
-            .flat_map(|(surface, geometry, bordered)| {
+            .flat_map(|(surface, geometry, focused)| {
                 let origin = surface_tree_origin(geometry, xdg_window_geometry(surface));
                 let clip = smithay_rect(geometry).to_physical_precise_round(scale);
                 let origin = Point::<i32, Logical>::from(origin).to_physical_precise_round(scale);
@@ -4628,9 +4673,9 @@ fn render_workspace(
                 .into_iter()
                 .filter_map(move |element| CropRenderElement::from_element(element, scale, clip))
                 .map(WorkspaceRenderElement::from);
-                let borders = bordered
-                    .then(|| {
-                        window_border_elements(geometry, scale)
+                let borders = focused
+                    .map(|focused| {
+                        window_border_elements(geometry, scale, focused)
                             .into_iter()
                             .map(WorkspaceRenderElement::from)
                     })
@@ -5702,6 +5747,9 @@ mod tests {
                 && border.right() <= geometry.right()
                 && border.bottom() <= geometry.bottom()
         }));
+        assert_eq!(window_border_color(false), outpost_tokens::BORDER_STRONG);
+        assert_eq!(window_border_color(true), outpost_tokens::FOCUS_BORDER);
+        assert_ne!(window_border_color(true), outpost_tokens::ACCENT);
     }
 
     #[test]
