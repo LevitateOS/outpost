@@ -131,6 +131,9 @@ shell coupling.
   Defaults derive from physical resolution, manual choices persist, and a
   changed output signature selects a new readable default with a compositor
   toast.
+- [x] Completed the Settings interaction for zoom: the slider snaps only to
+  supported steps, failed changes revert visibly, and both Workspace shells
+  synchronize from the persisted setting without polling or a session restart.
 - [x] Added one event-driven rail item per running window rather than per
   application. Clicking an item raises and focuses that exact window; hovering
   samples a bounded live crop from the authoritative Workspace framebuffer,
@@ -344,14 +347,16 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   desktop value and Text Editor value together, retained a registered editor
   surface with zero pending surfaces, and left the service active with
   `NRestarts=0`.
-- Rocky Linux zoom and per-window rail validation -> eleven core tests, nine
-  shell tests, and all 38 compositor tests pass; strict shell and compositor
+- Rocky Linux zoom and per-window rail validation -> eleven core tests, ten
+  shell tests, and all 39 compositor tests pass; strict shell and compositor
   Clippy pass. The optimized ARM64 compositor and shell build successfully.
-  The live 1280x800 session selected 100 percent automatically, accepted and
-  persisted an immediate 125 percent change, then returned to 100 percent with
-  `NRestarts=0`. Two Firefox windows appeared as distinct versioned rail-state
-  entries; exact-window activation and preview show/clear commands all returned
-  `ok` while the service stayed active.
+  The live 1280x800 session exercised every supported zoom step and reported
+  the expected logical sizes: 1280x800, 1024x640, 853x533, 731x457, 640x400,
+  568x355, and 512x320. Two shell rails remained live with `NRestarts=0` at
+  every step. A manual 175-percent choice survived a complete session restart,
+  then the review desktop returned to 100 percent. Two Firefox windows appeared
+  as distinct versioned rail-state entries; exact-window activation and preview
+  show/clear commands all returned `ok` while the service stayed active.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -453,7 +458,7 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   `f6834dd`, `baf33e0`, `24f1088`, `b813af7`, `f97ed50`, `918a986`,
   `a87c058`, `9e1344c`, `eb51a25`, `21243b3`, `27129de`, `40153c7`,
   `c2f0759`, `e2cf86b`, `c91562f`, `ecd8331`, `3de648e`, `6813674`,
-  `5fa72d9`, `5c834b3`
+  `5fa72d9`, `5c834b3`, `a5a114b`, `a9aa8ba`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.

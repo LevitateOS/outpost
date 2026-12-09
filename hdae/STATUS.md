@@ -560,12 +560,14 @@ Confirmed project-owner direction now includes:
   and live hover preview commands succeeded. The preview is sampled from the
   authoritative Workspace framebuffer rather than reconstructed or captured
   through a parallel path.
-- Fresh validation -> eleven core tests, nine shell tests, and all 38 Rocky
+- Fresh validation -> eleven core tests, ten shell tests, and all 39 Rocky
   compositor tests pass; strict shell and Rocky compositor Clippy pass; release
-  ARM64 compositor and shell builds pass. The live direct session applied and
-  persisted 125-percent zoom immediately, returned to 100 percent, exercised
-  multi-window activation and preview commands, and remained active with
-  `NRestarts=0`.
+  ARM64 compositor and shell builds pass. The Settings slider now snaps to the
+  seven supported steps and both Workspace shells synchronize changes from the
+  persisted preference without polling. The live direct session exercised all
+  seven steps from 100 through 250 percent at their expected logical sizes,
+  kept both rails alive with `NRestarts=0`, preserved a manual 175-percent
+  choice across session restart, and returned to 100 percent for review.
 
 ## Incomplete or unverified
 
