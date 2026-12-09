@@ -443,6 +443,15 @@ Confirmed project-owner direction now includes:
   Thirty Rocky compositor tests, seven token tests, strict Clippy, and both
   optimized ARM64 builds pass; the deployed review service remains active with
   `NRestarts=0`.
+- Workspace presentation now includes the accepted mineral background in the
+  compositor-owned authoritative scene instead of a flat clear color. Workspace
+  1 uses the reference crop and Workspace 2 uses a subtle 4.5% centered crop so
+  their backgrounds are related but not identical. Rail panels now sit directly
+  beside the rail with a themed pointer centered on the invoking control, and
+  fresh or invalid layout preferences default to Floating. Thirty-one
+  compositor tests, nine core tests, eight token tests, three shell tests, all
+  strict Clippy checks, and both optimized ARM64 builds pass; the live VM is in
+  Floating mode with `NRestarts=0`.
 
 ## Incomplete or unverified
 

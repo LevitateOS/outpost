@@ -93,6 +93,9 @@ shell coupling.
 - [x] Replaced the uniform hover layers with a broader distance-based falloff,
   tightened the shared Workspace frame to an even 8-pixel inset, and removed
   the boxy GTK panel shadow in both Dark and Light appearances.
+- [x] Added compositor-owned mineral Workspace wallpapers with subtly distinct
+  per-Workspace crops, anchored every rail panel directly beside its invoking
+  control with a visible themed pointer, and made Floating the default layout.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -198,6 +201,12 @@ shell coupling.
   shell ARM64 builds pass. The deployed session uses a 24-pixel quadratic glow
   falloff, an 8-pixel shared frame inset, and shadow-free rounded shell panels;
   the service is active with `NRestarts=0`.
+- Rocky Linux Workspace presentation validation -> 31 compositor tests, nine
+  core tests, eight shared-token tests, and three shell tests pass; every
+  affected strict Clippy check and both optimized ARM64 builds pass. The live
+  VM renders the mineral wallpaper from each authoritative Workspace scene,
+  uses a 4.5% alternate crop for Workspace 2, anchors pointed panels directly
+  to the rail, and runs both Workspaces in Floating mode with `NRestarts=0`.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -223,9 +232,15 @@ shell coupling.
   and Settings at the top and Audio, Wi-Fi, Battery, and Date/Time at the
   bottom. The future agent control is omitted for now; Workspace-number and
   decorative status-dot controls are omitted.
+- Each Workspace framebuffer owns its mineral wallpaper. Workspace variants use
+  the same accepted source with a subtle crop difference; shell empty-state
+  content remains transparent so it cannot replace or obscure that scene
+  background. Floating is the default for new Workspaces and absent or invalid
+  preferences, while Tiled remains an explicit persisted choice.
 - Shell workflows use corner-anchored, dismissible panels near their invoking
-  rail control. Blocking modals remain reserved for confirmations and
-  permission decisions.
+  rail control. Each panel abuts the rail and retains the GTK popover pointer
+  that identifies its invoking control. Blocking modals remain reserved for
+  confirmations and permission decisions.
 - Supported Outpost-launched GTK 3/4 applications inherit the generated
   mineral dark theme and client-side window chrome from the shared token crate.
   They also receive the standard desktop appearance setting; representative
@@ -271,7 +286,7 @@ shell coupling.
 - Actual commits: `01d75ab`, `16fa124`, `1e5c29e`, `7db11b7`, `20aaec8`,
   `46a22f1`, `ce9ad2c`, `f9ccc48`, `a26af73`, `a3ffd51`, `150c1e2`,
   `0825689`, `7bf2f1d`, `e5ea322`, `a7835a7`, `1958a90`, `c6d8e42`,
-  `f5f2b88`, `48fbf61`, `c093ee6`, `0e01433`
+  `f5f2b88`, `48fbf61`, `c093ee6`, `0e01433`, `6715115`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.
