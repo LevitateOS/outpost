@@ -1035,17 +1035,6 @@ fn build_empty_state(application: &Application, workspace: usize) {
     content.add_css_class("outpost-empty");
     content.set_hexpand(true);
     content.set_vexpand(true);
-
-    let center = GtkBox::new(Orientation::Vertical, 18);
-    center.set_halign(Align::Center);
-    center.set_valign(Align::Center);
-    let title = Label::new(Some("Everything is ready."));
-    title.add_css_class("outpost-empty-title");
-    let guidance = Label::new(Some("Workspace tools stay inside this Workspace."));
-    guidance.add_css_class("outpost-status");
-    center.append(&title);
-    center.append(&guidance);
-    content.append(&center);
     window.set_child(Some(&content));
     window.present();
 }
