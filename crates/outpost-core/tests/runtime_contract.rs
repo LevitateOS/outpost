@@ -181,6 +181,22 @@ fn floating_placements_fill_and_restore_the_work_area() {
     );
 
     workspace
+        .set_floating_placement(window(1), FloatingPlacement::TopLeftQuarter)
+        .unwrap();
+    assert_eq!(
+        workspace.window_geometry(window(1)),
+        Some(Rect::new(72, 0, 764, 450))
+    );
+
+    workspace
+        .set_floating_placement(window(1), FloatingPlacement::TopRightQuarter)
+        .unwrap();
+    assert_eq!(
+        workspace.window_geometry(window(1)),
+        Some(Rect::new(836, 0, 764, 450))
+    );
+
+    workspace
         .set_floating_placement(window(1), FloatingPlacement::RightHalf)
         .unwrap();
     assert_eq!(

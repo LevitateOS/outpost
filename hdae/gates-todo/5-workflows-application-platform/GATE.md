@@ -188,11 +188,11 @@ shell coupling.
   prepare each Workspace Firefox profile for its next browser launch, and do
   not change the 64-pixel rail.
 - [x] Refined floating drag-to-snap with an animated mineral-gold outline that
-  expands to the top maximize or left/right half target while the pointer
-  remains in its edge zone, cancels immediately when the pointer leaves that
-  zone, and commits only when the button is released over an active target.
-  Live review then narrowed only the top maximize zone to eight pixels while
-  retaining the accepted 24-pixel left/right zones.
+  expands to the selected target while the pointer remains in its edge zone,
+  cancels immediately when the pointer leaves that zone, and commits only when
+  the button is released over an active target. The 16-pixel top strip is split
+  into upper-left quarter, center maximize, and upper-right quarter targets;
+  the accepted 24-pixel left/right half targets remain unchanged.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -225,10 +225,10 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 - Core workflows complete with representative real applications.
 - Newly mapped windows are raised and receive keyboard focus even under Pointer
   focus; the next pointer motion over another window transfers focus normally.
-- Floating window drags expose only top maximize and left/right half previews;
-  the outline animates without resizing the client, cancels on drag-away, and
-  the placement is applied only on release over the active target. Tiled mode
-  is unchanged.
+- Floating window drags expose upper-left quarter, top-center maximize,
+  upper-right quarter, left-half, and right-half previews; the outline animates
+  without resizing the client, cancels on drag-away, and the placement is
+  applied only on release over the active target. Tiled mode is unchanged.
 - Efficient placement is the default and deterministically minimizes overlap;
   Stacked placement produces a bounded card cascade. Both persist per
   Workspace and are available in Settings.
@@ -256,13 +256,13 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 ## Evidence
 
 - Animated floating snap checkpoint -> 43 Rocky compositor tests pass with
-  strict Clippy and an optimized AArch64 build. Deterministic tests cover the
-  eight-pixel top maximize and 24-pixel left/right half targets, including a
-  negative check 12 pixels below the top edge, the 160-millisecond outline
-  interpolation endpoints, the three-pixel gold preview edge, and cancellation
-  away from all target zones. The verified release is deployed in QEMU with
-  `NRestarts=0`; top-edge sensitivity remains a project-owner live interaction
-  checkpoint.
+  strict Clippy and an optimized AArch64 build; 17 shared-model tests and its
+  strict Clippy also pass. Deterministic tests cover the 16-pixel top strip's
+  left-quarter, center-maximize, and right-quarter targets, a negative check at
+  20 pixels, the unchanged 24-pixel side-half targets, placement geometry, the
+  160-millisecond outline interpolation, and cancellation away from all target
+  zones. The verified release is deployed in QEMU with `NRestarts=0`; top-edge
+  interaction remains a project-owner live checkpoint.
 - Natural-scrolling correction -> 41 Rocky compositor tests and 12 shell tests
   pass with strict Clippy. The live versioned protocol accepted both disabled
   and enabled states and persisted each immediately. Enabled was restored,

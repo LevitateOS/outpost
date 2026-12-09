@@ -67,15 +67,16 @@ Confirmed project-owner direction now includes:
 ## Last evidence
 
 - Animated floating snap checkpoint -> floating drags now retain the existing
-  release-only top maximize and left/right half placements while adding a
-  compositor-owned three-pixel mineral-gold outline. It interpolates to the
-  target over 160 milliseconds, never resizes the client during preview, and
-  is removed as soon as the pointer leaves the edge zone. Project-owner review
-  accepted the 24-pixel side zones and found top maximize too sensitive, so the
-  top zone is now eight pixels with a negative regression check at 12 pixels.
-  Forty-three Rocky compositor tests, strict Clippy, and the optimized AArch64
-  build pass. The release is deployed in QEMU with `NRestarts=0` for renewed
-  top-edge interaction review.
+  release-only placement while adding a compositor-owned three-pixel
+  mineral-gold outline. It interpolates to the target over 160 milliseconds,
+  never resizes the client during preview, and is removed as soon as the
+  pointer leaves the edge zone. Project-owner review accepted the 24-pixel side
+  half-screen zones and requested a usable top strip split into upper-left
+  quarter, center maximize, and upper-right quarter. That strip is now 16
+  pixels deep with a negative regression check at 20 pixels. Seventeen Rocky
+  core tests, 43 compositor tests, both strict Clippy runs, and the optimized
+  AArch64 build pass. The release is deployed in QEMU with `NRestarts=0` for
+  renewed top-edge interaction review.
 - Natural-scrolling correction -> the Settings choice is now one GTK switch
   and remains enabled by default. The compositor corrects the previously
   reversed Outpost-to-libinput direction mapping, so On now means content moves
@@ -729,6 +730,5 @@ contracts, then provide the runnable Rocky QEMU checkpoint.
   replaceable shell experiences remain deferred; no additional Gate 5 static
   mockups are required; common application-decoration ownership is awaiting
   project-owner direction
-- Exact next action: obtain project-owner review of the narrowed top maximize
-  zone, then continue the notifications and fail-closed portal/permission
-  checkpoint
+- Exact next action: obtain project-owner review of the three top snap targets,
+  then continue the notifications and fail-closed portal/permission checkpoint

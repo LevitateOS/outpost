@@ -35,6 +35,8 @@ pub enum FloatingPlacement {
     #[default]
     Normal,
     Maximized,
+    TopLeftQuarter,
+    TopRightQuarter,
     LeftHalf,
     RightHalf,
 }
@@ -600,6 +602,21 @@ fn map_layout_error(error: LayoutError) -> WorkspaceError {
 fn floating_placement_geometry(work_area: Rect, placement: FloatingPlacement) -> Rect {
     match placement {
         FloatingPlacement::Normal | FloatingPlacement::Maximized => work_area,
+        FloatingPlacement::TopLeftQuarter => Rect::new(
+            work_area.x,
+            work_area.y,
+            work_area.width / 2,
+            work_area.height / 2,
+        ),
+        FloatingPlacement::TopRightQuarter => {
+            let left_width = work_area.width / 2;
+            Rect::new(
+                work_area.x + left_width,
+                work_area.y,
+                work_area.width - left_width,
+                work_area.height / 2,
+            )
+        }
         FloatingPlacement::LeftHalf => Rect::new(
             work_area.x,
             work_area.y,

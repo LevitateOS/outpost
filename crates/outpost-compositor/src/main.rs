@@ -579,7 +579,7 @@ const WINDOW_BORDER_WIDTH: i32 = 1;
 const SNAP_PREVIEW_BORDER_WIDTH: i32 = 3;
 const SNAP_PREVIEW_DURATION: Duration = Duration::from_millis(160);
 const FLOATING_RESIZE_MARGIN: i32 = 10;
-const FLOATING_TOP_SNAP_MARGIN: i32 = 8;
+const FLOATING_TOP_SNAP_MARGIN: i32 = 16;
 const FLOATING_SIDE_SNAP_MARGIN: i32 = 24;
 const OVERVIEW_CARD_INSET: i32 = 0;
 const DEFAULT_FLOATING_WIDTH: i32 = 912;
@@ -2882,6 +2882,14 @@ impl State {
                     FloatingPlacement::Maximized => {
                         state.states.set(xdg_toplevel::State::Maximized);
                     }
+                    FloatingPlacement::TopLeftQuarter => {
+                        state.states.set(xdg_toplevel::State::TiledTop);
+                        state.states.set(xdg_toplevel::State::TiledLeft);
+                    }
+                    FloatingPlacement::TopRightQuarter => {
+                        state.states.set(xdg_toplevel::State::TiledTop);
+                        state.states.set(xdg_toplevel::State::TiledRight);
+                    }
                     FloatingPlacement::LeftHalf => {
                         state.states.set(xdg_toplevel::State::TiledTop);
                         state.states.set(xdg_toplevel::State::TiledBottom);
@@ -3868,6 +3876,21 @@ fn interpolate_rect(from: CoreRect, to: CoreRect, progress: f64) -> CoreRect {
 fn floating_placement_geometry(work_area: CoreRect, placement: FloatingPlacement) -> CoreRect {
     match placement {
         FloatingPlacement::Normal | FloatingPlacement::Maximized => work_area,
+        FloatingPlacement::TopLeftQuarter => CoreRect::new(
+            work_area.x,
+            work_area.y,
+            work_area.width / 2,
+            work_area.height / 2,
+        ),
+        FloatingPlacement::TopRightQuarter => {
+            let left_width = work_area.width / 2;
+            CoreRect::new(
+                work_area.x + left_width,
+                work_area.y,
+                work_area.width - left_width,
+                work_area.height / 2,
+            )
+        }
         FloatingPlacement::LeftHalf => CoreRect::new(
             work_area.x,
             work_area.y,
@@ -3897,11 +3920,14 @@ fn floating_snap_placement(
     }
     let center_start = work_area.x + work_area.width / 3;
     let center_end = work_area.x + work_area.width * 2 / 3;
-    if point.y <= f64::from(work_area.y.saturating_add(top_margin))
-        && point.x >= f64::from(center_start)
-        && point.x < f64::from(center_end)
-    {
-        return Some(FloatingPlacement::Maximized);
+    if point.y <= f64::from(work_area.y.saturating_add(top_margin)) {
+        if point.x < f64::from(center_start) {
+            return Some(FloatingPlacement::TopLeftQuarter);
+        }
+        if point.x < f64::from(center_end) {
+            return Some(FloatingPlacement::Maximized);
+        }
+        return Some(FloatingPlacement::TopRightQuarter);
     }
     if point.x <= f64::from(work_area.x.saturating_add(side_margin)) {
         return Some(FloatingPlacement::LeftHalf);
@@ -6883,26 +6909,34 @@ mod tests {
     }
 
     #[test]
-    fn floating_drag_edges_choose_maximize_and_half_workspace_placements() {
+    fn floating_drag_edges_choose_quarter_maximize_and_half_workspace_placements() {
         let work_area = CoreRect::new(64, 0, 1216, 800);
         assert_eq!(
-            floating_snap_placement(work_area, CorePoint::new(672.0, 4.0), 8, 24),
+            floating_snap_placement(work_area, CorePoint::new(100.0, 8.0), 16, 24),
+            Some(FloatingPlacement::TopLeftQuarter)
+        );
+        assert_eq!(
+            floating_snap_placement(work_area, CorePoint::new(672.0, 8.0), 16, 24),
             Some(FloatingPlacement::Maximized)
         );
         assert_eq!(
-            floating_snap_placement(work_area, CorePoint::new(672.0, 12.0), 8, 24),
+            floating_snap_placement(work_area, CorePoint::new(1200.0, 8.0), 16, 24),
+            Some(FloatingPlacement::TopRightQuarter)
+        );
+        assert_eq!(
+            floating_snap_placement(work_area, CorePoint::new(672.0, 20.0), 16, 24),
             None
         );
         assert_eq!(
-            floating_snap_placement(work_area, CorePoint::new(66.0, 300.0), 8, 24),
+            floating_snap_placement(work_area, CorePoint::new(66.0, 300.0), 16, 24),
             Some(FloatingPlacement::LeftHalf)
         );
         assert_eq!(
-            floating_snap_placement(work_area, CorePoint::new(1278.0, 300.0), 8, 24),
+            floating_snap_placement(work_area, CorePoint::new(1278.0, 300.0), 16, 24),
             Some(FloatingPlacement::RightHalf)
         );
         assert_eq!(
-            floating_snap_placement(work_area, CorePoint::new(400.0, 400.0), 8, 24),
+            floating_snap_placement(work_area, CorePoint::new(400.0, 400.0), 16, 24),
             None
         );
         assert_eq!(WINDOW_BUTTON_LAYOUT, ":minimize,maximize,close");
@@ -6944,6 +6978,14 @@ mod tests {
             work_area
         );
         assert_eq!(
+            floating_placement_geometry(work_area, FloatingPlacement::TopLeftQuarter),
+            CoreRect::new(64, 0, 608, 400)
+        );
+        assert_eq!(
+            floating_placement_geometry(work_area, FloatingPlacement::TopRightQuarter),
+            CoreRect::new(672, 0, 608, 400)
+        );
+        assert_eq!(
             floating_placement_geometry(work_area, FloatingPlacement::LeftHalf),
             CoreRect::new(64, 0, 608, 800)
         );
@@ -6952,7 +6994,7 @@ mod tests {
             CoreRect::new(672, 0, 608, 800)
         );
         assert_eq!(
-            floating_snap_placement(work_area, CorePoint::new(500.0, 300.0), 8, 24),
+            floating_snap_placement(work_area, CorePoint::new(500.0, 300.0), 16, 24),
             None
         );
     }
