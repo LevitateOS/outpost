@@ -173,6 +173,9 @@ shell coupling.
   64-pixel Workspace rail: supported GTK applications use 34-pixel headers,
   24-pixel header controls, and 10-point interface/monospace fonts, while
   Firefox retains compact chrome and renders at a 90-percent UI baseline.
+- [x] Corrected oversized initial floating windows: new applications now begin
+  at half the usable Workspace width and height instead of three quarters,
+  centered before the selected Efficient or Stacked placement policy runs.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -233,6 +236,10 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   QEMU with `NRestarts=0`; GNOME settings report `Cantarell 10` and
   `Monospace 10`, Firefox receives `layout.css.devPixelsPerPx=0.9`, and the
   rail token remains 64 pixels. Human visual acceptance remains pending.
+- Compact initial-window checkpoint -> 40 Rocky compositor tests and strict
+  Clippy pass, including an exact 608x400 default inside the 1216x800 work area
+  beside the unchanged 64-pixel rail. The release build is active in QEMU with
+  `NRestarts=0` for human visual review.
 - `cargo test --manifest-path crates/outpost-core/Cargo.toml --locked` -> eight
   runtime contract tests pass.
 - `cargo test --manifest-path crates/outpost-shell/Cargo.toml --locked` -> pass.

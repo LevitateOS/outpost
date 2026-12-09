@@ -526,6 +526,17 @@ const WINDOW_BORDER_WIDTH: i32 = 1;
 const FLOATING_RESIZE_MARGIN: i32 = 10;
 const FLOATING_SNAP_MARGIN: i32 = 24;
 const OVERVIEW_CARD_INSET: i32 = 0;
+
+fn default_floating_rect(work_area: CoreRect) -> CoreRect {
+    let width = (work_area.width / 2).max(1);
+    let height = (work_area.height / 2).max(1);
+    CoreRect::new(
+        work_area.x + (work_area.width - width) / 2,
+        work_area.y + (work_area.height - height) / 2,
+        width,
+        height,
+    )
+}
 const OVERVIEW_HOVER_GLOW_SPREAD: i32 = 24;
 
 fn overview_hover_glow_alpha(spread: i32) -> f64 {
@@ -1938,14 +1949,7 @@ impl State {
         let window = WindowId(self.next_window_id);
         self.next_window_id += 1;
         let work_area = self.workspace_models[workspace].work_area();
-        let width = (work_area.width * 3 / 4).max(1);
-        let height = (work_area.height * 3 / 4).max(1);
-        let floating = CoreRect::new(
-            work_area.x + (work_area.width - width) / 2,
-            work_area.y + (work_area.height - height) / 2,
-            width,
-            height,
-        );
+        let floating = default_floating_rect(work_area);
         self.workspace_models[workspace]
             .map_window(window, floating)
             .expect("new Wayland window maps into its Workspace");
@@ -6785,6 +6789,16 @@ mod tests {
         assert_eq!(
             choose_client_workspace(Some(0), &[3, 0], &[false, true]),
             Some(1)
+        );
+    }
+
+    #[test]
+    fn new_floating_windows_use_half_the_workspace_without_changing_the_rail() {
+        let work_area = CoreRect::new(outpost_tokens::RAIL_WIDTH, 0, 1216, 800);
+        assert_eq!(outpost_tokens::RAIL_WIDTH, 64);
+        assert_eq!(
+            default_floating_rect(work_area),
+            CoreRect::new(368, 200, 608, 400)
         );
     }
 }

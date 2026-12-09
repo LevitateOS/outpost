@@ -73,6 +73,12 @@ Confirmed project-owner direction now includes:
   Rocky compositor tests, strict Clippy, and the Rocky release build pass. The
   deployed QEMU service is active with `NRestarts=0` and awaits project-owner
   visual review.
+- Compact initial-window correction -> the screenshot comparison showed that
+  the dominant remaining size difference was the compositor forcing every new
+  floating window to three quarters of the usable Workspace. New windows now
+  begin at one half of the work area while the 64-pixel rail remains unchanged.
+  Forty Rocky compositor tests, strict Clippy, and the release build pass; the
+  corrected session is active with `NRestarts=0` for project-owner review.
 
 - Gate 5 native theme comparison -> live 1280x800 Rocky QEMU captures were
   iterated against all six accepted architecture references. Applications,
