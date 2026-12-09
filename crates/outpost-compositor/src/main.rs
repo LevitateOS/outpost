@@ -106,6 +106,13 @@ const METRICS_PATH: &str = "/run/user/1000/outpost-gate4-metrics";
 const WORKLOAD_PIDS_PATH: &str = "/run/user/1000/outpost-workload-pids";
 const SHELL_SOCKET_PATH: &str = "/run/user/1000/outpost-shell-v1.sock";
 const CONTENT_FRAME_INTERVAL: Duration = Duration::from_millis(33);
+const FIREFOX_USER_JS: &str = "user_pref(\"browser.uidensity\", 1);\n\
+user_pref(\"browser.compactmode.show\", true);\n";
+
+fn prepare_firefox_profile(profile: &str) -> io::Result<()> {
+    std::fs::create_dir_all(profile)?;
+    std::fs::write(format!("{profile}/user.js"), FIREFOX_USER_JS)
+}
 
 fn install_gtk_theme() -> io::Result<()> {
     for appearance in [
@@ -1649,7 +1656,7 @@ impl State {
             }
             LaunchApplication::Browser => {
                 let profile = format!("/run/user/1000/outpost-firefox-workspace-{}", workspace + 1);
-                std::fs::create_dir_all(&profile)?;
+                prepare_firefox_profile(&profile)?;
                 let mut command = Command::new("firefox");
                 command.args([
                     "--new-instance",
@@ -3809,9 +3816,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let live_page = "/run/user/1000/outpost-live.html";
     std::fs::write(live_page, LIVE_BROWSER_PAGE)?;
     let browser_url = format!("file://{live_page}");
+    let browser_profile = "/run/user/1000/outpost-firefox-workspace-2";
+    prepare_firefox_profile(browser_profile)?;
     let mut browser_command = Command::new("firefox");
     browser_command
-        .args(["--new-instance", "--no-remote", &browser_url])
+        .args([
+            "--new-instance",
+            "--no-remote",
+            "--profile",
+            browser_profile,
+            &browser_url,
+        ])
         .env("WAYLAND_DISPLAY", &socket_name)
         .env("MOZ_ENABLE_WAYLAND", "1")
         .env("MOZ_WEBRENDER", "0")
@@ -5081,6 +5096,12 @@ mod tests {
             desktop_setting_values(AppearanceMode::Light),
             ("default", "Outpost-Light", "light")
         );
+    }
+
+    #[test]
+    fn launched_firefox_uses_supported_compact_chrome_preferences() {
+        assert!(FIREFOX_USER_JS.contains("browser.uidensity\", 1"));
+        assert!(FIREFOX_USER_JS.contains("browser.compactmode.show\", true"));
     }
 
     #[test]

@@ -121,7 +121,7 @@ fn attach_panel_popover(button: &MenuButton, popover: &Popover, content: &impl I
 pub fn icon_button(icon: &str, tooltip: &str) -> Button {
     let button = Button::new();
     let image = Image::from_icon_name(icon);
-    image.set_pixel_size(22);
+    image.set_pixel_size(24);
     button.set_child(Some(&image));
     button.set_size_request(CONTROL_TARGET, CONTROL_TARGET);
     button.set_halign(Align::Center);

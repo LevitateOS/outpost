@@ -66,7 +66,7 @@ pub const SPACE_2: i32 = 8;
 pub const SPACE_3: i32 = 12;
 pub const SPACE_4: i32 = 16;
 pub const SPACE_6: i32 = 24;
-pub const RAIL_WIDTH: i32 = 60;
+pub const RAIL_WIDTH: i32 = 64;
 pub const CONTROL_TARGET: i32 = 44;
 pub const PANEL_WIDTH: i32 = 658;
 pub const PANEL_HEIGHT: i32 = 551;
@@ -78,11 +78,11 @@ pub fn shell_stylesheet() -> String {
         "@define-color outpost_panel_surface #181f21;\n\
          @define-color outpost_panel_border rgba(255, 255, 255, 0.17);\n\
          window {{ background: transparent; color: {}; font-family: Inter, Cantarell, sans-serif; }}\n\
-         .outpost-rail {{ background: {}; padding: 14px 8px 10px 8px; }}\n\
+         .outpost-rail {{ background: {}; padding: 14px 10px 10px 10px; }}\n\
          button, checkbutton {{ min-width: {}px; min-height: {}px; padding: 0; border-radius: {}px; }}\n\
          .outpost-rail button, .outpost-rail button:hover, .outpost-rail button:focus, .outpost-rail button:focus-visible, .outpost-rail button:active, .outpost-rail button:checked {{ border: none; outline: none; box-shadow: none; }}\n\
          .outpost-rail button {{ background: transparent; color: {}; }}\n\
-         .outpost-rail image {{ -gtk-icon-size: 22px; }}\n\
+         .outpost-rail image {{ -gtk-icon-size: 24px; }}\n\
          .outpost-rail menubutton.outpost-date-button > button, .outpost-rail menubutton.outpost-date-button > button:focus, .outpost-rail menubutton.outpost-date-button > button:focus-visible, .outpost-rail menubutton.outpost-date-button > button:active {{ background: rgba(255, 255, 255, 0.028); border: 1px solid rgba(209, 181, 139, 0.30); border-top-color: rgba(255, 255, 255, 0.16); border-bottom-color: rgba(122, 94, 58, 0.54); border-radius: 8px; padding: 4px 2px; }}\n\
          .outpost-rail menubutton.outpost-date-button > button:hover {{ background: rgba(255, 255, 255, 0.055); border-color: rgba(247, 175, 71, 0.52); }}\n\
          .outpost-date-day {{ color: {}; font-size: 9px; font-weight: 600; }}\n\
@@ -220,10 +220,11 @@ pub fn gtk_theme_stylesheet() -> String {
          window, .background {{ background-color: {canvas}; color: {text}; }}\n\
          window.csd, window.solid-csd {{ border: 1px solid {border_strong}; border-radius: 10px; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.52); }}\n\
          window.csd:backdrop, window.solid-csd:backdrop {{ border-color: {border}; box-shadow: 0 12px 36px rgba(0, 0, 0, 0.38); }}\n\
-         headerbar, .titlebar {{ min-height: 34px; padding: 0 6px; background-color: {surface}; background-image: none; color: {text}; border-bottom: 1px solid {border}; box-shadow: none; }}\n\
-         headerbar .title {{ font-size: 13px; font-weight: 600; }}\n\
-         headerbar button {{ min-width: 28px; min-height: 28px; padding: 0 7px; margin: 2px 1px; border-radius: 6px; }}\n\
-         headerbar windowcontrols button, headerbar button.titlebutton {{ min-width: 28px; min-height: 28px; padding: 0; }}\n\
+         headerbar, .titlebar {{ min-height: 28px; padding: 0 4px; background-color: {surface}; background-image: none; color: {text}; border-bottom: 1px solid {border}; box-shadow: none; }}\n\
+         headerbar .title {{ font-size: 12px; font-weight: 600; }}\n\
+         headerbar image {{ -gtk-icon-size: 16px; }}\n\
+         headerbar button {{ min-width: 22px; min-height: 22px; padding: 0 5px; margin: 0 1px; border-radius: 5px; }}\n\
+         headerbar windowcontrols button, headerbar button.titlebutton {{ min-width: 22px; min-height: 22px; padding: 0; }}\n\
          headerbar:backdrop, .titlebar:backdrop {{ background-color: {canvas}; color: {muted}; }}\n\
          popover > contents, menu, .menu {{ background-color: {surface}; color: {text}; border: 1px solid {border}; border-radius: 10px; box-shadow: 0 16px 42px rgba(0, 0, 0, 0.50); }}\n\
          entry, textview, treeview.view, listview, columnview {{ background-color: {surface}; color: {text}; }}\n\
@@ -269,10 +270,11 @@ pub fn gtk_theme_stylesheet_for(appearance: Appearance) -> String {
          window, .background {{ background-color: {canvas}; color: {text}; }}\n\
          window.csd, window.solid-csd {{ border: 1px solid {border_strong}; border-radius: 10px; box-shadow: 0 18px 48px rgba(13, 27, 26, 0.24); }}\n\
          window.csd:backdrop, window.solid-csd:backdrop {{ border-color: {border}; box-shadow: 0 12px 36px rgba(13, 27, 26, 0.17); }}\n\
-         headerbar, .titlebar {{ min-height: 34px; padding: 0 6px; background-color: {surface}; background-image: none; color: {text}; border-bottom: 1px solid {border}; box-shadow: none; }}\n\
-         headerbar .title {{ font-size: 13px; font-weight: 600; }}\n\
-         headerbar button {{ min-width: 28px; min-height: 28px; padding: 0 7px; margin: 2px 1px; border-radius: 6px; }}\n\
-         headerbar windowcontrols button, headerbar button.titlebutton {{ min-width: 28px; min-height: 28px; padding: 0; }}\n\
+         headerbar, .titlebar {{ min-height: 28px; padding: 0 4px; background-color: {surface}; background-image: none; color: {text}; border-bottom: 1px solid {border}; box-shadow: none; }}\n\
+         headerbar .title {{ font-size: 12px; font-weight: 600; }}\n\
+         headerbar image {{ -gtk-icon-size: 16px; }}\n\
+         headerbar button {{ min-width: 22px; min-height: 22px; padding: 0 5px; margin: 0 1px; border-radius: 5px; }}\n\
+         headerbar windowcontrols button, headerbar button.titlebutton {{ min-width: 22px; min-height: 22px; padding: 0; }}\n\
          headerbar:backdrop, .titlebar:backdrop {{ background-color: {canvas}; color: {muted}; }}\n\
          popover > contents, menu, .menu {{ background-color: {surface}; color: {text}; border: 1px solid {border}; border-radius: 10px; box-shadow: 0 16px 42px rgba(13, 27, 26, 0.22); }}\n\
          entry, textview, treeview.view, listview, columnview {{ background-color: {surface}; color: {text}; }}\n\
@@ -306,7 +308,7 @@ mod tests {
 
     #[test]
     fn accepted_architecture_dimensions_scale_to_qemu_output() {
-        assert_eq!(RAIL_WIDTH, 60);
+        assert_eq!(RAIL_WIDTH, 64);
         assert_eq!(CONTROL_TARGET, 44);
         assert_eq!(PANEL_WIDTH + PANEL_PADDING * 2, 730);
         assert_eq!(PANEL_HEIGHT + 20 + 36, 607);
@@ -370,7 +372,7 @@ mod tests {
         assert!(css.contains(&BORDER_STRONG.css()));
         assert!(css.contains("window.csd"));
         assert!(css.contains("headerbar"));
-        assert!(css.contains("min-height: 34px"));
+        assert!(css.contains("min-height: 28px"));
         assert!(css.contains("headerbar windowcontrols button"));
         assert!(css.contains("accent_bg_color"));
     }
