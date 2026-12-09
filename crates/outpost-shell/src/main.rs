@@ -11,8 +11,9 @@ use std::{
 };
 
 use gtk::{
-    Align, Application, ApplicationWindow, Box as GtkBox, Button, Grid, Label, Orientation,
-    PositionType, Scale as GtkScale, Separator, Switch, ToggleButton, gdk, glib, prelude::*,
+    Align, Application, ApplicationWindow, Box as GtkBox, Button, DropDown, Grid, Label,
+    Orientation, PositionType, Scale as GtkScale, Separator, Switch, ToggleButton, gdk, glib,
+    prelude::*,
 };
 use outpost_tokens::{Appearance, RAIL_WIDTH};
 
@@ -22,6 +23,7 @@ mod workflows;
 const CONTROL_SOCKET: &str = "/run/user/1000/outpost-shell-v1.sock";
 const WINDOW_STATE_PATH_PREFIX: &str = "/run/user/1000/outpost-windows-v2-";
 const APPLICATION_SCALE_STEPS: [u16; 3] = [85, 100, 115];
+const APPLICATION_SCALE_LABELS: [&str; 3] = ["Small", "Comfortable", "Large"];
 const ZOOM_STEPS: [u16; 7] = [100, 125, 150, 175, 200, 225, 250];
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -698,27 +700,7 @@ fn settings_panel(workspace: usize) -> GtkBox {
             ),
         ],
     ));
-    appearance_page.append(&setting_choice_row(
-        "Application scale",
-        "Choose the density of supported application interfaces and content.",
-        [
-            (
-                "Small",
-                PreferenceCommand::ApplicationScale(85).encode(),
-                application_scale_percent == 85,
-            ),
-            (
-                "Comfortable",
-                PreferenceCommand::ApplicationScale(100).encode(),
-                application_scale_percent == 100,
-            ),
-            (
-                "Large",
-                PreferenceCommand::ApplicationScale(115).encode(),
-                application_scale_percent == 115,
-            ),
-        ],
-    ));
+    appearance_page.append(&application_scale_dropdown_row(application_scale_percent));
     appearance_page.append(&zoom_setting_row(zoom_percent));
     appearance_page.append(&setting_choice_row(
         "Scrolling speed",
@@ -923,6 +905,61 @@ fn setting_choice_row<const N: usize>(
     }
     segmented.set_valign(Align::Center);
     row.append(&segmented);
+    row
+}
+
+fn application_scale_dropdown_row(application_scale_percent: u16) -> GtkBox {
+    let row = GtkBox::new(Orientation::Horizontal, 12);
+    row.add_css_class("outpost-setting-row");
+    let labels = GtkBox::new(Orientation::Vertical, 2);
+    labels.set_hexpand(true);
+    let title = Label::new(Some("Application scale"));
+    title.add_css_class("outpost-card-title");
+    title.set_halign(Align::Start);
+    let detail = Label::new(Some(
+        "Choose the density of supported application interfaces and content.",
+    ));
+    detail.add_css_class("outpost-card-detail");
+    detail.set_halign(Align::Start);
+    labels.append(&title);
+    labels.append(&detail);
+    row.append(&labels);
+
+    let selected = APPLICATION_SCALE_STEPS
+        .iter()
+        .position(|percent| *percent == application_scale_percent)
+        .unwrap_or(1) as u32;
+    let dropdown = DropDown::from_strings(&APPLICATION_SCALE_LABELS);
+    dropdown.add_css_class("outpost-setting-dropdown");
+    dropdown.set_selected(selected);
+    dropdown.set_valign(Align::Center);
+    dropdown.set_size_request(176, -1);
+    let accepted = std::rc::Rc::new(Cell::new(selected));
+    let syncing = std::rc::Rc::new(Cell::new(false));
+    dropdown.connect_selected_notify({
+        let accepted = std::rc::Rc::clone(&accepted);
+        let syncing = std::rc::Rc::clone(&syncing);
+        move |dropdown| {
+            if syncing.get() {
+                return;
+            }
+            let selected = dropdown.selected();
+            let Some(percent) = APPLICATION_SCALE_STEPS.get(selected as usize) else {
+                return;
+            };
+            if selected == accepted.get() {
+                return;
+            }
+            if issue_command(&PreferenceCommand::ApplicationScale(*percent).encode()) {
+                accepted.set(selected);
+            } else {
+                syncing.set(true);
+                dropdown.set_selected(accepted.get());
+                syncing.set(false);
+            }
+        }
+    });
+    row.append(&dropdown);
     row
 }
 
@@ -1203,9 +1240,9 @@ fn parse_command_response(response: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        APPLICATION_SCALE_STEPS, PreferenceCommand, RunningWindow, appearance_from_label,
-        nearest_zoom_step, parse_command_response, parse_running_windows, scale_from_preferences,
-        ui, zoom_from_preferences,
+        APPLICATION_SCALE_LABELS, APPLICATION_SCALE_STEPS, PreferenceCommand, RunningWindow,
+        appearance_from_label, nearest_zoom_step, parse_command_response, parse_running_windows,
+        scale_from_preferences, ui, zoom_from_preferences,
     };
     use outpost_tokens::Appearance;
 
@@ -1245,6 +1282,7 @@ mod tests {
     #[test]
     fn application_scale_uses_the_three_named_density_presets() {
         assert_eq!(APPLICATION_SCALE_STEPS, [85, 100, 115]);
+        assert_eq!(APPLICATION_SCALE_LABELS, ["Small", "Comfortable", "Large"]);
         assert_eq!(
             scale_from_preferences(
                 "version=1\napplication-scale-percent=115\nzoom-percent=175\n",
