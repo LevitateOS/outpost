@@ -17,6 +17,7 @@ const WALLPAPER: &[u8] = include_bytes!("../../../design/backgrounds/workspace-w
 #[derive(Clone, Copy)]
 enum PreferenceCommand {
     Appearance(&'static str),
+    ScrollSpeed(&'static str),
     Layout(usize, &'static str),
     Focus(usize, &'static str),
 }
@@ -25,6 +26,7 @@ impl PreferenceCommand {
     fn encode(self) -> String {
         match self {
             Self::Appearance(mode) => format!("v1 appearance {mode}\n"),
+            Self::ScrollSpeed(speed) => format!("v1 scroll-speed {speed}\n"),
             Self::Layout(workspace, mode) => format!("v1 layout {workspace} {mode}\n"),
             Self::Focus(workspace, policy) => format!("v1 focus {workspace} {policy}\n"),
         }
@@ -367,6 +369,7 @@ fn settings_panel(workspace: usize) -> GtkBox {
     saved.set_halign(Align::Start);
     controls.append(&saved);
     let appearance = env::var("OUTPOST_APPEARANCE").unwrap_or_else(|_| "dark".to_owned());
+    let scroll_speed = env::var("OUTPOST_SCROLL_SPEED").unwrap_or_else(|_| "standard".to_owned());
     let layout = env::var("OUTPOST_LAYOUT").unwrap_or_else(|_| "tiled".to_owned());
     let focus = env::var("OUTPOST_FOCUS").unwrap_or_else(|_| "click".to_owned());
     controls.append(&setting_choice_row(
@@ -382,6 +385,27 @@ fn settings_panel(workspace: usize) -> GtkBox {
                 "Light",
                 PreferenceCommand::Appearance("light").encode(),
                 appearance == "light",
+            ),
+        ],
+    ));
+    controls.append(&setting_choice_row(
+        "Scrolling speed",
+        "Adjust wheel and touchpad scrolling without application-specific tuning.",
+        [
+            (
+                "Slow",
+                PreferenceCommand::ScrollSpeed("slow").encode(),
+                scroll_speed == "slow",
+            ),
+            (
+                "Standard",
+                PreferenceCommand::ScrollSpeed("standard").encode(),
+                scroll_speed == "standard",
+            ),
+            (
+                "Fast",
+                PreferenceCommand::ScrollSpeed("fast").encode(),
+                scroll_speed == "fast",
             ),
         ],
     ));
@@ -424,7 +448,11 @@ fn settings_panel(workspace: usize) -> GtkBox {
     panel
 }
 
-fn setting_choice_row(title: &str, detail: &str, choices: [(&str, String, bool); 2]) -> GtkBox {
+fn setting_choice_row<const N: usize>(
+    title: &str,
+    detail: &str,
+    choices: [(&str, String, bool); N],
+) -> GtkBox {
     let row = GtkBox::new(Orientation::Horizontal, 12);
     row.add_css_class("outpost-setting-row");
     let labels = GtkBox::new(Orientation::Vertical, 2);
@@ -604,6 +632,10 @@ mod tests {
         assert_eq!(
             PreferenceCommand::Appearance("light").encode(),
             "v1 appearance light\n"
+        );
+        assert_eq!(
+            PreferenceCommand::ScrollSpeed("slow").encode(),
+            "v1 scroll-speed slow\n"
         );
         assert_eq!(
             PreferenceCommand::Layout(2, "floating").encode(),

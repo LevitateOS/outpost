@@ -147,9 +147,45 @@ impl AppearanceMode {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum ScrollSpeed {
+    Slow,
+    #[default]
+    Standard,
+    Fast,
+}
+
+impl ScrollSpeed {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "slow" => Some(Self::Slow),
+            "standard" => Some(Self::Standard),
+            "fast" => Some(Self::Fast),
+            _ => None,
+        }
+    }
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Slow => "slow",
+            Self::Standard => "standard",
+            Self::Fast => "fast",
+        }
+    }
+
+    const fn multiplier(self) -> f64 {
+        match self {
+            Self::Slow => 0.45,
+            Self::Standard => 0.70,
+            Self::Fast => 1.0,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Preferences {
     appearance: AppearanceMode,
+    scroll_speed: ScrollSpeed,
     layouts: [LayoutMode; 2],
     focus: [FocusPolicy; 2],
 }
@@ -158,6 +194,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             appearance: AppearanceMode::Dark,
+            scroll_speed: ScrollSpeed::Standard,
             layouts: [LayoutMode::Tiled; 2],
             focus: [FocusPolicy::Click; 2],
         }
@@ -175,6 +212,11 @@ impl Preferences {
                 "appearance" => {
                     if let Some(mode) = AppearanceMode::parse(value.trim()) {
                         preferences.appearance = mode;
+                    }
+                }
+                "scroll-speed" => {
+                    if let Some(speed) = ScrollSpeed::parse(value.trim()) {
+                        preferences.scroll_speed = speed;
                     }
                 }
                 "workspace.1.layout" => {
@@ -205,8 +247,9 @@ impl Preferences {
 
     fn serialize(&self) -> String {
         format!(
-            "version=1\nappearance={}\nworkspace.1.layout={}\nworkspace.1.focus={}\nworkspace.2.layout={}\nworkspace.2.focus={}\n",
+            "version=1\nappearance={}\nscroll-speed={}\nworkspace.1.layout={}\nworkspace.1.focus={}\nworkspace.2.layout={}\nworkspace.2.focus={}\n",
             self.appearance.label(),
+            self.scroll_speed.label(),
             layout_mode_label(self.layouts[0]),
             focus_policy_label(self.focus[0]),
             layout_mode_label(self.layouts[1]),
@@ -1477,6 +1520,13 @@ impl State {
                     tracing::info!(?mode, "shell changed application appearance");
                 }
             }
+            ["v1", "scroll-speed", speed] => {
+                if let Some(speed) = ScrollSpeed::parse(speed) {
+                    self.preferences.scroll_speed = speed;
+                    self.persist_preferences();
+                    tracing::info!(?speed, "shell changed scrolling speed");
+                }
+            }
             ["v1", "launch", workspace, application] => {
                 let Some(index) = parse_workspace(workspace, self.workspace_models.len())
                     .filter(|index| self.workspace_active[*index])
@@ -2210,6 +2260,7 @@ impl State {
                             event.amount(Axis::Vertical),
                             event.amount_v120(Axis::Horizontal),
                             event.amount_v120(Axis::Vertical),
+                            self.preferences.scroll_speed,
                             event.relative_direction(Axis::Horizontal),
                             event.relative_direction(Axis::Vertical),
                         ),
@@ -2916,6 +2967,7 @@ fn pointer_axis_frame(
     vertical: Option<f64>,
     horizontal_v120: Option<f64>,
     vertical_v120: Option<f64>,
+    speed: ScrollSpeed,
     horizontal_direction: AxisRelativeDirection,
     vertical_direction: AxisRelativeDirection,
 ) -> AxisFrame {
@@ -2923,6 +2975,9 @@ fn pointer_axis_frame(
         .source(source)
         .relative_direction(Axis::Horizontal, horizontal_direction)
         .relative_direction(Axis::Vertical, vertical_direction);
+
+    let horizontal = scaled_axis_value(horizontal, horizontal_v120, speed);
+    let vertical = scaled_axis_value(vertical, vertical_v120, speed);
 
     if let Some(value) = horizontal {
         if source == AxisSource::Finger && value == 0.0 {
@@ -2938,14 +2993,13 @@ fn pointer_axis_frame(
             frame = frame.value(Axis::Vertical, value);
         }
     }
-    if let Some(value) = horizontal_v120 {
-        frame = frame.v120(Axis::Horizontal, value.round() as i32);
-    }
-    if let Some(value) = vertical_v120 {
-        frame = frame.v120(Axis::Vertical, value.round() as i32);
-    }
-
     frame
+}
+
+fn scaled_axis_value(amount: Option<f64>, v120: Option<f64>, speed: ScrollSpeed) -> Option<f64> {
+    amount
+        .or_else(|| v120.map(|value| value * 15.0 / 120.0))
+        .map(|value| value * speed.multiplier())
 }
 
 struct WaylandClientState {
@@ -3402,6 +3456,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .stderr(Stdio::null());
         shell_command
             .env("OUTPOST_APPEARANCE", state.preferences.appearance.label())
+            .env(
+                "OUTPOST_SCROLL_SPEED",
+                state.preferences.scroll_speed.label(),
+            )
             .env(
                 "OUTPOST_LAYOUT",
                 layout_mode_label(state.preferences.layouts[workspace - 1]),
@@ -4572,6 +4630,7 @@ mod tests {
     fn preferences_round_trip_all_supported_settings() {
         let preferences = Preferences {
             appearance: AppearanceMode::Light,
+            scroll_speed: ScrollSpeed::Fast,
             layouts: [LayoutMode::Floating, LayoutMode::Tiled],
             focus: [FocusPolicy::Pointer, FocusPolicy::Click],
         };
@@ -4775,7 +4834,7 @@ mod tests {
     }
 
     #[test]
-    fn pointer_axis_frame_preserves_wheel_and_touchpad_semantics() {
+    fn pointer_axis_frame_applies_immediate_configurable_scrolling() {
         let wheel = pointer_axis_frame(
             42,
             AxisSource::Wheel,
@@ -4783,13 +4842,15 @@ mod tests {
             Some(15.0),
             Some(-120.0),
             Some(120.0),
+            ScrollSpeed::Standard,
             AxisRelativeDirection::Inverted,
             AxisRelativeDirection::Identical,
         );
         assert_eq!(wheel.time, 42);
         assert_eq!(wheel.source, Some(AxisSource::Wheel));
-        assert_eq!(wheel.axis, (-3.0, 15.0));
-        assert_eq!(wheel.v120, Some((-120, 120)));
+        assert!((wheel.axis.0 + 2.1).abs() < 0.000_001);
+        assert_eq!(wheel.axis.1, 10.5);
+        assert_eq!(wheel.v120, None);
         assert_eq!(
             wheel.relative_direction,
             (
@@ -4806,12 +4867,27 @@ mod tests {
             Some(0.0),
             None,
             None,
+            ScrollSpeed::Standard,
             AxisRelativeDirection::Identical,
             AxisRelativeDirection::Inverted,
         );
         assert_eq!(finger_stop.axis, (0.0, 0.0));
         assert_eq!(finger_stop.v120, None);
         assert_eq!(finger_stop.stop, (false, true));
+
+        let v120_fallback = pointer_axis_frame(
+            44,
+            AxisSource::Wheel,
+            None,
+            None,
+            None,
+            Some(120.0),
+            ScrollSpeed::Slow,
+            AxisRelativeDirection::Identical,
+            AxisRelativeDirection::Identical,
+        );
+        assert_eq!(v120_fallback.axis, (0.0, 6.75));
+        assert_eq!(v120_fallback.v120, None);
     }
 
     #[test]
