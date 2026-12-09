@@ -167,7 +167,7 @@ fn build_ui(application: &Application, workspace: usize) {
 
     window.set_child(Some(&rail));
     window.present();
-    build_empty_state(application, workspace, &search_button);
+    build_empty_state(application, workspace);
 }
 
 fn window_state_path(workspace: usize) -> PathBuf {
@@ -520,22 +520,6 @@ fn files_panel(workspace: usize) -> GtkBox {
         });
     }
     panel
-}
-
-fn launcher_card(
-    icon: &str,
-    title: &str,
-    detail: &str,
-    workspace: usize,
-    application: &'static str,
-) -> Button {
-    let button = ui::card(icon, title, detail);
-    button.connect_clicked(move |button| {
-        if issue_command(&format!("v1 launch {workspace} {application}\n")) {
-            ui::dismiss_containing_panel(button);
-        }
-    });
-    button
 }
 
 fn connect_launch(button: &Button, status: &Label, workspace: usize, application: &'static str) {
@@ -1038,7 +1022,7 @@ fn calendar_grid() -> Grid {
     grid
 }
 
-fn build_empty_state(application: &Application, workspace: usize, search_button: &gtk::MenuButton) {
+fn build_empty_state(application: &Application, workspace: usize) {
     let window = ApplicationWindow::builder()
         .application(application)
         .title(format!("Outpost Empty Workspace {workspace}"))
@@ -1057,37 +1041,9 @@ fn build_empty_state(application: &Application, workspace: usize, search_button:
     center.set_valign(Align::Center);
     let title = Label::new(Some("Everything is ready."));
     title.add_css_class("outpost-empty-title");
-    let actions = GtkBox::new(Orientation::Horizontal, 12);
-    let application = launcher_card(
-        "view-app-grid-symbolic",
-        "Open an application",
-        "Choose a Workspace tool",
-        workspace,
-        "terminal",
-    );
-    let files = launcher_card(
-        "folder-symbolic",
-        "Open a file",
-        "Browse Workspace files",
-        workspace,
-        "files",
-    );
-    let search = ui::card(
-        "system-search-symbolic",
-        "Find something",
-        "Search this Workspace",
-    );
-    search.connect_clicked({
-        let search_button = search_button.clone();
-        move |_| search_button.popup()
-    });
-    actions.append(&application);
-    actions.append(&files);
-    actions.append(&search);
     let guidance = Label::new(Some("Workspace tools stay inside this Workspace."));
     guidance.add_css_class("outpost-status");
     center.append(&title);
-    center.append(&actions);
     center.append(&guidance);
     content.append(&center);
     window.set_child(Some(&content));
