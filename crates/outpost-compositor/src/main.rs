@@ -3,6 +3,7 @@ use std::{
     io::{self, Cursor, Read, Write},
     os::fd::{AsRawFd, OwnedFd},
     os::unix::net::{UnixListener, UnixStream},
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -122,14 +123,144 @@ fn install_gtk_theme() -> io::Result<()> {
     Ok(())
 }
 
-fn desktop_settings_keyfile() -> &'static str {
-    "[org/gnome/desktop/interface]\ncolor-scheme='prefer-dark'\n\n[org/gnome/Ptyxis]\ninterface-style='dark'\n"
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum AppearanceMode {
+    #[default]
+    Dark,
+    Light,
 }
 
-fn install_desktop_settings() -> io::Result<()> {
+impl AppearanceMode {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "dark" => Some(Self::Dark),
+            "light" => Some(Self::Light),
+            _ => None,
+        }
+    }
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Dark => "dark",
+            Self::Light => "light",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Preferences {
+    appearance: AppearanceMode,
+    layouts: [LayoutMode; 2],
+    focus: [FocusPolicy; 2],
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            appearance: AppearanceMode::Dark,
+            layouts: [LayoutMode::Tiled; 2],
+            focus: [FocusPolicy::Click; 2],
+        }
+    }
+}
+
+impl Preferences {
+    fn parse(contents: &str) -> Self {
+        let mut preferences = Self::default();
+        for line in contents.lines() {
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            match key.trim() {
+                "appearance" => {
+                    if let Some(mode) = AppearanceMode::parse(value.trim()) {
+                        preferences.appearance = mode;
+                    }
+                }
+                "workspace.1.layout" => {
+                    if let Some(mode) = parse_layout_mode(value.trim()) {
+                        preferences.layouts[0] = mode;
+                    }
+                }
+                "workspace.2.layout" => {
+                    if let Some(mode) = parse_layout_mode(value.trim()) {
+                        preferences.layouts[1] = mode;
+                    }
+                }
+                "workspace.1.focus" => {
+                    if let Some(policy) = parse_focus_policy(value.trim()) {
+                        preferences.focus[0] = policy;
+                    }
+                }
+                "workspace.2.focus" => {
+                    if let Some(policy) = parse_focus_policy(value.trim()) {
+                        preferences.focus[1] = policy;
+                    }
+                }
+                _ => {}
+            }
+        }
+        preferences
+    }
+
+    fn serialize(&self) -> String {
+        format!(
+            "version=1\nappearance={}\nworkspace.1.layout={}\nworkspace.1.focus={}\nworkspace.2.layout={}\nworkspace.2.focus={}\n",
+            self.appearance.label(),
+            layout_mode_label(self.layouts[0]),
+            focus_policy_label(self.focus[0]),
+            layout_mode_label(self.layouts[1]),
+            focus_policy_label(self.focus[1]),
+        )
+    }
+
+    fn load(path: &Path) -> io::Result<Self> {
+        match std::fs::read_to_string(path) {
+            Ok(contents) => Ok(Self::parse(&contents)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn save(&self, path: &Path) -> io::Result<()> {
+        let Some(directory) = path.parent() else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Outpost preferences path has no parent",
+            ));
+        };
+        std::fs::create_dir_all(directory)?;
+        let temporary = path.with_extension("tmp");
+        std::fs::write(&temporary, self.serialize())?;
+        std::fs::rename(temporary, path)
+    }
+}
+
+fn preferences_path() -> PathBuf {
+    if let Some(config_home) = std::env::var_os("XDG_CONFIG_HOME") {
+        return PathBuf::from(config_home).join("outpost/preferences.conf");
+    }
+    PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/home/outpost".into()))
+        .join(".config/outpost/preferences.conf")
+}
+
+fn desktop_settings_keyfile(mode: AppearanceMode) -> String {
+    let (color_scheme, ptyxis_style) = match mode {
+        AppearanceMode::Dark => ("prefer-dark", "dark"),
+        AppearanceMode::Light => ("default", "light"),
+    };
+    format!(
+        "[org/gnome/desktop/interface]\ncolor-scheme='{color_scheme}'\n\n[org/gnome/Ptyxis]\ninterface-style='{ptyxis_style}'\n"
+    )
+}
+
+fn install_desktop_settings(mode: AppearanceMode) -> io::Result<()> {
     let directory = format!("{SETTINGS_CONFIG_HOME}/glib-2.0/settings");
     std::fs::create_dir_all(&directory)?;
-    std::fs::write(format!("{directory}/keyfile"), desktop_settings_keyfile())
+    std::fs::write(
+        format!("{directory}/keyfile"),
+        desktop_settings_keyfile(mode),
+    )
 }
 
 fn configure_gtk_theme(command: &mut Command) {
@@ -708,6 +839,8 @@ struct State {
     _wl_output: Output,
     workspace_models: [Workspace; 2],
     workspace_active: [bool; 2],
+    preferences: Preferences,
+    preferences_path: PathBuf,
     workspace_buffers: [MemoryRenderBuffer; 2],
     surfaces: Vec<SurfaceRecord>,
     popups: Vec<PopupRecord>,
@@ -725,6 +858,12 @@ struct State {
 }
 
 impl State {
+    fn persist_preferences(&self) {
+        if let Err(error) = self.preferences.save(&self.preferences_path) {
+            tracing::warn!(?error, "could not persist Outpost preferences");
+        }
+    }
+
     fn frame_is_urgent(&self) -> bool {
         self.full_output_damage || !self.cursor_damage.is_empty() || self.pending_input_at.is_some()
     }
@@ -1303,13 +1442,11 @@ impl State {
                 if let Some(index) = parse_workspace(workspace, self.workspace_models.len())
                     .filter(|index| self.workspace_active[*index])
                 {
-                    let mode = match *mode {
-                        "tiled" => Some(LayoutMode::Tiled),
-                        "floating" => Some(LayoutMode::Floating),
-                        _ => None,
-                    };
+                    let mode = parse_layout_mode(mode);
                     if let Some(mode) = mode {
                         self.workspace_models[index].set_layout_mode(mode);
+                        self.preferences.layouts[index] = mode;
+                        self.persist_preferences();
                         self.configure_workspace(index);
                         self.damage_workspace(index, true);
                         tracing::info!(?mode, workspace = index + 1, "shell changed layout");
@@ -1320,16 +1457,24 @@ impl State {
                 if let Some(index) = parse_workspace(workspace, self.workspace_models.len())
                     .filter(|index| self.workspace_active[*index])
                 {
-                    let policy = match *policy {
-                        "click" => Some(FocusPolicy::Click),
-                        "pointer" => Some(FocusPolicy::Pointer),
-                        _ => None,
-                    };
+                    let policy = parse_focus_policy(policy);
                     if let Some(policy) = policy {
                         self.workspace_models[index].set_focus_policy(policy);
+                        self.preferences.focus[index] = policy;
+                        self.persist_preferences();
                         self.damage_workspace(index, false);
                         tracing::info!(?policy, workspace = index + 1, "shell changed focus");
                     }
+                }
+            }
+            ["v1", "appearance", mode] => {
+                if let Some(mode) = AppearanceMode::parse(mode) {
+                    self.preferences.appearance = mode;
+                    if let Err(error) = install_desktop_settings(mode) {
+                        tracing::warn!(?error, "could not publish application appearance");
+                    }
+                    self.persist_preferences();
+                    tracing::info!(?mode, "shell changed application appearance");
                 }
             }
             ["v1", "launch", workspace, application] => {
@@ -2347,6 +2492,29 @@ const fn layout_mode_label(mode: LayoutMode) -> &'static str {
     }
 }
 
+fn parse_layout_mode(value: &str) -> Option<LayoutMode> {
+    match value {
+        "tiled" => Some(LayoutMode::Tiled),
+        "floating" => Some(LayoutMode::Floating),
+        _ => None,
+    }
+}
+
+const fn focus_policy_label(policy: FocusPolicy) -> &'static str {
+    match policy {
+        FocusPolicy::Click => "click",
+        FocusPolicy::Pointer => "pointer",
+    }
+}
+
+fn parse_focus_policy(value: &str) -> Option<FocusPolicy> {
+    match value {
+        "click" => Some(FocusPolicy::Click),
+        "pointer" => Some(FocusPolicy::Pointer),
+        _ => None,
+    }
+}
+
 fn pointer_delta(start: CorePoint, current: CorePoint) -> (i32, i32) {
     (
         (current.x - start.x).round() as i32,
@@ -3010,6 +3178,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = std::fs::remove_file(METRICS_PATH);
     let _ = std::fs::remove_file(WORKLOAD_PIDS_PATH);
     let _ = std::fs::remove_file(SHELL_SOCKET_PATH);
+    let preferences_path = preferences_path();
+    let preferences = Preferences::load(&preferences_path)?;
 
     let mut event_loop: EventLoop<State> = EventLoop::try_new()?;
     let display: Display<State> = Display::new()?;
@@ -3128,7 +3298,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
 
     let output_geometry = core_rect(output.size);
-    let workspace_models = [
+    let mut workspace_models = [
         Workspace::new(
             WorkspaceId(1),
             "Workspace 1",
@@ -3142,6 +3312,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             outpost_tokens::RAIL_WIDTH,
         ),
     ];
+    for (index, workspace) in workspace_models.iter_mut().enumerate() {
+        workspace.set_layout_mode(preferences.layouts[index]);
+        workspace.set_focus_policy(preferences.focus[index]);
+    }
     let mut scheduler = FrameScheduler::default();
     scheduler.set_visible(workspace_models.iter().map(Workspace::id));
     for workspace in &workspace_models {
@@ -3176,6 +3350,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         _wl_output: wl_output,
         workspace_models,
         workspace_active: [true, true],
+        preferences,
+        preferences_path,
         workspace_buffers: [
             MemoryRenderBuffer::new(
                 Fourcc::Xrgb8888,
@@ -3213,7 +3389,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         socket_name.to_string_lossy()
     ))?;
     install_gtk_theme()?;
-    install_desktop_settings()?;
+    install_desktop_settings(state.preferences.appearance)?;
     for workspace in 1..=2 {
         let mut shell_command = Command::new("outpost-shell");
         shell_command
@@ -3224,6 +3400,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
+        shell_command
+            .env("OUTPOST_APPEARANCE", state.preferences.appearance.label())
+            .env(
+                "OUTPOST_LAYOUT",
+                layout_mode_label(state.preferences.layouts[workspace - 1]),
+            )
+            .env(
+                "OUTPOST_FOCUS",
+                focus_policy_label(state.preferences.focus[workspace - 1]),
+            );
         configure_gtk_theme(&mut shell_command);
         let shell = shell_command.spawn()?;
         tracing::info!(
@@ -4373,9 +4559,31 @@ mod tests {
             Some(&Some(SETTINGS_CONFIG_HOME.to_owned()))
         );
         assert_eq!(
-            desktop_settings_keyfile(),
+            desktop_settings_keyfile(AppearanceMode::Dark),
             "[org/gnome/desktop/interface]\ncolor-scheme='prefer-dark'\n\n[org/gnome/Ptyxis]\ninterface-style='dark'\n"
         );
+        assert_eq!(
+            desktop_settings_keyfile(AppearanceMode::Light),
+            "[org/gnome/desktop/interface]\ncolor-scheme='default'\n\n[org/gnome/Ptyxis]\ninterface-style='light'\n"
+        );
+    }
+
+    #[test]
+    fn preferences_round_trip_all_supported_settings() {
+        let preferences = Preferences {
+            appearance: AppearanceMode::Light,
+            layouts: [LayoutMode::Floating, LayoutMode::Tiled],
+            focus: [FocusPolicy::Pointer, FocusPolicy::Click],
+        };
+        assert_eq!(Preferences::parse(&preferences.serialize()), preferences);
+    }
+
+    #[test]
+    fn invalid_preferences_fail_safe_to_supported_defaults() {
+        let preferences = Preferences::parse(
+            "version=999\nappearance=neon\nworkspace.1.layout=stacked\nworkspace.1.focus=gaze\n",
+        );
+        assert_eq!(preferences, Preferences::default());
     }
 
     #[test]

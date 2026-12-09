@@ -3,8 +3,8 @@
 use std::{env, io::Write, os::unix::net::UnixStream};
 
 use gtk::{
-    Align, Application, ApplicationWindow, Box as GtkBox, Button, Grid, Label, Orientation, Scale,
-    Separator, Switch, gdk, glib, prelude::*,
+    Align, Application, ApplicationWindow, Box as GtkBox, Button, Grid, Label, Orientation,
+    Separator, ToggleButton, gdk, glib, prelude::*,
 };
 use outpost_tokens::RAIL_WIDTH;
 
@@ -13,6 +13,23 @@ mod ui;
 const CONTROL_SOCKET: &str = "/run/user/1000/outpost-shell-v1.sock";
 const WALLPAPER_PATH: &str = "/run/user/1000/outpost-workspace-wallpaper.png";
 const WALLPAPER: &[u8] = include_bytes!("../../../design/backgrounds/workspace-wallpaper.png");
+
+#[derive(Clone, Copy)]
+enum PreferenceCommand {
+    Appearance(&'static str),
+    Layout(usize, &'static str),
+    Focus(usize, &'static str),
+}
+
+impl PreferenceCommand {
+    fn encode(self) -> String {
+        match self {
+            Self::Appearance(mode) => format!("v1 appearance {mode}\n"),
+            Self::Layout(workspace, mode) => format!("v1 layout {workspace} {mode}\n"),
+            Self::Focus(workspace, policy) => format!("v1 focus {workspace} {policy}\n"),
+        }
+    }
+}
 
 fn main() -> glib::ExitCode {
     let workspace = env::args()
@@ -73,7 +90,7 @@ fn build_ui(application: &Application, workspace: usize) {
     rail.append(&ui::panel_button(
         "preferences-system-symbolic",
         "Settings",
-        &settings_panel(),
+        &settings_panel(workspace),
     ));
 
     let spacer = GtkBox::new(Orientation::Vertical, 0);
@@ -313,7 +330,7 @@ fn search_panel() -> GtkBox {
     panel
 }
 
-fn settings_panel() -> GtkBox {
+fn settings_panel(workspace: usize) -> GtkBox {
     let panel = ui::large_panel_closable("Settings", "");
     panel.add_css_class("outpost-wide-panel");
     panel.add_css_class("outpost-settings-panel");
@@ -337,62 +354,69 @@ fn settings_panel() -> GtkBox {
         ("help-about-symbolic", "About"),
     ] {
         let item = ui::nav_row(icon, title);
-        if title == "Accessibility" {
+        if title == "Appearance" {
             item.add_css_class("active");
         }
         navigation.append(&item);
     }
     let controls = GtkBox::new(Orientation::Vertical, 10);
     controls.set_hexpand(true);
-    controls.append(&ui::section_title("Accessibility"));
+    controls.append(&ui::section_title("Appearance and Workspace"));
     let saved = Label::new(Some("Changes are saved automatically."));
     saved.add_css_class("outpost-panel-subtitle");
     saved.set_halign(Align::Start);
     controls.append(&saved);
-    let text_size = GtkBox::new(Orientation::Horizontal, 12);
-    let text_size_label = ui::section_title("Text size");
-    text_size_label.set_hexpand(true);
-    let sizes = GtkBox::new(Orientation::Horizontal, 0);
-    sizes.add_css_class("outpost-segmented");
-    for size in ["Small", "Medium", "Large"] {
-        let button = Button::with_label(size);
-        if size == "Medium" {
-            button.add_css_class("active");
-        }
-        sizes.append(&button);
-    }
-    text_size.append(&text_size_label);
-    text_size.append(&sizes);
-    text_size.set_margin_top(12);
-    text_size.set_margin_bottom(20);
-    controls.append(&text_size);
-    controls.append(&setting_switch(
-        "High contrast",
-        "Increase contrast for easier reading.",
+    let appearance = env::var("OUTPOST_APPEARANCE").unwrap_or_else(|_| "dark".to_owned());
+    let layout = env::var("OUTPOST_LAYOUT").unwrap_or_else(|_| "tiled".to_owned());
+    let focus = env::var("OUTPOST_FOCUS").unwrap_or_else(|_| "click".to_owned());
+    controls.append(&setting_choice_row(
+        "Application appearance",
+        "Tell supported applications whether to use dark or light mode.",
+        [
+            (
+                "Dark",
+                PreferenceCommand::Appearance("dark").encode(),
+                appearance == "dark",
+            ),
+            (
+                "Light",
+                PreferenceCommand::Appearance("light").encode(),
+                appearance == "light",
+            ),
+        ],
     ));
-    controls.append(&setting_switch(
-        "Reduced motion",
-        "Limit animations across the system.",
+    controls.append(&setting_choice_row(
+        "Window layout",
+        "Tile every window across the full Workspace or allow floating windows.",
+        [
+            (
+                "Tiled",
+                PreferenceCommand::Layout(workspace, "tiled").encode(),
+                layout == "tiled",
+            ),
+            (
+                "Floating",
+                PreferenceCommand::Layout(workspace, "floating").encode(),
+                layout == "floating",
+            ),
+        ],
     ));
-    let keyboard = setting_action_row();
-    keyboard.add_css_class("outpost-setting-row");
-    keyboard.set_margin_top(4);
-    controls.append(&keyboard);
-    let pointer_row = GtkBox::new(Orientation::Horizontal, 18);
-    pointer_row.set_margin_top(2);
-    let pointer_labels = GtkBox::new(Orientation::Vertical, 4);
-    pointer_labels.set_hexpand(true);
-    pointer_labels.append(&ui::section_title("Pointer"));
-    let pointer_detail = Label::new(Some("Adjust pointer size."));
-    pointer_detail.add_css_class("outpost-card-detail");
-    pointer_detail.set_halign(Align::Start);
-    pointer_labels.append(&pointer_detail);
-    let pointer = Scale::with_range(Orientation::Horizontal, 1.0, 4.0, 1.0);
-    pointer.set_value(2.0);
-    pointer.set_size_request(220, -1);
-    pointer_row.append(&pointer_labels);
-    pointer_row.append(&pointer);
-    controls.append(&pointer_row);
+    controls.append(&setting_choice_row(
+        "Focus behavior",
+        "Focus a window when it is clicked or when the pointer enters it.",
+        [
+            (
+                "Click",
+                PreferenceCommand::Focus(workspace, "click").encode(),
+                focus == "click",
+            ),
+            (
+                "Pointer",
+                PreferenceCommand::Focus(workspace, "pointer").encode(),
+                focus == "pointer",
+            ),
+        ],
+    ));
     body.append(&navigation);
     body.append(&Separator::new(Orientation::Vertical));
     body.append(&controls);
@@ -400,7 +424,7 @@ fn settings_panel() -> GtkBox {
     panel
 }
 
-fn setting_switch(title: &str, detail: &str) -> GtkBox {
+fn setting_choice_row(title: &str, detail: &str, choices: [(&str, String, bool); 2]) -> GtkBox {
     let row = GtkBox::new(Orientation::Horizontal, 12);
     row.add_css_class("outpost-setting-row");
     let labels = GtkBox::new(Orientation::Vertical, 2);
@@ -414,32 +438,26 @@ fn setting_switch(title: &str, detail: &str) -> GtkBox {
     labels.append(&title);
     labels.append(&detail);
     row.append(&labels);
-    let toggle = Switch::new();
-    toggle.set_valign(Align::Center);
-    row.append(&toggle);
-    row
-}
-
-fn setting_action_row() -> GtkBox {
-    let row = GtkBox::new(Orientation::Horizontal, 12);
-    let icon = gtk::Image::from_icon_name("input-keyboard-symbolic");
-    icon.set_pixel_size(24);
-    row.append(&icon);
-    let labels = GtkBox::new(Orientation::Vertical, 2);
-    labels.set_hexpand(true);
-    let title = Label::new(Some("Keyboard"));
-    title.add_css_class("outpost-card-title");
-    title.set_halign(Align::Start);
-    let detail = Label::new(Some("Configure key behavior and system shortcuts."));
-    detail.add_css_class("outpost-card-detail");
-    detail.set_halign(Align::Start);
-    labels.append(&title);
-    labels.append(&detail);
-    row.append(&labels);
-    let configure = Button::with_label("Configure…");
-    configure.add_css_class("outpost-configure");
-    configure.set_valign(Align::Center);
-    row.append(&configure);
+    let segmented = GtkBox::new(Orientation::Horizontal, 0);
+    segmented.add_css_class("outpost-segmented");
+    let mut group = None::<ToggleButton>;
+    for (label, command, active) in choices {
+        let button = ToggleButton::with_label(label);
+        if let Some(first) = &group {
+            button.set_group(Some(first));
+        } else {
+            group = Some(button.clone());
+        }
+        button.set_active(active);
+        button.connect_toggled(move |button| {
+            if button.is_active() {
+                issue_command(&command);
+            }
+        });
+        segmented.append(&button);
+    }
+    segmented.set_valign(Align::Center);
+    row.append(&segmented);
     row
 }
 
@@ -575,4 +593,25 @@ fn send_command(command: &str) -> std::io::Result<()> {
     let mut stream = UnixStream::connect(CONTROL_SOCKET)?;
     stream.write_all(command.as_bytes())?;
     stream.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PreferenceCommand;
+
+    #[test]
+    fn preference_controls_emit_the_versioned_shell_protocol() {
+        assert_eq!(
+            PreferenceCommand::Appearance("light").encode(),
+            "v1 appearance light\n"
+        );
+        assert_eq!(
+            PreferenceCommand::Layout(2, "floating").encode(),
+            "v1 layout 2 floating\n"
+        );
+        assert_eq!(
+            PreferenceCommand::Focus(1, "pointer").encode(),
+            "v1 focus 1 pointer\n"
+        );
+    }
 }
