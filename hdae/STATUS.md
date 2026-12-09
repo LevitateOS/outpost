@@ -474,9 +474,15 @@ Confirmed project-owner direction now includes:
   discarded its valid `v120` detent, while also omitting standard wheel-step
   metadata. Outpost now falls back to the nonzero detent and sends the scaled
   continuous value and scaled `v120` metadata together in one Wayland frame.
-  Thirty-three Rocky compositor tests and strict Clippy pass; the optimized
-  build is deployed with `NRestarts=0`. Physical browser scrolling remains a
-  project-owner demonstration checkpoint.
+  first correction restored scrolling but exposed that applications could use
+  unscaled wheel-step metadata and that QEMU's nonzero raw amount could be much
+  larger than one detent, bypassing the selected speed. The current path
+  normalizes a wheel event from `v120` when available and emits only one scaled
+  continuous stream. Slow, Standard, and Fast now produce 6.75, 10.5, and 15
+  units per detent. Thirty-three Rocky compositor tests and strict Clippy pass;
+  the optimized build is deployed with `scroll-speed=slow` and `NRestarts=0`.
+  Physical browser feel and immediate speed changes remain a project-owner
+  demonstration checkpoint.
 
 ## Incomplete or unverified
 

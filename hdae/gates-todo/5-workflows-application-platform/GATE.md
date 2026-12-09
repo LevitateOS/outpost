@@ -225,10 +225,15 @@ shell coupling.
   aligned on 2026-12-08, so the pointer remains in the accepted design.
 - Rocky Linux wheel-event correction -> QEMU may provide a zero continuous
   amount together with a valid `v120` wheel detent. Outpost now uses the
-  nonzero detent as the continuous fallback and restores scaled wheel-step
-  metadata in the same Wayland frame. Thirty-three compositor tests, including
-  the exact QEMU event shape, and strict Clippy pass; the optimized build is
-  deployed with `NRestarts=0`. Physical browser confirmation remains pending.
+  nonzero detent as the continuous fallback. Project-owner review found the
+  initial correction too fast and unaffected by Settings because applications
+  could select the competing wheel-step metadata and QEMU's raw amount could
+  exceed one normalized detent. The current path derives wheel movement from
+  `v120` when present and emits one scaled continuous stream: Slow 6.75,
+  Standard 10.5, and Fast 15 units per detent. Thirty-three compositor tests
+  and strict Clippy pass; the optimized build is deployed with
+  `scroll-speed=slow` and `NRestarts=0`. Physical browser confirmation remains
+  pending.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -310,7 +315,8 @@ shell coupling.
   `0825689`, `7bf2f1d`, `e5ea322`, `a7835a7`, `1958a90`, `c6d8e42`,
   `f5f2b88`, `48fbf61`, `c093ee6`, `0e01433`, `6715115`, `bb52405`,
   `f6834dd`, `baf33e0`, `24f1088`, `b813af7`, `f97ed50`, `918a986`,
-  `a87c058`, `9e1344c`, `eb51a25`, `21243b3`, `27129de`
+  `a87c058`, `9e1344c`, `eb51a25`, `21243b3`, `27129de`, `40153c7`,
+  `c2f0759`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.
