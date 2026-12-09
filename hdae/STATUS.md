@@ -483,6 +483,12 @@ Confirmed project-owner direction now includes:
   the optimized build is deployed with `scroll-speed=slow` and `NRestarts=0`.
   Physical browser feel and immediate speed changes remain a project-owner
   demonstration checkpoint.
+- Floating-window resize zones now display compositor-owned horizontal,
+  vertical, and diagonal resize cursors selected from the same authoritative
+  edge/corner hit test used to begin resizing. The cursor remains centered on
+  the draggable boundary and application cursors resume away from it. Thirty-five
+  Rocky compositor tests and strict Clippy pass; the optimized build is
+  deployed with `NRestarts=0` and awaits project-owner visual confirmation.
 
 ## Incomplete or unverified
 

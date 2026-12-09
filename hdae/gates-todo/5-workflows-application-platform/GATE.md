@@ -234,6 +234,11 @@ shell coupling.
   and strict Clippy pass; the optimized build is deployed with
   `scroll-speed=slow` and `NRestarts=0`. Physical browser confirmation remains
   pending.
+- Rocky Linux floating-resize cursor validation -> the compositor selects
+  horizontal, vertical, or diagonal cursors from the same edge/corner hit test
+  that owns resize initiation and centers each cursor on the actual boundary.
+  Thirty-five compositor tests, including direction and centering regressions,
+  and strict Clippy pass; the optimized build is deployed with `NRestarts=0`.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -316,7 +321,7 @@ shell coupling.
   `f5f2b88`, `48fbf61`, `c093ee6`, `0e01433`, `6715115`, `bb52405`,
   `f6834dd`, `baf33e0`, `24f1088`, `b813af7`, `f97ed50`, `918a986`,
   `a87c058`, `9e1344c`, `eb51a25`, `21243b3`, `27129de`, `40153c7`,
-  `c2f0759`
+  `c2f0759`, `e2cf86b`, `c91562f`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.
