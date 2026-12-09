@@ -6,7 +6,7 @@ use gtk::{
     Align, Application, ApplicationWindow, Box as GtkBox, Button, Grid, Label, Orientation,
     Separator, ToggleButton, gdk, glib, prelude::*,
 };
-use outpost_tokens::RAIL_WIDTH;
+use outpost_tokens::{Appearance, RAIL_WIDTH};
 
 mod ui;
 
@@ -50,14 +50,17 @@ fn build_ui(application: &Application, workspace: usize) {
         eprintln!("Outpost could not install its Workspace wallpaper: {error}");
     }
     let settings = gtk::Settings::default().expect("GTK settings");
-    settings.set_gtk_application_prefer_dark_theme(true);
     let provider = gtk::CssProvider::new();
-    provider.load_from_data(&outpost_tokens::shell_stylesheet());
+    let initial_appearance = appearance_from_label(
+        &env::var("OUTPOST_APPEARANCE").unwrap_or_else(|_| "dark".to_owned()),
+    );
+    apply_shell_appearance(&settings, &provider, initial_appearance);
     gtk::style_context_add_provider_for_display(
         &gdk::Display::default().expect("GTK display"),
         &provider,
         gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
     );
+    watch_shell_appearance(&settings, &provider);
 
     let window = ApplicationWindow::builder()
         .application(application)
@@ -72,7 +75,9 @@ fn build_ui(application: &Application, workspace: usize) {
     rail.set_width_request(RAIL_WIDTH);
 
     let overview = ui::icon_button("view-grid-symbolic", "Show Overview");
-    overview.connect_clicked(|_| issue_command("v1 overview\n"));
+    overview.connect_clicked(|_| {
+        issue_command("v1 overview\n");
+    });
     rail.append(&overview);
     rail.append(&ui::panel_button(
         "view-app-grid-symbolic",
@@ -123,6 +128,38 @@ fn build_ui(application: &Application, workspace: usize) {
     window.set_child(Some(&rail));
     window.present();
     build_empty_state(application, workspace);
+}
+
+fn appearance_from_label(value: &str) -> Appearance {
+    if value == "light" || value == "default" {
+        Appearance::Light
+    } else {
+        Appearance::Dark
+    }
+}
+
+fn apply_shell_appearance(
+    settings: &gtk::Settings,
+    provider: &gtk::CssProvider,
+    appearance: Appearance,
+) {
+    settings.set_gtk_application_prefer_dark_theme(appearance == Appearance::Dark);
+    provider.load_from_data(&outpost_tokens::shell_stylesheet_for(appearance));
+}
+
+fn watch_shell_appearance(settings: &gtk::Settings, provider: &gtk::CssProvider) {
+    let desktop = gtk::gio::Settings::new("org.gnome.desktop.interface");
+    let keep_alive = desktop.clone();
+    let settings = settings.clone();
+    let provider = provider.clone();
+    desktop.connect_changed(Some("color-scheme"), move |desktop, _| {
+        let _ = &keep_alive;
+        apply_shell_appearance(
+            &settings,
+            &provider,
+            appearance_from_label(desktop.string("color-scheme").as_str()),
+        );
+    });
 }
 
 fn applications_panel(workspace: usize) -> GtkBox {
@@ -246,7 +283,11 @@ fn files_panel(workspace: usize) -> GtkBox {
     actions.append(&Button::with_label("Cancel"));
     let open = Button::with_label("Open");
     open.add_css_class("suggested-action");
-    open.connect_clicked(move |_| issue_command(&format!("v1 launch {workspace} files\n")));
+    open.connect_clicked(move |button| {
+        if issue_command(&format!("v1 launch {workspace} files\n")) {
+            ui::dismiss_containing_panel(button);
+        }
+    });
     actions.append(&open);
     panel.append(&actions);
     panel
@@ -260,8 +301,10 @@ fn launcher_card(
     application: &'static str,
 ) -> Button {
     let button = ui::card(icon, title, detail);
-    button.connect_clicked(move |_| {
-        issue_command(&format!("v1 launch {workspace} {application}\n"));
+    button.connect_clicked(move |button| {
+        if issue_command(&format!("v1 launch {workspace} {application}\n")) {
+            ui::dismiss_containing_panel(button);
+        }
     });
     button
 }
@@ -611,9 +654,12 @@ fn date_label() -> String {
         .map_or_else(|_| "Date\nTime".to_owned(), |value| value.to_string())
 }
 
-fn issue_command(command: &str) {
+fn issue_command(command: &str) -> bool {
     if let Err(error) = send_command(command) {
         eprintln!("Outpost shell command failed: {error}");
+        false
+    } else {
+        true
     }
 }
 
@@ -625,7 +671,8 @@ fn send_command(command: &str) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::PreferenceCommand;
+    use super::{PreferenceCommand, appearance_from_label};
+    use outpost_tokens::Appearance;
 
     #[test]
     fn preference_controls_emit_the_versioned_shell_protocol() {
@@ -645,5 +692,12 @@ mod tests {
             PreferenceCommand::Focus(1, "pointer").encode(),
             "v1 focus 1 pointer\n"
         );
+    }
+
+    #[test]
+    fn standard_desktop_color_scheme_selects_the_shell_palette() {
+        assert_eq!(appearance_from_label("prefer-dark"), Appearance::Dark);
+        assert_eq!(appearance_from_label("default"), Appearance::Light);
+        assert_eq!(appearance_from_label("light"), Appearance::Light);
     }
 }

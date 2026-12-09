@@ -60,6 +60,15 @@ pub fn large_panel_closable(title: &str, subtitle: &str) -> GtkBox {
     panel(title, subtitle, true)
 }
 
+pub fn dismiss_containing_panel(widget: &impl IsA<Widget>) {
+    let Some(widget) = widget.ancestor(Popover::static_type()) else {
+        return;
+    };
+    if let Ok(popover) = widget.downcast::<Popover>() {
+        popover.popdown();
+    }
+}
+
 fn panel(title: &str, subtitle: &str, closable: bool) -> GtkBox {
     let content = GtkBox::new(Orientation::Vertical, 16);
     content.add_css_class("outpost-panel-content");
@@ -74,14 +83,7 @@ fn panel(title: &str, subtitle: &str, closable: bool) -> GtkBox {
     if closable {
         let close = icon_button("window-close-symbolic", "Close");
         close.add_css_class("outpost-close");
-        close.connect_clicked(|button| {
-            let Some(widget) = button.ancestor(Popover::static_type()) else {
-                return;
-            };
-            if let Ok(popover) = widget.downcast::<Popover>() {
-                popover.popdown();
-            }
-        });
+        close.connect_clicked(dismiss_containing_panel);
         header.append(&close);
     }
     content.append(&header);

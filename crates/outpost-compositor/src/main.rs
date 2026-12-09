@@ -105,20 +105,24 @@ smithay::backend::renderer::element::render_elements! {
 const METRICS_PATH: &str = "/run/user/1000/outpost-gate4-metrics";
 const WORKLOAD_PIDS_PATH: &str = "/run/user/1000/outpost-workload-pids";
 const SHELL_SOCKET_PATH: &str = "/run/user/1000/outpost-shell-v1.sock";
-const SETTINGS_CONFIG_HOME: &str = "/run/user/1000/outpost-settings";
 const CONTENT_FRAME_INTERVAL: Duration = Duration::from_millis(33);
 
 fn install_gtk_theme() -> io::Result<()> {
-    let theme_root = format!(
-        "{}/themes/{}",
-        outpost_tokens::GTK_THEME_DATA_DIR,
-        outpost_tokens::GTK_THEME_NAME
-    );
-    let stylesheet = outpost_tokens::gtk_theme_stylesheet();
-    for version in ["gtk-4.0", "gtk-3.0"] {
-        let directory = format!("{theme_root}/{version}");
-        std::fs::create_dir_all(&directory)?;
-        std::fs::write(format!("{directory}/gtk.css"), &stylesheet)?;
+    for appearance in [
+        outpost_tokens::Appearance::Dark,
+        outpost_tokens::Appearance::Light,
+    ] {
+        let theme_root = format!(
+            "{}/themes/{}",
+            outpost_tokens::GTK_THEME_DATA_DIR,
+            outpost_tokens::gtk_theme_name(appearance)
+        );
+        let stylesheet = outpost_tokens::gtk_theme_stylesheet_for(appearance);
+        for version in ["gtk-4.0", "gtk-3.0"] {
+            let directory = format!("{theme_root}/{version}");
+            std::fs::create_dir_all(&directory)?;
+            std::fs::write(format!("{directory}/gtk.css"), &stylesheet)?;
+        }
     }
     Ok(())
 }
@@ -287,37 +291,47 @@ fn preferences_path() -> PathBuf {
         .join(".config/outpost/preferences.conf")
 }
 
-fn desktop_settings_keyfile(mode: AppearanceMode) -> String {
-    let (color_scheme, ptyxis_style) = match mode {
-        AppearanceMode::Dark => ("prefer-dark", "dark"),
-        AppearanceMode::Light => ("default", "light"),
-    };
-    format!(
-        "[org/gnome/desktop/interface]\ncolor-scheme='{color_scheme}'\n\n[org/gnome/Ptyxis]\ninterface-style='{ptyxis_style}'\n"
-    )
+fn desktop_setting_values(mode: AppearanceMode) -> (&'static str, &'static str, &'static str) {
+    match mode {
+        AppearanceMode::Dark => ("prefer-dark", outpost_tokens::GTK_THEME_NAME, "dark"),
+        AppearanceMode::Light => ("default", outpost_tokens::GTK_THEME_LIGHT_NAME, "light"),
+    }
 }
 
-fn install_desktop_settings(mode: AppearanceMode) -> io::Result<()> {
-    let directory = format!("{SETTINGS_CONFIG_HOME}/glib-2.0/settings");
-    std::fs::create_dir_all(&directory)?;
-    std::fs::write(
-        format!("{directory}/keyfile"),
-        desktop_settings_keyfile(mode),
-    )
+fn set_gsetting(schema: &str, key: &str, value: &str) -> io::Result<()> {
+    let status = Command::new("gsettings")
+        .args(["set", schema, key, value])
+        .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus")
+        .status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(io::Error::other(format!(
+            "gsettings rejected {schema} {key}={value}"
+        )))
+    }
+}
+
+fn publish_desktop_settings(mode: AppearanceMode) -> io::Result<()> {
+    let (color_scheme, gtk_theme, ptyxis_style) = desktop_setting_values(mode);
+    for (schema, key, value) in [
+        ("org.gnome.desktop.interface", "color-scheme", color_scheme),
+        ("org.gnome.desktop.interface", "gtk-theme", gtk_theme),
+        ("org.gnome.Ptyxis", "interface-style", ptyxis_style),
+    ] {
+        set_gsetting(schema, key, value)?;
+    }
+    Ok(())
 }
 
 fn configure_gtk_theme(command: &mut Command) {
-    command
-        .env("GTK_THEME", outpost_tokens::GTK_THEME_NAME)
-        .env("GSETTINGS_BACKEND", "keyfile")
-        .env("XDG_CONFIG_HOME", SETTINGS_CONFIG_HOME)
-        .env(
-            "XDG_DATA_DIRS",
-            format!(
-                "{}:/usr/local/share:/usr/share",
-                outpost_tokens::GTK_THEME_DATA_DIR
-            ),
-        );
+    command.env(
+        "XDG_DATA_DIRS",
+        format!(
+            "{}:/usr/local/share:/usr/share",
+            outpost_tokens::GTK_THEME_DATA_DIR
+        ),
+    );
 }
 
 fn overview_card_border(hovered: bool) -> (outpost_tokens::Color, f64) {
@@ -329,6 +343,7 @@ fn overview_card_border(hovered: bool) -> (outpost_tokens::Color, f64) {
 }
 
 const WINDOW_BORDER_WIDTH: i32 = 1;
+const FLOATING_RESIZE_MARGIN: i32 = 10;
 
 fn window_border_rects(geometry: CoreRect) -> [CoreRect; 4] {
     let width = WINDOW_BORDER_WIDTH.min(geometry.width.max(1));
@@ -897,6 +912,7 @@ struct State {
     overview_context_menu: Option<OverviewContextMenu>,
     workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
     interactive_action: Option<InteractiveAction>,
+    compositor_resize_intercepted: bool,
     disconnected_clients: Arc<Mutex<Vec<ClientId>>>,
 }
 
@@ -1513,7 +1529,7 @@ impl State {
             ["v1", "appearance", mode] => {
                 if let Some(mode) = AppearanceMode::parse(mode) {
                     self.preferences.appearance = mode;
-                    if let Err(error) = install_desktop_settings(mode) {
+                    if let Err(error) = publish_desktop_settings(mode) {
                         tracing::warn!(?error, "could not publish application appearance");
                     }
                     self.persist_preferences();
@@ -2374,7 +2390,9 @@ impl State {
                             return;
                         }
                         self.pressed_serial = Some(serial);
-                        if let Some((surface, _, _, workspace, window)) = self.view_target() {
+                        if let Some((surface, workspace_point, _, workspace, window)) =
+                            self.view_target()
+                        {
                             if let Some(window) = window {
                                 let _ = self.workspace_models[workspace].click_window(window);
                                 self.damage_workspace(workspace, false);
@@ -2382,11 +2400,40 @@ impl State {
                             if let Some(keyboard) = self.seat.get_keyboard() {
                                 keyboard.set_focus(self, Some(surface), serial);
                             }
+                            if event.button_code() == 0x110
+                                && self.workspace_models[workspace].layout_mode()
+                                    == LayoutMode::Floating
+                                && let Some(window) = window
+                                && let Some(geometry) =
+                                    self.workspace_models[workspace].window_geometry(window)
+                                && let Some(edges) = floating_resize_edge(
+                                    geometry,
+                                    CorePoint::new(workspace_point.x, workspace_point.y),
+                                    FLOATING_RESIZE_MARGIN,
+                                )
+                            {
+                                self.interactive_action = Some(InteractiveAction::Resize {
+                                    workspace,
+                                    window,
+                                    start: CorePoint::new(workspace_point.x, workspace_point.y),
+                                    geometry,
+                                    edges,
+                                });
+                                self.compositor_resize_intercepted = true;
+                                return;
+                            }
                         }
                     }
                     ButtonState::Released => {
                         if self.overview_click_intercepted {
                             self.overview_click_intercepted = false;
+                            return;
+                        }
+                        if self.compositor_resize_intercepted {
+                            self.update_interactive_action();
+                            self.interactive_action = None;
+                            self.pressed_serial = None;
+                            self.compositor_resize_intercepted = false;
                             return;
                         }
                         self.update_interactive_action();
@@ -2581,6 +2628,48 @@ fn translated_geometry(geometry: CoreRect, start: CorePoint, current: CorePoint)
         geometry.width,
         geometry.height,
     )
+}
+
+fn floating_resize_edge(
+    geometry: CoreRect,
+    point: CorePoint,
+    margin: i32,
+) -> Option<xdg_toplevel::ResizeEdge> {
+    if margin <= 0
+        || point.x < f64::from(geometry.x)
+        || point.y < f64::from(geometry.y)
+        || point.x > f64::from(geometry.x.saturating_add(geometry.width))
+        || point.y > f64::from(geometry.y.saturating_add(geometry.height))
+    {
+        return None;
+    }
+    let left = point.x <= f64::from(geometry.x.saturating_add(margin));
+    let right = point.x
+        >= f64::from(
+            geometry
+                .x
+                .saturating_add(geometry.width)
+                .saturating_sub(margin),
+        );
+    let top = point.y <= f64::from(geometry.y.saturating_add(margin));
+    let bottom = point.y
+        >= f64::from(
+            geometry
+                .y
+                .saturating_add(geometry.height)
+                .saturating_sub(margin),
+        );
+    match (left, right, top, bottom) {
+        (true, _, true, _) => Some(xdg_toplevel::ResizeEdge::TopLeft),
+        (_, true, true, _) => Some(xdg_toplevel::ResizeEdge::TopRight),
+        (true, _, _, true) => Some(xdg_toplevel::ResizeEdge::BottomLeft),
+        (_, true, _, true) => Some(xdg_toplevel::ResizeEdge::BottomRight),
+        (true, _, _, _) => Some(xdg_toplevel::ResizeEdge::Left),
+        (_, true, _, _) => Some(xdg_toplevel::ResizeEdge::Right),
+        (_, _, true, _) => Some(xdg_toplevel::ResizeEdge::Top),
+        (_, _, _, true) => Some(xdg_toplevel::ResizeEdge::Bottom),
+        _ => None,
+    }
 }
 
 fn resized_geometry(
@@ -3434,6 +3523,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         overview_context_menu: None,
         workspace_close_confirmation: None,
         interactive_action: None,
+        compositor_resize_intercepted: false,
         disconnected_clients,
     };
 
@@ -3443,7 +3533,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         socket_name.to_string_lossy()
     ))?;
     install_gtk_theme()?;
-    install_desktop_settings(state.preferences.appearance)?;
+    publish_desktop_settings(state.preferences.appearance)?;
     for workspace in 1..=2 {
         let mut shell_command = Command::new("outpost-shell");
         shell_command
@@ -4597,10 +4687,7 @@ mod tests {
             })
             .collect::<HashMap<_, _>>();
 
-        assert_eq!(
-            environment.get("GTK_THEME"),
-            Some(&Some(outpost_tokens::GTK_THEME_NAME.to_owned()))
-        );
+        assert!(!environment.contains_key("GTK_THEME"));
         assert_eq!(
             environment.get("XDG_DATA_DIRS"),
             Some(&Some(format!(
@@ -4609,20 +4696,12 @@ mod tests {
             )))
         );
         assert_eq!(
-            environment.get("GSETTINGS_BACKEND"),
-            Some(&Some("keyfile".to_owned()))
+            desktop_setting_values(AppearanceMode::Dark),
+            ("prefer-dark", "Outpost", "dark")
         );
         assert_eq!(
-            environment.get("XDG_CONFIG_HOME"),
-            Some(&Some(SETTINGS_CONFIG_HOME.to_owned()))
-        );
-        assert_eq!(
-            desktop_settings_keyfile(AppearanceMode::Dark),
-            "[org/gnome/desktop/interface]\ncolor-scheme='prefer-dark'\n\n[org/gnome/Ptyxis]\ninterface-style='dark'\n"
-        );
-        assert_eq!(
-            desktop_settings_keyfile(AppearanceMode::Light),
-            "[org/gnome/desktop/interface]\ncolor-scheme='default'\n\n[org/gnome/Ptyxis]\ninterface-style='light'\n"
+            desktop_setting_values(AppearanceMode::Light),
+            ("default", "Outpost-Light", "light")
         );
     }
 
@@ -4967,6 +5046,35 @@ mod tests {
                 CorePoint::new(410.0, 180.0),
             ),
             CoreRect::new(290, 40, 700, 500)
+        );
+    }
+
+    #[test]
+    fn floating_resize_hit_zones_cover_edges_and_corners_without_stealing_content() {
+        let geometry = CoreRect::new(200, 100, 700, 500);
+        assert_eq!(
+            floating_resize_edge(geometry, CorePoint::new(202.0, 102.0), 10),
+            Some(xdg_toplevel::ResizeEdge::TopLeft)
+        );
+        assert_eq!(
+            floating_resize_edge(geometry, CorePoint::new(898.0, 598.0), 10),
+            Some(xdg_toplevel::ResizeEdge::BottomRight)
+        );
+        assert_eq!(
+            floating_resize_edge(geometry, CorePoint::new(550.0, 104.0), 10),
+            Some(xdg_toplevel::ResizeEdge::Top)
+        );
+        assert_eq!(
+            floating_resize_edge(geometry, CorePoint::new(205.0, 350.0), 10),
+            Some(xdg_toplevel::ResizeEdge::Left)
+        );
+        assert_eq!(
+            floating_resize_edge(geometry, CorePoint::new(550.0, 350.0), 10),
+            None
+        );
+        assert_eq!(
+            floating_resize_edge(geometry, CorePoint::new(199.0, 350.0), 10),
+            None
         );
     }
 

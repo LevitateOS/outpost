@@ -5,6 +5,12 @@
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Color(pub u8, pub u8, pub u8, pub u8);
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Appearance {
+    Dark,
+    Light,
+}
+
 impl Color {
     pub fn css(self) -> String {
         if self.3 == 255 {
@@ -44,7 +50,15 @@ pub const ACCENT_SOFT: Color = Color(81, 55, 28, 230);
 pub const FOCUS: Color = Color(255, 198, 107, 255);
 
 pub const GTK_THEME_NAME: &str = "Outpost";
+pub const GTK_THEME_LIGHT_NAME: &str = "Outpost-Light";
 pub const GTK_THEME_DATA_DIR: &str = "/run/user/1000/outpost-theme";
+
+pub const fn gtk_theme_name(appearance: Appearance) -> &'static str {
+    match appearance {
+        Appearance::Dark => GTK_THEME_NAME,
+        Appearance::Light => GTK_THEME_LIGHT_NAME,
+    }
+}
 
 pub const RADIUS_SMALL: i32 = 8;
 pub const RADIUS_PANEL: i32 = 15;
@@ -157,6 +171,32 @@ pub fn shell_stylesheet() -> String {
     )
 }
 
+pub fn shell_stylesheet_for(appearance: Appearance) -> String {
+    let mut stylesheet = shell_stylesheet();
+    if appearance == Appearance::Light {
+        stylesheet.push_str(
+            "\nwindow { color: #1d2929; }\n\
+             .outpost-rail { background: rgba(232, 235, 229, 0.97); }\n\
+             .outpost-rail button { color: #24302f; }\n\
+             .outpost-rail button:hover { background: rgba(20, 43, 40, 0.08); }\n\
+             .outpost-rail button:checked, button.active, checkbutton:checked { background: #efd6ae; color: #4b3218; }\n\
+             popover.outpost-panel > contents { background-color: #f1f2ed; border-color: rgba(36, 48, 47, 0.24); box-shadow: 0 18px 50px rgba(13, 27, 26, 0.24); }\n\
+             .outpost-panel-content, .outpost-panel-title, .outpost-section-title, .outpost-card-title { color: #1d2929; }\n\
+             .outpost-panel-subtitle, .outpost-card-detail, .outpost-status { color: #5f6967; }\n\
+             button.outpost-card, button.outpost-path { background-color: rgba(22, 47, 44, 0.055); border-color: rgba(36, 48, 47, 0.20); color: #1d2929; }\n\
+             button.outpost-card:hover { background-color: #efd6ae; border-color: #c77c1e; }\n\
+             .outpost-list-row:hover, .outpost-nav-row:hover { background: rgba(20, 43, 40, 0.07); }\n\
+             .outpost-list-row.selected, .outpost-nav-row.active { background: #efd6ae; color: #4b3218; border-color: #c77c1e; }\n\
+             .outpost-segmented, .outpost-setting-row { border-color: rgba(36, 48, 47, 0.20); }\n\
+             .outpost-segmented button { color: #1d2929; }\n\
+             .outpost-segmented button.active, .outpost-segmented button:checked { background: #d5d9d3; color: #172120; }\n\
+             entry.outpost-search { background-color: rgba(255, 255, 255, 0.72); color: #1d2929; border-color: rgba(36, 48, 47, 0.24); }\n\
+             .outpost-divider { background: rgba(36, 48, 47, 0.20); }\n",
+        );
+    }
+    stylesheet
+}
+
 pub fn gtk_theme_stylesheet() -> String {
     format!(
         "@define-color theme_bg_color {canvas};\n\
@@ -188,6 +228,43 @@ pub fn gtk_theme_stylesheet() -> String {
         border_strong = BORDER_STRONG.css(),
         accent = ACCENT.css(),
         accent_soft = ACCENT_SOFT.css(),
+    )
+}
+
+pub fn gtk_theme_stylesheet_for(appearance: Appearance) -> String {
+    if appearance == Appearance::Dark {
+        return gtk_theme_stylesheet();
+    }
+    let canvas = "#eef0eb";
+    let surface = "#f8f8f4";
+    let raised = "rgba(22, 47, 44, 0.055)";
+    let text = "#1d2929";
+    let muted = "#5f6967";
+    let border = "rgba(36, 48, 47, 0.22)";
+    let border_strong = "rgba(80, 96, 92, 0.68)";
+    let accent = "#c77c1e";
+    let accent_soft = "#efd6ae";
+    format!(
+        "@define-color theme_bg_color {canvas};\n\
+         @define-color theme_fg_color {text};\n\
+         @define-color window_bg_color {canvas};\n\
+         @define-color window_fg_color {text};\n\
+         @define-color view_bg_color {surface};\n\
+         @define-color view_fg_color {text};\n\
+         @define-color accent_bg_color {accent};\n\
+         @define-color accent_fg_color #fffaf4;\n\
+         window, .background {{ background-color: {canvas}; color: {text}; }}\n\
+         window.csd, window.solid-csd {{ border: 1px solid {border_strong}; border-radius: 10px; box-shadow: 0 18px 48px rgba(13, 27, 26, 0.24); }}\n\
+         window.csd:backdrop, window.solid-csd:backdrop {{ border-color: {border}; box-shadow: 0 12px 36px rgba(13, 27, 26, 0.17); }}\n\
+         headerbar, .titlebar {{ background-color: {surface}; background-image: none; color: {text}; border-bottom: 1px solid {border}; box-shadow: none; }}\n\
+         headerbar:backdrop, .titlebar:backdrop {{ background-color: {canvas}; color: {muted}; }}\n\
+         popover > contents, menu, .menu {{ background-color: {surface}; color: {text}; border: 1px solid {border}; border-radius: 10px; box-shadow: 0 16px 42px rgba(13, 27, 26, 0.22); }}\n\
+         entry, textview, treeview.view, listview, columnview {{ background-color: {surface}; color: {text}; }}\n\
+         button {{ background-color: {raised}; background-image: none; color: {text}; border: 1px solid {border}; border-radius: 8px; box-shadow: none; }}\n\
+         button:hover {{ background-color: {accent_soft}; border-color: {accent}; }}\n\
+         button:checked, button:active, .suggested-action {{ background-color: {accent}; color: #fffaf4; border-color: {accent}; }}\n\
+         selection, *:selected {{ background-color: {accent_soft}; color: {text}; }}\n\
+         scrollbar slider {{ background-color: {border_strong}; border-radius: 8px; min-width: 8px; min-height: 8px; }}"
     )
 }
 
@@ -236,5 +313,16 @@ mod tests {
         assert!(css.contains("window.csd"));
         assert!(css.contains("headerbar"));
         assert!(css.contains("accent_bg_color"));
+    }
+
+    #[test]
+    fn light_appearance_has_distinct_shell_and_gtk_palettes() {
+        let shell = shell_stylesheet_for(Appearance::Light);
+        let gtk = gtk_theme_stylesheet_for(Appearance::Light);
+        assert!(shell.contains("#f1f2ed"));
+        assert!(gtk.contains("#eef0eb"));
+        assert!(gtk.contains("window.csd"));
+        assert_eq!(gtk_theme_name(Appearance::Light), "Outpost-Light");
+        assert_ne!(shell, shell_stylesheet_for(Appearance::Dark));
     }
 }
