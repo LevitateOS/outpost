@@ -24,6 +24,13 @@ pub enum FocusPolicy {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum NewWindowPlacement {
+    #[default]
+    Efficient,
+    Stacked,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum FloatingPlacement {
     #[default]
     Normal,
@@ -57,6 +64,7 @@ pub struct Workspace {
     rail_width: i32,
     layout_mode: LayoutMode,
     focus_policy: FocusPolicy,
+    new_window_placement: NewWindowPlacement,
     windows: BTreeMap<WindowId, Window>,
     stack: Vec<WindowId>,
     tiled: TileTree,
@@ -78,6 +86,7 @@ impl Workspace {
             rail_width,
             layout_mode: LayoutMode::Floating,
             focus_policy: FocusPolicy::Click,
+            new_window_placement: NewWindowPlacement::Efficient,
             windows: BTreeMap::new(),
             stack: Vec::new(),
             tiled: TileTree::default(),
@@ -155,6 +164,10 @@ impl Workspace {
         self.focus_policy
     }
 
+    pub const fn new_window_placement(&self) -> NewWindowPlacement {
+        self.new_window_placement
+    }
+
     pub const fn focused(&self) -> Option<WindowId> {
         self.focused
     }
@@ -170,13 +183,14 @@ impl Workspace {
         if floating.is_empty() {
             return Err(WorkspaceError::InvalidGeometry);
         }
+        let floating = self.place_new_window(floating);
         self.tiled
             .insert(id, self.work_area())
             .map_err(map_layout_error)?;
         self.windows.insert(
             id,
             Window {
-                floating: floating.clamp_within(self.work_area()),
+                floating,
                 restore: None,
                 placement: FloatingPlacement::Normal,
                 minimized: false,
@@ -212,6 +226,13 @@ impl Workspace {
     pub fn set_focus_policy(&mut self, policy: FocusPolicy) {
         if self.focus_policy != policy {
             self.focus_policy = policy;
+            self.bump();
+        }
+    }
+
+    pub fn set_new_window_placement(&mut self, placement: NewWindowPlacement) {
+        if self.new_window_placement != placement {
+            self.new_window_placement = placement;
             self.bump();
         }
     }
@@ -468,9 +489,104 @@ impl Workspace {
         self.stack.push(id);
     }
 
+    fn place_new_window(&self, requested: Rect) -> Rect {
+        let work_area = self.work_area();
+        let requested = requested.clamp_within(work_area);
+        let visible = self
+            .windows
+            .values()
+            .filter(|window| !window.minimized)
+            .map(|window| window.floating)
+            .collect::<Vec<_>>();
+        match self.new_window_placement {
+            NewWindowPlacement::Efficient => {
+                efficient_window_geometry(work_area, requested, &visible)
+            }
+            NewWindowPlacement::Stacked => {
+                stacked_window_geometry(work_area, requested, visible.len())
+            }
+        }
+    }
+
     fn bump(&mut self) {
         self.revision += 1;
     }
+}
+
+fn efficient_window_geometry(work_area: Rect, requested: Rect, existing: &[Rect]) -> Rect {
+    if existing.is_empty() {
+        return requested;
+    }
+    let mut xs = vec![
+        work_area.x,
+        requested.x,
+        work_area.right() - requested.width,
+    ];
+    let mut ys = vec![
+        work_area.y,
+        requested.y,
+        work_area.bottom() - requested.height,
+    ];
+    for geometry in existing {
+        xs.extend([
+            geometry.x - requested.width,
+            geometry.x,
+            geometry.right() - requested.width,
+            geometry.right(),
+        ]);
+        ys.extend([
+            geometry.y - requested.height,
+            geometry.y,
+            geometry.bottom() - requested.height,
+            geometry.bottom(),
+        ]);
+    }
+    xs.iter_mut()
+        .for_each(|x| *x = (*x).clamp(work_area.x, work_area.right() - requested.width));
+    ys.iter_mut()
+        .for_each(|y| *y = (*y).clamp(work_area.y, work_area.bottom() - requested.height));
+    xs.sort_unstable();
+    xs.dedup();
+    ys.sort_unstable();
+    ys.dedup();
+
+    xs.into_iter()
+        .flat_map(|x| {
+            ys.iter()
+                .copied()
+                .map(move |y| Rect::new(x, y, requested.width, requested.height))
+        })
+        .min_by_key(|candidate| {
+            let overlaps = existing
+                .iter()
+                .map(|geometry| overlap_area(*candidate, *geometry))
+                .collect::<Vec<_>>();
+            let total = overlaps.iter().sum::<i64>();
+            let largest = overlaps.into_iter().max().unwrap_or(0);
+            let distance = i64::from((candidate.x - requested.x).abs())
+                + i64::from((candidate.y - requested.y).abs());
+            (total, largest, distance, candidate.y, candidate.x)
+        })
+        .unwrap_or(requested)
+}
+
+fn stacked_window_geometry(work_area: Rect, requested: Rect, visible_count: usize) -> Rect {
+    const CASCADE_OFFSET: i32 = 36;
+    const CASCADE_STEPS: usize = 6;
+    let step = i32::try_from(visible_count % CASCADE_STEPS).unwrap_or(0);
+    Rect::new(
+        requested.x + step * CASCADE_OFFSET,
+        requested.y + step * CASCADE_OFFSET,
+        requested.width,
+        requested.height,
+    )
+    .clamp_within(work_area)
+}
+
+fn overlap_area(first: Rect, second: Rect) -> i64 {
+    let width = (first.right().min(second.right()) - first.x.max(second.x)).max(0);
+    let height = (first.bottom().min(second.bottom()) - first.y.max(second.y)).max(0);
+    i64::from(width) * i64::from(height)
 }
 
 fn map_layout_error(error: LayoutError) -> WorkspaceError {

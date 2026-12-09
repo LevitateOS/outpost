@@ -18,6 +18,10 @@ shell coupling.
   supported GTK integration, and extension lifecycle/isolation.
 - Define small versioned application and extension contracts.
 - Cover launch, focus, restore, interruption, crash, offline, denial, and recovery.
+- Give every newly mapped window foreground keyboard focus, then resume the
+  configured pointer-focus policy on the next pointer motion; provide a
+  per-Workspace new-window placement preference with Efficient as the default
+  and Stacked as the alternative.
 - Enforce shared tokens and components across every first-party surface.
 
 ## Non-goals
@@ -162,6 +166,9 @@ shell coupling.
   rail controls.
 
 ## Remaining work
+- [ ] Implement deterministic foreground focus for newly mapped windows and
+  persisted per-Workspace Efficient/Stacked placement, including Settings and
+  live Rocky QEMU evidence.
 - [ ] Complete workflow contracts and interactive behavior behind every
   accepted native surface.
 - [ ] Implement notifications, portals, permissions, and extension lifecycle.
@@ -190,6 +197,11 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 - Applications, Files, Search, and Settings are distinct, discoverable, compact,
   and visually coherent.
 - Core workflows complete with representative real applications.
+- Newly mapped windows are raised and receive keyboard focus even under Pointer
+  focus; the next pointer motion over another window transfers focus normally.
+- Efficient placement is the default and deterministically minimizes overlap;
+  Stacked placement produces a bounded card cascade. Both persist per
+  Workspace and are available in Settings.
 - All first-party UI resolves through shared tokens and components.
 - Portals, permissions, notifications, and extensions fail closed and recover
   without collapsing unrelated work.
@@ -200,6 +212,9 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 - Design/state audit -> every workflow and failure state has an accepted reference.
 - Component conformance -> no one-off token/control implementation.
 - Contract and integration tests -> portals, permissions, notifications, and extensions pass.
+- Core and compositor placement/focus tests -> new-window focus, pointer-policy
+  handoff, efficient minimum-overlap placement, bounded stacking, protocol,
+  persistence, and safe defaults pass.
 - Rocky QEMU real-application matrix -> success, crash, denial, offline, restart, recovery pass.
 - Runnable QEMU demonstration -> terminal, browser, and any bounded example
   clients complete the accepted workflows and failure/recovery journeys.

@@ -628,6 +628,11 @@ Confirmed project-owner direction now includes:
   locally and on Rocky with strict Clippy. Live Applications, Work-category,
   and Settings captures retain identical bounds, and the deployed release is
   active with `NRestarts=0`.
+- Project-owner direction adds deterministic new-window behavior to Gate 5:
+  every newly mapped window must be raised and receive keyboard focus, with
+  Pointer focus resuming on the next pointer motion over another window.
+  Placement is a per-Workspace preference; Efficient is the default and
+  minimizes overlap, while Stacked provides a bounded card cascade.
 
 ## Incomplete or unverified
 
@@ -668,7 +673,6 @@ contracts, then provide the runnable Rocky QEMU checkpoint.
   replaceable shell experiences remain deferred; no additional Gate 5 static
   mockups are required; common application-decoration ownership is awaiting
   project-owner direction
-- Exact next action: obtain project-owner confirmation of Applications, Files,
-  Search, Settings, sharp Overview frames, zoom, and per-window rail behavior
-  in the live QEMU desktop; then implement the notifications and fail-closed
-  portal/permission checkpoint
+- Exact next action: implement and validate foreground new-window focus plus
+  persisted per-Workspace Efficient/Stacked placement, then return to the
+  notifications and fail-closed portal/permission checkpoint

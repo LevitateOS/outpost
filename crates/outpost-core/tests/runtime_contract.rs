@@ -1,6 +1,7 @@
 use outpost_core::{
-    FloatingPlacement, FocusPolicy, FrameId, FrameScheduler, LayoutMode, Point, Rect, SceneTarget,
-    SurfaceId, TileTree, View, ViewMode, WindowId, Workspace, WorkspaceId, overview_viewports,
+    FloatingPlacement, FocusPolicy, FrameId, FrameScheduler, LayoutMode, NewWindowPlacement, Point,
+    Rect, SceneTarget, SurfaceId, TileTree, View, ViewMode, WindowId, Workspace, WorkspaceId,
+    overview_viewports,
 };
 
 const OUTPUT: Rect = Rect::new(0, 0, 1600, 900);
@@ -17,6 +18,74 @@ fn workspace() -> Workspace {
 #[test]
 fn new_workspaces_default_to_floating_layout() {
     assert_eq!(workspace().layout_mode(), LayoutMode::Floating);
+    assert_eq!(
+        workspace().new_window_placement(),
+        NewWindowPlacement::Efficient
+    );
+}
+
+#[test]
+fn newly_mapped_windows_are_focused_and_raised_under_every_focus_policy() {
+    for policy in [FocusPolicy::Click, FocusPolicy::Pointer] {
+        let mut workspace = workspace();
+        workspace.set_focus_policy(policy);
+        workspace
+            .map_window(window(1), Rect::new(240, 140, 700, 500))
+            .unwrap();
+        workspace
+            .map_window(window(2), Rect::new(240, 140, 700, 500))
+            .unwrap();
+        assert_eq!(workspace.focused(), Some(window(2)));
+        assert_eq!(workspace.stack().last(), Some(&window(2)));
+
+        if policy == FocusPolicy::Pointer {
+            workspace.pointer_enter(window(1)).unwrap();
+            assert_eq!(workspace.focused(), Some(window(1)));
+        }
+    }
+}
+
+#[test]
+fn efficient_placement_minimizes_overlap_and_ignores_minimized_windows() {
+    let mut workspace = workspace();
+    let requested = Rect::new(300, 200, 600, 400);
+    workspace.map_window(window(1), requested).unwrap();
+    workspace.map_window(window(2), requested).unwrap();
+    let first = workspace.window_geometry(window(1)).unwrap();
+    let second = workspace.window_geometry(window(2)).unwrap();
+    assert_ne!(second, first);
+    assert!(!first.intersects(second));
+    let overlap = |a: Rect, b: Rect| {
+        i64::from((a.right().min(b.right()) - a.x.max(b.x)).max(0))
+            * i64::from((a.bottom().min(b.bottom()) - a.y.max(b.y)).max(0))
+    };
+    assert!(overlap(first, second) < first.area());
+
+    workspace.set_minimized(window(1), true).unwrap();
+    workspace.set_minimized(window(2), true).unwrap();
+    workspace.map_window(window(3), requested).unwrap();
+    assert_eq!(workspace.window_geometry(window(3)), Some(requested));
+}
+
+#[test]
+fn stacked_placement_produces_a_bounded_card_cascade() {
+    let mut workspace = workspace();
+    workspace.set_new_window_placement(NewWindowPlacement::Stacked);
+    let requested = Rect::new(300, 160, 700, 500);
+    for id in 1..=7 {
+        workspace.map_window(window(id), requested).unwrap();
+    }
+    assert_eq!(workspace.window_geometry(window(1)), Some(requested));
+    assert_eq!(
+        workspace.window_geometry(window(2)),
+        Some(Rect::new(336, 196, 700, 500))
+    );
+    assert_eq!(workspace.window_geometry(window(7)), Some(requested));
+    for id in 1..=7 {
+        let geometry = workspace.window_geometry(window(id)).unwrap();
+        assert!(geometry.x >= WORK.x && geometry.right() <= WORK.right());
+        assert!(geometry.y >= WORK.y && geometry.bottom() <= WORK.bottom());
+    }
 }
 
 #[test]
@@ -141,6 +210,7 @@ fn minimize_preserves_floating_geometry_and_restores_focus_and_stack() {
     let second = Rect::new(420, 180, 700, 560);
     workspace.map_window(window(1), first).unwrap();
     workspace.map_window(window(2), second).unwrap();
+    let placed_second = workspace.window_geometry(window(2)).unwrap();
 
     workspace.set_minimized(window(2), true).unwrap();
     assert_eq!(workspace.window_geometry(window(2)), None);
@@ -148,7 +218,7 @@ fn minimize_preserves_floating_geometry_and_restores_focus_and_stack() {
     assert_eq!(workspace.is_minimized(window(2)), Some(true));
 
     workspace.set_minimized(window(2), false).unwrap();
-    assert_eq!(workspace.window_geometry(window(2)), Some(second));
+    assert_eq!(workspace.window_geometry(window(2)), Some(placed_second));
     assert_eq!(workspace.focused(), Some(window(2)));
     assert_eq!(workspace.stack().last(), Some(&window(2)));
 }

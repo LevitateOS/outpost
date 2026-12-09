@@ -39,6 +39,7 @@ enum PreferenceCommand {
     Zoom(u16),
     Layout(usize, &'static str),
     Focus(usize, &'static str),
+    Placement(usize, &'static str),
 }
 
 impl PreferenceCommand {
@@ -51,6 +52,9 @@ impl PreferenceCommand {
             Self::Zoom(percent) => format!("v1 zoom {percent}\n"),
             Self::Layout(workspace, mode) => format!("v1 layout {workspace} {mode}\n"),
             Self::Focus(workspace, policy) => format!("v1 focus {workspace} {policy}\n"),
+            Self::Placement(workspace, placement) => {
+                format!("v1 placement {workspace} {placement}\n")
+            }
         }
     }
 }
@@ -658,6 +662,7 @@ fn settings_panel(workspace: usize) -> GtkBox {
         .unwrap_or(100);
     let layout = env::var("OUTPOST_LAYOUT").unwrap_or_else(|_| "floating".to_owned());
     let focus = env::var("OUTPOST_FOCUS").unwrap_or_else(|_| "click".to_owned());
+    let placement = env::var("OUTPOST_PLACEMENT").unwrap_or_else(|_| "efficient".to_owned());
 
     let appearance_page = settings_page("Appearance", "Changes are saved automatically.");
     appearance_page.append(&setting_choice_row(
@@ -745,6 +750,22 @@ fn settings_panel(workspace: usize) -> GtkBox {
                 "Pointer",
                 PreferenceCommand::Focus(workspace, "pointer").encode(),
                 focus == "pointer",
+            ),
+        ],
+    ));
+    workspace_page.append(&setting_choice_row(
+        "New window placement",
+        "Use available space with minimal overlap or cascade windows like cards.",
+        [
+            (
+                "Efficient",
+                PreferenceCommand::Placement(workspace, "efficient").encode(),
+                placement == "efficient",
+            ),
+            (
+                "Stacked",
+                PreferenceCommand::Placement(workspace, "stacked").encode(),
+                placement == "stacked",
             ),
         ],
     ));
@@ -1143,6 +1164,10 @@ mod tests {
         assert_eq!(
             PreferenceCommand::Focus(1, "pointer").encode(),
             "v1 focus 1 pointer\n"
+        );
+        assert_eq!(
+            PreferenceCommand::Placement(2, "stacked").encode(),
+            "v1 placement 2 stacked\n"
         );
         assert_eq!(PreferenceCommand::Zoom(175).encode(), "v1 zoom 175\n");
     }

@@ -12,9 +12,9 @@ use std::{
 
 use input::Device as LibinputDevice;
 use outpost_core::{
-    FloatingPlacement, FocusPolicy, FrameId, FrameScheduler, LayoutMode, Point as CorePoint,
-    Rect as CoreRect, SceneTarget, SurfaceId, View, ViewMode as CoreViewMode, WindowId, Workspace,
-    WorkspaceId, overview_viewports,
+    FloatingPlacement, FocusPolicy, FrameId, FrameScheduler, LayoutMode, NewWindowPlacement,
+    Point as CorePoint, Rect as CoreRect, SceneTarget, SurfaceId, View, ViewMode as CoreViewMode,
+    WindowId, Workspace, WorkspaceId, overview_viewports,
 };
 use smithay::{
     backend::{
@@ -278,6 +278,7 @@ struct Preferences {
     zoom_output: Option<(i32, i32)>,
     layouts: [LayoutMode; 2],
     focus: [FocusPolicy; 2],
+    placements: [NewWindowPlacement; 2],
 }
 
 impl Default for Preferences {
@@ -290,6 +291,7 @@ impl Default for Preferences {
             zoom_output: None,
             layouts: [LayoutMode::Floating; 2],
             focus: [FocusPolicy::Click; 2],
+            placements: [NewWindowPlacement::Efficient; 2],
         }
     }
 }
@@ -348,6 +350,16 @@ impl Preferences {
                         preferences.focus[1] = policy;
                     }
                 }
+                "workspace.1.placement" => {
+                    if let Some(placement) = parse_new_window_placement(value.trim()) {
+                        preferences.placements[0] = placement;
+                    }
+                }
+                "workspace.2.placement" => {
+                    if let Some(placement) = parse_new_window_placement(value.trim()) {
+                        preferences.placements[1] = placement;
+                    }
+                }
                 _ => {}
             }
         }
@@ -356,7 +368,7 @@ impl Preferences {
 
     fn serialize(&self) -> String {
         format!(
-            "version=1\nappearance={}\nscroll-speed={}\nnatural-scroll={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace.1.layout={}\nworkspace.1.focus={}\nworkspace.2.layout={}\nworkspace.2.focus={}\n",
+            "version=1\nappearance={}\nscroll-speed={}\nnatural-scroll={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace.1.layout={}\nworkspace.1.focus={}\nworkspace.1.placement={}\nworkspace.2.layout={}\nworkspace.2.focus={}\nworkspace.2.placement={}\n",
             self.appearance.label(),
             self.scroll_speed.label(),
             if self.natural_scroll {
@@ -369,8 +381,10 @@ impl Preferences {
             self.zoom_output.unwrap_or((0, 0)).1,
             layout_mode_label(self.layouts[0]),
             focus_policy_label(self.focus[0]),
+            new_window_placement_label(self.placements[0]),
             layout_mode_label(self.layouts[1]),
             focus_policy_label(self.focus[1]),
+            new_window_placement_label(self.placements[1]),
         )
     }
 
@@ -1871,6 +1885,13 @@ impl State {
                 state.size = Some((geometry.width, geometry.height).into());
             });
             surface.send_configure();
+            if let Some(keyboard) = self.seat.get_keyboard() {
+                keyboard.set_focus(
+                    self,
+                    Some(surface.wl_surface().clone()),
+                    SERIAL_COUNTER.next_serial(),
+                );
+            }
             tracing::info!(
                 workspace = workspace + 1,
                 modal_hint,
@@ -1904,12 +1925,13 @@ impl State {
         let window = WindowId(self.next_window_id);
         self.next_window_id += 1;
         let work_area = self.workspace_models[workspace].work_area();
-        let inset = i32::try_from((self.next_window_id % 4) * 36).unwrap_or(0);
+        let width = (work_area.width * 3 / 4).max(1);
+        let height = (work_area.height * 3 / 4).max(1);
         let floating = CoreRect::new(
-            work_area.x + 64 + inset,
-            work_area.y + 64 + inset,
-            (work_area.width * 3 / 4).max(1),
-            (work_area.height * 3 / 4).max(1),
+            work_area.x + (work_area.width - width) / 2,
+            work_area.y + (work_area.height - height) / 2,
+            width,
+            height,
         );
         self.workspace_models[workspace]
             .map_window(window, floating)
@@ -1917,6 +1939,13 @@ impl State {
         self.surfaces[record_index].workspace = workspace;
         self.surfaces[record_index].role = SurfaceRole::Client(window);
         self.configure_workspace(workspace);
+        if let Some(keyboard) = self.seat.get_keyboard() {
+            keyboard.set_focus(
+                self,
+                Some(surface.wl_surface().clone()),
+                SERIAL_COUNTER.next_serial(),
+            );
+        }
         self.damage_workspace(workspace, true);
         self.publish_all_window_state();
     }
@@ -2071,6 +2100,23 @@ impl State {
                     }
                 }
                 Err("The requested focus behavior is not available.".to_owned())
+            }
+            ["v1", "placement", workspace, placement] => {
+                if let Some(index) = parse_workspace(workspace, self.workspace_models.len())
+                    .filter(|index| self.workspace_active[*index])
+                    && let Some(placement) = parse_new_window_placement(placement)
+                {
+                    self.workspace_models[index].set_new_window_placement(placement);
+                    self.preferences.placements[index] = placement;
+                    self.persist_preferences();
+                    tracing::info!(
+                        ?placement,
+                        workspace = index + 1,
+                        "shell changed new-window placement"
+                    );
+                    return Ok(());
+                }
+                Err("The requested new-window placement is not available.".to_owned())
             }
             ["v1", "appearance", mode] => {
                 if let Some(mode) = AppearanceMode::parse(mode) {
@@ -2907,10 +2953,14 @@ impl State {
         {
             return Ok(());
         }
+        let (focused_workspace, focused_window) = self
+            .focused_client_window()
+            .map(|(workspace, window)| (workspace + 1, window.0))
+            .unwrap_or((0, 0));
         std::fs::write(
             METRICS_PATH,
             format!(
-                "view={}\nshell_rails={}\nshell_empty_states={}\npending_surfaces={}\npopup_surfaces={}\nclient_windows={}\nworkspace_1_layout={}\nworkspace_2_layout={}\noutput_width={}\noutput_height={}\nsurface_commits={}\nworkspace_1_commits={}\nworkspace_2_commits={}\noutput_frames={}\nworkspace_1_frames={}\nworkspace_2_frames={}\nframe_callbacks={}\nlast_render_us={}\nmax_render_us={}\ntotal_render_us={}\nmax_workspace_render_us={}\nmax_output_render_us={}\nrender_frames_over_16ms={}\nrender_frames_over_33ms={}\ninput_to_present_samples={}\nlast_input_to_present_us={}\nmax_input_to_present_us={}\n",
+                "view={}\nshell_rails={}\nshell_empty_states={}\npending_surfaces={}\npopup_surfaces={}\nclient_windows={}\nfocused_workspace={}\nfocused_window={}\nworkspace_1_layout={}\nworkspace_2_layout={}\nworkspace_1_placement={}\nworkspace_2_placement={}\noutput_width={}\noutput_height={}\nsurface_commits={}\nworkspace_1_commits={}\nworkspace_2_commits={}\noutput_frames={}\nworkspace_1_frames={}\nworkspace_2_frames={}\nframe_callbacks={}\nlast_render_us={}\nmax_render_us={}\ntotal_render_us={}\nmax_workspace_render_us={}\nmax_output_render_us={}\nrender_frames_over_16ms={}\nrender_frames_over_33ms={}\ninput_to_present_samples={}\nlast_input_to_present_us={}\nmax_input_to_present_us={}\n",
                 self.view_mode.label(),
                 self.surfaces
                     .iter()
@@ -2929,8 +2979,12 @@ impl State {
                     .iter()
                     .filter(|record| matches!(record.role, SurfaceRole::Client(_)))
                     .count(),
+                focused_workspace,
+                focused_window,
                 layout_mode_label(self.workspace_models[0].layout_mode()),
                 layout_mode_label(self.workspace_models[1].layout_mode()),
+                new_window_placement_label(self.preferences.placements[0]),
+                new_window_placement_label(self.preferences.placements[1]),
                 self.output.size.w,
                 self.output.size.h,
                 self.metrics.surface_commits,
@@ -3553,6 +3607,21 @@ fn parse_focus_policy(value: &str) -> Option<FocusPolicy> {
     match value {
         "click" => Some(FocusPolicy::Click),
         "pointer" => Some(FocusPolicy::Pointer),
+        _ => None,
+    }
+}
+
+const fn new_window_placement_label(placement: NewWindowPlacement) -> &'static str {
+    match placement {
+        NewWindowPlacement::Efficient => "efficient",
+        NewWindowPlacement::Stacked => "stacked",
+    }
+}
+
+fn parse_new_window_placement(value: &str) -> Option<NewWindowPlacement> {
+    match value {
+        "efficient" => Some(NewWindowPlacement::Efficient),
+        "stacked" => Some(NewWindowPlacement::Stacked),
         _ => None,
     }
 }
@@ -4514,6 +4583,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for (index, workspace) in workspace_models.iter_mut().enumerate() {
         workspace.set_layout_mode(preferences.layouts[index]);
         workspace.set_focus_policy(preferences.focus[index]);
+        workspace.set_new_window_placement(preferences.placements[index]);
     }
     let mut scheduler = FrameScheduler::default();
     scheduler.set_visible(workspace_models.iter().map(Workspace::id));
@@ -4644,6 +4714,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .env(
                 "OUTPOST_FOCUS",
                 focus_policy_label(state.preferences.focus[workspace - 1]),
+            )
+            .env(
+                "OUTPOST_PLACEMENT",
+                new_window_placement_label(state.preferences.placements[workspace - 1]),
             );
         configure_gtk_theme(&mut shell_command);
         let shell = shell_command.spawn()?;
@@ -6127,6 +6201,7 @@ mod tests {
             natural_scroll: false,
             layouts: [LayoutMode::Floating, LayoutMode::Tiled],
             focus: [FocusPolicy::Pointer, FocusPolicy::Click],
+            placements: [NewWindowPlacement::Stacked, NewWindowPlacement::Efficient],
             zoom_percent: 175,
             zoom_output: Some((3840, 2160)),
         };
@@ -6136,10 +6211,11 @@ mod tests {
     #[test]
     fn invalid_preferences_fail_safe_to_supported_defaults() {
         let preferences = Preferences::parse(
-            "version=999\nappearance=neon\nworkspace.1.layout=stacked\nworkspace.1.focus=gaze\n",
+            "version=999\nappearance=neon\nworkspace.1.layout=stacked\nworkspace.1.focus=gaze\nworkspace.1.placement=spiral\n",
         );
         assert_eq!(preferences, Preferences::default());
         assert_eq!(preferences.layouts, [LayoutMode::Floating; 2]);
+        assert_eq!(preferences.placements, [NewWindowPlacement::Efficient; 2]);
     }
 
     #[test]
