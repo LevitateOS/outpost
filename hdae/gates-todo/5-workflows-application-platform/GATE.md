@@ -138,6 +138,10 @@ shell coupling.
   application. Clicking an item raises and focuses that exact window; hovering
   samples a bounded live crop from the authoritative Workspace framebuffer,
   without a screenshot cache or second application render path.
+- [x] Made the existing one-pixel compositor-owned client border reflect actual
+  keyboard focus: the typable window uses a muted mineral-gold edge and every
+  other window remains gray. The border follows the configured Click or Pointer
+  policy through the existing authoritative focus path.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -357,6 +361,14 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   then the review desktop returned to 100 percent. Two Firefox windows appeared
   as distinct versioned rail-state entries; exact-window activation and preview
   show/clear commands all returned `ok` while the service stayed active.
+- Rocky Linux focus-border validation -> ten shared-token tests and all 39
+  compositor tests pass; strict token and compositor Clippy pass. With two real
+  Firefox windows, explicit activation moved the muted gold border between the
+  exact keyboard-focused windows in Click mode. A temporary libinput tablet
+  then moved over each exposed window in Pointer mode and the same border
+  followed the pointer-owned keyboard focus while the other window returned to
+  gray. The review desktop is restored to Click mode with the service active
+  and `NRestarts=0`.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -431,6 +443,11 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   versioned per-Workspace state file. Each item represents one WindowId, not an
   application group. Hover previews reuse the current authoritative Workspace
   framebuffer crop and therefore cannot diverge from the live desktop scene.
+- Client focus indication is a one-pixel muted mineral-gold compositor border,
+  not a glow or the bright Overview accent. It is derived from Smithay's actual
+  keyboard focus, so Click and Pointer policies cannot disagree with the window
+  that receives typing; shell overlays leave client borders gray while they own
+  keyboard focus.
 - The accepted visual architecture is
   [`../../../design/architecture/overview.png`](../../../design/architecture/overview.png),
   [`../../../design/architecture/applications.png`](../../../design/architecture/applications.png),
@@ -458,7 +475,7 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   `f6834dd`, `baf33e0`, `24f1088`, `b813af7`, `f97ed50`, `918a986`,
   `a87c058`, `9e1344c`, `eb51a25`, `21243b3`, `27129de`, `40153c7`,
   `c2f0759`, `e2cf86b`, `c91562f`, `ecd8331`, `3de648e`, `6813674`,
-  `5fa72d9`, `5c834b3`, `a5a114b`, `a9aa8ba`
+  `5fa72d9`, `5c834b3`, `a5a114b`, `a9aa8ba`, `b7f041d`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.

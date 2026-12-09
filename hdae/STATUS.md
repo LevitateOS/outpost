@@ -568,6 +568,13 @@ Confirmed project-owner direction now includes:
   seven steps from 100 through 250 percent at their expected logical sizes,
   kept both rails alive with `NRestarts=0`, preserved a manual 175-percent
   choice across session restart, and returned to 100 percent for review.
+- Focus indication now uses the existing compositor-owned one-pixel window
+  edge: the actual keyboard-focused client is muted mineral gold and all other
+  clients remain gray. Ten token tests, all 39 Rocky compositor tests, and
+  strict token/compositor Clippy pass. Two live Firefox windows exchanged the
+  gold edge under exact activation in Click mode and real libinput pointer
+  motion in Pointer mode; the review desktop is restored to Click mode with
+  `NRestarts=0`.
 
 ## Incomplete or unverified
 
@@ -577,10 +584,10 @@ Confirmed project-owner direction now includes:
 - Gate 5 remains partial; project-owner review of the primary workflow
   checkpoint, physical wheel/trackpad confirmation,
   review of tuned browser scrolling, hover/deletion, mineral GTK behavior,
-  application appearance including the corrected Text Editor surface, window
-  borders, rail-panel pointer alignment, the new Settings controls, refined
-  rail/date presentation, and the remaining workflow/platform acceptance
-  matrix are pending.
+  application appearance including the corrected Text Editor surface, focused
+  window borders, rail-panel pointer alignment, the new Settings controls,
+  refined rail/date presentation, and the remaining workflow/platform
+  acceptance matrix are pending.
 - The shared decoration/terminal ownership boundary requires project-owner
   direction: compositor-owned server decorations for all applications versus
   an Outpost-native terminal plus supported shared GTK application theming.
