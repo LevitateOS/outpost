@@ -18,8 +18,9 @@ use smithay::{
         allocator::Fourcc,
         drm::{self, DrmDeviceFd, DrmEvent},
         input::{
-            AbsolutePositionEvent, ButtonState, Event, InputBackend, InputEvent, KeyboardKeyEvent,
-            PointerButtonEvent, PointerMotionEvent,
+            AbsolutePositionEvent, Axis, AxisRelativeDirection, AxisSource, ButtonState, Event,
+            InputBackend, InputEvent, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
+            PointerMotionEvent,
         },
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         renderer::{
@@ -46,7 +47,7 @@ use smithay::{
     input::{
         Seat, SeatHandler, SeatState,
         keyboard::keysyms,
-        pointer::{CursorImageStatus, CursorImageSurfaceData},
+        pointer::{AxisFrame, CursorImageStatus, CursorImageSurfaceData},
     },
     output::{Mode as OutputMode, Output, PhysicalProperties, Subpixel},
     reexports::{
@@ -1697,6 +1698,28 @@ impl State {
                 self.update_interactive_action();
                 self.send_pointer_motion(event.time_msec());
             }
+            InputEvent::PointerAxis { event } => {
+                if self.view_mode == ViewMode::Overview || self.overview_context_menu.is_some() {
+                    return;
+                }
+                self.send_pointer_motion(event.time_msec());
+                if let Some(pointer) = self.seat.get_pointer() {
+                    pointer.axis(
+                        self,
+                        pointer_axis_frame(
+                            event.time_msec(),
+                            event.source(),
+                            event.amount(Axis::Horizontal),
+                            event.amount(Axis::Vertical),
+                            event.amount_v120(Axis::Horizontal),
+                            event.amount_v120(Axis::Vertical),
+                            event.relative_direction(Axis::Horizontal),
+                            event.relative_direction(Axis::Vertical),
+                        ),
+                    );
+                    pointer.frame(self);
+                }
+            }
             InputEvent::PointerButton { event } => {
                 let serial = SERIAL_COUNTER.next_serial();
                 match event.state() {
@@ -2214,6 +2237,46 @@ fn overview_menu_action(
         );
         item.contains(point).then_some(action)
     })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn pointer_axis_frame(
+    time: u32,
+    source: AxisSource,
+    horizontal: Option<f64>,
+    vertical: Option<f64>,
+    horizontal_v120: Option<f64>,
+    vertical_v120: Option<f64>,
+    horizontal_direction: AxisRelativeDirection,
+    vertical_direction: AxisRelativeDirection,
+) -> AxisFrame {
+    let mut frame = AxisFrame::new(time)
+        .source(source)
+        .relative_direction(Axis::Horizontal, horizontal_direction)
+        .relative_direction(Axis::Vertical, vertical_direction);
+
+    if let Some(value) = horizontal {
+        if source == AxisSource::Finger && value == 0.0 {
+            frame = frame.stop(Axis::Horizontal);
+        } else {
+            frame = frame.value(Axis::Horizontal, value);
+        }
+    }
+    if let Some(value) = vertical {
+        if source == AxisSource::Finger && value == 0.0 {
+            frame = frame.stop(Axis::Vertical);
+        } else {
+            frame = frame.value(Axis::Vertical, value);
+        }
+    }
+    if let Some(value) = horizontal_v120 {
+        frame = frame.v120(Axis::Horizontal, value.round() as i32);
+    }
+    if let Some(value) = vertical_v120 {
+        frame = frame.v120(Axis::Vertical, value.round() as i32);
+    }
+
+    frame
 }
 
 struct WaylandClientState {
@@ -3652,6 +3715,46 @@ mod tests {
             overview_menu_action(size, menu, (0.0, 0.0).into(), 0x110),
             None
         );
+    }
+
+    #[test]
+    fn pointer_axis_frame_preserves_wheel_and_touchpad_semantics() {
+        let wheel = pointer_axis_frame(
+            42,
+            AxisSource::Wheel,
+            Some(-3.0),
+            Some(15.0),
+            Some(-120.0),
+            Some(120.0),
+            AxisRelativeDirection::Inverted,
+            AxisRelativeDirection::Identical,
+        );
+        assert_eq!(wheel.time, 42);
+        assert_eq!(wheel.source, Some(AxisSource::Wheel));
+        assert_eq!(wheel.axis, (-3.0, 15.0));
+        assert_eq!(wheel.v120, Some((-120, 120)));
+        assert_eq!(
+            wheel.relative_direction,
+            (
+                AxisRelativeDirection::Inverted,
+                AxisRelativeDirection::Identical
+            )
+        );
+        assert_eq!(wheel.stop, (false, false));
+
+        let finger_stop = pointer_axis_frame(
+            43,
+            AxisSource::Finger,
+            None,
+            Some(0.0),
+            None,
+            None,
+            AxisRelativeDirection::Identical,
+            AxisRelativeDirection::Inverted,
+        );
+        assert_eq!(finger_stop.axis, (0.0, 0.0));
+        assert_eq!(finger_stop.v120, None);
+        assert_eq!(finger_stop.stop, (false, true));
     }
 
     #[test]
