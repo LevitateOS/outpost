@@ -297,6 +297,7 @@ fn applications_panel(
     date_button: &gtk::MenuButton,
 ) -> GtkBox {
     let panel = ui::large_panel("Applications", "");
+    panel.add_css_class("outpost-wide-panel");
     let search = ui::search_field("Search applications");
     panel.append(&search);
     let categories = GtkBox::new(Orientation::Horizontal, 28);
@@ -387,9 +388,8 @@ fn applications_panel(
 }
 
 fn files_panel(workspace: usize) -> GtkBox {
-    let panel = ui::large_panel_closable("Files", "");
+    let panel = ui::large_panel("Files", "");
     panel.add_css_class("outpost-wide-panel");
-    panel.set_size_request(740, 605);
     let tools = GtkBox::new(Orientation::Horizontal, 14);
     let location = ui::path_button();
     location.set_size_request(346, -1);
@@ -559,9 +559,8 @@ fn search_panel(
     files_button: &gtk::MenuButton,
     settings_button: &gtk::MenuButton,
 ) -> GtkBox {
-    let panel = ui::large_panel_closable("Search", "");
+    let panel = ui::large_panel("Search", "");
     panel.add_css_class("outpost-wide-panel");
-    panel.set_size_request(740, 621);
     let search = ui::search_field("Search this Workspace");
     search.add_css_class("outpost-query");
     search.set_text("");
@@ -624,10 +623,9 @@ fn search_panel(
 }
 
 fn settings_panel(workspace: usize) -> GtkBox {
-    let panel = ui::large_panel_closable("Settings", "");
+    let panel = ui::large_panel("Settings", "");
     panel.add_css_class("outpost-wide-panel");
     panel.add_css_class("outpost-settings-panel");
-    panel.set_size_request(740, 537);
     panel.append(&ui::divider());
     let body = GtkBox::new(Orientation::Horizontal, 24);
     body.set_vexpand(true);
@@ -970,7 +968,7 @@ fn zoom_setting_row(zoom_percent: u16) -> GtkBox {
 }
 
 fn date_panel() -> GtkBox {
-    let panel = ui::large_panel_closable("Tuesday, January 26", "");
+    let panel = ui::large_panel("Tuesday, January 26", "");
     panel.add_css_class("outpost-date-panel");
     panel.set_size_request(692, 361);
     let body = GtkBox::new(Orientation::Horizontal, 24);
@@ -1256,6 +1254,7 @@ mod tests {
     #[test]
     fn rail_panels_use_control_aligned_owned_pointers_without_a_gap() {
         assert_eq!(ui::PANEL_RAIL_OFFSET, 0);
+        assert!(!ui::PANEL_AUTOHIDE);
         assert_eq!(ui::panel_pointer_y(4.0, 551.0), 10.0);
         assert_eq!(ui::panel_pointer_y(220.0, 551.0), 220.0);
         assert_eq!(ui::panel_pointer_y(548.0, 551.0), 541.0);

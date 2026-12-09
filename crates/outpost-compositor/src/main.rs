@@ -1466,6 +1466,26 @@ impl State {
         self.damage_workspace(popup.workspace, false);
     }
 
+    fn dismiss_overlay_popups_outside_target(&mut self, target: Option<&WlSurface>) {
+        let popups = self
+            .popups
+            .iter()
+            .filter(|popup| popup.role == PopupRole::Overlay && target != Some(&popup.surface))
+            .map(|popup| popup.surface.clone())
+            .collect::<Vec<_>>();
+        for surface in popups {
+            let Some(popup) = self.popup_manager.find_popup(&surface) else {
+                continue;
+            };
+            let Ok(root) = find_popup_root_surface(&popup) else {
+                continue;
+            };
+            if let Err(error) = PopupManager::dismiss_popup(&root, &popup) {
+                tracing::warn!(?error, "could not dismiss shell panel popup");
+            }
+        }
+    }
+
     fn remove_toplevel_surface(&mut self, surface: &WlSurface) {
         let Some(index) = self
             .surfaces
@@ -2972,6 +2992,8 @@ impl State {
                 let serial = SERIAL_COUNTER.next_serial();
                 match event.state() {
                     ButtonState::Pressed => {
+                        let target = self.view_target().map(|target| target.0);
+                        self.dismiss_overlay_popups_outside_target(target.as_ref());
                         if let Some(confirmation) = self.workspace_close_confirmation {
                             self.overview_click_intercepted = true;
                             match workspace_close_confirmation_action(

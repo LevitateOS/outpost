@@ -7,6 +7,7 @@ use outpost_tokens::{CONTROL_TARGET, PANEL_HEIGHT, PANEL_WIDTH};
 use std::{cell::Cell, rc::Rc};
 
 pub const PANEL_RAIL_OFFSET: i32 = 0;
+pub const PANEL_AUTOHIDE: bool = false;
 const PANEL_POINTER_SIZE: i32 = 12;
 const PANEL_POINTER_HALF_HEIGHT: f64 = 9.0;
 
@@ -156,7 +157,7 @@ pub fn date_panel_button(
     popover.add_css_class("outpost-panel");
     popover.set_position(gtk::PositionType::Right);
     popover.set_offset(PANEL_RAIL_OFFSET, 0);
-    popover.set_autohide(false);
+    popover.set_autohide(PANEL_AUTOHIDE);
     attach_panel_popover(&button, &popover, content);
     button
 }
@@ -173,7 +174,7 @@ pub fn panel_button(icon: &str, tooltip: &str, content: &impl IsA<Widget>) -> Me
     popover.add_css_class("outpost-panel");
     popover.set_position(gtk::PositionType::Right);
     popover.set_offset(PANEL_RAIL_OFFSET, 0);
-    popover.set_autohide(false);
+    popover.set_autohide(PANEL_AUTOHIDE);
     attach_panel_popover(&button, &popover, content);
     button
 }
@@ -199,11 +200,7 @@ pub fn coordinate_panel_buttons(buttons: &[MenuButton]) {
 }
 
 pub fn large_panel(title: &str, subtitle: &str) -> GtkBox {
-    panel(title, subtitle, false)
-}
-
-pub fn large_panel_closable(title: &str, subtitle: &str) -> GtkBox {
-    panel(title, subtitle, true)
+    panel(title, subtitle)
 }
 
 pub fn dismiss_containing_panel(widget: &impl IsA<Widget>) {
@@ -215,7 +212,7 @@ pub fn dismiss_containing_panel(widget: &impl IsA<Widget>) {
     }
 }
 
-fn panel(title: &str, subtitle: &str, closable: bool) -> GtkBox {
+fn panel(title: &str, subtitle: &str) -> GtkBox {
     let content = GtkBox::new(Orientation::Vertical, 16);
     content.add_css_class("outpost-panel-content");
     content.set_size_request(PANEL_WIDTH, PANEL_HEIGHT);
@@ -226,12 +223,10 @@ fn panel(title: &str, subtitle: &str, closable: bool) -> GtkBox {
     heading.set_halign(Align::Start);
     heading.set_hexpand(true);
     header.append(&heading);
-    if closable {
-        let close = icon_button("window-close-symbolic", "Close");
-        close.add_css_class("outpost-close");
-        close.connect_clicked(dismiss_containing_panel);
-        header.append(&close);
-    }
+    let close = icon_button("window-close-symbolic", "Close");
+    close.add_css_class("outpost-close");
+    close.connect_clicked(dismiss_containing_panel);
+    header.append(&close);
     content.append(&header);
 
     if !subtitle.is_empty() {
@@ -278,14 +273,23 @@ pub fn small_panel(title: &str, detail: &str) -> GtkBox {
     let content = GtkBox::new(Orientation::Vertical, 12);
     content.add_css_class("outpost-panel-content");
     content.set_size_request(320, -1);
+
+    let header = GtkBox::new(Orientation::Horizontal, 12);
     let heading = Label::new(Some(title));
     heading.add_css_class("outpost-section-title");
     heading.set_halign(Align::Start);
+    heading.set_hexpand(true);
+    header.append(&heading);
+    let close = icon_button("window-close-symbolic", "Close");
+    close.add_css_class("outpost-close");
+    close.connect_clicked(dismiss_containing_panel);
+    header.append(&close);
+
     let description = Label::new(Some(detail));
     description.add_css_class("outpost-panel-subtitle");
     description.set_halign(Align::Start);
     description.set_wrap(true);
-    content.append(&heading);
+    content.append(&header);
     content.append(&description);
     content
 }
