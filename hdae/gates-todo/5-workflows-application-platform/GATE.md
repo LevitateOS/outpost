@@ -170,22 +170,23 @@ shell coupling.
   pointer motion. Added persisted per-Workspace Efficient and Stacked placement;
   Efficient is the default and minimizes overlap through the authoritative
   Workspace model, while Stacked produces a bounded card cascade.
-- [x] Reduced default application density without changing the accepted
+- [x] Established the initial compact application-density checkpoint without
+  changing the accepted
   64-pixel Workspace rail: supported GTK applications use 34-pixel headers,
   24-pixel header controls, 10-point interface/monospace fonts, and an
   90-percent application text baseline, while Firefox retains compact chrome
-  and renders at the same 90-percent UI baseline.
+  and renders at the same 90-percent UI baseline. The later named-preset
+  control supersedes that initial default.
 - [x] Corrected oversized initial floating windows: new applications now begin
   at a bounded 912x600 logical-pixel target rather than a percentage of the
   display. This matches the former 75-percent footprint at 1280x800, remains
   fixed on larger logical outputs, and clamps to a 32-pixel margin on smaller
   outputs. The controlled terminal proves the default exceeds an 80x24 grid.
-- [x] Added a persisted Application Scale control independent of Desktop Zoom.
-  Its five equal-position steps are 75, 90, 100, 125, and 150 percent, placing
-  100 percent at the slider midpoint while retaining the project-owner-selected
-  90-percent default. Changes update standard GTK scaling immediately and
-  prepare each Workspace Firefox profile for its next browser launch without
-  changing the 64-pixel rail.
+- [x] Added persisted Small, Comfortable, and Large Application Scale presets
+  independent of Desktop Zoom. They map to 85, 100, and 115 percent, with
+  Comfortable as the default. Changes update standard GTK scaling immediately,
+  prepare each Workspace Firefox profile for its next browser launch, and do
+  not change the 64-pixel rail.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -248,11 +249,13 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   `NRestarts=0`; physical direction remains a project-owner interaction check.
 - Configurable application-scale checkpoint -> 41 Rocky compositor tests and
   12 shell tests pass with strict Clippy. The versioned live protocol accepted
-  75, 90, 100, 125, and 150 percent; after each command the persisted
-  `application-scale-percent`, GTK `text-scaling-factor`, and both Workspace
-  Firefox profile values matched. The release session was restored to 90
-  percent and remains active with `NRestarts=0`. Existing Firefox processes
-  retain their current profile scale until their next browser launch.
+  Small 85 percent, Comfortable 100 percent, and Large 115 percent; after each
+  command the persisted `application-scale-percent`, GTK
+  `text-scaling-factor`, and both Workspace Firefox profile values matched. A
+  previous 90-percent setting normalized to the new Comfortable default. The
+  release session was restored to Comfortable and remains active with
+  `NRestarts=0`. Existing Firefox processes retain their current profile scale
+  until their next browser launch.
 - Compact application-density checkpoint -> twelve token tests and 40 Rocky
   compositor tests pass with strict Clippy. The release compositor is active in
   QEMU with `NRestarts=0`; GNOME settings report `Cantarell 10`, `Monospace 10`,

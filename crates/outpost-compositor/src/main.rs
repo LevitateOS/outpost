@@ -114,8 +114,8 @@ const FIREFOX_NEW_WINDOW_ARGS: [&str; 2] = ["--new-window", "about:blank"];
 const WINDOW_BUTTON_LAYOUT: &str = ":minimize,maximize,close";
 const APPLICATION_FONT_NAME: &str = "Cantarell 10";
 const APPLICATION_MONOSPACE_FONT_NAME: &str = "Monospace 10";
-const DEFAULT_APPLICATION_SCALE_PERCENT: u16 = 90;
-const APPLICATION_SCALE_STEPS: [u16; 5] = [75, 90, 100, 125, 150];
+const DEFAULT_APPLICATION_SCALE_PERCENT: u16 = 100;
+const APPLICATION_SCALE_STEPS: [u16; 3] = [85, 100, 115];
 const ZOOM_STEPS: [u16; 7] = [100, 125, 150, 175, 200, 225, 250];
 
 fn parse_application_scale_percent(value: &str) -> Option<u16> {
@@ -6303,33 +6303,31 @@ mod tests {
 
     #[test]
     fn launched_firefox_uses_supported_compact_chrome_preferences() {
-        let preferences = firefox_user_js(90);
+        let preferences = firefox_user_js(100);
         assert!(preferences.contains("browser.uidensity\", 1"));
         assert!(preferences.contains("browser.compactmode.show\", true"));
-        assert!(preferences.contains("layout.css.devPixelsPerPx\", \"0.9\""));
-        assert!(firefox_user_js(75).contains("layout.css.devPixelsPerPx\", \"0.75\""));
+        assert!(preferences.contains("layout.css.devPixelsPerPx\", \"1.0\""));
+        assert!(firefox_user_js(85).contains("layout.css.devPixelsPerPx\", \"0.85\""));
         assert!(firefox_user_js(100).contains("layout.css.devPixelsPerPx\", \"1.0\""));
-        assert!(firefox_user_js(150).contains("layout.css.devPixelsPerPx\", \"1.5\""));
+        assert!(firefox_user_js(115).contains("layout.css.devPixelsPerPx\", \"1.15\""));
         assert_eq!(FIREFOX_NEW_WINDOW_ARGS, ["--new-window", "about:blank"]);
         assert!(!FIREFOX_NEW_WINDOW_ARGS.contains(&"--no-remote"));
     }
 
     #[test]
     fn application_scale_accepts_only_the_configured_steps() {
-        assert_eq!(parse_application_scale_percent("75"), Some(75));
-        assert_eq!(parse_application_scale_percent("90"), Some(90));
+        assert_eq!(parse_application_scale_percent("85"), Some(85));
         assert_eq!(parse_application_scale_percent("100"), Some(100));
-        assert_eq!(parse_application_scale_percent("125"), Some(125));
-        assert_eq!(parse_application_scale_percent("150"), Some(150));
+        assert_eq!(parse_application_scale_percent("115"), Some(115));
         assert_eq!(parse_application_scale_percent("80"), None);
-        assert_eq!(parse_application_scale_percent("175"), None);
+        assert_eq!(parse_application_scale_percent("125"), None);
     }
 
     #[test]
     fn preferences_round_trip_all_supported_settings() {
         let preferences = Preferences {
             appearance: AppearanceMode::Light,
-            application_scale_percent: 125,
+            application_scale_percent: 115,
             scroll_speed: ScrollSpeed::Fast,
             natural_scroll: false,
             layouts: [LayoutMode::Floating, LayoutMode::Tiled],

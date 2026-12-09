@@ -21,7 +21,7 @@ mod workflows;
 
 const CONTROL_SOCKET: &str = "/run/user/1000/outpost-shell-v1.sock";
 const WINDOW_STATE_PATH_PREFIX: &str = "/run/user/1000/outpost-windows-v2-";
-const APPLICATION_SCALE_STEPS: [u16; 5] = [75, 90, 100, 125, 150];
+const APPLICATION_SCALE_STEPS: [u16; 3] = [85, 100, 115];
 const ZOOM_STEPS: [u16; 7] = [100, 125, 150, 175, 200, 225, 250];
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -197,14 +197,6 @@ fn scale_from_preferences(contents: &str, key: &str, steps: &[u16]) -> Option<u1
             .flatten()
             .filter(|percent| steps.contains(percent))
     })
-}
-
-fn application_scale_from_preferences(contents: &str) -> Option<u16> {
-    scale_from_preferences(
-        contents,
-        "application-scale-percent",
-        &APPLICATION_SCALE_STEPS,
-    )
 }
 
 fn zoom_from_preferences(contents: &str) -> Option<u16> {
@@ -677,7 +669,7 @@ fn settings_panel(workspace: usize) -> GtkBox {
         .ok()
         .and_then(|value| value.parse::<u16>().ok())
         .filter(|percent| APPLICATION_SCALE_STEPS.contains(percent))
-        .unwrap_or(90);
+        .unwrap_or(100);
     let scroll_speed = env::var("OUTPOST_SCROLL_SPEED").unwrap_or_else(|_| "standard".to_owned());
     let natural_scroll =
         env::var("OUTPOST_NATURAL_SCROLL").unwrap_or_else(|_| "enabled".to_owned());
@@ -706,7 +698,27 @@ fn settings_panel(workspace: usize) -> GtkBox {
             ),
         ],
     ));
-    appearance_page.append(&application_scale_setting_row(application_scale_percent));
+    appearance_page.append(&setting_choice_row(
+        "Application scale",
+        "Choose the density of supported application interfaces and content.",
+        [
+            (
+                "Small",
+                PreferenceCommand::ApplicationScale(85).encode(),
+                application_scale_percent == 85,
+            ),
+            (
+                "Comfortable",
+                PreferenceCommand::ApplicationScale(100).encode(),
+                application_scale_percent == 100,
+            ),
+            (
+                "Large",
+                PreferenceCommand::ApplicationScale(115).encode(),
+                application_scale_percent == 115,
+            ),
+        ],
+    ));
     appearance_page.append(&zoom_setting_row(zoom_percent));
     appearance_page.append(&setting_choice_row(
         "Scrolling speed",
@@ -956,133 +968,6 @@ fn natural_scrolling_toggle_row(enabled: bool) -> GtkBox {
     row
 }
 
-fn application_scale_setting_row(application_scale_percent: u16) -> GtkBox {
-    let row = GtkBox::new(Orientation::Vertical, 8);
-    row.add_css_class("outpost-setting-row");
-    let heading = GtkBox::new(Orientation::Horizontal, 12);
-    let labels = GtkBox::new(Orientation::Vertical, 2);
-    labels.set_hexpand(true);
-    let title = Label::new(Some("Application scale"));
-    title.add_css_class("outpost-card-title");
-    title.set_halign(Align::Start);
-    let detail = Label::new(Some(
-        "Scale application interfaces and content without changing the Outpost rail.",
-    ));
-    detail.add_css_class("outpost-card-detail");
-    detail.set_halign(Align::Start);
-    labels.append(&title);
-    labels.append(&detail);
-    let value_label = Label::new(Some(&format!("{application_scale_percent}%")));
-    value_label.add_css_class("outpost-card-title");
-    heading.append(&labels);
-    heading.append(&value_label);
-    row.append(&heading);
-
-    // Step indexes keep 100% visually centered even though the percentage
-    // gaps are intentionally asymmetric.
-    let scale = GtkScale::with_range(
-        Orientation::Horizontal,
-        0.0,
-        (APPLICATION_SCALE_STEPS.len() - 1) as f64,
-        1.0,
-    );
-    scale.set_draw_value(false);
-    scale.set_round_digits(0);
-    let initial_index = APPLICATION_SCALE_STEPS
-        .iter()
-        .position(|percent| *percent == application_scale_percent)
-        .unwrap_or(1);
-    scale.set_value(initial_index as f64);
-    scale.set_hexpand(true);
-    for (index, percent) in APPLICATION_SCALE_STEPS.iter().enumerate() {
-        let label = match percent {
-            75 | 100 | 150 => Some(format!("{percent}%")),
-            _ => None,
-        };
-        scale.add_mark(index as f64, PositionType::Bottom, label.as_deref());
-    }
-    let accepted = std::rc::Rc::new(Cell::new(application_scale_percent));
-    let syncing = std::rc::Rc::new(Cell::new(false));
-    scale.connect_value_changed({
-        let accepted = std::rc::Rc::clone(&accepted);
-        let syncing = std::rc::Rc::clone(&syncing);
-        let value_label = value_label.clone();
-        move |scale| {
-            if syncing.get() {
-                return;
-            }
-            let index = scale
-                .value()
-                .round()
-                .clamp(0.0, (APPLICATION_SCALE_STEPS.len() - 1) as f64)
-                as usize;
-            if (scale.value() - index as f64).abs() > f64::EPSILON {
-                syncing.set(true);
-                scale.set_value(index as f64);
-                syncing.set(false);
-            }
-            let percent = APPLICATION_SCALE_STEPS[index];
-            value_label.set_text(&format!("{percent}%"));
-            if percent == accepted.get() {
-                return;
-            }
-            if issue_command(&PreferenceCommand::ApplicationScale(percent).encode()) {
-                accepted.set(percent);
-            } else {
-                let accepted_percent = accepted.get();
-                let accepted_index = APPLICATION_SCALE_STEPS
-                    .iter()
-                    .position(|percent| *percent == accepted_percent)
-                    .unwrap_or(1);
-                syncing.set(true);
-                scale.set_value(accepted_index as f64);
-                value_label.set_text(&format!("{accepted_percent}%"));
-                syncing.set(false);
-            }
-        }
-    });
-
-    let preference_path = preferences_path();
-    if let Some(directory) = preference_path.parent() {
-        let file = gtk::gio::File::for_path(directory);
-        if let Ok(monitor) = file.monitor_directory(
-            gtk::gio::FileMonitorFlags::NONE,
-            None::<&gtk::gio::Cancellable>,
-        ) {
-            let scale = scale.clone();
-            let value_label = value_label.clone();
-            let accepted = std::rc::Rc::clone(&accepted);
-            let syncing = std::rc::Rc::clone(&syncing);
-            let keep_alive = monitor.clone();
-            monitor.connect_changed(move |_, changed, _, _| {
-                let _ = &keep_alive;
-                if changed.path().as_deref() != Some(preference_path.as_path()) {
-                    return;
-                }
-                let Some(percent) = fs::read_to_string(&preference_path)
-                    .ok()
-                    .and_then(|contents| application_scale_from_preferences(&contents))
-                else {
-                    return;
-                };
-                let Some(index) = APPLICATION_SCALE_STEPS
-                    .iter()
-                    .position(|candidate| *candidate == percent)
-                else {
-                    return;
-                };
-                accepted.set(percent);
-                syncing.set(true);
-                scale.set_value(index as f64);
-                value_label.set_text(&format!("{percent}%"));
-                syncing.set(false);
-            });
-        }
-    }
-    row.append(&scale);
-    row
-}
-
 fn zoom_setting_row(zoom_percent: u16) -> GtkBox {
     let row = GtkBox::new(Orientation::Vertical, 8);
     row.add_css_class("outpost-setting-row");
@@ -1319,8 +1204,8 @@ fn parse_command_response(response: &str) -> Result<(), String> {
 mod tests {
     use super::{
         APPLICATION_SCALE_STEPS, PreferenceCommand, RunningWindow, appearance_from_label,
-        application_scale_from_preferences, nearest_zoom_step, parse_command_response,
-        parse_running_windows, ui, zoom_from_preferences,
+        nearest_zoom_step, parse_command_response, parse_running_windows, scale_from_preferences,
+        ui, zoom_from_preferences,
     };
     use outpost_tokens::Appearance;
 
@@ -1352,26 +1237,28 @@ mod tests {
         );
         assert_eq!(PreferenceCommand::Zoom(175).encode(), "v1 zoom 175\n");
         assert_eq!(
-            PreferenceCommand::ApplicationScale(125).encode(),
-            "v1 application-scale 125\n"
+            PreferenceCommand::ApplicationScale(115).encode(),
+            "v1 application-scale 115\n"
         );
     }
 
     #[test]
-    fn application_scale_keeps_one_hundred_percent_at_the_middle_step() {
-        assert_eq!(APPLICATION_SCALE_STEPS, [75, 90, 100, 125, 150]);
+    fn application_scale_uses_the_three_named_density_presets() {
+        assert_eq!(APPLICATION_SCALE_STEPS, [85, 100, 115]);
         assert_eq!(
-            APPLICATION_SCALE_STEPS[APPLICATION_SCALE_STEPS.len() / 2],
-            100
-        );
-        assert_eq!(
-            application_scale_from_preferences(
-                "version=1\napplication-scale-percent=125\nzoom-percent=175\n"
+            scale_from_preferences(
+                "version=1\napplication-scale-percent=115\nzoom-percent=175\n",
+                "application-scale-percent",
+                &APPLICATION_SCALE_STEPS,
             ),
-            Some(125)
+            Some(115)
         );
         assert_eq!(
-            application_scale_from_preferences("application-scale-percent=80\n"),
+            scale_from_preferences(
+                "application-scale-percent=80\n",
+                "application-scale-percent",
+                &APPLICATION_SCALE_STEPS,
+            ),
             None
         );
     }
