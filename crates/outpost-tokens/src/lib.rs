@@ -75,7 +75,9 @@ pub const STROKE_SELECTION: i32 = 2;
 
 pub fn shell_stylesheet() -> String {
     format!(
-        "window {{ background: transparent; color: {}; font-family: Inter, Cantarell, sans-serif; }}\n\
+        "@define-color outpost_panel_surface #181f21;\n\
+         @define-color outpost_panel_border rgba(255, 255, 255, 0.17);\n\
+         window {{ background: transparent; color: {}; font-family: Inter, Cantarell, sans-serif; }}\n\
          .outpost-rail {{ background: {}; padding: 16px 10px 12px 10px; }}\n\
          button, checkbutton {{ min-width: {}px; min-height: {}px; padding: 0; border-radius: {}px; }}\n\
          .outpost-rail button, .outpost-rail button:hover, .outpost-rail button:focus, .outpost-rail button:focus-visible, .outpost-rail button:active, .outpost-rail button:checked {{ border: none; outline: none; box-shadow: none; }}\n\
@@ -87,8 +89,9 @@ pub fn shell_stylesheet() -> String {
          .outpost-rail button:checked {{ background: {}; color: {}; }}\n\
          button.active, checkbutton:checked {{ background: {}; color: {}; }}\n\
          checkbutton:focus {{ outline: {}px solid {}; }}\n\
-         popover.outpost-panel > arrow {{ background-color: {}; border: 1px solid {}; min-width: 14px; min-height: 14px; }}\n\
-         popover.outpost-panel > contents {{ background-color: {}; background-image: none; border: 1px solid {}; border-radius: {}px; padding: 0; box-shadow: none; }}\n\
+         popover.outpost-panel > arrow {{ opacity: 0; min-width: 0; min-height: 0; border: none; }}\n\
+         popover.outpost-panel > contents {{ background: transparent; border: none; border-radius: 0; padding: 0; box-shadow: none; }}\n\
+         .outpost-panel-surface {{ background-color: @outpost_panel_surface; background-image: none; border: 1px solid @outpost_panel_border; border-radius: {}px; }}\n\
          .outpost-panel-content {{ color: {}; padding: 20px {}px 36px {}px; }}\n\
          .outpost-panel-content.outpost-wide-panel {{ padding-right: 20px; padding-bottom: 20px; }}\n\
          .outpost-panel-content.outpost-settings-panel {{ border-spacing: 10px; }}\n\
@@ -144,10 +147,6 @@ pub fn shell_stylesheet() -> String {
         TEXT.css(),
         STROKE_SELECTION,
         FOCUS.css(),
-        SURFACE.css(),
-        BORDER.css(),
-        SURFACE.css(),
-        BORDER.css(),
         RADIUS_PANEL,
         TEXT.css(),
         PANEL_PADDING,
@@ -176,13 +175,14 @@ pub fn shell_stylesheet_for(appearance: Appearance) -> String {
     let mut stylesheet = shell_stylesheet();
     if appearance == Appearance::Light {
         stylesheet.push_str(
-            "\nwindow { color: #1d2929; }\n\
+            "\n@define-color outpost_panel_surface #f1f2ed;\n\
+             @define-color outpost_panel_border rgba(36, 48, 47, 0.24);\n\
+             window { color: #1d2929; }\n\
              .outpost-rail { background: rgba(232, 235, 229, 0.97); }\n\
              .outpost-rail button { color: #24302f; }\n\
              .outpost-rail button:hover { background: rgba(20, 43, 40, 0.08); }\n\
              .outpost-rail button:checked, button.active, checkbutton:checked { background: #efd6ae; color: #4b3218; }\n\
-             popover.outpost-panel > arrow { background-color: #f1f2ed; border-color: rgba(36, 48, 47, 0.24); }\n\
-             popover.outpost-panel > contents { background-color: #f1f2ed; border-color: rgba(36, 48, 47, 0.24); box-shadow: none; }\n\
+             .outpost-panel-surface { background-color: @outpost_panel_surface; border-color: @outpost_panel_border; }\n\
              .outpost-panel-content, .outpost-panel-title, .outpost-section-title, .outpost-card-title { color: #1d2929; }\n\
              .outpost-panel-subtitle, .outpost-card-detail, .outpost-status { color: #5f6967; }\n\
              button.outpost-card, button.outpost-path { background-color: rgba(22, 47, 44, 0.055); border-color: rgba(36, 48, 47, 0.20); color: #1d2929; }\n\
@@ -307,27 +307,30 @@ mod tests {
     }
 
     #[test]
-    fn shell_panel_arrow_is_visible_and_tracks_the_invoking_rail_control() {
+    fn shell_panel_pointer_owns_alignment_and_appearance() {
         let dark = shell_stylesheet_for(Appearance::Dark);
         let light = shell_stylesheet_for(Appearance::Light);
         assert!(dark.contains(
-            "popover.outpost-panel > arrow { background-color: #181f21; border: 1px solid"
+            "popover.outpost-panel > arrow { opacity: 0; min-width: 0; min-height: 0; border: none; }"
         ));
-        assert!(dark.contains("min-width: 14px; min-height: 14px"));
-        assert!(light.contains(
-            "popover.outpost-panel > arrow { background-color: #f1f2ed; border-color: rgba(36, 48, 47, 0.24); }"
-        ));
+        assert!(dark.contains("@define-color outpost_panel_surface #181f21"));
+        assert!(dark.contains("@define-color outpost_panel_border rgba(255, 255, 255, 0.17)"));
+        assert!(light.contains("@define-color outpost_panel_surface #f1f2ed"));
+        assert!(light.contains("@define-color outpost_panel_border rgba(36, 48, 47, 0.24)"));
     }
 
     #[test]
     fn shell_panels_use_clean_rounded_edges_without_boxy_shadows() {
         let dark = shell_stylesheet_for(Appearance::Dark);
         let light = shell_stylesheet_for(Appearance::Light);
-        assert!(dark.contains("popover.outpost-panel > contents"));
-        assert!(light.contains("popover.outpost-panel > contents"));
-        assert!(dark.contains("border-radius: 15px; padding: 0; box-shadow: none"));
+        assert!(dark.contains(".outpost-panel-surface"));
+        assert!(light.contains(".outpost-panel-surface"));
+        assert!(dark.contains("border-radius: 15px"));
+        assert!(dark.contains(
+            "popover.outpost-panel > contents { background: transparent; border: none; border-radius: 0; padding: 0; box-shadow: none; }"
+        ));
         assert!(light.contains(
-            "background-color: #f1f2ed; border-color: rgba(36, 48, 47, 0.24); box-shadow: none"
+            ".outpost-panel-surface { background-color: @outpost_panel_surface; border-color: @outpost_panel_border; }"
         ));
         assert!(!dark.contains("0 18px 50px rgba(0, 0, 0, 0.48)"));
         assert!(!light.contains("0 18px 50px rgba(13, 27, 26, 0.24)"));

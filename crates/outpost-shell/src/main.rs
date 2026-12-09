@@ -696,15 +696,10 @@ mod tests {
     }
 
     #[test]
-    fn rail_panels_anchor_without_an_artificial_gap() {
+    fn rail_panels_use_control_aligned_owned_pointers_without_a_gap() {
         assert_eq!(ui::PANEL_RAIL_OFFSET, 0);
-        let icon_anchor = ui::panel_anchor_rect(outpost_tokens::CONTROL_TARGET);
-        assert_eq!(icon_anchor.x(), 0);
-        assert_eq!(icon_anchor.y(), 0);
-        assert_eq!(icon_anchor.width(), outpost_tokens::CONTROL_TARGET);
-        assert_eq!(icon_anchor.height(), outpost_tokens::CONTROL_TARGET);
-
-        let date_anchor = ui::panel_anchor_rect(outpost_tokens::CONTROL_TARGET + 8);
-        assert_eq!(date_anchor.height(), outpost_tokens::CONTROL_TARGET + 8);
+        assert_eq!(ui::panel_pointer_y(4.0, 551.0), 10.0);
+        assert_eq!(ui::panel_pointer_y(220.0, 551.0), 220.0);
+        assert_eq!(ui::panel_pointer_y(548.0, 551.0), 541.0);
     }
 }

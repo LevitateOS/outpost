@@ -1,21 +1,93 @@
 use gtk::{
-    Align, ArrowType, Box as GtkBox, Button, Grid, Image, Label, MenuButton, Orientation, Popover,
-    SearchEntry, Separator, Widget, prelude::*,
+    Align, ArrowType, Box as GtkBox, Button, DrawingArea, Grid, Image, Label, MenuButton,
+    Orientation, Overlay, Popover, SearchEntry, Separator, Widget, prelude::*,
 };
 use outpost_tokens::{CONTROL_TARGET, PANEL_HEIGHT, PANEL_WIDTH};
+use std::{cell::Cell, rc::Rc};
 
 pub const PANEL_RAIL_OFFSET: i32 = 0;
+const PANEL_POINTER_SIZE: i32 = 12;
+const PANEL_POINTER_HALF_HEIGHT: f64 = 9.0;
 
-pub fn panel_anchor_rect(control_height: i32) -> gtk::gdk::Rectangle {
-    gtk::gdk::Rectangle::new(0, 0, CONTROL_TARGET, control_height)
+pub fn panel_pointer_y(target_y: f64, panel_height: f64) -> f64 {
+    target_y.clamp(
+        PANEL_POINTER_HALF_HEIGHT + 1.0,
+        panel_height - PANEL_POINTER_HALF_HEIGHT - 1.0,
+    )
 }
 
-fn attach_panel_popover(button: &MenuButton, popover: &Popover, control_height: i32) {
-    let anchor = panel_anchor_rect(control_height);
+fn attach_panel_popover(button: &MenuButton, popover: &Popover, content: &impl IsA<Widget>) {
+    let root = Overlay::new();
+    let surface = GtkBox::new(Orientation::Horizontal, 0);
+    surface.add_css_class("outpost-panel-surface");
+    surface.set_margin_start(PANEL_POINTER_SIZE - 1);
+    surface.append(content);
+    root.set_child(Some(&surface));
+
+    let pointer_y = Rc::new(Cell::new(0.0));
+    let pointer = DrawingArea::new();
+    pointer.set_can_target(false);
+    pointer.set_halign(Align::Fill);
+    pointer.set_valign(Align::Fill);
+    pointer.set_hexpand(true);
+    pointer.set_vexpand(true);
+    pointer.set_draw_func({
+        let pointer_y = Rc::clone(&pointer_y);
+        move |area, context, _width, height| {
+            let y = panel_pointer_y(pointer_y.get(), f64::from(height));
+            let style = area.style_context();
+            let surface = style
+                .lookup_color("outpost_panel_surface")
+                .unwrap_or_else(|| gtk::gdk::RGBA::new(0.094, 0.122, 0.129, 1.0));
+            let border = style
+                .lookup_color("outpost_panel_border")
+                .unwrap_or_else(|| gtk::gdk::RGBA::new(1.0, 1.0, 1.0, 0.17));
+
+            context.move_to(f64::from(PANEL_POINTER_SIZE), y - PANEL_POINTER_HALF_HEIGHT);
+            context.line_to(1.0, y);
+            context.line_to(f64::from(PANEL_POINTER_SIZE), y + PANEL_POINTER_HALF_HEIGHT);
+            context.close_path();
+            context.set_source_rgba(
+                f64::from(surface.red()),
+                f64::from(surface.green()),
+                f64::from(surface.blue()),
+                f64::from(surface.alpha()),
+            );
+            let _ = context.fill_preserve();
+            context.set_source_rgba(
+                f64::from(border.red()),
+                f64::from(border.green()),
+                f64::from(border.blue()),
+                f64::from(border.alpha()),
+            );
+            context.set_line_width(1.0);
+            let _ = context.stroke();
+        }
+    });
+    root.add_overlay(&pointer);
+    root.set_clip_overlay(&pointer, false);
+
+    popover.set_has_arrow(false);
+    popover.set_child(Some(&root));
     button.set_popover(Some(popover));
-    popover.set_pointing_to(Some(&anchor));
-    popover.connect_map(move |popover| {
-        popover.set_pointing_to(Some(&anchor));
+    popover.connect_map({
+        let button = button.clone();
+        let root = root.clone();
+        let pointer = pointer.clone();
+        move |_| {
+            let button = button.clone();
+            let root = root.clone();
+            let pointer = pointer.clone();
+            let pointer_y = Rc::clone(&pointer_y);
+            gtk::glib::idle_add_local_once(move || {
+                let target =
+                    gtk::graphene::Point::new(button.width() as f32, button.height() as f32 / 2.0);
+                if let Some(point) = button.compute_point(&root, &target) {
+                    pointer_y.set(f64::from(point.y()));
+                    pointer.queue_draw();
+                }
+            });
+        }
     });
 }
 
@@ -44,8 +116,7 @@ pub fn text_panel_button(label: &str, tooltip: &str, content: &impl IsA<Widget>)
     popover.set_position(gtk::PositionType::Right);
     popover.set_offset(PANEL_RAIL_OFFSET, 0);
     popover.set_autohide(true);
-    popover.set_child(Some(content));
-    attach_panel_popover(&button, &popover, CONTROL_TARGET + 8);
+    attach_panel_popover(&button, &popover, content);
     button
 }
 
@@ -62,8 +133,7 @@ pub fn panel_button(icon: &str, tooltip: &str, content: &impl IsA<Widget>) -> Me
     popover.set_position(gtk::PositionType::Right);
     popover.set_offset(PANEL_RAIL_OFFSET, 0);
     popover.set_autohide(true);
-    popover.set_child(Some(content));
-    attach_panel_popover(&button, &popover, CONTROL_TARGET);
+    attach_panel_popover(&button, &popover, content);
     button
 }
 
