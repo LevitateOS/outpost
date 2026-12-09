@@ -344,8 +344,15 @@ fn overview_card_border(hovered: bool) -> (outpost_tokens::Color, f64) {
 
 const WINDOW_BORDER_WIDTH: i32 = 1;
 const FLOATING_RESIZE_MARGIN: i32 = 10;
-const OVERVIEW_HOVER_GLOW_SPREAD: i32 = 16;
-const OVERVIEW_HOVER_GLOW_ALPHA: f64 = 0.018;
+const OVERVIEW_CARD_INSET: i32 = 8;
+const OVERVIEW_HOVER_GLOW_SPREAD: i32 = 24;
+
+fn overview_hover_glow_alpha(spread: i32) -> f64 {
+    let range = f64::from(OVERVIEW_HOVER_GLOW_SPREAD - 2);
+    let proximity =
+        f64::from(OVERVIEW_HOVER_GLOW_SPREAD - spread.clamp(2, OVERVIEW_HOVER_GLOW_SPREAD)) / range;
+    0.003 + 0.037 * proximity * proximity
+}
 
 fn window_border_rects(geometry: CoreRect) -> [CoreRect; 4] {
     let width = WINDOW_BORDER_WIDTH.min(geometry.width.max(1));
@@ -2868,10 +2875,10 @@ fn overview_layout(size: Size<i32, Physical>, active: [bool; 2]) -> Vec<(CoreRec
 
 fn overview_card_frame(viewport: CoreRect) -> CoreRect {
     CoreRect::new(
-        viewport.x - 18,
-        viewport.y - 20,
-        viewport.width + 36,
-        viewport.height + 49,
+        viewport.x - OVERVIEW_CARD_INSET,
+        viewport.y - OVERVIEW_CARD_INSET,
+        viewport.width + OVERVIEW_CARD_INSET * 2,
+        viewport.height + OVERVIEW_CARD_INSET * 2,
     )
 }
 
@@ -3982,7 +3989,7 @@ fn draw_overview_card(
                 frame.height + spread * 2,
             );
             rounded_rectangle(context, glow, 14.0 + f64::from(spread));
-            context.set_source_rgba(1.0, 0.67, 0.20, OVERVIEW_HOVER_GLOW_ALPHA);
+            context.set_source_rgba(1.0, 0.67, 0.20, overview_hover_glow_alpha(spread));
             context.fill()?;
         }
     }
@@ -4655,8 +4662,16 @@ mod tests {
         ));
 
         assert_eq!(workspace, 1);
-        assert_eq!(OVERVIEW_HOVER_GLOW_SPREAD, 16);
-        assert!((OVERVIEW_HOVER_GLOW_ALPHA - 0.018).abs() < f64::EPSILON);
+        assert_eq!(OVERVIEW_CARD_INSET, 8);
+        assert_eq!(frame.x, viewport.x - OVERVIEW_CARD_INSET);
+        assert_eq!(frame.y, viewport.y - OVERVIEW_CARD_INSET);
+        assert_eq!(frame.width, viewport.width + OVERVIEW_CARD_INSET * 2);
+        assert_eq!(frame.height, viewport.height + OVERVIEW_CARD_INSET * 2);
+        assert_eq!(OVERVIEW_HOVER_GLOW_SPREAD, 24);
+        assert!(overview_hover_glow_alpha(2) > overview_hover_glow_alpha(12));
+        assert!(overview_hover_glow_alpha(12) > overview_hover_glow_alpha(24));
+        assert!((overview_hover_glow_alpha(2) - 0.040).abs() < f64::EPSILON);
+        assert!((overview_hover_glow_alpha(24) - 0.003).abs() < f64::EPSILON);
         assert_eq!(overview_card_border(true), (outpost_tokens::ACCENT, 3.0));
         assert_eq!(
             overview_card_border(false),

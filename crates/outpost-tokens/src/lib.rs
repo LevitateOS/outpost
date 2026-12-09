@@ -88,7 +88,7 @@ pub fn shell_stylesheet() -> String {
          button.active, checkbutton:checked {{ background: {}; color: {}; }}\n\
          checkbutton:focus {{ outline: {}px solid {}; }}\n\
          popover.outpost-panel > arrow {{ background: transparent; border: none; min-width: 0; min-height: 0; }}\n\
-         popover.outpost-panel > contents {{ background-color: {}; background-image: none; border: 1px solid {}; border-radius: {}px; padding: 0; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.48); }}\n\
+         popover.outpost-panel > contents {{ background-color: {}; background-image: none; border: 1px solid {}; border-radius: {}px; padding: 0; box-shadow: none; }}\n\
          .outpost-panel-content {{ color: {}; padding: 20px {}px 36px {}px; }}\n\
          .outpost-panel-content.outpost-wide-panel {{ padding-right: 20px; padding-bottom: 20px; }}\n\
          .outpost-panel-content.outpost-settings-panel {{ border-spacing: 10px; }}\n\
@@ -180,7 +180,7 @@ pub fn shell_stylesheet_for(appearance: Appearance) -> String {
              .outpost-rail button { color: #24302f; }\n\
              .outpost-rail button:hover { background: rgba(20, 43, 40, 0.08); }\n\
              .outpost-rail button:checked, button.active, checkbutton:checked { background: #efd6ae; color: #4b3218; }\n\
-             popover.outpost-panel > contents { background-color: #f1f2ed; border-color: rgba(36, 48, 47, 0.24); box-shadow: 0 18px 50px rgba(13, 27, 26, 0.24); }\n\
+             popover.outpost-panel > contents { background-color: #f1f2ed; border-color: rgba(36, 48, 47, 0.24); box-shadow: none; }\n\
              .outpost-panel-content, .outpost-panel-title, .outpost-section-title, .outpost-card-title { color: #1d2929; }\n\
              .outpost-panel-subtitle, .outpost-card-detail, .outpost-status { color: #5f6967; }\n\
              button.outpost-card, button.outpost-path { background-color: rgba(22, 47, 44, 0.055); border-color: rgba(36, 48, 47, 0.20); color: #1d2929; }\n\
@@ -302,6 +302,20 @@ mod tests {
         assert!(css.contains("outpost-workspace-wallpaper.png"));
         assert!(css.contains(&RAIL.css()));
         assert!(css.contains(&SURFACE.css()));
+    }
+
+    #[test]
+    fn shell_panels_use_clean_rounded_edges_without_boxy_shadows() {
+        let dark = shell_stylesheet_for(Appearance::Dark);
+        let light = shell_stylesheet_for(Appearance::Light);
+        assert!(dark.contains("popover.outpost-panel > contents"));
+        assert!(light.contains("popover.outpost-panel > contents"));
+        assert!(dark.contains("border-radius: 15px; padding: 0; box-shadow: none"));
+        assert!(light.contains(
+            "background-color: #f1f2ed; border-color: rgba(36, 48, 47, 0.24); box-shadow: none"
+        ));
+        assert!(!dark.contains("0 18px 50px rgba(0, 0, 0, 0.48)"));
+        assert!(!light.contains("0 18px 50px rgba(13, 27, 26, 0.24)"));
     }
 
     #[test]
