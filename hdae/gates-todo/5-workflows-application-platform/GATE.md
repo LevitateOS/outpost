@@ -65,9 +65,9 @@ shell coupling.
 - [x] Implemented Overview Workspace deletion with immediate removal for an
   empty Workspace, an explicit confirmation when applications are running,
   last-Workspace protection, live-view reflow, and inactive-Workspace routing.
-- [x] Refined Overview hover ownership so the bright gold perimeter, glow, and
-  close control all follow the pointer; idle Workspaces retain a thin subdued
-  mineral edge rather than competing for attention.
+- [x] Refined Overview hover ownership so every Workspace retains a thin
+  subdued yellow perimeter, while the bright gold edge, glow, and close control
+  follow the pointer.
 - [x] Added one token-generated Outpost GTK 3/4 theme for supported launched
   applications, including dark windows, mineral header bars, controls,
   popovers, selections, scrollbars, and client-side window borders.
@@ -152,6 +152,10 @@ shell coupling.
   Workspace 1 between tiled/floating and click/pointer focus, persisted all
   choices across a systemd session restart, and restored the review session to
   dark, tiled, click focus with `NRestarts=0`.
+- Rocky Linux Overview border refinement -> 29 compositor tests, strict
+  compositor Clippy, and the optimized ARM64 build pass. A fresh live capture
+  shows both idle Workspace cards with a thin subdued gold perimeter and no
+  broad glow; the existing hover state retains the bright perimeter and glow.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -161,11 +165,11 @@ shell coupling.
 - Overview has no rail. It uses sparse transparent bottom commands, and each
   correctly proportioned complete live Workspace view has a shell-owned close
   control.
-- The latest project-owner direction supersedes the always-glowing treatment:
-  idle Workspaces use a thin neutral mineral edge; the strong yellow perimeter,
-  broad yellow back-glow, and larger circular close control all appear only on
-  hover. The close control remains integrated into the pane's top inset rather
-  than detached from it.
+- The latest project-owner direction supersedes the neutral idle edge: every
+  Workspace keeps a thin subdued yellow perimeter. Hover promotes that edge to
+  bright yellow and adds the broad gold back-glow and larger circular close
+  control. The close control remains integrated into the pane's top inset
+  rather than detached from it.
 - Closing an empty Workspace is immediate. Closing a Workspace with running
   applications requires explicit confirmation and sends those applications a
   Wayland close request. The final remaining Workspace cannot be deleted.
@@ -210,7 +214,7 @@ shell coupling.
 - Planned commits: design/contract, shared components, workflows, platform, evidence
 - Actual commits: `01d75ab`, `16fa124`, `1e5c29e`, `7db11b7`, `20aaec8`,
   `46a22f1`, `ce9ad2c`, `f9ccc48`, `a26af73`, `a3ffd51`, `150c1e2`,
-  `0825689`, `7bf2f1d`, `e5ea322`, `a7835a7`
+  `0825689`, `7bf2f1d`, `e5ea322`, `a7835a7`, `1958a90`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.

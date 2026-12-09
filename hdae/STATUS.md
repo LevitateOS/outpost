@@ -40,7 +40,7 @@ technical passage or acceptance.
 Project-owner review further refined the Overview presentation: the background
 now derives from the accepted mockup itself so its upper-left and lower-right
 gold seams retain the accepted position and intensity. Idle Workspace panes use
-a thin neutral mineral edge; the strong yellow perimeter, broad yellow
+a thin subdued yellow perimeter; the bright yellow perimeter, broad yellow
 back-glow, and larger circular close control all follow hover and remain in the
 pane inset without covering or being clipped by the authoritative live
 Workspace pixels.
@@ -406,6 +406,12 @@ Confirmed project-owner direction now includes:
   The live Rocky matrix changed every choice, verified the standard desktop
   and Ptyxis appearance values, persisted all choices across a session restart,
   and restored the review VM to dark, tiled, click focus with `NRestarts=0`.
+- The project owner refined Overview once more: every idle Workspace now keeps
+  a thin subdued yellow perimeter, while only the hovered Workspace receives
+  the bright yellow edge, broad gold glow, and close control. Twenty-nine Rocky
+  compositor tests, strict Clippy, and the optimized ARM64 build pass; a fresh
+  live capture confirms the idle state and the service remains at
+  `NRestarts=0`.
 
 ## Incomplete or unverified
 
