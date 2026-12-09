@@ -87,7 +87,7 @@ pub fn shell_stylesheet() -> String {
          .outpost-rail button:checked {{ background: {}; color: {}; }}\n\
          button.active, checkbutton:checked {{ background: {}; color: {}; }}\n\
          checkbutton:focus {{ outline: {}px solid {}; }}\n\
-         popover.outpost-panel > arrow {{ background: transparent; border: none; min-width: 0; min-height: 0; }}\n\
+         popover.outpost-panel > arrow {{ background-color: {}; border: 1px solid {}; min-width: 14px; min-height: 14px; }}\n\
          popover.outpost-panel > contents {{ background-color: {}; background-image: none; border: 1px solid {}; border-radius: {}px; padding: 0; box-shadow: none; }}\n\
          .outpost-panel-content {{ color: {}; padding: 20px {}px 36px {}px; }}\n\
          .outpost-panel-content.outpost-wide-panel {{ padding-right: 20px; padding-bottom: 20px; }}\n\
@@ -128,7 +128,7 @@ pub fn shell_stylesheet() -> String {
          .outpost-divider {{ background: {}; min-height: 1px; }}\n\
          .outpost-recent-primary {{ background: rgba(225, 216, 206, 0.42); border-radius: 4px; }}\n\
          .outpost-recent-secondary {{ background: rgba(225, 216, 206, 0.25); border-radius: 4px; }}\n\
-         .outpost-empty {{ background-color: {}; background-image: url('/run/user/1000/outpost-workspace-wallpaper.png'); background-size: cover; background-position: center; }}\n\
+         .outpost-empty {{ background: transparent; }}\n\
          .outpost-empty-mark {{ color: {}; font-size: 46px; }}\n\
          .outpost-empty-title {{ color: {}; font-size: 28px; font-weight: 600; }}\n\
          .outpost-status {{ color: {}; font-size: 11px; }}",
@@ -144,6 +144,8 @@ pub fn shell_stylesheet() -> String {
         TEXT.css(),
         STROKE_SELECTION,
         FOCUS.css(),
+        SURFACE.css(),
+        BORDER.css(),
         SURFACE.css(),
         BORDER.css(),
         RADIUS_PANEL,
@@ -164,7 +166,6 @@ pub fn shell_stylesheet() -> String {
         BORDER.css(),
         ACCENT.css(),
         BORDER.css(),
-        CANVAS.css(),
         ACCENT.css(),
         TEXT.css(),
         TEXT_MUTED.css(),
@@ -180,6 +181,7 @@ pub fn shell_stylesheet_for(appearance: Appearance) -> String {
              .outpost-rail button { color: #24302f; }\n\
              .outpost-rail button:hover { background: rgba(20, 43, 40, 0.08); }\n\
              .outpost-rail button:checked, button.active, checkbutton:checked { background: #efd6ae; color: #4b3218; }\n\
+             popover.outpost-panel > arrow { background-color: #f1f2ed; border-color: rgba(36, 48, 47, 0.24); }\n\
              popover.outpost-panel > contents { background-color: #f1f2ed; border-color: rgba(36, 48, 47, 0.24); box-shadow: none; }\n\
              .outpost-panel-content, .outpost-panel-title, .outpost-section-title, .outpost-card-title { color: #1d2929; }\n\
              .outpost-panel-subtitle, .outpost-card-detail, .outpost-status { color: #5f6967; }\n\
@@ -297,11 +299,24 @@ mod tests {
     }
 
     #[test]
-    fn workspace_wallpaper_and_translucent_surfaces_share_one_theme() {
+    fn workspace_wallpaper_remains_visible_beneath_translucent_shell_surfaces() {
         let css = shell_stylesheet();
-        assert!(css.contains("outpost-workspace-wallpaper.png"));
+        assert!(css.contains(".outpost-empty { background: transparent; }"));
         assert!(css.contains(&RAIL.css()));
         assert!(css.contains(&SURFACE.css()));
+    }
+
+    #[test]
+    fn shell_panel_arrow_is_visible_and_tracks_the_invoking_rail_control() {
+        let dark = shell_stylesheet_for(Appearance::Dark);
+        let light = shell_stylesheet_for(Appearance::Light);
+        assert!(dark.contains(
+            "popover.outpost-panel > arrow { background-color: #181f21; border: 1px solid"
+        ));
+        assert!(dark.contains("min-width: 14px; min-height: 14px"));
+        assert!(light.contains(
+            "popover.outpost-panel > arrow { background-color: #f1f2ed; border-color: rgba(36, 48, 47, 0.24); }"
+        ));
     }
 
     #[test]

@@ -64,7 +64,7 @@ impl Workspace {
             name: name.into(),
             output,
             rail_width,
-            layout_mode: LayoutMode::Tiled,
+            layout_mode: LayoutMode::Floating,
             focus_policy: FocusPolicy::Click,
             windows: BTreeMap::new(),
             stack: Vec::new(),

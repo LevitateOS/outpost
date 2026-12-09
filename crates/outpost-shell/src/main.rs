@@ -11,9 +11,6 @@ use outpost_tokens::{Appearance, RAIL_WIDTH};
 mod ui;
 
 const CONTROL_SOCKET: &str = "/run/user/1000/outpost-shell-v1.sock";
-const WALLPAPER_PATH: &str = "/run/user/1000/outpost-workspace-wallpaper.png";
-const WALLPAPER: &[u8] = include_bytes!("../../../design/backgrounds/workspace-wallpaper.png");
-
 #[derive(Clone, Copy)]
 enum PreferenceCommand {
     Appearance(&'static str),
@@ -46,9 +43,6 @@ fn main() -> glib::ExitCode {
 }
 
 fn build_ui(application: &Application, workspace: usize) {
-    if let Err(error) = std::fs::write(WALLPAPER_PATH, WALLPAPER) {
-        eprintln!("Outpost could not install its Workspace wallpaper: {error}");
-    }
     let settings = gtk::Settings::default().expect("GTK settings");
     let provider = gtk::CssProvider::new();
     let initial_appearance = appearance_from_label(
@@ -413,7 +407,7 @@ fn settings_panel(workspace: usize) -> GtkBox {
     controls.append(&saved);
     let appearance = env::var("OUTPOST_APPEARANCE").unwrap_or_else(|_| "dark".to_owned());
     let scroll_speed = env::var("OUTPOST_SCROLL_SPEED").unwrap_or_else(|_| "standard".to_owned());
-    let layout = env::var("OUTPOST_LAYOUT").unwrap_or_else(|_| "tiled".to_owned());
+    let layout = env::var("OUTPOST_LAYOUT").unwrap_or_else(|_| "floating".to_owned());
     let focus = env::var("OUTPOST_FOCUS").unwrap_or_else(|_| "click".to_owned());
     controls.append(&setting_choice_row(
         "Application appearance",
@@ -671,7 +665,7 @@ fn send_command(command: &str) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{PreferenceCommand, appearance_from_label};
+    use super::{PreferenceCommand, appearance_from_label, ui};
     use outpost_tokens::Appearance;
 
     #[test]
@@ -699,5 +693,10 @@ mod tests {
         assert_eq!(appearance_from_label("prefer-dark"), Appearance::Dark);
         assert_eq!(appearance_from_label("default"), Appearance::Light);
         assert_eq!(appearance_from_label("light"), Appearance::Light);
+    }
+
+    #[test]
+    fn rail_panels_anchor_without_an_artificial_gap() {
+        assert_eq!(ui::PANEL_RAIL_OFFSET, 0);
     }
 }

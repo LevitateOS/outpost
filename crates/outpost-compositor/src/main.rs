@@ -199,7 +199,7 @@ impl Default for Preferences {
         Self {
             appearance: AppearanceMode::Dark,
             scroll_speed: ScrollSpeed::Standard,
-            layouts: [LayoutMode::Tiled; 2],
+            layouts: [LayoutMode::Floating; 2],
             focus: [FocusPolicy::Click; 2],
         }
     }
@@ -608,6 +608,11 @@ struct DirectOutput {
     workspace_close_confirmation_state: Option<WorkspaceCloseConfirmation>,
 }
 
+struct WorkspaceBuffers {
+    framebuffer: MemoryRenderBuffer,
+    wallpaper: MemoryRenderBuffer,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct OverviewContextMenu {
     workspace: usize,
@@ -650,7 +655,7 @@ impl DirectOutput {
     fn render(
         &mut self,
         renderer: &mut PixmanRenderer,
-        workspaces: &[MemoryRenderBuffer; 2],
+        workspaces: &[WorkspaceBuffers; 2],
         workspace_models: &[Workspace; 2],
         workspace_active: [bool; 2],
         view_mode: ViewMode,
@@ -781,7 +786,7 @@ impl DirectOutput {
                     MemoryRenderBufferRenderElement::from_buffer(
                         renderer,
                         view.rect.loc.to_f64().to_physical(1.0),
-                        &workspaces[view.index],
+                        &workspaces[view.index].framebuffer,
                         None,
                         Some(workspace_view_source(view)),
                         Some(view.rect.size),
@@ -908,7 +913,7 @@ struct State {
     workspace_active: [bool; 2],
     preferences: Preferences,
     preferences_path: PathBuf,
-    workspace_buffers: [MemoryRenderBuffer; 2],
+    workspace_buffers: [WorkspaceBuffers; 2],
     surfaces: Vec<SurfaceRecord>,
     popups: Vec<PopupRecord>,
     client_workspaces: HashMap<ClientId, usize>,
@@ -3505,20 +3510,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         preferences,
         preferences_path,
         workspace_buffers: [
-            MemoryRenderBuffer::new(
-                Fourcc::Xrgb8888,
-                (mode.size.w, mode.size.h),
-                1,
-                Transform::Normal,
-                None,
-            ),
-            MemoryRenderBuffer::new(
-                Fourcc::Xrgb8888,
-                (mode.size.w, mode.size.h),
-                1,
-                Transform::Normal,
-                None,
-            ),
+            WorkspaceBuffers {
+                framebuffer: MemoryRenderBuffer::new(
+                    Fourcc::Xrgb8888,
+                    (mode.size.w, mode.size.h),
+                    1,
+                    Transform::Normal,
+                    None,
+                ),
+                wallpaper: create_workspace_wallpaper(mode.size, 0)?,
+            },
+            WorkspaceBuffers {
+                framebuffer: MemoryRenderBuffer::new(
+                    Fourcc::Xrgb8888,
+                    (mode.size.w, mode.size.h),
+                    1,
+                    Transform::Normal,
+                    None,
+                ),
+                wallpaper: create_workspace_wallpaper(mode.size, 1)?,
+            },
         ],
         surfaces: Vec::new(),
         popups: Vec::new(),
@@ -3623,7 +3634,7 @@ fn frame_pacing_wait(now: Instant, next_content_frame_at: Instant, urgent: bool)
 
 fn render_workspace(
     renderer: &mut PixmanRenderer,
-    workspace_buffer: &mut MemoryRenderBuffer,
+    buffers: &mut WorkspaceBuffers,
     workspace: &Workspace,
     surfaces: &[SurfaceRecord],
     popups: &[PopupRecord],
@@ -3631,7 +3642,11 @@ fn render_workspace(
     damage: CoreRect,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let size = Size::<i32, Physical>::from((workspace.output().width, workspace.output().height));
-    let mut context = workspace_buffer.render();
+    let WorkspaceBuffers {
+        framebuffer,
+        wallpaper,
+    } = buffers;
+    let mut context = framebuffer.render();
     context.draw(|bytes| -> Result<_, Box<dyn std::error::Error>> {
         // SAFETY: the image and renderer frame are dropped before this draw
         // closure returns and releases the Workspace framebuffer slice.
@@ -3724,15 +3739,20 @@ fn render_workspace(
             .into_iter()
             .flatten()
             .collect::<Vec<CropRenderElement<WaylandSurfaceRenderElement<PixmanRenderer>>>>();
+        let wallpaper = MemoryRenderBufferRenderElement::from_buffer(
+            renderer,
+            (0.0, 0.0),
+            wallpaper,
+            None,
+            None,
+            Some(size.to_logical(1)),
+            Kind::Unspecified,
+        )?;
         let damage = smithay_rect(damage).to_physical(1);
         let mut target = renderer.bind(&mut image)?;
         let mut frame = renderer.render(&mut target, size, Transform::Normal)?;
-        let background = if index == 0 {
-            Color32F::new(0.07, 0.05, 0.04, 1.0)
-        } else {
-            Color32F::new(0.04, 0.055, 0.07, 1.0)
-        };
-        frame.clear(background, &[damage])?;
+        frame.clear(Color32F::new(0.018, 0.039, 0.043, 1.0), &[damage])?;
+        draw_render_elements(&mut frame, 1.0, &[wallpaper], &[damage])?;
         let rail = Rectangle::new(
             (workspace.output().x, workspace.output().y).into(),
             (
@@ -3772,6 +3792,45 @@ fn render_workspace(
         )])
     })?;
     Ok(())
+}
+
+fn create_workspace_wallpaper(
+    size: Size<i32, Physical>,
+    index: usize,
+) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
+    const WALLPAPER: &[u8] = include_bytes!("../../../design/backgrounds/workspace-wallpaper.png");
+    let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, size.w, size.h)?;
+    {
+        let context = cairo::Context::new(&surface)?;
+        let wallpaper = cairo::ImageSurface::create_from_png(&mut Cursor::new(WALLPAPER))?;
+        let base_scale = (f64::from(size.w) / f64::from(wallpaper.width()))
+            .max(f64::from(size.h) / f64::from(wallpaper.height()));
+        let variant_scale = workspace_wallpaper_variant_scale(index);
+        let scale = base_scale * variant_scale;
+        let width = f64::from(wallpaper.width()) * scale;
+        let height = f64::from(wallpaper.height()) * scale;
+        context.translate(
+            (f64::from(size.w) - width) / 2.0,
+            (f64::from(size.h) - height) / 2.0,
+        );
+        context.scale(scale, scale);
+        context.set_source_surface(&wallpaper, 0.0, 0.0)?;
+        context.paint()?;
+    }
+    surface.flush();
+    let data = surface.data()?;
+    Ok(MemoryRenderBuffer::from_slice(
+        &data,
+        Fourcc::Argb8888,
+        (size.w, size.h),
+        1,
+        Transform::Normal,
+        Some(vec![Rectangle::from_size((size.w, size.h).into())]),
+    ))
+}
+
+fn workspace_wallpaper_variant_scale(index: usize) -> f64 {
+    if index == 0 { 1.0 } else { 1.045 }
 }
 
 fn scene_entries_front_to_back(
@@ -4741,6 +4800,14 @@ mod tests {
             "version=999\nappearance=neon\nworkspace.1.layout=stacked\nworkspace.1.focus=gaze\n",
         );
         assert_eq!(preferences, Preferences::default());
+        assert_eq!(preferences.layouts, [LayoutMode::Floating; 2]);
+    }
+
+    #[test]
+    fn workspace_wallpapers_use_distinct_subtle_crops() {
+        assert_eq!(workspace_wallpaper_variant_scale(0), 1.0);
+        assert_eq!(workspace_wallpaper_variant_scale(1), 1.045);
+        assert!(workspace_wallpaper_variant_scale(1) - workspace_wallpaper_variant_scale(0) < 0.05);
     }
 
     #[test]

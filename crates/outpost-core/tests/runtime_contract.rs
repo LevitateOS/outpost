@@ -15,6 +15,11 @@ fn workspace() -> Workspace {
 }
 
 #[test]
+fn new_workspaces_default_to_floating_layout() {
+    assert_eq!(workspace().layout_mode(), LayoutMode::Floating);
+}
+
+#[test]
 fn required_tiled_layouts_cover_the_complete_work_area() {
     for count in 1..=64 {
         let mut tree = TileTree::default();
