@@ -66,6 +66,14 @@ Confirmed project-owner direction now includes:
 
 ## Last evidence
 
+- Compact application-density checkpoint -> supported GTK application headers
+  are reduced from 40 to 34 pixels, header controls from 28 to 24 pixels, and
+  application fonts to 10 point; Firefox uses a 90-percent compact UI baseline.
+  The 64-pixel rail and its controls are unchanged. Twelve token tests, 39
+  Rocky compositor tests, strict Clippy, and the Rocky release build pass. The
+  deployed QEMU service is active with `NRestarts=0` and awaits project-owner
+  visual review.
+
 - Gate 5 native theme comparison -> live 1280x800 Rocky QEMU captures were
   iterated against all six accepted architecture references. Applications,
   Files, Search, Settings, Date/Time/Notifications, rail, and Overview now use

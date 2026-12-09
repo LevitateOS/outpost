@@ -111,9 +111,12 @@ const SHELL_SOCKET_PATH: &str = "/run/user/1000/outpost-shell-v1.sock";
 const WINDOW_STATE_PATH_PREFIX: &str = "/run/user/1000/outpost-windows-v2-";
 const CONTENT_FRAME_INTERVAL: Duration = Duration::from_millis(33);
 const FIREFOX_USER_JS: &str = "user_pref(\"browser.uidensity\", 1);\n\
-user_pref(\"browser.compactmode.show\", true);\n";
+user_pref(\"browser.compactmode.show\", true);\n\
+user_pref(\"layout.css.devPixelsPerPx\", \"0.9\");\n";
 const FIREFOX_NEW_WINDOW_ARGS: [&str; 2] = ["--new-window", "about:blank"];
 const WINDOW_BUTTON_LAYOUT: &str = ":minimize,maximize,close";
+const APPLICATION_FONT_NAME: &str = "Cantarell 10";
+const APPLICATION_MONOSPACE_FONT_NAME: &str = "Monospace 10";
 const ZOOM_STEPS: [u16; 7] = [100, 125, 150, 175, 200, 225, 250];
 
 fn parse_zoom_percent(value: &str) -> Option<u16> {
@@ -467,6 +470,16 @@ fn publish_desktop_settings(mode: AppearanceMode) -> io::Result<()> {
     for (schema, key, value) in [
         ("org.gnome.desktop.interface", "color-scheme", color_scheme),
         ("org.gnome.desktop.interface", "gtk-theme", gtk_theme),
+        (
+            "org.gnome.desktop.interface",
+            "font-name",
+            APPLICATION_FONT_NAME,
+        ),
+        (
+            "org.gnome.desktop.interface",
+            "monospace-font-name",
+            APPLICATION_MONOSPACE_FONT_NAME,
+        ),
         (
             "org.gnome.desktop.wm.preferences",
             "button-layout",
@@ -6189,6 +6202,7 @@ mod tests {
     fn launched_firefox_uses_supported_compact_chrome_preferences() {
         assert!(FIREFOX_USER_JS.contains("browser.uidensity\", 1"));
         assert!(FIREFOX_USER_JS.contains("browser.compactmode.show\", true"));
+        assert!(FIREFOX_USER_JS.contains("layout.css.devPixelsPerPx\", \"0.9\""));
         assert_eq!(FIREFOX_NEW_WINDOW_ARGS, ["--new-window", "about:blank"]);
         assert!(!FIREFOX_NEW_WINDOW_ARGS.contains(&"--no-remote"));
     }

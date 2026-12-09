@@ -169,6 +169,10 @@ shell coupling.
   pointer motion. Added persisted per-Workspace Efficient and Stacked placement;
   Efficient is the default and minimizes overlap through the authoritative
   Workspace model, while Stacked produces a bounded card cascade.
+- [x] Reduced default application density without changing the accepted
+  64-pixel Workspace rail: supported GTK applications use 34-pixel headers,
+  24-pixel header controls, and 10-point interface/monospace fonts, while
+  Firefox retains compact chrome and renders at a 90-percent UI baseline.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -223,6 +227,12 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 - Human review -> workflow quality and visual conformance accepted.
 
 ## Evidence
+
+- Compact application-density checkpoint -> twelve token tests and 39 Rocky
+  compositor tests pass with strict Clippy. The release compositor is active in
+  QEMU with `NRestarts=0`; GNOME settings report `Cantarell 10` and
+  `Monospace 10`, Firefox receives `layout.css.devPixelsPerPx=0.9`, and the
+  rail token remains 64 pixels. Human visual acceptance remains pending.
 - `cargo test --manifest-path crates/outpost-core/Cargo.toml --locked` -> eight
   runtime contract tests pass.
 - `cargo test --manifest-path crates/outpost-shell/Cargo.toml --locked` -> pass.

@@ -73,6 +73,8 @@ pub const PANEL_WIDTH: i32 = 853;
 pub const PANEL_HEIGHT: i32 = 590;
 pub const PANEL_PADDING: i32 = 36;
 pub const STROKE_SELECTION: i32 = 2;
+pub const APPLICATION_HEADER_HEIGHT: i32 = 34;
+pub const APPLICATION_HEADER_CONTROL: i32 = 24;
 
 pub fn shell_stylesheet() -> String {
     format!(
@@ -229,11 +231,11 @@ pub fn gtk_theme_stylesheet() -> String {
          window, .background {{ background-color: {canvas}; color: {text}; }}\n\
          window.csd, window.solid-csd {{ border: 1px solid {border_strong}; border-radius: 10px; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.52); }}\n\
          window.csd:backdrop, window.solid-csd:backdrop {{ border-color: {border}; box-shadow: 0 12px 36px rgba(0, 0, 0, 0.38); }}\n\
-         headerbar, .titlebar {{ min-height: 40px; padding: 0 6px; background-color: {surface}; background-image: none; color: {text}; border-bottom: 1px solid {border}; box-shadow: none; }}\n\
-         headerbar .title {{ font-size: 13px; font-weight: 600; }}\n\
+         headerbar, .titlebar {{ min-height: {header_height}px; padding: 0 5px; background-color: {surface}; background-image: none; color: {text}; border-bottom: 1px solid {border}; box-shadow: none; }}\n\
+         headerbar .title {{ font-size: 12px; font-weight: 600; }}\n\
          headerbar image {{ -gtk-icon-size: 16px; }}\n\
-         headerbar button {{ min-width: 28px; min-height: 28px; padding: 0 5px; margin: 0 1px; border-radius: 5px; }}\n\
-         headerbar windowcontrols button, headerbar button.titlebutton {{ min-width: 28px; min-height: 28px; padding: 0; }}\n\
+         headerbar button {{ min-width: {header_control}px; min-height: {header_control}px; padding: 0 4px; margin: 0 1px; border-radius: 5px; }}\n\
+         headerbar windowcontrols button, headerbar button.titlebutton {{ min-width: {header_control}px; min-height: {header_control}px; padding: 0; }}\n\
          headerbar:backdrop, .titlebar:backdrop {{ background-color: {canvas}; color: {muted}; }}\n\
          popover > contents, menu, .menu {{ background-color: {surface}; color: {text}; border: 1px solid {border}; border-radius: 10px; box-shadow: 0 16px 42px rgba(0, 0, 0, 0.50); }}\n\
          entry, textview, treeview.view, listview, columnview {{ background-color: {surface}; color: {text}; }}\n\
@@ -251,6 +253,8 @@ pub fn gtk_theme_stylesheet() -> String {
         border_strong = BORDER_STRONG.css(),
         accent = ACCENT.css(),
         accent_soft = ACCENT_SOFT.css(),
+        header_height = APPLICATION_HEADER_HEIGHT,
+        header_control = APPLICATION_HEADER_CONTROL,
     )
 }
 
@@ -279,11 +283,11 @@ pub fn gtk_theme_stylesheet_for(appearance: Appearance) -> String {
          window, .background {{ background-color: {canvas}; color: {text}; }}\n\
          window.csd, window.solid-csd {{ border: 1px solid {border_strong}; border-radius: 10px; box-shadow: 0 18px 48px rgba(13, 27, 26, 0.24); }}\n\
          window.csd:backdrop, window.solid-csd:backdrop {{ border-color: {border}; box-shadow: 0 12px 36px rgba(13, 27, 26, 0.17); }}\n\
-         headerbar, .titlebar {{ min-height: 40px; padding: 0 6px; background-color: {surface}; background-image: none; color: {text}; border-bottom: 1px solid {border}; box-shadow: none; }}\n\
-         headerbar .title {{ font-size: 13px; font-weight: 600; }}\n\
+         headerbar, .titlebar {{ min-height: {header_height}px; padding: 0 5px; background-color: {surface}; background-image: none; color: {text}; border-bottom: 1px solid {border}; box-shadow: none; }}\n\
+         headerbar .title {{ font-size: 12px; font-weight: 600; }}\n\
          headerbar image {{ -gtk-icon-size: 16px; }}\n\
-         headerbar button {{ min-width: 28px; min-height: 28px; padding: 0 5px; margin: 0 1px; border-radius: 5px; }}\n\
-         headerbar windowcontrols button, headerbar button.titlebutton {{ min-width: 28px; min-height: 28px; padding: 0; }}\n\
+         headerbar button {{ min-width: {header_control}px; min-height: {header_control}px; padding: 0 4px; margin: 0 1px; border-radius: 5px; }}\n\
+         headerbar windowcontrols button, headerbar button.titlebutton {{ min-width: {header_control}px; min-height: {header_control}px; padding: 0; }}\n\
          headerbar:backdrop, .titlebar:backdrop {{ background-color: {canvas}; color: {muted}; }}\n\
          popover > contents, menu, .menu {{ background-color: {surface}; color: {text}; border: 1px solid {border}; border-radius: 10px; box-shadow: 0 16px 42px rgba(13, 27, 26, 0.22); }}\n\
          entry, textview, treeview.view, listview, columnview {{ background-color: {surface}; color: {text}; }}\n\
@@ -291,7 +295,9 @@ pub fn gtk_theme_stylesheet_for(appearance: Appearance) -> String {
          button:hover {{ background-color: {accent_soft}; border-color: {accent}; }}\n\
          button:checked, button:active, .suggested-action {{ background-color: {accent}; color: #fffaf4; border-color: {accent}; }}\n\
          selection, *:selected {{ background-color: {accent_soft}; color: {text}; }}\n\
-         scrollbar slider {{ background-color: {border_strong}; border-radius: 8px; min-width: 8px; min-height: 8px; }}"
+         scrollbar slider {{ background-color: {border_strong}; border-radius: 8px; min-width: 8px; min-height: 8px; }}",
+        header_height = APPLICATION_HEADER_HEIGHT,
+        header_control = APPLICATION_HEADER_CONTROL,
     )
 }
 
@@ -300,12 +306,12 @@ pub fn gtk_theme_stylesheet_for(appearance: Appearance) -> String {
 /// Keep these selectors application-specific so unrelated GTK clients retain
 /// their native layout.
 pub fn gtk_user_stylesheet() -> &'static str {
-    "headerbar { min-height: 40px; padding: 0 6px; }\n\
-     headerbar windowhandle, headerbar windowhandle > box { min-height: 40px; padding: 0; margin: 0; }\n\
+    "headerbar { min-height: 34px; padding: 0 5px; }\n\
+     headerbar windowhandle, headerbar windowhandle > box { min-height: 34px; padding: 0; margin: 0; }\n\
      headerbar windowtitle { min-height: 0; padding: 0; margin: 0; }\n\
-     headerbar windowtitle > label.title { font-size: 13px; padding: 0; margin: 0; }\n\
-     headerbar button { min-width: 28px; min-height: 28px; padding: 0 4px; margin: 0 1px; }\n\
-     headerbar windowcontrols button { min-width: 28px; min-height: 28px; padding: 0; }\n"
+     headerbar windowtitle > label.title { font-size: 12px; padding: 0; margin: 0; }\n\
+     headerbar button { min-width: 24px; min-height: 24px; padding: 0 3px; margin: 0 1px; }\n\
+     headerbar windowcontrols button { min-width: 24px; min-height: 24px; padding: 0; }\n"
 }
 
 #[cfg(test)]
@@ -401,7 +407,7 @@ mod tests {
         assert!(css.contains(&BORDER_STRONG.css()));
         assert!(css.contains("window.csd"));
         assert!(css.contains("headerbar"));
-        assert!(css.contains("min-height: 40px"));
+        assert!(css.contains("min-height: 34px"));
         assert!(css.contains("headerbar windowcontrols button"));
         assert!(css.contains("accent_bg_color"));
     }
@@ -409,9 +415,9 @@ mod tests {
     #[test]
     fn gtk_user_stylesheet_gives_supported_gtk_headers_one_compact_height() {
         let css = gtk_user_stylesheet();
-        assert!(css.contains("headerbar { min-height: 40px"));
-        assert!(css.contains("min-height: 40px"));
-        assert!(css.contains("min-height: 28px"));
+        assert!(css.contains("headerbar { min-height: 34px"));
+        assert!(css.contains("min-height: 34px"));
+        assert!(css.contains("min-height: 24px"));
         assert!(css.contains("windowtitle > label.title"));
         assert!(!css.contains("Firefox"));
         assert!(!css.contains("outpost-rail"));
