@@ -5890,10 +5890,36 @@ mod tests {
         assert_eq!(automatic_zoom_for_resolution(3840, 2160), 175);
         assert_eq!(parse_zoom_percent("250"), Some(250));
         assert_eq!(parse_zoom_percent("110"), None);
-        assert_eq!(
-            logical_output_size((3840, 2160).into(), 175),
-            (2194, 1234).into()
-        );
+        for (percent, expected) in [
+            (100, (3840, 2160)),
+            (125, (3072, 1728)),
+            (150, (2560, 1440)),
+            (175, (2194, 1234)),
+            (200, (1920, 1080)),
+            (225, (1706, 960)),
+            (250, (1536, 864)),
+        ] {
+            assert_eq!(
+                logical_output_size((3840, 2160).into(), percent),
+                expected.into()
+            );
+        }
+    }
+
+    #[test]
+    fn manual_zoom_survives_until_the_physical_output_changes() {
+        let mut preferences = Preferences::default();
+        assert!(!preferences.resolve_output_zoom((3840, 2160).into()));
+        assert_eq!(preferences.zoom_percent, 175);
+        assert_eq!(preferences.zoom_output, Some((3840, 2160)));
+
+        preferences.zoom_percent = 225;
+        assert!(!preferences.resolve_output_zoom((3840, 2160).into()));
+        assert_eq!(preferences.zoom_percent, 225);
+
+        assert!(preferences.resolve_output_zoom((2560, 1440).into()));
+        assert_eq!(preferences.zoom_percent, 125);
+        assert_eq!(preferences.zoom_output, Some((2560, 1440)));
     }
 
     #[test]

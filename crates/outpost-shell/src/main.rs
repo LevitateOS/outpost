@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 use std::{
+    cell::Cell,
     env, fs,
     io::{Read, Write},
     net::Shutdown,
@@ -20,6 +21,7 @@ mod workflows;
 
 const CONTROL_SOCKET: &str = "/run/user/1000/outpost-shell-v1.sock";
 const WINDOW_STATE_PATH_PREFIX: &str = "/run/user/1000/outpost-windows-v1-";
+const ZOOM_STEPS: [u16; 7] = [100, 125, 150, 175, 200, 225, 250];
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct RunningWindow {
@@ -151,6 +153,35 @@ fn build_ui(application: &Application, workspace: usize) {
 
 fn window_state_path(workspace: usize) -> PathBuf {
     PathBuf::from(format!("{WINDOW_STATE_PATH_PREFIX}{workspace}"))
+}
+
+fn preferences_path() -> PathBuf {
+    if let Some(config_home) = env::var_os("XDG_CONFIG_HOME") {
+        return PathBuf::from(config_home).join("outpost/preferences.conf");
+    }
+    PathBuf::from(env::var_os("HOME").unwrap_or_else(|| "/home/outpost".into()))
+        .join(".config/outpost/preferences.conf")
+}
+
+fn zoom_from_preferences(contents: &str) -> Option<u16> {
+    contents.lines().find_map(|line| {
+        let (key, value) = line.split_once('=')?;
+        (key.trim() == "zoom-percent")
+            .then(|| value.trim().parse::<u16>().ok())
+            .flatten()
+            .filter(|percent| ZOOM_STEPS.contains(percent))
+    })
+}
+
+fn nearest_zoom_step(value: f64) -> u16 {
+    ZOOM_STEPS
+        .into_iter()
+        .min_by(|left, right| {
+            (f64::from(*left) - value)
+                .abs()
+                .total_cmp(&(f64::from(*right) - value).abs())
+        })
+        .unwrap_or(100)
 }
 
 fn parse_running_windows(contents: &str) -> Vec<RunningWindow> {
@@ -832,7 +863,7 @@ fn zoom_setting_row(zoom_percent: u16) -> GtkBox {
     scale.set_round_digits(0);
     scale.set_value(f64::from(zoom_percent));
     scale.set_hexpand(true);
-    for percent in [100, 125, 150, 175, 200, 225, 250] {
+    for percent in ZOOM_STEPS {
         let label = match percent {
             100 => Some("100%"),
             175 => Some("175%"),
@@ -841,11 +872,68 @@ fn zoom_setting_row(zoom_percent: u16) -> GtkBox {
         };
         scale.add_mark(f64::from(percent), PositionType::Bottom, label);
     }
-    scale.connect_value_changed(move |scale| {
-        let percent = scale.value().round() as u16;
-        value_label.set_text(&format!("{percent}%"));
-        issue_command(&PreferenceCommand::Zoom(percent).encode());
+    let accepted = std::rc::Rc::new(Cell::new(zoom_percent));
+    let syncing = std::rc::Rc::new(Cell::new(false));
+    scale.connect_value_changed({
+        let accepted = std::rc::Rc::clone(&accepted);
+        let syncing = std::rc::Rc::clone(&syncing);
+        let value_label = value_label.clone();
+        move |scale| {
+            if syncing.get() {
+                return;
+            }
+            let percent = nearest_zoom_step(scale.value());
+            if (scale.value() - f64::from(percent)).abs() > f64::EPSILON {
+                syncing.set(true);
+                scale.set_value(f64::from(percent));
+                syncing.set(false);
+            }
+            value_label.set_text(&format!("{percent}%"));
+            if percent == accepted.get() {
+                return;
+            }
+            if issue_command(&PreferenceCommand::Zoom(percent).encode()) {
+                accepted.set(percent);
+            } else {
+                syncing.set(true);
+                scale.set_value(f64::from(accepted.get()));
+                value_label.set_text(&format!("{}%", accepted.get()));
+                syncing.set(false);
+            }
+        }
     });
+
+    let preference_path = preferences_path();
+    if let Some(directory) = preference_path.parent() {
+        let file = gtk::gio::File::for_path(directory);
+        if let Ok(monitor) = file.monitor_directory(
+            gtk::gio::FileMonitorFlags::NONE,
+            None::<&gtk::gio::Cancellable>,
+        ) {
+            let scale = scale.clone();
+            let value_label = value_label.clone();
+            let accepted = std::rc::Rc::clone(&accepted);
+            let syncing = std::rc::Rc::clone(&syncing);
+            let keep_alive = monitor.clone();
+            monitor.connect_changed(move |_, changed, _, _| {
+                let _ = &keep_alive;
+                if changed.path().as_deref() != Some(preference_path.as_path()) {
+                    return;
+                }
+                let Some(percent) = fs::read_to_string(&preference_path)
+                    .ok()
+                    .and_then(|contents| zoom_from_preferences(&contents))
+                else {
+                    return;
+                };
+                accepted.set(percent);
+                syncing.set(true);
+                scale.set_value(f64::from(percent));
+                value_label.set_text(&format!("{percent}%"));
+                syncing.set(false);
+            });
+        }
+    }
     row.append(&scale);
     row
 }
@@ -1023,8 +1111,8 @@ fn parse_command_response(response: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        PreferenceCommand, RunningWindow, appearance_from_label, parse_command_response,
-        parse_running_windows, ui,
+        PreferenceCommand, RunningWindow, appearance_from_label, nearest_zoom_step,
+        parse_command_response, parse_running_windows, ui, zoom_from_preferences,
     };
     use outpost_tokens::Appearance;
 
@@ -1047,6 +1135,20 @@ mod tests {
             "v1 focus 1 pointer\n"
         );
         assert_eq!(PreferenceCommand::Zoom(175).encode(), "v1 zoom 175\n");
+    }
+
+    #[test]
+    fn desktop_zoom_snaps_and_synchronizes_only_supported_steps() {
+        assert_eq!(nearest_zoom_step(100.0), 100);
+        assert_eq!(nearest_zoom_step(112.0), 100);
+        assert_eq!(nearest_zoom_step(113.0), 125);
+        assert_eq!(nearest_zoom_step(238.0), 250);
+        assert_eq!(nearest_zoom_step(250.0), 250);
+        assert_eq!(
+            zoom_from_preferences("version=1\nzoom-percent=175\n"),
+            Some(175)
+        );
+        assert_eq!(zoom_from_preferences("zoom-percent=110\n"), None);
     }
 
     #[test]
