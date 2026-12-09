@@ -420,6 +420,14 @@ Confirmed project-owner direction now includes:
   pass; the optimized ARM64 build is deployed, a fresh 1280x800 framebuffer
   capture confirms readable live views over the quieter texture, and the
   service remains active with `NRestarts=0`.
+- Project-owner browser review found delayed scrolling followed by an
+  over-fast burst and required scrolling speed to be configurable. Outpost now
+  emits one immediate continuous axis stream instead of exposing both raw and
+  accumulating detent streams, applies a conservative Standard rate, and
+  persists Slow/Standard/Fast in Settings. Twenty-nine compositor tests, one
+  shell protocol test, both strict Clippy runs, and both optimized ARM64 builds
+  pass. Slow and Standard changed through the live protocol, Standard survived
+  a session restart, and the service remains active with `NRestarts=0`.
 
 ## Incomplete or unverified
 
@@ -427,9 +435,9 @@ Confirmed project-owner direction now includes:
   configuration precedence remain decisions for their recorded gates;
   actual-hardware budgets and multi-monitor behavior remain Gate 8 work.
 - Gate 5 remains partial; physical wheel/trackpad confirmation, project-owner
-  review of hover/deletion, mineral GTK behavior, application appearance,
-  window borders, the new Settings controls, and the remaining
-  workflow/platform acceptance matrix are pending.
+  review of tuned browser scrolling, hover/deletion, mineral GTK behavior,
+  application appearance, window borders, the new Settings controls, and the
+  remaining workflow/platform acceptance matrix are pending.
 - Delivery strategy for Gates 6 through 8 before their implementation.
 
 ## Required decision and next action
@@ -445,7 +453,8 @@ contracts, then provide the runnable Rocky QEMU checkpoint.
   replaceable shell experiences remain deferred; no additional Gate 5 static
   mockups are required
 - Exact next action: obtain project-owner confirmation of wheel/trackpad
-  scrolling, hover/deletion/mineral-theme/application-border behavior, and the
-  working appearance/layout/focus Settings controls in the open QEMU desktop;
-  then continue the remaining Gate 5 workflow/platform contracts and runnable
+  scrolling at Standard and the Slow/Fast Settings choices,
+  hover/deletion/mineral-theme/application-border behavior, and the working
+  appearance/layout/focus Settings controls in the open QEMU desktop; then
+  continue the remaining Gate 5 workflow/platform contracts and runnable
   acceptance matrix

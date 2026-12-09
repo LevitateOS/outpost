@@ -59,6 +59,9 @@ shell coupling.
   actions.
 - [x] Routed wheel and touchpad axis frames through the compositor to the
   focused Wayland client while keeping Overview previews non-interactive.
+- [x] Replaced the delayed dual axis/detent delivery with one immediate
+  continuous scroll path and added a persisted Slow/Standard/Fast speed choice
+  to Settings.
 - [x] Added hover-owned Workspace chrome: the strong perimeter remains stable,
   while the broad gold glow and larger circular close control appear only for
   the Workspace under the pointer.
@@ -164,6 +167,12 @@ shell coupling.
   remains active with `NRestarts=0`; a fresh 1280x800 framebuffer capture shows
   softer edge folds and faint center mineral extensions behind both complete
   live Workspace views without reducing title, label, or action readability.
+- Rocky Linux scrolling validation -> 29 compositor tests and one shell
+  protocol test pass; compositor and shell strict Clippy and optimized ARM64
+  builds pass. The live protocol changed Slow and Standard immediately,
+  `scroll-speed=standard` survived a full session restart, and the deployed
+  service remains active with `NRestarts=0`. Physical Mac trackpad/browser feel
+  remains a project-owner demonstration checkpoint.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -200,9 +209,14 @@ shell coupling.
   or GTK, libadwaita, or application dependency patch is used.
 - Application appearance is a session-wide user preference published through
   the standard desktop color-scheme setting and supported application-specific
-  preferences. Layout and focus remain per-Workspace preferences. All four
-  settings persist in the local Outpost user configuration; root and managed
-  override precedence remains Gate 6 scope.
+  preferences. Layout and focus remain per-Workspace preferences. Every choice
+  persists in the local Outpost user configuration; root and managed override
+  precedence remains Gate 6 scope.
+- Scrolling speed is a session-wide local preference with Slow, Standard, and
+  Fast choices. Standard is intentionally below the former raw device rate.
+  Wheel detents provide a continuous-value fallback rather than a second
+  client-facing event stream, so configuration cannot introduce an initial
+  accumulation delay followed by a burst.
 - The accepted visual architecture is
   [`../../../design/architecture/overview.png`](../../../design/architecture/overview.png),
   [`../../../design/architecture/applications.png`](../../../design/architecture/applications.png),
@@ -225,7 +239,8 @@ shell coupling.
 - Planned commits: design/contract, shared components, workflows, platform, evidence
 - Actual commits: `01d75ab`, `16fa124`, `1e5c29e`, `7db11b7`, `20aaec8`,
   `46a22f1`, `ce9ad2c`, `f9ccc48`, `a26af73`, `a3ffd51`, `150c1e2`,
-  `0825689`, `7bf2f1d`, `e5ea322`, `a7835a7`, `1958a90`, `c6d8e42`
+  `0825689`, `7bf2f1d`, `e5ea322`, `a7835a7`, `1958a90`, `c6d8e42`,
+  `f5f2b88`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.
