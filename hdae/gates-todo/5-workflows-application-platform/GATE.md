@@ -147,6 +147,10 @@ shell coupling.
   keyboard focus: the typable window uses a muted mineral-gold edge and every
   other window remains gray. The border follows the configured Click or Pointer
   policy through the existing authoritative focus path.
+- [x] Standardized rail-launched panels: every panel now has the shared close
+  control and GTK transition path, Applications, Files, Search, and Settings
+  use one primary size contract, and an outside click dismisses a panel through
+  compositor hit testing without consuming the one click that opens a peer.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -391,6 +395,13 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   plus Natural survived a complete service restart, both shell processes
   received the persisted values, and the service remained active with
   `NRestarts=0`.
+- Rocky Linux shared-panel validation -> ten shell tests and all 39 compositor
+  tests pass with strict Clippy and optimized ARM64 builds. A deterministic
+  absolute-pointer sequence opened Applications (`popup_surfaces=1`), dismissed
+  it by clicking outside (`popup_surfaces=0`), and replaced Applications with
+  Settings in one click (`popup_surfaces=1`). The Applications close control
+  also returned the count to zero. The final release remains active with
+  `NRestarts=0`, and Applications is open for project-owner review.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -426,8 +437,13 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   preferences, while Tiled remains an explicit persisted choice.
 - Shell workflows use corner-anchored, dismissible panels near their invoking
   rail control. Each panel abuts the rail and retains the GTK popover pointer
-  that identifies its invoking control. Blocking modals remain reserved for
-  confirmations and permission decisions.
+  that identifies its invoking control. Primary workflow panels share one
+  size, close control, and native GTK transition; compact status and Date/Time
+  panels retain content-appropriate sizes but use the same close and transition
+  behavior. Panels remain non-modal so one rail click can replace another;
+  the compositor dismisses them on an outside click through its existing scene
+  hit test. Blocking modals remain reserved for confirmations and permission
+  decisions.
 - Supported Outpost-launched GTK 3/4 applications inherit the generated
   mineral dark theme and client-side window chrome from the shared token crate.
   They also receive the standard desktop appearance setting; representative
@@ -501,7 +517,8 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   `f6834dd`, `baf33e0`, `24f1088`, `b813af7`, `f97ed50`, `918a986`,
   `a87c058`, `9e1344c`, `eb51a25`, `21243b3`, `27129de`, `40153c7`,
   `c2f0759`, `e2cf86b`, `c91562f`, `ecd8331`, `3de648e`, `6813674`,
-  `5fa72d9`, `5c834b3`, `a5a114b`, `a9aa8ba`, `b7f041d`, `c715697`
+  `5fa72d9`, `5c834b3`, `a5a114b`, `a9aa8ba`, `b7f041d`, `c715697`,
+  `7f4b13c`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.

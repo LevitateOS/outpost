@@ -596,6 +596,15 @@ Confirmed project-owner direction now includes:
   gesture. Thirty-nine compositor tests, ten shell tests, both strict Clippy
   runs, and both optimized ARM64 builds pass. Standard plus Natural survived a
   full service restart and the live session remains at `NRestarts=0`.
+- Rail-launched panels now share one interaction contract. Applications and
+  every compact status panel have the same close control as Settings; the four
+  primary workflow panels use the same base geometry and native GTK transition.
+  Outside clicks are dismissed by the compositor's authoritative scene hit
+  test while popovers remain non-modal, preserving single-click switching
+  between rail controls. Ten shell tests, all 39 compositor tests, both strict
+  Clippy runs, and both optimized ARM64 builds pass. A controlled live sequence
+  proved open, outside-dismiss, one-click Applications-to-Settings replacement,
+  and explicit close with `NRestarts=0`; Applications is open for review.
 
 ## Incomplete or unverified
 
@@ -607,7 +616,8 @@ Confirmed project-owner direction now includes:
   review of tuned browser scrolling, hover/deletion, mineral GTK behavior,
   application appearance including the corrected Text Editor surface, focused
   window borders, rail-panel pointer alignment, the new Settings controls,
-  refined rail/date presentation, and the remaining workflow/platform
+  refined rail/date presentation, shared panel sizing/dismissal, and the
+  remaining workflow/platform
   acceptance matrix are pending.
 - The shared decoration/terminal ownership boundary requires project-owner
   direction: compositor-owned server decorations for all applications versus
