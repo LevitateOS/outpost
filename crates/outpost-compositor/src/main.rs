@@ -2798,18 +2798,8 @@ fn create_overview_chrome(
         let views = overview_viewports(core_rect(size), 2);
         for (index, view) in views.iter().enumerate() {
             let frame = CoreRect::new(view.x - 18, view.y - 20, view.width + 36, view.height + 49);
-            rounded_rectangle(&context, frame, 14.0);
-            context.set_source_rgba(0.03, 0.06, 0.065, 0.82);
-            context.fill_preserve()?;
-            if index == 0 {
-                context.set_source_rgb(0.969, 0.686, 0.278);
-                context.set_line_width(3.0);
-            } else {
-                context.set_source_rgba(0.75, 0.78, 0.78, 0.72);
-                context.set_line_width(2.0);
-            }
-            context.stroke()?;
-            draw_close_control(&context, frame.x + frame.width - 22, frame.y + 18)?;
+            draw_overview_card(&context, frame, index == 0)?;
+            draw_close_control(&context, frame.x + frame.width - 13, frame.y + 10)?;
         }
 
         context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
@@ -2873,15 +2863,70 @@ fn rounded_rectangle(context: &cairo::Context, rect: CoreRect, radius: f64) {
     context.close_path();
 }
 
+fn draw_overview_card(
+    context: &cairo::Context,
+    frame: CoreRect,
+    selected: bool,
+) -> Result<(), cairo::Error> {
+    // Build depth from translucent layers instead of a perimeter stroke. This
+    // keeps the live Workspace visually embedded in the mineral background
+    // without turning it into an outlined window.
+    for spread in (2..=18).rev().step_by(2) {
+        let shadow = CoreRect::new(
+            frame.x - spread,
+            frame.y - spread + 6,
+            frame.width + spread * 2,
+            frame.height + spread * 2,
+        );
+        rounded_rectangle(context, shadow, 14.0 + f64::from(spread));
+        context.set_source_rgba(0.0, 0.0, 0.0, 0.014);
+        context.fill()?;
+    }
+
+    if selected {
+        for spread in (2..=16).rev().step_by(2) {
+            let glow = CoreRect::new(
+                frame.x - spread,
+                frame.y - spread,
+                frame.width + spread * 2,
+                frame.height + spread * 2,
+            );
+            rounded_rectangle(context, glow, 14.0 + f64::from(spread));
+            context.set_source_rgba(0.969, 0.686, 0.278, 0.011);
+            context.fill()?;
+        }
+    }
+
+    rounded_rectangle(context, frame, 14.0);
+    context.set_source_rgba(0.018, 0.039, 0.043, if selected { 0.78 } else { 0.66 });
+    context.fill()?;
+
+    // A faint top wash provides the soft optical edge seen in the accepted
+    // composition without reintroducing a visible card outline.
+    let wash = cairo::LinearGradient::new(
+        f64::from(frame.x),
+        f64::from(frame.y),
+        f64::from(frame.x),
+        f64::from(frame.y + 48),
+    );
+    wash.add_color_stop_rgba(0.0, 1.0, 0.94, 0.84, if selected { 0.055 } else { 0.035 });
+    wash.add_color_stop_rgba(1.0, 1.0, 0.94, 0.84, 0.0);
+    rounded_rectangle(context, frame, 14.0);
+    context.set_source(&wash)?;
+    context.fill()
+}
+
 fn draw_close_control(context: &cairo::Context, x: i32, y: i32) -> Result<(), cairo::Error> {
-    context.set_source_rgba(0.75, 0.78, 0.78, 0.72);
-    context.set_line_width(1.2);
-    context.arc(f64::from(x), f64::from(y), 14.0, 0.0, std::f64::consts::TAU);
-    context.stroke()?;
-    context.move_to(f64::from(x - 5), f64::from(y - 5));
-    context.line_to(f64::from(x + 5), f64::from(y + 5));
-    context.move_to(f64::from(x + 5), f64::from(y - 5));
-    context.line_to(f64::from(x - 5), f64::from(y + 5));
+    let button = CoreRect::new(x - 8, y - 8, 16, 16);
+    rounded_rectangle(context, button, 5.0);
+    context.set_source_rgba(0.0, 0.0, 0.0, 0.24);
+    context.fill()?;
+    context.set_source_rgba(0.91, 0.89, 0.85, 0.82);
+    context.set_line_width(1.35);
+    context.move_to(f64::from(x - 4), f64::from(y - 4));
+    context.line_to(f64::from(x + 4), f64::from(y + 4));
+    context.move_to(f64::from(x + 4), f64::from(y - 4));
+    context.line_to(f64::from(x - 4), f64::from(y + 4));
     context.stroke()
 }
 
