@@ -116,6 +116,25 @@ shell coupling.
 - [ ] Implement notifications, portals, permissions, and extension lifecycle.
 - [ ] Validate real GTK applications, failures, accessibility, and performance.
 
+## Runnable checkpoints
+
+1. **Workflow surfaces** — Applications filters and launches, Files navigation
+   and activation, Workspace Search filtering and result activation, complete
+   Settings navigation, and visible launch-failure recovery all work through a
+   versioned shell contract with representative real applications.
+2. **Platform decisions** — notifications and explicit portal/permission
+   requests demonstrate allow, deny, unavailable, and retry behavior without
+   granting ambient authority or disturbing unrelated Workspace applications.
+3. **Extension lifecycle** — a versioned manifest and out-of-process example
+   extension demonstrate discovery, start, stop, crash containment, disabled
+   state, and recovery with no in-process privileged plugin path.
+4. **Gate matrix** — the Rocky real-application, accessibility, failure,
+   restart, resource, and visual-conformance matrix passes before final human
+   Gate 5 acceptance is requested.
+
+Each checkpoint is reviewed in the live Rocky QEMU desktop. Work does not
+advance past a rejected interaction checkpoint until its findings are resolved.
+
 ## Acceptance criteria
 - Applications, Files, Search, and Settings are distinct, discoverable, compact,
   and visually coherent.
