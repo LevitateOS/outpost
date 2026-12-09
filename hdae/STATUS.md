@@ -616,6 +616,11 @@ Confirmed project-owner direction now includes:
   Workspace/output frame advances for a measured three-second interval. Its
   muted rail item restored the same 912x600 window at 200,136 with the gold
   keyboard-focus edge and `NRestarts=0`.
+- The empty Workspace no longer duplicates the rail's Applications, Files, and
+  Search workflows with three large launch cards. Ten shell tests and strict
+  Clippy pass locally and in Rocky, the optimized ARM64 shell is deployed, and
+  a live capture with both terminal windows minimized shows the quiet mineral
+  Workspace with both muted rail items retained and `NRestarts=0`.
 
 ## Incomplete or unverified
 

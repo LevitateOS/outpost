@@ -155,6 +155,9 @@ shell coupling.
   request removes the window from its Workspace scene without destroying it,
   preserves floating geometry and tiled placement, mutes its per-window rail
   item, and restores, raises, and focuses the exact window from that item.
+- [x] Removed the three duplicate launch cards from the empty Workspace. The
+  quiet empty state retains its status copy while Applications, Files, and
+  Search remain available through their canonical rail controls.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -416,6 +419,12 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   keyboard focus. During a second three-second minimized interval, Workspace
   commits, Workspace frames, and output frames remained unchanged despite the
   live terminal workload. The service remained active with `NRestarts=0`.
+- Rocky Linux empty-Workspace refinement -> ten shell tests and strict shell
+  Clippy pass locally and in Rocky; the optimized ARM64 shell is deployed. A
+  live framebuffer capture with both terminal windows minimized shows the
+  mineral Workspace and status copy without the former Applications, Files,
+  or Search cards. Both minimized rail items remain present and the service
+  reports `NRestarts=0`.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -458,6 +467,9 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   the compositor dismisses them on an outside click through its existing scene
   hit test. Blocking modals remain reserved for confirmations and permission
   decisions.
+- The empty Workspace does not duplicate rail workflows. It remains visually
+  quiet, and Applications, Files, and Search are invoked only from their
+  persistent rail controls.
 - Supported Outpost-launched GTK 3/4 applications inherit the generated
   mineral dark theme and client-side window chrome from the shared token crate.
   They also receive the standard desktop appearance setting; representative
@@ -534,7 +546,7 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   `a87c058`, `9e1344c`, `eb51a25`, `21243b3`, `27129de`, `40153c7`,
   `c2f0759`, `e2cf86b`, `c91562f`, `ecd8331`, `3de648e`, `6813674`,
   `5fa72d9`, `5c834b3`, `a5a114b`, `a9aa8ba`, `b7f041d`, `c715697`,
-  `7f4b13c`, `db73b6f`, `a125497`
+  `7f4b13c`, `db73b6f`, `a125497`, `53b254e`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.
