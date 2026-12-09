@@ -428,6 +428,13 @@ Confirmed project-owner direction now includes:
   shell protocol test, both strict Clippy runs, and both optimized ARM64 builds
   pass. Slow and Standard changed through the live protocol, Standard survived
   a session restart, and the service remains active with `NRestarts=0`.
+- Gate 5 workflow corrections now dismiss Applications and Files panels after
+  a successful launch request, provide compositor-owned floating resize zones,
+  and publish live dark/light appearance through the standard user settings
+  bus. Thirty compositor tests, six token tests, two shell tests, strict Clippy,
+  and optimized ARM64 builds pass. A live Dark to Light to Dark matrix changed
+  the GTK theme, desktop color scheme, Ptyxis preference, and shell palette
+  without restarting Outpost; `NRestarts=0` throughout.
 
 ## Incomplete or unverified
 
@@ -438,6 +445,9 @@ Confirmed project-owner direction now includes:
   review of tuned browser scrolling, hover/deletion, mineral GTK behavior,
   application appearance, window borders, the new Settings controls, and the
   remaining workflow/platform acceptance matrix are pending.
+- The shared decoration/terminal ownership boundary requires project-owner
+  direction: compositor-owned server decorations for all applications versus
+  an Outpost-native terminal plus supported shared GTK application theming.
 - Delivery strategy for Gates 6 through 8 before their implementation.
 
 ## Required decision and next action
@@ -451,7 +461,8 @@ contracts, then provide the runnable Rocky QEMU checkpoint.
 - Active gate: Gate 5, design checkpoint accepted; implementation authorized
 - Open decisions or limitations: actual-hardware budgets remain Gate 8 work;
   replaceable shell experiences remain deferred; no additional Gate 5 static
-  mockups are required
+  mockups are required; common application-decoration ownership is awaiting
+  project-owner direction
 - Exact next action: obtain project-owner confirmation of wheel/trackpad
   scrolling at Standard and the Slow/Fast Settings choices,
   hover/deletion/mineral-theme/application-border behavior, and the working

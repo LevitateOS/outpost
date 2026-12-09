@@ -82,6 +82,12 @@ shell coupling.
   and added a thin compositor-owned mineral edge around every client window.
 - [x] Replaced the placeholder Settings controls with working, persisted
   application appearance, Workspace layout, and Workspace focus choices.
+- [x] Made successful Applications and Files launches dismiss their invoking
+  panel instead of leaving it over the newly launched application.
+- [x] Added compositor-owned floating-window edge and corner resize zones so
+  resizing does not depend on application-provided window decorations.
+- [x] Replaced the forced-dark keyfile backend with live standard desktop
+  settings and shared dark/light mineral GTK and shell palettes.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -173,6 +179,12 @@ shell coupling.
   `scroll-speed=standard` survived a full session restart, and the deployed
   service remains active with `NRestarts=0`. Physical Mac trackpad/browser feel
   remains a project-owner demonstration checkpoint.
+- Rocky Linux workflow correction validation -> 30 compositor tests, six
+  shared-token tests, and two shell tests pass; all three strict Clippy checks
+  and optimized compositor/shell ARM64 builds pass. The running session changed
+  Dark to Light and back through the shell protocol without a restart;
+  `color-scheme`, `gtk-theme`, Ptyxis `interface-style`, and the first-party
+  shell palette changed together, and the service remained at `NRestarts=0`.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -217,6 +229,11 @@ shell coupling.
   Wheel detents provide a continuous-value fallback rather than a second
   client-facing event stream, so configuration cannot introduce an initial
   accumulation delay followed by a burst.
+- A single cross-application decoration strategy remains an explicit product
+  decision: either Outpost owns server-side title bars and controls for every
+  application, or Outpost supplies a purpose-built native terminal while
+  third-party applications use the shared supported GTK theme. No upstream
+  application or toolkit will be patched for either approach.
 - The accepted visual architecture is
   [`../../../design/architecture/overview.png`](../../../design/architecture/overview.png),
   [`../../../design/architecture/applications.png`](../../../design/architecture/applications.png),
@@ -240,7 +257,7 @@ shell coupling.
 - Actual commits: `01d75ab`, `16fa124`, `1e5c29e`, `7db11b7`, `20aaec8`,
   `46a22f1`, `ce9ad2c`, `f9ccc48`, `a26af73`, `a3ffd51`, `150c1e2`,
   `0825689`, `7bf2f1d`, `e5ea322`, `a7835a7`, `1958a90`, `c6d8e42`,
-  `f5f2b88`
+  `f5f2b88`, `48fbf61`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.
