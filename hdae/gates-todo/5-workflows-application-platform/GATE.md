@@ -127,7 +127,7 @@ shell coupling.
 - Pull request: intended, but creation is not authorized
 - Planned commits: design/contract, shared components, workflows, platform, evidence
 - Actual commits: `01d75ab`, `16fa124`, `1e5c29e`, `7db11b7`, `20aaec8`,
-  `46a22f1`; current native-theme checkpoint pending commit
+  `46a22f1`, `ce9ad2c`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.
