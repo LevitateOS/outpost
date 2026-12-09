@@ -729,22 +729,7 @@ fn settings_panel(workspace: usize) -> GtkBox {
             ),
         ],
     ));
-    appearance_page.append(&setting_choice_row(
-        "Natural scrolling",
-        "Move content in the same direction as your fingers.",
-        [
-            (
-                "Enabled",
-                PreferenceCommand::NaturalScroll(true).encode(),
-                natural_scroll == "enabled",
-            ),
-            (
-                "Disabled",
-                PreferenceCommand::NaturalScroll(false).encode(),
-                natural_scroll == "disabled",
-            ),
-        ],
-    ));
+    appearance_page.append(&natural_scrolling_toggle_row(natural_scroll == "enabled"));
 
     let workspace_page = settings_page("Workspace", "These choices apply only to this Workspace.");
     workspace_page.append(&setting_choice_row(
@@ -926,6 +911,52 @@ fn setting_choice_row<const N: usize>(
     }
     segmented.set_valign(Align::Center);
     row.append(&segmented);
+    row
+}
+
+fn natural_scrolling_toggle_row(enabled: bool) -> GtkBox {
+    let row = GtkBox::new(Orientation::Horizontal, 12);
+    row.add_css_class("outpost-setting-row");
+    let labels = GtkBox::new(Orientation::Vertical, 2);
+    labels.set_hexpand(true);
+    let title = Label::new(Some("Natural scrolling"));
+    title.add_css_class("outpost-card-title");
+    title.set_halign(Align::Start);
+    let detail = Label::new(Some("Move content in the same direction as your fingers."));
+    detail.add_css_class("outpost-card-detail");
+    detail.set_halign(Align::Start);
+    labels.append(&title);
+    labels.append(&detail);
+    row.append(&labels);
+
+    let toggle_box = GtkBox::new(Orientation::Horizontal, 0);
+    toggle_box.add_css_class("outpost-segmented");
+    toggle_box.set_valign(Align::Center);
+    let toggle = ToggleButton::with_label(if enabled { "On" } else { "Off" });
+    toggle.set_active(enabled);
+    let accepted = std::rc::Rc::new(Cell::new(enabled));
+    let syncing = std::rc::Rc::new(Cell::new(false));
+    toggle.connect_toggled({
+        let accepted = std::rc::Rc::clone(&accepted);
+        let syncing = std::rc::Rc::clone(&syncing);
+        move |toggle| {
+            if syncing.get() {
+                return;
+            }
+            let enabled = toggle.is_active();
+            toggle.set_label(if enabled { "On" } else { "Off" });
+            if issue_command(&PreferenceCommand::NaturalScroll(enabled).encode()) {
+                accepted.set(enabled);
+            } else {
+                syncing.set(true);
+                toggle.set_active(accepted.get());
+                toggle.set_label(if accepted.get() { "On" } else { "Off" });
+                syncing.set(false);
+            }
+        }
+    });
+    toggle_box.append(&toggle);
+    row.append(&toggle_box);
     row
 }
 

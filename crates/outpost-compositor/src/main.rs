@@ -302,6 +302,12 @@ impl ScrollSpeed {
     }
 }
 
+const fn libinput_natural_scroll_enabled(natural_scroll: bool) -> bool {
+    // Outpost's user-facing setting describes content movement. The libinput
+    // device flag is the inverse at our Wayland forwarding boundary.
+    !natural_scroll
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Preferences {
     appearance: AppearanceMode,
@@ -3389,9 +3395,9 @@ impl State {
         if !device.config_scroll_has_natural_scroll() {
             return;
         }
-        if let Err(error) =
-            device.config_scroll_set_natural_scroll_enabled(self.preferences.natural_scroll)
-        {
+        if let Err(error) = device.config_scroll_set_natural_scroll_enabled(
+            libinput_natural_scroll_enabled(self.preferences.natural_scroll),
+        ) {
             tracing::warn!(
                 ?error,
                 device = device.name(),
@@ -3401,7 +3407,7 @@ impl State {
     }
 
     fn apply_natural_scroll_to_devices(&mut self) {
-        let enabled = self.preferences.natural_scroll;
+        let enabled = libinput_natural_scroll_enabled(self.preferences.natural_scroll);
         for device in &mut self.input_devices {
             if device.config_scroll_has_natural_scroll()
                 && let Err(error) = device.config_scroll_set_natural_scroll_enabled(enabled)
@@ -6343,6 +6349,9 @@ mod tests {
         assert_eq!(preferences, Preferences::default());
         assert_eq!(preferences.layouts, [LayoutMode::Floating; 2]);
         assert_eq!(preferences.placements, [NewWindowPlacement::Efficient; 2]);
+        assert!(preferences.natural_scroll);
+        assert!(!libinput_natural_scroll_enabled(preferences.natural_scroll));
+        assert!(libinput_natural_scroll_enabled(false));
     }
 
     #[test]

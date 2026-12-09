@@ -66,6 +66,13 @@ Confirmed project-owner direction now includes:
 
 ## Last evidence
 
+- Natural-scrolling correction -> the Settings choice is now one On/Off toggle
+  and remains enabled by default. The compositor corrects the previously
+  reversed Outpost-to-libinput direction mapping, so On now means content moves
+  with the fingers and Off provides conventional wheel direction. Forty-one
+  Rocky compositor tests, twelve shell tests, strict Clippy, and release builds
+  pass. Both toggle states were exercised through the live protocol; enabled
+  persisted across restart and the session remains active with `NRestarts=0`.
 - Configurable application-scale checkpoint -> Settings now exposes a distinct
   five-step Application Scale control at 75, 90, 100, 125, and 150 percent,
   with 100 percent at the physical midpoint and 90 percent retained as the

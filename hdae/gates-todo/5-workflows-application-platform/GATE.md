@@ -68,8 +68,9 @@ shell coupling.
   to Settings.
 - [x] Retuned the QEMU wheel profiles so Slow, Standard, and Fast produce
   visibly distinct movement at substantially lower rates, and added a
-  persisted Natural Scrolling control that defaults to enabled and configures
-  libinput devices directly.
+  persisted Natural Scrolling toggle that defaults to On. Corrected the
+  Outpost-to-libinput direction mapping after live review showed that Natural
+  and conventional scrolling were presented in reverse.
 - [x] Added hover-owned Workspace chrome: the strong perimeter remains stable,
   while the broad gold glow and larger circular close control appear only for
   the Workspace under the pointer.
@@ -240,6 +241,11 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 
 ## Evidence
 
+- Natural-scrolling correction -> 41 Rocky compositor tests and 12 shell tests
+  pass with strict Clippy. The live versioned protocol accepted both disabled
+  and enabled states and persisted each immediately. Enabled was restored,
+  survived a session restart, and the release service remains active with
+  `NRestarts=0`; physical direction remains a project-owner interaction check.
 - Configurable application-scale checkpoint -> 41 Rocky compositor tests and
   12 shell tests pass with strict Clippy. The versioned live protocol accepted
   75, 90, 100, 125, and 150 percent; after each command the persisted
