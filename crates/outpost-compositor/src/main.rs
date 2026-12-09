@@ -424,6 +424,8 @@ enum LaunchApplication {
     Terminal,
     Browser,
     Files,
+    TextEditor,
+    Software,
 }
 
 impl LaunchApplication {
@@ -432,7 +434,19 @@ impl LaunchApplication {
             "terminal" => Some(Self::Terminal),
             "browser" => Some(Self::Browser),
             "files" => Some(Self::Files),
+            "text-editor" => Some(Self::TextEditor),
+            "software" => Some(Self::Software),
             _ => None,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Terminal => "Terminal",
+            Self::Browser => "Browser",
+            Self::Files => "Files",
+            Self::TextEditor => "Text Editor",
+            Self::Software => "Software",
         }
     }
 }
@@ -1540,15 +1554,21 @@ impl State {
         self.damage_workspace(workspace, true);
     }
 
-    fn apply_shell_command(&mut self, command: &str) {
+    fn apply_shell_command(&mut self, command: &str) -> Result<(), String> {
         let words = command.split_whitespace().collect::<Vec<_>>();
         match words.as_slice() {
-            ["v1", "overview"] => self.set_view_mode(ViewMode::Overview, Instant::now()),
+            ["v1", "overview"] => {
+                self.set_view_mode(ViewMode::Overview, Instant::now());
+                Ok(())
+            }
             ["v1", "workspace", workspace] => {
                 if let Some(index) = parse_workspace(workspace, self.workspace_models.len())
                     .filter(|index| self.workspace_active[*index])
                 {
                     self.set_view_mode(ViewMode::Workspace(index), Instant::now());
+                    Ok(())
+                } else {
+                    Err("That Workspace is not available.".to_owned())
                 }
             }
             ["v1", "layout", workspace, mode] => {
@@ -1564,8 +1584,10 @@ impl State {
                         self.damage_workspace(index, true);
                         self.update_cursor_shape();
                         tracing::info!(?mode, workspace = index + 1, "shell changed layout");
+                        return Ok(());
                     }
                 }
+                Err("The requested window layout is not available.".to_owned())
             }
             ["v1", "focus", workspace, policy] => {
                 if let Some(index) = parse_workspace(workspace, self.workspace_models.len())
@@ -1578,8 +1600,10 @@ impl State {
                         self.persist_preferences();
                         self.damage_workspace(index, false);
                         tracing::info!(?policy, workspace = index + 1, "shell changed focus");
+                        return Ok(());
                     }
                 }
+                Err("The requested focus behavior is not available.".to_owned())
             }
             ["v1", "appearance", mode] => {
                 if let Some(mode) = AppearanceMode::parse(mode) {
@@ -1589,6 +1613,9 @@ impl State {
                     }
                     self.persist_preferences();
                     tracing::info!(?mode, "shell changed application appearance");
+                    Ok(())
+                } else {
+                    Err("The requested appearance is not available.".to_owned())
                 }
             }
             ["v1", "scroll-speed", speed] => {
@@ -1596,6 +1623,9 @@ impl State {
                     self.preferences.scroll_speed = speed;
                     self.persist_preferences();
                     tracing::info!(?speed, "shell changed scrolling speed");
+                    Ok(())
+                } else {
+                    Err("The requested scrolling speed is not available.".to_owned())
                 }
             }
             ["v1", "launch", workspace, application] => {
@@ -1603,20 +1633,22 @@ impl State {
                     .filter(|index| self.workspace_active[*index])
                 else {
                     tracing::warn!(command, "ignored launch for an unknown Workspace");
-                    return;
+                    return Err("That Workspace is not available.".to_owned());
                 };
                 let Some(application) = LaunchApplication::parse(application) else {
                     tracing::warn!(command, "ignored launch for an unknown application");
-                    return;
+                    return Err("That application is not available.".to_owned());
                 };
-                if let Err(error) = self.launch_application(index, application) {
-                    tracing::warn!(
-                        ?error,
-                        ?application,
-                        workspace = index + 1,
-                        "application launch failed"
-                    );
-                }
+                self.launch_application(index, application)
+                    .map_err(|error| {
+                        tracing::warn!(
+                            ?error,
+                            ?application,
+                            workspace = index + 1,
+                            "application launch failed"
+                        );
+                        format!("{} could not be opened: {error}", application.label())
+                    })
             }
             ["v1", "close-clients"] => {
                 let clients = self
@@ -1647,8 +1679,12 @@ impl State {
                     clients = client_ids.len(),
                     "shell closed all controlled client windows"
                 );
+                Ok(())
             }
-            _ => tracing::warn!(command, "ignored invalid shell protocol command"),
+            _ => {
+                tracing::warn!(command, "ignored invalid shell protocol command");
+                Err("Outpost did not recognize that request.".to_owned())
+            }
         }
     }
 
@@ -1694,6 +1730,8 @@ impl State {
                 command.arg("--new-window");
                 command
             }
+            LaunchApplication::TextEditor => Command::new("gnome-text-editor"),
+            LaunchApplication::Software => Command::new("gnome-software"),
         };
         command
             .env("WAYLAND_SOCKET", client_stream.as_raw_fd().to_string())
@@ -3812,10 +3850,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let listener = unsafe { listener.get_mut() };
             loop {
                 match listener.accept() {
-                    Ok((stream, _)) => {
+                    Ok((mut stream, _)) => {
                         let mut command = String::new();
-                        stream.take(256).read_to_string(&mut command)?;
-                        state.apply_shell_command(&command);
+                        (&mut stream).take(256).read_to_string(&mut command)?;
+                        let response = match state.apply_shell_command(&command) {
+                            Ok(()) => "ok\n".to_owned(),
+                            Err(message) => format!("error {message}\n"),
+                        };
+                        if let Err(error) = stream.write_all(response.as_bytes()) {
+                            tracing::debug!(?error, "shell client closed before acknowledgement");
+                        }
                     }
                     Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
                     Err(error) => return Err(error),
@@ -4997,6 +5041,14 @@ mod tests {
         assert_eq!(
             LaunchApplication::parse("files"),
             Some(LaunchApplication::Files)
+        );
+        assert_eq!(
+            LaunchApplication::parse("text-editor"),
+            Some(LaunchApplication::TextEditor)
+        );
+        assert_eq!(
+            LaunchApplication::parse("software"),
+            Some(LaunchApplication::Software)
         );
         assert_eq!(LaunchApplication::parse("arbitrary-command"), None);
     }

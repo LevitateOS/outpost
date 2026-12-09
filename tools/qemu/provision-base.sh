@@ -4,9 +4,10 @@ set -eux
 dnf -y install epel-release
 crb enable
 dnf -y install \
-    curl firefox gcc git gtk4-devel libdrm-devel \
+    curl firefox gcc git gnome-software gnome-text-editor \
+    gtk4-devel libdrm-devel \
     libinput-devel libseat-devel libxkbcommon-devel mesa-libGLES pixman-devel \
-    pkgconf-pkg-config \
+    nautilus pkgconf-pkg-config \
     ptyxis ripgrep rsync systemd-devel wayland-devel
 
 install -d -o outpost -g outpost /home/outpost/.config

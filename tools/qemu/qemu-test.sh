@@ -406,7 +406,7 @@ verify_view_switching() {
 
 send_shell_command() {
     command=$1
-    ssh_guest "python3 -c \"import socket; s=socket.socket(socket.AF_UNIX); s.connect('/run/user/1000/outpost-shell-v1.sock'); s.sendall(b'$command\\\\n')\""
+    ssh_guest "python3 -c \"import socket; s=socket.socket(socket.AF_UNIX); s.connect('/run/user/1000/outpost-shell-v1.sock'); s.sendall(b'$command\\\\n'); s.shutdown(socket.SHUT_WR); response=s.recv(512).decode().strip(); assert response == 'ok', response\""
 }
 
 verify_shell_controls() {

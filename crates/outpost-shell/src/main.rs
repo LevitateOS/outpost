@@ -1,6 +1,12 @@
 #![forbid(unsafe_code)]
 
-use std::{env, io::Write, os::unix::net::UnixStream};
+use std::{
+    env,
+    io::{Read, Write},
+    net::Shutdown,
+    os::unix::net::UnixStream,
+    time::Duration,
+};
 
 use gtk::{
     Align, Application, ApplicationWindow, Box as GtkBox, Button, Grid, Label, Orientation,
@@ -9,6 +15,7 @@ use gtk::{
 use outpost_tokens::{Appearance, RAIL_WIDTH};
 
 mod ui;
+mod workflows;
 
 const CONTROL_SOCKET: &str = "/run/user/1000/outpost-shell-v1.sock";
 #[derive(Clone, Copy)]
@@ -77,26 +84,27 @@ fn build_ui(application: &Application, workspace: usize) {
         issue_command("v1 overview\n");
     });
     rail.append(&overview);
-    rail.append(&ui::panel_button(
-        "outpost-applications-symbolic",
-        "Applications",
-        &applications_panel(workspace),
-    ));
-    rail.append(&ui::panel_button(
-        "outpost-files-symbolic",
-        "Files",
-        &files_panel(workspace),
-    ));
-    rail.append(&ui::panel_button(
-        "outpost-search-symbolic",
-        "Search",
-        &search_panel(),
-    ));
-    rail.append(&ui::panel_button(
+    let settings_button = ui::panel_button(
         "outpost-settings-symbolic",
         "Settings",
         &settings_panel(workspace),
+    );
+    let files_button = ui::panel_button("outpost-files-symbolic", "Files", &files_panel(workspace));
+    let search_button = ui::panel_button(
+        "outpost-search-symbolic",
+        "Search",
+        &search_panel(workspace, &files_button, &settings_button),
+    );
+    let (date, time) = date_labels();
+    let date_button = ui::date_panel_button(&date, &time, "Date and time", &date_panel());
+    rail.append(&ui::panel_button(
+        "outpost-applications-symbolic",
+        "Applications",
+        &applications_panel(workspace, &settings_button, &date_button),
     ));
+    rail.append(&files_button);
+    rail.append(&search_button);
+    rail.append(&settings_button);
 
     let spacer = GtkBox::new(Orientation::Vertical, 0);
     spacer.set_vexpand(true);
@@ -117,17 +125,11 @@ fn build_ui(application: &Application, workspace: usize) {
         "Battery",
         &ui::small_panel("Battery", "92% remaining"),
     ));
-    let (date, time) = date_labels();
-    rail.append(&ui::date_panel_button(
-        &date,
-        &time,
-        "Date and time",
-        &date_panel(),
-    ));
+    rail.append(&date_button);
 
     window.set_child(Some(&rail));
     window.present();
-    build_empty_state(application, workspace);
+    build_empty_state(application, workspace, &search_button);
 }
 
 fn appearance_from_label(value: &str) -> Appearance {
@@ -162,44 +164,98 @@ fn watch_shell_appearance(settings: &gtk::Settings, provider: &gtk::CssProvider)
     });
 }
 
-fn applications_panel(workspace: usize) -> GtkBox {
+fn applications_panel(
+    workspace: usize,
+    settings_button: &gtk::MenuButton,
+    date_button: &gtk::MenuButton,
+) -> GtkBox {
     let panel = ui::large_panel("Applications", "");
-    panel.append(&ui::search_field("Search applications"));
+    let search = ui::search_field("Search applications");
+    panel.append(&search);
     let categories = GtkBox::new(Orientation::Horizontal, 28);
+    let active_category = std::rc::Rc::new(std::cell::RefCell::new("All".to_owned()));
+    let category_buttons = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Button>::new()));
     for category in ["All", "Work", "Create", "System"] {
         let button = Button::with_label(category);
         button.add_css_class("outpost-tab");
         if category == "All" {
             button.add_css_class("active");
         }
+        category_buttons.borrow_mut().push(button.clone());
         categories.append(&button);
     }
     let tabs = GtkBox::new(Orientation::Vertical, 0);
     tabs.append(&categories);
     tabs.append(&ui::divider());
     panel.append(&tabs);
-    let cards = [
-        launcher_card(
-            "utilities-terminal-symbolic",
-            "Terminal",
-            "",
-            workspace,
-            "terminal",
-        ),
-        launcher_card("web-browser-symbolic", "Browser", "", workspace, "browser"),
-        launcher_card("folder-symbolic", "Files", "", workspace, "files"),
-        ui::card("preferences-system-symbolic", "Settings", ""),
-        ui::card("document-new-symbolic", "Text Editor", ""),
-        ui::card("x-office-calendar-symbolic", "Calendar", ""),
-        ui::card("system-software-install-symbolic", "Software", ""),
-    ];
+    let status = workflow_status();
+    let mut cards = Vec::new();
+    let mut filter_cards = Vec::new();
+    for spec in workflows::APPLICATIONS {
+        let card = ui::card(spec.icon, spec.title, "");
+        match spec.id {
+            "settings" => {
+                let settings_button = settings_button.clone();
+                card.connect_clicked(move |button| {
+                    ui::dismiss_containing_panel(button);
+                    settings_button.popup();
+                });
+            }
+            "calendar" => {
+                let date_button = date_button.clone();
+                card.connect_clicked(move |button| {
+                    ui::dismiss_containing_panel(button);
+                    date_button.popup();
+                });
+            }
+            _ => connect_launch(&card, &status, workspace, spec.id),
+        }
+        filter_cards.push((spec, card.clone()));
+        cards.push(card);
+    }
     let grid = ui::card_grid(4, &cards);
     grid.set_margin_top(9);
     grid.set_margin_bottom(18);
     panel.append(&grid);
+    panel.append(&status);
     panel.append(&ui::divider());
     panel.append(&ui::section_title("Recent"));
     panel.append(&ui::recent_strip());
+
+    let filter_cards = std::rc::Rc::new(filter_cards);
+    let apply_filter: std::rc::Rc<dyn Fn()> = {
+        let filter_cards = std::rc::Rc::clone(&filter_cards);
+        let active_category = std::rc::Rc::clone(&active_category);
+        let search = search.clone();
+        std::rc::Rc::new(move || {
+            let category = active_category.borrow();
+            let query = search.text();
+            for (spec, card) in filter_cards.iter() {
+                card.set_visible(workflows::matches_application(*spec, &category, &query));
+            }
+        })
+    };
+    search.connect_search_changed({
+        let apply_filter = std::rc::Rc::clone(&apply_filter);
+        move |_| apply_filter()
+    });
+    for button in category_buttons.borrow().iter() {
+        button.connect_clicked({
+            let category_buttons = std::rc::Rc::clone(&category_buttons);
+            let active_category = std::rc::Rc::clone(&active_category);
+            let apply_filter = std::rc::Rc::clone(&apply_filter);
+            move |selected| {
+                for button in category_buttons.borrow().iter() {
+                    button.remove_css_class("active");
+                }
+                selected.add_css_class("active");
+                *active_category.borrow_mut() = selected
+                    .label()
+                    .map_or_else(|| "All".to_owned(), |label| label.to_string());
+                apply_filter();
+            }
+        });
+    }
     panel
 }
 
@@ -224,6 +280,7 @@ fn files_panel(workspace: usize) -> GtkBox {
     locations.set_hexpand(false);
     locations.set_halign(Align::Start);
     locations.append(&ui::section_title("Locations"));
+    let location_buttons = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Button>::new()));
     for (icon, title) in [
         ("user-home-symbolic", "Home"),
         ("document-new-symbolic", "Documents"),
@@ -235,11 +292,13 @@ fn files_panel(workspace: usize) -> GtkBox {
         if title == "Home" {
             row.add_css_class("active");
         }
+        location_buttons.borrow_mut().push(row.clone());
         locations.append(&row);
     }
     let results = GtkBox::new(Orientation::Vertical, 10);
     results.set_hexpand(true);
     results.append(&ui::section_title("Recent"));
+    let mut result_rows = Vec::new();
     for (icon, title, detail, size) in [
         (
             "document-new-symbolic",
@@ -264,6 +323,7 @@ fn files_panel(workspace: usize) -> GtkBox {
         if title == "Project Plan" {
             row.add_css_class("selected");
         }
+        result_rows.push((title, row.clone()));
         results.append(&row);
     }
     results.append(&ui::divider());
@@ -272,24 +332,57 @@ fn files_panel(workspace: usize) -> GtkBox {
         ("Assets", "Jan 24, 2:05 PM", "124 MB"),
         ("Reports", "Jan 22, 11:36 AM", "8.9 MB"),
     ] {
-        results.append(&ui::list_row("folder-symbolic", title, detail, size));
+        let row = ui::list_row("folder-symbolic", title, detail, size);
+        result_rows.push((title, row.clone()));
+        results.append(&row);
     }
     body.append(&locations);
     body.append(&Separator::new(Orientation::Vertical));
     body.append(&results);
     panel.append(&body);
+    let status = workflow_status();
+    panel.append(&status);
     let actions = GtkBox::new(Orientation::Horizontal, 12);
     actions.set_halign(Align::End);
     actions.append(&Button::with_label("Cancel"));
     let open = Button::with_label("Open");
     open.add_css_class("suggested-action");
-    open.connect_clicked(move |button| {
-        if issue_command(&format!("v1 launch {workspace} files\n")) {
-            ui::dismiss_containing_panel(button);
-        }
-    });
+    connect_launch(&open, &status, workspace, "files");
     actions.append(&open);
     panel.append(&actions);
+
+    let result_rows = std::rc::Rc::new(result_rows);
+    search.connect_search_changed({
+        let result_rows = std::rc::Rc::clone(&result_rows);
+        move |search| {
+            let query = search.text().trim().to_ascii_lowercase();
+            for (title, row) in result_rows.iter() {
+                row.set_visible(query.is_empty() || title.to_ascii_lowercase().contains(&query));
+            }
+        }
+    });
+    for row in location_buttons.borrow().iter() {
+        row.connect_clicked({
+            let location_buttons = std::rc::Rc::clone(&location_buttons);
+            move |selected| {
+                for row in location_buttons.borrow().iter() {
+                    row.remove_css_class("active");
+                }
+                selected.add_css_class("active");
+            }
+        });
+    }
+    for (_, row) in result_rows.iter() {
+        row.connect_clicked({
+            let result_rows = std::rc::Rc::clone(&result_rows);
+            move |selected| {
+                for (_, row) in result_rows.iter() {
+                    row.remove_css_class("selected");
+                }
+                selected.add_css_class("selected");
+            }
+        });
+    }
     panel
 }
 
@@ -309,69 +402,97 @@ fn launcher_card(
     button
 }
 
-fn search_panel() -> GtkBox {
+fn connect_launch(button: &Button, status: &Label, workspace: usize, application: &'static str) {
+    let status = status.clone();
+    button.connect_clicked(move |button| {
+        let command = format!("v1 launch {workspace} {application}\n");
+        match send_command(&command) {
+            Ok(()) => ui::dismiss_containing_panel(button),
+            Err(message) => show_workflow_error(&status, &message),
+        }
+    });
+}
+
+fn workflow_status() -> Label {
+    let status = Label::new(None);
+    status.add_css_class("outpost-workflow-status");
+    status.set_halign(Align::Start);
+    status.set_wrap(true);
+    status.set_visible(false);
+    status
+}
+
+fn show_workflow_error(status: &Label, message: &str) {
+    status.set_text(message);
+    status.set_visible(true);
+}
+
+fn search_panel(
+    workspace: usize,
+    files_button: &gtk::MenuButton,
+    settings_button: &gtk::MenuButton,
+) -> GtkBox {
     let panel = ui::large_panel_closable("Search", "");
     panel.add_css_class("outpost-wide-panel");
     panel.set_size_request(740, 621);
     let search = ui::search_field("Search this Workspace");
     search.add_css_class("outpost-query");
-    search.set_text("quarterly report");
+    search.set_text("");
     panel.append(&search);
-    let mut current_section = "";
-    for (section, icon, title, detail, trailing) in [
-        (
-            "Applications",
-            "web-browser-symbolic",
-            "Browser",
-            "Web browsing · Local app",
-            "Open  ↵",
-        ),
-        (
-            "Files",
-            "document-new-symbolic",
-            "Quarterly Report.odt",
-            "Documents · 2.4 MB · Modified Jan 24",
-            "Enter  ↵",
-        ),
-        (
-            "Files",
-            "document-new-symbolic",
-            "Research Notes",
-            "Documents · 860 KB · Modified Jan 20",
-            "",
-        ),
-        (
-            "Settings",
-            "folder-download-symbolic",
-            "Downloads",
-            "Storage location · Manage downloaded files",
-            "›",
-        ),
-        (
-            "Settings",
-            "network-wireless-symbolic",
-            "Network",
-            "Wi-Fi, Ethernet, and VPN",
-            "›",
-        ),
-        (
-            "Settings",
-            "preferences-desktop-accessibility-symbolic",
-            "Accessibility",
-            "Display, hearing, input, and more",
-            "›",
-        ),
-    ] {
-        if section != current_section {
-            panel.append(&ui::section_title(section));
-            current_section = section;
+    let status = workflow_status();
+    let mut groups = Vec::new();
+    for section in ["Applications", "Files", "Settings"] {
+        let group = GtkBox::new(Orientation::Vertical, 4);
+        group.append(&ui::section_title(section));
+        let mut rows = Vec::new();
+        for result in workflows::SEARCH_RESULTS
+            .into_iter()
+            .filter(|result| result.section == section)
+        {
+            let row = ui::list_row(result.icon, result.title, result.detail, result.trailing);
+            let files_button = files_button.clone();
+            let settings_button = settings_button.clone();
+            let status = status.clone();
+            row.connect_clicked(move |row| match result.action {
+                workflows::SearchAction::Launch(application) => {
+                    let command = format!("v1 launch {workspace} {application}\n");
+                    match send_command(&command) {
+                        Ok(()) => ui::dismiss_containing_panel(row),
+                        Err(message) => show_workflow_error(&status, &message),
+                    }
+                }
+                workflows::SearchAction::OpenFiles => {
+                    ui::dismiss_containing_panel(row);
+                    files_button.popup();
+                }
+                workflows::SearchAction::OpenSettings => {
+                    ui::dismiss_containing_panel(row);
+                    settings_button.popup();
+                }
+            });
+            group.append(&row);
+            rows.push((result, row));
         }
-        let row = ui::list_row(icon, title, detail, trailing);
-        if title == "Quarterly Report.odt" {
-            row.add_css_class("selected");
-        }
-        panel.append(&row);
+        panel.append(&group);
+        groups.push((group, rows));
     }
+    panel.append(&status);
+    let groups = std::rc::Rc::new(groups);
+    search.connect_search_changed({
+        let groups = std::rc::Rc::clone(&groups);
+        move |search| {
+            let query = search.text();
+            for (group, rows) in groups.iter() {
+                let mut any_visible = false;
+                for (result, row) in rows {
+                    let visible = workflows::matches_search_result(*result, &query);
+                    row.set_visible(visible);
+                    any_visible |= visible;
+                }
+                group.set_visible(any_visible);
+            }
+        }
+    });
     panel
 }
 
@@ -386,36 +507,13 @@ fn settings_panel(workspace: usize) -> GtkBox {
     body.set_margin_top(6);
     let navigation = GtkBox::new(Orientation::Vertical, 4);
     navigation.set_size_request(98, -1);
-    for (icon, title) in [
-        ("video-display-symbolic", "Appearance"),
-        ("view-grid-symbolic", "Workspace"),
-        ("preferences-system-notifications-symbolic", "Notifications"),
-        (
-            "preferences-desktop-accessibility-symbolic",
-            "Accessibility",
-        ),
-        ("view-app-grid-symbolic", "Applications"),
-        ("security-high-symbolic", "Privacy"),
-        ("help-about-symbolic", "About"),
-    ] {
-        let item = ui::nav_row(icon, title);
-        if title == "Appearance" {
-            item.add_css_class("active");
-        }
-        navigation.append(&item);
-    }
-    let controls = GtkBox::new(Orientation::Vertical, 10);
-    controls.set_hexpand(true);
-    controls.append(&ui::section_title("Appearance and Workspace"));
-    let saved = Label::new(Some("Changes are saved automatically."));
-    saved.add_css_class("outpost-panel-subtitle");
-    saved.set_halign(Align::Start);
-    controls.append(&saved);
     let appearance = env::var("OUTPOST_APPEARANCE").unwrap_or_else(|_| "dark".to_owned());
     let scroll_speed = env::var("OUTPOST_SCROLL_SPEED").unwrap_or_else(|_| "standard".to_owned());
     let layout = env::var("OUTPOST_LAYOUT").unwrap_or_else(|_| "floating".to_owned());
     let focus = env::var("OUTPOST_FOCUS").unwrap_or_else(|_| "click".to_owned());
-    controls.append(&setting_choice_row(
+
+    let appearance_page = settings_page("Appearance", "Changes are saved automatically.");
+    appearance_page.append(&setting_choice_row(
         "Application appearance",
         "Tell supported applications whether to use dark or light mode.",
         [
@@ -431,7 +529,7 @@ fn settings_panel(workspace: usize) -> GtkBox {
             ),
         ],
     ));
-    controls.append(&setting_choice_row(
+    appearance_page.append(&setting_choice_row(
         "Scrolling speed",
         "Adjust wheel and touchpad scrolling without application-specific tuning.",
         [
@@ -452,7 +550,9 @@ fn settings_panel(workspace: usize) -> GtkBox {
             ),
         ],
     ));
-    controls.append(&setting_choice_row(
+
+    let workspace_page = settings_page("Workspace", "These choices apply only to this Workspace.");
+    workspace_page.append(&setting_choice_row(
         "Window layout",
         "Tile every window across the full Workspace or allow floating windows.",
         [
@@ -468,7 +568,7 @@ fn settings_panel(workspace: usize) -> GtkBox {
             ),
         ],
     ));
-    controls.append(&setting_choice_row(
+    workspace_page.append(&setting_choice_row(
         "Focus behavior",
         "Focus a window when it is clicked or when the pointer enters it.",
         [
@@ -484,11 +584,96 @@ fn settings_panel(workspace: usize) -> GtkBox {
             ),
         ],
     ));
+    let stack = gtk::Stack::new();
+    stack.set_hexpand(true);
+    stack.set_vexpand(true);
+    stack.set_transition_type(gtk::StackTransitionType::Crossfade);
+    stack.add_named(&appearance_page, Some("appearance"));
+    stack.add_named(&workspace_page, Some("workspace"));
+    for (name, title, detail) in [
+        (
+            "notifications",
+            "Notifications",
+            "Notification history and interruption controls will appear here.",
+        ),
+        (
+            "accessibility",
+            "Accessibility",
+            "Display, hearing, motion, and input preferences are available to supported applications.",
+        ),
+        (
+            "applications",
+            "Applications",
+            "Review application defaults and supported integration details.",
+        ),
+        (
+            "privacy",
+            "Privacy",
+            "Application permissions are explicit, reviewable, and denied by default.",
+        ),
+        (
+            "about",
+            "About Outpost",
+            "Outpost Gate 5 workflow and application platform.",
+        ),
+    ] {
+        stack.add_named(&settings_page(title, detail), Some(name));
+    }
+
+    let navigation_items = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Button>::new()));
+    for (icon, title, page) in [
+        ("video-display-symbolic", "Appearance", "appearance"),
+        ("view-grid-symbolic", "Workspace", "workspace"),
+        (
+            "preferences-system-notifications-symbolic",
+            "Notifications",
+            "notifications",
+        ),
+        (
+            "preferences-desktop-accessibility-symbolic",
+            "Accessibility",
+            "accessibility",
+        ),
+        ("view-app-grid-symbolic", "Applications", "applications"),
+        ("security-high-symbolic", "Privacy", "privacy"),
+        ("help-about-symbolic", "About", "about"),
+    ] {
+        let item = ui::nav_row(icon, title);
+        if page == "appearance" {
+            item.add_css_class("active");
+        }
+        item.connect_clicked({
+            let stack = stack.clone();
+            let navigation_items = std::rc::Rc::clone(&navigation_items);
+            move |selected| {
+                for item in navigation_items.borrow().iter() {
+                    item.remove_css_class("active");
+                }
+                selected.add_css_class("active");
+                stack.set_visible_child_name(page);
+            }
+        });
+        navigation_items.borrow_mut().push(item.clone());
+        navigation.append(&item);
+    }
+
     body.append(&navigation);
     body.append(&Separator::new(Orientation::Vertical));
-    body.append(&controls);
+    body.append(&stack);
     panel.append(&body);
     panel
+}
+
+fn settings_page(title: &str, detail: &str) -> GtkBox {
+    let page = GtkBox::new(Orientation::Vertical, 10);
+    page.set_hexpand(true);
+    page.append(&ui::section_title(title));
+    let detail = Label::new(Some(detail));
+    detail.add_css_class("outpost-panel-subtitle");
+    detail.set_halign(Align::Start);
+    detail.set_wrap(true);
+    page.append(&detail);
+    page
 }
 
 fn setting_choice_row<const N: usize>(
@@ -594,7 +779,7 @@ fn calendar_grid() -> Grid {
     grid
 }
 
-fn build_empty_state(application: &Application, workspace: usize) {
+fn build_empty_state(application: &Application, workspace: usize, search_button: &gtk::MenuButton) {
     let window = ApplicationWindow::builder()
         .application(application)
         .title(format!("Outpost Empty Workspace {workspace}"))
@@ -633,6 +818,10 @@ fn build_empty_state(application: &Application, workspace: usize) {
         "Find something",
         "Search this Workspace",
     );
+    search.connect_clicked({
+        let search_button = search_button.clone();
+        move |_| search_button.popup()
+    });
     actions.append(&application);
     actions.append(&files);
     actions.append(&search);
@@ -668,15 +857,39 @@ fn issue_command(command: &str) -> bool {
     }
 }
 
-fn send_command(command: &str) -> std::io::Result<()> {
-    let mut stream = UnixStream::connect(CONTROL_SOCKET)?;
-    stream.write_all(command.as_bytes())?;
-    stream.flush()
+fn send_command(command: &str) -> Result<(), String> {
+    let mut stream = UnixStream::connect(CONTROL_SOCKET).map_err(|error| error.to_string())?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .map_err(|error| error.to_string())?;
+    stream
+        .write_all(command.as_bytes())
+        .map_err(|error| error.to_string())?;
+    stream
+        .shutdown(Shutdown::Write)
+        .map_err(|error| error.to_string())?;
+    let mut response = String::new();
+    stream
+        .take(512)
+        .read_to_string(&mut response)
+        .map_err(|error| error.to_string())?;
+    parse_command_response(&response)
+}
+
+fn parse_command_response(response: &str) -> Result<(), String> {
+    let response = response.trim();
+    if response == "ok" {
+        Ok(())
+    } else if let Some(message) = response.strip_prefix("error ") {
+        Err(message.to_owned())
+    } else {
+        Err("Outpost returned an invalid response.".to_owned())
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{PreferenceCommand, appearance_from_label, ui};
+    use super::{PreferenceCommand, appearance_from_label, parse_command_response, ui};
     use outpost_tokens::Appearance;
 
     #[test]
@@ -704,6 +917,19 @@ mod tests {
         assert_eq!(appearance_from_label("prefer-dark"), Appearance::Dark);
         assert_eq!(appearance_from_label("default"), Appearance::Light);
         assert_eq!(appearance_from_label("light"), Appearance::Light);
+    }
+
+    #[test]
+    fn shell_response_distinguishes_success_failure_and_invalid_data() {
+        assert_eq!(parse_command_response("ok\n"), Ok(()));
+        assert_eq!(
+            parse_command_response("error Browser could not be opened.\n"),
+            Err("Browser could not be opened.".to_owned())
+        );
+        assert_eq!(
+            parse_command_response("unexpected\n"),
+            Err("Outpost returned an invalid response.".to_owned())
+        );
     }
 
     #[test]

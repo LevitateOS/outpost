@@ -137,7 +137,8 @@ pub fn shell_stylesheet() -> String {
          .outpost-empty {{ background: transparent; }}\n\
          .outpost-empty-mark {{ color: {}; font-size: 46px; }}\n\
          .outpost-empty-title {{ color: {}; font-size: 28px; font-weight: 600; }}\n\
-         .outpost-status {{ color: {}; font-size: 11px; }}",
+         .outpost-status {{ color: {}; font-size: 11px; }}\n\
+         .outpost-workflow-status {{ color: #ffb4ab; font-size: 12px; font-weight: 600; min-height: 18px; }}",
         TEXT.css(),
         RAIL.css(),
         CONTROL_TARGET,
@@ -193,6 +194,7 @@ pub fn shell_stylesheet_for(appearance: Appearance) -> String {
              .outpost-panel-surface { background-color: @outpost_panel_surface; border-color: @outpost_panel_border; }\n\
              .outpost-panel-content, .outpost-panel-title, .outpost-section-title, .outpost-card-title { color: #1d2929; }\n\
              .outpost-panel-subtitle, .outpost-card-detail, .outpost-status { color: #5f6967; }\n\
+             .outpost-workflow-status { color: #8c1d18; }\n\
              button.outpost-card, button.outpost-path { background-color: rgba(22, 47, 44, 0.055); border-color: rgba(36, 48, 47, 0.20); color: #1d2929; }\n\
              button.outpost-card:hover { background-color: #efd6ae; border-color: #c77c1e; }\n\
              .outpost-list-row:hover, .outpost-nav-row:hover { background: rgba(20, 43, 40, 0.07); }\n\
