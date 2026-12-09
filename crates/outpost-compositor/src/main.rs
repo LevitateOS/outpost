@@ -1412,24 +1412,23 @@ impl State {
         &self,
         parent: &WlSurface,
         positioner: PositionerState,
-    ) -> Option<(usize, PopupRole, CoreRect)> {
+    ) -> Option<(usize, PopupRole, CoreRect, Rectangle<i32, Logical>)> {
         let (workspace, role, parent_origin) = self.popup_parent_context(parent)?;
-        let local = positioner.get_geometry();
-        let geometry = CoreRect::new(
-            parent_origin.x as i32 + local.loc.x,
-            parent_origin.y as i32 + local.loc.y,
-            local.size.w,
-            local.size.h,
-        )
-        .clamp_within(self.workspace_models[workspace].output());
-        Some((workspace, role, geometry))
+        let (geometry, configured_local) = constrain_popup_geometry(
+            parent_origin,
+            positioner.get_geometry(),
+            self.workspace_models[workspace].output(),
+        );
+        Some((workspace, role, geometry, configured_local))
     }
 
     fn register_popup(&mut self, popup: &PopupSurface, positioner: PositionerState) {
         let Some(parent) = popup.get_parent_surface() else {
             return;
         };
-        let Some((workspace, role, geometry)) = self.popup_placement(&parent, positioner) else {
+        let Some((workspace, role, geometry, configured_local)) =
+            self.popup_placement(&parent, positioner)
+        else {
             return;
         };
         let id = SurfaceId(self.next_surface_id);
@@ -1457,10 +1456,9 @@ impl State {
             role,
             geometry,
         });
-        let local = positioner.get_geometry();
         popup.with_pending_state(|state| {
             state.positioner = positioner;
-            state.geometry = local;
+            state.geometry = configured_local;
         });
         if let Err(error) = popup.send_configure() {
             tracing::warn!(?error, "could not configure XDG popup");
@@ -1472,7 +1470,9 @@ impl State {
         let Some(parent) = popup.get_parent_surface() else {
             return;
         };
-        let Some((workspace, role, geometry)) = self.popup_placement(&parent, positioner) else {
+        let Some((workspace, role, geometry, configured_local)) =
+            self.popup_placement(&parent, positioner)
+        else {
             return;
         };
         let Some(record_index) = self
@@ -1491,10 +1491,9 @@ impl State {
             return;
         }
         self.popups[record_index].geometry = geometry;
-        let local = positioner.get_geometry();
         popup.with_pending_state(|state| {
             state.positioner = positioner;
-            state.geometry = local;
+            state.geometry = configured_local;
         });
         popup.send_repositioned(token);
         self.damage_workspace(workspace, true);
@@ -4351,6 +4350,27 @@ fn send_frames(surface: &WlSurface, time: u32) -> usize {
     count
 }
 
+fn constrain_popup_geometry(
+    parent_origin: CorePoint,
+    requested_local: Rectangle<i32, Logical>,
+    output: CoreRect,
+) -> (CoreRect, Rectangle<i32, Logical>) {
+    let parent_x = parent_origin.x as i32;
+    let parent_y = parent_origin.y as i32;
+    let rendered = CoreRect::new(
+        parent_x + requested_local.loc.x,
+        parent_y + requested_local.loc.y,
+        requested_local.size.w,
+        requested_local.size.h,
+    )
+    .clamp_within(output);
+    let configured_local = Rectangle::new(
+        (rendered.x - parent_x, rendered.y - parent_y).into(),
+        (rendered.width, rendered.height).into(),
+    );
+    (rendered, configured_local)
+}
+
 fn announce(message: &str) -> io::Result<()> {
     let mut stdout = io::stdout().lock();
     writeln!(stdout, "{message}")?;
@@ -4549,6 +4569,38 @@ mod tests {
                 outpost_tokens::RAIL_WIDTH,
             ),
         ]
+    }
+
+    #[test]
+    fn constrained_popup_configure_matches_rendered_position() {
+        let parent_origin = CorePoint::new(0.0, 0.0);
+        let requested_local = Rectangle::new((72, -429).into(), (520, 1029).into());
+        let output = CoreRect::new(0, 0, 1280, 800);
+
+        let (rendered, configured_local) =
+            constrain_popup_geometry(parent_origin, requested_local, output);
+
+        assert_eq!(rendered, CoreRect::new(72, 0, 520, 800));
+        assert_eq!(
+            configured_local,
+            Rectangle::new((72, 0).into(), (520, 800).into())
+        );
+    }
+
+    #[test]
+    fn constrained_popup_configure_remains_parent_relative() {
+        let parent_origin = CorePoint::new(240.0, 120.0);
+        let requested_local = Rectangle::new((-300, 740).into(), (640, 360).into());
+        let output = CoreRect::new(0, 0, 1280, 800);
+
+        let (rendered, configured_local) =
+            constrain_popup_geometry(parent_origin, requested_local, output);
+
+        assert_eq!(rendered, CoreRect::new(0, 440, 640, 360));
+        assert_eq!(
+            configured_local,
+            Rectangle::new((-240, 320).into(), (640, 360).into())
+        );
     }
 
     #[test]
