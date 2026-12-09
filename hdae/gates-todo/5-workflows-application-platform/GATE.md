@@ -193,6 +193,12 @@ shell coupling.
   the button is released over an active target. The 16-pixel top strip is split
   into upper-left quarter, center maximize, and upper-right quarter targets;
   the accepted 24-pixel left/right half targets remain unchanged.
+- [x] Added compositor-owned notification toasts that never become Wayland
+  keyboard-focus targets or pass pointer input through to applications. Toasts
+  dismiss automatically, pause while hovered, expose a clickable close control,
+  and persist configurable Top Left, Top Right, Bottom Left, Bottom Right plus
+  Short 3-second, Standard 5-second, and Long 10-second choices. Top Right and
+  Standard are the defaults, and Settings includes a live test action.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -254,6 +260,16 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 - Human review -> workflow quality and visual conformance accepted.
 
 ## Evidence
+
+- Native notification-toast checkpoint -> 46 Rocky compositor tests and 12
+  shell tests pass with strict Clippy for both crates, and optimized AArch64
+  compositor/shell builds are deployed. Deterministic coverage verifies all
+  four anchors, exact duration values, persisted safe defaults, hover-paused
+  expiry, and versioned shell commands. The live protocol accepted every
+  location and duration plus repeated test toasts, then restored Top Right and
+  Standard in `preferences.conf`; `outpost-session.service` remained active
+  with `NRestarts=0`. Standard application-facing notification/portal delivery
+  remains part of the platform-decisions checkpoint.
 
 - Animated floating snap checkpoint -> 43 Rocky compositor tests pass with
   strict Clippy and an optimized AArch64 build; 17 shared-model tests and its

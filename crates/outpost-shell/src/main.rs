@@ -39,6 +39,8 @@ enum PreferenceCommand {
     ApplicationScale(u16),
     ScrollSpeed(&'static str),
     NaturalScroll(bool),
+    NotificationLocation(&'static str),
+    NotificationDuration(&'static str),
     Zoom(u16),
     Layout(usize, &'static str),
     Focus(usize, &'static str),
@@ -53,6 +55,12 @@ impl PreferenceCommand {
             Self::ScrollSpeed(speed) => format!("v1 scroll-speed {speed}\n"),
             Self::NaturalScroll(true) => "v1 natural-scroll enabled\n".to_owned(),
             Self::NaturalScroll(false) => "v1 natural-scroll disabled\n".to_owned(),
+            Self::NotificationLocation(location) => {
+                format!("v1 notification-location {location}\n")
+            }
+            Self::NotificationDuration(duration) => {
+                format!("v1 notification-duration {duration}\n")
+            }
             Self::Zoom(percent) => format!("v1 zoom {percent}\n"),
             Self::Layout(workspace, mode) => format!("v1 layout {workspace} {mode}\n"),
             Self::Focus(workspace, policy) => format!("v1 focus {workspace} {policy}\n"),
@@ -674,6 +682,10 @@ fn settings_panel(workspace: usize) -> GtkBox {
     let scroll_speed = env::var("OUTPOST_SCROLL_SPEED").unwrap_or_else(|_| "standard".to_owned());
     let natural_scroll =
         env::var("OUTPOST_NATURAL_SCROLL").unwrap_or_else(|_| "enabled".to_owned());
+    let notification_location =
+        env::var("OUTPOST_NOTIFICATION_LOCATION").unwrap_or_else(|_| "top-right".to_owned());
+    let notification_duration =
+        env::var("OUTPOST_NOTIFICATION_DURATION").unwrap_or_else(|_| "standard".to_owned());
     let zoom_percent = env::var("OUTPOST_ZOOM_PERCENT")
         .ok()
         .and_then(|value| value.parse::<u16>().ok())
@@ -773,6 +785,64 @@ fn settings_panel(workspace: usize) -> GtkBox {
             ),
         ],
     ));
+    let notifications_page = settings_page(
+        "Notifications",
+        "Toasts appear without interrupting keyboard focus. Hover pauses dismissal.",
+    );
+    notifications_page.append(&setting_choice_row(
+        "Toast location",
+        "Choose the screen corner used for notification toasts.",
+        [
+            (
+                "Top left",
+                PreferenceCommand::NotificationLocation("top-left").encode(),
+                notification_location == "top-left",
+            ),
+            (
+                "Top right",
+                PreferenceCommand::NotificationLocation("top-right").encode(),
+                notification_location == "top-right",
+            ),
+            (
+                "Bottom left",
+                PreferenceCommand::NotificationLocation("bottom-left").encode(),
+                notification_location == "bottom-left",
+            ),
+            (
+                "Bottom right",
+                PreferenceCommand::NotificationLocation("bottom-right").encode(),
+                notification_location == "bottom-right",
+            ),
+        ],
+    ));
+    notifications_page.append(&setting_choice_row(
+        "Toast duration",
+        "Choose how long a toast remains when it is not being hovered.",
+        [
+            (
+                "Short · 3s",
+                PreferenceCommand::NotificationDuration("short").encode(),
+                notification_duration == "short",
+            ),
+            (
+                "Standard · 5s",
+                PreferenceCommand::NotificationDuration("standard").encode(),
+                notification_duration == "standard",
+            ),
+            (
+                "Long · 10s",
+                PreferenceCommand::NotificationDuration("long").encode(),
+                notification_duration == "long",
+            ),
+        ],
+    ));
+    let test_notification = Button::with_label("Show test notification");
+    test_notification.add_css_class("suggested-action");
+    test_notification.set_halign(Align::Start);
+    test_notification.connect_clicked(move |_| {
+        issue_command(&format!("v1 test-notification {workspace}\n"));
+    });
+    notifications_page.append(&test_notification);
     let stack = gtk::Stack::new();
     stack.set_hexpand(true);
     stack.set_vexpand(true);
@@ -780,12 +850,8 @@ fn settings_panel(workspace: usize) -> GtkBox {
     stack.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
     stack.add_named(&appearance_page, Some("appearance"));
     stack.add_named(&workspace_page, Some("workspace"));
+    stack.add_named(&notifications_page, Some("notifications"));
     for (name, title, detail) in [
-        (
-            "notifications",
-            "Notifications",
-            "Notification history and interruption controls will appear here.",
-        ),
         (
             "accessibility",
             "Accessibility",
@@ -1290,6 +1356,14 @@ mod tests {
         assert_eq!(
             PreferenceCommand::NaturalScroll(true).encode(),
             "v1 natural-scroll enabled\n"
+        );
+        assert_eq!(
+            PreferenceCommand::NotificationLocation("bottom-left").encode(),
+            "v1 notification-location bottom-left\n"
+        );
+        assert_eq!(
+            PreferenceCommand::NotificationDuration("long").encode(),
+            "v1 notification-duration long\n"
         );
         assert_eq!(
             PreferenceCommand::Layout(2, "floating").encode(),

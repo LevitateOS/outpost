@@ -117,6 +117,12 @@ const APPLICATION_MONOSPACE_FONT_NAME: &str = "Monospace 10";
 const DEFAULT_APPLICATION_SCALE_PERCENT: u16 = 100;
 const APPLICATION_SCALE_STEPS: [u16; 3] = [85, 100, 115];
 const ZOOM_STEPS: [u16; 7] = [100, 125, 150, 175, 200, 225, 250];
+const NOTIFICATION_TOAST_WIDTH: i32 = 340;
+const NOTIFICATION_TOAST_HEIGHT: i32 = 82;
+const NOTIFICATION_TOAST_MARGIN: i32 = 16;
+const NOTIFICATION_TOAST_GAP: i32 = 10;
+const NOTIFICATION_CLOSE_SIZE: i32 = 28;
+const MAX_VISIBLE_NOTIFICATIONS: usize = 4;
 
 fn parse_application_scale_percent(value: &str) -> Option<u16> {
     value
@@ -302,6 +308,71 @@ impl ScrollSpeed {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum NotificationLocation {
+    TopLeft,
+    #[default]
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+impl NotificationLocation {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "top-left" => Some(Self::TopLeft),
+            "top-right" => Some(Self::TopRight),
+            "bottom-left" => Some(Self::BottomLeft),
+            "bottom-right" => Some(Self::BottomRight),
+            _ => None,
+        }
+    }
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::TopLeft => "top-left",
+            Self::TopRight => "top-right",
+            Self::BottomLeft => "bottom-left",
+            Self::BottomRight => "bottom-right",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum NotificationDuration {
+    Short,
+    #[default]
+    Standard,
+    Long,
+}
+
+impl NotificationDuration {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "short" => Some(Self::Short),
+            "standard" => Some(Self::Standard),
+            "long" => Some(Self::Long),
+            _ => None,
+        }
+    }
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Short => "short",
+            Self::Standard => "standard",
+            Self::Long => "long",
+        }
+    }
+
+    const fn value(self) -> Duration {
+        match self {
+            Self::Short => Duration::from_secs(3),
+            Self::Standard => Duration::from_secs(5),
+            Self::Long => Duration::from_secs(10),
+        }
+    }
+}
+
 const fn libinput_natural_scroll_enabled(natural_scroll: bool) -> bool {
     // Outpost's user-facing setting describes content movement. The libinput
     // device flag is the inverse at our Wayland forwarding boundary.
@@ -314,6 +385,8 @@ struct Preferences {
     application_scale_percent: u16,
     scroll_speed: ScrollSpeed,
     natural_scroll: bool,
+    notification_location: NotificationLocation,
+    notification_duration: NotificationDuration,
     zoom_percent: u16,
     zoom_output: Option<(i32, i32)>,
     layouts: [LayoutMode; 2],
@@ -328,6 +401,8 @@ impl Default for Preferences {
             application_scale_percent: DEFAULT_APPLICATION_SCALE_PERCENT,
             scroll_speed: ScrollSpeed::Standard,
             natural_scroll: true,
+            notification_location: NotificationLocation::TopRight,
+            notification_duration: NotificationDuration::Standard,
             zoom_percent: 100,
             zoom_output: None,
             layouts: [LayoutMode::Floating; 2],
@@ -365,6 +440,16 @@ impl Preferences {
                     "disabled" => preferences.natural_scroll = false,
                     _ => {}
                 },
+                "notification-location" => {
+                    if let Some(location) = NotificationLocation::parse(value.trim()) {
+                        preferences.notification_location = location;
+                    }
+                }
+                "notification-duration" => {
+                    if let Some(duration) = NotificationDuration::parse(value.trim()) {
+                        preferences.notification_duration = duration;
+                    }
+                }
                 "zoom-percent" => {
                     if let Some(percent) = parse_zoom_percent(value.trim()) {
                         preferences.zoom_percent = percent;
@@ -414,7 +499,7 @@ impl Preferences {
 
     fn serialize(&self) -> String {
         format!(
-            "version=1\nappearance={}\napplication-scale-percent={}\nscroll-speed={}\nnatural-scroll={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace.1.layout={}\nworkspace.1.focus={}\nworkspace.1.placement={}\nworkspace.2.layout={}\nworkspace.2.focus={}\nworkspace.2.placement={}\n",
+            "version=1\nappearance={}\napplication-scale-percent={}\nscroll-speed={}\nnatural-scroll={}\nnotification-location={}\nnotification-duration={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace.1.layout={}\nworkspace.1.focus={}\nworkspace.1.placement={}\nworkspace.2.layout={}\nworkspace.2.focus={}\nworkspace.2.placement={}\n",
             self.appearance.label(),
             self.application_scale_percent,
             self.scroll_speed.label(),
@@ -423,6 +508,8 @@ impl Preferences {
             } else {
                 "disabled"
             },
+            self.notification_location.label(),
+            self.notification_duration.label(),
             self.zoom_percent,
             self.zoom_output.unwrap_or((0, 0)).0,
             self.zoom_output.unwrap_or((0, 0)).1,
@@ -812,6 +899,70 @@ struct WorkspaceView {
     view: View,
 }
 
+#[derive(Clone, Debug)]
+struct NotificationToast {
+    id: u64,
+    title: String,
+    detail: String,
+    remaining: Duration,
+    last_update: Instant,
+    hovered: bool,
+}
+
+impl NotificationToast {
+    fn update(&mut self, now: Instant) -> bool {
+        if !self.hovered {
+            self.remaining = self
+                .remaining
+                .saturating_sub(now.saturating_duration_since(self.last_update));
+        }
+        self.last_update = now;
+        self.remaining.is_zero()
+    }
+}
+
+fn notification_toast_rects(
+    size: Size<i32, Physical>,
+    location: NotificationLocation,
+    count: usize,
+) -> Vec<CoreRect> {
+    let usable_x = outpost_tokens::RAIL_WIDTH + NOTIFICATION_TOAST_MARGIN;
+    let right_x = size
+        .w
+        .saturating_sub(NOTIFICATION_TOAST_MARGIN + NOTIFICATION_TOAST_WIDTH);
+    let bottom_y = size
+        .h
+        .saturating_sub(NOTIFICATION_TOAST_MARGIN + NOTIFICATION_TOAST_HEIGHT);
+    (0..count)
+        .map(|index| {
+            let offset = i32::try_from(index).unwrap_or(i32::MAX)
+                * (NOTIFICATION_TOAST_HEIGHT + NOTIFICATION_TOAST_GAP);
+            let x = match location {
+                NotificationLocation::TopLeft | NotificationLocation::BottomLeft => usable_x,
+                NotificationLocation::TopRight | NotificationLocation::BottomRight => right_x,
+            };
+            let y = match location {
+                NotificationLocation::TopLeft | NotificationLocation::TopRight => {
+                    NOTIFICATION_TOAST_MARGIN + offset
+                }
+                NotificationLocation::BottomLeft | NotificationLocation::BottomRight => {
+                    bottom_y.saturating_sub(offset)
+                }
+            };
+            CoreRect::new(x, y, NOTIFICATION_TOAST_WIDTH, NOTIFICATION_TOAST_HEIGHT)
+        })
+        .collect()
+}
+
+fn notification_close_rect(toast: CoreRect) -> CoreRect {
+    CoreRect::new(
+        toast.right() - NOTIFICATION_CLOSE_SIZE - 8,
+        toast.y + 8,
+        NOTIFICATION_CLOSE_SIZE,
+        NOTIFICATION_CLOSE_SIZE,
+    )
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum SurfaceRole {
     Pending,
@@ -951,6 +1102,7 @@ struct DirectOutput {
     workspace_close_confirmation_buffer: Option<MemoryRenderBuffer>,
     workspace_close_confirmation_state: Option<WorkspaceCloseConfirmation>,
     zoom_notice: Option<MemoryRenderBuffer>,
+    notification_toasts: Option<MemoryRenderBuffer>,
 }
 
 struct WorkspaceBuffers {
@@ -1011,6 +1163,7 @@ impl DirectOutput {
         self.overview_menu_state = None;
         self.workspace_close_confirmation_buffer = None;
         self.workspace_close_confirmation_state = None;
+        self.notification_toasts = None;
         for pending in &mut self.pending_damage {
             pending.push(Rectangle::from_size(self.physical_size));
         }
@@ -1024,6 +1177,25 @@ impl DirectOutput {
             self.scale,
             message,
         )?);
+        Ok(())
+    }
+
+    fn show_notification_toasts(
+        &mut self,
+        toasts: &[NotificationToast],
+        location: NotificationLocation,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        self.notification_toasts = (!toasts.is_empty())
+            .then(|| {
+                create_notification_toasts(
+                    self.physical_size,
+                    self.size,
+                    self.scale,
+                    toasts,
+                    location,
+                )
+            })
+            .transpose()?;
         Ok(())
     }
 
@@ -1170,6 +1342,21 @@ impl DirectOutput {
                 )
             })
             .transpose()?;
+        let notification_toasts = self
+            .notification_toasts
+            .as_ref()
+            .map(|buffer| {
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    (0.0, 0.0),
+                    buffer,
+                    None,
+                    Some(Rectangle::from_size(self.physical_size.to_logical(1)).to_f64()),
+                    Some(self.size.to_logical(1)),
+                    Kind::Unspecified,
+                )
+            })
+            .transpose()?;
         {
             let scanout = &mut self.scanouts[back];
             let pitch = scanout.buffer.pitch() as usize;
@@ -1265,6 +1452,9 @@ impl DirectOutput {
             if let Some(notice) = zoom_notice {
                 draw_render_elements(&mut frame, self.scale, &[notice], &damage)?;
             }
+            if let Some(toasts) = notification_toasts {
+                draw_render_elements(&mut frame, self.scale, &[toasts], &damage)?;
+            }
             if let Some(cursor) = named_cursor {
                 draw_render_elements(&mut frame, self.scale, &[cursor], &damage)?;
             }
@@ -1345,6 +1535,9 @@ struct State {
     interactive_action: Option<InteractiveAction>,
     snap_preview: Option<SnapPreview>,
     compositor_resize_intercepted: bool,
+    notification_toasts: Vec<NotificationToast>,
+    next_notification_id: u64,
+    notification_click_intercepted: bool,
     disconnected_clients: Arc<Mutex<Vec<ClientId>>>,
     input_devices: Vec<LibinputDevice>,
     zoom_notice_until: Option<Instant>,
@@ -1586,10 +1779,99 @@ impl State {
             .y
             .clamp(0.0, f64::from(self.output.size.h));
         self.persist_preferences();
+        self.rebuild_notification_toasts()
+            .map_err(|error| format!("Notification placement could not be updated: {error}"))?;
         self.output_dirty = true;
         self.full_output_damage = true;
         tracing::info!(zoom_percent, "shell changed desktop zoom");
         Ok(())
+    }
+
+    fn rebuild_notification_toasts(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        self.output.show_notification_toasts(
+            &self.notification_toasts,
+            self.preferences.notification_location,
+        )?;
+        self.output_dirty = true;
+        self.full_output_damage = true;
+        Ok(())
+    }
+
+    fn add_notification(
+        &mut self,
+        title: impl Into<String>,
+        detail: impl Into<String>,
+        now: Instant,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if self.notification_toasts.len() >= MAX_VISIBLE_NOTIFICATIONS {
+            self.notification_toasts.remove(0);
+        }
+        self.notification_toasts.push(NotificationToast {
+            id: self.next_notification_id,
+            title: title.into(),
+            detail: detail.into(),
+            remaining: self.preferences.notification_duration.value(),
+            last_update: now,
+            hovered: false,
+        });
+        self.next_notification_id = self.next_notification_id.saturating_add(1);
+        self.rebuild_notification_toasts()
+    }
+
+    fn notification_at_pointer(&self) -> Option<(usize, CoreRect)> {
+        notification_toast_rects(
+            self.output.size,
+            self.preferences.notification_location,
+            self.notification_toasts.len(),
+        )
+        .into_iter()
+        .enumerate()
+        .find(|(_, frame)| {
+            frame.contains(CorePoint::new(
+                self.pointer_location.x,
+                self.pointer_location.y,
+            ))
+        })
+    }
+
+    fn refresh_notification_toasts(
+        &mut self,
+        now: Instant,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let hovered = self.notification_at_pointer().map(|(index, _)| index);
+        let mut changed = false;
+        for (index, toast) in self.notification_toasts.iter_mut().enumerate() {
+            let is_hovered = hovered == Some(index);
+            changed |= toast.hovered != is_hovered;
+            toast.hovered = is_hovered;
+        }
+        let before = self.notification_toasts.len();
+        self.notification_toasts
+            .retain_mut(|toast| !toast.update(now));
+        changed |= before != self.notification_toasts.len();
+        if changed {
+            self.rebuild_notification_toasts()?;
+        }
+        Ok(())
+    }
+
+    fn dismiss_notification_at_pointer(&mut self, button: u32) -> bool {
+        let Some((index, frame)) = self.notification_at_pointer() else {
+            return false;
+        };
+        if button == 0x110
+            && notification_close_rect(frame).contains(CorePoint::new(
+                self.pointer_location.x,
+                self.pointer_location.y,
+            ))
+        {
+            let id = self.notification_toasts[index].id;
+            self.notification_toasts.remove(index);
+            if let Err(error) = self.rebuild_notification_toasts() {
+                tracing::warn!(?error, id, "could not dismiss notification toast");
+            }
+        }
+        true
     }
 
     fn frame_is_urgent(&self) -> bool {
@@ -1597,8 +1879,16 @@ impl State {
     }
 
     fn render_timeout(&self) -> Duration {
+        let notification_timeout = self
+            .notification_toasts
+            .iter()
+            .filter(|toast| !toast.hovered)
+            .map(|toast| toast.remaining)
+            .min();
         if self.output.flip_pending || (!self.output_dirty && !self.scheduler.frame_needed()) {
-            return Duration::from_secs(1);
+            return notification_timeout
+                .unwrap_or(Duration::from_secs(1))
+                .min(Duration::from_secs(1));
         }
         if self.frame_is_urgent() {
             return Duration::ZERO;
@@ -2318,6 +2608,38 @@ impl State {
                 tracing::info!(enabled, "shell changed natural scrolling");
                 Ok(())
             }
+            ["v1", "notification-location", location] => {
+                let location = NotificationLocation::parse(location).ok_or_else(|| {
+                    "The requested notification location is not available.".to_owned()
+                })?;
+                self.preferences.notification_location = location;
+                self.persist_preferences();
+                self.rebuild_notification_toasts().map_err(|error| {
+                    format!("Notification location could not be applied: {error}")
+                })?;
+                tracing::info!(?location, "shell changed notification location");
+                Ok(())
+            }
+            ["v1", "notification-duration", duration] => {
+                let duration = NotificationDuration::parse(duration).ok_or_else(|| {
+                    "The requested notification duration is not available.".to_owned()
+                })?;
+                self.preferences.notification_duration = duration;
+                self.persist_preferences();
+                tracing::info!(?duration, "shell changed notification duration");
+                Ok(())
+            }
+            ["v1", "test-notification", workspace] => {
+                let index = parse_workspace(workspace, self.workspace_models.len())
+                    .filter(|index| self.workspace_active[*index])
+                    .ok_or_else(|| "That Workspace is not available.".to_owned())?;
+                self.add_notification(
+                    "Notifications are ready",
+                    format!("Workspace {} · Hover pauses this toast.", index + 1),
+                    Instant::now(),
+                )
+                .map_err(|error| format!("Notification could not be shown: {error}"))
+            }
             ["v1", "zoom", percent] => parse_zoom_percent(percent)
                 .ok_or_else(|| "The requested desktop zoom is not available.".to_owned())
                 .and_then(|percent| self.apply_zoom(percent)),
@@ -2451,6 +2773,7 @@ impl State {
 
     fn render_if_dirty(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         self.prune_dead_surfaces();
+        self.refresh_notification_toasts(Instant::now())?;
         if self
             .zoom_notice_until
             .is_some_and(|deadline| Instant::now() >= deadline)
@@ -3275,6 +3598,9 @@ impl State {
                 let previous = self.pointer_location;
                 self.pointer_location += event.delta();
                 self.clamp_pointer();
+                if let Err(error) = self.refresh_notification_toasts(Instant::now()) {
+                    tracing::warn!(?error, "could not update notification hover");
+                }
                 self.update_overview_hover();
                 self.damage_cursor_motion(previous);
                 self.update_interactive_action();
@@ -3285,6 +3611,9 @@ impl State {
                 let previous = self.pointer_location;
                 self.pointer_location = event.position_transformed(self.output.size.to_logical(1));
                 self.clamp_pointer();
+                if let Err(error) = self.refresh_notification_toasts(Instant::now()) {
+                    tracing::warn!(?error, "could not update notification hover");
+                }
                 self.update_overview_hover();
                 self.damage_cursor_motion(previous);
                 self.update_interactive_action();
@@ -3293,6 +3622,9 @@ impl State {
             }
             InputEvent::PointerAxis { event } => {
                 if self.view_mode == ViewMode::Overview || self.overview_context_menu.is_some() {
+                    return;
+                }
+                if self.notification_at_pointer().is_some() {
                     return;
                 }
                 self.send_pointer_motion(event.time_msec());
@@ -3318,6 +3650,11 @@ impl State {
                 let serial = SERIAL_COUNTER.next_serial();
                 match event.state() {
                     ButtonState::Pressed => {
+                        if self.notification_at_pointer().is_some() {
+                            self.notification_click_intercepted = true;
+                            self.dismiss_notification_at_pointer(event.button_code());
+                            return;
+                        }
                         let target = self.view_target().map(|target| target.0);
                         self.dismiss_overlay_popups_outside_target(target.as_ref());
                         if let Some(confirmation) = self.workspace_close_confirmation {
@@ -3457,6 +3794,10 @@ impl State {
                         }
                     }
                     ButtonState::Released => {
+                        if self.notification_click_intercepted {
+                            self.notification_click_intercepted = false;
+                            return;
+                        }
                         if self.overview_click_intercepted {
                             self.overview_click_intercepted = false;
                             return;
@@ -3538,7 +3879,8 @@ impl State {
 
     fn send_pointer_motion(&mut self, time: u32) {
         let target = (self.overview_context_menu.is_none()
-            && self.workspace_close_confirmation.is_none())
+            && self.workspace_close_confirmation.is_none()
+            && self.notification_at_pointer().is_none())
         .then(|| self.view_target())
         .flatten();
         if let Some((surface, _, _, workspace, Some(window))) = &target
@@ -4937,6 +5279,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         interactive_action: None,
         snap_preview: None,
         compositor_resize_intercepted: false,
+        notification_toasts: Vec::new(),
+        next_notification_id: 1,
+        notification_click_intercepted: false,
         disconnected_clients,
         input_devices: Vec::new(),
         zoom_notice_until: zoom_recalculated.then(|| Instant::now() + Duration::from_secs(6)),
@@ -4980,6 +5325,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 } else {
                     "disabled"
                 },
+            )
+            .env(
+                "OUTPOST_NOTIFICATION_LOCATION",
+                state.preferences.notification_location.label(),
+            )
+            .env(
+                "OUTPOST_NOTIFICATION_DURATION",
+                state.preferences.notification_duration.label(),
             )
             .env(
                 "OUTPOST_ZOOM_PERCENT",
@@ -5370,6 +5723,7 @@ fn create_direct_output(
             workspace_close_confirmation_buffer: None,
             workspace_close_confirmation_state: None,
             zoom_notice: None,
+            notification_toasts: None,
         },
         notifier,
     ))
@@ -5785,6 +6139,104 @@ fn create_zoom_notice(
             f64::from(frame.y + 31),
         );
         context.show_text(message)?;
+    }
+    surface.flush();
+    let data = surface.data()?;
+    Ok(MemoryRenderBuffer::from_slice(
+        &data,
+        Fourcc::Argb8888,
+        (physical_size.w, physical_size.h),
+        1,
+        Transform::Normal,
+        Some(vec![Rectangle::from_size(
+            (physical_size.w, physical_size.h).into(),
+        )]),
+    ))
+}
+
+fn notification_text(value: &str, maximum: usize) -> String {
+    let flattened = state_field(value);
+    if flattened.chars().count() <= maximum {
+        return flattened;
+    }
+    let mut shortened = flattened
+        .chars()
+        .take(maximum.saturating_sub(1))
+        .collect::<String>();
+    shortened.push('…');
+    shortened
+}
+
+fn create_notification_toasts(
+    physical_size: Size<i32, Physical>,
+    size: Size<i32, Physical>,
+    scale: f64,
+    toasts: &[NotificationToast],
+    location: NotificationLocation,
+) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
+    let mut surface =
+        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
+    {
+        let context = cairo::Context::new(&surface)?;
+        context.scale(scale, scale);
+        let rects = notification_toast_rects(size, location, toasts.len());
+        for (toast, frame) in toasts.iter().zip(rects) {
+            for spread in (2..=10).rev().step_by(2) {
+                rounded_rectangle(
+                    &context,
+                    CoreRect::new(
+                        frame.x - spread,
+                        frame.y - spread + 3,
+                        frame.width + spread * 2,
+                        frame.height + spread * 2,
+                    ),
+                    10.0 + f64::from(spread),
+                );
+                context.set_source_rgba(0.0, 0.0, 0.0, 0.035);
+                context.fill()?;
+            }
+            rounded_rectangle(&context, frame, 10.0);
+            context.set_source_rgba(0.025, 0.055, 0.058, 0.97);
+            context.fill()?;
+            rounded_rectangle(&context, frame, 10.0);
+            if toast.hovered {
+                context.set_source_rgba(1.0, 0.70, 0.26, 0.78);
+            } else {
+                context.set_source_rgba(0.88, 0.85, 0.81, 0.34);
+            }
+            context.set_line_width(if toast.hovered { 1.5 } else { 1.0 });
+            context.stroke()?;
+
+            context.set_source_rgba(1.0, 0.70, 0.26, 0.92);
+            context.set_line_width(1.6);
+            context.rectangle(f64::from(frame.x + 17), f64::from(frame.y + 22), 24.0, 31.0);
+            context.stroke()?;
+            for y in [31.0, 38.0, 45.0] {
+                context.move_to(f64::from(frame.x + 22), f64::from(frame.y) + y);
+                context.line_to(f64::from(frame.x + 36), f64::from(frame.y) + y);
+            }
+            context.stroke()?;
+
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+            context.set_font_size(15.0);
+            context.set_source_rgb(0.96, 0.94, 0.90);
+            context.move_to(f64::from(frame.x + 57), f64::from(frame.y + 31));
+            context.show_text(&notification_text(&toast.title, 30))?;
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+            context.set_font_size(13.0);
+            context.set_source_rgba(0.88, 0.85, 0.81, 0.78);
+            context.move_to(f64::from(frame.x + 57), f64::from(frame.y + 55));
+            context.show_text(&notification_text(&toast.detail, 38))?;
+
+            let close = notification_close_rect(frame);
+            context.set_source_rgba(0.96, 0.94, 0.90, 0.86);
+            context.set_line_width(1.7);
+            context.move_to(f64::from(close.x + 8), f64::from(close.y + 8));
+            context.line_to(f64::from(close.right() - 8), f64::from(close.bottom() - 8));
+            context.move_to(f64::from(close.right() - 8), f64::from(close.y + 8));
+            context.line_to(f64::from(close.x + 8), f64::from(close.bottom() - 8));
+            context.stroke()?;
+        }
     }
     surface.flush();
     let data = surface.data()?;
@@ -6498,6 +6950,8 @@ mod tests {
             application_scale_percent: 115,
             scroll_speed: ScrollSpeed::Fast,
             natural_scroll: false,
+            notification_location: NotificationLocation::BottomLeft,
+            notification_duration: NotificationDuration::Long,
             layouts: [LayoutMode::Floating, LayoutMode::Tiled],
             focus: [FocusPolicy::Pointer, FocusPolicy::Click],
             placements: [NewWindowPlacement::Stacked, NewWindowPlacement::Efficient],
@@ -6518,6 +6972,71 @@ mod tests {
         assert!(preferences.natural_scroll);
         assert!(!libinput_natural_scroll_enabled(preferences.natural_scroll));
         assert!(libinput_natural_scroll_enabled(false));
+    }
+
+    #[test]
+    fn notification_preferences_use_safe_defaults_and_exact_durations() {
+        assert_eq!(
+            NotificationLocation::default(),
+            NotificationLocation::TopRight
+        );
+        assert_eq!(
+            NotificationDuration::default(),
+            NotificationDuration::Standard
+        );
+        assert_eq!(NotificationDuration::Short.value(), Duration::from_secs(3));
+        assert_eq!(
+            NotificationDuration::Standard.value(),
+            Duration::from_secs(5)
+        );
+        assert_eq!(NotificationDuration::Long.value(), Duration::from_secs(10));
+    }
+
+    #[test]
+    fn notification_toasts_anchor_to_each_configured_corner() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let top_left = notification_toast_rects(size, NotificationLocation::TopLeft, 1)[0];
+        let top_right = notification_toast_rects(size, NotificationLocation::TopRight, 1)[0];
+        let bottom_left = notification_toast_rects(size, NotificationLocation::BottomLeft, 1)[0];
+        let bottom_right = notification_toast_rects(size, NotificationLocation::BottomRight, 1)[0];
+
+        assert_eq!(
+            top_left.x,
+            outpost_tokens::RAIL_WIDTH + NOTIFICATION_TOAST_MARGIN
+        );
+        assert_eq!(top_left.y, NOTIFICATION_TOAST_MARGIN);
+        assert_eq!(
+            top_right.x,
+            size.w - NOTIFICATION_TOAST_MARGIN - NOTIFICATION_TOAST_WIDTH
+        );
+        assert_eq!(top_right.y, NOTIFICATION_TOAST_MARGIN);
+        assert_eq!(bottom_left.x, top_left.x);
+        assert_eq!(
+            bottom_left.y,
+            size.h - NOTIFICATION_TOAST_MARGIN - NOTIFICATION_TOAST_HEIGHT
+        );
+        assert_eq!(bottom_right.x, top_right.x);
+        assert_eq!(bottom_right.y, bottom_left.y);
+    }
+
+    #[test]
+    fn notification_hover_pauses_the_dismissal_timer() {
+        let started = Instant::now();
+        let mut toast = NotificationToast {
+            id: 1,
+            title: "Title".to_owned(),
+            detail: "Detail".to_owned(),
+            remaining: Duration::from_secs(5),
+            last_update: started,
+            hovered: false,
+        };
+        assert!(!toast.update(started + Duration::from_secs(2)));
+        assert_eq!(toast.remaining, Duration::from_secs(3));
+        toast.hovered = true;
+        assert!(!toast.update(started + Duration::from_secs(12)));
+        assert_eq!(toast.remaining, Duration::from_secs(3));
+        toast.hovered = false;
+        assert!(toast.update(started + Duration::from_secs(15)));
     }
 
     #[test]
