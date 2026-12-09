@@ -344,6 +344,8 @@ fn overview_card_border(hovered: bool) -> (outpost_tokens::Color, f64) {
 
 const WINDOW_BORDER_WIDTH: i32 = 1;
 const FLOATING_RESIZE_MARGIN: i32 = 10;
+const OVERVIEW_HOVER_GLOW_SPREAD: i32 = 16;
+const OVERVIEW_HOVER_GLOW_ALPHA: f64 = 0.018;
 
 fn window_border_rects(geometry: CoreRect) -> [CoreRect; 4] {
     let width = WINDOW_BORDER_WIDTH.min(geometry.width.max(1));
@@ -3972,7 +3974,7 @@ fn draw_overview_card(
     }
 
     if hovered {
-        for spread in (2..=28).rev().step_by(2) {
+        for spread in (2..=OVERVIEW_HOVER_GLOW_SPREAD).rev().step_by(2) {
             let glow = CoreRect::new(
                 frame.x - spread,
                 frame.y - spread,
@@ -3980,7 +3982,7 @@ fn draw_overview_card(
                 frame.height + spread * 2,
             );
             rounded_rectangle(context, glow, 14.0 + f64::from(spread));
-            context.set_source_rgba(1.0, 0.67, 0.20, 0.026);
+            context.set_source_rgba(1.0, 0.67, 0.20, OVERVIEW_HOVER_GLOW_ALPHA);
             context.fill()?;
         }
     }
@@ -4653,6 +4655,8 @@ mod tests {
         ));
 
         assert_eq!(workspace, 1);
+        assert_eq!(OVERVIEW_HOVER_GLOW_SPREAD, 16);
+        assert!((OVERVIEW_HOVER_GLOW_ALPHA - 0.018).abs() < f64::EPSILON);
         assert_eq!(overview_card_border(true), (outpost_tokens::ACCENT, 3.0));
         assert_eq!(
             overview_card_border(false),
