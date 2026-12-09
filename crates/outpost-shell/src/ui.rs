@@ -6,6 +6,10 @@ use outpost_tokens::{CONTROL_TARGET, PANEL_HEIGHT, PANEL_WIDTH};
 
 pub const PANEL_RAIL_OFFSET: i32 = 0;
 
+pub fn panel_anchor_rect(control_height: i32) -> gtk::gdk::Rectangle {
+    gtk::gdk::Rectangle::new(0, 0, CONTROL_TARGET, control_height)
+}
+
 pub fn icon_button(icon: &str, tooltip: &str) -> Button {
     let button = Button::new();
     let image = Image::from_icon_name(icon);
@@ -30,6 +34,7 @@ pub fn text_panel_button(label: &str, tooltip: &str, content: &impl IsA<Widget>)
     popover.add_css_class("outpost-panel");
     popover.set_position(gtk::PositionType::Right);
     popover.set_offset(PANEL_RAIL_OFFSET, 0);
+    popover.set_pointing_to(Some(&panel_anchor_rect(CONTROL_TARGET + 8)));
     popover.set_autohide(true);
     popover.set_child(Some(content));
     button.set_popover(Some(&popover));
@@ -48,6 +53,7 @@ pub fn panel_button(icon: &str, tooltip: &str, content: &impl IsA<Widget>) -> Me
     popover.add_css_class("outpost-panel");
     popover.set_position(gtk::PositionType::Right);
     popover.set_offset(PANEL_RAIL_OFFSET, 0);
+    popover.set_pointing_to(Some(&panel_anchor_rect(CONTROL_TARGET)));
     popover.set_autohide(true);
     popover.set_child(Some(content));
     button.set_popover(Some(&popover));
