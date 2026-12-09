@@ -31,7 +31,7 @@ retained as supporting Gate 5 implementation inputs.
 The first runnable Gate 5 theme checkpoint now implements the accepted visual
 architecture rather than the earlier Gate 4 scaffolding: the compositor owns a
 native mineral Overview with complete live Workspace framebuffers and shared
-render/input geometry, while GTK 4 owns the 60-pixel rail and Applications,
+render/input geometry, while GTK 4 owns the 64-pixel rail and Applications,
 Files, Search, Settings, Date/Time, and Notifications panels. The terminal,
 browser, and file launch path remains bound to the originating Workspace's
 private Wayland connection. This is an implementation checkpoint, not Gate 5
@@ -489,15 +489,17 @@ Confirmed project-owner direction now includes:
   the draggable boundary and application cursors resume away from it. Thirty-five
   Rocky compositor tests and strict Clippy pass; the optimized build is
   deployed with `NRestarts=0` and awaits project-owner visual confirmation.
-- The Workspace rail is now 60 pixels wide while retaining 44-pixel control
+- The Workspace rail is now 64 pixels wide while retaining 44-pixel control
   targets. Eight embedded, symbolic thin-stroke SVGs replace the heavier stock
-  rail glyphs, render at 22 pixels, and follow the live Dark/Light palette.
-  Shared GTK header bars now use a compact 34-pixel baseline with 28-pixel
-  controls. Date and time use
-  separate typographic levels inside a compact mineral card with distinct top
-  and bottom border tones for depth. Nine token tests, four shell tests, all
-  35 compositor tests, every affected strict Clippy check, and both optimized
-  ARM64 builds pass. The release builds are deployed with `NRestarts=0` and no
+  rail glyphs, render at 24 pixels, and follow the live Dark/Light palette.
+  Shared GTK header bars now use a compact 28-pixel baseline with 22-pixel
+  controls, while Firefox receives its supported compact-density preference
+  because its two-row browser chrome is not governed by GTK header-bar sizing.
+  Date and time use separate typographic levels inside a compact mineral card
+  with distinct top and bottom border tones for depth. Nine token tests, four
+  shell tests, all 36 compositor tests, every affected strict Clippy check, and
+  both optimized ARM64 builds pass. The release builds are deployed with
+  `NRestarts=0` and no
   resource, icon, or CSS warning in the session journal; final visual judgment
   remains the project-owner checkpoint.
 
@@ -529,7 +531,7 @@ contracts, then provide the runnable Rocky QEMU checkpoint.
   replaceable shell experiences remain deferred; no additional Gate 5 static
   mockups are required; common application-decoration ownership is awaiting
   project-owner direction
-- Exact next action: obtain project-owner confirmation of the 60-pixel rail,
-  22-pixel thin-stroke SVGs, compact GTK header bars, and date/time card along
+- Exact next action: obtain project-owner confirmation of the 64-pixel rail,
+  24-pixel thin-stroke SVGs, compact GTK/Firefox chrome, and date/time card along
   with the other open runnable reviews; then continue the remaining Gate 5
   workflow/platform contracts and runnable acceptance matrix
