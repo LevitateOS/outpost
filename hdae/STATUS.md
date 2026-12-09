@@ -467,8 +467,8 @@ Confirmed project-owner direction now includes:
   same constrained parent-relative geometry that Outpost renders. Thirty-three
   Rocky compositor tests, including two coordinate regressions, and strict
   Clippy pass; the optimized compositor is deployed with `NRestarts=0`. Final
-  visible alignment remains a project-owner demonstration checkpoint; if it
-  fails, the pointer will be removed rather than adjusted again.
+  visible alignment was confirmed correct by the project owner on 2026-12-08;
+  the pointer remains part of the accepted rail-panel design.
 
 ## Incomplete or unverified
 
@@ -501,8 +501,6 @@ contracts, then provide the runnable Rocky QEMU checkpoint.
 - Exact next action: obtain project-owner confirmation of wheel/trackpad
   scrolling at Standard and the Slow/Fast Settings choices,
   hover/deletion/mineral-theme/application-border behavior, and the working
-  appearance/layout/focus Settings controls and final rail-panel pointer
-  alignment in the open QEMU desktop; remove the pointer if this final
-  compositor correction fails, then
+  appearance/layout/focus Settings controls in the open QEMU desktop; then
   continue the remaining Gate 5 workflow/platform contracts and runnable
   acceptance matrix

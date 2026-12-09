@@ -221,8 +221,8 @@ shell coupling.
   makes the configure geometry match the rendered parent-relative position.
   Thirty-three Rocky compositor tests, including two coordinate regressions,
   and strict Clippy pass; the optimized compositor is deployed with
-  `NRestarts=0`. Final visible alignment remains a human demonstration
-  checkpoint; failure means removing the pointer rather than another adjustment.
+  `NRestarts=0`. The project owner confirmed every visible pointer is correctly
+  aligned on 2026-12-08, so the pointer remains in the accepted design.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
