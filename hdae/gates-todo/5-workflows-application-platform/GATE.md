@@ -223,6 +223,12 @@ shell coupling.
   and strict Clippy pass; the optimized compositor is deployed with
   `NRestarts=0`. The project owner confirmed every visible pointer is correctly
   aligned on 2026-12-08, so the pointer remains in the accepted design.
+- Rocky Linux wheel-event correction -> QEMU may provide a zero continuous
+  amount together with a valid `v120` wheel detent. Outpost now uses the
+  nonzero detent as the continuous fallback and restores scaled wheel-step
+  metadata in the same Wayland frame. Thirty-three compositor tests, including
+  the exact QEMU event shape, and strict Clippy pass; the optimized build is
+  deployed with `NRestarts=0`. Physical browser confirmation remains pending.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -304,7 +310,7 @@ shell coupling.
   `0825689`, `7bf2f1d`, `e5ea322`, `a7835a7`, `1958a90`, `c6d8e42`,
   `f5f2b88`, `48fbf61`, `c093ee6`, `0e01433`, `6715115`, `bb52405`,
   `f6834dd`, `baf33e0`, `24f1088`, `b813af7`, `f97ed50`, `918a986`,
-  `a87c058`, `9e1344c`
+  `a87c058`, `9e1344c`, `eb51a25`, `21243b3`, `27129de`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.

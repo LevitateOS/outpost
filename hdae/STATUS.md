@@ -469,6 +469,14 @@ Confirmed project-owner direction now includes:
   Clippy pass; the optimized compositor is deployed with `NRestarts=0`. Final
   visible alignment was confirmed correct by the project owner on 2026-12-08;
   the pointer remains part of the accepted rail-panel design.
+- Project-owner review then found browser scrolling completely inactive. The
+  tuned path treated QEMU's zero continuous wheel amount as authoritative and
+  discarded its valid `v120` detent, while also omitting standard wheel-step
+  metadata. Outpost now falls back to the nonzero detent and sends the scaled
+  continuous value and scaled `v120` metadata together in one Wayland frame.
+  Thirty-three Rocky compositor tests and strict Clippy pass; the optimized
+  build is deployed with `NRestarts=0`. Physical browser scrolling remains a
+  project-owner demonstration checkpoint.
 
 ## Incomplete or unverified
 
