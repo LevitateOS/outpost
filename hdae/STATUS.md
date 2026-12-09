@@ -512,8 +512,9 @@ Confirmed project-owner direction now includes:
   final terminal-header height remains a project-owner visual checkpoint.
 - The project owner accepted the compact terminal header and directed the same
   size across supported headers plus floating maximize and edge snapping.
-  Outpost now applies a shared 30-pixel header target, raised from 26 pixels
-  after project-owner review and enforced at user priority for GTK 4, publishes
+  Outpost now applies a shared 40-pixel header target with 28-pixel controls,
+  raised from 30 pixels when that increase was not visually distinguishable in
+  project-owner review and enforced at user priority for GTK 4, publishes
   minimize/maximize/close controls, honors XDG maximize/unmaximize requests,
   preserves normal floating geometry for restore, and snaps top-center to the
   full Workspace work area or the left/right edge to exact halves. Tiled mode
