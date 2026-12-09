@@ -65,6 +65,12 @@ shell coupling.
 - [x] Implemented Overview Workspace deletion with immediate removal for an
   empty Workspace, an explicit confirmation when applications are running,
   last-Workspace protection, live-view reflow, and inactive-Workspace routing.
+- [x] Refined Overview hover ownership so the bright gold perimeter, glow, and
+  close control all follow the pointer; idle Workspaces retain a thin subdued
+  mineral edge rather than competing for attention.
+- [x] Added one token-generated Outpost GTK 3/4 theme for supported launched
+  applications, including dark windows, mineral header bars, controls,
+  popovers, selections, scrollbars, and client-side window borders.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -122,6 +128,13 @@ shell coupling.
   inactive-Workspace routing. Strict Clippy and the optimized AArch64 build
   pass; the deployed direct session is active with `NRestarts=0` and awaits
   project-owner visual review.
+- Rocky Linux mineral GTK validation -> five shared-token tests and 26
+  compositor tests pass, including deterministic hover-border and launched
+  client environment contracts; shell and compositor strict Clippy and both
+  optimized ARM64 builds pass. A direct GTK client reports no theme lookup or
+  CSS parser warnings. The deployed session is active with `NRestarts=0` and
+  shows dark GTK client chrome, a subdued idle Workspace edge, and the gold
+  perimeter/glow/close control only on the hovered Workspace.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -132,10 +145,10 @@ shell coupling.
   correctly proportioned complete live Workspace view has a shell-owned close
   control.
 - The latest project-owner direction supersedes the always-glowing treatment:
-  every Workspace retains the same strong yellow perimeter, while the broad
-  yellow back-glow and larger circular close control appear only on hover. The
-  close control remains integrated into the pane's top inset rather than
-  detached from it.
+  idle Workspaces use a thin neutral mineral edge; the strong yellow perimeter,
+  broad yellow back-glow, and larger circular close control all appear only on
+  hover. The close control remains integrated into the pane's top inset rather
+  than detached from it.
 - Closing an empty Workspace is immediate. Closing a Workspace with running
   applications requires explicit confirmation and sends those applications a
   Wayland close request. The final remaining Workspace cannot be deleted.
@@ -146,6 +159,11 @@ shell coupling.
 - Shell workflows use corner-anchored, dismissible panels near their invoking
   rail control. Blocking modals remain reserved for confirmations and
   permission decisions.
+- Supported Outpost-launched GTK 3/4 applications inherit the generated
+  mineral dark theme and client-side window chrome from the shared token crate.
+  Application-owned content such as terminal color palettes, Firefox chrome or
+  web pages, and unsupported third-party toolkit internals is not restyled.
+  No GTK, libadwaita, or application dependency is patched.
 - The accepted visual architecture is
   [`../../../design/architecture/overview.png`](../../../design/architecture/overview.png),
   [`../../../design/architecture/applications.png`](../../../design/architecture/applications.png),
@@ -168,7 +186,7 @@ shell coupling.
 - Planned commits: design/contract, shared components, workflows, platform, evidence
 - Actual commits: `01d75ab`, `16fa124`, `1e5c29e`, `7db11b7`, `20aaec8`,
   `46a22f1`, `ce9ad2c`, `f9ccc48`, `a26af73`, `a3ffd51`, `150c1e2`,
-  `0825689`
+  `0825689`, `7bf2f1d`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.

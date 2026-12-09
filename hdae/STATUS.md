@@ -39,10 +39,11 @@ technical passage or acceptance.
 
 Project-owner review further refined the Overview presentation: the background
 now derives from the accepted mockup itself so its upper-left and lower-right
-gold seams retain the accepted position and intensity. Both Workspace panes
-carry the same strong yellow perimeter; the broad yellow back-glow and larger
-circular close control appear only on hover and remain in the pane inset
-without covering or being clipped by the authoritative live Workspace pixels.
+gold seams retain the accepted position and intensity. Idle Workspace panes use
+a thin neutral mineral edge; the strong yellow perimeter, broad yellow
+back-glow, and larger circular close control all follow hover and remain in the
+pane inset without covering or being clipped by the authoritative live
+Workspace pixels.
 
 Confirmed project-owner direction now includes:
 
@@ -384,6 +385,13 @@ Confirmed project-owner direction now includes:
   Workspace is protected, and the remaining live view reflows. Twenty-five
   Rocky compositor tests, strict Clippy, and the optimized ARM64 build pass;
   the restored QEMU review session is active with `NRestarts=0`.
+- Project-owner direction then made the bright Workspace perimeter hover-owned
+  and requested mineral dark GTK windows and borders. The shared token crate
+  now generates the supported GTK 3/4 theme used by every Outpost launch path;
+  first-party GTK explicitly prefers dark mode. Five token tests and 26 Rocky
+  compositor tests pass, strict shell/compositor Clippy and optimized ARM64
+  builds pass, a direct GTK launch emits no theme lookup or CSS parser warning,
+  and the deployed review session is active with `NRestarts=0`.
 
 ## Incomplete or unverified
 
@@ -391,8 +399,8 @@ Confirmed project-owner direction now includes:
   configuration precedence remain decisions for their recorded gates;
   actual-hardware budgets and multi-monitor behavior remain Gate 8 work.
 - Gate 5 remains partial; physical wheel/trackpad confirmation, project-owner
-  review of hover/deletion behavior, and the remaining workflow/platform
-  acceptance matrix are pending.
+  review of hover/deletion and mineral GTK behavior, and the remaining
+  workflow/platform acceptance matrix are pending.
 - Delivery strategy for Gates 6 through 8 before their implementation.
 
 ## Required decision and next action
@@ -408,6 +416,6 @@ contracts, then provide the runnable Rocky QEMU checkpoint.
   replaceable shell experiences remain deferred; no additional Gate 5 static
   mockups are required
 - Exact next action: obtain project-owner confirmation of wheel/trackpad
-  scrolling and the hover/deletion interaction in the open QEMU desktop, then
-  continue the remaining Gate 5 workflow/platform contracts and runnable
-  acceptance matrix
+  scrolling and the hover/deletion/mineral-theme interaction in the open QEMU
+  desktop, then continue the remaining Gate 5 workflow/platform contracts and
+  runnable acceptance matrix
