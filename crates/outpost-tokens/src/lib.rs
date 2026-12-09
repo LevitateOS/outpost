@@ -307,6 +307,18 @@ mod tests {
     }
 
     #[test]
+    fn date_card_has_distinct_hierarchy_and_mineral_depth() {
+        let dark = shell_stylesheet_for(Appearance::Dark);
+        let light = shell_stylesheet_for(Appearance::Light);
+        assert!(dark.contains(".outpost-date-day"));
+        assert!(dark.contains(".outpost-date-time"));
+        assert!(dark.contains("border-top-color: rgba(255, 255, 255, 0.16)"));
+        assert!(dark.contains("border-bottom-color: rgba(122, 94, 58, 0.54)"));
+        assert!(light.contains("border-top-color: rgba(255, 255, 255, 0.72)"));
+        assert!(light.contains("border-bottom-color: rgba(75, 50, 24, 0.42)"));
+    }
+
+    #[test]
     fn workspace_wallpaper_remains_visible_beneath_translucent_shell_surfaces() {
         let css = shell_stylesheet();
         assert!(css.contains(".outpost-empty { background: transparent; }"));

@@ -707,6 +707,26 @@ mod tests {
     }
 
     #[test]
+    fn rail_icons_are_embedded_symbolic_svg_resources() {
+        let icons = [
+            include_str!("../resources/icons/scalable/actions/outpost-overview-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-applications-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-files-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-search-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-settings-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-audio-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-wifi-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-battery-symbolic.svg"),
+        ];
+        assert_eq!(icons.len(), 8);
+        assert!(
+            icons
+                .iter()
+                .all(|icon| icon.contains("<svg") && icon.contains("class=\"foreground\""))
+        );
+    }
+
+    #[test]
     fn rail_panels_use_control_aligned_owned_pointers_without_a_gap() {
         assert_eq!(ui::PANEL_RAIL_OFFSET, 0);
         assert_eq!(ui::panel_pointer_y(4.0, 551.0), 10.0);

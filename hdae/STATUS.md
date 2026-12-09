@@ -31,7 +31,7 @@ retained as supporting Gate 5 implementation inputs.
 The first runnable Gate 5 theme checkpoint now implements the accepted visual
 architecture rather than the earlier Gate 4 scaffolding: the compositor owns a
 native mineral Overview with complete live Workspace framebuffers and shared
-render/input geometry, while GTK 4 owns the 64-pixel rail and Applications,
+render/input geometry, while GTK 4 owns the 56-pixel rail and Applications,
 Files, Search, Settings, Date/Time, and Notifications panels. The terminal,
 browser, and file launch path remains bound to the originating Workspace's
 private Wayland connection. This is an implementation checkpoint, not Gate 5
@@ -489,6 +489,15 @@ Confirmed project-owner direction now includes:
   the draggable boundary and application cursors resume away from it. Thirty-five
   Rocky compositor tests and strict Clippy pass; the optimized build is
   deployed with `NRestarts=0` and awaits project-owner visual confirmation.
+- The Workspace rail is now 56 pixels wide while retaining 44-pixel control
+  targets. Eight embedded, symbolic thin-stroke SVGs replace the heavier stock
+  rail glyphs and follow the live Dark/Light palette. Date and time now use
+  separate typographic levels inside a compact mineral card with distinct top
+  and bottom border tones for depth. Nine token tests, four shell tests, all
+  35 compositor tests, every affected strict Clippy check, and both optimized
+  ARM64 builds pass. The release builds are deployed with `NRestarts=0` and no
+  resource, icon, or CSS warning in the session journal; final visual judgment
+  remains the project-owner checkpoint.
 
 ## Incomplete or unverified
 
@@ -498,8 +507,8 @@ Confirmed project-owner direction now includes:
 - Gate 5 remains partial; physical wheel/trackpad confirmation, project-owner
   review of tuned browser scrolling, hover/deletion, mineral GTK behavior,
   application appearance, window borders, rail-panel pointer alignment, the
-  new Settings controls, and the remaining workflow/platform acceptance matrix
-  are pending.
+  new Settings controls, refined rail/date presentation, and the remaining
+  workflow/platform acceptance matrix are pending.
 - The shared decoration/terminal ownership boundary requires project-owner
   direction: compositor-owned server decorations for all applications versus
   an Outpost-native terminal plus supported shared GTK application theming.
@@ -518,9 +527,7 @@ contracts, then provide the runnable Rocky QEMU checkpoint.
   replaceable shell experiences remain deferred; no additional Gate 5 static
   mockups are required; common application-decoration ownership is awaiting
   project-owner direction
-- Exact next action: obtain project-owner confirmation of wheel/trackpad
-  scrolling at Standard and the Slow/Fast Settings choices,
-  hover/deletion/mineral-theme/application-border behavior, and the working
-  appearance/layout/focus Settings controls in the open QEMU desktop; then
-  continue the remaining Gate 5 workflow/platform contracts and runnable
-  acceptance matrix
+- Exact next action: obtain project-owner confirmation of the 56-pixel rail,
+  thin-stroke SVGs, and date/time card along with the other open runnable
+  reviews; then continue the remaining Gate 5 workflow/platform contracts and
+  runnable acceptance matrix

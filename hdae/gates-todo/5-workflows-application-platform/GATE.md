@@ -99,6 +99,9 @@ shell coupling.
 - [x] Replaced GTK's constrained native popover arrow with one shared
   Outpost-owned mineral pointer whose mapped coordinate comes directly from
   each invoking rail control, covering all top and bottom panels.
+- [x] Refined the Workspace rail to 56 pixels without shrinking its 44-pixel
+  control targets, replaced its heavy stock glyphs with an embedded symbolic
+  thin-stroke SVG family, and gave Date/Time a compact two-level mineral card.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -239,6 +242,12 @@ shell coupling.
   that owns resize initiation and centers each cursor on the actual boundary.
   Thirty-five compositor tests, including direction and centering regressions,
   and strict Clippy pass; the optimized build is deployed with `NRestarts=0`.
+- Rocky Linux rail refinement validation -> nine shared-token tests, four
+  shell tests, and all 35 compositor tests pass with every affected strict
+  Clippy check. The compiled resource bundle contains all eight symbolic SVGs;
+  optimized shell and compositor ARM64 builds are deployed with a 56-pixel
+  authoritative rail, 44-pixel controls, the bordered Date/Time card, and
+  `NRestarts=0`. The session journal contains no resource, icon, or CSS warning.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -263,7 +272,10 @@ shell coupling.
 - A Workspace uses a narrow rail with Overview, Applications, Files, Search,
   and Settings at the top and Audio, Wi-Fi, Battery, and Date/Time at the
   bottom. The future agent control is omitted for now; Workspace-number and
-  decorative status-dot controls are omitted.
+  decorative status-dot controls are omitted. The authoritative width is 56
+  pixels, while controls retain a 44-pixel target. Rail glyphs are embedded
+  symbolic SVG resources so they remain sharp and palette-aware; Date/Time is
+  a compact bordered card rather than unframed rail text.
 - Each Workspace framebuffer owns its mineral wallpaper. Workspace variants use
   the same accepted source with a subtle crop difference; shell empty-state
   content remains transparent so it cannot replace or obscure that scene
@@ -321,7 +333,7 @@ shell coupling.
   `f5f2b88`, `48fbf61`, `c093ee6`, `0e01433`, `6715115`, `bb52405`,
   `f6834dd`, `baf33e0`, `24f1088`, `b813af7`, `f97ed50`, `918a986`,
   `a87c058`, `9e1344c`, `eb51a25`, `21243b3`, `27129de`, `40153c7`,
-  `c2f0759`, `e2cf86b`, `c91562f`
+  `c2f0759`, `e2cf86b`, `c91562f`, `ecd8331`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.
