@@ -68,6 +68,9 @@ shell coupling.
 - [x] Refined Overview hover ownership so every Workspace retains a thin
   subdued yellow perimeter, while the bright gold edge, glow, and close control
   follow the pointer.
+- [x] Softened the canonical Overview wallpaper's mineral-fold transitions and
+  added sparse low-contrast center ribbons without changing its palette, gold
+  seams, negative space, or compositor-owned rendering path.
 - [x] Added one token-generated Outpost GTK 3/4 theme for supported launched
   applications, including dark windows, mineral header bars, controls,
   popovers, selections, scrollbars, and client-side window borders.
@@ -156,6 +159,11 @@ shell coupling.
   compositor Clippy, and the optimized ARM64 build pass. A fresh live capture
   shows both idle Workspace cards with a thin subdued gold perimeter and no
   broad glow; the existing hover state retains the bright perimeter and glow.
+- Rocky Linux Overview wallpaper refinement -> 29 compositor tests, strict
+  compositor Clippy, and the optimized ARM64 build pass. The deployed release
+  remains active with `NRestarts=0`; a fresh 1280x800 framebuffer capture shows
+  softer edge folds and faint center mineral extensions behind both complete
+  live Workspace views without reducing title, label, or action readability.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -170,6 +178,9 @@ shell coupling.
   bright yellow and adds the broad gold back-glow and larger circular close
   control. The close control remains integrated into the pane's top inset
   rather than detached from it.
+- The Overview wallpaper keeps the accepted dark teal, emerald, cyan, and warm
+  gold composition. Its fold transitions are intentionally soft and its center
+  detail remains sparse and low contrast so live Workspace views stay primary.
 - Closing an empty Workspace is immediate. Closing a Workspace with running
   applications requires explicit confirmation and sends those applications a
   Wayland close request. The final remaining Workspace cannot be deleted.
@@ -214,7 +225,7 @@ shell coupling.
 - Planned commits: design/contract, shared components, workflows, platform, evidence
 - Actual commits: `01d75ab`, `16fa124`, `1e5c29e`, `7db11b7`, `20aaec8`,
   `46a22f1`, `ce9ad2c`, `f9ccc48`, `a26af73`, `a3ffd51`, `150c1e2`,
-  `0825689`, `7bf2f1d`, `e5ea322`, `a7835a7`, `1958a90`
+  `0825689`, `7bf2f1d`, `e5ea322`, `a7835a7`, `1958a90`, `c6d8e42`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.

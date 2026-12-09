@@ -43,7 +43,9 @@ gold seams retain the accepted position and intensity. Idle Workspace panes use
 a thin subdued yellow perimeter; the bright yellow perimeter, broad yellow
 back-glow, and larger circular close control all follow hover and remain in the
 pane inset without covering or being clipped by the authoritative live
-Workspace pixels.
+Workspace pixels. The canonical wallpaper now softens the mineral-fold
+transitions and carries only faint, low-contrast ribbons through the center so
+the composition has depth without competing with the live Workspace views.
 
 Confirmed project-owner direction now includes:
 
@@ -412,6 +414,12 @@ Confirmed project-owner direction now includes:
   compositor tests, strict Clippy, and the optimized ARM64 build pass; a fresh
   live capture confirms the idle state and the service remains at
   `NRestarts=0`.
+- The canonical Overview wallpaper now uses softer mineral-fold transitions
+  and sparse low-contrast center extensions while preserving its accepted
+  palette and gold seams. Twenty-nine Rocky compositor tests and strict Clippy
+  pass; the optimized ARM64 build is deployed, a fresh 1280x800 framebuffer
+  capture confirms readable live views over the quieter texture, and the
+  service remains active with `NRestarts=0`.
 
 ## Incomplete or unverified
 
