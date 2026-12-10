@@ -208,6 +208,11 @@ shell coupling.
   Location and Toast Duration segments with the same shared dropdown component
   used by Application Scale. Short binary and ternary choices remain segmented,
   Natural Scrolling remains a switch, and Desktop Zoom remains a slider.
+- [x] Corrected the shared Settings dropdown implementation: Application Scale,
+  Toast Location, and Toast Duration now open anchored GTK popovers that do not
+  participate in page measurement or push surrounding rows. Selection remains
+  inside the Settings panel. The notification test action now uses a padded,
+  low-emphasis mineral button instead of the cramped solid-yellow primary style.
 - [x] Aligned every binary segmented default on the right: Dark, Floating,
   Pointer, and Efficient. Pointer focus is now the fresh-Workspace and
   missing/invalid-preference default while persisted explicit choices remain
@@ -317,6 +322,14 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   offset. The optimized compositor is deployed in the shared QEMU VM; a live
   notification request completed in 54 ms and the system-managed session stayed
   active with `NRestarts=0`.
+
+- Settings dropdown overlay correction -> 14 shell tests and 14 token tests
+  pass locally and on Rocky, with strict Clippy for both crates and an optimized
+  Rocky shell build. The shared dropdown uses an anchored `GtkPopover` rather
+  than an inline `GtkRevealer`; token coverage fixes the popover surface and
+  secondary test-action geometry. The build is deployed in the shared QEMU VM,
+  which reached two Workspace shells with `outpost-session.service` active and
+  `NRestarts=0`.
 
 - Animated floating snap checkpoint -> 43 Rocky compositor tests pass with
   strict Clippy and an optimized AArch64 build; 17 shared-model tests and its

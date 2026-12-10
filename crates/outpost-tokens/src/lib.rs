@@ -123,9 +123,10 @@ pub fn shell_stylesheet() -> String {
          .outpost-segmented {{ border: 1px solid rgba(255, 255, 255, 0.17); border-radius: 9px; }}\n\
          .outpost-segmented button {{ min-width: 72px; min-height: 38px; background: transparent; border: none; box-shadow: none; }}\n\
          .outpost-segmented button.active, .outpost-segmented button:checked {{ background: rgba(225, 216, 206, 0.36); color: #fffaf4; }}\n\
-         button.outpost-setting-dropdown {{ min-width: 176px; min-height: 38px; padding: 0 12px; background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(255, 255, 255, 0.17); border-radius: 9px; box-shadow: none; }}\n\
-         button.outpost-setting-dropdown:hover {{ background: rgba(255, 255, 255, 0.085); border-color: rgba(247, 175, 71, 0.58); }}\n\
-         .outpost-dropdown-options {{ margin-bottom: 6px; background: #181f21; border: 1px solid rgba(255, 255, 255, 0.17); border-radius: 9px; }}\n\
+         menubutton.outpost-setting-dropdown > button {{ min-width: 176px; min-height: 38px; padding: 0 12px; background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(255, 255, 255, 0.17); border-radius: 9px; box-shadow: none; }}\n\
+         menubutton.outpost-setting-dropdown > button:hover {{ background: rgba(255, 255, 255, 0.085); border-color: rgba(247, 175, 71, 0.58); }}\n\
+         popover.outpost-setting-popover > contents {{ padding: 0; background: #181f21; border: 1px solid rgba(255, 255, 255, 0.17); border-radius: 9px; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.30); }}\n\
+         .outpost-dropdown-options {{ padding: 4px; background: transparent; }}\n\
          button.outpost-dropdown-option {{ min-width: 174px; min-height: 34px; padding: 0 12px; background: transparent; border: none; border-radius: 7px; box-shadow: none; }}\n\
          button.outpost-dropdown-option:hover, button.outpost-dropdown-option.active {{ background: rgba(247, 175, 71, 0.18); color: #f7af47; }}\n\
          .outpost-setting-row {{ min-height: 58px; border-bottom: 1px solid rgba(255, 255, 255, 0.17); }}\n\
@@ -134,6 +135,8 @@ pub fn shell_stylesheet() -> String {
          scale highlight {{ min-height: 5px; border-radius: 3px; background: #f7af47; }}\n\
          scale slider {{ min-width: 18px; min-height: 18px; margin: -7px; border-radius: 9px; background: #d8d2ca; border: 1px solid rgba(255, 255, 255, 0.20); }}\n\
          button.outpost-configure {{ min-width: 104px; min-height: 38px; background: transparent; border: 1px solid #f7af47; box-shadow: 0 0 10px rgba(247, 175, 71, 0.28); }}\n\
+         button.outpost-test-action {{ min-width: 164px; min-height: 40px; padding: 0 18px; background: rgba(255, 255, 255, 0.045); color: #e1d8ce; border: 1px solid rgba(247, 175, 71, 0.58); border-radius: 9px; box-shadow: none; font-weight: 600; }}\n\
+         button.outpost-test-action:hover {{ background: rgba(247, 175, 71, 0.14); color: #fffaf4; border-color: #f7af47; }}\n\
          button.outpost-path {{ min-height: 42px; background-color: rgba(255, 255, 255, 0.045); background-image: none; border: 1px solid rgba(255, 255, 255, 0.17); }}\n\
          button.suggested-action {{ min-width: 92px; background: #f7af47; color: #17130e; font-weight: 700; }}\n\
          .outpost-calendar {{ color: #e1d8ce; font-size: 13px; font-family: monospace; }}\n\
@@ -218,11 +221,13 @@ pub fn shell_stylesheet_for_accessibility(appearance: Appearance, high_contrast:
              .outpost-segmented, .outpost-setting-row { border-color: rgba(36, 48, 47, 0.20); }\n\
              .outpost-segmented button { color: #1d2929; }\n\
              .outpost-segmented button.active, .outpost-segmented button:checked { background: #d5d9d3; color: #172120; }\n\
-             button.outpost-setting-dropdown { background: rgba(22, 47, 44, 0.055); border-color: rgba(36, 48, 47, 0.20); color: #1d2929; }\n\
-             button.outpost-setting-dropdown:hover { background: #efd6ae; border-color: #c77c1e; }\n\
-             .outpost-dropdown-options { background: #f4f5f0; border-color: rgba(36, 48, 47, 0.20); }\n\
+             menubutton.outpost-setting-dropdown > button { background: rgba(22, 47, 44, 0.055); border-color: rgba(36, 48, 47, 0.20); color: #1d2929; }\n\
+             menubutton.outpost-setting-dropdown > button:hover { background: #efd6ae; border-color: #c77c1e; }\n\
+             popover.outpost-setting-popover > contents { background: #f4f5f0; border-color: rgba(36, 48, 47, 0.20); }\n\
              button.outpost-dropdown-option { color: #1d2929; }\n\
              button.outpost-dropdown-option:hover, button.outpost-dropdown-option.active { background: #efd6ae; color: #4b3218; }\n\
+             button.outpost-test-action { background: rgba(22, 47, 44, 0.055); color: #1d2929; border-color: rgba(199, 124, 30, 0.68); }\n\
+             button.outpost-test-action:hover { background: #efd6ae; color: #4b3218; border-color: #c77c1e; }\n\
              scale trough { background: rgba(36, 48, 47, 0.14); }\n\
              scale slider { background: #5f6967; border-color: rgba(36, 48, 47, 0.24); }\n\
              entry.outpost-search { background-color: rgba(255, 255, 255, 0.72); color: #1d2929; border-color: rgba(36, 48, 47, 0.24); }\n\
@@ -231,7 +236,7 @@ pub fn shell_stylesheet_for_accessibility(appearance: Appearance, high_contrast:
     }
     if high_contrast {
         stylesheet.push_str(
-            "\n.outpost-panel-surface, button.outpost-card, button.outpost-path, button.outpost-setting-dropdown, .outpost-segmented { border-width: 2px; border-color: #f7af47; }\n\
+            "\n.outpost-panel-surface, button.outpost-card, button.outpost-path, menubutton.outpost-setting-dropdown > button, .outpost-segmented { border-width: 2px; border-color: #f7af47; }\n\
              button:focus-visible, entry:focus-within, switch:focus-visible { outline: 3px solid #ffc66b; outline-offset: 2px; }\n\
              .outpost-panel-subtitle, .outpost-card-detail, .outpost-status { opacity: 1; }\n",
         );
@@ -390,6 +395,19 @@ mod tests {
         assert!(contrast.contains("outline: 3px solid #ffc66b"));
         assert!(contrast.contains("border-width: 2px"));
         assert!(contrast.starts_with(&standard));
+    }
+
+    #[test]
+    fn settings_dropdowns_overlay_content_and_test_action_stays_secondary() {
+        let dark = shell_stylesheet_for(Appearance::Dark);
+        let light = shell_stylesheet_for(Appearance::Light);
+        assert!(dark.contains("popover.outpost-setting-popover > contents"));
+        assert!(dark.contains("menubutton.outpost-setting-dropdown > button"));
+        assert!(dark.contains(
+            "button.outpost-test-action { min-width: 164px; min-height: 40px; padding: 0 18px"
+        ));
+        assert!(!dark.contains(".outpost-dropdown-options { margin-bottom:"));
+        assert!(light.contains("button.outpost-test-action { background: rgba(22, 47, 44, 0.055)"));
     }
 
     #[test]

@@ -1041,7 +1041,7 @@ fn settings_panel(workspace: usize) -> GtkBox {
         ],
     ));
     let test_notification = Button::with_label("Show test notification");
-    test_notification.add_css_class("suggested-action");
+    test_notification.add_css_class("outpost-test-action");
     test_notification.set_halign(Align::Start);
     test_notification.connect_clicked(move |_| {
         issue_command(&format!("v1 test-notification {workspace}\n"));
@@ -1220,7 +1220,7 @@ fn setting_dropdown_row<const N: usize>(
     let button_content = GtkBox::new(Orientation::Horizontal, 8);
     button_content.append(&selected_label);
     button_content.append(&arrow);
-    let dropdown_button = Button::new();
+    let dropdown_button = gtk::MenuButton::new();
     dropdown_button.add_css_class("outpost-setting-dropdown");
     dropdown_button.set_child(Some(&button_content));
     dropdown_button.set_valign(Align::Center);
@@ -1230,17 +1230,14 @@ fn setting_dropdown_row<const N: usize>(
 
     let options = GtkBox::new(Orientation::Vertical, 0);
     options.add_css_class("outpost-dropdown-options");
-    options.set_halign(Align::End);
     options.set_size_request(192, -1);
-    let revealer = gtk::Revealer::new();
-    revealer.set_transition_type(gtk::RevealerTransitionType::SlideDown);
-    revealer.set_transition_duration(140);
-    revealer.set_reveal_child(false);
-    revealer.set_child(Some(&options));
-    dropdown_button.connect_clicked({
-        let revealer = revealer.clone();
-        move |_| revealer.set_reveal_child(!revealer.reveals_child())
-    });
+    let popover = gtk::Popover::new();
+    popover.add_css_class("outpost-setting-popover");
+    popover.set_has_arrow(false);
+    popover.set_autohide(true);
+    popover.set_position(PositionType::Bottom);
+    popover.set_child(Some(&options));
+    dropdown_button.set_popover(Some(&popover));
 
     let accepted = std::rc::Rc::new(Cell::new(selected));
     let option_buttons = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Button>::new()));
@@ -1254,7 +1251,7 @@ fn setting_dropdown_row<const N: usize>(
         let option_buttons_for_click = std::rc::Rc::clone(&option_buttons);
         let selected_option = option.clone();
         let selected_label = selected_label.clone();
-        let revealer = revealer.clone();
+        let popover = popover.clone();
         option.connect_clicked(move |_| {
             if index == accepted.get() || issue_command(&command) {
                 accepted.set(index);
@@ -1264,12 +1261,11 @@ fn setting_dropdown_row<const N: usize>(
                 }
                 selected_option.add_css_class("active");
             }
-            revealer.set_reveal_child(false);
+            popover.popdown();
         });
         option_buttons.borrow_mut().push(option.clone());
         options.append(&option);
     }
-    row.append(&revealer);
     row
 }
 

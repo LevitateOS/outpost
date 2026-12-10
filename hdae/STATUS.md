@@ -768,3 +768,11 @@ eight-pixel stack gap, and the preserved 28x28 close hit target. All 48 Rocky
 compositor tests, strict Clippy, and the optimized AArch64 build pass; the live
 VM command completed in 54 ms with `outpost-session.service` active and
 `NRestarts=0`.
+
+The shared Settings dropdown no longer expands the page: Application Scale,
+Toast Location, and Toast Duration now use anchored GTK popovers, and the test
+notification action is a padded secondary mineral button. Fourteen shell tests
+and fourteen token tests pass locally and on Rocky with strict Clippy; the
+optimized shell is live in the shared VM with two Workspace shells and
+`NRestarts=0`. Project-owner visual review of the open-menu geometry remains the
+next checkpoint.
