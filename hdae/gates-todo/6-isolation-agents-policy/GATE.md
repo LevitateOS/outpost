@@ -90,6 +90,12 @@ visible enforcement, auditing, revocation, and recovery.
   before the compositor treats the supervisor as running. Publish an atomic
   effective-policy state file and append-only lifecycle audit record outside
   the disposable mount namespace.
+- [x] Implement the authenticated outbound-network broker for Sandboxed
+  Workspaces. It accepts only a direct launcher child of the active Outpost
+  compositor, receives exactly one network-namespace descriptor, derives all
+  interface/address/filter names internally, provides NATed outbound IPv4,
+  denies host, LAN, local-address, multicast, and non-uplink forwarding, and
+  tears the complete network down when the supervisor-held lease closes.
 
 ## Remaining work
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
@@ -161,6 +167,16 @@ visible enforcement, auditing, revocation, and recovery.
   `NoNewPrivs: 1`. Sandboxed root-enabled/network-off becomes namespace UID 0
   under the same disposable boundaries without gaining host root. The complete
   runtime contract and strict Linux Clippy pass.
+- Retained Rocky network probe -> the fixed broker service starts with its
+  bounded capability set; an unauthorized same-user client is denied;
+  Sandboxed/root-blocked/network-enabled Workspace 1 receives a private veth,
+  default route, and successful outbound IPv4 while its host gateway and QEMU
+  LAN gateway are unreachable. The generated nftables rules contain the
+  host-input denial, private/link-local/local destination denials, fixed-uplink
+  forwarding, and per-Workspace masquerade. Restoring Host Access closes the
+  supervisor lease and removes both the veth and nftables table. The repeatable
+  `./tests/workspace-network-probe.sh` procedure passes with the Outpost session
+  active at `NRestarts=0`.
 
 ## Decisions and limitations
 - Design and threat-model approval precede implementation within this gate.
@@ -212,6 +228,15 @@ visible enforcement, auditing, revocation, and recovery.
   to attach a kernel veth and a fixed routing/filter template to a validated
   network-namespace file descriptor. The broker accepts no arbitrary commands,
   routes, filters, interface names, paths, or PIDs.
+- The broker authenticates the launcher in two phases: peer credentials and a
+  direct-parent check against the active `outpost-session.service` compositor
+  precede authorization; only then may that same connection transfer one
+  namespace descriptor. The supervisor owns the close-on-exec lease, so
+  applications cannot retain network authority after Workspace teardown.
+- Direct IP egress is verified. DNS still needs an explicit resolver path
+  because the Rocky QEMU resolver is a private address intentionally denied by
+  the Sandboxed egress policy. Broker-crash recovery and stale kernel-state
+  cleanup also remain required before the network criterion can pass.
 - With `Allow root access` on, Host Access adds no Outpost-specific elevation
   restriction: normal host authentication and operating-system policy govern
   `sudo`, Polkit, and equivalent mechanisms. Ephemeral and Sandboxed remove
@@ -224,7 +249,8 @@ visible enforcement, auditing, revocation, and recovery.
 - Pull request: intended after the gate reaches a reviewable checkpoint;
   creation and push are not yet authorized
 - Planned commits: threat/design, Workspace policy, agent capabilities, managed policy, evidence
-- Actual commits: pending
+- Actual commits: `398e963`, `2f97251`, `3a5dbc8`, `f0af43d`, `1c3f32f`,
+  `6f2df31`, `1237e8d`; authenticated isolated networking is the next commit
 
 ## Review policy and outcome
 Human QEMU security and product demonstration checkpoint. No automatic closure.

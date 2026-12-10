@@ -11,7 +11,7 @@ use std::{
 use outpost_platform::WorkspacePolicy;
 use outpost_workspace::{
     ApplicationLaunch, SupervisorChannel, SupervisorRequest, clear_close_on_exec,
-    owned_fd_from_argument,
+    owned_fd_from_argument, set_close_on_exec,
 };
 
 fn main() {
@@ -32,6 +32,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut readiness = UnixStream::from(readiness);
     let policy = env::var("OUTPOST_WORKSPACE_POLICY").map_err(|_| "missing Workspace policy")?;
     let policy = WorkspacePolicy::parse(&policy)?;
+    let _network_lease = env::var_os("OUTPOST_WORKSPACE_NETWORK_LEASE_FD")
+        .map(|value| {
+            let lease = owned_fd_from_argument(&value)?;
+            set_close_on_exec(lease.as_raw_fd())?;
+            Ok::<UnixStream, Box<dyn std::error::Error>>(UnixStream::from(lease))
+        })
+        .transpose()?;
     let mut children = Vec::new();
     readiness.write_all(b"ready\n")?;
     drop(readiness);

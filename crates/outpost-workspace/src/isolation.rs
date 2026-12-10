@@ -13,6 +13,7 @@ pub struct IsolationPlan {
     pub ipc_namespace: bool,
     pub uts_namespace: bool,
     pub network_namespace: bool,
+    pub network_broker: bool,
     pub private_writable_paths: bool,
     pub no_new_privileges: bool,
 }
@@ -23,14 +24,10 @@ impl IsolationPlan {
         let root_access = policy.root_access();
         let network_access = policy.network_access();
         let disposable = profile.is_disposable();
-        let network_namespace = network_access == NetworkAccess::Disabled;
+        let network_broker =
+            profile == WorkspaceProfile::Sandboxed && network_access == NetworkAccess::Enabled;
+        let network_namespace = network_access == NetworkAccess::Disabled || network_broker;
 
-        if profile == WorkspaceProfile::Sandboxed && network_access == NetworkAccess::Enabled {
-            return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "Sandboxed outbound networking requires the Outpost network broker",
-            ));
-        }
         if profile == WorkspaceProfile::HostAccess
             && root_access == RootAccess::Allowed
             && network_namespace
@@ -51,6 +48,7 @@ impl IsolationPlan {
             ipc_namespace: disposable,
             uts_namespace: disposable,
             network_namespace,
+            network_broker,
             private_writable_paths: disposable,
             no_new_privileges: root_access == RootAccess::Blocked,
         })
@@ -492,15 +490,15 @@ mod tests {
     }
 
     #[test]
-    fn unsupported_broker_combinations_fail_closed() {
-        assert!(
-            IsolationPlan::from_policy(&policy(
-                WorkspaceProfile::Sandboxed,
-                RootAccess::Blocked,
-                NetworkAccess::Enabled,
-            ))
-            .is_err()
-        );
+    fn broker_and_unsupported_combinations_are_explicit() {
+        let sandboxed = IsolationPlan::from_policy(&policy(
+            WorkspaceProfile::Sandboxed,
+            RootAccess::Blocked,
+            NetworkAccess::Enabled,
+        ))
+        .unwrap();
+        assert!(sandboxed.network_namespace);
+        assert!(sandboxed.network_broker);
         assert!(
             IsolationPlan::from_policy(&policy(
                 WorkspaceProfile::HostAccess,

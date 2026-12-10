@@ -56,6 +56,10 @@ grep -Fq 'target/release/outpost-workspace-launcher' tools/qemu/run-gate4.sh ||
     fail 'direct session does not install the Workspace launcher'
 grep -Fq 'target/release/outpost-workspace-supervisor' tools/qemu/run-gate4.sh ||
     fail 'direct session does not install the Workspace supervisor'
+grep -Fq 'target/release/outpost-network-broker' tools/qemu/run-gate4.sh ||
+    fail 'direct session does not install the Workspace network broker'
+grep -Fq 'outpost-network-broker.service' tools/qemu/run-gate4.sh ||
+    fail 'direct session does not install the Workspace network broker service'
 grep -Fq 'verify_shell_controls' tools/qemu/qemu-test.sh ||
     fail 'Gate 4 does not exercise the native shell protocol'
 grep -Fq 'verify_final_close' tools/qemu/qemu-test.sh ||

@@ -11,6 +11,7 @@ use std::{
 use outpost_platform::SealedWorkspacePolicy;
 
 pub mod isolation;
+pub mod network;
 
 pub const WORKSPACE_RUNTIME_PROTOCOL_VERSION: u16 = 1;
 const MAX_MESSAGE_BYTES: usize = 256;
@@ -293,7 +294,7 @@ pub fn clear_close_on_exec(fd: RawFd) -> io::Result<()> {
     Ok(())
 }
 
-fn set_close_on_exec(fd: RawFd) -> io::Result<()> {
+pub fn set_close_on_exec(fd: RawFd) -> io::Result<()> {
     // SAFETY: fcntl is called with a live descriptor and integer-only commands.
     let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
     if flags < 0 {

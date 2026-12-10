@@ -15,9 +15,9 @@ remain pristine and unpatched.
 Gates 1 through 5 were accepted by the project owner and moved to
 `gates-done/`. Gate 5 pull request #4 was merged into `main` as `868f75f` on
 2026-12-10 after the dynamic Overview ratio correction and one-empty-Workspace
-startup refinement. Gate 6 is active at its required design and threat-model
-checkpoint on `hdae/6-isolation-agents-policy`; isolation implementation is in
-progress and remains subject to the human Rocky QEMU checkpoint.
+startup refinement. Gate 6 is active on
+`hdae/6-isolation-agents-policy`; isolation implementation is in progress and
+remains subject to the human Rocky QEMU checkpoint.
 
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
@@ -78,17 +78,16 @@ Skill path: `.agents/skills/hdae-development/SKILL.md`
 Reload after context shift: required
 
 Active gate: Gate 6 implementation. The approved threat-model boundary remains
-a human QEMU checkpoint; implementation has started with the sealed policy
-contract and does not yet claim namespace enforcement.
+a human QEMU checkpoint. Sealed policy, direct Workspace supervisors,
+disposable namespaces, and the first authenticated isolated-network path are
+implemented; the complete gate is still partial.
 
-Last evidence: the versioned Workspace policy contract passes all 11
-outpost-platform library tests and the runtime boundary passes four strict
-protocol/file-descriptor tests. The compositor now starts one direct child
-supervisor per active Workspace, routes enumerated application launches through
-it with the originating private Wayland descriptor, and shuts it down when the
-Workspace closes. All 62 compositor tests and the complete Rocky test matrix,
-strict Linux Clippy, and optimized AArch64 builds pass. Namespace and filesystem
-enforcement remain incomplete.
+Last evidence: the retained Rocky network probe passes for a
+Sandboxed/root-blocked/network-enabled Workspace. It proves authenticated
+broker admission, private veth/NAT creation, outbound IPv4, denial of the host
+gateway and QEMU LAN, fixed nftables policy, lease teardown, and zero session
+restarts. Workspace tests and strict Clippy pass on Rocky; local regression
+commands are rerun before every commit.
 
 The first Gate 6 design draft is in `docs/GATE-6-ISOLATION.md`. It records the
 process tree, profile and switch matrix, threat boundaries, folder-share
@@ -102,21 +101,22 @@ configuration is immutable: changing profile, root, networking, or folder
 shares requires a confirmed Workspace stop and restart so no live process can
 retain an old boundary or file descriptor.
 
-Open decisions: cross-Workspace clipboard/drag-and-drop UX, resource and
-SELinux rules after Rocky probes, and later agent and managed-policy authority.
+Open decisions: the Sandboxed DNS resolver path, cross-Workspace
+clipboard/drag-and-drop UX, resource and SELinux rules after Rocky probes, and
+later agent and managed-policy authority.
 Sandboxed Network Access on is outbound-only with host, LAN, and peer
 Workspaces denied. Explicit read-only and read-write host-folder shares are
 supported; read-write shares are the sole intentional persistence exception
 for disposable profiles.
 
-The native New Workspace dialog now seals profile, root, and network choices
-before supervisor startup. The first kernel enforcement slice now applies
-private user, mount, PID, IPC, UTS, and optional network namespaces plus
-disposable writable paths and root blocking, with real Rocky negative probes.
-Exact next action: implement the narrow outbound-network broker and explicit
-folder-share mounts. Clipboard, agent, and managed-policy behavior remain later
-checkpoint decisions and must not be silently selected by this implementation
-slice.
+The native New Workspace dialog seals profile, root, and network choices before
+supervisor startup. Kernel enforcement now applies private user, mount, PID,
+IPC, UTS, and optional network namespaces, disposable writable paths, root
+blocking, and fixed outbound-only Sandboxed networking. Exact next action:
+checkpoint the verified broker, then implement explicit read-only/read-write
+folder-share mounts and their negative probes. Broker crash recovery, DNS,
+root-mode closure, clipboard, agent, and managed-policy behavior remain open
+Gate 6 work.
 
 ## Last evidence
 

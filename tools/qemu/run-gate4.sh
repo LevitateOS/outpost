@@ -28,6 +28,9 @@ sudo install -m 0755 \
 sudo install -m 0755 \
     crates/outpost-workspace/target/release/outpost-workspace-supervisor \
     /usr/local/bin/outpost-workspace-supervisor
+sudo install -m 0755 \
+    crates/outpost-workspace/target/release/outpost-network-broker \
+    /usr/local/sbin/outpost-network-broker
 sudo install -d /usr/share/outpost/extensions
 sudo install -m 0644 \
     platform/extensions/org.resf.outpost.Example.toml \
@@ -70,5 +73,28 @@ RestartSec=1
 WantedBy=graphical.target
 EOF
 
+sudo tee /etc/systemd/system/outpost-network-broker.service >/dev/null <<'EOF'
+[Unit]
+Description=Outpost fixed Workspace network broker
+Before=outpost-session.service
+
+[Service]
+Type=simple
+Environment=OUTPOST_NETWORK_BROKER_UID=1000
+ExecStart=/usr/local/sbin/outpost-network-broker
+Restart=on-failure
+RestartSec=1
+NoNewPrivileges=true
+CapabilityBoundingSet=CAP_CHOWN CAP_NET_ADMIN CAP_SYS_ADMIN
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+
+[Install]
+WantedBy=graphical.target
+EOF
+
 sudo systemctl daemon-reload
+sudo systemctl enable outpost-network-broker.service
 sudo systemctl enable outpost-session.service
