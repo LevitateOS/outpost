@@ -2481,7 +2481,7 @@ impl State {
             ));
         }
         let policy = self.sealed_workspace_policy(workspace)?;
-        let mut supervisor = WorkspaceSupervisor::spawn(&policy)?;
+        let mut supervisor = WorkspaceSupervisor::spawn(&policy, &self.wayland_display)?;
         let pid = supervisor.id();
         if let Err(error) = self.publish_workspace_policy(workspace, &policy, "running", Some(pid))
         {

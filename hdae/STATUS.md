@@ -130,6 +130,17 @@ resource, and SELinux behavior remain open Gate 6 work.
 
 ## Last evidence
 
+- Host Access Firefox regression -> the Workspace-supervisor migration retained
+  each launch's private Wayland descriptor but dropped the named display that
+  Firefox's remote helper also requires. The compositor now passes its display
+  name through supervisor startup and only Host Access Firefox receives it;
+  disposable Workspaces retain descriptor-only compositor access. All 18
+  Workspace and 64 compositor tests, strict all-target Clippy, optimized
+  AArch64 builds, and diff checks pass. Two live Host Access launch requests
+  register two visible Firefox windows and the shared VM remains active at
+  `NRestarts=0`. A Sandboxed Firefox launch still exits without a window and is
+  recorded as remaining Gate 6 work rather than weakening its display boundary.
+
 - Disposable application appearance -> a Sandboxed Workspace's private home
   correctly hid the host GSettings database and user-priority GTK stylesheet,
   which made Ptyxis light and restored its rounded client-side titlebar corner.

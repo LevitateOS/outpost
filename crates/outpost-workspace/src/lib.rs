@@ -218,7 +218,7 @@ pub struct WorkspaceSupervisor {
 }
 
 impl WorkspaceSupervisor {
-    pub fn spawn(policy: &SealedWorkspacePolicy) -> io::Result<Self> {
+    pub fn spawn(policy: &SealedWorkspacePolicy, wayland_display: &OsStr) -> io::Result<Self> {
         let (parent, child_channel) = SupervisorChannel::pair()?;
         let (mut readiness, child_readiness) = UnixStream::pair()?;
         clear_close_on_exec(child_channel.as_raw_fd())?;
@@ -235,6 +235,7 @@ impl WorkspaceSupervisor {
                 child_readiness.as_raw_fd().to_string(),
             )
             .env("OUTPOST_WORKSPACE_POLICY", policy.canonical())
+            .env("OUTPOST_WAYLAND_DISPLAY", wayland_display)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

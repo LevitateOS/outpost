@@ -145,6 +145,10 @@ visible enforcement, auditing, revocation, and recovery.
   boundary, where a disposable GSettings keyfile and GTK stylesheet reproduce
   the supported application theme and square titlebar geometry without mounting
   host configuration or exposing the host user bus.
+- [x] Restore Firefox launches in Host Access Workspaces after the supervisor
+  migration. The compositor's named Wayland display is passed through the
+  supervisor startup contract and published only to Host Access Firefox, while
+  the already-owned per-launch Wayland descriptor remains authoritative.
 
 ## Remaining work
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
@@ -281,6 +285,12 @@ visible enforcement, auditing, revocation, and recovery.
   dark styles, and the shared zero-radius window/header selectors. Two live
   Sandboxed Ptyxis windows retain Bash descendants and the system Outpost
   session remains active at `NRestarts=0`.
+- Retained Rocky Host Access browser regression -> all 18 Workspace tests and
+  all 64 compositor tests pass, including exact positive and negative
+  named-display inheritance checks. Strict all-target Clippy and optimized
+  AArch64 builds pass. Two successive Workspace 1 launch requests register two
+  visible `Mozilla Firefox` windows using the Workspace profile, and the system
+  session remains active at `NRestarts=0`.
 
 ## Decisions and limitations
 - Design and threat-model approval precede implementation within this gate.
@@ -353,6 +363,10 @@ visible enforcement, auditing, revocation, and recovery.
 - Direct IP egress and broker-crash recovery are verified. DNS still needs an
   explicit resolver path because the Rocky QEMU resolver is a private address
   intentionally denied by the Sandboxed egress policy.
+- The Host Access browser correction intentionally does not expose the named
+  host Wayland display inside disposable Workspaces. A fresh Sandboxed browser
+  probe still exits before registering a window; resolving Firefox's helper
+  behavior without broadening compositor access remains Gate 6 work.
 - With `Allow root access` on and Network Access on, Host Access adds no
   Outpost-specific elevation restriction: normal host authentication and
   operating-system policy govern `sudo`, Polkit, and equivalent mechanisms.

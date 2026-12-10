@@ -1,5 +1,6 @@
 use std::{
     env,
+    ffi::OsStr,
     io::{self, Write},
     mem::MaybeUninit,
     os::unix::net::UnixStream,
@@ -37,6 +38,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut readiness = UnixStream::from(readiness);
     let policy = env::var("OUTPOST_WORKSPACE_POLICY").map_err(|_| "missing Workspace policy")?;
     let policy = WorkspacePolicy::parse(&policy)?;
+    let wayland_display = env::var_os("OUTPOST_WAYLAND_DISPLAY");
     let network_lease = env::var_os("OUTPOST_WORKSPACE_NETWORK_LEASE_FD")
         .map(|value| {
             let lease = owned_fd_from_argument(&value)?;
@@ -86,6 +88,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     request.application_scale_percent,
                     request.appearance,
                     wayland_socket.as_raw_fd(),
+                    wayland_display.as_deref(),
                 )?);
             }
             SupervisorRequest::Shutdown => {
@@ -212,11 +215,12 @@ fn spawn_application(
     application_scale_percent: u16,
     appearance: ApplicationAppearance,
     wayland_socket: i32,
+    wayland_display: Option<&OsStr>,
 ) -> io::Result<Child> {
     if private_runtime {
         prepare_private_application_appearance(appearance)?;
     }
-    let mut command = application_command(workspace, private_runtime, application);
+    let mut command = application_command(workspace, private_runtime, application, wayland_display);
     command
         .env("WAYLAND_SOCKET", wayland_socket.to_string())
         .env("GDK_BACKEND", "wayland")
@@ -299,6 +303,7 @@ fn application_command(
     workspace: u32,
     private_runtime: bool,
     application: ApplicationLaunch,
+    wayland_display: Option<&OsStr>,
 ) -> Command {
     match application {
         ApplicationLaunch::Terminal => {
@@ -321,6 +326,9 @@ fn application_command(
             let profile = format!("/run/user/1000/outpost-firefox-workspace-{workspace}");
             let mut command = Command::new("firefox");
             command.args(["--profile", &profile, "--new-window", "about:blank"]);
+            if !private_runtime && let Some(display) = wayland_display {
+                command.env("WAYLAND_DISPLAY", display);
+            }
             command.env("MOZ_ENABLE_WAYLAND", "1");
             command.env("MOZ_WEBRENDER", "0");
             command
@@ -422,7 +430,7 @@ mod tests {
 
     #[test]
     fn private_terminal_uses_the_workspace_scope_adapter() {
-        let command = application_command(2, true, ApplicationLaunch::Terminal);
+        let command = application_command(2, true, ApplicationLaunch::Terminal, None);
         assert_eq!(command.get_program(), "ptyxis");
         assert_eq!(command.get_args().collect::<Vec<_>>(), ["--standalone"]);
         let path = command
@@ -442,15 +450,45 @@ mod tests {
 
     #[test]
     fn host_terminal_keeps_the_normal_command_search_path() {
-        let command = application_command(1, false, ApplicationLaunch::Terminal);
+        let command = application_command(1, false, ApplicationLaunch::Terminal, None);
         assert!(!command.get_envs().any(|(key, _)| key == "PATH"));
     }
 
     #[test]
     fn text_editor_requests_a_new_window() {
-        let command = application_command(1, false, ApplicationLaunch::TextEditor);
+        let command = application_command(1, false, ApplicationLaunch::TextEditor, None);
         assert_eq!(command.get_program(), "gnome-text-editor");
         assert_eq!(command.get_args().collect::<Vec<_>>(), ["--new-window"]);
+    }
+
+    #[test]
+    fn host_browser_receives_named_display_for_firefox_remote_helper() {
+        let command = application_command(
+            1,
+            false,
+            ApplicationLaunch::Browser,
+            Some(OsStr::new("wayland-7")),
+        );
+        let display = command
+            .get_envs()
+            .find(|(name, _)| *name == "WAYLAND_DISPLAY")
+            .and_then(|(_, value)| value);
+        assert_eq!(display, Some(OsStr::new("wayland-7")));
+    }
+
+    #[test]
+    fn disposable_browser_keeps_named_host_display_outside_boundary() {
+        let command = application_command(
+            1,
+            true,
+            ApplicationLaunch::Browser,
+            Some(OsStr::new("wayland-7")),
+        );
+        assert!(
+            command
+                .get_envs()
+                .all(|(name, _)| name != "WAYLAND_DISPLAY")
+        );
     }
 
     #[test]
