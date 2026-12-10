@@ -82,8 +82,10 @@ a human QEMU checkpoint; implementation has started with the sealed policy
 contract and does not yet claim namespace enforcement.
 
 Last evidence: the versioned Workspace policy contract passes all 11
-outpost-platform library tests, both extension-control tests, doc-tests, strict
-Clippy, formatting, and diff checks on the Gate 6 branch.
+outpost-platform library tests and the new runtime boundary passes four strict
+protocol/file-descriptor tests. Both launcher/supervisor binaries, all
+extension-control tests, doc-tests, strict Clippy, formatting, and diff checks
+pass locally. Namespace enforcement and compositor wiring remain incomplete.
 
 The first Gate 6 design draft is in `docs/GATE-6-ISOLATION.md`. It records the
 process tree, profile and switch matrix, threat boundaries, folder-share

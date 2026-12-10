@@ -64,6 +64,12 @@ visible enforcement, auditing, revocation, and recovery.
   versioned parsing, Host Access/root-blocked/network-enabled defaults,
   disposable-profile share enforcement, stable share identifiers and mount
   paths, non-UTF-8 path round trips, and ambiguous/duplicate path rejection.
+- [x] Add the dedicated launcher/supervisor runtime boundary with an enumerated
+  application protocol, `SCM_RIGHTS` transfer of exactly one Wayland socket,
+  inherited control descriptor, root-blocked `PR_SET_NO_NEW_PRIVS`, parent
+  death handling, child process-group ownership, bounded shutdown, and strict
+  protocol rejection. It is not wired to the compositor yet and does not claim
+  namespace enforcement.
 
 ## Remaining work
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
@@ -116,6 +122,9 @@ visible enforcement, auditing, revocation, and recovery.
   doc-tests pass. `cargo clippy --manifest-path
   crates/outpost-platform/Cargo.toml --locked -- -D warnings` and
   `git diff --check` pass.
+- `cargo test --manifest-path crates/outpost-workspace/Cargo.toml --locked
+  --offline` -> all four runtime protocol and descriptor-transfer tests pass;
+  both launcher/supervisor binaries and doc-tests build. Strict Clippy passes.
 
 ## Decisions and limitations
 - Design and threat-model approval precede implementation within this gate.
