@@ -109,9 +109,14 @@ visible enforcement, auditing, revocation, and recovery.
   state is not persisted by Outpost.
 - Network Access is independent of the profile and root controls. Off places
   every Workspace process and descendant into an isolated network namespace
-  with no host or external network path. Exact loopback behavior, default
-  state, and the incompatible Host Access plus host-root case remain pending
-  threat-model decisions.
+  with no host or external network path and only private loopback available.
+  It defaults to on for a new Workspace. Every profile permits every
+  combination of the Network Access and Allow root access switches.
+- Host Access with root allowed and Network Access off begins in the same
+  airgapped network namespace, but host root is intentionally unrestricted and
+  can reconfigure networking or join another namespace. The network switch is
+  therefore an initial environment boundary in that combination, not a
+  security guarantee against an intentionally elevated host-root process.
 - With `Allow root access` on, Host Access adds no Outpost-specific elevation
   restriction: normal host authentication and operating-system policy govern
   `sudo`, Polkit, and equivalent mechanisms. Ephemeral and Sandboxed remove
