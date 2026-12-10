@@ -154,6 +154,11 @@ visible enforcement, auditing, revocation, and recovery.
   its exact application scale and appearance, and its already-owned Wayland
   descriptor. Two Sandboxed launches produce two normal browser windows rather
   than a profile-lock dialog, without exposing the host runtime socket.
+- [x] Keep Firefox instances attributable when multiple Workspaces launch the
+  browser concurrently. The first Host Access launch in each Workspace uses
+  `--new-instance` with that Workspace's stable profile; later launches route
+  to that instance. Disposable launches remain independent `--no-remote`
+  instances with private profiles.
 - [x] Prevent Overview hover motion from changing focus inside the scaled live
   Workspace views. Overview retains its card hover and click geometry but does
   not route pointer events or pointer-focus policy into client surfaces.
@@ -309,6 +314,13 @@ visible enforcement, auditing, revocation, and recovery.
   Two Sandboxed Browser launch requests register two visible `Mozilla Firefox`
   windows from separate private profiles with the selected scale and dark/light
   preference; the system session remains active at `NRestarts=0`.
+- Retained Rocky cross-Workspace browser regression -> from a clean session,
+  the exact launch sequence Browser in Workspace 1, Browser in Workspace 3,
+  then a second Browser in each registers two visible Firefox windows in each
+  authoritative Workspace state file. Workspace 1 owns one stable-profile
+  Firefox root with two windows; Sandboxed Workspace 3 owns two private-profile
+  Firefox roots with one window each. No Workspace switch-back is required,
+  and `outpost-session.service` remains active at `NRestarts=0`.
 - Retained Rocky Software compatibility probe -> a private Workspace session
   bus plus explicit denial of the host system bus lets GNOME Software acquire
   its bus name, but it maps no window with PackageKit unavailable. Blocking the

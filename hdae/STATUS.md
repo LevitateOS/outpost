@@ -143,6 +143,17 @@ resource, and SELinux behavior remain open Gate 6 work.
   the healthy browser build is deployed and Software needs a product decision
   rather than implicit host package authority.
 
+- Cross-Workspace Browser routing -> Firefox's desktop-global remote-instance
+  lookup could send a first launch toward a browser already running in another
+  Host Access Workspace. Each Host Access supervisor now establishes its own
+  stable-profile Firefox instance on the first Browser launch and routes later
+  launches only to that profile; disposable launches retain separate private
+  profiles and `--no-remote`. The clean live sequence Workspace 1, Workspace 3,
+  Workspace 1, Workspace 3 produces two visible Firefox windows in each exact
+  Workspace state file. All 20 Workspace tests and doc-tests, strict all-target
+  Clippy, and the optimized AArch64 build pass; the deployed session remains
+  active at `NRestarts=0`.
+
 - Overview pointer-focus regression -> the shared pointer-motion path continued
   hit-testing scaled live Workspace views while Overview owned the visible
   interaction, allowing Pointer focus to change beneath the hover overlay.

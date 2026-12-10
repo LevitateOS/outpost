@@ -49,11 +49,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let child_events = child_exit_events()?;
     let mut children = Vec::new();
     let mut launch_sequence = 0_u64;
+    let mut host_browser_instance = None;
     readiness.write_all(b"ready\n")?;
     drop(readiness);
 
     loop {
-        reap_finished(&mut children)?;
+        let reaped = reap_finished(&mut children)?;
+        if host_browser_instance.is_some_and(|pid| reaped.contains(&pid)) {
+            host_browser_instance = None;
+        }
         match wait_for_event(
             channel.as_raw_fd(),
             network_lease.as_ref().map(AsRawFd::as_raw_fd),
@@ -79,11 +83,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         match received.request {
             SupervisorRequest::Launch(request) => {
                 launch_sequence = launch_sequence.wrapping_add(1);
+                let starts_host_browser_instance = !policy.profile().is_disposable()
+                    && request.application == ApplicationLaunch::Browser
+                    && host_browser_instance.is_none();
                 let wayland_socket = received
                     .wayland_socket
                     .ok_or("launch request omitted its Wayland socket")?;
                 clear_close_on_exec(wayland_socket.as_raw_fd())?;
-                children.push(spawn_application(
+                let child = spawn_application(
                     policy.workspace().get(),
                     policy.profile().is_disposable(),
                     request.application,
@@ -91,10 +98,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         scale_percent: request.application_scale_percent,
                         appearance: request.appearance,
                         sequence: launch_sequence,
+                        start_browser_instance: starts_host_browser_instance,
                     },
                     wayland_socket.as_raw_fd(),
                     wayland_display.as_deref(),
-                )?);
+                )?;
+                if starts_host_browser_instance {
+                    host_browser_instance = Some(child.id());
+                }
+                children.push(child);
             }
             SupervisorRequest::Shutdown => {
                 shutdown_children(&mut children)?;
@@ -109,6 +121,7 @@ struct LaunchPreferences {
     scale_percent: u16,
     appearance: ApplicationAppearance,
     sequence: u64,
+    start_browser_instance: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -243,6 +256,7 @@ fn spawn_application(
         private_runtime,
         application,
         preferences.sequence,
+        preferences.start_browser_instance,
         wayland_display,
     );
     command
@@ -367,6 +381,7 @@ fn application_command(
     private_runtime: bool,
     application: ApplicationLaunch,
     launch_sequence: u64,
+    start_browser_instance: bool,
     wayland_display: Option<&OsStr>,
 ) -> Command {
     match application {
@@ -392,6 +407,8 @@ fn application_command(
             command.args(["--profile", &profile, "--new-window", "about:blank"]);
             if private_runtime {
                 command.arg("--no-remote");
+            } else if start_browser_instance {
+                command.arg("--new-instance");
             }
             if let Some(display) = wayland_display {
                 command.env("WAYLAND_DISPLAY", display);
@@ -434,17 +451,19 @@ fn unblock_child_exit_signal() -> io::Result<()> {
     }
 }
 
-fn reap_finished(children: &mut Vec<Child>) -> io::Result<()> {
+fn reap_finished(children: &mut Vec<Child>) -> io::Result<Vec<u32>> {
+    let mut reaped = Vec::new();
     let mut index = 0;
     while index < children.len() {
         if children[index].try_wait()?.is_some() {
             let mut child = children.swap_remove(index);
+            reaped.push(child.id());
             child.wait()?;
         } else {
             index += 1;
         }
     }
-    Ok(())
+    Ok(reaped)
 }
 
 fn shutdown_children(children: &mut Vec<Child>) -> io::Result<()> {
@@ -453,7 +472,7 @@ fn shutdown_children(children: &mut Vec<Child>) -> io::Result<()> {
     }
     let deadline = Instant::now() + Duration::from_secs(2);
     while !children.is_empty() && Instant::now() < deadline {
-        reap_finished(children)?;
+        let _ = reap_finished(children)?;
         if !children.is_empty() {
             thread::sleep(Duration::from_millis(20));
         }
@@ -527,7 +546,7 @@ mod tests {
 
     #[test]
     fn private_terminal_uses_the_workspace_scope_adapter() {
-        let command = application_command(2, true, ApplicationLaunch::Terminal, 1, None);
+        let command = application_command(2, true, ApplicationLaunch::Terminal, 1, false, None);
         assert_eq!(command.get_program(), "ptyxis");
         assert_eq!(command.get_args().collect::<Vec<_>>(), ["--standalone"]);
         let path = command
@@ -547,13 +566,13 @@ mod tests {
 
     #[test]
     fn host_terminal_keeps_the_normal_command_search_path() {
-        let command = application_command(1, false, ApplicationLaunch::Terminal, 1, None);
+        let command = application_command(1, false, ApplicationLaunch::Terminal, 1, false, None);
         assert!(!command.get_envs().any(|(key, _)| key == "PATH"));
     }
 
     #[test]
     fn text_editor_requests_a_new_window() {
-        let command = application_command(1, false, ApplicationLaunch::TextEditor, 1, None);
+        let command = application_command(1, false, ApplicationLaunch::TextEditor, 1, false, None);
         assert_eq!(command.get_program(), "gnome-text-editor");
         assert_eq!(command.get_args().collect::<Vec<_>>(), ["--new-window"]);
     }
@@ -565,6 +584,7 @@ mod tests {
             false,
             ApplicationLaunch::Browser,
             1,
+            false,
             Some(OsStr::new("wayland-7")),
         );
         let display = command
@@ -572,15 +592,39 @@ mod tests {
             .find(|(name, _)| *name == "WAYLAND_DISPLAY")
             .and_then(|(_, value)| value);
         assert_eq!(display, Some(OsStr::new("wayland-7")));
+        assert!(
+            !command
+                .get_args()
+                .any(|argument| argument == "--new-instance")
+        );
     }
 
     #[test]
-    fn disposable_browser_receives_name_but_not_the_host_runtime_socket() {
+    fn first_host_browser_launch_establishes_a_workspace_instance() {
+        let command = application_command(
+            2,
+            false,
+            ApplicationLaunch::Browser,
+            1,
+            true,
+            Some(OsStr::new("wayland-7")),
+        );
+        assert!(
+            command
+                .get_args()
+                .any(|argument| argument == "--new-instance")
+        );
+        assert!(!command.get_args().any(|argument| argument == "--no-remote"));
+    }
+
+    #[test]
+    fn disposable_browser_uses_a_private_instance_on_the_named_session() {
         let command = application_command(
             1,
             true,
             ApplicationLaunch::Browser,
             1,
+            false,
             Some(OsStr::new("wayland-7")),
         );
         let display = command
@@ -617,7 +661,7 @@ mod tests {
         ];
         let deadline = Instant::now() + Duration::from_secs(2);
         while !children.is_empty() && Instant::now() < deadline {
-            reap_finished(&mut children).expect("finished child should be reaped");
+            let _ = reap_finished(&mut children).expect("finished child should be reaped");
             thread::sleep(Duration::from_millis(5));
         }
         assert!(children.is_empty(), "finished child remained unreaped");
