@@ -15,9 +15,9 @@ remain pristine and unpatched.
 Gates 1 through 4 were accepted by the project owner and moved to
 `gates-done/`. Gate 4 pull request #3 was merged into `main` on 2026-12-08.
 Gate 5 is active on `hdae/5-workflows-application-platform`. Its required
-design checkpoint is accepted and implementation is underway; the gate remains
-open for workflow contracts, portals, permissions, extensions, failure paths,
-performance evidence, and final human acceptance.
+design checkpoint is accepted and its implementation and complete Rocky matrix
+technically pass. The gate remains in `gates-todo/` only for the required final
+project-owner review and explicit acceptance.
 
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
@@ -65,6 +65,20 @@ Confirmed project-owner direction now includes:
 - the former Gate 7 is decomposed into five demonstration gates.
 
 ## Last evidence
+
+- Gate 5 final platform matrix -> 17 core, 15 token, 16 shell, 6 platform,
+  2 extension-control, and 59 compositor tests pass; strict Clippy and optimized
+  ARM64 builds pass and are deployed in the single shared VM. Live permission
+  requests demonstrated deny, allow-once, unavailable, and retry with no
+  ambient grant. Standard notifications and both portal services are active.
+  The example extension demonstrated disabled refusal, enable/start, forced
+  crash containment, failed status, retry, stop, and return to disabled.
+  Accessibility toggles and bounded launch failure passed; Ptyxis and Firefox
+  remained live, compositor RSS was 80,556 KiB at 14.5 percent of one vCPU,
+  and the service remained active with `NRestarts=0`. The subsequent forced
+  restart probe recovered a fresh compositor, both Workspace shells, both real
+  clients, zero pending surfaces, and a 49,805-microsecond absolute maximum
+  render time with the one expected restart.
 
 - Settings default-direction correction -> Dark, Floating, Pointer, and
   Efficient are consistently the right-hand choices in binary segmented
@@ -723,19 +737,12 @@ Confirmed project-owner direction now includes:
 - Exact container mechanism, cross-Workspace sharing behavior, and
   configuration precedence remain decisions for their recorded gates;
   actual-hardware budgets and multi-monitor behavior remain Gate 8 work.
-- Gate 5 remains partial; project-owner review of the primary workflow
-  checkpoint, physical Mac wheel/trackpad feel,
-  review of tuned browser scrolling, hover/deletion, mineral GTK behavior,
-  application appearance including the corrected Text Editor surface, focused
-  window borders, minimize/rail restore behavior, rail-panel pointer alignment,
-  the new Settings controls,
-  refined rail/date presentation, updated shared panel motion/dismissal,
-  animated floating snap preview, and the
-  remaining workflow/platform
-  acceptance matrix are pending.
-- The shared decoration/terminal ownership boundary requires project-owner
-  direction: compositor-owned server decorations for all applications versus
-  an Outpost-native terminal plus supported shared GTK application theming.
+- Gate 5 is technically passed but not accepted. Its final runnable workflow,
+  interaction quality, and visual conformance remain the explicit
+  project-owner checkpoint.
+- A future purpose-built native terminal remains optional. Gate 5 standardizes
+  the current terminal and supported GTK applications through the documented
+  shared theme without patching upstream packages.
 - Runtime DRM hotplug and multi-output topology changes remain Gate 8 scope.
   Gate 5 recalculates zoom when a changed physical output signature is observed
   at session startup; it does not yet promise an in-session hotplug transition.
@@ -743,30 +750,26 @@ Confirmed project-owner direction now includes:
 
 ## Required decision and next action
 
-Implement the accepted Gate 5 visual architecture and workflow/platform
-contracts, then provide the runnable Rocky QEMU checkpoint.
+Review the live Gate 5 Rocky QEMU checkpoint and explicitly accept or reject
+the gate.
 
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: Gate 5, design checkpoint accepted; implementation authorized
+- Active gate: Gate 5, technically passed; final human acceptance pending
 - Open decisions or limitations: actual-hardware budgets remain Gate 8 work;
   replaceable shell experiences remain deferred; no additional Gate 5 static
   mockups are required; Workspace process/container ownership and managed
   override precedence remain Gate 6 work
-- Exact next action: complete the explicit portal/permission request journeys
-  and out-of-process extension lifecycle, then run the remaining Rocky
-  real-application, accessibility, failure, restart, and resource matrix
+- Exact next action: project owner reviews the live Gate 5 checkpoint and
+  either accepts it or identifies a concrete rejection finding
 
-Latest evidence: dynamic Workspace state now persists count, activation,
-layout, focus, and placement without a fixed two-Workspace product limit.
-Overview's New Workspace action creates or reactivates a complete Workspace,
-and Overview Settings controls initial user-wide appearance, application
-scale, scrolling, and accessibility defaults. All 17 core, 6 platform, 15
-token, 15 shell, and 58 compositor tests pass on ARM64; strict shell and
-compositor Clippy checks and optimized builds pass. The verified binaries are
-live in the shared VM with both persisted Workspace shells and representative
-clients present, and `outpost-session.service` is active with `NRestarts=0`.
+Latest evidence: the final Gate 5 matrix passes 17 core, 15 token, 16 shell,
+6 platform, 2 extension-control, and 59 compositor tests. Strict Clippy and
+optimized ARM64 builds pass. The live permission, notification, portal,
+extension crash/recovery, accessibility, bounded failure, restart, and resource
+checks pass in the single shared VM with representative clients intact and
+`outpost-session.service` active at `NRestarts=0`.
 
 Latest evidence: notification toasts now use the compact 304x68 mineral-theme
 treatment with token-backed colors, tighter typography and spacing, an

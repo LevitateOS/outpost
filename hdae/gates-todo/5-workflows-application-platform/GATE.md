@@ -267,10 +267,10 @@ shell coupling.
   Gate 6 boundaries.
 
 ## Remaining work
-- [ ] Complete workflow contracts and interactive behavior behind every
+- [x] Complete workflow contracts and interactive behavior behind every
   accepted native surface.
-- [ ] Implement notifications, portals, permissions, and extension lifecycle.
-- [ ] Validate real GTK applications, failures, accessibility, and performance.
+- [x] Implement notifications, portals, permissions, and extension lifecycle.
+- [x] Validate real GTK applications, failures, accessibility, and performance.
 
 ## Runnable checkpoints
 
@@ -326,6 +326,36 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 - Human review -> workflow quality and visual conformance accepted.
 
 ## Evidence
+
+- Gate 5 final platform matrix -> 17 core, 15 token, 16 shell, 6 platform,
+  2 extension-control, and 59 compositor tests pass. Strict Clippy passes for
+  every affected crate; the shell and compositor optimized ARM64 builds pass
+  and are deployed in the single shared Rocky VM. The versioned live
+  permission contract demonstrated pending, deny, allow-once, unavailable,
+  and fresh-request retry states without granting ambient authority. Standard
+  D-Bus notification delivery and both Rocky portal services are active. The
+  out-of-process example extension demonstrated disabled-by-default discovery,
+  refused start while disabled, enable/start, forced-process crash containment,
+  failed status, retry to a fresh active process, stop, and return to disabled.
+  Reduced Motion and High Contrast applied and restored through the live
+  contract; an unsupported launch failed visibly and boundedly. Existing
+  Ptyxis and Firefox clients remained registered, the compositor used 80,556
+  KiB RSS and 14.5 percent of one vCPU during the review workload, and
+  `outpost-session.service` remained active with `NRestarts=0`.
+- Forced restart recovery -> killing the complete compositor service cgroup
+  produced a fresh compositor, both Workspace shells, and both controlled real
+  clients. The recovered session retained the persisted configuration, reached
+  zero pending surfaces, reported a 49,805-microsecond absolute maximum render
+  time, and remained active with the one expected restart.
+- `make architecture-check && make runtime-check` -> the retained architecture
+  model, all 17 production runtime contracts, shared tokens, platform model,
+  and extension-control tests pass. The accepted Gate 4 performance harness
+  and budgets remain authoritative; the Gate 5 changes do not add a rendering,
+  preview, hit-test, scheduling, or frame path.
+- Supported integration and limits are recorded in
+  [`../../../docs/GATE-5-PLATFORM.md`](../../../docs/GATE-5-PLATFORM.md),
+  including standard GTK behavior, notification/portal boundaries,
+  fail-closed permissions, and the out-of-process extension contract.
 
 - Overview copy cleanup -> the compositor no longer renders the page heading
   or per-Workspace captions. Fifty-five Rocky compositor tests, strict Clippy,
@@ -703,6 +733,15 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   three-Workspace preference round trips.
 
 ## Decisions and limitations
+- Permission creation never grants authority. Gate 5 exposes explicit
+  allow-once and deny decisions, marks backend unavailability terminal and
+  fail-closed, and requires retry to create a fresh request. Persistent grants,
+  managed policy, and enforcement inside isolated Workspace process trees are
+  Gate 6 work.
+- Extensions remain disabled on discovery and execute only out of process in
+  constrained transient user units. A crash cannot collapse the compositor,
+  shell, or unrelated applications; recovery starts a fresh process after the
+  failed unit is reset.
 - The project owner accepted the design checkpoint. No additional static
   mockups are required; remaining states are reviewed in the runnable desktop.
 - Replaceable shell experiences and theme modules remain deferred and are not
@@ -842,7 +881,10 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   `5fa72d9`, `5c834b3`, `a5a114b`, `a9aa8ba`, `b7f041d`, `c715697`,
   `7f4b13c`, `db73b6f`, `a125497`, `53b254e`, `7e6f37f`, `704343c`,
   `00d58e4`, `740c194`, `380027d`, `1d9cfd7`, `e9bd99e`, `e8c605f`,
-  `ed484a4`
+  `ed484a4`, `0b7a289`, `8af1504`
 
 ## Review policy and outcome
-Human checkpoint at design and final implementation. Neither checkpoint is delegated.
+Human checkpoint at design and final implementation. Neither checkpoint is
+delegated. Gate 5 technically passed its complete automated and live Rocky
+matrix on 2026-12-09 and remains in `gates-todo/` pending explicit project-owner
+acceptance of the final runnable checkpoint.
