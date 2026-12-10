@@ -16,6 +16,10 @@ use outpost_core::{
     Point as CorePoint, Rect as CoreRect, SceneTarget, SurfaceId, View, ViewMode as CoreViewMode,
     WindowId, Workspace, WorkspaceId, overview_viewports,
 };
+use outpost_platform::{
+    ApplicationId as PlatformApplicationId, Capability, PermissionBroker, PortalDecision,
+    PortalRequest, RequestState, WorkspaceId as PlatformWorkspaceId,
+};
 use smithay::{
     backend::{
         allocator::Fourcc,
@@ -1842,6 +1846,7 @@ struct State {
     notification_toasts: Vec<NotificationToast>,
     next_notification_id: u64,
     notification_click_intercepted: bool,
+    permission_broker: PermissionBroker,
     disconnected_clients: Arc<Mutex<Vec<ClientId>>>,
     input_devices: Vec<LibinputDevice>,
     zoom_notice_until: Option<Instant>,
@@ -3065,6 +3070,71 @@ impl State {
                 self.notification_toasts.retain(|toast| toast.id != id);
                 self.rebuild_notification_toasts()
                     .map_err(|error| format!("Notification could not be closed: {error}"))
+            }
+            [
+                "v1",
+                "permission-request",
+                id,
+                workspace,
+                application,
+                capability,
+            ] => {
+                let id = parse_permission_request_id(id)?;
+                let workspace = workspace
+                    .parse::<u32>()
+                    .ok()
+                    .and_then(|workspace| PlatformWorkspaceId::new(workspace).ok())
+                    .ok_or_else(|| "That permission Workspace is invalid.".to_owned())?;
+                let workspace_index = workspace.get() as usize - 1;
+                if workspace_index >= self.workspace_active.len()
+                    || !self.workspace_active[workspace_index]
+                {
+                    return Err("That permission Workspace is not available.".to_owned());
+                }
+                let application = PlatformApplicationId::parse(application)
+                    .map_err(|_| "That permission application is invalid.".to_owned())?;
+                let capability = Capability::parse(capability)
+                    .ok_or_else(|| "That permission capability is unsupported.".to_owned())?;
+                self.permission_broker
+                    .request(PortalRequest {
+                        id,
+                        workspace,
+                        application,
+                        capability,
+                    })
+                    .map_err(|error| format!("Permission request failed: {error}"))
+            }
+            ["v1", "permission-decision", id, decision] => {
+                let id = parse_permission_request_id(id)?;
+                let decision = match *decision {
+                    "allow-once" => PortalDecision::AllowOnce,
+                    "deny" => PortalDecision::Deny,
+                    "unavailable" => PortalDecision::Unavailable,
+                    _ => return Err("That permission decision is unsupported.".to_owned()),
+                };
+                self.permission_broker
+                    .resolve(id, decision)
+                    .map(|_| ())
+                    .map_err(|error| format!("Permission decision failed: {error}"))
+            }
+            ["v1", "permission-state", id, expected] => {
+                let id = parse_permission_request_id(id)?;
+                let expected = match *expected {
+                    "pending" => RequestState::Pending,
+                    "allowed-once" => RequestState::AllowedOnce,
+                    "denied" => RequestState::Denied,
+                    "unavailable" => RequestState::Unavailable,
+                    _ => return Err("That permission state is unsupported.".to_owned()),
+                };
+                match self.permission_broker.state(id) {
+                    Some(actual) if actual == expected => Ok(()),
+                    Some(_) => Err("The permission request is in a different state.".to_owned()),
+                    None => Err("That permission request is unknown.".to_owned()),
+                }
+            }
+            ["v1", "permission-backend-unavailable"] => {
+                self.permission_broker.fail_pending_unavailable();
+                Ok(())
             }
             ["v1", "zoom", percent] => parse_zoom_percent(percent)
                 .ok_or_else(|| "The requested desktop zoom is not available.".to_owned())
@@ -5054,6 +5124,14 @@ fn parse_workspace(value: &str, count: usize) -> Option<usize> {
         .filter(|index| *index < count)
 }
 
+fn parse_permission_request_id(value: &str) -> Result<u64, String> {
+    value
+        .parse::<u64>()
+        .ok()
+        .filter(|id| *id > 0)
+        .ok_or_else(|| "That permission request identifier is invalid.".to_owned())
+}
+
 fn choose_client_workspace(
     existing: Option<usize>,
     client_counts: &[usize],
@@ -5957,6 +6035,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         notification_toasts: Vec::new(),
         next_notification_id: 1,
         notification_click_intercepted: false,
+        permission_broker: PermissionBroker::default(),
         disconnected_clients,
         input_devices: Vec::new(),
         zoom_notice_until: zoom_recalculated.then(|| Instant::now() + Duration::from_secs(6)),
@@ -7830,6 +7909,13 @@ mod tests {
             overview_footer_action(size, (640.0, 750.0).into(), 0x111),
             None
         );
+    }
+
+    #[test]
+    fn permission_request_identifiers_fail_closed() {
+        assert_eq!(parse_permission_request_id("42"), Ok(42));
+        assert!(parse_permission_request_id("0").is_err());
+        assert!(parse_permission_request_id("not-a-number").is_err());
     }
 
     #[test]

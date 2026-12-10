@@ -609,6 +609,7 @@ dependencies = [
  "cairo-rs",
  "input",
  "outpost-core",
+ "outpost-platform",
  "outpost-tokens",
  "pixman",
  "smithay",
@@ -618,6 +619,10 @@ dependencies = [
 
 [[package]]
 name = "outpost-core"
+version = "0.1.0"
+
+[[package]]
+name = "outpost-platform"
 version = "0.1.0"
 
 [[package]]

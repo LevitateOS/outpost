@@ -8,7 +8,7 @@ use std::{
     os::unix::net::UnixStream,
     path::{Path, PathBuf},
     rc::Rc,
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use glib::variant::ToVariant;
@@ -1075,16 +1075,12 @@ fn settings_panel(workspace: usize) -> GtkBox {
     stack.add_named(&workspace_page, Some("workspace"));
     stack.add_named(&notifications_page, Some("notifications"));
     stack.add_named(&accessibility_page, Some("accessibility"));
+    stack.add_named(&permission_settings_page(workspace), Some("privacy"));
     for (name, title, detail) in [
         (
             "applications",
             "Applications",
             "Review application defaults and supported integration details.",
-        ),
-        (
-            "privacy",
-            "Privacy",
-            "Application permissions are explicit, reviewable, and denied by default.",
         ),
         (
             "about",
@@ -1149,6 +1145,120 @@ fn settings_page(title: &str, detail: &str) -> GtkBox {
     detail.set_wrap(true);
     page.append(&detail);
     page
+}
+
+fn permission_settings_page(workspace: usize) -> GtkBox {
+    let page = settings_page(
+        "Privacy",
+        "Applications receive no ambient authority. Every sensitive request must be allowed once or denied explicitly.",
+    );
+
+    let card = GtkBox::new(Orientation::Vertical, 10);
+    card.add_css_class("outpost-setting-row");
+    let title = Label::new(Some("Microphone permission example"));
+    title.add_css_class("outpost-setting-title");
+    title.set_halign(Align::Start);
+    card.append(&title);
+    let detail = Label::new(Some(
+        "Browser · microphone · Workspace-local request · one use only",
+    ));
+    detail.add_css_class("outpost-setting-detail");
+    detail.set_halign(Align::Start);
+    detail.set_wrap(true);
+    card.append(&detail);
+
+    let status = Label::new(Some("No permission has been granted."));
+    status.add_css_class("outpost-panel-subtitle");
+    status.set_halign(Align::Start);
+    status.set_wrap(true);
+    card.append(&status);
+
+    let request_id = Rc::new(Cell::new(0_u64));
+    let decisions = GtkBox::new(Orientation::Horizontal, 8);
+    decisions.set_halign(Align::Start);
+    decisions.set_visible(false);
+
+    let deny = Button::with_label("Deny");
+    deny.add_css_class("outpost-test-action");
+    deny.connect_clicked({
+        let request_id = Rc::clone(&request_id);
+        let status = status.clone();
+        let decisions = decisions.clone();
+        move |_| {
+            let command = permission_decision_command(request_id.get(), "deny");
+            match send_command(&command) {
+                Ok(()) => status.set_text("Denied. The application received no authority."),
+                Err(error) => status.set_text(&format!("Permission service unavailable: {error}")),
+            }
+            decisions.set_visible(false);
+        }
+    });
+    decisions.append(&deny);
+
+    let allow = Button::with_label("Allow once");
+    allow.add_css_class("outpost-test-action");
+    allow.connect_clicked({
+        let request_id = Rc::clone(&request_id);
+        let status = status.clone();
+        let decisions = decisions.clone();
+        move |_| {
+            let command = permission_decision_command(request_id.get(), "allow-once");
+            match send_command(&command) {
+                Ok(()) => status.set_text("Allowed once. No persistent authority was granted."),
+                Err(error) => status.set_text(&format!("Permission service unavailable: {error}")),
+            }
+            decisions.set_visible(false);
+        }
+    });
+    decisions.append(&allow);
+    card.append(&decisions);
+
+    let request = Button::with_label("Request microphone access");
+    request.add_css_class("outpost-test-action");
+    request.set_halign(Align::Start);
+    request.connect_clicked({
+        let request_id = Rc::clone(&request_id);
+        let status = status.clone();
+        let decisions = decisions.clone();
+        move |_| {
+            let id = next_permission_request_id();
+            let command = permission_request_command(id, workspace);
+            match send_command(&command) {
+                Ok(()) => {
+                    request_id.set(id);
+                    status.set_text("Browser is requesting microphone access.");
+                    decisions.set_visible(true);
+                }
+                Err(error) => {
+                    status.set_text(&format!(
+                        "Permission service unavailable. Retry when it returns: {error}"
+                    ));
+                    decisions.set_visible(false);
+                }
+            }
+        }
+    });
+    card.append(&request);
+    page.append(&card);
+    page
+}
+
+fn next_permission_request_id() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos()
+        .try_into()
+        .unwrap_or(u64::MAX)
+        .max(1)
+}
+
+fn permission_request_command(id: u64, workspace: usize) -> String {
+    format!("v1 permission-request {id} {workspace} org.mozilla.firefox microphone\n")
+}
+
+fn permission_decision_command(id: u64, decision: &str) -> String {
+    format!("v1 permission-decision {id} {decision}\n")
 }
 
 fn setting_choice_row<const N: usize>(
@@ -1599,8 +1709,8 @@ mod tests {
         APPEARANCE_CHOICES, APPLICATION_SCALE_LABELS, APPLICATION_SCALE_STEPS, FOCUS_CHOICES,
         LAYOUT_CHOICES, PLACEMENT_CHOICES, PreferenceCommand, RunningWindow, appearance_from_label,
         application_notification_command, bounded_utf8, nearest_zoom_step, parse_command_response,
-        parse_running_windows, scale_from_preferences, ui, workspace_argument,
-        zoom_from_preferences,
+        parse_running_windows, permission_decision_command, permission_request_command,
+        scale_from_preferences, ui, workspace_argument, zoom_from_preferences,
     };
 
     #[test]
@@ -1612,6 +1722,22 @@ mod tests {
         );
         assert!(
             application_notification_command(7, &"a".repeat(500), &"b".repeat(500)).len() < 800
+        );
+    }
+
+    #[test]
+    fn permission_journey_uses_explicit_versioned_commands() {
+        assert_eq!(
+            permission_request_command(42, 2),
+            "v1 permission-request 42 2 org.mozilla.firefox microphone\n"
+        );
+        assert_eq!(
+            permission_decision_command(42, "allow-once"),
+            "v1 permission-decision 42 allow-once\n"
+        );
+        assert_eq!(
+            permission_decision_command(42, "deny"),
+            "v1 permission-decision 42 deny\n"
         );
     }
     use outpost_tokens::Appearance;
