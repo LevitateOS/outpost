@@ -121,7 +121,9 @@ visible enforcement, auditing, revocation, and recovery.
 - [x] Make the effective Workspace boundary visible from Overview. Hovering a
   live Workspace darkens only that authoritative view and overlays its name,
   profile, truthful host-root or namespace-root state, and network or air-gap
-  state without introducing a second preview or hit-test path.
+  state without introducing a second preview or hit-test path. The scrim uses
+  a restrained 46-percent opacity and an eased 180-millisecond fade in and out;
+  Reduced Motion applies the state immediately.
 
 ## Remaining work
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
@@ -237,8 +239,8 @@ visible enforcement, auditing, revocation, and recovery.
 - Retained Rocky Overview-policy hover -> all 63 compositor tests and strict
   Clippy pass, including exact labels for host root, namespace root, root
   blocked, network on, and air-gapped states. The optimized AArch64 compositor
-  is deployed in the retained VM with `outpost-session.service` active and
-  `NRestarts=0`.
+  with the lighter animated transition is deployed in the retained VM with
+  `outpost-session.service` active and `NRestarts=0`.
 
 ## Decisions and limitations
 - Design and threat-model approval precede implementation within this gate.

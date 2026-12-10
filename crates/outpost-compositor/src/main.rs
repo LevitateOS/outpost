@@ -985,6 +985,8 @@ fn overview_card_border(hovered: bool) -> (outpost_tokens::Color, f64) {
 const WINDOW_BORDER_WIDTH: i32 = 1;
 const SNAP_PREVIEW_BORDER_WIDTH: i32 = 3;
 const SNAP_PREVIEW_DURATION: Duration = Duration::from_millis(160);
+const OVERVIEW_HOVER_FADE_DURATION: Duration = Duration::from_millis(180);
+const OVERVIEW_HOVER_SCRIM_ALPHA: f64 = 0.46;
 const FLOATING_RESIZE_MARGIN: i32 = 10;
 const FLOATING_TOP_SNAP_MARGIN: i32 = 16;
 const FLOATING_SIDE_SNAP_MARGIN: i32 = 24;
@@ -1435,7 +1437,7 @@ struct DirectOutput {
     overview_chrome: MemoryRenderBuffer,
     overview_chrome_state: OverviewChromeState,
     overview_hover_overlay: Option<MemoryRenderBuffer>,
-    overview_hover_state: (Vec<bool>, Option<OverviewWorkspaceSummary>),
+    overview_hover_state: (Vec<bool>, Option<OverviewHoverFrame>),
     overview_menu_buffer: Option<MemoryRenderBuffer>,
     overview_menu_state: Option<OverviewContextMenu>,
     workspace_close_confirmation_buffer: Option<MemoryRenderBuffer>,
@@ -1504,6 +1506,39 @@ struct OverviewWorkspaceSummary {
     profile: WorkspaceProfile,
     root_access: RootAccess,
     network_access: NetworkAccess,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct OverviewHoverFrame {
+    summary: OverviewWorkspaceSummary,
+    opacity_percent: u8,
+}
+
+impl OverviewHoverFrame {
+    fn opacity(self) -> f64 {
+        f64::from(self.opacity_percent) / 100.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct OverviewHoverAnimation {
+    summary: OverviewWorkspaceSummary,
+    started_at: Instant,
+    from_opacity: f64,
+    to_opacity: f64,
+}
+
+impl OverviewHoverAnimation {
+    fn opacity_at(self, now: Instant) -> f64 {
+        let progress = now.saturating_duration_since(self.started_at).as_secs_f64()
+            / OVERVIEW_HOVER_FADE_DURATION.as_secs_f64();
+        self.from_opacity
+            + (self.to_opacity - self.from_opacity) * smoothstep(progress.clamp(0.0, 1.0))
+    }
+
+    fn is_finished(self, now: Instant) -> bool {
+        now.saturating_duration_since(self.started_at) >= OVERVIEW_HOVER_FADE_DURATION
+    }
 }
 
 impl OverviewWorkspaceSummary {
@@ -1658,7 +1693,7 @@ impl DirectOutput {
         cursor_image: &CursorImageStatus,
         cursor_buffer: &MemoryRenderBuffer,
         cursor_shape: CursorShape,
-        overview_hover: Option<OverviewWorkspaceSummary>,
+        overview_hover: Option<OverviewHoverFrame>,
         overview_context_menu: Option<OverviewContextMenu>,
         workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
         workspace_creation: Option<WorkspaceCreationState>,
@@ -1667,7 +1702,7 @@ impl DirectOutput {
     ) -> Result<(), Box<dyn std::error::Error>> {
         let chrome_state = OverviewChromeState {
             active: workspace_active.to_vec(),
-            hovered: overview_hover.map(|summary| summary.workspace),
+            hovered: overview_hover.map(|frame| frame.summary.workspace),
             hovered_action: (view_mode == ViewMode::Overview
                 && overview_context_menu.is_none()
                 && workspace_close_confirmation.is_none()
@@ -1697,13 +1732,13 @@ impl DirectOutput {
         let hover_state = (workspace_active.to_vec(), overview_hover);
         if self.overview_hover_state != hover_state {
             self.overview_hover_overlay = overview_hover
-                .map(|summary| {
+                .map(|frame| {
                     create_overview_hover_overlay(
                         self.physical_size,
                         self.size,
                         self.scale,
                         workspace_active,
-                        summary,
+                        frame,
                     )
                 })
                 .transpose()?;
@@ -2052,6 +2087,7 @@ struct State {
     pressed_serial: Option<Serial>,
     overview_click_intercepted: bool,
     overview_hovered: Option<usize>,
+    overview_hover_animation: Option<OverviewHoverAnimation>,
     overview_context_menu: Option<OverviewContextMenu>,
     workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
     workspace_creation: Option<WorkspaceCreationState>,
@@ -2069,6 +2105,78 @@ struct State {
 }
 
 impl State {
+    fn overview_workspace_summary(&self, workspace: usize) -> OverviewWorkspaceSummary {
+        OverviewWorkspaceSummary {
+            workspace,
+            profile: self.preferences.workspace_profiles[workspace],
+            root_access: self.preferences.workspace_root_access[workspace],
+            network_access: self.preferences.workspace_network_access[workspace],
+        }
+    }
+
+    fn overview_hover_frame(&mut self, now: Instant) -> Option<OverviewHoverFrame> {
+        if self.preferences.reduced_motion {
+            self.overview_hover_animation = None;
+            return self.overview_hovered.map(|workspace| OverviewHoverFrame {
+                summary: self.overview_workspace_summary(workspace),
+                opacity_percent: 100,
+            });
+        }
+        if let Some(animation) = self.overview_hover_animation {
+            let finished = animation.is_finished(now);
+            let opacity = if finished {
+                animation.to_opacity
+            } else {
+                animation.opacity_at(now)
+            };
+            if finished {
+                self.overview_hover_animation = None;
+            }
+            if opacity <= 0.0 {
+                return None;
+            }
+            return Some(OverviewHoverFrame {
+                summary: animation.summary,
+                opacity_percent: (opacity * 100.0).round().clamp(1.0, 100.0) as u8,
+            });
+        }
+        self.overview_hovered.map(|workspace| OverviewHoverFrame {
+            summary: self.overview_workspace_summary(workspace),
+            opacity_percent: 100,
+        })
+    }
+
+    fn set_overview_hovered(&mut self, hovered: Option<usize>) {
+        if self.overview_hovered == hovered {
+            return;
+        }
+        let now = Instant::now();
+        let current = self.overview_hover_frame(now);
+        self.overview_hovered = hovered;
+        self.overview_hover_animation = if self.preferences.reduced_motion {
+            None
+        } else if let Some(workspace) = hovered {
+            let summary = self.overview_workspace_summary(workspace);
+            Some(OverviewHoverAnimation {
+                summary,
+                started_at: now,
+                from_opacity: current
+                    .filter(|frame| frame.summary == summary)
+                    .map_or(0.0, OverviewHoverFrame::opacity),
+                to_opacity: 1.0,
+            })
+        } else {
+            current.map(|frame| OverviewHoverAnimation {
+                summary: frame.summary,
+                started_at: now,
+                from_opacity: frame.opacity(),
+                to_opacity: 0.0,
+            })
+        };
+        self.output_dirty = true;
+        self.full_output_damage = true;
+    }
+
     fn sealed_workspace_policy(&self, workspace: usize) -> io::Result<SealedWorkspacePolicy> {
         let id = u32::try_from(workspace + 1)
             .ok()
@@ -3671,6 +3779,7 @@ impl State {
             self.output.scale,
         );
         output_damage.extend(self.cursor_damage.iter().copied());
+        let overview_hover = self.overview_hover_frame(animation_now);
         if !output_damage.is_empty() {
             let output_render_started = Instant::now();
             self.output.render(
@@ -3683,13 +3792,7 @@ impl State {
                 &self.cursor_image,
                 &self.cursor_buffer,
                 self.cursor_shape,
-                self.overview_hovered
-                    .map(|workspace| OverviewWorkspaceSummary {
-                        workspace,
-                        profile: self.preferences.workspace_profiles[workspace],
-                        root_access: self.preferences.workspace_root_access[workspace],
-                        network_access: self.preferences.workspace_network_access[workspace],
-                    }),
+                overview_hover,
                 self.overview_context_menu,
                 self.workspace_close_confirmation,
                 self.workspace_creation,
@@ -3800,6 +3903,10 @@ impl State {
         {
             self.damage_workspace(preview.workspace, false);
         }
+        if self.overview_hover_animation.is_some() && !self.preferences.reduced_motion {
+            self.output_dirty = true;
+            self.full_output_damage = true;
+        }
         Ok(())
     }
 
@@ -3907,7 +4014,7 @@ impl State {
             self.workspace_creation = None;
             self.overview_system_settings_open = false;
             self.view_mode = view_mode;
-            self.overview_hovered = if view_mode == ViewMode::Overview {
+            let hovered = if view_mode == ViewMode::Overview {
                 overview_card_hit(
                     self.output.size,
                     &self.workspace_active,
@@ -3916,6 +4023,7 @@ impl State {
             } else {
                 None
             };
+            self.set_overview_hovered(hovered);
             self.pending_input_at = Some(input_at);
             self.sync_visibility();
             self.update_cursor_shape();
@@ -3939,11 +4047,7 @@ impl State {
                 )
             })
             .flatten();
-        if self.overview_hovered != hovered {
-            self.overview_hovered = hovered;
-            self.output_dirty = true;
-            self.full_output_damage = true;
-        }
+        self.set_overview_hovered(hovered);
     }
 
     fn workspace_has_applications(&self, workspace: usize) -> bool {
@@ -3977,7 +4081,7 @@ impl State {
             WorkspaceCloseDisposition::Confirm => {
                 self.workspace_close_confirmation = Some(WorkspaceCloseConfirmation { workspace });
                 self.overview_context_menu = None;
-                self.overview_hovered = None;
+                self.set_overview_hovered(None);
                 self.output_dirty = true;
                 self.full_output_damage = true;
             }
@@ -4029,7 +4133,7 @@ impl State {
         self.persist_preferences();
         self.overview_context_menu = None;
         self.workspace_close_confirmation = None;
-        self.overview_hovered = None;
+        self.set_overview_hovered(None);
         self.sync_visibility();
         self.output_dirty = true;
         self.full_output_damage = true;
@@ -4053,7 +4157,7 @@ impl State {
                 false,
             );
             self.sync_visibility();
-            self.overview_hovered = Some(index);
+            self.set_overview_hovered(Some(index));
             self.output_dirty = true;
             self.full_output_damage = true;
             tracing::info!(
@@ -4113,7 +4217,7 @@ impl State {
             false,
         );
         self.sync_visibility();
-        self.overview_hovered = Some(index);
+        self.set_overview_hovered(Some(index));
         self.output_dirty = true;
         self.full_output_damage = true;
         tracing::info!(
@@ -4794,7 +4898,7 @@ impl State {
                                     self.overview_context_menu = None;
                                     self.workspace_close_confirmation = None;
                                     self.overview_system_settings_open = false;
-                                    self.overview_hovered = None;
+                                    self.set_overview_hovered(None);
                                     self.output_dirty = true;
                                     self.full_output_damage = true;
                                     return;
@@ -4805,7 +4909,7 @@ impl State {
                                     self.overview_context_menu = None;
                                     self.workspace_close_confirmation = None;
                                     self.workspace_creation = None;
-                                    self.overview_hovered = None;
+                                    self.set_overview_hovered(None);
                                     self.output_dirty = true;
                                     self.full_output_damage = true;
                                     return;
@@ -6545,6 +6649,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pressed_serial: None,
         overview_click_intercepted: false,
         overview_hovered: None,
+        overview_hover_animation: None,
         overview_context_menu: None,
         workspace_close_confirmation: None,
         workspace_creation: None,
@@ -7242,7 +7347,7 @@ fn create_overview_hover_overlay(
     size: Size<i32, Physical>,
     scale: f64,
     active: &[bool],
-    summary: OverviewWorkspaceSummary,
+    frame: OverviewHoverFrame,
 ) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
     let mut surface =
         cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
@@ -7251,25 +7356,30 @@ fn create_overview_hover_overlay(
         context.scale(scale, scale);
         if let Some((viewport, _)) = overview_layout(size, active)
             .into_iter()
-            .find(|(_, index)| *index == summary.workspace)
+            .find(|(_, index)| *index == frame.summary.workspace)
         {
+            let opacity = frame.opacity();
             context.rectangle(
                 f64::from(viewport.x),
                 f64::from(viewport.y),
                 f64::from(viewport.width),
                 f64::from(viewport.height),
             );
-            context.set_source_rgba(0.008, 0.014, 0.015, 0.72);
+            context.set_source_rgba(0.008, 0.014, 0.015, OVERVIEW_HOVER_SCRIM_ALPHA * opacity);
             context.fill()?;
 
             let center_x = f64::from(viewport.x) + f64::from(viewport.width) / 2.0;
             let center_y = f64::from(viewport.y) + f64::from(viewport.height) / 2.0;
-            let title = format!("Workspace {}", summary.workspace + 1);
-            let boundary = format!("{} · {}", summary.profile_label(), summary.root_label());
-            let network = summary.network_label();
+            let title = format!("Workspace {}", frame.summary.workspace + 1);
+            let boundary = format!(
+                "{} · {}",
+                frame.summary.profile_label(),
+                frame.summary.root_label()
+            );
+            let network = frame.summary.network_label();
 
             context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-            context.set_source_rgb(0.98, 0.97, 0.94);
+            context.set_source_rgba(0.98, 0.97, 0.94, opacity);
             context.set_font_size(22.0);
             let extents = context.text_extents(&title)?;
             context.move_to(
@@ -7279,6 +7389,7 @@ fn create_overview_hover_overlay(
             context.show_text(&title)?;
 
             context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+            context.set_source_rgba(0.98, 0.97, 0.94, opacity);
             context.set_font_size(14.0);
             for (text, baseline) in [
                 (boundary.as_str(), center_y + 10.0),
@@ -7292,7 +7403,7 @@ fn create_overview_hover_overlay(
                 context.show_text(text)?;
             }
 
-            if active.iter().filter(|active| **active).count() > 1 {
+            if active.iter().filter(|active| **active).count() > 1 && opacity >= 0.5 {
                 draw_close_control(&context, overview_close_rect(viewport))?;
             }
         }
@@ -8709,6 +8820,23 @@ mod tests {
         };
         assert_eq!(blocked.profile_label(), "Sandboxed");
         assert_eq!(blocked.root_label(), "Root blocked");
+        let now = Instant::now();
+        let fade_in = OverviewHoverAnimation {
+            summary: host,
+            started_at: now,
+            from_opacity: 0.0,
+            to_opacity: 1.0,
+        };
+        assert_eq!(fade_in.opacity_at(now), 0.0);
+        assert!((fade_in.opacity_at(now + OVERVIEW_HOVER_FADE_DURATION / 2) - 0.5).abs() < 0.001);
+        assert_eq!(fade_in.opacity_at(now + OVERVIEW_HOVER_FADE_DURATION), 1.0);
+        let fade_out = OverviewHoverAnimation {
+            from_opacity: 1.0,
+            to_opacity: 0.0,
+            ..fade_in
+        };
+        assert!((fade_out.opacity_at(now + OVERVIEW_HOVER_FADE_DURATION / 2) - 0.5).abs() < 0.001);
+        assert_eq!(OVERVIEW_HOVER_SCRIM_ALPHA, 0.46);
         assert_eq!(OVERVIEW_CARD_INSET, 0);
         assert_eq!(frame.x, viewport.x - OVERVIEW_CARD_INSET);
         assert_eq!(frame.y, viewport.y - OVERVIEW_CARD_INSET);
