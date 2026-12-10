@@ -5829,6 +5829,15 @@ fn render_workspace(
             )?;
         }
         draw_render_elements(&mut frame, scale, &base_elements, &[damage])?;
+        let rail_edge = smithay_rect(rail_edge_rect(workspace.output(), workspace.work_area()))
+            .to_physical_precise_round(scale);
+        if let Some(rail_edge_damage) = rail_edge.intersection(damage) {
+            let color = outpost_tokens::RAIL_EDGE.as_srgba_f32();
+            frame.clear(
+                Color32F::new(color[0], color[1], color[2], color[3]),
+                &[rail_edge_damage],
+            )?;
+        }
         if let Some(geometry) = snap_preview {
             let preview = snap_preview_border_elements(geometry, scale);
             draw_render_elements::<PixmanRenderer, _, _>(&mut frame, scale, &preview, &[damage])?;
@@ -5940,6 +5949,10 @@ fn soft_blur_xrgb8888_region(
             }
         }
     }
+}
+
+fn rail_edge_rect(output: CoreRect, work_area: CoreRect) -> CoreRect {
+    CoreRect::new(work_area.x - 1, output.y, 1, output.height)
 }
 
 fn create_workspace_wallpaper(
@@ -8107,5 +8120,20 @@ mod tests {
 
         assert_eq!(&pixels[..2 * 4], rail_before.as_slice());
         assert_ne!(pixels[2 * 4], 16);
+    }
+
+    #[test]
+    fn workspace_rail_uses_a_one_pixel_dark_trailing_edge() {
+        let output = CoreRect::new(0, 0, 1280, 800);
+        let work_area = CoreRect::new(outpost_tokens::RAIL_WIDTH, 0, 1216, 800);
+        assert_eq!(
+            rail_edge_rect(output, work_area),
+            CoreRect::new(63, 0, 1, 800)
+        );
+
+        let edge = outpost_tokens::RAIL_EDGE.as_srgba_f32();
+        let rail = outpost_tokens::RAIL.as_srgba_f32();
+        assert!(edge[0] < rail[0] && edge[1] < rail[1] && edge[2] < rail[2]);
+        assert!(edge[3] > 0.9);
     }
 }

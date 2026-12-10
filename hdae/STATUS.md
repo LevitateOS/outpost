@@ -799,3 +799,10 @@ scene renders, without a second branded or reconstructed scene path. All 52
 Rocky compositor tests, strict Clippy, and the optimized AArch64 build pass;
 the deployed shared VM reached both Workspace shells with the session active
 and `NRestarts=0`.
+
+The Workspace rail now has a one-pixel near-black trailing edge owned by the
+compositor. It adds subtle depth without changing the accepted 64-pixel rail,
+its controls, modal backdrop clipping, or the rail-free Overview. Fourteen
+Rocky token tests, 53 Rocky compositor tests, both strict Clippy checks, and
+the optimized AArch64 build pass; the deployed shared VM reached both
+Workspace shells with the session active and `NRestarts=0`.

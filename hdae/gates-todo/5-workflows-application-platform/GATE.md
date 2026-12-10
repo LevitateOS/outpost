@@ -221,6 +221,9 @@ shell coupling.
 - [x] Removed the branded direct-session splash. Initial DRM scanout now uses
   only the shared dark canvas token until the authoritative Workspace scene
   renders its first frame.
+- [x] Added a compositor-owned one-pixel near-black trailing edge to the
+  Workspace rail for subtle separation from the wallpaper without changing
+  rail width, control geometry, or Overview.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -282,6 +285,12 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 - Human review -> workflow quality and visual conformance accepted.
 
 ## Evidence
+
+- Workspace rail divider -> one shared token supplies a near-black edge and a
+  compositor regression fixes it at the trailing pixel of the 64-pixel rail.
+  Fourteen Rocky token tests, 53 Rocky compositor tests, both strict Clippy
+  checks, and the optimized AArch64 build pass. The deployed shared VM reached
+  both Workspace shells with the session active and `NRestarts=0`.
 
 - Splash removal -> the compositor no longer contains the branded card, text,
   or bitmap-font renderer. A deterministic scanout regression proves that the

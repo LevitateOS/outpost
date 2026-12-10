@@ -38,6 +38,7 @@ impl Color {
 
 pub const CANVAS: Color = Color(10, 15, 17, 255);
 pub const RAIL: Color = Color(22, 27, 31, 246);
+pub const RAIL_EDGE: Color = Color(5, 7, 8, 235);
 pub const SURFACE: Color = Color(24, 31, 33, 255);
 pub const SURFACE_RAISED: Color = Color(255, 255, 255, 12);
 pub const TEXT: Color = Color(225, 216, 206, 255);
