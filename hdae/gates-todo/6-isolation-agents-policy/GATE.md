@@ -55,6 +55,11 @@ visible enforcement, auditing, revocation, and recovery.
 - [x] Draft the Workspace isolation threat model, process ownership contract,
   profile matrix, share boundary, fail-closed behavior, and deterministic
   verification contract in `docs/GATE-6-ISOLATION.md`.
+- [x] Select a narrow audited privileged networking broker using kernel veth
+  and fixed filtering rules for isolated outbound connectivity.
+- [x] Make isolation-defining runtime configuration immutable: profile, root,
+  networking, or folder-share changes require a confirmed Workspace stop and
+  restart so the complete process tree is gone before boundaries are rebuilt.
 
 ## Remaining work
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
@@ -98,6 +103,10 @@ visible enforcement, auditing, revocation, and recovery.
 - Repository contract validation after the draft: `./tests/check-foundation.sh`
   reports `Outpost foundation passed`; `make architecture-check` passes all six
   architecture-model tests, doc-tests, and strict checks.
+- Project-owner review selected the kernel veth/filter broker and confirmed
+  that isolation-defining configuration is sealed for a running Workspace.
+  Share revocation therefore stops the complete process tree before rebuilding
+  the mount set; it is never represented as a live best-effort unmount.
 
 ## Decisions and limitations
 - Design and threat-model approval precede implementation within this gate.
@@ -135,10 +144,20 @@ visible enforcement, auditing, revocation, and recovery.
   internet only. Host services, the host LAN, and peer Workspaces are denied
   unless a later explicit capability says otherwise.
 - Ephemeral and Sandboxed may receive user-selected host-folder shares at
-  creation or through an explicit later grant. Read-only and read-write are
-  distinct capabilities. A read-write share intentionally persists changes in
-  that host folder and is the only exception to the disposable Workspace's
-  no-persistence rule; all unshared writable state is discarded on close.
+  creation or through an explicit later configuration edit. Read-only and
+  read-write are distinct capabilities. A read-write share intentionally
+  persists changes in that host folder and is the only exception to the
+  disposable Workspace's no-persistence rule; all unshared writable state is
+  discarded on close. An edit while running requires a confirmed stop and
+  restart before the changed mount set takes effect.
+- The profile, root, network, and folder-share configuration is sealed before
+  the Workspace supervisor starts applications. It is never mutated around a
+  live process tree. One-time portal grants remain separately dynamic because
+  they authorize a brokered operation rather than alter the isolation domain.
+- Sandboxed outbound networking uses a narrow authenticated privileged broker
+  to attach a kernel veth and a fixed routing/filter template to a validated
+  network-namespace file descriptor. The broker accepts no arbitrary commands,
+  routes, filters, interface names, paths, or PIDs.
 - With `Allow root access` on, Host Access adds no Outpost-specific elevation
   restriction: normal host authentication and operating-system policy govern
   `sudo`, Polkit, and equivalent mechanisms. Ephemeral and Sandboxed remove

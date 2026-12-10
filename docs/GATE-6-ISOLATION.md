@@ -33,9 +33,18 @@ result in plain language before creation. Advanced implementation details such
 as namespace names, UID maps, and mounts are not presented as user choices.
 
 Ephemeral and Sandboxed Workspaces may receive explicit host-folder shares at
-creation or later. A share is either read-only or read-write. Read-write is an
-intentional persistence capability: writes to that host folder survive after
-the Workspace closes. No other writable state from those profiles persists.
+creation or through a later configuration edit. A share is either read-only or
+read-write. Read-write is an intentional persistence capability: writes to
+that host folder survive after the Workspace closes. No other writable state
+from those profiles persists.
+
+Profile, root access, network access, and folder shares form an immutable
+runtime configuration. Outpost seals that configuration before the supervisor
+starts its first application. Editing any of those choices while a Workspace
+is running requires a confirmed stop and restart; Outpost never attempts to
+rebuild mounts, UID maps, or network boundaries around live hostile processes.
+One-time portal grants remain dynamic because they authorize one brokered
+operation and do not mutate the Workspace isolation domain.
 
 ## Process ownership and lifecycle
 
@@ -164,11 +173,23 @@ privileged broker operations, and prevents creation or joining of additional
 namespaces except through an explicitly approved capability.
 
 With networking on, the sandbox receives outbound connectivity through an
-isolated path. Filtering denies host addresses, link-local services, LAN
-prefixes, and peer Workspace paths by default, including IPv6 equivalents and
-DNS paths that would bypass the boundary. The exact networking mechanism is an
-open design decision because routed veth/NAT normally requires privileged host
-configuration while user-mode networking adds a maintained runtime dependency.
+isolated kernel path configured by a narrow audited privileged networking
+broker. The broker creates and attaches a dedicated veth pair, installs only
+the fixed routing and filtering template for the effective Workspace policy,
+and returns a lifecycle handle used for cleanup. Filtering denies host
+addresses, link-local services, LAN prefixes, and peer Workspace paths by
+default, including IPv6 equivalents and DNS paths that would bypass the
+boundary.
+
+The broker accepts an authenticated local caller, a validated Workspace
+identity, a network-namespace file descriptor, the fixed connectivity mode,
+and a cleanup handle. It does not accept commands, scripts, interface names,
+arbitrary routes, arbitrary filter expressions, filesystem paths, or a PID to
+re-resolve later. It rejects reused identities, unknown modes, namespaces not
+owned by the requesting Outpost session, and requests from a root-blocked
+Workspace process. Broker loss or partial setup fails Workspace creation and
+rolls back every created interface and rule. Network-off Workspaces require no
+privileged network setup and retain private loopback only.
 
 ## Folder shares
 
@@ -189,10 +210,11 @@ Read-only shares are mounted with read-only, nosuid, nodev, and noexec defaults;
 any exception is a separate explicit capability. Read-write shares remain
 nosuid and nodev and are visually identified as persistent host writes.
 
-Removing a share must not claim to revoke access while a hostile process still
-holds an open file descriptor. The final UX must choose between terminating the
-Workspace for immediate revocation or marking the change for the next
-Workspace start. Silent best-effort unmounting is not accepted as revocation.
+Removing or changing a share requires a confirmed Workspace stop and restart.
+Outpost terminates the complete process tree before rebuilding the mount set,
+which guarantees that no hostile process retains an open file descriptor to
+the old share. Silent best-effort unmounting and live mount mutation are not
+accepted as revocation.
 
 ## Portals, clipboard, IPC, and devices
 
@@ -246,15 +268,10 @@ Workspaces, and verify cleanup from outside their namespaces.
 
 ## Design decisions still requiring approval
 
-1. **Outbound networking mechanism:** a narrow audited privileged networking
-   broker using kernel veth/filtering, or an unprivileged user-mode network
-   backend with its additional dependency and performance cost.
-2. **Share revocation UX:** terminate the Workspace to guarantee immediate
-   revocation, or apply removals only to the next Workspace start.
-3. **Clipboard and drag-and-drop UX:** the default directionality, lifetime,
+1. **Clipboard and drag-and-drop UX:** the default directionality, lifetime,
    and visible consent for transfers across Workspace boundaries.
-4. **Resource controls and SELinux labels:** exact CPU, memory, process-count,
+2. **Resource controls and SELinux labels:** exact CPU, memory, process-count,
    device, cgroup, and label rules after isolated Rocky probes.
-5. **Agent and managed-policy authority:** capability, audit, off-state,
+3. **Agent and managed-policy authority:** capability, audit, off-state,
    enrollment, precedence, recovery, and revocation remain later rounds within
    Gate 6 and cannot inherit ambient Workspace authority.

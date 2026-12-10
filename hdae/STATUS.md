@@ -89,17 +89,22 @@ capabilities, fail-closed behavior, lifecycle, audit, recovery, and
 criterion-by-criterion Rocky verification contract without claiming runtime
 implementation.
 
-Open decisions: the narrow isolated-network implementation, guaranteed share
-revocation UX, cross-Workspace clipboard/drag-and-drop UX, resource and SELinux
-rules after Rocky probes, and later agent and managed-policy authority.
+The isolated network mechanism is a narrow authenticated privileged broker
+using a kernel veth and fixed filtering template. Isolation-defining runtime
+configuration is immutable: changing profile, root, networking, or folder
+shares requires a confirmed Workspace stop and restart so no live process can
+retain an old boundary or file descriptor.
+
+Open decisions: cross-Workspace clipboard/drag-and-drop UX, resource and
+SELinux rules after Rocky probes, and later agent and managed-policy authority.
 Sandboxed Network Access on is outbound-only with host, LAN, and peer
 Workspaces denied. Explicit read-only and read-write host-folder shares are
 supported; read-write shares are the sole intentional persistence exception
 for disposable profiles.
 
-Exact next action: review the Gate 6 isolation draft with the project owner and
-resolve the outbound-network and share-revocation mechanisms before any
-isolation implementation begins.
+Exact next action: resolve the clipboard/drag-and-drop authority UX, then
+complete the resource and SELinux probe plan for approval before isolation
+implementation begins.
 
 ## Last evidence
 
