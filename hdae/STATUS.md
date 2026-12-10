@@ -937,3 +937,9 @@ numbered captions beneath the live Workspace views. Their authoritative live
 geometry and the footer action treatment are unchanged. All 55 compositor
 tests pass on ARM64 with strict Clippy and an optimized build. The deployed
 shared VM session is active with `NRestarts=0`.
+
+The clean Gate 5 startup now creates one active, empty Workspace instead of
+two. Dynamic Workspace creation and persisted counts remain supported. All 62
+compositor tests, strict Clippy, and the optimized AArch64 build pass on Rocky;
+the shared VM is deployed with `workspace-count=1`, the session active,
+`NRestarts=0`, and no Firefox or Ptyxis demo process.

@@ -996,3 +996,11 @@ reported a three-Workspace Overview aspect-ratio regression before merge and
 explicitly requested correction on the same pull request. Gate 5 is reopened;
 the correction is deployed and final acceptance is pending review of the
 corrected runnable checkpoint.
+
+The fresh-session default now contains exactly one active, empty Workspace.
+The Overview `New Workspace` action and arbitrary positive persisted Workspace
+counts remain supported, so this changes only the clean starting point rather
+than the dynamic Workspace contract. All 62 compositor tests pass on Rocky
+Linux with strict Clippy and an optimized AArch64 build. The shared review VM
+persists `workspace-count=1`, runs `outpost-session.service` with
+`NRestarts=0`, and has no Firefox or Ptyxis demo process.

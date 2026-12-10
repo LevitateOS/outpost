@@ -460,10 +460,10 @@ impl Default for Preferences {
             notification_duration: NotificationDuration::Standard,
             zoom_percent: 100,
             zoom_output: None,
-            active_workspaces: vec![true; 2],
-            layouts: vec![LayoutMode::Floating; 2],
-            focus: vec![FocusPolicy::Pointer; 2],
-            placements: vec![NewWindowPlacement::Efficient; 2],
+            active_workspaces: vec![true],
+            layouts: vec![LayoutMode::Floating],
+            focus: vec![FocusPolicy::Pointer],
+            placements: vec![NewWindowPlacement::Efficient],
         }
     }
 }
@@ -8273,12 +8273,10 @@ mod tests {
             "version=999\nappearance=neon\nworkspace.1.layout=stacked\nworkspace.1.focus=gaze\nworkspace.1.placement=spiral\n",
         );
         assert_eq!(preferences, Preferences::default());
-        assert_eq!(preferences.layouts, vec![LayoutMode::Floating; 2]);
-        assert_eq!(preferences.focus, vec![FocusPolicy::Pointer; 2]);
-        assert_eq!(
-            preferences.placements,
-            vec![NewWindowPlacement::Efficient; 2]
-        );
+        assert_eq!(preferences.active_workspaces, vec![true]);
+        assert_eq!(preferences.layouts, vec![LayoutMode::Floating]);
+        assert_eq!(preferences.focus, vec![FocusPolicy::Pointer]);
+        assert_eq!(preferences.placements, vec![NewWindowPlacement::Efficient]);
         assert!(preferences.natural_scroll);
         assert!(!libinput_natural_scroll_enabled(preferences.natural_scroll));
         assert!(libinput_natural_scroll_enabled(false));
