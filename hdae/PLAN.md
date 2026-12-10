@@ -58,8 +58,10 @@ satisfy the demonstration checkpoint.
 
 Nothing is delegated for automatic closure. Gates 2 and 3 were accepted and
 merged. The project owner accepted Gate 4 on 2026-12-08 after its runnable
-Rocky QEMU demonstration and authorized pull request #3. Gate 5 does not begin
-until proposed changes to the remaining gate plan are discussed.
+Rocky QEMU demonstration and authorized pull request #3. The project owner
+accepted Gate 5 on 2026-12-10 after its runnable Rocky QEMU demonstration and
+authorized pull request #4. Gate 6 remains a separate human checkpoint and is
+not authorized by Gate 5 closure.
 
 ## Universal evidence contract
 

@@ -922,7 +922,8 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 ## Delivery strategy
 - Working branch: `hdae/5-workflows-application-platform`
 - Intended base: `main`
-- Pull request: intended, but creation is not authorized
+- Pull request: https://github.com/gmkurtzer/outpost/pull/4, created with
+  project-owner authorization on 2026-12-10; merge not authorized
 - Planned commits: design/contract, shared components, workflows, platform, evidence
 - Actual commits: `01d75ab`, `16fa124`, `1e5c29e`, `7db11b7`, `20aaec8`,
   `46a22f1`, `ce9ad2c`, `f9ccc48`, `a26af73`, `a3ffd51`, `150c1e2`,
@@ -934,10 +935,12 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   `5fa72d9`, `5c834b3`, `a5a114b`, `a9aa8ba`, `b7f041d`, `c715697`,
   `7f4b13c`, `db73b6f`, `a125497`, `53b254e`, `7e6f37f`, `704343c`,
   `00d58e4`, `740c194`, `380027d`, `1d9cfd7`, `e9bd99e`, `e8c605f`,
-  `ed484a4`, `0b7a289`, `8af1504`
+  `ed484a4`, `0b7a289`, `8af1504`, followed by the accepted refinement commits
+  through `3284728` and this signed closure record
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is
 delegated. Gate 5 technically passed its complete automated and live Rocky
-matrix on 2026-12-09 and remains in `gates-todo/` pending explicit project-owner
-acceptance of the final runnable checkpoint.
+matrix on 2026-12-09. The project owner accepted the final runnable checkpoint
+and explicitly requested closure and pull-request delivery on 2026-12-10.
+Technical status: passed; human acceptance: accepted; gate status: closed.

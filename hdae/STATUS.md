@@ -12,12 +12,12 @@ remain pristine and unpatched.
 
 ## Current gate
 
-Gates 1 through 4 were accepted by the project owner and moved to
+Gates 1 through 5 were accepted by the project owner and moved to
 `gates-done/`. Gate 4 pull request #3 was merged into `main` on 2026-12-08.
-Gate 5 is active on `hdae/5-workflows-application-platform`. Its required
-design checkpoint is accepted and its implementation and complete Rocky matrix
-technically pass. The gate remains in `gates-todo/` only for the required final
-project-owner review and explicit acceptance.
+Gate 5 passed its complete automated and live Rocky matrix, was accepted on
+2026-12-10, and is delivered for review in pull request #4. The pull request is
+open and unmerged. Gate 6 remains unstarted pending separate human alignment
+and authorization.
 
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
@@ -778,22 +778,22 @@ Confirmed project-owner direction now includes:
 
 ## Required decision and next action
 
-Review the live Gate 5 Rocky QEMU checkpoint and explicitly accept or reject
-the gate.
+Review pull request #4 without merging it, then separately align and authorize
+Gate 6 before implementation begins.
 
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: Gate 5, technically passed; final human acceptance pending
+- Active gate: none; Gate 5 accepted and closed, Gate 6 unstarted
 - Open decisions or limitations: actual-hardware budgets remain Gate 8 work;
   replaceable shell experiences remain deferred; no additional Gate 5 static
   mockups are required; Workspace process/container ownership and managed
   override precedence remain Gate 6 work
-- Exact next action: project owner reviews the live Gate 5 checkpoint and
-  either accepts it or identifies a concrete rejection finding
+- Exact next action: project owner reviews pull request #4 or begins the Gate 6
+  alignment conversation
 
 Latest evidence: the final Gate 5 matrix passes 17 core, 16 token, 18 shell,
-6 platform, 2 extension-control, and 61 compositor tests. Strict Clippy and
+6 platform, 2 extension-control, and 62 compositor tests. Strict Clippy and
 optimized ARM64 builds pass. The live permission, notification, portal,
 extension crash/recovery, accessibility, bounded failure, restart, and resource
 checks pass in the single shared VM with representative clients intact and
