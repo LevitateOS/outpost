@@ -15,6 +15,12 @@ sudo install -m 0755 \
     crates/outpost-shell/target/release/outpost-shell \
     /usr/local/bin/outpost-shell
 
+sudo install -d /usr/share/xdg-desktop-portal
+sudo tee /usr/share/xdg-desktop-portal/outpost-portals.conf >/dev/null <<'EOF'
+[preferred]
+default=gtk
+EOF
+
 sudo tee /etc/systemd/system/outpost-session.service >/dev/null <<'EOF'
 [Unit]
 Description=Outpost direct Smithay Wayland session
@@ -36,6 +42,8 @@ SupplementaryGroups=video render input
 Environment=LIBSEAT_BACKEND=logind
 Environment=XDG_RUNTIME_DIR=/run/user/1000
 Environment=XDG_SESSION_TYPE=wayland
+Environment=XDG_CURRENT_DESKTOP=Outpost
+Environment=XDG_SESSION_DESKTOP=outpost
 ExecStart=/usr/local/bin/outpost-compositor
 Restart=on-failure
 RestartSec=1

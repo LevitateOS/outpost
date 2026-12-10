@@ -1,6 +1,6 @@
 use std::{
     collections::HashMap,
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     io::{self, Cursor, Read, Write},
     os::fd::{AsRawFd, OwnedFd},
     os::unix::net::{UnixListener, UnixStream},
@@ -561,6 +561,51 @@ fn preferences_path() -> PathBuf {
     }
     PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/home/outpost".into()))
         .join(".config/outpost/preferences.conf")
+}
+
+fn activation_environment(socket_name: &OsStr) -> Vec<String> {
+    vec![
+        format!("WAYLAND_DISPLAY={}", socket_name.to_string_lossy()),
+        "XDG_CURRENT_DESKTOP=Outpost".to_owned(),
+        "XDG_SESSION_DESKTOP=outpost".to_owned(),
+        "XDG_SESSION_TYPE=wayland".to_owned(),
+    ]
+}
+
+fn publish_activation_environment(socket_name: &OsStr) -> io::Result<()> {
+    let environment = activation_environment(socket_name);
+    let status = Command::new("systemctl")
+        .args(["--user", "set-environment"])
+        .args(&environment)
+        .status()?;
+    if !status.success() {
+        return Err(io::Error::other(format!(
+            "systemd user environment update exited with {status}"
+        )));
+    }
+
+    for unit in [
+        "xdg-desktop-portal-gtk.service",
+        "xdg-desktop-portal.service",
+    ] {
+        let _ = Command::new("systemctl")
+            .args(["--user", "reset-failed", unit])
+            .status();
+    }
+    let status = Command::new("systemctl")
+        .args([
+            "--user",
+            "try-restart",
+            "xdg-desktop-portal.service",
+            "xdg-desktop-portal-gtk.service",
+        ])
+        .status()?;
+    if !status.success() {
+        return Err(io::Error::other(format!(
+            "portal service refresh exited with {status}"
+        )));
+    }
+    Ok(())
 }
 
 fn desktop_setting_values(
@@ -5293,6 +5338,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         socket_name.to_string_lossy()
     ))?;
     install_gtk_theme()?;
+    if let Err(error) = publish_activation_environment(&socket_name) {
+        tracing::warn!(?error, "could not publish the Outpost portal environment");
+    }
     publish_desktop_settings(
         state.preferences.appearance,
         state.preferences.application_scale_percent,
@@ -6918,6 +6966,19 @@ mod tests {
         assert_eq!(
             desktop_setting_values(AppearanceMode::Light),
             ("default", "Outpost-Light", "light", "light")
+        );
+    }
+
+    #[test]
+    fn portal_activation_environment_names_the_outpost_wayland_session() {
+        assert_eq!(
+            activation_environment(OsStr::new("wayland-7")),
+            vec![
+                "WAYLAND_DISPLAY=wayland-7",
+                "XDG_CURRENT_DESKTOP=Outpost",
+                "XDG_SESSION_DESKTOP=outpost",
+                "XDG_SESSION_TYPE=wayland",
+            ]
         );
     }
 
