@@ -70,16 +70,17 @@ Confirmed project-owner direction now includes:
 - Overview footer alignment correction -> Search, New Workspace, and Settings
   now share one 48-pixel-high baseline with content-aware widths and centered
   icon/label groups. Hover and click ownership use those exact rectangles, so
-  Settings no longer overflows or appears lower than its peers. All 62 Rocky
-  compositor tests and strict Clippy pass; the optimized AArch64 compositor is
-  live in the shared VM with `outpost-session.service` active and
-  `NRestarts=0`.
+  Settings no longer overflows or appears lower than its peers. Hover uses a
+  borderless elliptical mineral glow that fades fully transparent instead of
+  reconstructing a rounded button. All 62 Rocky compositor tests and strict
+  Clippy pass; the optimized AArch64 compositor is live in the shared VM with
+  `outpost-session.service` active and `NRestarts=0`.
 
 - Dynamic Overview placement refinement -> the layout no longer reserves the
   removed heading and caption space. At 1280x800, three Workspaces use a
   centered two-plus-one grid and four use a balanced two-by-two grid, both with
   complete 432x270 live views. The three footer actions use their exact click
-  rectangles for a restrained outlined hover state, and chrome transitions
+  rectangles for a restrained borderless glow state, and chrome transitions
   force complete output damage. All 18 core and 62 compositor tests plus strict
   Clippy pass on Rocky; the optimized AArch64 compositor is live in the shared
   VM with four Workspace shells, two clients, zero pending surfaces, Overview

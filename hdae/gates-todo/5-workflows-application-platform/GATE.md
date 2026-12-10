@@ -272,8 +272,8 @@ shell coupling.
   and Workspace captions. The maximum-area grid is vertically centered above
   the footer; three Workspaces use a centered two-plus-one arrangement and four
   use a balanced two-by-two grid, both with 432x270 live views at 1280x800.
-  Search, New Workspace, and Settings now expose a restrained mineral outline
-  on hover using the same rectangles that own their click targets.
+  Search, New Workspace, and Settings now expose a restrained borderless
+  mineral glow on hover using the same rectangles that own their click targets.
 - [x] Normalized the Overview footer actions to one 48-pixel-high baseline and
   content-aware widths. Search, New Workspace, and Settings now center their
   icons and labels inside the same geometry used for hover and click ownership;
@@ -386,7 +386,9 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   and `NRestarts=0`.
 - Overview footer alignment correction -> a deterministic 1280x800 regression
   fixes the three footer frames at 136x48, 220x48, and 160x48 on one baseline.
-  All 62 compositor tests and strict Clippy pass on Rocky, the optimized AArch64
+  The rejected rounded outline has been replaced by a soft elliptical radial
+  glow that fades fully transparent without drawing a button boundary. All 62
+  compositor tests and strict Clippy pass on Rocky, the optimized AArch64
   compositor is deployed in the shared VM, and the session is active with
   `NRestarts=0` for project-owner visual review.
 - Final rail and panel refinement -> 16 shared-token tests, 18 shell tests, and
