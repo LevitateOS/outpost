@@ -1,8 +1,12 @@
 use std::{
     env,
     io::{self, Write},
+    mem::MaybeUninit,
     os::unix::net::UnixStream,
-    os::{fd::AsRawFd, unix::process::CommandExt},
+    os::{
+        fd::{AsRawFd, FromRawFd, OwnedFd},
+        unix::process::CommandExt,
+    },
     process::{Child, Command, Stdio},
     thread,
     time::{Duration, Instant},
@@ -39,19 +43,27 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             Ok::<UnixStream, Box<dyn std::error::Error>>(UnixStream::from(lease))
         })
         .transpose()?;
+    let child_events = child_exit_events()?;
     let mut children = Vec::new();
     readiness.write_all(b"ready\n")?;
     drop(readiness);
 
     loop {
         reap_finished(&mut children)?;
-        if wait_for_event(
+        match wait_for_event(
             channel.as_raw_fd(),
             network_lease.as_ref().map(AsRawFd::as_raw_fd),
-        )? == SupervisorEvent::LeaseLost
-        {
-            shutdown_children(&mut children)?;
-            return Err("Workspace network broker lease was lost".into());
+            child_events.as_raw_fd(),
+        )? {
+            SupervisorEvent::ChildExited => {
+                drain_child_exit_events(child_events.as_raw_fd())?;
+                continue;
+            }
+            SupervisorEvent::LeaseLost => {
+                shutdown_children(&mut children)?;
+                return Err("Workspace network broker lease was lost".into());
+            }
+            SupervisorEvent::Control => {}
         }
         let received = match channel.receive() {
             Ok(received) => received,
@@ -81,13 +93,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
 }
 
-#[derive(Clone, Copy, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum SupervisorEvent {
     Control,
     LeaseLost,
+    ChildExited,
 }
 
-fn wait_for_event(control: i32, lease: Option<i32>) -> io::Result<SupervisorEvent> {
+fn wait_for_event(
+    control: i32,
+    lease: Option<i32>,
+    child_events: i32,
+) -> io::Result<SupervisorEvent> {
     let mut descriptors = [
         libc::pollfd {
             fd: control,
@@ -99,6 +116,11 @@ fn wait_for_event(control: i32, lease: Option<i32>) -> io::Result<SupervisorEven
             events: libc::POLLIN | libc::POLLHUP | libc::POLLERR,
             revents: 0,
         },
+        libc::pollfd {
+            fd: child_events,
+            events: libc::POLLIN,
+            revents: 0,
+        },
     ];
     loop {
         // SAFETY: descriptors is initialized and writable for the duration of poll.
@@ -106,6 +128,9 @@ fn wait_for_event(control: i32, lease: Option<i32>) -> io::Result<SupervisorEven
         if result > 0 {
             if lease.is_some() && descriptors[1].revents != 0 {
                 return Ok(SupervisorEvent::LeaseLost);
+            }
+            if descriptors[2].revents != 0 {
+                return Ok(SupervisorEvent::ChildExited);
             }
             if descriptors[0].revents != 0 {
                 return Ok(SupervisorEvent::Control);
@@ -117,6 +142,61 @@ fn wait_for_event(control: i32, lease: Option<i32>) -> io::Result<SupervisorEven
             if error.kind() == io::ErrorKind::Interrupted {
                 continue;
             }
+            return Err(error);
+        }
+    }
+}
+
+fn child_exit_events() -> io::Result<OwnedFd> {
+    let mut signals = MaybeUninit::<libc::sigset_t>::uninit();
+    // SAFETY: signals points to writable sigset_t storage for both libc calls.
+    if unsafe { libc::sigemptyset(signals.as_mut_ptr()) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: sigemptyset initialized signals and SIGCHLD is a valid signal.
+    if unsafe { libc::sigaddset(signals.as_mut_ptr(), libc::SIGCHLD) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: signals was initialized above.
+    let signals = unsafe { signals.assume_init() };
+    // SAFETY: the supervisor is single-threaded and passes a valid signal set.
+    let mask_result =
+        unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, &signals, std::ptr::null_mut()) };
+    if mask_result != 0 {
+        return Err(io::Error::from_raw_os_error(mask_result));
+    }
+    // SAFETY: signals is valid; CLOEXEC prevents applications inheriting this descriptor.
+    let descriptor =
+        unsafe { libc::signalfd(-1, &signals, libc::SFD_CLOEXEC | libc::SFD_NONBLOCK) };
+    if descriptor < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: signalfd returned a new owned descriptor.
+    Ok(unsafe { OwnedFd::from_raw_fd(descriptor) })
+}
+
+fn drain_child_exit_events(descriptor: i32) -> io::Result<()> {
+    loop {
+        let mut event = MaybeUninit::<libc::signalfd_siginfo>::uninit();
+        // SAFETY: event points to writable storage of exactly the supplied size.
+        let result = unsafe {
+            libc::read(
+                descriptor,
+                event.as_mut_ptr().cast(),
+                std::mem::size_of::<libc::signalfd_siginfo>(),
+            )
+        };
+        if result > 0 {
+            continue;
+        }
+        if result == 0 {
+            return Ok(());
+        }
+        let error = io::Error::last_os_error();
+        if error.kind() == io::ErrorKind::WouldBlock {
+            return Ok(());
+        }
+        if error.kind() != io::ErrorKind::Interrupted {
             return Err(error);
         }
     }
@@ -170,7 +250,32 @@ fn spawn_application(
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    // SAFETY: this closure runs in the child after fork and only restores the
+    // normal SIGCHLD mask before exec so applications can reap their own children.
+    unsafe {
+        command.pre_exec(unblock_child_exit_signal);
+    }
     command.spawn()
+}
+
+fn unblock_child_exit_signal() -> io::Result<()> {
+    let mut signals = MaybeUninit::<libc::sigset_t>::uninit();
+    // SAFETY: signals points to writable sigset_t storage for both libc calls.
+    if unsafe { libc::sigemptyset(signals.as_mut_ptr()) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: sigemptyset initialized signals and SIGCHLD is a valid signal.
+    if unsafe { libc::sigaddset(signals.as_mut_ptr(), libc::SIGCHLD) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: signals was initialized above and the call changes only this thread's mask.
+    let result =
+        unsafe { libc::pthread_sigmask(libc::SIG_UNBLOCK, signals.as_ptr(), std::ptr::null_mut()) };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::from_raw_os_error(result))
+    }
 }
 
 fn reap_finished(children: &mut Vec<Child>) -> io::Result<()> {
@@ -217,4 +322,43 @@ fn signal_process_group(pid: u32, signal: i32) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn child_exit_wakes_the_supervisor_and_is_reaped() {
+        let child_events = child_exit_events().expect("SIGCHLD signalfd should open");
+        let mut control = [-1; 2];
+        // SAFETY: control points to two writable integers for a new pipe.
+        assert_eq!(
+            unsafe { libc::pipe2(control.as_mut_ptr(), libc::O_CLOEXEC) },
+            0
+        );
+        // SAFETY: fork creates an isolated short-lived child for this Linux lifecycle test.
+        let child = unsafe { libc::fork() };
+        assert!(child >= 0);
+        if child == 0 {
+            // SAFETY: the test child exits immediately without running destructors.
+            unsafe { libc::_exit(0) };
+        }
+
+        assert_eq!(
+            wait_for_event(control[0], None, child_events.as_raw_fd())
+                .expect("SIGCHLD should wake poll"),
+            SupervisorEvent::ChildExited
+        );
+        drain_child_exit_events(child_events.as_raw_fd()).expect("signal event should drain");
+        let mut status = 0;
+        // SAFETY: child is the live PID returned by fork and status is writable.
+        assert_eq!(unsafe { libc::waitpid(child, &mut status, 0) }, child);
+        assert!(libc::WIFEXITED(status));
+        // SAFETY: both descriptors were created by pipe2 and remain owned by the test.
+        unsafe {
+            libc::close(control[0]);
+            libc::close(control[1]);
+        }
+    }
 }

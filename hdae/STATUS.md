@@ -144,6 +144,14 @@ resource, and SELinux behavior remain open Gate 6 work.
   strict Clippy pass; the optimized AArch64 build is deployed in the retained
   VM with the session active at `NRestarts=0`.
 
+- Workspace child reaping -> the supervisor now receives `SIGCHLD` through a
+  blocking `signalfd` included in its existing event wait, immediately returns
+  to reap completed app children, and restores ordinary `SIGCHLD` delivery in
+  each launched application before `exec`. Closed apps therefore cannot remain
+  as zero-memory zombies in the Apps or Processes counters. The deterministic
+  Linux regression forks a child, proves the signal descriptor wakes the
+  supervisor, and reaps the exact PID.
+
 - Host Access air-gapped namespace root -> the retained Rocky namespace probe
   and live session probe both pass for Host Access/root-allowed/network-off.
   The supervisor is UID 0 only inside a user namespace mapped to host UID 1000,

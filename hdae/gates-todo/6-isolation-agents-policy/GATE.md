@@ -130,6 +130,11 @@ visible enforcement, auditing, revocation, and recovery.
   memory for that complete workload tree. One shared once-per-second background
   pass updates every active Workspace cache. Hover reads the existing cache;
   background refresh causes no redraw unless a status panel is visible.
+- [x] Reap exited application roots promptly while the supervisor is idle.
+  `SIGCHLD` is consumed through a close-on-exec signal descriptor in the
+  existing blocking event loop; launched applications restore normal child
+  signal delivery before `exec`, and deterministic Linux coverage proves the
+  wake and reap lifecycle.
 
 ## Remaining work
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
