@@ -110,9 +110,13 @@ smithay::backend::renderer::element::render_elements! {
 }
 
 const METRICS_PATH: &str = "/run/user/1000/outpost-gate4-metrics";
-const WORKLOAD_PIDS_PATH: &str = "/run/user/1000/outpost-workload-pids";
 const SHELL_SOCKET_PATH: &str = "/run/user/1000/outpost-shell-v1.sock";
 const WINDOW_STATE_PATH_PREFIX: &str = "/run/user/1000/outpost-windows-v2-";
+const LEGACY_DEMO_PATHS: [&str; 3] = [
+    "/run/user/1000/outpost-workload-pids",
+    "/run/user/1000/outpost-live.html",
+    "/run/user/1000/outpost-terminal-grid",
+];
 const CONTENT_FRAME_INTERVAL: Duration = Duration::from_millis(33);
 const FIREFOX_NEW_WINDOW_ARGS: [&str; 2] = ["--new-window", "about:blank"];
 const WINDOW_BUTTON_LAYOUT: &str = ":minimize,maximize,close";
@@ -1050,6 +1054,8 @@ enum LaunchApplication {
     TextEditor,
     Software,
 }
+
+const DEFAULT_STARTUP_APPLICATIONS: &[(usize, LaunchApplication)] = &[];
 
 impl LaunchApplication {
     fn parse(value: &str) -> Option<Self> {
@@ -5867,8 +5873,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
     let _ = std::fs::remove_file("/run/user/1000/outpost-overview-ready");
     let _ = std::fs::remove_file(METRICS_PATH);
-    let _ = std::fs::remove_file(WORKLOAD_PIDS_PATH);
     let _ = std::fs::remove_file(SHELL_SOCKET_PATH);
+    for path in LEGACY_DEMO_PATHS {
+        let _ = std::fs::remove_file(path);
+    }
     let preferences_path = preferences_path();
     let mut preferences = Preferences::load(&preferences_path)?;
 
@@ -6137,45 +6145,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "launched native GTK shell rail"
         );
     }
-    let mut client_command = Command::new("ptyxis");
-    client_command
-        .args(["--standalone", "--", "sh", "-lc", LIVE_TERMINAL_SCRIPT])
-        .env("WAYLAND_DISPLAY", &socket_name)
-        .env("GDK_BACKEND", "wayland")
-        .env("GSK_RENDERER", "cairo")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    configure_gtk_theme(&mut client_command);
-    let client = client_command.spawn()?;
-    tracing::info!(pid = client.id(), "launched controlled Ptyxis client");
-    let live_page = "/run/user/1000/outpost-live.html";
-    std::fs::write(live_page, LIVE_BROWSER_PAGE)?;
-    let browser_url = format!("file://{live_page}");
-    let browser_profile = "/run/user/1000/outpost-firefox-workspace-2";
-    prepare_firefox_profile(browser_profile, state.preferences.application_scale_percent)?;
-    let mut browser_command = Command::new("firefox");
-    browser_command
-        .args([
-            "--new-instance",
-            "--no-remote",
-            "--profile",
-            browser_profile,
-            &browser_url,
-        ])
-        .env("WAYLAND_DISPLAY", &socket_name)
-        .env("MOZ_ENABLE_WAYLAND", "1")
-        .env("MOZ_WEBRENDER", "0")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    configure_gtk_theme(&mut browser_command);
-    let browser = browser_command.spawn()?;
-    tracing::info!(pid = browser.id(), "launched controlled Firefox client");
-    std::fs::write(
-        WORKLOAD_PIDS_PATH,
-        format!("ptyxis={}\nfirefox={}\n", client.id(), browser.id()),
-    )?;
+    for &(workspace, application) in DEFAULT_STARTUP_APPLICATIONS {
+        state.launch_application(workspace, application)?;
+    }
     loop {
         event_loop.dispatch(Some(state.render_timeout()), &mut state)?;
         state.render_if_dirty()?;
@@ -6535,21 +6507,6 @@ fn scene_entries_front_to_back(
 ) -> impl Iterator<Item = &outpost_core::SceneEntry> {
     scene.entries().iter().rev()
 }
-
-const LIVE_BROWSER_PAGE: &str = r#"<!doctype html>
-<meta charset="utf-8">
-<title>Outpost Workspace 2</title>
-<style>
-html,body{height:100%;margin:0;background:#111923;color:#eee8e0;font:28px sans-serif}
-body{display:grid;place-items:center}.card{width:70%;padding:8%;background:#192636;border-left:12px solid #d08a53}
-#pulse{height:18px;background:#d08a53;transform-origin:left}.small{font-size:18px;color:#aaa29a}
-</style>
-<div class="card"><h1>Outpost Workspace 2</h1><p>Browser frame: <b id="frame">000000</b></p><div id="pulse"></div><p class="small">Overview: Control+Shift+Space<br>From Overview: Control+1 / 2<br>Window behavior: rail T/C control</p></div>
-<script>
-let frame=0; setInterval(()=>{frame++; document.querySelector('#frame').textContent=String(frame).padStart(6,'0'); document.querySelector('#pulse').style.transform=`scaleX(${0.1+(frame%10)/10})`;},250);
-</script>"#;
-
-const LIVE_TERMINAL_SCRIPT: &str = "i=0; printf '\\033[2J\\033[H\\033[?25l'; while :; do i=$((i + 1)); stty size > /run/user/1000/outpost-terminal-grid; printf '\\033[HOutpost Workspace 1\\n\\nTerminal frame: %06d\\n\\nOverview: Control+Shift+Space\\nFrom Overview: Control+1 / 2\\nWindow behavior: rail T/C control\\n' \"$i\"; sleep 0.25; done";
 
 fn create_direct_output(
     session: &mut LibSeatSession,
@@ -7881,10 +7838,10 @@ mod tests {
     }
 
     #[test]
-    fn live_terminal_updates_in_place_without_blank_intermediate_frames() {
-        assert!(LIVE_TERMINAL_SCRIPT.contains("\\033[H"));
-        assert!(!LIVE_TERMINAL_SCRIPT.contains("clear"));
-        assert!(LIVE_TERMINAL_SCRIPT.contains("stty size"));
+    fn default_startup_contains_no_demo_applications() {
+        assert!(DEFAULT_STARTUP_APPLICATIONS.is_empty());
+        assert!(LEGACY_DEMO_PATHS.contains(&"/run/user/1000/outpost-live.html"));
+        assert!(LEGACY_DEMO_PATHS.contains(&"/run/user/1000/outpost-terminal-grid"));
     }
 
     #[test]
