@@ -7401,7 +7401,8 @@ fn draw_overview_actions(
     let actions = overview_footer_actions(size);
     if let Some((_, frame)) = actions.iter().find(|(action, _)| Some(*action) == hovered) {
         let center_x = f64::from(frame.x) + f64::from(frame.width) / 2.0;
-        let center_y = f64::from(frame.y) + f64::from(frame.height) / 2.0;
+        // Center the glow on the visible glyph row rather than the taller hit target.
+        let center_y = baseline - 5.0;
         context.save()?;
         context.translate(center_x, center_y);
         context.scale(
