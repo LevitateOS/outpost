@@ -6747,7 +6747,7 @@ fn create_scanout_buffer(
     {
         let pitch = buffer.pitch() as usize;
         let mut mapping = device.map_dumb_buffer(&mut buffer)?;
-        paint_outpost(mapping.as_mut(), pitch, width.into(), height.into());
+        paint_startup_canvas(mapping.as_mut(), pitch, width.into(), height.into());
     }
     let framebuffer = device.add_framebuffer(&buffer, 24, 32)?;
     Ok(ScanoutBuffer {
@@ -6855,149 +6855,14 @@ fn select_crtc(
     Err(io::Error::new(io::ErrorKind::NotFound, "connector has no usable CRTC").into())
 }
 
-fn paint_outpost(bytes: &mut [u8], pitch: usize, width: usize, height: usize) {
-    for y in 0..height {
-        for x in 0..width {
-            let offset = y * pitch + x * 4;
-            let horizon = y as f32 / height.max(1) as f32;
-            let glow = (x as f32 / width.max(1) as f32 - 0.64).abs();
-            bytes[offset] = (44.0 + 34.0 * (1.0 - glow).max(0.0)) as u8;
-            bytes[offset + 1] = (28.0 + 22.0 * (1.0 - horizon)) as u8;
-            bytes[offset + 2] = (18.0 + 18.0 * (1.0 - horizon)) as u8;
-            bytes[offset + 3] = 0;
+fn paint_startup_canvas(bytes: &mut [u8], pitch: usize, width: usize, height: usize) {
+    let outpost_tokens::Color(red, green, blue, _) = outpost_tokens::CANVAS;
+    bytes.fill(0);
+    for row in bytes.chunks_mut(pitch).take(height) {
+        let visible_len = (width * 4).min(row.len());
+        for pixel in row[..visible_len].as_chunks_mut::<4>().0 {
+            *pixel = [blue, green, red, 0];
         }
-    }
-
-    let card_width = width.saturating_mul(3) / 5;
-    let card_height = height / 3;
-    let card_x = (width.saturating_sub(card_width)) / 2;
-    let card_y = (height.saturating_sub(card_height)) / 2;
-    fill_rect(
-        bytes,
-        pitch,
-        width,
-        height,
-        card_x,
-        card_y,
-        card_width,
-        card_height,
-        [32, 27, 23],
-    );
-    fill_rect(
-        bytes,
-        pitch,
-        width,
-        height,
-        card_x,
-        card_y,
-        8,
-        card_height,
-        [196, 122, 72],
-    );
-
-    let scale = (height / 90).clamp(3, 12);
-    draw_text(
-        bytes,
-        pitch,
-        width,
-        height,
-        card_x + card_width / 10,
-        card_y + card_height / 3,
-        scale,
-        "OUTPOST",
-        [238, 232, 224],
-    );
-    draw_text(
-        bytes,
-        pitch,
-        width,
-        height,
-        card_x + card_width / 10,
-        card_y + card_height * 2 / 3,
-        (scale / 2).max(2),
-        "DIRECT WAYLAND SESSION",
-        [174, 164, 153],
-    );
-}
-
-#[allow(clippy::too_many_arguments)]
-fn fill_rect(
-    bytes: &mut [u8],
-    pitch: usize,
-    width: usize,
-    height: usize,
-    x: usize,
-    y: usize,
-    rect_width: usize,
-    rect_height: usize,
-    rgb: [u8; 3],
-) {
-    for row in y..(y + rect_height).min(height) {
-        for column in x..(x + rect_width).min(width) {
-            let offset = row * pitch + column * 4;
-            bytes[offset] = rgb[2];
-            bytes[offset + 1] = rgb[1];
-            bytes[offset + 2] = rgb[0];
-            bytes[offset + 3] = 0;
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn draw_text(
-    bytes: &mut [u8],
-    pitch: usize,
-    width: usize,
-    height: usize,
-    x: usize,
-    y: usize,
-    scale: usize,
-    text: &str,
-    rgb: [u8; 3],
-) {
-    let mut cursor = x;
-    for character in text.chars() {
-        let glyph = glyph(character);
-        for (row, bits) in glyph.iter().copied().enumerate() {
-            for column in 0..5 {
-                if bits & (1 << (4 - column)) != 0 {
-                    fill_rect(
-                        bytes,
-                        pitch,
-                        width,
-                        height,
-                        cursor + column * scale,
-                        y + row * scale,
-                        scale,
-                        scale,
-                        rgb,
-                    );
-                }
-            }
-        }
-        cursor += 6 * scale;
-    }
-}
-
-fn glyph(character: char) -> [u8; 7] {
-    match character {
-        'A' => [0x0e, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11],
-        'C' => [0x0e, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0e],
-        'D' => [0x1e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1e],
-        'E' => [0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x1f],
-        'I' => [0x1f, 0x04, 0x04, 0x04, 0x04, 0x04, 0x1f],
-        'L' => [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1f],
-        'N' => [0x11, 0x19, 0x19, 0x15, 0x13, 0x13, 0x11],
-        'O' => [0x0e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e],
-        'P' => [0x1e, 0x11, 0x11, 0x1e, 0x10, 0x10, 0x10],
-        'R' => [0x1e, 0x11, 0x11, 0x1e, 0x14, 0x12, 0x11],
-        'S' => [0x0f, 0x10, 0x10, 0x0e, 0x01, 0x01, 0x1e],
-        'T' => [0x1f, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
-        'U' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e],
-        'W' => [0x11, 0x11, 0x11, 0x15, 0x15, 0x1b, 0x11],
-        'Y' => [0x11, 0x11, 0x0a, 0x04, 0x04, 0x04, 0x04],
-        ' ' => [0; 7],
-        _ => [0x1f, 0x01, 0x02, 0x04, 0x08, 0x00, 0x08],
     }
 }
 
@@ -7132,13 +6997,16 @@ mod tests {
     }
 
     #[test]
-    fn splash_renderer_is_deterministic_and_nonempty() {
-        let mut first = vec![0; 320 * 200 * 4];
-        let mut second = vec![0; 320 * 200 * 4];
-        paint_outpost(&mut first, 320 * 4, 320, 200);
-        paint_outpost(&mut second, 320 * 4, 320, 200);
-        assert_eq!(first, second);
-        assert!(first.iter().any(|byte| *byte != 0));
+    fn startup_scanout_is_an_unbranded_canvas_until_the_scene_renders() {
+        let pitch = 3 * 4;
+        let mut pixels = vec![0xff; pitch * 2];
+        paint_startup_canvas(&mut pixels, pitch, 2, 2);
+
+        let outpost_tokens::Color(red, green, blue, _) = outpost_tokens::CANVAS;
+        for row in pixels.chunks_exact(pitch) {
+            assert_eq!(&row[..8], &[blue, green, red, 0, blue, green, red, 0]);
+            assert_eq!(&row[8..], &[0, 0, 0, 0]);
+        }
     }
 
     #[test]

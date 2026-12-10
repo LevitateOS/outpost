@@ -792,3 +792,10 @@ VM; no frame exceeded 33 ms in the final capture.
 The centered rail-panel backdrop is now darker and carries only a restrained
 mineral-amber tint. Both the tint and softening are clipped to the Workspace
 work area so the persistent rail remains clear and unchanged.
+
+The branded direct-session splash renderer has been removed. Startup scanout
+now shows only the shared dark canvas token until the authoritative Workspace
+scene renders, without a second branded or reconstructed scene path. All 52
+Rocky compositor tests, strict Clippy, and the optimized AArch64 build pass;
+the deployed shared VM reached both Workspace shells with the session active
+and `NRestarts=0`.

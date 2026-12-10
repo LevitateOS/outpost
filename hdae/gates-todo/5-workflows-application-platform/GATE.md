@@ -218,6 +218,9 @@ shell coupling.
   Pointer, and Efficient. Pointer focus is now the fresh-Workspace and
   missing/invalid-preference default while persisted explicit choices remain
   authoritative.
+- [x] Removed the branded direct-session splash. Initial DRM scanout now uses
+  only the shared dark canvas token until the authoritative Workspace scene
+  renders its first frame.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -279,6 +282,13 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 - Human review -> workflow quality and visual conformance accepted.
 
 ## Evidence
+
+- Splash removal -> the compositor no longer contains the branded card, text,
+  or bitmap-font renderer. A deterministic scanout regression proves that the
+  initial DRM buffer contains only the shared dark canvas token. All 52 Rocky
+  compositor tests, strict Clippy, and the optimized AArch64 build pass; the
+  deployed shared VM reached both Workspace shells with the session active and
+  `NRestarts=0`.
 
 - Settings default-direction correction -> 48 Rocky compositor tests, 14 Rocky
   shell tests, and 17 core runtime tests pass, both Rocky crates pass strict
