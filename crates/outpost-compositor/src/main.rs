@@ -1140,6 +1140,15 @@ struct PopupRecord {
     id: SurfaceId,
     role: PopupRole,
     geometry: CoreRect,
+    centered_panel: bool,
+}
+
+struct PopupPlacement {
+    workspace: usize,
+    role: PopupRole,
+    geometry: CoreRect,
+    configured_local: Rectangle<i32, Logical>,
+    centered_panel: bool,
 }
 
 type ViewTarget = (
@@ -2528,22 +2537,46 @@ impl State {
         &self,
         parent: &WlSurface,
         positioner: PositionerState,
-    ) -> Option<(usize, PopupRole, CoreRect, Rectangle<i32, Logical>)> {
+    ) -> Option<PopupPlacement> {
         let (workspace, role, parent_origin) = self.popup_parent_context(parent)?;
-        let (geometry, configured_local) = constrain_popup_geometry(
-            parent_origin,
-            positioner.get_geometry(),
-            self.workspace_models[workspace].output(),
-        );
-        Some((workspace, role, geometry, configured_local))
+        let centered_panel = role == PopupRole::Overlay
+            && self
+                .surfaces
+                .iter()
+                .any(|record| record.surface == *parent && record.role == SurfaceRole::Rail);
+        let (geometry, configured_local) = if centered_panel {
+            center_popup_geometry(
+                parent_origin,
+                positioner.get_geometry(),
+                self.workspace_models[workspace].output(),
+            )
+        } else {
+            constrain_popup_geometry(
+                parent_origin,
+                positioner.get_geometry(),
+                self.workspace_models[workspace].output(),
+            )
+        };
+        Some(PopupPlacement {
+            workspace,
+            role,
+            geometry,
+            configured_local,
+            centered_panel,
+        })
     }
 
     fn register_popup(&mut self, popup: &PopupSurface, positioner: PositionerState) {
         let Some(parent) = popup.get_parent_surface() else {
             return;
         };
-        let Some((workspace, role, geometry, configured_local)) =
-            self.popup_placement(&parent, positioner)
+        let Some(PopupPlacement {
+            workspace,
+            role,
+            geometry,
+            configured_local,
+            centered_panel,
+        }) = self.popup_placement(&parent, positioner)
         else {
             return;
         };
@@ -2571,6 +2604,7 @@ impl State {
             id,
             role,
             geometry,
+            centered_panel,
         });
         popup.with_pending_state(|state| {
             state.positioner = positioner;
@@ -2586,8 +2620,13 @@ impl State {
         let Some(parent) = popup.get_parent_surface() else {
             return;
         };
-        let Some((workspace, role, geometry, configured_local)) =
-            self.popup_placement(&parent, positioner)
+        let Some(PopupPlacement {
+            workspace,
+            role,
+            geometry,
+            configured_local,
+            centered_panel,
+        }) = self.popup_placement(&parent, positioner)
         else {
             return;
         };
@@ -2607,6 +2646,7 @@ impl State {
             return;
         }
         self.popups[record_index].geometry = geometry;
+        self.popups[record_index].centered_panel = centered_panel;
         popup.with_pending_state(|state| {
             state.positioner = positioner;
             state.geometry = configured_local;
@@ -5647,6 +5687,9 @@ fn render_workspace(
             )?
         };
         let scene = workspace.scene_plan();
+        let has_panel_backdrop = popups
+            .iter()
+            .any(|popup| popup.workspace == index && popup.centered_panel);
         let elements = scene_entries_front_to_back(&scene)
             .filter_map(|entry| match entry.target {
                 SceneTarget::Client(window) => surfaces
@@ -5659,23 +5702,31 @@ fn render_workspace(
                             &record.surface,
                             entry.geometry,
                             Some(focused_window == Some(window)),
+                            false,
                         )
                     }),
                 SceneTarget::Rail => surfaces
                     .iter()
                     .find(|record| record.workspace == index && record.role == SurfaceRole::Rail)
-                    .map(|record| (&record.surface, entry.geometry, None)),
+                    .map(|record| (&record.surface, entry.geometry, None, false)),
                 SceneTarget::EmptyState => surfaces
                     .iter()
                     .find(|record| record.workspace == index && record.role == SurfaceRole::Empty)
-                    .map(|record| (&record.surface, entry.geometry, None)),
+                    .map(|record| (&record.surface, entry.geometry, None, false)),
                 SceneTarget::Popup { surface, .. } | SceneTarget::Overlay(surface) => popups
                     .iter()
                     .find(|popup| popup.workspace == index && popup.id == surface)
-                    .map(|popup| (&popup.surface, entry.geometry, None)),
+                    .map(|popup| {
+                        (
+                            &popup.surface,
+                            entry.geometry,
+                            None,
+                            popup.role == PopupRole::Overlay,
+                        )
+                    }),
                 _ => None,
             })
-            .flat_map(|(surface, geometry, focused)| {
+            .flat_map(|(surface, geometry, focused, overlay)| {
                 let origin = surface_tree_origin(geometry, xdg_window_geometry(surface));
                 let clip = smithay_rect(geometry).to_physical_precise_round(scale);
                 let origin = Point::<i32, Logical>::from(origin).to_physical_precise_round(scale);
@@ -5689,18 +5740,27 @@ fn render_workspace(
                 )
                 .into_iter()
                 .filter_map(move |element| CropRenderElement::from_element(element, scale, clip))
-                .map(WorkspaceRenderElement::from);
+                .map(move |element| (WorkspaceRenderElement::from(element), overlay));
                 let borders = focused
                     .map(|focused| {
                         window_border_elements(geometry, scale, focused)
                             .into_iter()
-                            .map(WorkspaceRenderElement::from)
+                            .map(|element| (WorkspaceRenderElement::from(element), false))
                     })
                     .into_iter()
                     .flatten();
                 borders.chain(surfaces)
             })
             .collect::<Vec<_>>();
+        let mut base_elements = Vec::new();
+        let mut overlay_elements = Vec::new();
+        for (element, overlay) in elements {
+            if overlay {
+                overlay_elements.push(element);
+            } else {
+                base_elements.push(element);
+            }
+        }
         let modal_elements = scene
             .entries()
             .iter()
@@ -5742,7 +5802,11 @@ fn render_workspace(
             Some((workspace.output().width, workspace.output().height).into()),
             Kind::Unspecified,
         )?;
-        let damage = smithay_rect(damage).to_physical_precise_round(scale);
+        let damage = if has_panel_backdrop {
+            Rectangle::from_size(physical_size)
+        } else {
+            smithay_rect(damage).to_physical_precise_round(scale)
+        };
         let mut target = renderer.bind(&mut image)?;
         let mut frame = renderer.render(&mut target, physical_size, Transform::Normal)?;
         frame.clear(Color32F::new(0.018, 0.039, 0.043, 1.0), &[damage])?;
@@ -5763,7 +5827,7 @@ fn render_workspace(
                 &[rail_damage],
             )?;
         }
-        draw_render_elements(&mut frame, scale, &elements, &[damage])?;
+        draw_render_elements(&mut frame, scale, &base_elements, &[damage])?;
         if let Some(geometry) = snap_preview {
             let preview = snap_preview_border_elements(geometry, scale);
             draw_render_elements::<PixmanRenderer, _, _>(&mut frame, scale, &preview, &[damage])?;
@@ -5785,12 +5849,79 @@ fn render_workspace(
             draw_render_elements(&mut frame, scale, &modal_elements, &[damage])?;
         }
         frame.finish()?.wait()?;
+        if has_panel_backdrop {
+            soft_blur_xrgb8888(bytes, physical_size.w as usize, physical_size.h as usize);
+            let mut target = renderer.bind(&mut image)?;
+            let mut frame = renderer.render(&mut target, physical_size, Transform::Normal)?;
+            let backdrop_color = outpost_tokens::Color(3, 7, 8, 92).as_srgba_f32();
+            let backdrop_buffer = SolidColorBuffer::new(
+                (workspace.output().width, workspace.output().height),
+                backdrop_color,
+            );
+            let backdrop = SolidColorRenderElement::from_buffer(
+                &backdrop_buffer,
+                (workspace.output().x, workspace.output().y),
+                1.0,
+                1.0,
+                Kind::Unspecified,
+            );
+            draw_render_elements::<PixmanRenderer, _, _>(
+                &mut frame,
+                scale,
+                &[backdrop],
+                &[damage],
+            )?;
+            draw_render_elements(&mut frame, scale, &overlay_elements, &[damage])?;
+            frame.finish()?.wait()?;
+        } else if !overlay_elements.is_empty() {
+            let mut target = renderer.bind(&mut image)?;
+            let mut frame = renderer.render(&mut target, physical_size, Transform::Normal)?;
+            draw_render_elements(&mut frame, scale, &overlay_elements, &[damage])?;
+            frame.finish()?.wait()?;
+        }
         Ok(vec![Rectangle::new(
             (damage.loc.x, damage.loc.y).into(),
             (damage.size.w, damage.size.h).into(),
         )])
     })?;
     Ok(())
+}
+
+fn soft_blur_xrgb8888(bytes: &mut [u8], width: usize, height: usize) {
+    if width == 0 || height == 0 || bytes.len() < width * height * 4 {
+        return;
+    }
+    for y in (0..height).step_by(2) {
+        let has_bottom = y + 1 < height;
+        for x in (0..width).step_by(2) {
+            let has_right = x + 1 < width;
+            let top_left = (y * width + x) * 4;
+            let top_right = top_left + usize::from(has_right) * 4;
+            let bottom_left = top_left + usize::from(has_bottom) * width * 4;
+            let bottom_right = bottom_left + usize::from(has_right) * 4;
+            let count = (1 + usize::from(has_right)) * (1 + usize::from(has_bottom));
+            let mut sums = [0_u32; 3];
+            for channel in 0..3 {
+                sums[channel] = u32::from(bytes[top_left + channel]);
+                if has_right {
+                    sums[channel] += u32::from(bytes[top_right + channel]);
+                }
+                if has_bottom {
+                    sums[channel] += u32::from(bytes[bottom_left + channel]);
+                    if has_right {
+                        sums[channel] += u32::from(bytes[bottom_right + channel]);
+                    }
+                }
+                sums[channel] /= count as u32;
+            }
+            for offset in [top_left, top_right, bottom_left, bottom_right] {
+                for channel in 0..3 {
+                    bytes[offset + channel] = sums[channel] as u8;
+                }
+                bytes[offset + 3] = 0xff;
+            }
+        }
+    }
 }
 
 fn create_workspace_wallpaper(
@@ -6651,6 +6782,30 @@ fn constrain_popup_geometry(
     (rendered, configured_local)
 }
 
+fn center_popup_geometry(
+    parent_origin: CorePoint,
+    requested_local: Rectangle<i32, Logical>,
+    output: CoreRect,
+) -> (CoreRect, Rectangle<i32, Logical>) {
+    let width = requested_local.size.w.min(output.width);
+    let height = requested_local.size.h.min(output.height);
+    let rendered = CoreRect::new(
+        output.x + (output.width - width) / 2,
+        output.y + (output.height - height) / 2,
+        width,
+        height,
+    );
+    let configured_local = Rectangle::new(
+        (
+            rendered.x - parent_origin.x as i32,
+            rendered.y - parent_origin.y as i32,
+        )
+            .into(),
+        (width, height).into(),
+    );
+    (rendered, configured_local)
+}
+
 fn announce(message: &str) -> io::Result<()> {
     let mut stdout = io::stdout().lock();
     writeln!(stdout, "{message}")?;
@@ -6881,6 +7036,38 @@ mod tests {
             configured_local,
             Rectangle::new((-240, 320).into(), (640, 360).into())
         );
+    }
+
+    #[test]
+    fn centered_panel_configure_uses_the_output_center_and_parent_coordinates() {
+        let parent_origin = CorePoint::new(0.0, 0.0);
+        let requested_local = Rectangle::new((72, 200).into(), (855, 592).into());
+        let output = CoreRect::new(0, 0, 1920, 1080);
+
+        let (rendered, configured_local) =
+            center_popup_geometry(parent_origin, requested_local, output);
+
+        assert_eq!(rendered, CoreRect::new(532, 244, 855, 592));
+        assert_eq!(
+            configured_local,
+            Rectangle::new((532, 244).into(), (855, 592).into())
+        );
+    }
+
+    #[test]
+    fn panel_backdrop_blur_softens_scene_pixels_without_losing_opacity() {
+        let mut pixels = vec![0_u8; 3 * 3 * 4];
+        for pixel in pixels.chunks_exact_mut(4) {
+            pixel[3] = 0xff;
+        }
+        pixels[(4 * 4)..(4 * 4 + 3)].fill(0xff);
+
+        soft_blur_xrgb8888(&mut pixels, 3, 3);
+
+        assert!(pixels[4 * 4] < 0xff);
+        assert!(pixels[4 * 4] > 0);
+        assert!(pixels[3 * 4] > 0);
+        assert!(pixels.chunks_exact(4).all(|pixel| pixel[3] == 0xff));
     }
 
     #[test]

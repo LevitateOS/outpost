@@ -419,7 +419,7 @@ mod tests {
     }
 
     #[test]
-    fn shell_panel_pointer_owns_alignment_and_appearance() {
+    fn centered_shell_panels_hide_the_native_popover_arrow() {
         let dark = shell_stylesheet_for(Appearance::Dark);
         let light = shell_stylesheet_for(Appearance::Light);
         assert!(dark.contains(

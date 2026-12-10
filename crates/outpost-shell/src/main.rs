@@ -1777,19 +1777,10 @@ mod tests {
     }
 
     #[test]
-    fn rail_panels_use_control_aligned_owned_pointers_without_a_gap() {
+    fn rail_panels_use_a_centered_backdrop_without_a_pointer() {
         assert_eq!(ui::PANEL_RAIL_OFFSET, 0);
-        assert_eq!(ui::panel_pointer_y(4.0, 551.0), 10.0);
-        assert_eq!(ui::panel_pointer_y(220.0, 551.0), 220.0);
-        assert_eq!(ui::panel_pointer_y(548.0, 551.0), 541.0);
-        assert_eq!(
-            ui::panel_pointer_y_from_surfaces(300.0, 44.0, 40.0, 551.0),
-            282.0
-        );
-        assert_eq!(
-            ui::panel_pointer_y_from_surfaces(720.0, 52.0, 249.0, 551.0),
-            497.0
-        );
+        assert!(ui::PANEL_CONTRACT.centered);
+        assert!(ui::PANEL_CONTRACT.has_backdrop);
     }
 
     #[test]
@@ -1801,6 +1792,8 @@ mod tests {
                 height: outpost_tokens::PANEL_HEIGHT,
                 transition_ms: 200,
                 has_close_control: false,
+                centered: true,
+                has_backdrop: true,
             }
         );
     }

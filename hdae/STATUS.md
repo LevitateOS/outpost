@@ -776,3 +776,15 @@ and fourteen token tests pass locally and on Rocky with strict Clippy; the
 optimized shell is live in the shared VM with two Workspace shells and
 `NRestarts=0`. Project-owner visual review of the open-menu geometry remains the
 next checkpoint.
+
+Project-owner direction replaced rail-anchored workflow panels with one
+centered modal presentation. Applications, Files, Search, Settings, and the
+status panels now omit the pointer and open at the exact output center over a
+compositor-owned softly blurred, lightly darkened authoritative Workspace
+scene. Nested dropdowns remain field-anchored, one rail click still replaces
+the current panel, and outside click dismisses the layer. The live shared VM
+visibly confirmed Applications, Settings, anchored Application Scale options,
+and outside dismissal with two Workspace shells and `NRestarts=0`.
+The final low-cost two-pixel softening pass keeps the live panel frame at
+9.472 ms with 3.961 ms input-to-present latency in the shared 1280x800 Rocky
+VM; no frame exceeded 33 ms in the final capture.

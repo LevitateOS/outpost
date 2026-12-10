@@ -1,16 +1,13 @@
-use gtk::gdk::prelude::PopupExt;
 use gtk::{
-    Align, ArrowType, Box as GtkBox, Button, DrawingArea, Grid, Image, Label, MenuButton,
-    Orientation, Overlay, PolicyType, Popover, Revealer, RevealerTransitionType, ScrolledWindow,
-    SearchEntry, Separator, Widget, prelude::*,
+    Align, ArrowType, Box as GtkBox, Button, Grid, Image, Label, MenuButton, Orientation,
+    PolicyType, Popover, Revealer, RevealerTransitionType, ScrolledWindow, SearchEntry, Separator,
+    Widget, prelude::*,
 };
 use outpost_tokens::{CONTROL_TARGET, PANEL_HEIGHT, PANEL_WIDTH};
-use std::{cell::Cell, rc::Rc, time::Duration};
+use std::time::Duration;
 
 pub const PANEL_RAIL_OFFSET: i32 = 0;
 pub const PANEL_AUTOHIDE: bool = false;
-const PANEL_POINTER_SIZE: i32 = 12;
-const PANEL_POINTER_HALF_HEIGHT: f64 = 9.0;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PanelContract {
@@ -18,6 +15,8 @@ pub struct PanelContract {
     pub height: i32,
     pub transition_ms: u32,
     pub has_close_control: bool,
+    pub centered: bool,
+    pub has_backdrop: bool,
 }
 
 pub const PANEL_CONTRACT: PanelContract = PanelContract {
@@ -25,29 +24,13 @@ pub const PANEL_CONTRACT: PanelContract = PanelContract {
     height: PANEL_HEIGHT,
     transition_ms: 200,
     has_close_control: false,
+    centered: true,
+    has_backdrop: true,
 };
 
-pub fn panel_pointer_y(target_y: f64, panel_height: f64) -> f64 {
-    target_y.clamp(
-        PANEL_POINTER_HALF_HEIGHT + 1.0,
-        panel_height - PANEL_POINTER_HALF_HEIGHT - 1.0,
-    )
-}
-
-pub fn panel_pointer_y_from_surfaces(
-    control_y: f64,
-    control_height: f64,
-    popup_y: f64,
-    panel_height: f64,
-) -> f64 {
-    panel_pointer_y(control_y + control_height / 2.0 - popup_y, panel_height)
-}
-
 fn attach_panel_popover(button: &MenuButton, popover: &Popover, content: &impl IsA<Widget>) {
-    let root = Overlay::new();
     let surface = GtkBox::new(Orientation::Horizontal, 0);
     surface.add_css_class("outpost-panel-surface");
-    surface.set_margin_start(PANEL_POINTER_SIZE - 1);
     let transition = Revealer::new();
     transition.set_transition_type(RevealerTransitionType::Crossfade);
     transition.set_transition_duration(PANEL_CONTRACT.transition_ms);
@@ -64,91 +47,14 @@ fn attach_panel_popover(button: &MenuButton, popover: &Popover, content: &impl I
     viewport.set_propagate_natural_height(false);
     viewport.set_child(Some(&transition));
     surface.append(&viewport);
-    root.set_child(Some(&surface));
-
-    let pointer_y = Rc::new(Cell::new(None));
-    let pointer = DrawingArea::new();
-    pointer.set_can_target(false);
-    pointer.set_halign(Align::Fill);
-    pointer.set_valign(Align::Fill);
-    pointer.set_hexpand(true);
-    pointer.set_vexpand(true);
-    pointer.set_draw_func({
-        let pointer_y = Rc::clone(&pointer_y);
-        move |area, context, _width, _height| {
-            let Some(y) = pointer_y.get() else {
-                return;
-            };
-            let style = area.style_context();
-            let surface = style
-                .lookup_color("outpost_panel_surface")
-                .unwrap_or_else(|| gtk::gdk::RGBA::new(0.094, 0.122, 0.129, 1.0));
-            let border = style
-                .lookup_color("outpost_panel_border")
-                .unwrap_or_else(|| gtk::gdk::RGBA::new(1.0, 1.0, 1.0, 0.17));
-
-            context.move_to(f64::from(PANEL_POINTER_SIZE), y - PANEL_POINTER_HALF_HEIGHT);
-            context.line_to(1.0, y);
-            context.line_to(f64::from(PANEL_POINTER_SIZE), y + PANEL_POINTER_HALF_HEIGHT);
-            context.close_path();
-            context.set_source_rgba(
-                f64::from(surface.red()),
-                f64::from(surface.green()),
-                f64::from(surface.blue()),
-                f64::from(surface.alpha()),
-            );
-            let _ = context.fill_preserve();
-            context.set_source_rgba(
-                f64::from(border.red()),
-                f64::from(border.green()),
-                f64::from(border.blue()),
-                f64::from(border.alpha()),
-            );
-            context.set_line_width(1.0);
-            let _ = context.stroke();
-        }
-    });
-    root.add_overlay(&pointer);
-    root.set_clip_overlay(&pointer, false);
 
     popover.set_has_arrow(false);
-    popover.set_child(Some(&root));
+    popover.set_child(Some(&surface));
     button.set_popover(Some(popover));
     popover.connect_map({
-        let button = button.clone();
-        let root = root.clone();
-        let pointer = pointer.clone();
         let transition = transition.clone();
         move |_| {
-            let button = button.clone();
-            let root = root.clone();
-            let pointer = pointer.clone();
-            let transition = transition.clone();
-            let pointer_y = Rc::clone(&pointer_y);
-            gtk::glib::idle_add_local_once(move || {
-                transition.set_reveal_child(true);
-                let Some(rail_root) = button.root() else {
-                    return;
-                };
-                let Some(control) =
-                    button.compute_point(&rail_root, &gtk::graphene::Point::new(0.0, 0.0))
-                else {
-                    return;
-                };
-                let Some(surface) = root.native().and_then(|native| native.surface()) else {
-                    return;
-                };
-                let Ok(popup) = surface.dynamic_cast::<gtk::gdk::Popup>() else {
-                    return;
-                };
-                pointer_y.set(Some(panel_pointer_y_from_surfaces(
-                    f64::from(control.y()),
-                    f64::from(button.height()),
-                    f64::from(popup.position_y()),
-                    f64::from(root.height()),
-                )));
-                pointer.queue_draw();
-            });
+            transition.set_reveal_child(true);
         }
     });
     popover.connect_unmap(move |_| transition.set_reveal_child(false));

@@ -38,8 +38,9 @@ shell coupling.
   the mineral backgrounds, original atmospheric treatment, and accepted flat
   live-Workspace model.
 - [x] Drafted the complete primary surface family for Overview, Applications,
-  Files, Search, and Settings with one narrow Workspace rail and corner-anchored
-  dismissible panels.
+  Files, Search, and Settings with one narrow Workspace rail and dismissible
+  shared panels; the project owner later directed that the implementation use
+  centered modal presentation rather than rail anchoring.
 - [x] Project owner accepted the five primary surface mockups on 2026-12-08 as
   the authoritative Outpost visual architecture and directed implementation.
 - [x] Project owner accepted the Date/Time and Notifications reference on
@@ -635,14 +636,15 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   content remains transparent so it cannot replace or obscure that scene
   background. Floating is the default for new Workspaces and absent or invalid
   preferences, while Tiled remains an explicit persisted choice.
-- Shell workflows use corner-anchored, dismissible panels near their invoking
-  rail control. Each panel abuts the rail and retains the GTK popover pointer
-  that identifies its invoking control. Every rail panel uses one fixed
-  855x592 live footprint and one 200-millisecond crossfade contract; none has a
-  redundant close control. Panels remain non-modal so one rail click can
-  replace another, while the compositor dismisses them on an outside click
-  through its existing scene hit test. Blocking modals remain reserved for
-  confirmations and permission decisions.
+- Shell workflows use centered, dismissible modal panels with no rail pointer
+  or control-relative placement. Every rail panel uses one fixed 855x592 live
+  footprint and one 200-millisecond crossfade contract; none has a redundant
+  close control. The compositor centers only the rail-launched parent panel,
+  softly blurs and slightly darkens the authoritative Workspace scene behind
+  it, and leaves nested dropdowns anchored to their fields. One rail click can
+  still replace another panel, while an outside click dismisses the layer
+  through the existing scene hit test. Blocking confirmation and permission
+  semantics remain reserved for decisions that require them.
 - The empty Workspace does not duplicate rail workflows. It remains visually
   empty apart from its background and rail, and Applications, Files, and Search
   are invoked only from their persistent rail controls.
