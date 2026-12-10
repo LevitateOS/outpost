@@ -102,7 +102,7 @@ configuration is immutable: changing profile, root, networking, or folder
 shares requires a confirmed Workspace stop and restart so no live process can
 retain an old boundary or file descriptor.
 
-Open decisions: the Sandboxed DNS resolver path, cross-Workspace
+Open decisions: the disposable-Workspace Software contract, Sandboxed DNS resolver path, cross-Workspace
 clipboard/drag-and-drop UX, resource and SELinux rules after Rocky probes, and
 later agent and managed-policy authority.
 Sandboxed Network Access on is outbound-only with host, LAN, and peer
@@ -124,11 +124,24 @@ networking are enabled, and namespace-root authority for disposable and
 network-off domains. Host Access/root-enabled/network-off now uses an
 unprivileged user namespace plus a loopback-only network namespace: UID 0 maps
 only to host UID 1000, host-root files and host-network namespace entry remain
-denied, and no privileged helper is installed. Exact next action: implement and
-verify the Sandboxed DNS resolver path. Clipboard, agent, managed-policy,
+denied, and no privileged helper is installed. Exact next action: the project
+owner decides whether Software is Host Access-only or should use a future
+brokered package-management capability in disposable Workspaces. Clipboard, DNS, agent, managed-policy,
 resource, and SELinux behavior remain open Gate 6 work.
 
 ## Last evidence
+
+- Disposable Browser compatibility -> each disposable launch now receives an
+  independent private Firefox profile with the selected scale and appearance,
+  while its transferred Wayland descriptor remains the only compositor
+  authority. All 20 Workspace tests and doc-tests, strict all-target Clippy,
+  and the optimized AArch64 build pass. Two live Sandboxed launch requests
+  register two visible `Mozilla Firefox` windows rather than a profile-lock
+  dialog; the session remains active at `NRestarts=0`. A bounded GNOME Software
+  probe proved that a private session bus with host PackageKit denied maps no
+  window, even with its PackageKit plugin blocked. That experiment was removed;
+  the healthy browser build is deployed and Software needs a product decision
+  rather than implicit host package authority.
 
 - Overview pointer-focus regression -> the shared pointer-motion path continued
   hit-testing scaled live Workspace views while Overview owned the visible

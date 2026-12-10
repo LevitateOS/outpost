@@ -149,11 +149,21 @@ visible enforcement, auditing, revocation, and recovery.
   migration. The compositor's named Wayland display is passed through the
   supervisor startup contract and published only to Host Access Firefox, while
   the already-owned per-launch Wayland descriptor remains authoritative.
+- [x] Make Firefox launches functional and repeatable in disposable Workspaces.
+  Each launch receives a separate profile in the Workspace's private runtime,
+  its exact application scale and appearance, and its already-owned Wayland
+  descriptor. Two Sandboxed launches produce two normal browser windows rather
+  than a profile-lock dialog, without exposing the host runtime socket.
 - [x] Prevent Overview hover motion from changing focus inside the scaled live
   Workspace views. Overview retains its card hover and click geometry but does
   not route pointer events or pointer-focus policy into client surfaces.
 
 ## Remaining work
+- [ ] Decide the Software application contract for disposable Workspaces.
+  GNOME Software requires both a session bus and PackageKit on the system bus;
+  a private session bus with host PackageKit denied owns its application name
+  but maps no window. Exposing host PackageKit would let an isolated Workspace
+  drive host package management and is not authorized by the accepted boundary.
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
 - [ ] Define exact persistence, network, sharing, namespace, and root-enabled
   behavior for each profile.
@@ -294,6 +304,17 @@ visible enforcement, auditing, revocation, and recovery.
   AArch64 builds pass. Two successive Workspace 1 launch requests register two
   visible `Mozilla Firefox` windows using the Workspace profile, and the system
   session remains active at `NRestarts=0`.
+- Retained Rocky disposable browser regression -> all 20 Workspace tests and
+  doc-tests, strict all-target Clippy, and the optimized AArch64 build pass.
+  Two Sandboxed Browser launch requests register two visible `Mozilla Firefox`
+  windows from separate private profiles with the selected scale and dark/light
+  preference; the system session remains active at `NRestarts=0`.
+- Retained Rocky Software compatibility probe -> a private Workspace session
+  bus plus explicit denial of the host system bus lets GNOME Software acquire
+  its bus name, but it maps no window with PackageKit unavailable. Blocking the
+  PackageKit plugin does not change that result. The experiment was removed and
+  the VM restored to the verified browser build; no dependency, host-bus access,
+  or privileged package authority was added.
 - Retained Rocky Overview focus regression -> all 65 compositor tests and
   strict all-target Clippy pass, including a direct assertion that only Work
   mode routes pointer motion into Workspace clients. The optimized AArch64
@@ -373,9 +394,10 @@ visible enforcement, auditing, revocation, and recovery.
   explicit resolver path because the Rocky QEMU resolver is a private address
   intentionally denied by the Sandboxed egress policy.
 - The Host Access browser correction intentionally does not expose the named
-  host Wayland display inside disposable Workspaces. A fresh Sandboxed browser
-  probe still exits before registering a window; resolving Firefox's helper
-  behavior without broadening compositor access remains Gate 6 work.
+  host Wayland socket inside disposable Workspaces. Sandboxed Firefox receives
+  the display name only as helper context while the transferred descriptor
+  remains its sole compositor authority; separate disposable profiles make
+  duplicate launches independent.
 - With `Allow root access` on and Network Access on, Host Access adds no
   Outpost-specific elevation restriction: normal host authentication and
   operating-system policy govern `sudo`, Polkit, and equivalent mechanisms.
@@ -392,8 +414,8 @@ visible enforcement, auditing, revocation, and recovery.
 - Actual commits: `398e963`, `2f97251`, `3a5dbc8`, `f0af43d`, `1c3f32f`,
   `6f2df31`, `1237e8d`, `2c4c67e`, `a4e61d2`, `ba14de3`, `5b77029`;
   `cd62f1f`, `d91aeba`, `88a27f8`, `94a4e86`; the live Workspace status
-  checkpoint is pending commit, and Sandboxed DNS is the next implementation
-  slice
+  checkpoint and disposable-browser compatibility are pending commit; the
+  Software contract requires project-owner direction
 
 ## Review policy and outcome
 Human QEMU security and product demonstration checkpoint. No automatic closure.

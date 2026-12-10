@@ -48,6 +48,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .transpose()?;
     let child_events = child_exit_events()?;
     let mut children = Vec::new();
+    let mut launch_sequence = 0_u64;
     readiness.write_all(b"ready\n")?;
     drop(readiness);
 
@@ -77,6 +78,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         };
         match received.request {
             SupervisorRequest::Launch(request) => {
+                launch_sequence = launch_sequence.wrapping_add(1);
                 let wayland_socket = received
                     .wayland_socket
                     .ok_or("launch request omitted its Wayland socket")?;
@@ -85,8 +87,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     policy.workspace().get(),
                     policy.profile().is_disposable(),
                     request.application,
-                    request.application_scale_percent,
-                    request.appearance,
+                    LaunchPreferences {
+                        scale_percent: request.application_scale_percent,
+                        appearance: request.appearance,
+                        sequence: launch_sequence,
+                    },
                     wayland_socket.as_raw_fd(),
                     wayland_display.as_deref(),
                 )?);
@@ -97,6 +102,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct LaunchPreferences {
+    scale_percent: u16,
+    appearance: ApplicationAppearance,
+    sequence: u64,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -212,22 +224,34 @@ fn spawn_application(
     workspace: u32,
     private_runtime: bool,
     application: ApplicationLaunch,
-    application_scale_percent: u16,
-    appearance: ApplicationAppearance,
+    preferences: LaunchPreferences,
     wayland_socket: i32,
     wayland_display: Option<&OsStr>,
 ) -> io::Result<Child> {
     if private_runtime {
-        prepare_private_application_appearance(appearance)?;
+        prepare_private_application_appearance(preferences.appearance)?;
     }
-    let mut command = application_command(workspace, private_runtime, application, wayland_display);
+    if application == ApplicationLaunch::Browser {
+        prepare_firefox_profile(
+            &firefox_profile(workspace, private_runtime, preferences.sequence),
+            preferences.scale_percent,
+            preferences.appearance,
+        )?;
+    }
+    let mut command = application_command(
+        workspace,
+        private_runtime,
+        application,
+        preferences.sequence,
+        wayland_display,
+    );
     command
         .env("WAYLAND_SOCKET", wayland_socket.to_string())
         .env("GDK_BACKEND", "wayland")
         .env("GSK_RENDERER", "cairo")
         .env(
             "OUTPOST_APPLICATION_SCALE_PERCENT",
-            application_scale_percent.to_string(),
+            preferences.scale_percent.to_string(),
         )
         .env("GTK_USE_PORTAL", "1")
         .env(
@@ -251,6 +275,45 @@ fn spawn_application(
         command.pre_exec(unblock_child_exit_signal);
     }
     command.spawn()
+}
+
+fn firefox_profile(workspace: u32, private_runtime: bool, launch_sequence: u64) -> String {
+    if private_runtime {
+        format!("/run/user/1000/outpost-firefox-workspace-{workspace}-{launch_sequence}")
+    } else {
+        format!("/run/user/1000/outpost-firefox-workspace-{workspace}")
+    }
+}
+
+fn prepare_firefox_profile(
+    profile: &str,
+    application_scale_percent: u16,
+    appearance: ApplicationAppearance,
+) -> io::Result<()> {
+    std::fs::create_dir_all(profile)?;
+    std::fs::write(
+        format!("{profile}/user.js"),
+        firefox_user_js(application_scale_percent, appearance),
+    )
+}
+
+fn firefox_user_js(application_scale_percent: u16, appearance: ApplicationAppearance) -> String {
+    let whole = application_scale_percent / 100;
+    let fraction = application_scale_percent % 100;
+    let scale = if fraction == 0 {
+        format!("{whole}.0")
+    } else if fraction.is_multiple_of(10) {
+        format!("{whole}.{}", fraction / 10)
+    } else {
+        format!("{whole}.{fraction:02}")
+    };
+    let dark = u8::from(appearance == ApplicationAppearance::Dark);
+    format!(
+        "user_pref(\"browser.uidensity\", 1);\n\
+         user_pref(\"browser.compactmode.show\", true);\n\
+         user_pref(\"ui.systemUsesDarkTheme\", {dark});\n\
+         user_pref(\"layout.css.devPixelsPerPx\", \"{scale}\");\n"
+    )
 }
 
 fn prepare_private_application_appearance(appearance: ApplicationAppearance) -> io::Result<()> {
@@ -303,6 +366,7 @@ fn application_command(
     workspace: u32,
     private_runtime: bool,
     application: ApplicationLaunch,
+    launch_sequence: u64,
     wayland_display: Option<&OsStr>,
 ) -> Command {
     match application {
@@ -323,10 +387,13 @@ fn application_command(
             command
         }
         ApplicationLaunch::Browser => {
-            let profile = format!("/run/user/1000/outpost-firefox-workspace-{workspace}");
+            let profile = firefox_profile(workspace, private_runtime, launch_sequence);
             let mut command = Command::new("firefox");
             command.args(["--profile", &profile, "--new-window", "about:blank"]);
-            if !private_runtime && let Some(display) = wayland_display {
+            if private_runtime {
+                command.arg("--no-remote");
+            }
+            if let Some(display) = wayland_display {
                 command.env("WAYLAND_DISPLAY", display);
             }
             command.env("MOZ_ENABLE_WAYLAND", "1");
@@ -429,8 +496,38 @@ mod tests {
     }
 
     #[test]
+    fn private_firefox_profile_uses_the_requested_application_scale() {
+        assert!(
+            firefox_user_js(85, ApplicationAppearance::Dark)
+                .contains("layout.css.devPixelsPerPx\", \"0.85\"")
+        );
+        assert!(
+            firefox_user_js(100, ApplicationAppearance::Dark)
+                .contains("layout.css.devPixelsPerPx\", \"1.0\"")
+        );
+        assert!(
+            firefox_user_js(115, ApplicationAppearance::Light)
+                .contains("layout.css.devPixelsPerPx\", \"1.15\"")
+        );
+    }
+
+    #[test]
+    fn private_firefox_profiles_are_unique_and_follow_appearance() {
+        assert_eq!(firefox_profile(2, false, 7), firefox_profile(2, false, 8));
+        assert_ne!(firefox_profile(2, true, 7), firefox_profile(2, true, 8));
+        assert!(
+            firefox_user_js(100, ApplicationAppearance::Dark)
+                .contains("ui.systemUsesDarkTheme\", 1")
+        );
+        assert!(
+            firefox_user_js(100, ApplicationAppearance::Light)
+                .contains("ui.systemUsesDarkTheme\", 0")
+        );
+    }
+
+    #[test]
     fn private_terminal_uses_the_workspace_scope_adapter() {
-        let command = application_command(2, true, ApplicationLaunch::Terminal, None);
+        let command = application_command(2, true, ApplicationLaunch::Terminal, 1, None);
         assert_eq!(command.get_program(), "ptyxis");
         assert_eq!(command.get_args().collect::<Vec<_>>(), ["--standalone"]);
         let path = command
@@ -450,13 +547,13 @@ mod tests {
 
     #[test]
     fn host_terminal_keeps_the_normal_command_search_path() {
-        let command = application_command(1, false, ApplicationLaunch::Terminal, None);
+        let command = application_command(1, false, ApplicationLaunch::Terminal, 1, None);
         assert!(!command.get_envs().any(|(key, _)| key == "PATH"));
     }
 
     #[test]
     fn text_editor_requests_a_new_window() {
-        let command = application_command(1, false, ApplicationLaunch::TextEditor, None);
+        let command = application_command(1, false, ApplicationLaunch::TextEditor, 1, None);
         assert_eq!(command.get_program(), "gnome-text-editor");
         assert_eq!(command.get_args().collect::<Vec<_>>(), ["--new-window"]);
     }
@@ -467,6 +564,7 @@ mod tests {
             1,
             false,
             ApplicationLaunch::Browser,
+            1,
             Some(OsStr::new("wayland-7")),
         );
         let display = command
@@ -477,18 +575,20 @@ mod tests {
     }
 
     #[test]
-    fn disposable_browser_keeps_named_host_display_outside_boundary() {
+    fn disposable_browser_receives_name_but_not_the_host_runtime_socket() {
         let command = application_command(
             1,
             true,
             ApplicationLaunch::Browser,
+            1,
             Some(OsStr::new("wayland-7")),
         );
-        assert!(
-            command
-                .get_envs()
-                .all(|(name, _)| name != "WAYLAND_DISPLAY")
-        );
+        let display = command
+            .get_envs()
+            .find(|(name, _)| *name == "WAYLAND_DISPLAY")
+            .and_then(|(_, value)| value);
+        assert_eq!(display, Some(OsStr::new("wayland-7")));
+        assert!(command.get_args().any(|argument| argument == "--no-remote"));
     }
 
     #[test]
