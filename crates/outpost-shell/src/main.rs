@@ -711,7 +711,27 @@ fn settings_panel(workspace: usize) -> GtkBox {
             ),
         ],
     ));
-    appearance_page.append(&application_scale_dropdown_row(application_scale_percent));
+    appearance_page.append(&setting_dropdown_row(
+        "Application scale",
+        "Choose the density of supported application interfaces and content.",
+        [
+            (
+                APPLICATION_SCALE_LABELS[0],
+                PreferenceCommand::ApplicationScale(APPLICATION_SCALE_STEPS[0]).encode(),
+                application_scale_percent == APPLICATION_SCALE_STEPS[0],
+            ),
+            (
+                APPLICATION_SCALE_LABELS[1],
+                PreferenceCommand::ApplicationScale(APPLICATION_SCALE_STEPS[1]).encode(),
+                application_scale_percent == APPLICATION_SCALE_STEPS[1],
+            ),
+            (
+                APPLICATION_SCALE_LABELS[2],
+                PreferenceCommand::ApplicationScale(APPLICATION_SCALE_STEPS[2]).encode(),
+                application_scale_percent == APPLICATION_SCALE_STEPS[2],
+            ),
+        ],
+    ));
     appearance_page.append(&zoom_setting_row(zoom_percent));
     appearance_page.append(&setting_choice_row(
         "Scrolling speed",
@@ -789,7 +809,7 @@ fn settings_panel(workspace: usize) -> GtkBox {
         "Notifications",
         "Toasts appear without interrupting keyboard focus. Hover pauses dismissal.",
     );
-    notifications_page.append(&setting_choice_row(
+    notifications_page.append(&setting_dropdown_row(
         "Toast location",
         "Choose the screen corner used for notification toasts.",
         [
@@ -815,22 +835,22 @@ fn settings_panel(workspace: usize) -> GtkBox {
             ),
         ],
     ));
-    notifications_page.append(&setting_choice_row(
+    notifications_page.append(&setting_dropdown_row(
         "Toast duration",
         "Choose how long a toast remains when it is not being hovered.",
         [
             (
-                "Short · 3s",
+                "Short (3 seconds)",
                 PreferenceCommand::NotificationDuration("short").encode(),
                 notification_duration == "short",
             ),
             (
-                "Standard · 5s",
+                "Standard (5 seconds)",
                 PreferenceCommand::NotificationDuration("standard").encode(),
                 notification_duration == "standard",
             ),
             (
-                "Long · 10s",
+                "Long (10 seconds)",
                 PreferenceCommand::NotificationDuration("long").encode(),
                 notification_duration == "long",
             ),
@@ -973,29 +993,31 @@ fn setting_choice_row<const N: usize>(
     row
 }
 
-fn application_scale_dropdown_row(application_scale_percent: u16) -> GtkBox {
+fn setting_dropdown_row<const N: usize>(
+    title: &str,
+    detail: &str,
+    choices: [(&'static str, String, bool); N],
+) -> GtkBox {
     let row = GtkBox::new(Orientation::Vertical, 4);
     row.add_css_class("outpost-setting-row");
     let heading = GtkBox::new(Orientation::Horizontal, 12);
     let labels = GtkBox::new(Orientation::Vertical, 2);
     labels.set_hexpand(true);
-    let title = Label::new(Some("Application scale"));
-    title.add_css_class("outpost-card-title");
-    title.set_halign(Align::Start);
-    let detail = Label::new(Some(
-        "Choose the density of supported application interfaces and content.",
-    ));
-    detail.add_css_class("outpost-card-detail");
-    detail.set_halign(Align::Start);
-    labels.append(&title);
-    labels.append(&detail);
+    let title_label = Label::new(Some(title));
+    title_label.add_css_class("outpost-card-title");
+    title_label.set_halign(Align::Start);
+    let detail_label = Label::new(Some(detail));
+    detail_label.add_css_class("outpost-card-detail");
+    detail_label.set_halign(Align::Start);
+    labels.append(&title_label);
+    labels.append(&detail_label);
     heading.append(&labels);
 
-    let selected = APPLICATION_SCALE_STEPS
+    let selected = choices
         .iter()
-        .position(|percent| *percent == application_scale_percent)
-        .unwrap_or(1) as u32;
-    let selected_label = Label::new(Some(APPLICATION_SCALE_LABELS[selected as usize]));
+        .position(|(_, _, active)| *active)
+        .unwrap_or(0);
+    let selected_label = Label::new(Some(choices[selected].0));
     selected_label.set_hexpand(true);
     selected_label.set_halign(Align::Start);
     let arrow = Image::from_icon_name("pan-down-symbolic");
@@ -1006,14 +1028,14 @@ fn application_scale_dropdown_row(application_scale_percent: u16) -> GtkBox {
     dropdown_button.add_css_class("outpost-setting-dropdown");
     dropdown_button.set_child(Some(&button_content));
     dropdown_button.set_valign(Align::Center);
-    dropdown_button.set_size_request(176, -1);
+    dropdown_button.set_size_request(192, -1);
     heading.append(&dropdown_button);
     row.append(&heading);
 
     let options = GtkBox::new(Orientation::Vertical, 0);
     options.add_css_class("outpost-dropdown-options");
     options.set_halign(Align::End);
-    options.set_size_request(176, -1);
+    options.set_size_request(192, -1);
     let revealer = gtk::Revealer::new();
     revealer.set_transition_type(gtk::RevealerTransitionType::SlideDown);
     revealer.set_transition_duration(140);
@@ -1026,10 +1048,10 @@ fn application_scale_dropdown_row(application_scale_percent: u16) -> GtkBox {
 
     let accepted = std::rc::Rc::new(Cell::new(selected));
     let option_buttons = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Button>::new()));
-    for (index, label) in APPLICATION_SCALE_LABELS.iter().enumerate() {
+    for (index, (label, command, _)) in choices.into_iter().enumerate() {
         let option = Button::with_label(label);
         option.add_css_class("outpost-dropdown-option");
-        if index as u32 == selected {
+        if index == selected {
             option.add_css_class("active");
         }
         let accepted = std::rc::Rc::clone(&accepted);
@@ -1038,14 +1060,9 @@ fn application_scale_dropdown_row(application_scale_percent: u16) -> GtkBox {
         let selected_label = selected_label.clone();
         let revealer = revealer.clone();
         option.connect_clicked(move |_| {
-            let selected = index as u32;
-            if selected == accepted.get()
-                || issue_command(
-                    &PreferenceCommand::ApplicationScale(APPLICATION_SCALE_STEPS[index]).encode(),
-                )
-            {
-                accepted.set(selected);
-                selected_label.set_text(APPLICATION_SCALE_LABELS[index]);
+            if index == accepted.get() || issue_command(&command) {
+                accepted.set(index);
+                selected_label.set_text(label);
                 for button in option_buttons_for_click.borrow().iter() {
                     button.remove_css_class("active");
                 }
