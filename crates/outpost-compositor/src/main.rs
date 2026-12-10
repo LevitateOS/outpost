@@ -735,6 +735,7 @@ fn publish_accessibility_settings(reduced_motion: bool, high_contrast: bool) -> 
 }
 
 fn configure_gtk_theme(command: &mut Command) {
+    command.env("GTK_USE_PORTAL", "1");
     command.env(
         "XDG_DATA_DIRS",
         format!(
@@ -7123,6 +7124,10 @@ mod tests {
             .collect::<HashMap<_, _>>();
 
         assert!(!environment.contains_key("GTK_THEME"));
+        assert_eq!(
+            environment.get("GTK_USE_PORTAL"),
+            Some(&Some("1".to_owned()))
+        );
         assert_eq!(
             environment.get("XDG_DATA_DIRS"),
             Some(&Some(format!(
