@@ -1,10 +1,49 @@
 use outpost_core::{
-    FocusPolicy, FrameId, FrameScheduler, LayoutMode, Point, Rect, SceneTarget, SurfaceId,
-    TileTree, View, ViewMode, WindowId, Workspace, WorkspaceId, overview_viewports,
+    FloatingPlacement, FocusPolicy, FrameId, FrameScheduler, LayoutMode, NewWindowPlacement, Point,
+    Rect, SceneTarget, SurfaceId, TileTree, View, ViewMode, WindowId, Workspace, WorkspaceId,
+    overview_viewports,
 };
 
 const OUTPUT: Rect = Rect::new(0, 0, 1600, 900);
 const WORK: Rect = Rect::new(72, 0, 1528, 900);
+
+#[test]
+fn dynamic_overview_layout_preserves_complete_workspace_aspect_ratio() {
+    let output = Rect::new(0, 0, 1280, 800);
+    for count in 1..=12 {
+        let views = overview_viewports(output, count);
+        assert_eq!(views.len(), count);
+        for (index, view) in views.iter().enumerate() {
+            assert_eq!(view.width * 10, view.height * 16, "count {count}");
+            assert!(view.x >= output.x && view.y >= output.y);
+            assert!(view.right() <= output.right() && view.bottom() <= output.bottom());
+            for other in views.iter().skip(index + 1) {
+                assert!(
+                    !view.intersects(*other),
+                    "count {count}: {view:?} overlaps {other:?}"
+                );
+            }
+        }
+    }
+
+    assert_eq!(
+        overview_viewports(output, 3),
+        vec![
+            Rect::new(178, 98, 432, 270),
+            Rect::new(670, 98, 432, 270),
+            Rect::new(424, 400, 432, 270),
+        ]
+    );
+    assert_eq!(
+        overview_viewports(output, 4),
+        vec![
+            Rect::new(178, 98, 432, 270),
+            Rect::new(670, 98, 432, 270),
+            Rect::new(178, 400, 432, 270),
+            Rect::new(670, 400, 432, 270),
+        ]
+    );
+}
 
 fn window(id: u64) -> WindowId {
     WindowId(id)
@@ -12,6 +51,80 @@ fn window(id: u64) -> WindowId {
 
 fn workspace() -> Workspace {
     Workspace::new(WorkspaceId(1), "Workspace 1", OUTPUT, 72)
+}
+
+#[test]
+fn new_workspaces_default_to_floating_layout() {
+    assert_eq!(workspace().layout_mode(), LayoutMode::Floating);
+    assert_eq!(workspace().focus_policy(), FocusPolicy::Pointer);
+    assert_eq!(
+        workspace().new_window_placement(),
+        NewWindowPlacement::Efficient
+    );
+}
+
+#[test]
+fn newly_mapped_windows_are_focused_and_raised_under_every_focus_policy() {
+    for policy in [FocusPolicy::Click, FocusPolicy::Pointer] {
+        let mut workspace = workspace();
+        workspace.set_focus_policy(policy);
+        workspace
+            .map_window(window(1), Rect::new(240, 140, 700, 500))
+            .unwrap();
+        workspace
+            .map_window(window(2), Rect::new(240, 140, 700, 500))
+            .unwrap();
+        assert_eq!(workspace.focused(), Some(window(2)));
+        assert_eq!(workspace.stack().last(), Some(&window(2)));
+
+        if policy == FocusPolicy::Pointer {
+            workspace.pointer_enter(window(1)).unwrap();
+            assert_eq!(workspace.focused(), Some(window(1)));
+        }
+    }
+}
+
+#[test]
+fn efficient_placement_minimizes_overlap_and_ignores_minimized_windows() {
+    let mut workspace = workspace();
+    let requested = Rect::new(300, 200, 600, 400);
+    workspace.map_window(window(1), requested).unwrap();
+    workspace.map_window(window(2), requested).unwrap();
+    let first = workspace.window_geometry(window(1)).unwrap();
+    let second = workspace.window_geometry(window(2)).unwrap();
+    assert_ne!(second, first);
+    assert!(!first.intersects(second));
+    let overlap = |a: Rect, b: Rect| {
+        i64::from((a.right().min(b.right()) - a.x.max(b.x)).max(0))
+            * i64::from((a.bottom().min(b.bottom()) - a.y.max(b.y)).max(0))
+    };
+    assert!(overlap(first, second) < first.area());
+
+    workspace.set_minimized(window(1), true).unwrap();
+    workspace.set_minimized(window(2), true).unwrap();
+    workspace.map_window(window(3), requested).unwrap();
+    assert_eq!(workspace.window_geometry(window(3)), Some(requested));
+}
+
+#[test]
+fn stacked_placement_produces_a_bounded_card_cascade() {
+    let mut workspace = workspace();
+    workspace.set_new_window_placement(NewWindowPlacement::Stacked);
+    let requested = Rect::new(300, 160, 700, 500);
+    for id in 1..=7 {
+        workspace.map_window(window(id), requested).unwrap();
+    }
+    assert_eq!(workspace.window_geometry(window(1)), Some(requested));
+    assert_eq!(
+        workspace.window_geometry(window(2)),
+        Some(Rect::new(336, 196, 700, 500))
+    );
+    assert_eq!(workspace.window_geometry(window(7)), Some(requested));
+    for id in 1..=7 {
+        let geometry = workspace.window_geometry(window(id)).unwrap();
+        assert!(geometry.x >= WORK.x && geometry.right() <= WORK.right());
+        assert!(geometry.y >= WORK.y && geometry.bottom() <= WORK.bottom());
+    }
 }
 
 #[test]
@@ -86,6 +199,129 @@ fn floating_click_raises_but_pointer_focus_does_not() {
     workspace.pointer_enter(window(2)).unwrap();
     assert_eq!(workspace.focused(), Some(window(2)));
     assert_eq!(workspace.stack(), &[window(2), window(1)]);
+}
+
+#[test]
+fn floating_placements_fill_and_restore_the_work_area() {
+    let mut workspace = workspace();
+    let original = Rect::new(240, 120, 700, 600);
+    workspace.map_window(window(1), original).unwrap();
+
+    workspace
+        .set_floating_placement(window(1), FloatingPlacement::LeftHalf)
+        .unwrap();
+    assert_eq!(
+        workspace.window_geometry(window(1)),
+        Some(Rect::new(72, 0, 764, 900))
+    );
+    assert_eq!(
+        workspace.floating_placement(window(1)),
+        Some(FloatingPlacement::LeftHalf)
+    );
+
+    workspace
+        .set_floating_placement(window(1), FloatingPlacement::TopLeftQuarter)
+        .unwrap();
+    assert_eq!(
+        workspace.window_geometry(window(1)),
+        Some(Rect::new(72, 0, 764, 450))
+    );
+
+    workspace
+        .set_floating_placement(window(1), FloatingPlacement::TopRightQuarter)
+        .unwrap();
+    assert_eq!(
+        workspace.window_geometry(window(1)),
+        Some(Rect::new(836, 0, 764, 450))
+    );
+
+    workspace
+        .set_floating_placement(window(1), FloatingPlacement::RightHalf)
+        .unwrap();
+    assert_eq!(
+        workspace.window_geometry(window(1)),
+        Some(Rect::new(836, 0, 764, 900))
+    );
+
+    workspace
+        .set_floating_placement(window(1), FloatingPlacement::Maximized)
+        .unwrap();
+    assert_eq!(workspace.window_geometry(window(1)), Some(WORK));
+
+    workspace
+        .set_floating_placement(window(1), FloatingPlacement::Normal)
+        .unwrap();
+    assert_eq!(workspace.window_geometry(window(1)), Some(original));
+    assert_eq!(
+        workspace.floating_placement(window(1)),
+        Some(FloatingPlacement::Normal)
+    );
+}
+
+#[test]
+fn minimize_preserves_floating_geometry_and_restores_focus_and_stack() {
+    let mut workspace = workspace();
+    let first = Rect::new(180, 90, 600, 500);
+    let second = Rect::new(420, 180, 700, 560);
+    workspace.map_window(window(1), first).unwrap();
+    workspace.map_window(window(2), second).unwrap();
+    let placed_second = workspace.window_geometry(window(2)).unwrap();
+
+    workspace.set_minimized(window(2), true).unwrap();
+    assert_eq!(workspace.window_geometry(window(2)), None);
+    assert_eq!(workspace.focused(), Some(window(1)));
+    assert_eq!(workspace.is_minimized(window(2)), Some(true));
+
+    workspace.set_minimized(window(2), false).unwrap();
+    assert_eq!(workspace.window_geometry(window(2)), Some(placed_second));
+    assert_eq!(workspace.focused(), Some(window(2)));
+    assert_eq!(workspace.stack().last(), Some(&window(2)));
+}
+
+#[test]
+fn minimized_tiles_collapse_without_losing_their_restore_slot() {
+    let mut workspace = workspace();
+    for id in 1..=3 {
+        workspace
+            .map_window(window(id), Rect::new(200, 100, 700, 600))
+            .unwrap();
+    }
+    workspace.set_layout_mode(LayoutMode::Tiled);
+    let original = workspace.window_geometry(window(2)).unwrap();
+
+    workspace.set_minimized(window(2), true).unwrap();
+    assert_eq!(workspace.window_geometry(window(2)), None);
+    let visible_area = [window(1), window(3)]
+        .into_iter()
+        .map(|id| workspace.window_geometry(id).unwrap().area())
+        .sum::<i64>();
+    assert_eq!(visible_area, WORK.area());
+
+    workspace.set_minimized(window(2), false).unwrap();
+    assert_eq!(workspace.window_geometry(window(2)), Some(original));
+}
+
+#[test]
+fn minimizing_the_final_visible_window_reveals_the_empty_state() {
+    let mut workspace = workspace();
+    workspace
+        .map_window(window(1), Rect::new(200, 100, 700, 600))
+        .unwrap();
+    workspace.set_minimized(window(1), true).unwrap();
+    assert!(
+        workspace
+            .scene_plan()
+            .entries()
+            .iter()
+            .any(|entry| { entry.target == SceneTarget::EmptyState })
+    );
+    assert!(
+        workspace
+            .scene_plan()
+            .entries()
+            .iter()
+            .all(|entry| { entry.target != SceneTarget::Client(window(1)) })
+    );
 }
 
 #[test]
@@ -237,4 +473,27 @@ fn scheduler_coalesces_damage_and_is_truly_idle() {
     assert_eq!(result.rendered, vec![(second, Rect::new(0, 0, 50, 50))]);
     assert_eq!(result.callbacks, vec![second]);
     assert!(!scheduler.frame_needed());
+}
+
+#[test]
+fn output_resize_reflows_managed_placements_and_clamps_floating_windows() {
+    let mut workspace = workspace();
+    workspace
+        .map_window(window(1), Rect::new(1300, 700, 500, 400))
+        .unwrap();
+    workspace
+        .map_window(window(2), Rect::new(200, 100, 700, 600))
+        .unwrap();
+    workspace
+        .set_floating_placement(window(2), FloatingPlacement::Maximized)
+        .unwrap();
+
+    workspace.resize_output(Rect::new(0, 0, 1280, 720));
+
+    let work_area = workspace.work_area();
+    assert_eq!(workspace.window_geometry(window(2)), Some(work_area));
+    let first = workspace.window_geometry(window(1)).unwrap();
+    assert!(first.x >= work_area.x && first.y >= work_area.y);
+    assert!(first.x + first.width <= work_area.x + work_area.width);
+    assert!(first.y + first.height <= work_area.y + work_area.height);
 }

@@ -1,205 +1,1732 @@
 #![forbid(unsafe_code)]
 
-use std::{cell::Cell, env, io::Write, os::unix::net::UnixStream, rc::Rc};
-
-use gtk::{
-    Align, Application, ApplicationWindow, Box as GtkBox, Button, CheckButton, Label, MenuButton,
-    Orientation, Popover, gdk, glib, prelude::*,
+use std::{
+    cell::Cell,
+    env, fs,
+    io::{Read, Write},
+    net::Shutdown,
+    os::unix::net::UnixStream,
+    path::{Path, PathBuf},
+    rc::Rc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use outpost_tokens::{CONTROL_TARGET, RAIL_WIDTH};
+
+use glib::variant::ToVariant;
+use gtk::{
+    Align, Application, ApplicationWindow, Box as GtkBox, Button, Image, Label, Orientation,
+    PositionType, Scale as GtkScale, Separator, Switch, ToggleButton, gdk, gio, glib, prelude::*,
+};
+use outpost_tokens::{Appearance, RAIL_WIDTH};
+
+mod ui;
+mod workflows;
 
 const CONTROL_SOCKET: &str = "/run/user/1000/outpost-shell-v1.sock";
+const WINDOW_STATE_PATH_PREFIX: &str = "/run/user/1000/outpost-windows-v2-";
+const APPLICATION_SCALE_STEPS: [u16; 3] = [85, 100, 115];
+const APPLICATION_SCALE_LABELS: [&str; 3] = ["Small", "Comfortable", "Large"];
+const ZOOM_STEPS: [u16; 7] = [100, 125, 150, 175, 200, 225, 250];
+const APPEARANCE_CHOICES: [(&str, &str); 2] = [("Light", "light"), ("Dark", "dark")];
+const LAYOUT_CHOICES: [(&str, &str); 2] = [("Tiled", "tiled"), ("Floating", "floating")];
+const FOCUS_CHOICES: [(&str, &str); 2] = [("Click", "click"), ("Pointer", "pointer")];
+const PLACEMENT_CHOICES: [(&str, &str); 2] = [("Stacked", "stacked"), ("Efficient", "efficient")];
+const NOTIFICATION_INTERFACE: &str = r#"
+<node>
+  <interface name="org.freedesktop.Notifications">
+    <method name="GetCapabilities">
+      <arg name="capabilities" type="as" direction="out"/>
+    </method>
+    <method name="Notify">
+      <arg name="app_name" type="s" direction="in"/>
+      <arg name="replaces_id" type="u" direction="in"/>
+      <arg name="app_icon" type="s" direction="in"/>
+      <arg name="summary" type="s" direction="in"/>
+      <arg name="body" type="s" direction="in"/>
+      <arg name="actions" type="as" direction="in"/>
+      <arg name="hints" type="a{sv}" direction="in"/>
+      <arg name="expire_timeout" type="i" direction="in"/>
+      <arg name="id" type="u" direction="out"/>
+    </method>
+    <method name="CloseNotification">
+      <arg name="id" type="u" direction="in"/>
+    </method>
+    <method name="GetServerInformation">
+      <arg name="name" type="s" direction="out"/>
+      <arg name="vendor" type="s" direction="out"/>
+      <arg name="version" type="s" direction="out"/>
+      <arg name="spec_version" type="s" direction="out"/>
+    </method>
+  </interface>
+</node>
+"#;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct RunningWindow {
+    id: u64,
+    icon: String,
+    title: String,
+    minimized: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SessionAction {
+    Restart,
+    PowerOff,
+}
+
+impl SessionAction {
+    fn encode(self) -> &'static str {
+        match self {
+            Self::Restart => "v1 session-action restart\n",
+            Self::PowerOff => "v1 session-action poweroff\n",
+        }
+    }
+
+    fn confirmation(self) -> &'static str {
+        match self {
+            Self::Restart => "Restart Outpost now?",
+            Self::PowerOff => "Power off this computer now?",
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum PreferenceCommand {
+    Appearance(&'static str),
+    ApplicationScale(u16),
+    ReducedMotion(bool),
+    HighContrast(bool),
+    ScrollSpeed(&'static str),
+    NaturalScroll(bool),
+    NotificationLocation(&'static str),
+    NotificationDuration(&'static str),
+    Zoom(u16),
+    Layout(usize, &'static str),
+    Focus(usize, &'static str),
+    Placement(usize, &'static str),
+}
+
+impl PreferenceCommand {
+    fn encode(self) -> String {
+        match self {
+            Self::Appearance(mode) => format!("v1 appearance {mode}\n"),
+            Self::ApplicationScale(percent) => format!("v1 application-scale {percent}\n"),
+            Self::ReducedMotion(enabled) => format!(
+                "v1 reduced-motion {}\n",
+                if enabled { "enabled" } else { "disabled" }
+            ),
+            Self::HighContrast(enabled) => format!(
+                "v1 high-contrast {}\n",
+                if enabled { "enabled" } else { "disabled" }
+            ),
+            Self::ScrollSpeed(speed) => format!("v1 scroll-speed {speed}\n"),
+            Self::NaturalScroll(true) => "v1 natural-scroll enabled\n".to_owned(),
+            Self::NaturalScroll(false) => "v1 natural-scroll disabled\n".to_owned(),
+            Self::NotificationLocation(location) => {
+                format!("v1 notification-location {location}\n")
+            }
+            Self::NotificationDuration(duration) => {
+                format!("v1 notification-duration {duration}\n")
+            }
+            Self::Zoom(percent) => format!("v1 zoom {percent}\n"),
+            Self::Layout(workspace, mode) => format!("v1 layout {workspace} {mode}\n"),
+            Self::Focus(workspace, policy) => format!("v1 focus {workspace} {policy}\n"),
+            Self::Placement(workspace, placement) => {
+                format!("v1 placement {workspace} {placement}\n")
+            }
+        }
+    }
+}
 
 fn main() -> glib::ExitCode {
-    let workspace = env::args()
-        .nth(1)
-        .and_then(|value| value.parse::<usize>().ok())
-        .filter(|value| (1..=2).contains(value))
-        .unwrap_or(1);
+    let workspace = workspace_argument(env::args().nth(1).as_deref());
     let app_id = format!("org.resf.outpost.Shell.Workspace{workspace}");
     let application = Application::builder().application_id(app_id).build();
     application.connect_activate(move |application| build_ui(application, workspace));
+    let _notification_owner = (workspace == 1).then(own_notification_service);
     application.run_with_args(&["outpost-shell"])
 }
 
+fn workspace_argument(value: Option<&str>) -> usize {
+    value
+        .and_then(|value| value.parse::<usize>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(1)
+}
+
+fn own_notification_service() -> gio::OwnerId {
+    gio::bus_own_name(
+        gio::BusType::Session,
+        "org.freedesktop.Notifications",
+        gio::BusNameOwnerFlags::NONE,
+        |connection, _| register_notification_service(&connection),
+        |_, _| {},
+        |_, name| eprintln!("Outpost could not own D-Bus name {name}"),
+    )
+}
+
+fn register_notification_service(connection: &gio::DBusConnection) {
+    let interface = gio::DBusNodeInfo::for_xml(NOTIFICATION_INTERFACE)
+        .expect("valid notification interface")
+        .lookup_interface("org.freedesktop.Notifications")
+        .expect("notification interface exists");
+    let next_id = Rc::new(Cell::new(1_u32));
+    connection
+        .register_object("/org/freedesktop/Notifications", &interface)
+        .method_call(
+            move |_, _, _, _, method, parameters, invocation| match method {
+                "GetCapabilities" => {
+                    invocation.return_value(Some(&(vec!["body"],).to_variant()));
+                }
+                "GetServerInformation" => {
+                    invocation.return_value(Some(
+                        &("Outpost", "RESF", env!("CARGO_PKG_VERSION"), "1.2").to_variant(),
+                    ));
+                }
+                "Notify" => {
+                    let replaces_id = parameters.child_get::<u32>(1);
+                    let id = if replaces_id == 0 {
+                        let id = next_id.get();
+                        next_id.set(id.saturating_add(1).max(1));
+                        id
+                    } else {
+                        replaces_id
+                    };
+                    let summary = parameters.child_get::<String>(3);
+                    let body = parameters.child_get::<String>(4);
+                    let command = application_notification_command(id, &summary, &body);
+                    if issue_command(&command) {
+                        invocation.return_value(Some(&(id,).to_variant()));
+                    } else {
+                        invocation.return_dbus_error(
+                            "org.freedesktop.Notifications.Error.Unavailable",
+                            "Outpost notification delivery is unavailable.",
+                        );
+                    }
+                }
+                "CloseNotification" => {
+                    let id = parameters.child_get::<u32>(0);
+                    if issue_command(&format!("v1 close-application-notification {id}\n")) {
+                        invocation.return_value(None);
+                    } else {
+                        invocation.return_dbus_error(
+                            "org.freedesktop.Notifications.Error.Unavailable",
+                            "Outpost notification delivery is unavailable.",
+                        );
+                    }
+                }
+                _ => invocation.return_dbus_error(
+                    "org.freedesktop.DBus.Error.UnknownMethod",
+                    "Outpost does not implement that notification method.",
+                ),
+            },
+        )
+        .build()
+        .expect("register Outpost notification service");
+}
+
+fn bounded_utf8(value: &str, maximum_bytes: usize) -> &str {
+    if value.len() <= maximum_bytes {
+        return value;
+    }
+    let mut end = maximum_bytes;
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    &value[..end]
+}
+
+fn hex_text(value: &str, maximum_bytes: usize) -> String {
+    bounded_utf8(value, maximum_bytes)
+        .as_bytes()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn application_notification_command(id: u32, summary: &str, body: &str) -> String {
+    format!(
+        "v1 application-notification {id} {} {}\n",
+        hex_text(summary, 120),
+        hex_text(body, 240)
+    )
+}
+
 fn build_ui(application: &Application, workspace: usize) {
+    gtk::gio::resources_register_include!("outpost-shell.gresource")
+        .expect("Outpost shell resources");
+    let display = gdk::Display::default().expect("GTK display");
+    gtk::IconTheme::for_display(&display).add_resource_path("/org/resf/outpost/icons");
+    let settings = gtk::Settings::default().expect("GTK settings");
     let provider = gtk::CssProvider::new();
-    provider.load_from_data(&outpost_tokens::shell_stylesheet());
+    let initial_appearance = appearance_from_label(
+        &env::var("OUTPOST_APPEARANCE").unwrap_or_else(|_| "dark".to_owned()),
+    );
+    let initial_high_contrast = env::var("OUTPOST_HIGH_CONTRAST").unwrap_or_default() == "enabled";
+    let initial_reduced_motion =
+        env::var("OUTPOST_REDUCED_MOTION").unwrap_or_default() == "enabled";
+    apply_shell_appearance(
+        &settings,
+        &provider,
+        initial_appearance,
+        initial_high_contrast,
+    );
+    settings.set_gtk_enable_animations(!initial_reduced_motion);
     gtk::style_context_add_provider_for_display(
-        &gdk::Display::default().expect("GTK display"),
+        &display,
         &provider,
         gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
     );
+    watch_shell_appearance(&settings, &provider);
 
     let window = ApplicationWindow::builder()
         .application(application)
         .title(format!("Outpost Shell Workspace {workspace}"))
         .default_width(RAIL_WIDTH)
-        .default_height(900)
+        .default_height(800)
         .decorated(false)
         .resizable(false)
         .build();
-    let rail = GtkBox::new(Orientation::Vertical, 10);
+    let rail = GtkBox::new(Orientation::Vertical, 8);
     rail.add_css_class("outpost-rail");
     rail.set_width_request(RAIL_WIDTH);
 
-    let mark = Label::new(Some("O"));
-    mark.add_css_class("outpost-mark");
-    mark.set_tooltip_text(Some("Outpost Overview"));
-    rail.append(&mark);
-
-    rail.append(&command_button("OV", "Show Overview", "v1 overview\n"));
-    for index in 1..=2 {
-        let button = command_button(
-            &index.to_string(),
-            &format!("Enter Workspace {index}"),
-            &format!("v1 workspace {index}\n"),
-        );
-        if index == workspace {
-            button.add_css_class("active");
-        }
-        rail.append(&button);
-    }
-
-    rail.append(&behavior_menu(workspace));
+    let overview = ui::icon_button("outpost-overview-symbolic", "Show Overview");
+    overview.connect_clicked(|_| {
+        issue_command("v1 overview\n");
+    });
+    rail.append(&overview);
+    let settings_button = ui::panel_button(
+        "outpost-settings-symbolic",
+        "Settings",
+        &settings_panel(workspace),
+    );
+    let files_button = ui::panel_button("outpost-files-symbolic", "Files", &files_panel(workspace));
+    let search_button = ui::panel_button(
+        "outpost-search-symbolic",
+        "Search",
+        &search_panel(workspace, &files_button, &settings_button),
+    );
+    let (date, time) = date_labels();
+    let date_button = ui::date_panel_button(&date, &time, "Date and time", &date_panel());
+    let applications_button = ui::panel_button(
+        "outpost-applications-symbolic",
+        "Applications",
+        &applications_panel(workspace, &settings_button, &date_button),
+    );
+    rail.append(&applications_button);
+    rail.append(&files_button);
+    rail.append(&search_button);
+    rail.append(&settings_button);
+    rail.append(&Separator::new(Orientation::Horizontal));
+    let running_windows = GtkBox::new(Orientation::Vertical, 4);
+    running_windows.add_css_class("outpost-running-windows");
+    rail.append(&running_windows);
+    watch_running_windows(workspace, &running_windows);
 
     let spacer = GtkBox::new(Orientation::Vertical, 0);
     spacer.set_vexpand(true);
     rail.append(&spacer);
-    let status = Label::new(Some(&format!("W{workspace}")));
-    status.add_css_class("outpost-status");
-    status.set_tooltip_text(Some(&format!("Workspace {workspace} shell")));
-    rail.append(&status);
+    rail.append(&Separator::new(Orientation::Horizontal));
+    let status_cluster = GtkBox::new(Orientation::Vertical, ui::STATUS_CONTRACT.spacing);
+    status_cluster.add_css_class("outpost-status-cluster");
+    status_cluster.set_halign(Align::Center);
+    let audio_button = ui::status_panel_button("outpost-audio-symbolic", "Audio", &audio_panel());
+    status_cluster.append(&audio_button);
+    let wifi_button = ui::status_panel_button("outpost-wifi-symbolic", "Wi-Fi", &wifi_panel());
+    status_cluster.append(&wifi_button);
+    let battery_button =
+        ui::status_panel_button("outpost-battery-symbolic", "Battery", &battery_panel());
+    status_cluster.append(&battery_button);
+    let power_button = ui::status_panel_button(
+        "outpost-power-symbolic",
+        "Power and restart",
+        &power_panel(),
+    );
+    status_cluster.append(&power_button);
+    status_cluster.append(&date_button);
+    rail.append(&status_cluster);
+
+    ui::coordinate_panel_buttons(&[
+        applications_button,
+        files_button,
+        search_button.clone(),
+        settings_button,
+        audio_button,
+        wifi_button,
+        battery_button,
+        power_button,
+        date_button,
+    ]);
 
     window.set_child(Some(&rail));
     window.present();
     build_empty_state(application, workspace);
 }
 
-fn behavior_menu(workspace: usize) -> MenuButton {
-    let button = MenuButton::builder()
-        .label("T/C")
-        .tooltip_text("Workspace behavior: Tiled, Click focus")
-        .build();
-    button.set_size_request(CONTROL_TARGET, CONTROL_TARGET);
-    button.set_halign(Align::Center);
-
-    let content = GtkBox::new(Orientation::Vertical, 8);
-    content.set_margin_top(12);
-    content.set_margin_bottom(12);
-    content.set_margin_start(12);
-    content.set_margin_end(12);
-    content.append(&Label::new(Some("Window layout")));
-    let tiled = CheckButton::with_label("Tiled");
-    let floating = CheckButton::with_label("Floating");
-    floating.set_group(Some(&tiled));
-    tiled.set_active(true);
-    content.append(&tiled);
-    content.append(&floating);
-    content.append(&Label::new(Some("Focus behavior")));
-    let click = CheckButton::with_label("Click focus");
-    let pointer = CheckButton::with_label("Pointer focus");
-    pointer.set_group(Some(&click));
-    click.set_active(true);
-    content.append(&click);
-    content.append(&pointer);
-
-    let tiled_mode = Rc::new(Cell::new(true));
-    let click_focus = Rc::new(Cell::new(true));
-    connect_behavior_choice(
-        &tiled,
-        &button,
-        Rc::clone(&tiled_mode),
-        Rc::clone(&click_focus),
-        true,
-        &format!("v1 layout {workspace} tiled\n"),
-    );
-    connect_behavior_choice(
-        &floating,
-        &button,
-        Rc::clone(&tiled_mode),
-        Rc::clone(&click_focus),
-        false,
-        &format!("v1 layout {workspace} floating\n"),
-    );
-    connect_focus_choice(
-        &click,
-        &button,
-        Rc::clone(&tiled_mode),
-        Rc::clone(&click_focus),
-        true,
-        &format!("v1 focus {workspace} click\n"),
-    );
-    connect_focus_choice(
-        &pointer,
-        &button,
-        tiled_mode,
-        click_focus,
-        false,
-        &format!("v1 focus {workspace} pointer\n"),
-    );
-
-    let popover = Popover::new();
-    popover.set_child(Some(&content));
-    button.set_popover(Some(&popover));
-    button
+fn window_state_path(workspace: usize) -> PathBuf {
+    PathBuf::from(format!("{WINDOW_STATE_PATH_PREFIX}{workspace}"))
 }
 
-fn connect_behavior_choice(
-    choice: &CheckButton,
-    menu: &MenuButton,
-    tiled_mode: Rc<Cell<bool>>,
-    click_focus: Rc<Cell<bool>>,
-    selected_tiled: bool,
-    command: &str,
-) {
-    let menu = menu.clone();
-    let command = command.to_owned();
-    choice.connect_toggled(move |choice| {
-        if !choice.is_active() {
-            return;
-        }
-        tiled_mode.set(selected_tiled);
-        update_behavior_label(&menu, tiled_mode.get(), click_focus.get());
-        if let Err(error) = send_command(&command) {
-            eprintln!("Outpost shell command failed: {error}");
-        }
-    });
+fn preferences_path() -> PathBuf {
+    if let Some(config_home) = env::var_os("XDG_CONFIG_HOME") {
+        return PathBuf::from(config_home).join("outpost/preferences.conf");
+    }
+    PathBuf::from(env::var_os("HOME").unwrap_or_else(|| "/home/outpost".into()))
+        .join(".config/outpost/preferences.conf")
 }
 
-fn connect_focus_choice(
-    choice: &CheckButton,
-    menu: &MenuButton,
-    tiled_mode: Rc<Cell<bool>>,
-    click_focus: Rc<Cell<bool>>,
-    selected_click: bool,
-    command: &str,
-) {
-    let menu = menu.clone();
-    let command = command.to_owned();
-    choice.connect_toggled(move |choice| {
-        if !choice.is_active() {
-            return;
-        }
-        click_focus.set(selected_click);
-        update_behavior_label(&menu, tiled_mode.get(), click_focus.get());
-        if let Err(error) = send_command(&command) {
-            eprintln!("Outpost shell command failed: {error}");
-        }
-    });
+fn scale_from_preferences(contents: &str, key: &str, steps: &[u16]) -> Option<u16> {
+    contents.lines().find_map(|line| {
+        let (candidate, value) = line.split_once('=')?;
+        (candidate.trim() == key)
+            .then(|| value.trim().parse::<u16>().ok())
+            .flatten()
+            .filter(|percent| steps.contains(percent))
+    })
 }
 
-fn update_behavior_label(menu: &MenuButton, tiled: bool, click: bool) {
-    let layout = if tiled { "T" } else { "F" };
-    let focus = if click { "C" } else { "P" };
-    menu.set_label(&format!("{layout}/{focus}"));
-    let layout = if tiled { "Tiled" } else { "Floating" };
-    let focus = if click {
-        "Click focus"
-    } else {
-        "Pointer focus"
+fn zoom_from_preferences(contents: &str) -> Option<u16> {
+    scale_from_preferences(contents, "zoom-percent", &ZOOM_STEPS)
+}
+
+fn nearest_step(steps: &[u16], value: f64) -> u16 {
+    steps
+        .iter()
+        .copied()
+        .min_by(|left, right| {
+            (f64::from(*left) - value)
+                .abs()
+                .total_cmp(&(f64::from(*right) - value).abs())
+        })
+        .unwrap_or(100)
+}
+
+fn nearest_zoom_step(value: f64) -> u16 {
+    nearest_step(&ZOOM_STEPS, value)
+}
+
+fn parse_running_windows(contents: &str) -> Vec<RunningWindow> {
+    let mut lines = contents.lines();
+    if lines.next() != Some("v2") {
+        return Vec::new();
+    }
+    lines
+        .filter_map(|line| {
+            let mut fields = line.splitn(4, '\t');
+            Some(RunningWindow {
+                id: fields.next()?.parse().ok()?,
+                icon: fields.next()?.to_owned(),
+                minimized: match fields.next()? {
+                    "visible" => false,
+                    "minimized" => true,
+                    _ => return None,
+                },
+                title: fields.next()?.to_owned(),
+            })
+        })
+        .collect()
+}
+
+fn refresh_running_windows(workspace: usize, container: &GtkBox, path: &Path) {
+    while let Some(child) = container.first_child() {
+        container.remove(&child);
+    }
+    let entries = fs::read_to_string(path)
+        .map(|contents| parse_running_windows(&contents))
+        .unwrap_or_default();
+    for entry in entries {
+        let button = ui::icon_button(&entry.icon, &entry.title);
+        button.add_css_class("outpost-running-window");
+        if entry.minimized {
+            button.add_css_class("minimized");
+        }
+        let id = entry.id;
+        button.connect_clicked(move |_| {
+            issue_command(&format!("v1 activate-window {workspace} {id}\n"));
+        });
+        container.append(&button);
+    }
+}
+
+fn watch_running_windows(workspace: usize, container: &GtkBox) {
+    let path = window_state_path(workspace);
+    refresh_running_windows(workspace, container, &path);
+    let file = gtk::gio::File::for_path(&path);
+    let Ok(monitor) = file.monitor_file(
+        gtk::gio::FileMonitorFlags::NONE,
+        None::<&gtk::gio::Cancellable>,
+    ) else {
+        return;
     };
-    menu.set_tooltip_text(Some(&format!("Workspace behavior: {layout}, {focus}")));
+    let container = container.clone();
+    let path_for_change = path.clone();
+    let keep_alive = monitor.clone();
+    monitor.connect_changed(move |_, _, _, _| {
+        let _ = &keep_alive;
+        refresh_running_windows(workspace, &container, &path_for_change);
+    });
+}
+
+fn appearance_from_label(value: &str) -> Appearance {
+    if value == "light" || value == "default" {
+        Appearance::Light
+    } else {
+        Appearance::Dark
+    }
+}
+
+fn apply_shell_appearance(
+    settings: &gtk::Settings,
+    provider: &gtk::CssProvider,
+    appearance: Appearance,
+    high_contrast: bool,
+) {
+    // The shell owns one geometry base. Appearance changes only its palette;
+    // changing the GTK base theme here changes natural widget sizes mid-frame.
+    settings.set_gtk_theme_name(Some(outpost_tokens::GTK_THEME_NAME));
+    settings.set_gtk_application_prefer_dark_theme(true);
+    provider.load_from_data(&outpost_tokens::shell_stylesheet_for_accessibility(
+        appearance,
+        high_contrast,
+    ));
+}
+
+fn watch_shell_appearance(settings: &gtk::Settings, provider: &gtk::CssProvider) {
+    let desktop = gtk::gio::Settings::new("org.gnome.desktop.interface");
+    let accessibility = gtk::gio::Settings::new("org.gnome.desktop.a11y.interface");
+    let keep_alive = desktop.clone();
+    let accessibility_for_color = accessibility.clone();
+    let settings_for_color = settings.clone();
+    let provider_for_color = provider.clone();
+    desktop.connect_changed(Some("color-scheme"), move |desktop, _| {
+        let _ = &keep_alive;
+        apply_shell_appearance(
+            &settings_for_color,
+            &provider_for_color,
+            appearance_from_label(desktop.string("color-scheme").as_str()),
+            accessibility_for_color.boolean("high-contrast"),
+        );
+    });
+
+    let desktop_for_contrast = gtk::gio::Settings::new("org.gnome.desktop.interface");
+    let settings_for_contrast = gtk::Settings::default().expect("GTK settings");
+    let provider_for_contrast = provider.clone();
+    let keep_accessibility = accessibility.clone();
+    accessibility.connect_changed(Some("high-contrast"), move |accessibility, _| {
+        let _ = &keep_accessibility;
+        apply_shell_appearance(
+            &settings_for_contrast,
+            &provider_for_contrast,
+            appearance_from_label(desktop_for_contrast.string("color-scheme").as_str()),
+            accessibility.boolean("high-contrast"),
+        );
+    });
+
+    let settings_for_motion = gtk::Settings::default().expect("GTK settings");
+    let animation_settings = gtk::gio::Settings::new("org.gnome.desktop.interface");
+    let keep_animation_settings = animation_settings.clone();
+    animation_settings.connect_changed(Some("enable-animations"), move |desktop, _| {
+        let _ = &keep_animation_settings;
+        settings_for_motion.set_gtk_enable_animations(desktop.boolean("enable-animations"));
+    });
+}
+
+fn applications_panel(
+    workspace: usize,
+    settings_button: &gtk::MenuButton,
+    date_button: &gtk::MenuButton,
+) -> GtkBox {
+    let panel = ui::large_panel("Applications", "");
+    panel.add_css_class("outpost-wide-panel");
+    let search = ui::search_field("Search applications");
+    panel.append(&search);
+    let categories = GtkBox::new(Orientation::Horizontal, 28);
+    let active_category = std::rc::Rc::new(std::cell::RefCell::new("All".to_owned()));
+    let category_buttons = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Button>::new()));
+    for category in ["All", "Work", "Create", "System"] {
+        let button = Button::with_label(category);
+        button.add_css_class("outpost-tab");
+        if category == "All" {
+            button.add_css_class("active");
+        }
+        category_buttons.borrow_mut().push(button.clone());
+        categories.append(&button);
+    }
+    let tabs = GtkBox::new(Orientation::Vertical, 0);
+    tabs.append(&categories);
+    tabs.append(&ui::divider());
+    panel.append(&tabs);
+    let status = workflow_status();
+    let mut cards = Vec::new();
+    let mut filter_cards = Vec::new();
+    for spec in workflows::APPLICATIONS {
+        let card = ui::card(spec.icon, spec.title, "");
+        match spec.id {
+            "settings" => {
+                let settings_button = settings_button.clone();
+                card.connect_clicked(move |button| {
+                    ui::dismiss_containing_panel(button);
+                    settings_button.popup();
+                });
+            }
+            "calendar" => {
+                let date_button = date_button.clone();
+                card.connect_clicked(move |button| {
+                    ui::dismiss_containing_panel(button);
+                    date_button.popup();
+                });
+            }
+            _ => connect_launch(&card, &status, workspace, spec.id),
+        }
+        filter_cards.push((spec, card.clone()));
+        cards.push(card);
+    }
+    let grid = ui::card_grid(4, &cards);
+    grid.set_margin_top(9);
+    grid.set_margin_bottom(18);
+    let grid_transition = gtk::Revealer::new();
+    grid_transition.set_transition_type(gtk::RevealerTransitionType::Crossfade);
+    grid_transition.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
+    grid_transition.set_reveal_child(true);
+    grid_transition.set_child(Some(&grid));
+    panel.append(&grid_transition);
+    let filter_generation = std::rc::Rc::new(std::cell::Cell::new(0_u64));
+    panel.append(&status);
+    panel.append(&ui::divider());
+    panel.append(&ui::section_title("Recent"));
+    panel.append(&ui::recent_strip());
+
+    let filter_cards = std::rc::Rc::new(filter_cards);
+    let apply_filter: std::rc::Rc<dyn Fn()> = {
+        let filter_cards = std::rc::Rc::clone(&filter_cards);
+        let active_category = std::rc::Rc::clone(&active_category);
+        let search = search.clone();
+        std::rc::Rc::new(move || {
+            let category = active_category.borrow();
+            let query = search.text();
+            for (spec, card) in filter_cards.iter() {
+                card.set_visible(workflows::matches_application(*spec, &category, &query));
+            }
+        })
+    };
+    search.connect_search_changed({
+        let apply_filter = std::rc::Rc::clone(&apply_filter);
+        move |_| apply_filter()
+    });
+    for button in category_buttons.borrow().iter() {
+        button.connect_clicked({
+            let category_buttons = std::rc::Rc::clone(&category_buttons);
+            let active_category = std::rc::Rc::clone(&active_category);
+            let apply_filter = std::rc::Rc::clone(&apply_filter);
+            let grid_transition = grid_transition.clone();
+            let filter_generation = std::rc::Rc::clone(&filter_generation);
+            move |selected| {
+                for button in category_buttons.borrow().iter() {
+                    button.remove_css_class("active");
+                }
+                selected.add_css_class("active");
+                *active_category.borrow_mut() = selected
+                    .label()
+                    .map_or_else(|| "All".to_owned(), |label| label.to_string());
+                grid_transition.set_reveal_child(false);
+                let generation = filter_generation.get().wrapping_add(1);
+                filter_generation.set(generation);
+                let apply_filter = std::rc::Rc::clone(&apply_filter);
+                let grid_transition = grid_transition.clone();
+                let filter_generation = std::rc::Rc::clone(&filter_generation);
+                gtk::glib::timeout_add_local_once(
+                    std::time::Duration::from_millis(u64::from(ui::PANEL_CONTRACT.transition_ms)),
+                    move || {
+                        if filter_generation.get() != generation {
+                            return;
+                        }
+                        apply_filter();
+                        grid_transition.set_reveal_child(true);
+                    },
+                );
+            }
+        });
+    }
+    panel
+}
+
+fn files_panel(workspace: usize) -> GtkBox {
+    let panel = ui::large_panel("Files", "");
+    panel.add_css_class("outpost-wide-panel");
+    let tools = GtkBox::new(Orientation::Horizontal, 14);
+    let location = ui::path_button();
+    location.set_size_request(346, -1);
+    let search = ui::search_field("Search files");
+    search.set_hexpand(true);
+    tools.append(&location);
+    tools.append(&search);
+    panel.append(&tools);
+
+    let body = GtkBox::new(Orientation::Horizontal, 20);
+    body.set_margin_top(15);
+    body.set_vexpand(true);
+    let locations = GtkBox::new(Orientation::Vertical, 12);
+    locations.set_size_request(165, -1);
+    locations.set_hexpand(false);
+    locations.set_halign(Align::Start);
+    locations.append(&ui::section_title("Locations"));
+    let location_buttons = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Button>::new()));
+    for (icon, title) in [
+        ("user-home-symbolic", "Home"),
+        ("document-new-symbolic", "Documents"),
+        ("folder-download-symbolic", "Downloads"),
+        ("folder-symbolic", "Projects"),
+        ("system-users-symbolic", "Shared"),
+    ] {
+        let row = ui::nav_row(icon, title);
+        if title == "Home" {
+            row.add_css_class("active");
+        }
+        location_buttons.borrow_mut().push(row.clone());
+        locations.append(&row);
+    }
+    let results = GtkBox::new(Orientation::Vertical, 10);
+    results.set_hexpand(true);
+    results.append(&ui::section_title("Recent"));
+    let mut result_rows = Vec::new();
+    for (icon, title, detail, size) in [
+        (
+            "document-new-symbolic",
+            "Project Plan",
+            "Today, 9:41 AM",
+            "2.4 MB",
+        ),
+        (
+            "document-new-symbolic",
+            "Meeting Notes",
+            "Today, 8:17 AM",
+            "436 KB",
+        ),
+        (
+            "folder-symbolic",
+            "Research",
+            "Yesterday, 4:28 PM",
+            "18.6 MB",
+        ),
+    ] {
+        let row = ui::list_row(icon, title, detail, size);
+        if title == "Project Plan" {
+            row.add_css_class("selected");
+        }
+        result_rows.push((title, row.clone()));
+        results.append(&row);
+    }
+    results.append(&ui::divider());
+    results.append(&ui::section_title("Folders"));
+    for (title, detail, size) in [
+        ("Assets", "Jan 24, 2:05 PM", "124 MB"),
+        ("Reports", "Jan 22, 11:36 AM", "8.9 MB"),
+    ] {
+        let row = ui::list_row("folder-symbolic", title, detail, size);
+        result_rows.push((title, row.clone()));
+        results.append(&row);
+    }
+    body.append(&locations);
+    body.append(&Separator::new(Orientation::Vertical));
+    body.append(&results);
+    panel.append(&body);
+    let status = workflow_status();
+    panel.append(&status);
+    let actions = GtkBox::new(Orientation::Horizontal, 12);
+    actions.set_halign(Align::End);
+    actions.append(&Button::with_label("Cancel"));
+    let open = Button::with_label("Open");
+    open.add_css_class("suggested-action");
+    connect_launch(&open, &status, workspace, "files");
+    actions.append(&open);
+    panel.append(&actions);
+
+    let result_rows = std::rc::Rc::new(result_rows);
+    search.connect_search_changed({
+        let result_rows = std::rc::Rc::clone(&result_rows);
+        move |search| {
+            let query = search.text().trim().to_ascii_lowercase();
+            for (title, row) in result_rows.iter() {
+                row.set_visible(query.is_empty() || title.to_ascii_lowercase().contains(&query));
+            }
+        }
+    });
+    for row in location_buttons.borrow().iter() {
+        row.connect_clicked({
+            let location_buttons = std::rc::Rc::clone(&location_buttons);
+            move |selected| {
+                for row in location_buttons.borrow().iter() {
+                    row.remove_css_class("active");
+                }
+                selected.add_css_class("active");
+            }
+        });
+    }
+    for (_, row) in result_rows.iter() {
+        row.connect_clicked({
+            let result_rows = std::rc::Rc::clone(&result_rows);
+            move |selected| {
+                for (_, row) in result_rows.iter() {
+                    row.remove_css_class("selected");
+                }
+                selected.add_css_class("selected");
+            }
+        });
+    }
+    panel
+}
+
+fn connect_launch(button: &Button, status: &Label, workspace: usize, application: &'static str) {
+    let status = status.clone();
+    button.connect_clicked(move |button| {
+        let command = format!("v1 launch {workspace} {application}\n");
+        match send_command(&command) {
+            Ok(()) => ui::dismiss_containing_panel(button),
+            Err(message) => show_workflow_error(&status, &message),
+        }
+    });
+}
+
+fn workflow_status() -> Label {
+    let status = Label::new(None);
+    status.add_css_class("outpost-workflow-status");
+    status.set_halign(Align::Start);
+    status.set_wrap(true);
+    status.set_visible(false);
+    status
+}
+
+fn show_workflow_error(status: &Label, message: &str) {
+    status.set_text(message);
+    status.set_visible(true);
+}
+
+fn search_panel(
+    workspace: usize,
+    files_button: &gtk::MenuButton,
+    settings_button: &gtk::MenuButton,
+) -> GtkBox {
+    let panel = ui::large_panel("Search", "");
+    panel.add_css_class("outpost-wide-panel");
+    let search = ui::search_field("Search this Workspace");
+    search.add_css_class("outpost-query");
+    search.set_text("");
+    panel.append(&search);
+    let status = workflow_status();
+    let mut groups = Vec::new();
+    for section in ["Applications", "Files", "Settings"] {
+        let group = GtkBox::new(Orientation::Vertical, 4);
+        group.append(&ui::section_title(section));
+        let mut rows = Vec::new();
+        for result in workflows::SEARCH_RESULTS
+            .into_iter()
+            .filter(|result| result.section == section)
+        {
+            let row = ui::list_row(result.icon, result.title, result.detail, result.trailing);
+            let files_button = files_button.clone();
+            let settings_button = settings_button.clone();
+            let status = status.clone();
+            row.connect_clicked(move |row| match result.action {
+                workflows::SearchAction::Launch(application) => {
+                    let command = format!("v1 launch {workspace} {application}\n");
+                    match send_command(&command) {
+                        Ok(()) => ui::dismiss_containing_panel(row),
+                        Err(message) => show_workflow_error(&status, &message),
+                    }
+                }
+                workflows::SearchAction::OpenFiles => {
+                    ui::dismiss_containing_panel(row);
+                    files_button.popup();
+                }
+                workflows::SearchAction::OpenSettings => {
+                    ui::dismiss_containing_panel(row);
+                    settings_button.popup();
+                }
+            });
+            group.append(&row);
+            rows.push((result, row));
+        }
+        panel.append(&group);
+        groups.push((group, rows));
+    }
+    panel.append(&status);
+    let groups = std::rc::Rc::new(groups);
+    search.connect_search_changed({
+        let groups = std::rc::Rc::clone(&groups);
+        move |search| {
+            let query = search.text();
+            for (group, rows) in groups.iter() {
+                let mut any_visible = false;
+                for (result, row) in rows {
+                    let visible = workflows::matches_search_result(*result, &query);
+                    row.set_visible(visible);
+                    any_visible |= visible;
+                }
+                group.set_visible(any_visible);
+            }
+        }
+    });
+    panel
+}
+
+fn settings_panel(workspace: usize) -> GtkBox {
+    let panel = ui::large_panel("Settings", "");
+    panel.add_css_class("outpost-wide-panel");
+    panel.add_css_class("outpost-settings-panel");
+    panel.append(&ui::divider());
+    let body = GtkBox::new(Orientation::Horizontal, 28);
+    body.set_vexpand(true);
+    body.set_margin_top(6);
+    let navigation = GtkBox::new(Orientation::Vertical, 6);
+    navigation.set_size_request(180, -1);
+    let appearance = env::var("OUTPOST_APPEARANCE").unwrap_or_else(|_| "dark".to_owned());
+    let application_scale_percent = env::var("OUTPOST_APPLICATION_SCALE_PERCENT")
+        .ok()
+        .and_then(|value| value.parse::<u16>().ok())
+        .filter(|percent| APPLICATION_SCALE_STEPS.contains(percent))
+        .unwrap_or(100);
+    let reduced_motion = env::var("OUTPOST_REDUCED_MOTION").unwrap_or_default() == "enabled";
+    let high_contrast = env::var("OUTPOST_HIGH_CONTRAST").unwrap_or_default() == "enabled";
+    let scroll_speed = env::var("OUTPOST_SCROLL_SPEED").unwrap_or_else(|_| "standard".to_owned());
+    let natural_scroll =
+        env::var("OUTPOST_NATURAL_SCROLL").unwrap_or_else(|_| "enabled".to_owned());
+    let notification_location =
+        env::var("OUTPOST_NOTIFICATION_LOCATION").unwrap_or_else(|_| "top-right".to_owned());
+    let notification_duration =
+        env::var("OUTPOST_NOTIFICATION_DURATION").unwrap_or_else(|_| "standard".to_owned());
+    let zoom_percent = env::var("OUTPOST_ZOOM_PERCENT")
+        .ok()
+        .and_then(|value| value.parse::<u16>().ok())
+        .unwrap_or(100);
+    let layout = env::var("OUTPOST_LAYOUT").unwrap_or_else(|_| "floating".to_owned());
+    let focus = env::var("OUTPOST_FOCUS").unwrap_or_else(|_| "pointer".to_owned());
+    let placement = env::var("OUTPOST_PLACEMENT").unwrap_or_else(|_| "efficient".to_owned());
+
+    let appearance_page = settings_page("Appearance", "Changes are saved automatically.");
+    appearance_page.append(&setting_choice_row(
+        "Application appearance",
+        "Tell supported applications whether to use dark or light mode.",
+        [
+            (
+                APPEARANCE_CHOICES[0].0,
+                PreferenceCommand::Appearance(APPEARANCE_CHOICES[0].1).encode(),
+                appearance == APPEARANCE_CHOICES[0].1,
+            ),
+            (
+                APPEARANCE_CHOICES[1].0,
+                PreferenceCommand::Appearance(APPEARANCE_CHOICES[1].1).encode(),
+                appearance == APPEARANCE_CHOICES[1].1,
+            ),
+        ],
+    ));
+    appearance_page.append(&setting_dropdown_row(
+        "Application scale",
+        "Choose the density of supported application interfaces and content.",
+        [
+            (
+                APPLICATION_SCALE_LABELS[0],
+                PreferenceCommand::ApplicationScale(APPLICATION_SCALE_STEPS[0]).encode(),
+                application_scale_percent == APPLICATION_SCALE_STEPS[0],
+            ),
+            (
+                APPLICATION_SCALE_LABELS[1],
+                PreferenceCommand::ApplicationScale(APPLICATION_SCALE_STEPS[1]).encode(),
+                application_scale_percent == APPLICATION_SCALE_STEPS[1],
+            ),
+            (
+                APPLICATION_SCALE_LABELS[2],
+                PreferenceCommand::ApplicationScale(APPLICATION_SCALE_STEPS[2]).encode(),
+                application_scale_percent == APPLICATION_SCALE_STEPS[2],
+            ),
+        ],
+    ));
+    appearance_page.append(&zoom_setting_row(zoom_percent));
+    appearance_page.append(&setting_choice_row(
+        "Scrolling speed",
+        "Adjust wheel and touchpad scrolling. Changes apply immediately.",
+        [
+            (
+                "Slow",
+                PreferenceCommand::ScrollSpeed("slow").encode(),
+                scroll_speed == "slow",
+            ),
+            (
+                "Standard",
+                PreferenceCommand::ScrollSpeed("standard").encode(),
+                scroll_speed == "standard",
+            ),
+            (
+                "Fast",
+                PreferenceCommand::ScrollSpeed("fast").encode(),
+                scroll_speed == "fast",
+            ),
+        ],
+    ));
+    appearance_page.append(&natural_scrolling_toggle_row(natural_scroll == "enabled"));
+
+    let workspace_page = settings_page("Workspace", "These choices apply only to this Workspace.");
+    workspace_page.append(&setting_choice_row(
+        "Window layout",
+        "Tile every window across the full Workspace or allow floating windows.",
+        [
+            (
+                LAYOUT_CHOICES[0].0,
+                PreferenceCommand::Layout(workspace, LAYOUT_CHOICES[0].1).encode(),
+                layout == LAYOUT_CHOICES[0].1,
+            ),
+            (
+                LAYOUT_CHOICES[1].0,
+                PreferenceCommand::Layout(workspace, LAYOUT_CHOICES[1].1).encode(),
+                layout == LAYOUT_CHOICES[1].1,
+            ),
+        ],
+    ));
+    workspace_page.append(&setting_choice_row(
+        "Focus behavior",
+        "Focus a window when it is clicked or when the pointer enters it.",
+        [
+            (
+                FOCUS_CHOICES[0].0,
+                PreferenceCommand::Focus(workspace, FOCUS_CHOICES[0].1).encode(),
+                focus == FOCUS_CHOICES[0].1,
+            ),
+            (
+                FOCUS_CHOICES[1].0,
+                PreferenceCommand::Focus(workspace, FOCUS_CHOICES[1].1).encode(),
+                focus == FOCUS_CHOICES[1].1,
+            ),
+        ],
+    ));
+    workspace_page.append(&setting_choice_row(
+        "New window placement",
+        "Use available space with minimal overlap or cascade windows like cards.",
+        [
+            (
+                PLACEMENT_CHOICES[0].0,
+                PreferenceCommand::Placement(workspace, PLACEMENT_CHOICES[0].1).encode(),
+                placement == PLACEMENT_CHOICES[0].1,
+            ),
+            (
+                PLACEMENT_CHOICES[1].0,
+                PreferenceCommand::Placement(workspace, PLACEMENT_CHOICES[1].1).encode(),
+                placement == PLACEMENT_CHOICES[1].1,
+            ),
+        ],
+    ));
+    let notifications_page = settings_page(
+        "Notifications",
+        "Toasts appear without interrupting keyboard focus. Hover pauses dismissal.",
+    );
+    notifications_page.append(&setting_dropdown_row(
+        "Toast location",
+        "Choose the screen corner used for notification toasts.",
+        [
+            (
+                "Top left",
+                PreferenceCommand::NotificationLocation("top-left").encode(),
+                notification_location == "top-left",
+            ),
+            (
+                "Top right",
+                PreferenceCommand::NotificationLocation("top-right").encode(),
+                notification_location == "top-right",
+            ),
+            (
+                "Bottom left",
+                PreferenceCommand::NotificationLocation("bottom-left").encode(),
+                notification_location == "bottom-left",
+            ),
+            (
+                "Bottom right",
+                PreferenceCommand::NotificationLocation("bottom-right").encode(),
+                notification_location == "bottom-right",
+            ),
+        ],
+    ));
+    notifications_page.append(&setting_dropdown_row(
+        "Toast duration",
+        "Choose how long a toast remains when it is not being hovered.",
+        [
+            (
+                "Short (3 seconds)",
+                PreferenceCommand::NotificationDuration("short").encode(),
+                notification_duration == "short",
+            ),
+            (
+                "Standard (5 seconds)",
+                PreferenceCommand::NotificationDuration("standard").encode(),
+                notification_duration == "standard",
+            ),
+            (
+                "Long (10 seconds)",
+                PreferenceCommand::NotificationDuration("long").encode(),
+                notification_duration == "long",
+            ),
+        ],
+    ));
+    let test_notification = Button::with_label("Show test notification");
+    test_notification.add_css_class("outpost-test-action");
+    test_notification.set_halign(Align::Start);
+    test_notification.connect_clicked(move |_| {
+        issue_command(&format!("v1 test-notification {workspace}\n"));
+    });
+    notifications_page.append(&test_notification);
+    let accessibility_page = settings_page(
+        "Accessibility",
+        "Display and motion preferences apply immediately to Outpost and supported applications.",
+    );
+    accessibility_page.append(&accessibility_toggle_row(
+        "Reduced motion",
+        "Remove nonessential panel and placement animations.",
+        reduced_motion,
+        PreferenceCommand::ReducedMotion,
+    ));
+    accessibility_page.append(&accessibility_toggle_row(
+        "High contrast",
+        "Strengthen boundaries and focus indicators across supported surfaces.",
+        high_contrast,
+        PreferenceCommand::HighContrast,
+    ));
+    let stack = gtk::Stack::new();
+    stack.set_hexpand(true);
+    stack.set_vexpand(true);
+    stack.set_transition_type(gtk::StackTransitionType::Crossfade);
+    stack.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
+    stack.add_named(&appearance_page, Some("appearance"));
+    stack.add_named(&workspace_page, Some("workspace"));
+    stack.add_named(&notifications_page, Some("notifications"));
+    stack.add_named(&accessibility_page, Some("accessibility"));
+    stack.add_named(&permission_settings_page(workspace), Some("privacy"));
+    for (name, title, detail) in [
+        (
+            "applications",
+            "Applications",
+            "Review application defaults and supported integration details.",
+        ),
+        (
+            "about",
+            "About Outpost",
+            "Outpost Gate 5 workflow and application platform.",
+        ),
+    ] {
+        stack.add_named(&settings_page(title, detail), Some(name));
+    }
+
+    let navigation_items = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Button>::new()));
+    for (icon, title, page) in [
+        ("video-display-symbolic", "Appearance", "appearance"),
+        ("view-grid-symbolic", "Workspace", "workspace"),
+        (
+            "preferences-system-notifications-symbolic",
+            "Notifications",
+            "notifications",
+        ),
+        (
+            "preferences-desktop-accessibility-symbolic",
+            "Accessibility",
+            "accessibility",
+        ),
+        ("view-app-grid-symbolic", "Applications", "applications"),
+        ("security-high-symbolic", "Privacy", "privacy"),
+        ("help-about-symbolic", "About", "about"),
+    ] {
+        let item = ui::nav_row(icon, title);
+        if page == "appearance" {
+            item.add_css_class("active");
+        }
+        item.connect_clicked({
+            let stack = stack.clone();
+            let navigation_items = std::rc::Rc::clone(&navigation_items);
+            move |selected| {
+                for item in navigation_items.borrow().iter() {
+                    item.remove_css_class("active");
+                }
+                selected.add_css_class("active");
+                stack.set_visible_child_name(page);
+            }
+        });
+        navigation_items.borrow_mut().push(item.clone());
+        navigation.append(&item);
+    }
+
+    body.append(&navigation);
+    body.append(&Separator::new(Orientation::Vertical));
+    body.append(&stack);
+    panel.append(&body);
+    panel
+}
+
+fn settings_page(title: &str, detail: &str) -> GtkBox {
+    let page = GtkBox::new(Orientation::Vertical, 14);
+    page.set_hexpand(true);
+    page.append(&ui::section_title(title));
+    let detail = Label::new(Some(detail));
+    detail.add_css_class("outpost-panel-subtitle");
+    detail.set_halign(Align::Start);
+    detail.set_wrap(true);
+    page.append(&detail);
+    page
+}
+
+fn permission_settings_page(workspace: usize) -> GtkBox {
+    let page = settings_page(
+        "Privacy",
+        "Applications receive no ambient authority. Every sensitive request must be allowed once or denied explicitly.",
+    );
+
+    let card = GtkBox::new(Orientation::Vertical, 10);
+    card.add_css_class("outpost-setting-row");
+    let title = Label::new(Some("Microphone permission example"));
+    title.add_css_class("outpost-setting-title");
+    title.set_halign(Align::Start);
+    card.append(&title);
+    let detail = Label::new(Some(
+        "Browser · microphone · Workspace-local request · one use only",
+    ));
+    detail.add_css_class("outpost-setting-detail");
+    detail.set_halign(Align::Start);
+    detail.set_wrap(true);
+    card.append(&detail);
+
+    let status = Label::new(Some("No permission has been granted."));
+    status.add_css_class("outpost-panel-subtitle");
+    status.set_halign(Align::Start);
+    status.set_wrap(true);
+    card.append(&status);
+
+    let request_id = Rc::new(Cell::new(0_u64));
+    let decisions = GtkBox::new(Orientation::Horizontal, 8);
+    decisions.set_halign(Align::Start);
+    decisions.set_visible(false);
+
+    let deny = Button::with_label("Deny");
+    deny.add_css_class("outpost-test-action");
+    deny.connect_clicked({
+        let request_id = Rc::clone(&request_id);
+        let status = status.clone();
+        let decisions = decisions.clone();
+        move |_| {
+            let command = permission_decision_command(request_id.get(), "deny");
+            match send_command(&command) {
+                Ok(()) => status.set_text("Denied. The application received no authority."),
+                Err(error) => status.set_text(&format!("Permission service unavailable: {error}")),
+            }
+            decisions.set_visible(false);
+        }
+    });
+    decisions.append(&deny);
+
+    let allow = Button::with_label("Allow once");
+    allow.add_css_class("outpost-test-action");
+    allow.connect_clicked({
+        let request_id = Rc::clone(&request_id);
+        let status = status.clone();
+        let decisions = decisions.clone();
+        move |_| {
+            let command = permission_decision_command(request_id.get(), "allow-once");
+            match send_command(&command) {
+                Ok(()) => status.set_text("Allowed once. No persistent authority was granted."),
+                Err(error) => status.set_text(&format!("Permission service unavailable: {error}")),
+            }
+            decisions.set_visible(false);
+        }
+    });
+    decisions.append(&allow);
+    card.append(&decisions);
+
+    let request = Button::with_label("Request microphone access");
+    request.add_css_class("outpost-test-action");
+    request.set_halign(Align::Start);
+    request.connect_clicked({
+        let request_id = Rc::clone(&request_id);
+        let status = status.clone();
+        let decisions = decisions.clone();
+        move |_| {
+            let id = next_permission_request_id();
+            let command = permission_request_command(id, workspace);
+            match send_command(&command) {
+                Ok(()) => {
+                    request_id.set(id);
+                    status.set_text("Browser is requesting microphone access.");
+                    decisions.set_visible(true);
+                }
+                Err(error) => {
+                    status.set_text(&format!(
+                        "Permission service unavailable. Retry when it returns: {error}"
+                    ));
+                    decisions.set_visible(false);
+                }
+            }
+        }
+    });
+    card.append(&request);
+    page.append(&card);
+    page
+}
+
+fn next_permission_request_id() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos()
+        .try_into()
+        .unwrap_or(u64::MAX)
+        .max(1)
+}
+
+fn permission_request_command(id: u64, workspace: usize) -> String {
+    format!("v1 permission-request {id} {workspace} org.mozilla.firefox microphone\n")
+}
+
+fn permission_decision_command(id: u64, decision: &str) -> String {
+    format!("v1 permission-decision {id} {decision}\n")
+}
+
+fn setting_choice_row<const N: usize>(
+    title: &str,
+    detail: &str,
+    choices: [(&str, String, bool); N],
+) -> GtkBox {
+    let row = GtkBox::new(Orientation::Horizontal, 12);
+    row.add_css_class("outpost-setting-row");
+    let labels = GtkBox::new(Orientation::Vertical, 2);
+    labels.set_hexpand(true);
+    let title = Label::new(Some(title));
+    title.add_css_class("outpost-card-title");
+    title.set_halign(Align::Start);
+    let detail = Label::new(Some(detail));
+    detail.add_css_class("outpost-card-detail");
+    detail.set_halign(Align::Start);
+    detail.set_wrap(true);
+    labels.append(&title);
+    labels.append(&detail);
+    row.append(&labels);
+    let segmented = GtkBox::new(Orientation::Horizontal, 0);
+    segmented.add_css_class("outpost-segmented");
+    let mut group = None::<ToggleButton>;
+    for (label, command, active) in choices {
+        let button = ToggleButton::with_label(label);
+        if let Some(first) = &group {
+            button.set_group(Some(first));
+        } else {
+            group = Some(button.clone());
+        }
+        button.set_active(active);
+        button.connect_toggled(move |button| {
+            if button.is_active() {
+                issue_command(&command);
+            }
+        });
+        segmented.append(&button);
+    }
+    segmented.set_valign(Align::Center);
+    row.append(&segmented);
+    row
+}
+
+fn setting_dropdown_row<const N: usize>(
+    title: &str,
+    detail: &str,
+    choices: [(&'static str, String, bool); N],
+) -> GtkBox {
+    let row = GtkBox::new(Orientation::Vertical, 4);
+    row.add_css_class("outpost-setting-row");
+    let heading = GtkBox::new(Orientation::Horizontal, 12);
+    let labels = GtkBox::new(Orientation::Vertical, 2);
+    labels.set_hexpand(true);
+    let title_label = Label::new(Some(title));
+    title_label.add_css_class("outpost-card-title");
+    title_label.set_halign(Align::Start);
+    let detail_label = Label::new(Some(detail));
+    detail_label.add_css_class("outpost-card-detail");
+    detail_label.set_halign(Align::Start);
+    detail_label.set_wrap(true);
+    labels.append(&title_label);
+    labels.append(&detail_label);
+    heading.append(&labels);
+
+    let selected = choices
+        .iter()
+        .position(|(_, _, active)| *active)
+        .unwrap_or(0);
+    let selected_label = Label::new(Some(choices[selected].0));
+    selected_label.set_hexpand(true);
+    selected_label.set_halign(Align::Start);
+    let arrow = Image::from_icon_name("pan-down-symbolic");
+    let button_content = GtkBox::new(Orientation::Horizontal, 8);
+    button_content.append(&selected_label);
+    button_content.append(&arrow);
+    let dropdown_button = gtk::MenuButton::new();
+    dropdown_button.add_css_class("outpost-setting-dropdown");
+    dropdown_button.set_child(Some(&button_content));
+    dropdown_button.set_valign(Align::Center);
+    dropdown_button.set_size_request(192, -1);
+    heading.append(&dropdown_button);
+    row.append(&heading);
+
+    let options = GtkBox::new(Orientation::Vertical, 0);
+    options.add_css_class("outpost-dropdown-options");
+    options.set_size_request(192, -1);
+    let popover = gtk::Popover::new();
+    popover.add_css_class("outpost-setting-popover");
+    popover.set_has_arrow(false);
+    popover.set_autohide(true);
+    popover.set_position(PositionType::Bottom);
+    popover.set_child(Some(&options));
+    dropdown_button.set_popover(Some(&popover));
+
+    let accepted = std::rc::Rc::new(Cell::new(selected));
+    let option_buttons = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Button>::new()));
+    for (index, (label, command, _)) in choices.into_iter().enumerate() {
+        let option = Button::with_label(label);
+        option.add_css_class("outpost-dropdown-option");
+        if index == selected {
+            option.add_css_class("active");
+        }
+        let accepted = std::rc::Rc::clone(&accepted);
+        let option_buttons_for_click = std::rc::Rc::clone(&option_buttons);
+        let selected_option = option.clone();
+        let selected_label = selected_label.clone();
+        let popover = popover.clone();
+        option.connect_clicked(move |_| {
+            if index == accepted.get() || issue_command(&command) {
+                accepted.set(index);
+                selected_label.set_text(label);
+                for button in option_buttons_for_click.borrow().iter() {
+                    button.remove_css_class("active");
+                }
+                selected_option.add_css_class("active");
+            }
+            popover.popdown();
+        });
+        option_buttons.borrow_mut().push(option.clone());
+        options.append(&option);
+    }
+    row
+}
+
+fn natural_scrolling_toggle_row(enabled: bool) -> GtkBox {
+    let row = GtkBox::new(Orientation::Horizontal, 12);
+    row.add_css_class("outpost-setting-row");
+    let labels = GtkBox::new(Orientation::Vertical, 2);
+    labels.set_hexpand(true);
+    let title = Label::new(Some("Natural scrolling"));
+    title.add_css_class("outpost-card-title");
+    title.set_halign(Align::Start);
+    let detail = Label::new(Some("Move content in the same direction as your fingers."));
+    detail.add_css_class("outpost-card-detail");
+    detail.set_halign(Align::Start);
+    detail.set_wrap(true);
+    labels.append(&title);
+    labels.append(&detail);
+    row.append(&labels);
+
+    let toggle = Switch::new();
+    toggle.set_valign(Align::Center);
+    toggle.set_active(enabled);
+    toggle.set_tooltip_text(Some("Toggle natural scrolling"));
+    let accepted = std::rc::Rc::new(Cell::new(enabled));
+    let syncing = std::rc::Rc::new(Cell::new(false));
+    toggle.connect_active_notify({
+        let accepted = std::rc::Rc::clone(&accepted);
+        let syncing = std::rc::Rc::clone(&syncing);
+        move |toggle| {
+            if syncing.get() {
+                return;
+            }
+            let enabled = toggle.is_active();
+            if issue_command(&PreferenceCommand::NaturalScroll(enabled).encode()) {
+                accepted.set(enabled);
+            } else {
+                syncing.set(true);
+                toggle.set_active(accepted.get());
+                syncing.set(false);
+            }
+        }
+    });
+    row.append(&toggle);
+    row
+}
+
+fn accessibility_toggle_row(
+    title: &str,
+    detail: &str,
+    enabled: bool,
+    command: fn(bool) -> PreferenceCommand,
+) -> GtkBox {
+    let row = GtkBox::new(Orientation::Horizontal, 12);
+    row.add_css_class("outpost-setting-row");
+    let labels = GtkBox::new(Orientation::Vertical, 2);
+    labels.set_hexpand(true);
+    let title = Label::new(Some(title));
+    title.add_css_class("outpost-card-title");
+    title.set_halign(Align::Start);
+    let detail = Label::new(Some(detail));
+    detail.add_css_class("outpost-card-detail");
+    detail.set_halign(Align::Start);
+    detail.set_wrap(true);
+    labels.append(&title);
+    labels.append(&detail);
+    row.append(&labels);
+
+    let toggle = Switch::new();
+    toggle.set_valign(Align::Center);
+    toggle.set_active(enabled);
+    let accepted = Rc::new(Cell::new(enabled));
+    let syncing = Rc::new(Cell::new(false));
+    toggle.connect_active_notify({
+        let accepted = Rc::clone(&accepted);
+        let syncing = Rc::clone(&syncing);
+        move |toggle| {
+            if syncing.get() {
+                return;
+            }
+            let enabled = toggle.is_active();
+            if issue_command(&command(enabled).encode()) {
+                accepted.set(enabled);
+            } else {
+                syncing.set(true);
+                toggle.set_active(accepted.get());
+                syncing.set(false);
+            }
+        }
+    });
+    row.append(&toggle);
+    row
+}
+
+fn zoom_setting_row(zoom_percent: u16) -> GtkBox {
+    let row = GtkBox::new(Orientation::Vertical, 8);
+    row.add_css_class("outpost-setting-row");
+    let heading = GtkBox::new(Orientation::Horizontal, 12);
+    let labels = GtkBox::new(Orientation::Vertical, 2);
+    labels.set_hexpand(true);
+    let title = Label::new(Some("Desktop zoom"));
+    title.add_css_class("outpost-card-title");
+    title.set_halign(Align::Start);
+    let detail = Label::new(Some(
+        "Scale the complete Outpost desktop while keeping applications crisp.",
+    ));
+    detail.add_css_class("outpost-card-detail");
+    detail.set_halign(Align::Start);
+    detail.set_wrap(true);
+    labels.append(&title);
+    labels.append(&detail);
+    let value_label = Label::new(Some(&format!("{zoom_percent}%")));
+    value_label.add_css_class("outpost-card-title");
+    heading.append(&labels);
+    heading.append(&value_label);
+    row.append(&heading);
+
+    let scale = GtkScale::with_range(Orientation::Horizontal, 100.0, 250.0, 25.0);
+    scale.set_draw_value(false);
+    scale.set_round_digits(0);
+    scale.set_value(f64::from(zoom_percent));
+    scale.set_hexpand(true);
+    for percent in ZOOM_STEPS {
+        let label = match percent {
+            100 => Some("100%"),
+            175 => Some("175%"),
+            250 => Some("250%"),
+            _ => None,
+        };
+        scale.add_mark(f64::from(percent), PositionType::Bottom, label);
+    }
+    let accepted = std::rc::Rc::new(Cell::new(zoom_percent));
+    let syncing = std::rc::Rc::new(Cell::new(false));
+    scale.connect_value_changed({
+        let accepted = std::rc::Rc::clone(&accepted);
+        let syncing = std::rc::Rc::clone(&syncing);
+        let value_label = value_label.clone();
+        move |scale| {
+            if syncing.get() {
+                return;
+            }
+            let percent = nearest_zoom_step(scale.value());
+            if (scale.value() - f64::from(percent)).abs() > f64::EPSILON {
+                syncing.set(true);
+                scale.set_value(f64::from(percent));
+                syncing.set(false);
+            }
+            value_label.set_text(&format!("{percent}%"));
+            if percent == accepted.get() {
+                return;
+            }
+            if issue_command(&PreferenceCommand::Zoom(percent).encode()) {
+                accepted.set(percent);
+            } else {
+                syncing.set(true);
+                scale.set_value(f64::from(accepted.get()));
+                value_label.set_text(&format!("{}%", accepted.get()));
+                syncing.set(false);
+            }
+        }
+    });
+
+    let preference_path = preferences_path();
+    if let Some(directory) = preference_path.parent() {
+        let file = gtk::gio::File::for_path(directory);
+        if let Ok(monitor) = file.monitor_directory(
+            gtk::gio::FileMonitorFlags::NONE,
+            None::<&gtk::gio::Cancellable>,
+        ) {
+            let scale = scale.clone();
+            let value_label = value_label.clone();
+            let accepted = std::rc::Rc::clone(&accepted);
+            let syncing = std::rc::Rc::clone(&syncing);
+            let keep_alive = monitor.clone();
+            monitor.connect_changed(move |_, changed, _, _| {
+                let _ = &keep_alive;
+                if changed.path().as_deref() != Some(preference_path.as_path()) {
+                    return;
+                }
+                let Some(percent) = fs::read_to_string(&preference_path)
+                    .ok()
+                    .and_then(|contents| zoom_from_preferences(&contents))
+                else {
+                    return;
+                };
+                accepted.set(percent);
+                syncing.set(true);
+                scale.set_value(f64::from(percent));
+                value_label.set_text(&format!("{percent}%"));
+                syncing.set(false);
+            });
+        }
+    }
+    row.append(&scale);
+    row
+}
+
+fn audio_panel() -> GtkBox {
+    let panel = ui::small_panel("Audio", "Output volume");
+    let value = Label::new(Some("68%"));
+    value.add_css_class("outpost-status-value");
+    value.set_halign(Align::Start);
+    panel.append(&value);
+    let volume = GtkScale::with_range(Orientation::Horizontal, 0.0, 100.0, 1.0);
+    volume.set_draw_value(false);
+    volume.set_value(68.0);
+    volume.set_hexpand(true);
+    value.set_text(&format!("{}%", volume.value() as i32));
+    volume.connect_value_changed(move |volume| {
+        value.set_text(&format!("{}%", volume.value().round() as i32));
+    });
+    panel.append(&volume);
+    panel
+}
+
+fn wifi_panel() -> GtkBox {
+    let panel = ui::small_panel("Wi-Fi", "Connected securely");
+    let network = Label::new(Some("Outpost Lab"));
+    network.add_css_class("outpost-status-value");
+    network.set_halign(Align::Start);
+    panel.append(&network);
+    let detail = Label::new(Some("Strong signal · Network access available"));
+    detail.add_css_class("outpost-card-detail");
+    detail.set_halign(Align::Start);
+    panel.append(&detail);
+    panel
+}
+
+fn battery_panel() -> GtkBox {
+    let panel = ui::small_panel("Battery", "Estimated remaining charge");
+    let value = Label::new(Some("92%"));
+    value.add_css_class("outpost-status-value");
+    value.set_halign(Align::Start);
+    panel.append(&value);
+    let detail = Label::new(Some("About 7 hours remaining"));
+    detail.add_css_class("outpost-card-detail");
+    detail.set_halign(Align::Start);
+    panel.append(&detail);
+    panel
+}
+
+fn power_panel() -> GtkBox {
+    let panel = ui::small_panel("Power", "Choose an action for this computer.");
+    let stack = gtk::Stack::new();
+    stack.set_transition_type(gtk::StackTransitionType::Crossfade);
+    stack.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
+
+    let actions = GtkBox::new(Orientation::Vertical, 8);
+    let restart = Button::with_label("Restart");
+    restart.add_css_class("outpost-status-action");
+    let power_off = Button::with_label("Power Off");
+    power_off.add_css_class("outpost-status-action");
+    power_off.add_css_class("destructive-action");
+    actions.append(&restart);
+    actions.append(&power_off);
+
+    let confirmation = GtkBox::new(Orientation::Vertical, 10);
+    let confirmation_label = Label::new(None);
+    confirmation_label.add_css_class("outpost-card-title");
+    confirmation_label.set_halign(Align::Start);
+    confirmation_label.set_wrap(true);
+    confirmation.append(&confirmation_label);
+    let confirmation_actions = GtkBox::new(Orientation::Horizontal, 8);
+    let cancel = Button::with_label("Cancel");
+    cancel.add_css_class("outpost-status-action");
+    let confirm = Button::with_label("Confirm");
+    confirm.add_css_class("outpost-status-action");
+    confirm.add_css_class("destructive-action");
+    confirmation_actions.append(&cancel);
+    confirmation_actions.append(&confirm);
+    confirmation.append(&confirmation_actions);
+    let status = Label::new(None);
+    status.add_css_class("outpost-workflow-status");
+    status.set_halign(Align::Start);
+    status.set_wrap(true);
+    confirmation.append(&status);
+
+    stack.add_named(&actions, Some("actions"));
+    stack.add_named(&confirmation, Some("confirmation"));
+    stack.set_visible_child_name("actions");
+    let selected = Rc::new(Cell::new(SessionAction::Restart));
+    for (button, action) in [
+        (restart, SessionAction::Restart),
+        (power_off, SessionAction::PowerOff),
+    ] {
+        button.connect_clicked({
+            let stack = stack.clone();
+            let selected = Rc::clone(&selected);
+            let confirmation_label = confirmation_label.clone();
+            move |_| {
+                selected.set(action);
+                confirmation_label.set_text(action.confirmation());
+                stack.set_visible_child_name("confirmation");
+            }
+        });
+    }
+    cancel.connect_clicked({
+        let stack = stack.clone();
+        move |_| stack.set_visible_child_name("actions")
+    });
+    confirm.connect_clicked({
+        let selected = Rc::clone(&selected);
+        move |_| {
+            if !issue_command(selected.get().encode()) {
+                status.set_text("The requested power action could not be started.");
+            }
+        }
+    });
+    panel.append(&stack);
+    panel
+}
+
+fn date_panel() -> GtkBox {
+    let panel = ui::small_panel(&long_date_label(), "Date and time");
+    let calendar = gtk::Calendar::new();
+    calendar.set_size_request(244, -1);
+    panel.append(&calendar);
+    panel
+}
+
+fn long_date_label() -> String {
+    glib::DateTime::now_local()
+        .ok()
+        .and_then(|now| now.format("%A, %B %-d").ok())
+        .map_or_else(|| "Date and time".to_owned(), |value| value.to_string())
 }
 
 fn build_empty_state(application: &Application, workspace: usize) {
@@ -207,43 +1734,333 @@ fn build_empty_state(application: &Application, workspace: usize) {
         .application(application)
         .title(format!("Outpost Empty Workspace {workspace}"))
         .default_width(1200)
-        .default_height(900)
+        .default_height(800)
         .decorated(false)
         .resizable(false)
         .build();
-    let content = GtkBox::new(Orientation::Vertical, 12);
+    let content = GtkBox::new(Orientation::Vertical, 0);
     content.add_css_class("outpost-empty");
-    content.set_halign(Align::Center);
-    content.set_valign(Align::Center);
-    let mark = Label::new(Some("◇"));
-    mark.add_css_class("outpost-empty-mark");
-    let title = Label::new(Some("This Workspace is ready"));
-    title.add_css_class("outpost-empty-title");
-    let guidance = Label::new(Some("Open an application from the rail."));
-    guidance.add_css_class("outpost-status");
-    content.append(&mark);
-    content.append(&title);
-    content.append(&guidance);
+    content.set_hexpand(true);
+    content.set_vexpand(true);
     window.set_child(Some(&content));
     window.present();
 }
 
-fn command_button(label: &str, tooltip: &str, command: &str) -> Button {
-    let button = Button::with_label(label);
-    button.set_size_request(CONTROL_TARGET, CONTROL_TARGET);
-    button.set_halign(Align::Center);
-    button.set_tooltip_text(Some(tooltip));
-    let command = command.to_owned();
-    button.connect_clicked(move |_| {
-        if let Err(error) = send_command(&command) {
-            eprintln!("Outpost shell command failed: {error}");
-        }
-    });
-    button
+fn date_labels() -> (String, String) {
+    let Ok(now) = glib::DateTime::now_local() else {
+        return ("Date".to_owned(), "Time".to_owned());
+    };
+    let date = now
+        .format("%b %-d")
+        .map_or_else(|_| "Date".to_owned(), |value| value.to_string());
+    let time = now
+        .format("%H:%M")
+        .map_or_else(|_| "Time".to_owned(), |value| value.to_string());
+    (date, time)
 }
 
-fn send_command(command: &str) -> std::io::Result<()> {
-    let mut stream = UnixStream::connect(CONTROL_SOCKET)?;
-    stream.write_all(command.as_bytes())?;
-    stream.flush()
+fn issue_command(command: &str) -> bool {
+    if let Err(error) = send_command(command) {
+        eprintln!("Outpost shell command failed: {error}");
+        false
+    } else {
+        true
+    }
+}
+
+fn send_command(command: &str) -> Result<(), String> {
+    let mut stream = UnixStream::connect(CONTROL_SOCKET).map_err(|error| error.to_string())?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .map_err(|error| error.to_string())?;
+    stream
+        .write_all(command.as_bytes())
+        .map_err(|error| error.to_string())?;
+    stream
+        .shutdown(Shutdown::Write)
+        .map_err(|error| error.to_string())?;
+    let mut response = String::new();
+    stream
+        .take(512)
+        .read_to_string(&mut response)
+        .map_err(|error| error.to_string())?;
+    parse_command_response(&response)
+}
+
+fn parse_command_response(response: &str) -> Result<(), String> {
+    let response = response.trim();
+    if response == "ok" {
+        Ok(())
+    } else if let Some(message) = response.strip_prefix("error ") {
+        Err(message.to_owned())
+    } else {
+        Err("Outpost returned an invalid response.".to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        APPEARANCE_CHOICES, APPLICATION_SCALE_LABELS, APPLICATION_SCALE_STEPS, FOCUS_CHOICES,
+        LAYOUT_CHOICES, PLACEMENT_CHOICES, PreferenceCommand, RunningWindow, SessionAction,
+        appearance_from_label, application_notification_command, bounded_utf8, nearest_zoom_step,
+        parse_command_response, parse_running_windows, permission_decision_command,
+        permission_request_command, scale_from_preferences, ui, workspace_argument,
+        zoom_from_preferences,
+    };
+
+    #[test]
+    fn application_notifications_use_bounded_versioned_commands() {
+        assert_eq!(bounded_utf8("coffee ☕", 8), "coffee ");
+        assert_eq!(
+            application_notification_command(7, "Hello ☕", "Ready"),
+            "v1 application-notification 7 48656c6c6f20e29895 5265616479\n"
+        );
+        assert!(
+            application_notification_command(7, &"a".repeat(500), &"b".repeat(500)).len() < 800
+        );
+    }
+
+    #[test]
+    fn permission_journey_uses_explicit_versioned_commands() {
+        assert_eq!(
+            permission_request_command(42, 2),
+            "v1 permission-request 42 2 org.mozilla.firefox microphone\n"
+        );
+        assert_eq!(
+            permission_decision_command(42, "allow-once"),
+            "v1 permission-decision 42 allow-once\n"
+        );
+        assert_eq!(
+            permission_decision_command(42, "deny"),
+            "v1 permission-decision 42 deny\n"
+        );
+    }
+    use outpost_tokens::Appearance;
+
+    #[test]
+    fn shell_accepts_every_positive_workspace_number() {
+        assert_eq!(workspace_argument(Some("1")), 1);
+        assert_eq!(workspace_argument(Some("3")), 3);
+        assert_eq!(workspace_argument(Some("100")), 100);
+        assert_eq!(workspace_argument(Some("0")), 1);
+        assert_eq!(workspace_argument(Some("invalid")), 1);
+    }
+
+    #[test]
+    fn preference_controls_emit_the_versioned_shell_protocol() {
+        assert_eq!(
+            PreferenceCommand::Appearance("light").encode(),
+            "v1 appearance light\n"
+        );
+        assert_eq!(
+            PreferenceCommand::ScrollSpeed("slow").encode(),
+            "v1 scroll-speed slow\n"
+        );
+        assert_eq!(
+            PreferenceCommand::NaturalScroll(true).encode(),
+            "v1 natural-scroll enabled\n"
+        );
+        assert_eq!(
+            PreferenceCommand::NotificationLocation("bottom-left").encode(),
+            "v1 notification-location bottom-left\n"
+        );
+        assert_eq!(
+            PreferenceCommand::NotificationDuration("long").encode(),
+            "v1 notification-duration long\n"
+        );
+        assert_eq!(
+            PreferenceCommand::Layout(2, "floating").encode(),
+            "v1 layout 2 floating\n"
+        );
+        assert_eq!(
+            PreferenceCommand::Focus(1, "pointer").encode(),
+            "v1 focus 1 pointer\n"
+        );
+        assert_eq!(
+            PreferenceCommand::Placement(2, "stacked").encode(),
+            "v1 placement 2 stacked\n"
+        );
+        assert_eq!(PreferenceCommand::Zoom(175).encode(), "v1 zoom 175\n");
+        assert_eq!(
+            PreferenceCommand::ApplicationScale(115).encode(),
+            "v1 application-scale 115\n"
+        );
+        assert_eq!(
+            PreferenceCommand::ReducedMotion(true).encode(),
+            "v1 reduced-motion enabled\n"
+        );
+        assert_eq!(
+            PreferenceCommand::HighContrast(false).encode(),
+            "v1 high-contrast disabled\n"
+        );
+    }
+
+    #[test]
+    fn binary_preference_defaults_share_the_right_hand_position() {
+        assert_eq!(APPEARANCE_CHOICES[1], ("Dark", "dark"));
+        assert_eq!(LAYOUT_CHOICES[1], ("Floating", "floating"));
+        assert_eq!(FOCUS_CHOICES[1], ("Pointer", "pointer"));
+        assert_eq!(PLACEMENT_CHOICES[1], ("Efficient", "efficient"));
+    }
+
+    #[test]
+    fn application_scale_uses_the_three_named_density_presets() {
+        assert_eq!(APPLICATION_SCALE_STEPS, [85, 100, 115]);
+        assert_eq!(APPLICATION_SCALE_LABELS, ["Small", "Comfortable", "Large"]);
+        assert_eq!(
+            scale_from_preferences(
+                "version=1\napplication-scale-percent=115\nzoom-percent=175\n",
+                "application-scale-percent",
+                &APPLICATION_SCALE_STEPS,
+            ),
+            Some(115)
+        );
+        assert_eq!(
+            scale_from_preferences(
+                "application-scale-percent=80\n",
+                "application-scale-percent",
+                &APPLICATION_SCALE_STEPS,
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn desktop_zoom_snaps_and_synchronizes_only_supported_steps() {
+        assert_eq!(nearest_zoom_step(100.0), 100);
+        assert_eq!(nearest_zoom_step(112.0), 100);
+        assert_eq!(nearest_zoom_step(113.0), 125);
+        assert_eq!(nearest_zoom_step(238.0), 250);
+        assert_eq!(nearest_zoom_step(250.0), 250);
+        assert_eq!(
+            zoom_from_preferences("version=1\nzoom-percent=175\n"),
+            Some(175)
+        );
+        assert_eq!(zoom_from_preferences("zoom-percent=110\n"), None);
+    }
+
+    #[test]
+    fn running_window_state_keeps_each_window_as_a_distinct_rail_item() {
+        assert_eq!(
+            parse_running_windows(
+                "v2\n41\tfirefox\tvisible\tResearch\n42\tfirefox\tminimized\tDocumentation\n43\torg.gnome.Ptyxis\tvisible\tTerminal\n"
+            ),
+            vec![
+                RunningWindow {
+                    id: 41,
+                    icon: "firefox".to_owned(),
+                    title: "Research".to_owned(),
+                    minimized: false,
+                },
+                RunningWindow {
+                    id: 42,
+                    icon: "firefox".to_owned(),
+                    title: "Documentation".to_owned(),
+                    minimized: true,
+                },
+                RunningWindow {
+                    id: 43,
+                    icon: "org.gnome.Ptyxis".to_owned(),
+                    title: "Terminal".to_owned(),
+                    minimized: false,
+                },
+            ]
+        );
+        assert!(parse_running_windows("v1\n41\tfirefox\tResearch\n").is_empty());
+        assert!(parse_running_windows("v2\n41\tfirefox\thidden\tResearch\n").is_empty());
+    }
+
+    #[test]
+    fn standard_desktop_color_scheme_selects_the_shell_palette() {
+        assert_eq!(appearance_from_label("prefer-dark"), Appearance::Dark);
+        assert_eq!(appearance_from_label("default"), Appearance::Light);
+        assert_eq!(appearance_from_label("light"), Appearance::Light);
+    }
+
+    #[test]
+    fn shell_response_distinguishes_success_failure_and_invalid_data() {
+        assert_eq!(parse_command_response("ok\n"), Ok(()));
+        assert_eq!(
+            parse_command_response("error Browser could not be opened.\n"),
+            Err("Browser could not be opened.".to_owned())
+        );
+        assert_eq!(
+            parse_command_response("unexpected\n"),
+            Err("Outpost returned an invalid response.".to_owned())
+        );
+    }
+
+    #[test]
+    fn rail_icons_are_embedded_symbolic_svg_resources() {
+        let icons = [
+            include_str!("../resources/icons/scalable/actions/outpost-overview-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-power-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-applications-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-files-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-search-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-settings-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-audio-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-wifi-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-battery-symbolic.svg"),
+        ];
+        assert_eq!(icons.len(), 9);
+        assert!(
+            icons
+                .iter()
+                .all(|icon| icon.contains("viewBox=\"0 0 24 24\"")
+                    && icon.contains("class=\"foreground\""))
+        );
+    }
+
+    #[test]
+    fn rail_panel_popovers_do_not_add_a_pointer_offset() {
+        assert_eq!(ui::PANEL_RAIL_OFFSET, 0);
+    }
+
+    #[test]
+    fn rail_panels_share_stable_crossfade_contract_without_close_controls() {
+        assert_eq!(
+            ui::PANEL_CONTRACT,
+            ui::PanelContract {
+                width: outpost_tokens::PANEL_WIDTH,
+                height: outpost_tokens::PANEL_HEIGHT,
+                transition_ms: 200,
+                has_close_control: false,
+                rail_adjacent: true,
+                top_aligned: true,
+                has_backdrop: true,
+                max_output_percent: outpost_tokens::PANEL_OUTPUT_PERCENT,
+                scrolls_vertically: true,
+            }
+        );
+    }
+
+    #[test]
+    fn compact_status_controls_are_smaller_and_never_request_a_backdrop() {
+        assert_eq!(
+            ui::STATUS_CONTRACT,
+            ui::StatusContract {
+                target: 36,
+                icon_size: 19,
+                spacing: 2,
+                has_backdrop: false,
+                autohide: false,
+            }
+        );
+        assert!(ui::STATUS_CONTRACT.target < outpost_tokens::CONTROL_TARGET);
+        assert!(!ui::STATUS_CONTRACT.autohide);
+    }
+
+    #[test]
+    fn power_actions_encode_only_after_the_confirmation_choice() {
+        assert_eq!(
+            SessionAction::Restart.encode(),
+            "v1 session-action restart\n"
+        );
+        assert_eq!(
+            SessionAction::PowerOff.encode(),
+            "v1 session-action poweroff\n"
+        );
+    }
 }

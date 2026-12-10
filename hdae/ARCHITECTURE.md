@@ -18,7 +18,7 @@ input devices -> compositor input router -> authoritative Workspace scene
                                              +-> renderer -> Workspace framebuffer
                                                                   |       |
                                                                   |       +-> Overview scale
-                                                                  +-> Work scale 1:1
+                                                                  +-> Work logical output scale
 
 native shell <-> versioned shell protocol <-> compositor model
 session/policy services ---------------------> typed state commands
@@ -32,6 +32,21 @@ framebuffer. While Overview is visible, application changes in every Workspace
 remain live in its view; Overview never substitutes a screenshot, cached image,
 reconstruction, or independently rendered pseudo-Workspace. Input uses the same
 transforms and ordering used to render it.
+
+Output zoom follows the Wayland/Mutter logical-monitor model rather than
+bitmap magnification. The compositor retains one physical scanout, derives a
+logical output size, advertises fractional preferred scale plus viewporter
+support, and renders surfaces at the output scale. Supported choices are 100
+through 250 percent in 25-percent steps. A persisted physical-output signature
+selects a readable default for a new environment and preserves a manual choice
+until that signature changes.
+
+The shell's running-window rail is a projection of compositor-owned WindowIds,
+not a process or application grouping. Each visible item activates one exact
+window. Rail items intentionally do not show hover previews: sampling the final
+Workspace framebuffer includes any occluding window, while rendering an
+isolated window would create a second application-preview path and additional
+work. Exact activation remains deterministic and inexpensive.
 
 Every Workspace also owns one containerized isolation domain. Every application
 and descendant process launched in that Workspace executes inside that domain.

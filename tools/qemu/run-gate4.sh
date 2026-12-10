@@ -7,6 +7,7 @@ cd "$project_dir"
 
 cargo build --release --manifest-path crates/outpost-compositor/Cargo.toml --locked
 cargo build --release --manifest-path crates/outpost-shell/Cargo.toml --locked
+cargo build --release --manifest-path crates/outpost-platform/Cargo.toml --locked
 
 sudo install -m 0755 \
     crates/outpost-compositor/target/release/outpost-compositor \
@@ -14,6 +15,22 @@ sudo install -m 0755 \
 sudo install -m 0755 \
     crates/outpost-shell/target/release/outpost-shell \
     /usr/local/bin/outpost-shell
+sudo install -m 0755 \
+    crates/outpost-platform/target/release/outpost-extensionctl \
+    /usr/local/bin/outpost-extensionctl
+sudo install -m 0755 \
+    crates/outpost-platform/target/release/outpost-example-extension \
+    /usr/libexec/outpost-example-extension
+sudo install -d /usr/share/outpost/extensions
+sudo install -m 0644 \
+    platform/extensions/org.resf.outpost.Example.toml \
+    /usr/share/outpost/extensions/org.resf.outpost.Example.toml
+
+sudo install -d /usr/share/xdg-desktop-portal
+sudo tee /usr/share/xdg-desktop-portal/outpost-portals.conf >/dev/null <<'EOF'
+[preferred]
+default=gtk
+EOF
 
 sudo tee /etc/systemd/system/outpost-session.service >/dev/null <<'EOF'
 [Unit]
@@ -36,6 +53,8 @@ SupplementaryGroups=video render input
 Environment=LIBSEAT_BACKEND=logind
 Environment=XDG_RUNTIME_DIR=/run/user/1000
 Environment=XDG_SESSION_TYPE=wayland
+Environment=XDG_CURRENT_DESKTOP=Outpost
+Environment=XDG_SESSION_DESKTOP=outpost
 ExecStart=/usr/local/bin/outpost-compositor
 Restart=on-failure
 RestartSec=1

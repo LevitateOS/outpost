@@ -56,7 +56,7 @@ impl Workspace {
             },
         ];
         let geometries = self.window_geometries();
-        if self.stack().is_empty() {
+        if !self.has_visible_windows() {
             entries.push(SceneEntry {
                 target: SceneTarget::EmptyState,
                 geometry: self.work_area(),

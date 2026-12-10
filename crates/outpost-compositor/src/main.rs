@@ -1,25 +1,32 @@
 use std::{
     collections::HashMap,
-    io::{self, Read, Write},
-    os::fd::OwnedFd,
-    os::unix::net::UnixListener,
+    ffi::{OsStr, OsString},
+    io::{self, Cursor, Read, Write},
+    os::fd::{AsRawFd, OwnedFd},
+    os::unix::net::{UnixListener, UnixStream},
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
+use input::Device as LibinputDevice;
 use outpost_core::{
-    FocusPolicy, FrameId, FrameScheduler, LayoutMode, Point as CorePoint, Rect as CoreRect,
-    SceneTarget, SurfaceId, View, ViewMode as CoreViewMode, WindowId, Workspace, WorkspaceId,
-    overview_viewports,
+    FloatingPlacement, FocusPolicy, FrameId, FrameScheduler, LayoutMode, NewWindowPlacement,
+    Point as CorePoint, Rect as CoreRect, SceneTarget, SurfaceId, View, ViewMode as CoreViewMode,
+    WindowId, Workspace, WorkspaceId, overview_viewports,
+};
+use outpost_platform::{
+    ApplicationId as PlatformApplicationId, Capability, PermissionBroker, PortalDecision,
+    PortalRequest, RequestState, WorkspaceId as PlatformWorkspaceId,
 };
 use smithay::{
     backend::{
         allocator::Fourcc,
         drm::{self, DrmDeviceFd, DrmEvent},
         input::{
-            AbsolutePositionEvent, ButtonState, Event, InputBackend, InputEvent, KeyboardKeyEvent,
-            PointerButtonEvent, PointerMotionEvent,
+            AbsolutePositionEvent, Axis, AxisRelativeDirection, AxisSource, ButtonState, Event,
+            InputEvent, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
         },
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         renderer::{
@@ -37,8 +44,8 @@ use smithay::{
         session::{Session, libseat::LibSeatSession},
         udev::primary_gpu,
     },
-    delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm,
-    delegate_xdg_shell,
+    delegate_compositor, delegate_data_device, delegate_fractional_scale, delegate_output,
+    delegate_seat, delegate_shm, delegate_viewporter, delegate_xdg_shell,
     desktop::{
         PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab, PopupUngrabStrategy,
         find_popup_root_surface, utils::bbox_from_surface_tree,
@@ -46,9 +53,9 @@ use smithay::{
     input::{
         Seat, SeatHandler, SeatState,
         keyboard::keysyms,
-        pointer::{CursorImageStatus, CursorImageSurfaceData},
+        pointer::{AxisFrame, CursorImageStatus, CursorImageSurfaceData},
     },
-    output::{Mode as OutputMode, Output, PhysicalProperties, Subpixel},
+    output::{Mode as OutputMode, Output, PhysicalProperties, Scale as OutputScale, Subpixel},
     reexports::{
         calloop::{EventLoop, Interest, Mode, PostAction, generic::Generic},
         drm::{
@@ -56,7 +63,10 @@ use smithay::{
             control::{self, Device as ControlDevice, ModeTypeFlags, connector, crtc},
         },
         input::Libinput,
-        rustix::fs::OFlags,
+        rustix::{
+            fs::OFlags,
+            io::{FdFlags, fcntl_setfd},
+        },
         wayland_protocols::xdg::shell::server::xdg_toplevel,
         wayland_server::{
             Client, Display, DisplayHandle, Resource,
@@ -74,6 +84,7 @@ use smithay::{
             CompositorClientState, CompositorHandler, CompositorState, SurfaceAttributes,
             TraversalAction, get_parent, with_states, with_surface_tree_downward,
         },
+        fractional_scale::{self, FractionalScaleHandler, FractionalScaleManagerState},
         output::{OutputHandler, OutputManagerState},
         selection::{
             SelectionHandler,
@@ -88,13 +99,986 @@ use smithay::{
         },
         shm::{ShmHandler, ShmState},
         socket::ListeningSocketSource,
+        viewporter::ViewporterState,
     },
 };
 
+smithay::backend::renderer::element::render_elements! {
+    WorkspaceRenderElement<=PixmanRenderer>;
+    Surface=CropRenderElement<WaylandSurfaceRenderElement<PixmanRenderer>>,
+    Border=SolidColorRenderElement,
+}
+
 const METRICS_PATH: &str = "/run/user/1000/outpost-gate4-metrics";
-const WORKLOAD_PIDS_PATH: &str = "/run/user/1000/outpost-workload-pids";
 const SHELL_SOCKET_PATH: &str = "/run/user/1000/outpost-shell-v1.sock";
+const WINDOW_STATE_PATH_PREFIX: &str = "/run/user/1000/outpost-windows-v2-";
+const LEGACY_DEMO_PATHS: [&str; 3] = [
+    "/run/user/1000/outpost-workload-pids",
+    "/run/user/1000/outpost-live.html",
+    "/run/user/1000/outpost-terminal-grid",
+];
 const CONTENT_FRAME_INTERVAL: Duration = Duration::from_millis(33);
+const FIREFOX_NEW_WINDOW_ARGS: [&str; 2] = ["--new-window", "about:blank"];
+const WINDOW_BUTTON_LAYOUT: &str = ":minimize,maximize,close";
+const APPLICATION_FONT_NAME: &str = "Cantarell 10";
+const APPLICATION_MONOSPACE_FONT_NAME: &str = "Monospace 10";
+const DEFAULT_APPLICATION_SCALE_PERCENT: u16 = 100;
+const APPLICATION_SCALE_STEPS: [u16; 3] = [85, 100, 115];
+const ZOOM_STEPS: [u16; 7] = [100, 125, 150, 175, 200, 225, 250];
+const NOTIFICATION_TOAST_WIDTH: i32 = 304;
+const NOTIFICATION_TOAST_HEIGHT: i32 = 68;
+const NOTIFICATION_TOAST_MARGIN: i32 = 14;
+const NOTIFICATION_TOAST_GAP: i32 = 8;
+const NOTIFICATION_CLOSE_SIZE: i32 = 28;
+const MAX_VISIBLE_NOTIFICATIONS: usize = 4;
+const PANEL_BACKDROP_COLOR: outpost_tokens::Color = outpost_tokens::Color(0, 0, 0, 150);
+
+fn parse_application_scale_percent(value: &str) -> Option<u16> {
+    value
+        .parse::<u16>()
+        .ok()
+        .filter(|value| APPLICATION_SCALE_STEPS.contains(value))
+}
+
+fn parse_enabled_state(value: &str) -> Option<bool> {
+    match value {
+        "enabled" => Some(true),
+        "disabled" => Some(false),
+        _ => None,
+    }
+}
+
+fn application_scale_value(percent: u16) -> String {
+    let whole = percent / 100;
+    let fraction = percent % 100;
+    if fraction == 0 {
+        format!("{whole}.0")
+    } else if fraction.is_multiple_of(10) {
+        format!("{whole}.{}", fraction / 10)
+    } else {
+        format!("{whole}.{fraction:02}")
+    }
+}
+
+fn firefox_user_js(application_scale_percent: u16) -> String {
+    format!(
+        "user_pref(\"browser.uidensity\", 1);\n\
+         user_pref(\"browser.compactmode.show\", true);\n\
+         user_pref(\"layout.css.devPixelsPerPx\", \"{}\");\n",
+        application_scale_value(application_scale_percent)
+    )
+}
+
+fn parse_zoom_percent(value: &str) -> Option<u16> {
+    value
+        .parse::<u16>()
+        .ok()
+        .filter(|value| ZOOM_STEPS.contains(value))
+}
+
+fn automatic_zoom_for_resolution(width: i32, height: i32) -> u16 {
+    match width.max(height) {
+        0..=1920 => 100,
+        1921..=2560 => 125,
+        2561..=3200 => 150,
+        _ => 175,
+    }
+}
+
+fn logical_output_size(size: Size<i32, Physical>, zoom_percent: u16) -> Size<i32, Physical> {
+    let percent = i32::from(zoom_percent);
+    (
+        (size.w.saturating_mul(100) / percent).max(1),
+        (size.h.saturating_mul(100) / percent).max(1),
+    )
+        .into()
+}
+
+fn window_state_path(workspace: usize) -> PathBuf {
+    PathBuf::from(format!("{WINDOW_STATE_PATH_PREFIX}{}", workspace + 1))
+}
+
+fn window_icon_name(app_id: &str) -> &str {
+    let normalized = app_id.to_ascii_lowercase();
+    if normalized.contains("firefox") {
+        "firefox"
+    } else if normalized.contains("ptyxis") {
+        "org.gnome.Ptyxis"
+    } else if normalized.contains("nautilus") {
+        "org.gnome.Nautilus"
+    } else if normalized.contains("texteditor") || normalized.contains("text-editor") {
+        "org.gnome.TextEditor"
+    } else if normalized.contains("software") {
+        "org.gnome.Software"
+    } else {
+        "application-x-executable-symbolic"
+    }
+}
+
+fn state_field(value: &str) -> String {
+    value
+        .chars()
+        .map(|character| match character {
+            '\t' | '\r' | '\n' => ' ',
+            character => character,
+        })
+        .collect()
+}
+
+fn prepare_firefox_profile(profile: &str, application_scale_percent: u16) -> io::Result<()> {
+    std::fs::create_dir_all(profile)?;
+    std::fs::write(
+        format!("{profile}/user.js"),
+        firefox_user_js(application_scale_percent),
+    )
+}
+
+fn install_gtk_theme() -> io::Result<()> {
+    for appearance in [
+        outpost_tokens::Appearance::Dark,
+        outpost_tokens::Appearance::Light,
+    ] {
+        let theme_root = format!(
+            "{}/themes/{}",
+            outpost_tokens::GTK_THEME_DATA_DIR,
+            outpost_tokens::gtk_theme_name(appearance)
+        );
+        let stylesheet = outpost_tokens::gtk_theme_stylesheet_for(appearance);
+        for version in ["gtk-4.0", "gtk-3.0"] {
+            let directory = format!("{theme_root}/{version}");
+            std::fs::create_dir_all(&directory)?;
+            std::fs::write(format!("{directory}/gtk.css"), &stylesheet)?;
+        }
+    }
+
+    let config_home = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/home/outpost".into()))
+                .join(".config")
+        });
+    let gtk4_config = config_home.join("gtk-4.0");
+    std::fs::create_dir_all(&gtk4_config)?;
+    std::fs::write(
+        gtk4_config.join("gtk.css"),
+        outpost_tokens::gtk_user_stylesheet(),
+    )?;
+    Ok(())
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum AppearanceMode {
+    #[default]
+    Dark,
+    Light,
+}
+
+impl AppearanceMode {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "dark" => Some(Self::Dark),
+            "light" => Some(Self::Light),
+            _ => None,
+        }
+    }
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Dark => "dark",
+            Self::Light => "light",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SessionAction {
+    Restart,
+    PowerOff,
+}
+
+impl SessionAction {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "restart" => Some(Self::Restart),
+            "poweroff" => Some(Self::PowerOff),
+            _ => None,
+        }
+    }
+
+    const fn loginctl_verb(self) -> &'static str {
+        match self {
+            Self::Restart => "reboot",
+            Self::PowerOff => "poweroff",
+        }
+    }
+}
+
+fn start_session_action(action: SessionAction) -> io::Result<()> {
+    Command::new("loginctl")
+        .arg(action.loginctl_verb())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(|_| ())
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum ScrollSpeed {
+    Slow,
+    #[default]
+    Standard,
+    Fast,
+}
+
+impl ScrollSpeed {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "slow" => Some(Self::Slow),
+            "standard" => Some(Self::Standard),
+            "fast" => Some(Self::Fast),
+            _ => None,
+        }
+    }
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Slow => "slow",
+            Self::Standard => "standard",
+            Self::Fast => "fast",
+        }
+    }
+
+    const fn multiplier(self) -> f64 {
+        match self {
+            Self::Slow => 0.20,
+            Self::Standard => 0.35,
+            Self::Fast => 0.60,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum NotificationLocation {
+    TopLeft,
+    #[default]
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+impl NotificationLocation {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "top-left" => Some(Self::TopLeft),
+            "top-right" => Some(Self::TopRight),
+            "bottom-left" => Some(Self::BottomLeft),
+            "bottom-right" => Some(Self::BottomRight),
+            _ => None,
+        }
+    }
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::TopLeft => "top-left",
+            Self::TopRight => "top-right",
+            Self::BottomLeft => "bottom-left",
+            Self::BottomRight => "bottom-right",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum NotificationDuration {
+    Short,
+    #[default]
+    Standard,
+    Long,
+}
+
+impl NotificationDuration {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "short" => Some(Self::Short),
+            "standard" => Some(Self::Standard),
+            "long" => Some(Self::Long),
+            _ => None,
+        }
+    }
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Short => "short",
+            Self::Standard => "standard",
+            Self::Long => "long",
+        }
+    }
+
+    const fn value(self) -> Duration {
+        match self {
+            Self::Short => Duration::from_secs(3),
+            Self::Standard => Duration::from_secs(5),
+            Self::Long => Duration::from_secs(10),
+        }
+    }
+}
+
+const fn libinput_natural_scroll_enabled(natural_scroll: bool) -> bool {
+    // Outpost's user-facing setting describes content movement. The libinput
+    // device flag is the inverse at our Wayland forwarding boundary.
+    !natural_scroll
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Preferences {
+    appearance: AppearanceMode,
+    application_scale_percent: u16,
+    reduced_motion: bool,
+    high_contrast: bool,
+    scroll_speed: ScrollSpeed,
+    natural_scroll: bool,
+    notification_location: NotificationLocation,
+    notification_duration: NotificationDuration,
+    zoom_percent: u16,
+    zoom_output: Option<(i32, i32)>,
+    active_workspaces: Vec<bool>,
+    layouts: Vec<LayoutMode>,
+    focus: Vec<FocusPolicy>,
+    placements: Vec<NewWindowPlacement>,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            appearance: AppearanceMode::Dark,
+            application_scale_percent: DEFAULT_APPLICATION_SCALE_PERCENT,
+            reduced_motion: false,
+            high_contrast: false,
+            scroll_speed: ScrollSpeed::Standard,
+            natural_scroll: true,
+            notification_location: NotificationLocation::TopRight,
+            notification_duration: NotificationDuration::Standard,
+            zoom_percent: 100,
+            zoom_output: None,
+            active_workspaces: vec![true],
+            layouts: vec![LayoutMode::Floating],
+            focus: vec![FocusPolicy::Pointer],
+            placements: vec![NewWindowPlacement::Efficient],
+        }
+    }
+}
+
+impl Preferences {
+    fn parse(contents: &str) -> Self {
+        let mut preferences = Self::default();
+        for line in contents.lines() {
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            match key.trim() {
+                "appearance" => {
+                    if let Some(mode) = AppearanceMode::parse(value.trim()) {
+                        preferences.appearance = mode;
+                    }
+                }
+                "application-scale-percent" => {
+                    if let Some(percent) = parse_application_scale_percent(value.trim()) {
+                        preferences.application_scale_percent = percent;
+                    }
+                }
+                "reduced-motion" => match value.trim() {
+                    "enabled" => preferences.reduced_motion = true,
+                    "disabled" => preferences.reduced_motion = false,
+                    _ => {}
+                },
+                "high-contrast" => match value.trim() {
+                    "enabled" => preferences.high_contrast = true,
+                    "disabled" => preferences.high_contrast = false,
+                    _ => {}
+                },
+                "scroll-speed" => {
+                    if let Some(speed) = ScrollSpeed::parse(value.trim()) {
+                        preferences.scroll_speed = speed;
+                    }
+                }
+                "natural-scroll" => match value.trim() {
+                    "enabled" => preferences.natural_scroll = true,
+                    "disabled" => preferences.natural_scroll = false,
+                    _ => {}
+                },
+                "notification-location" => {
+                    if let Some(location) = NotificationLocation::parse(value.trim()) {
+                        preferences.notification_location = location;
+                    }
+                }
+                "notification-duration" => {
+                    if let Some(duration) = NotificationDuration::parse(value.trim()) {
+                        preferences.notification_duration = duration;
+                    }
+                }
+                "zoom-percent" => {
+                    if let Some(percent) = parse_zoom_percent(value.trim()) {
+                        preferences.zoom_percent = percent;
+                    }
+                }
+                "zoom-output" => {
+                    preferences.zoom_output =
+                        value.trim().split_once('x').and_then(|(width, height)| {
+                            Some((width.parse::<i32>().ok()?, height.parse::<i32>().ok()?))
+                        });
+                }
+                _ => preferences.parse_workspace_preference(key.trim(), value.trim()),
+            }
+        }
+        if !preferences.active_workspaces.iter().any(|active| *active) {
+            preferences.active_workspaces[0] = true;
+        }
+        preferences
+    }
+
+    fn serialize(&self) -> String {
+        let mut contents = format!(
+            "version=1\nappearance={}\napplication-scale-percent={}\nreduced-motion={}\nhigh-contrast={}\nscroll-speed={}\nnatural-scroll={}\nnotification-location={}\nnotification-duration={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace-count={}\n",
+            self.appearance.label(),
+            self.application_scale_percent,
+            if self.reduced_motion {
+                "enabled"
+            } else {
+                "disabled"
+            },
+            if self.high_contrast {
+                "enabled"
+            } else {
+                "disabled"
+            },
+            self.scroll_speed.label(),
+            if self.natural_scroll {
+                "enabled"
+            } else {
+                "disabled"
+            },
+            self.notification_location.label(),
+            self.notification_duration.label(),
+            self.zoom_percent,
+            self.zoom_output.unwrap_or((0, 0)).0,
+            self.zoom_output.unwrap_or((0, 0)).1,
+            self.layouts.len(),
+        );
+        for index in 0..self.layouts.len() {
+            contents.push_str(&format!(
+                "workspace.{}.active={}\nworkspace.{}.layout={}\nworkspace.{}.focus={}\nworkspace.{}.placement={}\n",
+                index + 1,
+                if self.active_workspaces[index] {
+                    "enabled"
+                } else {
+                    "disabled"
+                },
+                index + 1,
+                layout_mode_label(self.layouts[index]),
+                index + 1,
+                focus_policy_label(self.focus[index]),
+                index + 1,
+                new_window_placement_label(self.placements[index]),
+            ));
+        }
+        contents
+    }
+
+    fn ensure_workspace_count(&mut self, count: usize) {
+        if count <= self.layouts.len() {
+            return;
+        }
+        self.active_workspaces.resize(count, true);
+        self.layouts.resize(count, LayoutMode::Floating);
+        self.focus.resize(count, FocusPolicy::Pointer);
+        self.placements.resize(count, NewWindowPlacement::Efficient);
+    }
+
+    fn set_workspace_count(&mut self, count: usize) {
+        let count = count.max(1);
+        self.active_workspaces.resize(count, true);
+        self.layouts.resize(count, LayoutMode::Floating);
+        self.focus.resize(count, FocusPolicy::Pointer);
+        self.placements.resize(count, NewWindowPlacement::Efficient);
+    }
+
+    fn parse_workspace_preference(&mut self, key: &str, value: &str) {
+        if key == "workspace-count" {
+            if let Ok(count) = value.parse::<usize>() {
+                self.set_workspace_count(count);
+            }
+            return;
+        }
+        let Some(rest) = key.strip_prefix("workspace.") else {
+            return;
+        };
+        let Some((number, field)) = rest.split_once('.') else {
+            return;
+        };
+        let Some(index) = number
+            .parse::<usize>()
+            .ok()
+            .and_then(|number| number.checked_sub(1))
+        else {
+            return;
+        };
+        self.ensure_workspace_count(index + 1);
+        match field {
+            "active" => match value {
+                "enabled" => self.active_workspaces[index] = true,
+                "disabled" => self.active_workspaces[index] = false,
+                _ => {}
+            },
+            "layout" => {
+                if let Some(mode) = parse_layout_mode(value) {
+                    self.layouts[index] = mode;
+                }
+            }
+            "focus" => {
+                if let Some(policy) = parse_focus_policy(value) {
+                    self.focus[index] = policy;
+                }
+            }
+            "placement" => {
+                if let Some(placement) = parse_new_window_placement(value) {
+                    self.placements[index] = placement;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn load(path: &Path) -> io::Result<Self> {
+        match std::fs::read_to_string(path) {
+            Ok(contents) => Ok(Self::parse(&contents)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn save(&self, path: &Path) -> io::Result<()> {
+        let Some(directory) = path.parent() else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Outpost preferences path has no parent",
+            ));
+        };
+        std::fs::create_dir_all(directory)?;
+        let temporary = path.with_extension("tmp");
+        std::fs::write(&temporary, self.serialize())?;
+        std::fs::rename(temporary, path)
+    }
+
+    fn resolve_output_zoom(&mut self, size: Size<i32, Physical>) -> bool {
+        let signature = (size.w, size.h);
+        if self.zoom_output == Some(signature) {
+            return false;
+        }
+        let recalculated = self.zoom_output.is_some();
+        self.zoom_percent = automatic_zoom_for_resolution(size.w, size.h);
+        self.zoom_output = Some(signature);
+        recalculated
+    }
+}
+
+fn preferences_path() -> PathBuf {
+    if let Some(config_home) = std::env::var_os("XDG_CONFIG_HOME") {
+        return PathBuf::from(config_home).join("outpost/preferences.conf");
+    }
+    PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/home/outpost".into()))
+        .join(".config/outpost/preferences.conf")
+}
+
+fn activation_environment(socket_name: &OsStr) -> Vec<String> {
+    vec![
+        format!("WAYLAND_DISPLAY={}", socket_name.to_string_lossy()),
+        "XDG_CURRENT_DESKTOP=Outpost".to_owned(),
+        "XDG_SESSION_DESKTOP=outpost".to_owned(),
+        "XDG_SESSION_TYPE=wayland".to_owned(),
+    ]
+}
+
+fn publish_activation_environment(socket_name: &OsStr) -> io::Result<()> {
+    let environment = activation_environment(socket_name);
+    let status = Command::new("systemctl")
+        .args(["--user", "set-environment"])
+        .args(&environment)
+        .status()?;
+    if !status.success() {
+        return Err(io::Error::other(format!(
+            "systemd user environment update exited with {status}"
+        )));
+    }
+
+    for unit in [
+        "xdg-desktop-portal-gtk.service",
+        "xdg-desktop-portal.service",
+    ] {
+        let _ = Command::new("systemctl")
+            .args(["--user", "reset-failed", unit])
+            .status();
+    }
+    let status = Command::new("systemctl")
+        .args([
+            "--user",
+            "try-restart",
+            "xdg-desktop-portal.service",
+            "xdg-desktop-portal-gtk.service",
+        ])
+        .status()?;
+    if !status.success() {
+        return Err(io::Error::other(format!(
+            "portal service refresh exited with {status}"
+        )));
+    }
+    Ok(())
+}
+
+fn desktop_setting_values(
+    mode: AppearanceMode,
+) -> (&'static str, &'static str, &'static str, &'static str) {
+    match mode {
+        AppearanceMode::Dark => (
+            "prefer-dark",
+            outpost_tokens::GTK_THEME_NAME,
+            "dark",
+            "dark",
+        ),
+        AppearanceMode::Light => (
+            "default",
+            outpost_tokens::GTK_THEME_LIGHT_NAME,
+            "light",
+            "light",
+        ),
+    }
+}
+
+fn set_gsetting(schema: &str, key: &str, value: &str) -> io::Result<()> {
+    let status = Command::new("gsettings")
+        .args(["set", schema, key, value])
+        .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus")
+        .status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(io::Error::other(format!(
+            "gsettings rejected {schema} {key}={value}"
+        )))
+    }
+}
+
+fn publish_desktop_settings(
+    mode: AppearanceMode,
+    application_scale_percent: u16,
+) -> io::Result<()> {
+    let (color_scheme, gtk_theme, ptyxis_style, text_editor_style) = desktop_setting_values(mode);
+    let application_scale = application_scale_value(application_scale_percent);
+    for (schema, key, value) in [
+        ("org.gnome.desktop.interface", "color-scheme", color_scheme),
+        ("org.gnome.desktop.interface", "gtk-theme", gtk_theme),
+        (
+            "org.gnome.desktop.interface",
+            "font-name",
+            APPLICATION_FONT_NAME,
+        ),
+        (
+            "org.gnome.desktop.interface",
+            "monospace-font-name",
+            APPLICATION_MONOSPACE_FONT_NAME,
+        ),
+        (
+            "org.gnome.desktop.interface",
+            "text-scaling-factor",
+            application_scale.as_str(),
+        ),
+        (
+            "org.gnome.desktop.wm.preferences",
+            "button-layout",
+            WINDOW_BUTTON_LAYOUT,
+        ),
+    ] {
+        set_gsetting(schema, key, value)?;
+    }
+    for (schema, key, value) in [
+        ("org.gnome.Ptyxis", "interface-style", ptyxis_style),
+        ("org.gnome.TextEditor", "style-variant", text_editor_style),
+    ] {
+        if let Err(error) = set_gsetting(schema, key, value) {
+            tracing::warn!(
+                ?error,
+                schema,
+                key,
+                "optional application appearance is unavailable"
+            );
+        }
+    }
+    Ok(())
+}
+
+fn publish_accessibility_settings(reduced_motion: bool, high_contrast: bool) -> io::Result<()> {
+    set_gsetting(
+        "org.gnome.desktop.interface",
+        "enable-animations",
+        if reduced_motion { "false" } else { "true" },
+    )?;
+    set_gsetting(
+        "org.gnome.desktop.a11y.interface",
+        "high-contrast",
+        if high_contrast { "true" } else { "false" },
+    )
+}
+
+fn configure_gtk_theme(command: &mut Command) {
+    command.env("GTK_USE_PORTAL", "1");
+    command.env(
+        "XDG_DATA_DIRS",
+        format!(
+            "{}:/usr/local/share:/usr/share",
+            outpost_tokens::GTK_THEME_DATA_DIR
+        ),
+    );
+}
+
+fn create_workspace_buffers(
+    physical_size: Size<i32, Physical>,
+    index: usize,
+) -> Result<WorkspaceBuffers, Box<dyn std::error::Error>> {
+    Ok(WorkspaceBuffers {
+        framebuffer: MemoryRenderBuffer::new(
+            Fourcc::Xrgb8888,
+            (physical_size.w, physical_size.h),
+            1,
+            Transform::Normal,
+            None,
+        ),
+        wallpaper: create_workspace_wallpaper(physical_size, index)?,
+    })
+}
+
+fn spawn_workspace_shell(
+    workspace: usize,
+    wayland_display: &OsStr,
+    preferences: &Preferences,
+) -> io::Result<std::process::Child> {
+    let index = workspace.saturating_sub(1);
+    let mut shell_command = Command::new("outpost-shell");
+    shell_command
+        .arg(workspace.to_string())
+        .env("WAYLAND_DISPLAY", wayland_display)
+        .env("GDK_BACKEND", "wayland")
+        .env("GSK_RENDERER", "cairo")
+        .env("OUTPOST_APPEARANCE", preferences.appearance.label())
+        .env(
+            "OUTPOST_APPLICATION_SCALE_PERCENT",
+            preferences.application_scale_percent.to_string(),
+        )
+        .env(
+            "OUTPOST_REDUCED_MOTION",
+            if preferences.reduced_motion {
+                "enabled"
+            } else {
+                "disabled"
+            },
+        )
+        .env(
+            "OUTPOST_HIGH_CONTRAST",
+            if preferences.high_contrast {
+                "enabled"
+            } else {
+                "disabled"
+            },
+        )
+        .env("OUTPOST_SCROLL_SPEED", preferences.scroll_speed.label())
+        .env(
+            "OUTPOST_NATURAL_SCROLL",
+            if preferences.natural_scroll {
+                "enabled"
+            } else {
+                "disabled"
+            },
+        )
+        .env(
+            "OUTPOST_NOTIFICATION_LOCATION",
+            preferences.notification_location.label(),
+        )
+        .env(
+            "OUTPOST_NOTIFICATION_DURATION",
+            preferences.notification_duration.label(),
+        )
+        .env("OUTPOST_ZOOM_PERCENT", preferences.zoom_percent.to_string())
+        .env(
+            "OUTPOST_LAYOUT",
+            layout_mode_label(preferences.layouts[index]),
+        )
+        .env(
+            "OUTPOST_FOCUS",
+            focus_policy_label(preferences.focus[index]),
+        )
+        .env(
+            "OUTPOST_PLACEMENT",
+            new_window_placement_label(preferences.placements[index]),
+        )
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    configure_gtk_theme(&mut shell_command);
+    shell_command.spawn()
+}
+
+fn overview_card_border(hovered: bool) -> (outpost_tokens::Color, f64) {
+    if hovered {
+        (outpost_tokens::ACCENT, 3.0)
+    } else {
+        (outpost_tokens::ACCENT_SUBTLE, 1.5)
+    }
+}
+
+const WINDOW_BORDER_WIDTH: i32 = 1;
+const SNAP_PREVIEW_BORDER_WIDTH: i32 = 3;
+const SNAP_PREVIEW_DURATION: Duration = Duration::from_millis(160);
+const FLOATING_RESIZE_MARGIN: i32 = 10;
+const FLOATING_TOP_SNAP_MARGIN: i32 = 16;
+const FLOATING_SIDE_SNAP_MARGIN: i32 = 24;
+const OVERVIEW_CARD_INSET: i32 = 0;
+const DEFAULT_FLOATING_WIDTH: i32 = 912;
+const DEFAULT_FLOATING_HEIGHT: i32 = 600;
+const DEFAULT_FLOATING_MARGIN: i32 = 32;
+
+fn default_floating_rect(work_area: CoreRect) -> CoreRect {
+    let width = DEFAULT_FLOATING_WIDTH.min(
+        work_area
+            .width
+            .saturating_sub(DEFAULT_FLOATING_MARGIN * 2)
+            .max(1),
+    );
+    let height = DEFAULT_FLOATING_HEIGHT.min(
+        work_area
+            .height
+            .saturating_sub(DEFAULT_FLOATING_MARGIN * 2)
+            .max(1),
+    );
+    CoreRect::new(
+        work_area.x + (work_area.width - width) / 2,
+        work_area.y + (work_area.height - height) / 2,
+        width,
+        height,
+    )
+}
+const OVERVIEW_HOVER_GLOW_SPREAD: i32 = 24;
+
+fn overview_hover_glow_alpha(spread: i32) -> f64 {
+    let range = f64::from(OVERVIEW_HOVER_GLOW_SPREAD - 2);
+    let proximity =
+        f64::from(OVERVIEW_HOVER_GLOW_SPREAD - spread.clamp(2, OVERVIEW_HOVER_GLOW_SPREAD)) / range;
+    0.003 + 0.037 * proximity * proximity
+}
+
+fn window_border_rects(geometry: CoreRect) -> [CoreRect; 4] {
+    border_rects(geometry, WINDOW_BORDER_WIDTH)
+}
+
+fn border_rects(geometry: CoreRect, thickness: i32) -> [CoreRect; 4] {
+    let width = thickness.min(geometry.width.max(1));
+    let height = thickness.min(geometry.height.max(1));
+    [
+        CoreRect::new(geometry.x, geometry.y, geometry.width, height),
+        CoreRect::new(
+            geometry.x,
+            geometry.y + geometry.height - height,
+            geometry.width,
+            height,
+        ),
+        CoreRect::new(geometry.x, geometry.y, width, geometry.height),
+        CoreRect::new(
+            geometry.x + geometry.width - width,
+            geometry.y,
+            width,
+            geometry.height,
+        ),
+    ]
+}
+
+fn window_border_color(focused: bool) -> outpost_tokens::Color {
+    if focused {
+        outpost_tokens::FOCUS_BORDER
+    } else {
+        outpost_tokens::BORDER_STRONG
+    }
+}
+
+fn window_border_elements(
+    geometry: CoreRect,
+    scale: f64,
+    focused: bool,
+) -> Vec<SolidColorRenderElement> {
+    let color = window_border_color(focused).as_srgba_f32();
+    window_border_rects(geometry)
+        .into_iter()
+        .map(|rect| {
+            let physical = smithay_rect(rect).to_physical_precise_round(scale);
+            let buffer = SolidColorBuffer::new((physical.size.w, physical.size.h), color);
+            SolidColorRenderElement::from_buffer(
+                &buffer,
+                physical.loc,
+                1.0,
+                scale as f32,
+                Kind::Unspecified,
+            )
+        })
+        .collect()
+}
+
+fn snap_preview_border_elements(geometry: CoreRect, scale: f64) -> Vec<SolidColorRenderElement> {
+    let color = outpost_tokens::ACCENT.as_srgba_f32();
+    border_rects(geometry, SNAP_PREVIEW_BORDER_WIDTH)
+        .into_iter()
+        .map(|rect| {
+            let physical = smithay_rect(rect).to_physical_precise_round(scale);
+            let buffer = SolidColorBuffer::new((physical.size.w, physical.size.h), color);
+            SolidColorRenderElement::from_buffer(
+                &buffer,
+                physical.loc,
+                1.0,
+                scale as f32,
+                Kind::Unspecified,
+            )
+        })
+        .collect()
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum LaunchApplication {
+    Terminal,
+    Browser,
+    Files,
+    TextEditor,
+    Software,
+}
+
+const DEFAULT_STARTUP_APPLICATIONS: &[(usize, LaunchApplication)] = &[];
+
+impl LaunchApplication {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "terminal" => Some(Self::Terminal),
+            "browser" => Some(Self::Browser),
+            "files" => Some(Self::Files),
+            "text-editor" => Some(Self::TextEditor),
+            "software" => Some(Self::Software),
+            _ => None,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Terminal => "Terminal",
+            Self::Browser => "Browser",
+            Self::Files => "Files",
+            Self::TextEditor => "Text Editor",
+            Self::Software => "Software",
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum ViewMode {
@@ -105,12 +1089,10 @@ enum ViewMode {
 const DEFAULT_VIEW_MODE: ViewMode = ViewMode::Overview;
 
 impl ViewMode {
-    fn label(self) -> &'static str {
+    fn label(self) -> String {
         match self {
-            Self::Overview => "overview",
-            Self::Workspace(0) => "workspace-1",
-            Self::Workspace(1) => "workspace-2",
-            Self::Workspace(_) => "invalid-workspace",
+            Self::Overview => "overview".to_owned(),
+            Self::Workspace(index) => format!("workspace-{}", index + 1),
         }
     }
 }
@@ -160,11 +1142,96 @@ fn navigation_shortcut(
         .map(ViewMode::Workspace)
 }
 
+fn active_navigation_shortcut(
+    view_mode: ViewMode,
+    active: &[bool],
+    keysym: u32,
+    ctrl: bool,
+    shift: bool,
+) -> Option<ViewMode> {
+    let active_indices = active
+        .iter()
+        .enumerate()
+        .filter_map(|(index, active)| (*active).then_some(index))
+        .collect::<Vec<_>>();
+    match navigation_shortcut(view_mode, active_indices.len(), keysym, ctrl, shift)? {
+        ViewMode::Overview => Some(ViewMode::Overview),
+        ViewMode::Workspace(position) => active_indices
+            .get(position)
+            .copied()
+            .map(ViewMode::Workspace),
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct WorkspaceView {
     index: usize,
     rect: Rectangle<i32, Logical>,
     view: View,
+}
+
+#[derive(Clone, Debug)]
+struct NotificationToast {
+    id: u64,
+    title: String,
+    detail: String,
+    remaining: Duration,
+    last_update: Instant,
+    hovered: bool,
+}
+
+impl NotificationToast {
+    fn update(&mut self, now: Instant) -> bool {
+        if !self.hovered {
+            self.remaining = self
+                .remaining
+                .saturating_sub(now.saturating_duration_since(self.last_update));
+        }
+        self.last_update = now;
+        self.remaining.is_zero()
+    }
+}
+
+fn notification_toast_rects(
+    size: Size<i32, Physical>,
+    location: NotificationLocation,
+    count: usize,
+) -> Vec<CoreRect> {
+    let usable_x = outpost_tokens::RAIL_WIDTH + NOTIFICATION_TOAST_MARGIN;
+    let right_x = size
+        .w
+        .saturating_sub(NOTIFICATION_TOAST_MARGIN + NOTIFICATION_TOAST_WIDTH);
+    let bottom_y = size
+        .h
+        .saturating_sub(NOTIFICATION_TOAST_MARGIN + NOTIFICATION_TOAST_HEIGHT);
+    (0..count)
+        .map(|index| {
+            let offset = i32::try_from(index).unwrap_or(i32::MAX)
+                * (NOTIFICATION_TOAST_HEIGHT + NOTIFICATION_TOAST_GAP);
+            let x = match location {
+                NotificationLocation::TopLeft | NotificationLocation::BottomLeft => usable_x,
+                NotificationLocation::TopRight | NotificationLocation::BottomRight => right_x,
+            };
+            let y = match location {
+                NotificationLocation::TopLeft | NotificationLocation::TopRight => {
+                    NOTIFICATION_TOAST_MARGIN + offset
+                }
+                NotificationLocation::BottomLeft | NotificationLocation::BottomRight => {
+                    bottom_y.saturating_sub(offset)
+                }
+            };
+            CoreRect::new(x, y, NOTIFICATION_TOAST_WIDTH, NOTIFICATION_TOAST_HEIGHT)
+        })
+        .collect()
+}
+
+fn notification_close_rect(toast: CoreRect) -> CoreRect {
+    CoreRect::new(
+        toast.right() - NOTIFICATION_CLOSE_SIZE - 6,
+        toast.y + 6,
+        NOTIFICATION_CLOSE_SIZE,
+        NOTIFICATION_CLOSE_SIZE,
+    )
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -213,6 +1280,38 @@ enum InteractiveAction {
     },
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct SnapPreview {
+    workspace: usize,
+    window: WindowId,
+    placement: FloatingPlacement,
+    from: CoreRect,
+    target: CoreRect,
+    started_at: Instant,
+}
+
+impl SnapPreview {
+    fn geometry_at(self, now: Instant) -> CoreRect {
+        let progress = now.saturating_duration_since(self.started_at).as_secs_f64()
+            / SNAP_PREVIEW_DURATION.as_secs_f64();
+        interpolate_rect(self.from, self.target, smoothstep(progress.clamp(0.0, 1.0)))
+    }
+
+    fn is_animating(self, now: Instant) -> bool {
+        now.saturating_duration_since(self.started_at) < SNAP_PREVIEW_DURATION
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+enum CursorShape {
+    #[default]
+    Arrow,
+    HorizontalResize,
+    VerticalResize,
+    DiagonalNwSeResize,
+    DiagonalNeSwResize,
+}
+
 #[derive(Clone)]
 struct PopupRecord {
     surface: WlSurface,
@@ -221,6 +1320,15 @@ struct PopupRecord {
     id: SurfaceId,
     role: PopupRole,
     geometry: CoreRect,
+    workflow_panel: bool,
+}
+
+struct PopupPlacement {
+    workspace: usize,
+    role: PopupRole,
+    geometry: CoreRect,
+    configured_local: Rectangle<i32, Logical>,
+    workflow_panel: bool,
 }
 
 type ViewTarget = (
@@ -234,9 +1342,9 @@ type ViewTarget = (
 #[derive(Default)]
 struct Metrics {
     surface_commits: u64,
-    workspace_commits: [u64; 2],
+    workspace_commits: Vec<u64>,
     output_frames: u64,
-    workspace_frames: [u64; 2],
+    workspace_frames: Vec<u64>,
     frame_callbacks: u64,
     last_render_us: u64,
     max_render_us: u64,
@@ -262,27 +1370,347 @@ struct DirectOutput {
     front: usize,
     flip_pending: bool,
     pending_damage: [Vec<Rectangle<i32, Physical>>; 2],
+    physical_size: Size<i32, Physical>,
     size: Size<i32, Physical>,
+    scale: f64,
+    overview_chrome: MemoryRenderBuffer,
+    overview_chrome_state: OverviewChromeState,
+    overview_hover_overlay: Option<MemoryRenderBuffer>,
+    overview_hover_state: (Vec<bool>, Option<usize>),
+    overview_menu_buffer: Option<MemoryRenderBuffer>,
+    overview_menu_state: Option<OverviewContextMenu>,
+    workspace_close_confirmation_buffer: Option<MemoryRenderBuffer>,
+    workspace_close_confirmation_state: Option<WorkspaceCloseConfirmation>,
+    overview_system_settings_buffer: Option<MemoryRenderBuffer>,
+    overview_system_settings_state: Option<OverviewSystemSettingsState>,
+    zoom_notice: Option<MemoryRenderBuffer>,
+    notification_toasts: Option<MemoryRenderBuffer>,
+}
+
+struct WorkspaceBuffers {
+    framebuffer: MemoryRenderBuffer,
+    wallpaper: MemoryRenderBuffer,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct OverviewContextMenu {
+    workspace: usize,
+    origin: CorePoint,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum OverviewMenuAction {
+    Open,
+    Tiled,
+    Floating,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum OverviewFooterAction {
+    Search,
+    NewWorkspace,
+    Settings,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum OverviewSystemSettingAction {
+    Appearance,
+    ApplicationScale,
+    Scrolling,
+    Accessibility,
+    Close,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct OverviewChromeState {
+    active: Vec<bool>,
+    hovered: Option<usize>,
+    hovered_action: Option<OverviewFooterAction>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct WorkspaceCloseConfirmation {
+    workspace: usize,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct OverviewSystemSettingsState {
+    appearance: AppearanceMode,
+    application_scale_percent: u16,
+    scroll_speed: ScrollSpeed,
+    natural_scroll: bool,
+    reduced_motion: bool,
+    high_contrast: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum WorkspaceCloseAction {
+    Cancel,
+    Confirm,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum WorkspaceCloseDisposition {
+    Ignore,
+    Immediate,
+    Confirm,
 }
 
 impl DirectOutput {
+    fn set_zoom(&mut self, zoom_percent: u16) -> Result<(), Box<dyn std::error::Error>> {
+        self.scale = f64::from(zoom_percent) / 100.0;
+        self.size = logical_output_size(self.physical_size, zoom_percent);
+        self.overview_chrome = create_overview_chrome(
+            self.physical_size,
+            self.size,
+            self.scale,
+            self.overview_chrome_state.clone(),
+        )?;
+        self.overview_hover_overlay = None;
+        self.overview_hover_state = (vec![false; self.overview_chrome_state.active.len()], None);
+        self.overview_menu_buffer = None;
+        self.overview_menu_state = None;
+        self.workspace_close_confirmation_buffer = None;
+        self.workspace_close_confirmation_state = None;
+        self.overview_system_settings_buffer = None;
+        self.overview_system_settings_state = None;
+        self.notification_toasts = None;
+        for pending in &mut self.pending_damage {
+            pending.push(Rectangle::from_size(self.physical_size));
+        }
+        Ok(())
+    }
+
+    fn show_zoom_notice(&mut self, message: &str) -> Result<(), Box<dyn std::error::Error>> {
+        self.zoom_notice = Some(create_zoom_notice(
+            self.physical_size,
+            self.size,
+            self.scale,
+            message,
+        )?);
+        Ok(())
+    }
+
+    fn show_notification_toasts(
+        &mut self,
+        toasts: &[NotificationToast],
+        location: NotificationLocation,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        self.notification_toasts = (!toasts.is_empty())
+            .then(|| {
+                create_notification_toasts(
+                    self.physical_size,
+                    self.size,
+                    self.scale,
+                    toasts,
+                    location,
+                )
+            })
+            .transpose()?;
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn render(
         &mut self,
         renderer: &mut PixmanRenderer,
-        workspaces: &[MemoryRenderBuffer; 2],
-        workspace_models: &[Workspace; 2],
+        workspaces: &[WorkspaceBuffers],
+        workspace_models: &[Workspace],
+        workspace_active: &[bool],
         view_mode: ViewMode,
         pointer_location: Point<f64, Logical>,
         cursor_image: &CursorImageStatus,
         cursor_buffer: &MemoryRenderBuffer,
+        cursor_shape: CursorShape,
+        overview_hovered: Option<usize>,
+        overview_context_menu: Option<OverviewContextMenu>,
+        workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
+        overview_system_settings: Option<OverviewSystemSettingsState>,
         damage: &[Rectangle<i32, Physical>],
     ) -> Result<(), Box<dyn std::error::Error>> {
+        let chrome_state = OverviewChromeState {
+            active: workspace_active.to_vec(),
+            hovered: overview_hovered,
+            hovered_action: (view_mode == ViewMode::Overview
+                && overview_context_menu.is_none()
+                && workspace_close_confirmation.is_none()
+                && overview_system_settings.is_none())
+            .then(|| overview_footer_action_at(self.size, pointer_location))
+            .flatten(),
+        };
+        let chrome_changed = self.overview_chrome_state != chrome_state;
         for pending in &mut self.pending_damage {
             pending.extend_from_slice(damage);
+            if chrome_changed {
+                pending.push(Rectangle::from_size(self.physical_size));
+            }
         }
         let back = 1 - self.front;
         let damage = std::mem::take(&mut self.pending_damage[back]);
+        if chrome_changed {
+            self.overview_chrome = create_overview_chrome(
+                self.physical_size,
+                self.size,
+                self.scale,
+                chrome_state.clone(),
+            )?;
+            self.overview_chrome_state = chrome_state;
+        }
+        let hover_state = (workspace_active.to_vec(), overview_hovered);
+        if self.overview_hover_state != hover_state {
+            self.overview_hover_overlay = overview_hovered
+                .map(|workspace| {
+                    create_overview_hover_overlay(
+                        self.physical_size,
+                        self.size,
+                        self.scale,
+                        workspace_active,
+                        workspace,
+                    )
+                })
+                .transpose()?;
+            self.overview_hover_state = hover_state;
+        }
+        let overview_chrome = matches!(view_mode, ViewMode::Overview)
+            .then(|| {
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    (0.0, 0.0),
+                    &self.overview_chrome,
+                    None,
+                    Some(Rectangle::from_size(self.physical_size.to_logical(1)).to_f64()),
+                    Some(self.size.to_logical(1)),
+                    Kind::Unspecified,
+                )
+            })
+            .transpose()?;
+        let menu_state = overview_context_menu.filter(|_| matches!(view_mode, ViewMode::Overview));
+        if self.overview_menu_state != menu_state {
+            self.overview_menu_buffer = menu_state
+                .map(|menu| {
+                    create_overview_context_menu(self.physical_size, self.size, self.scale, menu)
+                })
+                .transpose()?;
+            self.overview_menu_state = menu_state;
+        }
+        let overview_menu = self
+            .overview_menu_buffer
+            .as_ref()
+            .map(|buffer| {
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    (0.0, 0.0),
+                    buffer,
+                    None,
+                    Some(Rectangle::from_size(self.physical_size.to_logical(1)).to_f64()),
+                    Some(self.size.to_logical(1)),
+                    Kind::Unspecified,
+                )
+            })
+            .transpose()?;
+        let overview_hover = matches!(view_mode, ViewMode::Overview)
+            .then(|| self.overview_hover_overlay.as_ref())
+            .flatten()
+            .map(|buffer| {
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    (0.0, 0.0),
+                    buffer,
+                    None,
+                    Some(Rectangle::from_size(self.physical_size.to_logical(1)).to_f64()),
+                    Some(self.size.to_logical(1)),
+                    Kind::Unspecified,
+                )
+            })
+            .transpose()?;
+        let confirmation_state =
+            workspace_close_confirmation.filter(|_| matches!(view_mode, ViewMode::Overview));
+        if self.workspace_close_confirmation_state != confirmation_state {
+            self.workspace_close_confirmation_buffer = confirmation_state
+                .map(|confirmation| {
+                    create_workspace_close_confirmation(
+                        self.physical_size,
+                        self.size,
+                        self.scale,
+                        confirmation,
+                    )
+                })
+                .transpose()?;
+            self.workspace_close_confirmation_state = confirmation_state;
+        }
+        let confirmation = self
+            .workspace_close_confirmation_buffer
+            .as_ref()
+            .map(|buffer| {
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    (0.0, 0.0),
+                    buffer,
+                    None,
+                    Some(Rectangle::from_size(self.physical_size.to_logical(1)).to_f64()),
+                    Some(self.size.to_logical(1)),
+                    Kind::Unspecified,
+                )
+            })
+            .transpose()?;
+        if self.overview_system_settings_state != overview_system_settings {
+            self.overview_system_settings_buffer = overview_system_settings
+                .map(|settings| {
+                    create_overview_system_settings(
+                        self.physical_size,
+                        self.size,
+                        self.scale,
+                        settings,
+                    )
+                })
+                .transpose()?;
+            self.overview_system_settings_state = overview_system_settings;
+        }
+        let system_settings = self
+            .overview_system_settings_buffer
+            .as_ref()
+            .map(|buffer| {
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    (0.0, 0.0),
+                    buffer,
+                    None,
+                    Some(Rectangle::from_size(self.physical_size.to_logical(1)).to_f64()),
+                    Some(self.size.to_logical(1)),
+                    Kind::Unspecified,
+                )
+            })
+            .transpose()?;
+        let zoom_notice = self
+            .zoom_notice
+            .as_ref()
+            .map(|buffer| {
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    (0.0, 0.0),
+                    buffer,
+                    None,
+                    Some(Rectangle::from_size(self.physical_size.to_logical(1)).to_f64()),
+                    Some(self.size.to_logical(1)),
+                    Kind::Unspecified,
+                )
+            })
+            .transpose()?;
+        let notification_toasts = self
+            .notification_toasts
+            .as_ref()
+            .map(|buffer| {
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    (0.0, 0.0),
+                    buffer,
+                    None,
+                    Some(Rectangle::from_size(self.physical_size.to_logical(1)).to_f64()),
+                    Some(self.size.to_logical(1)),
+                    Kind::Unspecified,
+                )
+            })
+            .transpose()?;
         {
             let scanout = &mut self.scanouts[back];
             let pitch = scanout.buffer.pitch() as usize;
@@ -293,35 +1721,37 @@ impl DirectOutput {
             let mut image: pixman::Image<'static, 'static> = unsafe {
                 pixman::Image::from_raw_mut(
                     pixman::FormatCode::X8R8G8B8,
-                    self.size.w as usize,
-                    self.size.h as usize,
+                    self.physical_size.w as usize,
+                    self.physical_size.h as usize,
                     bytes.as_mut_ptr().cast(),
                     pitch,
                     false,
                 )?
             };
-            let views = workspace_views(workspace_models, self.size, view_mode);
+            let views = workspace_views(workspace_models, workspace_active, self.size, view_mode);
             let elements = views
                 .iter()
                 .map(|view| {
                     MemoryRenderBufferRenderElement::from_buffer(
                         renderer,
-                        view.rect.loc.to_f64().to_physical(1.0),
-                        &workspaces[view.index],
+                        view.rect.loc.to_f64().to_physical(self.scale),
+                        &workspaces[view.index].framebuffer,
                         None,
-                        Some(workspace_view_source(view)),
+                        Some(workspace_view_source(view, self.scale)),
                         Some(view.rect.size),
                         Kind::Unspecified,
                     )
                 })
                 .collect::<Result<Vec<_>, _>>()?;
-            let force_default_cursor = overview_uses_default_cursor(view_mode);
-            let named_cursor = (force_default_cursor
+            let force_owned_cursor =
+                overview_uses_default_cursor(view_mode) || cursor_shape != CursorShape::Arrow;
+            let cursor_location = compositor_cursor_location(pointer_location, cursor_shape);
+            let named_cursor = (force_owned_cursor
                 || matches!(cursor_image, CursorImageStatus::Named(_)))
             .then(|| {
                 MemoryRenderBufferRenderElement::from_buffer(
                     renderer,
-                    pointer_location.to_physical(1.0),
+                    cursor_location.to_physical(self.scale),
                     cursor_buffer,
                     None,
                     None,
@@ -331,7 +1761,7 @@ impl DirectOutput {
             })
             .transpose()?;
             let surface_cursor: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> =
-                if !force_default_cursor && let CursorImageStatus::Surface(surface) = cursor_image {
+                if !force_owned_cursor && let CursorImageStatus::Surface(surface) = cursor_image {
                     let hotspot = with_states(surface, |states| {
                         states
                             .data_map
@@ -346,8 +1776,8 @@ impl DirectOutput {
                     render_elements_from_surface_tree(
                         renderer,
                         surface,
-                        location,
-                        1.0,
+                        Point::<i32, Logical>::from(location).to_physical_precise_round(self.scale),
+                        self.scale,
                         1.0,
                         Kind::Cursor,
                     )
@@ -355,16 +1785,37 @@ impl DirectOutput {
                     Vec::new()
                 };
             let mut target = renderer.bind(&mut image)?;
-            let mut frame = renderer.render(&mut target, self.size, Transform::Normal)?;
+            let mut frame = renderer.render(&mut target, self.physical_size, Transform::Normal)?;
             // Overview intentionally leaves background around its Workspace
             // cards, so cursor-only damage must restore those uncovered pixels
             // before the visible elements are composited.
             frame.clear(Color32F::new(0.035, 0.028, 0.025, 1.0), &damage)?;
-            draw_render_elements(&mut frame, 1.0, &elements, &damage)?;
-            if let Some(cursor) = named_cursor {
-                draw_render_elements(&mut frame, 1.0, &[cursor], &damage)?;
+            if let Some(chrome) = overview_chrome {
+                draw_render_elements(&mut frame, self.scale, &[chrome], &damage)?;
             }
-            draw_render_elements(&mut frame, 1.0, &surface_cursor, &damage)?;
+            draw_render_elements(&mut frame, self.scale, &elements, &damage)?;
+            if let Some(overlay) = overview_hover {
+                draw_render_elements(&mut frame, self.scale, &[overlay], &damage)?;
+            }
+            if let Some(menu) = overview_menu {
+                draw_render_elements(&mut frame, self.scale, &[menu], &damage)?;
+            }
+            if let Some(confirmation) = confirmation {
+                draw_render_elements(&mut frame, self.scale, &[confirmation], &damage)?;
+            }
+            if let Some(settings) = system_settings {
+                draw_render_elements(&mut frame, self.scale, &[settings], &damage)?;
+            }
+            if let Some(notice) = zoom_notice {
+                draw_render_elements(&mut frame, self.scale, &[notice], &damage)?;
+            }
+            if let Some(toasts) = notification_toasts {
+                draw_render_elements(&mut frame, self.scale, &[toasts], &damage)?;
+            }
+            if let Some(cursor) = named_cursor {
+                draw_render_elements(&mut frame, self.scale, &[cursor], &damage)?;
+            }
+            draw_render_elements(&mut frame, self.scale, &surface_cursor, &damage)?;
             frame.finish()?.wait()?;
         }
         self.device.page_flip(
@@ -393,9 +1844,12 @@ impl Drop for DirectOutput {
 
 struct State {
     display_handle: DisplayHandle,
+    wayland_display: OsString,
     compositor_state: CompositorState,
     xdg_shell_state: XdgShellState,
     shm_state: ShmState,
+    _fractional_scale_manager_state: FractionalScaleManagerState,
+    _viewporter_state: ViewporterState,
     _output_manager_state: OutputManagerState,
     data_device_state: DataDeviceState,
     seat_state: SeatState<Self>,
@@ -403,6 +1857,7 @@ struct State {
     pointer_location: Point<f64, Logical>,
     cursor_image: CursorImageStatus,
     cursor_buffer: MemoryRenderBuffer,
+    cursor_shape: CursorShape,
     cursor_damage: Vec<Rectangle<i32, Physical>>,
     renderer: PixmanRenderer,
     output_dirty: bool,
@@ -417,9 +1872,12 @@ struct State {
     start_time: Instant,
     _session: LibSeatSession,
     output: DirectOutput,
-    _wl_output: Output,
-    workspace_models: [Workspace; 2],
-    workspace_buffers: [MemoryRenderBuffer; 2],
+    wl_output: Output,
+    workspace_models: Vec<Workspace>,
+    workspace_active: Vec<bool>,
+    preferences: Preferences,
+    preferences_path: PathBuf,
+    workspace_buffers: Vec<WorkspaceBuffers>,
     surfaces: Vec<SurfaceRecord>,
     popups: Vec<PopupRecord>,
     client_workspaces: HashMap<ClientId, usize>,
@@ -428,18 +1886,401 @@ struct State {
     next_surface_id: u64,
     pressed_serial: Option<Serial>,
     overview_click_intercepted: bool,
+    overview_hovered: Option<usize>,
+    overview_context_menu: Option<OverviewContextMenu>,
+    workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
+    overview_system_settings_open: bool,
     interactive_action: Option<InteractiveAction>,
+    snap_preview: Option<SnapPreview>,
+    compositor_resize_intercepted: bool,
+    notification_toasts: Vec<NotificationToast>,
+    next_notification_id: u64,
+    notification_click_intercepted: bool,
+    permission_broker: PermissionBroker,
     disconnected_clients: Arc<Mutex<Vec<ClientId>>>,
+    input_devices: Vec<LibinputDevice>,
+    zoom_notice_until: Option<Instant>,
 }
 
 impl State {
+    fn publish_window_state(&self, workspace: usize) -> io::Result<()> {
+        let mut contents = String::from("v2\n");
+        for window in self.workspace_models[workspace].stack() {
+            let Some(record) = self.surfaces.iter().find(|record| {
+                record.workspace == workspace && record.role == SurfaceRole::Client(*window)
+            }) else {
+                continue;
+            };
+            let (app_id, title) = with_states(&record.surface, |states| {
+                states
+                    .data_map
+                    .get::<XdgToplevelSurfaceData>()
+                    .and_then(|data| data.lock().ok())
+                    .map(|data| {
+                        (
+                            data.app_id.clone().unwrap_or_default(),
+                            data.title
+                                .clone()
+                                .unwrap_or_else(|| "Application window".to_owned()),
+                        )
+                    })
+                    .unwrap_or_default()
+            });
+            contents.push_str(&format!(
+                "{}\t{}\t{}\t{}\n",
+                window.0,
+                window_icon_name(&app_id),
+                if self.workspace_models[workspace]
+                    .is_minimized(*window)
+                    .unwrap_or(false)
+                {
+                    "minimized"
+                } else {
+                    "visible"
+                },
+                state_field(&title)
+            ));
+        }
+        let path = window_state_path(workspace);
+        let temporary = path.with_extension("tmp");
+        std::fs::write(&temporary, contents)?;
+        std::fs::rename(temporary, path)
+    }
+
+    fn publish_all_window_state(&self) {
+        for workspace in 0..self.workspace_models.len() {
+            if let Err(error) = self.publish_window_state(workspace) {
+                tracing::warn!(
+                    ?error,
+                    workspace = workspace + 1,
+                    "could not publish window state"
+                );
+            }
+        }
+    }
+
+    fn activate_window(&mut self, workspace: usize, window: WindowId) -> Result<(), String> {
+        if !self
+            .workspace_active
+            .get(workspace)
+            .copied()
+            .unwrap_or(false)
+            || !self.workspace_models[workspace].stack().contains(&window)
+        {
+            return Err("That window is not available.".to_owned());
+        }
+        let was_minimized = self.workspace_models[workspace]
+            .is_minimized(window)
+            .unwrap_or(false);
+        if was_minimized {
+            self.workspace_models[workspace]
+                .set_minimized(window, false)
+                .map_err(|_| "That window is not available.".to_owned())?;
+            self.configure_workspace(workspace);
+            self.publish_all_window_state();
+        }
+        self.workspace_models[workspace]
+            .click_window(window)
+            .map_err(|_| "That window is not available.".to_owned())?;
+        let surface = self
+            .surfaces
+            .iter()
+            .find(|record| {
+                record.workspace == workspace && record.role == SurfaceRole::Client(window)
+            })
+            .map(|record| record.surface.clone())
+            .ok_or_else(|| "That window is not available.".to_owned())?;
+        self.set_view_mode(ViewMode::Workspace(workspace), Instant::now());
+        if let Some(keyboard) = self.seat.get_keyboard() {
+            keyboard.set_focus(self, Some(surface), SERIAL_COUNTER.next_serial());
+        }
+        self.damage_workspace(workspace, false);
+        Ok(())
+    }
+
+    fn minimize_window(&mut self, surface: &ToplevelSurface) {
+        let Some(record) = self
+            .surfaces
+            .iter()
+            .find(|record| record.surface == *surface.wl_surface())
+        else {
+            return;
+        };
+        let SurfaceRole::Client(window) = record.role else {
+            return;
+        };
+        let workspace = record.workspace;
+        let was_focused = self.focused_client_window() == Some((workspace, window));
+        if self.workspace_models[workspace]
+            .set_minimized(window, true)
+            .is_err()
+        {
+            return;
+        }
+        self.configure_workspace(workspace);
+        if was_focused && let Some(keyboard) = self.seat.get_keyboard() {
+            let next_surface = self.workspace_models[workspace]
+                .focused()
+                .and_then(|focused| {
+                    self.surfaces
+                        .iter()
+                        .find(|record| {
+                            record.workspace == workspace
+                                && record.role == SurfaceRole::Client(focused)
+                        })
+                        .map(|record| record.surface.clone())
+                });
+            keyboard.set_focus(self, next_surface, SERIAL_COUNTER.next_serial());
+        }
+        self.damage_workspace(workspace, true);
+        self.publish_all_window_state();
+    }
+
+    fn persist_preferences(&self) {
+        if let Err(error) = self.preferences.save(&self.preferences_path) {
+            tracing::warn!(?error, "could not persist Outpost preferences");
+        }
+    }
+
+    fn apply_application_scale(&mut self, percent: u16) -> Result<(), String> {
+        if !APPLICATION_SCALE_STEPS.contains(&percent) {
+            return Err("The requested application scale is not available.".to_owned());
+        }
+        if self.preferences.application_scale_percent == percent {
+            return Ok(());
+        }
+        publish_desktop_settings(self.preferences.appearance, percent)
+            .map_err(|error| format!("Application scale could not be applied: {error}"))?;
+        for workspace in 1..=self.workspace_models.len() {
+            let profile = format!("/run/user/1000/outpost-firefox-workspace-{workspace}");
+            prepare_firefox_profile(&profile, percent)
+                .map_err(|error| format!("Firefox scale could not be prepared: {error}"))?;
+        }
+        self.preferences.application_scale_percent = percent;
+        self.persist_preferences();
+        tracing::info!(percent, "shell changed application scale");
+        Ok(())
+    }
+
+    fn apply_zoom(&mut self, zoom_percent: u16) -> Result<(), String> {
+        if !ZOOM_STEPS.contains(&zoom_percent) {
+            return Err("The requested desktop zoom is not available.".to_owned());
+        }
+        if self.preferences.zoom_percent == zoom_percent {
+            return Ok(());
+        }
+        self.preferences.zoom_percent = zoom_percent;
+        self.preferences.zoom_output =
+            Some((self.output.physical_size.w, self.output.physical_size.h));
+        self.output
+            .set_zoom(zoom_percent)
+            .map_err(|error| format!("Desktop zoom could not be applied: {error}"))?;
+        let mode = OutputMode {
+            size: self.output.physical_size,
+            refresh: 60_000,
+        };
+        self.wl_output.change_current_state(
+            Some(mode),
+            Some(Transform::Normal),
+            Some(OutputScale::Fractional(self.output.scale)),
+            Some((0, 0).into()),
+        );
+        let output = core_rect(self.output.size);
+        for workspace in &mut self.workspace_models {
+            workspace.resize_output(output);
+        }
+        let scale = self.output.scale;
+        for record in &self.surfaces {
+            with_states(&record.surface, |states| {
+                fractional_scale::with_fractional_scale(states, |fractional_scale| {
+                    fractional_scale.set_preferred_scale(scale);
+                });
+            });
+        }
+        for popup in &self.popups {
+            with_states(&popup.surface, |states| {
+                fractional_scale::with_fractional_scale(states, |fractional_scale| {
+                    fractional_scale.set_preferred_scale(scale);
+                });
+            });
+        }
+        for index in 0..self.workspace_models.len() {
+            let rail_height = self.output.size.h;
+            let work_area = self.workspace_models[index].work_area();
+            for record in self
+                .surfaces
+                .iter()
+                .filter(|record| record.workspace == index)
+            {
+                let size = match record.role {
+                    SurfaceRole::Rail => Some((outpost_tokens::RAIL_WIDTH, rail_height)),
+                    SurfaceRole::Empty => Some((work_area.width, work_area.height)),
+                    _ => None,
+                };
+                if let Some(size) = size {
+                    record.toplevel.with_pending_state(|state| {
+                        state.states.set(xdg_toplevel::State::Activated);
+                        state.size = Some(size.into());
+                    });
+                    record.toplevel.send_configure();
+                }
+            }
+            self.configure_workspace(index);
+            self.scheduler
+                .damage(self.workspace_models[index].id(), output, true);
+        }
+        self.pointer_location.x = self
+            .pointer_location
+            .x
+            .clamp(0.0, f64::from(self.output.size.w));
+        self.pointer_location.y = self
+            .pointer_location
+            .y
+            .clamp(0.0, f64::from(self.output.size.h));
+        self.persist_preferences();
+        self.rebuild_notification_toasts()
+            .map_err(|error| format!("Notification placement could not be updated: {error}"))?;
+        self.output_dirty = true;
+        self.full_output_damage = true;
+        tracing::info!(zoom_percent, "shell changed desktop zoom");
+        Ok(())
+    }
+
+    fn rebuild_notification_toasts(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        self.output.show_notification_toasts(
+            &self.notification_toasts,
+            self.preferences.notification_location,
+        )?;
+        self.output_dirty = true;
+        self.full_output_damage = true;
+        Ok(())
+    }
+
+    fn add_notification(
+        &mut self,
+        title: impl Into<String>,
+        detail: impl Into<String>,
+        now: Instant,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if self.notification_toasts.len() >= MAX_VISIBLE_NOTIFICATIONS {
+            self.notification_toasts.remove(0);
+        }
+        self.notification_toasts.push(NotificationToast {
+            id: self.next_notification_id,
+            title: title.into(),
+            detail: detail.into(),
+            remaining: self.preferences.notification_duration.value(),
+            last_update: now,
+            hovered: false,
+        });
+        self.next_notification_id = self.next_notification_id.saturating_add(1);
+        self.rebuild_notification_toasts()
+    }
+
+    fn upsert_application_notification(
+        &mut self,
+        id: u64,
+        title: String,
+        detail: String,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if let Some(toast) = self
+            .notification_toasts
+            .iter_mut()
+            .find(|toast| toast.id == id)
+        {
+            toast.title = title;
+            toast.detail = detail;
+            toast.remaining = self.preferences.notification_duration.value();
+            toast.last_update = Instant::now();
+            toast.hovered = false;
+        } else {
+            if self.notification_toasts.len() >= MAX_VISIBLE_NOTIFICATIONS {
+                self.notification_toasts.remove(0);
+            }
+            self.notification_toasts.push(NotificationToast {
+                id,
+                title,
+                detail,
+                remaining: self.preferences.notification_duration.value(),
+                last_update: Instant::now(),
+                hovered: false,
+            });
+        }
+        self.next_notification_id = self.next_notification_id.max(id.saturating_add(1));
+        self.rebuild_notification_toasts()
+    }
+
+    fn notification_at_pointer(&self) -> Option<(usize, CoreRect)> {
+        notification_toast_rects(
+            self.output.size,
+            self.preferences.notification_location,
+            self.notification_toasts.len(),
+        )
+        .into_iter()
+        .enumerate()
+        .find(|(_, frame)| {
+            frame.contains(CorePoint::new(
+                self.pointer_location.x,
+                self.pointer_location.y,
+            ))
+        })
+    }
+
+    fn refresh_notification_toasts(
+        &mut self,
+        now: Instant,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let hovered = self.notification_at_pointer().map(|(index, _)| index);
+        let mut changed = false;
+        for (index, toast) in self.notification_toasts.iter_mut().enumerate() {
+            let is_hovered = hovered == Some(index);
+            changed |= toast.hovered != is_hovered;
+            toast.hovered = is_hovered;
+        }
+        let before = self.notification_toasts.len();
+        self.notification_toasts
+            .retain_mut(|toast| !toast.update(now));
+        changed |= before != self.notification_toasts.len();
+        if changed {
+            self.rebuild_notification_toasts()?;
+        }
+        Ok(())
+    }
+
+    fn dismiss_notification_at_pointer(&mut self, button: u32) -> bool {
+        let Some((index, frame)) = self.notification_at_pointer() else {
+            return false;
+        };
+        if button == 0x110
+            && notification_close_rect(frame).contains(CorePoint::new(
+                self.pointer_location.x,
+                self.pointer_location.y,
+            ))
+        {
+            let id = self.notification_toasts[index].id;
+            self.notification_toasts.remove(index);
+            if let Err(error) = self.rebuild_notification_toasts() {
+                tracing::warn!(?error, id, "could not dismiss notification toast");
+            }
+        }
+        true
+    }
+
     fn frame_is_urgent(&self) -> bool {
         self.full_output_damage || !self.cursor_damage.is_empty() || self.pending_input_at.is_some()
     }
 
     fn render_timeout(&self) -> Duration {
+        let notification_timeout = self
+            .notification_toasts
+            .iter()
+            .filter(|toast| !toast.hovered)
+            .map(|toast| toast.remaining)
+            .min();
         if self.output.flip_pending || (!self.output_dirty && !self.scheduler.frame_needed()) {
-            return Duration::from_secs(1);
+            return notification_timeout
+                .unwrap_or(Duration::from_secs(1))
+                .min(Duration::from_secs(1));
         }
         if self.frame_is_urgent() {
             return Duration::ZERO;
@@ -458,6 +2299,23 @@ impl State {
     fn record_for_surface(&self, surface: &WlSurface) -> Option<&SurfaceRecord> {
         let root = Self::root_surface(surface);
         self.surfaces.iter().find(|record| record.surface == root)
+    }
+
+    fn focused_client_window(&self) -> Option<(usize, WindowId)> {
+        let surface = self.seat.get_keyboard()?.current_focus()?;
+        let root = Self::root_surface(&surface);
+        if let Some(record) = self.surfaces.iter().find(|record| record.surface == root)
+            && let SurfaceRole::Client(window) = record.role
+        {
+            return Some((record.workspace, window));
+        }
+        self.popups
+            .iter()
+            .find(|popup| popup.surface == root)
+            .and_then(|popup| match popup.role {
+                PopupRole::Client(window) => Some((popup.workspace, window)),
+                PopupRole::Overlay => None,
+            })
     }
 
     fn popup_parent_context(&self, parent: &WlSurface) -> Option<(usize, PopupRole, CorePoint)> {
@@ -518,6 +2376,34 @@ impl State {
         self.damage_workspace(popup.workspace, false);
     }
 
+    fn dismiss_overlay_popups_outside_target(&mut self, target: Option<&WlSurface>) {
+        let popups = self
+            .popups
+            .iter()
+            .filter(|popup| popup.role == PopupRole::Overlay && target != Some(&popup.surface))
+            .map(|popup| popup.surface.clone())
+            .collect::<Vec<_>>();
+        for surface in popups {
+            let Some(popup) = self.popup_manager.find_popup(&surface) else {
+                continue;
+            };
+            let Ok(root) = find_popup_root_surface(&popup) else {
+                continue;
+            };
+            if let Err(error) = PopupManager::dismiss_popup(&root, &popup) {
+                tracing::warn!(?error, "could not dismiss shell panel popup");
+            }
+        }
+    }
+
+    fn direct_surface_role(&self, surface: Option<&WlSurface>) -> Option<SurfaceRole> {
+        let surface = surface?;
+        self.surfaces
+            .iter()
+            .find(|record| record.surface == *surface)
+            .map(|record| record.role)
+    }
+
     fn remove_toplevel_surface(&mut self, surface: &WlSurface) {
         let Some(index) = self
             .surfaces
@@ -540,6 +2426,7 @@ impl State {
             SurfaceRole::Pending | SurfaceRole::Rail | SurfaceRole::Empty => {}
         }
         self.damage_workspace(record.workspace, false);
+        self.publish_all_window_state();
     }
 
     fn remove_client_surfaces(&mut self, clients: &[ClientId]) {
@@ -584,10 +2471,17 @@ impl State {
 
     fn visible_workspaces(&self) -> Vec<WorkspaceId> {
         match self.view_mode {
-            ViewMode::Overview => self.workspace_models.iter().map(Workspace::id).collect(),
+            ViewMode::Overview => self
+                .workspace_models
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| self.workspace_active[*index])
+                .map(|(_, workspace)| workspace.id())
+                .collect(),
             ViewMode::Workspace(index) => self
                 .workspace_models
                 .get(index)
+                .filter(|_| self.workspace_active.get(index).copied().unwrap_or(false))
                 .map(Workspace::id)
                 .into_iter()
                 .collect(),
@@ -673,6 +2567,7 @@ impl State {
     fn view_target(&self) -> Option<ViewTarget> {
         let (workspace_index, workspace_point) = view_hit(
             &self.workspace_models,
+            &self.workspace_active,
             self.output.size,
             self.view_mode,
             self.pointer_location,
@@ -838,6 +2733,13 @@ impl State {
                 state.size = Some((geometry.width, geometry.height).into());
             });
             surface.send_configure();
+            if let Some(keyboard) = self.seat.get_keyboard() {
+                keyboard.set_focus(
+                    self,
+                    Some(surface.wl_surface().clone()),
+                    SERIAL_COUNTER.next_serial(),
+                );
+            }
             tracing::info!(
                 workspace = workspace + 1,
                 modal_hint,
@@ -859,8 +2761,9 @@ impl State {
             })
             .collect::<Vec<_>>();
         let existing_workspace = self.client_workspaces.get(&client).copied();
-        let workspace = choose_client_workspace(existing_workspace, &client_counts)
-            .expect("Outpost has a Workspace");
+        let workspace =
+            choose_client_workspace(existing_workspace, &client_counts, &self.workspace_active)
+                .expect("Outpost has a Workspace");
         self.client_workspaces.entry(client).or_insert(workspace);
         tracing::info!(
             workspace = workspace + 1,
@@ -870,20 +2773,22 @@ impl State {
         let window = WindowId(self.next_window_id);
         self.next_window_id += 1;
         let work_area = self.workspace_models[workspace].work_area();
-        let inset = i32::try_from((self.next_window_id % 4) * 36).unwrap_or(0);
-        let floating = CoreRect::new(
-            work_area.x + 64 + inset,
-            work_area.y + 64 + inset,
-            (work_area.width * 3 / 4).max(1),
-            (work_area.height * 3 / 4).max(1),
-        );
+        let floating = default_floating_rect(work_area);
         self.workspace_models[workspace]
             .map_window(window, floating)
             .expect("new Wayland window maps into its Workspace");
         self.surfaces[record_index].workspace = workspace;
         self.surfaces[record_index].role = SurfaceRole::Client(window);
         self.configure_workspace(workspace);
+        if let Some(keyboard) = self.seat.get_keyboard() {
+            keyboard.set_focus(
+                self,
+                Some(surface.wl_surface().clone()),
+                SERIAL_COUNTER.next_serial(),
+            );
+        }
         self.damage_workspace(workspace, true);
+        self.publish_all_window_state();
     }
 
     fn damage_workspace(&mut self, index: usize, callback: bool) {
@@ -899,24 +2804,57 @@ impl State {
         &self,
         parent: &WlSurface,
         positioner: PositionerState,
-    ) -> Option<(usize, PopupRole, CoreRect)> {
+    ) -> Option<PopupPlacement> {
         let (workspace, role, parent_origin) = self.popup_parent_context(parent)?;
-        let local = positioner.get_geometry();
-        let geometry = CoreRect::new(
-            parent_origin.x as i32 + local.loc.x,
-            parent_origin.y as i32 + local.loc.y,
-            local.size.w,
-            local.size.h,
-        )
-        .clamp_within(self.workspace_models[workspace].output());
-        Some((workspace, role, geometry))
+        let requested = positioner.get_geometry();
+        let parent_is_rail = self
+            .surfaces
+            .iter()
+            .any(|record| record.surface == *parent && record.role == SurfaceRole::Rail);
+        let workflow_panel =
+            is_workflow_panel(role, parent_is_rail, requested.size.w, requested.size.h);
+        let status_popup =
+            is_status_popup(role, parent_is_rail, requested.size.w, requested.size.h);
+        let (geometry, configured_local) = if workflow_panel {
+            rail_panel_geometry(
+                parent_origin,
+                requested,
+                self.workspace_models[workspace].work_area(),
+            )
+        } else if status_popup {
+            rail_status_popup_geometry(
+                parent_origin,
+                requested,
+                self.workspace_models[workspace].work_area(),
+            )
+        } else {
+            constrain_popup_geometry(
+                parent_origin,
+                requested,
+                self.workspace_models[workspace].output(),
+            )
+        };
+        Some(PopupPlacement {
+            workspace,
+            role,
+            geometry,
+            configured_local,
+            workflow_panel,
+        })
     }
 
     fn register_popup(&mut self, popup: &PopupSurface, positioner: PositionerState) {
         let Some(parent) = popup.get_parent_surface() else {
             return;
         };
-        let Some((workspace, role, geometry)) = self.popup_placement(&parent, positioner) else {
+        let Some(PopupPlacement {
+            workspace,
+            role,
+            geometry,
+            configured_local,
+            workflow_panel,
+        }) = self.popup_placement(&parent, positioner)
+        else {
             return;
         };
         let id = SurfaceId(self.next_surface_id);
@@ -943,11 +2881,11 @@ impl State {
             id,
             role,
             geometry,
+            workflow_panel,
         });
-        let local = positioner.get_geometry();
         popup.with_pending_state(|state| {
             state.positioner = positioner;
-            state.geometry = local;
+            state.geometry = configured_local;
         });
         if let Err(error) = popup.send_configure() {
             tracing::warn!(?error, "could not configure XDG popup");
@@ -959,7 +2897,14 @@ impl State {
         let Some(parent) = popup.get_parent_surface() else {
             return;
         };
-        let Some((workspace, role, geometry)) = self.popup_placement(&parent, positioner) else {
+        let Some(PopupPlacement {
+            workspace,
+            role,
+            geometry,
+            configured_local,
+            workflow_panel,
+        }) = self.popup_placement(&parent, positioner)
+        else {
             return;
         };
         let Some(record_index) = self
@@ -978,52 +2923,316 @@ impl State {
             return;
         }
         self.popups[record_index].geometry = geometry;
-        let local = positioner.get_geometry();
+        self.popups[record_index].workflow_panel = workflow_panel;
         popup.with_pending_state(|state| {
             state.positioner = positioner;
-            state.geometry = local;
+            state.geometry = configured_local;
         });
         popup.send_repositioned(token);
         self.damage_workspace(workspace, true);
     }
 
-    fn apply_shell_command(&mut self, command: &str) {
+    fn apply_shell_command(&mut self, command: &str) -> Result<(), String> {
         let words = command.split_whitespace().collect::<Vec<_>>();
         match words.as_slice() {
-            ["v1", "overview"] => self.set_view_mode(ViewMode::Overview, Instant::now()),
+            ["v1", "overview"] => {
+                self.set_view_mode(ViewMode::Overview, Instant::now());
+                Ok(())
+            }
             ["v1", "workspace", workspace] => {
-                if let Some(index) = parse_workspace(workspace, self.workspace_models.len()) {
+                if let Some(index) = parse_workspace(workspace, self.workspace_models.len())
+                    .filter(|index| self.workspace_active[*index])
+                {
                     self.set_view_mode(ViewMode::Workspace(index), Instant::now());
+                    Ok(())
+                } else {
+                    Err("That Workspace is not available.".to_owned())
                 }
             }
             ["v1", "layout", workspace, mode] => {
-                if let Some(index) = parse_workspace(workspace, self.workspace_models.len()) {
-                    let mode = match *mode {
-                        "tiled" => Some(LayoutMode::Tiled),
-                        "floating" => Some(LayoutMode::Floating),
-                        _ => None,
-                    };
+                if let Some(index) = parse_workspace(workspace, self.workspace_models.len())
+                    .filter(|index| self.workspace_active[*index])
+                {
+                    let mode = parse_layout_mode(mode);
                     if let Some(mode) = mode {
                         self.workspace_models[index].set_layout_mode(mode);
+                        self.preferences.layouts[index] = mode;
+                        self.persist_preferences();
                         self.configure_workspace(index);
                         self.damage_workspace(index, true);
+                        self.update_cursor_shape();
                         tracing::info!(?mode, workspace = index + 1, "shell changed layout");
+                        return Ok(());
                     }
                 }
+                Err("The requested window layout is not available.".to_owned())
             }
             ["v1", "focus", workspace, policy] => {
-                if let Some(index) = parse_workspace(workspace, self.workspace_models.len()) {
-                    let policy = match *policy {
-                        "click" => Some(FocusPolicy::Click),
-                        "pointer" => Some(FocusPolicy::Pointer),
-                        _ => None,
-                    };
+                if let Some(index) = parse_workspace(workspace, self.workspace_models.len())
+                    .filter(|index| self.workspace_active[*index])
+                {
+                    let policy = parse_focus_policy(policy);
                     if let Some(policy) = policy {
                         self.workspace_models[index].set_focus_policy(policy);
+                        self.preferences.focus[index] = policy;
+                        self.persist_preferences();
                         self.damage_workspace(index, false);
                         tracing::info!(?policy, workspace = index + 1, "shell changed focus");
+                        return Ok(());
                     }
                 }
+                Err("The requested focus behavior is not available.".to_owned())
+            }
+            ["v1", "placement", workspace, placement] => {
+                if let Some(index) = parse_workspace(workspace, self.workspace_models.len())
+                    .filter(|index| self.workspace_active[*index])
+                    && let Some(placement) = parse_new_window_placement(placement)
+                {
+                    self.workspace_models[index].set_new_window_placement(placement);
+                    self.preferences.placements[index] = placement;
+                    self.persist_preferences();
+                    tracing::info!(
+                        ?placement,
+                        workspace = index + 1,
+                        "shell changed new-window placement"
+                    );
+                    return Ok(());
+                }
+                Err("The requested new-window placement is not available.".to_owned())
+            }
+            ["v1", "appearance", mode] => {
+                if let Some(mode) = AppearanceMode::parse(mode) {
+                    self.preferences.appearance = mode;
+                    if let Err(error) =
+                        publish_desktop_settings(mode, self.preferences.application_scale_percent)
+                    {
+                        tracing::warn!(?error, "could not publish application appearance");
+                    }
+                    self.persist_preferences();
+                    for workspace in 0..self.workspace_models.len() {
+                        self.configure_workspace(workspace);
+                        self.damage_workspace(workspace, true);
+                    }
+                    self.full_output_damage = true;
+                    tracing::info!(?mode, "shell changed application appearance");
+                    Ok(())
+                } else {
+                    Err("The requested appearance is not available.".to_owned())
+                }
+            }
+            ["v1", "application-scale", percent] => parse_application_scale_percent(percent)
+                .ok_or_else(|| "The requested application scale is not available.".to_owned())
+                .and_then(|percent| self.apply_application_scale(percent)),
+            ["v1", "reduced-motion", state] => {
+                let enabled = parse_enabled_state(state).ok_or_else(|| {
+                    "The requested motion preference is not available.".to_owned()
+                })?;
+                publish_accessibility_settings(enabled, self.preferences.high_contrast)
+                    .map_err(|error| format!("Reduced motion could not be applied: {error}"))?;
+                self.preferences.reduced_motion = enabled;
+                self.persist_preferences();
+                if enabled && let Some(preview) = self.snap_preview {
+                    self.damage_workspace(preview.workspace, false);
+                }
+                tracing::info!(enabled, "shell changed reduced motion");
+                Ok(())
+            }
+            ["v1", "high-contrast", state] => {
+                let enabled = parse_enabled_state(state).ok_or_else(|| {
+                    "The requested contrast preference is not available.".to_owned()
+                })?;
+                publish_accessibility_settings(self.preferences.reduced_motion, enabled)
+                    .map_err(|error| format!("High contrast could not be applied: {error}"))?;
+                self.preferences.high_contrast = enabled;
+                self.persist_preferences();
+                tracing::info!(enabled, "shell changed high contrast");
+                Ok(())
+            }
+            ["v1", "scroll-speed", speed] => {
+                if let Some(speed) = ScrollSpeed::parse(speed) {
+                    self.preferences.scroll_speed = speed;
+                    self.persist_preferences();
+                    tracing::info!(?speed, "shell changed scrolling speed");
+                    Ok(())
+                } else {
+                    Err("The requested scrolling speed is not available.".to_owned())
+                }
+            }
+            ["v1", "natural-scroll", state] => {
+                let enabled = match *state {
+                    "enabled" => true,
+                    "disabled" => false,
+                    _ => {
+                        return Err(
+                            "The requested scrolling direction is not available.".to_owned()
+                        );
+                    }
+                };
+                self.preferences.natural_scroll = enabled;
+                self.apply_natural_scroll_to_devices();
+                self.persist_preferences();
+                tracing::info!(enabled, "shell changed natural scrolling");
+                Ok(())
+            }
+            ["v1", "notification-location", location] => {
+                let location = NotificationLocation::parse(location).ok_or_else(|| {
+                    "The requested notification location is not available.".to_owned()
+                })?;
+                self.preferences.notification_location = location;
+                self.persist_preferences();
+                self.rebuild_notification_toasts().map_err(|error| {
+                    format!("Notification location could not be applied: {error}")
+                })?;
+                tracing::info!(?location, "shell changed notification location");
+                Ok(())
+            }
+            ["v1", "notification-duration", duration] => {
+                let duration = NotificationDuration::parse(duration).ok_or_else(|| {
+                    "The requested notification duration is not available.".to_owned()
+                })?;
+                self.preferences.notification_duration = duration;
+                self.persist_preferences();
+                tracing::info!(?duration, "shell changed notification duration");
+                Ok(())
+            }
+            ["v1", "test-notification", workspace] => {
+                let index = parse_workspace(workspace, self.workspace_models.len())
+                    .filter(|index| self.workspace_active[*index])
+                    .ok_or_else(|| "That Workspace is not available.".to_owned())?;
+                self.add_notification(
+                    "Notifications are ready",
+                    format!("Workspace {} · Hover to pause", index + 1),
+                    Instant::now(),
+                )
+                .map_err(|error| format!("Notification could not be shown: {error}"))
+            }
+            ["v1", "application-notification", id, title, detail] => {
+                let id = id
+                    .parse::<u64>()
+                    .ok()
+                    .filter(|id| *id > 0)
+                    .ok_or_else(|| "That notification identifier is invalid.".to_owned())?;
+                let title = decode_hex_text(title, 120)
+                    .ok_or_else(|| "That notification title is invalid.".to_owned())?;
+                let detail = decode_hex_text(detail, 240)
+                    .ok_or_else(|| "That notification body is invalid.".to_owned())?;
+                self.upsert_application_notification(id, title, detail)
+                    .map_err(|error| format!("Notification could not be shown: {error}"))
+            }
+            ["v1", "close-application-notification", id] => {
+                let id = id
+                    .parse::<u64>()
+                    .ok()
+                    .filter(|id| *id > 0)
+                    .ok_or_else(|| "That notification identifier is invalid.".to_owned())?;
+                self.notification_toasts.retain(|toast| toast.id != id);
+                self.rebuild_notification_toasts()
+                    .map_err(|error| format!("Notification could not be closed: {error}"))
+            }
+            [
+                "v1",
+                "permission-request",
+                id,
+                workspace,
+                application,
+                capability,
+            ] => {
+                let id = parse_permission_request_id(id)?;
+                let workspace = workspace
+                    .parse::<u32>()
+                    .ok()
+                    .and_then(|workspace| PlatformWorkspaceId::new(workspace).ok())
+                    .ok_or_else(|| "That permission Workspace is invalid.".to_owned())?;
+                let workspace_index = workspace.get() as usize - 1;
+                if workspace_index >= self.workspace_active.len()
+                    || !self.workspace_active[workspace_index]
+                {
+                    return Err("That permission Workspace is not available.".to_owned());
+                }
+                let application = PlatformApplicationId::parse(application)
+                    .map_err(|_| "That permission application is invalid.".to_owned())?;
+                let capability = Capability::parse(capability)
+                    .ok_or_else(|| "That permission capability is unsupported.".to_owned())?;
+                self.permission_broker
+                    .request(PortalRequest {
+                        id,
+                        workspace,
+                        application,
+                        capability,
+                    })
+                    .map_err(|error| format!("Permission request failed: {error}"))
+            }
+            ["v1", "permission-decision", id, decision] => {
+                let id = parse_permission_request_id(id)?;
+                let decision = match *decision {
+                    "allow-once" => PortalDecision::AllowOnce,
+                    "deny" => PortalDecision::Deny,
+                    "unavailable" => PortalDecision::Unavailable,
+                    _ => return Err("That permission decision is unsupported.".to_owned()),
+                };
+                self.permission_broker
+                    .resolve(id, decision)
+                    .map(|_| ())
+                    .map_err(|error| format!("Permission decision failed: {error}"))
+            }
+            ["v1", "permission-state", id, expected] => {
+                let id = parse_permission_request_id(id)?;
+                let expected = match *expected {
+                    "pending" => RequestState::Pending,
+                    "allowed-once" => RequestState::AllowedOnce,
+                    "denied" => RequestState::Denied,
+                    "unavailable" => RequestState::Unavailable,
+                    _ => return Err("That permission state is unsupported.".to_owned()),
+                };
+                match self.permission_broker.state(id) {
+                    Some(actual) if actual == expected => Ok(()),
+                    Some(_) => Err("The permission request is in a different state.".to_owned()),
+                    None => Err("That permission request is unknown.".to_owned()),
+                }
+            }
+            ["v1", "permission-backend-unavailable"] => {
+                self.permission_broker.fail_pending_unavailable();
+                Ok(())
+            }
+            ["v1", "zoom", percent] => parse_zoom_percent(percent)
+                .ok_or_else(|| "The requested desktop zoom is not available.".to_owned())
+                .and_then(|percent| self.apply_zoom(percent)),
+            ["v1", "activate-window", workspace, window] => {
+                let workspace = parse_workspace(workspace, self.workspace_models.len())
+                    .ok_or_else(|| "That Workspace is not available.".to_owned())?;
+                let window = window
+                    .parse::<u64>()
+                    .map(WindowId)
+                    .map_err(|_| "That window is not available.".to_owned())?;
+                self.activate_window(workspace, window)
+            }
+            ["v1", "launch", workspace, application] => {
+                let Some(index) = parse_workspace(workspace, self.workspace_models.len())
+                    .filter(|index| self.workspace_active[*index])
+                else {
+                    tracing::warn!(command, "ignored launch for an unknown Workspace");
+                    return Err("That Workspace is not available.".to_owned());
+                };
+                let Some(application) = LaunchApplication::parse(application) else {
+                    tracing::warn!(command, "ignored launch for an unknown application");
+                    return Err("That application is not available.".to_owned());
+                };
+                self.launch_application(index, application)
+                    .map_err(|error| {
+                        tracing::warn!(
+                            ?error,
+                            ?application,
+                            workspace = index + 1,
+                            "application launch failed"
+                        );
+                        format!("{} could not be opened: {error}", application.label())
+                    })
+            }
+            ["v1", "session-action", action] => {
+                let action = SessionAction::parse(action)
+                    .ok_or_else(|| "That power action is not available.".to_owned())?;
+                start_session_action(action)
+                    .map_err(|error| format!("The power action could not be started: {error}"))
             }
             ["v1", "close-clients"] => {
                 let clients = self
@@ -1054,13 +3263,86 @@ impl State {
                     clients = client_ids.len(),
                     "shell closed all controlled client windows"
                 );
+                Ok(())
             }
-            _ => tracing::warn!(command, "ignored invalid shell protocol command"),
+            _ => {
+                tracing::warn!(command, "ignored invalid shell protocol command");
+                Err("Outpost did not recognize that request.".to_owned())
+            }
         }
+    }
+
+    fn launch_application(
+        &mut self,
+        workspace: usize,
+        application: LaunchApplication,
+    ) -> io::Result<()> {
+        let (server_stream, client_stream) = UnixStream::pair()?;
+        fcntl_setfd(&client_stream, FdFlags::empty())?;
+        let client = self.display_handle.insert_client(
+            server_stream,
+            Arc::new(WaylandClientState {
+                compositor_state: CompositorClientState::default(),
+                disconnected_clients: self.disconnected_clients.clone(),
+            }),
+        )?;
+        self.client_workspaces.insert(client.id(), workspace);
+
+        let mut command = match application {
+            LaunchApplication::Terminal => {
+                let mut command = Command::new("ptyxis");
+                command.arg("--standalone");
+                command
+            }
+            LaunchApplication::Browser => {
+                let profile = format!("/run/user/1000/outpost-firefox-workspace-{}", workspace + 1);
+                prepare_firefox_profile(&profile, self.preferences.application_scale_percent)?;
+                let mut command = Command::new("firefox");
+                command.args(["--profile", &profile]);
+                command.args(FIREFOX_NEW_WINDOW_ARGS);
+                command.env("WAYLAND_DISPLAY", &self.wayland_display);
+                command.env("MOZ_ENABLE_WAYLAND", "1");
+                command.env("MOZ_WEBRENDER", "0");
+                command
+            }
+            LaunchApplication::Files => {
+                let mut command = Command::new("nautilus");
+                command.arg("--new-window");
+                command
+            }
+            LaunchApplication::TextEditor => Command::new("gnome-text-editor"),
+            LaunchApplication::Software => Command::new("gnome-software"),
+        };
+        command
+            .env("WAYLAND_SOCKET", client_stream.as_raw_fd().to_string())
+            .env("GDK_BACKEND", "wayland")
+            .env("GSK_RENDERER", "cairo")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        configure_gtk_theme(&mut command);
+        let child = command.spawn()?;
+        tracing::info!(
+            pid = child.id(),
+            ?application,
+            workspace = workspace + 1,
+            "launched Workspace application"
+        );
+        Ok(())
     }
 
     fn render_if_dirty(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         self.prune_dead_surfaces();
+        self.refresh_notification_toasts(Instant::now())?;
+        if self
+            .zoom_notice_until
+            .is_some_and(|deadline| Instant::now() >= deadline)
+        {
+            self.zoom_notice_until = None;
+            self.output.zoom_notice = None;
+            self.output_dirty = true;
+            self.full_output_damage = true;
+        }
         if self.output.flip_pending {
             return Ok(());
         }
@@ -1071,7 +3353,9 @@ impl State {
             return Ok(());
         }
         let render_started = Instant::now();
+        let animation_now = render_started;
         let frame_result = self.scheduler.finish_frame();
+        let focused_client = self.focused_client_window();
         for (workspace_id, damage) in &frame_result.rendered {
             let index = usize::try_from(workspace_id.0.saturating_sub(1))?;
             let workspace_render_started = Instant::now();
@@ -1083,6 +3367,20 @@ impl State {
                 &self.popups,
                 index,
                 *damage,
+                self.output.physical_size,
+                self.output.scale,
+                focused_client
+                    .filter(|(workspace, _)| *workspace == index)
+                    .map(|(_, window)| window),
+                self.snap_preview
+                    .filter(|preview| preview.workspace == index)
+                    .map(|preview| {
+                        if self.preferences.reduced_motion {
+                            preview.target
+                        } else {
+                            preview.geometry_at(animation_now)
+                        }
+                    }),
             )?;
             self.metrics.max_workspace_render_us = self
                 .metrics
@@ -1093,10 +3391,12 @@ impl State {
         let full_output_damage = self.full_output_damage;
         let mut output_damage = output_damage(
             &self.workspace_models,
+            &self.workspace_active,
             self.output.size,
             self.view_mode,
             &frame_result.rendered,
             full_output_damage,
+            self.output.scale,
         );
         output_damage.extend(self.cursor_damage.iter().copied());
         if !output_damage.is_empty() {
@@ -1105,10 +3405,24 @@ impl State {
                 &mut self.renderer,
                 &self.workspace_buffers,
                 &self.workspace_models,
+                &self.workspace_active,
                 self.view_mode,
                 self.pointer_location,
                 &self.cursor_image,
                 &self.cursor_buffer,
+                self.cursor_shape,
+                self.overview_hovered,
+                self.overview_context_menu,
+                self.workspace_close_confirmation,
+                self.overview_system_settings_open
+                    .then_some(OverviewSystemSettingsState {
+                        appearance: self.preferences.appearance,
+                        application_scale_percent: self.preferences.application_scale_percent,
+                        scroll_speed: self.preferences.scroll_speed,
+                        natural_scroll: self.preferences.natural_scroll,
+                        reduced_motion: self.preferences.reduced_motion,
+                        high_contrast: self.preferences.high_contrast,
+                    }),
                 &output_damage,
             )?;
             self.next_content_frame_at = Instant::now() + CONTENT_FRAME_INTERVAL;
@@ -1153,17 +3467,20 @@ impl State {
             .count();
         if shell_rails == self.workspace_models.len()
             && empty_states == self.workspace_models.len()
-            && client_windows >= self.workspace_models.len()
+            && client_windows >= self.workspace_models.len().min(2)
             && !self.overview_announced
         {
+            let workspace_count = self.workspace_models.len();
             tracing::info!(
-                workspaces = self.workspace_models.len(),
-                "Outpost Overview is sampling two live Workspace framebuffers with GTK shell rails"
+                workspaces = workspace_count,
+                "Outpost Overview is sampling live Workspace framebuffers with GTK shell rails"
             );
-            announce("Outpost Overview active: 2 live Workspace framebuffers")?;
+            announce(&format!(
+                "Outpost Overview active: {workspace_count} live Workspace framebuffers"
+            ))?;
             std::fs::write(
                 "/run/user/1000/outpost-overview-ready",
-                b"2 live Workspace framebuffers\n",
+                format!("{workspace_count} live Workspace framebuffers\n"),
             )?;
             self.overview_announced = true;
         }
@@ -1198,6 +3515,12 @@ impl State {
         self.write_metrics()?;
         self.output_dirty = false;
         self.full_output_damage = false;
+        if let Some(preview) = self.snap_preview
+            && !self.preferences.reduced_motion
+            && preview.is_animating(Instant::now())
+        {
+            self.damage_workspace(preview.workspace, false);
+        }
         Ok(())
     }
 
@@ -1205,6 +3528,12 @@ impl State {
         let root = Self::root_surface(surface);
         if matches!(&self.cursor_image, CursorImageStatus::Surface(cursor) if *cursor == root) {
             self.damage_cursor_at(self.pointer_location);
+            return;
+        }
+        if self.surfaces.iter().any(|record| {
+            record.surface == root
+                && matches!(record.role, SurfaceRole::Client(window) if self.workspace_models[record.workspace].is_minimized(window) == Some(true))
+        }) {
             return;
         }
         let workspace_damage = self
@@ -1245,7 +3574,7 @@ impl State {
     }
 
     fn damage_cursor_at(&mut self, location: Point<f64, Logical>) {
-        if let Some(damage) = cursor_damage(location, self.output.size) {
+        if let Some(damage) = cursor_damage(location, self.output.size, self.output.scale) {
             self.cursor_damage.push(damage);
             self.output_dirty = true;
         }
@@ -1256,18 +3585,299 @@ impl State {
         self.damage_cursor_at(self.pointer_location);
     }
 
+    fn desired_cursor_shape(&self) -> CursorShape {
+        if let Some(InteractiveAction::Resize { edges, .. }) = self.interactive_action {
+            return cursor_shape_for_resize_edge(edges);
+        }
+        let ViewMode::Workspace(_) = self.view_mode else {
+            return CursorShape::Arrow;
+        };
+        let Some((_, workspace_point, _, workspace, Some(window))) = self.view_target() else {
+            return CursorShape::Arrow;
+        };
+        if self.workspace_models[workspace].layout_mode() != LayoutMode::Floating {
+            return CursorShape::Arrow;
+        }
+        self.workspace_models[workspace]
+            .window_geometry(window)
+            .and_then(|geometry| {
+                floating_resize_edge(
+                    geometry,
+                    CorePoint::new(workspace_point.x, workspace_point.y),
+                    FLOATING_RESIZE_MARGIN,
+                )
+            })
+            .map(cursor_shape_for_resize_edge)
+            .unwrap_or(CursorShape::Arrow)
+    }
+
+    fn update_cursor_shape(&mut self) {
+        let shape = self.desired_cursor_shape();
+        if self.cursor_shape != shape {
+            self.damage_cursor_at(self.pointer_location);
+            self.cursor_shape = shape;
+            self.cursor_buffer = cursor_buffer(shape);
+            self.damage_cursor_at(self.pointer_location);
+        }
+    }
+
     fn set_view_mode(&mut self, view_mode: ViewMode, input_at: Instant) {
         if self.view_mode != view_mode {
+            self.overview_context_menu = None;
+            self.workspace_close_confirmation = None;
+            self.overview_system_settings_open = false;
             self.view_mode = view_mode;
+            self.overview_hovered = if view_mode == ViewMode::Overview {
+                overview_card_hit(
+                    self.output.size,
+                    &self.workspace_active,
+                    self.pointer_location,
+                )
+            } else {
+                None
+            };
             self.pending_input_at = Some(input_at);
             self.sync_visibility();
+            self.update_cursor_shape();
             self.output_dirty = true;
             self.full_output_damage = true;
             tracing::info!(view = view_mode.label(), "Outpost view changed");
         }
     }
 
+    fn update_overview_hover(&mut self) {
+        let hovered = (self.view_mode == ViewMode::Overview
+            && self.workspace_close_confirmation.is_none()
+            && self.overview_context_menu.is_none()
+            && !self.overview_system_settings_open)
+            .then(|| {
+                overview_card_hit(
+                    self.output.size,
+                    &self.workspace_active,
+                    self.pointer_location,
+                )
+            })
+            .flatten();
+        if self.overview_hovered != hovered {
+            self.overview_hovered = hovered;
+            self.output_dirty = true;
+            self.full_output_damage = true;
+        }
+    }
+
+    fn workspace_has_applications(&self, workspace: usize) -> bool {
+        self.surfaces.iter().any(|record| {
+            record.workspace == workspace && matches!(record.role, SurfaceRole::Client(_))
+        })
+    }
+
+    fn request_close_workspace(&mut self, workspace: usize) {
+        if self
+            .workspace_active
+            .iter()
+            .filter(|active| **active)
+            .count()
+            <= 1
+            || !self
+                .workspace_active
+                .get(workspace)
+                .copied()
+                .unwrap_or(false)
+        {
+            return;
+        }
+        match workspace_close_disposition(
+            &self.workspace_active,
+            workspace,
+            self.workspace_has_applications(workspace),
+        ) {
+            WorkspaceCloseDisposition::Ignore => {}
+            WorkspaceCloseDisposition::Immediate => self.close_workspace(workspace),
+            WorkspaceCloseDisposition::Confirm => {
+                self.workspace_close_confirmation = Some(WorkspaceCloseConfirmation { workspace });
+                self.overview_context_menu = None;
+                self.overview_hovered = None;
+                self.output_dirty = true;
+                self.full_output_damage = true;
+            }
+        }
+    }
+
+    fn close_workspace(&mut self, workspace: usize) {
+        if self
+            .workspace_active
+            .iter()
+            .filter(|active| **active)
+            .count()
+            <= 1
+            || !self
+                .workspace_active
+                .get(workspace)
+                .copied()
+                .unwrap_or(false)
+        {
+            return;
+        }
+        let clients = self
+            .surfaces
+            .iter()
+            .filter(|record| {
+                record.workspace == workspace && matches!(record.role, SurfaceRole::Client(_))
+            })
+            .map(|record| (record.toplevel.clone(), record.client.clone()))
+            .collect::<Vec<_>>();
+        for (toplevel, _) in &clients {
+            toplevel.send_close();
+        }
+        let client_ids = clients
+            .into_iter()
+            .map(|(_, client)| client)
+            .collect::<Vec<_>>();
+        self.remove_client_surfaces(&client_ids);
+        self.client_workspaces
+            .retain(|client, _| !client_ids.contains(client));
+        self.workspace_active[workspace] = false;
+        self.preferences.active_workspaces[workspace] = false;
+        self.persist_preferences();
+        self.overview_context_menu = None;
+        self.workspace_close_confirmation = None;
+        self.overview_hovered = None;
+        self.sync_visibility();
+        self.output_dirty = true;
+        self.full_output_damage = true;
+        tracing::info!(workspace = workspace + 1, "Workspace closed from Overview");
+    }
+
+    fn add_workspace(&mut self) -> Result<usize, String> {
+        if let Some(index) = self.workspace_active.iter().position(|active| !active) {
+            self.workspace_active[index] = true;
+            self.preferences.active_workspaces[index] = true;
+            self.persist_preferences();
+            self.scheduler.damage(
+                self.workspace_models[index].id(),
+                core_rect(self.output.size),
+                false,
+            );
+            self.sync_visibility();
+            self.overview_hovered = Some(index);
+            self.output_dirty = true;
+            self.full_output_damage = true;
+            tracing::info!(workspace = index + 1, "Workspace restored from Overview");
+            return Ok(index);
+        }
+
+        let index = self.workspace_models.len();
+        self.preferences.ensure_workspace_count(index + 1);
+        self.preferences.active_workspaces[index] = true;
+        let mut workspace = Workspace::new(
+            WorkspaceId((index + 1) as u32),
+            format!("Workspace {}", index + 1),
+            core_rect(self.output.size),
+            outpost_tokens::RAIL_WIDTH,
+        );
+        workspace.set_layout_mode(self.preferences.layouts[index]);
+        workspace.set_focus_policy(self.preferences.focus[index]);
+        workspace.set_new_window_placement(self.preferences.placements[index]);
+        let buffers = create_workspace_buffers(self.output.physical_size, index)
+            .map_err(|error| format!("The Workspace graphics could not be created: {error}"))?;
+        let shell = spawn_workspace_shell(index + 1, &self.wayland_display, &self.preferences)
+            .map_err(|error| format!("The Workspace shell could not be started: {error}"))?;
+
+        self.workspace_models.push(workspace);
+        self.workspace_active.push(true);
+        self.workspace_buffers.push(buffers);
+        self.metrics.workspace_commits.push(0);
+        self.metrics.workspace_frames.push(0);
+        self.persist_preferences();
+        self.scheduler.damage(
+            self.workspace_models[index].id(),
+            core_rect(self.output.size),
+            false,
+        );
+        self.sync_visibility();
+        self.overview_hovered = Some(index);
+        self.output_dirty = true;
+        self.full_output_damage = true;
+        tracing::info!(
+            pid = shell.id(),
+            workspace = index + 1,
+            "Workspace added from Overview"
+        );
+        Ok(index)
+    }
+
+    fn apply_overview_system_setting(
+        &mut self,
+        action: OverviewSystemSettingAction,
+    ) -> Result<(), String> {
+        match action {
+            OverviewSystemSettingAction::Appearance => {
+                self.apply_shell_command(match self.preferences.appearance {
+                    AppearanceMode::Dark => "v1 appearance light",
+                    AppearanceMode::Light => "v1 appearance dark",
+                })
+            }
+            OverviewSystemSettingAction::ApplicationScale => {
+                let percent = match self.preferences.application_scale_percent {
+                    85 => 100,
+                    100 => 115,
+                    _ => 85,
+                };
+                self.apply_shell_command(&format!("v1 application-scale {percent}"))
+            }
+            OverviewSystemSettingAction::Scrolling => {
+                let (speed, natural) = match (
+                    self.preferences.scroll_speed,
+                    self.preferences.natural_scroll,
+                ) {
+                    (ScrollSpeed::Slow, true) => ("standard", true),
+                    (ScrollSpeed::Standard, true) => ("fast", true),
+                    (ScrollSpeed::Fast, true) => ("slow", false),
+                    (ScrollSpeed::Slow, false) => ("standard", false),
+                    (ScrollSpeed::Standard, false) => ("fast", false),
+                    (ScrollSpeed::Fast, false) => ("slow", true),
+                };
+                self.apply_shell_command(&format!("v1 scroll-speed {speed}"))?;
+                self.apply_shell_command(&format!(
+                    "v1 natural-scroll {}",
+                    if natural { "enabled" } else { "disabled" }
+                ))
+            }
+            OverviewSystemSettingAction::Accessibility => {
+                let (reduced_motion, high_contrast) = match (
+                    self.preferences.reduced_motion,
+                    self.preferences.high_contrast,
+                ) {
+                    (false, false) => (true, false),
+                    (true, false) => (false, true),
+                    (false, true) => (true, true),
+                    (true, true) => (false, false),
+                };
+                self.apply_shell_command(&format!(
+                    "v1 reduced-motion {}",
+                    if reduced_motion {
+                        "enabled"
+                    } else {
+                        "disabled"
+                    }
+                ))?;
+                self.apply_shell_command(&format!(
+                    "v1 high-contrast {}",
+                    if high_contrast { "enabled" } else { "disabled" }
+                ))
+            }
+            OverviewSystemSettingAction::Close => {
+                self.overview_system_settings_open = false;
+                Ok(())
+            }
+        }?;
+        self.output_dirty = true;
+        self.full_output_damage = true;
+        Ok(())
+    }
+
     fn configure_workspace(&mut self, index: usize) {
+        let floating = self.workspace_models[index].layout_mode() == LayoutMode::Floating;
         let configurations = self
             .surfaces
             .iter()
@@ -1278,12 +3888,54 @@ impl State {
                 };
                 self.workspace_models[index]
                     .window_geometry(window)
-                    .map(|geometry| (record.toplevel.clone(), geometry))
+                    .map(|geometry| {
+                        let placement = if floating {
+                            self.workspace_models[index]
+                                .floating_placement(window)
+                                .unwrap_or_default()
+                        } else {
+                            FloatingPlacement::Normal
+                        };
+                        (record.toplevel.clone(), geometry, placement)
+                    })
             })
             .collect::<Vec<_>>();
-        for (toplevel, geometry) in configurations {
+        for (toplevel, geometry, placement) in configurations {
             toplevel.with_pending_state(|state| {
                 state.states.set(xdg_toplevel::State::Activated);
+                for tiled in [
+                    xdg_toplevel::State::TiledTop,
+                    xdg_toplevel::State::TiledRight,
+                    xdg_toplevel::State::TiledBottom,
+                    xdg_toplevel::State::TiledLeft,
+                ] {
+                    state.states.unset(tiled);
+                }
+                state.states.unset(xdg_toplevel::State::Maximized);
+                match placement {
+                    FloatingPlacement::Maximized => {
+                        state.states.set(xdg_toplevel::State::Maximized);
+                    }
+                    FloatingPlacement::TopLeftQuarter => {
+                        state.states.set(xdg_toplevel::State::TiledTop);
+                        state.states.set(xdg_toplevel::State::TiledLeft);
+                    }
+                    FloatingPlacement::TopRightQuarter => {
+                        state.states.set(xdg_toplevel::State::TiledTop);
+                        state.states.set(xdg_toplevel::State::TiledRight);
+                    }
+                    FloatingPlacement::LeftHalf => {
+                        state.states.set(xdg_toplevel::State::TiledTop);
+                        state.states.set(xdg_toplevel::State::TiledBottom);
+                        state.states.set(xdg_toplevel::State::TiledLeft);
+                    }
+                    FloatingPlacement::RightHalf => {
+                        state.states.set(xdg_toplevel::State::TiledTop);
+                        state.states.set(xdg_toplevel::State::TiledRight);
+                        state.states.set(xdg_toplevel::State::TiledBottom);
+                    }
+                    FloatingPlacement::Normal => {}
+                }
                 state.size = Some((geometry.width, geometry.height).into());
             });
             toplevel.send_configure();
@@ -1305,6 +3957,7 @@ impl State {
     fn pointer_in_workspace(&self, workspace: usize) -> Option<CorePoint> {
         let (index, point) = view_hit(
             &self.workspace_models,
+            &self.workspace_active,
             self.output.size,
             self.view_mode,
             self.pointer_location,
@@ -1316,9 +3969,32 @@ impl State {
         if self.pressed_serial != Some(serial) {
             return;
         }
-        let Some((workspace, window, geometry)) = self.window_context(surface) else {
+        let Some((workspace, window, mut geometry)) = self.window_context(surface) else {
             return;
         };
+        self.clear_snap_preview();
+        if self.workspace_models[workspace].layout_mode() == LayoutMode::Floating
+            && self.workspace_models[workspace].floating_placement(window)
+                != Some(FloatingPlacement::Normal)
+            && let Some(pointer) = self.pointer_in_workspace(workspace)
+        {
+            let _ = self.workspace_models[workspace]
+                .set_floating_placement(window, FloatingPlacement::Normal);
+            if let Some(restored) = self.workspace_models[workspace].window_geometry(window) {
+                let anchored = CoreRect::new(
+                    (pointer.x.round() as i32).saturating_sub(restored.width / 2),
+                    (pointer.y.round() as i32).saturating_sub(13),
+                    restored.width,
+                    restored.height,
+                );
+                let _ = self.workspace_models[workspace].set_floating_geometry(window, anchored);
+                geometry = self.workspace_models[workspace]
+                    .window_geometry(window)
+                    .unwrap_or(restored);
+                self.configure_workspace(workspace);
+                self.damage_workspace(workspace, true);
+            }
+        }
         self.interactive_action = match self.workspace_models[workspace].layout_mode() {
             LayoutMode::Floating => {
                 self.pointer_in_workspace(workspace)
@@ -1352,6 +4028,7 @@ impl State {
         if self.workspace_models[workspace].layout_mode() != LayoutMode::Floating {
             return;
         }
+        self.clear_snap_preview();
         self.interactive_action =
             self.pointer_in_workspace(workspace)
                 .map(|start| InteractiveAction::Resize {
@@ -1375,6 +4052,7 @@ impl State {
                 geometry,
             } => {
                 let Some(pointer) = self.pointer_in_workspace(workspace) else {
+                    self.clear_snap_preview();
                     return;
                 };
                 let moved = translated_geometry(geometry, start, pointer);
@@ -1384,6 +4062,36 @@ impl State {
                 {
                     self.configure_workspace(workspace);
                     self.damage_workspace(workspace, true);
+                }
+                let preview_from = self.workspace_models[workspace]
+                    .window_geometry(window)
+                    .unwrap_or(moved);
+                let work_area = self.workspace_models[workspace].work_area();
+                let placement = floating_snap_placement(
+                    work_area,
+                    pointer,
+                    FLOATING_TOP_SNAP_MARGIN,
+                    FLOATING_SIDE_SNAP_MARGIN,
+                );
+                match placement {
+                    Some(placement)
+                        if !self.snap_preview.is_some_and(|preview| {
+                            preview.workspace == workspace
+                                && preview.window == window
+                                && preview.placement == placement
+                        }) =>
+                    {
+                        self.snap_preview = Some(SnapPreview {
+                            workspace,
+                            window,
+                            placement,
+                            from: preview_from,
+                            target: floating_placement_geometry(work_area, placement),
+                            started_at: Instant::now(),
+                        });
+                    }
+                    None => self.clear_snap_preview(),
+                    _ => {}
                 }
             }
             InteractiveAction::Resize {
@@ -1433,16 +4141,70 @@ impl State {
         }
     }
 
+    fn finish_interactive_action(&mut self) {
+        let Some(InteractiveAction::Move {
+            workspace, window, ..
+        }) = self.interactive_action
+        else {
+            return;
+        };
+        let Some(preview) = self
+            .snap_preview
+            .filter(|preview| preview.workspace == workspace && preview.window == window)
+        else {
+            return;
+        };
+        if self.workspace_models[workspace]
+            .set_floating_placement(window, preview.placement)
+            .is_ok()
+        {
+            self.configure_workspace(workspace);
+            self.damage_workspace(workspace, true);
+        }
+    }
+
+    fn clear_snap_preview(&mut self) {
+        if let Some(preview) = self.snap_preview.take() {
+            self.damage_workspace(preview.workspace, false);
+        }
+    }
+
+    fn set_requested_floating_placement(
+        &mut self,
+        surface: &ToplevelSurface,
+        placement: FloatingPlacement,
+    ) {
+        let Some((workspace, window, _)) = self.window_context(surface) else {
+            surface.send_configure();
+            return;
+        };
+        if self.workspace_models[workspace].layout_mode() != LayoutMode::Floating {
+            surface.send_configure();
+            return;
+        }
+        if self.workspace_models[workspace]
+            .set_floating_placement(window, placement)
+            .is_ok()
+        {
+            self.configure_workspace(workspace);
+            self.damage_workspace(workspace, true);
+        }
+    }
+
     fn write_metrics(&mut self) -> io::Result<()> {
         if self.last_metrics_write.elapsed() < Duration::from_millis(250)
             && self.metrics.output_frames > 1
         {
             return Ok(());
         }
+        let (focused_workspace, focused_window) = self
+            .focused_client_window()
+            .map(|(workspace, window)| (workspace + 1, window.0))
+            .unwrap_or((0, 0));
         std::fs::write(
             METRICS_PATH,
             format!(
-                "view={}\nshell_rails={}\nshell_empty_states={}\npending_surfaces={}\npopup_surfaces={}\nclient_windows={}\nworkspace_1_layout={}\nworkspace_2_layout={}\noutput_width={}\noutput_height={}\nsurface_commits={}\nworkspace_1_commits={}\nworkspace_2_commits={}\noutput_frames={}\nworkspace_1_frames={}\nworkspace_2_frames={}\nframe_callbacks={}\nlast_render_us={}\nmax_render_us={}\ntotal_render_us={}\nmax_workspace_render_us={}\nmax_output_render_us={}\nrender_frames_over_16ms={}\nrender_frames_over_33ms={}\ninput_to_present_samples={}\nlast_input_to_present_us={}\nmax_input_to_present_us={}\n",
+                "view={}\nshell_rails={}\nshell_empty_states={}\npending_surfaces={}\npopup_surfaces={}\nclient_windows={}\nfocused_workspace={}\nfocused_window={}\nworkspace_1_layout={}\nworkspace_2_layout={}\nworkspace_1_placement={}\nworkspace_2_placement={}\noutput_width={}\noutput_height={}\nsurface_commits={}\nworkspace_1_commits={}\nworkspace_2_commits={}\noutput_frames={}\nworkspace_1_frames={}\nworkspace_2_frames={}\nframe_callbacks={}\nlast_render_us={}\nmax_render_us={}\ntotal_render_us={}\nmax_workspace_render_us={}\nmax_output_render_us={}\nrender_frames_over_16ms={}\nrender_frames_over_33ms={}\ninput_to_present_samples={}\nlast_input_to_present_us={}\nmax_input_to_present_us={}\n",
                 self.view_mode.label(),
                 self.surfaces
                     .iter()
@@ -1461,16 +4223,47 @@ impl State {
                     .iter()
                     .filter(|record| matches!(record.role, SurfaceRole::Client(_)))
                     .count(),
+                focused_workspace,
+                focused_window,
                 layout_mode_label(self.workspace_models[0].layout_mode()),
-                layout_mode_label(self.workspace_models[1].layout_mode()),
+                layout_mode_label(
+                    self.workspace_models
+                        .get(1)
+                        .map(Workspace::layout_mode)
+                        .unwrap_or(LayoutMode::Floating),
+                ),
+                new_window_placement_label(self.preferences.placements[0]),
+                new_window_placement_label(
+                    self.preferences
+                        .placements
+                        .get(1)
+                        .copied()
+                        .unwrap_or(NewWindowPlacement::Efficient),
+                ),
                 self.output.size.w,
                 self.output.size.h,
                 self.metrics.surface_commits,
-                self.metrics.workspace_commits[0],
-                self.metrics.workspace_commits[1],
+                self.metrics
+                    .workspace_commits
+                    .first()
+                    .copied()
+                    .unwrap_or_default(),
+                self.metrics
+                    .workspace_commits
+                    .get(1)
+                    .copied()
+                    .unwrap_or_default(),
                 self.metrics.output_frames,
-                self.metrics.workspace_frames[0],
-                self.metrics.workspace_frames[1],
+                self.metrics
+                    .workspace_frames
+                    .first()
+                    .copied()
+                    .unwrap_or_default(),
+                self.metrics
+                    .workspace_frames
+                    .get(1)
+                    .copied()
+                    .unwrap_or_default(),
                 self.metrics.frame_callbacks,
                 self.metrics.last_render_us,
                 self.metrics.max_render_us,
@@ -1488,8 +4281,20 @@ impl State {
         Ok(())
     }
 
-    fn process_input<I: InputBackend>(&mut self, event: InputEvent<I>) {
+    fn process_input(&mut self, event: InputEvent<LibinputInputBackend>) {
         match event {
+            InputEvent::DeviceAdded { mut device } => {
+                let sysname = device.sysname().to_owned();
+                self.configure_natural_scroll(&mut device);
+                self.input_devices
+                    .retain(|current| current.sysname() != sysname);
+                self.input_devices.push(device);
+            }
+            InputEvent::DeviceRemoved { device } => {
+                let sysname = device.sysname().to_owned();
+                self.input_devices
+                    .retain(|current| current.sysname() != sysname);
+            }
             InputEvent::Keyboard { event } => {
                 let input_at = Instant::now();
                 let serial = SERIAL_COUNTER.next_serial();
@@ -1508,9 +4313,9 @@ impl State {
                                 .raw_latin_sym_or_raw_current_sym()
                                 .map(|keysym| keysym.raw());
                             if let Some(view) = keysym.and_then(|keysym| {
-                                navigation_shortcut(
+                                active_navigation_shortcut(
                                     state.view_mode,
-                                    state.workspace_models.len(),
+                                    &state.workspace_active,
                                     keysym,
                                     modifiers.ctrl,
                                     modifiers.shift,
@@ -1531,24 +4336,201 @@ impl State {
                 let previous = self.pointer_location;
                 self.pointer_location += event.delta();
                 self.clamp_pointer();
+                if let Err(error) = self.refresh_notification_toasts(Instant::now()) {
+                    tracing::warn!(?error, "could not update notification hover");
+                }
+                self.update_overview_hover();
                 self.damage_cursor_motion(previous);
                 self.update_interactive_action();
+                self.update_cursor_shape();
                 self.send_pointer_motion(event.time_msec());
             }
             InputEvent::PointerMotionAbsolute { event } => {
                 let previous = self.pointer_location;
                 self.pointer_location = event.position_transformed(self.output.size.to_logical(1));
                 self.clamp_pointer();
+                if let Err(error) = self.refresh_notification_toasts(Instant::now()) {
+                    tracing::warn!(?error, "could not update notification hover");
+                }
+                self.update_overview_hover();
                 self.damage_cursor_motion(previous);
                 self.update_interactive_action();
+                self.update_cursor_shape();
                 self.send_pointer_motion(event.time_msec());
+            }
+            InputEvent::PointerAxis { event } => {
+                if self.view_mode == ViewMode::Overview || self.overview_context_menu.is_some() {
+                    return;
+                }
+                if self.notification_at_pointer().is_some() {
+                    return;
+                }
+                self.send_pointer_motion(event.time_msec());
+                if let Some(pointer) = self.seat.get_pointer() {
+                    pointer.axis(
+                        self,
+                        pointer_axis_frame(
+                            event.time_msec(),
+                            event.source(),
+                            event.amount(Axis::Horizontal),
+                            event.amount(Axis::Vertical),
+                            event.amount_v120(Axis::Horizontal),
+                            event.amount_v120(Axis::Vertical),
+                            self.preferences.scroll_speed,
+                            event.relative_direction(Axis::Horizontal),
+                            event.relative_direction(Axis::Vertical),
+                        ),
+                    );
+                    pointer.frame(self);
+                }
             }
             InputEvent::PointerButton { event } => {
                 let serial = SERIAL_COUNTER.next_serial();
                 match event.state() {
                     ButtonState::Pressed => {
+                        if self.notification_at_pointer().is_some() {
+                            self.notification_click_intercepted = true;
+                            self.dismiss_notification_at_pointer(event.button_code());
+                            return;
+                        }
+                        if self.view_mode == ViewMode::Overview
+                            && self.overview_system_settings_open
+                        {
+                            self.overview_click_intercepted = true;
+                            if let Some(action) = overview_system_setting_action(
+                                self.output.size,
+                                self.pointer_location,
+                                event.button_code(),
+                            ) && let Err(error) = self.apply_overview_system_setting(action)
+                            {
+                                tracing::warn!(?error, "could not apply Overview system setting");
+                            }
+                            return;
+                        }
+                        if self.view_mode == ViewMode::Overview
+                            && let Some(action) = overview_footer_action(
+                                self.output.size,
+                                self.pointer_location,
+                                event.button_code(),
+                            )
+                        {
+                            match action {
+                                OverviewFooterAction::NewWorkspace => {
+                                    self.overview_click_intercepted = true;
+                                    if let Err(error) = self.add_workspace() {
+                                        tracing::warn!(?error, "could not add Workspace");
+                                    }
+                                    return;
+                                }
+                                OverviewFooterAction::Settings => {
+                                    self.overview_click_intercepted = true;
+                                    self.overview_system_settings_open = true;
+                                    self.overview_context_menu = None;
+                                    self.workspace_close_confirmation = None;
+                                    self.overview_hovered = None;
+                                    self.output_dirty = true;
+                                    self.full_output_damage = true;
+                                    return;
+                                }
+                                OverviewFooterAction::Search => {}
+                            }
+                        }
+                        let target = self.view_target().map(|target| target.0);
+                        if should_dismiss_overlay_popups(self.direct_surface_role(target.as_ref()))
+                        {
+                            self.dismiss_overlay_popups_outside_target(target.as_ref());
+                        }
+                        if let Some(confirmation) = self.workspace_close_confirmation {
+                            self.overview_click_intercepted = true;
+                            match workspace_close_confirmation_action(
+                                self.output.size,
+                                self.pointer_location,
+                                event.button_code(),
+                            ) {
+                                Some(WorkspaceCloseAction::Cancel) => {
+                                    self.workspace_close_confirmation = None;
+                                    self.update_overview_hover();
+                                    self.output_dirty = true;
+                                    self.full_output_damage = true;
+                                }
+                                Some(WorkspaceCloseAction::Confirm) => {
+                                    self.close_workspace(confirmation.workspace);
+                                }
+                                None => {}
+                            }
+                            return;
+                        }
+                        if self.view_mode == ViewMode::Overview
+                            && let Some(workspace) = overview_close_hit(
+                                self.output.size,
+                                &self.workspace_active,
+                                self.pointer_location,
+                                event.button_code(),
+                            )
+                        {
+                            self.overview_click_intercepted = true;
+                            self.request_close_workspace(workspace);
+                            return;
+                        }
+                        if self.view_mode == ViewMode::Overview && event.button_code() == 0x111 {
+                            self.overview_click_intercepted = true;
+                            self.overview_context_menu = overview_context_target(
+                                &self.workspace_models,
+                                &self.workspace_active,
+                                self.output.size,
+                                self.view_mode,
+                                self.pointer_location,
+                                event.button_code(),
+                            )
+                            .map(|workspace| OverviewContextMenu {
+                                workspace,
+                                origin: CorePoint::new(
+                                    self.pointer_location.x,
+                                    self.pointer_location.y,
+                                ),
+                            });
+                            self.output_dirty = true;
+                            self.full_output_damage = true;
+                            self.send_pointer_motion(event.time_msec());
+                            return;
+                        }
+                        if let Some(menu) = self.overview_context_menu {
+                            self.overview_click_intercepted = true;
+                            let action = overview_menu_action(
+                                self.output.size,
+                                menu,
+                                self.pointer_location,
+                                event.button_code(),
+                            );
+                            self.overview_context_menu = None;
+                            self.output_dirty = true;
+                            self.full_output_damage = true;
+                            match action {
+                                Some(OverviewMenuAction::Open) => {
+                                    self.set_view_mode(
+                                        ViewMode::Workspace(menu.workspace),
+                                        Instant::now(),
+                                    );
+                                }
+                                Some(OverviewMenuAction::Tiled) => {
+                                    self.workspace_models[menu.workspace]
+                                        .set_layout_mode(LayoutMode::Tiled);
+                                    self.configure_workspace(menu.workspace);
+                                    self.damage_workspace(menu.workspace, true);
+                                }
+                                Some(OverviewMenuAction::Floating) => {
+                                    self.workspace_models[menu.workspace]
+                                        .set_layout_mode(LayoutMode::Floating);
+                                    self.configure_workspace(menu.workspace);
+                                    self.damage_workspace(menu.workspace, true);
+                                }
+                                None => {}
+                            }
+                            return;
+                        }
                         if let Some(view) = overview_click_target(
                             &self.workspace_models,
+                            &self.workspace_active,
                             self.output.size,
                             self.view_mode,
                             self.pointer_location,
@@ -1560,7 +4542,9 @@ impl State {
                             return;
                         }
                         self.pressed_serial = Some(serial);
-                        if let Some((surface, _, _, workspace, window)) = self.view_target() {
+                        if let Some((surface, workspace_point, _, workspace, window)) =
+                            self.view_target()
+                        {
                             if let Some(window) = window {
                                 let _ = self.workspace_models[workspace].click_window(window);
                                 self.damage_workspace(workspace, false);
@@ -1568,16 +4552,54 @@ impl State {
                             if let Some(keyboard) = self.seat.get_keyboard() {
                                 keyboard.set_focus(self, Some(surface), serial);
                             }
+                            if event.button_code() == 0x110
+                                && self.workspace_models[workspace].layout_mode()
+                                    == LayoutMode::Floating
+                                && let Some(window) = window
+                                && let Some(geometry) =
+                                    self.workspace_models[workspace].window_geometry(window)
+                                && let Some(edges) = floating_resize_edge(
+                                    geometry,
+                                    CorePoint::new(workspace_point.x, workspace_point.y),
+                                    FLOATING_RESIZE_MARGIN,
+                                )
+                            {
+                                self.interactive_action = Some(InteractiveAction::Resize {
+                                    workspace,
+                                    window,
+                                    start: CorePoint::new(workspace_point.x, workspace_point.y),
+                                    geometry,
+                                    edges,
+                                });
+                                self.compositor_resize_intercepted = true;
+                                return;
+                            }
                         }
                     }
                     ButtonState::Released => {
+                        if self.notification_click_intercepted {
+                            self.notification_click_intercepted = false;
+                            return;
+                        }
                         if self.overview_click_intercepted {
                             self.overview_click_intercepted = false;
                             return;
                         }
+                        if self.compositor_resize_intercepted {
+                            self.update_interactive_action();
+                            self.interactive_action = None;
+                            self.clear_snap_preview();
+                            self.pressed_serial = None;
+                            self.compositor_resize_intercepted = false;
+                            self.update_cursor_shape();
+                            return;
+                        }
                         self.update_interactive_action();
+                        self.finish_interactive_action();
                         self.interactive_action = None;
+                        self.clear_snap_preview();
                         self.pressed_serial = None;
+                        self.update_cursor_shape();
                     }
                 }
                 if let Some(pointer) = self.seat.get_pointer() {
@@ -1597,6 +4619,36 @@ impl State {
         }
     }
 
+    fn configure_natural_scroll(&self, device: &mut LibinputDevice) {
+        if !device.config_scroll_has_natural_scroll() {
+            return;
+        }
+        if let Err(error) = device.config_scroll_set_natural_scroll_enabled(
+            libinput_natural_scroll_enabled(self.preferences.natural_scroll),
+        ) {
+            tracing::warn!(
+                ?error,
+                device = device.name(),
+                "could not configure natural scrolling"
+            );
+        }
+    }
+
+    fn apply_natural_scroll_to_devices(&mut self) {
+        let enabled = libinput_natural_scroll_enabled(self.preferences.natural_scroll);
+        for device in &mut self.input_devices {
+            if device.config_scroll_has_natural_scroll()
+                && let Err(error) = device.config_scroll_set_natural_scroll_enabled(enabled)
+            {
+                tracing::warn!(
+                    ?error,
+                    device = device.name(),
+                    "could not update natural scrolling"
+                );
+            }
+        }
+    }
+
     fn clamp_pointer(&mut self) {
         self.pointer_location.x = self
             .pointer_location
@@ -1609,7 +4661,11 @@ impl State {
     }
 
     fn send_pointer_motion(&mut self, time: u32) {
-        let target = self.view_target();
+        let target = (self.overview_context_menu.is_none()
+            && self.workspace_close_confirmation.is_none()
+            && self.notification_at_pointer().is_none())
+        .then(|| self.view_target())
+        .flatten();
         if let Some((surface, _, _, workspace, Some(window))) = &target
             && self.workspace_models[*workspace].focus_policy() == FocusPolicy::Pointer
         {
@@ -1673,6 +4729,128 @@ fn default_cursor_buffer() -> MemoryRenderBuffer {
     )
 }
 
+fn cursor_buffer(shape: CursorShape) -> MemoryRenderBuffer {
+    let pixels = match shape {
+        CursorShape::Arrow => default_cursor_pixels(),
+        _ => resize_cursor_pixels(shape),
+    };
+    MemoryRenderBuffer::from_slice(
+        &pixels,
+        Fourcc::Argb8888,
+        (CURSOR_WIDTH as i32, CURSOR_HEIGHT as i32),
+        1,
+        Transform::Normal,
+        None,
+    )
+}
+
+fn compositor_cursor_location(
+    location: Point<f64, Logical>,
+    shape: CursorShape,
+) -> Point<f64, Logical> {
+    if shape == CursorShape::Arrow {
+        location
+    } else {
+        (location.x - 12.0, location.y - 12.0).into()
+    }
+}
+
+fn resize_cursor_pixels(shape: CursorShape) -> Vec<u8> {
+    let mut core = vec![false; CURSOR_WIDTH * CURSOR_HEIGHT];
+    let lines = match shape {
+        CursorShape::HorizontalResize => [
+            (3, 12, 20, 12),
+            (3, 12, 8, 7),
+            (3, 12, 8, 17),
+            (20, 12, 15, 7),
+            (20, 12, 15, 17),
+        ],
+        CursorShape::VerticalResize => [
+            (12, 3, 12, 20),
+            (12, 3, 7, 8),
+            (12, 3, 17, 8),
+            (12, 20, 7, 15),
+            (12, 20, 17, 15),
+        ],
+        CursorShape::DiagonalNwSeResize => [
+            (4, 4, 19, 19),
+            (4, 4, 4, 10),
+            (4, 4, 10, 4),
+            (19, 19, 13, 19),
+            (19, 19, 19, 13),
+        ],
+        CursorShape::DiagonalNeSwResize => [
+            (19, 4, 4, 19),
+            (19, 4, 13, 4),
+            (19, 4, 19, 10),
+            (4, 19, 4, 13),
+            (4, 19, 10, 19),
+        ],
+        CursorShape::Arrow => unreachable!("arrow has its own cursor pixels"),
+    };
+    for (x0, y0, x1, y1) in lines {
+        mark_cursor_line(&mut core, x0, y0, x1, y1);
+    }
+
+    let mut pixels = vec![0; CURSOR_WIDTH * CURSOR_HEIGHT * 4];
+    for y in 0..CURSOR_HEIGHT {
+        for x in 0..CURSOR_WIDTH {
+            if !core[y * CURSOR_WIDTH + x] {
+                continue;
+            }
+            for dy in -1..=1 {
+                for dx in -1..=1 {
+                    set_cursor_pixel(&mut pixels, x as i32 + dx, y as i32 + dy, 48);
+                }
+            }
+        }
+    }
+    for y in 0..CURSOR_HEIGHT {
+        for x in 0..CURSOR_WIDTH {
+            if core[y * CURSOR_WIDTH + x] {
+                set_cursor_pixel(&mut pixels, x as i32, y as i32, 244);
+            }
+        }
+    }
+    pixels
+}
+
+fn mark_cursor_line(mask: &mut [bool], mut x0: i32, mut y0: i32, x1: i32, y1: i32) {
+    let dx = (x1 - x0).abs();
+    let sx = if x0 < x1 { 1 } else { -1 };
+    let dy = -(y1 - y0).abs();
+    let sy = if y0 < y1 { 1 } else { -1 };
+    let mut error = dx + dy;
+    loop {
+        if x0 >= 0 && y0 >= 0 && x0 < CURSOR_WIDTH as i32 && y0 < CURSOR_HEIGHT as i32 {
+            mask[y0 as usize * CURSOR_WIDTH + x0 as usize] = true;
+        }
+        if x0 == x1 && y0 == y1 {
+            break;
+        }
+        let twice_error = 2 * error;
+        if twice_error >= dy {
+            error += dy;
+            x0 += sx;
+        }
+        if twice_error <= dx {
+            error += dx;
+            y0 += sy;
+        }
+    }
+}
+
+fn set_cursor_pixel(pixels: &mut [u8], x: i32, y: i32, shade: u8) {
+    if x < 0 || y < 0 || x >= CURSOR_WIDTH as i32 || y >= CURSOR_HEIGHT as i32 {
+        return;
+    }
+    let offset = (y as usize * CURSOR_WIDTH + x as usize) * 4;
+    pixels[offset] = shade;
+    pixels[offset + 1] = shade;
+    pixels[offset + 2] = shade;
+    pixels[offset + 3] = 255;
+}
+
 fn default_cursor_pixels() -> Vec<u8> {
     let mut pixels = vec![0; CURSOR_WIDTH * CURSOR_HEIGHT * 4];
     for (y, row) in DEFAULT_CURSOR_GLYPH.iter().enumerate() {
@@ -1696,6 +4874,25 @@ fn default_cursor_pixels() -> Vec<u8> {
     pixels
 }
 
+const fn cursor_shape_for_resize_edge(edge: xdg_toplevel::ResizeEdge) -> CursorShape {
+    match edge {
+        xdg_toplevel::ResizeEdge::Top | xdg_toplevel::ResizeEdge::Bottom => {
+            CursorShape::VerticalResize
+        }
+        xdg_toplevel::ResizeEdge::Left | xdg_toplevel::ResizeEdge::Right => {
+            CursorShape::HorizontalResize
+        }
+        xdg_toplevel::ResizeEdge::TopLeft | xdg_toplevel::ResizeEdge::BottomRight => {
+            CursorShape::DiagonalNwSeResize
+        }
+        xdg_toplevel::ResizeEdge::TopRight | xdg_toplevel::ResizeEdge::BottomLeft => {
+            CursorShape::DiagonalNeSwResize
+        }
+        xdg_toplevel::ResizeEdge::None => CursorShape::Arrow,
+        _ => CursorShape::Arrow,
+    }
+}
+
 const fn overview_uses_default_cursor(view_mode: ViewMode) -> bool {
     matches!(view_mode, ViewMode::Overview)
 }
@@ -1703,8 +4900,9 @@ const fn overview_uses_default_cursor(view_mode: ViewMode) -> bool {
 fn cursor_damage(
     location: Point<f64, Logical>,
     output_size: Size<i32, Physical>,
+    scale: f64,
 ) -> Option<Rectangle<i32, Physical>> {
-    Rectangle::new(
+    Rectangle::<i32, Logical>::new(
         (
             location.x.floor() as i32 - 32,
             location.y.floor() as i32 - 32,
@@ -1712,7 +4910,8 @@ fn cursor_damage(
             .into(),
         (96, 96).into(),
     )
-    .intersection(Rectangle::from_size(output_size))
+    .intersection(Rectangle::from_size(output_size.to_logical(1)))
+    .map(|damage| damage.to_physical_precise_round(scale))
 }
 
 fn core_rect(size: Size<i32, Physical>) -> CoreRect {
@@ -1723,6 +4922,44 @@ const fn layout_mode_label(mode: LayoutMode) -> &'static str {
     match mode {
         LayoutMode::Tiled => "tiled",
         LayoutMode::Floating => "floating",
+    }
+}
+
+fn parse_layout_mode(value: &str) -> Option<LayoutMode> {
+    match value {
+        "tiled" => Some(LayoutMode::Tiled),
+        "floating" => Some(LayoutMode::Floating),
+        _ => None,
+    }
+}
+
+const fn focus_policy_label(policy: FocusPolicy) -> &'static str {
+    match policy {
+        FocusPolicy::Click => "click",
+        FocusPolicy::Pointer => "pointer",
+    }
+}
+
+fn parse_focus_policy(value: &str) -> Option<FocusPolicy> {
+    match value {
+        "click" => Some(FocusPolicy::Click),
+        "pointer" => Some(FocusPolicy::Pointer),
+        _ => None,
+    }
+}
+
+const fn new_window_placement_label(placement: NewWindowPlacement) -> &'static str {
+    match placement {
+        NewWindowPlacement::Efficient => "efficient",
+        NewWindowPlacement::Stacked => "stacked",
+    }
+}
+
+fn parse_new_window_placement(value: &str) -> Option<NewWindowPlacement> {
+    match value {
+        "efficient" => Some(NewWindowPlacement::Efficient),
+        "stacked" => Some(NewWindowPlacement::Stacked),
+        _ => None,
     }
 }
 
@@ -1741,6 +4978,131 @@ fn translated_geometry(geometry: CoreRect, start: CorePoint, current: CorePoint)
         geometry.width,
         geometry.height,
     )
+}
+
+fn smoothstep(progress: f64) -> f64 {
+    let progress = progress.clamp(0.0, 1.0);
+    progress * progress * (3.0 - 2.0 * progress)
+}
+
+fn interpolate_rect(from: CoreRect, to: CoreRect, progress: f64) -> CoreRect {
+    fn interpolate(from: i32, to: i32, progress: f64) -> i32 {
+        (f64::from(from) + f64::from(to - from) * progress).round() as i32
+    }
+
+    CoreRect::new(
+        interpolate(from.x, to.x, progress),
+        interpolate(from.y, to.y, progress),
+        interpolate(from.width, to.width, progress),
+        interpolate(from.height, to.height, progress),
+    )
+}
+
+fn floating_placement_geometry(work_area: CoreRect, placement: FloatingPlacement) -> CoreRect {
+    match placement {
+        FloatingPlacement::Normal | FloatingPlacement::Maximized => work_area,
+        FloatingPlacement::TopLeftQuarter => CoreRect::new(
+            work_area.x,
+            work_area.y,
+            work_area.width / 2,
+            work_area.height / 2,
+        ),
+        FloatingPlacement::TopRightQuarter => {
+            let left_width = work_area.width / 2;
+            CoreRect::new(
+                work_area.x + left_width,
+                work_area.y,
+                work_area.width - left_width,
+                work_area.height / 2,
+            )
+        }
+        FloatingPlacement::LeftHalf => CoreRect::new(
+            work_area.x,
+            work_area.y,
+            work_area.width / 2,
+            work_area.height,
+        ),
+        FloatingPlacement::RightHalf => {
+            let left_width = work_area.width / 2;
+            CoreRect::new(
+                work_area.x + left_width,
+                work_area.y,
+                work_area.width - left_width,
+                work_area.height,
+            )
+        }
+    }
+}
+
+fn floating_snap_placement(
+    work_area: CoreRect,
+    point: CorePoint,
+    top_margin: i32,
+    side_margin: i32,
+) -> Option<FloatingPlacement> {
+    if top_margin <= 0 || side_margin <= 0 || !work_area.contains(point) {
+        return None;
+    }
+    let center_start = work_area.x + work_area.width / 3;
+    let center_end = work_area.x + work_area.width * 2 / 3;
+    if point.y <= f64::from(work_area.y.saturating_add(top_margin)) {
+        if point.x < f64::from(center_start) {
+            return Some(FloatingPlacement::TopLeftQuarter);
+        }
+        if point.x < f64::from(center_end) {
+            return Some(FloatingPlacement::Maximized);
+        }
+        return Some(FloatingPlacement::TopRightQuarter);
+    }
+    if point.x <= f64::from(work_area.x.saturating_add(side_margin)) {
+        return Some(FloatingPlacement::LeftHalf);
+    }
+    if point.x >= f64::from(work_area.right().saturating_sub(side_margin)) {
+        return Some(FloatingPlacement::RightHalf);
+    }
+    None
+}
+
+fn floating_resize_edge(
+    geometry: CoreRect,
+    point: CorePoint,
+    margin: i32,
+) -> Option<xdg_toplevel::ResizeEdge> {
+    if margin <= 0
+        || point.x < f64::from(geometry.x)
+        || point.y < f64::from(geometry.y)
+        || point.x > f64::from(geometry.x.saturating_add(geometry.width))
+        || point.y > f64::from(geometry.y.saturating_add(geometry.height))
+    {
+        return None;
+    }
+    let left = point.x <= f64::from(geometry.x.saturating_add(margin));
+    let right = point.x
+        >= f64::from(
+            geometry
+                .x
+                .saturating_add(geometry.width)
+                .saturating_sub(margin),
+        );
+    let top = point.y <= f64::from(geometry.y.saturating_add(margin));
+    let bottom = point.y
+        >= f64::from(
+            geometry
+                .y
+                .saturating_add(geometry.height)
+                .saturating_sub(margin),
+        );
+    match (left, right, top, bottom) {
+        (true, _, true, _) => Some(xdg_toplevel::ResizeEdge::TopLeft),
+        (_, true, true, _) => Some(xdg_toplevel::ResizeEdge::TopRight),
+        (true, _, _, true) => Some(xdg_toplevel::ResizeEdge::BottomLeft),
+        (_, true, _, true) => Some(xdg_toplevel::ResizeEdge::BottomRight),
+        (true, _, _, _) => Some(xdg_toplevel::ResizeEdge::Left),
+        (_, true, _, _) => Some(xdg_toplevel::ResizeEdge::Right),
+        (_, _, true, _) => Some(xdg_toplevel::ResizeEdge::Top),
+        (_, _, _, true) => Some(xdg_toplevel::ResizeEdge::Bottom),
+        _ => None,
+    }
 }
 
 fn resized_geometry(
@@ -1826,16 +5188,47 @@ fn parse_workspace(value: &str, count: usize) -> Option<usize> {
         .filter(|index| *index < count)
 }
 
-fn choose_client_workspace(existing: Option<usize>, client_counts: &[usize]) -> Option<usize> {
+fn parse_permission_request_id(value: &str) -> Result<u64, String> {
+    value
+        .parse::<u64>()
+        .ok()
+        .filter(|id| *id > 0)
+        .ok_or_else(|| "That permission request identifier is invalid.".to_owned())
+}
+
+fn choose_client_workspace(
+    existing: Option<usize>,
+    client_counts: &[usize],
+    active: &[bool],
+) -> Option<usize> {
     existing
-        .filter(|workspace| *workspace < client_counts.len())
+        .filter(|workspace| {
+            *workspace < client_counts.len() && active.get(*workspace).copied().unwrap_or(false)
+        })
         .or_else(|| {
             client_counts
                 .iter()
                 .enumerate()
+                .filter(|(workspace, _)| active.get(*workspace).copied().unwrap_or(false))
                 .min_by_key(|(_, count)| *count)
                 .map(|(workspace, _)| workspace)
         })
+}
+
+fn workspace_close_disposition(
+    active: &[bool],
+    workspace: usize,
+    has_applications: bool,
+) -> WorkspaceCloseDisposition {
+    if active.iter().filter(|active| **active).count() <= 1
+        || !active.get(workspace).copied().unwrap_or(false)
+    {
+        WorkspaceCloseDisposition::Ignore
+    } else if has_applications {
+        WorkspaceCloseDisposition::Confirm
+    } else {
+        WorkspaceCloseDisposition::Immediate
+    }
 }
 
 fn surface_role_target(role: SurfaceRole) -> Option<SceneTarget> {
@@ -1848,21 +5241,25 @@ fn surface_role_target(role: SurfaceRole) -> Option<SceneTarget> {
     }
 }
 
+const fn should_dismiss_overlay_popups(target_role: Option<SurfaceRole>) -> bool {
+    !matches!(target_role, Some(SurfaceRole::Rail))
+}
+
 fn smithay_rect(rect: CoreRect) -> Rectangle<i32, Logical> {
     Rectangle::new((rect.x, rect.y).into(), (rect.width, rect.height).into())
 }
 
 fn workspace_views(
-    workspaces: &[Workspace; 2],
+    workspaces: &[Workspace],
+    active: &[bool],
     size: Size<i32, Physical>,
     view_mode: ViewMode,
 ) -> Vec<WorkspaceView> {
     let output = core_rect(size);
     match view_mode {
-        ViewMode::Overview => overview_viewports(output, workspaces.len())
+        ViewMode::Overview => overview_layout(size, active)
             .into_iter()
-            .enumerate()
-            .map(|(index, viewport)| WorkspaceView {
+            .map(|(viewport, index)| WorkspaceView {
                 index,
                 rect: smithay_rect(viewport),
                 view: View {
@@ -1878,6 +5275,7 @@ fn workspace_views(
             .collect(),
         ViewMode::Workspace(index) => workspaces
             .get(index)
+            .filter(|_| active.get(index).copied().unwrap_or(false))
             .map(|workspace| WorkspaceView {
                 index,
                 rect: Rectangle::from_size(size.to_logical(1)),
@@ -1896,38 +5294,150 @@ fn workspace_views(
     }
 }
 
-fn workspace_view_source(view: &WorkspaceView) -> Rectangle<f64, Logical> {
-    smithay_rect(view.view.source).to_f64()
+fn overview_layout(size: Size<i32, Physical>, active: &[bool]) -> Vec<(CoreRect, usize)> {
+    overview_viewports(
+        core_rect(size),
+        active.iter().filter(|active| **active).count(),
+    )
+    .into_iter()
+    .zip(
+        active
+            .iter()
+            .enumerate()
+            .filter_map(|(index, active)| (*active).then_some(index)),
+    )
+    .collect()
+}
+
+fn overview_card_frame(viewport: CoreRect) -> CoreRect {
+    CoreRect::new(
+        viewport.x - OVERVIEW_CARD_INSET,
+        viewport.y - OVERVIEW_CARD_INSET,
+        viewport.width + OVERVIEW_CARD_INSET * 2,
+        viewport.height + OVERVIEW_CARD_INSET * 2,
+    )
+}
+
+fn overview_close_rect(viewport: CoreRect) -> CoreRect {
+    let frame = overview_card_frame(viewport);
+    CoreRect::new(frame.x + frame.width - 31, frame.y - 1, 32, 32)
+}
+
+fn overview_card_hit(
+    size: Size<i32, Physical>,
+    active: &[bool],
+    point: Point<f64, Logical>,
+) -> Option<usize> {
+    let point = CorePoint::new(point.x, point.y);
+    overview_layout(size, active)
+        .into_iter()
+        .find_map(|(viewport, workspace)| {
+            overview_card_frame(viewport)
+                .contains(point)
+                .then_some(workspace)
+        })
+}
+
+fn overview_close_hit(
+    size: Size<i32, Physical>,
+    active: &[bool],
+    point: Point<f64, Logical>,
+    button: u32,
+) -> Option<usize> {
+    if button != 0x110 || active.iter().filter(|active| **active).count() <= 1 {
+        return None;
+    }
+    let point = CorePoint::new(point.x, point.y);
+    overview_layout(size, active)
+        .into_iter()
+        .find_map(|(viewport, workspace)| {
+            overview_close_rect(viewport)
+                .contains(point)
+                .then_some(workspace)
+        })
+}
+
+fn overview_footer_action(
+    size: Size<i32, Physical>,
+    point: Point<f64, Logical>,
+    button: u32,
+) -> Option<OverviewFooterAction> {
+    if button != 0x110 {
+        return None;
+    }
+    overview_footer_action_at(size, point)
+}
+
+fn overview_footer_action_at(
+    size: Size<i32, Physical>,
+    point: Point<f64, Logical>,
+) -> Option<OverviewFooterAction> {
+    let point = CorePoint::new(point.x, point.y);
+    overview_footer_actions(size)
+        .into_iter()
+        .find_map(|(action, rect)| rect.contains(point).then_some(action))
+}
+
+fn overview_footer_actions(size: Size<i32, Physical>) -> [(OverviewFooterAction, CoreRect); 3] {
+    let center = size.w / 2;
+    let top = size.h - 76;
+    [
+        (
+            OverviewFooterAction::Search,
+            CoreRect::new(center - 276, top, 136, 48),
+        ),
+        (
+            OverviewFooterAction::NewWorkspace,
+            CoreRect::new(center - 122, top, 220, 48),
+        ),
+        (
+            OverviewFooterAction::Settings,
+            CoreRect::new(center + 116, top, 160, 48),
+        ),
+    ]
+}
+
+fn workspace_view_source(view: &WorkspaceView, scale: f64) -> Rectangle<f64, Logical> {
+    let source = smithay_rect(view.view.source).to_f64();
+    Rectangle::new(
+        (source.loc.x * scale, source.loc.y * scale).into(),
+        (source.size.w * scale, source.size.h * scale).into(),
+    )
 }
 
 fn output_damage(
-    workspaces: &[Workspace; 2],
+    workspaces: &[Workspace],
+    active: &[bool],
     size: Size<i32, Physical>,
     view_mode: ViewMode,
     rendered: &[(WorkspaceId, CoreRect)],
     full: bool,
+    scale: f64,
 ) -> Vec<Rectangle<i32, Physical>> {
     if full {
-        return vec![Rectangle::from_size(size)];
+        return vec![Rectangle::from_size(
+            size.to_logical(1).to_physical_precise_round(scale),
+        )];
     }
-    workspace_views(workspaces, size, view_mode)
+    workspace_views(workspaces, active, size, view_mode)
         .into_iter()
         .filter(|view| {
             rendered
                 .iter()
                 .any(|(workspace, _)| *workspace == view.view.frame.workspace)
         })
-        .map(|view| view.rect.to_physical(1))
+        .map(|view| view.rect.to_physical_precise_round(scale))
         .collect()
 }
 
 fn view_hit(
-    workspaces: &[Workspace; 2],
+    workspaces: &[Workspace],
+    active: &[bool],
     size: Size<i32, Physical>,
     view_mode: ViewMode,
     point: Point<f64, Logical>,
 ) -> Option<(usize, Point<f64, Logical>)> {
-    workspace_views(workspaces, size, view_mode)
+    workspace_views(workspaces, active, size, view_mode)
         .into_iter()
         .find_map(|view| {
             view.view
@@ -1937,7 +5447,8 @@ fn view_hit(
 }
 
 fn overview_click_target(
-    workspaces: &[Workspace; 2],
+    workspaces: &[Workspace],
+    active: &[bool],
     size: Size<i32, Physical>,
     view_mode: ViewMode,
     point: Point<f64, Logical>,
@@ -1946,8 +5457,161 @@ fn overview_click_target(
     if button != 0x110 || view_mode != ViewMode::Overview {
         return None;
     }
-    view_hit(workspaces, size, view_mode, point)
+    view_hit(workspaces, active, size, view_mode, point)
         .map(|(workspace, _)| ViewMode::Workspace(workspace))
+}
+
+fn overview_context_target(
+    workspaces: &[Workspace],
+    active: &[bool],
+    size: Size<i32, Physical>,
+    view_mode: ViewMode,
+    point: Point<f64, Logical>,
+    button: u32,
+) -> Option<usize> {
+    if button != 0x111 || view_mode != ViewMode::Overview {
+        return None;
+    }
+    view_hit(workspaces, active, size, view_mode, point).map(|(workspace, _)| workspace)
+}
+
+const OVERVIEW_MENU_WIDTH: i32 = 208;
+const OVERVIEW_MENU_HEIGHT: i32 = 132;
+const OVERVIEW_MENU_TITLE_HEIGHT: i32 = 36;
+const OVERVIEW_MENU_ITEM_HEIGHT: i32 = 30;
+
+fn overview_menu_rect(size: Size<i32, Physical>, menu: OverviewContextMenu) -> CoreRect {
+    let x = (menu.origin.x.round() as i32 + 10).clamp(12, size.w - OVERVIEW_MENU_WIDTH - 12);
+    let y = (menu.origin.y.round() as i32 + 10).clamp(12, size.h - OVERVIEW_MENU_HEIGHT - 12);
+    CoreRect::new(x, y, OVERVIEW_MENU_WIDTH, OVERVIEW_MENU_HEIGHT)
+}
+
+fn overview_menu_action(
+    size: Size<i32, Physical>,
+    menu: OverviewContextMenu,
+    point: Point<f64, Logical>,
+    button: u32,
+) -> Option<OverviewMenuAction> {
+    if button != 0x110 {
+        return None;
+    }
+    let frame = overview_menu_rect(size, menu);
+    let point = CorePoint::new(point.x, point.y);
+    [
+        OverviewMenuAction::Open,
+        OverviewMenuAction::Tiled,
+        OverviewMenuAction::Floating,
+    ]
+    .into_iter()
+    .enumerate()
+    .find_map(|(index, action)| {
+        let item = CoreRect::new(
+            frame.x + 7,
+            frame.y + OVERVIEW_MENU_TITLE_HEIGHT + index as i32 * OVERVIEW_MENU_ITEM_HEIGHT,
+            frame.width - 14,
+            OVERVIEW_MENU_ITEM_HEIGHT,
+        );
+        item.contains(point).then_some(action)
+    })
+}
+
+fn workspace_close_confirmation_frame(size: Size<i32, Physical>) -> CoreRect {
+    CoreRect::new((size.w - 480) / 2, (size.h - 220) / 2, 480, 220)
+}
+
+fn workspace_close_confirmation_action(
+    size: Size<i32, Physical>,
+    point: Point<f64, Logical>,
+    button: u32,
+) -> Option<WorkspaceCloseAction> {
+    if button != 0x110 {
+        return None;
+    }
+    let frame = workspace_close_confirmation_frame(size);
+    let point = CorePoint::new(point.x, point.y);
+    let cancel = CoreRect::new(frame.x + 88, frame.y + 157, 132, 40);
+    let confirm = CoreRect::new(frame.x + 232, frame.y + 157, 160, 40);
+    if cancel.contains(point) {
+        Some(WorkspaceCloseAction::Cancel)
+    } else if confirm.contains(point) {
+        Some(WorkspaceCloseAction::Confirm)
+    } else {
+        None
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn pointer_axis_frame(
+    time: u32,
+    source: AxisSource,
+    horizontal: Option<f64>,
+    vertical: Option<f64>,
+    horizontal_v120: Option<f64>,
+    vertical_v120: Option<f64>,
+    speed: ScrollSpeed,
+    horizontal_direction: AxisRelativeDirection,
+    vertical_direction: AxisRelativeDirection,
+) -> AxisFrame {
+    let mut frame = AxisFrame::new(time)
+        .source(source)
+        .relative_direction(Axis::Horizontal, horizontal_direction)
+        .relative_direction(Axis::Vertical, vertical_direction);
+
+    let horizontal = scaled_axis_value(source, horizontal, horizontal_v120, speed);
+    let vertical = scaled_axis_value(source, vertical, vertical_v120, speed);
+
+    if let Some(value) = scaled_axis_v120(source, horizontal_v120, speed) {
+        frame = frame.v120(Axis::Horizontal, value);
+    }
+    if let Some(value) = scaled_axis_v120(source, vertical_v120, speed) {
+        frame = frame.v120(Axis::Vertical, value);
+    }
+
+    if let Some(value) = horizontal {
+        if source == AxisSource::Finger && value == 0.0 {
+            frame = frame.stop(Axis::Horizontal);
+        } else {
+            frame = frame.value(Axis::Horizontal, value);
+        }
+    }
+    if let Some(value) = vertical {
+        if source == AxisSource::Finger && value == 0.0 {
+            frame = frame.stop(Axis::Vertical);
+        } else {
+            frame = frame.value(Axis::Vertical, value);
+        }
+    }
+    frame
+}
+
+fn scaled_axis_v120(source: AxisSource, value: Option<f64>, speed: ScrollSpeed) -> Option<i32> {
+    if source != AxisSource::Wheel {
+        return None;
+    }
+    value.filter(|value| *value != 0.0).map(|value| {
+        let scaled = (value * speed.multiplier()).round() as i32;
+        if scaled == 0 {
+            value.signum() as i32
+        } else {
+            scaled
+        }
+    })
+}
+
+fn scaled_axis_value(
+    source: AxisSource,
+    amount: Option<f64>,
+    v120: Option<f64>,
+    speed: ScrollSpeed,
+) -> Option<f64> {
+    match (source, amount, v120) {
+        (AxisSource::Wheel, _, Some(value)) if value != 0.0 => {
+            Some(value * 15.0 / 120.0 * speed.multiplier())
+        }
+        (_, Some(value), _) if value != 0.0 => Some(value * speed.multiplier()),
+        (_, Some(value), _) => Some(value),
+        (_, None, _) => None,
+    }
 }
 
 struct WaylandClientState {
@@ -2025,10 +5689,12 @@ impl XdgShellHandler for State {
 
     fn app_id_changed(&mut self, surface: ToplevelSurface) {
         self.classify_toplevel(&surface);
+        self.publish_all_window_state();
     }
 
     fn title_changed(&mut self, surface: ToplevelSurface) {
         self.classify_toplevel(&surface);
+        self.publish_all_window_state();
     }
 
     fn new_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
@@ -2053,6 +5719,18 @@ impl XdgShellHandler for State {
         edges: xdg_toplevel::ResizeEdge,
     ) {
         self.begin_resize(&surface, serial, edges);
+    }
+
+    fn maximize_request(&mut self, surface: ToplevelSurface) {
+        self.set_requested_floating_placement(&surface, FloatingPlacement::Maximized);
+    }
+
+    fn unmaximize_request(&mut self, surface: ToplevelSurface) {
+        self.set_requested_floating_placement(&surface, FloatingPlacement::Normal);
+    }
+
+    fn minimize_request(&mut self, surface: ToplevelSurface) {
+        self.minimize_window(&surface);
     }
 
     fn grab(&mut self, surface: PopupSurface, seat: wl_seat::WlSeat, serial: Serial) {
@@ -2133,6 +5811,11 @@ impl SeatHandler for State {
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         let client = focused.and_then(|surface| self.display_handle.get_client(surface.id()).ok());
         set_data_device_focus(&self.display_handle, seat, client);
+        for workspace in 0..self.workspace_models.len() {
+            if self.workspace_active[workspace] {
+                self.damage_workspace(workspace, false);
+            }
+        }
     }
 
     fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
@@ -2145,6 +5828,16 @@ impl SeatHandler for State {
 }
 
 impl OutputHandler for State {}
+
+impl FractionalScaleHandler for State {
+    fn new_fractional_scale(&mut self, surface: WlSurface) {
+        with_states(&surface, |states| {
+            fractional_scale::with_fractional_scale(states, |fractional_scale| {
+                fractional_scale.set_preferred_scale(self.output.scale);
+            });
+        });
+    }
+}
 
 impl SelectionHandler for State {
     type SelectionUserData = ();
@@ -2164,9 +5857,11 @@ impl ServerDndGrabHandler for State {
 
 delegate_compositor!(State);
 delegate_data_device!(State);
+delegate_fractional_scale!(State);
 delegate_output!(State);
 delegate_seat!(State);
 delegate_shm!(State);
+delegate_viewporter!(State);
 delegate_xdg_shell!(State);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -2178,8 +5873,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
     let _ = std::fs::remove_file("/run/user/1000/outpost-overview-ready");
     let _ = std::fs::remove_file(METRICS_PATH);
-    let _ = std::fs::remove_file(WORKLOAD_PIDS_PATH);
     let _ = std::fs::remove_file(SHELL_SOCKET_PATH);
+    for path in LEGACY_DEMO_PATHS {
+        let _ = std::fs::remove_file(path);
+    }
+    let preferences_path = preferences_path();
+    let mut preferences = Preferences::load(&preferences_path)?;
 
     let mut event_loop: EventLoop<State> = EventLoop::try_new()?;
     let display: Display<State> = Display::new()?;
@@ -2191,6 +5890,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .insert_source(session_notifier, |_, _, _| {})?;
 
     let (output, output_notifier) = create_direct_output(&mut session)?;
+    let mut output = output;
+    let zoom_recalculated = preferences.resolve_output_zoom(output.physical_size);
+    output.set_zoom(preferences.zoom_percent)?;
+    if zoom_recalculated {
+        output.show_zoom_notice(&format!(
+            "Display resolution changed. Zoom was recalculated to {}%.",
+            preferences.zoom_percent
+        ))?;
+    }
+    preferences.save(&preferences_path)?;
     event_loop
         .handle()
         .insert_source(output_notifier, |event, _, state| match event {
@@ -2203,10 +5912,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let compositor_state = CompositorState::new::<State>(&display_handle);
     let xdg_shell_state = XdgShellState::new::<State>(&display_handle);
     let shm_state = ShmState::new::<State>(&display_handle, vec![]);
+    let fractional_scale_manager_state = FractionalScaleManagerState::new::<State>(&display_handle);
+    let viewporter_state = ViewporterState::new::<State>(&display_handle);
     let output_manager_state = OutputManagerState::new_with_xdg_output::<State>(&display_handle);
     let data_device_state = DataDeviceState::new::<State>(&display_handle);
     let mode = OutputMode {
-        size: output.size,
+        size: output.physical_size,
         refresh: 60_000,
     };
     let wl_output = Output::new(
@@ -2222,7 +5933,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     wl_output.change_current_state(
         Some(mode),
         Some(Transform::Normal),
-        None,
+        Some(OutputScale::Fractional(output.scale)),
         Some((0, 0).into()),
     );
     wl_output.set_preferred(mode);
@@ -2284,10 +5995,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let listener = unsafe { listener.get_mut() };
             loop {
                 match listener.accept() {
-                    Ok((stream, _)) => {
+                    Ok((mut stream, _)) => {
                         let mut command = String::new();
-                        stream.take(256).read_to_string(&mut command)?;
-                        state.apply_shell_command(&command);
+                        (&mut stream).take(1024).read_to_string(&mut command)?;
+                        let response = match state.apply_shell_command(&command) {
+                            Ok(()) => "ok\n".to_owned(),
+                            Err(message) => format!("error {message}\n"),
+                        };
+                        if let Err(error) = stream.write_all(response.as_bytes()) {
+                            tracing::debug!(?error, "shell client closed before acknowledgement");
+                        }
                     }
                     Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
                     Err(error) => return Err(error),
@@ -2298,27 +6015,60 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
 
     let output_geometry = core_rect(output.size);
-    let workspace_models = [
-        Workspace::new(WorkspaceId(1), "Workspace 1", output_geometry, 72),
-        Workspace::new(WorkspaceId(2), "Workspace 2", output_geometry, 72),
-    ];
-    let mut scheduler = FrameScheduler::default();
-    scheduler.set_visible(workspace_models.iter().map(Workspace::id));
-    for workspace in &workspace_models {
-        scheduler.damage(workspace.id(), output_geometry, false);
+    let workspace_count = preferences.layouts.len().max(1);
+    let mut workspace_models = (0..workspace_count)
+        .map(|index| {
+            Workspace::new(
+                WorkspaceId((index + 1) as u32),
+                format!("Workspace {}", index + 1),
+                output_geometry,
+                outpost_tokens::RAIL_WIDTH,
+            )
+        })
+        .collect::<Vec<_>>();
+    for (index, workspace) in workspace_models.iter_mut().enumerate() {
+        workspace.set_layout_mode(preferences.layouts[index]);
+        workspace.set_focus_policy(preferences.focus[index]);
+        workspace.set_new_window_placement(preferences.placements[index]);
     }
+    let mut scheduler = FrameScheduler::default();
+    scheduler.set_visible(
+        workspace_models
+            .iter()
+            .zip(preferences.active_workspaces.iter())
+            .filter_map(|(workspace, active)| active.then_some(workspace.id())),
+    );
+    for (workspace, active) in workspace_models
+        .iter()
+        .zip(preferences.active_workspaces.iter())
+    {
+        if *active {
+            scheduler.damage(workspace.id(), output_geometry, false);
+        }
+    }
+    let output_size = output.size;
+    let physical_output_size = output.physical_size;
+    let workspace_active = preferences.active_workspaces.clone();
     let mut state = State {
         display_handle,
+        wayland_display: socket_name.clone(),
         compositor_state,
         xdg_shell_state,
         shm_state,
+        _fractional_scale_manager_state: fractional_scale_manager_state,
+        _viewporter_state: viewporter_state,
         _output_manager_state: output_manager_state,
         data_device_state,
         seat_state,
         seat,
-        pointer_location: (f64::from(mode.size.w) / 2.0, f64::from(mode.size.h) / 2.0).into(),
+        pointer_location: (
+            f64::from(output_size.w) / 2.0,
+            f64::from(output_size.h) / 2.0,
+        )
+            .into(),
         cursor_image: CursorImageStatus::default_named(),
         cursor_buffer: default_cursor_buffer(),
+        cursor_shape: CursorShape::Arrow,
         cursor_damage: Vec::new(),
         renderer: PixmanRenderer::new()?,
         output_dirty: true,
@@ -2326,31 +6076,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         scheduler,
         overview_announced: false,
         view_mode: DEFAULT_VIEW_MODE,
-        metrics: Metrics::default(),
+        metrics: Metrics {
+            workspace_commits: vec![0; workspace_count],
+            workspace_frames: vec![0; workspace_count],
+            ..Metrics::default()
+        },
         last_metrics_write: Instant::now() - Duration::from_secs(1),
         next_content_frame_at: Instant::now(),
         pending_input_at: None,
         start_time: Instant::now(),
         _session: session,
         output,
-        _wl_output: wl_output,
+        wl_output,
         workspace_models,
-        workspace_buffers: [
-            MemoryRenderBuffer::new(
-                Fourcc::Xrgb8888,
-                (mode.size.w, mode.size.h),
-                1,
-                Transform::Normal,
-                None,
-            ),
-            MemoryRenderBuffer::new(
-                Fourcc::Xrgb8888,
-                (mode.size.w, mode.size.h),
-                1,
-                Transform::Normal,
-                None,
-            ),
-        ],
+        workspace_active,
+        preferences,
+        preferences_path,
+        workspace_buffers: (0..workspace_count)
+            .map(|index| create_workspace_buffers(physical_output_size, index))
+            .collect::<Result<Vec<_>, _>>()?,
         surfaces: Vec::new(),
         popups: Vec::new(),
         client_workspaces: HashMap::new(),
@@ -2359,8 +6103,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         next_surface_id: 1,
         pressed_serial: None,
         overview_click_intercepted: false,
+        overview_hovered: None,
+        overview_context_menu: None,
+        workspace_close_confirmation: None,
+        overview_system_settings_open: false,
         interactive_action: None,
+        snap_preview: None,
+        compositor_resize_intercepted: false,
+        notification_toasts: Vec::new(),
+        next_notification_id: 1,
+        notification_click_intercepted: false,
+        permission_broker: PermissionBroker::default(),
         disconnected_clients,
+        input_devices: Vec::new(),
+        zoom_notice_until: zoom_recalculated.then(|| Instant::now() + Duration::from_secs(6)),
     };
 
     tracing::info!(socket = ?socket_name, "Outpost owns the direct Wayland session");
@@ -2368,49 +6124,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "Outpost direct Wayland socket active: {}",
         socket_name.to_string_lossy()
     ))?;
-    for workspace in 1..=2 {
-        let shell = Command::new("outpost-shell")
-            .arg(workspace.to_string())
-            .env("WAYLAND_DISPLAY", &socket_name)
-            .env("GDK_BACKEND", "wayland")
-            .env("GSK_RENDERER", "cairo")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()?;
+    install_gtk_theme()?;
+    if let Err(error) = publish_activation_environment(&socket_name) {
+        tracing::warn!(?error, "could not publish the Outpost portal environment");
+    }
+    publish_desktop_settings(
+        state.preferences.appearance,
+        state.preferences.application_scale_percent,
+    )?;
+    publish_accessibility_settings(
+        state.preferences.reduced_motion,
+        state.preferences.high_contrast,
+    )?;
+    state.publish_all_window_state();
+    for workspace in 1..=workspace_count {
+        let shell = spawn_workspace_shell(workspace, &socket_name, &state.preferences)?;
         tracing::info!(
             pid = shell.id(),
             workspace,
             "launched native GTK shell rail"
         );
     }
-    let client = Command::new("ptyxis")
-        .args(["--standalone", "--", "sh", "-lc", LIVE_TERMINAL_SCRIPT])
-        .env("WAYLAND_DISPLAY", &socket_name)
-        .env("GDK_BACKEND", "wayland")
-        .env("GSK_RENDERER", "cairo")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
-    tracing::info!(pid = client.id(), "launched controlled Ptyxis client");
-    let live_page = "/run/user/1000/outpost-live.html";
-    std::fs::write(live_page, LIVE_BROWSER_PAGE)?;
-    let browser_url = format!("file://{live_page}");
-    let browser = Command::new("firefox")
-        .args(["--new-instance", "--no-remote", &browser_url])
-        .env("WAYLAND_DISPLAY", &socket_name)
-        .env("MOZ_ENABLE_WAYLAND", "1")
-        .env("MOZ_WEBRENDER", "0")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
-    tracing::info!(pid = browser.id(), "launched controlled Firefox client");
-    std::fs::write(
-        WORKLOAD_PIDS_PATH,
-        format!("ptyxis={}\nfirefox={}\n", client.id(), browser.id()),
-    )?;
+    for &(workspace, application) in DEFAULT_STARTUP_APPLICATIONS {
+        state.launch_application(workspace, application)?;
+    }
     loop {
         event_loop.dispatch(Some(state.render_timeout()), &mut state)?;
         state.render_if_dirty()?;
@@ -2426,31 +6163,42 @@ fn frame_pacing_wait(now: Instant, next_content_frame_at: Instant, urgent: bool)
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_workspace(
     renderer: &mut PixmanRenderer,
-    workspace_buffer: &mut MemoryRenderBuffer,
+    buffers: &mut WorkspaceBuffers,
     workspace: &Workspace,
     surfaces: &[SurfaceRecord],
     popups: &[PopupRecord],
     index: usize,
     damage: CoreRect,
+    physical_size: Size<i32, Physical>,
+    scale: f64,
+    focused_window: Option<WindowId>,
+    snap_preview: Option<CoreRect>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let size = Size::<i32, Physical>::from((workspace.output().width, workspace.output().height));
-    let mut context = workspace_buffer.render();
+    let WorkspaceBuffers {
+        framebuffer,
+        wallpaper,
+    } = buffers;
+    let mut context = framebuffer.render();
     context.draw(|bytes| -> Result<_, Box<dyn std::error::Error>> {
         // SAFETY: the image and renderer frame are dropped before this draw
         // closure returns and releases the Workspace framebuffer slice.
         let mut image: pixman::Image<'static, 'static> = unsafe {
             pixman::Image::from_raw_mut(
                 pixman::FormatCode::X8R8G8B8,
-                size.w as usize,
-                size.h as usize,
+                physical_size.w as usize,
+                physical_size.h as usize,
                 bytes.as_mut_ptr().cast(),
-                size.w as usize * 4,
+                physical_size.w as usize * 4,
                 false,
             )?
         };
         let scene = workspace.scene_plan();
+        let has_panel_backdrop = popups
+            .iter()
+            .any(|popup| popup.workspace == index && popup.workflow_panel);
         let elements = scene_entries_front_to_back(&scene)
             .filter_map(|entry| match entry.target {
                 SceneTarget::Client(window) => surfaces
@@ -2458,36 +6206,70 @@ fn render_workspace(
                     .find(|record| {
                         record.workspace == index && record.role == SurfaceRole::Client(window)
                     })
-                    .map(|record| (&record.surface, entry.geometry)),
+                    .map(|record| {
+                        (
+                            &record.surface,
+                            entry.geometry,
+                            Some(focused_window == Some(window)),
+                            false,
+                        )
+                    }),
                 SceneTarget::Rail => surfaces
                     .iter()
                     .find(|record| record.workspace == index && record.role == SurfaceRole::Rail)
-                    .map(|record| (&record.surface, entry.geometry)),
+                    .map(|record| (&record.surface, entry.geometry, None, false)),
                 SceneTarget::EmptyState => surfaces
                     .iter()
                     .find(|record| record.workspace == index && record.role == SurfaceRole::Empty)
-                    .map(|record| (&record.surface, entry.geometry)),
+                    .map(|record| (&record.surface, entry.geometry, None, false)),
                 SceneTarget::Popup { surface, .. } | SceneTarget::Overlay(surface) => popups
                     .iter()
                     .find(|popup| popup.workspace == index && popup.id == surface)
-                    .map(|popup| (&popup.surface, entry.geometry)),
+                    .map(|popup| {
+                        (
+                            &popup.surface,
+                            entry.geometry,
+                            None,
+                            popup.role == PopupRole::Overlay,
+                        )
+                    }),
                 _ => None,
             })
-            .flat_map(|(surface, geometry)| {
+            .flat_map(|(surface, geometry, focused, overlay)| {
                 let origin = surface_tree_origin(geometry, xdg_window_geometry(surface));
-                let clip = smithay_rect(geometry).to_physical(1);
-                render_elements_from_surface_tree(
+                let clip = smithay_rect(geometry).to_physical_precise_round(scale);
+                let origin = Point::<i32, Logical>::from(origin).to_physical_precise_round(scale);
+                let surfaces = render_elements_from_surface_tree(
                     renderer,
                     surface,
                     origin,
-                    1.0,
+                    scale,
                     1.0,
                     Kind::Unspecified,
                 )
                 .into_iter()
-                .filter_map(move |element| CropRenderElement::from_element(element, 1.0, clip))
+                .filter_map(move |element| CropRenderElement::from_element(element, scale, clip))
+                .map(move |element| (WorkspaceRenderElement::from(element), overlay));
+                let borders = focused
+                    .map(|focused| {
+                        window_border_elements(geometry, scale, focused)
+                            .into_iter()
+                            .map(|element| (WorkspaceRenderElement::from(element), false))
+                    })
+                    .into_iter()
+                    .flatten();
+                borders.chain(surfaces)
             })
-            .collect::<Vec<CropRenderElement<WaylandSurfaceRenderElement<PixmanRenderer>>>>();
+            .collect::<Vec<_>>();
+        let mut base_elements = Vec::new();
+        let mut overlay_elements = Vec::new();
+        for (element, overlay) in elements {
+            if overlay {
+                overlay_elements.push(element);
+            } else {
+                base_elements.push(element);
+            }
+        }
         let modal_elements = scene
             .entries()
             .iter()
@@ -2504,31 +6286,41 @@ fn render_workspace(
             })
             .map(|(surface, geometry)| {
                 let origin = surface_tree_origin(geometry, xdg_window_geometry(surface));
-                let clip = smithay_rect(geometry).to_physical(1);
+                let clip = smithay_rect(geometry).to_physical_precise_round(scale);
+                let origin = Point::<i32, Logical>::from(origin).to_physical_precise_round(scale);
                 render_elements_from_surface_tree(
                     renderer,
                     surface,
                     origin,
-                    1.0,
+                    scale,
                     1.0,
                     Kind::Unspecified,
                 )
                 .into_iter()
-                .filter_map(move |element| CropRenderElement::from_element(element, 1.0, clip))
+                .filter_map(move |element| CropRenderElement::from_element(element, scale, clip))
             })
             .into_iter()
             .flatten()
             .collect::<Vec<CropRenderElement<WaylandSurfaceRenderElement<PixmanRenderer>>>>();
-        let damage = smithay_rect(damage).to_physical(1);
-        let mut target = renderer.bind(&mut image)?;
-        let mut frame = renderer.render(&mut target, size, Transform::Normal)?;
-        let background = if index == 0 {
-            Color32F::new(0.07, 0.05, 0.04, 1.0)
+        let wallpaper = MemoryRenderBufferRenderElement::from_buffer(
+            renderer,
+            (0.0, 0.0),
+            wallpaper,
+            None,
+            Some(Rectangle::from_size(physical_size.to_logical(1)).to_f64()),
+            Some((workspace.output().width, workspace.output().height).into()),
+            Kind::Unspecified,
+        )?;
+        let damage = if has_panel_backdrop {
+            Rectangle::from_size(physical_size)
         } else {
-            Color32F::new(0.04, 0.055, 0.07, 1.0)
+            smithay_rect(damage).to_physical_precise_round(scale)
         };
-        frame.clear(background, &[damage])?;
-        let rail = Rectangle::new(
+        let mut target = renderer.bind(&mut image)?;
+        let mut frame = renderer.render(&mut target, physical_size, Transform::Normal)?;
+        frame.clear(Color32F::new(0.018, 0.039, 0.043, 1.0), &[damage])?;
+        draw_render_elements(&mut frame, scale, &[wallpaper], &[damage])?;
+        let rail = Rectangle::<i32, Logical>::new(
             (workspace.output().x, workspace.output().y).into(),
             (
                 workspace.work_area().x - workspace.output().x,
@@ -2537,13 +6329,27 @@ fn render_workspace(
                 .into(),
         );
         let rail_color = outpost_tokens::SURFACE.as_srgba_f32();
+        let rail = rail.to_physical_precise_round(scale);
         if let Some(rail_damage) = rail.intersection(damage) {
             frame.clear(
                 Color32F::new(rail_color[0], rail_color[1], rail_color[2], rail_color[3]),
                 &[rail_damage],
             )?;
         }
-        draw_render_elements(&mut frame, 1.0, &elements, &[damage])?;
+        draw_render_elements(&mut frame, scale, &base_elements, &[damage])?;
+        let rail_edge = smithay_rect(rail_edge_rect(workspace.output(), workspace.work_area()))
+            .to_physical_precise_round(scale);
+        if let Some(rail_edge_damage) = rail_edge.intersection(damage) {
+            let color = outpost_tokens::RAIL_EDGE.as_srgba_f32();
+            frame.clear(
+                Color32F::new(color[0], color[1], color[2], color[3]),
+                &[rail_edge_damage],
+            )?;
+        }
+        if let Some(geometry) = snap_preview {
+            let preview = snap_preview_border_elements(geometry, scale);
+            draw_render_elements::<PixmanRenderer, _, _>(&mut frame, scale, &preview, &[damage])?;
+        }
         if !modal_elements.is_empty() {
             let scrim_color = outpost_tokens::Color(4, 5, 6, 184).as_srgba_f32();
             let scrim_buffer = SolidColorBuffer::new(
@@ -2557,10 +6363,50 @@ fn render_workspace(
                 1.0,
                 Kind::Unspecified,
             );
-            draw_render_elements::<PixmanRenderer, _, _>(&mut frame, 1.0, &[scrim], &[damage])?;
-            draw_render_elements(&mut frame, 1.0, &modal_elements, &[damage])?;
+            draw_render_elements::<PixmanRenderer, _, _>(&mut frame, scale, &[scrim], &[damage])?;
+            draw_render_elements(&mut frame, scale, &modal_elements, &[damage])?;
         }
         frame.finish()?.wait()?;
+        if has_panel_backdrop {
+            let backdrop = workspace.work_area();
+            let backdrop_start =
+                ((backdrop.x - workspace.output().x) as f64 * scale).round() as usize;
+            let backdrop_end = (backdrop_start
+                + (f64::from(backdrop.width) * scale).round() as usize)
+                .min(physical_size.w as usize);
+            soft_blur_xrgb8888_region(
+                bytes,
+                physical_size.w as usize,
+                physical_size.h as usize,
+                backdrop_start,
+                backdrop_end,
+            );
+            let mut target = renderer.bind(&mut image)?;
+            let mut frame = renderer.render(&mut target, physical_size, Transform::Normal)?;
+            let backdrop_color = PANEL_BACKDROP_COLOR.as_srgba_f32();
+            let backdrop_buffer =
+                SolidColorBuffer::new((backdrop.width, backdrop.height), backdrop_color);
+            let backdrop = SolidColorRenderElement::from_buffer(
+                &backdrop_buffer,
+                (backdrop.x, backdrop.y),
+                1.0,
+                1.0,
+                Kind::Unspecified,
+            );
+            draw_render_elements::<PixmanRenderer, _, _>(
+                &mut frame,
+                scale,
+                &[backdrop],
+                &[damage],
+            )?;
+            draw_render_elements(&mut frame, scale, &overlay_elements, &[damage])?;
+            frame.finish()?.wait()?;
+        } else if !overlay_elements.is_empty() {
+            let mut target = renderer.bind(&mut image)?;
+            let mut frame = renderer.render(&mut target, physical_size, Transform::Normal)?;
+            draw_render_elements(&mut frame, scale, &overlay_elements, &[damage])?;
+            frame.finish()?.wait()?;
+        }
         Ok(vec![Rectangle::new(
             (damage.loc.x, damage.loc.y).into(),
             (damage.size.w, damage.size.h).into(),
@@ -2569,26 +6415,98 @@ fn render_workspace(
     Ok(())
 }
 
+fn soft_blur_xrgb8888_region(
+    bytes: &mut [u8],
+    width: usize,
+    height: usize,
+    start_x: usize,
+    end_x: usize,
+) {
+    let end_x = end_x.min(width);
+    if width == 0 || height == 0 || start_x >= end_x || bytes.len() < width * height * 4 {
+        return;
+    }
+    for y in (0..height).step_by(2) {
+        let has_bottom = y + 1 < height;
+        for x in (start_x..end_x).step_by(2) {
+            let has_right = x + 1 < end_x;
+            let top_left = (y * width + x) * 4;
+            let top_right = top_left + usize::from(has_right) * 4;
+            let bottom_left = top_left + usize::from(has_bottom) * width * 4;
+            let bottom_right = bottom_left + usize::from(has_right) * 4;
+            let count = (1 + usize::from(has_right)) * (1 + usize::from(has_bottom));
+            let mut sums = [0_u32; 3];
+            for channel in 0..3 {
+                sums[channel] = u32::from(bytes[top_left + channel]);
+                if has_right {
+                    sums[channel] += u32::from(bytes[top_right + channel]);
+                }
+                if has_bottom {
+                    sums[channel] += u32::from(bytes[bottom_left + channel]);
+                    if has_right {
+                        sums[channel] += u32::from(bytes[bottom_right + channel]);
+                    }
+                }
+                sums[channel] /= count as u32;
+            }
+            for offset in [top_left, top_right, bottom_left, bottom_right] {
+                for channel in 0..3 {
+                    bytes[offset + channel] = sums[channel] as u8;
+                }
+                bytes[offset + 3] = 0xff;
+            }
+        }
+    }
+}
+
+fn rail_edge_rect(output: CoreRect, work_area: CoreRect) -> CoreRect {
+    CoreRect::new(work_area.x - 1, output.y, 1, output.height)
+}
+
+fn create_workspace_wallpaper(
+    size: Size<i32, Physical>,
+    index: usize,
+) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
+    const WALLPAPER: &[u8] = include_bytes!("../../../design/backgrounds/workspace-wallpaper.png");
+    let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, size.w, size.h)?;
+    {
+        let context = cairo::Context::new(&surface)?;
+        let wallpaper = cairo::ImageSurface::create_from_png(&mut Cursor::new(WALLPAPER))?;
+        let base_scale = (f64::from(size.w) / f64::from(wallpaper.width()))
+            .max(f64::from(size.h) / f64::from(wallpaper.height()));
+        let variant_scale = workspace_wallpaper_variant_scale(index);
+        let scale = base_scale * variant_scale;
+        let width = f64::from(wallpaper.width()) * scale;
+        let height = f64::from(wallpaper.height()) * scale;
+        context.translate(
+            (f64::from(size.w) - width) / 2.0,
+            (f64::from(size.h) - height) / 2.0,
+        );
+        context.scale(scale, scale);
+        context.set_source_surface(&wallpaper, 0.0, 0.0)?;
+        context.paint()?;
+    }
+    surface.flush();
+    let data = surface.data()?;
+    Ok(MemoryRenderBuffer::from_slice(
+        &data,
+        Fourcc::Argb8888,
+        (size.w, size.h),
+        1,
+        Transform::Normal,
+        Some(vec![Rectangle::from_size((size.w, size.h).into())]),
+    ))
+}
+
+fn workspace_wallpaper_variant_scale(index: usize) -> f64 {
+    if index == 0 { 1.0 } else { 1.045 }
+}
+
 fn scene_entries_front_to_back(
     scene: &outpost_core::ScenePlan,
 ) -> impl Iterator<Item = &outpost_core::SceneEntry> {
     scene.entries().iter().rev()
 }
-
-const LIVE_BROWSER_PAGE: &str = r#"<!doctype html>
-<meta charset="utf-8">
-<title>Outpost Workspace 2</title>
-<style>
-html,body{height:100%;margin:0;background:#111923;color:#eee8e0;font:28px sans-serif}
-body{display:grid;place-items:center}.card{width:70%;padding:8%;background:#192636;border-left:12px solid #d08a53}
-#pulse{height:18px;background:#d08a53;transform-origin:left}.small{font-size:18px;color:#aaa29a}
-</style>
-<div class="card"><h1>Outpost Workspace 2</h1><p>Browser frame: <b id="frame">000000</b></p><div id="pulse"></div><p class="small">Overview: Control+Shift+Space<br>From Overview: Control+1 / 2<br>Window behavior: rail T/C control</p></div>
-<script>
-let frame=0; setInterval(()=>{frame++; document.querySelector('#frame').textContent=String(frame).padStart(6,'0'); document.querySelector('#pulse').style.transform=`scaleX(${0.1+(frame%10)/10})`;},250);
-</script>"#;
-
-const LIVE_TERMINAL_SCRIPT: &str = "i=0; printf '\\033[2J\\033[H\\033[?25l'; while :; do i=$((i + 1)); printf '\\033[HOutpost Workspace 1\\n\\nTerminal frame: %06d\\n\\nOverview: Control+Shift+Space\\nFrom Overview: Control+1 / 2\\nWindow behavior: rail T/C control\\n' \"$i\"; sleep 0.25; done";
 
 fn create_direct_output(
     session: &mut LibSeatSession,
@@ -2634,6 +6552,14 @@ fn create_direct_output(
     announce(&format!(
         "Outpost direct framebuffer active: {width}x{height}"
     ))?;
+    let output_size = (i32::from(width), i32::from(height)).into();
+    let overview_chrome_state = OverviewChromeState {
+        active: vec![true, true],
+        hovered: None,
+        hovered_action: None,
+    };
+    let overview_chrome =
+        create_overview_chrome(output_size, output_size, 1.0, overview_chrome_state.clone())?;
 
     Ok((
         DirectOutput {
@@ -2643,10 +6569,863 @@ fn create_direct_output(
             front: 0,
             flip_pending: false,
             pending_damage: [Vec::new(), Vec::new()],
-            size: (i32::from(width), i32::from(height)).into(),
+            physical_size: output_size,
+            size: output_size,
+            scale: 1.0,
+            overview_chrome,
+            overview_chrome_state,
+            overview_hover_overlay: None,
+            overview_hover_state: (vec![true, true], None),
+            overview_menu_buffer: None,
+            overview_menu_state: None,
+            workspace_close_confirmation_buffer: None,
+            workspace_close_confirmation_state: None,
+            overview_system_settings_buffer: None,
+            overview_system_settings_state: None,
+            zoom_notice: None,
+            notification_toasts: None,
         },
         notifier,
     ))
+}
+
+fn create_overview_chrome(
+    physical_size: Size<i32, Physical>,
+    size: Size<i32, Physical>,
+    scale: f64,
+    state: OverviewChromeState,
+) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
+    const WALLPAPER: &[u8] = include_bytes!("../../../design/backgrounds/summary-wallpaper.png");
+    let mut surface =
+        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
+    {
+        let context = cairo::Context::new(&surface)?;
+        let wallpaper = cairo::ImageSurface::create_from_png(&mut Cursor::new(WALLPAPER))?;
+        context.save()?;
+        context.scale(
+            f64::from(physical_size.w) / f64::from(wallpaper.width()),
+            f64::from(physical_size.h) / f64::from(wallpaper.height()),
+        );
+        context.set_source_surface(&wallpaper, 0.0, 0.0)?;
+        context.paint()?;
+        context.restore()?;
+        context.scale(scale, scale);
+
+        let views = overview_layout(size, &state.active);
+        for (view, workspace) in &views {
+            draw_overview_card(
+                &context,
+                overview_card_frame(*view),
+                state.hovered == Some(*workspace),
+            )?;
+        }
+
+        draw_overview_actions(&context, size, state.hovered_action)?;
+    }
+    surface.flush();
+    let data = surface.data()?;
+    Ok(MemoryRenderBuffer::from_slice(
+        &data,
+        Fourcc::Argb8888,
+        (physical_size.w, physical_size.h),
+        1,
+        Transform::Normal,
+        Some(vec![Rectangle::from_size(
+            (physical_size.w, physical_size.h).into(),
+        )]),
+    ))
+}
+
+fn rounded_rectangle(context: &cairo::Context, rect: CoreRect, radius: f64) {
+    let x = f64::from(rect.x);
+    let y = f64::from(rect.y);
+    let width = f64::from(rect.width);
+    let height = f64::from(rect.height);
+    context.new_sub_path();
+    context.arc(
+        x + width - radius,
+        y + radius,
+        radius,
+        -std::f64::consts::FRAC_PI_2,
+        0.0,
+    );
+    context.arc(
+        x + width - radius,
+        y + height - radius,
+        radius,
+        0.0,
+        std::f64::consts::FRAC_PI_2,
+    );
+    context.arc(
+        x + radius,
+        y + height - radius,
+        radius,
+        std::f64::consts::FRAC_PI_2,
+        std::f64::consts::PI,
+    );
+    context.arc(
+        x + radius,
+        y + radius,
+        radius,
+        std::f64::consts::PI,
+        std::f64::consts::PI * 1.5,
+    );
+    context.close_path();
+}
+
+fn draw_overview_card(
+    context: &cairo::Context,
+    frame: CoreRect,
+    hovered: bool,
+) -> Result<(), cairo::Error> {
+    // Build broad ambient depth beneath the explicit perimeter so the strong
+    // mineral edge remains luminous instead of reading as a flat rule.
+    for spread in (2..=18).rev().step_by(2) {
+        let shadow = CoreRect::new(
+            frame.x - spread,
+            frame.y - spread + 6,
+            frame.width + spread * 2,
+            frame.height + spread * 2,
+        );
+        context.rectangle(
+            f64::from(shadow.x),
+            f64::from(shadow.y),
+            f64::from(shadow.width),
+            f64::from(shadow.height),
+        );
+        context.set_source_rgba(0.0, 0.0, 0.0, 0.014);
+        context.fill()?;
+    }
+
+    if hovered {
+        for spread in (2..=OVERVIEW_HOVER_GLOW_SPREAD).rev().step_by(2) {
+            let glow = CoreRect::new(
+                frame.x - spread,
+                frame.y - spread,
+                frame.width + spread * 2,
+                frame.height + spread * 2,
+            );
+            context.rectangle(
+                f64::from(glow.x),
+                f64::from(glow.y),
+                f64::from(glow.width),
+                f64::from(glow.height),
+            );
+            context.set_source_rgba(1.0, 0.67, 0.20, overview_hover_glow_alpha(spread));
+            context.fill()?;
+        }
+    }
+
+    context.rectangle(
+        f64::from(frame.x),
+        f64::from(frame.y),
+        f64::from(frame.width),
+        f64::from(frame.height),
+    );
+    context.set_source_rgba(0.018, 0.039, 0.043, 0.74);
+    context.fill()?;
+
+    // A faint top wash provides the soft optical edge seen in the accepted
+    // composition without reintroducing a visible card outline.
+    let wash = cairo::LinearGradient::new(
+        f64::from(frame.x),
+        f64::from(frame.y),
+        f64::from(frame.x),
+        f64::from(frame.y + 48),
+    );
+    wash.add_color_stop_rgba(0.0, 1.0, 0.94, 0.84, 0.055);
+    wash.add_color_stop_rgba(1.0, 1.0, 0.94, 0.84, 0.0);
+    context.rectangle(
+        f64::from(frame.x),
+        f64::from(frame.y),
+        f64::from(frame.width),
+        f64::from(frame.height),
+    );
+    context.set_source(&wash)?;
+    context.fill()?;
+
+    context.rectangle(
+        f64::from(frame.x),
+        f64::from(frame.y),
+        f64::from(frame.width),
+        f64::from(frame.height),
+    );
+    let (border, line_width) = overview_card_border(hovered);
+    let border = border.as_srgba_f32();
+    context.set_source_rgba(
+        f64::from(border[0]),
+        f64::from(border[1]),
+        f64::from(border[2]),
+        f64::from(border[3]),
+    );
+    context.set_line_width(line_width);
+    context.stroke()
+}
+
+fn draw_close_control(context: &cairo::Context, button: CoreRect) -> Result<(), cairo::Error> {
+    let x = f64::from(button.x) + f64::from(button.width) / 2.0;
+    let y = f64::from(button.y) + f64::from(button.height) / 2.0;
+    let radius = f64::from(button.width.min(button.height)) / 2.0 - 1.0;
+    context.arc(x, y, radius, 0.0, std::f64::consts::TAU);
+    context.set_source_rgba(0.008, 0.019, 0.021, 0.94);
+    context.fill()?;
+    context.arc(x, y, radius, 0.0, std::f64::consts::TAU);
+    context.set_source_rgba(1.0, 0.72, 0.30, 0.98);
+    context.set_line_width(1.6);
+    context.stroke()?;
+    context.set_source_rgba(0.99, 0.97, 0.93, 1.0);
+    context.set_line_width(2.2);
+    context.move_to(x - 6.0, y - 6.0);
+    context.line_to(x + 6.0, y + 6.0);
+    context.move_to(x + 6.0, y - 6.0);
+    context.line_to(x - 6.0, y + 6.0);
+    context.stroke()
+}
+
+fn create_overview_hover_overlay(
+    physical_size: Size<i32, Physical>,
+    size: Size<i32, Physical>,
+    scale: f64,
+    active: &[bool],
+    workspace: usize,
+) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
+    let mut surface =
+        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
+    {
+        let context = cairo::Context::new(&surface)?;
+        context.scale(scale, scale);
+        if active.iter().filter(|active| **active).count() > 1
+            && let Some((viewport, _)) = overview_layout(size, active)
+                .into_iter()
+                .find(|(_, index)| *index == workspace)
+        {
+            draw_close_control(&context, overview_close_rect(viewport))?;
+        }
+    }
+    surface.flush();
+    let data = surface.data()?;
+    Ok(MemoryRenderBuffer::from_slice(
+        &data,
+        Fourcc::Argb8888,
+        (physical_size.w, physical_size.h),
+        1,
+        Transform::Normal,
+        Some(vec![Rectangle::from_size(
+            (physical_size.w, physical_size.h).into(),
+        )]),
+    ))
+}
+
+fn create_workspace_close_confirmation(
+    physical_size: Size<i32, Physical>,
+    size: Size<i32, Physical>,
+    scale: f64,
+    confirmation: WorkspaceCloseConfirmation,
+) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
+    let mut surface =
+        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
+    {
+        let context = cairo::Context::new(&surface)?;
+        context.scale(scale, scale);
+        context.set_source_rgba(0.0, 0.0, 0.0, 0.56);
+        context.paint()?;
+
+        let frame = workspace_close_confirmation_frame(size);
+        rounded_rectangle(&context, frame, 14.0);
+        context.set_source_rgba(0.025, 0.055, 0.058, 0.99);
+        context.fill()?;
+        rounded_rectangle(&context, frame, 14.0);
+        context.set_source_rgba(1.0, 0.70, 0.26, 0.96);
+        context.set_line_width(1.8);
+        context.stroke()?;
+
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+        context.set_source_rgb(0.97, 0.95, 0.91);
+        context.set_font_size(24.0);
+        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 47));
+        context.show_text(&format!("Close Workspace {}?", confirmation.workspace + 1))?;
+
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+        context.set_font_size(15.0);
+        context.set_source_rgb(0.83, 0.81, 0.76);
+        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 88));
+        context.show_text("Applications are still running in this Workspace.")?;
+        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 113));
+        context.show_text("Closing it will ask those applications to quit.")?;
+
+        let cancel = CoreRect::new(frame.x + 88, frame.y + 157, 132, 40);
+        rounded_rectangle(&context, cancel, 8.0);
+        context.set_source_rgba(0.16, 0.20, 0.20, 0.96);
+        context.fill()?;
+        let confirm = CoreRect::new(frame.x + 232, frame.y + 157, 160, 40);
+        rounded_rectangle(&context, confirm, 8.0);
+        context.set_source_rgba(0.62, 0.30, 0.12, 0.98);
+        context.fill()?;
+
+        context.set_font_size(14.0);
+        context.set_source_rgb(0.96, 0.94, 0.90);
+        context.move_to(f64::from(cancel.x + 42), f64::from(cancel.y + 25));
+        context.show_text("Cancel")?;
+        context.move_to(f64::from(confirm.x + 25), f64::from(confirm.y + 25));
+        context.show_text("Close Workspace")?;
+    }
+    surface.flush();
+    let data = surface.data()?;
+    Ok(MemoryRenderBuffer::from_slice(
+        &data,
+        Fourcc::Argb8888,
+        (physical_size.w, physical_size.h),
+        1,
+        Transform::Normal,
+        Some(vec![Rectangle::from_size(
+            (physical_size.w, physical_size.h).into(),
+        )]),
+    ))
+}
+
+fn overview_system_settings_frame(size: Size<i32, Physical>) -> CoreRect {
+    let width = 620.min(size.w.saturating_sub(48)).max(1);
+    let height = 410.min(size.h.saturating_sub(48)).max(1);
+    CoreRect::new((size.w - width) / 2, (size.h - height) / 2, width, height)
+}
+
+fn overview_system_setting_action(
+    size: Size<i32, Physical>,
+    point: Point<f64, Logical>,
+    button: u32,
+) -> Option<OverviewSystemSettingAction> {
+    if button != 0x110 {
+        return None;
+    }
+    let frame = overview_system_settings_frame(size);
+    let point = CorePoint::new(point.x, point.y);
+    if !frame.contains(point) {
+        return Some(OverviewSystemSettingAction::Close);
+    }
+    [
+        OverviewSystemSettingAction::Appearance,
+        OverviewSystemSettingAction::ApplicationScale,
+        OverviewSystemSettingAction::Scrolling,
+        OverviewSystemSettingAction::Accessibility,
+    ]
+    .into_iter()
+    .enumerate()
+    .find_map(|(index, action)| {
+        CoreRect::new(
+            frame.x + 24,
+            frame.y + 104 + index as i32 * 62,
+            frame.width - 48,
+            52,
+        )
+        .contains(point)
+        .then_some(action)
+    })
+}
+
+fn create_overview_system_settings(
+    physical_size: Size<i32, Physical>,
+    size: Size<i32, Physical>,
+    scale: f64,
+    settings: OverviewSystemSettingsState,
+) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
+    let mut surface =
+        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
+    {
+        let context = cairo::Context::new(&surface)?;
+        context.scale(scale, scale);
+        context.set_source_rgba(0.0, 0.0, 0.0, 0.58);
+        context.paint()?;
+        let frame = overview_system_settings_frame(size);
+        context.rectangle(
+            f64::from(frame.x),
+            f64::from(frame.y),
+            f64::from(frame.width),
+            f64::from(frame.height),
+        );
+        context.set_source_rgba(0.025, 0.055, 0.058, 0.99);
+        context.fill()?;
+        context.rectangle(
+            f64::from(frame.x),
+            f64::from(frame.y),
+            f64::from(frame.width),
+            f64::from(frame.height),
+        );
+        context.set_source_rgba(0.31, 0.34, 0.33, 0.96);
+        context.set_line_width(1.0);
+        context.stroke()?;
+
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+        context.set_source_rgb(0.96, 0.94, 0.90);
+        context.set_font_size(28.0);
+        context.move_to(f64::from(frame.x + 34), f64::from(frame.y + 52));
+        context.show_text("System Settings")?;
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+        context.set_font_size(13.0);
+        context.set_source_rgb(0.67, 0.67, 0.63);
+        context.move_to(f64::from(frame.x + 34), f64::from(frame.y + 79));
+        context
+            .show_text("User-wide defaults. Workspace behavior remains inside each Workspace.")?;
+
+        let rows = [
+            (
+                "Appearance",
+                match settings.appearance {
+                    AppearanceMode::Dark => "Dark".to_owned(),
+                    AppearanceMode::Light => "Light".to_owned(),
+                },
+            ),
+            (
+                "Application scale",
+                match settings.application_scale_percent {
+                    85 => "Small (85%)".to_owned(),
+                    115 => "Large (115%)".to_owned(),
+                    _ => "Comfortable (100%)".to_owned(),
+                },
+            ),
+            (
+                "Scrolling",
+                format!(
+                    "{} · {}",
+                    match settings.scroll_speed {
+                        ScrollSpeed::Slow => "Slow",
+                        ScrollSpeed::Standard => "Standard",
+                        ScrollSpeed::Fast => "Fast",
+                    },
+                    if settings.natural_scroll {
+                        "Natural"
+                    } else {
+                        "Conventional"
+                    }
+                ),
+            ),
+            (
+                "Accessibility",
+                match (settings.reduced_motion, settings.high_contrast) {
+                    (false, false) => "Standard".to_owned(),
+                    (true, false) => "Reduced motion".to_owned(),
+                    (false, true) => "High contrast".to_owned(),
+                    (true, true) => "Reduced motion · High contrast".to_owned(),
+                },
+            ),
+        ];
+        for (index, (label, value)) in rows.iter().enumerate() {
+            let y = frame.y + 116 + index as i32 * 62;
+            context.set_source_rgba(0.82, 0.82, 0.77, 0.16);
+            context.set_line_width(1.0);
+            context.move_to(f64::from(frame.x + 34), f64::from(y + 43));
+            context.line_to(f64::from(frame.x + frame.width - 34), f64::from(y + 43));
+            context.stroke()?;
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+            context.set_font_size(15.0);
+            context.set_source_rgb(0.90, 0.88, 0.83);
+            context.move_to(f64::from(frame.x + 34), f64::from(y + 25));
+            context.show_text(label)?;
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+            context.set_source_rgb(0.96, 0.69, 0.28);
+            let extents = context.text_extents(value)?;
+            context.move_to(
+                f64::from(frame.x + frame.width - 34) - extents.width(),
+                f64::from(y + 25),
+            );
+            context.show_text(value)?;
+        }
+        context.set_font_size(12.0);
+        context.set_source_rgb(0.67, 0.67, 0.63);
+        context.move_to(
+            f64::from(frame.x + 34),
+            f64::from(frame.y + frame.height - 27),
+        );
+        context.show_text("Select a setting to change it. Click outside to close.")?;
+    }
+    surface.flush();
+    let data = surface.data()?;
+    Ok(MemoryRenderBuffer::from_slice(
+        &data,
+        Fourcc::Argb8888,
+        (physical_size.w, physical_size.h),
+        1,
+        Transform::Normal,
+        Some(vec![Rectangle::from_size(
+            (physical_size.w, physical_size.h).into(),
+        )]),
+    ))
+}
+
+fn create_overview_context_menu(
+    physical_size: Size<i32, Physical>,
+    size: Size<i32, Physical>,
+    scale: f64,
+    menu: OverviewContextMenu,
+) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
+    let mut surface =
+        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
+    {
+        let context = cairo::Context::new(&surface)?;
+        context.scale(scale, scale);
+        let frame = overview_menu_rect(size, menu);
+
+        for spread in (2..=14).rev().step_by(2) {
+            let shadow = CoreRect::new(
+                frame.x - spread,
+                frame.y - spread + 4,
+                frame.width + spread * 2,
+                frame.height + spread * 2,
+            );
+            rounded_rectangle(&context, shadow, 10.0 + f64::from(spread));
+            context.set_source_rgba(0.0, 0.0, 0.0, 0.035);
+            context.fill()?;
+        }
+
+        rounded_rectangle(&context, frame, 10.0);
+        context.set_source_rgba(0.025, 0.055, 0.058, 0.97);
+        context.fill()?;
+        rounded_rectangle(&context, frame, 10.0);
+        context.set_source_rgba(1.0, 0.70, 0.26, 0.88);
+        context.set_line_width(1.25);
+        context.stroke()?;
+
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+        context.set_font_size(14.0);
+        context.set_source_rgb(0.96, 0.94, 0.90);
+        context.move_to(f64::from(frame.x + 14), f64::from(frame.y + 23));
+        context.show_text(&format!("Workspace {}", menu.workspace + 1))?;
+
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+        context.set_font_size(13.0);
+        for (index, label) in ["Open Workspace", "Use Tiled Layout", "Use Floating Layout"]
+            .iter()
+            .enumerate()
+        {
+            let y = frame.y + OVERVIEW_MENU_TITLE_HEIGHT + index as i32 * OVERVIEW_MENU_ITEM_HEIGHT;
+            if index > 0 {
+                context.set_source_rgba(0.87, 0.84, 0.78, 0.12);
+                context.set_line_width(1.0);
+                context.move_to(f64::from(frame.x + 10), f64::from(y));
+                context.line_to(f64::from(frame.x + frame.width - 10), f64::from(y));
+                context.stroke()?;
+            }
+            context.set_source_rgb(0.90, 0.88, 0.83);
+            context.move_to(f64::from(frame.x + 14), f64::from(y + 20));
+            context.show_text(label)?;
+        }
+    }
+    surface.flush();
+    let data = surface.data()?;
+    Ok(MemoryRenderBuffer::from_slice(
+        &data,
+        Fourcc::Argb8888,
+        (physical_size.w, physical_size.h),
+        1,
+        Transform::Normal,
+        Some(vec![Rectangle::from_size(
+            (physical_size.w, physical_size.h).into(),
+        )]),
+    ))
+}
+
+fn create_zoom_notice(
+    physical_size: Size<i32, Physical>,
+    size: Size<i32, Physical>,
+    scale: f64,
+    message: &str,
+) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
+    let mut surface =
+        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
+    {
+        let context = cairo::Context::new(&surface)?;
+        context.scale(scale, scale);
+        let width = 460.min(size.w.saturating_sub(32)).max(1);
+        let frame = CoreRect::new((size.w - width) / 2, size.h.saturating_sub(78), width, 52);
+        rounded_rectangle(&context, frame, 10.0);
+        context.set_source_rgba(0.025, 0.055, 0.058, 0.97);
+        context.fill()?;
+        rounded_rectangle(&context, frame, 10.0);
+        context.set_source_rgba(1.0, 0.70, 0.26, 0.82);
+        context.set_line_width(1.25);
+        context.stroke()?;
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+        context.set_font_size(14.0);
+        context.set_source_rgb(0.96, 0.94, 0.90);
+        let extents = context.text_extents(message)?;
+        context.move_to(
+            (f64::from(size.w) - extents.width()) / 2.0 - extents.x_bearing(),
+            f64::from(frame.y + 31),
+        );
+        context.show_text(message)?;
+    }
+    surface.flush();
+    let data = surface.data()?;
+    Ok(MemoryRenderBuffer::from_slice(
+        &data,
+        Fourcc::Argb8888,
+        (physical_size.w, physical_size.h),
+        1,
+        Transform::Normal,
+        Some(vec![Rectangle::from_size(
+            (physical_size.w, physical_size.h).into(),
+        )]),
+    ))
+}
+
+fn decode_hex_text(value: &str, maximum_bytes: usize) -> Option<String> {
+    if !value.len().is_multiple_of(2) || value.len() / 2 > maximum_bytes {
+        return None;
+    }
+    let (pairs, remainder) = value.as_bytes().as_chunks::<2>();
+    if !remainder.is_empty() {
+        return None;
+    }
+    let bytes = pairs
+        .iter()
+        .map(|pair| {
+            let pair = std::str::from_utf8(pair).ok()?;
+            u8::from_str_radix(pair, 16).ok()
+        })
+        .collect::<Option<Vec<_>>>()?;
+    String::from_utf8(bytes).ok()
+}
+
+fn notification_text(value: &str, maximum: usize) -> String {
+    let flattened = state_field(value);
+    if flattened.chars().count() <= maximum {
+        return flattened;
+    }
+    let mut shortened = flattened
+        .chars()
+        .take(maximum.saturating_sub(1))
+        .collect::<String>();
+    shortened.push('…');
+    shortened
+}
+
+fn create_notification_toasts(
+    physical_size: Size<i32, Physical>,
+    size: Size<i32, Physical>,
+    scale: f64,
+    toasts: &[NotificationToast],
+    location: NotificationLocation,
+) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
+    let mut surface =
+        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
+    {
+        let context = cairo::Context::new(&surface)?;
+        context.scale(scale, scale);
+        let rects = notification_toast_rects(size, location, toasts.len());
+        for (toast, frame) in toasts.iter().zip(rects) {
+            for spread in (2..=6).rev().step_by(2) {
+                rounded_rectangle(
+                    &context,
+                    CoreRect::new(
+                        frame.x - spread,
+                        frame.y - spread + 2,
+                        frame.width + spread * 2,
+                        frame.height + spread * 2,
+                    ),
+                    12.0 + f64::from(spread),
+                );
+                context.set_source_rgba(0.0, 0.0, 0.0, 0.045);
+                context.fill()?;
+            }
+            rounded_rectangle(&context, frame, 12.0);
+            let surface = outpost_tokens::SURFACE.as_srgba_f32();
+            context.set_source_rgba(
+                f64::from(surface[0]),
+                f64::from(surface[1]),
+                f64::from(surface[2]),
+                0.97,
+            );
+            context.fill()?;
+            if toast.hovered {
+                rounded_rectangle(&context, frame, 12.0);
+                context.set_source_rgba(0.32, 0.22, 0.11, 0.16);
+                context.fill()?;
+            }
+            rounded_rectangle(&context, frame, 12.0);
+            if toast.hovered {
+                context.set_source_rgba(0.97, 0.69, 0.28, 0.72);
+            } else {
+                let border = outpost_tokens::BORDER.as_srgba_f32();
+                context.set_source_rgba(
+                    f64::from(border[0]),
+                    f64::from(border[1]),
+                    f64::from(border[2]),
+                    f64::from(border[3]),
+                );
+            }
+            context.set_line_width(if toast.hovered { 1.25 } else { 1.0 });
+            context.stroke()?;
+
+            context.set_source_rgba(0.97, 0.69, 0.28, 0.92);
+            context.set_line_width(1.5);
+            context.move_to(f64::from(frame.x + 22), f64::from(frame.y + 20));
+            context.curve_to(
+                f64::from(frame.x + 17),
+                f64::from(frame.y + 20),
+                f64::from(frame.x + 17),
+                f64::from(frame.y + 25),
+                f64::from(frame.x + 17),
+                f64::from(frame.y + 31),
+            );
+            context.curve_to(
+                f64::from(frame.x + 17),
+                f64::from(frame.y + 35),
+                f64::from(frame.x + 15),
+                f64::from(frame.y + 37),
+                f64::from(frame.x + 14),
+                f64::from(frame.y + 39),
+            );
+            context.line_to(f64::from(frame.x + 30), f64::from(frame.y + 39));
+            context.curve_to(
+                f64::from(frame.x + 29),
+                f64::from(frame.y + 37),
+                f64::from(frame.x + 27),
+                f64::from(frame.y + 35),
+                f64::from(frame.x + 27),
+                f64::from(frame.y + 31),
+            );
+            context.line_to(f64::from(frame.x + 27), f64::from(frame.y + 26));
+            context.curve_to(
+                f64::from(frame.x + 27),
+                f64::from(frame.y + 22),
+                f64::from(frame.x + 25),
+                f64::from(frame.y + 20),
+                f64::from(frame.x + 22),
+                f64::from(frame.y + 20),
+            );
+            context.stroke()?;
+            context.arc(
+                f64::from(frame.x + 22),
+                f64::from(frame.y + 42),
+                2.0,
+                0.0,
+                std::f64::consts::TAU,
+            );
+            context.stroke()?;
+
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+            context.set_font_size(14.0);
+            let text = outpost_tokens::TEXT.as_srgba_f32();
+            context.set_source_rgba(
+                f64::from(text[0]),
+                f64::from(text[1]),
+                f64::from(text[2]),
+                f64::from(text[3]),
+            );
+            context.move_to(f64::from(frame.x + 44), f64::from(frame.y + 27));
+            context.show_text(&notification_text(&toast.title, 27))?;
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+            context.set_font_size(11.5);
+            let muted = outpost_tokens::TEXT_MUTED.as_srgba_f32();
+            context.set_source_rgba(
+                f64::from(muted[0]),
+                f64::from(muted[1]),
+                f64::from(muted[2]),
+                0.84,
+            );
+            context.move_to(f64::from(frame.x + 44), f64::from(frame.y + 49));
+            context.show_text(&notification_text(&toast.detail, 34))?;
+
+            let close = notification_close_rect(frame);
+            context.set_source_rgba(0.88, 0.85, 0.81, if toast.hovered { 0.94 } else { 0.72 });
+            context.set_line_width(1.5);
+            context.move_to(f64::from(close.x + 9), f64::from(close.y + 9));
+            context.line_to(f64::from(close.right() - 9), f64::from(close.bottom() - 9));
+            context.move_to(f64::from(close.right() - 9), f64::from(close.y + 9));
+            context.line_to(f64::from(close.x + 9), f64::from(close.bottom() - 9));
+            context.stroke()?;
+        }
+    }
+    surface.flush();
+    let data = surface.data()?;
+    Ok(MemoryRenderBuffer::from_slice(
+        &data,
+        Fourcc::Argb8888,
+        (physical_size.w, physical_size.h),
+        1,
+        Transform::Normal,
+        Some(vec![Rectangle::from_size(
+            (physical_size.w, physical_size.h).into(),
+        )]),
+    ))
+}
+
+fn draw_overview_actions(
+    context: &cairo::Context,
+    size: Size<i32, Physical>,
+    hovered: Option<OverviewFooterAction>,
+) -> Result<(), cairo::Error> {
+    let baseline = f64::from(size.h) - 43.0;
+    let actions = overview_footer_actions(size);
+    if let Some((_, frame)) = actions.iter().find(|(action, _)| Some(*action) == hovered) {
+        let center_x = f64::from(frame.x) + f64::from(frame.width) / 2.0;
+        // Center the glow on the visible glyph row rather than the taller hit target.
+        let center_y = baseline - 5.0;
+        context.save()?;
+        context.translate(center_x, center_y);
+        context.scale(
+            (f64::from(frame.width) + 16.0) / 2.0,
+            (f64::from(frame.height) + 16.0) / 2.0,
+        );
+        context.arc(0.0, 0.0, 1.0, 0.0, std::f64::consts::TAU);
+        let glow = cairo::RadialGradient::new(0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
+        glow.add_color_stop_rgba(0.0, 0.82, 0.58, 0.25, 0.16);
+        glow.add_color_stop_rgba(0.52, 0.82, 0.58, 0.25, 0.09);
+        glow.add_color_stop_rgba(1.0, 0.82, 0.58, 0.25, 0.0);
+        context.set_source(&glow)?;
+        context.fill()?;
+        context.restore()?;
+    }
+    context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+    context.set_font_size(18.0);
+    context.set_source_rgb(0.882, 0.847, 0.808);
+    let search = actions[0].1;
+    let new_workspace = actions[1].1;
+    let settings = actions[2].1;
+    context.move_to(f64::from(search.x + 53), baseline);
+    context.show_text("Search")?;
+    context.move_to(f64::from(new_workspace.x + 60), baseline);
+    context.show_text("New Workspace")?;
+    context.move_to(f64::from(settings.x + 65), baseline);
+    context.show_text("Settings")?;
+    context.set_line_width(1.0);
+    context.set_source_rgba(0.88, 0.85, 0.81, 0.35);
+    for x in [search.right() + 9, new_workspace.right() + 9] {
+        let x = f64::from(x);
+        context.move_to(x, baseline - 23.0);
+        context.line_to(x, baseline + 7.0);
+    }
+    context.stroke()?;
+    context.set_source_rgb(0.882, 0.847, 0.808);
+    context.set_line_width(2.0);
+    context.arc(
+        f64::from(search.x + 31),
+        baseline - 6.0,
+        8.0,
+        0.0,
+        std::f64::consts::TAU,
+    );
+    context.stroke()?;
+    context.move_to(f64::from(search.x + 37), baseline);
+    context.line_to(f64::from(search.x + 43), baseline + 6.0);
+    context.stroke()?;
+    let new_workspace_icon_x = f64::from(new_workspace.x + 33);
+    context.move_to(new_workspace_icon_x, baseline - 13.0);
+    context.line_to(new_workspace_icon_x, baseline + 5.0);
+    context.move_to(new_workspace_icon_x - 9.0, baseline - 4.0);
+    context.line_to(new_workspace_icon_x + 9.0, baseline - 4.0);
+    context.stroke()?;
+    let gear_x = f64::from(settings.x + 39);
+    let gear_y = baseline - 5.0;
+    context.arc(gear_x, gear_y, 7.0, 0.0, std::f64::consts::TAU);
+    context.stroke()?;
+    context.arc(gear_x, gear_y, 2.5, 0.0, std::f64::consts::TAU);
+    context.stroke()?;
+    for step in 0..8 {
+        let angle = f64::from(step) * std::f64::consts::FRAC_PI_4;
+        context.move_to(gear_x + angle.cos() * 8.0, gear_y + angle.sin() * 8.0);
+        context.line_to(gear_x + angle.cos() * 11.0, gear_y + angle.sin() * 11.0);
+    }
+    context.stroke()
 }
 
 fn create_scanout_buffer(
@@ -2662,7 +7441,7 @@ fn create_scanout_buffer(
     {
         let pitch = buffer.pitch() as usize;
         let mut mapping = device.map_dumb_buffer(&mut buffer)?;
-        paint_outpost(mapping.as_mut(), pitch, width.into(), height.into());
+        paint_startup_canvas(mapping.as_mut(), pitch, width.into(), height.into());
     }
     let framebuffer = device.add_framebuffer(&buffer, 24, 32)?;
     Ok(ScanoutBuffer {
@@ -2692,6 +7471,110 @@ fn send_frames(surface: &WlSurface, time: u32) -> usize {
         |_, _, &()| true,
     );
     count
+}
+
+fn constrain_popup_geometry(
+    parent_origin: CorePoint,
+    requested_local: Rectangle<i32, Logical>,
+    output: CoreRect,
+) -> (CoreRect, Rectangle<i32, Logical>) {
+    let parent_x = parent_origin.x as i32;
+    let parent_y = parent_origin.y as i32;
+    let rendered = CoreRect::new(
+        parent_x + requested_local.loc.x,
+        parent_y + requested_local.loc.y,
+        requested_local.size.w,
+        requested_local.size.h,
+    )
+    .clamp_within(output);
+    let configured_local = Rectangle::new(
+        (rendered.x - parent_x, rendered.y - parent_y).into(),
+        (rendered.width, rendered.height).into(),
+    );
+    (rendered, configured_local)
+}
+
+fn rail_panel_geometry(
+    parent_origin: CorePoint,
+    requested_local: Rectangle<i32, Logical>,
+    work_area: CoreRect,
+) -> (CoreRect, Rectangle<i32, Logical>) {
+    let gap = outpost_tokens::PANEL_RAIL_GAP.min(work_area.width.saturating_sub(1));
+    let width = requested_local
+        .size
+        .w
+        .min(work_area.width.saturating_sub(gap));
+    let height = requested_local
+        .size
+        .h
+        .min(outpost_tokens::workflow_panel_height(work_area.height))
+        .min(work_area.height.saturating_sub(gap));
+    let rendered = CoreRect::new(work_area.x + gap, work_area.y + gap, width, height);
+    let configured_local = Rectangle::new(
+        (
+            rendered.x - parent_origin.x as i32,
+            rendered.y - parent_origin.y as i32,
+        )
+            .into(),
+        (width, height).into(),
+    );
+    (rendered, configured_local)
+}
+
+fn rail_status_popup_geometry(
+    parent_origin: CorePoint,
+    requested_local: Rectangle<i32, Logical>,
+    work_area: CoreRect,
+) -> (CoreRect, Rectangle<i32, Logical>) {
+    let gap = outpost_tokens::PANEL_RAIL_GAP.min(work_area.width.saturating_sub(1));
+    let width = requested_local
+        .size
+        .w
+        .min(work_area.width.saturating_sub(gap));
+    let height = requested_local
+        .size
+        .h
+        .min(work_area.height.saturating_sub(gap));
+    let rendered = CoreRect::new(
+        work_area.x + gap,
+        work_area.y + work_area.height - gap - height,
+        width,
+        height,
+    );
+    let configured_local = Rectangle::new(
+        (
+            rendered.x - parent_origin.x as i32,
+            rendered.y - parent_origin.y as i32,
+        )
+            .into(),
+        (width, height).into(),
+    );
+    (rendered, configured_local)
+}
+
+fn is_workflow_panel(
+    role: PopupRole,
+    parent_is_rail: bool,
+    requested_width: i32,
+    requested_height: i32,
+) -> bool {
+    role == PopupRole::Overlay
+        && parent_is_rail
+        && requested_width >= outpost_tokens::PANEL_WIDTH
+        && requested_height >= outpost_tokens::PANEL_HEIGHT
+}
+
+fn is_status_popup(
+    role: PopupRole,
+    parent_is_rail: bool,
+    requested_width: i32,
+    requested_height: i32,
+) -> bool {
+    role == PopupRole::Overlay
+        && parent_is_rail
+        && (outpost_tokens::STATUS_POPUP_MIN_WIDTH..outpost_tokens::PANEL_WIDTH)
+            .contains(&requested_width)
+        && requested_height > outpost_tokens::STATUS_CONTROL_TARGET
 }
 
 fn announce(message: &str) -> io::Result<()> {
@@ -2725,149 +7608,14 @@ fn select_crtc(
     Err(io::Error::new(io::ErrorKind::NotFound, "connector has no usable CRTC").into())
 }
 
-fn paint_outpost(bytes: &mut [u8], pitch: usize, width: usize, height: usize) {
-    for y in 0..height {
-        for x in 0..width {
-            let offset = y * pitch + x * 4;
-            let horizon = y as f32 / height.max(1) as f32;
-            let glow = (x as f32 / width.max(1) as f32 - 0.64).abs();
-            bytes[offset] = (44.0 + 34.0 * (1.0 - glow).max(0.0)) as u8;
-            bytes[offset + 1] = (28.0 + 22.0 * (1.0 - horizon)) as u8;
-            bytes[offset + 2] = (18.0 + 18.0 * (1.0 - horizon)) as u8;
-            bytes[offset + 3] = 0;
+fn paint_startup_canvas(bytes: &mut [u8], pitch: usize, width: usize, height: usize) {
+    let outpost_tokens::Color(red, green, blue, _) = outpost_tokens::CANVAS;
+    bytes.fill(0);
+    for row in bytes.chunks_mut(pitch).take(height) {
+        let visible_len = (width * 4).min(row.len());
+        for pixel in row[..visible_len].as_chunks_mut::<4>().0 {
+            *pixel = [blue, green, red, 0];
         }
-    }
-
-    let card_width = width.saturating_mul(3) / 5;
-    let card_height = height / 3;
-    let card_x = (width.saturating_sub(card_width)) / 2;
-    let card_y = (height.saturating_sub(card_height)) / 2;
-    fill_rect(
-        bytes,
-        pitch,
-        width,
-        height,
-        card_x,
-        card_y,
-        card_width,
-        card_height,
-        [32, 27, 23],
-    );
-    fill_rect(
-        bytes,
-        pitch,
-        width,
-        height,
-        card_x,
-        card_y,
-        8,
-        card_height,
-        [196, 122, 72],
-    );
-
-    let scale = (height / 90).clamp(3, 12);
-    draw_text(
-        bytes,
-        pitch,
-        width,
-        height,
-        card_x + card_width / 10,
-        card_y + card_height / 3,
-        scale,
-        "OUTPOST",
-        [238, 232, 224],
-    );
-    draw_text(
-        bytes,
-        pitch,
-        width,
-        height,
-        card_x + card_width / 10,
-        card_y + card_height * 2 / 3,
-        (scale / 2).max(2),
-        "DIRECT WAYLAND SESSION",
-        [174, 164, 153],
-    );
-}
-
-#[allow(clippy::too_many_arguments)]
-fn fill_rect(
-    bytes: &mut [u8],
-    pitch: usize,
-    width: usize,
-    height: usize,
-    x: usize,
-    y: usize,
-    rect_width: usize,
-    rect_height: usize,
-    rgb: [u8; 3],
-) {
-    for row in y..(y + rect_height).min(height) {
-        for column in x..(x + rect_width).min(width) {
-            let offset = row * pitch + column * 4;
-            bytes[offset] = rgb[2];
-            bytes[offset + 1] = rgb[1];
-            bytes[offset + 2] = rgb[0];
-            bytes[offset + 3] = 0;
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn draw_text(
-    bytes: &mut [u8],
-    pitch: usize,
-    width: usize,
-    height: usize,
-    x: usize,
-    y: usize,
-    scale: usize,
-    text: &str,
-    rgb: [u8; 3],
-) {
-    let mut cursor = x;
-    for character in text.chars() {
-        let glyph = glyph(character);
-        for (row, bits) in glyph.iter().copied().enumerate() {
-            for column in 0..5 {
-                if bits & (1 << (4 - column)) != 0 {
-                    fill_rect(
-                        bytes,
-                        pitch,
-                        width,
-                        height,
-                        cursor + column * scale,
-                        y + row * scale,
-                        scale,
-                        scale,
-                        rgb,
-                    );
-                }
-            }
-        }
-        cursor += 6 * scale;
-    }
-}
-
-fn glyph(character: char) -> [u8; 7] {
-    match character {
-        'A' => [0x0e, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11],
-        'C' => [0x0e, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0e],
-        'D' => [0x1e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1e],
-        'E' => [0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x1f],
-        'I' => [0x1f, 0x04, 0x04, 0x04, 0x04, 0x04, 0x1f],
-        'L' => [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1f],
-        'N' => [0x11, 0x19, 0x19, 0x15, 0x13, 0x13, 0x11],
-        'O' => [0x0e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e],
-        'P' => [0x1e, 0x11, 0x11, 0x1e, 0x10, 0x10, 0x10],
-        'R' => [0x1e, 0x11, 0x11, 0x1e, 0x14, 0x12, 0x11],
-        'S' => [0x0f, 0x10, 0x10, 0x0e, 0x01, 0x01, 0x1e],
-        'T' => [0x1f, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
-        'U' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e],
-        'W' => [0x11, 0x11, 0x11, 0x15, 0x15, 0x1b, 0x11],
-        'Y' => [0x11, 0x11, 0x0a, 0x04, 0x04, 0x04, 0x04],
-        ' ' => [0; 7],
-        _ => [0x1f, 0x01, 0x02, 0x04, 0x08, 0x00, 0x08],
     }
 }
 
@@ -2879,9 +7627,189 @@ mod tests {
     fn models(size: Size<i32, Physical>) -> [Workspace; 2] {
         let output = core_rect(size);
         [
-            Workspace::new(WorkspaceId(1), "Workspace 1", output, 72),
-            Workspace::new(WorkspaceId(2), "Workspace 2", output, 72),
+            Workspace::new(
+                WorkspaceId(1),
+                "Workspace 1",
+                output,
+                outpost_tokens::RAIL_WIDTH,
+            ),
+            Workspace::new(
+                WorkspaceId(2),
+                "Workspace 2",
+                output,
+                outpost_tokens::RAIL_WIDTH,
+            ),
         ]
+    }
+
+    #[test]
+    fn constrained_popup_configure_matches_rendered_position() {
+        let parent_origin = CorePoint::new(0.0, 0.0);
+        let requested_local = Rectangle::new((72, -429).into(), (520, 1029).into());
+        let output = CoreRect::new(0, 0, 1280, 800);
+
+        let (rendered, configured_local) =
+            constrain_popup_geometry(parent_origin, requested_local, output);
+
+        assert_eq!(rendered, CoreRect::new(72, 0, 520, 800));
+        assert_eq!(
+            configured_local,
+            Rectangle::new((72, 0).into(), (520, 800).into())
+        );
+    }
+
+    #[test]
+    fn constrained_popup_configure_remains_parent_relative() {
+        let parent_origin = CorePoint::new(240.0, 120.0);
+        let requested_local = Rectangle::new((-300, 740).into(), (640, 360).into());
+        let output = CoreRect::new(0, 0, 1280, 800);
+
+        let (rendered, configured_local) =
+            constrain_popup_geometry(parent_origin, requested_local, output);
+
+        assert_eq!(rendered, CoreRect::new(0, 440, 640, 360));
+        assert_eq!(
+            configured_local,
+            Rectangle::new((-240, 320).into(), (640, 360).into())
+        );
+    }
+
+    #[test]
+    fn rail_panel_configure_uses_the_same_rail_and_top_inset() {
+        let parent_origin = CorePoint::new(0.0, 0.0);
+        let requested_local = Rectangle::new((72, 200).into(), (855, 640).into());
+        let work_area = CoreRect::new(64, 0, 1216, 800);
+
+        let (rendered, configured_local) =
+            rail_panel_geometry(parent_origin, requested_local, work_area);
+
+        assert_eq!(rendered, CoreRect::new(72, 8, 855, 640));
+        assert_eq!(
+            configured_local,
+            Rectangle::new((72, 8).into(), (855, 640).into())
+        );
+    }
+
+    #[test]
+    fn workflow_panel_height_uses_the_smaller_pixel_or_output_limit() {
+        let requested = Rectangle::new((72, 200).into(), (855, 640).into());
+        let (compact, _) = rail_panel_geometry(
+            CorePoint::new(0.0, 0.0),
+            requested,
+            CoreRect::new(64, 0, 1216, 600),
+        );
+        assert_eq!(compact, CoreRect::new(72, 8, 855, 480));
+    }
+
+    #[test]
+    fn rail_status_popups_share_the_bottom_left_anchor() {
+        let parent_origin = CorePoint::new(0.0, 0.0);
+        let requested_local = Rectangle::new((40, 500).into(), (302, 220).into());
+        let work_area = CoreRect::new(64, 0, 1216, 800);
+
+        let (rendered, configured_local) =
+            rail_status_popup_geometry(parent_origin, requested_local, work_area);
+
+        assert_eq!(rendered, CoreRect::new(72, 572, 302, 220));
+        assert_eq!(
+            configured_local,
+            Rectangle::new((72, 572).into(), (302, 220).into())
+        );
+        assert!(is_status_popup(PopupRole::Overlay, true, 302, 220));
+        assert!(!is_status_popup(PopupRole::Overlay, true, 120, 36));
+    }
+
+    #[test]
+    fn session_actions_map_only_to_logind_power_verbs() {
+        assert_eq!(
+            SessionAction::parse("restart").map(SessionAction::loginctl_verb),
+            Some("reboot")
+        );
+        assert_eq!(
+            SessionAction::parse("poweroff").map(SessionAction::loginctl_verb),
+            Some("poweroff")
+        );
+        assert_eq!(SessionAction::parse("suspend"), None);
+    }
+
+    #[test]
+    fn rail_clicks_preserve_the_panel_backdrop_during_modal_replacement() {
+        assert!(!should_dismiss_overlay_popups(Some(SurfaceRole::Rail)));
+        assert!(should_dismiss_overlay_popups(Some(SurfaceRole::Empty)));
+        assert!(should_dismiss_overlay_popups(Some(SurfaceRole::Client(
+            WindowId(7)
+        ))));
+        assert!(should_dismiss_overlay_popups(None));
+    }
+
+    #[test]
+    fn rail_tooltips_never_activate_the_workflow_panel_backdrop() {
+        assert!(is_workflow_panel(
+            PopupRole::Overlay,
+            true,
+            outpost_tokens::PANEL_WIDTH + 2,
+            outpost_tokens::PANEL_HEIGHT + 2,
+        ));
+        assert!(!is_workflow_panel(PopupRole::Overlay, true, 92, 36,));
+        assert!(!is_workflow_panel(
+            PopupRole::Client(WindowId(1)),
+            true,
+            outpost_tokens::PANEL_WIDTH + 2,
+            outpost_tokens::PANEL_HEIGHT + 2,
+        ));
+        assert!(!is_workflow_panel(
+            PopupRole::Overlay,
+            false,
+            outpost_tokens::PANEL_WIDTH + 2,
+            outpost_tokens::PANEL_HEIGHT + 2,
+        ));
+    }
+
+    #[test]
+    fn panel_backdrop_blur_softens_scene_pixels_without_losing_opacity() {
+        let mut pixels = vec![0_u8; 3 * 3 * 4];
+        for pixel in pixels.as_chunks_mut::<4>().0 {
+            pixel[3] = 0xff;
+        }
+        pixels[(4 * 4)..(4 * 4 + 3)].fill(0xff);
+
+        soft_blur_xrgb8888_region(&mut pixels, 3, 3, 0, 3);
+
+        assert!(pixels[4 * 4] < 0xff);
+        assert!(pixels[4 * 4] > 0);
+        assert!(pixels[3 * 4] > 0);
+        assert!(
+            pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|pixel| pixel[3] == 0xff)
+        );
+    }
+
+    #[test]
+    fn shell_launch_protocol_accepts_only_supported_applications() {
+        assert_eq!(
+            LaunchApplication::parse("terminal"),
+            Some(LaunchApplication::Terminal)
+        );
+        assert_eq!(
+            LaunchApplication::parse("browser"),
+            Some(LaunchApplication::Browser)
+        );
+        assert_eq!(
+            LaunchApplication::parse("files"),
+            Some(LaunchApplication::Files)
+        );
+        assert_eq!(
+            LaunchApplication::parse("text-editor"),
+            Some(LaunchApplication::TextEditor)
+        );
+        assert_eq!(
+            LaunchApplication::parse("software"),
+            Some(LaunchApplication::Software)
+        );
+        assert_eq!(LaunchApplication::parse("arbitrary-command"), None);
     }
 
     #[test]
@@ -2897,19 +7825,43 @@ mod tests {
     }
 
     #[test]
-    fn splash_renderer_is_deterministic_and_nonempty() {
-        let mut first = vec![0; 320 * 200 * 4];
-        let mut second = vec![0; 320 * 200 * 4];
-        paint_outpost(&mut first, 320 * 4, 320, 200);
-        paint_outpost(&mut second, 320 * 4, 320, 200);
-        assert_eq!(first, second);
-        assert!(first.iter().any(|byte| *byte != 0));
+    fn startup_scanout_is_an_unbranded_canvas_until_the_scene_renders() {
+        let pitch = 3 * 4;
+        let mut pixels = vec![0xff; pitch * 2];
+        paint_startup_canvas(&mut pixels, pitch, 2, 2);
+
+        let outpost_tokens::Color(red, green, blue, _) = outpost_tokens::CANVAS;
+        for row in pixels.chunks_exact(pitch) {
+            assert_eq!(&row[..8], &[blue, green, red, 0, blue, green, red, 0]);
+            assert_eq!(&row[8..], &[0, 0, 0, 0]);
+        }
     }
 
     #[test]
-    fn live_terminal_updates_in_place_without_blank_intermediate_frames() {
-        assert!(LIVE_TERMINAL_SCRIPT.contains("\\033[H"));
-        assert!(!LIVE_TERMINAL_SCRIPT.contains("clear"));
+    fn default_startup_contains_no_demo_applications() {
+        assert!(DEFAULT_STARTUP_APPLICATIONS.is_empty());
+        assert!(LEGACY_DEMO_PATHS.contains(&"/run/user/1000/outpost-live.html"));
+        assert!(LEGACY_DEMO_PATHS.contains(&"/run/user/1000/outpost-terminal-grid"));
+    }
+
+    #[test]
+    fn client_window_borders_are_thin_and_inside_authoritative_geometry() {
+        let geometry = CoreRect::new(72, 0, 1208, 800);
+        let borders = window_border_rects(geometry);
+
+        assert_eq!(borders[0], CoreRect::new(72, 0, 1208, 1));
+        assert_eq!(borders[1], CoreRect::new(72, 799, 1208, 1));
+        assert_eq!(borders[2], CoreRect::new(72, 0, 1, 800));
+        assert_eq!(borders[3], CoreRect::new(1279, 0, 1, 800));
+        assert!(borders.iter().all(|border| {
+            border.x >= geometry.x
+                && border.y >= geometry.y
+                && border.right() <= geometry.right()
+                && border.bottom() <= geometry.bottom()
+        }));
+        assert_eq!(window_border_color(false), outpost_tokens::BORDER_STRONG);
+        assert_eq!(window_border_color(true), outpost_tokens::FOCUS_BORDER);
+        assert_ne!(window_border_color(true), outpost_tokens::ACCENT);
     }
 
     #[test]
@@ -2935,6 +7887,45 @@ mod tests {
     }
 
     #[test]
+    fn floating_resize_edges_select_directional_cursors() {
+        assert_eq!(
+            cursor_shape_for_resize_edge(xdg_toplevel::ResizeEdge::Left),
+            CursorShape::HorizontalResize
+        );
+        assert_eq!(
+            cursor_shape_for_resize_edge(xdg_toplevel::ResizeEdge::Bottom),
+            CursorShape::VerticalResize
+        );
+        assert_eq!(
+            cursor_shape_for_resize_edge(xdg_toplevel::ResizeEdge::TopLeft),
+            CursorShape::DiagonalNwSeResize
+        );
+        assert_eq!(
+            cursor_shape_for_resize_edge(xdg_toplevel::ResizeEdge::TopRight),
+            CursorShape::DiagonalNeSwResize
+        );
+    }
+
+    #[test]
+    fn resize_cursors_are_visible_and_centered_on_the_resize_edge() {
+        for shape in [
+            CursorShape::HorizontalResize,
+            CursorShape::VerticalResize,
+            CursorShape::DiagonalNwSeResize,
+            CursorShape::DiagonalNeSwResize,
+        ] {
+            let pixels = resize_cursor_pixels(shape);
+            assert_eq!(pixels.len(), CURSOR_WIDTH * CURSOR_HEIGHT * 4);
+            assert!(pixels.iter().skip(3).step_by(4).any(|alpha| *alpha == 255));
+            assert!(pixels.iter().skip(3).step_by(4).any(|alpha| *alpha == 0));
+            assert_eq!(
+                compositor_cursor_location((320.0, 240.0).into(), shape),
+                (308.0, 228.0).into()
+            );
+        }
+    }
+
+    #[test]
     fn overview_always_uses_the_outpost_arrow_cursor() {
         assert!(overview_uses_default_cursor(ViewMode::Overview));
         assert!(!overview_uses_default_cursor(ViewMode::Workspace(0)));
@@ -2944,11 +7935,11 @@ mod tests {
     fn cursor_damage_is_clipped_to_the_output() {
         let size = Size::<i32, Physical>::from((1280, 800));
         assert_eq!(
-            cursor_damage((0.0, 0.0).into(), size),
+            cursor_damage((0.0, 0.0).into(), size, 1.0),
             Some(Rectangle::new((0, 0).into(), (64, 64).into()))
         );
         assert_eq!(
-            cursor_damage((640.0, 400.0).into(), size),
+            cursor_damage((640.0, 400.0).into(), size, 1.0),
             Some(Rectangle::new((608, 368).into(), (96, 96).into()))
         );
     }
@@ -2992,33 +7983,536 @@ mod tests {
             navigation_shortcut(ViewMode::Overview, 2, keysyms::KEY_1, false, false),
             None
         );
+        assert_eq!(
+            active_navigation_shortcut(
+                ViewMode::Overview,
+                &[false, true],
+                keysyms::KEY_1,
+                true,
+                false,
+            ),
+            Some(ViewMode::Workspace(1))
+        );
+    }
+
+    #[test]
+    fn overview_hover_and_close_share_the_card_geometry() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let (viewport, workspace) = overview_layout(size, &[true, true])[1];
+        let frame = overview_card_frame(viewport);
+        let frame_point = Point::from((
+            f64::from(frame.x + frame.width / 2),
+            f64::from(frame.y + frame.height / 2),
+        ));
+        let close = overview_close_rect(viewport);
+        let close_point = Point::from((
+            f64::from(close.x + close.width / 2),
+            f64::from(close.y + close.height / 2),
+        ));
+
+        assert_eq!(workspace, 1);
+        assert_eq!(OVERVIEW_CARD_INSET, 0);
+        assert_eq!(frame.x, viewport.x - OVERVIEW_CARD_INSET);
+        assert_eq!(frame.y, viewport.y - OVERVIEW_CARD_INSET);
+        assert_eq!(frame.width, viewport.width + OVERVIEW_CARD_INSET * 2);
+        assert_eq!(frame.height, viewport.height + OVERVIEW_CARD_INSET * 2);
+        assert_eq!(OVERVIEW_HOVER_GLOW_SPREAD, 24);
+        assert!(overview_hover_glow_alpha(2) > overview_hover_glow_alpha(12));
+        assert!(overview_hover_glow_alpha(12) > overview_hover_glow_alpha(24));
+        assert!((overview_hover_glow_alpha(2) - 0.040).abs() < f64::EPSILON);
+        assert!((overview_hover_glow_alpha(24) - 0.003).abs() < f64::EPSILON);
+        assert_eq!(overview_card_border(true), (outpost_tokens::ACCENT, 3.0));
+        assert_eq!(
+            overview_card_border(false),
+            (outpost_tokens::ACCENT_SUBTLE, 1.5)
+        );
+        assert_eq!(overview_card_hit(size, &[true, true], frame_point), Some(1));
+        assert_eq!(
+            overview_close_hit(size, &[true, true], close_point, 0x110),
+            Some(1)
+        );
+        assert_eq!(
+            overview_close_hit(size, &[true, true], close_point, 0x111),
+            None
+        );
+        assert_eq!(
+            overview_close_hit(size, &[false, true], close_point, 0x110),
+            None
+        );
+    }
+
+    #[test]
+    fn overview_footer_owns_workspace_creation_and_system_settings() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        assert_eq!(
+            overview_footer_actions(size),
+            [
+                (
+                    OverviewFooterAction::Search,
+                    CoreRect::new(364, 724, 136, 48),
+                ),
+                (
+                    OverviewFooterAction::NewWorkspace,
+                    CoreRect::new(518, 724, 220, 48),
+                ),
+                (
+                    OverviewFooterAction::Settings,
+                    CoreRect::new(756, 724, 160, 48),
+                ),
+            ]
+        );
+        assert_eq!(
+            overview_footer_action_at(size, (430.0, 750.0).into()),
+            Some(OverviewFooterAction::Search)
+        );
+        assert_eq!(
+            overview_footer_action(size, (640.0, 750.0).into(), 0x110),
+            Some(OverviewFooterAction::NewWorkspace)
+        );
+        assert_eq!(
+            overview_footer_action(size, (840.0, 750.0).into(), 0x110),
+            Some(OverviewFooterAction::Settings)
+        );
+        assert_eq!(
+            overview_footer_action(size, (640.0, 750.0).into(), 0x111),
+            None
+        );
+        assert_eq!(overview_footer_action_at(size, (640.0, 700.0).into()), None);
+    }
+
+    #[test]
+    fn permission_request_identifiers_fail_closed() {
+        assert_eq!(parse_permission_request_id("42"), Ok(42));
+        assert!(parse_permission_request_id("0").is_err());
+        assert!(parse_permission_request_id("not-a-number").is_err());
+    }
+
+    #[test]
+    fn overview_system_settings_owns_rows_and_outside_dismissal() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let frame = overview_system_settings_frame(size);
+        assert_eq!(
+            overview_system_setting_action(
+                size,
+                (f64::from(frame.x + 80), f64::from(frame.y + 130)).into(),
+                0x110,
+            ),
+            Some(OverviewSystemSettingAction::Appearance)
+        );
+        assert_eq!(
+            overview_system_setting_action(size, (12.0, 12.0).into(), 0x110),
+            Some(OverviewSystemSettingAction::Close)
+        );
+    }
+
+    #[test]
+    fn overview_layout_accepts_more_than_two_workspaces() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let active = vec![true, true, true, true, true];
+        let views = overview_layout(size, &active);
+        assert_eq!(views.len(), 5);
+        assert_eq!(
+            views.iter().map(|(_, index)| *index).collect::<Vec<_>>(),
+            vec![0, 1, 2, 3, 4]
+        );
+        assert!(
+            views
+                .iter()
+                .all(|(view, _)| view.width > 0 && view.height > 0)
+        );
+    }
+
+    #[test]
+    fn desktop_zoom_uses_readable_resolution_defaults_and_supported_steps() {
+        assert_eq!(automatic_zoom_for_resolution(1280, 1024), 100);
+        assert_eq!(automatic_zoom_for_resolution(1920, 1080), 100);
+        assert_eq!(automatic_zoom_for_resolution(2560, 1440), 125);
+        assert_eq!(automatic_zoom_for_resolution(3200, 1800), 150);
+        assert_eq!(automatic_zoom_for_resolution(3840, 2160), 175);
+        assert_eq!(parse_zoom_percent("250"), Some(250));
+        assert_eq!(parse_zoom_percent("110"), None);
+        for (percent, expected) in [
+            (100, (3840, 2160)),
+            (125, (3072, 1728)),
+            (150, (2560, 1440)),
+            (175, (2194, 1234)),
+            (200, (1920, 1080)),
+            (225, (1706, 960)),
+            (250, (1536, 864)),
+        ] {
+            assert_eq!(
+                logical_output_size((3840, 2160).into(), percent),
+                expected.into()
+            );
+        }
+    }
+
+    #[test]
+    fn manual_zoom_survives_until_the_physical_output_changes() {
+        let mut preferences = Preferences::default();
+        assert!(!preferences.resolve_output_zoom((3840, 2160).into()));
+        assert_eq!(preferences.zoom_percent, 175);
+        assert_eq!(preferences.zoom_output, Some((3840, 2160)));
+
+        preferences.zoom_percent = 225;
+        assert!(!preferences.resolve_output_zoom((3840, 2160).into()));
+        assert_eq!(preferences.zoom_percent, 225);
+
+        assert!(preferences.resolve_output_zoom((2560, 1440).into()));
+        assert_eq!(preferences.zoom_percent, 125);
+        assert_eq!(preferences.zoom_output, Some((2560, 1440)));
+    }
+
+    #[test]
+    fn launched_gtk_clients_inherit_the_generated_mineral_theme() {
+        let mut command = Command::new("true");
+        configure_gtk_theme(&mut command);
+        let environment = command
+            .get_envs()
+            .map(|(name, value)| {
+                (
+                    name.to_string_lossy().into_owned(),
+                    value.map(|value| value.to_string_lossy().into_owned()),
+                )
+            })
+            .collect::<HashMap<_, _>>();
+
+        assert!(!environment.contains_key("GTK_THEME"));
+        assert_eq!(
+            environment.get("GTK_USE_PORTAL"),
+            Some(&Some("1".to_owned()))
+        );
+        assert_eq!(
+            environment.get("XDG_DATA_DIRS"),
+            Some(&Some(format!(
+                "{}:/usr/local/share:/usr/share",
+                outpost_tokens::GTK_THEME_DATA_DIR
+            )))
+        );
+        assert_eq!(
+            desktop_setting_values(AppearanceMode::Dark),
+            ("prefer-dark", "Outpost", "dark", "dark")
+        );
+        assert_eq!(
+            desktop_setting_values(AppearanceMode::Light),
+            ("default", "Outpost-Light", "light", "light")
+        );
+    }
+
+    #[test]
+    fn portal_activation_environment_names_the_outpost_wayland_session() {
+        assert_eq!(
+            activation_environment(OsStr::new("wayland-7")),
+            vec![
+                "WAYLAND_DISPLAY=wayland-7",
+                "XDG_CURRENT_DESKTOP=Outpost",
+                "XDG_SESSION_DESKTOP=outpost",
+                "XDG_SESSION_TYPE=wayland",
+            ]
+        );
+    }
+
+    #[test]
+    fn launched_firefox_uses_supported_compact_chrome_preferences() {
+        let preferences = firefox_user_js(100);
+        assert!(preferences.contains("browser.uidensity\", 1"));
+        assert!(preferences.contains("browser.compactmode.show\", true"));
+        assert!(preferences.contains("layout.css.devPixelsPerPx\", \"1.0\""));
+        assert!(firefox_user_js(85).contains("layout.css.devPixelsPerPx\", \"0.85\""));
+        assert!(firefox_user_js(100).contains("layout.css.devPixelsPerPx\", \"1.0\""));
+        assert!(firefox_user_js(115).contains("layout.css.devPixelsPerPx\", \"1.15\""));
+        assert_eq!(FIREFOX_NEW_WINDOW_ARGS, ["--new-window", "about:blank"]);
+        assert!(!FIREFOX_NEW_WINDOW_ARGS.contains(&"--no-remote"));
+    }
+
+    #[test]
+    fn application_scale_accepts_only_the_configured_steps() {
+        assert_eq!(parse_application_scale_percent("85"), Some(85));
+        assert_eq!(parse_application_scale_percent("100"), Some(100));
+        assert_eq!(parse_application_scale_percent("115"), Some(115));
+        assert_eq!(parse_application_scale_percent("80"), None);
+        assert_eq!(parse_application_scale_percent("125"), None);
+    }
+
+    #[test]
+    fn preferences_round_trip_all_supported_settings() {
+        let preferences = Preferences {
+            appearance: AppearanceMode::Light,
+            application_scale_percent: 115,
+            reduced_motion: true,
+            high_contrast: true,
+            scroll_speed: ScrollSpeed::Fast,
+            natural_scroll: false,
+            notification_location: NotificationLocation::BottomLeft,
+            notification_duration: NotificationDuration::Long,
+            active_workspaces: vec![true, false, true],
+            layouts: vec![
+                LayoutMode::Floating,
+                LayoutMode::Tiled,
+                LayoutMode::Floating,
+            ],
+            focus: vec![
+                FocusPolicy::Pointer,
+                FocusPolicy::Click,
+                FocusPolicy::Pointer,
+            ],
+            placements: vec![
+                NewWindowPlacement::Stacked,
+                NewWindowPlacement::Efficient,
+                NewWindowPlacement::Stacked,
+            ],
+            zoom_percent: 175,
+            zoom_output: Some((3840, 2160)),
+        };
+        assert_eq!(Preferences::parse(&preferences.serialize()), preferences);
+    }
+
+    #[test]
+    fn invalid_preferences_fail_safe_to_supported_defaults() {
+        let preferences = Preferences::parse(
+            "version=999\nappearance=neon\nworkspace.1.layout=stacked\nworkspace.1.focus=gaze\nworkspace.1.placement=spiral\n",
+        );
+        assert_eq!(preferences, Preferences::default());
+        assert_eq!(preferences.active_workspaces, vec![true]);
+        assert_eq!(preferences.layouts, vec![LayoutMode::Floating]);
+        assert_eq!(preferences.focus, vec![FocusPolicy::Pointer]);
+        assert_eq!(preferences.placements, vec![NewWindowPlacement::Efficient]);
+        assert!(preferences.natural_scroll);
+        assert!(!libinput_natural_scroll_enabled(preferences.natural_scroll));
+        assert!(libinput_natural_scroll_enabled(false));
+    }
+
+    #[test]
+    fn notification_preferences_use_safe_defaults_and_exact_durations() {
+        assert_eq!(
+            NotificationLocation::default(),
+            NotificationLocation::TopRight
+        );
+        assert_eq!(
+            NotificationDuration::default(),
+            NotificationDuration::Standard
+        );
+        assert_eq!(NotificationDuration::Short.value(), Duration::from_secs(3));
+        assert_eq!(
+            NotificationDuration::Standard.value(),
+            Duration::from_secs(5)
+        );
+        assert_eq!(NotificationDuration::Long.value(), Duration::from_secs(10));
+    }
+
+    #[test]
+    fn notification_toasts_anchor_to_each_configured_corner() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let top_left = notification_toast_rects(size, NotificationLocation::TopLeft, 1)[0];
+        let top_right = notification_toast_rects(size, NotificationLocation::TopRight, 1)[0];
+        let bottom_left = notification_toast_rects(size, NotificationLocation::BottomLeft, 1)[0];
+        let bottom_right = notification_toast_rects(size, NotificationLocation::BottomRight, 1)[0];
+
+        assert_eq!(
+            top_left.x,
+            outpost_tokens::RAIL_WIDTH + NOTIFICATION_TOAST_MARGIN
+        );
+        assert_eq!(top_left.y, NOTIFICATION_TOAST_MARGIN);
+        assert_eq!(
+            top_right.x,
+            size.w - NOTIFICATION_TOAST_MARGIN - NOTIFICATION_TOAST_WIDTH
+        );
+        assert_eq!(top_right.y, NOTIFICATION_TOAST_MARGIN);
+        assert_eq!(bottom_left.x, top_left.x);
+        assert_eq!(
+            bottom_left.y,
+            size.h - NOTIFICATION_TOAST_MARGIN - NOTIFICATION_TOAST_HEIGHT
+        );
+        assert_eq!(bottom_right.x, top_right.x);
+        assert_eq!(bottom_right.y, bottom_left.y);
+        assert_eq!(top_left.width, 304);
+        assert_eq!(top_left.height, 68);
+        let close = notification_close_rect(top_left);
+        assert_eq!((close.width, close.height), (28, 28));
+        assert!(top_left.contains(CorePoint::new(f64::from(close.x), f64::from(close.y))));
+
+        let stacked = notification_toast_rects(size, NotificationLocation::TopRight, 2);
+        assert_eq!(stacked[1].y - stacked[0].y, 76);
+    }
+
+    #[test]
+    fn notification_hover_pauses_the_dismissal_timer() {
+        let started = Instant::now();
+        let mut toast = NotificationToast {
+            id: 1,
+            title: "Title".to_owned(),
+            detail: "Detail".to_owned(),
+            remaining: Duration::from_secs(5),
+            last_update: started,
+            hovered: false,
+        };
+        assert!(!toast.update(started + Duration::from_secs(2)));
+        assert_eq!(toast.remaining, Duration::from_secs(3));
+        toast.hovered = true;
+        assert!(!toast.update(started + Duration::from_secs(12)));
+        assert_eq!(toast.remaining, Duration::from_secs(3));
+        toast.hovered = false;
+        assert!(toast.update(started + Duration::from_secs(15)));
+    }
+
+    #[test]
+    fn application_notification_text_accepts_bounded_utf8_hex_only() {
+        assert_eq!(
+            decode_hex_text("48656c6c6f20e29895", 32).as_deref(),
+            Some("Hello ☕")
+        );
+        assert_eq!(decode_hex_text("abc", 32), None);
+        assert_eq!(decode_hex_text("zz", 32), None);
+        assert_eq!(decode_hex_text("4142", 1), None);
+    }
+
+    #[test]
+    fn workspace_wallpapers_use_distinct_subtle_crops() {
+        assert_eq!(workspace_wallpaper_variant_scale(0), 1.0);
+        assert_eq!(workspace_wallpaper_variant_scale(1), 1.045);
+        assert!(workspace_wallpaper_variant_scale(1) - workspace_wallpaper_variant_scale(0) < 0.05);
+    }
+
+    #[test]
+    fn closing_a_workspace_requires_confirmation_only_for_running_apps() {
+        assert_eq!(
+            workspace_close_disposition(&[true, true], 0, false),
+            WorkspaceCloseDisposition::Immediate
+        );
+        assert_eq!(
+            workspace_close_disposition(&[true, true], 0, true),
+            WorkspaceCloseDisposition::Confirm
+        );
+        assert_eq!(
+            workspace_close_disposition(&[false, true], 1, true),
+            WorkspaceCloseDisposition::Ignore
+        );
+        assert_eq!(
+            workspace_close_disposition(&[true, true], 9, false),
+            WorkspaceCloseDisposition::Ignore
+        );
+    }
+
+    #[test]
+    fn close_confirmation_owns_only_its_explicit_buttons() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let frame = workspace_close_confirmation_frame(size);
+        assert_eq!(
+            workspace_close_confirmation_action(
+                size,
+                (f64::from(frame.x + 154), f64::from(frame.y + 177)).into(),
+                0x110,
+            ),
+            Some(WorkspaceCloseAction::Cancel)
+        );
+        assert_eq!(
+            workspace_close_confirmation_action(
+                size,
+                (f64::from(frame.x + 312), f64::from(frame.y + 177)).into(),
+                0x110,
+            ),
+            Some(WorkspaceCloseAction::Confirm)
+        );
+        assert_eq!(
+            workspace_close_confirmation_action(size, (0.0, 0.0).into(), 0x110),
+            None
+        );
+        assert_eq!(
+            workspace_close_confirmation_action(
+                size,
+                (f64::from(frame.x + 312), f64::from(frame.y + 177)).into(),
+                0x111,
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn deleting_a_workspace_reflows_the_remaining_live_view() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let models = models(size);
+        let views = workspace_views(&models, &[false, true], size, ViewMode::Overview);
+
+        assert_eq!(views.len(), 1);
+        assert_eq!(views[0].index, 1);
+        assert_eq!(views[0].view.source, core_rect(size));
+        assert_eq!(
+            views[0].view.viewport,
+            overview_viewports(core_rect(size), 1)[0]
+        );
     }
 
     #[test]
     fn view_hit_uses_the_render_layout_transform() {
         let size = Size::<i32, Physical>::from((1280, 800));
         let models = models(size);
-        let cards = workspace_views(&models, size, ViewMode::Overview);
+        let cards = workspace_views(&models, &[true, true], size, ViewMode::Overview);
         let point = Point::from((
             f64::from(cards[1].rect.loc.x) + f64::from(cards[1].rect.size.w) / 2.0,
             f64::from(cards[1].rect.loc.y) + f64::from(cards[1].rect.size.h) / 2.0,
         ));
-        let (index, workspace) =
-            view_hit(&models, size, ViewMode::Overview, point).expect("second card target");
+        let (index, workspace) = view_hit(&models, &[true, true], size, ViewMode::Overview, point)
+            .expect("second card target");
         assert_eq!(index, 1);
         assert_eq!(workspace, Point::from((640.0, 400.0)));
         assert_eq!(
-            overview_click_target(&models, size, ViewMode::Overview, point, 0x110),
+            overview_click_target(
+                &models,
+                &[true, true],
+                size,
+                ViewMode::Overview,
+                point,
+                0x110
+            ),
             Some(ViewMode::Workspace(1))
         );
         assert_eq!(
-            overview_click_target(&models, size, ViewMode::Overview, point, 0x111),
+            overview_click_target(
+                &models,
+                &[true, true],
+                size,
+                ViewMode::Overview,
+                point,
+                0x111
+            ),
             None
         );
-        assert!(view_hit(&models, size, ViewMode::Overview, (0.0, 0.0).into()).is_none());
+        assert_eq!(
+            overview_context_target(
+                &models,
+                &[true, true],
+                size,
+                ViewMode::Overview,
+                point,
+                0x111
+            ),
+            Some(1)
+        );
+        assert_eq!(
+            overview_context_target(
+                &models,
+                &[true, true],
+                size,
+                ViewMode::Overview,
+                point,
+                0x110
+            ),
+            None
+        );
+        assert!(
+            view_hit(
+                &models,
+                &[true, true],
+                size,
+                ViewMode::Overview,
+                (0.0, 0.0).into(),
+            )
+            .is_none()
+        );
 
         let (index, workspace) = view_hit(
             &models,
+            &[true, true],
             size,
             ViewMode::Workspace(1),
             Point::from((640.0, 400.0)),
@@ -3029,11 +8523,160 @@ mod tests {
     }
 
     #[test]
+    fn overview_context_menu_owns_its_workspace_actions() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let menu = OverviewContextMenu {
+            workspace: 1,
+            origin: CorePoint::new(700.0, 360.0),
+        };
+        let frame = overview_menu_rect(size, menu);
+        let action_point = |row: i32| {
+            Point::from((
+                f64::from(frame.x + 20),
+                f64::from(
+                    frame.y + OVERVIEW_MENU_TITLE_HEIGHT + row * OVERVIEW_MENU_ITEM_HEIGHT + 15,
+                ),
+            ))
+        };
+
+        assert_eq!(
+            overview_menu_action(size, menu, action_point(0), 0x110),
+            Some(OverviewMenuAction::Open)
+        );
+        assert_eq!(
+            overview_menu_action(size, menu, action_point(1), 0x110),
+            Some(OverviewMenuAction::Tiled)
+        );
+        assert_eq!(
+            overview_menu_action(size, menu, action_point(2), 0x110),
+            Some(OverviewMenuAction::Floating)
+        );
+        assert_eq!(
+            overview_menu_action(size, menu, action_point(0), 0x111),
+            None
+        );
+        assert_eq!(
+            overview_menu_action(size, menu, (0.0, 0.0).into(), 0x110),
+            None
+        );
+    }
+
+    #[test]
+    fn pointer_axis_frame_applies_immediate_configurable_scrolling() {
+        let wheel = pointer_axis_frame(
+            42,
+            AxisSource::Wheel,
+            Some(-3.0),
+            Some(15.0),
+            Some(-120.0),
+            Some(120.0),
+            ScrollSpeed::Standard,
+            AxisRelativeDirection::Inverted,
+            AxisRelativeDirection::Identical,
+        );
+        assert_eq!(wheel.time, 42);
+        assert_eq!(wheel.source, Some(AxisSource::Wheel));
+        assert_eq!(wheel.axis.0, -5.25);
+        assert_eq!(wheel.axis.1, 5.25);
+        assert_eq!(wheel.v120, Some((-42, 42)));
+        assert_eq!(
+            wheel.relative_direction,
+            (
+                AxisRelativeDirection::Inverted,
+                AxisRelativeDirection::Identical
+            )
+        );
+        assert_eq!(wheel.stop, (false, false));
+
+        let finger_stop = pointer_axis_frame(
+            43,
+            AxisSource::Finger,
+            None,
+            Some(0.0),
+            None,
+            None,
+            ScrollSpeed::Standard,
+            AxisRelativeDirection::Identical,
+            AxisRelativeDirection::Inverted,
+        );
+        assert_eq!(finger_stop.axis, (0.0, 0.0));
+        assert_eq!(finger_stop.v120, None);
+        assert_eq!(finger_stop.stop, (false, true));
+
+        let v120_fallback = pointer_axis_frame(
+            44,
+            AxisSource::Wheel,
+            None,
+            None,
+            None,
+            Some(120.0),
+            ScrollSpeed::Slow,
+            AxisRelativeDirection::Identical,
+            AxisRelativeDirection::Identical,
+        );
+        assert_eq!(v120_fallback.axis, (0.0, 3.0));
+        assert_eq!(v120_fallback.v120, Some((0, 24)));
+
+        let qemu_zero_amount = pointer_axis_frame(
+            45,
+            AxisSource::Wheel,
+            None,
+            Some(0.0),
+            None,
+            Some(120.0),
+            ScrollSpeed::Standard,
+            AxisRelativeDirection::Identical,
+            AxisRelativeDirection::Identical,
+        );
+        assert_eq!(qemu_zero_amount.axis, (0.0, 5.25));
+        assert_eq!(qemu_zero_amount.v120, Some((0, 42)));
+
+        let qemu_fast_raw_amount = |speed| {
+            pointer_axis_frame(
+                46,
+                AxisSource::Wheel,
+                None,
+                Some(240.0),
+                None,
+                Some(120.0),
+                speed,
+                AxisRelativeDirection::Identical,
+                AxisRelativeDirection::Identical,
+            )
+            .axis
+            .1
+        };
+        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Slow), 3.0);
+        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Standard), 5.25);
+        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Fast), 9.0);
+
+        let qemu_fast_v120 = |speed| {
+            pointer_axis_frame(
+                47,
+                AxisSource::Wheel,
+                None,
+                Some(240.0),
+                None,
+                Some(120.0),
+                speed,
+                AxisRelativeDirection::Identical,
+                AxisRelativeDirection::Identical,
+            )
+            .v120
+            .expect("wheel metadata")
+            .1
+        };
+        assert_eq!(qemu_fast_v120(ScrollSpeed::Slow), 24);
+        assert_eq!(qemu_fast_v120(ScrollSpeed::Standard), 42);
+        assert_eq!(qemu_fast_v120(ScrollSpeed::Fast), 72);
+    }
+
+    #[test]
     fn work_and_overview_reference_the_same_workspace_index() {
         let size = Size::<i32, Physical>::from((1280, 800));
         let models = models(size);
-        let overview = workspace_views(&models, size, ViewMode::Overview);
-        let work = workspace_views(&models, size, ViewMode::Workspace(1));
+        let overview = workspace_views(&models, &[true, true], size, ViewMode::Overview);
+        let work = workspace_views(&models, &[true, true], size, ViewMode::Workspace(1));
         assert_eq!(overview[1].index, work[0].index);
         assert_eq!(overview[1].view.frame, work[0].view.frame);
         assert_eq!(work[0].rect, Rectangle::from_size((1280, 800).into()));
@@ -3043,12 +8686,12 @@ mod tests {
     fn overview_scales_the_full_workspace_source_instead_of_cropping_it() {
         let size = Size::<i32, Physical>::from((1280, 800));
         let models = models(size);
-        let cards = workspace_views(&models, size, ViewMode::Overview);
+        let cards = workspace_views(&models, &[true, true], size, ViewMode::Overview);
 
         assert!(cards[0].rect.size.w < size.w);
         assert!(cards[0].rect.size.h < size.h);
         assert_eq!(
-            workspace_view_source(&cards[0]),
+            workspace_view_source(&cards[0], 1.0),
             Rectangle::from_size((1280.0, 800.0).into())
         );
     }
@@ -3057,16 +8700,43 @@ mod tests {
     fn output_damage_uses_the_same_live_view_geometry() {
         let size = Size::<i32, Physical>::from((1280, 800));
         let models = models(size);
-        let cards = workspace_views(&models, size, ViewMode::Overview);
+        let cards = workspace_views(&models, &[true, true], size, ViewMode::Overview);
         let changed = vec![(models[1].id(), core_rect(size))];
 
         assert_eq!(
-            output_damage(&models, size, ViewMode::Overview, &changed, false),
+            output_damage(
+                &models,
+                &[true, true],
+                size,
+                ViewMode::Overview,
+                &changed,
+                false,
+                1.0,
+            ),
             vec![cards[1].rect.to_physical(1)]
         );
-        assert!(output_damage(&models, size, ViewMode::Workspace(0), &changed, false).is_empty());
+        assert!(
+            output_damage(
+                &models,
+                &[true, true],
+                size,
+                ViewMode::Workspace(0),
+                &changed,
+                false,
+                1.0,
+            )
+            .is_empty()
+        );
         assert_eq!(
-            output_damage(&models, size, ViewMode::Overview, &changed, true),
+            output_damage(
+                &models,
+                &[true, true],
+                size,
+                ViewMode::Overview,
+                &changed,
+                true,
+                1.0,
+            ),
             vec![Rectangle::from_size(size)]
         );
     }
@@ -3081,6 +8751,126 @@ mod tests {
                 CorePoint::new(410.0, 180.0),
             ),
             CoreRect::new(290, 40, 700, 500)
+        );
+    }
+
+    #[test]
+    fn floating_drag_edges_choose_quarter_maximize_and_half_workspace_placements() {
+        let work_area = CoreRect::new(64, 0, 1216, 800);
+        assert_eq!(
+            floating_snap_placement(work_area, CorePoint::new(100.0, 8.0), 16, 24),
+            Some(FloatingPlacement::TopLeftQuarter)
+        );
+        assert_eq!(
+            floating_snap_placement(work_area, CorePoint::new(672.0, 8.0), 16, 24),
+            Some(FloatingPlacement::Maximized)
+        );
+        assert_eq!(
+            floating_snap_placement(work_area, CorePoint::new(1200.0, 8.0), 16, 24),
+            Some(FloatingPlacement::TopRightQuarter)
+        );
+        assert_eq!(
+            floating_snap_placement(work_area, CorePoint::new(672.0, 20.0), 16, 24),
+            None
+        );
+        assert_eq!(
+            floating_snap_placement(work_area, CorePoint::new(66.0, 300.0), 16, 24),
+            Some(FloatingPlacement::LeftHalf)
+        );
+        assert_eq!(
+            floating_snap_placement(work_area, CorePoint::new(1278.0, 300.0), 16, 24),
+            Some(FloatingPlacement::RightHalf)
+        );
+        assert_eq!(
+            floating_snap_placement(work_area, CorePoint::new(400.0, 400.0), 16, 24),
+            None
+        );
+        assert_eq!(WINDOW_BUTTON_LAYOUT, ":minimize,maximize,close");
+    }
+
+    #[test]
+    fn floating_snap_preview_animates_from_the_dragged_window_to_the_target() {
+        let started_at = Instant::now();
+        let from = CoreRect::new(200, 100, 700, 500);
+        let target = CoreRect::new(64, 0, 608, 800);
+        let preview = SnapPreview {
+            workspace: 0,
+            window: WindowId(9),
+            placement: FloatingPlacement::LeftHalf,
+            from,
+            target,
+            started_at,
+        };
+
+        assert_eq!(preview.geometry_at(started_at), from);
+        assert_eq!(
+            preview.geometry_at(started_at + SNAP_PREVIEW_DURATION / 2),
+            CoreRect::new(132, 50, 654, 650)
+        );
+        assert_eq!(
+            preview.geometry_at(started_at + SNAP_PREVIEW_DURATION),
+            target
+        );
+        assert!(preview.is_animating(started_at + SNAP_PREVIEW_DURATION / 2));
+        assert!(!preview.is_animating(started_at + SNAP_PREVIEW_DURATION));
+        assert_eq!(border_rects(target, SNAP_PREVIEW_BORDER_WIDTH)[0].height, 3);
+    }
+
+    #[test]
+    fn floating_snap_preview_targets_match_committed_placements_and_cancel_away_from_edges() {
+        let work_area = CoreRect::new(64, 0, 1216, 800);
+        assert_eq!(
+            floating_placement_geometry(work_area, FloatingPlacement::Maximized),
+            work_area
+        );
+        assert_eq!(
+            floating_placement_geometry(work_area, FloatingPlacement::TopLeftQuarter),
+            CoreRect::new(64, 0, 608, 400)
+        );
+        assert_eq!(
+            floating_placement_geometry(work_area, FloatingPlacement::TopRightQuarter),
+            CoreRect::new(672, 0, 608, 400)
+        );
+        assert_eq!(
+            floating_placement_geometry(work_area, FloatingPlacement::LeftHalf),
+            CoreRect::new(64, 0, 608, 800)
+        );
+        assert_eq!(
+            floating_placement_geometry(work_area, FloatingPlacement::RightHalf),
+            CoreRect::new(672, 0, 608, 800)
+        );
+        assert_eq!(
+            floating_snap_placement(work_area, CorePoint::new(500.0, 300.0), 16, 24),
+            None
+        );
+    }
+
+    #[test]
+    fn floating_resize_hit_zones_cover_edges_and_corners_without_stealing_content() {
+        let geometry = CoreRect::new(200, 100, 700, 500);
+        assert_eq!(
+            floating_resize_edge(geometry, CorePoint::new(202.0, 102.0), 10),
+            Some(xdg_toplevel::ResizeEdge::TopLeft)
+        );
+        assert_eq!(
+            floating_resize_edge(geometry, CorePoint::new(898.0, 598.0), 10),
+            Some(xdg_toplevel::ResizeEdge::BottomRight)
+        );
+        assert_eq!(
+            floating_resize_edge(geometry, CorePoint::new(550.0, 104.0), 10),
+            Some(xdg_toplevel::ResizeEdge::Top)
+        );
+        assert_eq!(
+            floating_resize_edge(geometry, CorePoint::new(205.0, 350.0), 10),
+            Some(xdg_toplevel::ResizeEdge::Left)
+        );
+        assert_eq!(
+            floating_resize_edge(geometry, CorePoint::new(550.0, 350.0), 10),
+            None
+        );
+        assert_eq!(
+            floating_resize_edge(geometry, CorePoint::new(199.0, 350.0), 10),
+            None
         );
     }
 
@@ -3110,7 +8900,12 @@ mod tests {
     #[test]
     fn renderer_consumes_the_authoritative_scene_front_to_back() {
         let output = CoreRect::new(0, 0, 1280, 800);
-        let mut workspace = Workspace::new(WorkspaceId(1), "Workspace 1", output, 72);
+        let mut workspace = Workspace::new(
+            WorkspaceId(1),
+            "Workspace 1",
+            output,
+            outpost_tokens::RAIL_WIDTH,
+        );
         workspace
             .map_window(WindowId(1), CoreRect::new(140, 80, 700, 500))
             .expect("first client");
@@ -3148,11 +8943,11 @@ mod tests {
 
     #[test]
     fn tiled_geometry_positions_the_client_window_not_its_outer_surface() {
-        let tile = CoreRect::new(72, 0, 1208, 800);
-        let client_window_geometry = Rectangle::new((84, 76).into(), (1208, 800).into());
+        let tile = CoreRect::new(outpost_tokens::RAIL_WIDTH, 0, 1224, 800);
+        let client_window_geometry = Rectangle::new((68, 76).into(), (1224, 800).into());
         assert_eq!(
             surface_tree_origin(tile, client_window_geometry),
-            (-12, -76)
+            (outpost_tokens::RAIL_WIDTH - 68, -76)
         );
     }
 
@@ -3178,8 +8973,78 @@ mod tests {
 
     #[test]
     fn later_toplevels_inherit_their_wayland_clients_workspace() {
-        assert_eq!(choose_client_workspace(Some(1), &[0, 1]), Some(1));
-        assert_eq!(choose_client_workspace(Some(0), &[3, 0]), Some(0));
-        assert_eq!(choose_client_workspace(None, &[1, 0]), Some(1));
+        assert_eq!(
+            choose_client_workspace(Some(1), &[0, 1], &[true, true]),
+            Some(1)
+        );
+        assert_eq!(
+            choose_client_workspace(Some(0), &[3, 0], &[true, true]),
+            Some(0)
+        );
+        assert_eq!(
+            choose_client_workspace(None, &[1, 0], &[true, true]),
+            Some(1)
+        );
+        assert_eq!(
+            choose_client_workspace(Some(0), &[3, 0], &[false, true]),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn new_floating_windows_use_a_bounded_logical_pixel_default_without_changing_the_rail() {
+        let work_area = CoreRect::new(outpost_tokens::RAIL_WIDTH, 0, 1216, 800);
+        assert_eq!(outpost_tokens::RAIL_WIDTH, 64);
+        assert_eq!(
+            default_floating_rect(work_area),
+            CoreRect::new(216, 100, 912, 600)
+        );
+        assert_eq!(
+            default_floating_rect(CoreRect::new(64, 0, 2130, 1234)),
+            CoreRect::new(673, 317, 912, 600)
+        );
+        assert_eq!(
+            default_floating_rect(CoreRect::new(64, 0, 736, 480)),
+            CoreRect::new(96, 32, 672, 416)
+        );
+    }
+
+    #[test]
+    fn panel_backdrop_is_dark_translucent_and_neutral() {
+        let color = PANEL_BACKDROP_COLOR.as_srgba_f32();
+        assert_eq!(color[0], color[1]);
+        assert_eq!(color[1], color[2]);
+        assert_eq!(color[2], 0.0);
+        assert!(color[3] > 0.58);
+    }
+
+    #[test]
+    fn panel_backdrop_blur_leaves_the_sidebar_rail_untouched() {
+        let mut pixels = vec![0_u8; 4 * 2 * 4];
+        for pixel in pixels.as_chunks_mut::<4>().0 {
+            *pixel = [16, 24, 32, 0xff];
+        }
+        pixels[(3 * 4)..(3 * 4 + 3)].fill(0xff);
+        let rail_before = pixels[..2 * 4].to_vec();
+
+        soft_blur_xrgb8888_region(&mut pixels, 4, 2, 2, 4);
+
+        assert_eq!(&pixels[..2 * 4], rail_before.as_slice());
+        assert_ne!(pixels[2 * 4], 16);
+    }
+
+    #[test]
+    fn workspace_rail_uses_a_one_pixel_dark_trailing_edge() {
+        let output = CoreRect::new(0, 0, 1280, 800);
+        let work_area = CoreRect::new(outpost_tokens::RAIL_WIDTH, 0, 1216, 800);
+        assert_eq!(
+            rail_edge_rect(output, work_area),
+            CoreRect::new(63, 0, 1, 800)
+        );
+
+        let edge = outpost_tokens::RAIL_EDGE.as_srgba_f32();
+        let rail = outpost_tokens::RAIL.as_srgba_f32();
+        assert!(edge[0] < rail[0] && edge[1] < rail[1] && edge[2] < rail[2]);
+        assert!(edge[3] > 0.9);
     }
 }

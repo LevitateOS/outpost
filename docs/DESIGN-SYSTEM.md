@@ -40,10 +40,15 @@ components and cannot create private token palettes or duplicate controls.
 
 ## Source of truth
 
-Gate 2 creates the token schema and canonical component gallery. Until Gate 2
-is accepted, the files under `design/` are visual references, not an
-implementation license. Settings mockups are intentionally excluded from the
-restart and must be redesigned through the shared system when their gate begins.
+Gate 2 created the token schema, behavioral references, and canonical component
+gallery. The authoritative product-level visual architecture is now the
+accepted set under [`../design/architecture/`](../design/architecture/).
+Production surfaces must match those references through the shared token and
+component system rather than local styling.
+
+The retained files under `design/mockups/` define the original visual lineage
+and end-theme quality. The files under `design/canonical/` define Gate 2
+behavior and state coverage; they are not the intended final theme.
 
 ## Conformance
 

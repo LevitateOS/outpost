@@ -118,6 +118,18 @@ impl TileTree {
         }
         result
     }
+
+    pub fn layout_visible(
+        &self,
+        area: Rect,
+        mut visible: impl FnMut(WindowId) -> bool,
+    ) -> Vec<(WindowId, Rect)> {
+        let mut result = Vec::new();
+        if let Some(root) = &self.root {
+            root.layout_visible(area, &mut visible, &mut result);
+        }
+        result
+    }
 }
 
 impl Node {
@@ -226,6 +238,48 @@ impl Node {
                 let (first_area, second_area) = split(area, *axis);
                 first.layout(first_area, result);
                 second.layout(second_area, result);
+            }
+        }
+    }
+
+    fn has_visible(&self, visible: &mut impl FnMut(WindowId) -> bool) -> bool {
+        match self {
+            Self::Leaf { window, .. } => visible(*window),
+            Self::Split { first, second, .. } => {
+                first.has_visible(visible) || second.has_visible(visible)
+            }
+        }
+    }
+
+    fn layout_visible(
+        &self,
+        area: Rect,
+        visible: &mut impl FnMut(WindowId) -> bool,
+        result: &mut Vec<(WindowId, Rect)>,
+    ) {
+        match self {
+            Self::Leaf { window, .. } => {
+                if visible(*window) {
+                    result.push((*window, area));
+                }
+            }
+            Self::Split {
+                axis,
+                first,
+                second,
+            } => {
+                let first_visible = first.has_visible(visible);
+                let second_visible = second.has_visible(visible);
+                match (first_visible, second_visible) {
+                    (true, true) => {
+                        let (first_area, second_area) = split(area, *axis);
+                        first.layout_visible(first_area, visible, result);
+                        second.layout_visible(second_area, visible, result);
+                    }
+                    (true, false) => first.layout_visible(area, visible, result),
+                    (false, true) => second.layout_visible(area, visible, result),
+                    (false, false) => {}
+                }
             }
         }
     }

@@ -13,8 +13,40 @@ remain pristine and unpatched.
 ## Current gate
 
 Gates 1 through 4 were accepted by the project owner and moved to
-`gates-done/`. Gate 4 pull request #3 is open against `main`; merge is not
-authorized. No implementation gate is active.
+`gates-done/`. Gate 4 pull request #3 was merged into `main` on 2026-12-08.
+Gate 5 passed its complete automated and live Rocky matrix and was initially
+accepted on 2026-12-10, but the project owner found a three-Workspace Overview
+aspect-ratio regression before merging pull request #4 and explicitly requested
+correction. Gate 5 is reopened on `hdae/5-workflows-application-platform`;
+Gate 6 remains unstarted.
+
+The project owner accepted the Gate 5 Overview, Applications, Files, Search,
+and Settings mockups on 2026-12-08 as the authoritative Outpost visual
+architecture and directed the project to build them. They are retained under
+`design/architecture/`. The project owner then closed the static design
+checkpoint, accepted the Date/Time and Notifications reference, requested no
+more mockup generation, and directed that remaining states be proved in the
+runnable implementation. Existing permission and recovery images remain
+retained as supporting Gate 5 implementation inputs.
+
+The first runnable Gate 5 theme checkpoint now implements the accepted visual
+architecture rather than the earlier Gate 4 scaffolding: the compositor owns a
+native mineral Overview with complete live Workspace framebuffers and shared
+render/input geometry, while GTK 4 owns the 64-pixel rail and Applications,
+Files, Search, Settings, Date/Time, and Notifications panels. The terminal,
+browser, and file launch path remains bound to the originating Workspace's
+private Wayland connection. This is an implementation checkpoint, not Gate 5
+technical passage or acceptance.
+
+Project-owner review further refined the Overview presentation: the background
+now derives from the accepted mockup itself so its upper-left and lower-right
+gold seams retain the accepted position and intensity. Idle Workspace panes use
+a thin subdued yellow perimeter; the bright yellow perimeter, broad yellow
+back-glow, and larger circular close control all follow hover and remain in the
+pane inset without covering or being clipped by the authoritative live
+Workspace pixels. The canonical wallpaper now softens the mineral-fold
+transitions and carries only faint, low-contrast ribbons through the center so
+the composition has depth without competing with the live Workspace views.
 
 Confirmed project-owner direction now includes:
 
@@ -34,6 +66,180 @@ Confirmed project-owner direction now includes:
 - the former Gate 7 is decomposed into five demonstration gates.
 
 ## Last evidence
+
+- Empty startup baseline -> Outpost now starts its configured Workspaces and
+  rails without automatically launching the former counting Ptyxis terminal or
+  animated Firefox page. User-initiated application launching is unchanged,
+  and startup removes the obsolete demo HTML, terminal-grid, and workload-PID
+  files. All 62 Rocky compositor tests and strict Clippy pass; the optimized
+  AArch64 compositor is live with no demo Ptyxis or Firefox process and
+  `outpost-session.service` active at `NRestarts=0`.
+
+- Overview footer alignment correction -> Search, New Workspace, and Settings
+  now share one 48-pixel-high baseline with content-aware widths and centered
+  icon/label groups. Hover and click ownership use those exact rectangles, so
+  Settings no longer overflows or appears lower than its peers. Hover uses a
+  borderless elliptical mineral glow that fades fully transparent instead of
+  reconstructing a rounded button. The glow is centered on the visible glyph
+  row rather than the taller click target. All 62 Rocky compositor tests and
+  strict Clippy pass; the optimized AArch64 compositor is live in the shared
+  VM with `outpost-session.service` active and `NRestarts=0`.
+
+- Dynamic Overview placement refinement -> the layout no longer reserves the
+  removed heading and caption space. At 1280x800, three Workspaces use a
+  centered two-plus-one grid and four use a balanced two-by-two grid, both with
+  complete 432x270 live views. The three footer actions use their exact click
+  rectangles for a restrained borderless glow state, and chrome transitions
+  force complete output damage. All 18 core and 62 compositor tests plus strict
+  Clippy pass on Rocky; the optimized AArch64 compositor is live in the shared
+  VM with four Workspace shells, two clients, zero pending surfaces, Overview
+  active, and `NRestarts=0`.
+
+- Dynamic Overview ratio correction -> the shared viewport calculator now
+  chooses grid dimensions and card size together, preserving the complete
+  16:10 Workspace framebuffer instead of reducing height after width selection.
+  A regression covers one through twelve Workspaces and fixes the exact three-
+  Workspace 1280x800 layout at three 320x200 views. All 18 core and 62
+  compositor tests plus strict Clippy pass on Rocky; the optimized AArch64
+  compositor is live with four Workspace shells and `NRestarts=0`.
+
+- Compact status placement -> Audio, Wi-Fi, Battery, Power, and Date/Time now
+  open at one shared bottom-left Workspace anchor, eight pixels beside the rail
+  and above the lower edge. Tooltips and workflow panels retain their existing
+  placement. Sixty-two Rocky compositor tests and strict Clippy pass; the
+  optimized AArch64 compositor is live in the single shared VM with two
+  shells, both representative clients, and `NRestarts=0`.
+
+- Compact status one-click handoff -> the lower-rail popovers no longer use a
+  GTK autohide grab, so one click transfers directly from an open status popup
+  to Audio, Wi-Fi, Battery, Power, or Date/Time while the prior popup
+  crossfades away. Compositor-owned outside dismissal remains unchanged.
+  Eighteen shell tests and strict Clippy pass locally and on Rocky; the
+  optimized AArch64 shell is live in the single shared VM with two shells, both
+  representative clients, an active session, and `NRestarts=0`.
+
+- Final rail and panel refinement -> workflow panels now cap at the smaller of
+  640 logical pixels or 80 percent of output height and scroll vertical
+  overflow. Settings spacing and wrapping are expanded without changing the
+  panel width or 64-pixel rail. The lower status cluster uses centered
+  36-pixel controls, 19-pixel icons, and two-pixel spacing; its Audio, Wi-Fi,
+  Battery, Date/Time, and confirmed Power/Restart surfaces are compact popups
+  rather than workflow modals. All nine fixed controls use normalized embedded
+  24x24 symbolic SVG resources. Sixteen token, 18 shell, and 62 Rocky
+  compositor tests pass; strict Clippy, formatting, diff checks, and optimized
+  AArch64 builds pass. The verified release is live in the single shared QEMU
+  VM, where a 1280x800 capture confirms the unchanged rail, centered top
+  controls, compact lower cluster, and power control.
+
+- Gate 5 final platform matrix -> 17 core, 15 token, 16 shell, 6 platform,
+  2 extension-control, and 59 compositor tests pass; strict Clippy and optimized
+  ARM64 builds pass and are deployed in the single shared VM. Live permission
+  requests demonstrated deny, allow-once, unavailable, and retry with no
+  ambient grant. Standard notifications and both portal services are active.
+  The example extension demonstrated disabled refusal, enable/start, forced
+  crash containment, failed status, retry, stop, and return to disabled.
+  Accessibility toggles and bounded launch failure passed; Ptyxis and Firefox
+  remained live, compositor RSS was 80,556 KiB at 14.5 percent of one vCPU,
+  and the service remained active with `NRestarts=0`. The subsequent forced
+  restart probe recovered a fresh compositor, both Workspace shells, both real
+  clients, zero pending surfaces, and a 49,805-microsecond absolute maximum
+  render time with the one expected restart.
+
+- Settings default-direction correction -> Dark, Floating, Pointer, and
+  Efficient are consistently the right-hand choices in binary segmented
+  controls. Pointer is now the core and persisted-preference fallback for a
+  fresh Workspace. Forty-eight Rocky compositor tests, 14 Rocky shell tests,
+  17 core runtime tests, strict Clippy, optimized builds, and diff checks pass.
+  The release is deployed in the single review VM; both Workspaces use Pointer
+  focus and the active session reports `NRestarts=0`.
+
+- Complete Settings persistence audit -> every exposed preference was changed
+  to a non-default value in the authoritative Rocky VM, the Outpost session was
+  restarted, and the persisted file, both shell environments, and compositor
+  runtime retained the full matrix. The service remained active with
+  `NRestarts=0`, and the exact original configuration was restored afterward.
+  The reported focus concern was explained by intentional per-Workspace state:
+  Workspace 1 was Click while Workspace 2 was Pointer. A newly created
+  disposable QEMU overlay still begins with defaults; that is VM lifecycle,
+  not a failed in-VM preference write.
+
+- Settings choice-presentation correction -> Application Scale, Toast Location,
+  and Toast Duration now share one dropdown implementation with stable
+  192-pixel geometry and accepted-command state updates. The remaining Settings
+  controls were audited and retain segmented, switch, or slider presentation
+  only where the interaction and labels fit. Twelve shell tests, twelve token
+  tests, strict Clippy for both crates, formatting, and diff checks pass. Three
+  fresh Rocky QEMU launches built the optimized AArch64 compositor and shell
+  and reached the direct desktop; the host Cocoa process then exited with
+  status 1 before visual review, so live geometry acceptance remains pending.
+
+- Animated floating snap checkpoint -> floating drags now retain the existing
+  release-only placement while adding a compositor-owned three-pixel
+  mineral-gold outline. It interpolates to the target over 160 milliseconds,
+  never resizes the client during preview, and is removed as soon as the
+  pointer leaves the edge zone. Project-owner review accepted the 24-pixel side
+  half-screen zones and requested a usable top strip split into upper-left
+  quarter, center maximize, and upper-right quarter. That strip is now 16
+  pixels deep with a negative regression check at 20 pixels. Seventeen Rocky
+  core tests, 43 compositor tests, both strict Clippy runs, and the optimized
+  AArch64 build pass. The release is deployed in QEMU with `NRestarts=0` for
+  renewed top-edge interaction review.
+- Natural-scrolling correction -> the Settings choice is now one GTK switch
+  and remains enabled by default. The compositor corrects the previously
+  reversed Outpost-to-libinput direction mapping, so On now means content moves
+  with the fingers and Off provides conventional wheel direction. Forty-one
+  Rocky compositor tests, twelve shell tests, strict Clippy, and release builds
+  pass. Both toggle states were exercised through the live protocol; enabled
+  persisted across restart and the session remains active with `NRestarts=0`.
+- Configurable application-scale checkpoint -> Settings now exposes Small,
+  Comfortable, and Large application-density presets at 85, 100, and 115
+  percent. Comfortable is the default; the previous 90-percent preference
+  safely normalizes to it. The preference persists independently of Desktop
+  Zoom and never changes the 64-pixel rail. Forty-one Rocky compositor tests,
+  twelve shell tests, strict Clippy, and release builds pass. Every preset was
+  exercised over the live versioned protocol and matched both the standard GTK
+  text scale and Workspace Firefox profile; Comfortable was restored and the
+  service remains active with `NRestarts=0` for project-owner review.
+- Compact application-density checkpoint -> supported GTK application headers
+  are reduced from 40 to 34 pixels, header controls from 28 to 24 pixels, and
+  application fonts to 10 point with a 90-percent text baseline; Firefox uses
+  the same 90-percent compact UI baseline. The 64-pixel rail and its controls
+  are unchanged. Twelve token tests, 40
+  Rocky compositor tests, strict Clippy, and the Rocky release build pass. The
+  deployed QEMU session reports `text-scaling-factor=0.9`, Firefox receives
+  `layout.css.devPixelsPerPx=0.9`, the controlled Ptyxis terminal remains above
+  the required minimum at 109x29, and the service is active with `NRestarts=0`
+  for project-owner visual review.
+- Compact initial-window correction -> the screenshot comparison showed that
+  the dominant remaining size difference was the compositor forcing every new
+  floating window to a percentage of the usable Workspace. New windows now use
+  a bounded 912x600 logical-pixel target: it matches the former 75-percent size
+  at 1280x800, does not grow on larger logical outputs, and clamps to a fixed
+  32-pixel margin on smaller outputs. The 64-pixel rail remains unchanged. The
+  controlled Ptyxis terminal reports an actual 124x32 grid, exceeding the
+  required 80x24 minimum. Forty Rocky compositor tests, strict Clippy, and the
+  release build pass; the corrected session is active with `NRestarts=0` for
+  project-owner review.
+
+- Gate 5 native theme comparison -> live 1280x800 Rocky QEMU captures were
+  iterated against all six accepted architecture references. Applications,
+  Files, Search, Settings, Date/Time/Notifications, rail, and Overview now use
+  the accepted mineral palette, geometry, typography hierarchy, and component
+  states.
+- Overview theme implementation -> Cairo renders the accepted summary
+  wallpaper and static chrome once into a compositor-owned memory buffer; the
+  same two authoritative live Workspace framebuffers are then sampled in full
+  through the shared `overview_viewports` transform. No reconstructed preview,
+  second input path, or dependency patch was introduced.
+- Local Gate 5 checks -> eight `outpost-core` tests, shell build/tests, strict
+  shell Clippy, formatting, and `git diff --check` pass.
+- Rocky Gate 5 compositor checks -> 19 compositor tests pass after the rail
+  width regression expectation was derived from the shared token.
+- Refined Overview chrome -> the Rocky release build is active in QEMU with the
+  accepted gold-seam background geometry, equal strong yellow borders and broad
+  glow behind both panes, and integrated close controls. All 19 compositor
+  tests and strict Clippy pass, and a fresh framebuffer capture verifies both
+  complete live Workspace views remain intact.
 
 - Legacy inventory: 35 gate manifests reviewed and mapped into twelve new gates.
 - Asset inventory: seven basic Workspace/Overview mockups and two runtime
@@ -316,25 +522,424 @@ Confirmed project-owner direction now includes:
   no dependency patch or prohibited duplicate preview path was added.
 - The project owner chose to retain bilinear Overview filtering for now;
   higher-quality thumbnail minification is not remaining Gate 4 work.
+- Gate 5 Overview input now owns secondary clicks: right-clicking a live
+  Workspace opens an Outpost context menu instead of forwarding the click to
+  its application. The menu exposes implemented open, tiled, and floating
+  actions; the title is centered and close controls are more visible. Twenty
+  Rocky compositor tests and strict Clippy pass; commit `a3ffd51` is deployed.
+- Project-owner review then found scrolling absent in the browser and likely
+  every client. The compositor had no `PointerAxis` branch, so libinput wheel
+  and touchpad frames were discarded. Axis routing now preserves smooth
+  values, wheel `v120` steps, natural direction, and touchpad stop frames while
+  Overview retains input from its live previews. Twenty-one Rocky compositor
+  tests, strict Clippy, and the optimized AArch64 build pass; commit `150c1e2`
+  is deployed with the service active and `NRestarts=0`.
+- Project-owner direction then made the Overview glow and close control
+  hover-only and required confirmation before deleting a Workspace containing
+  applications. The compositor now uses the shared Overview card geometry for
+  hover, rendering, and close hit testing; empty Workspaces delete immediately,
+  application-bearing Workspaces show a blocking confirmation, the final
+  Workspace is protected, and the remaining live view reflows. Twenty-five
+  Rocky compositor tests, strict Clippy, and the optimized ARM64 build pass;
+  the restored QEMU review session is active with `NRestarts=0`.
+- Project-owner direction then made the bright Workspace perimeter hover-owned
+  and requested mineral dark GTK windows and borders. The shared token crate
+  now generates the supported GTK 3/4 theme used by every Outpost launch path;
+  first-party GTK explicitly prefers dark mode. Five token tests and 26 Rocky
+  compositor tests pass, strict shell/compositor Clippy and optimized ARM64
+  builds pass, a direct GTK launch emits no theme lookup or CSS parser warning,
+  and the deployed review session is active with `NRestarts=0`.
+- Project-owner review clarified that dark/light is an application appearance
+  setting rather than terminal content styling and required thin real-window
+  borders. Outpost now publishes desktop `color-scheme='prefer-dark'`, supplies
+  Ptyxis its supported `interface-style='dark'` preference, and draws a
+  one-pixel mineral edge inside every client window's authoritative scene
+  rectangle. Twenty-seven Rocky compositor tests and strict Clippy pass; the
+  optimized ARM64 build is deployed, the live terminal canvas is dark without
+  escape-code styling, and the service is active with `NRestarts=0`.
+- Gate 5 Settings now exposes real Dark/Light, Tiled/Floating, and
+  Click/Pointer controls. Twenty-nine Rocky compositor tests, one shell
+  protocol test, strict compositor/shell Clippy, and optimized builds pass.
+  The live Rocky matrix changed every choice, verified the standard desktop
+  and Ptyxis appearance values, persisted all choices across a session restart,
+  and restored the review VM to dark, tiled, click focus with `NRestarts=0`.
+- The project owner refined Overview once more: every idle Workspace now keeps
+  a thin subdued yellow perimeter, while only the hovered Workspace receives
+  the bright yellow edge, broad gold glow, and close control. Twenty-nine Rocky
+  compositor tests, strict Clippy, and the optimized ARM64 build pass; a fresh
+  live capture confirms the idle state and the service remains at
+  `NRestarts=0`.
+- The canonical Overview wallpaper now uses softer mineral-fold transitions
+  and sparse low-contrast center extensions while preserving its accepted
+  palette and gold seams. Twenty-nine Rocky compositor tests and strict Clippy
+  pass; the optimized ARM64 build is deployed, a fresh 1280x800 framebuffer
+  capture confirms readable live views over the quieter texture, and the
+  service remains active with `NRestarts=0`.
+- Project-owner browser review found delayed scrolling followed by an
+  over-fast burst and required scrolling speed to be configurable. Outpost now
+  emits one immediate continuous axis stream instead of exposing both raw and
+  accumulating detent streams, applies a conservative Standard rate, and
+  persists Slow/Standard/Fast in Settings. Twenty-nine compositor tests, one
+  shell protocol test, both strict Clippy runs, and both optimized ARM64 builds
+  pass. Slow and Standard changed through the live protocol, Standard survived
+  a session restart, and the service remains active with `NRestarts=0`.
+- Gate 5 workflow corrections now dismiss Applications and Files panels after
+  a successful launch request, provide compositor-owned floating resize zones,
+  and publish live dark/light appearance through the standard user settings
+  bus. Thirty compositor tests, six token tests, two shell tests, strict Clippy,
+  and optimized ARM64 builds pass. A live Dark to Light to Dark matrix changed
+  the GTK theme, desktop color scheme, Ptyxis preference, and shell palette
+  without restarting Outpost; `NRestarts=0` throughout.
+- Project-owner review found the reduced hover treatment too weak and visibly
+  layered, the Overview frame too far from its live Workspace, and the GTK
+  panel shadow boxy in Light mode. The hover now uses a 24-pixel quadratic
+  opacity falloff, the shared render/hit-test frame uses an even 8-pixel inset,
+  and shell panels retain their rounded mineral border without a drop shadow.
+  Thirty Rocky compositor tests, seven token tests, strict Clippy, and both
+  optimized ARM64 builds pass; the deployed review service remains active with
+  `NRestarts=0`.
+- Workspace presentation now includes the accepted mineral background in the
+  compositor-owned authoritative scene instead of a flat clear color. Workspace
+  1 uses the reference crop and Workspace 2 uses a subtle 4.5% centered crop so
+  their backgrounds are related but not identical. Rail panels now sit directly
+  beside the rail with a themed pointer centered on the invoking control, and
+  fresh or invalid layout preferences default to Floating. Thirty-one
+  compositor tests, nine core tests, eight token tests, three shell tests, all
+  strict Clippy checks, and both optimized ARM64 builds pass; the live VM is in
+  Floating mode with `NRestarts=0`.
+- Project-owner review showed that both native GTK rail-pointer corrections
+  failed: explicit pointing rectangles assigned before attachment and then
+  after attachment/on map still left every constrained panel pointing at its
+  own midpoint. Outpost no longer delegates that visual relationship to GTK.
+  One shared panel wrapper disables the native arrow and draws a mineral pointer
+  for Applications, Files, Search, Settings, Audio, Wi-Fi, Battery, and
+  Date/Time. Project-owner review exposed that the first owned-pointer
+  implementation attempted a direct conversion between separate GTK native
+  surfaces; it failed and left every pointer at the top-edge fallback. The
+  next shell-side calculation still failed because the compositor rendered the
+  popup at a clamped output position while reporting GTK's original off-screen
+  position in `xdg_popup.configure`. The final bounded attempt now reports the
+  same constrained parent-relative geometry that Outpost renders. Thirty-three
+  Rocky compositor tests, including two coordinate regressions, and strict
+  Clippy pass; the optimized compositor is deployed with `NRestarts=0`. Final
+  visible alignment was confirmed correct by the project owner on 2026-12-08;
+  the pointer remains part of the accepted rail-panel design.
+- Project-owner review then found browser scrolling completely inactive. The
+  tuned path treated QEMU's zero continuous wheel amount as authoritative and
+  discarded its valid `v120` detent, while also omitting standard wheel-step
+  metadata. Outpost now falls back to the nonzero detent and sends the scaled
+  continuous value and scaled `v120` metadata together in one Wayland frame.
+  first correction restored scrolling but exposed that applications could use
+  unscaled wheel-step metadata and that QEMU's nonzero raw amount could be much
+  larger than one detent, bypassing the selected speed. The current path
+  normalizes a wheel event from `v120` when available and emits only one scaled
+  continuous stream. Slow, Standard, and Fast now produce 6.75, 10.5, and 15
+  units per detent. Thirty-three Rocky compositor tests and strict Clippy pass;
+  the optimized build is deployed with `scroll-speed=slow` and `NRestarts=0`.
+  Physical browser feel and immediate speed changes remain a project-owner
+  demonstration checkpoint.
+- Floating-window resize zones now display compositor-owned horizontal,
+  vertical, and diagonal resize cursors selected from the same authoritative
+  edge/corner hit test used to begin resizing. The cursor remains centered on
+  the draggable boundary and application cursors resume away from it. Thirty-five
+  Rocky compositor tests and strict Clippy pass; the optimized build is
+  deployed with `NRestarts=0` and awaits project-owner visual confirmation.
+- The Workspace rail is now 64 pixels wide while retaining 44-pixel control
+  targets. Eight embedded, symbolic thin-stroke SVGs replace the heavier stock
+  rail glyphs, render at 24 pixels, and follow the live Dark/Light palette.
+  Shared GTK header bars now use a compact 28-pixel baseline with 22-pixel
+  controls, while Firefox receives its supported compact-density preference
+  because its two-row browser chrome is not governed by GTK header-bar sizing.
+  Date and time use separate typographic levels inside a compact mineral card
+  with distinct top and bottom border tones for depth. Nine token tests, four
+  shell tests, all 36 compositor tests, every affected strict Clippy check, and
+  both optimized ARM64 builds pass. The release builds are deployed with
+  `NRestarts=0` and no
+  resource, icon, or CSS warning in the session journal; final visual judgment
+  remains the project-owner checkpoint.
+- Ptyxis's bundled libadwaita `AdwHeaderBar.main-header-bar` did not inherit the
+  generic theme's compact dimensions. Outpost now installs a user-priority GTK
+  4 override scoped only to `window.ptyxis-window` that reduces its header,
+  title, and controls without changing the accepted rail or Firefox chrome.
+  Ten shared-token tests, all 36 compositor tests, strict compositor Clippy,
+  and the optimized ARM64 build pass. The build is deployed with
+  `NRestarts=0`; the session journal reports no GTK or CSS parser warning, and
+  final terminal-header height remains a project-owner visual checkpoint.
+- The project owner accepted the compact terminal header and directed the same
+  size across supported headers plus floating maximize and edge snapping.
+  Outpost now applies a shared 40-pixel header target with 28-pixel controls,
+  raised from 30 pixels when that increase was not visually distinguishable in
+  project-owner review and enforced at user priority for GTK 4, publishes
+  minimize/maximize/close controls, honors XDG maximize/unmaximize requests,
+  preserves normal floating geometry for restore, and snaps top-center to the
+  full Workspace work area or the left/right edge to exact halves. Tiled mode
+  is unchanged. Ten core tests, ten token tests, all 37 compositor tests,
+  strict Clippy for every affected crate, and the optimized ARM64 compositor
+  build pass. The implementation is live with `NRestarts=0` and no GTK/CSS
+  warning; physical drag and button interaction remain the human checkpoint.
+- Gate 5 primary workflows are now live. Applications filters by category and
+  query and routes every card to an installed application or native Outpost
+  surface; Files supports location, result selection, query filtering, and a
+  real Nautilus launch; Search filters and activates application, file, and
+  Settings results; every Settings category is navigable. The versioned shell
+  socket now acknowledges success and returns bounded failure text that remains
+  visible in the invoking panel. Nautilus, GNOME Text Editor, and GNOME Software
+  are versioned QEMU base dependencies. Eight shell tests and all 37 compositor
+  tests pass with strict Clippy and optimized ARM64 builds; live launch probing
+  registered all three applications as Workspace-owned windows with no pending
+  surfaces and `NRestarts=0`. Project-owner interaction review is pending.
+- Repeated Browser launch initially failed because the existing controlled
+  Firefox instance used a locked Workspace profile while the launcher requested
+  another `--no-remote` instance and supplied no named display for Firefox's
+  remote helper. The launcher now publishes the active Outpost display name and
+  requests a new window from that Workspace profile. All 37 compositor tests
+  and strict Clippy pass; a live action increased client windows from two to
+  three with no pending surface or service restart.
+- GNOME Text Editor remained light even though the desktop published
+  `color-scheme='prefer-dark'` and the editor used `style-variant='follow'`.
+  The GTK portal backend lacked an Outpost display in the user-manager
+  environment, failed to start, and left the standard appearance portal without
+  a color-scheme value. Outpost now updates Text Editor's supported
+  `style-variant` directly with the session Dark/Light setting. All 37 Rocky
+  compositor tests, strict Clippy, and the optimized ARM64 build pass. The live
+  acknowledged Dark -> Light -> Dark sequence changed both values together;
+  the editor remained registered with zero pending surfaces and `NRestarts=0`.
+- Overview Workspace frames now use sharp corners with no inset between the
+  border and authoritative live view. Desktop zoom follows logical output
+  scaling in 25-percent steps from 100 through 250, publishes fractional scale
+  and viewporter support to clients, derives a readable default from physical
+  resolution, persists manual selection, and recalculates with a compositor
+  notice when a new output signature is found at session startup.
+- The Workspace rail now has one event-driven item per running WindowId. Two
+  Firefox windows published as two distinct entries and exact-window activation
+  succeeds. The former hover crop was removed after live review showed that a
+  final-scene framebuffer crop includes occluding windows; Outpost does not add
+  a screenshot cache or parallel per-window render path.
+- Fresh validation -> eleven core tests, ten shell tests, and all 39 Rocky
+  compositor tests pass; strict shell and Rocky compositor Clippy pass; release
+  ARM64 compositor and shell builds pass. The Settings slider now snaps to the
+  seven supported steps and both Workspace shells synchronize changes from the
+  persisted preference without polling. The live direct session exercised all
+  seven steps from 100 through 250 percent at their expected logical sizes,
+  kept both rails alive with `NRestarts=0`, preserved a manual 175-percent
+  choice across session restart, and returned to 100 percent for review.
+- Focus indication now uses the existing compositor-owned one-pixel window
+  edge: the actual keyboard-focused client is muted mineral gold and all other
+  clients remain gray. Ten token tests, all 39 Rocky compositor tests, and
+  strict token/compositor Clippy pass. Two live Firefox windows exchanged the
+  gold edge under exact activation in Click mode and real libinput pointer
+  motion in Pointer mode; the review desktop is restored to Click mode with
+  `NRestarts=0`.
+- The Gate 5 regression pass corrected five live issues together. The Rocky
+  base now verifies GNOME Text Editor and every other declared representative
+  application at provision time; a real Applications-card action opens the
+  editor. Rail popovers are non-modal and coordinated, so one click replaces
+  Settings with Applications. Misleading occluded window-hover crops and their
+  protocol were removed. Wheel frames now carry both scaled continuous and
+  scaled `v120` semantics; a real uinput/libinput/Smithay sequence moved Ptyxis
+  scrollback from lines 96-120 to 78-103. The shell keeps one fixed GTK geometry
+  base while Dark/Light changes only the palette, and the compositor forces a
+  complete damage/configure pass on appearance changes. Live Dark and Light
+  Settings captures have identical 891x539 bounds with no white backing or
+  stale-border artifacts. Eleven token, ten shell, and 39 compositor tests pass
+  on Rocky Linux; the release remains active with `NRestarts=0`.
+- Gate 5 scrolling is now materially slower and directly measurable. The same
+  eight-detent Ptyxis workload moves approximately 4 lines on Slow, 8 on
+  Standard, and 14 on Fast instead of the former Standard's approximately 18.
+  Natural Scrolling is persisted, enabled by default, exposed in Settings, and
+  applied live through libinput; toggling it reverses the same controlled
+  gesture. Thirty-nine compositor tests, ten shell tests, both strict Clippy
+  runs, and both optimized ARM64 builds pass. Standard plus Natural survived a
+  full service restart and the live session remains at `NRestarts=0`.
+- Rail-launched panels now share one interaction contract. Applications and
+  every compact status panel have the same close control as Settings; the four
+  primary workflow panels use the same base geometry and native GTK transition.
+  Outside clicks are dismissed by the compositor's authoritative scene hit
+  test while popovers remain non-modal, preserving single-click switching
+  between rail controls. Ten shell tests, all 39 compositor tests, both strict
+  Clippy runs, and both optimized ARM64 builds pass. A controlled live sequence
+  proved open, outside-dismiss, one-click Applications-to-Settings replacement,
+  and explicit close with `NRestarts=0`; Applications is open for review.
+- Window minimization is now owned by the compositor rather than treated as a
+  close or hidden client-side state. A minimized window leaves the authoritative
+  Workspace scene while retaining its floating geometry, tiled-tree slot, and
+  exact per-window rail identity; the rail item becomes visibly muted and
+  restores, raises, and focuses that window. Fourteen core, ten shell, twelve
+  token, and all 39 Rocky compositor tests pass with strict compositor/shell
+  Clippy and optimized ARM64 builds. A live Ptyxis minimize changed the v2 rail
+  record to `minimized`, revealed the empty Workspace state, and stopped all
+  Workspace/output frame advances for a measured three-second interval. Its
+  muted rail item restored the same 912x600 window at 200,136 with the gold
+  keyboard-focus edge and `NRestarts=0`.
+- The empty Workspace no longer contains launch cards, a heading, or guidance
+  copy. Ten shell tests and strict Clippy pass locally and in Rocky, the
+  optimized ARM64 shell is deployed, and a live capture with the terminal
+  minimized shows only the mineral background and rail with its muted window
+  item retained and `NRestarts=0`.
+- Every rail-launched panel now follows one Settings-derived interaction and
+  geometry contract: a fixed 855x592 live footprint, no redundant close
+  control, and a 200-millisecond crossfade on map, coordinated dismissal, and
+  Applications category changes. Eleven shell tests and twelve token tests pass
+  locally and on Rocky with strict Clippy. Live Applications, Work-category,
+  and Settings captures retain identical bounds, and the deployed release is
+  active with `NRestarts=0`.
+- Project-owner direction adds deterministic new-window behavior to Gate 5:
+  every newly mapped window must be raised and receive keyboard focus, with
+  Pointer focus resuming on the next pointer motion over another window.
+  Placement is a per-Workspace preference; Efficient is the default and
+  minimizes overlap, while Stacked provides a bounded card cascade.
+- New-window focus and placement are implemented and live in Rocky QEMU.
+  Seventeen core, 39 compositor, and eleven shell tests pass with strict
+  Clippy; optimized ARM64 builds pass. Stacked persisted across restart, then
+  both Workspaces returned to Efficient. Under Pointer focus, a newly launched
+  GNOME Text Editor received actual Smithay keyboard focus as `WindowId 3`;
+  the next controlled pointer motion over Ptyxis transferred focus to
+  `WindowId 1`. The service remained at `NRestarts=0` and the review desktop is
+  ready on Overview.
 
 ## Incomplete or unverified
 
 - Exact container mechanism, cross-Workspace sharing behavior, and
   configuration precedence remain decisions for their recorded gates;
   actual-hardware budgets and multi-monitor behavior remain Gate 8 work.
-- Delivery strategy for Gates 5 through 8 before their implementation.
-- Gate 4 pull request #3 remains open for human review and merge direction.
+- Gate 5 is technically passed but not accepted. Its final runnable workflow,
+  interaction quality, and visual conformance remain the explicit
+  project-owner checkpoint.
+- A future purpose-built native terminal remains optional. Gate 5 standardizes
+  the current terminal and supported GTK applications through the documented
+  shared theme without patching upstream packages.
+- Runtime DRM hotplug and multi-output topology changes remain Gate 8 scope.
+  Gate 5 recalculates zoom when a changed physical output signature is observed
+  at session startup; it does not yet promise an in-session hotplug transition.
+- Delivery strategy for Gates 6 through 8 before their implementation.
 
 ## Required decision and next action
 
-Discuss the project owner's proposed gate changes before authorizing or
-starting Gate 5. Pull request #3 remains open and unmerged.
+Review the corrected dynamic Overview layout in the shared Rocky QEMU session
+and explicitly accept or reject the reopened Gate 5 checkpoint.
 
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: none
+- Active gate: Gate 5 reopened; refined dynamic placement deployed, review
+  pending
 - Open decisions or limitations: actual-hardware budgets remain Gate 8 work;
-  proposed changes to later gates require discussion before Gate 5 begins
-- Exact next action: discuss the project owner's gate ideas and update the plan
-  before deciding whether to authorize Gate 5
+  replaceable shell experiences remain deferred; no additional Gate 5 static
+  mockups are required; Workspace process/container ownership and managed
+  override precedence remain Gate 6 work
+- Exact next action: project owner reviews the corrected live Overview and
+  either reaccepts Gate 5 or identifies a concrete rejection finding
+
+Latest evidence: the final Gate 5 matrix passes 17 core, 16 token, 18 shell,
+6 platform, 2 extension-control, and 62 compositor tests. Strict Clippy and
+optimized ARM64 builds pass. The live permission, notification, portal,
+extension crash/recovery, accessibility, bounded failure, restart, and resource
+checks pass in the single shared VM with representative clients intact and
+`outpost-session.service` active at `NRestarts=0`.
+
+The final rail refinement is also live in that shared VM. Workflow panels use
+the bounded 640-logical-pixel/80-percent height contract with vertical
+scrolling, Settings uses the expanded spacing contract, and the rail keeps its
+64-pixel width while separating 44-pixel workflow controls from the compact
+36-pixel status cluster. Audio, Wi-Fi, Battery, Date/Time, and confirmed
+Power/Restart use purpose-built popups with no workflow backdrop. The fixed
+rail controls use nine normalized embedded symbolic SVGs. The live 1280x800
+capture confirms the centered rail geometry and power control.
+
+Latest evidence: notification toasts now use the compact 304x68 mineral-theme
+treatment with token-backed colors, tighter typography and spacing, an
+eight-pixel stack gap, and the preserved 28x28 close hit target. All 48 Rocky
+compositor tests, strict Clippy, and the optimized AArch64 build pass; the live
+VM command completed in 54 ms with `outpost-session.service` active and
+`NRestarts=0`.
+
+The shared Settings dropdown no longer expands the page: Application Scale,
+Toast Location, and Toast Duration now use anchored GTK popovers, and the test
+notification action is a padded secondary mineral button. Fourteen shell tests
+and fourteen token tests pass locally and on Rocky with strict Clippy; the
+optimized shell is live in the shared VM with two Workspace shells and
+`NRestarts=0`. Project-owner visual review of the open-menu geometry remains the
+next checkpoint.
+
+Project-owner direction replaced rail-anchored workflow panels with one
+centered modal presentation. Applications, Files, Search, Settings, and the
+status panels now omit the pointer and open at the exact output center over a
+compositor-owned softly blurred, lightly darkened authoritative Workspace
+scene. Nested dropdowns remain field-anchored, one rail click still replaces
+the current panel, and outside click dismisses the layer. The live shared VM
+visibly confirmed Applications, Settings, anchored Application Scale options,
+and outside dismissal with two Workspace shells and `NRestarts=0`.
+The final low-cost two-pixel softening pass keeps the live panel frame at
+9.472 ms with 3.961 ms input-to-present latency in the shared 1280x800 Rocky
+VM; no frame exceeded 33 ms in the final capture.
+
+The centered rail-panel backdrop is now darker and carries only a restrained
+mineral-amber tint. Both the tint and softening are clipped to the Workspace
+work area so the persistent rail remains clear and unchanged.
+
+The branded direct-session splash renderer has been removed. Startup scanout
+now shows only the shared dark canvas token until the authoritative Workspace
+scene renders, without a second branded or reconstructed scene path. All 52
+Rocky compositor tests, strict Clippy, and the optimized AArch64 build pass;
+the deployed shared VM reached both Workspace shells with the session active
+and `NRestarts=0`.
+
+The Workspace rail now has a one-pixel near-black trailing edge owned by the
+compositor. It adds subtle depth without changing the accepted 64-pixel rail,
+its controls, modal backdrop clipping, or the rail-free Overview. Fourteen
+Rocky token tests, 53 Rocky compositor tests, both strict Clippy checks, and
+the optimized AArch64 build pass; the deployed shared VM reached both
+Workspace shells with the session active and `NRestarts=0`.
+
+Supported GTK 3/4 window surfaces, decorations, and title bars now use square
+outer corners that meet the compositor border exactly; rounded controls,
+menus, popovers, and shell panels are unchanged. All 15 shared-token tests and
+all 53 compositor tests pass on ARM64 with strict Clippy and an optimized
+build. The live dark/light GTK 3/4 theme files carry the square-corner rule,
+and the restarted shared VM reached both Workspace shells with the system
+service active and `NRestarts=0`.
+
+Rail hover tooltips no longer activate the workflow-panel backdrop. Popup
+classification now requires both a rail parent and the fixed workflow-panel
+geometry before receiving panel placement or darkening the Workspace; small
+tooltips remain anchored to their controls. All 54 compositor tests pass on
+ARM64 with strict Clippy and an optimized build, and the deployed shared VM
+reached both Workspace shells with the system service active and `NRestarts=0`.
+
+Project-owner direction returns rail-launched workflow panels from the exact
+output center to equal eight-pixel insets beside the 64-pixel rail and below
+the Workspace top. The shared fixed size, backdrop, crossfade,
+outside-click dismissal, and pointer-free treatment remain unchanged. All 15
+token tests, 14 shell tests, and 54 compositor tests pass on ARM64 with strict
+Clippy and optimized builds. The deployed shared VM reached both Workspace
+shells with the system service active and `NRestarts=0`.
+
+The workflow-panel backdrop no longer carries a yellow or amber tint. It now
+uses neutral translucent black while preserving the same darkness, softening,
+and rail exclusion.
+
+Workflow-panel opening, dismissal, and replacement now use the same quick
+200-millisecond crossfade as Settings page transitions. The opening reveal is
+deferred until after the first mapped frame so GTK cannot collapse the fade
+into the initial presentation. All 14 shell tests pass on ARM64 with strict
+Clippy and an optimized build. The deployed shared VM reached both Workspace
+shells with the system service active and `NRestarts=0`.
+
+Rail-to-rail modal replacement now preserves the workflow-panel backdrop for
+the entire shell crossfade. The compositor no longer treats a direct click on
+the persistent rail as an outside-panel dismissal, while clicks in the
+Workspace retain normal dismissal behavior. All 55 compositor tests pass on
+ARM64 with strict Clippy and an optimized build. The deployed shared VM reached
+both Workspace shells with the system service active and `NRestarts=0`.
+
+The compositor no longer draws the redundant `Overview` page heading or
+numbered captions beneath the live Workspace views. Their authoritative live
+geometry and the footer action treatment are unchanged. All 55 compositor
+tests pass on ARM64 with strict Clippy and an optimized build. The deployed
+shared VM session is active with `NRestarts=0`.
+
+The clean Gate 5 startup now creates one active, empty Workspace instead of
+two. Dynamic Workspace creation and persisted counts remain supported. All 62
+compositor tests, strict Clippy, and the optimized AArch64 build pass on Rocky;
+the shared VM is deployed with `workspace-count=1`, the session active,
+`NRestarts=0`, and no Firefox or Ptyxis demo process.
