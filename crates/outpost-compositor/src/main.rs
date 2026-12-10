@@ -1863,6 +1863,39 @@ impl State {
         self.rebuild_notification_toasts()
     }
 
+    fn upsert_application_notification(
+        &mut self,
+        id: u64,
+        title: String,
+        detail: String,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if let Some(toast) = self
+            .notification_toasts
+            .iter_mut()
+            .find(|toast| toast.id == id)
+        {
+            toast.title = title;
+            toast.detail = detail;
+            toast.remaining = self.preferences.notification_duration.value();
+            toast.last_update = Instant::now();
+            toast.hovered = false;
+        } else {
+            if self.notification_toasts.len() >= MAX_VISIBLE_NOTIFICATIONS {
+                self.notification_toasts.remove(0);
+            }
+            self.notification_toasts.push(NotificationToast {
+                id,
+                title,
+                detail,
+                remaining: self.preferences.notification_duration.value(),
+                last_update: Instant::now(),
+                hovered: false,
+            });
+        }
+        self.next_notification_id = self.next_notification_id.max(id.saturating_add(1));
+        self.rebuild_notification_toasts()
+    }
+
     fn notification_at_pointer(&self) -> Option<(usize, CoreRect)> {
         notification_toast_rects(
             self.output.size,
@@ -2684,6 +2717,29 @@ impl State {
                     Instant::now(),
                 )
                 .map_err(|error| format!("Notification could not be shown: {error}"))
+            }
+            ["v1", "application-notification", id, title, detail] => {
+                let id = id
+                    .parse::<u64>()
+                    .ok()
+                    .filter(|id| *id > 0)
+                    .ok_or_else(|| "That notification identifier is invalid.".to_owned())?;
+                let title = decode_hex_text(title, 120)
+                    .ok_or_else(|| "That notification title is invalid.".to_owned())?;
+                let detail = decode_hex_text(detail, 240)
+                    .ok_or_else(|| "That notification body is invalid.".to_owned())?;
+                self.upsert_application_notification(id, title, detail)
+                    .map_err(|error| format!("Notification could not be shown: {error}"))
+            }
+            ["v1", "close-application-notification", id] => {
+                let id = id
+                    .parse::<u64>()
+                    .ok()
+                    .filter(|id| *id > 0)
+                    .ok_or_else(|| "That notification identifier is invalid.".to_owned())?;
+                self.notification_toasts.retain(|toast| toast.id != id);
+                self.rebuild_notification_toasts()
+                    .map_err(|error| format!("Notification could not be closed: {error}"))
             }
             ["v1", "zoom", percent] => parse_zoom_percent(percent)
                 .ok_or_else(|| "The requested desktop zoom is not available.".to_owned())
@@ -5205,7 +5261,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
                         let mut command = String::new();
-                        (&mut stream).take(256).read_to_string(&mut command)?;
+                        (&mut stream).take(1024).read_to_string(&mut command)?;
                         let response = match state.apply_shell_command(&command) {
                             Ok(()) => "ok\n".to_owned(),
                             Err(message) => format!("error {message}\n"),
@@ -6202,6 +6258,24 @@ fn create_zoom_notice(
     ))
 }
 
+fn decode_hex_text(value: &str, maximum_bytes: usize) -> Option<String> {
+    if !value.len().is_multiple_of(2) || value.len() / 2 > maximum_bytes {
+        return None;
+    }
+    let (pairs, remainder) = value.as_bytes().as_chunks::<2>();
+    if !remainder.is_empty() {
+        return None;
+    }
+    let bytes = pairs
+        .iter()
+        .map(|pair| {
+            let pair = std::str::from_utf8(pair).ok()?;
+            u8::from_str_radix(pair, 16).ok()
+        })
+        .collect::<Option<Vec<_>>>()?;
+    String::from_utf8(bytes).ok()
+}
+
 fn notification_text(value: &str, maximum: usize) -> String {
     let flattened = state_field(value);
     if flattened.chars().count() <= maximum {
@@ -7098,6 +7172,17 @@ mod tests {
         assert_eq!(toast.remaining, Duration::from_secs(3));
         toast.hovered = false;
         assert!(toast.update(started + Duration::from_secs(15)));
+    }
+
+    #[test]
+    fn application_notification_text_accepts_bounded_utf8_hex_only() {
+        assert_eq!(
+            decode_hex_text("48656c6c6f20e29895", 32).as_deref(),
+            Some("Hello ☕")
+        );
+        assert_eq!(decode_hex_text("abc", 32), None);
+        assert_eq!(decode_hex_text("zz", 32), None);
+        assert_eq!(decode_hex_text("4142", 1), None);
     }
 
     #[test]

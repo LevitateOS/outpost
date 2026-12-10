@@ -7,12 +7,14 @@ use std::{
     net::Shutdown,
     os::unix::net::UnixStream,
     path::{Path, PathBuf},
+    rc::Rc,
     time::Duration,
 };
 
+use glib::variant::ToVariant;
 use gtk::{
     Align, Application, ApplicationWindow, Box as GtkBox, Button, Grid, Image, Label, Orientation,
-    PositionType, Scale as GtkScale, Separator, Switch, ToggleButton, gdk, glib, prelude::*,
+    PositionType, Scale as GtkScale, Separator, Switch, ToggleButton, gdk, gio, glib, prelude::*,
 };
 use outpost_tokens::{Appearance, RAIL_WIDTH};
 
@@ -24,6 +26,35 @@ const WINDOW_STATE_PATH_PREFIX: &str = "/run/user/1000/outpost-windows-v2-";
 const APPLICATION_SCALE_STEPS: [u16; 3] = [85, 100, 115];
 const APPLICATION_SCALE_LABELS: [&str; 3] = ["Small", "Comfortable", "Large"];
 const ZOOM_STEPS: [u16; 7] = [100, 125, 150, 175, 200, 225, 250];
+const NOTIFICATION_INTERFACE: &str = r#"
+<node>
+  <interface name="org.freedesktop.Notifications">
+    <method name="GetCapabilities">
+      <arg name="capabilities" type="as" direction="out"/>
+    </method>
+    <method name="Notify">
+      <arg name="app_name" type="s" direction="in"/>
+      <arg name="replaces_id" type="u" direction="in"/>
+      <arg name="app_icon" type="s" direction="in"/>
+      <arg name="summary" type="s" direction="in"/>
+      <arg name="body" type="s" direction="in"/>
+      <arg name="actions" type="as" direction="in"/>
+      <arg name="hints" type="a{sv}" direction="in"/>
+      <arg name="expire_timeout" type="i" direction="in"/>
+      <arg name="id" type="u" direction="out"/>
+    </method>
+    <method name="CloseNotification">
+      <arg name="id" type="u" direction="in"/>
+    </method>
+    <method name="GetServerInformation">
+      <arg name="name" type="s" direction="out"/>
+      <arg name="vendor" type="s" direction="out"/>
+      <arg name="version" type="s" direction="out"/>
+      <arg name="spec_version" type="s" direction="out"/>
+    </method>
+  </interface>
+</node>
+"#;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct RunningWindow {
@@ -80,7 +111,106 @@ fn main() -> glib::ExitCode {
     let app_id = format!("org.resf.outpost.Shell.Workspace{workspace}");
     let application = Application::builder().application_id(app_id).build();
     application.connect_activate(move |application| build_ui(application, workspace));
+    let _notification_owner = (workspace == 1).then(own_notification_service);
     application.run_with_args(&["outpost-shell"])
+}
+
+fn own_notification_service() -> gio::OwnerId {
+    gio::bus_own_name(
+        gio::BusType::Session,
+        "org.freedesktop.Notifications",
+        gio::BusNameOwnerFlags::NONE,
+        |connection, _| register_notification_service(&connection),
+        |_, _| {},
+        |_, name| eprintln!("Outpost could not own D-Bus name {name}"),
+    )
+}
+
+fn register_notification_service(connection: &gio::DBusConnection) {
+    let interface = gio::DBusNodeInfo::for_xml(NOTIFICATION_INTERFACE)
+        .expect("valid notification interface")
+        .lookup_interface("org.freedesktop.Notifications")
+        .expect("notification interface exists");
+    let next_id = Rc::new(Cell::new(1_u32));
+    connection
+        .register_object("/org/freedesktop/Notifications", &interface)
+        .method_call(
+            move |_, _, _, _, method, parameters, invocation| match method {
+                "GetCapabilities" => {
+                    invocation.return_value(Some(&(vec!["body"],).to_variant()));
+                }
+                "GetServerInformation" => {
+                    invocation.return_value(Some(
+                        &("Outpost", "RESF", env!("CARGO_PKG_VERSION"), "1.2").to_variant(),
+                    ));
+                }
+                "Notify" => {
+                    let replaces_id = parameters.child_get::<u32>(1);
+                    let id = if replaces_id == 0 {
+                        let id = next_id.get();
+                        next_id.set(id.saturating_add(1).max(1));
+                        id
+                    } else {
+                        replaces_id
+                    };
+                    let summary = parameters.child_get::<String>(3);
+                    let body = parameters.child_get::<String>(4);
+                    let command = application_notification_command(id, &summary, &body);
+                    if issue_command(&command) {
+                        invocation.return_value(Some(&(id,).to_variant()));
+                    } else {
+                        invocation.return_dbus_error(
+                            "org.freedesktop.Notifications.Error.Unavailable",
+                            "Outpost notification delivery is unavailable.",
+                        );
+                    }
+                }
+                "CloseNotification" => {
+                    let id = parameters.child_get::<u32>(0);
+                    if issue_command(&format!("v1 close-application-notification {id}\n")) {
+                        invocation.return_value(None);
+                    } else {
+                        invocation.return_dbus_error(
+                            "org.freedesktop.Notifications.Error.Unavailable",
+                            "Outpost notification delivery is unavailable.",
+                        );
+                    }
+                }
+                _ => invocation.return_dbus_error(
+                    "org.freedesktop.DBus.Error.UnknownMethod",
+                    "Outpost does not implement that notification method.",
+                ),
+            },
+        )
+        .build()
+        .expect("register Outpost notification service");
+}
+
+fn bounded_utf8(value: &str, maximum_bytes: usize) -> &str {
+    if value.len() <= maximum_bytes {
+        return value;
+    }
+    let mut end = maximum_bytes;
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    &value[..end]
+}
+
+fn hex_text(value: &str, maximum_bytes: usize) -> String {
+    bounded_utf8(value, maximum_bytes)
+        .as_bytes()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn application_notification_command(id: u32, summary: &str, body: &str) -> String {
+    format!(
+        "v1 application-notification {id} {} {}\n",
+        hex_text(summary, 120),
+        hex_text(body, 240)
+    )
 }
 
 fn build_ui(application: &Application, workspace: usize) {
@@ -1355,9 +1485,22 @@ fn parse_command_response(response: &str) -> Result<(), String> {
 mod tests {
     use super::{
         APPLICATION_SCALE_LABELS, APPLICATION_SCALE_STEPS, PreferenceCommand, RunningWindow,
-        appearance_from_label, nearest_zoom_step, parse_command_response, parse_running_windows,
-        scale_from_preferences, ui, zoom_from_preferences,
+        appearance_from_label, application_notification_command, bounded_utf8, nearest_zoom_step,
+        parse_command_response, parse_running_windows, scale_from_preferences, ui,
+        zoom_from_preferences,
     };
+
+    #[test]
+    fn application_notifications_use_bounded_versioned_commands() {
+        assert_eq!(bounded_utf8("coffee ☕", 8), "coffee ");
+        assert_eq!(
+            application_notification_command(7, "Hello ☕", "Ready"),
+            "v1 application-notification 7 48656c6c6f20e29895 5265616479\n"
+        );
+        assert!(
+            application_notification_command(7, &"a".repeat(500), &"b".repeat(500)).len() < 800
+        );
+    }
     use outpost_tokens::Appearance;
 
     #[test]
