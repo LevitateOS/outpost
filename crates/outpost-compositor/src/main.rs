@@ -6141,21 +6141,6 @@ fn create_overview_chrome(
             )?;
         }
 
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-        context.set_source_rgb(0.882, 0.847, 0.808);
-        context.set_font_size(40.0);
-        let title = "Overview";
-        let title_extents = context.text_extents(title)?;
-        context.move_to(
-            (f64::from(size.w) - title_extents.width()) / 2.0 - title_extents.x_bearing(),
-            80.0,
-        );
-        context.show_text(title)?;
-        context.set_font_size(22.0);
-        for (view, workspace) in &views {
-            context.move_to(f64::from(view.x - 8), f64::from(view.y + view.height + 57));
-            context.show_text(&format!("Workspace {}", workspace + 1))?;
-        }
         draw_overview_actions(&context, size)?;
     }
     surface.flush();

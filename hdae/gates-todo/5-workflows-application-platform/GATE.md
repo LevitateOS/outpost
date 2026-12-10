@@ -247,6 +247,9 @@ shell coupling.
 - [x] Added a compositor-owned one-pixel near-black trailing edge to the
   Workspace rail for subtle separation from the wallpaper without changing
   rail width, control geometry, or Overview.
+- [x] Removed the redundant `Overview` heading and numbered captions beneath
+  live Workspace views without changing their authoritative geometry or the
+  footer action treatment.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -308,6 +311,11 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 - Human review -> workflow quality and visual conformance accepted.
 
 ## Evidence
+
+- Overview copy cleanup -> the compositor no longer renders the page heading
+  or per-Workspace captions. Fifty-five Rocky compositor tests, strict Clippy,
+  and the optimized AArch64 build pass. The release is deployed in the shared
+  review VM with the session active and `NRestarts=0`.
 
 - Workspace rail divider -> one shared token supplies a near-black edge and a
   compositor regression fixes it at the trailing pixel of the 64-pixel rail.

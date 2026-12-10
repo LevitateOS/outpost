@@ -752,11 +752,13 @@ contracts, then provide the runnable Rocky QEMU checkpoint.
 - Active gate: Gate 5, design checkpoint accepted; implementation authorized
 - Open decisions or limitations: actual-hardware budgets remain Gate 8 work;
   replaceable shell experiences remain deferred; no additional Gate 5 static
-  mockups are required; common application-decoration ownership is awaiting
-  project-owner direction
-- Exact next action: obtain project-owner review of the three top snap targets,
-  corrected Settings dropdown geometry, and notification-toast interaction;
-  then continue the fail-closed portal/permission checkpoint
+  mockups are required; Overview's add action cannot be finalized until the
+  project owner decides whether the runtime may expand beyond its current two
+  Workspace slots; the system-wide Settings surface also needs an ownership
+  decision
+- Exact next action: confirm the Workspace-count model and whether Overview
+  Settings is a separate system surface or the existing panel with global
+  categories, then implement the approved Overview actions
 
 Latest evidence: notification toasts now use the compact 304x68 mineral-theme
 treatment with token-backed colors, tighter typography and spacing, an
@@ -843,3 +845,9 @@ the persistent rail as an outside-panel dismissal, while clicks in the
 Workspace retain normal dismissal behavior. All 55 compositor tests pass on
 ARM64 with strict Clippy and an optimized build. The deployed shared VM reached
 both Workspace shells with the system service active and `NRestarts=0`.
+
+The compositor no longer draws the redundant `Overview` page heading or
+numbered captions beneath the live Workspace views. Their authoritative live
+geometry and the footer action treatment are unchanged. All 55 compositor
+tests pass on ARM64 with strict Clippy and an optimized build. The deployed
+shared VM session is active with `NRestarts=0`.
