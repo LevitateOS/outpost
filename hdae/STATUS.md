@@ -112,11 +112,13 @@ for disposable profiles.
 The native New Workspace dialog seals profile, root, and network choices before
 supervisor startup. Kernel enforcement now applies private user, mount, PID,
 IPC, UTS, and optional network namespaces, disposable writable paths, root
-blocking, and fixed outbound-only Sandboxed networking. Exact next action:
-checkpoint the verified broker, then implement explicit read-only/read-write
-folder-share mounts and their negative probes. Broker crash recovery, DNS,
-root-mode closure, clipboard, agent, and managed-policy behavior remain open
-Gate 6 work.
+blocking, fixed outbound-only Sandboxed networking, and descriptor-pinned
+read-only/read-write folder shares. The Rocky share probe proves mount flags,
+denied read-only writes, persistent granted read-write changes, and pre-start
+symlink rejection. Exact next action: make the undeclared disposable host
+filesystem view read-only, then close remaining root-mode privilege paths.
+Broker crash recovery, DNS, clipboard, agent, and managed-policy behavior remain
+open Gate 6 work.
 
 ## Last evidence
 

@@ -96,6 +96,12 @@ visible enforcement, auditing, revocation, and recovery.
   interface/address/filter names internally, provides NATed outbound IPv4,
   denies host, LAN, local-address, multicast, and non-uplink forwarding, and
   tears the complete network down when the supervisor-held lease closes.
+- [x] Implement descriptor-pinned folder shares for disposable Workspaces.
+  Share paths are opened with `openat2` without following symlinks before the
+  mount namespace is constructed, the mounted inode is checked against the
+  pinned descriptor before readiness, read-only shares are recursively
+  read-only/noexec/nosuid/nodev, and read-write shares are recursively
+  nosuid/nodev.
 
 ## Remaining work
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
@@ -177,6 +183,13 @@ visible enforcement, auditing, revocation, and recovery.
   supervisor lease and removes both the veth and nftables table. The repeatable
   `./tests/workspace-network-probe.sh` procedure passes with the Outpost session
   active at `NRestarts=0`.
+- Retained Rocky folder-share probe -> a real Sandboxed/root-blocked/network-off
+  supervisor reaches readiness with one read-only and one read-write share.
+  `findmnt` reports the exact recursive restrictions, a write through the
+  read-only mount fails, a write through the read-write mount persists in the
+  granted host folder, and a symlink share is rejected before readiness. The
+  repeatable `./tests/workspace-share-probe.sh` procedure passes and removes its
+  temporary test tree.
 
 ## Decisions and limitations
 - Design and threat-model approval precede implementation within this gate.
@@ -233,6 +246,13 @@ visible enforcement, auditing, revocation, and recovery.
   precede authorization; only then may that same connection transfer one
   namespace descriptor. The supervisor owns the close-on-exec lease, so
   applications cannot retain network authority after Workspace teardown.
+- Linux does not allow this unprivileged user-namespace configuration to bind
+  the pre-opened directory through its `/proc/self/fd` magic path. The launcher
+  therefore performs the bind from the sealed canonical path and immediately
+  compares the mounted root's device/inode to the descriptor pinned by
+  symlink-free `openat2`; mismatch detaches the mount and fails creation before
+  any application starts. Subsequent path replacement cannot change the
+  already attached mount.
 - Direct IP egress is verified. DNS still needs an explicit resolver path
   because the Rocky QEMU resolver is a private address intentionally denied by
   the Sandboxed egress policy. Broker-crash recovery and stale kernel-state
@@ -250,7 +270,8 @@ visible enforcement, auditing, revocation, and recovery.
   creation and push are not yet authorized
 - Planned commits: threat/design, Workspace policy, agent capabilities, managed policy, evidence
 - Actual commits: `398e963`, `2f97251`, `3a5dbc8`, `f0af43d`, `1c3f32f`,
-  `6f2df31`, `1237e8d`; authenticated isolated networking is the next commit
+  `6f2df31`, `1237e8d`, `2c4c67e`; descriptor-pinned folder shares are the next
+  commit
 
 ## Review policy and outcome
 Human QEMU security and product demonstration checkpoint. No automatic closure.

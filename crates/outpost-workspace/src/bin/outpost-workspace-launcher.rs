@@ -38,7 +38,7 @@ fn run() -> Result<Option<i32>, Box<dyn std::error::Error>> {
         .network_broker
         .then(|| NetworkLease::authorize(policy.workspace().get()))
         .transpose()?;
-    apply(plan, policy.workspace().get())?;
+    apply(plan, policy.workspace().get(), policy.shares())?;
     if let Some(network_lease) = network_lease.as_mut() {
         network_lease.attach_namespace()?;
     }

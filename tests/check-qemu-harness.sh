@@ -11,7 +11,8 @@ fail() {
 
 for script in tools/qemu/qemu-test.sh tools/qemu/provision-base.sh \
     tools/qemu/run-gate2.sh tools/qemu/run-gate4.sh \
-    tools/qemu/run-gate4-verify.sh; do
+    tools/qemu/run-gate4-verify.sh tests/workspace-network-probe.sh \
+    tests/workspace-share-probe.sh; do
     test -x "$script" || fail "$script is not executable"
     sh -n "$script" || fail "$script has invalid shell syntax"
 done

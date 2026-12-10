@@ -1,6 +1,8 @@
 use std::io;
 
-use outpost_platform::{NetworkAccess, RootAccess, SealedWorkspacePolicy, WorkspaceProfile};
+use outpost_platform::{
+    FolderShare, NetworkAccess, RootAccess, SealedWorkspacePolicy, WorkspaceProfile,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct IsolationPlan {
@@ -60,18 +62,61 @@ mod linux {
     use std::{
         env,
         ffi::{CString, OsStr},
-        fs, io,
-        os::unix::ffi::OsStrExt,
+        fs, io, mem,
+        os::{
+            fd::{AsRawFd, FromRawFd, OwnedFd},
+            unix::{ffi::OsStrExt, fs::MetadataExt},
+        },
         path::{Path, PathBuf},
     };
 
-    use super::IsolationPlan;
+    use outpost_platform::ShareAccess;
 
-    pub fn apply(plan: IsolationPlan, workspace: u32) -> io::Result<()> {
+    use super::{FolderShare, IsolationPlan};
+
+    const AT_RECURSIVE: libc::c_int = 0x8000;
+    const MOUNT_ATTR_RDONLY: u64 = 0x0000_0001;
+    const MOUNT_ATTR_NOSUID: u64 = 0x0000_0002;
+    const MOUNT_ATTR_NODEV: u64 = 0x0000_0004;
+    const MOUNT_ATTR_NOEXEC: u64 = 0x0000_0008;
+
+    #[derive(Debug)]
+    struct PreparedFolderShare {
+        id: u64,
+        access: ShareAccess,
+        path: PathBuf,
+        source: OwnedFd,
+    }
+
+    fn prepare_folder_shares(shares: &[FolderShare]) -> io::Result<Vec<PreparedFolderShare>> {
+        shares
+            .iter()
+            .map(|share| {
+                Ok(PreparedFolderShare {
+                    id: share.id(),
+                    access: share.access(),
+                    path: share.host_path().to_owned(),
+                    source: open_share_directory(share.host_path()).map_err(|error| {
+                        io::Error::new(
+                            error.kind(),
+                            format!(
+                                "could not prepare folder share {} from {}: {error}",
+                                share.id(),
+                                share.host_path().display()
+                            ),
+                        )
+                    })?,
+                })
+            })
+            .collect()
+    }
+
+    pub fn apply(plan: IsolationPlan, workspace: u32, shares: &[FolderShare]) -> io::Result<()> {
         set_parent_death_signal()?;
         if plan.user_namespace {
             enter_user_namespace(plan.root_access == outpost_platform::RootAccess::Allowed)?;
         }
+        let shares = prepare_folder_shares(shares)?;
 
         let mut flags = 0;
         if plan.mount_namespace {
@@ -102,6 +147,10 @@ mod linux {
         if plan.mount_namespace {
             make_mounts_private()?;
             if plan.private_writable_paths {
+                mount_private_outpost_runtime()?;
+                mount_folder_shares(&shares).map_err(|error| {
+                    io::Error::new(error.kind(), format!("share mount: {error}"))
+                })?;
                 mount_private_writable_paths()?;
             }
         }
@@ -228,6 +277,137 @@ mod linux {
                 libc::MS_NOSUID | libc::MS_NODEV,
                 Some(OsStr::new(&options)),
             )?;
+        }
+        Ok(())
+    }
+
+    fn mount_private_outpost_runtime() -> io::Result<()> {
+        let uid = unsafe { libc::geteuid() };
+        let gid = unsafe { libc::getegid() };
+        let path = Path::new("/run/outpost");
+        if !path.is_dir() {
+            fs::create_dir_all(path)?;
+        }
+        let options = format!("mode=0700,uid={uid},gid={gid}");
+        mount(
+            Some(OsStr::new("tmpfs")),
+            path,
+            Some(OsStr::new("tmpfs")),
+            libc::MS_NOSUID | libc::MS_NODEV,
+            Some(OsStr::new(&options)),
+        )
+    }
+
+    fn open_share_directory(path: &Path) -> io::Result<OwnedFd> {
+        let path = os_cstring(path.as_os_str())?;
+        // libc marks the kernel ABI structure non-exhaustive; zero initialization
+        // is the forward-compatible contract for fields this version does not use.
+        let mut how: libc::open_how = unsafe { mem::zeroed() };
+        how.flags = (libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC) as u64;
+        how.resolve = libc::RESOLVE_NO_MAGICLINKS | libc::RESOLVE_NO_SYMLINKS;
+        // SAFETY: path and open_how are initialized and remain live for the syscall.
+        let descriptor = unsafe {
+            libc::syscall(
+                libc::SYS_openat2,
+                libc::AT_FDCWD,
+                path.as_ptr(),
+                &raw const how,
+                mem::size_of::<libc::open_how>(),
+            )
+        };
+        if descriptor < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let descriptor = i32::try_from(descriptor)
+            .map_err(|_| io::Error::other("share descriptor is outside the fd range"))?;
+        // SAFETY: openat2 returned this newly owned descriptor.
+        Ok(unsafe { OwnedFd::from_raw_fd(descriptor) })
+    }
+
+    fn mount_folder_shares(shares: &[PreparedFolderShare]) -> io::Result<()> {
+        let root = Path::new("/run/outpost/shares");
+        if !shares.is_empty() {
+            fs::create_dir_all(root)?;
+        }
+        for share in shares {
+            let target = root.join(share.id.to_string());
+            fs::create_dir(&target)?;
+            mount(
+                Some(share.path.as_os_str()),
+                &target,
+                None,
+                libc::MS_BIND | libc::MS_REC,
+                None,
+            )
+            .map_err(|error| {
+                io::Error::new(
+                    error.kind(),
+                    format!("could not bind share {}: {error}", share.id),
+                )
+            })?;
+            verify_share_identity(share, &target)?;
+            apply_share_attributes(&target, share.access).map_err(|error| {
+                io::Error::new(
+                    error.kind(),
+                    format!("could not restrict share {}: {error}", share.id),
+                )
+            })?;
+        }
+        Ok(())
+    }
+
+    fn verify_share_identity(share: &PreparedFolderShare, target: &Path) -> io::Result<()> {
+        let source = fs::metadata(format!("/proc/self/fd/{}", share.source.as_raw_fd()))?;
+        let mounted = fs::metadata(target)?;
+        if source.dev() == mounted.dev() && source.ino() == mounted.ino() {
+            return Ok(());
+        }
+        let target_c = os_cstring(target.as_os_str())?;
+        // SAFETY: target is a live C string naming the mount just created here.
+        unsafe { libc::umount2(target_c.as_ptr(), libc::MNT_DETACH) };
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("folder share {} changed while it was mounted", share.id),
+        ))
+    }
+
+    fn share_mount_attributes(access: ShareAccess) -> u64 {
+        let baseline = MOUNT_ATTR_NOSUID | MOUNT_ATTR_NODEV;
+        match access {
+            ShareAccess::ReadOnly => baseline | MOUNT_ATTR_RDONLY | MOUNT_ATTR_NOEXEC,
+            ShareAccess::ReadWrite => baseline,
+        }
+    }
+
+    #[repr(C)]
+    struct MountAttributes {
+        set: u64,
+        clear: u64,
+        propagation: u64,
+        user_namespace: u64,
+    }
+
+    fn apply_share_attributes(target: &Path, access: ShareAccess) -> io::Result<()> {
+        let target = os_cstring(target.as_os_str())?;
+        let attributes = MountAttributes {
+            set: share_mount_attributes(access),
+            clear: 0,
+            propagation: 0,
+            user_namespace: 0,
+        };
+        // SAFETY: target and attributes are initialized and live for the syscall.
+        if unsafe {
+            libc::syscall(
+                libc::SYS_mount_setattr,
+                libc::AT_FDCWD,
+                target.as_ptr(),
+                AT_RECURSIVE,
+                &raw const attributes,
+                mem::size_of::<MountAttributes>(),
+            )
+        } < 0
+        {
+            return Err(io::Error::last_os_error());
         }
         Ok(())
     }
@@ -397,13 +577,30 @@ mod linux {
         }
         Ok(())
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn read_only_and_read_write_share_attributes_are_closed() {
+            assert_eq!(
+                share_mount_attributes(ShareAccess::ReadOnly),
+                MOUNT_ATTR_RDONLY | MOUNT_ATTR_NOSUID | MOUNT_ATTR_NODEV | MOUNT_ATTR_NOEXEC
+            );
+            assert_eq!(
+                share_mount_attributes(ShareAccess::ReadWrite),
+                MOUNT_ATTR_NOSUID | MOUNT_ATTR_NODEV
+            );
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
 pub use linux::{apply, finalize_privileges, fork_pid_namespace_child, wait_for_namespace_child};
 
 #[cfg(not(target_os = "linux"))]
-pub fn apply(_plan: IsolationPlan, _workspace: u32) -> io::Result<()> {
+pub fn apply(_plan: IsolationPlan, _workspace: u32, _shares: &[FolderShare]) -> io::Result<()> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
         "Workspace isolation requires Linux",
