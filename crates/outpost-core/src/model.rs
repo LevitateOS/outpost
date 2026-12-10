@@ -87,7 +87,7 @@ impl Workspace {
             output,
             rail_width,
             layout_mode: LayoutMode::Floating,
-            focus_policy: FocusPolicy::Click,
+            focus_policy: FocusPolicy::Pointer,
             new_window_placement: NewWindowPlacement::Efficient,
             windows: BTreeMap::new(),
             stack: Vec::new(),

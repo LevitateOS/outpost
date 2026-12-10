@@ -203,6 +203,10 @@ shell coupling.
   Location and Toast Duration segments with the same shared dropdown component
   used by Application Scale. Short binary and ternary choices remain segmented,
   Natural Scrolling remains a switch, and Desktop Zoom remains a slider.
+- [x] Aligned every binary segmented default on the right: Dark, Floating,
+  Pointer, and Efficient. Pointer focus is now the fresh-Workspace and
+  missing/invalid-preference default while persisted explicit choices remain
+  authoritative.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -264,6 +268,14 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 - Human review -> workflow quality and visual conformance accepted.
 
 ## Evidence
+
+- Settings default-direction correction -> 48 Rocky compositor tests, 14 Rocky
+  shell tests, and 17 core runtime tests pass, both Rocky crates pass strict
+  Clippy, and optimized compositor and shell builds are deployed in the single
+  review VM. The shell regression fixes the right-hand default order, the core
+  regression proves new Workspaces use Pointer focus, and compositor preference
+  parsing proves invalid or absent focus data fails safe to Pointer. Both live
+  Workspaces are set to Pointer, the session is active, and `NRestarts=0`.
 
 - Complete Settings persistence audit -> the live authoritative Rocky VM was
   changed to non-default values for appearance, application scale, scroll

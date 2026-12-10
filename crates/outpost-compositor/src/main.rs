@@ -418,7 +418,7 @@ impl Default for Preferences {
             zoom_percent: 100,
             zoom_output: None,
             layouts: [LayoutMode::Floating; 2],
-            focus: [FocusPolicy::Click; 2],
+            focus: [FocusPolicy::Pointer; 2],
             placements: [NewWindowPlacement::Efficient; 2],
         }
     }
@@ -7207,6 +7207,7 @@ mod tests {
         );
         assert_eq!(preferences, Preferences::default());
         assert_eq!(preferences.layouts, [LayoutMode::Floating; 2]);
+        assert_eq!(preferences.focus, [FocusPolicy::Pointer; 2]);
         assert_eq!(preferences.placements, [NewWindowPlacement::Efficient; 2]);
         assert!(preferences.natural_scroll);
         assert!(!libinput_natural_scroll_enabled(preferences.natural_scroll));

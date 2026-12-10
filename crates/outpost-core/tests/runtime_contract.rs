@@ -18,6 +18,7 @@ fn workspace() -> Workspace {
 #[test]
 fn new_workspaces_default_to_floating_layout() {
     assert_eq!(workspace().layout_mode(), LayoutMode::Floating);
+    assert_eq!(workspace().focus_policy(), FocusPolicy::Pointer);
     assert_eq!(
         workspace().new_window_placement(),
         NewWindowPlacement::Efficient

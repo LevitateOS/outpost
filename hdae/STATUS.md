@@ -66,6 +66,14 @@ Confirmed project-owner direction now includes:
 
 ## Last evidence
 
+- Settings default-direction correction -> Dark, Floating, Pointer, and
+  Efficient are consistently the right-hand choices in binary segmented
+  controls. Pointer is now the core and persisted-preference fallback for a
+  fresh Workspace. Forty-eight Rocky compositor tests, 14 Rocky shell tests,
+  17 core runtime tests, strict Clippy, optimized builds, and diff checks pass.
+  The release is deployed in the single review VM; both Workspaces use Pointer
+  focus and the active session reports `NRestarts=0`.
+
 - Complete Settings persistence audit -> every exposed preference was changed
   to a non-default value in the authoritative Rocky VM, the Outpost session was
   restarted, and the persisted file, both shell environments, and compositor

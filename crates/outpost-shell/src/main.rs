@@ -26,6 +26,10 @@ const WINDOW_STATE_PATH_PREFIX: &str = "/run/user/1000/outpost-windows-v2-";
 const APPLICATION_SCALE_STEPS: [u16; 3] = [85, 100, 115];
 const APPLICATION_SCALE_LABELS: [&str; 3] = ["Small", "Comfortable", "Large"];
 const ZOOM_STEPS: [u16; 7] = [100, 125, 150, 175, 200, 225, 250];
+const APPEARANCE_CHOICES: [(&str, &str); 2] = [("Light", "light"), ("Dark", "dark")];
+const LAYOUT_CHOICES: [(&str, &str); 2] = [("Tiled", "tiled"), ("Floating", "floating")];
+const FOCUS_CHOICES: [(&str, &str); 2] = [("Click", "click"), ("Pointer", "pointer")];
+const PLACEMENT_CHOICES: [(&str, &str); 2] = [("Stacked", "stacked"), ("Efficient", "efficient")];
 const NOTIFICATION_INTERFACE: &str = r#"
 <node>
   <interface name="org.freedesktop.Notifications">
@@ -871,7 +875,7 @@ fn settings_panel(workspace: usize) -> GtkBox {
         .and_then(|value| value.parse::<u16>().ok())
         .unwrap_or(100);
     let layout = env::var("OUTPOST_LAYOUT").unwrap_or_else(|_| "floating".to_owned());
-    let focus = env::var("OUTPOST_FOCUS").unwrap_or_else(|_| "click".to_owned());
+    let focus = env::var("OUTPOST_FOCUS").unwrap_or_else(|_| "pointer".to_owned());
     let placement = env::var("OUTPOST_PLACEMENT").unwrap_or_else(|_| "efficient".to_owned());
 
     let appearance_page = settings_page("Appearance", "Changes are saved automatically.");
@@ -880,14 +884,14 @@ fn settings_panel(workspace: usize) -> GtkBox {
         "Tell supported applications whether to use dark or light mode.",
         [
             (
-                "Dark",
-                PreferenceCommand::Appearance("dark").encode(),
-                appearance == "dark",
+                APPEARANCE_CHOICES[0].0,
+                PreferenceCommand::Appearance(APPEARANCE_CHOICES[0].1).encode(),
+                appearance == APPEARANCE_CHOICES[0].1,
             ),
             (
-                "Light",
-                PreferenceCommand::Appearance("light").encode(),
-                appearance == "light",
+                APPEARANCE_CHOICES[1].0,
+                PreferenceCommand::Appearance(APPEARANCE_CHOICES[1].1).encode(),
+                appearance == APPEARANCE_CHOICES[1].1,
             ),
         ],
     ));
@@ -942,14 +946,14 @@ fn settings_panel(workspace: usize) -> GtkBox {
         "Tile every window across the full Workspace or allow floating windows.",
         [
             (
-                "Tiled",
-                PreferenceCommand::Layout(workspace, "tiled").encode(),
-                layout == "tiled",
+                LAYOUT_CHOICES[0].0,
+                PreferenceCommand::Layout(workspace, LAYOUT_CHOICES[0].1).encode(),
+                layout == LAYOUT_CHOICES[0].1,
             ),
             (
-                "Floating",
-                PreferenceCommand::Layout(workspace, "floating").encode(),
-                layout == "floating",
+                LAYOUT_CHOICES[1].0,
+                PreferenceCommand::Layout(workspace, LAYOUT_CHOICES[1].1).encode(),
+                layout == LAYOUT_CHOICES[1].1,
             ),
         ],
     ));
@@ -958,14 +962,14 @@ fn settings_panel(workspace: usize) -> GtkBox {
         "Focus a window when it is clicked or when the pointer enters it.",
         [
             (
-                "Click",
-                PreferenceCommand::Focus(workspace, "click").encode(),
-                focus == "click",
+                FOCUS_CHOICES[0].0,
+                PreferenceCommand::Focus(workspace, FOCUS_CHOICES[0].1).encode(),
+                focus == FOCUS_CHOICES[0].1,
             ),
             (
-                "Pointer",
-                PreferenceCommand::Focus(workspace, "pointer").encode(),
-                focus == "pointer",
+                FOCUS_CHOICES[1].0,
+                PreferenceCommand::Focus(workspace, FOCUS_CHOICES[1].1).encode(),
+                focus == FOCUS_CHOICES[1].1,
             ),
         ],
     ));
@@ -974,14 +978,14 @@ fn settings_panel(workspace: usize) -> GtkBox {
         "Use available space with minimal overlap or cascade windows like cards.",
         [
             (
-                "Efficient",
-                PreferenceCommand::Placement(workspace, "efficient").encode(),
-                placement == "efficient",
+                PLACEMENT_CHOICES[0].0,
+                PreferenceCommand::Placement(workspace, PLACEMENT_CHOICES[0].1).encode(),
+                placement == PLACEMENT_CHOICES[0].1,
             ),
             (
-                "Stacked",
-                PreferenceCommand::Placement(workspace, "stacked").encode(),
-                placement == "stacked",
+                PLACEMENT_CHOICES[1].0,
+                PreferenceCommand::Placement(workspace, PLACEMENT_CHOICES[1].1).encode(),
+                placement == PLACEMENT_CHOICES[1].1,
             ),
         ],
     ));
@@ -1593,10 +1597,10 @@ fn parse_command_response(response: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        APPLICATION_SCALE_LABELS, APPLICATION_SCALE_STEPS, PreferenceCommand, RunningWindow,
-        appearance_from_label, application_notification_command, bounded_utf8, nearest_zoom_step,
-        parse_command_response, parse_running_windows, scale_from_preferences, ui,
-        zoom_from_preferences,
+        APPEARANCE_CHOICES, APPLICATION_SCALE_LABELS, APPLICATION_SCALE_STEPS, FOCUS_CHOICES,
+        LAYOUT_CHOICES, PLACEMENT_CHOICES, PreferenceCommand, RunningWindow, appearance_from_label,
+        application_notification_command, bounded_utf8, nearest_zoom_step, parse_command_response,
+        parse_running_windows, scale_from_preferences, ui, zoom_from_preferences,
     };
 
     #[test]
@@ -1659,6 +1663,14 @@ mod tests {
             PreferenceCommand::HighContrast(false).encode(),
             "v1 high-contrast disabled\n"
         );
+    }
+
+    #[test]
+    fn binary_preference_defaults_share_the_right_hand_position() {
+        assert_eq!(APPEARANCE_CHOICES[1], ("Dark", "dark"));
+        assert_eq!(LAYOUT_CHOICES[1], ("Floating", "floating"));
+        assert_eq!(FOCUS_CHOICES[1], ("Pointer", "pointer"));
+        assert_eq!(PLACEMENT_CHOICES[1], ("Efficient", "efficient"));
     }
 
     #[test]
