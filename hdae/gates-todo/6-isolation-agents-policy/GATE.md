@@ -320,7 +320,7 @@ visible enforcement, auditing, revocation, and recovery.
 - Planned commits: threat/design, Workspace policy, agent capabilities, managed policy, evidence
 - Actual commits: `398e963`, `2f97251`, `3a5dbc8`, `f0af43d`, `1c3f32f`,
   `6f2df31`, `1237e8d`, `2c4c67e`, `a4e61d2`, `ba14de3`, `5b77029`;
-  Host Access air-gapped namespace root is the next commit
+  `cd62f1f`, `d91aeba`; Sandboxed DNS is the next implementation slice
 
 ## Review policy and outcome
 Human QEMU security and product demonstration checkpoint. No automatic closure.
