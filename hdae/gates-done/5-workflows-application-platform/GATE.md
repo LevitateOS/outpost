@@ -970,8 +970,8 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 ## Delivery strategy
 - Working branch: `hdae/5-workflows-application-platform`
 - Intended base: `main`
-- Pull request: https://github.com/gmkurtzer/outpost/pull/4, created with
-  project-owner authorization on 2026-12-10; merge not authorized
+- Pull request: https://github.com/gmkurtzer/outpost/pull/4, accepted by the
+  project owner and merged into `main` as `868f75f` on 2026-12-10
 - Planned commits: design/contract, shared components, workflows, platform, evidence
 - Actual commits: `01d75ab`, `16fa124`, `1e5c29e`, `7db11b7`, `20aaec8`,
   `46a22f1`, `ce9ad2c`, `f9ccc48`, `a26af73`, `a3ffd51`, `150c1e2`,
@@ -985,7 +985,8 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   `00d58e4`, `740c194`, `380027d`, `1d9cfd7`, `e9bd99e`, `e8c605f`,
   `ed484a4`, `0b7a289`, `8af1504`, followed by the accepted refinement commits
   through `3284728`, the ratio correction `0a470aa`, and the placement
-  refinement `b8f55ee`
+  refinement `b8f55ee`, followed by the empty-startup refinements through
+  `bae90e4`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is
@@ -993,9 +994,10 @@ delegated. Gate 5 technically passed its complete automated and live Rocky
 matrix on 2026-12-09. The project owner accepted the final runnable checkpoint
 and explicitly requested closure and pull-request delivery on 2026-12-10, then
 reported a three-Workspace Overview aspect-ratio regression before merge and
-explicitly requested correction on the same pull request. Gate 5 is reopened;
-the correction is deployed and final acceptance is pending review of the
-corrected runnable checkpoint.
+explicitly requested correction on the same pull request. The correction was
+deployed and reviewed. The project owner accepted the corrected runnable
+checkpoint on 2026-12-10 and merged pull request #4 into `main` as `868f75f`.
+Gate 5 is closed.
 
 The fresh-session default now contains exactly one active, empty Workspace.
 The Overview `New Workspace` action and arbitrary positive persisted Workspace

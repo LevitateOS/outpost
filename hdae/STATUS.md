@@ -12,13 +12,12 @@ remain pristine and unpatched.
 
 ## Current gate
 
-Gates 1 through 4 were accepted by the project owner and moved to
-`gates-done/`. Gate 4 pull request #3 was merged into `main` on 2026-12-08.
-Gate 5 passed its complete automated and live Rocky matrix and was initially
-accepted on 2026-12-10, but the project owner found a three-Workspace Overview
-aspect-ratio regression before merging pull request #4 and explicitly requested
-correction. Gate 5 is reopened on `hdae/5-workflows-application-platform`;
-Gate 6 remains unstarted.
+Gates 1 through 5 were accepted by the project owner and moved to
+`gates-done/`. Gate 5 pull request #4 was merged into `main` as `868f75f` on
+2026-12-10 after the dynamic Overview ratio correction and one-empty-Workspace
+startup refinement. Gate 6 is active at its required design and threat-model
+checkpoint on `hdae/6-isolation-agents-policy`; isolation implementation has
+not started.
 
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
