@@ -274,6 +274,10 @@ shell coupling.
   use a balanced two-by-two grid, both with 432x270 live views at 1280x800.
   Search, New Workspace, and Settings now expose a restrained mineral outline
   on hover using the same rectangles that own their click targets.
+- [x] Normalized the Overview footer actions to one 48-pixel-high baseline and
+  content-aware widths. Search, New Workspace, and Settings now center their
+  icons and labels inside the same geometry used for hover and click ownership;
+  the Settings label no longer overflows its outline.
 - [x] Refined the shared rail UI for final review. Workflow panels now use the
   smaller of a 640-logical-pixel cap or 80 percent of the output and scroll
   vertical overflow; Settings has roomier navigation, rows, and wrapped copy.
@@ -380,6 +384,11 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   compositor is deployed in the shared VM with four persisted Workspace
   shells, two representative clients, zero pending surfaces, Overview active,
   and `NRestarts=0`.
+- Overview footer alignment correction -> a deterministic 1280x800 regression
+  fixes the three footer frames at 136x48, 220x48, and 160x48 on one baseline.
+  All 62 compositor tests and strict Clippy pass on Rocky, the optimized AArch64
+  compositor is deployed in the shared VM, and the session is active with
+  `NRestarts=0` for project-owner visual review.
 - Final rail and panel refinement -> 16 shared-token tests, 18 shell tests, and
   62 compositor tests pass; strict Clippy passes for the affected crates,
   formatting and diff checks are clean, and optimized AArch64 shell and
