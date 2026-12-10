@@ -44,6 +44,10 @@ visible enforcement, auditing, revocation, and recovery.
   restrictions and permits ordinary authenticated host `sudo`/Polkit, while
   Ephemeral and Sandboxed can become unrestricted root only inside their
   unprivileged user namespace and never on the host.
+- [x] Confirm that Sandboxed is also fully disposable: closing the Workspace
+  discards its private home overlay and all other writable state.
+- [x] Confirm an independent Network Access switch that places the complete
+  Workspace process tree into or out of an isolated network namespace.
 
 ## Remaining work
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
@@ -100,9 +104,14 @@ visible enforcement, auditing, revocation, and recovery.
 - Ephemeral owns a temporary writable filesystem view. Closing the Workspace
   discards the complete view; no Ephemeral state is persisted by Outpost.
 - Sandboxed creates a local virtual environment with a temporary home overlay
-  and private temporary writable paths including `/tmp` and `/var/tmp`. Exact
-  close-time persistence and network behavior remain open until the project
-  owner clarifies what `local-only` means for those boundaries.
+  and private temporary writable paths including `/tmp` and `/var/tmp`.
+  Closing the Workspace discards the entire writable environment; Sandboxed
+  state is not persisted by Outpost.
+- Network Access is independent of the profile and root controls. Off places
+  every Workspace process and descendant into an isolated network namespace
+  with no host or external network path. Exact loopback behavior, default
+  state, and the incompatible Host Access plus host-root case remain pending
+  threat-model decisions.
 - With `Allow root access` on, Host Access adds no Outpost-specific elevation
   restriction: normal host authentication and operating-system policy govern
   `sudo`, Polkit, and equivalent mechanisms. Ephemeral and Sandboxed remove
