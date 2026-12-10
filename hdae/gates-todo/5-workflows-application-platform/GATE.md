@@ -294,6 +294,11 @@ shell coupling.
 - [x] Pinned every compact status popup to one shared bottom-left Workspace
   anchor, eight pixels beside the rail and eight pixels above the lower edge.
   Tooltips and full workflow panels retain their existing placement contracts.
+- [x] Removed the Gate 4 demonstration workload from normal session startup.
+  A fresh Outpost session now creates the configured empty Workspaces and their
+  rails without automatically launching the counting Ptyxis terminal or
+  animated Firefox page. Normal user-initiated application launching remains
+  unchanged, and obsolete demo runtime files are removed during startup.
 
 ## Remaining work
 - [x] Preserve the complete Workspace framebuffer aspect ratio for every
@@ -393,6 +398,13 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   compositor tests and strict Clippy pass on Rocky, the optimized AArch64
   compositor is deployed in the shared VM, and the session is active with
   `NRestarts=0` for project-owner visual review.
+- Empty startup baseline -> the compositor startup application list is
+  explicitly empty, with a regression test protecting that contract. The
+  Gate 4 counter terminal, animated browser page, and their runtime artifacts
+  are removed. All 62 compositor tests and strict Clippy pass on Rocky; the
+  optimized AArch64 compositor is deployed, no Ptyxis or Firefox demo process
+  is present, legacy runtime files are absent, and the service is active with
+  `NRestarts=0`.
 - Final rail and panel refinement -> 16 shared-token tests, 18 shell tests, and
   62 compositor tests pass; strict Clippy passes for the affected crates,
   formatting and diff checks are clean, and optimized AArch64 shell and

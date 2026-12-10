@@ -67,6 +67,14 @@ Confirmed project-owner direction now includes:
 
 ## Last evidence
 
+- Empty startup baseline -> Outpost now starts its configured Workspaces and
+  rails without automatically launching the former counting Ptyxis terminal or
+  animated Firefox page. User-initiated application launching is unchanged,
+  and startup removes the obsolete demo HTML, terminal-grid, and workload-PID
+  files. All 62 Rocky compositor tests and strict Clippy pass; the optimized
+  AArch64 compositor is live with no demo Ptyxis or Firefox process and
+  `outpost-session.service` active at `NRestarts=0`.
+
 - Overview footer alignment correction -> Search, New Workspace, and Settings
   now share one 48-pixel-high baseline with content-aware widths and centered
   icon/label groups. Hover and click ownership use those exact rectangles, so
