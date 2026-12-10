@@ -74,6 +74,11 @@ visible enforcement, auditing, revocation, and recovery.
   transfer only the originating Workspace's private Wayland descriptor, and
   install the launcher/supervisor in the Rocky runtime image. This checkpoint
   does not yet claim namespace or filesystem enforcement.
+- [x] Replace immediate Overview creation with a native New Workspace dialog
+  containing Host Access, Ephemeral, and Sandboxed profile tiles plus
+  independent root and network switches. It defaults to Host Access with root
+  blocked and network enabled, persists the selected values, and seals them
+  before starting the Workspace supervisor.
 
 ## Remaining work
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
@@ -135,6 +140,9 @@ visible enforcement, auditing, revocation, and recovery.
   supervisor install successfully. The final direct-session launch was not
   repeated because the retained shared review VM already owned host port 2222;
   no running VM was terminated as part of this checkpoint.
+- Retained Rocky review VM -> the native creation dialog adds one compositor
+  regression, bringing the suite to 63 passing tests; strict compositor Clippy
+  passes on Rocky.
 
 ## Decisions and limitations
 - Design and threat-model approval precede implementation within this gate.

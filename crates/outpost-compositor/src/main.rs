@@ -1433,6 +1433,8 @@ struct DirectOutput {
     overview_menu_state: Option<OverviewContextMenu>,
     workspace_close_confirmation_buffer: Option<MemoryRenderBuffer>,
     workspace_close_confirmation_state: Option<WorkspaceCloseConfirmation>,
+    workspace_creation_buffer: Option<MemoryRenderBuffer>,
+    workspace_creation_state: Option<WorkspaceCreationState>,
     overview_system_settings_buffer: Option<MemoryRenderBuffer>,
     overview_system_settings_state: Option<OverviewSystemSettingsState>,
     zoom_notice: Option<MemoryRenderBuffer>,
@@ -1473,6 +1475,15 @@ enum OverviewSystemSettingAction {
     Close,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum WorkspaceCreationAction {
+    SelectProfile(WorkspaceProfile),
+    ToggleRoot,
+    ToggleNetwork,
+    Cancel,
+    Create,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct OverviewChromeState {
     active: Vec<bool>,
@@ -1483,6 +1494,23 @@ struct OverviewChromeState {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct WorkspaceCloseConfirmation {
     workspace: usize,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct WorkspaceCreationState {
+    profile: WorkspaceProfile,
+    root_access: RootAccess,
+    network_access: NetworkAccess,
+}
+
+impl Default for WorkspaceCreationState {
+    fn default() -> Self {
+        Self {
+            profile: WorkspaceProfile::HostAccess,
+            root_access: RootAccess::Blocked,
+            network_access: NetworkAccess::Enabled,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1524,6 +1552,8 @@ impl DirectOutput {
         self.overview_menu_state = None;
         self.workspace_close_confirmation_buffer = None;
         self.workspace_close_confirmation_state = None;
+        self.workspace_creation_buffer = None;
+        self.workspace_creation_state = None;
         self.overview_system_settings_buffer = None;
         self.overview_system_settings_state = None;
         self.notification_toasts = None;
@@ -1577,6 +1607,7 @@ impl DirectOutput {
         overview_hovered: Option<usize>,
         overview_context_menu: Option<OverviewContextMenu>,
         workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
+        workspace_creation: Option<WorkspaceCreationState>,
         overview_system_settings: Option<OverviewSystemSettingsState>,
         damage: &[Rectangle<i32, Physical>],
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -1586,6 +1617,7 @@ impl DirectOutput {
             hovered_action: (view_mode == ViewMode::Overview
                 && overview_context_menu.is_none()
                 && workspace_close_confirmation.is_none()
+                && workspace_creation.is_none()
                 && overview_system_settings.is_none())
             .then(|| overview_footer_action_at(self.size, pointer_location))
             .flatten(),
@@ -1692,6 +1724,29 @@ impl DirectOutput {
         }
         let confirmation = self
             .workspace_close_confirmation_buffer
+            .as_ref()
+            .map(|buffer| {
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    (0.0, 0.0),
+                    buffer,
+                    None,
+                    Some(Rectangle::from_size(self.physical_size.to_logical(1)).to_f64()),
+                    Some(self.size.to_logical(1)),
+                    Kind::Unspecified,
+                )
+            })
+            .transpose()?;
+        if self.workspace_creation_state != workspace_creation {
+            self.workspace_creation_buffer = workspace_creation
+                .map(|creation| {
+                    create_workspace_creation(self.physical_size, self.size, self.scale, creation)
+                })
+                .transpose()?;
+            self.workspace_creation_state = workspace_creation;
+        }
+        let workspace_creation = self
+            .workspace_creation_buffer
             .as_ref()
             .map(|buffer| {
                 MemoryRenderBufferRenderElement::from_buffer(
@@ -1855,6 +1910,9 @@ impl DirectOutput {
             if let Some(confirmation) = confirmation {
                 draw_render_elements(&mut frame, self.scale, &[confirmation], &damage)?;
             }
+            if let Some(creation) = workspace_creation {
+                draw_render_elements(&mut frame, self.scale, &[creation], &damage)?;
+            }
             if let Some(settings) = system_settings {
                 draw_render_elements(&mut frame, self.scale, &[settings], &damage)?;
             }
@@ -1942,6 +2000,7 @@ struct State {
     overview_hovered: Option<usize>,
     overview_context_menu: Option<OverviewContextMenu>,
     workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
+    workspace_creation: Option<WorkspaceCreationState>,
     overview_system_settings_open: bool,
     interactive_action: Option<InteractiveAction>,
     snap_preview: Option<SnapPreview>,
@@ -3480,6 +3539,7 @@ impl State {
                 self.overview_hovered,
                 self.overview_context_menu,
                 self.workspace_close_confirmation,
+                self.workspace_creation,
                 self.overview_system_settings_open
                     .then_some(OverviewSystemSettingsState {
                         appearance: self.preferences.appearance,
@@ -3691,6 +3751,7 @@ impl State {
         if self.view_mode != view_mode {
             self.overview_context_menu = None;
             self.workspace_close_confirmation = None;
+            self.workspace_creation = None;
             self.overview_system_settings_open = false;
             self.view_mode = view_mode;
             self.overview_hovered = if view_mode == ViewMode::Overview {
@@ -3714,6 +3775,7 @@ impl State {
     fn update_overview_hover(&mut self) {
         let hovered = (self.view_mode == ViewMode::Overview
             && self.workspace_close_confirmation.is_none()
+            && self.workspace_creation.is_none()
             && self.overview_context_menu.is_none()
             && !self.overview_system_settings_open)
             .then(|| {
@@ -3821,8 +3883,11 @@ impl State {
         tracing::info!(workspace = workspace + 1, "Workspace closed from Overview");
     }
 
-    fn add_workspace(&mut self) -> Result<usize, String> {
+    fn add_workspace(&mut self, creation: WorkspaceCreationState) -> Result<usize, String> {
         if let Some(index) = self.workspace_active.iter().position(|active| !active) {
+            self.preferences.workspace_profiles[index] = creation.profile;
+            self.preferences.workspace_root_access[index] = creation.root_access;
+            self.preferences.workspace_network_access[index] = creation.network_access;
             let supervisor_pid = self.start_workspace_supervisor(index).map_err(|error| {
                 format!("The Workspace supervisor could not be started: {error}")
             })?;
@@ -3849,6 +3914,9 @@ impl State {
         let index = self.workspace_models.len();
         self.preferences.ensure_workspace_count(index + 1);
         self.preferences.active_workspaces[index] = true;
+        self.preferences.workspace_profiles[index] = creation.profile;
+        self.preferences.workspace_root_access[index] = creation.root_access;
+        self.preferences.workspace_network_access[index] = creation.network_access;
         let mut workspace = Workspace::new(
             WorkspaceId((index + 1) as u32),
             format!("Workspace {}", index + 1),
@@ -3902,6 +3970,46 @@ impl State {
             "Workspace added from Overview"
         );
         Ok(index)
+    }
+
+    fn apply_workspace_creation_action(
+        &mut self,
+        action: WorkspaceCreationAction,
+    ) -> Result<(), String> {
+        let Some(mut creation) = self.workspace_creation else {
+            return Ok(());
+        };
+        match action {
+            WorkspaceCreationAction::SelectProfile(profile) => creation.profile = profile,
+            WorkspaceCreationAction::ToggleRoot => {
+                creation.root_access = match creation.root_access {
+                    RootAccess::Blocked => RootAccess::Allowed,
+                    RootAccess::Allowed => RootAccess::Blocked,
+                };
+            }
+            WorkspaceCreationAction::ToggleNetwork => {
+                creation.network_access = match creation.network_access {
+                    NetworkAccess::Enabled => NetworkAccess::Disabled,
+                    NetworkAccess::Disabled => NetworkAccess::Enabled,
+                };
+            }
+            WorkspaceCreationAction::Cancel => {
+                self.workspace_creation = None;
+                self.update_overview_hover();
+                self.output_dirty = true;
+                self.full_output_damage = true;
+                return Ok(());
+            }
+            WorkspaceCreationAction::Create => {
+                self.add_workspace(creation)?;
+                self.workspace_creation = None;
+                return Ok(());
+            }
+        }
+        self.workspace_creation = Some(creation);
+        self.output_dirty = true;
+        self.full_output_damage = true;
+        Ok(())
     }
 
     fn apply_overview_system_setting(
@@ -4491,6 +4599,19 @@ impl State {
                             self.dismiss_notification_at_pointer(event.button_code());
                             return;
                         }
+                        if self.view_mode == ViewMode::Overview && self.workspace_creation.is_some()
+                        {
+                            self.overview_click_intercepted = true;
+                            if let Some(action) = workspace_creation_action(
+                                self.output.size,
+                                self.pointer_location,
+                                event.button_code(),
+                            ) && let Err(error) = self.apply_workspace_creation_action(action)
+                            {
+                                tracing::warn!(?error, "could not create Workspace");
+                            }
+                            return;
+                        }
                         if self.view_mode == ViewMode::Overview
                             && self.overview_system_settings_open
                         {
@@ -4515,9 +4636,14 @@ impl State {
                             match action {
                                 OverviewFooterAction::NewWorkspace => {
                                     self.overview_click_intercepted = true;
-                                    if let Err(error) = self.add_workspace() {
-                                        tracing::warn!(?error, "could not add Workspace");
-                                    }
+                                    self.workspace_creation =
+                                        Some(WorkspaceCreationState::default());
+                                    self.overview_context_menu = None;
+                                    self.workspace_close_confirmation = None;
+                                    self.overview_system_settings_open = false;
+                                    self.overview_hovered = None;
+                                    self.output_dirty = true;
+                                    self.full_output_damage = true;
                                     return;
                                 }
                                 OverviewFooterAction::Settings => {
@@ -4525,6 +4651,7 @@ impl State {
                                     self.overview_system_settings_open = true;
                                     self.overview_context_menu = None;
                                     self.workspace_close_confirmation = None;
+                                    self.workspace_creation = None;
                                     self.overview_hovered = None;
                                     self.output_dirty = true;
                                     self.full_output_damage = true;
@@ -5638,6 +5765,68 @@ fn workspace_close_confirmation_action(
     }
 }
 
+fn workspace_creation_frame(size: Size<i32, Physical>) -> CoreRect {
+    let width = 760.min(size.w.saturating_sub(48)).max(1);
+    let height = 540.min(size.h.saturating_sub(48)).max(1);
+    CoreRect::new((size.w - width) / 2, (size.h - height) / 2, width, height)
+}
+
+fn workspace_creation_profile_rects(
+    size: Size<i32, Physical>,
+) -> [(WorkspaceProfile, CoreRect); 3] {
+    let frame = workspace_creation_frame(size);
+    let gap = 12;
+    let width = (frame.width - 48 - gap * 2) / 3;
+    [
+        (
+            WorkspaceProfile::HostAccess,
+            CoreRect::new(frame.x + 24, frame.y + 112, width, 146),
+        ),
+        (
+            WorkspaceProfile::Ephemeral,
+            CoreRect::new(frame.x + 24 + width + gap, frame.y + 112, width, 146),
+        ),
+        (
+            WorkspaceProfile::Sandboxed,
+            CoreRect::new(frame.x + 24 + (width + gap) * 2, frame.y + 112, width, 146),
+        ),
+    ]
+}
+
+fn workspace_creation_action(
+    size: Size<i32, Physical>,
+    point: Point<f64, Logical>,
+    button: u32,
+) -> Option<WorkspaceCreationAction> {
+    if button != 0x110 {
+        return None;
+    }
+    let frame = workspace_creation_frame(size);
+    let point = CorePoint::new(point.x, point.y);
+    if !frame.contains(point) {
+        return Some(WorkspaceCreationAction::Cancel);
+    }
+    if let Some(profile) = workspace_creation_profile_rects(size)
+        .into_iter()
+        .find_map(|(profile, rect)| rect.contains(point).then_some(profile))
+    {
+        return Some(WorkspaceCreationAction::SelectProfile(profile));
+    }
+    if CoreRect::new(frame.x + 24, frame.y + 278, frame.width - 48, 58).contains(point) {
+        return Some(WorkspaceCreationAction::ToggleRoot);
+    }
+    if CoreRect::new(frame.x + 24, frame.y + 344, frame.width - 48, 58).contains(point) {
+        return Some(WorkspaceCreationAction::ToggleNetwork);
+    }
+    if CoreRect::new(frame.x + frame.width - 322, frame.y + 470, 132, 42).contains(point) {
+        return Some(WorkspaceCreationAction::Cancel);
+    }
+    if CoreRect::new(frame.x + frame.width - 178, frame.y + 470, 154, 42).contains(point) {
+        return Some(WorkspaceCreationAction::Create);
+    }
+    None
+}
+
 #[allow(clippy::too_many_arguments)]
 fn pointer_axis_frame(
     time: u32,
@@ -6205,6 +6394,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         overview_hovered: None,
         overview_context_menu: None,
         workspace_close_confirmation: None,
+        workspace_creation: None,
         overview_system_settings_open: false,
         interactive_action: None,
         snap_preview: None,
@@ -6689,6 +6879,8 @@ fn create_direct_output(
             overview_menu_state: None,
             workspace_close_confirmation_buffer: None,
             workspace_close_confirmation_state: None,
+            workspace_creation_buffer: None,
+            workspace_creation_state: None,
             overview_system_settings_buffer: None,
             overview_system_settings_state: None,
             zoom_notice: None,
@@ -6977,6 +7169,187 @@ fn create_workspace_close_confirmation(
         context.show_text("Cancel")?;
         context.move_to(f64::from(confirm.x + 25), f64::from(confirm.y + 25));
         context.show_text("Close Workspace")?;
+    }
+    surface.flush();
+    let data = surface.data()?;
+    Ok(MemoryRenderBuffer::from_slice(
+        &data,
+        Fourcc::Argb8888,
+        (physical_size.w, physical_size.h),
+        1,
+        Transform::Normal,
+        Some(vec![Rectangle::from_size(
+            (physical_size.w, physical_size.h).into(),
+        )]),
+    ))
+}
+
+fn create_workspace_creation(
+    physical_size: Size<i32, Physical>,
+    size: Size<i32, Physical>,
+    scale: f64,
+    creation: WorkspaceCreationState,
+) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
+    let mut surface =
+        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
+    {
+        let context = cairo::Context::new(&surface)?;
+        context.scale(scale, scale);
+        context.set_source_rgba(0.0, 0.0, 0.0, 0.60);
+        context.paint()?;
+
+        let frame = workspace_creation_frame(size);
+        rounded_rectangle(&context, frame, 14.0);
+        context.set_source_rgba(0.025, 0.055, 0.058, 0.99);
+        context.fill()?;
+        rounded_rectangle(&context, frame, 14.0);
+        context.set_source_rgba(0.31, 0.34, 0.33, 0.96);
+        context.set_line_width(1.0);
+        context.stroke()?;
+
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+        context.set_source_rgb(0.96, 0.94, 0.90);
+        context.set_font_size(28.0);
+        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 48));
+        context.show_text("New Workspace")?;
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+        context.set_font_size(13.0);
+        context.set_source_rgb(0.67, 0.67, 0.63);
+        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 76));
+        context.show_text("Choose the boundary before this Workspace starts. These settings are sealed while it runs.")?;
+
+        for (profile, rect) in workspace_creation_profile_rects(size) {
+            let selected = profile == creation.profile;
+            rounded_rectangle(&context, rect, 9.0);
+            context.set_source_rgba(
+                if selected { 0.22 } else { 0.08 },
+                if selected { 0.16 } else { 0.11 },
+                if selected { 0.08 } else { 0.11 },
+                0.98,
+            );
+            context.fill()?;
+            rounded_rectangle(&context, rect, 9.0);
+            if selected {
+                context.set_source_rgba(0.97, 0.69, 0.28, 0.96);
+                context.set_line_width(1.8);
+            } else {
+                context.set_source_rgba(0.48, 0.49, 0.46, 0.58);
+                context.set_line_width(1.0);
+            }
+            context.stroke()?;
+
+            let (title, lines) = match profile {
+                WorkspaceProfile::HostAccess => (
+                    "Host Access",
+                    [
+                        "Uses your normal files",
+                        "and host environment.",
+                        "No extra filesystem guardrails.",
+                    ],
+                ),
+                WorkspaceProfile::Ephemeral => (
+                    "Ephemeral",
+                    [
+                        "Temporary writable state.",
+                        "Everything is discarded",
+                        "when the Workspace closes.",
+                    ],
+                ),
+                WorkspaceProfile::Sandboxed => (
+                    "Sandboxed",
+                    [
+                        "Private home and temp paths.",
+                        "Host access requires",
+                        "an explicit folder share.",
+                    ],
+                ),
+            };
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+            context.set_font_size(16.0);
+            context.set_source_rgb(0.95, 0.92, 0.87);
+            context.move_to(f64::from(rect.x + 16), f64::from(rect.y + 31));
+            context.show_text(title)?;
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+            context.set_font_size(12.0);
+            context.set_source_rgb(0.70, 0.70, 0.66);
+            for (line, text) in lines.iter().enumerate() {
+                context.move_to(
+                    f64::from(rect.x + 16),
+                    f64::from(rect.y + 62 + line as i32 * 21),
+                );
+                context.show_text(text)?;
+            }
+        }
+
+        let rows = [
+            (
+                frame.y + 278,
+                "Allow root access",
+                "Host Access permits normal sudo; disposable profiles use namespace root.",
+                creation.root_access == RootAccess::Allowed,
+            ),
+            (
+                frame.y + 344,
+                "Network access",
+                "Off creates a private loopback-only network for the complete process tree.",
+                creation.network_access == NetworkAccess::Enabled,
+            ),
+        ];
+        for (y, title, detail, enabled) in rows {
+            context.set_source_rgba(0.82, 0.82, 0.77, 0.16);
+            context.set_line_width(1.0);
+            context.move_to(f64::from(frame.x + 28), f64::from(y + 57));
+            context.line_to(f64::from(frame.x + frame.width - 28), f64::from(y + 57));
+            context.stroke()?;
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+            context.set_font_size(15.0);
+            context.set_source_rgb(0.91, 0.89, 0.84);
+            context.move_to(f64::from(frame.x + 28), f64::from(y + 23));
+            context.show_text(title)?;
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+            context.set_font_size(11.5);
+            context.set_source_rgb(0.65, 0.65, 0.61);
+            context.move_to(f64::from(frame.x + 28), f64::from(y + 44));
+            context.show_text(detail)?;
+
+            let toggle = CoreRect::new(frame.x + frame.width - 92, y + 11, 58, 32);
+            rounded_rectangle(&context, toggle, 16.0);
+            if enabled {
+                context.set_source_rgba(0.66, 0.40, 0.12, 1.0);
+            } else {
+                context.set_source_rgba(0.18, 0.21, 0.21, 1.0);
+            }
+            context.fill()?;
+            context.arc(
+                f64::from(if enabled {
+                    toggle.right() - 16
+                } else {
+                    toggle.x + 16
+                }),
+                f64::from(toggle.y + 16),
+                12.0,
+                0.0,
+                std::f64::consts::TAU,
+            );
+            context.set_source_rgb(0.91, 0.89, 0.84);
+            context.fill()?;
+        }
+
+        let cancel = CoreRect::new(frame.x + frame.width - 322, frame.y + 470, 132, 42);
+        rounded_rectangle(&context, cancel, 8.0);
+        context.set_source_rgba(0.14, 0.18, 0.18, 0.98);
+        context.fill()?;
+        let create = CoreRect::new(frame.x + frame.width - 178, frame.y + 470, 154, 42);
+        rounded_rectangle(&context, create, 8.0);
+        context.set_source_rgba(0.58, 0.35, 0.12, 0.98);
+        context.fill()?;
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+        context.set_font_size(14.0);
+        context.set_source_rgb(0.96, 0.94, 0.90);
+        context.move_to(f64::from(cancel.x + 43), f64::from(cancel.y + 26));
+        context.show_text("Cancel")?;
+        context.move_to(f64::from(create.x + 26), f64::from(create.y + 26));
+        context.show_text("Create Workspace")?;
     }
     surface.flush();
     let data = surface.data()?;
@@ -8187,6 +8560,54 @@ mod tests {
             None
         );
         assert_eq!(overview_footer_action_at(size, (640.0, 700.0).into()), None);
+    }
+
+    #[test]
+    fn workspace_creation_defaults_and_actions_are_explicit() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        assert_eq!(
+            WorkspaceCreationState::default(),
+            WorkspaceCreationState {
+                profile: WorkspaceProfile::HostAccess,
+                root_access: RootAccess::Blocked,
+                network_access: NetworkAccess::Enabled,
+            }
+        );
+        assert_eq!(workspace_creation_frame(size), CoreRect::new(260, 130, 760, 540));
+        let profiles = workspace_creation_profile_rects(size);
+        assert_eq!(profiles[0].0, WorkspaceProfile::HostAccess);
+        assert_eq!(profiles[1].0, WorkspaceProfile::Ephemeral);
+        assert_eq!(profiles[2].0, WorkspaceProfile::Sandboxed);
+        for (profile, rect) in profiles {
+            assert_eq!(
+                workspace_creation_action(
+                    size,
+                    (f64::from(rect.x + 10), f64::from(rect.y + 10)).into(),
+                    0x110,
+                ),
+                Some(WorkspaceCreationAction::SelectProfile(profile))
+            );
+        }
+        assert_eq!(
+            workspace_creation_action(size, (300.0, 430.0).into(), 0x110),
+            Some(WorkspaceCreationAction::ToggleRoot)
+        );
+        assert_eq!(
+            workspace_creation_action(size, (300.0, 500.0).into(), 0x110),
+            Some(WorkspaceCreationAction::ToggleNetwork)
+        );
+        assert_eq!(
+            workspace_creation_action(size, (900.0, 620.0).into(), 0x110),
+            Some(WorkspaceCreationAction::Create)
+        );
+        assert_eq!(
+            workspace_creation_action(size, (40.0, 40.0).into(), 0x110),
+            Some(WorkspaceCreationAction::Cancel)
+        );
+        assert_eq!(
+            workspace_creation_action(size, (900.0, 620.0).into(), 0x111),
+            None
+        );
     }
 
     #[test]

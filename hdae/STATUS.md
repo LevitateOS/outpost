@@ -109,11 +109,11 @@ Workspaces denied. Explicit read-only and read-write host-folder shares are
 supported; read-write shares are the sole intentional persistence exception
 for disposable profiles.
 
-Exact next action: implement the New Workspace profile/root/network creation
-dialog, seal its choices before supervisor startup, then enforce the approved
-namespace and filesystem boundaries. Clipboard, agent, and managed-policy
-behavior remain later checkpoint decisions and must not be silently selected
-by this implementation slice.
+The native New Workspace dialog now seals profile, root, and network choices
+before supervisor startup. Exact next action: enforce the approved namespace
+and filesystem boundaries. Clipboard, agent, and managed-policy behavior remain
+later checkpoint decisions and must not be silently selected by this
+implementation slice.
 
 ## Last evidence
 
