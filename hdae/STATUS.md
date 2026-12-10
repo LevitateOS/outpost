@@ -83,9 +83,10 @@ started.
 Last evidence: Gate 5 pull request #4 is merged as `868f75f`; branch
 `hdae/6-isolation-agents-policy` starts from that exact mainline state.
 
-Open decisions: exact Ephemeral discard boundary, Sandboxed persistence and
-network defaults, root-enabled semantics, explicit sharing, and later agent and
-managed-policy authority.
+Open decisions: whether Sandboxed temporary filesystem state persists at close,
+whether `local-only` disables networking or permits isolated outbound access,
+explicit sharing, and later agent and managed-policy authority. Ephemeral now
+has an exact discard-all boundary, and root-enabled semantics are confirmed.
 
 Exact next action: obtain project-owner direction for the profile and root
 semantics, then persist the complete threat model and criterion-by-criterion

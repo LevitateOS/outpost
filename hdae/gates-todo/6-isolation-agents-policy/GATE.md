@@ -38,6 +38,12 @@ visible enforcement, auditing, revocation, and recovery.
   Sandboxed.
 - [x] Confirm that every profile exposes an `Allow root access` switch and that
   a new Workspace defaults to Host Access with root blocked.
+- [x] Confirm that Ephemeral persists nothing: closing the Workspace discards
+  its complete writable state.
+- [x] Confirm root-enabled behavior: Host Access removes Outpost elevation
+  restrictions and permits ordinary authenticated host `sudo`/Polkit, while
+  Ephemeral and Sandboxed can become unrestricted root only inside their
+  unprivileged user namespace and never on the host.
 
 ## Remaining work
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
@@ -91,6 +97,17 @@ visible enforcement, auditing, revocation, and recovery.
   external privileged brokers.
 - New Workspace creation defaults to Host Access with `Allow root access` off.
   Ephemeral and Sandboxed are explicit user choices.
+- Ephemeral owns a temporary writable filesystem view. Closing the Workspace
+  discards the complete view; no Ephemeral state is persisted by Outpost.
+- Sandboxed creates a local virtual environment with a temporary home overlay
+  and private temporary writable paths including `/tmp` and `/var/tmp`. Exact
+  close-time persistence and network behavior remain open until the project
+  owner clarifies what `local-only` means for those boundaries.
+- With `Allow root access` on, Host Access adds no Outpost-specific elevation
+  restriction: normal host authentication and operating-system policy govern
+  `sudo`, Polkit, and equivalent mechanisms. Ephemeral and Sandboxed remove
+  restrictions only inside their user namespace; namespace root remains mapped
+  to unprivileged host IDs and cannot become host root.
 
 ## Delivery strategy
 - Working branch: `hdae/6-isolation-agents-policy`
