@@ -1539,7 +1539,6 @@ struct OverviewHoverAnimation {
 
 #[derive(Clone, Copy, Debug)]
 struct WorkspaceResourceSample {
-    workspace: usize,
     captured_at: Instant,
     total_cpu_ticks: u64,
     workspace_cpu_ticks: u64,
@@ -1559,6 +1558,7 @@ struct ProcessResourceSnapshot {
 struct ProcessStat {
     parent_pid: u32,
     cpu_ticks: u64,
+    memory_kib: u64,
 }
 
 impl OverviewHoverAnimation {
@@ -1662,7 +1662,9 @@ fn process_tree_members(root_pid: u32, processes: &HashMap<u32, ProcessStat>) ->
     }
 }
 
-fn read_workspace_process_snapshot(root_pid: u32) -> io::Result<ProcessResourceSnapshot> {
+fn read_workspace_process_snapshots(
+    roots: &[(usize, u32)],
+) -> io::Result<Vec<(usize, ProcessResourceSnapshot)>> {
     let system_stat = fs::read_to_string("/proc/stat")?;
     let (total_cpu_ticks, logical_cpus) = parse_system_cpu_stat(&system_stat)
         .ok_or_else(|| io::Error::other("could not parse system CPU statistics"))?;
@@ -1682,31 +1684,43 @@ fn read_workspace_process_snapshot(root_pid: u32) -> io::Result<ProcessResourceS
         let Some((parent_pid, cpu_ticks)) = parse_process_stat(&stat) else {
             continue;
         };
+        let memory_kib = fs::read_to_string(entry.path().join("status"))
+            .map(|status| parse_process_memory_kib(&status))
+            .unwrap_or(0);
         processes.insert(
             pid,
             ProcessStat {
                 parent_pid,
                 cpu_ticks,
+                memory_kib,
             },
         );
     }
-    let members = process_tree_members(root_pid, &processes);
-    let workspace_cpu_ticks = members
+    Ok(roots
         .iter()
-        .filter_map(|pid| processes.get(pid))
-        .map(|process| process.cpu_ticks)
-        .sum();
-    let memory_kib = members
-        .iter()
-        .filter_map(|pid| fs::read_to_string(format!("/proc/{pid}/status")).ok())
-        .map(|status| parse_process_memory_kib(&status))
-        .sum();
-    Ok(ProcessResourceSnapshot {
-        total_cpu_ticks,
-        workspace_cpu_ticks,
-        memory_kib,
-        logical_cpus,
-    })
+        .map(|(workspace, root_pid)| {
+            let members = process_tree_members(*root_pid, &processes);
+            let workspace_cpu_ticks = members
+                .iter()
+                .filter_map(|pid| processes.get(pid))
+                .map(|process| process.cpu_ticks)
+                .sum();
+            let memory_kib = members
+                .iter()
+                .filter_map(|pid| processes.get(pid))
+                .map(|process| process.memory_kib)
+                .sum();
+            (
+                *workspace,
+                ProcessResourceSnapshot {
+                    total_cpu_ticks,
+                    workspace_cpu_ticks,
+                    memory_kib,
+                    logical_cpus,
+                },
+            )
+        })
+        .collect())
 }
 
 fn cpu_tenths_percent(
@@ -2249,7 +2263,7 @@ struct State {
     overview_click_intercepted: bool,
     overview_hovered: Option<usize>,
     overview_hover_animation: Option<OverviewHoverAnimation>,
-    overview_resource_sample: Option<WorkspaceResourceSample>,
+    workspace_resource_samples: Vec<Option<WorkspaceResourceSample>>,
     overview_context_menu: Option<OverviewContextMenu>,
     workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
     workspace_creation: Option<WorkspaceCreationState>,
@@ -2285,8 +2299,10 @@ impl State {
             })
             .count();
         let sample = self
-            .overview_resource_sample
-            .filter(|sample| sample.workspace == workspace);
+            .workspace_resource_samples
+            .get(workspace)
+            .copied()
+            .flatten();
         OverviewWorkspaceStats {
             application_count: u32::try_from(application_count).unwrap_or(u32::MAX),
             cpu_tenths_percent: sample.and_then(|sample| sample.cpu_tenths_percent),
@@ -2294,50 +2310,45 @@ impl State {
         }
     }
 
-    fn sample_overview_workspace_resources(&mut self, workspace: usize, now: Instant) {
-        let Some(root_pid) = self.workspace_supervisors[workspace]
-            .as_ref()
-            .map(WorkspaceSupervisor::id)
-        else {
-            self.overview_resource_sample = None;
+    fn refresh_workspace_resource_samples(&mut self, now: Instant) {
+        let roots = self
+            .workspace_supervisors
+            .iter()
+            .enumerate()
+            .filter_map(|(workspace, supervisor)| {
+                supervisor
+                    .as_ref()
+                    .map(|supervisor| (workspace, supervisor.id()))
+            })
+            .collect::<Vec<_>>();
+        let due = roots.iter().any(|(workspace, _)| {
+            self.workspace_resource_samples[*workspace].is_none_or(|sample| {
+                now.saturating_duration_since(sample.captured_at)
+                    >= OVERVIEW_RESOURCE_REFRESH_INTERVAL
+            })
+        });
+        if !due {
             return;
-        };
-        let snapshot = match read_workspace_process_snapshot(root_pid) {
-            Ok(snapshot) => snapshot,
+        }
+        let snapshots = match read_workspace_process_snapshots(&roots) {
+            Ok(snapshots) => snapshots,
             Err(error) => {
-                tracing::debug!(
-                    ?error,
-                    workspace = workspace + 1,
-                    "Workspace resource sample unavailable"
-                );
+                tracing::debug!(?error, "Workspace resource samples unavailable");
                 return;
             }
         };
-        let cpu_tenths_percent = self
-            .overview_resource_sample
-            .filter(|sample| sample.workspace == workspace)
-            .and_then(|previous| cpu_tenths_percent(previous, snapshot));
-        self.overview_resource_sample = Some(WorkspaceResourceSample {
-            workspace,
-            captured_at: now,
-            total_cpu_ticks: snapshot.total_cpu_ticks,
-            workspace_cpu_ticks: snapshot.workspace_cpu_ticks,
-            cpu_tenths_percent,
-            memory_kib: snapshot.memory_kib,
-        });
-    }
-
-    fn refresh_overview_workspace_resources(&mut self, now: Instant) {
-        let Some(workspace) = self.overview_hovered else {
-            return;
-        };
-        let due = self.overview_resource_sample.is_none_or(|sample| {
-            sample.workspace != workspace
-                || now.saturating_duration_since(sample.captured_at)
-                    >= OVERVIEW_RESOURCE_REFRESH_INTERVAL
-        });
-        if due {
-            self.sample_overview_workspace_resources(workspace, now);
+        for (workspace, snapshot) in snapshots {
+            let cpu_tenths_percent = self.workspace_resource_samples[workspace]
+                .and_then(|previous| cpu_tenths_percent(previous, snapshot));
+            self.workspace_resource_samples[workspace] = Some(WorkspaceResourceSample {
+                captured_at: now,
+                total_cpu_ticks: snapshot.total_cpu_ticks,
+                workspace_cpu_ticks: snapshot.workspace_cpu_ticks,
+                cpu_tenths_percent,
+                memory_kib: snapshot.memory_kib,
+            });
+        }
+        if self.overview_hovered.is_some() {
             self.output_dirty = true;
             self.full_output_damage = true;
         }
@@ -2385,9 +2396,6 @@ impl State {
         let now = Instant::now();
         let current = self.overview_hover_frame(now);
         self.overview_hovered = hovered;
-        if let Some(workspace) = hovered {
-            self.sample_overview_workspace_resources(workspace, now);
-        }
         self.overview_hover_animation = if self.preferences.reduced_motion {
             None
         } else if let Some(workspace) = hovered {
@@ -3950,7 +3958,7 @@ impl State {
         self.prune_dead_surfaces();
         let now = Instant::now();
         self.refresh_notification_toasts(now)?;
-        self.refresh_overview_workspace_resources(now);
+        self.refresh_workspace_resource_samples(now);
         if self
             .zoom_notice_until
             .is_some_and(|deadline| Instant::now() >= deadline)
@@ -4428,6 +4436,7 @@ impl State {
         self.workspace_models.push(workspace);
         self.workspace_active.push(true);
         self.workspace_supervisors.push(None);
+        self.workspace_resource_samples.push(None);
         self.workspace_buffers.push(buffers);
         self.metrics.workspace_commits.push(0);
         self.metrics.workspace_frames.push(0);
@@ -4439,6 +4448,7 @@ impl State {
                 self.workspace_models.pop();
                 self.workspace_active.pop();
                 self.workspace_supervisors.pop();
+                self.workspace_resource_samples.pop();
                 self.workspace_buffers.pop();
                 self.metrics.workspace_commits.pop();
                 self.metrics.workspace_frames.pop();
@@ -6887,7 +6897,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         overview_click_intercepted: false,
         overview_hovered: None,
         overview_hover_animation: None,
-        overview_resource_sample: None,
+        workspace_resource_samples: vec![None; workspace_count],
         overview_context_menu: None,
         workspace_close_confirmation: None,
         workspace_creation: None,
@@ -7614,7 +7624,7 @@ fn create_overview_hover_overlay(
                 count => format!("{count} running"),
             };
             let cpu = frame.stats.cpu_tenths_percent.map_or_else(
-                || "Sampling…".to_owned(),
+                || "0.0%".to_owned(),
                 |tenths| format!("{}.{:01}%", tenths / 10, tenths % 10),
             );
             let memory = format_memory_kib(frame.stats.memory_kib);
@@ -9160,6 +9170,7 @@ mod tests {
                 ProcessStat {
                     parent_pid: 1,
                     cpu_ticks: 1,
+                    memory_kib: 10,
                 },
             ),
             (
@@ -9167,6 +9178,7 @@ mod tests {
                 ProcessStat {
                     parent_pid: 100,
                     cpu_ticks: 2,
+                    memory_kib: 20,
                 },
             ),
             (
@@ -9174,6 +9186,7 @@ mod tests {
                 ProcessStat {
                     parent_pid: 101,
                     cpu_ticks: 3,
+                    memory_kib: 30,
                 },
             ),
             (
@@ -9181,6 +9194,7 @@ mod tests {
                 ProcessStat {
                     parent_pid: 1,
                     cpu_ticks: 99,
+                    memory_kib: 99,
                 },
             ),
         ]);
@@ -9191,7 +9205,6 @@ mod tests {
 
         let now = Instant::now();
         let previous = WorkspaceResourceSample {
-            workspace: 0,
             captured_at: now,
             total_cpu_ticks: 1_000,
             workspace_cpu_ticks: 100,

@@ -126,8 +126,9 @@ visible enforcement, auditing, revocation, and recovery.
   Reduced Motion applies the state immediately.
 - [x] Turn the hover overlay into a live Workspace status panel. It reports the
   compositor-owned running application-window count and samples CPU and RSS
-  memory across the supervisor's complete descendant process tree once per
-  second only while hovered.
+  memory across every active supervisor's complete descendant process tree in
+  one shared once-per-second background pass. Hover reads the existing cache;
+  background refresh causes no redraw unless a status panel is visible.
 
 ## Remaining work
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
