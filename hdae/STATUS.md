@@ -119,13 +119,25 @@ denied read-only writes, persistent granted read-write changes, and pre-start
 symlink rejection. Disposable Workspaces now also receive a recursively
 read-only undeclared host view; the expanded Rocky namespace probe proves
 `EROFS` for undeclared writes, zero capability sets and denied sudo/namespace
-creation when root is blocked, successful host sudo when Host Access root is
-enabled, and retained namespace-root authority only inside disposable domains.
-Exact next action: finish and verify the Host-Access/root-enabled/network-off
-path. DNS, clipboard, agent, and managed-policy behavior remain open Gate 6
-work.
+creation when root is blocked, successful host sudo when Host Access root and
+networking are enabled, and namespace-root authority for disposable and
+network-off domains. Host Access/root-enabled/network-off now uses an
+unprivileged user namespace plus a loopback-only network namespace: UID 0 maps
+only to host UID 1000, host-root files and host-network namespace entry remain
+denied, and no privileged helper is installed. Exact next action: implement and
+verify the Sandboxed DNS resolver path. Clipboard, agent, managed-policy,
+resource, and SELinux behavior remain open Gate 6 work.
 
 ## Last evidence
+
+- Host Access air-gapped namespace root -> the retained Rocky namespace probe
+  and live session probe both pass for Host Access/root-allowed/network-off.
+  The supervisor is UID 0 only inside a user namespace mapped to host UID 1000,
+  retains the host mount and PID namespaces, receives distinct user and
+  loopback-only network namespaces, cannot read `/root` or enter the host
+  network namespace, and keeps `NoNewPrivs: 0` for unrestricted authority only
+  inside that namespace. No privileged helper or file capability was installed;
+  the live Outpost session remains active without restart.
 
 - Empty startup baseline -> Outpost now starts its configured Workspaces and
   rails without automatically launching the former counting Ptyxis terminal or

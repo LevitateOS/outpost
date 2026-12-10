@@ -164,6 +164,52 @@ if sudo test -e /run/netns/outpost-w0001; then
     exit 1
 fi
 
+sudo systemctl stop outpost-session.service
+sed -i \
+    -e 's/workspace\.1\.profile=.*/workspace.1.profile=host-access/' \
+    -e 's/workspace\.1\.root=.*/workspace.1.root=allowed/' \
+    -e 's/workspace\.1\.network=.*/workspace.1.network=disabled/' \
+    "$preferences"
+sudo systemctl reset-failed outpost-session.service
+sudo systemctl start outpost-session.service
+wait_for_session
+
+attempt=0
+while [ "$attempt" -lt 50 ]; do
+    if test -f "$state" && grep -qx 'state=running' "$state" &&
+        grep -qx 'profile=host-access' "$state" &&
+        grep -qx 'root=allowed' "$state" &&
+        grep -qx 'network=disabled' "$state"; then
+        break
+    fi
+    attempt=$((attempt + 1))
+    sleep 0.1
+done
+grep -qx 'state=running' "$state"
+supervisor=$(sed -n 's/^supervisor-pid=//p' "$state")
+compositor=$(systemctl show -p MainPID --value outpost-session.service)
+test -n "$supervisor"
+for namespace in net user; do
+    test "$(readlink "/proc/$supervisor/ns/$namespace")" != \
+        "$(readlink "/proc/$compositor/ns/$namespace")"
+done
+for namespace in pid mnt; do
+    test "$(readlink "/proc/$supervisor/ns/$namespace")" = \
+        "$(readlink "/proc/$compositor/ns/$namespace")"
+done
+grep -q '^NoNewPrivs:[[:space:]]*0$' "/proc/$supervisor/status"
+test "$(awk 'NR == 1 { print $1 ":" $2 ":" $3 }' "/proc/$supervisor/uid_map")" = '0:1000:1'
+test "$(sudo nsenter -t "$supervisor" -U -n --setuid 0 id -u)" = 0
+test "$(sudo nsenter -t "$supervisor" -n ip -brief link show | awk '$1 != "lo" { count++ } END { print count + 0 }')" -eq 0
+sudo nsenter -t "$supervisor" -n ip link show lo | grep -q 'state UNKNOWN'
+test -z "$(sudo nsenter -t "$supervisor" -n ip route show)"
+sudo nsenter -t "$supervisor" -U -n --setuid 0 test ! -r /root
+if sudo nsenter -t "$supervisor" -U -n --setuid 0 nsenter -t 1 -n true \
+    >/dev/null 2>&1; then
+    printf '%s\n' 'Namespace root entered the host network namespace' >&2
+    exit 1
+fi
+
 restore_workspace
 if sudo ip link show op0001h >/dev/null 2>&1; then
     printf '%s\n' 'Workspace veth survived lease teardown' >&2

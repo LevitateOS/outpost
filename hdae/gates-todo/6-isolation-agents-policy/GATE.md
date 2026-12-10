@@ -40,10 +40,11 @@ visible enforcement, auditing, revocation, and recovery.
   a new Workspace defaults to Host Access with root blocked.
 - [x] Confirm that Ephemeral persists nothing: closing the Workspace discards
   its complete writable state.
-- [x] Confirm root-enabled behavior: Host Access removes Outpost elevation
-  restrictions and permits ordinary authenticated host `sudo`/Polkit, while
-  Ephemeral and Sandboxed can become unrestricted root only inside their
-  unprivileged user namespace and never on the host.
+- [x] Confirm root-enabled behavior: Host Access with networking on removes
+  Outpost elevation restrictions and permits ordinary authenticated host
+  `sudo`/Polkit. Every network-off profile, plus Ephemeral and Sandboxed
+  generally, receives root only inside an unprivileged user namespace and
+  never on the host.
 - [x] Confirm that Sandboxed is also fully disposable: closing the Workspace
   discards its private home overlay and all other writable state.
 - [x] Confirm an independent Network Access switch that places the complete
@@ -113,6 +114,10 @@ visible enforcement, auditing, revocation, and recovery.
   publishes stopped state without restarting the session, and a restarted
   broker removes only exact Outpost-owned stale veth, nftables, and netns
   resources before accepting new work.
+- [x] Implement Host Access with root allowed and networking off without a
+  privileged helper. The complete tree receives UID 0 only inside an
+  unprivileged user namespace plus a loopback-only network namespace; host
+  sudo, host-root files, and host-network namespace entry remain unavailable.
 
 ## Remaining work
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
@@ -216,6 +221,15 @@ visible enforcement, auditing, revocation, and recovery.
   tree, publishes `state=stopped`, and leaves the compositor session active at
   `NRestarts=0`. The broker restarts and removes the exact stale Outpost veth,
   nftables table, and network-namespace mount before accepting new work.
+- Retained Rocky namespace-root probes -> Host Access/root-allowed/network-off
+  starts as UID 0 with `NoNewPrivs: 0`, maps namespace UID 0 only to host UID
+  1000, retains the host mount and PID namespaces, receives distinct user and
+  network namespaces, and has only loopback with no route. Host `/root` is not
+  readable and both direct and nested attempts to enter the host network
+  namespace fail. `python3 tests/workspace-namespace-probe.py
+  crates/outpost-workspace/target/release/outpost-workspace-launcher` and
+  `./tests/workspace-network-probe.sh` pass in the retained Rocky VM; the
+  session remains active without restart.
 
 ## Decisions and limitations
 - Design and threat-model approval precede implementation within this gate.
@@ -244,11 +258,11 @@ visible enforcement, auditing, revocation, and recovery.
   with no host or external network path and only private loopback available.
   It defaults to on for a new Workspace. Every profile permits every
   combination of the Network Access and Allow root access switches.
-- Host Access with root allowed and Network Access off begins in the same
-  airgapped network namespace, but host root is intentionally unrestricted and
-  can reconfigure networking or join another namespace. The network switch is
-  therefore an initial environment boundary in that combination, not a
-  security guarantee against an intentionally elevated host-root process.
+- Host Access with root allowed and Network Access off receives namespace root,
+  not host root. UID 0 maps only to the invoking unprivileged host user, and the
+  private network namespace contains loopback only. It cannot use host sudo,
+  read host-root files, or join the host network namespace. Outpost adds no
+  privileged daemon or file-capability helper for this combination.
 - Sandboxed Network Access on uses an isolated network path with outbound
   internet only. Host services, the host LAN, and peer Workspaces are denied
   unless a later explicit capability says otherwise.
@@ -282,11 +296,12 @@ visible enforcement, auditing, revocation, and recovery.
 - Direct IP egress and broker-crash recovery are verified. DNS still needs an
   explicit resolver path because the Rocky QEMU resolver is a private address
   intentionally denied by the Sandboxed egress policy.
-- With `Allow root access` on, Host Access adds no Outpost-specific elevation
-  restriction: normal host authentication and operating-system policy govern
-  `sudo`, Polkit, and equivalent mechanisms. Ephemeral and Sandboxed remove
-  restrictions only inside their user namespace; namespace root remains mapped
-  to unprivileged host IDs and cannot become host root.
+- With `Allow root access` on and Network Access on, Host Access adds no
+  Outpost-specific elevation restriction: normal host authentication and
+  operating-system policy govern `sudo`, Polkit, and equivalent mechanisms.
+  Network-off Host Access, Ephemeral, and Sandboxed remove restrictions only
+  inside their user namespace; namespace root remains mapped to unprivileged
+  host IDs and cannot become host root.
 
 ## Delivery strategy
 - Working branch: `hdae/6-isolation-agents-policy`
@@ -295,8 +310,8 @@ visible enforcement, auditing, revocation, and recovery.
   creation and push are not yet authorized
 - Planned commits: threat/design, Workspace policy, agent capabilities, managed policy, evidence
 - Actual commits: `398e963`, `2f97251`, `3a5dbc8`, `f0af43d`, `1c3f32f`,
-  `6f2df31`, `1237e8d`, `2c4c67e`, `a4e61d2`, `ba14de3`; broker
-  crash/stale-state recovery is the next commit
+  `6f2df31`, `1237e8d`, `2c4c67e`, `a4e61d2`, `ba14de3`, `5b77029`;
+  Host Access air-gapped namespace root is the next commit
 
 ## Review policy and outcome
 Human QEMU security and product demonstration checkpoint. No automatic closure.

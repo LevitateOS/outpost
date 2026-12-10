@@ -31,16 +31,6 @@ impl IsolationPlan {
             profile == WorkspaceProfile::Sandboxed && network_access == NetworkAccess::Enabled;
         let network_namespace = network_access == NetworkAccess::Disabled || network_broker;
 
-        if profile == WorkspaceProfile::HostAccess
-            && root_access == RootAccess::Allowed
-            && network_namespace
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "Host root with an isolated network requires the Outpost network broker",
-            ));
-        }
-
         Ok(Self {
             profile,
             root_access,
@@ -706,7 +696,7 @@ mod tests {
     }
 
     #[test]
-    fn broker_and_unsupported_combinations_are_explicit() {
+    fn broker_and_namespace_root_network_combinations_are_explicit() {
         let sandboxed = IsolationPlan::from_policy(&policy(
             WorkspaceProfile::Sandboxed,
             RootAccess::Blocked,
@@ -715,13 +705,14 @@ mod tests {
         .unwrap();
         assert!(sandboxed.network_namespace);
         assert!(sandboxed.network_broker);
-        assert!(
-            IsolationPlan::from_policy(&policy(
-                WorkspaceProfile::HostAccess,
-                RootAccess::Allowed,
-                NetworkAccess::Disabled,
-            ))
-            .is_err()
-        );
+        let host_root_airgap = IsolationPlan::from_policy(&policy(
+            WorkspaceProfile::HostAccess,
+            RootAccess::Allowed,
+            NetworkAccess::Disabled,
+        ))
+        .unwrap();
+        assert!(host_root_airgap.network_namespace);
+        assert!(host_root_airgap.user_namespace);
+        assert!(!host_root_airgap.no_new_privileges);
     }
 }

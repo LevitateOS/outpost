@@ -1520,6 +1520,18 @@ impl Default for WorkspaceCreationState {
     }
 }
 
+fn workspace_root_access_detail(profile: WorkspaceProfile, network: NetworkAccess) -> &'static str {
+    match (profile, network) {
+        (WorkspaceProfile::HostAccess, NetworkAccess::Enabled) => {
+            "Host Access permits normal authenticated host sudo."
+        }
+        (WorkspaceProfile::HostAccess, NetworkAccess::Disabled) => {
+            "Network off uses namespace root; host sudo is unavailable."
+        }
+        _ => "Disposable profiles use namespace root; host root stays unavailable.",
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct OverviewSystemSettingsState {
     appearance: AppearanceMode,
@@ -7386,7 +7398,7 @@ fn create_workspace_creation(
             (
                 frame.y + 278,
                 "Allow root access",
-                "Host Access permits normal sudo; disposable profiles use namespace root.",
+                workspace_root_access_detail(creation.profile, creation.network_access),
                 creation.root_access == RootAccess::Allowed,
             ),
             (
@@ -8682,6 +8694,18 @@ mod tests {
         assert_eq!(profiles[0].0, WorkspaceProfile::HostAccess);
         assert_eq!(profiles[1].0, WorkspaceProfile::Ephemeral);
         assert_eq!(profiles[2].0, WorkspaceProfile::Sandboxed);
+        assert_eq!(
+            workspace_root_access_detail(WorkspaceProfile::HostAccess, NetworkAccess::Enabled),
+            "Host Access permits normal authenticated host sudo."
+        );
+        assert_eq!(
+            workspace_root_access_detail(WorkspaceProfile::HostAccess, NetworkAccess::Disabled),
+            "Network off uses namespace root; host sudo is unavailable."
+        );
+        assert_eq!(
+            workspace_root_access_detail(WorkspaceProfile::Sandboxed, NetworkAccess::Enabled),
+            "Disposable profiles use namespace root; host root stays unavailable."
+        );
         for (profile, rect) in profiles {
             assert_eq!(
                 workspace_creation_action(

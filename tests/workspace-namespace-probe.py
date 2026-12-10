@@ -56,6 +56,13 @@ def run_case(launcher: pathlib.Path, profile: str, root: str, network: str) -> d
             "    undeclared = f'denied-{error.errno}'\n"
             "sudo_status = subprocess.run(['sudo', '-n', 'true'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode\n"
             "libc = ctypes.CDLL(None, use_errno=True)\n"
+            "try:\n"
+            "    host_net_fd = os.open('/proc/1/ns/net', os.O_RDONLY)\n"
+            "    host_net_result = libc.setns(host_net_fd, 0x40000000)\n"
+            "    host_net_enter = 'entered' if host_net_result == 0 else f'denied-{ctypes.get_errno()}'\n"
+            "    os.close(host_net_fd)\n"
+            "except OSError as error:\n"
+            "    host_net_enter = f'denied-{error.errno}'\n"
             "namespace_result = libc.unshare(0x00020000)\n"
             "namespace_create = 'created' if namespace_result == 0 else f'denied-{ctypes.get_errno()}'\n"
             "status = dict(line.split(':', 1) for line in open('/proc/self/status') if ':' in line)\n"
@@ -63,12 +70,16 @@ def run_case(launcher: pathlib.Path, profile: str, root: str, network: str) -> d
             "print(f'pid={os.getpid()}')\n"
             "print(f'hostname={socket.gethostname()}')\n"
             "print(f\"netns={os.readlink('/proc/self/ns/net')}\")\n"
+            "print(f\"userns={os.readlink('/proc/self/ns/user')}\")\n"
             "print(f\"pidns={os.readlink('/proc/self/ns/pid')}\")\n"
+            "print(f\"uidmap={open('/proc/self/uid_map').read().split()}\")\n"
             "print(f\"homefs={fs_type(os.environ['HOME'])}\")\n"
             "print(f\"tmpfs={fs_type('/tmp')}\")\n"
             "print(f\"rootopts={mount_options('/')}\")\n"
             "print(f'undeclared={undeclared}')\n"
             "print(f'sudo={sudo_status}')\n"
+            "print(f\"host-root-readable={int(os.access('/root', os.R_OK))}\")\n"
+            "print(f'host-net-enter={host_net_enter}')\n"
             "print(f'namespace-create={namespace_create}')\n"
             "print(f\"caps={status['CapInh'].strip()}:{status['CapPrm'].strip()}:{status['CapEff'].strip()}:{status['CapAmb'].strip()}\")\n"
             "print(f\"nnp={status['NoNewPrivs'].strip()}\")\n"
@@ -116,11 +127,13 @@ def main() -> None:
 
     host_net = os.readlink("/proc/self/ns/net")
     host_pid = os.readlink("/proc/self/ns/pid")
+    host_user = os.readlink("/proc/self/ns/user")
 
     host = run_case(launcher, "host-access", "blocked", "enabled")
     assert host["uid"] == str(os.getuid()), host
     assert host["nnp"] == "1", host
     assert host["netns"] == host_net, host
+    assert host["userns"] == host_user, host
     assert host["pidns"] == host_pid, host
     assert host["undeclared"] == "writable", host
     assert host["sudo"] != "0", host
@@ -131,8 +144,24 @@ def main() -> None:
     assert host_root["uid"] == str(os.getuid()), host_root
     assert host_root["nnp"] == "0", host_root
     assert host_root["netns"] == host_net, host_root
+    assert host_root["userns"] == host_user, host_root
     assert host_root["pidns"] == host_pid, host_root
     assert host_root["sudo"] == "0", host_root
+
+    host_namespace_root = run_case(launcher, "host-access", "allowed", "disabled")
+    assert host_namespace_root["uid"] == "0", host_namespace_root
+    assert host_namespace_root["nnp"] == "0", host_namespace_root
+    assert host_namespace_root["netns"] != host_net, host_namespace_root
+    assert host_namespace_root["userns"] != host_user, host_namespace_root
+    assert host_namespace_root["pidns"] == host_pid, host_namespace_root
+    assert host_namespace_root["uidmap"] == "['0', '1000', '1']", host_namespace_root
+    assert host_namespace_root["undeclared"] == "writable", host_namespace_root
+    assert host_namespace_root["host-root-readable"] == "0", host_namespace_root
+    assert host_namespace_root["host-net-enter"] in {
+        f"denied-{errno.EPERM}",
+        f"denied-{errno.EACCES}",
+    }, host_namespace_root
+    assert host_namespace_root["namespace-create"] == "created", host_namespace_root
 
     ephemeral = run_case(launcher, "ephemeral", "blocked", "disabled")
     assert ephemeral["uid"] == str(os.getuid()), ephemeral
@@ -140,6 +169,7 @@ def main() -> None:
     assert ephemeral["hostname"] == "outpost-workspace-7", ephemeral
     assert ephemeral["nnp"] == "1", ephemeral
     assert ephemeral["netns"] != host_net, ephemeral
+    assert ephemeral["userns"] != host_user, ephemeral
     assert ephemeral["pidns"] != host_pid, ephemeral
     assert ephemeral["homefs"] == "tmpfs", ephemeral
     assert ephemeral["tmpfs"] == "tmpfs", ephemeral

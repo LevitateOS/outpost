@@ -6,8 +6,8 @@ Bubblewrap and it does not create a systemd service per Workspace. systemd may
 supervise the complete Outpost session, while Outpost directly owns one child
 Workspace supervisor for each Workspace.
 
-This document is a design and threat-model checkpoint. It does not claim that
-the isolation described here is implemented.
+This document is the design, threat-model, and implementation contract. Its
+individual enforcement claims require the Rocky evidence recorded by Gate 6.
 
 ## User model
 
@@ -21,9 +21,10 @@ The New Workspace dialog presents three profiles and two independent switches:
 
 The switches are:
 
-- **Allow root access**, off by default. With Host Access this controls access
-  to normal authenticated host elevation. With Ephemeral and Sandboxed it
-  controls root only inside an unprivileged user namespace.
+- **Allow root access**, off by default. Host Access with networking on permits
+  normal authenticated host elevation. Every network-off profile, plus
+  Ephemeral and Sandboxed generally, permits root only inside an unprivileged
+  user namespace.
 - **Network access**, on by default. Off creates a private network namespace
   with loopback only. Sandboxed with networking on receives outbound Internet
   access but no route to host services, the LAN, or another Workspace.
@@ -97,9 +98,10 @@ not move a descendant out of the Workspace's attribution and cleanup domain.
   stale grant.
 - Corrupt, missing, conflicting, expired, or managed policy input.
 
-An authenticated user who intentionally enables Host Access root is trusted to
-exercise host-root authority. Host kernel compromise and physical attacks are
-outside this gate.
+An authenticated user who intentionally enables Host Access root while keeping
+networking on is trusted to exercise host-root authority. Network-off
+Workspaces never receive host root. Host kernel compromise and physical attacks
+are outside this gate.
 
 ### Trust boundaries
 
@@ -133,14 +135,16 @@ Outpost-controlled privileged broker requests from that tree and remove
 ambient, inheritable, and permitted capabilities. `NO_NEW_PRIVS` alone is not
 presented as complete privilege isolation.
 
-With root access on, Outpost adds no elevation restriction. Standard host
-authentication and operating-system policy govern `sudo`, Polkit, and
-equivalent paths.
+With root access on and networking on, Outpost adds no elevation restriction.
+Standard host authentication and operating-system policy govern `sudo`,
+Polkit, and equivalent paths.
 
-Network access off starts the complete tree in a loopback-only network
-namespace. If host root is also allowed, this is an initial environment rather
-than a guarantee against that root process deliberately joining or configuring
-another network namespace.
+Network access off starts the complete tree in an unprivileged user namespace
+and a loopback-only network namespace. If root access is also on, UID 0 maps
+only to the invoking unprivileged host user. It may administer its private
+namespace but cannot read host-root files, use host `sudo`, or join the host
+network namespace. This preserves a real air-gap without a privileged daemon
+or file-capability helper.
 
 ### Ephemeral
 
@@ -251,7 +255,7 @@ Linux 10 AArch64 before the gate can pass:
 | --- | --- |
 | Attribution | Fork, double-fork, exec, daemonization, and crash descendants remain owned and are killed on close. |
 | Root off | setuid/file-capability exec, ambient capabilities, namespace creation, Polkit, sudo, and Outpost broker paths cannot gain privilege. |
-| Host root on | Normal authenticated host elevation works and its limitation is visibly stated. |
+| Host root on | With networking on, normal authenticated host elevation works; with networking off, only namespace root is available and the distinction is visibly stated. |
 | Namespace root | UID/GID maps never map namespace root to host root; host files and capabilities remain denied. |
 | Ephemeral storage | Writes across home, config, cache, temp, and representative system paths disappear after close and restart. |
 | Sandboxed storage | Undeclared host writes fail; private mounts and process/IPC views are exact; all private writes disappear. |
