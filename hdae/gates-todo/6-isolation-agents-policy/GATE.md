@@ -52,6 +52,9 @@ visible enforcement, auditing, revocation, and recovery.
   while denying host, LAN, and peer-Workspace reachability by default.
 - [x] Confirm explicit read-only and read-write host-folder shares for
   Ephemeral and Sandboxed Workspaces.
+- [x] Draft the Workspace isolation threat model, process ownership contract,
+  profile matrix, share boundary, fail-closed behavior, and deterministic
+  verification contract in `docs/GATE-6-ISOLATION.md`.
 
 ## Remaining work
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
@@ -87,7 +90,14 @@ visible enforcement, auditing, revocation, and recovery.
   off.
 
 ## Evidence
-- Not run.
+- Design checkpoint draft: `docs/GATE-6-ISOLATION.md` records the confirmed
+  product model without claiming implementation. It identifies the isolated
+  outbound-network mechanism, share revocation semantics, clipboard transfer
+  UX, resource/SELinux rules, and later agent/managed-policy authority as
+  decisions that still require approval or fresh Rocky probes.
+- Repository contract validation after the draft: `./tests/check-foundation.sh`
+  reports `Outpost foundation passed`; `make architecture-check` passes all six
+  architecture-model tests, doc-tests, and strict checks.
 
 ## Decisions and limitations
 - Design and threat-model approval precede implementation within this gate.

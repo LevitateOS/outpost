@@ -83,15 +83,23 @@ started.
 Last evidence: Gate 5 pull request #4 is merged as `868f75f`; branch
 `hdae/6-isolation-agents-policy` starts from that exact mainline state.
 
-Open decisions: the narrow isolated-network implementation, sharing grant and
-revocation UX, and later agent and managed-policy authority. Sandboxed Network
-Access on is outbound-only with host, LAN, and peer Workspaces denied. Explicit
-read-only and read-write host-folder shares are supported; read-write shares
-are the sole intentional persistence exception for disposable profiles.
+The first Gate 6 design draft is in `docs/GATE-6-ISOLATION.md`. It records the
+process tree, profile and switch matrix, threat boundaries, folder-share
+capabilities, fail-closed behavior, lifecycle, audit, recovery, and
+criterion-by-criterion Rocky verification contract without claiming runtime
+implementation.
 
-Exact next action: obtain project-owner direction for the profile and root
-semantics, then persist the complete threat model and criterion-by-criterion
-verification contract for approval before implementation.
+Open decisions: the narrow isolated-network implementation, guaranteed share
+revocation UX, cross-Workspace clipboard/drag-and-drop UX, resource and SELinux
+rules after Rocky probes, and later agent and managed-policy authority.
+Sandboxed Network Access on is outbound-only with host, LAN, and peer
+Workspaces denied. Explicit read-only and read-write host-folder shares are
+supported; read-write shares are the sole intentional persistence exception
+for disposable profiles.
+
+Exact next action: review the Gate 6 isolation draft with the project owner and
+resolve the outbound-network and share-revocation mechanisms before any
+isolation implementation begins.
 
 ## Last evidence
 
