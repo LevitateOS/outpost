@@ -265,6 +265,17 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 
 ## Evidence
 
+- Complete Settings persistence audit -> the live authoritative Rocky VM was
+  changed to non-default values for appearance, application scale, scroll
+  speed, natural scrolling, notification location and duration, desktop zoom,
+  and each Workspace's layout, focus, and placement. After restarting only
+  `outpost-session.service`, `preferences.conf`, both restored shell process
+  environments, and compositor runtime state retained every value exactly;
+  the service remained active with `NRestarts=0`. The original configuration
+  was restored byte-for-byte afterward. The observed focus difference was not
+  data loss: Workspace 1 was persisted as Click while Workspace 2 was persisted
+  as Pointer, consistent with the accepted per-Workspace preference contract.
+
 - Settings dropdown correction -> all 12 shell tests and 12 shared-token tests
   pass with strict Clippy for both crates and clean formatting/diff checks. Three
   fresh Rocky QEMU launches built both optimized AArch64 binaries and reached

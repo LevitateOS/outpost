@@ -66,6 +66,16 @@ Confirmed project-owner direction now includes:
 
 ## Last evidence
 
+- Complete Settings persistence audit -> every exposed preference was changed
+  to a non-default value in the authoritative Rocky VM, the Outpost session was
+  restarted, and the persisted file, both shell environments, and compositor
+  runtime retained the full matrix. The service remained active with
+  `NRestarts=0`, and the exact original configuration was restored afterward.
+  The reported focus concern was explained by intentional per-Workspace state:
+  Workspace 1 was Click while Workspace 2 was Pointer. A newly created
+  disposable QEMU overlay still begins with defaults; that is VM lifecycle,
+  not a failed in-VM preference write.
+
 - Settings choice-presentation correction -> Application Scale, Toast Location,
   and Toast Duration now share one dropdown implementation with stable
   192-pixel geometry and accepted-command state updates. The remaining Settings
