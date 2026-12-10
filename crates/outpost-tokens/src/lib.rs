@@ -70,13 +70,27 @@ pub const SPACE_4: i32 = 16;
 pub const SPACE_6: i32 = 24;
 pub const RAIL_WIDTH: i32 = 64;
 pub const CONTROL_TARGET: i32 = 44;
+pub const STATUS_CONTROL_TARGET: i32 = 36;
+pub const STATUS_ICON_SIZE: i32 = 19;
+pub const STATUS_CLUSTER_SPACING: i32 = 2;
 pub const PANEL_WIDTH: i32 = 853;
-pub const PANEL_HEIGHT: i32 = 590;
+pub const PANEL_HEIGHT: i32 = 638;
+pub const PANEL_OUTPUT_PERCENT: i32 = 80;
 pub const PANEL_RAIL_GAP: i32 = 8;
 pub const PANEL_PADDING: i32 = 36;
 pub const STROKE_SELECTION: i32 = 2;
 pub const APPLICATION_HEADER_HEIGHT: i32 = 34;
 pub const APPLICATION_HEADER_CONTROL: i32 = 24;
+
+pub const fn workflow_panel_height(output_height: i32) -> i32 {
+    let output_limit = output_height.saturating_mul(PANEL_OUTPUT_PERCENT) / 100;
+    let pixel_limit = PANEL_HEIGHT + 2;
+    if output_limit < pixel_limit {
+        if output_limit < 1 { 1 } else { output_limit }
+    } else {
+        pixel_limit
+    }
+}
 
 pub fn shell_stylesheet() -> String {
     format!(
@@ -88,6 +102,9 @@ pub fn shell_stylesheet() -> String {
          .outpost-rail button, .outpost-rail button:hover, .outpost-rail button:focus, .outpost-rail button:focus-visible, .outpost-rail button:active, .outpost-rail button:checked {{ border: none; outline: none; box-shadow: none; }}\n\
          .outpost-rail button {{ background: transparent; color: {}; }}\n\
          .outpost-rail image {{ -gtk-icon-size: 24px; }}\n\
+         .outpost-status-cluster {{ margin-top: 0; margin-bottom: 0; }}\n\
+         .outpost-rail menubutton.outpost-status-button > button {{ min-width: {}px; min-height: {}px; padding: 0; margin: 0; }}\n\
+         .outpost-rail menubutton.outpost-status-button image {{ -gtk-icon-size: {}px; }}\n\
          .outpost-rail menubutton.outpost-date-button > button, .outpost-rail menubutton.outpost-date-button > button:focus, .outpost-rail menubutton.outpost-date-button > button:focus-visible, .outpost-rail menubutton.outpost-date-button > button:active {{ background: rgba(255, 255, 255, 0.028); border: 1px solid rgba(209, 181, 139, 0.30); border-top-color: rgba(255, 255, 255, 0.16); border-bottom-color: rgba(122, 94, 58, 0.54); border-radius: 8px; padding: 4px 2px; }}\n\
          .outpost-rail menubutton.outpost-date-button > button:hover {{ background: rgba(255, 255, 255, 0.055); border-color: rgba(247, 175, 71, 0.52); }}\n\
          .outpost-date-day {{ color: {}; font-size: 9px; font-weight: 600; }}\n\
@@ -101,10 +118,21 @@ pub fn shell_stylesheet() -> String {
          checkbutton:focus {{ outline: {}px solid {}; }}\n\
          popover.outpost-panel > arrow {{ opacity: 0; min-width: 0; min-height: 0; border: none; }}\n\
          popover.outpost-panel > contents {{ background: transparent; border: none; border-radius: 0; padding: 0; box-shadow: none; }}\n\
+         popover.outpost-status-popover > arrow {{ opacity: 0; min-width: 0; min-height: 0; border: none; }}\n\
+         popover.outpost-status-popover > contents {{ background: transparent; border: none; padding: 0; box-shadow: none; }}\n\
+         .outpost-status-surface {{ min-width: 264px; background-color: @outpost_panel_surface; color: {}; border: 1px solid @outpost_panel_border; border-radius: 12px; padding: 18px; }}\n\
+         .outpost-status-content {{ border-spacing: 10px; }}\n\
+         .outpost-status-title {{ color: {}; font-size: 17px; font-weight: 700; }}\n\
+         .outpost-status-value {{ color: {}; font-size: 26px; font-weight: 650; }}\n\
+         .outpost-status-action {{ min-height: 36px; padding: 0 12px; background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(255, 255, 255, 0.17); box-shadow: none; }}\n\
+         .outpost-status-action:hover {{ background: rgba(247, 175, 71, 0.14); border-color: rgba(247, 175, 71, 0.58); }}\n\
+         .outpost-status-action.destructive-action {{ color: #ffb4ab; }}\n\
+         .outpost-status-surface calendar {{ background: transparent; color: {}; border: none; }}\n\
+         .outpost-status-surface calendar button {{ min-width: 28px; min-height: 28px; padding: 0; }}\n\
          .outpost-panel-surface {{ background-color: @outpost_panel_surface; background-image: none; border: 1px solid @outpost_panel_border; border-radius: {}px; }}\n\
-         .outpost-panel-content {{ color: {}; padding: 20px {}px 36px {}px; }}\n\
-         .outpost-panel-content.outpost-wide-panel {{ padding-right: 20px; padding-bottom: 20px; }}\n\
-         .outpost-panel-content.outpost-settings-panel {{ border-spacing: 10px; }}\n\
+         .outpost-panel-content {{ color: {}; padding: 24px {}px 28px {}px; }}\n\
+         .outpost-panel-content.outpost-wide-panel {{ padding-right: 28px; padding-bottom: 28px; }}\n\
+         .outpost-panel-content.outpost-settings-panel {{ border-spacing: 14px; }}\n\
          .outpost-panel-content.outpost-date-panel {{ padding-left: 28px; padding-right: 28px; }}\n\
          .outpost-date-panel .outpost-panel-title {{ font-size: 24px; }}\n\
          .outpost-date-panel .outpost-section-title {{ font-size: 20px; }}\n\
@@ -131,7 +159,7 @@ pub fn shell_stylesheet() -> String {
          .outpost-dropdown-options {{ padding: 4px; background: transparent; }}\n\
          button.outpost-dropdown-option {{ min-width: 174px; min-height: 34px; padding: 0 12px; background: transparent; border: none; border-radius: 7px; box-shadow: none; }}\n\
          button.outpost-dropdown-option:hover, button.outpost-dropdown-option.active {{ background: rgba(247, 175, 71, 0.18); color: #f7af47; }}\n\
-         .outpost-setting-row {{ min-height: 58px; border-bottom: 1px solid rgba(255, 255, 255, 0.17); }}\n\
+         .outpost-setting-row {{ min-height: 68px; padding: 6px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.17); }}\n\
          scale {{ min-height: 34px; padding: 0; }}\n\
          scale trough {{ min-height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); }}\n\
          scale highlight {{ min-height: 5px; border-radius: 3px; background: #f7af47; }}\n\
@@ -162,6 +190,9 @@ pub fn shell_stylesheet() -> String {
         CONTROL_TARGET,
         RADIUS_SMALL,
         TEXT.css(),
+        STATUS_CONTROL_TARGET,
+        STATUS_CONTROL_TARGET,
+        STATUS_ICON_SIZE,
         TEXT_MUTED.css(),
         TEXT.css(),
         ACCENT_SOFT.css(),
@@ -170,6 +201,10 @@ pub fn shell_stylesheet() -> String {
         TEXT.css(),
         STROKE_SELECTION,
         FOCUS.css(),
+        TEXT.css(),
+        TEXT.css(),
+        ACCENT.css(),
+        TEXT.css(),
         RADIUS_PANEL,
         TEXT.css(),
         PANEL_PADDING,
@@ -213,6 +248,11 @@ pub fn shell_stylesheet_for_accessibility(appearance: Appearance, high_contrast:
              .outpost-date-time { color: #24302f; }\n\
              .outpost-rail button:checked, button.active, checkbutton:checked { background: #efd6ae; color: #4b3218; }\n\
              .outpost-panel-surface { background-color: @outpost_panel_surface; border-color: @outpost_panel_border; }\n\
+             .outpost-status-surface { background-color: @outpost_panel_surface; color: #1d2929; border-color: @outpost_panel_border; }\n\
+             .outpost-status-title, .outpost-status-value { color: #1d2929; }\n\
+             .outpost-status-action { background: rgba(22, 47, 44, 0.055); color: #1d2929; border-color: rgba(36, 48, 47, 0.20); }\n\
+             .outpost-status-action:hover { background: #efd6ae; border-color: #c77c1e; }\n\
+             .outpost-status-action.destructive-action { color: #8c1d18; }\n\
              .outpost-panel-content, .outpost-panel-title, .outpost-section-title, .outpost-card-title { color: #1d2929; }\n\
              .outpost-panel-subtitle, .outpost-card-detail, .outpost-status { color: #5f6967; }\n\
              .outpost-workflow-status { color: #8c1d18; }\n\
@@ -376,9 +416,27 @@ mod tests {
     fn accepted_architecture_dimensions_scale_to_qemu_output() {
         assert_eq!(RAIL_WIDTH, 64);
         assert_eq!(CONTROL_TARGET, 44);
+        assert_eq!(STATUS_CONTROL_TARGET, 36);
+        assert_eq!(STATUS_ICON_SIZE, 19);
+        assert_eq!(STATUS_CLUSTER_SPACING, 2);
         assert_eq!(PANEL_RAIL_GAP, SPACE_2);
         assert_eq!(PANEL_WIDTH + PANEL_PADDING * 2, 925);
-        assert_eq!(PANEL_HEIGHT + 20 + 36, 646);
+        assert_eq!(workflow_panel_height(800), 640);
+        assert_eq!(workflow_panel_height(600), 480);
+        assert_eq!(workflow_panel_height(1200), 640);
+    }
+
+    #[test]
+    fn status_controls_are_compact_centered_and_visually_distinct() {
+        let css = shell_stylesheet();
+        assert!(css.contains(
+            ".outpost-rail menubutton.outpost-status-button > button { min-width: 36px; min-height: 36px"
+        ));
+        assert!(css.contains(
+            ".outpost-rail menubutton.outpost-status-button image { -gtk-icon-size: 19px; }"
+        ));
+        assert!(css.contains("popover.outpost-status-popover > contents"));
+        assert!(css.contains(".outpost-status-surface { min-width: 264px"));
     }
 
     #[test]

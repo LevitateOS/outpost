@@ -3,7 +3,10 @@ use gtk::{
     MenuButton, Orientation, PolicyType, Popover, PropagationPhase, Revealer,
     RevealerTransitionType, ScrolledWindow, SearchEntry, Separator, Widget, prelude::*,
 };
-use outpost_tokens::{CONTROL_TARGET, PANEL_HEIGHT, PANEL_WIDTH};
+use outpost_tokens::{
+    CONTROL_TARGET, PANEL_HEIGHT, PANEL_OUTPUT_PERCENT, PANEL_WIDTH, STATUS_CLUSTER_SPACING,
+    STATUS_CONTROL_TARGET, STATUS_ICON_SIZE,
+};
 use std::time::Duration;
 
 pub const PANEL_RAIL_OFFSET: i32 = 0;
@@ -18,6 +21,8 @@ pub struct PanelContract {
     pub rail_adjacent: bool,
     pub top_aligned: bool,
     pub has_backdrop: bool,
+    pub max_output_percent: i32,
+    pub scrolls_vertically: bool,
 }
 
 pub const PANEL_CONTRACT: PanelContract = PanelContract {
@@ -28,6 +33,23 @@ pub const PANEL_CONTRACT: PanelContract = PanelContract {
     rail_adjacent: true,
     top_aligned: true,
     has_backdrop: true,
+    max_output_percent: PANEL_OUTPUT_PERCENT,
+    scrolls_vertically: true,
+};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StatusContract {
+    pub target: i32,
+    pub icon_size: i32,
+    pub spacing: i32,
+    pub has_backdrop: bool,
+}
+
+pub const STATUS_CONTRACT: StatusContract = StatusContract {
+    target: STATUS_CONTROL_TARGET,
+    icon_size: STATUS_ICON_SIZE,
+    spacing: STATUS_CLUSTER_SPACING,
+    has_backdrop: false,
 };
 
 fn attach_panel_popover(button: &MenuButton, popover: &Popover, content: &impl IsA<Widget>) {
@@ -40,7 +62,7 @@ fn attach_panel_popover(button: &MenuButton, popover: &Popover, content: &impl I
     transition.set_child(Some(content));
 
     let viewport = ScrolledWindow::new();
-    viewport.set_policy(PolicyType::Never, PolicyType::Never);
+    viewport.set_policy(PolicyType::Never, PolicyType::Automatic);
     viewport.set_min_content_width(PANEL_CONTRACT.width);
     viewport.set_max_content_width(PANEL_CONTRACT.width);
     viewport.set_min_content_height(PANEL_CONTRACT.height);
@@ -129,7 +151,8 @@ pub fn date_panel_button(
 ) -> MenuButton {
     let button = MenuButton::new();
     button.add_css_class("outpost-date-button");
-    button.set_size_request(CONTROL_TARGET, CONTROL_TARGET + 6);
+    button.add_css_class("outpost-status-button");
+    button.set_size_request(STATUS_CONTRACT.target, STATUS_CONTRACT.target + 6);
     button.set_halign(Align::Center);
     button.set_tooltip_text(Some(tooltip));
     button.set_direction(ArrowType::Right);
@@ -145,11 +168,11 @@ pub fn date_panel_button(
     MenuButton::set_child(&button, Some(&clock));
 
     let popover = Popover::new();
-    popover.add_css_class("outpost-panel");
+    popover.add_css_class("outpost-status-popover");
     popover.set_position(gtk::PositionType::Right);
     popover.set_offset(PANEL_RAIL_OFFSET, 0);
-    popover.set_autohide(PANEL_AUTOHIDE);
-    attach_panel_popover(&button, &popover, content);
+    popover.set_autohide(true);
+    attach_status_popover(&button, &popover, content);
     button
 }
 
@@ -168,6 +191,43 @@ pub fn panel_button(icon: &str, tooltip: &str, content: &impl IsA<Widget>) -> Me
     popover.set_autohide(PANEL_AUTOHIDE);
     attach_panel_popover(&button, &popover, content);
     button
+}
+
+pub fn status_panel_button(icon: &str, tooltip: &str, content: &impl IsA<Widget>) -> MenuButton {
+    let button = MenuButton::new();
+    button.add_css_class("outpost-status-button");
+    button.set_icon_name(icon);
+    button.set_size_request(STATUS_CONTRACT.target, STATUS_CONTRACT.target);
+    button.set_halign(Align::Center);
+    button.set_tooltip_text(Some(tooltip));
+    button.set_direction(ArrowType::Right);
+
+    let popover = Popover::new();
+    popover.add_css_class("outpost-status-popover");
+    popover.set_position(gtk::PositionType::Right);
+    popover.set_offset(0, 0);
+    popover.set_autohide(true);
+    attach_status_popover(&button, &popover, content);
+    button
+}
+
+fn attach_status_popover(button: &MenuButton, popover: &Popover, content: &impl IsA<Widget>) {
+    let surface = GtkBox::new(Orientation::Vertical, 0);
+    surface.add_css_class("outpost-status-surface");
+    let transition = Revealer::new();
+    transition.set_transition_type(RevealerTransitionType::Crossfade);
+    transition.set_transition_duration(PANEL_CONTRACT.transition_ms);
+    transition.set_reveal_child(false);
+    transition.set_child(Some(content));
+    surface.append(&transition);
+    popover.set_has_arrow(false);
+    popover.set_child(Some(&surface));
+    button.set_popover(Some(popover));
+    popover.connect_map({
+        let transition = transition.clone();
+        move |_| transition.set_reveal_child(true)
+    });
+    popover.connect_unmap(move |_| transition.set_reveal_child(false));
 }
 
 /// Keep rail panels non-modal so one rail click can crossfade to another panel.
@@ -255,7 +315,20 @@ pub fn recent_strip() -> GtkBox {
 }
 
 pub fn small_panel(title: &str, detail: &str) -> GtkBox {
-    panel(title, detail)
+    let content = GtkBox::new(Orientation::Vertical, 10);
+    content.add_css_class("outpost-status-content");
+    let heading = Label::new(Some(title));
+    heading.add_css_class("outpost-status-title");
+    heading.set_halign(Align::Start);
+    content.append(&heading);
+    if !detail.is_empty() {
+        let description = Label::new(Some(detail));
+        description.add_css_class("outpost-panel-subtitle");
+        description.set_halign(Align::Start);
+        description.set_wrap(true);
+        content.append(&description);
+    }
+    content
 }
 
 pub fn search_field(placeholder: &str) -> SearchEntry {

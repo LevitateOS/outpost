@@ -265,8 +265,21 @@ shell coupling.
   accessibility defaults. New Workspace shells accept every positive
   Workspace number; process forking, isolation, and managed overrides remain
   Gate 6 boundaries.
+- [x] Refined the shared rail UI for final review. Workflow panels now use the
+  smaller of a 640-logical-pixel cap or 80 percent of the output and scroll
+  vertical overflow; Settings has roomier navigation, rows, and wrapped copy.
+  The lower rail uses centered 36-pixel controls with 19-pixel icons and
+  two-pixel spacing. Audio, Wi-Fi, Battery, Date/Time, and Power use compact
+  purpose-built popups without the workflow backdrop; Restart and Power Off
+  require an explicit confirmation before the versioned logind-backed command
+  is issued. All nine fixed rail icons use one embedded 24x24 symbolic SVG
+  family with consistent thin-stroke geometry.
 
 ## Remaining work
+- [x] Refine the shared rail UI for final review: bounded-height scrollable
+  workflow panels with improved Settings spacing; a compact, centered status
+  cluster; purpose-built Audio, Wi-Fi, Battery, Date/Time, and confirmed
+  power/restart popups; and one normalized professional symbolic icon family.
 - [x] Complete workflow contracts and interactive behavior behind every
   accepted native surface.
 - [x] Implement notifications, portals, permissions, and extension lifecycle.
@@ -294,6 +307,13 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 ## Acceptance criteria
 - Applications, Files, Search, and Settings are distinct, discoverable, compact,
   and visually coherent.
+- Workflow panels use one bounded height derived from the smaller of the shared
+  pixel cap and output-relative limit, scroll overflowing content, and retain
+  usable spacing. Bottom status controls are visually smaller and more compact
+  than workflow controls, open purpose-built popups without a workflow
+  backdrop, and expose restart or power-off only after explicit confirmation.
+- Every fixed rail control uses a centered embedded symbolic SVG from one
+  consistent geometry and stroke family.
 - Core workflows complete with representative real applications.
 - Newly mapped windows are raised and receive keyboard focus even under Pointer
   focus; the next pointer motion over another window transfers focus normally.
@@ -313,6 +333,9 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 ## Verification plan
 - Design/state audit -> every workflow and failure state has an accepted reference.
 - Component conformance -> no one-off token/control implementation.
+- Rail/panel contract tests -> bounded geometry, overflow scrolling, compact
+  status targets/popups, centered icon resources, and confirmed session-action
+  command encoding pass.
 - Contract and integration tests -> portals, permissions, notifications, and extensions pass.
 - Core and compositor placement/focus tests -> new-window focus, pointer-policy
   handoff, efficient minimum-overlap placement, bounded stacking, protocol,
@@ -326,6 +349,18 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 - Human review -> workflow quality and visual conformance accepted.
 
 ## Evidence
+
+- Final rail and panel refinement -> 16 shared-token tests, 18 shell tests, and
+  61 compositor tests pass; strict Clippy passes for the affected crates,
+  formatting and diff checks are clean, and optimized AArch64 shell and
+  compositor builds pass in Rocky. Deterministic coverage fixes the
+  640-logical-pixel/80-percent workflow-panel height contract, vertical
+  overflow scrolling, 36/19/2 status geometry, nine normalized embedded SVG
+  resources, compact popup classification, explicit power-action command
+  encoding, and exact `loginctl` verb mapping. The single shared QEMU review
+  VM runs the verified release with both Workspace shells. A live 1280x800
+  capture confirms the unchanged 64-pixel rail, full-size centered workflow
+  controls, compact centered lower cluster, and new power control.
 
 - Gate 5 final platform matrix -> 17 core, 15 token, 16 shell, 6 platform,
   2 extension-control, and 59 compositor tests pass. Strict Clippy passes for

@@ -66,6 +66,19 @@ Confirmed project-owner direction now includes:
 
 ## Last evidence
 
+- Final rail and panel refinement -> workflow panels now cap at the smaller of
+  640 logical pixels or 80 percent of output height and scroll vertical
+  overflow. Settings spacing and wrapping are expanded without changing the
+  panel width or 64-pixel rail. The lower status cluster uses centered
+  36-pixel controls, 19-pixel icons, and two-pixel spacing; its Audio, Wi-Fi,
+  Battery, Date/Time, and confirmed Power/Restart surfaces are compact popups
+  rather than workflow modals. All nine fixed controls use normalized embedded
+  24x24 symbolic SVG resources. Sixteen token, 18 shell, and 61 Rocky
+  compositor tests pass; strict Clippy, formatting, diff checks, and optimized
+  AArch64 builds pass. The verified release is live in the single shared QEMU
+  VM, where a 1280x800 capture confirms the unchanged rail, centered top
+  controls, compact lower cluster, and power control.
+
 - Gate 5 final platform matrix -> 17 core, 15 token, 16 shell, 6 platform,
   2 extension-control, and 59 compositor tests pass; strict Clippy and optimized
   ARM64 builds pass and are deployed in the single shared VM. Live permission
@@ -764,12 +777,21 @@ the gate.
 - Exact next action: project owner reviews the live Gate 5 checkpoint and
   either accepts it or identifies a concrete rejection finding
 
-Latest evidence: the final Gate 5 matrix passes 17 core, 15 token, 16 shell,
-6 platform, 2 extension-control, and 59 compositor tests. Strict Clippy and
+Latest evidence: the final Gate 5 matrix passes 17 core, 16 token, 18 shell,
+6 platform, 2 extension-control, and 61 compositor tests. Strict Clippy and
 optimized ARM64 builds pass. The live permission, notification, portal,
 extension crash/recovery, accessibility, bounded failure, restart, and resource
 checks pass in the single shared VM with representative clients intact and
 `outpost-session.service` active at `NRestarts=0`.
+
+The final rail refinement is also live in that shared VM. Workflow panels use
+the bounded 640-logical-pixel/80-percent height contract with vertical
+scrolling, Settings uses the expanded spacing contract, and the rail keeps its
+64-pixel width while separating 44-pixel workflow controls from the compact
+36-pixel status cluster. Audio, Wi-Fi, Battery, Date/Time, and confirmed
+Power/Restart use purpose-built popups with no workflow backdrop. The fixed
+rail controls use nine normalized embedded symbolic SVGs. The live 1280x800
+capture confirms the centered rail geometry and power control.
 
 Latest evidence: notification toasts now use the compact 304x68 mineral-theme
 treatment with token-backed colors, tighter typography and spacing, an

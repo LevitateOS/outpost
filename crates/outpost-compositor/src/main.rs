@@ -286,6 +286,39 @@ impl AppearanceMode {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SessionAction {
+    Restart,
+    PowerOff,
+}
+
+impl SessionAction {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "restart" => Some(Self::Restart),
+            "poweroff" => Some(Self::PowerOff),
+            _ => None,
+        }
+    }
+
+    const fn loginctl_verb(self) -> &'static str {
+        match self {
+            Self::Restart => "reboot",
+            Self::PowerOff => "poweroff",
+        }
+    }
+}
+
+fn start_session_action(action: SessionAction) -> io::Result<()> {
+    Command::new("loginctl")
+        .arg(action.loginctl_verb())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(|_| ())
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum ScrollSpeed {
     Slow,
@@ -3169,6 +3202,12 @@ impl State {
                         );
                         format!("{} could not be opened: {error}", application.label())
                     })
+            }
+            ["v1", "session-action", action] => {
+                let action = SessionAction::parse(action)
+                    .ok_or_else(|| "That power action is not available.".to_owned())?;
+                start_session_action(action)
+                    .map_err(|error| format!("The power action could not be started: {error}"))
             }
             ["v1", "close-clients"] => {
                 let clients = self
@@ -7447,6 +7486,7 @@ fn rail_panel_geometry(
     let height = requested_local
         .size
         .h
+        .min(outpost_tokens::workflow_panel_height(work_area.height))
         .min(work_area.height.saturating_sub(gap));
     let rendered = CoreRect::new(work_area.x + gap, work_area.y + gap, width, height);
     let configured_local = Rectangle::new(
@@ -7572,17 +7612,41 @@ mod tests {
     #[test]
     fn rail_panel_configure_uses_the_same_rail_and_top_inset() {
         let parent_origin = CorePoint::new(0.0, 0.0);
-        let requested_local = Rectangle::new((72, 200).into(), (855, 592).into());
+        let requested_local = Rectangle::new((72, 200).into(), (855, 640).into());
         let work_area = CoreRect::new(64, 0, 1216, 800);
 
         let (rendered, configured_local) =
             rail_panel_geometry(parent_origin, requested_local, work_area);
 
-        assert_eq!(rendered, CoreRect::new(72, 8, 855, 592));
+        assert_eq!(rendered, CoreRect::new(72, 8, 855, 640));
         assert_eq!(
             configured_local,
-            Rectangle::new((72, 8).into(), (855, 592).into())
+            Rectangle::new((72, 8).into(), (855, 640).into())
         );
+    }
+
+    #[test]
+    fn workflow_panel_height_uses_the_smaller_pixel_or_output_limit() {
+        let requested = Rectangle::new((72, 200).into(), (855, 640).into());
+        let (compact, _) = rail_panel_geometry(
+            CorePoint::new(0.0, 0.0),
+            requested,
+            CoreRect::new(64, 0, 1216, 600),
+        );
+        assert_eq!(compact, CoreRect::new(72, 8, 855, 480));
+    }
+
+    #[test]
+    fn session_actions_map_only_to_logind_power_verbs() {
+        assert_eq!(
+            SessionAction::parse("restart").map(SessionAction::loginctl_verb),
+            Some("reboot")
+        );
+        assert_eq!(
+            SessionAction::parse("poweroff").map(SessionAction::loginctl_verb),
+            Some("poweroff")
+        );
+        assert_eq!(SessionAction::parse("suspend"), None);
     }
 
     #[test]

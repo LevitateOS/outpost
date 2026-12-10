@@ -13,7 +13,7 @@ use std::{
 
 use glib::variant::ToVariant;
 use gtk::{
-    Align, Application, ApplicationWindow, Box as GtkBox, Button, Grid, Image, Label, Orientation,
+    Align, Application, ApplicationWindow, Box as GtkBox, Button, Image, Label, Orientation,
     PositionType, Scale as GtkScale, Separator, Switch, ToggleButton, gdk, gio, glib, prelude::*,
 };
 use outpost_tokens::{Appearance, RAIL_WIDTH};
@@ -66,6 +66,28 @@ struct RunningWindow {
     icon: String,
     title: String,
     minimized: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SessionAction {
+    Restart,
+    PowerOff,
+}
+
+impl SessionAction {
+    fn encode(self) -> &'static str {
+        match self {
+            Self::Restart => "v1 session-action restart\n",
+            Self::PowerOff => "v1 session-action poweroff\n",
+        }
+    }
+
+    fn confirmation(self) -> &'static str {
+        match self {
+            Self::Restart => "Restart Outpost now?",
+            Self::PowerOff => "Power off this computer now?",
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -306,25 +328,24 @@ fn build_ui(application: &Application, workspace: usize) {
     spacer.set_vexpand(true);
     rail.append(&spacer);
     rail.append(&Separator::new(Orientation::Horizontal));
-    let audio_button = ui::panel_button(
-        "outpost-audio-symbolic",
-        "Audio",
-        &ui::small_panel("Audio", "Output volume 68%"),
+    let status_cluster = GtkBox::new(Orientation::Vertical, ui::STATUS_CONTRACT.spacing);
+    status_cluster.add_css_class("outpost-status-cluster");
+    status_cluster.set_halign(Align::Center);
+    let audio_button = ui::status_panel_button("outpost-audio-symbolic", "Audio", &audio_panel());
+    status_cluster.append(&audio_button);
+    let wifi_button = ui::status_panel_button("outpost-wifi-symbolic", "Wi-Fi", &wifi_panel());
+    status_cluster.append(&wifi_button);
+    let battery_button =
+        ui::status_panel_button("outpost-battery-symbolic", "Battery", &battery_panel());
+    status_cluster.append(&battery_button);
+    let power_button = ui::status_panel_button(
+        "outpost-power-symbolic",
+        "Power and restart",
+        &power_panel(),
     );
-    rail.append(&audio_button);
-    let wifi_button = ui::panel_button(
-        "outpost-wifi-symbolic",
-        "Wi-Fi",
-        &ui::small_panel("Wi-Fi", "Connected to Outpost Lab"),
-    );
-    rail.append(&wifi_button);
-    let battery_button = ui::panel_button(
-        "outpost-battery-symbolic",
-        "Battery",
-        &ui::small_panel("Battery", "92% remaining"),
-    );
-    rail.append(&battery_button);
-    rail.append(&date_button);
+    status_cluster.append(&power_button);
+    status_cluster.append(&date_button);
+    rail.append(&status_cluster);
 
     ui::coordinate_panel_buttons(&[
         applications_button,
@@ -334,6 +355,7 @@ fn build_ui(application: &Application, workspace: usize) {
         audio_button,
         wifi_button,
         battery_button,
+        power_button,
         date_button,
     ]);
 
@@ -853,11 +875,11 @@ fn settings_panel(workspace: usize) -> GtkBox {
     panel.add_css_class("outpost-wide-panel");
     panel.add_css_class("outpost-settings-panel");
     panel.append(&ui::divider());
-    let body = GtkBox::new(Orientation::Horizontal, 24);
+    let body = GtkBox::new(Orientation::Horizontal, 28);
     body.set_vexpand(true);
     body.set_margin_top(6);
-    let navigation = GtkBox::new(Orientation::Vertical, 4);
-    navigation.set_size_request(98, -1);
+    let navigation = GtkBox::new(Orientation::Vertical, 6);
+    navigation.set_size_request(180, -1);
     let appearance = env::var("OUTPOST_APPEARANCE").unwrap_or_else(|_| "dark".to_owned());
     let application_scale_percent = env::var("OUTPOST_APPLICATION_SCALE_PERCENT")
         .ok()
@@ -1136,7 +1158,7 @@ fn settings_panel(workspace: usize) -> GtkBox {
 }
 
 fn settings_page(title: &str, detail: &str) -> GtkBox {
-    let page = GtkBox::new(Orientation::Vertical, 10);
+    let page = GtkBox::new(Orientation::Vertical, 14);
     page.set_hexpand(true);
     page.append(&ui::section_title(title));
     let detail = Label::new(Some(detail));
@@ -1276,6 +1298,7 @@ fn setting_choice_row<const N: usize>(
     let detail = Label::new(Some(detail));
     detail.add_css_class("outpost-card-detail");
     detail.set_halign(Align::Start);
+    detail.set_wrap(true);
     labels.append(&title);
     labels.append(&detail);
     row.append(&labels);
@@ -1318,6 +1341,7 @@ fn setting_dropdown_row<const N: usize>(
     let detail_label = Label::new(Some(detail));
     detail_label.add_css_class("outpost-card-detail");
     detail_label.set_halign(Align::Start);
+    detail_label.set_wrap(true);
     labels.append(&title_label);
     labels.append(&detail_label);
     heading.append(&labels);
@@ -1393,6 +1417,7 @@ fn natural_scrolling_toggle_row(enabled: bool) -> GtkBox {
     let detail = Label::new(Some("Move content in the same direction as your fingers."));
     detail.add_css_class("outpost-card-detail");
     detail.set_halign(Align::Start);
+    detail.set_wrap(true);
     labels.append(&title);
     labels.append(&detail);
     row.append(&labels);
@@ -1485,6 +1510,7 @@ fn zoom_setting_row(zoom_percent: u16) -> GtkBox {
     ));
     detail.add_css_class("outpost-card-detail");
     detail.set_halign(Align::Start);
+    detail.set_wrap(true);
     labels.append(&title);
     labels.append(&detail);
     let value_label = Label::new(Some(&format!("{zoom_percent}%")));
@@ -1573,65 +1599,134 @@ fn zoom_setting_row(zoom_percent: u16) -> GtkBox {
     row
 }
 
-fn date_panel() -> GtkBox {
-    let panel = ui::large_panel("Tuesday, January 26", "");
-    panel.add_css_class("outpost-date-panel");
-    let body = GtkBox::new(Orientation::Horizontal, 24);
-    let calendar = GtkBox::new(Orientation::Vertical, 10);
-    calendar.set_size_request(226, -1);
-    calendar.append(&ui::section_title("‹        January        ›"));
-    calendar.append(&calendar_grid());
-    let notifications = GtkBox::new(Orientation::Vertical, 10);
-    notifications.set_hexpand(true);
-    notifications.append(&ui::section_title("Notifications"));
-    notifications.append(&ui::list_row(
-        "web-browser-symbolic",
-        "Download complete",
-        "Browser",
-        "10:16   ×",
-    ));
-    notifications.append(&ui::list_row(
-        "x-office-calendar-symbolic",
-        "Meeting starts in 10 minutes",
-        "Calendar",
-        "10:14   ×",
-    ));
-    body.append(&calendar);
-    body.append(&Separator::new(Orientation::Vertical));
-    body.append(&notifications);
-    panel.append(&body);
+fn audio_panel() -> GtkBox {
+    let panel = ui::small_panel("Audio", "Output volume");
+    let value = Label::new(Some("68%"));
+    value.add_css_class("outpost-status-value");
+    value.set_halign(Align::Start);
+    panel.append(&value);
+    let volume = GtkScale::with_range(Orientation::Horizontal, 0.0, 100.0, 1.0);
+    volume.set_draw_value(false);
+    volume.set_value(68.0);
+    volume.set_hexpand(true);
+    value.set_text(&format!("{}%", volume.value() as i32));
+    volume.connect_value_changed(move |volume| {
+        value.set_text(&format!("{}%", volume.value().round() as i32));
+    });
+    panel.append(&volume);
     panel
 }
 
-fn calendar_grid() -> Grid {
-    let grid = Grid::new();
-    grid.set_column_spacing(8);
-    grid.set_row_spacing(5);
-    for (column, day) in ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]
-        .into_iter()
-        .enumerate()
-    {
-        let label = Label::new(Some(day));
-        label.add_css_class("outpost-calendar");
-        grid.attach(&label, column as i32, 0, 1, 1);
+fn wifi_panel() -> GtkBox {
+    let panel = ui::small_panel("Wi-Fi", "Connected securely");
+    let network = Label::new(Some("Outpost Lab"));
+    network.add_css_class("outpost-status-value");
+    network.set_halign(Align::Start);
+    panel.append(&network);
+    let detail = Label::new(Some("Strong signal · Network access available"));
+    detail.add_css_class("outpost-card-detail");
+    detail.set_halign(Align::Start);
+    panel.append(&detail);
+    panel
+}
+
+fn battery_panel() -> GtkBox {
+    let panel = ui::small_panel("Battery", "Estimated remaining charge");
+    let value = Label::new(Some("92%"));
+    value.add_css_class("outpost-status-value");
+    value.set_halign(Align::Start);
+    panel.append(&value);
+    let detail = Label::new(Some("About 7 hours remaining"));
+    detail.add_css_class("outpost-card-detail");
+    detail.set_halign(Align::Start);
+    panel.append(&detail);
+    panel
+}
+
+fn power_panel() -> GtkBox {
+    let panel = ui::small_panel("Power", "Choose an action for this computer.");
+    let stack = gtk::Stack::new();
+    stack.set_transition_type(gtk::StackTransitionType::Crossfade);
+    stack.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
+
+    let actions = GtkBox::new(Orientation::Vertical, 8);
+    let restart = Button::with_label("Restart");
+    restart.add_css_class("outpost-status-action");
+    let power_off = Button::with_label("Power Off");
+    power_off.add_css_class("outpost-status-action");
+    power_off.add_css_class("destructive-action");
+    actions.append(&restart);
+    actions.append(&power_off);
+
+    let confirmation = GtkBox::new(Orientation::Vertical, 10);
+    let confirmation_label = Label::new(None);
+    confirmation_label.add_css_class("outpost-card-title");
+    confirmation_label.set_halign(Align::Start);
+    confirmation_label.set_wrap(true);
+    confirmation.append(&confirmation_label);
+    let confirmation_actions = GtkBox::new(Orientation::Horizontal, 8);
+    let cancel = Button::with_label("Cancel");
+    cancel.add_css_class("outpost-status-action");
+    let confirm = Button::with_label("Confirm");
+    confirm.add_css_class("outpost-status-action");
+    confirm.add_css_class("destructive-action");
+    confirmation_actions.append(&cancel);
+    confirmation_actions.append(&confirm);
+    confirmation.append(&confirmation_actions);
+    let status = Label::new(None);
+    status.add_css_class("outpost-workflow-status");
+    status.set_halign(Align::Start);
+    status.set_wrap(true);
+    confirmation.append(&status);
+
+    stack.add_named(&actions, Some("actions"));
+    stack.add_named(&confirmation, Some("confirmation"));
+    stack.set_visible_child_name("actions");
+    let selected = Rc::new(Cell::new(SessionAction::Restart));
+    for (button, action) in [
+        (restart, SessionAction::Restart),
+        (power_off, SessionAction::PowerOff),
+    ] {
+        button.connect_clicked({
+            let stack = stack.clone();
+            let selected = Rc::clone(&selected);
+            let confirmation_label = confirmation_label.clone();
+            move |_| {
+                selected.set(action);
+                confirmation_label.set_text(action.confirmation());
+                stack.set_visible_child_name("confirmation");
+            }
+        });
     }
-    let first_weekday = 5;
-    for day in 1..=31 {
-        let index = first_weekday + day - 1;
-        let column = index % 7;
-        let row = index / 7 + 1;
-        if day == 26 {
-            let button = Button::with_label("26");
-            button.add_css_class("outpost-calendar-day");
-            button.add_css_class("selected");
-            grid.attach(&button, column, row, 1, 1);
-        } else {
-            let label = Label::new(Some(&day.to_string()));
-            label.add_css_class("outpost-calendar");
-            grid.attach(&label, column, row, 1, 1);
+    cancel.connect_clicked({
+        let stack = stack.clone();
+        move |_| stack.set_visible_child_name("actions")
+    });
+    confirm.connect_clicked({
+        let selected = Rc::clone(&selected);
+        move |_| {
+            if !issue_command(selected.get().encode()) {
+                status.set_text("The requested power action could not be started.");
+            }
         }
-    }
-    grid
+    });
+    panel.append(&stack);
+    panel
+}
+
+fn date_panel() -> GtkBox {
+    let panel = ui::small_panel(&long_date_label(), "Date and time");
+    let calendar = gtk::Calendar::new();
+    calendar.set_size_request(244, -1);
+    panel.append(&calendar);
+    panel
+}
+
+fn long_date_label() -> String {
+    glib::DateTime::now_local()
+        .ok()
+        .and_then(|now| now.format("%A, %B %-d").ok())
+        .map_or_else(|| "Date and time".to_owned(), |value| value.to_string())
 }
 
 fn build_empty_state(application: &Application, workspace: usize) {
@@ -1707,10 +1802,11 @@ fn parse_command_response(response: &str) -> Result<(), String> {
 mod tests {
     use super::{
         APPEARANCE_CHOICES, APPLICATION_SCALE_LABELS, APPLICATION_SCALE_STEPS, FOCUS_CHOICES,
-        LAYOUT_CHOICES, PLACEMENT_CHOICES, PreferenceCommand, RunningWindow, appearance_from_label,
-        application_notification_command, bounded_utf8, nearest_zoom_step, parse_command_response,
-        parse_running_windows, permission_decision_command, permission_request_command,
-        scale_from_preferences, ui, workspace_argument, zoom_from_preferences,
+        LAYOUT_CHOICES, PLACEMENT_CHOICES, PreferenceCommand, RunningWindow, SessionAction,
+        appearance_from_label, application_notification_command, bounded_utf8, nearest_zoom_step,
+        parse_command_response, parse_running_windows, permission_decision_command,
+        permission_request_command, scale_from_preferences, ui, workspace_argument,
+        zoom_from_preferences,
     };
 
     #[test]
@@ -1899,6 +1995,7 @@ mod tests {
     fn rail_icons_are_embedded_symbolic_svg_resources() {
         let icons = [
             include_str!("../resources/icons/scalable/actions/outpost-overview-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-power-symbolic.svg"),
             include_str!("../resources/icons/scalable/actions/outpost-applications-symbolic.svg"),
             include_str!("../resources/icons/scalable/actions/outpost-files-symbolic.svg"),
             include_str!("../resources/icons/scalable/actions/outpost-search-symbolic.svg"),
@@ -1907,11 +2004,12 @@ mod tests {
             include_str!("../resources/icons/scalable/actions/outpost-wifi-symbolic.svg"),
             include_str!("../resources/icons/scalable/actions/outpost-battery-symbolic.svg"),
         ];
-        assert_eq!(icons.len(), 8);
+        assert_eq!(icons.len(), 9);
         assert!(
             icons
                 .iter()
-                .all(|icon| icon.contains("<svg") && icon.contains("class=\"foreground\""))
+                .all(|icon| icon.contains("viewBox=\"0 0 24 24\"")
+                    && icon.contains("class=\"foreground\""))
         );
     }
 
@@ -1932,7 +2030,35 @@ mod tests {
                 rail_adjacent: true,
                 top_aligned: true,
                 has_backdrop: true,
+                max_output_percent: outpost_tokens::PANEL_OUTPUT_PERCENT,
+                scrolls_vertically: true,
             }
+        );
+    }
+
+    #[test]
+    fn compact_status_controls_are_smaller_and_never_request_a_backdrop() {
+        assert_eq!(
+            ui::STATUS_CONTRACT,
+            ui::StatusContract {
+                target: 36,
+                icon_size: 19,
+                spacing: 2,
+                has_backdrop: false,
+            }
+        );
+        assert!(ui::STATUS_CONTRACT.target < outpost_tokens::CONTROL_TARGET);
+    }
+
+    #[test]
+    fn power_actions_encode_only_after_the_confirmation_choice() {
+        assert_eq!(
+            SessionAction::Restart.encode(),
+            "v1 session-action restart\n"
+        );
+        assert_eq!(
+            SessionAction::PowerOff.encode(),
+            "v1 session-action poweroff\n"
         );
     }
 }
