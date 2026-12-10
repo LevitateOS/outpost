@@ -41,7 +41,7 @@ shell coupling.
   Files, Search, and Settings with one narrow Workspace rail and dismissible
   shared panels; the project owner later directed that the implementation use
   centered modal presentation, then returned the panels to a rail-adjacent,
-  vertically centered placement.
+  top-aligned placement.
 - [x] Project owner accepted the five primary surface mockups on 2026-12-08 as
   the authoritative Outpost visual architecture and directed implementation.
 - [x] Project owner accepted the Date/Time and Notifications reference on
@@ -229,9 +229,12 @@ shell coupling.
   small tooltips remain constrained to their control and never darken or blur
   the Workspace.
 - [x] Returned rail-launched workflow panels from output-center placement to
-  an eight-pixel gap beside the rail, vertically centered in the Workspace.
-  Panels keep the shared backdrop, fixed geometry, crossfade, outside-click
-  dismissal, and pointer-free treatment.
+  equal eight-pixel insets from the rail and top of the Workspace. Panels keep
+  the shared backdrop, fixed geometry, crossfade, outside-click dismissal, and
+  pointer-free treatment.
+- [x] Removed the mineral-yellow tint from the workflow-panel backdrop. It now
+  uses a neutral translucent black while retaining the accepted darkness,
+  softening pass, and rail exclusion.
 - [x] Removed the branded direct-session splash. Initial DRM scanout now uses
   only the shared dark canvas token until the authoritative Workspace scene
   renders its first frame.
@@ -649,10 +652,10 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   Workspace shells with the system service active and `NRestarts=0`.
 - Rocky Linux rail-adjacent panel validation -> all 15 token tests, 14 shell
   tests, and 54 compositor tests pass on ARM64 with strict Clippy and optimized
-  builds. Deterministic geometry places the 855x592 panel at x=72 on a
-  64-pixel rail with an eight-pixel gap and vertically centers it at y=104 on
-  the 1280x800 review output. The deployed shared VM reached both Workspace
-  shells with the system service active and `NRestarts=0`.
+  builds. Deterministic geometry places the 855x592 panel at x=72 and y=8 on
+  a 1280x800 output, using equal eight-pixel rail and top insets. The deployed
+  shared VM reached both Workspace shells with the system service active and
+  `NRestarts=0`.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -686,13 +689,13 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   content remains transparent so it cannot replace or obscure that scene
   background. Floating is the default for new Workspaces and absent or invalid
   preferences, while Tiled remains an explicit persisted choice.
-- Shell workflows use rail-adjacent, vertically centered dismissible modal
-  panels with no rail pointer. Every panel begins eight pixels after the
-  64-pixel rail, uses one fixed 855x592 live footprint and one 200-millisecond
-  crossfade contract, and has no redundant close control. The compositor
-  repositions only the rail-launched parent panel,
+- Shell workflows use rail-adjacent, top-aligned dismissible modal panels with
+  no rail pointer. Every panel begins eight pixels after the 64-pixel rail and
+  eight pixels below the Workspace top, uses one fixed 855x592 live footprint
+  and one 200-millisecond crossfade contract, and has no redundant close
+  control. The compositor repositions only the rail-launched parent panel,
   softly blurs and darkens only the authoritative Workspace work area behind
-  it with a restrained mineral-amber tint; the persistent rail remains clear
+  it with a neutral translucent-black layer; the persistent rail remains clear
   and unchanged. Nested dropdowns remain anchored to their fields. One rail
   click can still replace another panel, while an outside click dismisses the
   layer through the existing scene hit test. Blocking confirmation and

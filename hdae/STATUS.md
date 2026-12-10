@@ -819,9 +819,13 @@ ARM64 with strict Clippy and an optimized build, and the deployed shared VM
 reached both Workspace shells with the system service active and `NRestarts=0`.
 
 Project-owner direction returns rail-launched workflow panels from the exact
-output center to an eight-pixel gap beside the 64-pixel rail, vertically
-centered in the Workspace. The shared fixed size, backdrop, crossfade,
+output center to equal eight-pixel insets beside the 64-pixel rail and below
+the Workspace top. The shared fixed size, backdrop, crossfade,
 outside-click dismissal, and pointer-free treatment remain unchanged. All 15
 token tests, 14 shell tests, and 54 compositor tests pass on ARM64 with strict
 Clippy and optimized builds. The deployed shared VM reached both Workspace
 shells with the system service active and `NRestarts=0`.
+
+The workflow-panel backdrop no longer carries a yellow or amber tint. It now
+uses neutral translucent black while preserving the same darkness, softening,
+and rail exclusion.

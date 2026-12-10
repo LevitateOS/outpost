@@ -123,7 +123,7 @@ const NOTIFICATION_TOAST_MARGIN: i32 = 14;
 const NOTIFICATION_TOAST_GAP: i32 = 8;
 const NOTIFICATION_CLOSE_SIZE: i32 = 28;
 const MAX_VISIBLE_NOTIFICATIONS: usize = 4;
-const PANEL_BACKDROP_COLOR: outpost_tokens::Color = outpost_tokens::Color(12, 10, 5, 150);
+const PANEL_BACKDROP_COLOR: outpost_tokens::Color = outpost_tokens::Color(0, 0, 0, 150);
 
 fn parse_application_scale_percent(value: &str) -> Option<u16> {
     value
@@ -6825,13 +6825,11 @@ fn rail_panel_geometry(
         .size
         .w
         .min(work_area.width.saturating_sub(gap));
-    let height = requested_local.size.h.min(work_area.height);
-    let rendered = CoreRect::new(
-        work_area.x + gap,
-        work_area.y + (work_area.height - height) / 2,
-        width,
-        height,
-    );
+    let height = requested_local
+        .size
+        .h
+        .min(work_area.height.saturating_sub(gap));
+    let rendered = CoreRect::new(work_area.x + gap, work_area.y + gap, width, height);
     let configured_local = Rectangle::new(
         (
             rendered.x - parent_origin.x as i32,
@@ -6953,7 +6951,7 @@ mod tests {
     }
 
     #[test]
-    fn rail_panel_configure_uses_a_small_gap_and_vertical_center() {
+    fn rail_panel_configure_uses_the_same_rail_and_top_inset() {
         let parent_origin = CorePoint::new(0.0, 0.0);
         let requested_local = Rectangle::new((72, 200).into(), (855, 592).into());
         let work_area = CoreRect::new(64, 0, 1216, 800);
@@ -6961,10 +6959,10 @@ mod tests {
         let (rendered, configured_local) =
             rail_panel_geometry(parent_origin, requested_local, work_area);
 
-        assert_eq!(rendered, CoreRect::new(72, 104, 855, 592));
+        assert_eq!(rendered, CoreRect::new(72, 8, 855, 592));
         assert_eq!(
             configured_local,
-            Rectangle::new((72, 104).into(), (855, 592).into())
+            Rectangle::new((72, 8).into(), (855, 592).into())
         );
     }
 
@@ -8141,10 +8139,11 @@ mod tests {
     }
 
     #[test]
-    fn panel_backdrop_is_a_dark_translucent_mineral_amber() {
+    fn panel_backdrop_is_dark_translucent_and_neutral() {
         let color = PANEL_BACKDROP_COLOR.as_srgba_f32();
-        assert!(color[0] > color[1] && color[1] > color[2]);
-        assert!(color[0] < 0.05);
+        assert_eq!(color[0], color[1]);
+        assert_eq!(color[1], color[2]);
+        assert_eq!(color[2], 0.0);
         assert!(color[3] > 0.58);
     }
 

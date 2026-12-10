@@ -16,7 +16,7 @@ pub struct PanelContract {
     pub transition_ms: u32,
     pub has_close_control: bool,
     pub rail_adjacent: bool,
-    pub vertically_centered: bool,
+    pub top_aligned: bool,
     pub has_backdrop: bool,
 }
 
@@ -26,7 +26,7 @@ pub const PANEL_CONTRACT: PanelContract = PanelContract {
     transition_ms: 200,
     has_close_control: false,
     rail_adjacent: true,
-    vertically_centered: true,
+    top_aligned: true,
     has_backdrop: true,
 };
 
