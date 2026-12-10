@@ -199,6 +199,10 @@ shell coupling.
   and persist configurable Top Left, Top Right, Bottom Left, Bottom Right plus
   Short 3-second, Standard 5-second, and Long 10-second choices. Top Right and
   Standard are the defaults, and Settings includes a live test action.
+- [x] Audited Settings choice presentation and replaced the cramped Toast
+  Location and Toast Duration segments with the same shared dropdown component
+  used by Application Scale. Short binary and ternary choices remain segmented,
+  Natural Scrolling remains a switch, and Desktop Zoom remains a slider.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -260,6 +264,14 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 - Human review -> workflow quality and visual conformance accepted.
 
 ## Evidence
+
+- Settings dropdown correction -> all 12 shell tests and 12 shared-token tests
+  pass with strict Clippy for both crates and clean formatting/diff checks. Three
+  fresh Rocky QEMU launches built both optimized AArch64 binaries and reached
+  the direct Outpost desktop, but the host Cocoa process then exited with status
+  1 before a visual interaction review could be completed. The Rocky build is
+  verified; live visual acceptance of the corrected dropdown geometry remains
+  pending.
 
 - Native notification-toast checkpoint -> 46 Rocky compositor tests and 12
   shell tests pass with strict Clippy for both crates, and optimized AArch64
@@ -669,7 +681,8 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   `c2f0759`, `e2cf86b`, `c91562f`, `ecd8331`, `3de648e`, `6813674`,
   `5fa72d9`, `5c834b3`, `a5a114b`, `a9aa8ba`, `b7f041d`, `c715697`,
   `7f4b13c`, `db73b6f`, `a125497`, `53b254e`, `7e6f37f`, `704343c`,
-  `00d58e4`, `740c194`, `380027d`, `1d9cfd7`, `e9bd99e`
+  `00d58e4`, `740c194`, `380027d`, `1d9cfd7`, `e9bd99e`, `e8c605f`,
+  `ed484a4`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is delegated.

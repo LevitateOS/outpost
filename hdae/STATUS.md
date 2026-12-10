@@ -66,6 +66,16 @@ Confirmed project-owner direction now includes:
 
 ## Last evidence
 
+- Settings choice-presentation correction -> Application Scale, Toast Location,
+  and Toast Duration now share one dropdown implementation with stable
+  192-pixel geometry and accepted-command state updates. The remaining Settings
+  controls were audited and retain segmented, switch, or slider presentation
+  only where the interaction and labels fit. Twelve shell tests, twelve token
+  tests, strict Clippy for both crates, formatting, and diff checks pass. Three
+  fresh Rocky QEMU launches built the optimized AArch64 compositor and shell
+  and reached the direct desktop; the host Cocoa process then exited with
+  status 1 before visual review, so live geometry acceptance remains pending.
+
 - Animated floating snap checkpoint -> floating drags now retain the existing
   release-only placement while adding a compositor-owned three-pixel
   mineral-gold outline. It interpolates to the target over 160 milliseconds,
@@ -731,4 +741,5 @@ contracts, then provide the runnable Rocky QEMU checkpoint.
   mockups are required; common application-decoration ownership is awaiting
   project-owner direction
 - Exact next action: obtain project-owner review of the three top snap targets,
-  then continue the notifications and fail-closed portal/permission checkpoint
+  corrected Settings dropdown geometry, and notification-toast interaction;
+  then continue the fail-closed portal/permission checkpoint
