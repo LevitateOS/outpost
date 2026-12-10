@@ -149,6 +149,9 @@ visible enforcement, auditing, revocation, and recovery.
   migration. The compositor's named Wayland display is passed through the
   supervisor startup contract and published only to Host Access Firefox, while
   the already-owned per-launch Wayland descriptor remains authoritative.
+- [x] Prevent Overview hover motion from changing focus inside the scaled live
+  Workspace views. Overview retains its card hover and click geometry but does
+  not route pointer events or pointer-focus policy into client surfaces.
 
 ## Remaining work
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
@@ -291,6 +294,12 @@ visible enforcement, auditing, revocation, and recovery.
   AArch64 builds pass. Two successive Workspace 1 launch requests register two
   visible `Mozilla Firefox` windows using the Workspace profile, and the system
   session remains active at `NRestarts=0`.
+- Retained Rocky Overview focus regression -> all 65 compositor tests and
+  strict all-target Clippy pass, including a direct assertion that only Work
+  mode routes pointer motion into Workspace clients. The optimized AArch64
+  compositor is deployed with all three configured Workspace shells and both
+  active supervisors restored; the system session remains active at
+  `NRestarts=0`.
 
 ## Decisions and limitations
 - Design and threat-model approval precede implementation within this gate.

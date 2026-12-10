@@ -5434,7 +5434,8 @@ impl State {
     }
 
     fn send_pointer_motion(&mut self, time: u32) {
-        let target = (self.overview_context_menu.is_none()
+        let target = (workspace_pointer_routing_enabled(self.view_mode)
+            && self.overview_context_menu.is_none()
             && self.workspace_close_confirmation.is_none()
             && self.notification_at_pointer().is_none())
         .then(|| self.view_target())
@@ -5668,6 +5669,10 @@ const fn cursor_shape_for_resize_edge(edge: xdg_toplevel::ResizeEdge) -> CursorS
 
 const fn overview_uses_default_cursor(view_mode: ViewMode) -> bool {
     matches!(view_mode, ViewMode::Overview)
+}
+
+const fn workspace_pointer_routing_enabled(view_mode: ViewMode) -> bool {
+    matches!(view_mode, ViewMode::Workspace(_))
 }
 
 fn cursor_damage(
@@ -9036,6 +9041,12 @@ mod tests {
     fn overview_always_uses_the_outpost_arrow_cursor() {
         assert!(overview_uses_default_cursor(ViewMode::Overview));
         assert!(!overview_uses_default_cursor(ViewMode::Workspace(0)));
+    }
+
+    #[test]
+    fn overview_never_routes_pointer_focus_into_live_workspace_windows() {
+        assert!(!workspace_pointer_routing_enabled(ViewMode::Overview));
+        assert!(workspace_pointer_routing_enabled(ViewMode::Workspace(0)));
     }
 
     #[test]

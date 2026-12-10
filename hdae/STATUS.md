@@ -130,6 +130,15 @@ resource, and SELinux behavior remain open Gate 6 work.
 
 ## Last evidence
 
+- Overview pointer-focus regression -> the shared pointer-motion path continued
+  hit-testing scaled live Workspace views while Overview owned the visible
+  interaction, allowing Pointer focus to change beneath the hover overlay.
+  Client pointer routing is now enabled only in Work mode; Overview card hover,
+  selection, and close geometry remain unchanged. All 65 compositor tests,
+  strict all-target Clippy, the optimized AArch64 build, and diff checks pass.
+  The corrected compositor is live with three shells, both active supervisors,
+  and `outpost-session.service` active at `NRestarts=0`.
+
 - Host Access Firefox regression -> the Workspace-supervisor migration retained
   each launch's private Wayland descriptor but dropped the named display that
   Firefox's remote helper also requires. The compositor now passes its display
