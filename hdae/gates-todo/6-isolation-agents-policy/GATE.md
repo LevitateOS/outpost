@@ -124,6 +124,10 @@ visible enforcement, auditing, revocation, and recovery.
   state without introducing a second preview or hit-test path. The scrim uses
   a restrained 46-percent opacity and an eased 180-millisecond fade in and out;
   Reduced Motion applies the state immediately.
+- [x] Turn the hover overlay into a live Workspace status panel. It reports the
+  compositor-owned running application-window count and samples CPU and RSS
+  memory across the supervisor's complete descendant process tree once per
+  second only while hovered.
 
 ## Remaining work
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
@@ -241,6 +245,11 @@ visible enforcement, auditing, revocation, and recovery.
   blocked, network on, and air-gapped states. The optimized AArch64 compositor
   with the lighter animated transition is deployed in the retained VM with
   `outpost-session.service` active and `NRestarts=0`.
+- Retained Rocky Overview Workspace status -> all 64 compositor tests and
+  strict Clippy pass, including deterministic `/proc` parsing, descendant-tree
+  membership, logical-CPU normalization, and memory-unit formatting. The
+  optimized AArch64 compositor is deployed in the retained VM with
+  `outpost-session.service` active and `NRestarts=0`.
 
 ## Decisions and limitations
 - Design and threat-model approval precede implementation within this gate.
@@ -322,7 +331,9 @@ visible enforcement, auditing, revocation, and recovery.
 - Planned commits: threat/design, Workspace policy, agent capabilities, managed policy, evidence
 - Actual commits: `398e963`, `2f97251`, `3a5dbc8`, `f0af43d`, `1c3f32f`,
   `6f2df31`, `1237e8d`, `2c4c67e`, `a4e61d2`, `ba14de3`, `5b77029`;
-  `cd62f1f`, `d91aeba`; Sandboxed DNS is the next implementation slice
+  `cd62f1f`, `d91aeba`, `88a27f8`, `94a4e86`; the live Workspace status
+  checkpoint is pending commit, and Sandboxed DNS is the next implementation
+  slice
 
 ## Review policy and outcome
 Human QEMU security and product demonstration checkpoint. No automatic closure.

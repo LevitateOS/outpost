@@ -1,7 +1,7 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     ffi::{OsStr, OsString},
-    fs::OpenOptions,
+    fs::{self, OpenOptions},
     io::{self, Cursor, Read, Write},
     os::fd::{AsRawFd, OwnedFd},
     os::unix::net::{UnixListener, UnixStream},
@@ -138,6 +138,7 @@ const NOTIFICATION_TOAST_GAP: i32 = 8;
 const NOTIFICATION_CLOSE_SIZE: i32 = 28;
 const MAX_VISIBLE_NOTIFICATIONS: usize = 4;
 const PANEL_BACKDROP_COLOR: outpost_tokens::Color = outpost_tokens::Color(0, 0, 0, 150);
+const OVERVIEW_RESOURCE_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 
 fn parse_application_scale_percent(value: &str) -> Option<u16> {
     value
@@ -1508,9 +1509,17 @@ struct OverviewWorkspaceSummary {
     network_access: NetworkAccess,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+struct OverviewWorkspaceStats {
+    application_count: u32,
+    cpu_tenths_percent: Option<u16>,
+    memory_kib: u64,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct OverviewHoverFrame {
     summary: OverviewWorkspaceSummary,
+    stats: OverviewWorkspaceStats,
     opacity_percent: u8,
 }
 
@@ -1526,6 +1535,30 @@ struct OverviewHoverAnimation {
     started_at: Instant,
     from_opacity: f64,
     to_opacity: f64,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct WorkspaceResourceSample {
+    workspace: usize,
+    captured_at: Instant,
+    total_cpu_ticks: u64,
+    workspace_cpu_ticks: u64,
+    cpu_tenths_percent: Option<u16>,
+    memory_kib: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+struct ProcessResourceSnapshot {
+    total_cpu_ticks: u64,
+    workspace_cpu_ticks: u64,
+    memory_kib: u64,
+    logical_cpus: u32,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct ProcessStat {
+    parent_pid: u32,
+    cpu_ticks: u64,
 }
 
 impl OverviewHoverAnimation {
@@ -1566,6 +1599,134 @@ impl OverviewWorkspaceSummary {
             NetworkAccess::Disabled => "Airgapped",
         }
     }
+}
+
+fn parse_system_cpu_stat(contents: &str) -> Option<(u64, u32)> {
+    let mut lines = contents.lines();
+    let total =
+        lines
+            .next()?
+            .split_whitespace()
+            .skip(1)
+            .take(8)
+            .try_fold(0_u64, |total, value| {
+                value
+                    .parse::<u64>()
+                    .ok()
+                    .and_then(|value| total.checked_add(value))
+            })?;
+    let cpu_count = lines
+        .filter_map(|line| line.split_whitespace().next())
+        .filter(|label| {
+            label.strip_prefix("cpu").is_some_and(|suffix| {
+                !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit())
+            })
+        })
+        .count();
+    Some((total, u32::try_from(cpu_count).ok()?.max(1)))
+}
+
+fn parse_process_stat(contents: &str) -> Option<(u32, u64)> {
+    let fields = contents
+        .get(contents.rfind(')')? + 1..)?
+        .split_whitespace()
+        .collect::<Vec<_>>();
+    let parent_pid = fields.get(1)?.parse::<u32>().ok()?;
+    let user_ticks = fields.get(11)?.parse::<u64>().ok()?;
+    let system_ticks = fields.get(12)?.parse::<u64>().ok()?;
+    Some((parent_pid, user_ticks.checked_add(system_ticks)?))
+}
+
+fn parse_process_memory_kib(contents: &str) -> u64 {
+    contents
+        .lines()
+        .find_map(|line| {
+            let value = line.strip_prefix("VmRSS:")?;
+            value.split_whitespace().next()?.parse::<u64>().ok()
+        })
+        .unwrap_or(0)
+}
+
+fn process_tree_members(root_pid: u32, processes: &HashMap<u32, ProcessStat>) -> HashSet<u32> {
+    let mut members = HashSet::from([root_pid]);
+    loop {
+        let previous_count = members.len();
+        for (pid, process) in processes {
+            if members.contains(&process.parent_pid) {
+                members.insert(*pid);
+            }
+        }
+        if members.len() == previous_count {
+            return members;
+        }
+    }
+}
+
+fn read_workspace_process_snapshot(root_pid: u32) -> io::Result<ProcessResourceSnapshot> {
+    let system_stat = fs::read_to_string("/proc/stat")?;
+    let (total_cpu_ticks, logical_cpus) = parse_system_cpu_stat(&system_stat)
+        .ok_or_else(|| io::Error::other("could not parse system CPU statistics"))?;
+    let mut processes = HashMap::new();
+    for entry in fs::read_dir("/proc")? {
+        let Ok(entry) = entry else { continue };
+        let Some(pid) = entry
+            .file_name()
+            .to_str()
+            .and_then(|name| name.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        let Ok(stat) = fs::read_to_string(entry.path().join("stat")) else {
+            continue;
+        };
+        let Some((parent_pid, cpu_ticks)) = parse_process_stat(&stat) else {
+            continue;
+        };
+        processes.insert(
+            pid,
+            ProcessStat {
+                parent_pid,
+                cpu_ticks,
+            },
+        );
+    }
+    let members = process_tree_members(root_pid, &processes);
+    let workspace_cpu_ticks = members
+        .iter()
+        .filter_map(|pid| processes.get(pid))
+        .map(|process| process.cpu_ticks)
+        .sum();
+    let memory_kib = members
+        .iter()
+        .filter_map(|pid| fs::read_to_string(format!("/proc/{pid}/status")).ok())
+        .map(|status| parse_process_memory_kib(&status))
+        .sum();
+    Ok(ProcessResourceSnapshot {
+        total_cpu_ticks,
+        workspace_cpu_ticks,
+        memory_kib,
+        logical_cpus,
+    })
+}
+
+fn cpu_tenths_percent(
+    previous: WorkspaceResourceSample,
+    current: ProcessResourceSnapshot,
+) -> Option<u16> {
+    let total_delta = current
+        .total_cpu_ticks
+        .checked_sub(previous.total_cpu_ticks)?;
+    let workspace_delta = current
+        .workspace_cpu_ticks
+        .checked_sub(previous.workspace_cpu_ticks)?;
+    if total_delta == 0 {
+        return None;
+    }
+    let scaled = u128::from(workspace_delta)
+        .saturating_mul(1000)
+        .saturating_mul(u128::from(current.logical_cpus))
+        .checked_div(u128::from(total_delta))?;
+    Some(u16::try_from(scaled.min(u128::from(u16::MAX))).unwrap_or(u16::MAX))
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -2088,6 +2249,7 @@ struct State {
     overview_click_intercepted: bool,
     overview_hovered: Option<usize>,
     overview_hover_animation: Option<OverviewHoverAnimation>,
+    overview_resource_sample: Option<WorkspaceResourceSample>,
     overview_context_menu: Option<OverviewContextMenu>,
     workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
     workspace_creation: Option<WorkspaceCreationState>,
@@ -2114,11 +2276,79 @@ impl State {
         }
     }
 
+    fn overview_workspace_stats(&self, workspace: usize) -> OverviewWorkspaceStats {
+        let application_count = self
+            .surfaces
+            .iter()
+            .filter(|record| {
+                record.workspace == workspace && matches!(record.role, SurfaceRole::Client(_))
+            })
+            .count();
+        let sample = self
+            .overview_resource_sample
+            .filter(|sample| sample.workspace == workspace);
+        OverviewWorkspaceStats {
+            application_count: u32::try_from(application_count).unwrap_or(u32::MAX),
+            cpu_tenths_percent: sample.and_then(|sample| sample.cpu_tenths_percent),
+            memory_kib: sample.map_or(0, |sample| sample.memory_kib),
+        }
+    }
+
+    fn sample_overview_workspace_resources(&mut self, workspace: usize, now: Instant) {
+        let Some(root_pid) = self.workspace_supervisors[workspace]
+            .as_ref()
+            .map(WorkspaceSupervisor::id)
+        else {
+            self.overview_resource_sample = None;
+            return;
+        };
+        let snapshot = match read_workspace_process_snapshot(root_pid) {
+            Ok(snapshot) => snapshot,
+            Err(error) => {
+                tracing::debug!(
+                    ?error,
+                    workspace = workspace + 1,
+                    "Workspace resource sample unavailable"
+                );
+                return;
+            }
+        };
+        let cpu_tenths_percent = self
+            .overview_resource_sample
+            .filter(|sample| sample.workspace == workspace)
+            .and_then(|previous| cpu_tenths_percent(previous, snapshot));
+        self.overview_resource_sample = Some(WorkspaceResourceSample {
+            workspace,
+            captured_at: now,
+            total_cpu_ticks: snapshot.total_cpu_ticks,
+            workspace_cpu_ticks: snapshot.workspace_cpu_ticks,
+            cpu_tenths_percent,
+            memory_kib: snapshot.memory_kib,
+        });
+    }
+
+    fn refresh_overview_workspace_resources(&mut self, now: Instant) {
+        let Some(workspace) = self.overview_hovered else {
+            return;
+        };
+        let due = self.overview_resource_sample.is_none_or(|sample| {
+            sample.workspace != workspace
+                || now.saturating_duration_since(sample.captured_at)
+                    >= OVERVIEW_RESOURCE_REFRESH_INTERVAL
+        });
+        if due {
+            self.sample_overview_workspace_resources(workspace, now);
+            self.output_dirty = true;
+            self.full_output_damage = true;
+        }
+    }
+
     fn overview_hover_frame(&mut self, now: Instant) -> Option<OverviewHoverFrame> {
         if self.preferences.reduced_motion {
             self.overview_hover_animation = None;
             return self.overview_hovered.map(|workspace| OverviewHoverFrame {
                 summary: self.overview_workspace_summary(workspace),
+                stats: self.overview_workspace_stats(workspace),
                 opacity_percent: 100,
             });
         }
@@ -2137,11 +2367,13 @@ impl State {
             }
             return Some(OverviewHoverFrame {
                 summary: animation.summary,
+                stats: self.overview_workspace_stats(animation.summary.workspace),
                 opacity_percent: (opacity * 100.0).round().clamp(1.0, 100.0) as u8,
             });
         }
         self.overview_hovered.map(|workspace| OverviewHoverFrame {
             summary: self.overview_workspace_summary(workspace),
+            stats: self.overview_workspace_stats(workspace),
             opacity_percent: 100,
         })
     }
@@ -2153,6 +2385,9 @@ impl State {
         let now = Instant::now();
         let current = self.overview_hover_frame(now);
         self.overview_hovered = hovered;
+        if let Some(workspace) = hovered {
+            self.sample_overview_workspace_resources(workspace, now);
+        }
         self.overview_hover_animation = if self.preferences.reduced_motion {
             None
         } else if let Some(workspace) = hovered {
@@ -3713,7 +3948,9 @@ impl State {
 
     fn render_if_dirty(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         self.prune_dead_surfaces();
-        self.refresh_notification_toasts(Instant::now())?;
+        let now = Instant::now();
+        self.refresh_notification_toasts(now)?;
+        self.refresh_overview_workspace_resources(now);
         if self
             .zoom_notice_until
             .is_some_and(|deadline| Instant::now() >= deadline)
@@ -6650,6 +6887,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         overview_click_intercepted: false,
         overview_hovered: None,
         overview_hover_animation: None,
+        overview_resource_sample: None,
         overview_context_menu: None,
         workspace_close_confirmation: None,
         workspace_creation: None,
@@ -7371,36 +7609,52 @@ fn create_overview_hover_overlay(
             let center_x = f64::from(viewport.x) + f64::from(viewport.width) / 2.0;
             let center_y = f64::from(viewport.y) + f64::from(viewport.height) / 2.0;
             let title = format!("Workspace {}", frame.summary.workspace + 1);
-            let boundary = format!(
-                "{} · {}",
-                frame.summary.profile_label(),
-                frame.summary.root_label()
+            let applications = match frame.stats.application_count {
+                1 => "1 running".to_owned(),
+                count => format!("{count} running"),
+            };
+            let cpu = frame.stats.cpu_tenths_percent.map_or_else(
+                || "Sampling…".to_owned(),
+                |tenths| format!("{}.{:01}%", tenths / 10, tenths % 10),
             );
-            let network = frame.summary.network_label();
+            let memory = format_memory_kib(frame.stats.memory_kib);
+            let rows = [
+                ("Profile", frame.summary.profile_label().to_owned()),
+                ("Applications", applications),
+                ("CPU", cpu),
+                ("Memory", memory),
+                ("Root", frame.summary.root_label().to_owned()),
+                ("Network", frame.summary.network_label().to_owned()),
+            ];
+            let panel_width = f64::from(viewport.width.saturating_sub(40).min(330));
+            let panel_left = center_x - panel_width / 2.0;
+            let panel_right = center_x + panel_width / 2.0;
+            let first_row_y = center_y - 35.0;
 
             context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
             context.set_source_rgba(0.98, 0.97, 0.94, opacity);
-            context.set_font_size(22.0);
+            context.set_font_size(20.0);
             let extents = context.text_extents(&title)?;
             context.move_to(
                 center_x - extents.width() / 2.0 - extents.x_bearing(),
-                center_y - 20.0,
+                center_y - 68.0,
             );
             context.show_text(&title)?;
 
             context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-            context.set_source_rgba(0.98, 0.97, 0.94, opacity);
-            context.set_font_size(14.0);
-            for (text, baseline) in [
-                (boundary.as_str(), center_y + 10.0),
-                (network, center_y + 34.0),
-            ] {
-                let extents = context.text_extents(text)?;
+            context.set_font_size(13.0);
+            for (index, (label, value)) in rows.iter().enumerate() {
+                let baseline = first_row_y + index as f64 * 20.0;
+                context.set_source_rgba(0.76, 0.76, 0.73, opacity * 0.92);
+                context.move_to(panel_left, baseline);
+                context.show_text(label)?;
+                context.set_source_rgba(0.98, 0.97, 0.94, opacity);
+                let extents = context.text_extents(value)?;
                 context.move_to(
-                    center_x - extents.width() / 2.0 - extents.x_bearing(),
+                    panel_right - extents.width() - extents.x_bearing(),
                     baseline,
                 );
-                context.show_text(text)?;
+                context.show_text(value)?;
             }
 
             if active.iter().filter(|active| **active).count() > 1 && opacity >= 0.5 {
@@ -7420,6 +7674,16 @@ fn create_overview_hover_overlay(
             (physical_size.w, physical_size.h).into(),
         )]),
     ))
+}
+
+fn format_memory_kib(memory_kib: u64) -> String {
+    if memory_kib >= 1024 * 1024 {
+        format!("{:.1} GiB", memory_kib as f64 / (1024.0 * 1024.0))
+    } else if memory_kib >= 1024 {
+        format!("{} MiB", (memory_kib + 512) / 1024)
+    } else {
+        format!("{memory_kib} KiB")
+    }
 }
 
 fn create_workspace_close_confirmation(
@@ -8807,6 +9071,9 @@ mod tests {
         assert_eq!(host.profile_label(), "Host Access");
         assert_eq!(host.root_label(), "Host root allowed");
         assert_eq!(host.network_label(), "Network on");
+        assert_eq!(format_memory_kib(512), "512 KiB");
+        assert_eq!(format_memory_kib(1536), "2 MiB");
+        assert_eq!(format_memory_kib(1_572_864), "1.5 GiB");
         let airgapped = OverviewWorkspaceSummary {
             network_access: NetworkAccess::Disabled,
             ..host
@@ -8864,6 +9131,84 @@ mod tests {
         assert_eq!(
             overview_close_hit(size, &[false, true], close_point, 0x110),
             None
+        );
+    }
+
+    #[test]
+    fn workspace_resource_stats_parse_proc_and_follow_the_supervisor_tree() {
+        let (total_ticks, logical_cpus) = parse_system_cpu_stat(
+            "cpu  10 20 30 40 50 60 70 80 90 100\n\
+             cpu0 1 2 3 4 5 6 7 8 9 10\n\
+             cpu1 1 2 3 4 5 6 7 8 9 10\n\
+             intr 0\n",
+        )
+        .expect("system CPU statistics should parse");
+        assert_eq!(total_ticks, 360);
+        assert_eq!(logical_cpus, 2);
+        assert_eq!(
+            parse_process_stat("42 (app worker) S 7 0 0 0 0 0 0 0 0 0 11 13 0 0"),
+            Some((7, 24))
+        );
+        assert_eq!(
+            parse_process_memory_kib("Name:\tapp\nVmRSS:\t  4096 kB\n"),
+            4096
+        );
+
+        let processes = HashMap::from([
+            (
+                100,
+                ProcessStat {
+                    parent_pid: 1,
+                    cpu_ticks: 1,
+                },
+            ),
+            (
+                101,
+                ProcessStat {
+                    parent_pid: 100,
+                    cpu_ticks: 2,
+                },
+            ),
+            (
+                102,
+                ProcessStat {
+                    parent_pid: 101,
+                    cpu_ticks: 3,
+                },
+            ),
+            (
+                200,
+                ProcessStat {
+                    parent_pid: 1,
+                    cpu_ticks: 99,
+                },
+            ),
+        ]);
+        assert_eq!(
+            process_tree_members(100, &processes),
+            HashSet::from([100, 101, 102])
+        );
+
+        let now = Instant::now();
+        let previous = WorkspaceResourceSample {
+            workspace: 0,
+            captured_at: now,
+            total_cpu_ticks: 1_000,
+            workspace_cpu_ticks: 100,
+            cpu_tenths_percent: None,
+            memory_kib: 0,
+        };
+        assert_eq!(
+            cpu_tenths_percent(
+                previous,
+                ProcessResourceSnapshot {
+                    total_cpu_ticks: 1_400,
+                    workspace_cpu_ticks: 120,
+                    memory_kib: 0,
+                    logical_cpus: 4,
+                },
+            ),
+            Some(200)
         );
     }
 
