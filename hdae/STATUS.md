@@ -66,6 +66,13 @@ Confirmed project-owner direction now includes:
 
 ## Last evidence
 
+- Compact status placement -> Audio, Wi-Fi, Battery, Power, and Date/Time now
+  open at one shared bottom-left Workspace anchor, eight pixels beside the rail
+  and above the lower edge. Tooltips and workflow panels retain their existing
+  placement. Sixty-two Rocky compositor tests and strict Clippy pass; the
+  optimized AArch64 compositor is live in the single shared VM with two
+  shells, both representative clients, and `NRestarts=0`.
+
 - Compact status one-click handoff -> the lower-rail popovers no longer use a
   GTK autohide grab, so one click transfers directly from an open status popup
   to Audio, Wi-Fi, Battery, Power, or Date/Time while the prior popup
@@ -81,7 +88,7 @@ Confirmed project-owner direction now includes:
   36-pixel controls, 19-pixel icons, and two-pixel spacing; its Audio, Wi-Fi,
   Battery, Date/Time, and confirmed Power/Restart surfaces are compact popups
   rather than workflow modals. All nine fixed controls use normalized embedded
-  24x24 symbolic SVG resources. Sixteen token, 18 shell, and 61 Rocky
+  24x24 symbolic SVG resources. Sixteen token, 18 shell, and 62 Rocky
   compositor tests pass; strict Clippy, formatting, diff checks, and optimized
   AArch64 builds pass. The verified release is live in the single shared QEMU
   VM, where a 1280x800 capture confirms the unchanged rail, centered top

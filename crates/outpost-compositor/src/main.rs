@@ -2796,8 +2796,16 @@ impl State {
             .any(|record| record.surface == *parent && record.role == SurfaceRole::Rail);
         let workflow_panel =
             is_workflow_panel(role, parent_is_rail, requested.size.w, requested.size.h);
+        let status_popup =
+            is_status_popup(role, parent_is_rail, requested.size.w, requested.size.h);
         let (geometry, configured_local) = if workflow_panel {
             rail_panel_geometry(
+                parent_origin,
+                requested,
+                self.workspace_models[workspace].work_area(),
+            )
+        } else if status_popup {
+            rail_status_popup_geometry(
                 parent_origin,
                 requested,
                 self.workspace_models[workspace].work_area(),
@@ -7500,6 +7508,37 @@ fn rail_panel_geometry(
     (rendered, configured_local)
 }
 
+fn rail_status_popup_geometry(
+    parent_origin: CorePoint,
+    requested_local: Rectangle<i32, Logical>,
+    work_area: CoreRect,
+) -> (CoreRect, Rectangle<i32, Logical>) {
+    let gap = outpost_tokens::PANEL_RAIL_GAP.min(work_area.width.saturating_sub(1));
+    let width = requested_local
+        .size
+        .w
+        .min(work_area.width.saturating_sub(gap));
+    let height = requested_local
+        .size
+        .h
+        .min(work_area.height.saturating_sub(gap));
+    let rendered = CoreRect::new(
+        work_area.x + gap,
+        work_area.y + work_area.height - gap - height,
+        width,
+        height,
+    );
+    let configured_local = Rectangle::new(
+        (
+            rendered.x - parent_origin.x as i32,
+            rendered.y - parent_origin.y as i32,
+        )
+            .into(),
+        (width, height).into(),
+    );
+    (rendered, configured_local)
+}
+
 fn is_workflow_panel(
     role: PopupRole,
     parent_is_rail: bool,
@@ -7510,6 +7549,19 @@ fn is_workflow_panel(
         && parent_is_rail
         && requested_width >= outpost_tokens::PANEL_WIDTH
         && requested_height >= outpost_tokens::PANEL_HEIGHT
+}
+
+fn is_status_popup(
+    role: PopupRole,
+    parent_is_rail: bool,
+    requested_width: i32,
+    requested_height: i32,
+) -> bool {
+    role == PopupRole::Overlay
+        && parent_is_rail
+        && (outpost_tokens::STATUS_POPUP_MIN_WIDTH..outpost_tokens::PANEL_WIDTH)
+            .contains(&requested_width)
+        && requested_height > outpost_tokens::STATUS_CONTROL_TARGET
 }
 
 fn announce(message: &str) -> io::Result<()> {
@@ -7634,6 +7686,24 @@ mod tests {
             CoreRect::new(64, 0, 1216, 600),
         );
         assert_eq!(compact, CoreRect::new(72, 8, 855, 480));
+    }
+
+    #[test]
+    fn rail_status_popups_share_the_bottom_left_anchor() {
+        let parent_origin = CorePoint::new(0.0, 0.0);
+        let requested_local = Rectangle::new((40, 500).into(), (302, 220).into());
+        let work_area = CoreRect::new(64, 0, 1216, 800);
+
+        let (rendered, configured_local) =
+            rail_status_popup_geometry(parent_origin, requested_local, work_area);
+
+        assert_eq!(rendered, CoreRect::new(72, 572, 302, 220));
+        assert_eq!(
+            configured_local,
+            Rectangle::new((72, 572).into(), (302, 220).into())
+        );
+        assert!(is_status_popup(PopupRole::Overlay, true, 302, 220));
+        assert!(!is_status_popup(PopupRole::Overlay, true, 120, 36));
     }
 
     #[test]

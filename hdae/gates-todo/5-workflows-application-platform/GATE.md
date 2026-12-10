@@ -278,6 +278,9 @@ shell coupling.
   Battery, Power, or Date/Time popup does not consume the first click on a peer
   control. Status popovers now use the same non-grabbing rail coordination as
   workflow panels while compositor-owned outside dismissal remains intact.
+- [x] Pinned every compact status popup to one shared bottom-left Workspace
+  anchor, eight pixels beside the rail and eight pixels above the lower edge.
+  Tooltips and full workflow panels retain their existing placement contracts.
 
 ## Remaining work
 - [x] Refine the shared rail UI for final review: bounded-height scrollable
@@ -355,7 +358,7 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 ## Evidence
 
 - Final rail and panel refinement -> 16 shared-token tests, 18 shell tests, and
-  61 compositor tests pass; strict Clippy passes for the affected crates,
+  62 compositor tests pass; strict Clippy passes for the affected crates,
   formatting and diff checks are clean, and optimized AArch64 shell and
   compositor builds pass in Rocky. Deterministic coverage fixes the
   640-logical-pixel/80-percent workflow-panel height contract, vertical
@@ -371,6 +374,11 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   Eighteen shell tests and strict Clippy pass locally and on Rocky; the
   optimized AArch64 shell is deployed in the single shared VM with two shells,
   Ptyxis, Firefox, an active session, and zero automatic restarts.
+- Compact status placement -> all five lower-rail popups share the same
+  bottom-left work-area anchor while small tooltips and workflow panels remain
+  independently classified. Sixty-two Rocky compositor tests and strict
+  Clippy pass; the optimized AArch64 compositor is live in the shared VM with
+  two shells, both representative clients, and `NRestarts=0`.
 
 - Gate 5 final platform matrix -> 17 core, 15 token, 16 shell, 6 platform,
   2 extension-control, and 59 compositor tests pass. Strict Clippy passes for
