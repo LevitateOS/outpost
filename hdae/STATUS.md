@@ -131,12 +131,14 @@ resource, and SELinux behavior remain open Gate 6 work.
 ## Last evidence
 
 - Overview Workspace status -> hovering a live Workspace now presents a compact
-  label/value status panel with profile, running application-window count,
-  complete supervisor process-tree CPU and RSS memory, truthful root boundary,
-  and network state. A shared background pass updates all active Workspace
-  process-tree caches once per second, so hover reads an already-current value
-  and never starts with a sampling placeholder. Only a visible status panel
-  causes redraw; application count remains compositor-owned. The overlay
+  label/value status panel with profile, live app-instance count, complete
+  descendant-process count, process-tree CPU and RSS memory, truthful root
+  boundary, and network state. Apps are the live direct children owned and
+  reaped by the Workspace supervisor; Processes are every deeper descendant,
+  excluding the supervisor itself. A shared background pass updates all active
+  Workspace caches once per second, so hover reads an already-current value and
+  never starts with a sampling placeholder. Only a visible status panel causes
+  redraw. The overlay
   remains in the existing authoritative Overview path with the accepted
   46-percent scrim and 180-millisecond fade. All 64 Rocky compositor tests and
   strict Clippy pass; the optimized AArch64 build is deployed in the retained

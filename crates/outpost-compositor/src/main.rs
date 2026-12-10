@@ -1511,7 +1511,8 @@ struct OverviewWorkspaceSummary {
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 struct OverviewWorkspaceStats {
-    application_count: u32,
+    app_count: u32,
+    process_count: u32,
     cpu_tenths_percent: Option<u16>,
     memory_kib: u64,
 }
@@ -1544,6 +1545,8 @@ struct WorkspaceResourceSample {
     workspace_cpu_ticks: u64,
     cpu_tenths_percent: Option<u16>,
     memory_kib: u64,
+    app_count: u32,
+    process_count: u32,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -1552,10 +1555,13 @@ struct ProcessResourceSnapshot {
     workspace_cpu_ticks: u64,
     memory_kib: u64,
     logical_cpus: u32,
+    app_count: u32,
+    process_count: u32,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 struct ProcessStat {
+    command: String,
     parent_pid: u32,
     cpu_ticks: u64,
     memory_kib: u64,
@@ -1626,15 +1632,22 @@ fn parse_system_cpu_stat(contents: &str) -> Option<(u64, u32)> {
     Some((total, u32::try_from(cpu_count).ok()?.max(1)))
 }
 
-fn parse_process_stat(contents: &str) -> Option<(u32, u64)> {
+fn parse_process_stat(contents: &str) -> Option<ProcessStat> {
+    let command_start = contents.find('(')? + 1;
+    let command_end = contents.rfind(')')?;
     let fields = contents
-        .get(contents.rfind(')')? + 1..)?
+        .get(command_end + 1..)?
         .split_whitespace()
         .collect::<Vec<_>>();
     let parent_pid = fields.get(1)?.parse::<u32>().ok()?;
     let user_ticks = fields.get(11)?.parse::<u64>().ok()?;
     let system_ticks = fields.get(12)?.parse::<u64>().ok()?;
-    Some((parent_pid, user_ticks.checked_add(system_ticks)?))
+    Some(ProcessStat {
+        command: contents.get(command_start..command_end)?.to_owned(),
+        parent_pid,
+        cpu_ticks: user_ticks.checked_add(system_ticks)?,
+        memory_kib: 0,
+    })
 }
 
 fn parse_process_memory_kib(contents: &str) -> u64 {
@@ -1662,6 +1675,39 @@ fn process_tree_members(root_pid: u32, processes: &HashMap<u32, ProcessStat>) ->
     }
 }
 
+fn workspace_supervisor_pid(root_pid: u32, processes: &HashMap<u32, ProcessStat>) -> u32 {
+    let mut supervisor_pid = root_pid;
+    while let Some(child) = processes.iter().find_map(|(pid, process)| {
+        (process.parent_pid == supervisor_pid && process.command.starts_with("outpost-workspa"))
+            .then_some(*pid)
+    }) {
+        supervisor_pid = child;
+    }
+    supervisor_pid
+}
+
+fn workspace_workload_members(
+    supervisor_pid: u32,
+    processes: &HashMap<u32, ProcessStat>,
+) -> (Vec<u32>, u32) {
+    let workload_processes = process_tree_members(supervisor_pid, processes)
+        .into_iter()
+        .filter(|pid| *pid != supervisor_pid)
+        .collect::<Vec<_>>();
+    let app_count = workload_processes
+        .iter()
+        .filter(|pid| {
+            processes
+                .get(pid)
+                .is_some_and(|process| process.parent_pid == supervisor_pid)
+        })
+        .count();
+    (
+        workload_processes,
+        u32::try_from(app_count).unwrap_or(u32::MAX),
+    )
+}
+
 fn read_workspace_process_snapshots(
     roots: &[(usize, u32)],
 ) -> io::Result<Vec<(usize, ProcessResourceSnapshot)>> {
@@ -1681,31 +1727,26 @@ fn read_workspace_process_snapshots(
         let Ok(stat) = fs::read_to_string(entry.path().join("stat")) else {
             continue;
         };
-        let Some((parent_pid, cpu_ticks)) = parse_process_stat(&stat) else {
+        let Some(mut process) = parse_process_stat(&stat) else {
             continue;
         };
-        let memory_kib = fs::read_to_string(entry.path().join("status"))
+        process.memory_kib = fs::read_to_string(entry.path().join("status"))
             .map(|status| parse_process_memory_kib(&status))
             .unwrap_or(0);
-        processes.insert(
-            pid,
-            ProcessStat {
-                parent_pid,
-                cpu_ticks,
-                memory_kib,
-            },
-        );
+        processes.insert(pid, process);
     }
     Ok(roots
         .iter()
         .map(|(workspace, root_pid)| {
-            let members = process_tree_members(*root_pid, &processes);
-            let workspace_cpu_ticks = members
+            let supervisor_pid = workspace_supervisor_pid(*root_pid, &processes);
+            let (workload_processes, app_count) =
+                workspace_workload_members(supervisor_pid, &processes);
+            let workspace_cpu_ticks = workload_processes
                 .iter()
                 .filter_map(|pid| processes.get(pid))
                 .map(|process| process.cpu_ticks)
                 .sum();
-            let memory_kib = members
+            let memory_kib = workload_processes
                 .iter()
                 .filter_map(|pid| processes.get(pid))
                 .map(|process| process.memory_kib)
@@ -1717,6 +1758,8 @@ fn read_workspace_process_snapshots(
                     workspace_cpu_ticks,
                     memory_kib,
                     logical_cpus,
+                    app_count,
+                    process_count: u32::try_from(workload_processes.len()).unwrap_or(u32::MAX),
                 },
             )
         })
@@ -2291,20 +2334,14 @@ impl State {
     }
 
     fn overview_workspace_stats(&self, workspace: usize) -> OverviewWorkspaceStats {
-        let application_count = self
-            .surfaces
-            .iter()
-            .filter(|record| {
-                record.workspace == workspace && matches!(record.role, SurfaceRole::Client(_))
-            })
-            .count();
         let sample = self
             .workspace_resource_samples
             .get(workspace)
             .copied()
             .flatten();
         OverviewWorkspaceStats {
-            application_count: u32::try_from(application_count).unwrap_or(u32::MAX),
+            app_count: sample.map_or(0, |sample| sample.app_count),
+            process_count: sample.map_or(0, |sample| sample.process_count),
             cpu_tenths_percent: sample.and_then(|sample| sample.cpu_tenths_percent),
             memory_kib: sample.map_or(0, |sample| sample.memory_kib),
         }
@@ -2346,6 +2383,8 @@ impl State {
                 workspace_cpu_ticks: snapshot.workspace_cpu_ticks,
                 cpu_tenths_percent,
                 memory_kib: snapshot.memory_kib,
+                app_count: snapshot.app_count,
+                process_count: snapshot.process_count,
             });
         }
         if self.overview_hovered.is_some() {
@@ -7619,10 +7658,11 @@ fn create_overview_hover_overlay(
             let center_x = f64::from(viewport.x) + f64::from(viewport.width) / 2.0;
             let center_y = f64::from(viewport.y) + f64::from(viewport.height) / 2.0;
             let title = format!("Workspace {}", frame.summary.workspace + 1);
-            let applications = match frame.stats.application_count {
+            let apps = match frame.stats.app_count {
                 1 => "1 running".to_owned(),
                 count => format!("{count} running"),
             };
+            let processes = frame.stats.process_count.to_string();
             let cpu = frame.stats.cpu_tenths_percent.map_or_else(
                 || "0.0%".to_owned(),
                 |tenths| format!("{}.{:01}%", tenths / 10, tenths % 10),
@@ -7630,7 +7670,8 @@ fn create_overview_hover_overlay(
             let memory = format_memory_kib(frame.stats.memory_kib);
             let rows = [
                 ("Profile", frame.summary.profile_label().to_owned()),
-                ("Applications", applications),
+                ("Apps", apps),
+                ("Processes", processes),
                 ("CPU", cpu),
                 ("Memory", memory),
                 ("Root", frame.summary.root_label().to_owned()),
@@ -7639,7 +7680,7 @@ fn create_overview_hover_overlay(
             let panel_width = f64::from(viewport.width.saturating_sub(40).min(330));
             let panel_left = center_x - panel_width / 2.0;
             let panel_right = center_x + panel_width / 2.0;
-            let first_row_y = center_y - 35.0;
+            let first_row_y = center_y - 45.0;
 
             context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
             context.set_source_rgba(0.98, 0.97, 0.94, opacity);
@@ -7647,7 +7688,7 @@ fn create_overview_hover_overlay(
             let extents = context.text_extents(&title)?;
             context.move_to(
                 center_x - extents.width() / 2.0 - extents.x_bearing(),
-                center_y - 68.0,
+                center_y - 78.0,
             );
             context.show_text(&title)?;
 
@@ -9157,7 +9198,12 @@ mod tests {
         assert_eq!(logical_cpus, 2);
         assert_eq!(
             parse_process_stat("42 (app worker) S 7 0 0 0 0 0 0 0 0 0 11 13 0 0"),
-            Some((7, 24))
+            Some(ProcessStat {
+                command: "app worker".to_owned(),
+                parent_pid: 7,
+                cpu_ticks: 24,
+                memory_kib: 0,
+            })
         );
         assert_eq!(
             parse_process_memory_kib("Name:\tapp\nVmRSS:\t  4096 kB\n"),
@@ -9168,6 +9214,7 @@ mod tests {
             (
                 100,
                 ProcessStat {
+                    command: "outpost-workspace-launcher".to_owned(),
                     parent_pid: 1,
                     cpu_ticks: 1,
                     memory_kib: 10,
@@ -9176,6 +9223,7 @@ mod tests {
             (
                 101,
                 ProcessStat {
+                    command: "outpost-workspace-supervisor".to_owned(),
                     parent_pid: 100,
                     cpu_ticks: 2,
                     memory_kib: 20,
@@ -9184,14 +9232,25 @@ mod tests {
             (
                 102,
                 ProcessStat {
+                    command: "ptyxis".to_owned(),
                     parent_pid: 101,
                     cpu_ticks: 3,
                     memory_kib: 30,
                 },
             ),
             (
+                103,
+                ProcessStat {
+                    command: "shell".to_owned(),
+                    parent_pid: 102,
+                    cpu_ticks: 4,
+                    memory_kib: 40,
+                },
+            ),
+            (
                 200,
                 ProcessStat {
+                    command: "unrelated".to_owned(),
                     parent_pid: 1,
                     cpu_ticks: 99,
                     memory_kib: 99,
@@ -9200,7 +9259,14 @@ mod tests {
         ]);
         assert_eq!(
             process_tree_members(100, &processes),
-            HashSet::from([100, 101, 102])
+            HashSet::from([100, 101, 102, 103])
+        );
+        assert_eq!(workspace_supervisor_pid(100, &processes), 101);
+        let (workload_processes, app_count) = workspace_workload_members(101, &processes);
+        assert_eq!(app_count, 1);
+        assert_eq!(
+            workload_processes.into_iter().collect::<HashSet<_>>(),
+            HashSet::from([102, 103])
         );
 
         let now = Instant::now();
@@ -9210,6 +9276,8 @@ mod tests {
             workspace_cpu_ticks: 100,
             cpu_tenths_percent: None,
             memory_kib: 0,
+            app_count: 1,
+            process_count: 1,
         };
         assert_eq!(
             cpu_tenths_percent(
@@ -9219,6 +9287,8 @@ mod tests {
                     workspace_cpu_ticks: 120,
                     memory_kib: 0,
                     logical_cpus: 4,
+                    app_count: 1,
+                    process_count: 1,
                 },
             ),
             Some(200)

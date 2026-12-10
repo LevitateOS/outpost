@@ -125,9 +125,10 @@ visible enforcement, auditing, revocation, and recovery.
   a restrained 46-percent opacity and an eased 180-millisecond fade in and out;
   Reduced Motion applies the state immediately.
 - [x] Turn the hover overlay into a live Workspace status panel. It reports the
-  compositor-owned running application-window count and samples CPU and RSS
-  memory across every active supervisor's complete descendant process tree in
-  one shared once-per-second background pass. Hover reads the existing cache;
+  live application-instance count as the supervisor's direct application
+  children, every descendant process excluding the supervisor, and CPU and RSS
+  memory for that complete workload tree. One shared once-per-second background
+  pass updates every active Workspace cache. Hover reads the existing cache;
   background refresh causes no redraw unless a status panel is visible.
 
 ## Remaining work
