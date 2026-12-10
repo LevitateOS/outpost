@@ -4,7 +4,7 @@ use std::io;
 #[cfg(target_os = "linux")]
 mod linux {
     use std::{
-        collections::BTreeSet,
+        collections::{BTreeMap, BTreeSet},
         ffi::CString,
         fs::{self, OpenOptions},
         io::{self, Read, Write},
@@ -63,6 +63,7 @@ mod linux {
 
     pub fn serve(expected_uid: u32) -> io::Result<()> {
         fs::create_dir_all("/run/outpost")?;
+        cleanup_stale_networks()?;
         match fs::remove_file(BROKER_SOCKET_PATH) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -82,6 +83,85 @@ mod linux {
             });
         }
         Ok(())
+    }
+
+    #[derive(Default)]
+    struct StaleNetwork {
+        host_interface: bool,
+        namespace: bool,
+        table: bool,
+    }
+
+    fn cleanup_stale_networks() -> io::Result<()> {
+        let mut stale = BTreeMap::<u32, StaleNetwork>::new();
+        for entry in fs::read_dir("/sys/class/net")? {
+            let name = entry?.file_name();
+            if let Some(workspace) = parse_resource_name(name.as_bytes(), b"op", b"h") {
+                stale.entry(workspace).or_default().host_interface = true;
+            }
+        }
+        match fs::read_dir("/run/netns") {
+            Ok(entries) => {
+                for entry in entries {
+                    let name = entry?.file_name();
+                    if let Some(workspace) = parse_resource_name(name.as_bytes(), b"outpost-w", b"")
+                    {
+                        stale.entry(workspace).or_default().namespace = true;
+                    }
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        let tables = command_output("/usr/sbin/nft", &["list", "tables"])?;
+        for line in tables.lines() {
+            if let Some(workspace) = parse_table_line(line) {
+                stale.entry(workspace).or_default().table = true;
+            }
+        }
+        for (workspace, resources) in stale {
+            cleanup_stale_network(workspace, &resources)?;
+        }
+        Ok(())
+    }
+
+    fn cleanup_stale_network(workspace: u32, resources: &StaleNetwork) -> io::Result<()> {
+        validate_workspace(workspace)?;
+        let host_interface = format!("op{workspace:04}h");
+        let table = format!("outpost_w{workspace:04}");
+        let namespace = PathBuf::from(format!("/run/netns/outpost-w{workspace:04}"));
+        if resources.table {
+            run("/usr/sbin/nft", &["delete", "table", "ip", &table])?;
+        }
+        if resources.host_interface {
+            run("/usr/sbin/ip", &["link", "del", &host_interface])?;
+        }
+        if resources.namespace {
+            unmount_namespace(&namespace)?;
+            match fs::remove_file(namespace) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
+    fn parse_resource_name(name: &[u8], prefix: &[u8], suffix: &[u8]) -> Option<u32> {
+        let digits = name.strip_prefix(prefix)?.strip_suffix(suffix)?;
+        if digits.len() != 4 || !digits.iter().all(u8::is_ascii_digit) {
+            return None;
+        }
+        let workspace = std::str::from_utf8(digits).ok()?.parse::<u32>().ok()?;
+        (1..=4095).contains(&workspace).then_some(workspace)
+    }
+
+    fn parse_table_line(line: &str) -> Option<u32> {
+        let fields = line.split_ascii_whitespace().collect::<Vec<_>>();
+        let ["table", "ip", name] = fields.as_slice() else {
+            return None;
+        };
+        parse_resource_name(name.as_bytes(), b"outpost_w", b"")
     }
 
     fn handle_connection(
@@ -575,12 +655,16 @@ mod linux {
     }
 
     fn run(program: &str, arguments: &[&str]) -> io::Result<()> {
+        command_output(program, arguments).map(drop)
+    }
+
+    fn command_output(program: &str, arguments: &[&str]) -> io::Result<String> {
         let output = Command::new(program)
             .args(arguments)
             .stdin(Stdio::null())
             .output()?;
         if output.status.success() {
-            Ok(())
+            Ok(String::from_utf8_lossy(&output.stdout).into_owned())
         } else {
             Err(io::Error::other(format!(
                 "{} {} failed: {}",
@@ -745,6 +829,46 @@ mod linux {
                     }
                 }
                 header = libc::CMSG_NXTHDR(message, header);
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::{parse_resource_name, parse_table_line};
+
+        #[test]
+        fn stale_resource_names_are_exact_and_bounded() {
+            assert_eq!(parse_resource_name(b"op0001h", b"op", b"h"), Some(1));
+            assert_eq!(
+                parse_resource_name(b"outpost-w4095", b"outpost-w", b""),
+                Some(4095)
+            );
+            for invalid in [
+                b"op0000h".as_slice(),
+                b"op4096h",
+                b"op001h",
+                b"op0001p",
+                b"xop0001h",
+                b"op0001h-extra",
+            ] {
+                assert_eq!(parse_resource_name(invalid, b"op", b"h"), None);
+            }
+        }
+
+        #[test]
+        fn stale_table_lines_accept_only_fixed_outpost_ipv4_tables() {
+            assert_eq!(parse_table_line("table ip outpost_w0001"), Some(1));
+            assert_eq!(parse_table_line("  table ip outpost_w4095  "), Some(4095));
+            for invalid in [
+                "table ip outpost_w0000",
+                "table ip6 outpost_w0001",
+                "table inet outpost_w0001",
+                "table ip outpost_w0001_extra",
+                "table ip unrelated",
+                "add table ip outpost_w0001",
+            ] {
+                assert_eq!(parse_table_line(invalid), None);
             }
         }
     }

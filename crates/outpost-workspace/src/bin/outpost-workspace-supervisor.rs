@@ -32,7 +32,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut readiness = UnixStream::from(readiness);
     let policy = env::var("OUTPOST_WORKSPACE_POLICY").map_err(|_| "missing Workspace policy")?;
     let policy = WorkspacePolicy::parse(&policy)?;
-    let _network_lease = env::var_os("OUTPOST_WORKSPACE_NETWORK_LEASE_FD")
+    let network_lease = env::var_os("OUTPOST_WORKSPACE_NETWORK_LEASE_FD")
         .map(|value| {
             let lease = owned_fd_from_argument(&value)?;
             set_close_on_exec(lease.as_raw_fd())?;
@@ -45,7 +45,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     loop {
         reap_finished(&mut children)?;
-        let received = channel.receive()?;
+        if wait_for_event(
+            channel.as_raw_fd(),
+            network_lease.as_ref().map(AsRawFd::as_raw_fd),
+        )? == SupervisorEvent::LeaseLost
+        {
+            shutdown_children(&mut children)?;
+            return Err("Workspace network broker lease was lost".into());
+        }
+        let received = match channel.receive() {
+            Ok(received) => received,
+            Err(error) => {
+                shutdown_children(&mut children)?;
+                return Err(error.into());
+            }
+        };
         match received.request {
             SupervisorRequest::Launch(request) => {
                 let wayland_socket = received
@@ -63,6 +77,47 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 shutdown_children(&mut children)?;
                 return Ok(());
             }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum SupervisorEvent {
+    Control,
+    LeaseLost,
+}
+
+fn wait_for_event(control: i32, lease: Option<i32>) -> io::Result<SupervisorEvent> {
+    let mut descriptors = [
+        libc::pollfd {
+            fd: control,
+            events: libc::POLLIN,
+            revents: 0,
+        },
+        libc::pollfd {
+            fd: lease.unwrap_or(-1),
+            events: libc::POLLIN | libc::POLLHUP | libc::POLLERR,
+            revents: 0,
+        },
+    ];
+    loop {
+        // SAFETY: descriptors is initialized and writable for the duration of poll.
+        let result = unsafe { libc::poll(descriptors.as_mut_ptr(), descriptors.len() as _, -1) };
+        if result > 0 {
+            if lease.is_some() && descriptors[1].revents != 0 {
+                return Ok(SupervisorEvent::LeaseLost);
+            }
+            if descriptors[0].revents != 0 {
+                return Ok(SupervisorEvent::Control);
+            }
+            continue;
+        }
+        if result < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(error);
         }
     }
 }

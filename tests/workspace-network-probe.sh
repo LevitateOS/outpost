@@ -20,6 +20,37 @@ wait_for_session() {
     return 1
 }
 
+wait_for_broker_restart() {
+    old_pid=$1
+    attempt=0
+    while [ "$attempt" -lt 80 ]; do
+        new_pid=$(systemctl show -p MainPID --value outpost-network-broker.service)
+        if systemctl is-active --quiet outpost-network-broker.service &&
+            test "$new_pid" -gt 0 && test "$new_pid" -ne "$old_pid"; then
+            return
+        fi
+        attempt=$((attempt + 1))
+        sleep 0.1
+    done
+    printf '%s\n' 'Outpost network broker did not restart' >&2
+    return 1
+}
+
+wait_for_workspace_stop() {
+    supervisor=$1
+    attempt=0
+    while [ "$attempt" -lt 80 ]; do
+        if test -f "$state" && grep -qx 'state=stopped' "$state" &&
+            ! test -e "/proc/$supervisor"; then
+            return
+        fi
+        attempt=$((attempt + 1))
+        sleep 0.1
+    done
+    printf '%s\n' 'Workspace did not fail closed after broker loss' >&2
+    return 1
+}
+
 restore_workspace() {
     if [ "$restored" = false ]; then
         sudo systemctl stop outpost-session.service
@@ -112,6 +143,26 @@ rules=$(sudo nft list table ip outpost_w0001)
 printf '%s\n' "$rules" | grep -Fq 'iifname "op0001h" drop'
 printf '%s\n' "$rules" | grep -Fq 'ip daddr 10.0.0.0/8 drop'
 printf '%s\n' "$rules" | grep -Fq 'masquerade'
+
+broker=$(systemctl show -p MainPID --value outpost-network-broker.service)
+test "$broker" -gt 0
+sudo systemctl kill -s KILL outpost-network-broker.service
+wait_for_broker_restart "$broker"
+wait_for_workspace_stop "$supervisor"
+systemctl is-active --quiet outpost-session.service
+test "$(systemctl show -p NRestarts --value outpost-session.service)" -eq 0
+if sudo ip link show op0001h >/dev/null 2>&1; then
+    printf '%s\n' 'Workspace veth survived broker recovery' >&2
+    exit 1
+fi
+if sudo nft list table ip outpost_w0001 >/dev/null 2>&1; then
+    printf '%s\n' 'Workspace nft table survived broker recovery' >&2
+    exit 1
+fi
+if sudo test -e /run/netns/outpost-w0001; then
+    printf '%s\n' 'Workspace network namespace survived broker recovery' >&2
+    exit 1
+fi
 
 restore_workspace
 if sudo ip link show op0001h >/dev/null 2>&1; then

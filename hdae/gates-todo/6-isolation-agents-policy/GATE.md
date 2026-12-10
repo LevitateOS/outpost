@@ -108,6 +108,11 @@ visible enforcement, auditing, revocation, and recovery.
   permitted, effective, and ambient capabilities, denied namespace creation,
   and denied noninteractive sudo; Host Access with root enabled retains normal
   authenticated host sudo behavior.
+- [x] Fail closed on privileged network-broker loss. The Workspace supervisor
+  terminates its process tree when the broker lease closes, the compositor
+  publishes stopped state without restarting the session, and a restarted
+  broker removes only exact Outpost-owned stale veth, nftables, and netns
+  resources before accepting new work.
 
 ## Remaining work
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
@@ -206,6 +211,11 @@ visible enforcement, auditing, revocation, and recovery.
   denied while namespace root remains free to create a nested mount namespace.
   `python3 tests/workspace-namespace-probe.py
   crates/outpost-workspace/target/release/outpost-workspace-launcher` passes.
+- Retained Rocky hostile network recovery probe -> killing the active privileged
+  broker closes the supervisor-held lease, terminates the Workspace process
+  tree, publishes `state=stopped`, and leaves the compositor session active at
+  `NRestarts=0`. The broker restarts and removes the exact stale Outpost veth,
+  nftables table, and network-namespace mount before accepting new work.
 
 ## Decisions and limitations
 - Design and threat-model approval precede implementation within this gate.
@@ -269,10 +279,9 @@ visible enforcement, auditing, revocation, and recovery.
   symlink-free `openat2`; mismatch detaches the mount and fails creation before
   any application starts. Subsequent path replacement cannot change the
   already attached mount.
-- Direct IP egress is verified. DNS still needs an explicit resolver path
-  because the Rocky QEMU resolver is a private address intentionally denied by
-  the Sandboxed egress policy. Broker-crash recovery and stale kernel-state
-  cleanup also remain required before the network criterion can pass.
+- Direct IP egress and broker-crash recovery are verified. DNS still needs an
+  explicit resolver path because the Rocky QEMU resolver is a private address
+  intentionally denied by the Sandboxed egress policy.
 - With `Allow root access` on, Host Access adds no Outpost-specific elevation
   restriction: normal host authentication and operating-system policy govern
   `sudo`, Polkit, and equivalent mechanisms. Ephemeral and Sandboxed remove
@@ -286,8 +295,8 @@ visible enforcement, auditing, revocation, and recovery.
   creation and push are not yet authorized
 - Planned commits: threat/design, Workspace policy, agent capabilities, managed policy, evidence
 - Actual commits: `398e963`, `2f97251`, `3a5dbc8`, `f0af43d`, `1c3f32f`,
-  `6f2df31`, `1237e8d`, `2c4c67e`, `a4e61d2`; recursive disposable host-view
-  restriction and privilege probes are the next commit
+  `6f2df31`, `1237e8d`, `2c4c67e`, `a4e61d2`, `ba14de3`; broker
+  crash/stale-state recovery is the next commit
 
 ## Review policy and outcome
 Human QEMU security and product demonstration checkpoint. No automatic closure.

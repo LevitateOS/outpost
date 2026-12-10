@@ -2063,6 +2063,55 @@ impl State {
         Ok(())
     }
 
+    fn reap_exited_workspace_supervisors(&mut self) {
+        for workspace in 0..self.workspace_supervisors.len() {
+            let status = match self.workspace_supervisors[workspace].as_mut() {
+                Some(supervisor) => match supervisor.try_wait() {
+                    Ok(status) => status,
+                    Err(error) => {
+                        tracing::error!(
+                            ?error,
+                            workspace = workspace + 1,
+                            "could not inspect Workspace supervisor"
+                        );
+                        continue;
+                    }
+                },
+                None => None,
+            };
+            let Some(status) = status else {
+                continue;
+            };
+            self.workspace_supervisors[workspace] = None;
+            if let Ok(policy) = self.sealed_workspace_policy(workspace)
+                && let Err(error) =
+                    self.publish_workspace_policy(workspace, &policy, "stopped", None)
+            {
+                tracing::error!(
+                    ?error,
+                    workspace = workspace + 1,
+                    "could not publish stopped Workspace policy"
+                );
+            }
+            if let Err(error) = self.add_notification(
+                "Workspace stopped",
+                format!("Workspace {} lost its isolation service", workspace + 1),
+                Instant::now(),
+            ) {
+                tracing::error!(
+                    ?error,
+                    workspace = workspace + 1,
+                    "could not show Workspace failure notification"
+                );
+            }
+            tracing::error!(
+                ?status,
+                workspace = workspace + 1,
+                "Workspace supervisor exited unexpectedly"
+            );
+        }
+    }
+
     fn publish_workspace_policy(
         &self,
         workspace: usize,
@@ -6500,6 +6549,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     loop {
         event_loop.dispatch(Some(state.render_timeout()), &mut state)?;
+        state.reap_exited_workspace_supervisors();
         state.render_if_dirty()?;
         state.display_handle.flush_clients()?;
     }

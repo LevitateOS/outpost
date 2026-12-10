@@ -83,11 +83,12 @@ disposable namespaces, and the first authenticated isolated-network path are
 implemented; the complete gate is still partial.
 
 Last evidence: the retained Rocky network probe passes for a
-Sandboxed/root-blocked/network-enabled Workspace. It proves authenticated
-broker admission, private veth/NAT creation, outbound IPv4, denial of the host
-gateway and QEMU LAN, fixed nftables policy, lease teardown, and zero session
-restarts. Workspace tests and strict Clippy pass on Rocky; local regression
-commands are rerun before every commit.
+Sandboxed/root-blocked/network-enabled Workspace, including a forced broker
+crash. It proves authenticated admission, private veth/NAT creation, outbound
+IPv4, host/LAN denial, lease-loss fail-closed Workspace shutdown, compositor
+survival, and exact stale veth/nft/netns cleanup by the restarted broker. The
+session retains zero restarts. Workspace and compositor tests and strict Clippy
+pass on Rocky; local regression commands are rerun before every commit.
 
 The first Gate 6 design draft is in `docs/GATE-6-ISOLATION.md`. It records the
 process tree, profile and switch matrix, threat boundaries, folder-share
@@ -120,9 +121,9 @@ read-only undeclared host view; the expanded Rocky namespace probe proves
 `EROFS` for undeclared writes, zero capability sets and denied sudo/namespace
 creation when root is blocked, successful host sudo when Host Access root is
 enabled, and retained namespace-root authority only inside disposable domains.
-Exact next action: add broker crash/stale-state recovery and finish the
-Host-Access/root-enabled/network-off path. DNS, clipboard, agent, and
-managed-policy behavior remain open Gate 6 work.
+Exact next action: finish and verify the Host-Access/root-enabled/network-off
+path. DNS, clipboard, agent, and managed-policy behavior remain open Gate 6
+work.
 
 ## Last evidence
 
