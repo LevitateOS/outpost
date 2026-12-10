@@ -7400,12 +7400,22 @@ fn draw_overview_actions(
     let baseline = f64::from(size.h) - 43.0;
     let actions = overview_footer_actions(size);
     if let Some((_, frame)) = actions.iter().find(|(action, _)| Some(*action) == hovered) {
-        rounded_rectangle(context, *frame, 8.0);
-        context.set_source_rgba(0.82, 0.58, 0.25, 0.08);
-        context.fill_preserve()?;
-        context.set_source_rgba(0.82, 0.58, 0.25, 0.72);
-        context.set_line_width(1.0);
-        context.stroke()?;
+        let center_x = f64::from(frame.x) + f64::from(frame.width) / 2.0;
+        let center_y = f64::from(frame.y) + f64::from(frame.height) / 2.0;
+        context.save()?;
+        context.translate(center_x, center_y);
+        context.scale(
+            (f64::from(frame.width) + 16.0) / 2.0,
+            (f64::from(frame.height) + 16.0) / 2.0,
+        );
+        context.arc(0.0, 0.0, 1.0, 0.0, std::f64::consts::TAU);
+        let glow = cairo::RadialGradient::new(0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
+        glow.add_color_stop_rgba(0.0, 0.82, 0.58, 0.25, 0.16);
+        glow.add_color_stop_rgba(0.52, 0.82, 0.58, 0.25, 0.09);
+        glow.add_color_stop_rgba(1.0, 0.82, 0.58, 0.25, 0.0);
+        context.set_source(&glow)?;
+        context.fill()?;
+        context.restore()?;
     }
     context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
     context.set_font_size(18.0);
