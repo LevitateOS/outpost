@@ -222,6 +222,10 @@ shell coupling.
   supported GTK 3/4 windows so they meet the compositor's square border
   without exposing a rounded corner. Rounded buttons, menus, popovers, and
   shell panels retain their existing mineral geometry.
+- [x] Separated rail hover tooltips from centered workflow panels in the
+  compositor popup contract. Only rail-owned popups satisfying the fixed panel
+  geometry can center and activate the modal backdrop; small tooltips remain
+  constrained to their control and never darken or blur the Workspace.
 - [x] Removed the branded direct-session splash. Initial DRM scanout now uses
   only the shared dark canvas token until the authoritative Workspace scene
   renders its first frame.
@@ -632,6 +636,11 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   all carry `border-radius: 0` for client windows, decorations, and title bars;
   the restarted shared VM reached both Workspace shells with the system
   service active and `NRestarts=0`.
+- Rocky Linux rail-tooltip validation -> all 54 compositor tests pass on ARM64
+  with strict Clippy and an optimized build. Regression coverage proves a
+  rail-owned tooltip cannot qualify as a centered panel while the fixed
+  855x592 workflow popup still does. The deployed shared VM reached both
+  Workspace shells with the system service active and `NRestarts=0`.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static

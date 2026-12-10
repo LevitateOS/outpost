@@ -2540,21 +2540,23 @@ impl State {
         positioner: PositionerState,
     ) -> Option<PopupPlacement> {
         let (workspace, role, parent_origin) = self.popup_parent_context(parent)?;
-        let centered_panel = role == PopupRole::Overlay
-            && self
-                .surfaces
-                .iter()
-                .any(|record| record.surface == *parent && record.role == SurfaceRole::Rail);
+        let requested = positioner.get_geometry();
+        let parent_is_rail = self
+            .surfaces
+            .iter()
+            .any(|record| record.surface == *parent && record.role == SurfaceRole::Rail);
+        let centered_panel =
+            is_centered_rail_panel(role, parent_is_rail, requested.size.w, requested.size.h);
         let (geometry, configured_local) = if centered_panel {
             center_popup_geometry(
                 parent_origin,
-                positioner.get_geometry(),
+                requested,
                 self.workspace_models[workspace].output(),
             )
         } else {
             constrain_popup_geometry(
                 parent_origin,
-                positioner.get_geometry(),
+                requested,
                 self.workspace_models[workspace].output(),
             )
         };
@@ -6837,6 +6839,18 @@ fn center_popup_geometry(
     (rendered, configured_local)
 }
 
+fn is_centered_rail_panel(
+    role: PopupRole,
+    parent_is_rail: bool,
+    requested_width: i32,
+    requested_height: i32,
+) -> bool {
+    role == PopupRole::Overlay
+        && parent_is_rail
+        && requested_width >= outpost_tokens::PANEL_WIDTH
+        && requested_height >= outpost_tokens::PANEL_HEIGHT
+}
+
 fn announce(message: &str) -> io::Result<()> {
     let mut stdout = io::stdout().lock();
     writeln!(stdout, "{message}")?;
@@ -6948,6 +6962,29 @@ mod tests {
             configured_local,
             Rectangle::new((532, 244).into(), (855, 592).into())
         );
+    }
+
+    #[test]
+    fn rail_tooltips_never_activate_the_centered_panel_backdrop() {
+        assert!(is_centered_rail_panel(
+            PopupRole::Overlay,
+            true,
+            outpost_tokens::PANEL_WIDTH + 2,
+            outpost_tokens::PANEL_HEIGHT + 2,
+        ));
+        assert!(!is_centered_rail_panel(PopupRole::Overlay, true, 92, 36,));
+        assert!(!is_centered_rail_panel(
+            PopupRole::Client(WindowId(1)),
+            true,
+            outpost_tokens::PANEL_WIDTH + 2,
+            outpost_tokens::PANEL_HEIGHT + 2,
+        ));
+        assert!(!is_centered_rail_panel(
+            PopupRole::Overlay,
+            false,
+            outpost_tokens::PANEL_WIDTH + 2,
+            outpost_tokens::PANEL_HEIGHT + 2,
+        ));
     }
 
     #[test]

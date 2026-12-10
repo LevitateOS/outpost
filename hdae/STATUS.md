@@ -810,3 +810,10 @@ all 53 compositor tests pass on ARM64 with strict Clippy and an optimized
 build. The live dark/light GTK 3/4 theme files carry the square-corner rule,
 and the restarted shared VM reached both Workspace shells with the system
 service active and `NRestarts=0`.
+
+Rail hover tooltips no longer activate the centered-panel backdrop. Popup
+classification now requires both a rail parent and the fixed workflow-panel
+geometry before centering or darkening the Workspace; small tooltips remain
+anchored to their controls. All 54 compositor tests pass on ARM64 with strict
+Clippy and an optimized build, and the deployed shared VM reached both
+Workspace shells with the system service active and `NRestarts=0`.
