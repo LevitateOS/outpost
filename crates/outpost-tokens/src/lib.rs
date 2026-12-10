@@ -256,9 +256,10 @@ pub fn gtk_theme_stylesheet() -> String {
          @define-color accent_bg_color {accent};\n\
          @define-color accent_fg_color #17130e;\n\
          window, .background {{ background-color: {canvas}; color: {text}; }}\n\
-         window.csd, window.solid-csd {{ border: 1px solid {border_strong}; border-radius: 10px; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.52); }}\n\
+         window.csd, window.solid-csd {{ border: 1px solid {border_strong}; border-radius: 0; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.52); }}\n\
+         window.csd > decoration, window.solid-csd > decoration {{ border-radius: 0; }}\n\
          window.csd:backdrop, window.solid-csd:backdrop {{ border-color: {border}; box-shadow: 0 12px 36px rgba(0, 0, 0, 0.38); }}\n\
-         headerbar, .titlebar {{ min-height: {header_height}px; padding: 0 5px; background-color: {surface}; background-image: none; color: {text}; border-bottom: 1px solid {border}; box-shadow: none; }}\n\
+         headerbar, .titlebar {{ min-height: {header_height}px; padding: 0 5px; background-color: {surface}; background-image: none; color: {text}; border-bottom: 1px solid {border}; border-radius: 0; box-shadow: none; }}\n\
          headerbar .title {{ font-size: 12px; font-weight: 600; }}\n\
          headerbar image {{ -gtk-icon-size: 16px; }}\n\
          headerbar button {{ min-width: {header_control}px; min-height: {header_control}px; padding: 0 4px; margin: 0 1px; border-radius: 5px; }}\n\
@@ -308,9 +309,10 @@ pub fn gtk_theme_stylesheet_for(appearance: Appearance) -> String {
          @define-color accent_bg_color {accent};\n\
          @define-color accent_fg_color #fffaf4;\n\
          window, .background {{ background-color: {canvas}; color: {text}; }}\n\
-         window.csd, window.solid-csd {{ border: 1px solid {border_strong}; border-radius: 10px; box-shadow: 0 18px 48px rgba(13, 27, 26, 0.24); }}\n\
+         window.csd, window.solid-csd {{ border: 1px solid {border_strong}; border-radius: 0; box-shadow: 0 18px 48px rgba(13, 27, 26, 0.24); }}\n\
+         window.csd > decoration, window.solid-csd > decoration {{ border-radius: 0; }}\n\
          window.csd:backdrop, window.solid-csd:backdrop {{ border-color: {border}; box-shadow: 0 12px 36px rgba(13, 27, 26, 0.17); }}\n\
-         headerbar, .titlebar {{ min-height: {header_height}px; padding: 0 5px; background-color: {surface}; background-image: none; color: {text}; border-bottom: 1px solid {border}; box-shadow: none; }}\n\
+         headerbar, .titlebar {{ min-height: {header_height}px; padding: 0 5px; background-color: {surface}; background-image: none; color: {text}; border-bottom: 1px solid {border}; border-radius: 0; box-shadow: none; }}\n\
          headerbar .title {{ font-size: 12px; font-weight: 600; }}\n\
          headerbar image {{ -gtk-icon-size: 16px; }}\n\
          headerbar button {{ min-width: {header_control}px; min-height: {header_control}px; padding: 0 4px; margin: 0 1px; border-radius: 5px; }}\n\
@@ -330,10 +332,11 @@ pub fn gtk_theme_stylesheet_for(appearance: Appearance) -> String {
 
 /// User-priority GTK 4 adjustments for application widgets whose bundled
 /// libadwaita styles intentionally take precedence over the selected theme.
-/// Keep these selectors application-specific so unrelated GTK clients retain
-/// their native layout.
+/// These selectors apply the shared Outpost window geometry to supported GTK
+/// clients without changing rounded controls, menus, or shell panels.
 pub fn gtk_user_stylesheet() -> &'static str {
-    "headerbar { min-height: 34px; padding: 0 5px; }\n\
+    "window.csd, window.solid-csd, window.csd > decoration, window.solid-csd > decoration, headerbar, .titlebar { border-radius: 0; }\n\
+     headerbar { min-height: 34px; padding: 0 5px; }\n\
      headerbar windowhandle, headerbar windowhandle > box { min-height: 34px; padding: 0; margin: 0; }\n\
      headerbar windowtitle { min-height: 0; padding: 0; margin: 0; }\n\
      headerbar windowtitle > label.title { font-size: 12px; padding: 0; margin: 0; }\n\
@@ -471,6 +474,27 @@ mod tests {
         assert!(css.contains("windowtitle > label.title"));
         assert!(!css.contains("Firefox"));
         assert!(!css.contains("outpost-rail"));
+    }
+
+    #[test]
+    fn supported_gtk_windows_use_square_outer_corners() {
+        for css in [
+            gtk_theme_stylesheet_for(Appearance::Dark),
+            gtk_theme_stylesheet_for(Appearance::Light),
+        ] {
+            assert!(css.contains("window.csd, window.solid-csd { border: 1px solid"));
+            assert!(css.contains(
+                "window.csd > decoration, window.solid-csd > decoration { border-radius: 0; }"
+            ));
+            assert!(css.contains("headerbar, .titlebar {"));
+            assert!(css.contains("border-radius: 0"));
+            assert!(css.contains("button { background-color:"));
+            assert!(css.contains("border-radius: 8px"));
+        }
+
+        let user = gtk_user_stylesheet();
+        assert!(user.contains("window.csd > decoration"));
+        assert!(user.contains("headerbar, .titlebar { border-radius: 0; }"));
     }
 
     #[test]

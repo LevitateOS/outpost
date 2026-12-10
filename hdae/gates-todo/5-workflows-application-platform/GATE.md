@@ -218,6 +218,10 @@ shell coupling.
   Pointer, and Efficient. Pointer focus is now the fresh-Workspace and
   missing/invalid-preference default while persisted explicit choices remain
   authoritative.
+- [x] Squared the outer client surfaces, decorations, and title bars of
+  supported GTK 3/4 windows so they meet the compositor's square border
+  without exposing a rounded corner. Rounded buttons, menus, popovers, and
+  shell panels retain their existing mineral geometry.
 - [x] Removed the branded direct-session splash. Initial DRM scanout now uses
   only the shared dark canvas token until the authoritative Workspace scene
   renders its first frame.
@@ -622,6 +626,12 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   first controlled pointer motion over Ptyxis transferred focus to `WindowId
   1`. The review session is back on Overview with two clients, Efficient on
   both Workspaces, and `NRestarts=0`.
+- Rocky Linux square-window validation -> all 15 shared-token tests and all 53
+  compositor tests pass on ARM64 with strict Clippy and an optimized build.
+  The live dark/light GTK 3/4 theme files and GTK 4 user-priority stylesheet
+  all carry `border-radius: 0` for client windows, decorations, and title bars;
+  the restarted shared VM reached both Workspace shells with the system
+  service active and `NRestarts=0`.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -692,11 +702,11 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   application, or Outpost supplies a purpose-built native terminal while
   third-party applications use the shared supported GTK theme. No upstream
   application or toolkit will be patched for either approach.
-- Window-corner ownership remains a product decision. The recommended policy
-  is compositor-owned rounded corners for normal floating windows and square
-  corners for tiled, snapped, and maximized windows so edge-to-edge layouts do
-  not reveal the Workspace background. The current GTK radius plus square
-  compositor border is not an accepted final combination.
+- Supported GTK windows use square outer client surfaces, decorations, and
+  title bars in floating, tiled, snapped, and maximized states. This matches
+  the compositor-owned square border and avoids revealing the Workspace at a
+  rounded client corner. Controls, menus, popovers, and shell panels keep their
+  intentional rounded mineral geometry.
 - Desktop zoom follows Mutter's logical-output model: client surfaces receive
   fractional preferred scale and viewport support while Outpost keeps one
   physical scanout framebuffer. Resolution-signature changes are detected at

@@ -736,10 +736,6 @@ Confirmed project-owner direction now includes:
 - The shared decoration/terminal ownership boundary requires project-owner
   direction: compositor-owned server decorations for all applications versus
   an Outpost-native terminal plus supported shared GTK application theming.
-- Window corner policy requires project-owner confirmation. The recommended
-  contract is compositor-owned rounded normal floating windows and square
-  tiled, snapped, and maximized windows; the existing rounded client surface
-  inside a square compositor border is intentionally not considered final.
 - Runtime DRM hotplug and multi-output topology changes remain Gate 8 scope.
   Gate 5 recalculates zoom when a changed physical output signature is observed
   at session startup; it does not yet promise an in-session hotplug transition.
@@ -806,3 +802,11 @@ its controls, modal backdrop clipping, or the rail-free Overview. Fourteen
 Rocky token tests, 53 Rocky compositor tests, both strict Clippy checks, and
 the optimized AArch64 build pass; the deployed shared VM reached both
 Workspace shells with the session active and `NRestarts=0`.
+
+Supported GTK 3/4 window surfaces, decorations, and title bars now use square
+outer corners that meet the compositor border exactly; rounded controls,
+menus, popovers, and shell panels are unchanged. All 15 shared-token tests and
+all 53 compositor tests pass on ARM64 with strict Clippy and an optimized
+build. The live dark/light GTK 3/4 theme files carry the square-corner rule,
+and the restarted shared VM reached both Workspace shells with the system
+service active and `NRestarts=0`.
