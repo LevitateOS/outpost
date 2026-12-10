@@ -387,7 +387,9 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 - Overview footer alignment correction -> a deterministic 1280x800 regression
   fixes the three footer frames at 136x48, 220x48, and 160x48 on one baseline.
   The rejected rounded outline has been replaced by a soft elliptical radial
-  glow that fades fully transparent without drawing a button boundary. All 62
+  glow that fades fully transparent without drawing a button boundary. Its
+  vertical origin follows the visible glyph row rather than the taller click
+  target, keeping the glow centered on each icon-and-label group. All 62
   compositor tests and strict Clippy pass on Rocky, the optimized AArch64
   compositor is deployed in the shared VM, and the session is active with
   `NRestarts=0` for project-owner visual review.

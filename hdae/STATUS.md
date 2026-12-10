@@ -72,9 +72,10 @@ Confirmed project-owner direction now includes:
   icon/label groups. Hover and click ownership use those exact rectangles, so
   Settings no longer overflows or appears lower than its peers. Hover uses a
   borderless elliptical mineral glow that fades fully transparent instead of
-  reconstructing a rounded button. All 62 Rocky compositor tests and strict
-  Clippy pass; the optimized AArch64 compositor is live in the shared VM with
-  `outpost-session.service` active and `NRestarts=0`.
+  reconstructing a rounded button. The glow is centered on the visible glyph
+  row rather than the taller click target. All 62 Rocky compositor tests and
+  strict Clippy pass; the optimized AArch64 compositor is live in the shared
+  VM with `outpost-session.service` active and `NRestarts=0`.
 
 - Dynamic Overview placement refinement -> the layout no longer reserves the
   removed heading and caption space. At 1280x800, three Workspaces use a
