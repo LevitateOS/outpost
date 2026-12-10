@@ -5374,18 +5374,19 @@ fn overview_footer_action_at(
 
 fn overview_footer_actions(size: Size<i32, Physical>) -> [(OverviewFooterAction, CoreRect); 3] {
     let center = size.w / 2;
+    let top = size.h - 76;
     [
         (
             OverviewFooterAction::Search,
-            CoreRect::new(center - 245, size.h - 82, 130, 58),
+            CoreRect::new(center - 276, top, 136, 48),
         ),
         (
             OverviewFooterAction::NewWorkspace,
-            CoreRect::new(center - 95, size.h - 82, 205, 58),
+            CoreRect::new(center - 122, top, 220, 48),
         ),
         (
             OverviewFooterAction::Settings,
-            CoreRect::new(center + 130, size.h - 82, 140, 58),
+            CoreRect::new(center + 116, top, 160, 48),
         ),
     ]
 }
@@ -7412,15 +7413,15 @@ fn draw_overview_actions(
     let search = actions[0].1;
     let new_workspace = actions[1].1;
     let settings = actions[2].1;
-    context.move_to(f64::from(search.x + 43), baseline);
+    context.move_to(f64::from(search.x + 53), baseline);
     context.show_text("Search")?;
-    context.move_to(f64::from(new_workspace.x + 70), baseline);
+    context.move_to(f64::from(new_workspace.x + 60), baseline);
     context.show_text("New Workspace")?;
-    context.move_to(f64::from(settings.x + 80), baseline);
+    context.move_to(f64::from(settings.x + 65), baseline);
     context.show_text("Settings")?;
     context.set_line_width(1.0);
     context.set_source_rgba(0.88, 0.85, 0.81, 0.35);
-    for x in [search.right() + 10, new_workspace.right() + 10] {
+    for x in [search.right() + 9, new_workspace.right() + 9] {
         let x = f64::from(x);
         context.move_to(x, baseline - 23.0);
         context.line_to(x, baseline + 7.0);
@@ -7429,23 +7430,23 @@ fn draw_overview_actions(
     context.set_source_rgb(0.882, 0.847, 0.808);
     context.set_line_width(2.0);
     context.arc(
-        f64::from(search.x + 21),
+        f64::from(search.x + 31),
         baseline - 6.0,
         8.0,
         0.0,
         std::f64::consts::TAU,
     );
     context.stroke()?;
-    context.move_to(f64::from(search.x + 27), baseline);
-    context.line_to(f64::from(search.x + 33), baseline + 6.0);
+    context.move_to(f64::from(search.x + 37), baseline);
+    context.line_to(f64::from(search.x + 43), baseline + 6.0);
     context.stroke()?;
-    let new_workspace_icon_x = f64::from(new_workspace.x + 43);
+    let new_workspace_icon_x = f64::from(new_workspace.x + 33);
     context.move_to(new_workspace_icon_x, baseline - 13.0);
     context.line_to(new_workspace_icon_x, baseline + 5.0);
     context.move_to(new_workspace_icon_x - 9.0, baseline - 4.0);
     context.line_to(new_workspace_icon_x + 9.0, baseline - 4.0);
     context.stroke()?;
-    let gear_x = f64::from(settings.x + 54);
+    let gear_x = f64::from(settings.x + 39);
     let gear_y = baseline - 5.0;
     context.arc(gear_x, gear_y, 7.0, 0.0, std::f64::consts::TAU);
     context.stroke()?;
@@ -8075,6 +8076,23 @@ mod tests {
     #[test]
     fn overview_footer_owns_workspace_creation_and_system_settings() {
         let size = Size::<i32, Physical>::from((1280, 800));
+        assert_eq!(
+            overview_footer_actions(size),
+            [
+                (
+                    OverviewFooterAction::Search,
+                    CoreRect::new(364, 724, 136, 48),
+                ),
+                (
+                    OverviewFooterAction::NewWorkspace,
+                    CoreRect::new(518, 724, 220, 48),
+                ),
+                (
+                    OverviewFooterAction::Settings,
+                    CoreRect::new(756, 724, 160, 48),
+                ),
+            ]
+        );
         assert_eq!(
             overview_footer_action_at(size, (430.0, 750.0).into()),
             Some(OverviewFooterAction::Search)
