@@ -12,12 +12,13 @@ remain pristine and unpatched.
 
 ## Current gate
 
-Gates 1 through 5 were accepted by the project owner and moved to
+Gates 1 through 4 were accepted by the project owner and moved to
 `gates-done/`. Gate 4 pull request #3 was merged into `main` on 2026-12-08.
-Gate 5 passed its complete automated and live Rocky matrix, was accepted on
-2026-12-10, and is delivered for review in pull request #4. The pull request is
-open and unmerged. Gate 6 remains unstarted pending separate human alignment
-and authorization.
+Gate 5 passed its complete automated and live Rocky matrix and was initially
+accepted on 2026-12-10, but the project owner found a three-Workspace Overview
+aspect-ratio regression before merging pull request #4 and explicitly requested
+correction. Gate 5 is reopened on `hdae/5-workflows-application-platform`;
+Gate 6 remains unstarted.
 
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
@@ -65,6 +66,14 @@ Confirmed project-owner direction now includes:
 - the former Gate 7 is decomposed into five demonstration gates.
 
 ## Last evidence
+
+- Dynamic Overview ratio correction -> the shared viewport calculator now
+  chooses grid dimensions and card size together, preserving the complete
+  16:10 Workspace framebuffer instead of reducing height after width selection.
+  A regression covers one through twelve Workspaces and fixes the exact three-
+  Workspace 1280x800 layout at three 320x200 views. All 18 core and 62
+  compositor tests plus strict Clippy pass on Rocky; the optimized AArch64
+  compositor is live with four Workspace shells and `NRestarts=0`.
 
 - Compact status placement -> Audio, Wi-Fi, Battery, Power, and Date/Time now
   open at one shared bottom-left Workspace anchor, eight pixels beside the rail
@@ -778,19 +787,19 @@ Confirmed project-owner direction now includes:
 
 ## Required decision and next action
 
-Review pull request #4 without merging it, then separately align and authorize
-Gate 6 before implementation begins.
+Review the corrected dynamic Overview layout in the shared Rocky QEMU session
+and explicitly accept or reject the reopened Gate 5 checkpoint.
 
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: none; Gate 5 accepted and closed, Gate 6 unstarted
+- Active gate: Gate 5 reopened; ratio correction deployed, review pending
 - Open decisions or limitations: actual-hardware budgets remain Gate 8 work;
   replaceable shell experiences remain deferred; no additional Gate 5 static
   mockups are required; Workspace process/container ownership and managed
   override precedence remain Gate 6 work
-- Exact next action: project owner reviews pull request #4 or begins the Gate 6
-  alignment conversation
+- Exact next action: project owner reviews the corrected live Overview and
+  either reaccepts Gate 5 or identifies a concrete rejection finding
 
 Latest evidence: the final Gate 5 matrix passes 17 core, 16 token, 18 shell,
 6 platform, 2 extension-control, and 62 compositor tests. Strict Clippy and

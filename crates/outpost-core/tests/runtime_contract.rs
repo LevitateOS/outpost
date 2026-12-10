@@ -7,6 +7,35 @@ use outpost_core::{
 const OUTPUT: Rect = Rect::new(0, 0, 1600, 900);
 const WORK: Rect = Rect::new(72, 0, 1528, 900);
 
+#[test]
+fn dynamic_overview_layout_preserves_complete_workspace_aspect_ratio() {
+    let output = Rect::new(0, 0, 1280, 800);
+    for count in 1..=12 {
+        let views = overview_viewports(output, count);
+        assert_eq!(views.len(), count);
+        for (index, view) in views.iter().enumerate() {
+            assert_eq!(view.width * 10, view.height * 16, "count {count}");
+            assert!(view.x >= output.x && view.y >= output.y);
+            assert!(view.right() <= output.right() && view.bottom() <= output.bottom());
+            for other in views.iter().skip(index + 1) {
+                assert!(
+                    !view.intersects(*other),
+                    "count {count}: {view:?} overlaps {other:?}"
+                );
+            }
+        }
+    }
+
+    assert_eq!(
+        overview_viewports(output, 3),
+        vec![
+            Rect::new(100, 210, 320, 200),
+            Rect::new(480, 210, 320, 200),
+            Rect::new(860, 210, 320, 200),
+        ]
+    );
+}
+
 fn window(id: u64) -> WindowId {
     WindowId(id)
 }

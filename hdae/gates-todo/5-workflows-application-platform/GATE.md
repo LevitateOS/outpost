@@ -265,6 +265,11 @@ shell coupling.
   accessibility defaults. New Workspace shells accept every positive
   Workspace number; process forking, isolation, and managed overrides remain
   Gate 6 boundaries.
+- [x] Corrected dynamic Overview geometry so grid selection, width, and height
+  are solved together instead of clipping height after width selection. Every
+  live Workspace view now retains the complete 16:10 framebuffer ratio; three
+  Workspaces use three equal 320x200 views at 1280x800, and partial final rows
+  remain centered.
 - [x] Refined the shared rail UI for final review. Workflow panels now use the
   smaller of a 640-logical-pixel cap or 80 percent of the output and scroll
   vertical overflow; Settings has roomier navigation, rows, and wrapped copy.
@@ -283,6 +288,11 @@ shell coupling.
   Tooltips and full workflow panels retain their existing placement contracts.
 
 ## Remaining work
+- [x] Preserve the complete Workspace framebuffer aspect ratio for every
+  dynamic Overview layout, including the three-Workspace layout reported by
+  the project owner; validate it in Rocky QEMU and update pull request #4.
+- [ ] Project owner reviews and accepts the corrected live dynamic Overview
+  layout before pull request #4 is merged.
 - [x] Refine the shared rail UI for final review: bounded-height scrollable
   workflow panels with improved Settings spacing; a compact, centered status
   cluster; purpose-built Audio, Wi-Fi, Battery, Date/Time, and confirmed
@@ -357,6 +367,12 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 
 ## Evidence
 
+- Dynamic Overview ratio correction -> a new core regression covers one
+  through twelve Workspaces, exact 16:10 geometry, output bounds, overlap, and
+  the three-Workspace 320x200 layout at 1280x800. All 18 core and 62 compositor
+  tests plus strict Clippy pass on Rocky; the optimized AArch64 compositor is
+  deployed in the shared VM with four persisted Workspace shells, an active
+  session, and `NRestarts=0`.
 - Final rail and panel refinement -> 16 shared-token tests, 18 shell tests, and
   62 compositor tests pass; strict Clippy passes for the affected crates,
   formatting and diff checks are clean, and optimized AArch64 shell and
@@ -942,5 +958,8 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 Human checkpoint at design and final implementation. Neither checkpoint is
 delegated. Gate 5 technically passed its complete automated and live Rocky
 matrix on 2026-12-09. The project owner accepted the final runnable checkpoint
-and explicitly requested closure and pull-request delivery on 2026-12-10.
-Technical status: passed; human acceptance: accepted; gate status: closed.
+and explicitly requested closure and pull-request delivery on 2026-12-10, then
+reported a three-Workspace Overview aspect-ratio regression before merge and
+explicitly requested correction on the same pull request. Gate 5 is reopened;
+the correction is deployed and final acceptance is pending review of the
+corrected runnable checkpoint.
