@@ -28,6 +28,10 @@ sudo install -m 0755 \
 sudo install -m 0755 \
     crates/outpost-workspace/target/release/outpost-workspace-supervisor \
     /usr/local/bin/outpost-workspace-supervisor
+sudo install -d /usr/libexec/outpost/ptyxis-compat
+sudo install -m 0755 \
+    crates/outpost-workspace/target/release/outpost-ptyxis-scope \
+    /usr/libexec/outpost/ptyxis-compat/systemd-run
 sudo install -m 0755 \
     crates/outpost-workspace/target/release/outpost-network-broker \
     /usr/local/sbin/outpost-network-broker

@@ -135,6 +135,11 @@ visible enforcement, auditing, revocation, and recovery.
   existing blocking event loop; launched applications restore normal child
   signal delivery before `exec`, and deterministic Linux coverage proves the
   wake and reap lifecycle.
+- [x] Keep terminal and editor launches functional inside disposable
+  Workspaces. Ptyxis receives a narrowly validated Outpost-owned adapter for
+  its user-systemd scope wrapper, so its shell starts directly inside the
+  existing Workspace process tree without exposing the host user bus. Text
+  Editor explicitly requests a new window for every launch.
 
 ## Remaining work
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
@@ -257,6 +262,13 @@ visible enforcement, auditing, revocation, and recovery.
   membership, logical-CPU normalization, and memory-unit formatting. The
   optimized AArch64 compositor is deployed in the retained VM with
   `outpost-session.service` active and `NRestarts=0`.
+- Retained Rocky disposable-application launch regression -> all 15 Workspace
+  runtime tests and doc-tests, strict all-target Clippy, the optimized AArch64
+  build, QEMU harness contract, and diff checks pass. A live Sandboxed
+  Workspace terminal publishes a visible `org.gnome.Ptyxis` window and retains
+  the exact supervisor -> Ptyxis -> Ptyxis agent -> Bash descendant tree.
+  Launching Text Editor twice creates two distinct visible windows. The
+  system-level Outpost session remains active at `NRestarts=0`.
 
 ## Decisions and limitations
 - Design and threat-model approval precede implementation within this gate.
@@ -267,6 +279,12 @@ visible enforcement, auditing, revocation, and recovery.
 - Workspace isolation uses Linux process and namespace primitives directly.
   Bubblewrap is excluded. systemd supervises only the complete Outpost session,
   not individual Workspaces.
+- Disposable Workspaces intentionally do not expose the host user-session bus.
+  Ptyxis 47.13 normally wraps each shell with `systemd-run --user --scope`; an
+  Outpost-owned executable validates only that exact generated scope shape and
+  executes the shell directly inside the already isolated Workspace tree. Host
+  Access keeps the ordinary Ptyxis/systemd behavior, and no upstream package is
+  patched.
 - `Allow root access` off requires the supervisor to set
   `PR_SET_NO_NEW_PRIVS` before launching any application so the irreversible
   restriction is inherited by the complete application tree. The threat model

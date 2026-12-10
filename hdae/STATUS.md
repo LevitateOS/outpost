@@ -130,6 +130,19 @@ resource, and SELinux behavior remain open Gate 6 work.
 
 ## Last evidence
 
+- Disposable application launches -> Ptyxis 47.13 attempted to use the absent
+  host user-systemd bus from a Sandboxed Workspace's intentionally private
+  runtime directory. Disposable profiles now give Ptyxis a narrow
+  Outpost-owned scope adapter that accepts only its exact generated
+  `systemd-run --user --scope` invocation and execs the shell directly inside
+  the existing Workspace tree; Host Access behavior is unchanged and no
+  dependency is patched. A live Rocky Sandboxed terminal now has the exact
+  supervisor -> Ptyxis -> Ptyxis agent -> Bash tree and one visible terminal
+  window. Text Editor launches now pass `--new-window`; two live launch requests
+  produce two distinct windows. All 15 Workspace tests and doc-tests, strict
+  all-target Clippy, optimized build, QEMU harness, and diff checks pass. The
+  system Outpost session is active at `NRestarts=0`.
+
 - Overview Workspace status -> hovering a live Workspace now presents a compact
   label/value status panel with profile, live app-instance count, complete
   descendant-process count, process-tree CPU and RSS memory, truthful root

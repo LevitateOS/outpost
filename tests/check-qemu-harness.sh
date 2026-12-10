@@ -57,6 +57,8 @@ grep -Fq 'target/release/outpost-workspace-launcher' tools/qemu/run-gate4.sh ||
     fail 'direct session does not install the Workspace launcher'
 grep -Fq 'target/release/outpost-workspace-supervisor' tools/qemu/run-gate4.sh ||
     fail 'direct session does not install the Workspace supervisor'
+grep -Fq 'target/release/outpost-ptyxis-scope' tools/qemu/run-gate4.sh ||
+    fail 'direct session does not install the sandbox terminal scope adapter'
 grep -Fq 'target/release/outpost-network-broker' tools/qemu/run-gate4.sh ||
     fail 'direct session does not install the Workspace network broker'
 grep -Fq 'outpost-network-broker.service' tools/qemu/run-gate4.sh ||

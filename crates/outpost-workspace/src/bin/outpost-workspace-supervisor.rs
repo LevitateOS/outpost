@@ -80,6 +80,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 clear_close_on_exec(wayland_socket.as_raw_fd())?;
                 children.push(spawn_application(
                     policy.workspace().get(),
+                    policy.profile().is_disposable(),
                     request.application,
                     request.application_scale_percent,
                     wayland_socket.as_raw_fd(),
@@ -204,32 +205,12 @@ fn drain_child_exit_events(descriptor: i32) -> io::Result<()> {
 
 fn spawn_application(
     workspace: u32,
+    private_runtime: bool,
     application: ApplicationLaunch,
     application_scale_percent: u16,
     wayland_socket: i32,
 ) -> io::Result<Child> {
-    let mut command = match application {
-        ApplicationLaunch::Terminal => {
-            let mut command = Command::new("ptyxis");
-            command.arg("--standalone");
-            command
-        }
-        ApplicationLaunch::Browser => {
-            let profile = format!("/run/user/1000/outpost-firefox-workspace-{workspace}");
-            let mut command = Command::new("firefox");
-            command.args(["--profile", &profile, "--new-window", "about:blank"]);
-            command.env("MOZ_ENABLE_WAYLAND", "1");
-            command.env("MOZ_WEBRENDER", "0");
-            command
-        }
-        ApplicationLaunch::Files => {
-            let mut command = Command::new("nautilus");
-            command.arg("--new-window");
-            command
-        }
-        ApplicationLaunch::TextEditor => Command::new("gnome-text-editor"),
-        ApplicationLaunch::Software => Command::new("gnome-software"),
-    };
+    let mut command = application_command(workspace, private_runtime, application);
     command
         .env("WAYLAND_SOCKET", wayland_socket.to_string())
         .env("GDK_BACKEND", "wayland")
@@ -256,6 +237,50 @@ fn spawn_application(
         command.pre_exec(unblock_child_exit_signal);
     }
     command.spawn()
+}
+
+fn application_command(
+    workspace: u32,
+    private_runtime: bool,
+    application: ApplicationLaunch,
+) -> Command {
+    match application {
+        ApplicationLaunch::Terminal => {
+            let mut command = Command::new("ptyxis");
+            command.arg("--standalone");
+            if private_runtime {
+                let path = env::var_os("PATH").unwrap_or_default();
+                command.env("OUTPOST_PTYXIS_ORIGINAL_PATH", &path);
+                command.env(
+                    "PATH",
+                    format!(
+                        "/usr/libexec/outpost/ptyxis-compat:{}",
+                        path.to_string_lossy()
+                    ),
+                );
+            }
+            command
+        }
+        ApplicationLaunch::Browser => {
+            let profile = format!("/run/user/1000/outpost-firefox-workspace-{workspace}");
+            let mut command = Command::new("firefox");
+            command.args(["--profile", &profile, "--new-window", "about:blank"]);
+            command.env("MOZ_ENABLE_WAYLAND", "1");
+            command.env("MOZ_WEBRENDER", "0");
+            command
+        }
+        ApplicationLaunch::Files => {
+            let mut command = Command::new("nautilus");
+            command.arg("--new-window");
+            command
+        }
+        ApplicationLaunch::TextEditor => {
+            let mut command = Command::new("gnome-text-editor");
+            command.arg("--new-window");
+            command
+        }
+        ApplicationLaunch::Software => Command::new("gnome-software"),
+    }
 }
 
 fn unblock_child_exit_signal() -> io::Result<()> {
@@ -329,6 +354,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn private_terminal_uses_the_workspace_scope_adapter() {
+        let command = application_command(2, true, ApplicationLaunch::Terminal);
+        assert_eq!(command.get_program(), "ptyxis");
+        assert_eq!(command.get_args().collect::<Vec<_>>(), ["--standalone"]);
+        let path = command
+            .get_envs()
+            .find_map(|(key, value)| (key == "PATH").then_some(value.unwrap()))
+            .expect("private terminal should receive a compatibility path");
+        assert!(
+            path.to_string_lossy()
+                .starts_with("/usr/libexec/outpost/ptyxis-compat:")
+        );
+        assert!(
+            command
+                .get_envs()
+                .any(|(key, _)| key == "OUTPOST_PTYXIS_ORIGINAL_PATH")
+        );
+    }
+
+    #[test]
+    fn host_terminal_keeps_the_normal_command_search_path() {
+        let command = application_command(1, false, ApplicationLaunch::Terminal);
+        assert!(!command.get_envs().any(|(key, _)| key == "PATH"));
+    }
+
+    #[test]
+    fn text_editor_requests_a_new_window() {
+        let command = application_command(1, false, ApplicationLaunch::TextEditor);
+        assert_eq!(command.get_program(), "gnome-text-editor");
+        assert_eq!(command.get_args().collect::<Vec<_>>(), ["--new-window"]);
+    }
+
+    #[test]
     fn child_exit_wakes_the_supervisor_and_is_reaped() {
         let child_events = child_exit_events().expect("SIGCHLD signalfd should open");
         let mut control = [-1; 2];
@@ -337,13 +395,8 @@ mod tests {
             unsafe { libc::pipe2(control.as_mut_ptr(), libc::O_CLOEXEC) },
             0
         );
-        // SAFETY: fork creates an isolated short-lived child for this Linux lifecycle test.
-        let child = unsafe { libc::fork() };
-        assert!(child >= 0);
-        if child == 0 {
-            // SAFETY: the test child exits immediately without running destructors.
-            unsafe { libc::_exit(0) };
-        }
+        // SAFETY: SIGCHLD is blocked on this test thread, so raise queues it for signalfd.
+        assert_eq!(unsafe { libc::raise(libc::SIGCHLD) }, 0);
 
         assert_eq!(
             wait_for_event(control[0], None, child_events.as_raw_fd())
@@ -351,10 +404,18 @@ mod tests {
             SupervisorEvent::ChildExited
         );
         drain_child_exit_events(child_events.as_raw_fd()).expect("signal event should drain");
-        let mut status = 0;
-        // SAFETY: child is the live PID returned by fork and status is writable.
-        assert_eq!(unsafe { libc::waitpid(child, &mut status, 0) }, child);
-        assert!(libc::WIFEXITED(status));
+
+        let mut children = vec![
+            Command::new("/bin/true")
+                .spawn()
+                .expect("child should start"),
+        ];
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !children.is_empty() && Instant::now() < deadline {
+            reap_finished(&mut children).expect("finished child should be reaped");
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(children.is_empty(), "finished child remained unreaped");
         // SAFETY: both descriptors were created by pipe2 and remain owned by the test.
         unsafe {
             libc::close(control[0]);
