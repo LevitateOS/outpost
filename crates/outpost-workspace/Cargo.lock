@@ -13,9 +13,14 @@ name = "outpost-platform"
 version = "0.1.0"
 
 [[package]]
+name = "outpost-tokens"
+version = "0.1.0"
+
+[[package]]
 name = "outpost-workspace"
 version = "0.1.0"
 dependencies = [
  "libc",
  "outpost-platform",
+ "outpost-tokens",
 ]

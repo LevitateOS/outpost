@@ -16,8 +16,8 @@ Gates 1 through 5 were accepted by the project owner and moved to
 `gates-done/`. Gate 5 pull request #4 was merged into `main` as `868f75f` on
 2026-12-10 after the dynamic Overview ratio correction and one-empty-Workspace
 startup refinement. Gate 6 is active at its required design and threat-model
-checkpoint on `hdae/6-isolation-agents-policy`; isolation implementation has
-not started.
+checkpoint on `hdae/6-isolation-agents-policy`; isolation implementation is in
+progress and remains subject to the human Rocky QEMU checkpoint.
 
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
@@ -82,10 +82,13 @@ a human QEMU checkpoint; implementation has started with the sealed policy
 contract and does not yet claim namespace enforcement.
 
 Last evidence: the versioned Workspace policy contract passes all 11
-outpost-platform library tests and the new runtime boundary passes four strict
-protocol/file-descriptor tests. Both launcher/supervisor binaries, all
-extension-control tests, doc-tests, strict Clippy, formatting, and diff checks
-pass locally. Namespace enforcement and compositor wiring remain incomplete.
+outpost-platform library tests and the runtime boundary passes four strict
+protocol/file-descriptor tests. The compositor now starts one direct child
+supervisor per active Workspace, routes enumerated application launches through
+it with the originating private Wayland descriptor, and shuts it down when the
+Workspace closes. All 62 compositor tests and the complete Rocky test matrix,
+strict Linux Clippy, and optimized AArch64 builds pass. Namespace and filesystem
+enforcement remain incomplete.
 
 The first Gate 6 design draft is in `docs/GATE-6-ISOLATION.md`. It records the
 process tree, profile and switch matrix, threat boundaries, folder-share
@@ -106,10 +109,11 @@ Workspaces denied. Explicit read-only and read-write host-folder shares are
 supported; read-write shares are the sole intentional persistence exception
 for disposable profiles.
 
-Exact next action: implement the dedicated launcher/supervisor lifecycle and
-wire application launches through the sealed Workspace policy. Clipboard,
-agent, and managed-policy behavior remain later checkpoint decisions and must
-not be silently selected by this implementation slice.
+Exact next action: implement the New Workspace profile/root/network creation
+dialog, seal its choices before supervisor startup, then enforce the approved
+namespace and filesystem boundaries. Clipboard, agent, and managed-policy
+behavior remain later checkpoint decisions and must not be silently selected
+by this implementation slice.
 
 ## Last evidence
 

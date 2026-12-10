@@ -68,8 +68,12 @@ visible enforcement, auditing, revocation, and recovery.
   application protocol, `SCM_RIGHTS` transfer of exactly one Wayland socket,
   inherited control descriptor, root-blocked `PR_SET_NO_NEW_PRIVS`, parent
   death handling, child process-group ownership, bounded shutdown, and strict
-  protocol rejection. It is not wired to the compositor yet and does not claim
-  namespace enforcement.
+  protocol rejection.
+- [x] Wire the compositor to start and stop one direct child supervisor for
+  every active Workspace, pass each application launch through that supervisor,
+  transfer only the originating Workspace's private Wayland descriptor, and
+  install the launcher/supervisor in the Rocky runtime image. This checkpoint
+  does not yet claim namespace or filesystem enforcement.
 
 ## Remaining work
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
@@ -125,6 +129,12 @@ visible enforcement, auditing, revocation, and recovery.
 - `cargo test --manifest-path crates/outpost-workspace/Cargo.toml --locked
   --offline` -> all four runtime protocol and descriptor-transfer tests pass;
   both launcher/supervisor binaries and doc-tests build. Strict Clippy passes.
+- Fresh Rocky QEMU verification -> 62 compositor, 18 shell, 18 core runtime,
+  16 token, 11 platform, four Workspace runtime, and supporting prototype tests
+  pass; strict Linux Clippy and optimized AArch64 builds pass. The launcher and
+  supervisor install successfully. The final direct-session launch was not
+  repeated because the retained shared review VM already owned host port 2222;
+  no running VM was terminated as part of this checkpoint.
 
 ## Decisions and limitations
 - Design and threat-model approval precede implementation within this gate.

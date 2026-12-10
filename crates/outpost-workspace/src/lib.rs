@@ -209,6 +209,15 @@ impl WorkspaceSupervisor {
         self.channel.send_shutdown()
     }
 
+    pub fn shutdown_and_wait(&mut self) -> io::Result<std::process::ExitStatus> {
+        if let Err(error) = self.channel.send_shutdown() {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+            return Err(error);
+        }
+        self.child.wait()
+    }
+
     pub fn id(&self) -> u32 {
         self.child.id()
     }
@@ -390,8 +399,7 @@ fn received_descriptors(message: &libc::msghdr) -> Result<Vec<RawFd>, ProtocolEr
         let mut header = libc::CMSG_FIRSTHDR(message);
         while !header.is_null() {
             if (*header).cmsg_level == libc::SOL_SOCKET && (*header).cmsg_type == libc::SCM_RIGHTS {
-                let header_length = usize::try_from((*header).cmsg_len)
-                    .map_err(|_| ProtocolError::TruncatedMessage)?;
+                let header_length = control_message_length(&*header)?;
                 let base_length = libc::CMSG_LEN(0) as usize;
                 if header_length < base_length {
                     close_descriptors(&descriptors);
@@ -415,6 +423,12 @@ fn received_descriptors(message: &libc::msghdr) -> Result<Vec<RawFd>, ProtocolEr
         return Err(ProtocolError::TooManyFileDescriptors);
     }
     Ok(descriptors)
+}
+
+#[allow(clippy::useless_conversion)]
+fn control_message_length(header: &libc::cmsghdr) -> Result<usize, ProtocolError> {
+    // cmsg_len is usize on Linux and a narrower unsigned integer on macOS.
+    usize::try_from(header.cmsg_len).map_err(|_| ProtocolError::TruncatedMessage)
 }
 
 fn close_descriptors(descriptors: &[RawFd]) {

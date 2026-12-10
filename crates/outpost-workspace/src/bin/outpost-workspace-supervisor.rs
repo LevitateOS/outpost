@@ -91,7 +91,10 @@ fn spawn_application(
         .env("GTK_USE_PORTAL", "1")
         .env(
             "XDG_DATA_DIRS",
-            "/usr/local/share/outpost/theme:/usr/local/share:/usr/share",
+            format!(
+                "{}:/usr/local/share:/usr/share",
+                outpost_tokens::GTK_THEME_DATA_DIR
+            ),
         )
         .process_group(0)
         .stdin(Stdio::null())

@@ -44,12 +44,18 @@ grep -Fq 'crates/outpost-compositor/Cargo.toml' tools/qemu/run-gate4.sh ||
     fail 'guest does not build the direct Smithay session'
 grep -Fq 'crates/outpost-shell/Cargo.toml' tools/qemu/run-gate4.sh ||
     fail 'guest does not build the native GTK shell'
+grep -Fq 'crates/outpost-workspace/Cargo.toml' tools/qemu/run-gate4.sh ||
+    fail 'guest does not build the Workspace launcher and supervisor'
 grep -Fq 'cargo build --release --manifest-path crates/outpost-compositor/Cargo.toml --locked' \
     tools/qemu/run-gate4.sh || fail 'performance-tested compositor is not a locked release build'
 grep -Fq 'target/release/outpost-compositor' tools/qemu/run-gate4.sh ||
     fail 'direct session does not install the release compositor'
 grep -Fq 'target/release/outpost-shell' tools/qemu/run-gate4.sh ||
     fail 'direct session does not install the release shell'
+grep -Fq 'target/release/outpost-workspace-launcher' tools/qemu/run-gate4.sh ||
+    fail 'direct session does not install the Workspace launcher'
+grep -Fq 'target/release/outpost-workspace-supervisor' tools/qemu/run-gate4.sh ||
+    fail 'direct session does not install the Workspace supervisor'
 grep -Fq 'verify_shell_controls' tools/qemu/qemu-test.sh ||
     fail 'Gate 4 does not exercise the native shell protocol'
 grep -Fq 'verify_final_close' tools/qemu/qemu-test.sh ||

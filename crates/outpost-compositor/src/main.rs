@@ -17,8 +17,12 @@ use outpost_core::{
     WindowId, Workspace, WorkspaceId, overview_viewports,
 };
 use outpost_platform::{
-    ApplicationId as PlatformApplicationId, Capability, PermissionBroker, PortalDecision,
-    PortalRequest, RequestState, WorkspaceId as PlatformWorkspaceId,
+    ApplicationId as PlatformApplicationId, Capability, NetworkAccess, PermissionBroker,
+    PortalDecision, PortalRequest, RequestState, RootAccess, SealedWorkspacePolicy,
+    WorkspaceId as PlatformWorkspaceId, WorkspacePolicy, WorkspaceProfile,
+};
+use outpost_workspace::{
+    ApplicationLaunch as SupervisorApplication, LaunchRequest, WorkspaceSupervisor,
 };
 use smithay::{
     backend::{
@@ -118,7 +122,6 @@ const LEGACY_DEMO_PATHS: [&str; 3] = [
     "/run/user/1000/outpost-terminal-grid",
 ];
 const CONTENT_FRAME_INTERVAL: Duration = Duration::from_millis(33);
-const FIREFOX_NEW_WINDOW_ARGS: [&str; 2] = ["--new-window", "about:blank"];
 const WINDOW_BUTTON_LAYOUT: &str = ":minimize,maximize,close";
 const APPLICATION_FONT_NAME: &str = "Cantarell 10";
 const APPLICATION_MONOSPACE_FONT_NAME: &str = "Monospace 10";
@@ -445,6 +448,9 @@ struct Preferences {
     layouts: Vec<LayoutMode>,
     focus: Vec<FocusPolicy>,
     placements: Vec<NewWindowPlacement>,
+    workspace_profiles: Vec<WorkspaceProfile>,
+    workspace_root_access: Vec<RootAccess>,
+    workspace_network_access: Vec<NetworkAccess>,
 }
 
 impl Default for Preferences {
@@ -464,6 +470,9 @@ impl Default for Preferences {
             layouts: vec![LayoutMode::Floating],
             focus: vec![FocusPolicy::Pointer],
             placements: vec![NewWindowPlacement::Efficient],
+            workspace_profiles: vec![WorkspaceProfile::HostAccess],
+            workspace_root_access: vec![RootAccess::Blocked],
+            workspace_network_access: vec![NetworkAccess::Enabled],
         }
     }
 }
@@ -566,7 +575,7 @@ impl Preferences {
         );
         for index in 0..self.layouts.len() {
             contents.push_str(&format!(
-                "workspace.{}.active={}\nworkspace.{}.layout={}\nworkspace.{}.focus={}\nworkspace.{}.placement={}\n",
+                "workspace.{}.active={}\nworkspace.{}.layout={}\nworkspace.{}.focus={}\nworkspace.{}.placement={}\nworkspace.{}.profile={}\nworkspace.{}.root={}\nworkspace.{}.network={}\n",
                 index + 1,
                 if self.active_workspaces[index] {
                     "enabled"
@@ -579,6 +588,12 @@ impl Preferences {
                 focus_policy_label(self.focus[index]),
                 index + 1,
                 new_window_placement_label(self.placements[index]),
+                index + 1,
+                self.workspace_profiles[index].label(),
+                index + 1,
+                self.workspace_root_access[index].label(),
+                index + 1,
+                self.workspace_network_access[index].label(),
             ));
         }
         contents
@@ -592,6 +607,12 @@ impl Preferences {
         self.layouts.resize(count, LayoutMode::Floating);
         self.focus.resize(count, FocusPolicy::Pointer);
         self.placements.resize(count, NewWindowPlacement::Efficient);
+        self.workspace_profiles
+            .resize(count, WorkspaceProfile::HostAccess);
+        self.workspace_root_access
+            .resize(count, RootAccess::Blocked);
+        self.workspace_network_access
+            .resize(count, NetworkAccess::Enabled);
     }
 
     fn set_workspace_count(&mut self, count: usize) {
@@ -600,6 +621,12 @@ impl Preferences {
         self.layouts.resize(count, LayoutMode::Floating);
         self.focus.resize(count, FocusPolicy::Pointer);
         self.placements.resize(count, NewWindowPlacement::Efficient);
+        self.workspace_profiles
+            .resize(count, WorkspaceProfile::HostAccess);
+        self.workspace_root_access
+            .resize(count, RootAccess::Blocked);
+        self.workspace_network_access
+            .resize(count, NetworkAccess::Enabled);
     }
 
     fn parse_workspace_preference(&mut self, key: &str, value: &str) {
@@ -644,6 +671,21 @@ impl Preferences {
                     self.placements[index] = placement;
                 }
             }
+            "profile" => {
+                if let Some(profile) = WorkspaceProfile::parse(value) {
+                    self.workspace_profiles[index] = profile;
+                }
+            }
+            "root" => match value {
+                "blocked" => self.workspace_root_access[index] = RootAccess::Blocked,
+                "allowed" => self.workspace_root_access[index] = RootAccess::Allowed,
+                _ => {}
+            },
+            "network" => match value {
+                "disabled" => self.workspace_network_access[index] = NetworkAccess::Disabled,
+                "enabled" => self.workspace_network_access[index] = NetworkAccess::Enabled,
+                _ => {}
+            },
             _ => {}
         }
     }
@@ -1076,6 +1118,16 @@ impl LaunchApplication {
             Self::Files => "Files",
             Self::TextEditor => "Text Editor",
             Self::Software => "Software",
+        }
+    }
+
+    const fn supervisor_application(self) -> SupervisorApplication {
+        match self {
+            Self::Terminal => SupervisorApplication::Terminal,
+            Self::Browser => SupervisorApplication::Browser,
+            Self::Files => SupervisorApplication::Files,
+            Self::TextEditor => SupervisorApplication::TextEditor,
+            Self::Software => SupervisorApplication::Software,
         }
     }
 }
@@ -1875,6 +1927,7 @@ struct State {
     wl_output: Output,
     workspace_models: Vec<Workspace>,
     workspace_active: Vec<bool>,
+    workspace_supervisors: Vec<Option<WorkspaceSupervisor>>,
     preferences: Preferences,
     preferences_path: PathBuf,
     workspace_buffers: Vec<WorkspaceBuffers>,
@@ -1903,6 +1956,40 @@ struct State {
 }
 
 impl State {
+    fn sealed_workspace_policy(&self, workspace: usize) -> io::Result<SealedWorkspacePolicy> {
+        let id = u32::try_from(workspace + 1)
+            .ok()
+            .and_then(|id| PlatformWorkspaceId::new(id).ok())
+            .ok_or_else(|| io::Error::other("Workspace identifier overflow"))?;
+        WorkspacePolicy::new(id)
+            .with_profile(self.preferences.workspace_profiles[workspace])
+            .with_root_access(self.preferences.workspace_root_access[workspace])
+            .with_network_access(self.preferences.workspace_network_access[workspace])
+            .seal()
+            .map_err(io::Error::other)
+    }
+
+    fn start_workspace_supervisor(&mut self, workspace: usize) -> io::Result<u32> {
+        if self.workspace_supervisors[workspace].is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "Workspace supervisor is already running",
+            ));
+        }
+        let policy = self.sealed_workspace_policy(workspace)?;
+        let supervisor = WorkspaceSupervisor::spawn(&policy)?;
+        let pid = supervisor.id();
+        self.workspace_supervisors[workspace] = Some(supervisor);
+        Ok(pid)
+    }
+
+    fn stop_workspace_supervisor(&mut self, workspace: usize) -> io::Result<()> {
+        if let Some(mut supervisor) = self.workspace_supervisors[workspace].take() {
+            supervisor.shutdown_and_wait()?;
+        }
+        Ok(())
+    }
+
     fn publish_window_state(&self, workspace: usize) -> io::Result<()> {
         let mut contents = String::from("v2\n");
         for window in self.workspace_models[workspace].stack() {
@@ -3288,45 +3375,24 @@ impl State {
         )?;
         self.client_workspaces.insert(client.id(), workspace);
 
-        let mut command = match application {
-            LaunchApplication::Terminal => {
-                let mut command = Command::new("ptyxis");
-                command.arg("--standalone");
-                command
-            }
-            LaunchApplication::Browser => {
-                let profile = format!("/run/user/1000/outpost-firefox-workspace-{}", workspace + 1);
-                prepare_firefox_profile(&profile, self.preferences.application_scale_percent)?;
-                let mut command = Command::new("firefox");
-                command.args(["--profile", &profile]);
-                command.args(FIREFOX_NEW_WINDOW_ARGS);
-                command.env("WAYLAND_DISPLAY", &self.wayland_display);
-                command.env("MOZ_ENABLE_WAYLAND", "1");
-                command.env("MOZ_WEBRENDER", "0");
-                command
-            }
-            LaunchApplication::Files => {
-                let mut command = Command::new("nautilus");
-                command.arg("--new-window");
-                command
-            }
-            LaunchApplication::TextEditor => Command::new("gnome-text-editor"),
-            LaunchApplication::Software => Command::new("gnome-software"),
-        };
-        command
-            .env("WAYLAND_SOCKET", client_stream.as_raw_fd().to_string())
-            .env("GDK_BACKEND", "wayland")
-            .env("GSK_RENDERER", "cairo")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        configure_gtk_theme(&mut command);
-        let child = command.spawn()?;
+        if application == LaunchApplication::Browser {
+            let profile = format!("/run/user/1000/outpost-firefox-workspace-{}", workspace + 1);
+            prepare_firefox_profile(&profile, self.preferences.application_scale_percent)?;
+        }
+        let request = LaunchRequest::new(
+            application.supervisor_application(),
+            self.preferences.application_scale_percent,
+        )
+        .map_err(io::Error::other)?;
+        let supervisor = self.workspace_supervisors[workspace]
+            .as_ref()
+            .ok_or_else(|| io::Error::other("Workspace supervisor is not running"))?;
+        supervisor.launch(request, client_stream.as_raw_fd())?;
         tracing::info!(
-            pid = child.id(),
+            supervisor_pid = supervisor.id(),
             ?application,
             workspace = workspace + 1,
-            "launched Workspace application"
+            "requested Workspace application launch"
         );
         Ok(())
     }
@@ -3736,6 +3802,13 @@ impl State {
         self.remove_client_surfaces(&client_ids);
         self.client_workspaces
             .retain(|client, _| !client_ids.contains(client));
+        if let Err(error) = self.stop_workspace_supervisor(workspace) {
+            tracing::warn!(
+                ?error,
+                workspace = workspace + 1,
+                "Workspace supervisor did not stop cleanly"
+            );
+        }
         self.workspace_active[workspace] = false;
         self.preferences.active_workspaces[workspace] = false;
         self.persist_preferences();
@@ -3750,6 +3823,9 @@ impl State {
 
     fn add_workspace(&mut self) -> Result<usize, String> {
         if let Some(index) = self.workspace_active.iter().position(|active| !active) {
+            let supervisor_pid = self.start_workspace_supervisor(index).map_err(|error| {
+                format!("The Workspace supervisor could not be started: {error}")
+            })?;
             self.workspace_active[index] = true;
             self.preferences.active_workspaces[index] = true;
             self.persist_preferences();
@@ -3762,7 +3838,11 @@ impl State {
             self.overview_hovered = Some(index);
             self.output_dirty = true;
             self.full_output_damage = true;
-            tracing::info!(workspace = index + 1, "Workspace restored from Overview");
+            tracing::info!(
+                workspace = index + 1,
+                supervisor_pid,
+                "Workspace restored from Overview"
+            );
             return Ok(index);
         }
 
@@ -3780,14 +3860,31 @@ impl State {
         workspace.set_new_window_placement(self.preferences.placements[index]);
         let buffers = create_workspace_buffers(self.output.physical_size, index)
             .map_err(|error| format!("The Workspace graphics could not be created: {error}"))?;
-        let shell = spawn_workspace_shell(index + 1, &self.wayland_display, &self.preferences)
+        let mut shell = spawn_workspace_shell(index + 1, &self.wayland_display, &self.preferences)
             .map_err(|error| format!("The Workspace shell could not be started: {error}"))?;
 
         self.workspace_models.push(workspace);
         self.workspace_active.push(true);
+        self.workspace_supervisors.push(None);
         self.workspace_buffers.push(buffers);
         self.metrics.workspace_commits.push(0);
         self.metrics.workspace_frames.push(0);
+        let supervisor_pid = match self.start_workspace_supervisor(index) {
+            Ok(pid) => pid,
+            Err(error) => {
+                let _ = shell.kill();
+                let _ = shell.wait();
+                self.workspace_models.pop();
+                self.workspace_active.pop();
+                self.workspace_supervisors.pop();
+                self.workspace_buffers.pop();
+                self.metrics.workspace_commits.pop();
+                self.metrics.workspace_frames.pop();
+                return Err(format!(
+                    "The Workspace supervisor could not be started: {error}"
+                ));
+            }
+        };
         self.persist_preferences();
         self.scheduler.damage(
             self.workspace_models[index].id(),
@@ -3800,6 +3897,7 @@ impl State {
         self.full_output_damage = true;
         tracing::info!(
             pid = shell.id(),
+            supervisor_pid,
             workspace = index + 1,
             "Workspace added from Overview"
         );
@@ -6090,6 +6188,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         wl_output,
         workspace_models,
         workspace_active,
+        workspace_supervisors: (0..workspace_count).map(|_| None).collect(),
         preferences,
         preferences_path,
         workspace_buffers: (0..workspace_count)
@@ -6137,6 +6236,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.preferences.high_contrast,
     )?;
     state.publish_all_window_state();
+    for workspace in 0..workspace_count {
+        if state.workspace_active[workspace] {
+            let pid = state.start_workspace_supervisor(workspace)?;
+            tracing::info!(
+                pid,
+                workspace = workspace + 1,
+                "launched Workspace supervisor"
+            );
+        }
+    }
     for workspace in 1..=workspace_count {
         let shell = spawn_workspace_shell(workspace, &socket_name, &state.preferences)?;
         tracing::info!(
@@ -8221,8 +8330,6 @@ mod tests {
         assert!(firefox_user_js(85).contains("layout.css.devPixelsPerPx\", \"0.85\""));
         assert!(firefox_user_js(100).contains("layout.css.devPixelsPerPx\", \"1.0\""));
         assert!(firefox_user_js(115).contains("layout.css.devPixelsPerPx\", \"1.15\""));
-        assert_eq!(FIREFOX_NEW_WINDOW_ARGS, ["--new-window", "about:blank"]);
-        assert!(!FIREFOX_NEW_WINDOW_ARGS.contains(&"--no-remote"));
     }
 
     #[test]
@@ -8260,6 +8367,21 @@ mod tests {
                 NewWindowPlacement::Stacked,
                 NewWindowPlacement::Efficient,
                 NewWindowPlacement::Stacked,
+            ],
+            workspace_profiles: vec![
+                WorkspaceProfile::HostAccess,
+                WorkspaceProfile::Ephemeral,
+                WorkspaceProfile::Sandboxed,
+            ],
+            workspace_root_access: vec![
+                RootAccess::Blocked,
+                RootAccess::Allowed,
+                RootAccess::Blocked,
+            ],
+            workspace_network_access: vec![
+                NetworkAccess::Enabled,
+                NetworkAccess::Disabled,
+                NetworkAccess::Enabled,
             ],
             zoom_percent: 175,
             zoom_output: Some((3840, 2160)),

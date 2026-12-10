@@ -8,6 +8,7 @@ cd "$project_dir"
 cargo build --release --manifest-path crates/outpost-compositor/Cargo.toml --locked
 cargo build --release --manifest-path crates/outpost-shell/Cargo.toml --locked
 cargo build --release --manifest-path crates/outpost-platform/Cargo.toml --locked
+cargo build --release --manifest-path crates/outpost-workspace/Cargo.toml --locked
 
 sudo install -m 0755 \
     crates/outpost-compositor/target/release/outpost-compositor \
@@ -21,6 +22,12 @@ sudo install -m 0755 \
 sudo install -m 0755 \
     crates/outpost-platform/target/release/outpost-example-extension \
     /usr/libexec/outpost-example-extension
+sudo install -m 0755 \
+    crates/outpost-workspace/target/release/outpost-workspace-launcher \
+    /usr/local/bin/outpost-workspace-launcher
+sudo install -m 0755 \
+    crates/outpost-workspace/target/release/outpost-workspace-supervisor \
+    /usr/local/bin/outpost-workspace-supervisor
 sudo install -d /usr/share/outpost/extensions
 sudo install -m 0644 \
     platform/extensions/org.resf.outpost.Example.toml \
