@@ -238,6 +238,9 @@ shell coupling.
 - [x] Made workflow-panel opening, dismissal, and rail-button replacement use
   the same quick 200-millisecond crossfade as Settings page transitions. The
   opening reveal waits for the first mapped frame so the fade remains visible.
+- [x] Preserved the workflow-panel backdrop during rail-to-rail modal
+  replacement. Direct rail clicks no longer trigger compositor outside-click
+  dismissal before the shell crossfade begins; workspace clicks still dismiss.
 - [x] Removed the branded direct-session splash. Initial DRM scanout now uses
   only the shared dark canvas token until the authoritative Workspace scene
   renders its first frame.
@@ -663,6 +666,10 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   on ARM64 with strict Clippy and an optimized build. The deployed shared VM
   reached both Workspace shells with the system service active and
   `NRestarts=0`.
+- Rocky Linux backdrop-handoff validation -> all 55 compositor tests pass on
+  ARM64 with strict Clippy and an optimized build. The deployed shared VM
+  reached both Workspace shells with the system service active and
+  `NRestarts=0`.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -707,7 +714,9 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   click can still replace another panel, while an outside click dismisses the
   layer through the existing scene hit test. Panel opening, same-button
   dismissal, and peer replacement use the same quick 200-millisecond crossfade
-  as Settings page transitions. Blocking confirmation and
+  as Settings page transitions. Rail-to-rail replacement keeps the backdrop
+  continuously active so the Workspace does not flash between panels. Blocking
+  confirmation and
   permission semantics remain reserved for decisions that require them.
 - The empty Workspace does not duplicate rail workflows. It remains visually
   empty apart from its background and rail, and Applications, Files, and Search

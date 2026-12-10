@@ -2138,6 +2138,14 @@ impl State {
         }
     }
 
+    fn direct_surface_role(&self, surface: Option<&WlSurface>) -> Option<SurfaceRole> {
+        let surface = surface?;
+        self.surfaces
+            .iter()
+            .find(|record| record.surface == *surface)
+            .map(|record| record.role)
+    }
+
     fn remove_toplevel_surface(&mut self, surface: &WlSurface) {
         let Some(index) = self
             .surfaces
@@ -3878,7 +3886,10 @@ impl State {
                             return;
                         }
                         let target = self.view_target().map(|target| target.0);
-                        self.dismiss_overlay_popups_outside_target(target.as_ref());
+                        if should_dismiss_overlay_popups(self.direct_surface_role(target.as_ref()))
+                        {
+                            self.dismiss_overlay_popups_outside_target(target.as_ref());
+                        }
                         if let Some(confirmation) = self.workspace_close_confirmation {
                             self.overview_click_intercepted = true;
                             match workspace_close_confirmation_action(
@@ -4670,6 +4681,10 @@ fn surface_role_target(role: SurfaceRole) -> Option<SceneTarget> {
         SurfaceRole::Modal(surface) => Some(SceneTarget::Modal(surface)),
         SurfaceRole::Pending => None,
     }
+}
+
+const fn should_dismiss_overlay_popups(target_role: Option<SurfaceRole>) -> bool {
+    !matches!(target_role, Some(SurfaceRole::Rail))
 }
 
 fn smithay_rect(rect: CoreRect) -> Rectangle<i32, Logical> {
@@ -6964,6 +6979,16 @@ mod tests {
             configured_local,
             Rectangle::new((72, 8).into(), (855, 592).into())
         );
+    }
+
+    #[test]
+    fn rail_clicks_preserve_the_panel_backdrop_during_modal_replacement() {
+        assert!(!should_dismiss_overlay_popups(Some(SurfaceRole::Rail)));
+        assert!(should_dismiss_overlay_popups(Some(SurfaceRole::Empty)));
+        assert!(should_dismiss_overlay_popups(Some(SurfaceRole::Client(
+            WindowId(7)
+        ))));
+        assert!(should_dismiss_overlay_popups(None));
     }
 
     #[test]

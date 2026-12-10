@@ -836,3 +836,10 @@ deferred until after the first mapped frame so GTK cannot collapse the fade
 into the initial presentation. All 14 shell tests pass on ARM64 with strict
 Clippy and an optimized build. The deployed shared VM reached both Workspace
 shells with the system service active and `NRestarts=0`.
+
+Rail-to-rail modal replacement now preserves the workflow-panel backdrop for
+the entire shell crossfade. The compositor no longer treats a direct click on
+the persistent rail as an outside-panel dismissal, while clicks in the
+Workspace retain normal dismissal behavior. All 55 compositor tests pass on
+ARM64 with strict Clippy and an optimized build. The deployed shared VM reached
+both Workspace shells with the system service active and `NRestarts=0`.
