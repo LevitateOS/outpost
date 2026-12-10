@@ -77,11 +77,13 @@ Skill path: `.agents/skills/hdae-development/SKILL.md`
 
 Reload after context shift: required
 
-Active gate: Gate 6, design and threat-model alignment; implementation has not
-started.
+Active gate: Gate 6 implementation. The approved threat-model boundary remains
+a human QEMU checkpoint; implementation has started with the sealed policy
+contract and does not yet claim namespace enforcement.
 
-Last evidence: Gate 5 pull request #4 is merged as `868f75f`; branch
-`hdae/6-isolation-agents-policy` starts from that exact mainline state.
+Last evidence: the versioned Workspace policy contract passes all 11
+outpost-platform library tests, both extension-control tests, doc-tests, strict
+Clippy, formatting, and diff checks on the Gate 6 branch.
 
 The first Gate 6 design draft is in `docs/GATE-6-ISOLATION.md`. It records the
 process tree, profile and switch matrix, threat boundaries, folder-share
@@ -102,9 +104,10 @@ Workspaces denied. Explicit read-only and read-write host-folder shares are
 supported; read-write shares are the sole intentional persistence exception
 for disposable profiles.
 
-Exact next action: resolve the clipboard/drag-and-drop authority UX, then
-complete the resource and SELinux probe plan for approval before isolation
-implementation begins.
+Exact next action: implement the dedicated launcher/supervisor lifecycle and
+wire application launches through the sealed Workspace policy. Clipboard,
+agent, and managed-policy behavior remain later checkpoint decisions and must
+not be silently selected by this implementation slice.
 
 ## Last evidence
 

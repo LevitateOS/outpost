@@ -60,6 +60,10 @@ visible enforcement, auditing, revocation, and recovery.
 - [x] Make isolation-defining runtime configuration immutable: profile, root,
   networking, or folder-share changes require a confirmed Workspace stop and
   restart so the complete process tree is gone before boundaries are rebuilt.
+- [x] Implement the first sealed Workspace policy contract with strict
+  versioned parsing, Host Access/root-blocked/network-enabled defaults,
+  disposable-profile share enforcement, stable share identifiers and mount
+  paths, non-UTF-8 path round trips, and ambiguous/duplicate path rejection.
 
 ## Remaining work
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
@@ -107,6 +111,11 @@ visible enforcement, auditing, revocation, and recovery.
   that isolation-defining configuration is sealed for a running Workspace.
   Share revocation therefore stops the complete process tree before rebuilding
   the mount set; it is never represented as a live best-effort unmount.
+- `cargo test --manifest-path crates/outpost-platform/Cargo.toml --locked` ->
+  all 11 library policy/platform tests, two extension-control tests, and
+  doc-tests pass. `cargo clippy --manifest-path
+  crates/outpost-platform/Cargo.toml --locked -- -D warnings` and
+  `git diff --check` pass.
 
 ## Decisions and limitations
 - Design and threat-model approval precede implementation within this gate.
