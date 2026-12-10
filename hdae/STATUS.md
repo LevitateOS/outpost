@@ -788,3 +788,7 @@ and outside dismissal with two Workspace shells and `NRestarts=0`.
 The final low-cost two-pixel softening pass keeps the live panel frame at
 9.472 ms with 3.961 ms input-to-present latency in the shared 1280x800 Rocky
 VM; no frame exceeded 33 ms in the final capture.
+
+The centered rail-panel backdrop is now darker and carries only a restrained
+mineral-amber tint. Both the tint and softening are clipped to the Workspace
+work area so the persistent rail remains clear and unchanged.

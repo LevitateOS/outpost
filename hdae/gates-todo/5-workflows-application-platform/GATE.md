@@ -640,11 +640,12 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   or control-relative placement. Every rail panel uses one fixed 855x592 live
   footprint and one 200-millisecond crossfade contract; none has a redundant
   close control. The compositor centers only the rail-launched parent panel,
-  softly blurs and slightly darkens the authoritative Workspace scene behind
-  it, and leaves nested dropdowns anchored to their fields. One rail click can
-  still replace another panel, while an outside click dismisses the layer
-  through the existing scene hit test. Blocking confirmation and permission
-  semantics remain reserved for decisions that require them.
+  softly blurs and darkens only the authoritative Workspace work area behind
+  it with a restrained mineral-amber tint; the persistent rail remains clear
+  and unchanged. Nested dropdowns remain anchored to their fields. One rail
+  click can still replace another panel, while an outside click dismisses the
+  layer through the existing scene hit test. Blocking confirmation and
+  permission semantics remain reserved for decisions that require them.
 - The empty Workspace does not duplicate rail workflows. It remains visually
   empty apart from its background and rail, and Applications, Files, and Search
   are invoked only from their persistent rail controls.

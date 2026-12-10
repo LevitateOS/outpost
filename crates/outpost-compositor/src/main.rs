@@ -123,6 +123,7 @@ const NOTIFICATION_TOAST_MARGIN: i32 = 14;
 const NOTIFICATION_TOAST_GAP: i32 = 8;
 const NOTIFICATION_CLOSE_SIZE: i32 = 28;
 const MAX_VISIBLE_NOTIFICATIONS: usize = 4;
+const PANEL_BACKDROP_COLOR: outpost_tokens::Color = outpost_tokens::Color(12, 10, 5, 150);
 
 fn parse_application_scale_percent(value: &str) -> Option<u16> {
     value
@@ -5850,17 +5851,27 @@ fn render_workspace(
         }
         frame.finish()?.wait()?;
         if has_panel_backdrop {
-            soft_blur_xrgb8888(bytes, physical_size.w as usize, physical_size.h as usize);
+            let backdrop = workspace.work_area();
+            let backdrop_start =
+                ((backdrop.x - workspace.output().x) as f64 * scale).round() as usize;
+            let backdrop_end = (backdrop_start
+                + (f64::from(backdrop.width) * scale).round() as usize)
+                .min(physical_size.w as usize);
+            soft_blur_xrgb8888_region(
+                bytes,
+                physical_size.w as usize,
+                physical_size.h as usize,
+                backdrop_start,
+                backdrop_end,
+            );
             let mut target = renderer.bind(&mut image)?;
             let mut frame = renderer.render(&mut target, physical_size, Transform::Normal)?;
-            let backdrop_color = outpost_tokens::Color(3, 7, 8, 92).as_srgba_f32();
-            let backdrop_buffer = SolidColorBuffer::new(
-                (workspace.output().width, workspace.output().height),
-                backdrop_color,
-            );
+            let backdrop_color = PANEL_BACKDROP_COLOR.as_srgba_f32();
+            let backdrop_buffer =
+                SolidColorBuffer::new((backdrop.width, backdrop.height), backdrop_color);
             let backdrop = SolidColorRenderElement::from_buffer(
                 &backdrop_buffer,
-                (workspace.output().x, workspace.output().y),
+                (backdrop.x, backdrop.y),
                 1.0,
                 1.0,
                 Kind::Unspecified,
@@ -5887,14 +5898,21 @@ fn render_workspace(
     Ok(())
 }
 
-fn soft_blur_xrgb8888(bytes: &mut [u8], width: usize, height: usize) {
-    if width == 0 || height == 0 || bytes.len() < width * height * 4 {
+fn soft_blur_xrgb8888_region(
+    bytes: &mut [u8],
+    width: usize,
+    height: usize,
+    start_x: usize,
+    end_x: usize,
+) {
+    let end_x = end_x.min(width);
+    if width == 0 || height == 0 || start_x >= end_x || bytes.len() < width * height * 4 {
         return;
     }
     for y in (0..height).step_by(2) {
         let has_bottom = y + 1 < height;
-        for x in (0..width).step_by(2) {
-            let has_right = x + 1 < width;
+        for x in (start_x..end_x).step_by(2) {
+            let has_right = x + 1 < end_x;
             let top_left = (y * width + x) * 4;
             let top_right = top_left + usize::from(has_right) * 4;
             let bottom_left = top_left + usize::from(has_bottom) * width * 4;
@@ -7057,17 +7075,23 @@ mod tests {
     #[test]
     fn panel_backdrop_blur_softens_scene_pixels_without_losing_opacity() {
         let mut pixels = vec![0_u8; 3 * 3 * 4];
-        for pixel in pixels.chunks_exact_mut(4) {
+        for pixel in pixels.as_chunks_mut::<4>().0 {
             pixel[3] = 0xff;
         }
         pixels[(4 * 4)..(4 * 4 + 3)].fill(0xff);
 
-        soft_blur_xrgb8888(&mut pixels, 3, 3);
+        soft_blur_xrgb8888_region(&mut pixels, 3, 3, 0, 3);
 
         assert!(pixels[4 * 4] < 0xff);
         assert!(pixels[4 * 4] > 0);
         assert!(pixels[3 * 4] > 0);
-        assert!(pixels.chunks_exact(4).all(|pixel| pixel[3] == 0xff));
+        assert!(
+            pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|pixel| pixel[3] == 0xff)
+        );
     }
 
     #[test]
@@ -8192,5 +8216,28 @@ mod tests {
             default_floating_rect(CoreRect::new(64, 0, 736, 480)),
             CoreRect::new(96, 32, 672, 416)
         );
+    }
+
+    #[test]
+    fn panel_backdrop_is_a_dark_translucent_mineral_amber() {
+        let color = PANEL_BACKDROP_COLOR.as_srgba_f32();
+        assert!(color[0] > color[1] && color[1] > color[2]);
+        assert!(color[0] < 0.05);
+        assert!(color[3] > 0.58);
+    }
+
+    #[test]
+    fn panel_backdrop_blur_leaves_the_sidebar_rail_untouched() {
+        let mut pixels = vec![0_u8; 4 * 2 * 4];
+        for pixel in pixels.as_chunks_mut::<4>().0 {
+            *pixel = [16, 24, 32, 0xff];
+        }
+        pixels[(3 * 4)..(3 * 4 + 3)].fill(0xff);
+        let rail_before = pixels[..2 * 4].to_vec();
+
+        soft_blur_xrgb8888_region(&mut pixels, 4, 2, 2, 4);
+
+        assert_eq!(&pixels[..2 * 4], rail_before.as_slice());
+        assert_ne!(pixels[2 * 4], 16);
     }
 }
