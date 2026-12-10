@@ -1,0 +1,5 @@
+version = 1
+id = "org.resf.outpost.Example"
+name = "Outpost Example Extension"
+executable = "/usr/libexec/outpost-example-extension"
+capabilities = ["notifications"]
