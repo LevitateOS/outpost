@@ -1435,7 +1435,7 @@ struct DirectOutput {
     overview_chrome: MemoryRenderBuffer,
     overview_chrome_state: OverviewChromeState,
     overview_hover_overlay: Option<MemoryRenderBuffer>,
-    overview_hover_state: (Vec<bool>, Option<usize>),
+    overview_hover_state: (Vec<bool>, Option<OverviewWorkspaceSummary>),
     overview_menu_buffer: Option<MemoryRenderBuffer>,
     overview_menu_state: Option<OverviewContextMenu>,
     workspace_close_confirmation_buffer: Option<MemoryRenderBuffer>,
@@ -1496,6 +1496,41 @@ struct OverviewChromeState {
     active: Vec<bool>,
     hovered: Option<usize>,
     hovered_action: Option<OverviewFooterAction>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct OverviewWorkspaceSummary {
+    workspace: usize,
+    profile: WorkspaceProfile,
+    root_access: RootAccess,
+    network_access: NetworkAccess,
+}
+
+impl OverviewWorkspaceSummary {
+    const fn profile_label(self) -> &'static str {
+        match self.profile {
+            WorkspaceProfile::HostAccess => "Host Access",
+            WorkspaceProfile::Ephemeral => "Ephemeral",
+            WorkspaceProfile::Sandboxed => "Sandboxed",
+        }
+    }
+
+    const fn root_label(self) -> &'static str {
+        match (self.root_access, self.profile, self.network_access) {
+            (RootAccess::Blocked, _, _) => "Root blocked",
+            (RootAccess::Allowed, WorkspaceProfile::HostAccess, NetworkAccess::Enabled) => {
+                "Host root allowed"
+            }
+            (RootAccess::Allowed, _, _) => "Namespace root allowed",
+        }
+    }
+
+    const fn network_label(self) -> &'static str {
+        match self.network_access {
+            NetworkAccess::Enabled => "Network on",
+            NetworkAccess::Disabled => "Airgapped",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1623,7 +1658,7 @@ impl DirectOutput {
         cursor_image: &CursorImageStatus,
         cursor_buffer: &MemoryRenderBuffer,
         cursor_shape: CursorShape,
-        overview_hovered: Option<usize>,
+        overview_hover: Option<OverviewWorkspaceSummary>,
         overview_context_menu: Option<OverviewContextMenu>,
         workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
         workspace_creation: Option<WorkspaceCreationState>,
@@ -1632,7 +1667,7 @@ impl DirectOutput {
     ) -> Result<(), Box<dyn std::error::Error>> {
         let chrome_state = OverviewChromeState {
             active: workspace_active.to_vec(),
-            hovered: overview_hovered,
+            hovered: overview_hover.map(|summary| summary.workspace),
             hovered_action: (view_mode == ViewMode::Overview
                 && overview_context_menu.is_none()
                 && workspace_close_confirmation.is_none()
@@ -1659,16 +1694,16 @@ impl DirectOutput {
             )?;
             self.overview_chrome_state = chrome_state;
         }
-        let hover_state = (workspace_active.to_vec(), overview_hovered);
+        let hover_state = (workspace_active.to_vec(), overview_hover);
         if self.overview_hover_state != hover_state {
-            self.overview_hover_overlay = overview_hovered
-                .map(|workspace| {
+            self.overview_hover_overlay = overview_hover
+                .map(|summary| {
                     create_overview_hover_overlay(
                         self.physical_size,
                         self.size,
                         self.scale,
                         workspace_active,
-                        workspace,
+                        summary,
                     )
                 })
                 .transpose()?;
@@ -3648,7 +3683,13 @@ impl State {
                 &self.cursor_image,
                 &self.cursor_buffer,
                 self.cursor_shape,
-                self.overview_hovered,
+                self.overview_hovered
+                    .map(|workspace| OverviewWorkspaceSummary {
+                        workspace,
+                        profile: self.preferences.workspace_profiles[workspace],
+                        root_access: self.preferences.workspace_root_access[workspace],
+                        network_access: self.preferences.workspace_network_access[workspace],
+                    }),
                 self.overview_context_menu,
                 self.workspace_close_confirmation,
                 self.workspace_creation,
@@ -7201,19 +7242,59 @@ fn create_overview_hover_overlay(
     size: Size<i32, Physical>,
     scale: f64,
     active: &[bool],
-    workspace: usize,
+    summary: OverviewWorkspaceSummary,
 ) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
     let mut surface =
         cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
     {
         let context = cairo::Context::new(&surface)?;
         context.scale(scale, scale);
-        if active.iter().filter(|active| **active).count() > 1
-            && let Some((viewport, _)) = overview_layout(size, active)
-                .into_iter()
-                .find(|(_, index)| *index == workspace)
+        if let Some((viewport, _)) = overview_layout(size, active)
+            .into_iter()
+            .find(|(_, index)| *index == summary.workspace)
         {
-            draw_close_control(&context, overview_close_rect(viewport))?;
+            context.rectangle(
+                f64::from(viewport.x),
+                f64::from(viewport.y),
+                f64::from(viewport.width),
+                f64::from(viewport.height),
+            );
+            context.set_source_rgba(0.008, 0.014, 0.015, 0.72);
+            context.fill()?;
+
+            let center_x = f64::from(viewport.x) + f64::from(viewport.width) / 2.0;
+            let center_y = f64::from(viewport.y) + f64::from(viewport.height) / 2.0;
+            let title = format!("Workspace {}", summary.workspace + 1);
+            let boundary = format!("{} · {}", summary.profile_label(), summary.root_label());
+            let network = summary.network_label();
+
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+            context.set_source_rgb(0.98, 0.97, 0.94);
+            context.set_font_size(22.0);
+            let extents = context.text_extents(&title)?;
+            context.move_to(
+                center_x - extents.width() / 2.0 - extents.x_bearing(),
+                center_y - 20.0,
+            );
+            context.show_text(&title)?;
+
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+            context.set_font_size(14.0);
+            for (text, baseline) in [
+                (boundary.as_str(), center_y + 10.0),
+                (network, center_y + 34.0),
+            ] {
+                let extents = context.text_extents(text)?;
+                context.move_to(
+                    center_x - extents.width() / 2.0 - extents.x_bearing(),
+                    baseline,
+                );
+                context.show_text(text)?;
+            }
+
+            if active.iter().filter(|active| **active).count() > 1 {
+                draw_close_control(&context, overview_close_rect(viewport))?;
+            }
         }
     }
     surface.flush();
@@ -8606,6 +8687,28 @@ mod tests {
         ));
 
         assert_eq!(workspace, 1);
+        let host = OverviewWorkspaceSummary {
+            workspace,
+            profile: WorkspaceProfile::HostAccess,
+            root_access: RootAccess::Allowed,
+            network_access: NetworkAccess::Enabled,
+        };
+        assert_eq!(host.profile_label(), "Host Access");
+        assert_eq!(host.root_label(), "Host root allowed");
+        assert_eq!(host.network_label(), "Network on");
+        let airgapped = OverviewWorkspaceSummary {
+            network_access: NetworkAccess::Disabled,
+            ..host
+        };
+        assert_eq!(airgapped.root_label(), "Namespace root allowed");
+        assert_eq!(airgapped.network_label(), "Airgapped");
+        let blocked = OverviewWorkspaceSummary {
+            profile: WorkspaceProfile::Sandboxed,
+            root_access: RootAccess::Blocked,
+            ..host
+        };
+        assert_eq!(blocked.profile_label(), "Sandboxed");
+        assert_eq!(blocked.root_label(), "Root blocked");
         assert_eq!(OVERVIEW_CARD_INSET, 0);
         assert_eq!(frame.x, viewport.x - OVERVIEW_CARD_INSET);
         assert_eq!(frame.y, viewport.y - OVERVIEW_CARD_INSET);

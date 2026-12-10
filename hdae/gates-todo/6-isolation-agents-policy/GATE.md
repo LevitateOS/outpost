@@ -118,6 +118,10 @@ visible enforcement, auditing, revocation, and recovery.
   privileged helper. The complete tree receives UID 0 only inside an
   unprivileged user namespace plus a loopback-only network namespace; host
   sudo, host-root files, and host-network namespace entry remain unavailable.
+- [x] Make the effective Workspace boundary visible from Overview. Hovering a
+  live Workspace darkens only that authoritative view and overlays its name,
+  profile, truthful host-root or namespace-root state, and network or air-gap
+  state without introducing a second preview or hit-test path.
 
 ## Remaining work
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
@@ -230,6 +234,11 @@ visible enforcement, auditing, revocation, and recovery.
   crates/outpost-workspace/target/release/outpost-workspace-launcher` and
   `./tests/workspace-network-probe.sh` pass in the retained Rocky VM; the
   session remains active without restart.
+- Retained Rocky Overview-policy hover -> all 63 compositor tests and strict
+  Clippy pass, including exact labels for host root, namespace root, root
+  blocked, network on, and air-gapped states. The optimized AArch64 compositor
+  is deployed in the retained VM with `outpost-session.service` active and
+  `NRestarts=0`.
 
 ## Decisions and limitations
 - Design and threat-model approval precede implementation within this gate.

@@ -130,6 +130,13 @@ resource, and SELinux behavior remain open Gate 6 work.
 
 ## Last evidence
 
+- Overview policy identification -> hovering a live Workspace now darkens only
+  its authoritative Overview view and presents the Workspace name, profile,
+  truthful root boundary, and network or air-gap state in white. The overlay
+  remains in the compositor's existing Overview render and hit-test path. All
+  63 Rocky compositor tests and strict Clippy pass; the optimized AArch64 build
+  is deployed in the retained VM with the session active at `NRestarts=0`.
+
 - Host Access air-gapped namespace root -> the retained Rocky namespace probe
   and live session probe both pass for Host Access/root-allowed/network-off.
   The supervisor is UID 0 only inside a user namespace mapped to host UID 1000,
