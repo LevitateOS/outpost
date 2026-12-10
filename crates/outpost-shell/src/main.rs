@@ -117,16 +117,19 @@ impl PreferenceCommand {
 }
 
 fn main() -> glib::ExitCode {
-    let workspace = env::args()
-        .nth(1)
-        .and_then(|value| value.parse::<usize>().ok())
-        .filter(|value| (1..=2).contains(value))
-        .unwrap_or(1);
+    let workspace = workspace_argument(env::args().nth(1).as_deref());
     let app_id = format!("org.resf.outpost.Shell.Workspace{workspace}");
     let application = Application::builder().application_id(app_id).build();
     application.connect_activate(move |application| build_ui(application, workspace));
     let _notification_owner = (workspace == 1).then(own_notification_service);
     application.run_with_args(&["outpost-shell"])
+}
+
+fn workspace_argument(value: Option<&str>) -> usize {
+    value
+        .and_then(|value| value.parse::<usize>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(1)
 }
 
 fn own_notification_service() -> gio::OwnerId {
@@ -1596,7 +1599,8 @@ mod tests {
         APPEARANCE_CHOICES, APPLICATION_SCALE_LABELS, APPLICATION_SCALE_STEPS, FOCUS_CHOICES,
         LAYOUT_CHOICES, PLACEMENT_CHOICES, PreferenceCommand, RunningWindow, appearance_from_label,
         application_notification_command, bounded_utf8, nearest_zoom_step, parse_command_response,
-        parse_running_windows, scale_from_preferences, ui, zoom_from_preferences,
+        parse_running_windows, scale_from_preferences, ui, workspace_argument,
+        zoom_from_preferences,
     };
 
     #[test]
@@ -1611,6 +1615,15 @@ mod tests {
         );
     }
     use outpost_tokens::Appearance;
+
+    #[test]
+    fn shell_accepts_every_positive_workspace_number() {
+        assert_eq!(workspace_argument(Some("1")), 1);
+        assert_eq!(workspace_argument(Some("3")), 3);
+        assert_eq!(workspace_argument(Some("100")), 100);
+        assert_eq!(workspace_argument(Some("0")), 1);
+        assert_eq!(workspace_argument(Some("invalid")), 1);
+    }
 
     #[test]
     fn preference_controls_emit_the_versioned_shell_protocol() {

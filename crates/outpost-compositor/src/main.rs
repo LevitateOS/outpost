@@ -400,9 +400,10 @@ struct Preferences {
     notification_duration: NotificationDuration,
     zoom_percent: u16,
     zoom_output: Option<(i32, i32)>,
-    layouts: [LayoutMode; 2],
-    focus: [FocusPolicy; 2],
-    placements: [NewWindowPlacement; 2],
+    active_workspaces: Vec<bool>,
+    layouts: Vec<LayoutMode>,
+    focus: Vec<FocusPolicy>,
+    placements: Vec<NewWindowPlacement>,
 }
 
 impl Default for Preferences {
@@ -418,9 +419,10 @@ impl Default for Preferences {
             notification_duration: NotificationDuration::Standard,
             zoom_percent: 100,
             zoom_output: None,
-            layouts: [LayoutMode::Floating; 2],
-            focus: [FocusPolicy::Pointer; 2],
-            placements: [NewWindowPlacement::Efficient; 2],
+            active_workspaces: vec![true; 2],
+            layouts: vec![LayoutMode::Floating; 2],
+            focus: vec![FocusPolicy::Pointer; 2],
+            placements: vec![NewWindowPlacement::Efficient; 2],
         }
     }
 }
@@ -484,45 +486,18 @@ impl Preferences {
                             Some((width.parse::<i32>().ok()?, height.parse::<i32>().ok()?))
                         });
                 }
-                "workspace.1.layout" => {
-                    if let Some(mode) = parse_layout_mode(value.trim()) {
-                        preferences.layouts[0] = mode;
-                    }
-                }
-                "workspace.2.layout" => {
-                    if let Some(mode) = parse_layout_mode(value.trim()) {
-                        preferences.layouts[1] = mode;
-                    }
-                }
-                "workspace.1.focus" => {
-                    if let Some(policy) = parse_focus_policy(value.trim()) {
-                        preferences.focus[0] = policy;
-                    }
-                }
-                "workspace.2.focus" => {
-                    if let Some(policy) = parse_focus_policy(value.trim()) {
-                        preferences.focus[1] = policy;
-                    }
-                }
-                "workspace.1.placement" => {
-                    if let Some(placement) = parse_new_window_placement(value.trim()) {
-                        preferences.placements[0] = placement;
-                    }
-                }
-                "workspace.2.placement" => {
-                    if let Some(placement) = parse_new_window_placement(value.trim()) {
-                        preferences.placements[1] = placement;
-                    }
-                }
-                _ => {}
+                _ => preferences.parse_workspace_preference(key.trim(), value.trim()),
             }
+        }
+        if !preferences.active_workspaces.iter().any(|active| *active) {
+            preferences.active_workspaces[0] = true;
         }
         preferences
     }
 
     fn serialize(&self) -> String {
-        format!(
-            "version=1\nappearance={}\napplication-scale-percent={}\nreduced-motion={}\nhigh-contrast={}\nscroll-speed={}\nnatural-scroll={}\nnotification-location={}\nnotification-duration={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace.1.layout={}\nworkspace.1.focus={}\nworkspace.1.placement={}\nworkspace.2.layout={}\nworkspace.2.focus={}\nworkspace.2.placement={}\n",
+        let mut contents = format!(
+            "version=1\nappearance={}\napplication-scale-percent={}\nreduced-motion={}\nhigh-contrast={}\nscroll-speed={}\nnatural-scroll={}\nnotification-location={}\nnotification-duration={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace-count={}\n",
             self.appearance.label(),
             self.application_scale_percent,
             if self.reduced_motion {
@@ -546,13 +521,90 @@ impl Preferences {
             self.zoom_percent,
             self.zoom_output.unwrap_or((0, 0)).0,
             self.zoom_output.unwrap_or((0, 0)).1,
-            layout_mode_label(self.layouts[0]),
-            focus_policy_label(self.focus[0]),
-            new_window_placement_label(self.placements[0]),
-            layout_mode_label(self.layouts[1]),
-            focus_policy_label(self.focus[1]),
-            new_window_placement_label(self.placements[1]),
-        )
+            self.layouts.len(),
+        );
+        for index in 0..self.layouts.len() {
+            contents.push_str(&format!(
+                "workspace.{}.active={}\nworkspace.{}.layout={}\nworkspace.{}.focus={}\nworkspace.{}.placement={}\n",
+                index + 1,
+                if self.active_workspaces[index] {
+                    "enabled"
+                } else {
+                    "disabled"
+                },
+                index + 1,
+                layout_mode_label(self.layouts[index]),
+                index + 1,
+                focus_policy_label(self.focus[index]),
+                index + 1,
+                new_window_placement_label(self.placements[index]),
+            ));
+        }
+        contents
+    }
+
+    fn ensure_workspace_count(&mut self, count: usize) {
+        if count <= self.layouts.len() {
+            return;
+        }
+        self.active_workspaces.resize(count, true);
+        self.layouts.resize(count, LayoutMode::Floating);
+        self.focus.resize(count, FocusPolicy::Pointer);
+        self.placements.resize(count, NewWindowPlacement::Efficient);
+    }
+
+    fn set_workspace_count(&mut self, count: usize) {
+        let count = count.max(1);
+        self.active_workspaces.resize(count, true);
+        self.layouts.resize(count, LayoutMode::Floating);
+        self.focus.resize(count, FocusPolicy::Pointer);
+        self.placements.resize(count, NewWindowPlacement::Efficient);
+    }
+
+    fn parse_workspace_preference(&mut self, key: &str, value: &str) {
+        if key == "workspace-count" {
+            if let Ok(count) = value.parse::<usize>() {
+                self.set_workspace_count(count);
+            }
+            return;
+        }
+        let Some(rest) = key.strip_prefix("workspace.") else {
+            return;
+        };
+        let Some((number, field)) = rest.split_once('.') else {
+            return;
+        };
+        let Some(index) = number
+            .parse::<usize>()
+            .ok()
+            .and_then(|number| number.checked_sub(1))
+        else {
+            return;
+        };
+        self.ensure_workspace_count(index + 1);
+        match field {
+            "active" => match value {
+                "enabled" => self.active_workspaces[index] = true,
+                "disabled" => self.active_workspaces[index] = false,
+                _ => {}
+            },
+            "layout" => {
+                if let Some(mode) = parse_layout_mode(value) {
+                    self.layouts[index] = mode;
+                }
+            }
+            "focus" => {
+                if let Some(policy) = parse_focus_policy(value) {
+                    self.focus[index] = policy;
+                }
+            }
+            "placement" => {
+                if let Some(placement) = parse_new_window_placement(value) {
+                    self.placements[index] = placement;
+                }
+            }
+            _ => {}
+        }
     }
 
     fn load(path: &Path) -> io::Result<Self> {
@@ -746,6 +798,92 @@ fn configure_gtk_theme(command: &mut Command) {
     );
 }
 
+fn create_workspace_buffers(
+    physical_size: Size<i32, Physical>,
+    index: usize,
+) -> Result<WorkspaceBuffers, Box<dyn std::error::Error>> {
+    Ok(WorkspaceBuffers {
+        framebuffer: MemoryRenderBuffer::new(
+            Fourcc::Xrgb8888,
+            (physical_size.w, physical_size.h),
+            1,
+            Transform::Normal,
+            None,
+        ),
+        wallpaper: create_workspace_wallpaper(physical_size, index)?,
+    })
+}
+
+fn spawn_workspace_shell(
+    workspace: usize,
+    wayland_display: &OsStr,
+    preferences: &Preferences,
+) -> io::Result<std::process::Child> {
+    let index = workspace.saturating_sub(1);
+    let mut shell_command = Command::new("outpost-shell");
+    shell_command
+        .arg(workspace.to_string())
+        .env("WAYLAND_DISPLAY", wayland_display)
+        .env("GDK_BACKEND", "wayland")
+        .env("GSK_RENDERER", "cairo")
+        .env("OUTPOST_APPEARANCE", preferences.appearance.label())
+        .env(
+            "OUTPOST_APPLICATION_SCALE_PERCENT",
+            preferences.application_scale_percent.to_string(),
+        )
+        .env(
+            "OUTPOST_REDUCED_MOTION",
+            if preferences.reduced_motion {
+                "enabled"
+            } else {
+                "disabled"
+            },
+        )
+        .env(
+            "OUTPOST_HIGH_CONTRAST",
+            if preferences.high_contrast {
+                "enabled"
+            } else {
+                "disabled"
+            },
+        )
+        .env("OUTPOST_SCROLL_SPEED", preferences.scroll_speed.label())
+        .env(
+            "OUTPOST_NATURAL_SCROLL",
+            if preferences.natural_scroll {
+                "enabled"
+            } else {
+                "disabled"
+            },
+        )
+        .env(
+            "OUTPOST_NOTIFICATION_LOCATION",
+            preferences.notification_location.label(),
+        )
+        .env(
+            "OUTPOST_NOTIFICATION_DURATION",
+            preferences.notification_duration.label(),
+        )
+        .env("OUTPOST_ZOOM_PERCENT", preferences.zoom_percent.to_string())
+        .env(
+            "OUTPOST_LAYOUT",
+            layout_mode_label(preferences.layouts[index]),
+        )
+        .env(
+            "OUTPOST_FOCUS",
+            focus_policy_label(preferences.focus[index]),
+        )
+        .env(
+            "OUTPOST_PLACEMENT",
+            new_window_placement_label(preferences.placements[index]),
+        )
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    configure_gtk_theme(&mut shell_command);
+    shell_command.spawn()
+}
+
 fn overview_card_border(hovered: bool) -> (outpost_tokens::Color, f64) {
     if hovered {
         (outpost_tokens::ACCENT, 3.0)
@@ -908,12 +1046,10 @@ enum ViewMode {
 const DEFAULT_VIEW_MODE: ViewMode = ViewMode::Overview;
 
 impl ViewMode {
-    fn label(self) -> &'static str {
+    fn label(self) -> String {
         match self {
-            Self::Overview => "overview",
-            Self::Workspace(0) => "workspace-1",
-            Self::Workspace(1) => "workspace-2",
-            Self::Workspace(_) => "invalid-workspace",
+            Self::Overview => "overview".to_owned(),
+            Self::Workspace(index) => format!("workspace-{}", index + 1),
         }
     }
 }
@@ -965,15 +1101,15 @@ fn navigation_shortcut(
 
 fn active_navigation_shortcut(
     view_mode: ViewMode,
-    active: [bool; 2],
+    active: &[bool],
     keysym: u32,
     ctrl: bool,
     shift: bool,
 ) -> Option<ViewMode> {
     let active_indices = active
-        .into_iter()
+        .iter()
         .enumerate()
-        .filter_map(|(index, active)| active.then_some(index))
+        .filter_map(|(index, active)| (*active).then_some(index))
         .collect::<Vec<_>>();
     match navigation_shortcut(view_mode, active_indices.len(), keysym, ctrl, shift)? {
         ViewMode::Overview => Some(ViewMode::Overview),
@@ -1163,9 +1299,9 @@ type ViewTarget = (
 #[derive(Default)]
 struct Metrics {
     surface_commits: u64,
-    workspace_commits: [u64; 2],
+    workspace_commits: Vec<u64>,
     output_frames: u64,
-    workspace_frames: [u64; 2],
+    workspace_frames: Vec<u64>,
     frame_callbacks: u64,
     last_render_us: u64,
     max_render_us: u64,
@@ -1197,11 +1333,13 @@ struct DirectOutput {
     overview_chrome: MemoryRenderBuffer,
     overview_chrome_state: OverviewChromeState,
     overview_hover_overlay: Option<MemoryRenderBuffer>,
-    overview_hover_state: ([bool; 2], Option<usize>),
+    overview_hover_state: (Vec<bool>, Option<usize>),
     overview_menu_buffer: Option<MemoryRenderBuffer>,
     overview_menu_state: Option<OverviewContextMenu>,
     workspace_close_confirmation_buffer: Option<MemoryRenderBuffer>,
     workspace_close_confirmation_state: Option<WorkspaceCloseConfirmation>,
+    overview_system_settings_buffer: Option<MemoryRenderBuffer>,
+    overview_system_settings_state: Option<OverviewSystemSettingsState>,
     zoom_notice: Option<MemoryRenderBuffer>,
     notification_toasts: Option<MemoryRenderBuffer>,
 }
@@ -1225,14 +1363,40 @@ enum OverviewMenuAction {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum OverviewFooterAction {
+    Search,
+    NewWorkspace,
+    Settings,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum OverviewSystemSettingAction {
+    Appearance,
+    ApplicationScale,
+    Scrolling,
+    Accessibility,
+    Close,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 struct OverviewChromeState {
-    active: [bool; 2],
+    active: Vec<bool>,
     hovered: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct WorkspaceCloseConfirmation {
     workspace: usize,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct OverviewSystemSettingsState {
+    appearance: AppearanceMode,
+    application_scale_percent: u16,
+    scroll_speed: ScrollSpeed,
+    natural_scroll: bool,
+    reduced_motion: bool,
+    high_contrast: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1256,14 +1420,16 @@ impl DirectOutput {
             self.physical_size,
             self.size,
             self.scale,
-            self.overview_chrome_state,
+            self.overview_chrome_state.clone(),
         )?;
         self.overview_hover_overlay = None;
-        self.overview_hover_state = ([false, false], None);
+        self.overview_hover_state = (vec![false; self.overview_chrome_state.active.len()], None);
         self.overview_menu_buffer = None;
         self.overview_menu_state = None;
         self.workspace_close_confirmation_buffer = None;
         self.workspace_close_confirmation_state = None;
+        self.overview_system_settings_buffer = None;
+        self.overview_system_settings_state = None;
         self.notification_toasts = None;
         for pending in &mut self.pending_damage {
             pending.push(Rectangle::from_size(self.physical_size));
@@ -1304,9 +1470,9 @@ impl DirectOutput {
     fn render(
         &mut self,
         renderer: &mut PixmanRenderer,
-        workspaces: &[WorkspaceBuffers; 2],
-        workspace_models: &[Workspace; 2],
-        workspace_active: [bool; 2],
+        workspaces: &[WorkspaceBuffers],
+        workspace_models: &[Workspace],
+        workspace_active: &[bool],
         view_mode: ViewMode,
         pointer_location: Point<f64, Logical>,
         cursor_image: &CursorImageStatus,
@@ -1315,6 +1481,7 @@ impl DirectOutput {
         overview_hovered: Option<usize>,
         overview_context_menu: Option<OverviewContextMenu>,
         workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
+        overview_system_settings: Option<OverviewSystemSettingsState>,
         damage: &[Rectangle<i32, Physical>],
     ) -> Result<(), Box<dyn std::error::Error>> {
         for pending in &mut self.pending_damage {
@@ -1323,15 +1490,19 @@ impl DirectOutput {
         let back = 1 - self.front;
         let damage = std::mem::take(&mut self.pending_damage[back]);
         let chrome_state = OverviewChromeState {
-            active: workspace_active,
+            active: workspace_active.to_vec(),
             hovered: overview_hovered,
         };
         if self.overview_chrome_state != chrome_state {
-            self.overview_chrome =
-                create_overview_chrome(self.physical_size, self.size, self.scale, chrome_state)?;
+            self.overview_chrome = create_overview_chrome(
+                self.physical_size,
+                self.size,
+                self.scale,
+                chrome_state.clone(),
+            )?;
             self.overview_chrome_state = chrome_state;
         }
-        let hover_state = (workspace_active, overview_hovered);
+        let hover_state = (workspace_active.to_vec(), overview_hovered);
         if self.overview_hover_state != hover_state {
             self.overview_hover_overlay = overview_hovered
                 .map(|workspace| {
@@ -1415,6 +1586,34 @@ impl DirectOutput {
         }
         let confirmation = self
             .workspace_close_confirmation_buffer
+            .as_ref()
+            .map(|buffer| {
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    (0.0, 0.0),
+                    buffer,
+                    None,
+                    Some(Rectangle::from_size(self.physical_size.to_logical(1)).to_f64()),
+                    Some(self.size.to_logical(1)),
+                    Kind::Unspecified,
+                )
+            })
+            .transpose()?;
+        if self.overview_system_settings_state != overview_system_settings {
+            self.overview_system_settings_buffer = overview_system_settings
+                .map(|settings| {
+                    create_overview_system_settings(
+                        self.physical_size,
+                        self.size,
+                        self.scale,
+                        settings,
+                    )
+                })
+                .transpose()?;
+            self.overview_system_settings_state = overview_system_settings;
+        }
+        let system_settings = self
+            .overview_system_settings_buffer
             .as_ref()
             .map(|buffer| {
                 MemoryRenderBufferRenderElement::from_buffer(
@@ -1550,6 +1749,9 @@ impl DirectOutput {
             if let Some(confirmation) = confirmation {
                 draw_render_elements(&mut frame, self.scale, &[confirmation], &damage)?;
             }
+            if let Some(settings) = system_settings {
+                draw_render_elements(&mut frame, self.scale, &[settings], &damage)?;
+            }
             if let Some(notice) = zoom_notice {
                 draw_render_elements(&mut frame, self.scale, &[notice], &damage)?;
             }
@@ -1617,11 +1819,11 @@ struct State {
     _session: LibSeatSession,
     output: DirectOutput,
     wl_output: Output,
-    workspace_models: [Workspace; 2],
-    workspace_active: [bool; 2],
+    workspace_models: Vec<Workspace>,
+    workspace_active: Vec<bool>,
     preferences: Preferences,
     preferences_path: PathBuf,
-    workspace_buffers: [WorkspaceBuffers; 2],
+    workspace_buffers: Vec<WorkspaceBuffers>,
     surfaces: Vec<SurfaceRecord>,
     popups: Vec<PopupRecord>,
     client_workspaces: HashMap<ClientId, usize>,
@@ -1633,6 +1835,7 @@ struct State {
     overview_hovered: Option<usize>,
     overview_context_menu: Option<OverviewContextMenu>,
     workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
+    overview_system_settings_open: bool,
     interactive_action: Option<InteractiveAction>,
     snap_preview: Option<SnapPreview>,
     compositor_resize_intercepted: bool,
@@ -2309,7 +2512,7 @@ impl State {
     fn view_target(&self) -> Option<ViewTarget> {
         let (workspace_index, workspace_point) = view_hit(
             &self.workspace_models,
-            self.workspace_active,
+            &self.workspace_active,
             self.output.size,
             self.view_mode,
             self.pointer_location,
@@ -3054,7 +3257,7 @@ impl State {
         let full_output_damage = self.full_output_damage;
         let mut output_damage = output_damage(
             &self.workspace_models,
-            self.workspace_active,
+            &self.workspace_active,
             self.output.size,
             self.view_mode,
             &frame_result.rendered,
@@ -3068,7 +3271,7 @@ impl State {
                 &mut self.renderer,
                 &self.workspace_buffers,
                 &self.workspace_models,
-                self.workspace_active,
+                &self.workspace_active,
                 self.view_mode,
                 self.pointer_location,
                 &self.cursor_image,
@@ -3077,6 +3280,15 @@ impl State {
                 self.overview_hovered,
                 self.overview_context_menu,
                 self.workspace_close_confirmation,
+                self.overview_system_settings_open
+                    .then_some(OverviewSystemSettingsState {
+                        appearance: self.preferences.appearance,
+                        application_scale_percent: self.preferences.application_scale_percent,
+                        scroll_speed: self.preferences.scroll_speed,
+                        natural_scroll: self.preferences.natural_scroll,
+                        reduced_motion: self.preferences.reduced_motion,
+                        high_contrast: self.preferences.high_contrast,
+                    }),
                 &output_damage,
             )?;
             self.next_content_frame_at = Instant::now() + CONTENT_FRAME_INTERVAL;
@@ -3121,17 +3333,20 @@ impl State {
             .count();
         if shell_rails == self.workspace_models.len()
             && empty_states == self.workspace_models.len()
-            && client_windows >= self.workspace_models.len()
+            && client_windows >= self.workspace_models.len().min(2)
             && !self.overview_announced
         {
+            let workspace_count = self.workspace_models.len();
             tracing::info!(
-                workspaces = self.workspace_models.len(),
-                "Outpost Overview is sampling two live Workspace framebuffers with GTK shell rails"
+                workspaces = workspace_count,
+                "Outpost Overview is sampling live Workspace framebuffers with GTK shell rails"
             );
-            announce("Outpost Overview active: 2 live Workspace framebuffers")?;
+            announce(&format!(
+                "Outpost Overview active: {workspace_count} live Workspace framebuffers"
+            ))?;
             std::fs::write(
                 "/run/user/1000/outpost-overview-ready",
-                b"2 live Workspace framebuffers\n",
+                format!("{workspace_count} live Workspace framebuffers\n"),
             )?;
             self.overview_announced = true;
         }
@@ -3276,11 +3491,12 @@ impl State {
         if self.view_mode != view_mode {
             self.overview_context_menu = None;
             self.workspace_close_confirmation = None;
+            self.overview_system_settings_open = false;
             self.view_mode = view_mode;
             self.overview_hovered = if view_mode == ViewMode::Overview {
                 overview_card_hit(
                     self.output.size,
-                    self.workspace_active,
+                    &self.workspace_active,
                     self.pointer_location,
                 )
             } else {
@@ -3298,15 +3514,16 @@ impl State {
     fn update_overview_hover(&mut self) {
         let hovered = (self.view_mode == ViewMode::Overview
             && self.workspace_close_confirmation.is_none()
-            && self.overview_context_menu.is_none())
-        .then(|| {
-            overview_card_hit(
-                self.output.size,
-                self.workspace_active,
-                self.pointer_location,
-            )
-        })
-        .flatten();
+            && self.overview_context_menu.is_none()
+            && !self.overview_system_settings_open)
+            .then(|| {
+                overview_card_hit(
+                    self.output.size,
+                    &self.workspace_active,
+                    self.pointer_location,
+                )
+            })
+            .flatten();
         if self.overview_hovered != hovered {
             self.overview_hovered = hovered;
             self.output_dirty = true;
@@ -3336,7 +3553,7 @@ impl State {
             return;
         }
         match workspace_close_disposition(
-            self.workspace_active,
+            &self.workspace_active,
             workspace,
             self.workspace_has_applications(workspace),
         ) {
@@ -3386,6 +3603,8 @@ impl State {
         self.client_workspaces
             .retain(|client, _| !client_ids.contains(client));
         self.workspace_active[workspace] = false;
+        self.preferences.active_workspaces[workspace] = false;
+        self.persist_preferences();
         self.overview_context_menu = None;
         self.workspace_close_confirmation = None;
         self.overview_hovered = None;
@@ -3393,6 +3612,134 @@ impl State {
         self.output_dirty = true;
         self.full_output_damage = true;
         tracing::info!(workspace = workspace + 1, "Workspace closed from Overview");
+    }
+
+    fn add_workspace(&mut self) -> Result<usize, String> {
+        if let Some(index) = self.workspace_active.iter().position(|active| !active) {
+            self.workspace_active[index] = true;
+            self.preferences.active_workspaces[index] = true;
+            self.persist_preferences();
+            self.scheduler.damage(
+                self.workspace_models[index].id(),
+                core_rect(self.output.size),
+                false,
+            );
+            self.sync_visibility();
+            self.overview_hovered = Some(index);
+            self.output_dirty = true;
+            self.full_output_damage = true;
+            tracing::info!(workspace = index + 1, "Workspace restored from Overview");
+            return Ok(index);
+        }
+
+        let index = self.workspace_models.len();
+        self.preferences.ensure_workspace_count(index + 1);
+        self.preferences.active_workspaces[index] = true;
+        let mut workspace = Workspace::new(
+            WorkspaceId((index + 1) as u32),
+            format!("Workspace {}", index + 1),
+            core_rect(self.output.size),
+            outpost_tokens::RAIL_WIDTH,
+        );
+        workspace.set_layout_mode(self.preferences.layouts[index]);
+        workspace.set_focus_policy(self.preferences.focus[index]);
+        workspace.set_new_window_placement(self.preferences.placements[index]);
+        let buffers = create_workspace_buffers(self.output.physical_size, index)
+            .map_err(|error| format!("The Workspace graphics could not be created: {error}"))?;
+        let shell = spawn_workspace_shell(index + 1, &self.wayland_display, &self.preferences)
+            .map_err(|error| format!("The Workspace shell could not be started: {error}"))?;
+
+        self.workspace_models.push(workspace);
+        self.workspace_active.push(true);
+        self.workspace_buffers.push(buffers);
+        self.metrics.workspace_commits.push(0);
+        self.metrics.workspace_frames.push(0);
+        self.persist_preferences();
+        self.scheduler.damage(
+            self.workspace_models[index].id(),
+            core_rect(self.output.size),
+            false,
+        );
+        self.sync_visibility();
+        self.overview_hovered = Some(index);
+        self.output_dirty = true;
+        self.full_output_damage = true;
+        tracing::info!(
+            pid = shell.id(),
+            workspace = index + 1,
+            "Workspace added from Overview"
+        );
+        Ok(index)
+    }
+
+    fn apply_overview_system_setting(
+        &mut self,
+        action: OverviewSystemSettingAction,
+    ) -> Result<(), String> {
+        match action {
+            OverviewSystemSettingAction::Appearance => {
+                self.apply_shell_command(match self.preferences.appearance {
+                    AppearanceMode::Dark => "v1 appearance light",
+                    AppearanceMode::Light => "v1 appearance dark",
+                })
+            }
+            OverviewSystemSettingAction::ApplicationScale => {
+                let percent = match self.preferences.application_scale_percent {
+                    85 => 100,
+                    100 => 115,
+                    _ => 85,
+                };
+                self.apply_shell_command(&format!("v1 application-scale {percent}"))
+            }
+            OverviewSystemSettingAction::Scrolling => {
+                let (speed, natural) = match (
+                    self.preferences.scroll_speed,
+                    self.preferences.natural_scroll,
+                ) {
+                    (ScrollSpeed::Slow, true) => ("standard", true),
+                    (ScrollSpeed::Standard, true) => ("fast", true),
+                    (ScrollSpeed::Fast, true) => ("slow", false),
+                    (ScrollSpeed::Slow, false) => ("standard", false),
+                    (ScrollSpeed::Standard, false) => ("fast", false),
+                    (ScrollSpeed::Fast, false) => ("slow", true),
+                };
+                self.apply_shell_command(&format!("v1 scroll-speed {speed}"))?;
+                self.apply_shell_command(&format!(
+                    "v1 natural-scroll {}",
+                    if natural { "enabled" } else { "disabled" }
+                ))
+            }
+            OverviewSystemSettingAction::Accessibility => {
+                let (reduced_motion, high_contrast) = match (
+                    self.preferences.reduced_motion,
+                    self.preferences.high_contrast,
+                ) {
+                    (false, false) => (true, false),
+                    (true, false) => (false, true),
+                    (false, true) => (true, true),
+                    (true, true) => (false, false),
+                };
+                self.apply_shell_command(&format!(
+                    "v1 reduced-motion {}",
+                    if reduced_motion {
+                        "enabled"
+                    } else {
+                        "disabled"
+                    }
+                ))?;
+                self.apply_shell_command(&format!(
+                    "v1 high-contrast {}",
+                    if high_contrast { "enabled" } else { "disabled" }
+                ))
+            }
+            OverviewSystemSettingAction::Close => {
+                self.overview_system_settings_open = false;
+                Ok(())
+            }
+        }?;
+        self.output_dirty = true;
+        self.full_output_damage = true;
+        Ok(())
     }
 
     fn configure_workspace(&mut self, index: usize) {
@@ -3476,7 +3823,7 @@ impl State {
     fn pointer_in_workspace(&self, workspace: usize) -> Option<CorePoint> {
         let (index, point) = view_hit(
             &self.workspace_models,
-            self.workspace_active,
+            &self.workspace_active,
             self.output.size,
             self.view_mode,
             self.pointer_location,
@@ -3745,17 +4092,44 @@ impl State {
                 focused_workspace,
                 focused_window,
                 layout_mode_label(self.workspace_models[0].layout_mode()),
-                layout_mode_label(self.workspace_models[1].layout_mode()),
+                layout_mode_label(
+                    self.workspace_models
+                        .get(1)
+                        .map(Workspace::layout_mode)
+                        .unwrap_or(LayoutMode::Floating),
+                ),
                 new_window_placement_label(self.preferences.placements[0]),
-                new_window_placement_label(self.preferences.placements[1]),
+                new_window_placement_label(
+                    self.preferences
+                        .placements
+                        .get(1)
+                        .copied()
+                        .unwrap_or(NewWindowPlacement::Efficient),
+                ),
                 self.output.size.w,
                 self.output.size.h,
                 self.metrics.surface_commits,
-                self.metrics.workspace_commits[0],
-                self.metrics.workspace_commits[1],
+                self.metrics
+                    .workspace_commits
+                    .first()
+                    .copied()
+                    .unwrap_or_default(),
+                self.metrics
+                    .workspace_commits
+                    .get(1)
+                    .copied()
+                    .unwrap_or_default(),
                 self.metrics.output_frames,
-                self.metrics.workspace_frames[0],
-                self.metrics.workspace_frames[1],
+                self.metrics
+                    .workspace_frames
+                    .first()
+                    .copied()
+                    .unwrap_or_default(),
+                self.metrics
+                    .workspace_frames
+                    .get(1)
+                    .copied()
+                    .unwrap_or_default(),
                 self.metrics.frame_callbacks,
                 self.metrics.last_render_us,
                 self.metrics.max_render_us,
@@ -3807,7 +4181,7 @@ impl State {
                             if let Some(view) = keysym.and_then(|keysym| {
                                 active_navigation_shortcut(
                                     state.view_mode,
-                                    state.workspace_active,
+                                    &state.workspace_active,
                                     keysym,
                                     modifiers.ctrl,
                                     modifiers.shift,
@@ -3885,6 +4259,48 @@ impl State {
                             self.dismiss_notification_at_pointer(event.button_code());
                             return;
                         }
+                        if self.view_mode == ViewMode::Overview
+                            && self.overview_system_settings_open
+                        {
+                            self.overview_click_intercepted = true;
+                            if let Some(action) = overview_system_setting_action(
+                                self.output.size,
+                                self.pointer_location,
+                                event.button_code(),
+                            ) && let Err(error) = self.apply_overview_system_setting(action)
+                            {
+                                tracing::warn!(?error, "could not apply Overview system setting");
+                            }
+                            return;
+                        }
+                        if self.view_mode == ViewMode::Overview
+                            && let Some(action) = overview_footer_action(
+                                self.output.size,
+                                self.pointer_location,
+                                event.button_code(),
+                            )
+                        {
+                            match action {
+                                OverviewFooterAction::NewWorkspace => {
+                                    self.overview_click_intercepted = true;
+                                    if let Err(error) = self.add_workspace() {
+                                        tracing::warn!(?error, "could not add Workspace");
+                                    }
+                                    return;
+                                }
+                                OverviewFooterAction::Settings => {
+                                    self.overview_click_intercepted = true;
+                                    self.overview_system_settings_open = true;
+                                    self.overview_context_menu = None;
+                                    self.workspace_close_confirmation = None;
+                                    self.overview_hovered = None;
+                                    self.output_dirty = true;
+                                    self.full_output_damage = true;
+                                    return;
+                                }
+                                OverviewFooterAction::Search => {}
+                            }
+                        }
                         let target = self.view_target().map(|target| target.0);
                         if should_dismiss_overlay_popups(self.direct_surface_role(target.as_ref()))
                         {
@@ -3913,7 +4329,7 @@ impl State {
                         if self.view_mode == ViewMode::Overview
                             && let Some(workspace) = overview_close_hit(
                                 self.output.size,
-                                self.workspace_active,
+                                &self.workspace_active,
                                 self.pointer_location,
                                 event.button_code(),
                             )
@@ -3926,7 +4342,7 @@ impl State {
                             self.overview_click_intercepted = true;
                             self.overview_context_menu = overview_context_target(
                                 &self.workspace_models,
-                                self.workspace_active,
+                                &self.workspace_active,
                                 self.output.size,
                                 self.view_mode,
                                 self.pointer_location,
@@ -3980,7 +4396,7 @@ impl State {
                         }
                         if let Some(view) = overview_click_target(
                             &self.workspace_models,
-                            self.workspace_active,
+                            &self.workspace_active,
                             self.output.size,
                             self.view_mode,
                             self.pointer_location,
@@ -4658,11 +5074,11 @@ fn choose_client_workspace(
 }
 
 fn workspace_close_disposition(
-    active: [bool; 2],
+    active: &[bool],
     workspace: usize,
     has_applications: bool,
 ) -> WorkspaceCloseDisposition {
-    if active.into_iter().filter(|active| *active).count() <= 1
+    if active.iter().filter(|active| **active).count() <= 1
         || !active.get(workspace).copied().unwrap_or(false)
     {
         WorkspaceCloseDisposition::Ignore
@@ -4692,8 +5108,8 @@ fn smithay_rect(rect: CoreRect) -> Rectangle<i32, Logical> {
 }
 
 fn workspace_views(
-    workspaces: &[Workspace; 2],
-    active: [bool; 2],
+    workspaces: &[Workspace],
+    active: &[bool],
     size: Size<i32, Physical>,
     view_mode: ViewMode,
 ) -> Vec<WorkspaceView> {
@@ -4736,17 +5152,17 @@ fn workspace_views(
     }
 }
 
-fn overview_layout(size: Size<i32, Physical>, active: [bool; 2]) -> Vec<(CoreRect, usize)> {
+fn overview_layout(size: Size<i32, Physical>, active: &[bool]) -> Vec<(CoreRect, usize)> {
     overview_viewports(
         core_rect(size),
-        active.into_iter().filter(|active| *active).count(),
+        active.iter().filter(|active| **active).count(),
     )
     .into_iter()
     .zip(
         active
-            .into_iter()
+            .iter()
             .enumerate()
-            .filter_map(|(index, active)| active.then_some(index)),
+            .filter_map(|(index, active)| (*active).then_some(index)),
     )
     .collect()
 }
@@ -4767,7 +5183,7 @@ fn overview_close_rect(viewport: CoreRect) -> CoreRect {
 
 fn overview_card_hit(
     size: Size<i32, Physical>,
-    active: [bool; 2],
+    active: &[bool],
     point: Point<f64, Logical>,
 ) -> Option<usize> {
     let point = CorePoint::new(point.x, point.y);
@@ -4782,11 +5198,11 @@ fn overview_card_hit(
 
 fn overview_close_hit(
     size: Size<i32, Physical>,
-    active: [bool; 2],
+    active: &[bool],
     point: Point<f64, Logical>,
     button: u32,
 ) -> Option<usize> {
-    if button != 0x110 || active.into_iter().filter(|active| *active).count() <= 1 {
+    if button != 0x110 || active.iter().filter(|active| **active).count() <= 1 {
         return None;
     }
     let point = CorePoint::new(point.x, point.y);
@@ -4799,6 +5215,34 @@ fn overview_close_hit(
         })
 }
 
+fn overview_footer_action(
+    size: Size<i32, Physical>,
+    point: Point<f64, Logical>,
+    button: u32,
+) -> Option<OverviewFooterAction> {
+    if button != 0x110 {
+        return None;
+    }
+    let point = CorePoint::new(point.x, point.y);
+    let center = size.w / 2;
+    [
+        (
+            OverviewFooterAction::Search,
+            CoreRect::new(center - 245, size.h - 82, 130, 58),
+        ),
+        (
+            OverviewFooterAction::NewWorkspace,
+            CoreRect::new(center - 95, size.h - 82, 205, 58),
+        ),
+        (
+            OverviewFooterAction::Settings,
+            CoreRect::new(center + 130, size.h - 82, 140, 58),
+        ),
+    ]
+    .into_iter()
+    .find_map(|(action, rect)| rect.contains(point).then_some(action))
+}
+
 fn workspace_view_source(view: &WorkspaceView, scale: f64) -> Rectangle<f64, Logical> {
     let source = smithay_rect(view.view.source).to_f64();
     Rectangle::new(
@@ -4808,8 +5252,8 @@ fn workspace_view_source(view: &WorkspaceView, scale: f64) -> Rectangle<f64, Log
 }
 
 fn output_damage(
-    workspaces: &[Workspace; 2],
-    active: [bool; 2],
+    workspaces: &[Workspace],
+    active: &[bool],
     size: Size<i32, Physical>,
     view_mode: ViewMode,
     rendered: &[(WorkspaceId, CoreRect)],
@@ -4833,8 +5277,8 @@ fn output_damage(
 }
 
 fn view_hit(
-    workspaces: &[Workspace; 2],
-    active: [bool; 2],
+    workspaces: &[Workspace],
+    active: &[bool],
     size: Size<i32, Physical>,
     view_mode: ViewMode,
     point: Point<f64, Logical>,
@@ -4849,8 +5293,8 @@ fn view_hit(
 }
 
 fn overview_click_target(
-    workspaces: &[Workspace; 2],
-    active: [bool; 2],
+    workspaces: &[Workspace],
+    active: &[bool],
     size: Size<i32, Physical>,
     view_mode: ViewMode,
     point: Point<f64, Logical>,
@@ -4864,8 +5308,8 @@ fn overview_click_target(
 }
 
 fn overview_context_target(
-    workspaces: &[Workspace; 2],
-    active: [bool; 2],
+    workspaces: &[Workspace],
+    active: &[bool],
     size: Size<i32, Physical>,
     view_mode: ViewMode,
     point: Point<f64, Logical>,
@@ -5415,32 +5859,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
 
     let output_geometry = core_rect(output.size);
-    let mut workspace_models = [
-        Workspace::new(
-            WorkspaceId(1),
-            "Workspace 1",
-            output_geometry,
-            outpost_tokens::RAIL_WIDTH,
-        ),
-        Workspace::new(
-            WorkspaceId(2),
-            "Workspace 2",
-            output_geometry,
-            outpost_tokens::RAIL_WIDTH,
-        ),
-    ];
+    let workspace_count = preferences.layouts.len().max(1);
+    let mut workspace_models = (0..workspace_count)
+        .map(|index| {
+            Workspace::new(
+                WorkspaceId((index + 1) as u32),
+                format!("Workspace {}", index + 1),
+                output_geometry,
+                outpost_tokens::RAIL_WIDTH,
+            )
+        })
+        .collect::<Vec<_>>();
     for (index, workspace) in workspace_models.iter_mut().enumerate() {
         workspace.set_layout_mode(preferences.layouts[index]);
         workspace.set_focus_policy(preferences.focus[index]);
         workspace.set_new_window_placement(preferences.placements[index]);
     }
     let mut scheduler = FrameScheduler::default();
-    scheduler.set_visible(workspace_models.iter().map(Workspace::id));
-    for workspace in &workspace_models {
-        scheduler.damage(workspace.id(), output_geometry, false);
+    scheduler.set_visible(
+        workspace_models
+            .iter()
+            .zip(preferences.active_workspaces.iter())
+            .filter_map(|(workspace, active)| active.then_some(workspace.id())),
+    );
+    for (workspace, active) in workspace_models
+        .iter()
+        .zip(preferences.active_workspaces.iter())
+    {
+        if *active {
+            scheduler.damage(workspace.id(), output_geometry, false);
+        }
     }
     let output_size = output.size;
     let physical_output_size = output.physical_size;
+    let workspace_active = preferences.active_workspaces.clone();
     let mut state = State {
         display_handle,
         wayland_display: socket_name.clone(),
@@ -5468,7 +5920,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         scheduler,
         overview_announced: false,
         view_mode: DEFAULT_VIEW_MODE,
-        metrics: Metrics::default(),
+        metrics: Metrics {
+            workspace_commits: vec![0; workspace_count],
+            workspace_frames: vec![0; workspace_count],
+            ..Metrics::default()
+        },
         last_metrics_write: Instant::now() - Duration::from_secs(1),
         next_content_frame_at: Instant::now(),
         pending_input_at: None,
@@ -5477,31 +5933,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         output,
         wl_output,
         workspace_models,
-        workspace_active: [true, true],
+        workspace_active,
         preferences,
         preferences_path,
-        workspace_buffers: [
-            WorkspaceBuffers {
-                framebuffer: MemoryRenderBuffer::new(
-                    Fourcc::Xrgb8888,
-                    (physical_output_size.w, physical_output_size.h),
-                    1,
-                    Transform::Normal,
-                    None,
-                ),
-                wallpaper: create_workspace_wallpaper(physical_output_size, 0)?,
-            },
-            WorkspaceBuffers {
-                framebuffer: MemoryRenderBuffer::new(
-                    Fourcc::Xrgb8888,
-                    (physical_output_size.w, physical_output_size.h),
-                    1,
-                    Transform::Normal,
-                    None,
-                ),
-                wallpaper: create_workspace_wallpaper(physical_output_size, 1)?,
-            },
-        ],
+        workspace_buffers: (0..workspace_count)
+            .map(|index| create_workspace_buffers(physical_output_size, index))
+            .collect::<Result<Vec<_>, _>>()?,
         surfaces: Vec::new(),
         popups: Vec::new(),
         client_workspaces: HashMap::new(),
@@ -5513,6 +5950,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         overview_hovered: None,
         overview_context_menu: None,
         workspace_close_confirmation: None,
+        overview_system_settings_open: false,
         interactive_action: None,
         snap_preview: None,
         compositor_resize_intercepted: false,
@@ -5542,76 +5980,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.preferences.high_contrast,
     )?;
     state.publish_all_window_state();
-    for workspace in 1..=2 {
-        let mut shell_command = Command::new("outpost-shell");
-        shell_command
-            .arg(workspace.to_string())
-            .env("WAYLAND_DISPLAY", &socket_name)
-            .env("GDK_BACKEND", "wayland")
-            .env("GSK_RENDERER", "cairo")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        shell_command
-            .env("OUTPOST_APPEARANCE", state.preferences.appearance.label())
-            .env(
-                "OUTPOST_APPLICATION_SCALE_PERCENT",
-                state.preferences.application_scale_percent.to_string(),
-            )
-            .env(
-                "OUTPOST_REDUCED_MOTION",
-                if state.preferences.reduced_motion {
-                    "enabled"
-                } else {
-                    "disabled"
-                },
-            )
-            .env(
-                "OUTPOST_HIGH_CONTRAST",
-                if state.preferences.high_contrast {
-                    "enabled"
-                } else {
-                    "disabled"
-                },
-            )
-            .env(
-                "OUTPOST_SCROLL_SPEED",
-                state.preferences.scroll_speed.label(),
-            )
-            .env(
-                "OUTPOST_NATURAL_SCROLL",
-                if state.preferences.natural_scroll {
-                    "enabled"
-                } else {
-                    "disabled"
-                },
-            )
-            .env(
-                "OUTPOST_NOTIFICATION_LOCATION",
-                state.preferences.notification_location.label(),
-            )
-            .env(
-                "OUTPOST_NOTIFICATION_DURATION",
-                state.preferences.notification_duration.label(),
-            )
-            .env(
-                "OUTPOST_ZOOM_PERCENT",
-                state.preferences.zoom_percent.to_string(),
-            )
-            .env(
-                "OUTPOST_LAYOUT",
-                layout_mode_label(state.preferences.layouts[workspace - 1]),
-            )
-            .env(
-                "OUTPOST_FOCUS",
-                focus_policy_label(state.preferences.focus[workspace - 1]),
-            )
-            .env(
-                "OUTPOST_PLACEMENT",
-                new_window_placement_label(state.preferences.placements[workspace - 1]),
-            );
-        configure_gtk_theme(&mut shell_command);
-        let shell = shell_command.spawn()?;
+    for workspace in 1..=workspace_count {
+        let shell = spawn_workspace_shell(workspace, &socket_name, &state.preferences)?;
         tracing::info!(
             pid = shell.id(),
             workspace,
@@ -6078,11 +6448,11 @@ fn create_direct_output(
     ))?;
     let output_size = (i32::from(width), i32::from(height)).into();
     let overview_chrome_state = OverviewChromeState {
-        active: [true, true],
+        active: vec![true, true],
         hovered: None,
     };
     let overview_chrome =
-        create_overview_chrome(output_size, output_size, 1.0, overview_chrome_state)?;
+        create_overview_chrome(output_size, output_size, 1.0, overview_chrome_state.clone())?;
 
     Ok((
         DirectOutput {
@@ -6098,11 +6468,13 @@ fn create_direct_output(
             overview_chrome,
             overview_chrome_state,
             overview_hover_overlay: None,
-            overview_hover_state: ([true, true], None),
+            overview_hover_state: (vec![true, true], None),
             overview_menu_buffer: None,
             overview_menu_state: None,
             workspace_close_confirmation_buffer: None,
             workspace_close_confirmation_state: None,
+            overview_system_settings_buffer: None,
+            overview_system_settings_state: None,
             zoom_notice: None,
             notification_toasts: None,
         },
@@ -6132,7 +6504,7 @@ fn create_overview_chrome(
         context.restore()?;
         context.scale(scale, scale);
 
-        let views = overview_layout(size, state.active);
+        let views = overview_layout(size, &state.active);
         for (view, workspace) in &views {
             draw_overview_card(
                 &context,
@@ -6307,7 +6679,7 @@ fn create_overview_hover_overlay(
     physical_size: Size<i32, Physical>,
     size: Size<i32, Physical>,
     scale: f64,
-    active: [bool; 2],
+    active: &[bool],
     workspace: usize,
 ) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
     let mut surface =
@@ -6315,7 +6687,7 @@ fn create_overview_hover_overlay(
     {
         let context = cairo::Context::new(&surface)?;
         context.scale(scale, scale);
-        if active.into_iter().filter(|active| *active).count() > 1
+        if active.iter().filter(|active| **active).count() > 1
             && let Some((viewport, _)) = overview_layout(size, active)
                 .into_iter()
                 .find(|(_, index)| *index == workspace)
@@ -6389,6 +6761,174 @@ fn create_workspace_close_confirmation(
         context.show_text("Cancel")?;
         context.move_to(f64::from(confirm.x + 25), f64::from(confirm.y + 25));
         context.show_text("Close Workspace")?;
+    }
+    surface.flush();
+    let data = surface.data()?;
+    Ok(MemoryRenderBuffer::from_slice(
+        &data,
+        Fourcc::Argb8888,
+        (physical_size.w, physical_size.h),
+        1,
+        Transform::Normal,
+        Some(vec![Rectangle::from_size(
+            (physical_size.w, physical_size.h).into(),
+        )]),
+    ))
+}
+
+fn overview_system_settings_frame(size: Size<i32, Physical>) -> CoreRect {
+    let width = 620.min(size.w.saturating_sub(48)).max(1);
+    let height = 410.min(size.h.saturating_sub(48)).max(1);
+    CoreRect::new((size.w - width) / 2, (size.h - height) / 2, width, height)
+}
+
+fn overview_system_setting_action(
+    size: Size<i32, Physical>,
+    point: Point<f64, Logical>,
+    button: u32,
+) -> Option<OverviewSystemSettingAction> {
+    if button != 0x110 {
+        return None;
+    }
+    let frame = overview_system_settings_frame(size);
+    let point = CorePoint::new(point.x, point.y);
+    if !frame.contains(point) {
+        return Some(OverviewSystemSettingAction::Close);
+    }
+    [
+        OverviewSystemSettingAction::Appearance,
+        OverviewSystemSettingAction::ApplicationScale,
+        OverviewSystemSettingAction::Scrolling,
+        OverviewSystemSettingAction::Accessibility,
+    ]
+    .into_iter()
+    .enumerate()
+    .find_map(|(index, action)| {
+        CoreRect::new(
+            frame.x + 24,
+            frame.y + 104 + index as i32 * 62,
+            frame.width - 48,
+            52,
+        )
+        .contains(point)
+        .then_some(action)
+    })
+}
+
+fn create_overview_system_settings(
+    physical_size: Size<i32, Physical>,
+    size: Size<i32, Physical>,
+    scale: f64,
+    settings: OverviewSystemSettingsState,
+) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
+    let mut surface =
+        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
+    {
+        let context = cairo::Context::new(&surface)?;
+        context.scale(scale, scale);
+        context.set_source_rgba(0.0, 0.0, 0.0, 0.58);
+        context.paint()?;
+        let frame = overview_system_settings_frame(size);
+        context.rectangle(
+            f64::from(frame.x),
+            f64::from(frame.y),
+            f64::from(frame.width),
+            f64::from(frame.height),
+        );
+        context.set_source_rgba(0.025, 0.055, 0.058, 0.99);
+        context.fill()?;
+        context.rectangle(
+            f64::from(frame.x),
+            f64::from(frame.y),
+            f64::from(frame.width),
+            f64::from(frame.height),
+        );
+        context.set_source_rgba(0.31, 0.34, 0.33, 0.96);
+        context.set_line_width(1.0);
+        context.stroke()?;
+
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+        context.set_source_rgb(0.96, 0.94, 0.90);
+        context.set_font_size(28.0);
+        context.move_to(f64::from(frame.x + 34), f64::from(frame.y + 52));
+        context.show_text("System Settings")?;
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+        context.set_font_size(13.0);
+        context.set_source_rgb(0.67, 0.67, 0.63);
+        context.move_to(f64::from(frame.x + 34), f64::from(frame.y + 79));
+        context
+            .show_text("User-wide defaults. Workspace behavior remains inside each Workspace.")?;
+
+        let rows = [
+            (
+                "Appearance",
+                match settings.appearance {
+                    AppearanceMode::Dark => "Dark".to_owned(),
+                    AppearanceMode::Light => "Light".to_owned(),
+                },
+            ),
+            (
+                "Application scale",
+                match settings.application_scale_percent {
+                    85 => "Small (85%)".to_owned(),
+                    115 => "Large (115%)".to_owned(),
+                    _ => "Comfortable (100%)".to_owned(),
+                },
+            ),
+            (
+                "Scrolling",
+                format!(
+                    "{} · {}",
+                    match settings.scroll_speed {
+                        ScrollSpeed::Slow => "Slow",
+                        ScrollSpeed::Standard => "Standard",
+                        ScrollSpeed::Fast => "Fast",
+                    },
+                    if settings.natural_scroll {
+                        "Natural"
+                    } else {
+                        "Conventional"
+                    }
+                ),
+            ),
+            (
+                "Accessibility",
+                match (settings.reduced_motion, settings.high_contrast) {
+                    (false, false) => "Standard".to_owned(),
+                    (true, false) => "Reduced motion".to_owned(),
+                    (false, true) => "High contrast".to_owned(),
+                    (true, true) => "Reduced motion · High contrast".to_owned(),
+                },
+            ),
+        ];
+        for (index, (label, value)) in rows.iter().enumerate() {
+            let y = frame.y + 116 + index as i32 * 62;
+            context.set_source_rgba(0.82, 0.82, 0.77, 0.16);
+            context.set_line_width(1.0);
+            context.move_to(f64::from(frame.x + 34), f64::from(y + 43));
+            context.line_to(f64::from(frame.x + frame.width - 34), f64::from(y + 43));
+            context.stroke()?;
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+            context.set_font_size(15.0);
+            context.set_source_rgb(0.90, 0.88, 0.83);
+            context.move_to(f64::from(frame.x + 34), f64::from(y + 25));
+            context.show_text(label)?;
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+            context.set_source_rgb(0.96, 0.69, 0.28);
+            let extents = context.text_extents(value)?;
+            context.move_to(
+                f64::from(frame.x + frame.width - 34) - extents.width(),
+                f64::from(y + 25),
+            );
+            context.show_text(value)?;
+        }
+        context.set_font_size(12.0);
+        context.set_source_rgb(0.67, 0.67, 0.63);
+        context.move_to(
+            f64::from(frame.x + 34),
+            f64::from(frame.y + frame.height - 27),
+        );
+        context.show_text("Select a setting to change it. Click outside to close.")?;
     }
     surface.flush();
     let data = surface.data()?;
@@ -7220,7 +7760,7 @@ mod tests {
         assert_eq!(
             active_navigation_shortcut(
                 ViewMode::Overview,
-                [false, true],
+                &[false, true],
                 keysyms::KEY_1,
                 true,
                 false,
@@ -7232,7 +7772,7 @@ mod tests {
     #[test]
     fn overview_hover_and_close_share_the_card_geometry() {
         let size = Size::<i32, Physical>::from((1280, 800));
-        let (viewport, workspace) = overview_layout(size, [true, true])[1];
+        let (viewport, workspace) = overview_layout(size, &[true, true])[1];
         let frame = overview_card_frame(viewport);
         let frame_point = Point::from((
             f64::from(frame.x + frame.width / 2),
@@ -7260,18 +7800,70 @@ mod tests {
             overview_card_border(false),
             (outpost_tokens::ACCENT_SUBTLE, 1.5)
         );
-        assert_eq!(overview_card_hit(size, [true, true], frame_point), Some(1));
+        assert_eq!(overview_card_hit(size, &[true, true], frame_point), Some(1));
         assert_eq!(
-            overview_close_hit(size, [true, true], close_point, 0x110),
+            overview_close_hit(size, &[true, true], close_point, 0x110),
             Some(1)
         );
         assert_eq!(
-            overview_close_hit(size, [true, true], close_point, 0x111),
+            overview_close_hit(size, &[true, true], close_point, 0x111),
             None
         );
         assert_eq!(
-            overview_close_hit(size, [false, true], close_point, 0x110),
+            overview_close_hit(size, &[false, true], close_point, 0x110),
             None
+        );
+    }
+
+    #[test]
+    fn overview_footer_owns_workspace_creation_and_system_settings() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        assert_eq!(
+            overview_footer_action(size, (640.0, 750.0).into(), 0x110),
+            Some(OverviewFooterAction::NewWorkspace)
+        );
+        assert_eq!(
+            overview_footer_action(size, (840.0, 750.0).into(), 0x110),
+            Some(OverviewFooterAction::Settings)
+        );
+        assert_eq!(
+            overview_footer_action(size, (640.0, 750.0).into(), 0x111),
+            None
+        );
+    }
+
+    #[test]
+    fn overview_system_settings_owns_rows_and_outside_dismissal() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let frame = overview_system_settings_frame(size);
+        assert_eq!(
+            overview_system_setting_action(
+                size,
+                (f64::from(frame.x + 80), f64::from(frame.y + 130)).into(),
+                0x110,
+            ),
+            Some(OverviewSystemSettingAction::Appearance)
+        );
+        assert_eq!(
+            overview_system_setting_action(size, (12.0, 12.0).into(), 0x110),
+            Some(OverviewSystemSettingAction::Close)
+        );
+    }
+
+    #[test]
+    fn overview_layout_accepts_more_than_two_workspaces() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let active = vec![true, true, true, true, true];
+        let views = overview_layout(size, &active);
+        assert_eq!(views.len(), 5);
+        assert_eq!(
+            views.iter().map(|(_, index)| *index).collect::<Vec<_>>(),
+            vec![0, 1, 2, 3, 4]
+        );
+        assert!(
+            views
+                .iter()
+                .all(|(view, _)| view.width > 0 && view.height > 0)
         );
     }
 
@@ -7398,9 +7990,22 @@ mod tests {
             natural_scroll: false,
             notification_location: NotificationLocation::BottomLeft,
             notification_duration: NotificationDuration::Long,
-            layouts: [LayoutMode::Floating, LayoutMode::Tiled],
-            focus: [FocusPolicy::Pointer, FocusPolicy::Click],
-            placements: [NewWindowPlacement::Stacked, NewWindowPlacement::Efficient],
+            active_workspaces: vec![true, false, true],
+            layouts: vec![
+                LayoutMode::Floating,
+                LayoutMode::Tiled,
+                LayoutMode::Floating,
+            ],
+            focus: vec![
+                FocusPolicy::Pointer,
+                FocusPolicy::Click,
+                FocusPolicy::Pointer,
+            ],
+            placements: vec![
+                NewWindowPlacement::Stacked,
+                NewWindowPlacement::Efficient,
+                NewWindowPlacement::Stacked,
+            ],
             zoom_percent: 175,
             zoom_output: Some((3840, 2160)),
         };
@@ -7413,9 +8018,12 @@ mod tests {
             "version=999\nappearance=neon\nworkspace.1.layout=stacked\nworkspace.1.focus=gaze\nworkspace.1.placement=spiral\n",
         );
         assert_eq!(preferences, Preferences::default());
-        assert_eq!(preferences.layouts, [LayoutMode::Floating; 2]);
-        assert_eq!(preferences.focus, [FocusPolicy::Pointer; 2]);
-        assert_eq!(preferences.placements, [NewWindowPlacement::Efficient; 2]);
+        assert_eq!(preferences.layouts, vec![LayoutMode::Floating; 2]);
+        assert_eq!(preferences.focus, vec![FocusPolicy::Pointer; 2]);
+        assert_eq!(
+            preferences.placements,
+            vec![NewWindowPlacement::Efficient; 2]
+        );
         assert!(preferences.natural_scroll);
         assert!(!libinput_natural_scroll_enabled(preferences.natural_scroll));
         assert!(libinput_natural_scroll_enabled(false));
@@ -7515,19 +8123,19 @@ mod tests {
     #[test]
     fn closing_a_workspace_requires_confirmation_only_for_running_apps() {
         assert_eq!(
-            workspace_close_disposition([true, true], 0, false),
+            workspace_close_disposition(&[true, true], 0, false),
             WorkspaceCloseDisposition::Immediate
         );
         assert_eq!(
-            workspace_close_disposition([true, true], 0, true),
+            workspace_close_disposition(&[true, true], 0, true),
             WorkspaceCloseDisposition::Confirm
         );
         assert_eq!(
-            workspace_close_disposition([false, true], 1, true),
+            workspace_close_disposition(&[false, true], 1, true),
             WorkspaceCloseDisposition::Ignore
         );
         assert_eq!(
-            workspace_close_disposition([true, true], 9, false),
+            workspace_close_disposition(&[true, true], 9, false),
             WorkspaceCloseDisposition::Ignore
         );
     }
@@ -7570,7 +8178,7 @@ mod tests {
     fn deleting_a_workspace_reflows_the_remaining_live_view() {
         let size = Size::<i32, Physical>::from((1280, 800));
         let models = models(size);
-        let views = workspace_views(&models, [false, true], size, ViewMode::Overview);
+        let views = workspace_views(&models, &[false, true], size, ViewMode::Overview);
 
         assert_eq!(views.len(), 1);
         assert_eq!(views[0].index, 1);
@@ -7585,19 +8193,19 @@ mod tests {
     fn view_hit_uses_the_render_layout_transform() {
         let size = Size::<i32, Physical>::from((1280, 800));
         let models = models(size);
-        let cards = workspace_views(&models, [true, true], size, ViewMode::Overview);
+        let cards = workspace_views(&models, &[true, true], size, ViewMode::Overview);
         let point = Point::from((
             f64::from(cards[1].rect.loc.x) + f64::from(cards[1].rect.size.w) / 2.0,
             f64::from(cards[1].rect.loc.y) + f64::from(cards[1].rect.size.h) / 2.0,
         ));
-        let (index, workspace) = view_hit(&models, [true, true], size, ViewMode::Overview, point)
+        let (index, workspace) = view_hit(&models, &[true, true], size, ViewMode::Overview, point)
             .expect("second card target");
         assert_eq!(index, 1);
         assert_eq!(workspace, Point::from((640.0, 400.0)));
         assert_eq!(
             overview_click_target(
                 &models,
-                [true, true],
+                &[true, true],
                 size,
                 ViewMode::Overview,
                 point,
@@ -7608,7 +8216,7 @@ mod tests {
         assert_eq!(
             overview_click_target(
                 &models,
-                [true, true],
+                &[true, true],
                 size,
                 ViewMode::Overview,
                 point,
@@ -7619,7 +8227,7 @@ mod tests {
         assert_eq!(
             overview_context_target(
                 &models,
-                [true, true],
+                &[true, true],
                 size,
                 ViewMode::Overview,
                 point,
@@ -7630,7 +8238,7 @@ mod tests {
         assert_eq!(
             overview_context_target(
                 &models,
-                [true, true],
+                &[true, true],
                 size,
                 ViewMode::Overview,
                 point,
@@ -7641,7 +8249,7 @@ mod tests {
         assert!(
             view_hit(
                 &models,
-                [true, true],
+                &[true, true],
                 size,
                 ViewMode::Overview,
                 (0.0, 0.0).into(),
@@ -7651,7 +8259,7 @@ mod tests {
 
         let (index, workspace) = view_hit(
             &models,
-            [true, true],
+            &[true, true],
             size,
             ViewMode::Workspace(1),
             Point::from((640.0, 400.0)),
@@ -7814,8 +8422,8 @@ mod tests {
     fn work_and_overview_reference_the_same_workspace_index() {
         let size = Size::<i32, Physical>::from((1280, 800));
         let models = models(size);
-        let overview = workspace_views(&models, [true, true], size, ViewMode::Overview);
-        let work = workspace_views(&models, [true, true], size, ViewMode::Workspace(1));
+        let overview = workspace_views(&models, &[true, true], size, ViewMode::Overview);
+        let work = workspace_views(&models, &[true, true], size, ViewMode::Workspace(1));
         assert_eq!(overview[1].index, work[0].index);
         assert_eq!(overview[1].view.frame, work[0].view.frame);
         assert_eq!(work[0].rect, Rectangle::from_size((1280, 800).into()));
@@ -7825,7 +8433,7 @@ mod tests {
     fn overview_scales_the_full_workspace_source_instead_of_cropping_it() {
         let size = Size::<i32, Physical>::from((1280, 800));
         let models = models(size);
-        let cards = workspace_views(&models, [true, true], size, ViewMode::Overview);
+        let cards = workspace_views(&models, &[true, true], size, ViewMode::Overview);
 
         assert!(cards[0].rect.size.w < size.w);
         assert!(cards[0].rect.size.h < size.h);
@@ -7839,13 +8447,13 @@ mod tests {
     fn output_damage_uses_the_same_live_view_geometry() {
         let size = Size::<i32, Physical>::from((1280, 800));
         let models = models(size);
-        let cards = workspace_views(&models, [true, true], size, ViewMode::Overview);
+        let cards = workspace_views(&models, &[true, true], size, ViewMode::Overview);
         let changed = vec![(models[1].id(), core_rect(size))];
 
         assert_eq!(
             output_damage(
                 &models,
-                [true, true],
+                &[true, true],
                 size,
                 ViewMode::Overview,
                 &changed,
@@ -7857,7 +8465,7 @@ mod tests {
         assert!(
             output_damage(
                 &models,
-                [true, true],
+                &[true, true],
                 size,
                 ViewMode::Workspace(0),
                 &changed,
@@ -7869,7 +8477,7 @@ mod tests {
         assert_eq!(
             output_damage(
                 &models,
-                [true, true],
+                &[true, true],
                 size,
                 ViewMode::Overview,
                 &changed,

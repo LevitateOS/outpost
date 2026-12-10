@@ -22,6 +22,14 @@ shell coupling.
   configured pointer-focus policy on the next pointer motion; provide a
   per-Workspace new-window placement preference with Efficient as the default
   and Stacked as the alternative.
+- Allow Overview to create a dynamic number of Workspaces without imposing a
+  product-level fixed maximum. Gate 5 owns their shell/compositor lifecycle;
+  forked-process ownership, container-like isolation, and Ginux-backed
+  capabilities remain Gate 6 work.
+- Provide an Overview-level Settings surface for user-wide appearance, scale,
+  scrolling, notifications, and accessibility preferences. Layout, focus, and
+  placement remain per-Workspace. Root and organization-managed override
+  precedence remains Gate 6 work.
 - Enforce shared tokens and components across every first-party surface.
 
 ## Non-goals
@@ -250,6 +258,13 @@ shell coupling.
 - [x] Removed the redundant `Overview` heading and numbered captions beneath
   live Workspace views without changing their authoritative geometry or the
   footer action treatment.
+- [x] Replaced the fixed two-Workspace compositor state with persisted dynamic
+  collections, wired Overview's New Workspace action to create or reactivate a
+  complete shell-owned Workspace, and added an initial Overview Settings
+  surface for user-wide appearance, application scale, scrolling, and
+  accessibility defaults. New Workspace shells accept every positive
+  Workspace number; process forking, isolation, and managed overrides remain
+  Gate 6 boundaries.
 
 ## Remaining work
 - [ ] Complete workflow contracts and interactive behavior behind every
@@ -678,6 +693,14 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   ARM64 with strict Clippy and an optimized build. The deployed shared VM
   reached both Workspace shells with the system service active and
   `NRestarts=0`.
+- Rocky Linux dynamic-Workspace validation -> all 17 core, 6 platform, 15
+  token, 15 shell, and 58 compositor tests pass on ARM64. Strict Clippy passes
+  for shell and compositor, both optimized binaries build, and the deployed
+  shared VM reaches its persisted Workspace shells and representative clients
+  with `outpost-session.service` active and `NRestarts=0`. Deterministic tests
+  cover five-Workspace Overview geometry, footer action ownership, system
+  Settings hit ownership, arbitrary positive shell Workspace numbers, and
+  three-Workspace preference round trips.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -741,6 +764,12 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   preferences. Layout and focus remain per-Workspace preferences. Every choice
   persists in the local Outpost user configuration; root and managed override
   precedence remains Gate 6 scope.
+- Workspace count and active state persist alongside each Workspace's layout,
+  focus, and placement. Overview may create any number representable by the
+  runtime; closing retains an inactive record for safe reactivation. Gate 5
+  launches one shell process per record, while forked per-Workspace process
+  ownership, container-like isolation, and Ginux-backed capabilities remain
+  explicitly deferred to Gate 6.
 - Scrolling speed is a session-wide local preference with Slow, Standard, and
   Fast choices at 20%, 35%, and 60% of the normalized device rate. Standard is
   intentionally below the former raw device rate, and Natural Scrolling is a

@@ -752,13 +752,21 @@ contracts, then provide the runnable Rocky QEMU checkpoint.
 - Active gate: Gate 5, design checkpoint accepted; implementation authorized
 - Open decisions or limitations: actual-hardware budgets remain Gate 8 work;
   replaceable shell experiences remain deferred; no additional Gate 5 static
-  mockups are required; Overview's add action cannot be finalized until the
-  project owner decides whether the runtime may expand beyond its current two
-  Workspace slots; the system-wide Settings surface also needs an ownership
-  decision
-- Exact next action: confirm the Workspace-count model and whether Overview
-  Settings is a separate system surface or the existing panel with global
-  categories, then implement the approved Overview actions
+  mockups are required; Workspace process/container ownership and managed
+  override precedence remain Gate 6 work
+- Exact next action: complete the explicit portal/permission request journeys
+  and out-of-process extension lifecycle, then run the remaining Rocky
+  real-application, accessibility, failure, restart, and resource matrix
+
+Latest evidence: dynamic Workspace state now persists count, activation,
+layout, focus, and placement without a fixed two-Workspace product limit.
+Overview's New Workspace action creates or reactivates a complete Workspace,
+and Overview Settings controls initial user-wide appearance, application
+scale, scrolling, and accessibility defaults. All 17 core, 6 platform, 15
+token, 15 shell, and 58 compositor tests pass on ARM64; strict shell and
+compositor Clippy checks and optimized builds pass. The verified binaries are
+live in the shared VM with both persisted Workspace shells and representative
+clients present, and `outpost-session.service` is active with `NRestarts=0`.
 
 Latest evidence: notification toasts now use the compact 304x68 mineral-theme
 treatment with token-backed colors, tighter typography and spacing, an
