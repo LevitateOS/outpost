@@ -115,10 +115,14 @@ IPC, UTS, and optional network namespaces, disposable writable paths, root
 blocking, fixed outbound-only Sandboxed networking, and descriptor-pinned
 read-only/read-write folder shares. The Rocky share probe proves mount flags,
 denied read-only writes, persistent granted read-write changes, and pre-start
-symlink rejection. Exact next action: make the undeclared disposable host
-filesystem view read-only, then close remaining root-mode privilege paths.
-Broker crash recovery, DNS, clipboard, agent, and managed-policy behavior remain
-open Gate 6 work.
+symlink rejection. Disposable Workspaces now also receive a recursively
+read-only undeclared host view; the expanded Rocky namespace probe proves
+`EROFS` for undeclared writes, zero capability sets and denied sudo/namespace
+creation when root is blocked, successful host sudo when Host Access root is
+enabled, and retained namespace-root authority only inside disposable domains.
+Exact next action: add broker crash/stale-state recovery and finish the
+Host-Access/root-enabled/network-off path. DNS, clipboard, agent, and
+managed-policy behavior remain open Gate 6 work.
 
 ## Last evidence
 

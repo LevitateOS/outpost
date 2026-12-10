@@ -102,6 +102,12 @@ visible enforcement, auditing, revocation, and recovery.
   pinned descriptor before readiness, read-only shares are recursively
   read-only/noexec/nosuid/nodev, and read-write shares are recursively
   nosuid/nodev.
+- [x] Make the undeclared host filesystem view recursively read-only in
+  Ephemeral and Sandboxed Workspaces before adding the private writable mounts
+  and explicit shares. Root-blocked process trees also prove zero inheritable,
+  permitted, effective, and ambient capabilities, denied namespace creation,
+  and denied noninteractive sudo; Host Access with root enabled retains normal
+  authenticated host sudo behavior.
 
 ## Remaining work
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
@@ -190,6 +196,16 @@ visible enforcement, auditing, revocation, and recovery.
   granted host folder, and a symlink share is rejected before readiness. The
   repeatable `./tests/workspace-share-probe.sh` procedure passes and removes its
   temporary test tree.
+- Expanded Rocky namespace probe -> Host Access/root-blocked retains its host
+  filesystem and namespaces but has `NoNewPrivs: 1`, four zero capability sets,
+  denied namespace creation, and denied sudo. Host Access/root-enabled retains
+  host namespaces, `NoNewPrivs: 0`, and successful authenticated sudo.
+  Ephemeral/root-blocked and Sandboxed/root-enabled both begin with a
+  recursively read-only host view plus private writable home/temp mounts;
+  undeclared writes fail with `EROFS`. Root-blocked namespace creation is
+  denied while namespace root remains free to create a nested mount namespace.
+  `python3 tests/workspace-namespace-probe.py
+  crates/outpost-workspace/target/release/outpost-workspace-launcher` passes.
 
 ## Decisions and limitations
 - Design and threat-model approval precede implementation within this gate.
@@ -270,8 +286,8 @@ visible enforcement, auditing, revocation, and recovery.
   creation and push are not yet authorized
 - Planned commits: threat/design, Workspace policy, agent capabilities, managed policy, evidence
 - Actual commits: `398e963`, `2f97251`, `3a5dbc8`, `f0af43d`, `1c3f32f`,
-  `6f2df31`, `1237e8d`, `2c4c67e`; descriptor-pinned folder shares are the next
-  commit
+  `6f2df31`, `1237e8d`, `2c4c67e`, `a4e61d2`; recursive disposable host-view
+  restriction and privilege probes are the next commit
 
 ## Review policy and outcome
 Human QEMU security and product demonstration checkpoint. No automatic closure.

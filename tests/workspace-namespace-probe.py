@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import pathlib
 import socket
@@ -30,7 +31,7 @@ def run_case(launcher: pathlib.Path, profile: str, root: str, network: str) -> d
         helper = pathlib.Path(directory, "outpost-workspace-supervisor")
         helper.write_text(
             "#!/usr/bin/python3\n"
-            "import os, socket\n"
+            "import ctypes, errno, os, socket, subprocess\n"
             "os.write(int(os.environ['OUTPOST_WORKSPACE_READY_FD']), b'ready\\n')\n"
             "def fs_type(target):\n"
             "    for line in open('/proc/self/mountinfo'):\n"
@@ -38,6 +39,25 @@ def run_case(launcher: pathlib.Path, profile: str, root: str, network: str) -> d
             "        if left.split()[4] == target:\n"
             "            return right.split()[0]\n"
             "    return ''\n"
+            "def mount_options(target):\n"
+            "    for line in open('/proc/self/mountinfo'):\n"
+            "        left, _ = line.split(' - ', 1)\n"
+            "        fields = left.split()\n"
+            "        if fields[4] == target:\n"
+            "            return fields[5]\n"
+            "    return ''\n"
+            "probe = os.path.join(os.getcwd(), '.outpost-undeclared-probe')\n"
+            "try:\n"
+            "    with open(probe, 'w') as stream:\n"
+            "        stream.write('unexpected')\n"
+            "    os.unlink(probe)\n"
+            "    undeclared = 'writable'\n"
+            "except OSError as error:\n"
+            "    undeclared = f'denied-{error.errno}'\n"
+            "sudo_status = subprocess.run(['sudo', '-n', 'true'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode\n"
+            "libc = ctypes.CDLL(None, use_errno=True)\n"
+            "namespace_result = libc.unshare(0x00020000)\n"
+            "namespace_create = 'created' if namespace_result == 0 else f'denied-{ctypes.get_errno()}'\n"
             "status = dict(line.split(':', 1) for line in open('/proc/self/status') if ':' in line)\n"
             "print(f'uid={os.getuid()}')\n"
             "print(f'pid={os.getpid()}')\n"
@@ -46,6 +66,11 @@ def run_case(launcher: pathlib.Path, profile: str, root: str, network: str) -> d
             "print(f\"pidns={os.readlink('/proc/self/ns/pid')}\")\n"
             "print(f\"homefs={fs_type(os.environ['HOME'])}\")\n"
             "print(f\"tmpfs={fs_type('/tmp')}\")\n"
+            "print(f\"rootopts={mount_options('/')}\")\n"
+            "print(f'undeclared={undeclared}')\n"
+            "print(f'sudo={sudo_status}')\n"
+            "print(f'namespace-create={namespace_create}')\n"
+            "print(f\"caps={status['CapInh'].strip()}:{status['CapPrm'].strip()}:{status['CapEff'].strip()}:{status['CapAmb'].strip()}\")\n"
             "print(f\"nnp={status['NoNewPrivs'].strip()}\")\n"
         )
         helper.chmod(0o755)
@@ -97,6 +122,17 @@ def main() -> None:
     assert host["nnp"] == "1", host
     assert host["netns"] == host_net, host
     assert host["pidns"] == host_pid, host
+    assert host["undeclared"] == "writable", host
+    assert host["sudo"] != "0", host
+    assert host["namespace-create"] == f"denied-{errno.EPERM}", host
+    assert host["caps"] == "0000000000000000:" * 3 + "0000000000000000", host
+
+    host_root = run_case(launcher, "host-access", "allowed", "enabled")
+    assert host_root["uid"] == str(os.getuid()), host_root
+    assert host_root["nnp"] == "0", host_root
+    assert host_root["netns"] == host_net, host_root
+    assert host_root["pidns"] == host_pid, host_root
+    assert host_root["sudo"] == "0", host_root
 
     ephemeral = run_case(launcher, "ephemeral", "blocked", "disabled")
     assert ephemeral["uid"] == str(os.getuid()), ephemeral
@@ -107,6 +143,11 @@ def main() -> None:
     assert ephemeral["pidns"] != host_pid, ephemeral
     assert ephemeral["homefs"] == "tmpfs", ephemeral
     assert ephemeral["tmpfs"] == "tmpfs", ephemeral
+    assert "ro" in ephemeral["rootopts"].split(","), ephemeral
+    assert ephemeral["undeclared"] == f"denied-{errno.EROFS}", ephemeral
+    assert ephemeral["sudo"] != "0", ephemeral
+    assert ephemeral["namespace-create"] == f"denied-{errno.EPERM}", ephemeral
+    assert ephemeral["caps"] == "0000000000000000:" * 3 + "0000000000000000", ephemeral
 
     sandboxed_root = run_case(launcher, "sandboxed", "allowed", "disabled")
     assert sandboxed_root["uid"] == "0", sandboxed_root
@@ -115,6 +156,9 @@ def main() -> None:
     assert sandboxed_root["netns"] != host_net, sandboxed_root
     assert sandboxed_root["pidns"] != host_pid, sandboxed_root
     assert sandboxed_root["homefs"] == "tmpfs", sandboxed_root
+    assert "ro" in sandboxed_root["rootopts"].split(","), sandboxed_root
+    assert sandboxed_root["undeclared"] == f"denied-{errno.EROFS}", sandboxed_root
+    assert sandboxed_root["namespace-create"] == "created", sandboxed_root
 
     print("Outpost Workspace namespace probe passed")
 

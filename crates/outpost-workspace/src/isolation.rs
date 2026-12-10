@@ -16,6 +16,7 @@ pub struct IsolationPlan {
     pub uts_namespace: bool,
     pub network_namespace: bool,
     pub network_broker: bool,
+    pub host_filesystem_read_only: bool,
     pub private_writable_paths: bool,
     pub no_new_privileges: bool,
 }
@@ -51,6 +52,7 @@ impl IsolationPlan {
             uts_namespace: disposable,
             network_namespace,
             network_broker,
+            host_filesystem_read_only: disposable,
             private_writable_paths: disposable,
             no_new_privileges: root_access == RootAccess::Blocked,
         })
@@ -146,6 +148,9 @@ mod linux {
         }
         if plan.mount_namespace {
             make_mounts_private()?;
+            if plan.host_filesystem_read_only {
+                restrict_host_filesystem()?;
+            }
             if plan.private_writable_paths {
                 mount_private_outpost_runtime()?;
                 mount_folder_shares(&shares).map_err(|error| {
@@ -243,6 +248,10 @@ mod linux {
             libc::MS_REC | libc::MS_PRIVATE,
             None,
         )
+    }
+
+    fn restrict_host_filesystem() -> io::Result<()> {
+        apply_mount_attributes(Path::new("/"), MOUNT_ATTR_RDONLY, 0)
     }
 
     fn mount_private_writable_paths() -> io::Result<()> {
@@ -371,11 +380,11 @@ mod linux {
         ))
     }
 
-    fn share_mount_attributes(access: ShareAccess) -> u64 {
+    fn share_mount_attributes(access: ShareAccess) -> (u64, u64) {
         let baseline = MOUNT_ATTR_NOSUID | MOUNT_ATTR_NODEV;
         match access {
-            ShareAccess::ReadOnly => baseline | MOUNT_ATTR_RDONLY | MOUNT_ATTR_NOEXEC,
-            ShareAccess::ReadWrite => baseline,
+            ShareAccess::ReadOnly => (baseline | MOUNT_ATTR_RDONLY | MOUNT_ATTR_NOEXEC, 0),
+            ShareAccess::ReadWrite => (baseline, MOUNT_ATTR_RDONLY),
         }
     }
 
@@ -388,10 +397,15 @@ mod linux {
     }
 
     fn apply_share_attributes(target: &Path, access: ShareAccess) -> io::Result<()> {
+        let (set, clear) = share_mount_attributes(access);
+        apply_mount_attributes(target, set, clear)
+    }
+
+    fn apply_mount_attributes(target: &Path, set: u64, clear: u64) -> io::Result<()> {
         let target = os_cstring(target.as_os_str())?;
         let attributes = MountAttributes {
-            set: share_mount_attributes(access),
-            clear: 0,
+            set,
+            clear,
             propagation: 0,
             user_namespace: 0,
         };
@@ -586,11 +600,14 @@ mod linux {
         fn read_only_and_read_write_share_attributes_are_closed() {
             assert_eq!(
                 share_mount_attributes(ShareAccess::ReadOnly),
-                MOUNT_ATTR_RDONLY | MOUNT_ATTR_NOSUID | MOUNT_ATTR_NODEV | MOUNT_ATTR_NOEXEC
+                (
+                    MOUNT_ATTR_RDONLY | MOUNT_ATTR_NOSUID | MOUNT_ATTR_NODEV | MOUNT_ATTR_NOEXEC,
+                    0
+                )
             );
             assert_eq!(
                 share_mount_attributes(ShareAccess::ReadWrite),
-                MOUNT_ATTR_NOSUID | MOUNT_ATTR_NODEV
+                (MOUNT_ATTR_NOSUID | MOUNT_ATTR_NODEV, MOUNT_ATTR_RDONLY)
             );
         }
     }
@@ -664,6 +681,7 @@ mod tests {
         assert!(!plan.user_namespace);
         assert!(!plan.mount_namespace);
         assert!(!plan.network_namespace);
+        assert!(!plan.host_filesystem_read_only);
     }
 
     #[test]
@@ -681,6 +699,7 @@ mod tests {
             assert!(plan.ipc_namespace);
             assert!(plan.uts_namespace);
             assert!(plan.network_namespace);
+            assert!(plan.host_filesystem_read_only);
             assert!(plan.private_writable_paths);
             assert!(plan.no_new_privileges);
         }
