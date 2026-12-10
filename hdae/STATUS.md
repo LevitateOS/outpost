@@ -130,6 +130,18 @@ resource, and SELinux behavior remain open Gate 6 work.
 
 ## Last evidence
 
+- Disposable application appearance -> a Sandboxed Workspace's private home
+  correctly hid the host GSettings database and user-priority GTK stylesheet,
+  which made Ptyxis light and restored its rounded client-side titlebar corner.
+  The versioned Workspace launch request now carries the selected dark/light
+  appearance and writes only a disposable keyfile plus shared Outpost GTK CSS
+  inside the isolated home. No host configuration, user bus, or upstream patch
+  is exposed. All 16 Workspace and 64 compositor tests, strict all-target
+  Clippy, optimized AArch64 builds, and diff checks pass. Live Sandboxed state
+  reports Outpost dark mode, dark Ptyxis/Text Editor styles, and zero-radius
+  window/header selectors; two terminals retain Bash children and the system
+  session is active at `NRestarts=0`.
+
 - Disposable application launches -> Ptyxis 47.13 attempted to use the absent
   host user-systemd bus from a Sandboxed Workspace's intentionally private
   runtime directory. Disposable profiles now give Ptyxis a narrow

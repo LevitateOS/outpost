@@ -13,7 +13,7 @@ use outpost_platform::SealedWorkspacePolicy;
 pub mod isolation;
 pub mod network;
 
-pub const WORKSPACE_RUNTIME_PROTOCOL_VERSION: u16 = 1;
+pub const WORKSPACE_RUNTIME_PROTOCOL_VERSION: u16 = 2;
 const MAX_MESSAGE_BYTES: usize = 256;
 
 #[repr(C, align(8))]
@@ -52,15 +52,40 @@ impl ApplicationLaunch {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ApplicationAppearance {
+    Dark,
+    Light,
+}
+
+impl ApplicationAppearance {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Dark => "dark",
+            Self::Light => "light",
+        }
+    }
+
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "dark" => Some(Self::Dark),
+            "light" => Some(Self::Light),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LaunchRequest {
     pub application: ApplicationLaunch,
     pub application_scale_percent: u16,
+    pub appearance: ApplicationAppearance,
 }
 
 impl LaunchRequest {
     pub fn new(
         application: ApplicationLaunch,
         application_scale_percent: u16,
+        appearance: ApplicationAppearance,
     ) -> Result<Self, ProtocolError> {
         if !(85..=115).contains(&application_scale_percent) {
             return Err(ProtocolError::InvalidScale);
@@ -68,6 +93,7 @@ impl LaunchRequest {
         Ok(Self {
             application,
             application_scale_percent,
+            appearance,
         })
     }
 }
@@ -82,9 +108,10 @@ impl SupervisorRequest {
     fn encode(self) -> String {
         match self {
             Self::Launch(request) => format!(
-                "v{WORKSPACE_RUNTIME_PROTOCOL_VERSION} launch {} {}",
+                "v{WORKSPACE_RUNTIME_PROTOCOL_VERSION} launch {} {} {}",
                 request.application.label(),
-                request.application_scale_percent
+                request.application_scale_percent,
+                request.appearance.label(),
             ),
             Self::Shutdown => format!("v{WORKSPACE_RUNTIME_PROTOCOL_VERSION} shutdown"),
         }
@@ -93,7 +120,7 @@ impl SupervisorRequest {
     fn parse(value: &str) -> Result<Self, ProtocolError> {
         let fields = value.split_ascii_whitespace().collect::<Vec<_>>();
         match fields.as_slice() {
-            [version, "launch", application, scale]
+            [version, "launch", application, scale, appearance]
                 if *version == format!("v{WORKSPACE_RUNTIME_PROTOCOL_VERSION}") =>
             {
                 let application = ApplicationLaunch::parse(application)
@@ -101,7 +128,13 @@ impl SupervisorRequest {
                 let scale = scale
                     .parse::<u16>()
                     .map_err(|_| ProtocolError::InvalidScale)?;
-                Ok(Self::Launch(LaunchRequest::new(application, scale)?))
+                let appearance = ApplicationAppearance::parse(appearance)
+                    .ok_or(ProtocolError::InvalidAppearance)?;
+                Ok(Self::Launch(LaunchRequest::new(
+                    application,
+                    scale,
+                    appearance,
+                )?))
             }
             [version, "shutdown"]
                 if *version == format!("v{WORKSPACE_RUNTIME_PROTOCOL_VERSION}") =>
@@ -126,6 +159,7 @@ pub enum ProtocolError {
     UnsupportedVersion,
     UnknownApplication,
     InvalidScale,
+    InvalidAppearance,
     MissingWaylandSocket,
     UnexpectedWaylandSocket,
     TooManyFileDescriptors,
@@ -475,7 +509,12 @@ mod tests {
     fn launch_round_trip_transfers_exactly_one_owned_descriptor() {
         let (sender, receiver) = SupervisorChannel::pair().unwrap();
         let file = File::open("/dev/null").unwrap();
-        let request = LaunchRequest::new(ApplicationLaunch::Terminal, 100).unwrap();
+        let request = LaunchRequest::new(
+            ApplicationLaunch::Terminal,
+            100,
+            ApplicationAppearance::Dark,
+        )
+        .unwrap();
         sender.send_launch(request, file.as_raw_fd()).unwrap();
         let received = receiver.receive().unwrap();
         assert_eq!(received.request, SupervisorRequest::Launch(request));
@@ -494,16 +533,20 @@ mod tests {
     #[test]
     fn protocol_rejects_unknown_applications_versions_and_scales() {
         assert_eq!(
-            SupervisorRequest::parse("v1 launch shell 100"),
+            SupervisorRequest::parse("v2 launch shell 100 dark"),
             Err(ProtocolError::UnknownApplication)
         );
         assert_eq!(
-            SupervisorRequest::parse("v2 shutdown"),
+            SupervisorRequest::parse("v1 shutdown"),
             Err(ProtocolError::UnsupportedVersion)
         );
         assert_eq!(
-            SupervisorRequest::parse("v1 launch terminal 200"),
+            SupervisorRequest::parse("v2 launch terminal 200 dark"),
             Err(ProtocolError::InvalidScale)
+        );
+        assert_eq!(
+            SupervisorRequest::parse("v2 launch terminal 100 sepia"),
+            Err(ProtocolError::InvalidAppearance)
         );
     }
 
@@ -516,14 +559,15 @@ mod tests {
             ApplicationLaunch::TextEditor,
             ApplicationLaunch::Software,
         ] {
-            let request = LaunchRequest::new(application, 100).unwrap();
+            let request =
+                LaunchRequest::new(application, 100, ApplicationAppearance::Light).unwrap();
             assert_eq!(
                 SupervisorRequest::parse(&SupervisorRequest::Launch(request).encode()),
                 Ok(SupervisorRequest::Launch(request))
             );
         }
         assert_eq!(
-            SupervisorRequest::parse("v1 launch /bin/sh 100"),
+            SupervisorRequest::parse("v2 launch /bin/sh 100 dark"),
             Err(ProtocolError::UnknownApplication)
         );
     }

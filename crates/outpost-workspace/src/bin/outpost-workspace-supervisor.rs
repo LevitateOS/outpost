@@ -7,6 +7,7 @@ use std::{
         fd::{AsRawFd, FromRawFd, OwnedFd},
         unix::process::CommandExt,
     },
+    path::PathBuf,
     process::{Child, Command, Stdio},
     thread,
     time::{Duration, Instant},
@@ -14,8 +15,8 @@ use std::{
 
 use outpost_platform::WorkspacePolicy;
 use outpost_workspace::{
-    ApplicationLaunch, SupervisorChannel, SupervisorRequest, clear_close_on_exec,
-    owned_fd_from_argument, set_close_on_exec,
+    ApplicationAppearance, ApplicationLaunch, SupervisorChannel, SupervisorRequest,
+    clear_close_on_exec, owned_fd_from_argument, set_close_on_exec,
 };
 
 fn main() {
@@ -83,6 +84,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     policy.profile().is_disposable(),
                     request.application,
                     request.application_scale_percent,
+                    request.appearance,
                     wayland_socket.as_raw_fd(),
                 )?);
             }
@@ -208,8 +210,12 @@ fn spawn_application(
     private_runtime: bool,
     application: ApplicationLaunch,
     application_scale_percent: u16,
+    appearance: ApplicationAppearance,
     wayland_socket: i32,
 ) -> io::Result<Child> {
+    if private_runtime {
+        prepare_private_application_appearance(appearance)?;
+    }
     let mut command = application_command(workspace, private_runtime, application);
     command
         .env("WAYLAND_SOCKET", wayland_socket.to_string())
@@ -226,7 +232,11 @@ fn spawn_application(
                 "{}:/usr/local/share:/usr/share",
                 outpost_tokens::GTK_THEME_DATA_DIR
             ),
-        )
+        );
+    if private_runtime {
+        command.env("GSETTINGS_BACKEND", "keyfile");
+    }
+    command
         .process_group(0)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -237,6 +247,52 @@ fn spawn_application(
         command.pre_exec(unblock_child_exit_signal);
     }
     command.spawn()
+}
+
+fn prepare_private_application_appearance(appearance: ApplicationAppearance) -> io::Result<()> {
+    let config_home = env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
+        .ok_or_else(|| {
+            io::Error::new(io::ErrorKind::NotFound, "application config home missing")
+        })?;
+    let token_appearance = match appearance {
+        ApplicationAppearance::Dark => outpost_tokens::Appearance::Dark,
+        ApplicationAppearance::Light => outpost_tokens::Appearance::Light,
+    };
+    let stylesheet = format!(
+        "{}\n{}",
+        outpost_tokens::gtk_theme_stylesheet_for(token_appearance),
+        outpost_tokens::gtk_user_stylesheet()
+    );
+    for version in ["gtk-4.0", "gtk-3.0"] {
+        let directory = config_home.join(version);
+        std::fs::create_dir_all(&directory)?;
+        std::fs::write(directory.join("gtk.css"), &stylesheet)?;
+    }
+    let (color_scheme, gtk_theme, application_style) = match appearance {
+        ApplicationAppearance::Dark => ("prefer-dark", "Outpost", "dark"),
+        ApplicationAppearance::Light => ("default", "Outpost-Light", "light"),
+    };
+    let settings_directory = config_home.join("glib-2.0/settings");
+    std::fs::create_dir_all(&settings_directory)?;
+    std::fs::write(
+        settings_directory.join("keyfile"),
+        private_application_settings(color_scheme, gtk_theme, application_style),
+    )?;
+    Ok(())
+}
+
+fn private_application_settings(
+    color_scheme: &str,
+    gtk_theme: &str,
+    application_style: &str,
+) -> String {
+    format!(
+        "[org/gnome/desktop/interface]\ncolor-scheme='{color_scheme}'\ngtk-theme='{gtk_theme}'\n\
+         \n[org/gnome/Ptyxis]\ninterface-style='{application_style}'\n\
+         \n[org/gnome/TextEditor]\nstyle-variant='{application_style}'\n"
+    )
 }
 
 fn application_command(
@@ -352,6 +408,17 @@ fn signal_process_group(pid: u32, signal: i32) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn private_appearance_settings_cover_gtk_and_supported_applications() {
+        let settings = private_application_settings("prefer-dark", "Outpost", "dark");
+        assert!(settings.contains("[org/gnome/desktop/interface]"));
+        assert!(settings.contains("gtk-theme='Outpost'"));
+        assert!(settings.contains("[org/gnome/Ptyxis]"));
+        assert!(settings.contains("interface-style='dark'"));
+        assert!(settings.contains("[org/gnome/TextEditor]"));
+        assert!(settings.contains("style-variant='dark'"));
+    }
 
     #[test]
     fn private_terminal_uses_the_workspace_scope_adapter() {

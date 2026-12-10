@@ -23,7 +23,8 @@ use outpost_platform::{
     WorkspaceId as PlatformWorkspaceId, WorkspacePolicy, WorkspaceProfile,
 };
 use outpost_workspace::{
-    ApplicationLaunch as SupervisorApplication, LaunchRequest, WorkspaceSupervisor,
+    ApplicationAppearance, ApplicationLaunch as SupervisorApplication, LaunchRequest,
+    WorkspaceSupervisor,
 };
 use smithay::{
     backend::{
@@ -3978,6 +3979,10 @@ impl State {
         let request = LaunchRequest::new(
             application.supervisor_application(),
             self.preferences.application_scale_percent,
+            match self.preferences.appearance {
+                AppearanceMode::Dark => ApplicationAppearance::Dark,
+                AppearanceMode::Light => ApplicationAppearance::Light,
+            },
         )
         .map_err(io::Error::other)?;
         let supervisor = self.workspace_supervisors[workspace]

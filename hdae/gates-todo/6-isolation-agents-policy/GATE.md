@@ -140,6 +140,11 @@ visible enforcement, auditing, revocation, and recovery.
   its user-systemd scope wrapper, so its shell starts directly inside the
   existing Workspace process tree without exposing the host user bus. Text
   Editor explicitly requests a new window for every launch.
+- [x] Preserve the selected Outpost appearance inside disposable Workspaces.
+  The typed launch protocol carries dark or light appearance into the sealed
+  boundary, where a disposable GSettings keyfile and GTK stylesheet reproduce
+  the supported application theme and square titlebar geometry without mounting
+  host configuration or exposing the host user bus.
 
 ## Remaining work
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
@@ -269,6 +274,13 @@ visible enforcement, auditing, revocation, and recovery.
   the exact supervisor -> Ptyxis -> Ptyxis agent -> Bash descendant tree.
   Launching Text Editor twice creates two distinct visible windows. The
   system-level Outpost session remains active at `NRestarts=0`.
+- Retained Rocky disposable-appearance regression -> all 16 Workspace tests,
+  64 compositor tests, strict all-target Clippy for both crates, optimized
+  AArch64 builds, and diff checks pass. The live Sandboxed config contains
+  `color-scheme='prefer-dark'`, `gtk-theme='Outpost'`, Ptyxis and Text Editor
+  dark styles, and the shared zero-radius window/header selectors. Two live
+  Sandboxed Ptyxis windows retain Bash descendants and the system Outpost
+  session remains active at `NRestarts=0`.
 
 ## Decisions and limitations
 - Design and threat-model approval precede implementation within this gate.
