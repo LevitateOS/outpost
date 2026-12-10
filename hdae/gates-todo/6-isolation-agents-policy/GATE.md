@@ -31,10 +31,18 @@ visible enforcement, auditing, revocation, and recovery.
 - Broad system-care operations owned by Gate 7.
 
 ## Completed work
-- [ ] None.
+- [x] Confirm the native process model: Outpost directly owns one child
+  supervisor per Workspace; no Bubblewrap or per-Workspace systemd service is
+  part of the architecture.
+- [x] Confirm the three creation profiles: Host Access, Ephemeral, and
+  Sandboxed.
+- [x] Confirm that every profile exposes an `Allow root access` switch and that
+  a new Workspace defaults to Host Access with root blocked.
 
 ## Remaining work
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
+- [ ] Define exact persistence, network, sharing, namespace, and root-enabled
+  behavior for each profile.
 - [ ] Implement and verify isolation, policy, agents, brokers, and audit.
 - [ ] Validate negative, hostile, restart, offline, and tamper paths.
 
@@ -70,11 +78,25 @@ visible enforcement, auditing, revocation, and recovery.
 ## Decisions and limitations
 - Design and threat-model approval precede implementation within this gate.
 - Security claims require fresh Rocky evidence, not inheritance from the legacy project.
+- Outpost remains an ordinary unprivileged user process. A dedicated safe
+  launcher creates one direct child Workspace supervisor, and that supervisor
+  owns and reaps every application and descendant process in the Workspace.
+- Workspace isolation uses Linux process and namespace primitives directly.
+  Bubblewrap is excluded. systemd supervises only the complete Outpost session,
+  not individual Workspaces.
+- `Allow root access` off requires the supervisor to set
+  `PR_SET_NO_NEW_PRIVS` before launching any application so the irreversible
+  restriction is inherited by the complete application tree. The threat model
+  must also close privilege paths that `NO_NEW_PRIVS` does not cover, including
+  external privileged brokers.
+- New Workspace creation defaults to Host Access with `Allow root access` off.
+  Ephemeral and Sandboxed are explicit user choices.
 
 ## Delivery strategy
-- Working branch: must be confirmed before execution
-- Intended base: must be confirmed before execution
-- Pull request: not authorized
+- Working branch: `hdae/6-isolation-agents-policy`
+- Intended base: `main` at merged Gate 5 commit `868f75f`
+- Pull request: intended after the gate reaches a reviewable checkpoint;
+  creation and push are not yet authorized
 - Planned commits: threat/design, Workspace policy, agent capabilities, managed policy, evidence
 - Actual commits: pending
 

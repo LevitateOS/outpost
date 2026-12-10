@@ -62,7 +62,34 @@ Confirmed project-owner direction now includes:
   Workspace's single isolation container;
 - remote API AI providers come first, with local settings and root/central
   overrides; and
+- Gate 6 uses direct Outpost child Workspace supervisors and Linux namespace
+  primitives without Bubblewrap or per-Workspace systemd services;
+- New Workspace creation offers Host Access, Ephemeral, and Sandboxed profiles,
+  each with an `Allow root access` switch, and defaults to Host Access with root
+  blocked through inherited `PR_SET_NO_NEW_PRIVS`; and
 - the former Gate 7 is decomposed into five demonstration gates.
+
+## Gate 6 design checkpoint
+
+Active skill: `hdae-development`
+
+Skill path: `.agents/skills/hdae-development/SKILL.md`
+
+Reload after context shift: required
+
+Active gate: Gate 6, design and threat-model alignment; implementation has not
+started.
+
+Last evidence: Gate 5 pull request #4 is merged as `868f75f`; branch
+`hdae/6-isolation-agents-policy` starts from that exact mainline state.
+
+Open decisions: exact Ephemeral discard boundary, Sandboxed persistence and
+network defaults, root-enabled semantics, explicit sharing, and later agent and
+managed-policy authority.
+
+Exact next action: obtain project-owner direction for the profile and root
+semantics, then persist the complete threat model and criterion-by-criterion
+verification contract for approval before implementation.
 
 ## Last evidence
 
