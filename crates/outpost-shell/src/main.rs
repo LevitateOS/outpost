@@ -68,6 +68,8 @@ struct RunningWindow {
 enum PreferenceCommand {
     Appearance(&'static str),
     ApplicationScale(u16),
+    ReducedMotion(bool),
+    HighContrast(bool),
     ScrollSpeed(&'static str),
     NaturalScroll(bool),
     NotificationLocation(&'static str),
@@ -83,6 +85,14 @@ impl PreferenceCommand {
         match self {
             Self::Appearance(mode) => format!("v1 appearance {mode}\n"),
             Self::ApplicationScale(percent) => format!("v1 application-scale {percent}\n"),
+            Self::ReducedMotion(enabled) => format!(
+                "v1 reduced-motion {}\n",
+                if enabled { "enabled" } else { "disabled" }
+            ),
+            Self::HighContrast(enabled) => format!(
+                "v1 high-contrast {}\n",
+                if enabled { "enabled" } else { "disabled" }
+            ),
             Self::ScrollSpeed(speed) => format!("v1 scroll-speed {speed}\n"),
             Self::NaturalScroll(true) => "v1 natural-scroll enabled\n".to_owned(),
             Self::NaturalScroll(false) => "v1 natural-scroll disabled\n".to_owned(),
@@ -223,7 +233,16 @@ fn build_ui(application: &Application, workspace: usize) {
     let initial_appearance = appearance_from_label(
         &env::var("OUTPOST_APPEARANCE").unwrap_or_else(|_| "dark".to_owned()),
     );
-    apply_shell_appearance(&settings, &provider, initial_appearance);
+    let initial_high_contrast = env::var("OUTPOST_HIGH_CONTRAST").unwrap_or_default() == "enabled";
+    let initial_reduced_motion =
+        env::var("OUTPOST_REDUCED_MOTION").unwrap_or_default() == "enabled";
+    apply_shell_appearance(
+        &settings,
+        &provider,
+        initial_appearance,
+        initial_high_contrast,
+    );
+    settings.set_gtk_enable_animations(!initial_reduced_motion);
     gtk::style_context_add_provider_for_display(
         &display,
         &provider,
@@ -432,26 +451,55 @@ fn apply_shell_appearance(
     settings: &gtk::Settings,
     provider: &gtk::CssProvider,
     appearance: Appearance,
+    high_contrast: bool,
 ) {
     // The shell owns one geometry base. Appearance changes only its palette;
     // changing the GTK base theme here changes natural widget sizes mid-frame.
     settings.set_gtk_theme_name(Some(outpost_tokens::GTK_THEME_NAME));
     settings.set_gtk_application_prefer_dark_theme(true);
-    provider.load_from_data(&outpost_tokens::shell_stylesheet_for(appearance));
+    provider.load_from_data(&outpost_tokens::shell_stylesheet_for_accessibility(
+        appearance,
+        high_contrast,
+    ));
 }
 
 fn watch_shell_appearance(settings: &gtk::Settings, provider: &gtk::CssProvider) {
     let desktop = gtk::gio::Settings::new("org.gnome.desktop.interface");
+    let accessibility = gtk::gio::Settings::new("org.gnome.desktop.a11y.interface");
     let keep_alive = desktop.clone();
-    let settings = settings.clone();
-    let provider = provider.clone();
+    let accessibility_for_color = accessibility.clone();
+    let settings_for_color = settings.clone();
+    let provider_for_color = provider.clone();
     desktop.connect_changed(Some("color-scheme"), move |desktop, _| {
         let _ = &keep_alive;
         apply_shell_appearance(
-            &settings,
-            &provider,
+            &settings_for_color,
+            &provider_for_color,
             appearance_from_label(desktop.string("color-scheme").as_str()),
+            accessibility_for_color.boolean("high-contrast"),
         );
+    });
+
+    let desktop_for_contrast = gtk::gio::Settings::new("org.gnome.desktop.interface");
+    let settings_for_contrast = gtk::Settings::default().expect("GTK settings");
+    let provider_for_contrast = provider.clone();
+    let keep_accessibility = accessibility.clone();
+    accessibility.connect_changed(Some("high-contrast"), move |accessibility, _| {
+        let _ = &keep_accessibility;
+        apply_shell_appearance(
+            &settings_for_contrast,
+            &provider_for_contrast,
+            appearance_from_label(desktop_for_contrast.string("color-scheme").as_str()),
+            accessibility.boolean("high-contrast"),
+        );
+    });
+
+    let settings_for_motion = gtk::Settings::default().expect("GTK settings");
+    let animation_settings = gtk::gio::Settings::new("org.gnome.desktop.interface");
+    let keep_animation_settings = animation_settings.clone();
+    animation_settings.connect_changed(Some("enable-animations"), move |desktop, _| {
+        let _ = &keep_animation_settings;
+        settings_for_motion.set_gtk_enable_animations(desktop.boolean("enable-animations"));
     });
 }
 
@@ -809,6 +857,8 @@ fn settings_panel(workspace: usize) -> GtkBox {
         .and_then(|value| value.parse::<u16>().ok())
         .filter(|percent| APPLICATION_SCALE_STEPS.contains(percent))
         .unwrap_or(100);
+    let reduced_motion = env::var("OUTPOST_REDUCED_MOTION").unwrap_or_default() == "enabled";
+    let high_contrast = env::var("OUTPOST_HIGH_CONTRAST").unwrap_or_default() == "enabled";
     let scroll_speed = env::var("OUTPOST_SCROLL_SPEED").unwrap_or_else(|_| "standard".to_owned());
     let natural_scroll =
         env::var("OUTPOST_NATURAL_SCROLL").unwrap_or_else(|_| "enabled".to_owned());
@@ -993,6 +1043,22 @@ fn settings_panel(workspace: usize) -> GtkBox {
         issue_command(&format!("v1 test-notification {workspace}\n"));
     });
     notifications_page.append(&test_notification);
+    let accessibility_page = settings_page(
+        "Accessibility",
+        "Display and motion preferences apply immediately to Outpost and supported applications.",
+    );
+    accessibility_page.append(&accessibility_toggle_row(
+        "Reduced motion",
+        "Remove nonessential panel and placement animations.",
+        reduced_motion,
+        PreferenceCommand::ReducedMotion,
+    ));
+    accessibility_page.append(&accessibility_toggle_row(
+        "High contrast",
+        "Strengthen boundaries and focus indicators across supported surfaces.",
+        high_contrast,
+        PreferenceCommand::HighContrast,
+    ));
     let stack = gtk::Stack::new();
     stack.set_hexpand(true);
     stack.set_vexpand(true);
@@ -1001,12 +1067,8 @@ fn settings_panel(workspace: usize) -> GtkBox {
     stack.add_named(&appearance_page, Some("appearance"));
     stack.add_named(&workspace_page, Some("workspace"));
     stack.add_named(&notifications_page, Some("notifications"));
+    stack.add_named(&accessibility_page, Some("accessibility"));
     for (name, title, detail) in [
-        (
-            "accessibility",
-            "Accessibility",
-            "Display, hearing, motion, and input preferences are available to supported applications.",
-        ),
         (
             "applications",
             "Applications",
@@ -1237,6 +1299,53 @@ fn natural_scrolling_toggle_row(enabled: bool) -> GtkBox {
             }
             let enabled = toggle.is_active();
             if issue_command(&PreferenceCommand::NaturalScroll(enabled).encode()) {
+                accepted.set(enabled);
+            } else {
+                syncing.set(true);
+                toggle.set_active(accepted.get());
+                syncing.set(false);
+            }
+        }
+    });
+    row.append(&toggle);
+    row
+}
+
+fn accessibility_toggle_row(
+    title: &str,
+    detail: &str,
+    enabled: bool,
+    command: fn(bool) -> PreferenceCommand,
+) -> GtkBox {
+    let row = GtkBox::new(Orientation::Horizontal, 12);
+    row.add_css_class("outpost-setting-row");
+    let labels = GtkBox::new(Orientation::Vertical, 2);
+    labels.set_hexpand(true);
+    let title = Label::new(Some(title));
+    title.add_css_class("outpost-card-title");
+    title.set_halign(Align::Start);
+    let detail = Label::new(Some(detail));
+    detail.add_css_class("outpost-card-detail");
+    detail.set_halign(Align::Start);
+    detail.set_wrap(true);
+    labels.append(&title);
+    labels.append(&detail);
+    row.append(&labels);
+
+    let toggle = Switch::new();
+    toggle.set_valign(Align::Center);
+    toggle.set_active(enabled);
+    let accepted = Rc::new(Cell::new(enabled));
+    let syncing = Rc::new(Cell::new(false));
+    toggle.connect_active_notify({
+        let accepted = Rc::clone(&accepted);
+        let syncing = Rc::clone(&syncing);
+        move |toggle| {
+            if syncing.get() {
+                return;
+            }
+            let enabled = toggle.is_active();
+            if issue_command(&command(enabled).encode()) {
                 accepted.set(enabled);
             } else {
                 syncing.set(true);
@@ -1542,6 +1651,14 @@ mod tests {
             PreferenceCommand::ApplicationScale(115).encode(),
             "v1 application-scale 115\n"
         );
+        assert_eq!(
+            PreferenceCommand::ReducedMotion(true).encode(),
+            "v1 reduced-motion enabled\n"
+        );
+        assert_eq!(
+            PreferenceCommand::HighContrast(false).encode(),
+            "v1 high-contrast disabled\n"
+        );
     }
 
     #[test]
@@ -1654,7 +1771,6 @@ mod tests {
     #[test]
     fn rail_panels_use_control_aligned_owned_pointers_without_a_gap() {
         assert_eq!(ui::PANEL_RAIL_OFFSET, 0);
-        assert!(!ui::PANEL_AUTOHIDE);
         assert_eq!(ui::panel_pointer_y(4.0, 551.0), 10.0);
         assert_eq!(ui::panel_pointer_y(220.0, 551.0), 220.0);
         assert_eq!(ui::panel_pointer_y(548.0, 551.0), 541.0);

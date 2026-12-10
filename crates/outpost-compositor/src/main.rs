@@ -131,6 +131,14 @@ fn parse_application_scale_percent(value: &str) -> Option<u16> {
         .filter(|value| APPLICATION_SCALE_STEPS.contains(value))
 }
 
+fn parse_enabled_state(value: &str) -> Option<bool> {
+    match value {
+        "enabled" => Some(true),
+        "disabled" => Some(false),
+        _ => None,
+    }
+}
+
 fn application_scale_value(percent: u16) -> String {
     let whole = percent / 100;
     let fraction = percent % 100;
@@ -383,6 +391,8 @@ const fn libinput_natural_scroll_enabled(natural_scroll: bool) -> bool {
 struct Preferences {
     appearance: AppearanceMode,
     application_scale_percent: u16,
+    reduced_motion: bool,
+    high_contrast: bool,
     scroll_speed: ScrollSpeed,
     natural_scroll: bool,
     notification_location: NotificationLocation,
@@ -399,6 +409,8 @@ impl Default for Preferences {
         Self {
             appearance: AppearanceMode::Dark,
             application_scale_percent: DEFAULT_APPLICATION_SCALE_PERCENT,
+            reduced_motion: false,
+            high_contrast: false,
             scroll_speed: ScrollSpeed::Standard,
             natural_scroll: true,
             notification_location: NotificationLocation::TopRight,
@@ -430,6 +442,16 @@ impl Preferences {
                         preferences.application_scale_percent = percent;
                     }
                 }
+                "reduced-motion" => match value.trim() {
+                    "enabled" => preferences.reduced_motion = true,
+                    "disabled" => preferences.reduced_motion = false,
+                    _ => {}
+                },
+                "high-contrast" => match value.trim() {
+                    "enabled" => preferences.high_contrast = true,
+                    "disabled" => preferences.high_contrast = false,
+                    _ => {}
+                },
                 "scroll-speed" => {
                     if let Some(speed) = ScrollSpeed::parse(value.trim()) {
                         preferences.scroll_speed = speed;
@@ -499,9 +521,19 @@ impl Preferences {
 
     fn serialize(&self) -> String {
         format!(
-            "version=1\nappearance={}\napplication-scale-percent={}\nscroll-speed={}\nnatural-scroll={}\nnotification-location={}\nnotification-duration={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace.1.layout={}\nworkspace.1.focus={}\nworkspace.1.placement={}\nworkspace.2.layout={}\nworkspace.2.focus={}\nworkspace.2.placement={}\n",
+            "version=1\nappearance={}\napplication-scale-percent={}\nreduced-motion={}\nhigh-contrast={}\nscroll-speed={}\nnatural-scroll={}\nnotification-location={}\nnotification-duration={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace.1.layout={}\nworkspace.1.focus={}\nworkspace.1.placement={}\nworkspace.2.layout={}\nworkspace.2.focus={}\nworkspace.2.placement={}\n",
             self.appearance.label(),
             self.application_scale_percent,
+            if self.reduced_motion {
+                "enabled"
+            } else {
+                "disabled"
+            },
+            if self.high_contrast {
+                "enabled"
+            } else {
+                "disabled"
+            },
             self.scroll_speed.label(),
             if self.natural_scroll {
                 "enabled"
@@ -687,6 +719,19 @@ fn publish_desktop_settings(
         }
     }
     Ok(())
+}
+
+fn publish_accessibility_settings(reduced_motion: bool, high_contrast: bool) -> io::Result<()> {
+    set_gsetting(
+        "org.gnome.desktop.interface",
+        "enable-animations",
+        if reduced_motion { "false" } else { "true" },
+    )?;
+    set_gsetting(
+        "org.gnome.desktop.a11y.interface",
+        "high-contrast",
+        if high_contrast { "true" } else { "false" },
+    )
 }
 
 fn configure_gtk_theme(command: &mut Command) {
@@ -2660,6 +2705,31 @@ impl State {
             ["v1", "application-scale", percent] => parse_application_scale_percent(percent)
                 .ok_or_else(|| "The requested application scale is not available.".to_owned())
                 .and_then(|percent| self.apply_application_scale(percent)),
+            ["v1", "reduced-motion", state] => {
+                let enabled = parse_enabled_state(state).ok_or_else(|| {
+                    "The requested motion preference is not available.".to_owned()
+                })?;
+                publish_accessibility_settings(enabled, self.preferences.high_contrast)
+                    .map_err(|error| format!("Reduced motion could not be applied: {error}"))?;
+                self.preferences.reduced_motion = enabled;
+                self.persist_preferences();
+                if enabled && let Some(preview) = self.snap_preview {
+                    self.damage_workspace(preview.workspace, false);
+                }
+                tracing::info!(enabled, "shell changed reduced motion");
+                Ok(())
+            }
+            ["v1", "high-contrast", state] => {
+                let enabled = parse_enabled_state(state).ok_or_else(|| {
+                    "The requested contrast preference is not available.".to_owned()
+                })?;
+                publish_accessibility_settings(self.preferences.reduced_motion, enabled)
+                    .map_err(|error| format!("High contrast could not be applied: {error}"))?;
+                self.preferences.high_contrast = enabled;
+                self.persist_preferences();
+                tracing::info!(enabled, "shell changed high contrast");
+                Ok(())
+            }
             ["v1", "scroll-speed", speed] => {
                 if let Some(speed) = ScrollSpeed::parse(speed) {
                     self.preferences.scroll_speed = speed;
@@ -2915,7 +2985,13 @@ impl State {
                     .map(|(_, window)| window),
                 self.snap_preview
                     .filter(|preview| preview.workspace == index)
-                    .map(|preview| preview.geometry_at(animation_now)),
+                    .map(|preview| {
+                        if self.preferences.reduced_motion {
+                            preview.target
+                        } else {
+                            preview.geometry_at(animation_now)
+                        }
+                    }),
             )?;
             self.metrics.max_workspace_render_us = self
                 .metrics
@@ -3039,6 +3115,7 @@ impl State {
         self.output_dirty = false;
         self.full_output_damage = false;
         if let Some(preview) = self.snap_preview
+            && !self.preferences.reduced_motion
             && preview.is_animating(Instant::now())
         {
             self.damage_workspace(preview.workspace, false);
@@ -5401,6 +5478,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.preferences.appearance,
         state.preferences.application_scale_percent,
     )?;
+    publish_accessibility_settings(
+        state.preferences.reduced_motion,
+        state.preferences.high_contrast,
+    )?;
     state.publish_all_window_state();
     for workspace in 1..=2 {
         let mut shell_command = Command::new("outpost-shell");
@@ -5417,6 +5498,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .env(
                 "OUTPOST_APPLICATION_SCALE_PERCENT",
                 state.preferences.application_scale_percent.to_string(),
+            )
+            .env(
+                "OUTPOST_REDUCED_MOTION",
+                if state.preferences.reduced_motion {
+                    "enabled"
+                } else {
+                    "disabled"
+                },
+            )
+            .env(
+                "OUTPOST_HIGH_CONTRAST",
+                if state.preferences.high_contrast {
+                    "enabled"
+                } else {
+                    "disabled"
+                },
             )
             .env(
                 "OUTPOST_SCROLL_SPEED",
@@ -7083,6 +7180,8 @@ mod tests {
         let preferences = Preferences {
             appearance: AppearanceMode::Light,
             application_scale_percent: 115,
+            reduced_motion: true,
+            high_contrast: true,
             scroll_speed: ScrollSpeed::Fast,
             natural_scroll: false,
             notification_location: NotificationLocation::BottomLeft,

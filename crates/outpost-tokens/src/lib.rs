@@ -190,6 +190,10 @@ pub fn shell_stylesheet() -> String {
 }
 
 pub fn shell_stylesheet_for(appearance: Appearance) -> String {
+    shell_stylesheet_for_accessibility(appearance, false)
+}
+
+pub fn shell_stylesheet_for_accessibility(appearance: Appearance, high_contrast: bool) -> String {
     let mut stylesheet = shell_stylesheet();
     if appearance == Appearance::Light {
         stylesheet.push_str(
@@ -223,6 +227,13 @@ pub fn shell_stylesheet_for(appearance: Appearance) -> String {
              scale slider { background: #5f6967; border-color: rgba(36, 48, 47, 0.24); }\n\
              entry.outpost-search { background-color: rgba(255, 255, 255, 0.72); color: #1d2929; border-color: rgba(36, 48, 47, 0.24); }\n\
              .outpost-divider { background: rgba(36, 48, 47, 0.20); }\n",
+        );
+    }
+    if high_contrast {
+        stylesheet.push_str(
+            "\n.outpost-panel-surface, button.outpost-card, button.outpost-path, button.outpost-setting-dropdown, .outpost-segmented { border-width: 2px; border-color: #f7af47; }\n\
+             button:focus-visible, entry:focus-within, switch:focus-visible { outline: 3px solid #ffc66b; outline-offset: 2px; }\n\
+             .outpost-panel-subtitle, .outpost-card-detail, .outpost-status { opacity: 1; }\n",
         );
     }
     stylesheet
@@ -369,6 +380,16 @@ mod tests {
         assert!(dark.contains("border-bottom-color: rgba(122, 94, 58, 0.54)"));
         assert!(light.contains("border-top-color: rgba(255, 255, 255, 0.72)"));
         assert!(light.contains("border-bottom-color: rgba(75, 50, 24, 0.42)"));
+    }
+
+    #[test]
+    fn high_contrast_strengthens_boundaries_without_changing_geometry() {
+        let standard = shell_stylesheet_for_accessibility(Appearance::Dark, false);
+        let contrast = shell_stylesheet_for_accessibility(Appearance::Dark, true);
+        assert!(!standard.contains("outline: 3px solid #ffc66b"));
+        assert!(contrast.contains("outline: 3px solid #ffc66b"));
+        assert!(contrast.contains("border-width: 2px"));
+        assert!(contrast.starts_with(&standard));
     }
 
     #[test]
