@@ -29,9 +29,18 @@ fn dynamic_overview_layout_preserves_complete_workspace_aspect_ratio() {
     assert_eq!(
         overview_viewports(output, 3),
         vec![
-            Rect::new(100, 210, 320, 200),
-            Rect::new(480, 210, 320, 200),
-            Rect::new(860, 210, 320, 200),
+            Rect::new(178, 98, 432, 270),
+            Rect::new(670, 98, 432, 270),
+            Rect::new(424, 400, 432, 270),
+        ]
+    );
+    assert_eq!(
+        overview_viewports(output, 4),
+        vec![
+            Rect::new(178, 98, 432, 270),
+            Rect::new(670, 98, 432, 270),
+            Rect::new(178, 400, 432, 270),
+            Rect::new(670, 400, 432, 270),
         ]
     );
 }

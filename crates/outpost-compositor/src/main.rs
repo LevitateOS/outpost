@@ -1419,6 +1419,7 @@ enum OverviewSystemSettingAction {
 struct OverviewChromeState {
     active: Vec<bool>,
     hovered: Option<usize>,
+    hovered_action: Option<OverviewFooterAction>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1521,16 +1522,26 @@ impl DirectOutput {
         overview_system_settings: Option<OverviewSystemSettingsState>,
         damage: &[Rectangle<i32, Physical>],
     ) -> Result<(), Box<dyn std::error::Error>> {
-        for pending in &mut self.pending_damage {
-            pending.extend_from_slice(damage);
-        }
-        let back = 1 - self.front;
-        let damage = std::mem::take(&mut self.pending_damage[back]);
         let chrome_state = OverviewChromeState {
             active: workspace_active.to_vec(),
             hovered: overview_hovered,
+            hovered_action: (view_mode == ViewMode::Overview
+                && overview_context_menu.is_none()
+                && workspace_close_confirmation.is_none()
+                && overview_system_settings.is_none())
+            .then(|| overview_footer_action_at(self.size, pointer_location))
+            .flatten(),
         };
-        if self.overview_chrome_state != chrome_state {
+        let chrome_changed = self.overview_chrome_state != chrome_state;
+        for pending in &mut self.pending_damage {
+            pending.extend_from_slice(damage);
+            if chrome_changed {
+                pending.push(Rectangle::from_size(self.physical_size));
+            }
+        }
+        let back = 1 - self.front;
+        let damage = std::mem::take(&mut self.pending_damage[back]);
+        if chrome_changed {
             self.overview_chrome = create_overview_chrome(
                 self.physical_size,
                 self.size,
@@ -5348,7 +5359,20 @@ fn overview_footer_action(
     if button != 0x110 {
         return None;
     }
+    overview_footer_action_at(size, point)
+}
+
+fn overview_footer_action_at(
+    size: Size<i32, Physical>,
+    point: Point<f64, Logical>,
+) -> Option<OverviewFooterAction> {
     let point = CorePoint::new(point.x, point.y);
+    overview_footer_actions(size)
+        .into_iter()
+        .find_map(|(action, rect)| rect.contains(point).then_some(action))
+}
+
+fn overview_footer_actions(size: Size<i32, Physical>) -> [(OverviewFooterAction, CoreRect); 3] {
     let center = size.w / 2;
     [
         (
@@ -5364,8 +5388,6 @@ fn overview_footer_action(
             CoreRect::new(center + 130, size.h - 82, 140, 58),
         ),
     ]
-    .into_iter()
-    .find_map(|(action, rect)| rect.contains(point).then_some(action))
 }
 
 fn workspace_view_source(view: &WorkspaceView, scale: f64) -> Rectangle<f64, Logical> {
@@ -6576,6 +6598,7 @@ fn create_direct_output(
     let overview_chrome_state = OverviewChromeState {
         active: vec![true, true],
         hovered: None,
+        hovered_action: None,
     };
     let overview_chrome =
         create_overview_chrome(output_size, output_size, 1.0, overview_chrome_state.clone())?;
@@ -6639,7 +6662,7 @@ fn create_overview_chrome(
             )?;
         }
 
-        draw_overview_actions(&context, size)?;
+        draw_overview_actions(&context, size, state.hovered_action)?;
     }
     surface.flush();
     let data = surface.data()?;
@@ -7371,37 +7394,58 @@ fn create_notification_toasts(
 fn draw_overview_actions(
     context: &cairo::Context,
     size: Size<i32, Physical>,
+    hovered: Option<OverviewFooterAction>,
 ) -> Result<(), cairo::Error> {
     let baseline = f64::from(size.h) - 43.0;
+    let actions = overview_footer_actions(size);
+    if let Some((_, frame)) = actions.iter().find(|(action, _)| Some(*action) == hovered) {
+        rounded_rectangle(context, *frame, 8.0);
+        context.set_source_rgba(0.82, 0.58, 0.25, 0.08);
+        context.fill_preserve()?;
+        context.set_source_rgba(0.82, 0.58, 0.25, 0.72);
+        context.set_line_width(1.0);
+        context.stroke()?;
+    }
     context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
     context.set_font_size(18.0);
     context.set_source_rgb(0.882, 0.847, 0.808);
-    context.move_to(438.0, baseline);
+    let search = actions[0].1;
+    let new_workspace = actions[1].1;
+    let settings = actions[2].1;
+    context.move_to(f64::from(search.x + 43), baseline);
     context.show_text("Search")?;
-    context.move_to(615.0, baseline);
+    context.move_to(f64::from(new_workspace.x + 70), baseline);
     context.show_text("New Workspace")?;
-    context.move_to(850.0, baseline);
+    context.move_to(f64::from(settings.x + 80), baseline);
     context.show_text("Settings")?;
     context.set_line_width(1.0);
     context.set_source_rgba(0.88, 0.85, 0.81, 0.35);
-    for x in [536.0, 771.0] {
+    for x in [search.right() + 10, new_workspace.right() + 10] {
+        let x = f64::from(x);
         context.move_to(x, baseline - 23.0);
         context.line_to(x, baseline + 7.0);
     }
     context.stroke()?;
     context.set_source_rgb(0.882, 0.847, 0.808);
     context.set_line_width(2.0);
-    context.arc(416.0, baseline - 6.0, 8.0, 0.0, std::f64::consts::TAU);
+    context.arc(
+        f64::from(search.x + 21),
+        baseline - 6.0,
+        8.0,
+        0.0,
+        std::f64::consts::TAU,
+    );
     context.stroke()?;
-    context.move_to(422.0, baseline);
-    context.line_to(428.0, baseline + 6.0);
+    context.move_to(f64::from(search.x + 27), baseline);
+    context.line_to(f64::from(search.x + 33), baseline + 6.0);
     context.stroke()?;
-    context.move_to(588.0, baseline - 13.0);
-    context.line_to(588.0, baseline + 5.0);
-    context.move_to(579.0, baseline - 4.0);
-    context.line_to(597.0, baseline - 4.0);
+    let new_workspace_icon_x = f64::from(new_workspace.x + 43);
+    context.move_to(new_workspace_icon_x, baseline - 13.0);
+    context.line_to(new_workspace_icon_x, baseline + 5.0);
+    context.move_to(new_workspace_icon_x - 9.0, baseline - 4.0);
+    context.line_to(new_workspace_icon_x + 9.0, baseline - 4.0);
     context.stroke()?;
-    let gear_x = 824.0;
+    let gear_x = f64::from(settings.x + 54);
     let gear_y = baseline - 5.0;
     context.arc(gear_x, gear_y, 7.0, 0.0, std::f64::consts::TAU);
     context.stroke()?;
@@ -8032,6 +8076,10 @@ mod tests {
     fn overview_footer_owns_workspace_creation_and_system_settings() {
         let size = Size::<i32, Physical>::from((1280, 800));
         assert_eq!(
+            overview_footer_action_at(size, (430.0, 750.0).into()),
+            Some(OverviewFooterAction::Search)
+        );
+        assert_eq!(
             overview_footer_action(size, (640.0, 750.0).into(), 0x110),
             Some(OverviewFooterAction::NewWorkspace)
         );
@@ -8043,6 +8091,7 @@ mod tests {
             overview_footer_action(size, (640.0, 750.0).into(), 0x111),
             None
         );
+        assert_eq!(overview_footer_action_at(size, (640.0, 700.0).into()), None);
     }
 
     #[test]

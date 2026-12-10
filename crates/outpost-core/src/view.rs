@@ -42,9 +42,9 @@ pub fn overview_viewports(area: Rect, count: usize) -> Vec<Rect> {
     }
     let margin_x = (area.width * 82 / 1280).max(1);
     let preferred_gap_x = (area.width * 60 / 1280).max(1);
-    let top = area.y + area.height * 210 / 800;
-    let bottom_reserved = (area.height * 230 / 800).max(1);
-    let preferred_row_gap = (area.height * 42 / 800).max(1);
+    let top = area.y + area.height * 96 / 800;
+    let bottom_reserved = (area.height * 128 / 800).max(1);
+    let preferred_row_gap = (area.height * 32 / 800).max(1);
     let content_height = (area.height - (top - area.y) - bottom_reserved).max(1);
 
     let mut best = None;
@@ -92,7 +92,9 @@ pub fn overview_viewports(area: Rect, count: usize) -> Vec<Rect> {
         }
     }
 
-    let (columns, _, gap_x, row_gap, width, height, _, _) = best.expect("positive grid");
+    let (columns, rows, gap_x, row_gap, width, height, _, _) = best.expect("positive grid");
+    let grid_height = rows as i32 * height + (rows as i32 - 1) * row_gap;
+    let grid_y = top + (content_height - grid_height) / 2;
     (0..count)
         .map(|index| {
             let column = index % columns;
@@ -102,7 +104,7 @@ pub fn overview_viewports(area: Rect, count: usize) -> Vec<Rect> {
             let row_x = area.x + (area.width - row_width) / 2;
             Rect::new(
                 row_x + column as i32 * (width + gap_x),
-                top + row as i32 * (height + row_gap),
+                grid_y + row as i32 * (height + row_gap),
                 width,
                 height,
             )
