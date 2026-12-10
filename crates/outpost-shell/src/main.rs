@@ -1777,9 +1777,10 @@ mod tests {
     }
 
     #[test]
-    fn rail_panels_use_a_centered_backdrop_without_a_pointer() {
+    fn rail_panels_use_an_adjacent_centered_backdrop_without_a_pointer() {
         assert_eq!(ui::PANEL_RAIL_OFFSET, 0);
-        assert!(ui::PANEL_CONTRACT.centered);
+        assert!(ui::PANEL_CONTRACT.rail_adjacent);
+        assert!(ui::PANEL_CONTRACT.vertically_centered);
         assert!(ui::PANEL_CONTRACT.has_backdrop);
     }
 
@@ -1792,7 +1793,8 @@ mod tests {
                 height: outpost_tokens::PANEL_HEIGHT,
                 transition_ms: 200,
                 has_close_control: false,
-                centered: true,
+                rail_adjacent: true,
+                vertically_centered: true,
                 has_backdrop: true,
             }
         );

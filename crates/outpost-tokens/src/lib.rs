@@ -72,6 +72,7 @@ pub const RAIL_WIDTH: i32 = 64;
 pub const CONTROL_TARGET: i32 = 44;
 pub const PANEL_WIDTH: i32 = 853;
 pub const PANEL_HEIGHT: i32 = 590;
+pub const PANEL_RAIL_GAP: i32 = 8;
 pub const PANEL_PADDING: i32 = 36;
 pub const STROKE_SELECTION: i32 = 2;
 pub const APPLICATION_HEADER_HEIGHT: i32 = 34;
@@ -375,6 +376,7 @@ mod tests {
     fn accepted_architecture_dimensions_scale_to_qemu_output() {
         assert_eq!(RAIL_WIDTH, 64);
         assert_eq!(CONTROL_TARGET, 44);
+        assert_eq!(PANEL_RAIL_GAP, SPACE_2);
         assert_eq!(PANEL_WIDTH + PANEL_PADDING * 2, 925);
         assert_eq!(PANEL_HEIGHT + 20 + 36, 646);
     }

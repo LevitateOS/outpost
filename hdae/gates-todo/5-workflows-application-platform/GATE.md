@@ -40,7 +40,8 @@ shell coupling.
 - [x] Drafted the complete primary surface family for Overview, Applications,
   Files, Search, and Settings with one narrow Workspace rail and dismissible
   shared panels; the project owner later directed that the implementation use
-  centered modal presentation rather than rail anchoring.
+  centered modal presentation, then returned the panels to a rail-adjacent,
+  vertically centered placement.
 - [x] Project owner accepted the five primary surface mockups on 2026-12-08 as
   the authoritative Outpost visual architecture and directed implementation.
 - [x] Project owner accepted the Date/Time and Notifications reference on
@@ -222,10 +223,15 @@ shell coupling.
   supported GTK 3/4 windows so they meet the compositor's square border
   without exposing a rounded corner. Rounded buttons, menus, popovers, and
   shell panels retain their existing mineral geometry.
-- [x] Separated rail hover tooltips from centered workflow panels in the
+- [x] Separated rail hover tooltips from full workflow panels in the
   compositor popup contract. Only rail-owned popups satisfying the fixed panel
-  geometry can center and activate the modal backdrop; small tooltips remain
-  constrained to their control and never darken or blur the Workspace.
+  geometry can receive workflow placement and activate the modal backdrop;
+  small tooltips remain constrained to their control and never darken or blur
+  the Workspace.
+- [x] Returned rail-launched workflow panels from output-center placement to
+  an eight-pixel gap beside the rail, vertically centered in the Workspace.
+  Panels keep the shared backdrop, fixed geometry, crossfade, outside-click
+  dismissal, and pointer-free treatment.
 - [x] Removed the branded direct-session splash. Initial DRM scanout now uses
   only the shared dark canvas token until the authoritative Workspace scene
   renders its first frame.
@@ -638,9 +644,15 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   service active and `NRestarts=0`.
 - Rocky Linux rail-tooltip validation -> all 54 compositor tests pass on ARM64
   with strict Clippy and an optimized build. Regression coverage proves a
-  rail-owned tooltip cannot qualify as a centered panel while the fixed
+  rail-owned tooltip cannot qualify as a workflow panel while the fixed
   855x592 workflow popup still does. The deployed shared VM reached both
   Workspace shells with the system service active and `NRestarts=0`.
+- Rocky Linux rail-adjacent panel validation -> all 15 token tests, 14 shell
+  tests, and 54 compositor tests pass on ARM64 with strict Clippy and optimized
+  builds. Deterministic geometry places the 855x592 panel at x=72 on a
+  64-pixel rail with an eight-pixel gap and vertically centers it at y=104 on
+  the 1280x800 review output. The deployed shared VM reached both Workspace
+  shells with the system service active and `NRestarts=0`.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -674,10 +686,11 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   content remains transparent so it cannot replace or obscure that scene
   background. Floating is the default for new Workspaces and absent or invalid
   preferences, while Tiled remains an explicit persisted choice.
-- Shell workflows use centered, dismissible modal panels with no rail pointer
-  or control-relative placement. Every rail panel uses one fixed 855x592 live
-  footprint and one 200-millisecond crossfade contract; none has a redundant
-  close control. The compositor centers only the rail-launched parent panel,
+- Shell workflows use rail-adjacent, vertically centered dismissible modal
+  panels with no rail pointer. Every panel begins eight pixels after the
+  64-pixel rail, uses one fixed 855x592 live footprint and one 200-millisecond
+  crossfade contract, and has no redundant close control. The compositor
+  repositions only the rail-launched parent panel,
   softly blurs and darkens only the authoritative Workspace work area behind
   it with a restrained mineral-amber tint; the persistent rail remains clear
   and unchanged. Nested dropdowns remain anchored to their fields. One rail

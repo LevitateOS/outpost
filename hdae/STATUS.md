@@ -811,9 +811,17 @@ build. The live dark/light GTK 3/4 theme files carry the square-corner rule,
 and the restarted shared VM reached both Workspace shells with the system
 service active and `NRestarts=0`.
 
-Rail hover tooltips no longer activate the centered-panel backdrop. Popup
+Rail hover tooltips no longer activate the workflow-panel backdrop. Popup
 classification now requires both a rail parent and the fixed workflow-panel
-geometry before centering or darkening the Workspace; small tooltips remain
-anchored to their controls. All 54 compositor tests pass on ARM64 with strict
-Clippy and an optimized build, and the deployed shared VM reached both
-Workspace shells with the system service active and `NRestarts=0`.
+geometry before receiving panel placement or darkening the Workspace; small
+tooltips remain anchored to their controls. All 54 compositor tests pass on
+ARM64 with strict Clippy and an optimized build, and the deployed shared VM
+reached both Workspace shells with the system service active and `NRestarts=0`.
+
+Project-owner direction returns rail-launched workflow panels from the exact
+output center to an eight-pixel gap beside the 64-pixel rail, vertically
+centered in the Workspace. The shared fixed size, backdrop, crossfade,
+outside-click dismissal, and pointer-free treatment remain unchanged. All 15
+token tests, 14 shell tests, and 54 compositor tests pass on ARM64 with strict
+Clippy and optimized builds. The deployed shared VM reached both Workspace
+shells with the system service active and `NRestarts=0`.

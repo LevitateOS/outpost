@@ -15,7 +15,8 @@ pub struct PanelContract {
     pub height: i32,
     pub transition_ms: u32,
     pub has_close_control: bool,
-    pub centered: bool,
+    pub rail_adjacent: bool,
+    pub vertically_centered: bool,
     pub has_backdrop: bool,
 }
 
@@ -24,7 +25,8 @@ pub const PANEL_CONTRACT: PanelContract = PanelContract {
     height: PANEL_HEIGHT,
     transition_ms: 200,
     has_close_control: false,
-    centered: true,
+    rail_adjacent: true,
+    vertically_centered: true,
     has_backdrop: true,
 };
 

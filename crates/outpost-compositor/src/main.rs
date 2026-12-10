@@ -1141,7 +1141,7 @@ struct PopupRecord {
     id: SurfaceId,
     role: PopupRole,
     geometry: CoreRect,
-    centered_panel: bool,
+    workflow_panel: bool,
 }
 
 struct PopupPlacement {
@@ -1149,7 +1149,7 @@ struct PopupPlacement {
     role: PopupRole,
     geometry: CoreRect,
     configured_local: Rectangle<i32, Logical>,
-    centered_panel: bool,
+    workflow_panel: bool,
 }
 
 type ViewTarget = (
@@ -2545,13 +2545,13 @@ impl State {
             .surfaces
             .iter()
             .any(|record| record.surface == *parent && record.role == SurfaceRole::Rail);
-        let centered_panel =
-            is_centered_rail_panel(role, parent_is_rail, requested.size.w, requested.size.h);
-        let (geometry, configured_local) = if centered_panel {
-            center_popup_geometry(
+        let workflow_panel =
+            is_workflow_panel(role, parent_is_rail, requested.size.w, requested.size.h);
+        let (geometry, configured_local) = if workflow_panel {
+            rail_panel_geometry(
                 parent_origin,
                 requested,
-                self.workspace_models[workspace].output(),
+                self.workspace_models[workspace].work_area(),
             )
         } else {
             constrain_popup_geometry(
@@ -2565,7 +2565,7 @@ impl State {
             role,
             geometry,
             configured_local,
-            centered_panel,
+            workflow_panel,
         })
     }
 
@@ -2578,7 +2578,7 @@ impl State {
             role,
             geometry,
             configured_local,
-            centered_panel,
+            workflow_panel,
         }) = self.popup_placement(&parent, positioner)
         else {
             return;
@@ -2607,7 +2607,7 @@ impl State {
             id,
             role,
             geometry,
-            centered_panel,
+            workflow_panel,
         });
         popup.with_pending_state(|state| {
             state.positioner = positioner;
@@ -2628,7 +2628,7 @@ impl State {
             role,
             geometry,
             configured_local,
-            centered_panel,
+            workflow_panel,
         }) = self.popup_placement(&parent, positioner)
         else {
             return;
@@ -2649,7 +2649,7 @@ impl State {
             return;
         }
         self.popups[record_index].geometry = geometry;
-        self.popups[record_index].centered_panel = centered_panel;
+        self.popups[record_index].workflow_panel = workflow_panel;
         popup.with_pending_state(|state| {
             state.positioner = positioner;
             state.geometry = configured_local;
@@ -5692,7 +5692,7 @@ fn render_workspace(
         let scene = workspace.scene_plan();
         let has_panel_backdrop = popups
             .iter()
-            .any(|popup| popup.workspace == index && popup.centered_panel);
+            .any(|popup| popup.workspace == index && popup.workflow_panel);
         let elements = scene_entries_front_to_back(&scene)
             .filter_map(|entry| match entry.target {
                 SceneTarget::Client(window) => surfaces
@@ -6815,16 +6815,20 @@ fn constrain_popup_geometry(
     (rendered, configured_local)
 }
 
-fn center_popup_geometry(
+fn rail_panel_geometry(
     parent_origin: CorePoint,
     requested_local: Rectangle<i32, Logical>,
-    output: CoreRect,
+    work_area: CoreRect,
 ) -> (CoreRect, Rectangle<i32, Logical>) {
-    let width = requested_local.size.w.min(output.width);
-    let height = requested_local.size.h.min(output.height);
+    let gap = outpost_tokens::PANEL_RAIL_GAP.min(work_area.width.saturating_sub(1));
+    let width = requested_local
+        .size
+        .w
+        .min(work_area.width.saturating_sub(gap));
+    let height = requested_local.size.h.min(work_area.height);
     let rendered = CoreRect::new(
-        output.x + (output.width - width) / 2,
-        output.y + (output.height - height) / 2,
+        work_area.x + gap,
+        work_area.y + (work_area.height - height) / 2,
         width,
         height,
     );
@@ -6839,7 +6843,7 @@ fn center_popup_geometry(
     (rendered, configured_local)
 }
 
-fn is_centered_rail_panel(
+fn is_workflow_panel(
     role: PopupRole,
     parent_is_rail: bool,
     requested_width: i32,
@@ -6949,37 +6953,37 @@ mod tests {
     }
 
     #[test]
-    fn centered_panel_configure_uses_the_output_center_and_parent_coordinates() {
+    fn rail_panel_configure_uses_a_small_gap_and_vertical_center() {
         let parent_origin = CorePoint::new(0.0, 0.0);
         let requested_local = Rectangle::new((72, 200).into(), (855, 592).into());
-        let output = CoreRect::new(0, 0, 1920, 1080);
+        let work_area = CoreRect::new(64, 0, 1216, 800);
 
         let (rendered, configured_local) =
-            center_popup_geometry(parent_origin, requested_local, output);
+            rail_panel_geometry(parent_origin, requested_local, work_area);
 
-        assert_eq!(rendered, CoreRect::new(532, 244, 855, 592));
+        assert_eq!(rendered, CoreRect::new(72, 104, 855, 592));
         assert_eq!(
             configured_local,
-            Rectangle::new((532, 244).into(), (855, 592).into())
+            Rectangle::new((72, 104).into(), (855, 592).into())
         );
     }
 
     #[test]
-    fn rail_tooltips_never_activate_the_centered_panel_backdrop() {
-        assert!(is_centered_rail_panel(
+    fn rail_tooltips_never_activate_the_workflow_panel_backdrop() {
+        assert!(is_workflow_panel(
             PopupRole::Overlay,
             true,
             outpost_tokens::PANEL_WIDTH + 2,
             outpost_tokens::PANEL_HEIGHT + 2,
         ));
-        assert!(!is_centered_rail_panel(PopupRole::Overlay, true, 92, 36,));
-        assert!(!is_centered_rail_panel(
+        assert!(!is_workflow_panel(PopupRole::Overlay, true, 92, 36,));
+        assert!(!is_workflow_panel(
             PopupRole::Client(WindowId(1)),
             true,
             outpost_tokens::PANEL_WIDTH + 2,
             outpost_tokens::PANEL_HEIGHT + 2,
         ));
-        assert!(!is_centered_rail_panel(
+        assert!(!is_workflow_panel(
             PopupRole::Overlay,
             false,
             outpost_tokens::PANEL_WIDTH + 2,
