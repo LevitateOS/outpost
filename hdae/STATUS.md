@@ -67,6 +67,16 @@ Confirmed project-owner direction now includes:
 
 ## Last evidence
 
+- Dynamic Overview placement refinement -> the layout no longer reserves the
+  removed heading and caption space. At 1280x800, three Workspaces use a
+  centered two-plus-one grid and four use a balanced two-by-two grid, both with
+  complete 432x270 live views. The three footer actions use their exact click
+  rectangles for a restrained outlined hover state, and chrome transitions
+  force complete output damage. All 18 core and 62 compositor tests plus strict
+  Clippy pass on Rocky; the optimized AArch64 compositor is live in the shared
+  VM with four Workspace shells, two clients, zero pending surfaces, Overview
+  active, and `NRestarts=0`.
+
 - Dynamic Overview ratio correction -> the shared viewport calculator now
   chooses grid dimensions and card size together, preserving the complete
   16:10 Workspace framebuffer instead of reducing height after width selection.
@@ -793,7 +803,8 @@ and explicitly accept or reject the reopened Gate 5 checkpoint.
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: Gate 5 reopened; ratio correction deployed, review pending
+- Active gate: Gate 5 reopened; refined dynamic placement deployed, review
+  pending
 - Open decisions or limitations: actual-hardware budgets remain Gate 8 work;
   replaceable shell experiences remain deferred; no additional Gate 5 static
   mockups are required; Workspace process/container ownership and managed

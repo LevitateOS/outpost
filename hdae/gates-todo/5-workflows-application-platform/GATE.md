@@ -267,9 +267,13 @@ shell coupling.
   Gate 6 boundaries.
 - [x] Corrected dynamic Overview geometry so grid selection, width, and height
   are solved together instead of clipping height after width selection. Every
-  live Workspace view now retains the complete 16:10 framebuffer ratio; three
-  Workspaces use three equal 320x200 views at 1280x800, and partial final rows
-  remain centered.
+  live Workspace view now retains the complete 16:10 framebuffer ratio.
+- [x] Reclaimed the space formerly reserved for the removed Overview heading
+  and Workspace captions. The maximum-area grid is vertically centered above
+  the footer; three Workspaces use a centered two-plus-one arrangement and four
+  use a balanced two-by-two grid, both with 432x270 live views at 1280x800.
+  Search, New Workspace, and Settings now expose a restrained mineral outline
+  on hover using the same rectangles that own their click targets.
 - [x] Refined the shared rail UI for final review. Workflow panels now use the
   smaller of a 640-logical-pixel cap or 80 percent of the output and scroll
   vertical overflow; Settings has roomier navigation, rows, and wrapped copy.
@@ -367,12 +371,15 @@ advance past a rejected interaction checkpoint until its findings are resolved.
 
 ## Evidence
 
-- Dynamic Overview ratio correction -> a new core regression covers one
+- Dynamic Overview placement refinement -> the core regression covers one
   through twelve Workspaces, exact 16:10 geometry, output bounds, overlap, and
-  the three-Workspace 320x200 layout at 1280x800. All 18 core and 62 compositor
-  tests plus strict Clippy pass on Rocky; the optimized AArch64 compositor is
-  deployed in the shared VM with four persisted Workspace shells, an active
-  session, and `NRestarts=0`.
+  exact three- and four-Workspace 432x270 layouts at 1280x800. Footer hover and
+  click ownership share one geometry path, and chrome changes damage the full
+  output so outlines cannot remain partially stale. All 18 core and 62
+  compositor tests plus strict Clippy pass on Rocky; the optimized AArch64
+  compositor is deployed in the shared VM with four persisted Workspace
+  shells, two representative clients, zero pending surfaces, Overview active,
+  and `NRestarts=0`.
 - Final rail and panel refinement -> 16 shared-token tests, 18 shell tests, and
   62 compositor tests pass; strict Clippy passes for the affected crates,
   formatting and diff checks are clean, and optimized AArch64 shell and
@@ -952,7 +959,8 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   `7f4b13c`, `db73b6f`, `a125497`, `53b254e`, `7e6f37f`, `704343c`,
   `00d58e4`, `740c194`, `380027d`, `1d9cfd7`, `e9bd99e`, `e8c605f`,
   `ed484a4`, `0b7a289`, `8af1504`, followed by the accepted refinement commits
-  through `3284728` and this signed closure record
+  through `3284728`, the ratio correction `0a470aa`, and the placement
+  refinement `b8f55ee`
 
 ## Review policy and outcome
 Human checkpoint at design and final implementation. Neither checkpoint is
