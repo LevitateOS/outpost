@@ -83,10 +83,11 @@ started.
 Last evidence: Gate 5 pull request #4 is merged as `868f75f`; branch
 `hdae/6-isolation-agents-policy` starts from that exact mainline state.
 
-Open decisions: explicit sharing and later agent and managed-policy authority.
-Network Access defaults on, off retains only private loopback, and its switch
-remains independent from Allow root access in every profile. Host root remains
-intentionally capable of changing that initial network environment.
+Open decisions: the narrow isolated-network implementation, sharing grant and
+revocation UX, and later agent and managed-policy authority. Sandboxed Network
+Access on is outbound-only with host, LAN, and peer Workspaces denied. Explicit
+read-only and read-write host-folder shares are supported; read-write shares
+are the sole intentional persistence exception for disposable profiles.
 
 Exact next action: obtain project-owner direction for the profile and root
 semantics, then persist the complete threat model and criterion-by-criterion

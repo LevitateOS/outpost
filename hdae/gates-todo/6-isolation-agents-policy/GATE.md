@@ -48,6 +48,10 @@ visible enforcement, auditing, revocation, and recovery.
   discards its private home overlay and all other writable state.
 - [x] Confirm an independent Network Access switch that places the complete
   Workspace process tree into or out of an isolated network namespace.
+- [x] Confirm Sandboxed networking: when enabled it provides outbound internet
+  while denying host, LAN, and peer-Workspace reachability by default.
+- [x] Confirm explicit read-only and read-write host-folder shares for
+  Ephemeral and Sandboxed Workspaces.
 
 ## Remaining work
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
@@ -117,6 +121,14 @@ visible enforcement, auditing, revocation, and recovery.
   can reconfigure networking or join another namespace. The network switch is
   therefore an initial environment boundary in that combination, not a
   security guarantee against an intentionally elevated host-root process.
+- Sandboxed Network Access on uses an isolated network path with outbound
+  internet only. Host services, the host LAN, and peer Workspaces are denied
+  unless a later explicit capability says otherwise.
+- Ephemeral and Sandboxed may receive user-selected host-folder shares at
+  creation or through an explicit later grant. Read-only and read-write are
+  distinct capabilities. A read-write share intentionally persists changes in
+  that host folder and is the only exception to the disposable Workspace's
+  no-persistence rule; all unshared writable state is discarded on close.
 - With `Allow root access` on, Host Access adds no Outpost-specific elevation
   restriction: normal host authentication and operating-system policy govern
   `sudo`, Polkit, and equivalent mechanisms. Ephemeral and Sandboxed remove
