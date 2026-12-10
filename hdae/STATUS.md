@@ -110,10 +110,13 @@ supported; read-write shares are the sole intentional persistence exception
 for disposable profiles.
 
 The native New Workspace dialog now seals profile, root, and network choices
-before supervisor startup. Exact next action: enforce the approved namespace
-and filesystem boundaries. Clipboard, agent, and managed-policy behavior remain
-later checkpoint decisions and must not be silently selected by this
-implementation slice.
+before supervisor startup. The first kernel enforcement slice now applies
+private user, mount, PID, IPC, UTS, and optional network namespaces plus
+disposable writable paths and root blocking, with real Rocky negative probes.
+Exact next action: implement the narrow outbound-network broker and explicit
+folder-share mounts. Clipboard, agent, and managed-policy behavior remain later
+checkpoint decisions and must not be silently selected by this implementation
+slice.
 
 ## Last evidence
 

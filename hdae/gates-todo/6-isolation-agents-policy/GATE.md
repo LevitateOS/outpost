@@ -79,6 +79,17 @@ visible enforcement, auditing, revocation, and recovery.
   independent root and network switches. It defaults to Host Access with root
   blocked and network enabled, persists the selected values, and seals them
   before starting the Workspace supervisor.
+- [x] Implement the first real Linux namespace enforcement slice. Disposable
+  profiles receive user, mount, PID, IPC, and UTS namespaces; network-off adds
+  a private network namespace with loopback; home, `/tmp`, `/var/tmp`,
+  `/dev/shm`, and the runtime directory are private tmpfs mounts; root-blocked
+  trees drop capabilities and inherit `NO_NEW_PRIVS`; namespace PID 1 is the
+  Workspace supervisor. Root-enabled disposable profiles receive only
+  namespace root. Broker-dependent combinations fail closed.
+- [x] Add a readiness handshake so a launcher or isolation failure is reported
+  before the compositor treats the supervisor as running. Publish an atomic
+  effective-policy state file and append-only lifecycle audit record outside
+  the disposable mount namespace.
 
 ## Remaining work
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
@@ -143,6 +154,13 @@ visible enforcement, auditing, revocation, and recovery.
 - Retained Rocky review VM -> the native creation dialog adds one compositor
   regression, bringing the suite to 63 passing tests; strict compositor Clippy
   passes on Rocky.
+- Real Rocky namespace probe -> Host Access/root-blocked inherits
+  `NoNewPrivs: 1` without changing host PID/network namespaces. Ephemeral
+  root-blocked/network-off becomes PID 1 under distinct PID/network namespaces,
+  uses its Workspace hostname and private tmpfs home/temp mounts, and retains
+  `NoNewPrivs: 1`. Sandboxed root-enabled/network-off becomes namespace UID 0
+  under the same disposable boundaries without gaining host root. The complete
+  runtime contract and strict Linux Clippy pass.
 
 ## Decisions and limitations
 - Design and threat-model approval precede implementation within this gate.

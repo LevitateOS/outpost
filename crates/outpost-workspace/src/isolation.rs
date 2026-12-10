@@ -1,0 +1,513 @@
+use std::io;
+
+use outpost_platform::{NetworkAccess, RootAccess, SealedWorkspacePolicy, WorkspaceProfile};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct IsolationPlan {
+    pub profile: WorkspaceProfile,
+    pub root_access: RootAccess,
+    pub network_access: NetworkAccess,
+    pub user_namespace: bool,
+    pub mount_namespace: bool,
+    pub pid_namespace: bool,
+    pub ipc_namespace: bool,
+    pub uts_namespace: bool,
+    pub network_namespace: bool,
+    pub private_writable_paths: bool,
+    pub no_new_privileges: bool,
+}
+
+impl IsolationPlan {
+    pub fn from_policy(policy: &SealedWorkspacePolicy) -> io::Result<Self> {
+        let profile = policy.profile();
+        let root_access = policy.root_access();
+        let network_access = policy.network_access();
+        let disposable = profile.is_disposable();
+        let network_namespace = network_access == NetworkAccess::Disabled;
+
+        if profile == WorkspaceProfile::Sandboxed && network_access == NetworkAccess::Enabled {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "Sandboxed outbound networking requires the Outpost network broker",
+            ));
+        }
+        if profile == WorkspaceProfile::HostAccess
+            && root_access == RootAccess::Allowed
+            && network_namespace
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "Host root with an isolated network requires the Outpost network broker",
+            ));
+        }
+
+        Ok(Self {
+            profile,
+            root_access,
+            network_access,
+            user_namespace: disposable || network_namespace,
+            mount_namespace: disposable,
+            pid_namespace: disposable,
+            ipc_namespace: disposable,
+            uts_namespace: disposable,
+            network_namespace,
+            private_writable_paths: disposable,
+            no_new_privileges: root_access == RootAccess::Blocked,
+        })
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod linux {
+    use std::{
+        env,
+        ffi::{CString, OsStr},
+        fs, io,
+        os::unix::ffi::OsStrExt,
+        path::{Path, PathBuf},
+    };
+
+    use super::IsolationPlan;
+
+    pub fn apply(plan: IsolationPlan, workspace: u32) -> io::Result<()> {
+        set_parent_death_signal()?;
+        if plan.user_namespace {
+            enter_user_namespace(plan.root_access == outpost_platform::RootAccess::Allowed)?;
+        }
+
+        let mut flags = 0;
+        if plan.mount_namespace {
+            flags |= libc::CLONE_NEWNS;
+        }
+        if plan.pid_namespace {
+            flags |= libc::CLONE_NEWPID;
+        }
+        if plan.ipc_namespace {
+            flags |= libc::CLONE_NEWIPC;
+        }
+        if plan.uts_namespace {
+            flags |= libc::CLONE_NEWUTS;
+        }
+        if plan.network_namespace {
+            flags |= libc::CLONE_NEWNET;
+        }
+        if flags != 0 {
+            // SAFETY: flags are a fixed combination of Linux namespace constants.
+            if unsafe { libc::unshare(flags) } < 0 {
+                return Err(io::Error::last_os_error());
+            }
+        }
+
+        if plan.uts_namespace {
+            set_hostname(workspace)?;
+        }
+        if plan.mount_namespace {
+            make_mounts_private()?;
+            if plan.private_writable_paths {
+                mount_private_writable_paths()?;
+            }
+        }
+        if plan.network_namespace {
+            bring_loopback_up()?;
+        }
+        Ok(())
+    }
+
+    pub fn finalize_privileges(plan: IsolationPlan) -> io::Result<()> {
+        if plan.no_new_privileges {
+            drop_capabilities()?;
+            set_no_new_privileges()?;
+        }
+        Ok(())
+    }
+
+    pub fn fork_pid_namespace_child(enabled: bool) -> io::Result<Option<i32>> {
+        if !enabled {
+            return Ok(None);
+        }
+        // CLONE_NEWPID was applied before this fork. The child becomes PID 1 in
+        // the new namespace while this launcher remains the compositor-owned monitor.
+        // SAFETY: no Rust locks or additional threads exist in the launcher.
+        let pid = unsafe { libc::fork() };
+        if pid < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if pid == 0 {
+            set_parent_death_signal()?;
+            mount_proc()?;
+            Ok(None)
+        } else {
+            Ok(Some(pid))
+        }
+    }
+
+    pub fn wait_for_namespace_child(pid: i32) -> io::Result<i32> {
+        let mut status = 0;
+        loop {
+            // SAFETY: pid is the direct child returned by fork and status is writable.
+            let waited = unsafe { libc::waitpid(pid, &mut status, 0) };
+            if waited == pid {
+                return Ok(status);
+            }
+            if waited < 0 {
+                let error = io::Error::last_os_error();
+                if error.kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(error);
+            }
+        }
+    }
+
+    fn set_parent_death_signal() -> io::Result<()> {
+        // SAFETY: prctl receives the documented integer-only PR_SET_PDEATHSIG contract.
+        if unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    fn enter_user_namespace(map_root: bool) -> io::Result<()> {
+        let outside_uid = unsafe { libc::getuid() };
+        let outside_gid = unsafe { libc::getgid() };
+        // SAFETY: the launcher is single-threaded and requests one new user namespace.
+        if unsafe { libc::unshare(libc::CLONE_NEWUSER) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        fs::write("/proc/self/setgroups", "deny\n")?;
+        let inside_uid = if map_root { 0 } else { outside_uid };
+        let inside_gid = if map_root { 0 } else { outside_gid };
+        fs::write(
+            "/proc/self/uid_map",
+            format!("{inside_uid} {outside_uid} 1\n"),
+        )?;
+        fs::write(
+            "/proc/self/gid_map",
+            format!("{inside_gid} {outside_gid} 1\n"),
+        )?;
+        Ok(())
+    }
+
+    fn make_mounts_private() -> io::Result<()> {
+        mount(
+            None,
+            Path::new("/"),
+            None,
+            libc::MS_REC | libc::MS_PRIVATE,
+            None,
+        )
+    }
+
+    fn mount_private_writable_paths() -> io::Result<()> {
+        let uid = unsafe { libc::geteuid() };
+        let gid = unsafe { libc::getegid() };
+        let home = env::var_os("HOME")
+            .map(PathBuf::from)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "HOME is not set"))?;
+        let runtime = env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(format!("/run/user/{uid}")));
+        for path in [
+            home.as_path(),
+            Path::new("/tmp"),
+            Path::new("/var/tmp"),
+            Path::new("/dev/shm"),
+            runtime.as_path(),
+        ] {
+            if !path.is_dir() {
+                fs::create_dir_all(path)?;
+            }
+            let mode = if path == home || path == runtime {
+                "0700"
+            } else {
+                "1777"
+            };
+            let options = format!("mode={mode},uid={uid},gid={gid}");
+            mount(
+                Some(OsStr::new("tmpfs")),
+                path,
+                Some(OsStr::new("tmpfs")),
+                libc::MS_NOSUID | libc::MS_NODEV,
+                Some(OsStr::new(&options)),
+            )?;
+        }
+        Ok(())
+    }
+
+    fn mount_proc() -> io::Result<()> {
+        mount(
+            Some(OsStr::new("proc")),
+            Path::new("/proc"),
+            Some(OsStr::new("proc")),
+            libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC,
+            None,
+        )
+    }
+
+    fn mount(
+        source: Option<&OsStr>,
+        target: &Path,
+        filesystem: Option<&OsStr>,
+        flags: libc::c_ulong,
+        data: Option<&OsStr>,
+    ) -> io::Result<()> {
+        let source = source.map(os_cstring).transpose()?;
+        let target = os_cstring(target.as_os_str())?;
+        let filesystem = filesystem.map(os_cstring).transpose()?;
+        let data = data.map(os_cstring).transpose()?;
+        // SAFETY: all optional pointers either reference live C strings or are null.
+        if unsafe {
+            libc::mount(
+                source
+                    .as_ref()
+                    .map_or(std::ptr::null(), |value| value.as_ptr()),
+                target.as_ptr(),
+                filesystem
+                    .as_ref()
+                    .map_or(std::ptr::null(), |value| value.as_ptr()),
+                flags,
+                data.as_ref()
+                    .map_or(std::ptr::null(), |value| value.as_ptr().cast()),
+            )
+        } < 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    fn os_cstring(value: &OsStr) -> io::Result<CString> {
+        CString::new(value.as_bytes())
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path contains NUL"))
+    }
+
+    fn set_hostname(workspace: u32) -> io::Result<()> {
+        let hostname = CString::new(format!("outpost-workspace-{workspace}"))
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid hostname"))?;
+        // SAFETY: hostname points to initialized bytes and its length excludes the NUL.
+        if unsafe { libc::sethostname(hostname.as_ptr(), hostname.as_bytes().len()) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    fn bring_loopback_up() -> io::Result<()> {
+        #[repr(C)]
+        struct InterfaceRequest {
+            name: [libc::c_char; libc::IFNAMSIZ],
+            flags: libc::c_short,
+            padding: [u8; 22],
+        }
+        let mut request = InterfaceRequest {
+            name: [0; libc::IFNAMSIZ],
+            flags: 0,
+            padding: [0; 22],
+        };
+        for (target, source) in request.name.iter_mut().zip(b"lo\0") {
+            *target = *source as libc::c_char;
+        }
+        // SAFETY: socket arguments are fixed and return a newly owned descriptor.
+        let socket =
+            unsafe { libc::socket(libc::AF_INET, libc::SOCK_DGRAM | libc::SOCK_CLOEXEC, 0) };
+        if socket < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: ioctl receives a live socket and a correctly sized Linux ifreq layout.
+        let get_result = unsafe { libc::ioctl(socket, 0x8913, &mut request) };
+        if get_result == 0 {
+            request.flags |= libc::IFF_UP as libc::c_short;
+        }
+        // SAFETY: same live socket and request layout as above.
+        let set_result = if get_result == 0 {
+            unsafe { libc::ioctl(socket, 0x8914, &request) }
+        } else {
+            -1
+        };
+        // SAFETY: socket is uniquely owned by this function.
+        unsafe { libc::close(socket) };
+        if get_result < 0 || set_result < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    #[repr(C)]
+    struct CapabilityHeader {
+        version: u32,
+        pid: i32,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct CapabilityData {
+        effective: u32,
+        permitted: u32,
+        inheritable: u32,
+    }
+
+    fn drop_capabilities() -> io::Result<()> {
+        // Remove ambient and bounding capabilities before clearing effective sets.
+        // SAFETY: PR_CAP_AMBIENT_CLEAR_ALL accepts only zero trailing arguments.
+        if unsafe {
+            libc::prctl(
+                libc::PR_CAP_AMBIENT,
+                libc::PR_CAP_AMBIENT_CLEAR_ALL,
+                0,
+                0,
+                0,
+            )
+        } < 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        for capability in 0..=63 {
+            // SAFETY: capability is a bounded integer and unused arguments are zero.
+            if unsafe { libc::prctl(libc::PR_CAPBSET_DROP, capability, 0, 0, 0) } < 0 {
+                let error = io::Error::last_os_error();
+                if !matches!(error.raw_os_error(), Some(libc::EINVAL) | Some(libc::EPERM)) {
+                    return Err(error);
+                }
+            }
+        }
+        let header = CapabilityHeader {
+            version: 0x2008_0522,
+            pid: 0,
+        };
+        let data = [
+            CapabilityData {
+                effective: 0,
+                permitted: 0,
+                inheritable: 0,
+            },
+            CapabilityData {
+                effective: 0,
+                permitted: 0,
+                inheritable: 0,
+            },
+        ];
+        // SAFETY: capset receives the Linux v3 header and two initialized data records.
+        if unsafe { libc::syscall(libc::SYS_capset, &header, data.as_ptr()) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    fn set_no_new_privileges() -> io::Result<()> {
+        // SAFETY: PR_SET_NO_NEW_PRIVS accepts arg2=1 and zero for unused arguments.
+        if unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub use linux::{apply, finalize_privileges, fork_pid_namespace_child, wait_for_namespace_child};
+
+#[cfg(not(target_os = "linux"))]
+pub fn apply(_plan: IsolationPlan, _workspace: u32) -> io::Result<()> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "Workspace isolation requires Linux",
+    ))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn finalize_privileges(_plan: IsolationPlan) -> io::Result<()> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "Workspace isolation requires Linux",
+    ))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn fork_pid_namespace_child(_enabled: bool) -> io::Result<Option<i32>> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "Workspace isolation requires Linux",
+    ))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn wait_for_namespace_child(_pid: i32) -> io::Result<i32> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "Workspace isolation requires Linux",
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use outpost_platform::{
+        NetworkAccess, RootAccess, WorkspaceId, WorkspacePolicy, WorkspaceProfile,
+    };
+
+    use super::*;
+
+    fn policy(
+        profile: WorkspaceProfile,
+        root: RootAccess,
+        network: NetworkAccess,
+    ) -> SealedWorkspacePolicy {
+        WorkspacePolicy::new(WorkspaceId::new(1).unwrap())
+            .with_profile(profile)
+            .with_root_access(root)
+            .with_network_access(network)
+            .seal()
+            .unwrap()
+    }
+
+    #[test]
+    fn host_default_uses_only_irreversible_privilege_blocking() {
+        let plan = IsolationPlan::from_policy(&policy(
+            WorkspaceProfile::HostAccess,
+            RootAccess::Blocked,
+            NetworkAccess::Enabled,
+        ))
+        .unwrap();
+        assert!(plan.no_new_privileges);
+        assert!(!plan.user_namespace);
+        assert!(!plan.mount_namespace);
+        assert!(!plan.network_namespace);
+    }
+
+    #[test]
+    fn disposable_profiles_receive_private_process_and_writable_boundaries() {
+        for profile in [WorkspaceProfile::Ephemeral, WorkspaceProfile::Sandboxed] {
+            let plan = IsolationPlan::from_policy(&policy(
+                profile,
+                RootAccess::Blocked,
+                NetworkAccess::Disabled,
+            ))
+            .unwrap();
+            assert!(plan.user_namespace);
+            assert!(plan.mount_namespace);
+            assert!(plan.pid_namespace);
+            assert!(plan.ipc_namespace);
+            assert!(plan.uts_namespace);
+            assert!(plan.network_namespace);
+            assert!(plan.private_writable_paths);
+            assert!(plan.no_new_privileges);
+        }
+    }
+
+    #[test]
+    fn unsupported_broker_combinations_fail_closed() {
+        assert!(
+            IsolationPlan::from_policy(&policy(
+                WorkspaceProfile::Sandboxed,
+                RootAccess::Blocked,
+                NetworkAccess::Enabled,
+            ))
+            .is_err()
+        );
+        assert!(
+            IsolationPlan::from_policy(&policy(
+                WorkspaceProfile::HostAccess,
+                RootAccess::Allowed,
+                NetworkAccess::Disabled,
+            ))
+            .is_err()
+        );
+    }
+}

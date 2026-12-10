@@ -1,12 +1,16 @@
 use std::{
     ffi::OsStr,
-    io, mem,
+    io::{self, Read},
+    mem,
     os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd},
-    os::unix::net::UnixDatagram,
+    os::unix::net::{UnixDatagram, UnixStream},
     process::{Child, Command, Stdio},
+    time::Duration,
 };
 
 use outpost_platform::SealedWorkspacePolicy;
+
+pub mod isolation;
 
 pub const WORKSPACE_RUNTIME_PROTOCOL_VERSION: u16 = 1;
 const MAX_MESSAGE_BYTES: usize = 256;
@@ -181,7 +185,9 @@ pub struct WorkspaceSupervisor {
 impl WorkspaceSupervisor {
     pub fn spawn(policy: &SealedWorkspacePolicy) -> io::Result<Self> {
         let (parent, child_channel) = SupervisorChannel::pair()?;
+        let (mut readiness, child_readiness) = UnixStream::pair()?;
         clear_close_on_exec(child_channel.as_raw_fd())?;
+        clear_close_on_exec(child_readiness.as_raw_fd())?;
         let launcher = std::env::var_os("OUTPOST_WORKSPACE_LAUNCHER")
             .unwrap_or_else(|| "outpost-workspace-launcher".into());
         let child = Command::new(launcher)
@@ -189,12 +195,30 @@ impl WorkspaceSupervisor {
                 "OUTPOST_WORKSPACE_CONTROL_FD",
                 child_channel.as_raw_fd().to_string(),
             )
+            .env(
+                "OUTPOST_WORKSPACE_READY_FD",
+                child_readiness.as_raw_fd().to_string(),
+            )
             .env("OUTPOST_WORKSPACE_POLICY", policy.canonical())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()?;
         drop(child_channel);
+        drop(child_readiness);
+        readiness.set_read_timeout(Some(Duration::from_secs(3)))?;
+        let mut child = child;
+        let mut message = [0_u8; 6];
+        if let Err(error) = readiness.read_exact(&mut message) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
+        if message != *b"ready\n" {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(io::Error::other("Workspace supervisor readiness failed"));
+        }
         Ok(Self {
             channel: parent,
             child,

@@ -1,5 +1,7 @@
 use std::{
-    env, io,
+    env,
+    io::{self, Write},
+    os::unix::net::UnixStream,
     os::{fd::AsRawFd, unix::process::CommandExt},
     process::{Child, Command, Stdio},
     thread,
@@ -24,9 +26,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .ok_or("missing Workspace control descriptor")?;
     let control = owned_fd_from_argument(&control)?;
     let channel = SupervisorChannel::from_owned_fd(control);
+    let readiness = env::var_os("OUTPOST_WORKSPACE_READY_FD")
+        .ok_or("missing Workspace readiness descriptor")?;
+    let readiness = owned_fd_from_argument(&readiness)?;
+    let mut readiness = UnixStream::from(readiness);
     let policy = env::var("OUTPOST_WORKSPACE_POLICY").map_err(|_| "missing Workspace policy")?;
     let policy = WorkspacePolicy::parse(&policy)?;
     let mut children = Vec::new();
+    readiness.write_all(b"ready\n")?;
+    drop(readiness);
 
     loop {
         reap_finished(&mut children)?;

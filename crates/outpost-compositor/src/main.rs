@@ -1,13 +1,14 @@
 use std::{
     collections::HashMap,
     ffi::{OsStr, OsString},
+    fs::OpenOptions,
     io::{self, Cursor, Read, Write},
     os::fd::{AsRawFd, OwnedFd},
     os::unix::net::{UnixListener, UnixStream},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use input::Device as LibinputDevice;
@@ -116,6 +117,8 @@ smithay::backend::renderer::element::render_elements! {
 const METRICS_PATH: &str = "/run/user/1000/outpost-gate4-metrics";
 const SHELL_SOCKET_PATH: &str = "/run/user/1000/outpost-shell-v1.sock";
 const WINDOW_STATE_PATH_PREFIX: &str = "/run/user/1000/outpost-windows-v2-";
+const WORKSPACE_POLICY_PATH_PREFIX: &str = "/run/user/1000/outpost-workspace-policy-v1-";
+const WORKSPACE_AUDIT_PATH: &str = "/run/user/1000/outpost-workspace-audit-v1.log";
 const LEGACY_DEMO_PATHS: [&str; 3] = [
     "/run/user/1000/outpost-workload-pids",
     "/run/user/1000/outpost-live.html",
@@ -199,6 +202,10 @@ fn logical_output_size(size: Size<i32, Physical>, zoom_percent: u16) -> Size<i32
 
 fn window_state_path(workspace: usize) -> PathBuf {
     PathBuf::from(format!("{WINDOW_STATE_PATH_PREFIX}{}", workspace + 1))
+}
+
+fn workspace_policy_state_path(workspace: usize) -> PathBuf {
+    PathBuf::from(format!("{WORKSPACE_POLICY_PATH_PREFIX}{}", workspace + 1))
 }
 
 fn window_icon_name(app_id: &str) -> &str {
@@ -2036,8 +2043,13 @@ impl State {
             ));
         }
         let policy = self.sealed_workspace_policy(workspace)?;
-        let supervisor = WorkspaceSupervisor::spawn(&policy)?;
+        let mut supervisor = WorkspaceSupervisor::spawn(&policy)?;
         let pid = supervisor.id();
+        if let Err(error) = self.publish_workspace_policy(workspace, &policy, "running", Some(pid))
+        {
+            let _ = supervisor.shutdown_and_wait();
+            return Err(error);
+        }
         self.workspace_supervisors[workspace] = Some(supervisor);
         Ok(pid)
     }
@@ -2045,8 +2057,47 @@ impl State {
     fn stop_workspace_supervisor(&mut self, workspace: usize) -> io::Result<()> {
         if let Some(mut supervisor) = self.workspace_supervisors[workspace].take() {
             supervisor.shutdown_and_wait()?;
+            let policy = self.sealed_workspace_policy(workspace)?;
+            self.publish_workspace_policy(workspace, &policy, "stopped", None)?;
         }
         Ok(())
+    }
+
+    fn publish_workspace_policy(
+        &self,
+        workspace: usize,
+        policy: &SealedWorkspacePolicy,
+        state: &str,
+        pid: Option<u32>,
+    ) -> io::Result<()> {
+        let path = workspace_policy_state_path(workspace);
+        let temporary = path.with_extension("tmp");
+        let mut contents = format!("state={state}\n");
+        if let Some(pid) = pid {
+            contents.push_str(&format!("supervisor-pid={pid}\n"));
+        }
+        contents.push_str(policy.canonical());
+        std::fs::write(&temporary, contents)?;
+        std::fs::rename(temporary, path)?;
+
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(io::Error::other)?
+            .as_millis();
+        let mut audit = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(WORKSPACE_AUDIT_PATH)?;
+        writeln!(
+            audit,
+            "v1\t{timestamp}\t{}\t{state}\t{}\t{}\t{}\t{}",
+            workspace + 1,
+            policy.profile().label(),
+            policy.root_access().label(),
+            policy.network_access().label(),
+            pid.map_or_else(|| "-".to_owned(), |pid| pid.to_string()),
+        )?;
+        audit.sync_data()
     }
 
     fn publish_window_state(&self, workspace: usize) -> io::Result<()> {
@@ -8573,7 +8624,10 @@ mod tests {
                 network_access: NetworkAccess::Enabled,
             }
         );
-        assert_eq!(workspace_creation_frame(size), CoreRect::new(260, 130, 760, 540));
+        assert_eq!(
+            workspace_creation_frame(size),
+            CoreRect::new(260, 130, 760, 540)
+        );
         let profiles = workspace_creation_profile_rects(size);
         assert_eq!(profiles[0].0, WorkspaceProfile::HostAccess);
         assert_eq!(profiles[1].0, WorkspaceProfile::Ephemeral);
