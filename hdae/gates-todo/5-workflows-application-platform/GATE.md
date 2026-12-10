@@ -274,6 +274,10 @@ shell coupling.
   require an explicit confirmation before the versioned logind-backed command
   is issued. All nine fixed rail icons use one embedded 24x24 symbolic SVG
   family with consistent thin-stroke geometry.
+- [x] Corrected compact status-popover handoff so an open Audio, Wi-Fi,
+  Battery, Power, or Date/Time popup does not consume the first click on a peer
+  control. Status popovers now use the same non-grabbing rail coordination as
+  workflow panels while compositor-owned outside dismissal remains intact.
 
 ## Remaining work
 - [x] Refine the shared rail UI for final review: bounded-height scrollable
@@ -361,6 +365,12 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   VM runs the verified release with both Workspace shells. A live 1280x800
   capture confirms the unchanged 64-pixel rail, full-size centered workflow
   controls, compact centered lower cluster, and new power control.
+- Compact status one-click handoff -> the shared status contract explicitly
+  disables GTK autohide input grabs, allowing the next rail control to receive
+  the same click while the coordination layer crossfades the prior popup.
+  Eighteen shell tests and strict Clippy pass locally and on Rocky; the
+  optimized AArch64 shell is deployed in the single shared VM with two shells,
+  Ptyxis, Firefox, an active session, and zero automatic restarts.
 
 - Gate 5 final platform matrix -> 17 core, 15 token, 16 shell, 6 platform,
   2 extension-control, and 59 compositor tests pass. Strict Clippy passes for

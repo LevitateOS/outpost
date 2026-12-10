@@ -2045,9 +2045,11 @@ mod tests {
                 icon_size: 19,
                 spacing: 2,
                 has_backdrop: false,
+                autohide: false,
             }
         );
         assert!(ui::STATUS_CONTRACT.target < outpost_tokens::CONTROL_TARGET);
+        assert!(!ui::STATUS_CONTRACT.autohide);
     }
 
     #[test]

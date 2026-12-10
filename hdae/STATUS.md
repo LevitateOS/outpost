@@ -66,6 +66,14 @@ Confirmed project-owner direction now includes:
 
 ## Last evidence
 
+- Compact status one-click handoff -> the lower-rail popovers no longer use a
+  GTK autohide grab, so one click transfers directly from an open status popup
+  to Audio, Wi-Fi, Battery, Power, or Date/Time while the prior popup
+  crossfades away. Compositor-owned outside dismissal remains unchanged.
+  Eighteen shell tests and strict Clippy pass locally and on Rocky; the
+  optimized AArch64 shell is live in the single shared VM with two shells, both
+  representative clients, an active session, and `NRestarts=0`.
+
 - Final rail and panel refinement -> workflow panels now cap at the smaller of
   640 logical pixels or 80 percent of output height and scroll vertical
   overflow. Settings spacing and wrapping are expanded without changing the

@@ -43,6 +43,7 @@ pub struct StatusContract {
     pub icon_size: i32,
     pub spacing: i32,
     pub has_backdrop: bool,
+    pub autohide: bool,
 }
 
 pub const STATUS_CONTRACT: StatusContract = StatusContract {
@@ -50,6 +51,7 @@ pub const STATUS_CONTRACT: StatusContract = StatusContract {
     icon_size: STATUS_ICON_SIZE,
     spacing: STATUS_CLUSTER_SPACING,
     has_backdrop: false,
+    autohide: false,
 };
 
 fn attach_panel_popover(button: &MenuButton, popover: &Popover, content: &impl IsA<Widget>) {
@@ -171,7 +173,7 @@ pub fn date_panel_button(
     popover.add_css_class("outpost-status-popover");
     popover.set_position(gtk::PositionType::Right);
     popover.set_offset(PANEL_RAIL_OFFSET, 0);
-    popover.set_autohide(true);
+    popover.set_autohide(STATUS_CONTRACT.autohide);
     attach_status_popover(&button, &popover, content);
     button
 }
@@ -206,7 +208,7 @@ pub fn status_panel_button(icon: &str, tooltip: &str, content: &impl IsA<Widget>
     popover.add_css_class("outpost-status-popover");
     popover.set_position(gtk::PositionType::Right);
     popover.set_offset(0, 0);
-    popover.set_autohide(true);
+    popover.set_autohide(STATUS_CONTRACT.autohide);
     attach_status_popover(&button, &popover, content);
     button
 }
