@@ -199,6 +199,11 @@ shell coupling.
   and persist configurable Top Left, Top Right, Bottom Left, Bottom Right plus
   Short 3-second, Standard 5-second, and Long 10-second choices. Top Right and
   Standard are the defaults, and Settings includes a live test action.
+- [x] Refined notification toasts into a compact 304x68 mineral-theme treatment
+  with token-backed surface, border, and text colors; a restrained hover accent;
+  a compact bell glyph; tighter type and spacing; and an unchanged 28x28 close
+  hit target. Stacked toasts now use an eight-pixel gap and fourteen-pixel edge
+  margin without changing focus, timing, hover-pause, or corner behavior.
 - [x] Audited Settings choice presentation and replaced the cramped Toast
   Location and Toast Duration segments with the same shared dropdown component
   used by Application Scale. Short binary and ternary choices remain segmented,
@@ -305,6 +310,13 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   Standard in `preferences.conf`; `outpost-session.service` remained active
   with `NRestarts=0`. Standard application-facing notification/portal delivery
   remains part of the platform-decisions checkpoint.
+
+- Compact notification-toast refinement -> 48 Rocky compositor tests pass with
+  strict Clippy and a clean optimized AArch64 build. Deterministic coverage now
+  fixes the 304x68 toast geometry, 28x28 close hit target, and 76-pixel stacked
+  offset. The optimized compositor is deployed in the shared QEMU VM; a live
+  notification request completed in 54 ms and the system-managed session stayed
+  active with `NRestarts=0`.
 
 - Animated floating snap checkpoint -> 43 Rocky compositor tests pass with
   strict Clippy and an optimized AArch64 build; 17 shared-model tests and its

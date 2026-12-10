@@ -761,3 +761,10 @@ contracts, then provide the runnable Rocky QEMU checkpoint.
 - Exact next action: obtain project-owner review of the three top snap targets,
   corrected Settings dropdown geometry, and notification-toast interaction;
   then continue the fail-closed portal/permission checkpoint
+
+Latest evidence: notification toasts now use the compact 304x68 mineral-theme
+treatment with token-backed colors, tighter typography and spacing, an
+eight-pixel stack gap, and the preserved 28x28 close hit target. All 48 Rocky
+compositor tests, strict Clippy, and the optimized AArch64 build pass; the live
+VM command completed in 54 ms with `outpost-session.service` active and
+`NRestarts=0`.

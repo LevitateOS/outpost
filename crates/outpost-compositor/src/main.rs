@@ -117,10 +117,10 @@ const APPLICATION_MONOSPACE_FONT_NAME: &str = "Monospace 10";
 const DEFAULT_APPLICATION_SCALE_PERCENT: u16 = 100;
 const APPLICATION_SCALE_STEPS: [u16; 3] = [85, 100, 115];
 const ZOOM_STEPS: [u16; 7] = [100, 125, 150, 175, 200, 225, 250];
-const NOTIFICATION_TOAST_WIDTH: i32 = 340;
-const NOTIFICATION_TOAST_HEIGHT: i32 = 82;
-const NOTIFICATION_TOAST_MARGIN: i32 = 16;
-const NOTIFICATION_TOAST_GAP: i32 = 10;
+const NOTIFICATION_TOAST_WIDTH: i32 = 304;
+const NOTIFICATION_TOAST_HEIGHT: i32 = 68;
+const NOTIFICATION_TOAST_MARGIN: i32 = 14;
+const NOTIFICATION_TOAST_GAP: i32 = 8;
 const NOTIFICATION_CLOSE_SIZE: i32 = 28;
 const MAX_VISIBLE_NOTIFICATIONS: usize = 4;
 
@@ -1047,8 +1047,8 @@ fn notification_toast_rects(
 
 fn notification_close_rect(toast: CoreRect) -> CoreRect {
     CoreRect::new(
-        toast.right() - NOTIFICATION_CLOSE_SIZE - 8,
-        toast.y + 8,
+        toast.right() - NOTIFICATION_CLOSE_SIZE - 6,
+        toast.y + 6,
         NOTIFICATION_CLOSE_SIZE,
         NOTIFICATION_CLOSE_SIZE,
     )
@@ -2784,7 +2784,7 @@ impl State {
                     .ok_or_else(|| "That Workspace is not available.".to_owned())?;
                 self.add_notification(
                     "Notifications are ready",
-                    format!("Workspace {} · Hover pauses this toast.", index + 1),
+                    format!("Workspace {} · Hover to pause", index + 1),
                     Instant::now(),
                 )
                 .map_err(|error| format!("Notification could not be shown: {error}"))
@@ -6401,60 +6401,126 @@ fn create_notification_toasts(
         context.scale(scale, scale);
         let rects = notification_toast_rects(size, location, toasts.len());
         for (toast, frame) in toasts.iter().zip(rects) {
-            for spread in (2..=10).rev().step_by(2) {
+            for spread in (2..=6).rev().step_by(2) {
                 rounded_rectangle(
                     &context,
                     CoreRect::new(
                         frame.x - spread,
-                        frame.y - spread + 3,
+                        frame.y - spread + 2,
                         frame.width + spread * 2,
                         frame.height + spread * 2,
                     ),
-                    10.0 + f64::from(spread),
+                    12.0 + f64::from(spread),
                 );
-                context.set_source_rgba(0.0, 0.0, 0.0, 0.035);
+                context.set_source_rgba(0.0, 0.0, 0.0, 0.045);
                 context.fill()?;
             }
-            rounded_rectangle(&context, frame, 10.0);
-            context.set_source_rgba(0.025, 0.055, 0.058, 0.97);
+            rounded_rectangle(&context, frame, 12.0);
+            let surface = outpost_tokens::SURFACE.as_srgba_f32();
+            context.set_source_rgba(
+                f64::from(surface[0]),
+                f64::from(surface[1]),
+                f64::from(surface[2]),
+                0.97,
+            );
             context.fill()?;
-            rounded_rectangle(&context, frame, 10.0);
             if toast.hovered {
-                context.set_source_rgba(1.0, 0.70, 0.26, 0.78);
-            } else {
-                context.set_source_rgba(0.88, 0.85, 0.81, 0.34);
+                rounded_rectangle(&context, frame, 12.0);
+                context.set_source_rgba(0.32, 0.22, 0.11, 0.16);
+                context.fill()?;
             }
-            context.set_line_width(if toast.hovered { 1.5 } else { 1.0 });
+            rounded_rectangle(&context, frame, 12.0);
+            if toast.hovered {
+                context.set_source_rgba(0.97, 0.69, 0.28, 0.72);
+            } else {
+                let border = outpost_tokens::BORDER.as_srgba_f32();
+                context.set_source_rgba(
+                    f64::from(border[0]),
+                    f64::from(border[1]),
+                    f64::from(border[2]),
+                    f64::from(border[3]),
+                );
+            }
+            context.set_line_width(if toast.hovered { 1.25 } else { 1.0 });
             context.stroke()?;
 
-            context.set_source_rgba(1.0, 0.70, 0.26, 0.92);
-            context.set_line_width(1.6);
-            context.rectangle(f64::from(frame.x + 17), f64::from(frame.y + 22), 24.0, 31.0);
+            context.set_source_rgba(0.97, 0.69, 0.28, 0.92);
+            context.set_line_width(1.5);
+            context.move_to(f64::from(frame.x + 22), f64::from(frame.y + 20));
+            context.curve_to(
+                f64::from(frame.x + 17),
+                f64::from(frame.y + 20),
+                f64::from(frame.x + 17),
+                f64::from(frame.y + 25),
+                f64::from(frame.x + 17),
+                f64::from(frame.y + 31),
+            );
+            context.curve_to(
+                f64::from(frame.x + 17),
+                f64::from(frame.y + 35),
+                f64::from(frame.x + 15),
+                f64::from(frame.y + 37),
+                f64::from(frame.x + 14),
+                f64::from(frame.y + 39),
+            );
+            context.line_to(f64::from(frame.x + 30), f64::from(frame.y + 39));
+            context.curve_to(
+                f64::from(frame.x + 29),
+                f64::from(frame.y + 37),
+                f64::from(frame.x + 27),
+                f64::from(frame.y + 35),
+                f64::from(frame.x + 27),
+                f64::from(frame.y + 31),
+            );
+            context.line_to(f64::from(frame.x + 27), f64::from(frame.y + 26));
+            context.curve_to(
+                f64::from(frame.x + 27),
+                f64::from(frame.y + 22),
+                f64::from(frame.x + 25),
+                f64::from(frame.y + 20),
+                f64::from(frame.x + 22),
+                f64::from(frame.y + 20),
+            );
             context.stroke()?;
-            for y in [31.0, 38.0, 45.0] {
-                context.move_to(f64::from(frame.x + 22), f64::from(frame.y) + y);
-                context.line_to(f64::from(frame.x + 36), f64::from(frame.y) + y);
-            }
+            context.arc(
+                f64::from(frame.x + 22),
+                f64::from(frame.y + 42),
+                2.0,
+                0.0,
+                std::f64::consts::TAU,
+            );
             context.stroke()?;
 
             context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-            context.set_font_size(15.0);
-            context.set_source_rgb(0.96, 0.94, 0.90);
-            context.move_to(f64::from(frame.x + 57), f64::from(frame.y + 31));
-            context.show_text(&notification_text(&toast.title, 30))?;
+            context.set_font_size(14.0);
+            let text = outpost_tokens::TEXT.as_srgba_f32();
+            context.set_source_rgba(
+                f64::from(text[0]),
+                f64::from(text[1]),
+                f64::from(text[2]),
+                f64::from(text[3]),
+            );
+            context.move_to(f64::from(frame.x + 44), f64::from(frame.y + 27));
+            context.show_text(&notification_text(&toast.title, 27))?;
             context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-            context.set_font_size(13.0);
-            context.set_source_rgba(0.88, 0.85, 0.81, 0.78);
-            context.move_to(f64::from(frame.x + 57), f64::from(frame.y + 55));
-            context.show_text(&notification_text(&toast.detail, 38))?;
+            context.set_font_size(11.5);
+            let muted = outpost_tokens::TEXT_MUTED.as_srgba_f32();
+            context.set_source_rgba(
+                f64::from(muted[0]),
+                f64::from(muted[1]),
+                f64::from(muted[2]),
+                0.84,
+            );
+            context.move_to(f64::from(frame.x + 44), f64::from(frame.y + 49));
+            context.show_text(&notification_text(&toast.detail, 34))?;
 
             let close = notification_close_rect(frame);
-            context.set_source_rgba(0.96, 0.94, 0.90, 0.86);
-            context.set_line_width(1.7);
-            context.move_to(f64::from(close.x + 8), f64::from(close.y + 8));
-            context.line_to(f64::from(close.right() - 8), f64::from(close.bottom() - 8));
-            context.move_to(f64::from(close.right() - 8), f64::from(close.y + 8));
-            context.line_to(f64::from(close.x + 8), f64::from(close.bottom() - 8));
+            context.set_source_rgba(0.88, 0.85, 0.81, if toast.hovered { 0.94 } else { 0.72 });
+            context.set_line_width(1.5);
+            context.move_to(f64::from(close.x + 9), f64::from(close.y + 9));
+            context.line_to(f64::from(close.right() - 9), f64::from(close.bottom() - 9));
+            context.move_to(f64::from(close.right() - 9), f64::from(close.y + 9));
+            context.line_to(f64::from(close.x + 9), f64::from(close.bottom() - 9));
             context.stroke()?;
         }
     }
@@ -7257,6 +7323,14 @@ mod tests {
         );
         assert_eq!(bottom_right.x, top_right.x);
         assert_eq!(bottom_right.y, bottom_left.y);
+        assert_eq!(top_left.width, 304);
+        assert_eq!(top_left.height, 68);
+        let close = notification_close_rect(top_left);
+        assert_eq!((close.width, close.height), (28, 28));
+        assert!(top_left.contains(CorePoint::new(f64::from(close.x), f64::from(close.y))));
+
+        let stacked = notification_toast_rects(size, NotificationLocation::TopRight, 2);
+        assert_eq!(stacked[1].y - stacked[0].y, 76);
     }
 
     #[test]
