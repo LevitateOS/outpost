@@ -829,3 +829,10 @@ shells with the system service active and `NRestarts=0`.
 The workflow-panel backdrop no longer carries a yellow or amber tint. It now
 uses neutral translucent black while preserving the same darkness, softening,
 and rail exclusion.
+
+Workflow-panel opening, dismissal, and replacement now use the same quick
+200-millisecond crossfade as Settings page transitions. The opening reveal is
+deferred until after the first mapped frame so GTK cannot collapse the fade
+into the initial presentation. All 14 shell tests pass on ARM64 with strict
+Clippy and an optimized build. The deployed shared VM reached both Workspace
+shells with the system service active and `NRestarts=0`.

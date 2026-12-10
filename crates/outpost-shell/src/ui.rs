@@ -1,7 +1,7 @@
 use gtk::{
-    Align, ArrowType, Box as GtkBox, Button, Grid, Image, Label, MenuButton, Orientation,
-    PolicyType, Popover, Revealer, RevealerTransitionType, ScrolledWindow, SearchEntry, Separator,
-    Widget, prelude::*,
+    Align, ArrowType, Box as GtkBox, Button, EventSequenceState, GestureClick, Grid, Image, Label,
+    MenuButton, Orientation, PolicyType, Popover, PropagationPhase, Revealer,
+    RevealerTransitionType, ScrolledWindow, SearchEntry, Separator, Widget, prelude::*,
 };
 use outpost_tokens::{CONTROL_TARGET, PANEL_HEIGHT, PANEL_WIDTH};
 use std::time::Duration;
@@ -55,11 +55,32 @@ fn attach_panel_popover(button: &MenuButton, popover: &Popover, content: &impl I
     button.set_popover(Some(popover));
     popover.connect_map({
         let transition = transition.clone();
-        move |_| {
-            transition.set_reveal_child(true);
+        move |popover| {
+            transition.set_reveal_child(false);
+            let popover = popover.downgrade();
+            let transition = transition.clone();
+            gtk::glib::idle_add_local_once(move || {
+                if popover.upgrade().is_some_and(|popover| popover.is_mapped()) {
+                    transition.set_reveal_child(true);
+                }
+            });
         }
     });
     popover.connect_unmap(move |_| transition.set_reveal_child(false));
+
+    let click = GestureClick::new();
+    click.set_button(1);
+    click.set_propagation_phase(PropagationPhase::Capture);
+    click.connect_pressed({
+        let popover = popover.clone();
+        move |gesture, _, _, _| {
+            if popover.is_visible() {
+                gesture.set_state(EventSequenceState::Claimed);
+                animated_popdown(&popover);
+            }
+        }
+    });
+    button.add_controller(click);
 }
 
 fn find_revealer(widget: &Widget) -> Option<Revealer> {
@@ -149,8 +170,8 @@ pub fn panel_button(icon: &str, tooltip: &str, content: &impl IsA<Widget>) -> Me
     button
 }
 
-/// Keep rail panels non-modal so one rail click can replace another panel.
-/// Mapping a panel closes every peer in the same rail group.
+/// Keep rail panels non-modal so one rail click can crossfade to another panel.
+/// Mapping a panel fades every peer out while its own deferred reveal fades in.
 pub fn coordinate_panel_buttons(buttons: &[MenuButton]) {
     let popovers = buttons
         .iter()

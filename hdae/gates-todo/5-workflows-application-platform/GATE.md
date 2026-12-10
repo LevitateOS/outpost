@@ -235,6 +235,9 @@ shell coupling.
 - [x] Removed the mineral-yellow tint from the workflow-panel backdrop. It now
   uses a neutral translucent black while retaining the accepted darkness,
   softening pass, and rail exclusion.
+- [x] Made workflow-panel opening, dismissal, and rail-button replacement use
+  the same quick 200-millisecond crossfade as Settings page transitions. The
+  opening reveal waits for the first mapped frame so the fade remains visible.
 - [x] Removed the branded direct-session splash. Initial DRM scanout now uses
   only the shared dark canvas token until the authoritative Workspace scene
   renders its first frame.
@@ -656,6 +659,10 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   a 1280x800 output, using equal eight-pixel rail and top insets. The deployed
   shared VM reached both Workspace shells with the system service active and
   `NRestarts=0`.
+- Rocky Linux workflow-panel transition validation -> all 14 shell tests pass
+  on ARM64 with strict Clippy and an optimized build. The deployed shared VM
+  reached both Workspace shells with the system service active and
+  `NRestarts=0`.
 
 ## Decisions and limitations
 - The project owner accepted the design checkpoint. No additional static
@@ -698,7 +705,9 @@ advance past a rejected interaction checkpoint until its findings are resolved.
   it with a neutral translucent-black layer; the persistent rail remains clear
   and unchanged. Nested dropdowns remain anchored to their fields. One rail
   click can still replace another panel, while an outside click dismisses the
-  layer through the existing scene hit test. Blocking confirmation and
+  layer through the existing scene hit test. Panel opening, same-button
+  dismissal, and peer replacement use the same quick 200-millisecond crossfade
+  as Settings page transitions. Blocking confirmation and
   permission semantics remain reserved for decisions that require them.
 - The empty Workspace does not duplicate rail workflows. It remains visually
   empty apart from its background and rail, and Applications, Files, and Search
