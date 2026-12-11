@@ -45,6 +45,11 @@ grep -Fq 'command_quit_button' applications/editor/src/ui.rs
 grep -Fq 'self.mode_label.set_label(":")' applications/editor/src/ui.rs
 grep -Fq 'gtk::FileChooserDialog::new(' applications/editor/src/ui.rs
 grep -Fq 'set_current_folder(Some(&gio::File::for_path(folder)))' applications/editor/src/ui.rs
+grep -Fq 'should_pair_fence' applications/editor/src/ui.rs
+grep -Fq 'paired_fence_newline' applications/editor/src/ui.rs
+grep -Fq '.name("code-block")' applications/editor/src/ui.rs
+grep -Fq '.paragraph_background(' applications/editor/src/ui.rs
+grep -Fq 'DocumentFormat::detect' applications/editor/src/document.rs
 if grep -Fq 'FileChooserNative' applications/editor/src/ui.rs; then
     printf '%s\n' 'editor check failed: portal-dependent native chooser remains' >&2
     exit 1

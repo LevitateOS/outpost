@@ -9,7 +9,7 @@ use outpost_editor::{
     document::Document,
     editing::{
         IndentSettings, IndentStyle, NewlineAction, PairAction, dedent_closing_prefix,
-        newline_action, pair_action,
+        newline_action, pair_action, paired_fence_newline, should_pair_fence,
     },
     markdown::{MarkdownSpan, SpanKind, hidden_markers, parse, presentation_spans},
     settings::EditorSettings,
@@ -755,6 +755,9 @@ impl Editor {
             };
             let previous_mode = controlled_tab.vim.borrow().mode;
             if previous_mode == VimMode::Insert {
+                if character == '`' && editor.insert_fence_pair(&controlled_tab) {
+                    return glib::Propagation::Stop;
+                }
                 if character == '}' && editor.insert_dedented_closing_brace(&controlled_tab) {
                     return glib::Propagation::Stop;
                 }
@@ -798,6 +801,27 @@ impl Editor {
         true
     }
 
+    fn insert_fence_pair(&self, tab: &EditorTab) -> bool {
+        if tab.buffer.has_selection() {
+            return false;
+        }
+        let cursor = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
+        let mut line_start = cursor;
+        line_start.set_line_offset(0);
+        let line_prefix = tab.buffer.text(&line_start, &cursor, true).to_string();
+        let source_before_line = tab
+            .buffer
+            .text(&tab.buffer.start_iter(), &line_start, true)
+            .to_string();
+        if !should_pair_fence(&source_before_line, &line_prefix) {
+            return false;
+        }
+        tab.buffer.insert_at_cursor("````");
+        tab.view
+            .emit_move_cursor(gtk::MovementStep::LogicalPositions, -3, false);
+        true
+    }
+
     fn insert_or_skip_pair(&self, tab: &EditorTab, typed: char) -> bool {
         if tab.buffer.has_selection() {
             return false;
@@ -833,6 +857,15 @@ impl Editor {
         let mut line_start = cursor;
         line_start.set_line_offset(0);
         let line = tab.buffer.text(&line_start, &cursor, true).to_string();
+        let mut line_end = cursor;
+        line_end.forward_to_line_end();
+        let line_after = tab.buffer.text(&cursor, &line_end, true).to_string();
+        if let Some((text, cursor_back)) = paired_fence_newline(&line, &line_after) {
+            tab.buffer.insert_at_cursor(&text);
+            tab.view
+                .emit_move_cursor(gtk::MovementStep::LogicalPositions, -cursor_back, false);
+            return;
+        }
         let settings = tab.document.borrow().indent;
         match newline_action(&line, settings) {
             NewlineAction::Insert(text) => tab.buffer.insert_at_cursor(&text),
@@ -1241,6 +1274,16 @@ fn install_tags(table: &gtk::TextTagTable) {
             .foreground("#f0c98e")
             .build(),
         gtk::TextTag::builder()
+            .name("code-block")
+            .family("monospace")
+            .paragraph_background("#20282a")
+            .foreground("#f0c98e")
+            .left_margin(18)
+            .right_margin(18)
+            .pixels_above_lines(5)
+            .pixels_below_lines(5)
+            .build(),
+        gtk::TextTag::builder()
             .name("link")
             .underline(pango::Underline::Single)
             .foreground("#f7af47")
@@ -1288,7 +1331,8 @@ fn apply_span(buffer: &gtk::TextBuffer, span: &MarkdownSpan) {
         SpanKind::Strong => "strong",
         SpanKind::Emphasis => "emphasis",
         SpanKind::Strikethrough => "strike",
-        SpanKind::InlineCode | SpanKind::CodeBlock => "code",
+        SpanKind::InlineCode => "code",
+        SpanKind::CodeBlock => "code-block",
         SpanKind::Link => "link",
         SpanKind::Heading(1) => "heading1",
         SpanKind::Heading(2) => "heading2",

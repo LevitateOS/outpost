@@ -22,6 +22,9 @@ line. The window menu can show the complete raw document at any time.
   indentation level before inserting the brace
 - `(`, `[`, `"`, and `'` insert a matching single-line closer when appropriate;
   typing an existing closer steps over it, and `Ctrl+E` jumps to the line end
+- Typing a third opening backtick inserts a matching three-backtick fence;
+  optional language text can be entered before pressing Enter, which expands
+  the pair into a multiline code block with the caret inside
 - `Escape`: enter Command mode
 - Command mode: `h/j/k/l`, `0`, `$`, `w`, `b`, `gg`, `G`, `{number}G`, `i`,
   `a`, `I`, `A`, `o`, `O`, `x`, `dd`, `yy`, `p`, `u`, and `Ctrl+R`
@@ -61,6 +64,9 @@ Gate verification is available through `make editor-check`.
 
 ## Format boundary
 
-Markdown is the only format implemented in Gate 5.1. The authoritative
-document model and derived presentation are separated so a later approved gate
-can add another plain-text format without creating another editor architecture.
+Markdown is the only format implemented in Gate 5.1 and is explicitly detected
+as the default for new, recognized, and unknown filenames. Completed fenced
+blocks use a continuous paragraph background and monospace presentation rather
+than inline-code fragments. The authoritative document model and derived
+presentation are separated so a later approved gate can add another plain-text
+format without creating another editor architecture.

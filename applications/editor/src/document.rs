@@ -7,6 +7,12 @@ pub enum DocumentFormat {
     Markdown,
 }
 
+impl DocumentFormat {
+    pub fn detect(_path: Option<&Path>) -> Self {
+        Self::Markdown
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Document {
     path: Option<PathBuf>,
@@ -34,10 +40,12 @@ impl Default for Document {
 
 impl Document {
     pub fn from_text(path: Option<PathBuf>, text: String) -> Self {
+        let format = DocumentFormat::detect(path.as_deref());
         Self {
             path,
             saved_text: text.clone(),
             text,
+            format,
             ..Self::default()
         }
     }
@@ -110,5 +118,18 @@ mod tests {
         assert!(!first.live_rendering);
         assert!(second.live_rendering);
         assert_eq!(second.cursor, 2);
+    }
+
+    #[test]
+    fn markdown_is_the_default_for_known_and_unknown_file_names() {
+        assert_eq!(DocumentFormat::detect(None), DocumentFormat::Markdown);
+        assert_eq!(
+            DocumentFormat::detect(Some(Path::new("notes.md"))),
+            DocumentFormat::Markdown
+        );
+        assert_eq!(
+            DocumentFormat::detect(Some(Path::new("unknown.data"))),
+            DocumentFormat::Markdown
+        );
     }
 }

@@ -70,6 +70,36 @@ pub fn dedent_closing_prefix(prefix: &str, settings: IndentSettings) -> Option<S
     (dedented != prefix).then_some(dedented)
 }
 
+pub fn should_pair_fence(source_before_line: &str, line_prefix: &str) -> bool {
+    line_prefix.trim_start() == "``"
+        && source_before_line
+            .lines()
+            .filter(|line| line.trim_start().starts_with("```"))
+            .count()
+            % 2
+            == 0
+}
+
+pub fn paired_fence_newline(
+    line_before_cursor: &str,
+    line_after_cursor: &str,
+) -> Option<(String, i32)> {
+    let indent: String = line_before_cursor
+        .chars()
+        .take_while(|character| character.is_whitespace())
+        .collect();
+    let opener = line_before_cursor.strip_prefix(&indent)?;
+    if !opener.starts_with("```")
+        || opener[3..].contains('`')
+        || line_after_cursor.trim_end() != "```"
+    {
+        return None;
+    }
+    let insertion = format!("\n{indent}\n{indent}");
+    let cursor_back = 1_i32.saturating_add(indent.chars().count().min(i32::MAX as usize) as i32);
+    Some((insertion, cursor_back))
+}
+
 pub fn newline_action(line_before_cursor: &str, settings: IndentSettings) -> NewlineAction {
     let indent_end = line_before_cursor
         .char_indices()
@@ -270,5 +300,16 @@ mod tests {
         assert_eq!(pair_action('"', Some('o'), Some('"')), PairAction::Skip);
         assert_eq!(pair_action('\'', Some('n'), None), PairAction::None);
         assert_eq!(pair_action(')', Some('"'), Some(')')), PairAction::Skip);
+    }
+
+    #[test]
+    fn fenced_code_pair_opens_once_and_expands_around_the_caret() {
+        assert!(should_pair_fence("paragraph\n", "  ``"));
+        assert!(!should_pair_fence("```rust\ncode\n", "``"));
+        assert_eq!(
+            paired_fence_newline("  ```rust", "```"),
+            Some(("\n  \n  ".into(), 3))
+        );
+        assert_eq!(paired_fence_newline("not a fence", "```"), None);
     }
 }

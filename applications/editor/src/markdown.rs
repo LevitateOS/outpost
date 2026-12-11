@@ -47,7 +47,7 @@ pub fn parse(source: &str) -> Vec<MarkdownSpan> {
     let chars: Vec<char> = source.chars().collect();
     let mut spans = Vec::new();
     let mut line_start = 0;
-    let mut fenced_start: Option<(usize, char, usize, Range<usize>)> = None;
+    let mut fenced_start: Option<(usize, char, usize, Range<usize>, usize)> = None;
 
     while line_start < chars.len() {
         let line_end = chars[line_start..]
@@ -62,7 +62,9 @@ pub fn parse(source: &str) -> Vec<MarkdownSpan> {
             .count();
         let body_start = line_start + indent;
 
-        if let Some((open_start, fence_char, fence_len, open_marker)) = fenced_start.clone() {
+        if let Some((open_start, fence_char, fence_len, open_marker, content_start)) =
+            fenced_start.clone()
+        {
             let closing_len = chars[body_start..content_end]
                 .iter()
                 .take_while(|ch| **ch == fence_char)
@@ -71,7 +73,7 @@ pub fn parse(source: &str) -> Vec<MarkdownSpan> {
                 spans.push(MarkdownSpan {
                     kind: SpanKind::CodeBlock,
                     full: open_start..line_end,
-                    content: open_marker.end..line_start,
+                    content: content_start..line_start,
                     markers: vec![open_marker, body_start..content_end],
                 });
                 fenced_start = None;
@@ -88,7 +90,13 @@ pub fn parse(source: &str) -> Vec<MarkdownSpan> {
                 .take_while(|ch| **ch == fence_char)
                 .count();
             if fence_len >= 3 {
-                fenced_start = Some((line_start, fence_char, fence_len, body_start..content_end));
+                fenced_start = Some((
+                    line_start,
+                    fence_char,
+                    fence_len,
+                    body_start..content_end,
+                    next_line,
+                ));
                 line_start = next_line;
                 continue;
             }
@@ -360,7 +368,11 @@ mod tests {
         );
         assert!(spans.iter().any(|span| span.kind == SpanKind::OrderedList));
         assert!(spans.iter().any(|span| span.kind == SpanKind::TaskList));
-        assert!(spans.iter().any(|span| span.kind == SpanKind::CodeBlock));
+        let code = find(&spans, SpanKind::CodeBlock);
+        assert_eq!(
+            &source.chars().collect::<Vec<_>>()[code.content.clone()],
+            &['c', 'o', 'd', 'e', '\n']
+        );
     }
 
     #[test]
