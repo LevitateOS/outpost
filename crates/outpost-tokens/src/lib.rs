@@ -104,7 +104,7 @@ pub fn shell_stylesheet() -> String {
          .outpost-rail button {{ background: transparent; color: {}; }}\n\
          .outpost-rail image {{ -gtk-icon-size: 24px; }}\n\
          .outpost-status-cluster {{ margin-top: 0; margin-bottom: 0; }}\n\
-         .outpost-status-tray {{ min-width: 38px; padding: 4px 3px; border: 1px solid rgba(255, 255, 255, 0.095); border-radius: 12px; background: rgba(4, 7, 8, 0.23); box-shadow: inset 1px 1px rgba(0, 0, 0, 0.62), inset -1px -1px rgba(255, 255, 255, 0.045), 0 1px rgba(255, 255, 255, 0.025); }}\n\
+         .outpost-status-tray {{ min-width: 36px; padding: 5px 3px; border: 1px solid rgba(255, 255, 255, 0.13); border-radius: 12px; background: rgba(255, 255, 255, 0.052); box-shadow: inset 1px 1px rgba(255, 255, 255, 0.035), inset -1px -1px rgba(0, 0, 0, 0.44); }}\n\
          .outpost-rail menubutton.outpost-status-button > button {{ min-width: {}px; min-height: {}px; padding: 0; margin: 0; }}\n\
          .outpost-rail menubutton.outpost-status-button image {{ -gtk-icon-size: {}px; }}\n\
          .outpost-rail menubutton.outpost-power-button {{ min-width: 40px; min-height: 40px; margin-left: 0; margin-right: 0; }}\n\
@@ -465,7 +465,8 @@ mod tests {
         ));
         assert!(css.contains("popover.outpost-status-popover > contents"));
         assert!(css.contains(".outpost-status-surface { min-width: 264px"));
-        assert!(css.contains(".outpost-status-tray { min-width: 38px; padding: 4px 3px"));
+        assert!(css.contains(".outpost-status-tray { min-width: 36px; padding: 5px 3px"));
+        assert!(css.contains("border-radius: 12px; background: rgba(255, 255, 255, 0.052)"));
         assert!(css.contains("box-shadow: inset 1px 1px"));
         assert!(css.contains(
             ".outpost-rail menubutton.outpost-power-button > button { min-width: 40px; min-height: 40px"

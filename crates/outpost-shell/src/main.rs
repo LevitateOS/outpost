@@ -276,7 +276,7 @@ fn build_ui(application: &Application, workspace: usize) {
     gtk::style_context_add_provider_for_display(
         &display,
         &provider,
-        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        gtk::STYLE_PROVIDER_PRIORITY_USER + 1,
     );
     watch_shell_appearance(&settings, &provider);
 
@@ -328,12 +328,12 @@ fn build_ui(application: &Application, workspace: usize) {
     let spacer = GtkBox::new(Orientation::Vertical, 0);
     spacer.set_vexpand(true);
     rail.append(&spacer);
-    rail.append(&Separator::new(Orientation::Horizontal));
     let status_cluster = GtkBox::new(Orientation::Vertical, ui::STATUS_CONTRACT.spacing);
     status_cluster.add_css_class("outpost-status-cluster");
     status_cluster.set_halign(Align::Center);
     let status_tray = GtkBox::new(Orientation::Vertical, ui::STATUS_CONTRACT.spacing);
     status_tray.add_css_class("outpost-status-tray");
+    status_tray.set_size_request(ui::STATUS_TRAY_WIDTH, -1);
     status_tray.set_halign(Align::Center);
     let (clipboard_content, clipboard_history) = clipboard_panel(workspace);
     let clipboard_button = ui::status_panel_button(
