@@ -755,6 +755,32 @@ fn clipboard_cache_path() -> PathBuf {
         .join(".cache/outpost/clipboard-v1")
 }
 
+#[cfg(target_os = "linux")]
+fn peer_process_id(stream: &UnixStream) -> io::Result<u32> {
+    let mut credentials = std::mem::MaybeUninit::<libc::ucred>::uninit();
+    let mut length = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: getsockopt writes at most `length` bytes into the correctly sized
+    // ucred storage, and the stream owns a valid Unix socket file descriptor.
+    let result = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            credentials.as_mut_ptr().cast(),
+            &mut length,
+        )
+    };
+    if result != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if length as usize != std::mem::size_of::<libc::ucred>() {
+        return Err(io::Error::other("incomplete shell peer credentials"));
+    }
+    // SAFETY: a successful SO_PEERCRED call initialized the complete ucred.
+    let credentials = unsafe { credentials.assume_init() };
+    u32::try_from(credentials.pid).map_err(|_| io::Error::other("invalid shell peer process"))
+}
+
 fn activation_environment(socket_name: &OsStr) -> Vec<String> {
     vec![
         format!("WAYLAND_DISPLAY={}", socket_name.to_string_lossy()),
@@ -2316,6 +2342,7 @@ struct State {
     workspace_models: Vec<Workspace>,
     workspace_active: Vec<bool>,
     workspace_supervisors: Vec<Option<WorkspaceSupervisor>>,
+    workspace_shells: Vec<Option<std::process::Child>>,
     preferences: Preferences,
     preferences_path: PathBuf,
     workspace_buffers: Vec<WorkspaceBuffers>,
@@ -2370,6 +2397,23 @@ struct ClipboardReadResult {
 }
 
 impl State {
+    fn shell_workspace_for_pid(&mut self, pid: u32) -> Option<usize> {
+        self.workspace_shells
+            .iter_mut()
+            .enumerate()
+            .find_map(|(workspace, shell)| {
+                let child = shell.as_mut()?;
+                match child.try_wait() {
+                    Ok(None) if child.id() == pid => Some(workspace),
+                    Ok(None) => None,
+                    Ok(Some(_)) | Err(_) => {
+                        *shell = None;
+                        None
+                    }
+                }
+            })
+    }
+
     fn clipboard_context_for_workspace(&self, workspace: usize) -> ClipboardContext {
         match self.preferences.workspace_profiles[workspace] {
             WorkspaceProfile::HostAccess => ClipboardContext::Host,
@@ -2411,6 +2455,34 @@ impl State {
                 clear_data_device_selection(&self.display_handle, &self.seat);
             }
         }
+    }
+
+    fn install_clipboard_entry(&mut self, entry: ClipboardEntry) {
+        let representations = Arc::new(entry.representations);
+        let mime_types = representations
+            .iter()
+            .map(|representation| representation.mime_type.clone())
+            .collect();
+        set_data_device_selection(
+            &self.display_handle,
+            &self.seat,
+            mime_types,
+            ClipboardSelectionData { representations },
+        );
+    }
+
+    fn clipboard_preview(entry: &ClipboardEntry) -> String {
+        let representation = entry
+            .representations
+            .iter()
+            .find(|representation| representation.mime_type.starts_with("text/plain"))
+            .or_else(|| entry.representations.first());
+        let text = representation
+            .and_then(|representation| std::str::from_utf8(&representation.data).ok())
+            .map(|text| text.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|text| !text.is_empty())
+            .unwrap_or_else(|| "Clipboard item".to_owned());
+        text.chars().take(80).collect()
     }
 
     fn begin_pending_clipboard_capture(&mut self) {
@@ -3806,6 +3878,14 @@ impl State {
     }
 
     fn apply_shell_command(&mut self, command: &str) -> Result<(), String> {
+        self.apply_shell_command_for_workspace(command, None)
+    }
+
+    fn apply_shell_command_for_workspace(
+        &mut self,
+        command: &str,
+        requesting_workspace: Option<usize>,
+    ) -> Result<(), String> {
         let words = command.split_whitespace().collect::<Vec<_>>();
         match words.as_slice() {
             ["v1", "overview"] => {
@@ -3821,6 +3901,67 @@ impl State {
                 } else {
                     Err("That Workspace is not available.".to_owned())
                 }
+            }
+            ["v1", "clipboard-history", workspace] => {
+                let index = parse_workspace(workspace, self.workspace_models.len())
+                    .filter(|index| self.workspace_active[*index])
+                    .ok_or_else(|| "That Workspace is not available.".to_owned())?;
+                if requesting_workspace != Some(index) {
+                    return Err(
+                        "Clipboard history belongs to another Workspace context.".to_owned()
+                    );
+                }
+                let context = self.clipboard_context_for_workspace(index);
+                let entries = self
+                    .clipboard_cache
+                    .entries(context)
+                    .map_err(|error| format!("Clipboard history could not be read: {error}"))?;
+                let mut response = String::from("ok\n");
+                for entry in entries.into_iter().take(100) {
+                    let preview = Self::clipboard_preview(&entry);
+                    response.push_str(&entry.id);
+                    response.push(' ');
+                    response.push_str(&encode_hex_text(&preview));
+                    response.push('\n');
+                }
+                Err(format!("__response__{response}"))
+            }
+            ["v1", "clipboard-select", workspace, id] => {
+                let index = parse_workspace(workspace, self.workspace_models.len())
+                    .filter(|index| self.workspace_active[*index])
+                    .ok_or_else(|| "That Workspace is not available.".to_owned())?;
+                if requesting_workspace != Some(index) {
+                    return Err(
+                        "Clipboard history belongs to another Workspace context.".to_owned()
+                    );
+                }
+                let context = self.clipboard_context_for_workspace(index);
+                let entry = self
+                    .clipboard_cache
+                    .select(context, id)
+                    .map_err(|_| "That clipboard entry is not available.".to_owned())?;
+                self.clipboard_context = Some(context);
+                self.clipboard_workspace = Some(index);
+                self.install_clipboard_entry(entry);
+                Ok(())
+            }
+            ["v1", "clipboard-clear", workspace] => {
+                let index = parse_workspace(workspace, self.workspace_models.len())
+                    .filter(|index| self.workspace_active[*index])
+                    .ok_or_else(|| "That Workspace is not available.".to_owned())?;
+                if requesting_workspace != Some(index) {
+                    return Err(
+                        "Clipboard history belongs to another Workspace context.".to_owned()
+                    );
+                }
+                let context = self.clipboard_context_for_workspace(index);
+                self.clipboard_cache
+                    .clear(context)
+                    .map_err(|error| format!("Clipboard history could not be cleared: {error}"))?;
+                if self.clipboard_context == Some(context) {
+                    clear_data_device_selection(&self.display_handle, &self.seat);
+                }
+                Ok(())
             }
             ["v1", "layout", workspace, mode] => {
                 if let Some(index) = parse_workspace(workspace, self.workspace_models.len())
@@ -4679,10 +4820,12 @@ impl State {
             .map_err(|error| format!("The Workspace graphics could not be created: {error}"))?;
         let mut shell = spawn_workspace_shell(index + 1, &self.wayland_display, &self.preferences)
             .map_err(|error| format!("The Workspace shell could not be started: {error}"))?;
+        let shell_pid = shell.id();
 
         self.workspace_models.push(workspace);
         self.workspace_active.push(true);
         self.workspace_supervisors.push(None);
+        self.workspace_shells.push(None);
         self.workspace_resource_samples.push(None);
         self.workspace_buffers.push(buffers);
         self.metrics.workspace_commits.push(0);
@@ -4695,6 +4838,7 @@ impl State {
                 self.workspace_models.pop();
                 self.workspace_active.pop();
                 self.workspace_supervisors.pop();
+                self.workspace_shells.pop();
                 self.workspace_resource_samples.pop();
                 self.workspace_buffers.pop();
                 self.metrics.workspace_commits.pop();
@@ -4704,6 +4848,8 @@ impl State {
                 ));
             }
         };
+        debug_assert_eq!(shell.id(), shell_pid);
+        self.workspace_shells[index] = Some(shell);
         self.persist_preferences();
         self.scheduler.damage(
             self.workspace_models[index].id(),
@@ -4715,7 +4861,7 @@ impl State {
         self.output_dirty = true;
         self.full_output_damage = true;
         tracing::info!(
-            pid = shell.id(),
+            pid = shell_pid,
             supervisor_pid,
             workspace = index + 1,
             "Workspace added from Overview"
@@ -7090,10 +7236,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             loop {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
+                        let requesting_workspace = peer_process_id(&stream)
+                            .ok()
+                            .and_then(|pid| state.shell_workspace_for_pid(pid));
                         let mut command = String::new();
                         (&mut stream).take(1024).read_to_string(&mut command)?;
-                        let response = match state.apply_shell_command(&command) {
+                        let response = match state
+                            .apply_shell_command_for_workspace(&command, requesting_workspace)
+                        {
                             Ok(()) => "ok\n".to_owned(),
+                            Err(response) if response.starts_with("__response__") => {
+                                response.trim_start_matches("__response__").to_owned()
+                            }
                             Err(message) => format!("error {message}\n"),
                         };
                         if let Err(error) = stream.write_all(response.as_bytes()) {
@@ -7194,6 +7348,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         workspace_models,
         workspace_active,
         workspace_supervisors: (0..workspace_count).map(|_| None).collect(),
+        workspace_shells: (0..workspace_count).map(|_| None).collect(),
         preferences,
         preferences_path,
         workspace_buffers: (0..workspace_count)
@@ -7261,6 +7416,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             workspace,
             "launched native GTK shell rail"
         );
+        state.workspace_shells[workspace - 1] = Some(shell);
     }
     for &(workspace, application) in DEFAULT_STARTUP_APPLICATIONS {
         state.launch_application(workspace, application)?;
@@ -8560,6 +8716,14 @@ fn decode_hex_text(value: &str, maximum_bytes: usize) -> Option<String> {
         })
         .collect::<Option<Vec<_>>>()?;
     String::from_utf8(bytes).ok()
+}
+
+fn encode_hex_text(value: &str) -> String {
+    value
+        .as_bytes()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn notification_text(value: &str, maximum: usize) -> String {
@@ -9975,6 +10139,16 @@ mod tests {
         assert_eq!(decode_hex_text("abc", 32), None);
         assert_eq!(decode_hex_text("zz", 32), None);
         assert_eq!(decode_hex_text("4142", 1), None);
+    }
+
+    #[test]
+    fn clipboard_preview_encoding_is_protocol_safe() {
+        let encoded = encode_hex_text("one line ☕");
+        assert_eq!(
+            decode_hex_text(&encoded, 80).as_deref(),
+            Some("one line ☕")
+        );
+        assert!(!encoded.contains(char::is_whitespace));
     }
 
     #[test]

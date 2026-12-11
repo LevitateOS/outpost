@@ -70,9 +70,9 @@ pub const SPACE_4: i32 = 16;
 pub const SPACE_6: i32 = 24;
 pub const RAIL_WIDTH: i32 = 64;
 pub const CONTROL_TARGET: i32 = 44;
-pub const STATUS_CONTROL_TARGET: i32 = 36;
-pub const STATUS_ICON_SIZE: i32 = 19;
-pub const STATUS_CLUSTER_SPACING: i32 = 2;
+pub const STATUS_CONTROL_TARGET: i32 = 28;
+pub const STATUS_ICON_SIZE: i32 = 17;
+pub const STATUS_CLUSTER_SPACING: i32 = 4;
 pub const STATUS_POPUP_MIN_WIDTH: i32 = 264;
 pub const PANEL_WIDTH: i32 = 853;
 pub const PANEL_HEIGHT: i32 = 638;
@@ -98,7 +98,7 @@ pub fn shell_stylesheet() -> String {
         "@define-color outpost_panel_surface #181f21;\n\
          @define-color outpost_panel_border rgba(255, 255, 255, 0.17);\n\
          window, window.background, window.popup, popover, popover.background {{ background: transparent; color: {}; font-family: Inter, Cantarell, sans-serif; }}\n\
-         .outpost-rail {{ background: {}; padding: 14px 10px 10px 10px; }}\n\
+         .outpost-rail {{ background: {}; padding: 14px 2px 10px 2px; }}\n\
          button, checkbutton {{ min-width: {}px; min-height: {}px; padding: 0; border-radius: {}px; }}\n\
          .outpost-rail button, .outpost-rail button:hover, .outpost-rail button:focus, .outpost-rail button:focus-visible, .outpost-rail button:active, .outpost-rail button:checked {{ border: none; outline: none; box-shadow: none; }}\n\
          .outpost-rail button {{ background: transparent; color: {}; }}\n\
@@ -128,6 +128,9 @@ pub fn shell_stylesheet() -> String {
          .outpost-status-action {{ min-height: 36px; padding: 0 12px; background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(255, 255, 255, 0.17); box-shadow: none; }}\n\
          .outpost-status-action:hover {{ background: rgba(247, 175, 71, 0.14); border-color: rgba(247, 175, 71, 0.58); }}\n\
          .outpost-status-action.destructive-action {{ color: #ffb4ab; }}\n\
+         .outpost-status-power-separator {{ margin: 2px 3px; }}\n\
+         .outpost-clipboard-entry {{ min-height: 34px; padding: 0 10px; background: rgba(255, 255, 255, 0.035); border: 1px solid rgba(255, 255, 255, 0.13); box-shadow: none; }}\n\
+         .outpost-clipboard-entry:hover {{ background: rgba(247, 175, 71, 0.12); border-color: rgba(247, 175, 71, 0.48); }}\n\
          .outpost-status-surface calendar {{ background: transparent; color: {}; border: none; }}\n\
          .outpost-status-surface calendar button {{ min-width: 28px; min-height: 28px; padding: 0; }}\n\
          .outpost-panel-surface {{ background-color: @outpost_panel_surface; background-image: none; border: 1px solid @outpost_panel_border; border-radius: {}px; }}\n\
@@ -417,9 +420,9 @@ mod tests {
     fn accepted_architecture_dimensions_scale_to_qemu_output() {
         assert_eq!(RAIL_WIDTH, 64);
         assert_eq!(CONTROL_TARGET, 44);
-        assert_eq!(STATUS_CONTROL_TARGET, 36);
-        assert_eq!(STATUS_ICON_SIZE, 19);
-        assert_eq!(STATUS_CLUSTER_SPACING, 2);
+        assert_eq!(STATUS_CONTROL_TARGET, 28);
+        assert_eq!(STATUS_ICON_SIZE, 17);
+        assert_eq!(STATUS_CLUSTER_SPACING, 4);
         assert_eq!(PANEL_RAIL_GAP, SPACE_2);
         assert_eq!(PANEL_WIDTH + PANEL_PADDING * 2, 925);
         assert_eq!(workflow_panel_height(800), 640);
@@ -431,10 +434,10 @@ mod tests {
     fn status_controls_are_compact_centered_and_visually_distinct() {
         let css = shell_stylesheet();
         assert!(css.contains(
-            ".outpost-rail menubutton.outpost-status-button > button { min-width: 36px; min-height: 36px"
+            ".outpost-rail menubutton.outpost-status-button > button { min-width: 28px; min-height: 28px"
         ));
         assert!(css.contains(
-            ".outpost-rail menubutton.outpost-status-button image { -gtk-icon-size: 19px; }"
+            ".outpost-rail menubutton.outpost-status-button image { -gtk-icon-size: 17px; }"
         ));
         assert!(css.contains("popover.outpost-status-popover > contents"));
         assert!(css.contains(".outpost-status-surface { min-width: 264px"));

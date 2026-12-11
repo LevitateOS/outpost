@@ -14,7 +14,8 @@ use std::{
 use glib::variant::ToVariant;
 use gtk::{
     Align, Application, ApplicationWindow, Box as GtkBox, Button, Image, Label, Orientation,
-    PositionType, Scale as GtkScale, Separator, Switch, ToggleButton, gdk, gio, glib, prelude::*,
+    PositionType, Scale as GtkScale, ScrolledWindow, Separator, Switch, ToggleButton, gdk, gio,
+    glib, prelude::*,
 };
 use outpost_tokens::{Appearance, RAIL_WIDTH};
 
@@ -331,20 +332,38 @@ fn build_ui(application: &Application, workspace: usize) {
     let status_cluster = GtkBox::new(Orientation::Vertical, ui::STATUS_CONTRACT.spacing);
     status_cluster.add_css_class("outpost-status-cluster");
     status_cluster.set_halign(Align::Center);
+    let status_grid = gtk::Grid::new();
+    status_grid.set_row_spacing(ui::STATUS_CONTRACT.spacing as u32);
+    status_grid.set_column_spacing(ui::STATUS_CONTRACT.spacing as u32);
+    status_grid.set_halign(Align::Center);
+    let (clipboard_content, clipboard_history) = clipboard_panel(workspace);
+    let clipboard_button = ui::status_panel_button(
+        "outpost-clipboard-symbolic",
+        "Clipboard history",
+        &clipboard_content,
+    );
+    if let Some(popover) = clipboard_button.popover() {
+        popover.connect_map(move |_| refresh_clipboard_history(workspace, &clipboard_history));
+    }
+    status_grid.attach(&clipboard_button, 0, 0, 1, 1);
     let audio_button = ui::status_panel_button("outpost-audio-symbolic", "Audio", &audio_panel());
-    status_cluster.append(&audio_button);
+    status_grid.attach(&audio_button, 1, 0, 1, 1);
     let wifi_button = ui::status_panel_button("outpost-wifi-symbolic", "Wi-Fi", &wifi_panel());
-    status_cluster.append(&wifi_button);
+    status_grid.attach(&wifi_button, 0, 1, 1, 1);
     let battery_button =
         ui::status_panel_button("outpost-battery-symbolic", "Battery", &battery_panel());
-    status_cluster.append(&battery_button);
+    status_grid.attach(&battery_button, 1, 1, 1, 1);
+    status_cluster.append(&status_grid);
+    status_cluster.append(&date_button);
+    let power_separator = Separator::new(Orientation::Horizontal);
+    power_separator.add_css_class("outpost-status-power-separator");
+    status_cluster.append(&power_separator);
     let power_button = ui::status_panel_button(
         "outpost-power-symbolic",
         "Power and restart",
         &power_panel(),
     );
     status_cluster.append(&power_button);
-    status_cluster.append(&date_button);
     rail.append(&status_cluster);
 
     ui::coordinate_panel_buttons(&[
@@ -352,6 +371,7 @@ fn build_ui(application: &Application, workspace: usize) {
         files_button,
         search_button.clone(),
         settings_button,
+        clipboard_button,
         audio_button,
         wifi_button,
         battery_button,
@@ -1617,6 +1637,88 @@ fn audio_panel() -> GtkBox {
     panel
 }
 
+fn clipboard_panel(workspace: usize) -> (GtkBox, GtkBox) {
+    let panel = ui::small_panel(
+        "Clipboard",
+        "Recent explicit copies in this Workspace context",
+    );
+    let history = GtkBox::new(Orientation::Vertical, 6);
+    history.add_css_class("outpost-clipboard-history");
+    refresh_clipboard_history(workspace, &history);
+    let viewport = ScrolledWindow::new();
+    viewport.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    viewport.set_min_content_height(120);
+    viewport.set_max_content_height(280);
+    viewport.set_child(Some(&history));
+    panel.append(&viewport);
+
+    let clear = Button::with_label("Clear history");
+    clear.add_css_class("outpost-status-action");
+    let history_for_clear = history.clone();
+    clear.connect_clicked(move |_| {
+        if issue_command(&format!("v1 clipboard-clear {workspace}\n")) {
+            refresh_clipboard_history(workspace, &history_for_clear);
+        }
+    });
+    panel.append(&clear);
+    (panel, history)
+}
+
+fn refresh_clipboard_history(workspace: usize, history: &GtkBox) {
+    while let Some(child) = history.first_child() {
+        history.remove(&child);
+    }
+    let response = request_command(&format!("v1 clipboard-history {workspace}\n"));
+    match response {
+        Ok(lines) if lines.is_empty() => {
+            let empty = Label::new(Some("No clipboard history yet."));
+            empty.add_css_class("outpost-panel-subtitle");
+            empty.set_halign(Align::Start);
+            history.append(&empty);
+        }
+        Ok(lines) => {
+            for line in lines {
+                let Some((id, preview)) = line.split_once(' ') else {
+                    continue;
+                };
+                let button = Button::with_label(&decode_hex_preview(preview));
+                button.add_css_class("outpost-clipboard-entry");
+                button.set_halign(Align::Fill);
+                let id = id.to_owned();
+                button.connect_clicked(move |button| {
+                    if issue_command(&format!("v1 clipboard-select {workspace} {id}\n")) {
+                        ui::dismiss_containing_panel(button);
+                    }
+                });
+                history.append(&button);
+            }
+        }
+        Err(message) => {
+            let error = Label::new(Some(&message));
+            error.add_css_class("outpost-workflow-status");
+            error.set_wrap(true);
+            history.append(&error);
+        }
+    }
+}
+
+fn decode_hex_preview(value: &str) -> String {
+    if !value.len().is_multiple_of(2) {
+        return "Clipboard item".into();
+    }
+    let bytes = (0..value.len())
+        .step_by(2)
+        .map(|offset| {
+            value
+                .get(offset..offset + 2)
+                .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+        })
+        .collect::<Option<Vec<_>>>();
+    bytes
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .unwrap_or_else(|| "Clipboard item".to_owned())
+}
+
 fn wifi_panel() -> GtkBox {
     let panel = ui::small_panel("Wi-Fi", "Connected securely");
     let network = Label::new(Some("Outpost Lab"));
@@ -1768,6 +1870,33 @@ fn issue_command(command: &str) -> bool {
     }
 }
 
+fn request_command(command: &str) -> Result<Vec<String>, String> {
+    let mut stream = UnixStream::connect(CONTROL_SOCKET).map_err(|error| error.to_string())?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .map_err(|error| error.to_string())?;
+    stream
+        .write_all(command.as_bytes())
+        .map_err(|error| error.to_string())?;
+    stream
+        .shutdown(Shutdown::Write)
+        .map_err(|error| error.to_string())?;
+    let mut response = String::new();
+    stream
+        .take(16 * 1024)
+        .read_to_string(&mut response)
+        .map_err(|error| error.to_string())?;
+    let mut lines = response.lines();
+    if lines.next() != Some("ok") {
+        return Err(response
+            .trim()
+            .strip_prefix("error ")
+            .unwrap_or("Outpost returned an invalid response.")
+            .to_owned());
+    }
+    Ok(lines.map(str::to_owned).collect())
+}
+
 fn send_command(command: &str) -> Result<(), String> {
     let mut stream = UnixStream::connect(CONTROL_SOCKET).map_err(|error| error.to_string())?;
     stream
@@ -1803,10 +1932,10 @@ mod tests {
     use super::{
         APPEARANCE_CHOICES, APPLICATION_SCALE_LABELS, APPLICATION_SCALE_STEPS, FOCUS_CHOICES,
         LAYOUT_CHOICES, PLACEMENT_CHOICES, PreferenceCommand, RunningWindow, SessionAction,
-        appearance_from_label, application_notification_command, bounded_utf8, nearest_zoom_step,
-        parse_command_response, parse_running_windows, permission_decision_command,
-        permission_request_command, scale_from_preferences, ui, workspace_argument,
-        zoom_from_preferences,
+        appearance_from_label, application_notification_command, bounded_utf8, decode_hex_preview,
+        nearest_zoom_step, parse_command_response, parse_running_windows,
+        permission_decision_command, permission_request_command, scale_from_preferences, ui,
+        workspace_argument, zoom_from_preferences,
     };
 
     #[test]
@@ -2041,15 +2170,24 @@ mod tests {
         assert_eq!(
             ui::STATUS_CONTRACT,
             ui::StatusContract {
-                target: 36,
-                icon_size: 19,
-                spacing: 2,
+                target: 28,
+                icon_size: 17,
+                spacing: 4,
                 has_backdrop: false,
                 autohide: false,
             }
         );
-        assert!(ui::STATUS_CONTRACT.target < outpost_tokens::CONTROL_TARGET);
-        assert!(!ui::STATUS_CONTRACT.autohide);
+        const {
+            assert!(ui::STATUS_CONTRACT.target < outpost_tokens::CONTROL_TARGET);
+            assert!(!ui::STATUS_CONTRACT.autohide);
+        }
+    }
+
+    #[test]
+    fn clipboard_previews_decode_bounded_utf8_hex() {
+        assert_eq!(decode_hex_preview("48656c6c6f"), "Hello");
+        assert_eq!(decode_hex_preview("zz"), "Clipboard item");
+        assert_eq!(decode_hex_preview("f09f"), "Clipboard item");
     }
 
     #[test]

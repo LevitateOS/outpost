@@ -82,12 +82,20 @@ a human QEMU checkpoint. Sealed policy, direct Workspace supervisors,
 disposable namespaces, and the first authenticated isolated-network path are
 implemented; the complete gate is still partial.
 
-Last evidence: all 69 compositor tests pass on Rocky, including the new
+Last evidence: all 71 compositor tests, 19 shell tests, and 16 token tests pass
+on Rocky, including the new
 clipboard cache's mode-`0600` atomic round trip, bounds rejection, oldest-first
 pruning, strict context separation, immediate disposable purge, and
 stale-disposable purge on session restart. Strict all-target Clippy and the
-optimized AArch64 build pass. The cache is wired to explicit Wayland clipboard
-selection only; primary selection remains uncaptured.
+optimized AArch64 builds pass. The cache is wired to explicit Wayland clipboard
+selection only; primary selection remains uncaptured. A compact clipboard rail
+control now presents the full bounded history in a scrollable Workspace popup,
+supports reselection and clear-history, and groups the lower rail as a compact
+two-column status cluster with a full-width date card and separated power
+control. Clipboard history commands authenticate the actual compositor-owned
+shell PID with `SO_PEERCRED`; a same-user application cannot select another
+Workspace by forging a command argument. The exact release compositor and shell
+binaries are deployed to the running Rocky VM.
 
 The first Gate 6 design draft is in `docs/GATE-6-ISOLATION.md`. It records the
 process tree, profile and switch matrix, threat boundaries, folder-share
@@ -125,9 +133,8 @@ networking are enabled, and namespace-root authority for disposable and
 network-off domains. Host Access/root-enabled/network-off now uses an
 unprivileged user namespace plus a loopback-only network namespace: UID 0 maps
 only to host UID 1000, host-root files and host-network namespace entry remain
-denied, and no privileged helper is installed. Exact next action: add the
-user-facing clipboard history browser, reselection, and clear-history controls,
-then run live cross-Workspace positive and denial probes. Persistent,
+denied, and no privileged helper is installed. Exact next action: run live
+cross-Workspace clipboard positive and denial probes. Persistent,
 user-reselectable history captures explicit clipboard copies only, not primary
 selection; Host Access Workspaces share one context, while every disposable
 Workspace has a private context purged on removal. The accepted limits are 100

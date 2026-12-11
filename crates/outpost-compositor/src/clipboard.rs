@@ -119,6 +119,16 @@ impl ClipboardCache {
         remove_context_directory(&self.context_directory(context))
     }
 
+    pub fn select(&self, context: ClipboardContext, id: &str) -> io::Result<ClipboardEntry> {
+        if !valid_entry_id(id) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid clipboard entry identifier",
+            ));
+        }
+        read_entry(&self.context_directory(context).join(format!("{id}.clip")))
+    }
+
     pub fn purge_disposable(&self, workspace: usize) -> io::Result<()> {
         self.clear(ClipboardContext::Disposable(workspace))
     }
@@ -170,6 +180,10 @@ impl ClipboardCache {
     fn context_directory(&self, context: ClipboardContext) -> PathBuf {
         self.root.join(context.directory())
     }
+}
+
+fn valid_entry_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 80 && id.bytes().all(|byte| byte.is_ascii_digit() || byte == b'-')
 }
 
 fn validate_representations(representations: &[ClipboardRepresentation]) -> io::Result<()> {
@@ -468,6 +482,25 @@ mod tests {
                 .is_empty()
         );
         assert_eq!(reopened.entries(ClipboardContext::Host).unwrap().len(), 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn selection_rejects_paths_and_returns_only_the_requested_context() {
+        let root = temporary_root("selection");
+        let cache = ClipboardCache::open(root.clone()).unwrap();
+        let expected = entry(0, "host");
+        cache.store(ClipboardContext::Host, &expected).unwrap();
+        assert_eq!(
+            cache.select(ClipboardContext::Host, &expected.id).unwrap(),
+            expected
+        );
+        assert!(cache.select(ClipboardContext::Host, "../host").is_err());
+        assert!(
+            cache
+                .select(ClipboardContext::Disposable(0), &expected.id)
+                .is_err()
+        );
         fs::remove_dir_all(root).unwrap();
     }
 }
