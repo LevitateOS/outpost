@@ -1006,13 +1006,26 @@ impl Editor {
     }
 
     fn open_dialog(self: &Rc<Self>) {
-        let dialog = gtk::FileChooserNative::new(
+        let dialog = gtk::FileChooserDialog::new(
             Some("Open Markdown Document"),
             Some(&self.window),
             gtk::FileChooserAction::Open,
-            Some("Open"),
-            Some("Cancel"),
+            &[
+                ("Cancel", gtk::ResponseType::Cancel),
+                ("Open", gtk::ResponseType::Accept),
+            ],
         );
+        let folder = self
+            .active_tab()
+            .and_then(|tab| {
+                tab.document
+                    .borrow()
+                    .path()
+                    .and_then(|path| path.parent())
+                    .map(PathBuf::from)
+            })
+            .unwrap_or_else(glib::home_dir);
+        let _ = dialog.set_current_folder(Some(&gio::File::for_path(folder)));
         let filter = gtk::FileFilter::new();
         filter.set_name(Some("Markdown and text"));
         filter.add_pattern("*.md");
@@ -1026,8 +1039,9 @@ impl Editor {
             {
                 editor.open_path(path);
             }
-            dialog.destroy();
+            dialog.close();
         });
+        dialog.present();
     }
 
     fn save_active(self: &Rc<Self>, force_dialog: bool) {
@@ -1039,13 +1053,23 @@ impl Editor {
             self.write_tab(&tab, path);
             return;
         }
-        let dialog = gtk::FileChooserNative::new(
+        let dialog = gtk::FileChooserDialog::new(
             Some("Save Markdown Document"),
             Some(&self.window),
             gtk::FileChooserAction::Save,
-            Some("Save"),
-            Some("Cancel"),
+            &[
+                ("Cancel", gtk::ResponseType::Cancel),
+                ("Save", gtk::ResponseType::Accept),
+            ],
         );
+        let folder = tab
+            .document
+            .borrow()
+            .path()
+            .and_then(|path| path.parent())
+            .map(PathBuf::from)
+            .unwrap_or_else(glib::home_dir);
+        let _ = dialog.set_current_folder(Some(&gio::File::for_path(folder)));
         let suggested = tab.document.borrow().title().replace(" •", "");
         dialog.set_current_name(if suggested == "Untitled" {
             "Untitled.md"
@@ -1059,8 +1083,9 @@ impl Editor {
             {
                 editor.write_tab(&tab, path);
             }
-            dialog.destroy();
+            dialog.close();
         });
+        dialog.present();
     }
 
     fn open_path(self: &Rc<Self>, path: PathBuf) {

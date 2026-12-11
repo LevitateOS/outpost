@@ -44,6 +44,10 @@ subset. A relative
 for an untitled document. Vim behavior is intentionally bounded; Outpost Editor
 remains an ordinary graphical editor rather than a full Vim implementation.
 
+Open and Save As use an in-process GTK chooser rather than depending on a
+desktop portal. The chooser starts beside the active document, or in the user's
+home for an untitled document; Save As initially suggests `Untitled.md`.
+
 ## Build and verify
 
 ```sh

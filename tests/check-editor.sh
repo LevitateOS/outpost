@@ -43,6 +43,12 @@ grep -Fq 'dedent_closing_prefix' applications/editor/src/ui.rs
 grep -Fq 'pair_action' applications/editor/src/ui.rs
 grep -Fq 'command_quit_button' applications/editor/src/ui.rs
 grep -Fq 'self.mode_label.set_label(":")' applications/editor/src/ui.rs
+grep -Fq 'gtk::FileChooserDialog::new(' applications/editor/src/ui.rs
+grep -Fq 'set_current_folder(Some(&gio::File::for_path(folder)))' applications/editor/src/ui.rs
+if grep -Fq 'FileChooserNative' applications/editor/src/ui.rs; then
+    printf '%s\n' 'editor check failed: portal-dependent native chooser remains' >&2
+    exit 1
+fi
 if grep -Eq 'document-(new|open|save)-symbolic' applications/editor/src/ui.rs; then
     printf '%s\n' 'editor check failed: document toolbar buttons remain' >&2
     exit 1
