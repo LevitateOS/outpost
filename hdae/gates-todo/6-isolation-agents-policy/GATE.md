@@ -175,6 +175,10 @@ visible enforcement, auditing, revocation, and recovery.
   Ephemeral and Sandboxed entries work identically while their Workspace
   exists and are purged when it is removed. Compatible Workspaces may exchange
   ordinary text and file drag/drop.
+- [x] Confirm exact clipboard isolation: all Host Access Workspaces share one
+  host clipboard context; every Ephemeral and Sandboxed Workspace owns a
+  private context that never exchanges clipboard or drag/drop data with any
+  other Workspace, regardless of otherwise matching configuration.
 
 ## Remaining work
 - [x] Defer GNOME Software compatibility. Outpost will not depend on GNOME
@@ -185,8 +189,8 @@ visible enforcement, auditing, revocation, and recovery.
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
 - [ ] Define exact persistence, network, sharing, namespace, and root-enabled
   behavior for each profile.
-- [ ] Define exact clipboard context equivalence, cache capacity and per-entry
-  bounds, storage protection, and clear-history UX.
+- [ ] Define clipboard cache capacity and per-entry bounds, storage protection,
+  and clear-history UX.
 - [ ] Implement and verify isolation, policy, agents, brokers, and audit.
 - [ ] Validate negative, hostile, restart, offline, and tamper paths.
 

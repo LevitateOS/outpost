@@ -102,9 +102,9 @@ configuration is immutable: changing profile, root, networking, or folder
 shares requires a confirmed Workspace stop and restart so no live process can
 retain an old boundary or file descriptor.
 
-Open decisions: exact clipboard context equivalence, cache bounds and storage
-protection, resource and SELinux rules after Rocky probes, and later agent and
-managed-policy authority. GNOME Software
+Open decisions: clipboard cache bounds and storage protection, resource and
+SELinux rules after Rocky probes, and later agent and managed-policy authority.
+GNOME Software
 compatibility is deferred: Gate 6 retains the underlying disposable filesystem
 and namespace-root capabilities without exposing host PackageKit.
 Sandboxed Network Access on is outbound-only with host, LAN, and peer
@@ -127,11 +127,11 @@ network-off domains. Host Access/root-enabled/network-off now uses an
 unprivileged user namespace plus a loopback-only network namespace: UID 0 maps
 only to host UID 1000, host-root files and host-network namespace entry remain
 denied, and no privileged helper is installed. Exact next action: the project
-owner defines clipboard context equivalence and cache bounds. Persistent,
-user-reselectable history is confirmed; disposable Workspace entries are
-purged on Workspace removal; compatible Workspaces may exchange ordinary text
-and files but never application windows. Agent, managed-policy, resource, and
-SELinux behavior remain open Gate 6 work.
+owner defines clipboard cache bounds. Persistent, user-reselectable history is
+confirmed. Host Access Workspaces share one context; every disposable Workspace
+has a private context whose entries are purged on removal. Application windows
+never move across Workspaces. Agent, managed-policy, resource, and SELinux
+behavior remain open Gate 6 work.
 
 ## Last evidence
 
