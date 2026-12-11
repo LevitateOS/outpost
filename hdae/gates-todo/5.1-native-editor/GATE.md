@@ -125,6 +125,8 @@ and practical Vim-style editing.
 - [x] Treat Markdown fences as Document evidence before inspecting their code,
   present the active rendering in a top-level Mode row, move choices into a
   nested submenu, and remove popover pointer artifacts.
+- [x] Tighten the Command-line `:` spacing and add inline, popup, and Tab
+  completion for supported commands and visible filesystem paths.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -215,8 +217,11 @@ and practical Vim-style editing.
   primary click in the document places the caret normally and returns to Insert
   mode without requiring Vim knowledge.
 - The Command interface is one bottom line beginning with `:`. Command input
-  replaces its concise hint in place, while Insert, Save, Open, Help, and Quit
-  actions remain on the right; Insert mode continues to hide the entire line.
+  sits directly beside it and replaces its concise hint in place. Supported
+  commands and filesystem paths complete inline and in a suggestion popup while
+  typing; Tab accepts the longest unambiguous prefix. Insert, Save, Open, Help,
+  and Quit actions remain on the right; Insert mode continues to hide the
+  entire line.
 - `:w relative-name` never inherits an unwritable launcher working directory:
   it saves beside an existing document or under the user's home for an untitled
   document. Absolute paths remain unchanged.
@@ -403,6 +408,14 @@ and practical Vim-style editing.
   found editor commit `4e0ee92`, before the clean-chrome commit `0b174ec`; this
   explains the obsolete left menu and visible single tab in that screenshot.
   The guest was not stopped or redeployed during this feedback implementation.
+- `make editor-check` -> all 47 tests, strict Clippy, formatting, source audits,
+  and the optimized build pass after adding Command-line completion. New model
+  tests cover command prefixes, relative and absolute paths, directories,
+  extensionless files, and active-document-relative discovery.
+- `./tests/check-foundation.sh` -> `Outpost foundation passed`; and
+  `./tests/check-qemu-harness.sh` -> `Outpost QEMU harness contract passed`
+  after the Command-line completion refinement. No running QEMU process was
+  changed.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

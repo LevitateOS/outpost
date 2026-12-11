@@ -1,0 +1,171 @@
+use std::{fs, path::Path};
+
+const COMMANDS: &[&str] = &[
+    "e ", "help", "new", "o ", "q", "q!", "qa", "qa!", "saveas ", "tabnew", "w", "wq", "wqa", "x",
+];
+
+const PATH_COMMANDS: &[&str] = &["e", "o", "saveas", "w", "wq", "x"];
+
+pub fn ex_completions(input: &str, document: Option<&Path>, home: &Path) -> Vec<String> {
+    let input = input.strip_prefix(':').unwrap_or(input);
+    if let Some((command, argument)) = input.split_once(char::is_whitespace)
+        && PATH_COMMANDS.contains(&command)
+    {
+        return path_completions(command, argument.trim_start(), document, home);
+    }
+
+    COMMANDS
+        .iter()
+        .filter(|candidate| candidate.starts_with(input))
+        .map(|candidate| (*candidate).to_owned())
+        .collect()
+}
+
+pub fn tab_completion(input: &str, candidates: &[String]) -> Option<String> {
+    let mut common = candidates.first()?.clone();
+    for candidate in candidates.iter().skip(1) {
+        while !candidate.starts_with(&common) {
+            common.pop()?;
+        }
+    }
+    (common.len() > input.len()).then_some(common)
+}
+
+fn path_completions(
+    command: &str,
+    argument: &str,
+    document: Option<&Path>,
+    home: &Path,
+) -> Vec<String> {
+    let requested = Path::new(argument);
+    let base = document
+        .and_then(Path::parent)
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(home);
+    let ends_with_separator = argument.ends_with(std::path::MAIN_SEPARATOR);
+    let (display_parent, search_parent, prefix) = if requested.is_absolute() {
+        if ends_with_separator {
+            (
+                requested.to_path_buf(),
+                requested.to_path_buf(),
+                String::new(),
+            )
+        } else {
+            (
+                requested.parent().unwrap_or(Path::new("/")).to_path_buf(),
+                requested.parent().unwrap_or(Path::new("/")).to_path_buf(),
+                requested
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("")
+                    .to_owned(),
+            )
+        }
+    } else {
+        let display_parent = if ends_with_separator {
+            requested
+        } else {
+            requested.parent().unwrap_or(Path::new(""))
+        };
+        let prefix = if ends_with_separator {
+            ""
+        } else {
+            requested
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("")
+        };
+        (
+            display_parent.to_path_buf(),
+            base.join(display_parent),
+            prefix.to_owned(),
+        )
+    };
+
+    let mut candidates = fs::read_dir(search_parent)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            if !name.starts_with(&prefix) {
+                return None;
+            }
+            let mut display = display_parent.join(name).display().to_string();
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                display.push(std::path::MAIN_SEPARATOR);
+            }
+            Some(format!("{command} {display}"))
+        })
+        .collect::<Vec<_>>();
+    candidates.sort();
+    candidates
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(1);
+
+    fn test_directory() -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "outpost-editor-completion-{}-{}",
+            std::process::id(),
+            NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&path).unwrap();
+        path
+    }
+
+    #[test]
+    fn completes_commands_and_accepts_the_common_prefix() {
+        assert_eq!(ex_completions("he", None, Path::new("/")), ["help"]);
+        let candidates = ex_completions("q", None, Path::new("/"));
+        assert_eq!(tab_completion("q", &candidates), None);
+        assert_eq!(
+            tab_completion("sa", &ex_completions("sa", None, Path::new("/"))),
+            Some("saveas ".to_owned())
+        );
+    }
+
+    #[test]
+    fn completes_relative_and_absolute_paths_without_hiding_extensionless_files() {
+        let home = test_directory();
+        fs::write(home.join("testfile"), "document").unwrap();
+        fs::write(home.join("text.md"), "document").unwrap();
+        fs::create_dir(home.join("templates")).unwrap();
+
+        assert_eq!(
+            ex_completions("o test", None, &home),
+            ["o testfile".to_owned()]
+        );
+        assert_eq!(
+            ex_completions("e tem", None, &home),
+            ["e templates/".to_owned()]
+        );
+        assert_eq!(
+            ex_completions(&format!("o {}/tex", home.display()), None, &home),
+            [format!("o {}/text.md", home.display())]
+        );
+
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn relative_paths_start_beside_the_active_document() {
+        let home = test_directory();
+        let documents = home.join("documents");
+        fs::create_dir(&documents).unwrap();
+        fs::write(documents.join("notes.md"), "document").unwrap();
+        let active = documents.join("active.md");
+
+        assert_eq!(
+            ex_completions("o no", Some(&active), &home),
+            ["o notes.md".to_owned()]
+        );
+
+        fs::remove_dir_all(home).unwrap();
+    }
+}

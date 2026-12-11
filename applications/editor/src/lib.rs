@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod completion;
 pub mod document;
 pub mod editing;
 pub mod markdown;

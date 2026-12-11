@@ -179,6 +179,15 @@ editor menu surfaces now apply a scoped square-corner override consistent with
 the Outpost title-bar tabs. Rocky visual review of this refinement remains
 pending.
 
+Command-line input now sits directly beside `:` and uses native GTK inline and
+popup completion while typing. Completion covers the supported Ex commands and
+filesystem entries, including extensionless files; Tab accepts the longest
+unambiguous prefix. Relative path discovery follows the same active-document or
+home-directory rule as open and save. `make editor-check` passes all 47 tests,
+strict Clippy, formatting, source audits, and the optimized build; the
+foundation validator and QEMU harness contract also pass. Rocky interaction
+review remains pending, and no QEMU process was changed.
+
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
 architecture and directed the project to build them. They are retained under

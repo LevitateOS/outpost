@@ -6,6 +6,7 @@ use std::{
 
 use gtk::{gdk, gio, glib, pango, prelude::*};
 use outpost_editor::{
+    completion::{ex_completions, tab_completion},
     document::{Document, EditorMode, ModeSelection},
     editing::{
         IndentSettings, IndentStyle, NewlineAction, PairAction, dedent_closing_prefix,
@@ -309,7 +310,7 @@ impl Editor {
         status.set_hexpand(true);
         status.set_xalign(0.0);
         status.add_css_class("editor-status");
-        let mode_bar = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        let mode_bar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
         mode_bar.add_css_class("editor-footer");
         mode_bar.set_visible(false);
         let insert_button = gtk::Button::with_label("Insert");
@@ -339,6 +340,7 @@ impl Editor {
             .has_frame(false)
             .placeholder_text("o <file>, w, wq, q, or help")
             .build();
+        command_entry.add_css_class("editor-command-entry");
         command_entry.set_visible(false);
 
         let editor = Rc::new(Self {
@@ -619,6 +621,29 @@ impl Editor {
             });
         }
         {
+            let completion_model = gtk::ListStore::new(&[String::static_type()]);
+            let completion = gtk::EntryCompletion::new();
+            completion.set_model(Some(&completion_model));
+            completion.set_text_column(0);
+            completion.set_inline_completion(true);
+            completion.set_inline_selection(true);
+            completion.set_popup_completion(true);
+            completion.set_minimum_key_length(1);
+            self.command_entry.set_completion(Some(&completion));
+
+            let editor = Rc::clone(self);
+            let completion_model = completion_model.clone();
+            let completion = completion.clone();
+            self.command_entry.connect_changed(move |entry| {
+                completion_model.clear();
+                for candidate in editor.command_completions(entry.text().as_str()) {
+                    let row = completion_model.append();
+                    completion_model.set(&row, &[(0, &candidate)]);
+                }
+                completion.complete();
+            });
+        }
+        {
             let editor = Rc::clone(self);
             self.command_entry.connect_activate(move |entry| {
                 let command = entry.text().to_string();
@@ -634,6 +659,7 @@ impl Editor {
         {
             let editor = Rc::clone(self);
             let keys = gtk::EventControllerKey::new();
+            keys.set_propagation_phase(gtk::PropagationPhase::Capture);
             keys.connect_key_pressed(move |_, key, _, _| {
                 if key == gdk::Key::Escape {
                     editor.command_entry.set_text("");
@@ -643,6 +669,17 @@ impl Editor {
                         tab.view.grab_focus();
                     }
                     editor.refresh_status();
+                    glib::Propagation::Stop
+                } else if key == gdk::Key::Tab {
+                    let input = editor.command_entry.text().to_string();
+                    let candidates = editor.command_completions(&input);
+                    if let Some(completed) = tab_completion(&input, &candidates) {
+                        editor.command_entry.set_text(&completed);
+                        editor.command_entry.set_position(-1);
+                    }
+                    if let Some(completion) = editor.command_entry.completion() {
+                        completion.complete();
+                    }
                     glib::Propagation::Stop
                 } else {
                     glib::Propagation::Proceed
@@ -788,6 +825,13 @@ impl Editor {
         self.status.set_visible(false);
         self.command_entry.set_visible(true);
         self.command_entry.grab_focus();
+    }
+
+    fn command_completions(&self, input: &str) -> Vec<String> {
+        let document_path = self
+            .active_tab()
+            .and_then(|tab| tab.document.borrow().path().map(PathBuf::from));
+        ex_completions(input, document_path.as_deref(), &glib::home_dir())
     }
 
     fn enter_insert_mode(&self) {
@@ -2044,7 +2088,8 @@ fn install_css() {
          .editor-header-tab-close {{ min-width: 24px; min-height: 30px; padding: 0; border: none; border-radius: 0; background: transparent; color: inherit; box-shadow: none; }}
          textview.editor-document, textview.editor-document text {{ background: {}; color: {}; font-family: Inter, Cantarell, sans-serif; font-size: 15px; }}
          .editor-footer {{ min-height: 30px; padding: 0 12px; background: {}; color: {}; border-top: 1px solid {}; }}
-         .editor-mode {{ min-width: 12px; color: {}; font-family: monospace; font-weight: 700; }}
+         .editor-mode {{ min-width: 8px; color: {}; font-family: monospace; font-weight: 700; }}
+         .editor-command-entry {{ margin-left: -2px; }}
          .editor-status {{ font-size: 12px; }}",
         outpost_tokens::TEXT_MUTED.css(),
         outpost_tokens::RAIL.css(),

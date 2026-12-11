@@ -66,6 +66,10 @@ grep -Fq 'dedent_closing_prefix' applications/editor/src/ui.rs
 grep -Fq 'pair_action' applications/editor/src/ui.rs
 grep -Fq 'command_quit_button' applications/editor/src/ui.rs
 grep -Fq 'self.mode_label.set_label(":")' applications/editor/src/ui.rs
+grep -Fq 'gtk::Box::new(gtk::Orientation::Horizontal, 4)' applications/editor/src/ui.rs
+grep -Fq 'completion.set_inline_completion(true)' applications/editor/src/ui.rs
+grep -Fq 'completion.set_popup_completion(true)' applications/editor/src/ui.rs
+grep -Fq 'key == gdk::Key::Tab' applications/editor/src/ui.rs
 grep -Fq 'gtk::FileChooserDialog::new(' applications/editor/src/ui.rs
 grep -Fq 'set_current_folder(Some(&gio::File::for_path(folder)))' applications/editor/src/ui.rs
 grep -Fq 'should_pair_fence' applications/editor/src/ui.rs
