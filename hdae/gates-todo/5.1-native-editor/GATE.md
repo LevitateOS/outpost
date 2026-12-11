@@ -159,6 +159,9 @@ and practical Vim-style editing.
   the absolute startup directory into Menu, constrain filename tabs to a
   horizontally scrollable viewport, and reveal a tab chooser only on overflow
   while keeping native window controls permanently reserved at the right edge.
+- [x] Capture distinctive Emacs chords before GTK text handling, retain the
+  `Ctrl+X` prefix for its second chord, and rotate the humorous intervention
+  messages without intercepting unrelated single-key shortcuts.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -572,6 +575,10 @@ and practical Vim-style editing.
 - `./tests/check-foundation.sh` -> `Outpost foundation passed`; and
   `./tests/check-qemu-harness.sh` -> `Outpost QEMU harness contract passed`
   after the title-bar overflow correction. No running QEMU process was changed.
+- `make editor-check` -> all 54 tests, strict Clippy, formatting, source audits,
+  and the optimized build pass after moving distinctive Emacs handling into the
+  capture phase and consuming its pending `Ctrl+X` prefix. The foundation and
+  QEMU harness contract checks pass without changing a running QEMU process.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

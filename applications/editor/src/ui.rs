@@ -1246,6 +1246,7 @@ impl Editor {
 
     fn connect_tab_keys(self: &Rc<Self>, tab: &Rc<EditorTab>) {
         let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         let editor = Rc::clone(self);
         let controlled_tab = Rc::clone(tab);
         keys.connect_key_pressed(move |_, key, _, modifiers| {
@@ -1264,7 +1265,7 @@ impl Editor {
                 }
                 controlled_tab.emacs_prefix.set(prefix);
                 if !was_prefix && prefix {
-                    return glib::Propagation::Proceed;
+                    return glib::Propagation::Stop;
                 }
             }
             if control && let Some(character) = lowered {

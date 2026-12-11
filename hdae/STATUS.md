@@ -188,6 +188,15 @@ push them out of the window. `make editor-check` passes all 54 tests, source
 audits, strict Clippy, formatting, and the optimized build; the foundation and
 QEMU harness contract checks pass as well. No QEMU process was changed.
 
+Distinctive Emacs chords now run through the editor's capture-phase key
+controller, and the initial `Ctrl+X` is retained instead of leaking into GTK's
+text handling before `Ctrl+F`, `Ctrl+S`, or `Ctrl+C` arrives. Completed Emacs
+sequences rotate the existing intervention quips, including “Friends don't let
+friends use Emacs,” while unrelated single-key shortcuts retain their normal
+behavior. `make editor-check` passes all 54 tests, source audits, strict Clippy,
+formatting, and the optimized build; the foundation and QEMU harness contract
+checks pass as well. No QEMU process was changed.
+
 Command-line input now sits directly beside `:` and uses native GTK inline and
 popup completion while typing. Completion covers the supported Ex commands and
 filesystem entries, including extensionless files; Tab accepts the longest

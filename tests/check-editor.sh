@@ -139,6 +139,9 @@ fi
 grep -Fq 'document.effective_mode() != EditorMode::Document' applications/editor/src/ui.rs
 grep -Fq 'ExCommand::Open' applications/editor/src/ui.rs
 grep -Fq 'distinctive_emacs_sequence' applications/editor/src/ui.rs
+grep -A8 -F 'fn connect_tab_keys' applications/editor/src/ui.rs | grep -Fq 'keys.set_propagation_phase(gtk::PropagationPhase::Capture)'
+grep -A16 -F 'controlled_tab.emacs_prefix.set(prefix);' applications/editor/src/ui.rs | grep -Fq 'return glib::Propagation::Stop;'
+grep -Fq 'Friends don'"'"'t let friends use Emacs.' applications/editor/src/ui.rs
 grep -Fq 'fence_block_completion' applications/editor/src/ui.rs
 grep -Fq 'pub mod syntax;' applications/editor/src/lib.rs
 grep -Fq '.and_then(language_from_path)' applications/editor/src/ui.rs
