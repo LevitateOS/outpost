@@ -5,6 +5,7 @@ const COMMANDS: &[&str] = &[
 ];
 
 const PATH_COMMANDS: &[&str] = &["e", "o", "saveas", "w", "wq", "x"];
+const MAX_PATH_COMPLETIONS: usize = 8;
 
 pub fn ex_completions(input: &str, document: Option<&Path>, home: &Path) -> Vec<String> {
     let input = input.strip_prefix(':').unwrap_or(input);
@@ -81,6 +82,9 @@ fn path_completions(
             prefix.to_owned(),
         )
     };
+    if prefix.is_empty() {
+        return Vec::new();
+    }
 
     let mut candidates = fs::read_dir(search_parent)
         .into_iter()
@@ -91,6 +95,9 @@ fn path_completions(
             if !name.starts_with(&prefix) {
                 return None;
             }
+            if name.starts_with('.') && !prefix.starts_with('.') {
+                return None;
+            }
             let mut display = display_parent.join(name).display().to_string();
             if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
                 display.push(std::path::MAIN_SEPARATOR);
@@ -99,6 +106,7 @@ fn path_completions(
         })
         .collect::<Vec<_>>();
     candidates.sort();
+    candidates.truncate(MAX_PATH_COMPLETIONS);
     candidates
 }
 
@@ -136,6 +144,10 @@ mod tests {
         fs::write(home.join("testfile"), "document").unwrap();
         fs::write(home.join("text.md"), "document").unwrap();
         fs::create_dir(home.join("templates")).unwrap();
+        fs::write(home.join(".test-secret"), "document").unwrap();
+
+        assert!(ex_completions("o ", None, &home).is_empty());
+        assert!(ex_completions("o templates/", None, &home).is_empty());
 
         assert_eq!(
             ex_completions("o test", None, &home),
@@ -148,6 +160,10 @@ mod tests {
         assert_eq!(
             ex_completions(&format!("o {}/tex", home.display()), None, &home),
             [format!("o {}/text.md", home.display())]
+        );
+        assert_eq!(
+            ex_completions("o .test", None, &home),
+            ["o .test-secret".to_owned()]
         );
 
         fs::remove_dir_all(home).unwrap();
@@ -165,6 +181,20 @@ mod tests {
             ex_completions("o no", Some(&active), &home),
             ["o notes.md".to_owned()]
         );
+
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn caps_path_suggestions_to_a_compact_list() {
+        let home = test_directory();
+        for index in 0..12 {
+            fs::write(home.join(format!("note-{index}")), "document").unwrap();
+        }
+
+        let candidates = ex_completions("o n", None, &home);
+        assert_eq!(candidates.len(), MAX_PATH_COMPLETIONS);
+        assert_eq!(candidates.first().unwrap(), "o note-0");
 
         fs::remove_dir_all(home).unwrap();
     }

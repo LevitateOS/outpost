@@ -628,6 +628,8 @@ impl Editor {
             completion.set_inline_completion(true);
             completion.set_inline_selection(true);
             completion.set_popup_completion(true);
+            completion.set_popup_set_width(false);
+            completion.set_popup_single_match(false);
             completion.set_minimum_key_length(1);
             self.command_entry.set_completion(Some(&completion));
 

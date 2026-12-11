@@ -69,6 +69,8 @@ grep -Fq 'self.mode_label.set_label(":")' applications/editor/src/ui.rs
 grep -Fq 'gtk::Box::new(gtk::Orientation::Horizontal, 4)' applications/editor/src/ui.rs
 grep -Fq 'completion.set_inline_completion(true)' applications/editor/src/ui.rs
 grep -Fq 'completion.set_popup_completion(true)' applications/editor/src/ui.rs
+grep -Fq 'completion.set_popup_set_width(false)' applications/editor/src/ui.rs
+grep -Fq 'completion.set_popup_single_match(false)' applications/editor/src/ui.rs
 grep -Fq 'key == gdk::Key::Tab' applications/editor/src/ui.rs
 grep -Fq 'gtk::FileChooserDialog::new(' applications/editor/src/ui.rs
 grep -Fq 'set_current_folder(Some(&gio::File::for_path(folder)))' applications/editor/src/ui.rs

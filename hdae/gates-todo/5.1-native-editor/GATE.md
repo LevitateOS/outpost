@@ -127,6 +127,8 @@ and practical Vim-style editing.
   nested submenu, and remove popover pointer artifacts.
 - [x] Tighten the Command-line `:` spacing and add inline, popup, and Tab
   completion for supported commands and visible filesystem paths.
+- [x] Keep path completion quiet until a filename prefix is typed, hide dotfiles
+  unless explicitly requested, cap suggestions, and avoid a full-width popup.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -219,9 +221,11 @@ and practical Vim-style editing.
 - The Command interface is one bottom line beginning with `:`. Command input
   sits directly beside it and replaces its concise hint in place. Supported
   commands and filesystem paths complete inline and in a suggestion popup while
-  typing; Tab accepts the longest unambiguous prefix. Insert, Save, Open, Help,
-  and Quit actions remain on the right; Insert mode continues to hide the
-  entire line.
+  typing; Tab accepts the longest unambiguous prefix. Path suggestions remain
+  hidden for a blank name or immediately after a directory separator, expose
+  dotfiles only after a leading `.`, and show at most eight compact results.
+  Insert, Save, Open, Help, and Quit actions remain on the right; Insert mode
+  continues to hide the entire line.
 - `:w relative-name` never inherits an unwritable launcher working directory:
   it saves beside an existing document or under the user's home for an untitled
   document. Absolute paths remain unchanged.
@@ -416,6 +420,13 @@ and practical Vim-style editing.
   `./tests/check-qemu-harness.sh` -> `Outpost QEMU harness contract passed`
   after the Command-line completion refinement. No running QEMU process was
   changed.
+- `make editor-check` -> all 48 tests, strict Clippy, formatting, source audits,
+  and the optimized build pass after bounding path suggestions. Regression
+  coverage verifies blank paths and trailing directory separators remain quiet,
+  dotfiles require an explicit dot prefix, and results stop at eight entries.
+- `./tests/check-foundation.sh` -> `Outpost foundation passed`; and
+  `./tests/check-qemu-harness.sh` -> `Outpost QEMU harness contract passed`
+  after bounding the completion popup. No running QEMU process was changed.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

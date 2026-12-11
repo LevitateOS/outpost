@@ -188,6 +188,15 @@ strict Clippy, formatting, source audits, and the optimized build; the
 foundation validator and QEMU harness contract also pass. Rocky interaction
 review remains pending, and no QEMU process was changed.
 
+Path completion is now deliberately quiet: `:o ` and a trailing directory
+separator show no file dump, dotfiles appear only when the filename prefix
+begins with `.`, and the popup is content-width with at most eight results.
+Command completion, inline completion, and Tab acceptance remain available.
+`make editor-check` passes all 48 tests, strict Clippy, formatting, source
+audits, and the optimized build; the foundation validator and QEMU harness
+contract also pass. Rocky interaction review remains pending, and no QEMU
+process was changed.
+
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
 architecture and directed the project to build them. They are retained under
