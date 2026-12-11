@@ -22,12 +22,12 @@ grep -Fq 'Live rendering' applications/editor/src/ui.rs
 grep -Fq 'IndentStyle::Tabs' applications/editor/src/ui.rs
 grep -Fq 'NewlineAction::EndList' applications/editor/src/ui.rs
 grep -Fq 'is_list_item(&line)' applications/editor/src/ui.rs
-grep -Fq 'renumber_ordered_tail(&tail, indent, next_number)' applications/editor/src/ui.rs
 grep -Fq 'normalize_ordered_lists(&text)' applications/editor/src/ui.rs
-grep -Fq '.name("list-marker")' applications/editor/src/ui.rs
-grep -Fq '.left_margin(26)' applications/editor/src/ui.rs
-if grep -Fq '.indent(-' applications/editor/src/ui.rs; then
-    printf '%s\n' 'editor check failed: negative list indentation remains' >&2
+grep -Fq '.name("list-bullet-marker")' applications/editor/src/ui.rs
+grep -Fq '.name("list-number-marker")' applications/editor/src/ui.rs
+grep -Fq '.name("list-task-marker")' applications/editor/src/ui.rs
+if sed -n '/.name("list")/,/.build()/p' applications/editor/src/ui.rs | grep -Eq 'left_margin|\.indent'; then
+    printf '%s\n' 'editor check failed: list tag overrides source indentation' >&2
     exit 1
 fi
 grep -Fq 'VimMode::Visual' applications/editor/src/ui.rs
@@ -72,7 +72,7 @@ grep -Fq 'prebuilt_fence_body_offset' applications/editor/src/ui.rs
 grep -Fq '.name("code-block")' applications/editor/src/ui.rs
 grep -Fq '.name("code-label")' applications/editor/src/ui.rs
 grep -Fq '.paragraph_background(' applications/editor/src/ui.rs
-grep -Fq '.paragraph_background("#151b1d")' applications/editor/src/ui.rs
+grep -Fq '.paragraph_background("#20292c")' applications/editor/src/ui.rs
 grep -Fq '.foreground("#ddd7cf")' applications/editor/src/ui.rs
 grep -Fq '.left_margin(56)' applications/editor/src/ui.rs
 grep -Fq 'DocumentFormat::detect' applications/editor/src/document.rs

@@ -139,6 +139,13 @@ as a small raised label above the body while the backtick markers hide normally.
 `make editor-check` passes all 41 tests, strict Clippy, formatting, source audits,
 and the optimized build; the saved Markdown source remains unchanged.
 
+List presentation now leaves paragraph geometry to the document so literal
+spaces or tabs always move nested bullets to the right. Enter creates the next
+peer, and Tab on that item creates a child; ordered children normalize to
+hierarchical markers such as `1.1.` and `1.1.1.` while deletion still closes
+gaps. Empty fenced bodies use a higher-contrast surface so their retained blank
+line remains visible below an optional raised label.
+
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
 architecture and directed the project to build them. They are retained under

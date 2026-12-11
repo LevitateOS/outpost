@@ -204,15 +204,19 @@ fn list_marker(chars: &[char], start: usize, end: usize) -> Option<(SpanKind, us
         }
         return Some((SpanKind::UnorderedList, start + 2));
     }
-    let digits = chars[start..end]
-        .iter()
-        .take_while(|ch| ch.is_ascii_digit())
-        .count();
-    if digits > 0
-        && chars.get(start + digits) == Some(&'.')
-        && chars.get(start + digits + 1) == Some(&' ')
-    {
-        return Some((SpanKind::OrderedList, start + digits + 2));
+    let mut cursor = start;
+    loop {
+        let digits = chars[cursor..end]
+            .iter()
+            .take_while(|character| character.is_ascii_digit())
+            .count();
+        if digits == 0 || chars.get(cursor + digits) != Some(&'.') {
+            break;
+        }
+        cursor += digits + 1;
+        if chars.get(cursor) == Some(&' ') {
+            return Some((SpanKind::OrderedList, cursor + 1));
+        }
     }
     None
 }
@@ -457,6 +461,20 @@ mod tests {
         assert_eq!(lists[2].full.start, 29);
         assert_eq!(lists[2].list_marker(), Some(29..31));
         assert_eq!(source, "- parent\n    * child\n        2. grandchild\n");
+    }
+
+    #[test]
+    fn hierarchical_ordered_markers_render_as_list_items() {
+        let source = "1. parent\n    1.1. child\n        1.1.1. grandchild\n";
+        let spans = parse(source);
+        let ordered: Vec<_> = spans
+            .iter()
+            .filter(|span| span.kind == SpanKind::OrderedList)
+            .collect();
+
+        assert_eq!(ordered.len(), 3);
+        assert_eq!(ordered[1].list_marker(), Some(14..18));
+        assert_eq!(ordered[2].list_marker(), Some(33..39));
     }
 
     #[test]

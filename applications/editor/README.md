@@ -17,7 +17,11 @@ line. The window menu can show the complete raw document at any time.
 - `Ctrl+Z`, `Ctrl+Shift+Z`, `Ctrl+Y`: undo and redo
 - `Tab`, `Shift+Tab`: indent and unindent using the visible indentation policy
   (on a bullet, task, or numbered item this creates or removes a positively
-  indented nested level; a numbered sublist starts its own sequence at `1.`)
+  indented nested level; numbered children use hierarchical markers such as
+  `1.1.`, `1.2.`, and `1.1.1.`)
+- Rendered lists retain the source indentation exactly and use distinct bullet,
+  number, and task-marker treatments; source markers reappear unchanged whenever
+  the caret enters the list item
 - `Enter`: retain ordinary indentation; add one configured indentation level
   after an opening `{`; continue bullets, tasks, numbered lists, and their
   nested levels; numbered siblings are normalized after insertion, deletion,

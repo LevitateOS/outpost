@@ -9,9 +9,8 @@ use outpost_editor::{
     document::Document,
     editing::{
         IndentSettings, IndentStyle, NewlineAction, PairAction, dedent_closing_prefix,
-        fence_block_completion, is_list_item, newline_action, normalize_ordered_lists,
-        ordered_continuation, pair_action, paired_fence_newline, prebuilt_fence_body_offset,
-        renumber_ordered_tail, should_pair_fence,
+        fence_block_completion, is_list_item, newline_action, normalize_ordered_lists, pair_action,
+        paired_fence_newline, prebuilt_fence_body_offset, should_pair_fence,
     },
     markdown::{MarkdownSpan, SpanKind, hidden_markers, parse, presentation_spans},
     settings::EditorSettings,
@@ -127,10 +126,14 @@ impl EditorTab {
             let normalized = normalize_ordered_lists(&text);
             if normalized != text {
                 let cursor = buffer.cursor_position().max(0) as usize;
+                let normalized_cursor =
+                    normalize_ordered_lists(&text.chars().take(cursor).collect::<String>())
+                        .chars()
+                        .count();
                 tab.rendering.set(true);
                 buffer.set_text(&normalized);
                 let restored = buffer.iter_at_offset(
-                    cursor
+                    normalized_cursor
                         .min(normalized.chars().count())
                         .min(i32::MAX as usize) as i32,
                 );
@@ -1079,42 +1082,14 @@ impl Editor {
             return;
         }
         let settings = tab.document.borrow().indent;
-        let ordered = ordered_continuation(&line);
         match newline_action(&line, settings) {
-            NewlineAction::Insert(text) => {
-                tab.buffer.insert_at_cursor(&text);
-                if let Some((indent, inserted_number)) = ordered {
-                    self.renumber_ordered_following(
-                        tab,
-                        &indent,
-                        inserted_number.saturating_add(1),
-                    );
-                }
-            }
+            NewlineAction::Insert(text) => tab.buffer.insert_at_cursor(&text),
             NewlineAction::EndList { remove_chars } => {
                 let mut end = line_start;
                 end.forward_chars(remove_chars as i32);
                 tab.buffer.delete(&mut line_start, &mut end);
             }
         }
-    }
-
-    fn renumber_ordered_following(&self, tab: &EditorTab, indent: &str, next_number: u64) {
-        let cursor_offset = tab.buffer.cursor_position();
-        let mut start = tab.buffer.iter_at_offset(cursor_offset);
-        if !start.forward_line() {
-            return;
-        }
-        let mut end = tab.buffer.end_iter();
-        let tail = tab.buffer.text(&start, &end, true).to_string();
-        let replacement = renumber_ordered_tail(&tail, indent, next_number);
-        if replacement == tail {
-            return;
-        }
-        tab.buffer.delete(&mut start, &mut end);
-        tab.buffer.insert(&mut start, &replacement);
-        let cursor = tab.buffer.iter_at_offset(cursor_offset);
-        tab.buffer.place_cursor(&cursor);
     }
 
     fn adjust_indentation(&self, tab: &EditorTab, remove: bool) {
@@ -1753,7 +1728,7 @@ fn install_tags(table: &gtk::TextTagTable) {
         gtk::TextTag::builder()
             .name("code-block")
             .family("monospace")
-            .paragraph_background("#151b1d")
+            .paragraph_background("#20292c")
             .foreground("#ddd7cf")
             .left_margin(56)
             .right_margin(56)
@@ -1763,7 +1738,7 @@ fn install_tags(table: &gtk::TextTagTable) {
         gtk::TextTag::builder()
             .name("code-label")
             .family("monospace")
-            .paragraph_background("#151b1d")
+            .paragraph_background("#20292c")
             .foreground("#8eaaa8")
             .left_margin(56)
             .right_margin(56)
@@ -1839,15 +1814,26 @@ fn install_tags(table: &gtk::TextTagTable) {
             .build(),
         gtk::TextTag::builder()
             .name("list")
-            .left_margin(26)
             .pixels_above_lines(2)
             .pixels_below_lines(2)
             .build(),
         gtk::TextTag::builder()
-            .name("list-marker")
+            .name("list-bullet-marker")
             .foreground("#f7af47")
+            .weight(800)
+            .scale(1.18)
+            .rise(600)
+            .build(),
+        gtk::TextTag::builder()
+            .name("list-number-marker")
+            .foreground("#f7af47")
+            .weight(750)
+            .scale(0.96)
+            .build(),
+        gtk::TextTag::builder()
+            .name("list-task-marker")
+            .foreground("#8fbe83")
             .weight(700)
-            .scale(1.08)
             .build(),
         gtk::TextTag::builder()
             .name("search")
@@ -1885,7 +1871,13 @@ fn apply_span(buffer: &gtk::TextBuffer, span: &MarkdownSpan) {
     };
     apply_named(buffer, name, range.start, range.end);
     if let Some(marker) = span.list_marker() {
-        apply_named(buffer, "list-marker", marker.start, marker.end);
+        let marker_tag = match span.kind {
+            SpanKind::UnorderedList => "list-bullet-marker",
+            SpanKind::OrderedList => "list-number-marker",
+            SpanKind::TaskList => "list-task-marker",
+            _ => unreachable!("only list spans expose markers"),
+        };
+        apply_named(buffer, marker_tag, marker.start, marker.end);
     }
 }
 

@@ -98,15 +98,15 @@ and practical Vim-style editing.
   incomplete, and actively edited fenced code plus recognized source documents.
 - [x] Use `Outpost Editor` for the centered window title while retaining
   `Editor` as the concise application-launcher name.
-- [x] Refine bullet, task, and numbered-list presentation with hanging
+- [x] Refine bullet, task, and numbered-list presentation with source-driven
   indentation, accented markers, and compact vertical rhythm; make Tab and
   Shift+Tab nest or unnest the entire active list item and preserve nested
   continuation on Enter.
 - [x] Renumber later ordered-list siblings when Enter inserts a new item,
   without changing nested child numbering or a separate following list.
-- [x] Replace negative list-marker hanging indentation with positive paragraph
-  indentation, close ordered-list numbering gaps after deletion, and give
-  newly nested ordered sublists an independent sequence beginning at `1.`.
+- [x] Remove paragraph-margin overrides that reversed source indentation, close
+  ordered-list numbering gaps after deletion, and give nested ordered sublists
+  hierarchical markers such as `1.1.`, `1.2.`, and `1.1.1.`.
 - [x] Reuse the active empty Untitled tab when opening a file, while preserving
   named empty documents and untitled tabs that contain text.
 - [x] Keep the caret after a newly completed opening fence so the user can type
@@ -175,9 +175,9 @@ and practical Vim-style editing.
   increment ordered-list markers deterministically. Inserting an ordered item
   renumbers later siblings at the same level while preserving nested children
   and separate lists. Deleting an item closes numbering gaps, list presentation
-  uses positive paragraph indentation, and Tab starts an independently numbered
-  nested ordered list at `1.`. Enter after a line ending in `{` adds one
-  configured indentation level.
+  follows literal source indentation without a paragraph-margin override, and
+  Tab creates hierarchical ordered children such as `1.1.` and `1.1.1.`. Enter
+  after a line ending in `{` adds one configured indentation level.
 - Typing `}` on an otherwise blank indented line removes one configured level
   before inserting the brace. Single-line `()`, `[]`, `""`, and `''` pairs are
   inserted contextually, existing closers are stepped over, apostrophes in a
@@ -323,8 +323,8 @@ and practical Vim-style editing.
 - `make editor-check` -> all 39 tests, strict Clippy, formatting, source audits,
   and the optimized build pass after correcting list indentation and continuous
   ordered-list normalization. Regression coverage closes gaps after deletion,
-  preserves custom starts and separate lists, and resets a newly nested ordered
-  sublist to `1.`. The source audit rejects negative list indentation.
+  preserves custom starts and separate lists, and identifies newly nested
+  ordered sublists. This behavior was superseded by hierarchical numbering.
 - `make editor-check` -> all 40 tests, strict Clippy, formatting, source audits,
   and the optimized build pass after adding empty-Untitled tab replacement.
   Regression coverage distinguishes the reusable placeholder from a named empty
@@ -333,6 +333,12 @@ and practical Vim-style editing.
   and the optimized build pass after refining empty fenced-block presentation.
   Regression coverage verifies the retained blank code line, visible arbitrary
   hint label, and hidden fence markers without changing source bytes.
+- `make editor-check` -> all 41 tests, strict Clippy, formatting, source audits,
+  and the optimized build pass after removing list paragraph-margin overrides
+  and adding hierarchical ordered markers. Regression coverage includes spaces,
+  tabs, three nesting levels, peer continuation, deletion normalization, and
+  Markdown presentation of compound markers. The source audit rejects any list
+  tag that overrides literal indentation.
 - `./tests/check-foundation.sh` -> `Outpost foundation passed`; and
   `./tests/check-qemu-harness.sh` -> `Outpost QEMU harness contract passed`
   after the fence-caret refinement. No running QEMU process was changed.

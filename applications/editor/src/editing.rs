@@ -149,13 +149,16 @@ pub fn newline_action(line_before_cursor: &str, settings: IndentSettings) -> New
         return NewlineAction::Insert(format!("\n{next_marker}"));
     }
 
-    if let Some((number, marker_len, content)) = ordered_marker(rest) {
+    if let Some((mut path, marker_len, content)) = ordered_marker(rest) {
         if content.trim().is_empty() {
             return NewlineAction::EndList {
                 remove_chars: indent.chars().count() + marker_len,
             };
         }
-        return NewlineAction::Insert(format!("\n{indent}{}. ", number.saturating_add(1)));
+        if let Some(number) = path.last_mut() {
+            *number = number.saturating_add(1);
+        }
+        return NewlineAction::Insert(format!("\n{indent}{}", ordered_prefix(&path)));
     }
 
     let code_indent = if rest.trim_end().ends_with('{') {
@@ -166,66 +169,16 @@ pub fn newline_action(line_before_cursor: &str, settings: IndentSettings) -> New
     NewlineAction::Insert(format!("\n{indent}{code_indent}"))
 }
 
-pub fn ordered_continuation(line_before_cursor: &str) -> Option<(String, u64)> {
-    let indent_end = line_before_cursor
-        .char_indices()
-        .find_map(|(index, ch)| (!matches!(ch, ' ' | '\t')).then_some(index))
-        .unwrap_or(line_before_cursor.len());
-    let indent = &line_before_cursor[..indent_end];
-    let (number, _, content) = ordered_marker(&line_before_cursor[indent_end..])?;
-    (!content.trim().is_empty()).then(|| (indent.to_owned(), number.saturating_add(1)))
-}
-
-pub fn renumber_ordered_tail(tail: &str, indent: &str, mut number: u64) -> String {
-    let mut result = String::with_capacity(tail.len());
-    let mut renumbering = true;
-
-    for line in tail.split_inclusive('\n') {
-        if !renumbering {
-            result.push_str(line);
-            continue;
-        }
-        let (body, ending) = line
-            .strip_suffix('\n')
-            .map_or((line, ""), |body| (body, "\n"));
-        if body.trim().is_empty() {
-            renumbering = false;
-            result.push_str(line);
-            continue;
-        }
-        let indent_end = body
-            .char_indices()
-            .find_map(|(index, ch)| (!matches!(ch, ' ' | '\t')).then_some(index))
-            .unwrap_or(body.len());
-        let line_indent = &body[..indent_end];
-        let rest = &body[indent_end..];
-
-        if line_indent == indent {
-            if ordered_marker(rest).is_some() {
-                let digits = rest.chars().take_while(char::is_ascii_digit).count();
-                result.push_str(indent);
-                result.push_str(&number.to_string());
-                result.push_str(&rest[digits..]);
-                result.push_str(ending);
-                number = number.saturating_add(1);
-                continue;
-            }
-            renumbering = false;
-        } else if line_indent.starts_with(indent) && line_indent.len() > indent.len() {
-            result.push_str(line);
-            continue;
-        } else {
-            renumbering = false;
-        }
-        result.push_str(line);
+pub fn normalize_ordered_lists(source: &str) -> String {
+    #[derive(Clone)]
+    struct Level {
+        indent: String,
+        prefix: Vec<u64>,
+        next: u64,
     }
 
-    result
-}
-
-pub fn normalize_ordered_lists(source: &str) -> String {
     let mut result = String::with_capacity(source.len());
-    let mut levels: Vec<(String, u64)> = Vec::new();
+    let mut levels: Vec<Level> = Vec::new();
 
     for line in source.split_inclusive('\n') {
         let (body, ending) = line
@@ -237,25 +190,47 @@ pub fn normalize_ordered_lists(source: &str) -> String {
             .unwrap_or(body.len());
         let indent = &body[..indent_end];
         let rest = &body[indent_end..];
-        levels.retain(|(level, _)| indent.starts_with(level));
+        levels.retain(|level| indent.starts_with(&level.indent));
 
-        if let Some((parsed, _, _)) = ordered_marker(rest) {
-            let digits = rest.chars().take_while(char::is_ascii_digit).count();
-            let expected = if let Some((_, next)) = levels
+        if let Some((parsed, marker_len, _)) = ordered_marker(rest) {
+            let expected = if let Some(level) = levels
                 .iter_mut()
-                .find(|(level, _)| level.as_str() == indent)
+                .find(|level| level.indent.as_str() == indent)
             {
-                let expected = *next;
-                *next = next.saturating_add(1);
-                expected
+                let mut path = level.prefix.clone();
+                path.push(level.next);
+                level.next = level.next.saturating_add(1);
+                path
             } else {
-                let first = if indent.is_empty() { parsed } else { 1 };
-                levels.push((indent.to_owned(), first.saturating_add(1)));
-                first
+                let prefix = levels
+                    .iter()
+                    .filter(|level| {
+                        level.indent.len() < indent.len() && indent.starts_with(&level.indent)
+                    })
+                    .max_by_key(|level| level.indent.len())
+                    .map(|level| {
+                        let mut path = level.prefix.clone();
+                        path.push(level.next.saturating_sub(1));
+                        path
+                    })
+                    .unwrap_or_default();
+                let first = if indent.is_empty() {
+                    parsed.first().copied().unwrap_or(1)
+                } else {
+                    1
+                };
+                let mut path = prefix.clone();
+                path.push(first);
+                levels.push(Level {
+                    indent: indent.to_owned(),
+                    prefix,
+                    next: first.saturating_add(1),
+                });
+                path
             };
             result.push_str(indent);
-            result.push_str(&expected.to_string());
-            result.push_str(&rest[digits..]);
+            result.push_str(&ordered_prefix(&expected));
+            result.push_str(&rest[marker_len..]);
             result.push_str(ending);
             continue;
         }
@@ -263,10 +238,12 @@ pub fn normalize_ordered_lists(source: &str) -> String {
         if body.trim().is_empty() {
             levels.clear();
         } else if unordered_marker(rest).is_some() {
-            levels.retain(|(level, _)| level.len() < indent.len() && indent.starts_with(level));
+            levels.retain(|level| {
+                level.indent.len() < indent.len() && indent.starts_with(&level.indent)
+            });
         } else if levels
             .iter()
-            .all(|(level, _)| indent.len() <= level.len() || !indent.starts_with(level))
+            .all(|level| indent.len() <= level.indent.len() || !indent.starts_with(&level.indent))
         {
             levels.clear();
         }
@@ -285,13 +262,35 @@ fn unordered_marker(rest: &str) -> Option<(&str, &str)> {
     None
 }
 
-fn ordered_marker(rest: &str) -> Option<(u64, usize, &str)> {
-    let digits = rest.chars().take_while(char::is_ascii_digit).count();
-    if digits == 0 || !rest[digits..].starts_with(". ") {
-        return None;
+fn ordered_marker(rest: &str) -> Option<(Vec<u64>, usize, &str)> {
+    let bytes = rest.as_bytes();
+    let mut index = 0;
+    let mut path = Vec::new();
+    loop {
+        let start = index;
+        while bytes.get(index).is_some_and(u8::is_ascii_digit) {
+            index += 1;
+        }
+        if start == index || bytes.get(index) != Some(&b'.') {
+            return None;
+        }
+        path.push(rest[start..index].parse().ok()?);
+        index += 1;
+        if bytes.get(index) == Some(&b' ') {
+            index += 1;
+            return Some((path, index, &rest[index..]));
+        }
     }
-    let number = rest[..digits].parse().ok()?;
-    Some((number, digits + 2, &rest[digits + 2..]))
+}
+
+fn ordered_prefix(path: &[u64]) -> String {
+    format!(
+        "{}. ",
+        path.iter()
+            .map(u64::to_string)
+            .collect::<Vec<_>>()
+            .join(".")
+    )
 }
 
 pub fn is_list_item(line: &str) -> bool {
@@ -354,6 +353,10 @@ mod tests {
             NewlineAction::Insert("\n\t3. ".into())
         );
         assert_eq!(
+            newline_action("\t1.1. nested", settings),
+            NewlineAction::Insert("\n\t1.2. ".into())
+        );
+        assert_eq!(
             newline_action("    - [x] nested task", settings),
             NewlineAction::Insert("\n    - [ ] ".into())
         );
@@ -365,33 +368,18 @@ mod tests {
             style: IndentStyle::Spaces,
             width: 2,
         };
-        for item in ["- bullet", "  * child", "10. numbered", "  - [ ] task"] {
+        for item in [
+            "- bullet",
+            "  * child",
+            "10. numbered",
+            "  1.1. child",
+            "  - [ ] task",
+        ] {
             assert!(is_list_item(item));
         }
         assert!(!is_list_item("ordinary text"));
         assert_eq!(indent_lines("- child", settings), "  - child");
         assert_eq!(unindent_lines("  - child", settings), "- child");
-    }
-
-    #[test]
-    fn inserted_ordered_items_renumber_later_siblings_only() {
-        assert_eq!(ordered_continuation("1. first"), Some(("".into(), 2)));
-        assert_eq!(
-            renumber_ordered_tail(
-                "2. previous second\n    1. nested child\n3. previous third\n",
-                "",
-                3,
-            ),
-            "3. previous second\n    1. nested child\n4. previous third\n"
-        );
-        assert_eq!(
-            renumber_ordered_tail("    5. child\n2. parent sibling\n", "    ", 2),
-            "    2. child\n2. parent sibling\n"
-        );
-        assert_eq!(
-            renumber_ordered_tail("2. sibling\n\n2. separate list\n", "", 3),
-            "3. sibling\n\n2. separate list\n"
-        );
     }
 
     #[test]
@@ -404,11 +392,21 @@ mod tests {
             normalize_ordered_lists(
                 "1. parent\n    2. newly nested\n    8. nested sibling\n4. parent sibling\n"
             ),
-            "1. parent\n    1. newly nested\n    2. nested sibling\n2. parent sibling\n"
+            "1. parent\n    1.1. newly nested\n    1.2. nested sibling\n2. parent sibling\n"
+        );
+        assert_eq!(
+            normalize_ordered_lists(
+                "1. parent\n    1.1. child\n        9. grandchild\n    8. child sibling\n"
+            ),
+            "1. parent\n    1.1. child\n        1.1.1. grandchild\n    1.2. child sibling\n"
         );
         assert_eq!(
             normalize_ordered_lists("9. custom start\n14. next\n\n5. separate\n"),
             "9. custom start\n10. next\n\n5. separate\n"
+        );
+        assert_eq!(
+            normalize_ordered_lists("1. parent\n\t2. child\n\t8. child sibling\n"),
+            "1. parent\n\t1.1. child\n\t1.2. child sibling\n"
         );
     }
 
