@@ -319,6 +319,7 @@ pub fn gtk_theme_stylesheet() -> String {
          @define-color view_fg_color {text};\n\
          @define-color accent_bg_color {accent};\n\
          @define-color accent_fg_color #17130e;\n\
+         * {{ border-radius: 0; }}\n\
          window, .background {{ background-color: {canvas}; color: {text}; }}\n\
          window.csd, window.solid-csd {{ border: 1px solid {border_strong}; border-radius: 0; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.52); }}\n\
          window.csd > decoration, window.solid-csd > decoration {{ border-radius: 0; }}\n\
@@ -326,16 +327,16 @@ pub fn gtk_theme_stylesheet() -> String {
          headerbar, .titlebar {{ min-height: {header_height}px; padding: 0 5px; background-color: {surface}; background-image: none; color: {text}; border-bottom: 1px solid {border}; border-radius: 0; box-shadow: none; }}\n\
          headerbar .title {{ font-size: 12px; font-weight: 600; }}\n\
          headerbar image {{ -gtk-icon-size: 16px; }}\n\
-         headerbar button {{ min-width: {header_control}px; min-height: {header_control}px; padding: 0 4px; margin: 0 1px; border-radius: 5px; }}\n\
+         headerbar button {{ min-width: {header_control}px; min-height: {header_control}px; padding: 0 4px; margin: 0 1px; border-radius: 0; }}\n\
          headerbar windowcontrols button, headerbar button.titlebutton {{ min-width: {header_control}px; min-height: {header_control}px; padding: 0; }}\n\
          headerbar:backdrop, .titlebar:backdrop {{ background-color: {canvas}; color: {muted}; }}\n\
-         popover > contents, menu, .menu {{ background-color: {surface}; color: {text}; border: 1px solid {border}; border-radius: 10px; box-shadow: 0 16px 42px rgba(0, 0, 0, 0.50); }}\n\
+         popover > contents, menu, .menu {{ background-color: {surface}; color: {text}; border: 1px solid {border}; border-radius: 0; box-shadow: 0 16px 42px rgba(0, 0, 0, 0.50); }}\n\
          entry, textview, treeview.view, listview, columnview {{ background-color: {surface}; color: {text}; }}\n\
-         button {{ background-color: {raised}; background-image: none; color: {text}; border: 1px solid {border}; border-radius: 8px; box-shadow: none; }}\n\
+         button {{ background-color: {raised}; background-image: none; color: {text}; border: 1px solid {border}; border-radius: 0; box-shadow: none; }}\n\
          button:hover {{ background-color: {accent_soft}; border-color: {accent}; }}\n\
          button:checked, button:active, .suggested-action {{ background-color: {accent}; color: #17130e; border-color: {accent}; }}\n\
          selection, *:selected {{ background-color: {accent_soft}; color: {text}; }}\n\
-         scrollbar slider {{ background-color: {border_strong}; border-radius: 8px; min-width: 8px; min-height: 8px; }}",
+         scrollbar slider {{ background-color: {border_strong}; border-radius: 0; min-width: 8px; min-height: 8px; }}",
         canvas = CANVAS.css(),
         surface = SURFACE.css(),
         raised = SURFACE_RAISED.css(),
@@ -372,6 +373,7 @@ pub fn gtk_theme_stylesheet_for(appearance: Appearance) -> String {
          @define-color view_fg_color {text};\n\
          @define-color accent_bg_color {accent};\n\
          @define-color accent_fg_color #fffaf4;\n\
+         * {{ border-radius: 0; }}\n\
          window, .background {{ background-color: {canvas}; color: {text}; }}\n\
          window.csd, window.solid-csd {{ border: 1px solid {border_strong}; border-radius: 0; box-shadow: 0 18px 48px rgba(13, 27, 26, 0.24); }}\n\
          window.csd > decoration, window.solid-csd > decoration {{ border-radius: 0; }}\n\
@@ -379,16 +381,16 @@ pub fn gtk_theme_stylesheet_for(appearance: Appearance) -> String {
          headerbar, .titlebar {{ min-height: {header_height}px; padding: 0 5px; background-color: {surface}; background-image: none; color: {text}; border-bottom: 1px solid {border}; border-radius: 0; box-shadow: none; }}\n\
          headerbar .title {{ font-size: 12px; font-weight: 600; }}\n\
          headerbar image {{ -gtk-icon-size: 16px; }}\n\
-         headerbar button {{ min-width: {header_control}px; min-height: {header_control}px; padding: 0 4px; margin: 0 1px; border-radius: 5px; }}\n\
+         headerbar button {{ min-width: {header_control}px; min-height: {header_control}px; padding: 0 4px; margin: 0 1px; border-radius: 0; }}\n\
          headerbar windowcontrols button, headerbar button.titlebutton {{ min-width: {header_control}px; min-height: {header_control}px; padding: 0; }}\n\
          headerbar:backdrop, .titlebar:backdrop {{ background-color: {canvas}; color: {muted}; }}\n\
-         popover > contents, menu, .menu {{ background-color: {surface}; color: {text}; border: 1px solid {border}; border-radius: 10px; box-shadow: 0 16px 42px rgba(13, 27, 26, 0.22); }}\n\
+         popover > contents, menu, .menu {{ background-color: {surface}; color: {text}; border: 1px solid {border}; border-radius: 0; box-shadow: 0 16px 42px rgba(13, 27, 26, 0.22); }}\n\
          entry, textview, treeview.view, listview, columnview {{ background-color: {surface}; color: {text}; }}\n\
-         button {{ background-color: {raised}; background-image: none; color: {text}; border: 1px solid {border}; border-radius: 8px; box-shadow: none; }}\n\
+         button {{ background-color: {raised}; background-image: none; color: {text}; border: 1px solid {border}; border-radius: 0; box-shadow: none; }}\n\
          button:hover {{ background-color: {accent_soft}; border-color: {accent}; }}\n\
          button:checked, button:active, .suggested-action {{ background-color: {accent}; color: #fffaf4; border-color: {accent}; }}\n\
          selection, *:selected {{ background-color: {accent_soft}; color: {text}; }}\n\
-         scrollbar slider {{ background-color: {border_strong}; border-radius: 8px; min-width: 8px; min-height: 8px; }}",
+         scrollbar slider {{ background-color: {border_strong}; border-radius: 0; min-width: 8px; min-height: 8px; }}",
         header_height = APPLICATION_HEADER_HEIGHT,
         header_control = APPLICATION_HEADER_CONTROL,
     )
@@ -396,10 +398,12 @@ pub fn gtk_theme_stylesheet_for(appearance: Appearance) -> String {
 
 /// User-priority GTK 4 adjustments for application widgets whose bundled
 /// libadwaita styles intentionally take precedence over the selected theme.
-/// These selectors apply the shared Outpost window geometry to supported GTK
-/// clients without changing rounded controls, menus, or shell panels.
+/// These selectors apply the shared Outpost geometry to supported GTK clients,
+/// including applications whose bundled styles otherwise restore rounded
+/// controls and popovers. Shell panels use a separate stylesheet.
 pub fn gtk_user_stylesheet() -> &'static str {
-    "window.csd, window.solid-csd, window.csd > decoration, window.solid-csd > decoration, headerbar, .titlebar { border-radius: 0; }\n\
+    "* { border-radius: 0; }\n\
+     window.csd, window.solid-csd, window.csd > decoration, window.solid-csd > decoration, headerbar, .titlebar { border-radius: 0; }\n\
      headerbar { min-height: 34px; padding: 0 5px; }\n\
      headerbar windowhandle, headerbar windowhandle > box { min-height: 34px; padding: 0; margin: 0; }\n\
      headerbar windowtitle { min-height: 0; padding: 0; margin: 0; }\n\
@@ -563,11 +567,12 @@ mod tests {
     }
 
     #[test]
-    fn supported_gtk_windows_use_square_outer_corners() {
+    fn supported_gtk_clients_use_square_corners_throughout() {
         for css in [
             gtk_theme_stylesheet_for(Appearance::Dark),
             gtk_theme_stylesheet_for(Appearance::Light),
         ] {
+            assert!(css.contains("* { border-radius: 0; }"));
             assert!(css.contains("window.csd, window.solid-csd { border: 1px solid"));
             assert!(css.contains(
                 "window.csd > decoration, window.solid-csd > decoration { border-radius: 0; }"
@@ -575,10 +580,17 @@ mod tests {
             assert!(css.contains("headerbar, .titlebar {"));
             assert!(css.contains("border-radius: 0"));
             assert!(css.contains("button { background-color:"));
-            assert!(css.contains("border-radius: 8px"));
+            for declaration in css.split("border-radius:").skip(1) {
+                assert_eq!(
+                    declaration.split(';').next().map(str::trim),
+                    Some("0"),
+                    "shared GTK theme restored a rounded corner"
+                );
+            }
         }
 
         let user = gtk_user_stylesheet();
+        assert!(user.starts_with("* { border-radius: 0; }"));
         assert!(user.contains("window.csd > decoration"));
         assert!(user.contains("headerbar, .titlebar { border-radius: 0; }"));
     }
