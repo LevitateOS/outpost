@@ -2314,6 +2314,7 @@ struct State {
     clipboard_cache: ClipboardCache,
     clipboard_context: Option<ClipboardContext>,
     clipboard_workspace: Option<usize>,
+    clipboard_active_entries: HashMap<ClipboardContext, String>,
     pending_clipboard_capture: Option<PendingClipboardCapture>,
     clipboard_captures: HashMap<u64, ClipboardCaptureAccumulator>,
     clipboard_results: Arc<Mutex<Vec<ClipboardReadResult>>>,
@@ -2437,7 +2438,14 @@ impl State {
         };
         match self.clipboard_cache.entries(context) {
             Ok(entries) if !entries.is_empty() => {
-                let representations = Arc::new(entries[0].representations.clone());
+                let entry = self
+                    .clipboard_active_entries
+                    .get(&context)
+                    .and_then(|active| entries.iter().find(|entry| entry.id == *active))
+                    .unwrap_or(&entries[0]);
+                self.clipboard_active_entries
+                    .insert(context, entry.id.clone());
+                let representations = Arc::new(entry.representations.clone());
                 let mime_types = representations
                     .iter()
                     .map(|representation| representation.mime_type.clone())
@@ -2458,6 +2466,10 @@ impl State {
     }
 
     fn install_clipboard_entry(&mut self, entry: ClipboardEntry) {
+        if let Some(context) = self.clipboard_context {
+            self.clipboard_active_entries
+                .insert(context, entry.id.clone());
+        }
         let representations = Arc::new(entry.representations);
         let mime_types = representations
             .iter()
@@ -2483,6 +2495,35 @@ impl State {
             .filter(|text| !text.is_empty())
             .unwrap_or_else(|| "Clipboard item".to_owned());
         text.chars().take(80).collect()
+    }
+
+    fn clipboard_metadata(entry: &ClipboardEntry) -> (&str, &str, usize) {
+        let representation = entry
+            .representations
+            .iter()
+            .find(|representation| representation.mime_type.starts_with("image/"))
+            .or_else(|| {
+                entry
+                    .representations
+                    .iter()
+                    .find(|representation| representation.mime_type.starts_with("text/plain"))
+            })
+            .or_else(|| entry.representations.first());
+        representation
+            .map(|representation| {
+                (
+                    if representation.mime_type.starts_with("image/") {
+                        "image"
+                    } else if representation.mime_type.starts_with("text/") {
+                        "text"
+                    } else {
+                        "data"
+                    },
+                    representation.mime_type.as_str(),
+                    representation.data.len(),
+                )
+            })
+            .unwrap_or(("data", "application/octet-stream", 0))
     }
 
     fn begin_pending_clipboard_capture(&mut self) {
@@ -2571,6 +2612,8 @@ impl State {
             if let Err(error) = self.clipboard_cache.store(capture.context, &entry) {
                 tracing::warn!(?error, "could not persist clipboard history");
             } else if self.clipboard_context == Some(capture.context) {
+                self.clipboard_active_entries
+                    .insert(capture.context, entry.id.clone());
                 let representations = Arc::new(entry.representations);
                 let mime_types = representations
                     .iter()
@@ -3919,10 +3962,20 @@ impl State {
                 let mut response = String::from("ok\n");
                 for entry in entries.into_iter().take(100) {
                     let preview = Self::clipboard_preview(&entry);
-                    response.push_str(&entry.id);
-                    response.push(' ');
-                    response.push_str(&encode_hex_text(&preview));
-                    response.push('\n');
+                    let (kind, mime_type, bytes) = Self::clipboard_metadata(&entry);
+                    let active = self
+                        .clipboard_active_entries
+                        .get(&context)
+                        .is_some_and(|id| id == &entry.id);
+                    response.push_str(&format!(
+                        "{}\t{}\t{}\t{}\t{}\t{}\n",
+                        entry.id,
+                        u8::from(active),
+                        kind,
+                        bytes,
+                        encode_hex_text(mime_type),
+                        encode_hex_text(&preview)
+                    ));
                 }
                 Err(format!("__response__{response}"))
             }
@@ -3961,7 +4014,30 @@ impl State {
                 if self.clipboard_context == Some(context) {
                     clear_data_device_selection(&self.display_handle, &self.seat);
                 }
+                self.clipboard_active_entries.remove(&context);
                 Ok(())
+            }
+            ["v1", "clipboard-image", workspace, id] => {
+                let index = parse_workspace(workspace, self.workspace_models.len())
+                    .filter(|index| self.workspace_active[*index])
+                    .ok_or_else(|| "That Workspace is not available.".to_owned())?;
+                if requesting_workspace != Some(index) {
+                    return Err(
+                        "Clipboard history belongs to another Workspace context.".to_owned()
+                    );
+                }
+                let context = self.clipboard_context_for_workspace(index);
+                let entry = self
+                    .clipboard_cache
+                    .select(context, id)
+                    .map_err(|_| "That clipboard entry is not available.".to_owned())?;
+                let image = entry
+                    .representations
+                    .iter()
+                    .find(|representation| representation.mime_type.starts_with("image/"))
+                    .ok_or_else(|| "That clipboard entry does not contain an image.".to_owned())?;
+                let response = format!("ok\n{}\n", encode_hex_bytes(&image.data));
+                Err(format!("__response__{response}"))
             }
             ["v1", "layout", workspace, mode] => {
                 if let Some(index) = parse_workspace(workspace, self.workspace_models.len())
@@ -7312,6 +7388,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         clipboard_cache,
         clipboard_context: None,
         clipboard_workspace: None,
+        clipboard_active_entries: HashMap::new(),
         pending_clipboard_capture: None,
         clipboard_captures: HashMap::new(),
         clipboard_results,
@@ -8719,11 +8796,11 @@ fn decode_hex_text(value: &str, maximum_bytes: usize) -> Option<String> {
 }
 
 fn encode_hex_text(value: &str) -> String {
-    value
-        .as_bytes()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    encode_hex_bytes(value.as_bytes())
+}
+
+fn encode_hex_bytes(value: &[u8]) -> String {
+    value.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn notification_text(value: &str, maximum: usize) -> String {
@@ -10149,6 +10226,7 @@ mod tests {
             Some("one line ☕")
         );
         assert!(!encoded.contains(char::is_whitespace));
+        assert_eq!(encode_hex_bytes(&[0, 127, 255]), "007fff");
     }
 
     #[test]

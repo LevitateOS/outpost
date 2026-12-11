@@ -97,6 +97,16 @@ shell PID with `SO_PEERCRED`; a same-user application cannot select another
 Workspace by forging a command argument. The exact release compositor and shell
 binaries are deployed to the running Rocky VM.
 
+The lower status rail is refined to a tighter 26-pixel two-column grid with
+more outer inset, 16-pixel symbols, and a borderless date/time control. The
+clipboard popup is now a left-indented scrollable table: the compositor tracks
+and reports the current paste source, new copies and history selections update
+the highlighted checked row, long text is normalized and ellipsized, and image
+entries report MIME type and byte size with a decoded thumbnail when supported.
+The authenticated shell-only history boundary still applies to image preview
+requests. The updated release compositor and shell are deployed to Rocky; 71
+compositor, 19 shell, and 16 token tests plus strict all-target Clippy pass.
+
 The first Gate 6 design draft is in `docs/GATE-6-ISOLATION.md`. It records the
 process tree, profile and switch matrix, threat boundaries, folder-share
 capabilities, fail-closed behavior, lifecycle, audit, recovery, and
