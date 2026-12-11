@@ -358,7 +358,7 @@ wait_for_outpost() {
         if ssh_guest "systemctl is-active --quiet outpost-session.service && find /run/user/1000 -maxdepth 1 -type s -name 'wayland-*' | grep -q . && test \"\$(pgrep -x outpost-shell | wc -l)\" -ge 1 && grep -Eq '^[1-9][0-9]* live Workspace framebuffers$' /run/user/1000/outpost-overview-ready"; then
             return
         fi
-        if ! kill -0 "$qemu_pid" 2>/dev/null; then
+        if [ -n "$qemu_pid" ] && ! kill -0 "$qemu_pid" 2>/dev/null; then
             tail -n 80 "$run_dir/qemu.log" "$run_dir/serial.log" >&2 || true
             fail 'QEMU exited before the direct Outpost session became ready'
         fi
@@ -366,7 +366,7 @@ wait_for_outpost() {
         sleep 2
     done
     report_outpost_readiness
-    if kill -0 "$qemu_pid" 2>/dev/null; then
+    if [ -n "$qemu_pid" ] && kill -0 "$qemu_pid" 2>/dev/null; then
         printf '%s\n' \
             'outpost-qemu: QEMU is still running; the harness will stop it after this readiness failure' >&2
     fi
@@ -713,6 +713,24 @@ copy_and_build() {
     fi
 }
 
+redeploy_running_vm() {
+    require_command ssh
+    require_command rsync
+    mkdir -p "$cache_dir"
+    ensure_ssh_key
+    ssh_guest true >/dev/null 2>&1 ||
+        fail "no running Outpost QEMU VM is reachable on SSH port $ssh_port"
+
+    copy_and_build review
+    say 'restarting the rebuilt Outpost desktop'
+    ssh_guest '
+        rm -f /run/user/1000/outpost-overview-ready
+        sudo systemctl restart outpost-network-broker.service outpost-session.service
+    '
+    wait_for_outpost
+    say 'current checkout rebuilt and deployed to the running QEMU VM'
+}
+
 cleanup() {
     if [ -n "$qemu_pid" ] && kill -0 "$qemu_pid" 2>/dev/null; then
         kill "$qemu_pid" 2>/dev/null || true
@@ -783,7 +801,8 @@ run_test() {
 
 case "${1:-test}" in
     check) check_host ;;
+    redeploy) redeploy_running_vm ;;
     test) run_test review ;;
     verify) run_test verify ;;
-    *) fail "usage: $0 [check|test|verify]" ;;
+    *) fail "usage: $0 [check|redeploy|test|verify]" ;;
 esac

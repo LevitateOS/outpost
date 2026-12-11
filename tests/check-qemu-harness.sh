@@ -20,6 +20,9 @@ done
 grep -Eq '^qemu-test:' Makefile || fail 'Makefile lacks qemu-test target'
 grep -Fq './tools/qemu/qemu-test.sh test' Makefile ||
     fail 'qemu-test does not call the VM harness'
+grep -Eq '^qemu-redeploy:' Makefile || fail 'Makefile lacks qemu-redeploy target'
+grep -Fq './tools/qemu/qemu-test.sh redeploy' Makefile ||
+    fail 'qemu-redeploy does not call the running VM deployment path'
 grep -Eq '^qemu-verify:' Makefile || fail 'Makefile lacks qemu-verify target'
 grep -Fq './tools/qemu/qemu-test.sh verify' Makefile ||
     fail 'qemu-verify does not call the verification harness'
@@ -31,6 +34,11 @@ grep -Fq 'qemu-img create -q -f qcow2 -F qcow2 -b "$prepared_image"' \
     tools/qemu/qemu-test.sh || fail 'test disk is not a prepared-base overlay'
 grep -Fq 'rsync -a --delete' tools/qemu/qemu-test.sh ||
     fail 'current checkout is not copied into the guest'
+grep -Fq 'redeploy_running_vm' tools/qemu/qemu-test.sh ||
+    fail 'QEMU harness lacks the running VM deployment path'
+grep -Fq 'restart outpost-network-broker.service outpost-session.service' \
+    tools/qemu/qemu-test.sh ||
+    fail 'running VM deployment does not restart rebuilt Outpost services'
 if grep -Fq -- '--exclude .git' tools/qemu/qemu-test.sh; then
     fail 'guest copy excludes Git metadata required by the foundation check'
 fi

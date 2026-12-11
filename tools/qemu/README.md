@@ -17,6 +17,12 @@
    deliberately ignores mutable Workspace and client-window counts so using
    the visible VM cannot make a healthy session time out.
 
+After changing the current checkout, use `make qemu-redeploy` to update the
+already-running VM on the configured SSH port. It syncs the complete working
+tree, rebuilds and installs every Outpost component inside Rocky Linux,
+restarts the network broker and desktop session, and returns only after the
+new Overview framebuffer and shell are ready. It does not create another VM.
+
 It intentionally does not replay prior gate suites or run the performance,
 final-close, and recovery matrix. Use `make qemu-verify` when fresh automated
 Gate 4 evidence is required. That target runs the accepted regressions, current
