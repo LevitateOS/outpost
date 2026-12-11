@@ -154,7 +154,7 @@ struct Editor {
     window: gtk::ApplicationWindow,
     notebook: gtk::Notebook,
     tabs: RefCell<Vec<Rc<EditorTab>>>,
-    live_toggle: gtk::ToggleButton,
+    live_toggle: gtk::CheckButton,
     spaces_toggle: gtk::CheckButton,
     indent_width: gtk::SpinButton,
     mode_label: gtk::Label,
@@ -176,14 +176,15 @@ impl Editor {
         let notebook = gtk::Notebook::builder()
             .scrollable(true)
             .enable_popup(true)
+            .show_tabs(false)
             .build();
         notebook.add_css_class("editor-tabs");
 
-        let live_toggle = gtk::ToggleButton::builder()
-            .label("Live Rendering")
-            .active(true)
-            .tooltip_text("Show rendered Markdown outside the active source span")
-            .build();
+        let live_toggle = gtk::CheckButton::with_label("Live rendering");
+        live_toggle.set_active(true);
+        live_toggle.set_tooltip_text(Some(
+            "Render completed Markdown after the caret leaves its source",
+        ));
         let defaults = EditorSettings::load().indent;
         let spaces_toggle = gtk::CheckButton::with_label("Insert spaces");
         spaces_toggle.set_active(defaults.style == IndentStyle::Spaces);
@@ -223,38 +224,59 @@ impl Editor {
     }
 
     fn build_chrome(self: &Rc<Self>) {
-        let header = gtk::HeaderBar::new();
-        header.add_css_class("editor-header");
-        let title = gtk::Label::new(Some("Outpost Editor"));
-        title.add_css_class("title");
-        header.set_title_widget(Some(&title));
-
-        let new_button = icon_button("document-new-symbolic", "New tab");
-        let open_button = icon_button("document-open-symbolic", "Open file");
-        let save_button = icon_button("document-save-symbolic", "Save active document");
-        header.pack_start(&new_button);
-        header.pack_start(&open_button);
-        header.pack_start(&save_button);
-        header.pack_end(&self.live_toggle);
-
-        let indentation = gtk::MenuButton::builder()
-            .label("Indentation")
-            .tooltip_text("Tabs, spaces, and indentation width")
+        let menu_button = gtk::MenuButton::builder()
+            .icon_name("open-menu-symbolic")
+            .tooltip_text("Document and editor settings")
             .build();
-        let indent_box = gtk::Box::new(gtk::Orientation::Vertical, 10);
-        indent_box.set_margin_top(14);
-        indent_box.set_margin_bottom(14);
-        indent_box.set_margin_start(14);
-        indent_box.set_margin_end(14);
+        menu_button.add_css_class("flat");
+        menu_button.add_css_class("editor-menu-button");
+
+        let menu = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        menu.add_css_class("editor-menu");
+        menu.set_margin_top(10);
+        menu.set_margin_bottom(10);
+        menu.set_margin_start(10);
+        menu.set_margin_end(10);
+
+        let document_label = gtk::Label::new(Some("Document"));
+        document_label.set_xalign(0.0);
+        document_label.add_css_class("editor-menu-section");
+        menu.append(&document_label);
+
+        let new_button = menu_action("New tab", "Ctrl+N");
+        let open_button = menu_action("Open…", "Ctrl+O");
+        let save_button = menu_action("Save", "Ctrl+S");
+        let save_as_button = menu_action("Save as…", "Ctrl+Shift+S");
+        let search_button = menu_action("Find", "Ctrl+F");
+        menu.append(&new_button);
+        menu.append(&open_button);
+        menu.append(&save_button);
+        menu.append(&save_as_button);
+        menu.append(&search_button);
+
+        menu.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        let settings_label = gtk::Label::new(Some("Editor"));
+        settings_label.set_xalign(0.0);
+        settings_label.add_css_class("editor-menu-section");
+        menu.append(&settings_label);
+        menu.append(&self.live_toggle);
+        menu.append(&self.spaces_toggle);
+
         let width_row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        width_row.append(&gtk::Label::new(Some("Width")));
+        let width_label = gtk::Label::new(Some("Indent width"));
+        width_label.set_hexpand(true);
+        width_label.set_xalign(0.0);
+        width_row.append(&width_label);
         width_row.append(&self.indent_width);
-        indent_box.append(&self.spaces_toggle);
-        indent_box.append(&width_row);
+        menu.append(&width_row);
+
         let popover = gtk::Popover::new();
-        popover.set_child(Some(&indent_box));
-        indentation.set_popover(Some(&popover));
-        header.pack_end(&indentation);
+        popover.set_child(Some(&menu));
+        menu_button.set_popover(Some(&popover));
+
+        let window_bar = gtk::HeaderBar::new();
+        window_bar.pack_start(&menu_button);
+        self.window.set_titlebar(Some(&window_bar));
 
         let footer = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         footer.add_css_class("editor-footer");
@@ -262,7 +284,6 @@ impl Editor {
         footer.append(&self.mode_label);
 
         let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        content.append(&header);
         content.append(&self.search_bar);
         content.append(&self.notebook);
         content.append(&footer);
@@ -271,15 +292,43 @@ impl Editor {
 
         {
             let editor = Rc::clone(self);
-            new_button.connect_clicked(move |_| editor.add_tab(Document::default()));
+            let popover = popover.clone();
+            new_button.connect_clicked(move |_| {
+                popover.popdown();
+                editor.add_tab(Document::default());
+            });
         }
         {
             let editor = Rc::clone(self);
-            open_button.connect_clicked(move |_| editor.open_dialog());
+            let popover = popover.clone();
+            open_button.connect_clicked(move |_| {
+                popover.popdown();
+                editor.open_dialog();
+            });
         }
         {
             let editor = Rc::clone(self);
-            save_button.connect_clicked(move |_| editor.save_active(false));
+            let popover = popover.clone();
+            save_button.connect_clicked(move |_| {
+                popover.popdown();
+                editor.save_active(false);
+            });
+        }
+        {
+            let editor = Rc::clone(self);
+            let popover = popover.clone();
+            save_as_button.connect_clicked(move |_| {
+                popover.popdown();
+                editor.save_active(true);
+            });
+        }
+        {
+            let editor = Rc::clone(self);
+            search_button.connect_clicked(move |_| {
+                popover.popdown();
+                editor.search_bar.set_search_mode(true);
+                editor.search_entry.grab_focus();
+            });
         }
     }
 
@@ -362,6 +411,7 @@ impl Editor {
         tab_header.append(&close);
         let page = self.notebook.append_page(&tab.root, Some(&tab_header));
         self.tabs.borrow_mut().push(Rc::clone(&tab));
+        self.refresh_tab_visibility();
         self.notebook.set_current_page(Some(page));
         self.connect_tab_keys(&tab);
         {
@@ -390,8 +440,14 @@ impl Editor {
         self.tabs.borrow_mut().remove(index);
         if self.tabs.borrow().is_empty() {
             self.add_tab(Document::default());
+        } else {
+            self.refresh_tab_visibility();
         }
         self.sync_controls_from_active();
+    }
+
+    fn refresh_tab_visibility(&self) {
+        self.notebook.set_show_tabs(self.tabs.borrow().len() > 1);
     }
 
     fn active_tab(&self) -> Option<Rc<EditorTab>> {
@@ -769,6 +825,23 @@ fn icon_button(icon: &str, tooltip: &str) -> gtk::Button {
         .build()
 }
 
+fn menu_action(label: &str, shortcut: &str) -> gtk::Button {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 18);
+    let label = gtk::Label::new(Some(label));
+    label.set_hexpand(true);
+    label.set_xalign(0.0);
+    let shortcut = gtk::Label::new(Some(shortcut));
+    shortcut.add_css_class("dim-label");
+    row.append(&label);
+    row.append(&shortcut);
+
+    let button = gtk::Button::new();
+    button.set_has_frame(false);
+    button.set_child(Some(&row));
+    button.add_css_class("editor-menu-action");
+    button
+}
+
 fn install_tags(table: &gtk::TextTagTable) {
     let tags = [
         gtk::TextTag::builder()
@@ -860,20 +933,20 @@ fn apply_named(buffer: &gtk::TextBuffer, name: &str, start: usize, end: usize) {
 
 fn install_css() {
     let css = format!(
-        ".editor-header {{ background: {}; color: {}; border-bottom: 1px solid {}; }}
-         .editor-header button, .editor-header menubutton > button {{ min-height: 34px; border-radius: 7px; }}
-         .editor-tabs header {{ background: {}; border-bottom: 1px solid {}; }}
+        ".editor-tabs header {{ background: {}; border-bottom: 1px solid {}; }}
+         .editor-menu-button > button {{ min-width: 32px; min-height: 30px; margin: 2px 4px; padding: 0; }}
+         .editor-menu {{ min-width: 240px; }}
+         .editor-menu-section {{ margin: 6px 8px 3px; color: {}; font-size: 11px; font-weight: 700; }}
+         .editor-menu-action {{ min-height: 34px; padding: 0 8px; }}
          .editor-tabs tab {{ min-height: 34px; padding: 0 8px; }}
          .editor-tabs tab:checked {{ color: {}; box-shadow: inset 0 -2px {}; }}
          textview.editor-document, textview.editor-document text {{ background: {}; color: {}; font-family: Inter, Cantarell, sans-serif; font-size: 15px; }}
          .editor-footer {{ min-height: 30px; padding: 0 12px; background: {}; color: {}; border-top: 1px solid {}; }}
          .editor-mode {{ min-width: 64px; color: {}; font-family: monospace; font-weight: 700; }}
          .editor-status {{ font-size: 12px; }}",
-        outpost_tokens::SURFACE.css(),
-        outpost_tokens::TEXT.css(),
-        outpost_tokens::BORDER.css(),
         outpost_tokens::RAIL.css(),
         outpost_tokens::BORDER.css(),
+        outpost_tokens::TEXT_MUTED.css(),
         outpost_tokens::ACCENT.css(),
         outpost_tokens::ACCENT.css(),
         outpost_tokens::CANVAS.css(),

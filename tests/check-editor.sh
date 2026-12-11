@@ -17,12 +17,19 @@ if grep -RniE --include='Cargo.toml' --include='*.rs' \
 fi
 
 grep -Fq 'hidden_markers' applications/editor/src/markdown.rs
-grep -Fq 'Live Rendering' applications/editor/src/ui.rs
+grep -Fq 'Live rendering' applications/editor/src/ui.rs
 grep -Fq 'IndentStyle::Tabs' applications/editor/src/ui.rs
 grep -Fq 'NewlineAction::EndList' applications/editor/src/ui.rs
 grep -Fq 'VimMode::Visual' applications/editor/src/ui.rs
 grep -Fq 'outpost_tokens::CANVAS.css()' applications/editor/src/ui.rs
 grep -Fq '.tooltip_text(' applications/editor/src/ui.rs
+grep -Fq '.show_tabs(false)' applications/editor/src/ui.rs
+grep -Fq 'set_show_tabs(self.tabs.borrow().len() > 1)' applications/editor/src/ui.rs
+grep -Fq 'window_bar.pack_start(&menu_button)' applications/editor/src/ui.rs
+if grep -Eq 'document-(new|open|save)-symbolic' applications/editor/src/ui.rs; then
+    printf '%s\n' 'editor check failed: document toolbar buttons remain' >&2
+    exit 1
+fi
 grep -Fq 'Command::new("outpost-editor")' \
     crates/outpost-workspace/src/bin/outpost-workspace-supervisor.rs
 grep -Fq 'applications/editor/target/release/outpost-editor' tools/qemu/run-gate4.sh

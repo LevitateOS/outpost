@@ -2,8 +2,9 @@
 
 Outpost Editor is a native GTK 4, Markdown-first editor. The saved file is
 always ordinary Markdown source. Live Rendering hides completed delimiters and
-styles their content until the caret enters that span; the toolbar toggle shows
-the complete raw document at any time.
+styles their content only after the caret leaves that span. An active block,
+including a heading or list item, stays entirely raw until the caret leaves its
+line. The window menu can show the complete raw document at any time.
 
 ## Current interaction
 
@@ -20,6 +21,10 @@ the complete raw document at any time.
 - Normal mode: `h/j/k/l`, `0`, `$`, `w`, `b`, `i`, `a`, `o`, `O`, `x`, `dd`,
   `yy`, `p`, `u`, and `Ctrl+R`
 - `v`: enter Vim Visual mode; movement commands extend the selection
+
+The window bar contains one menu for document actions, Live Rendering, and
+indentation settings. The document tab strip is hidden for one document and
+appears only when multiple documents are open.
 
 The mode indicator is always visible. Vim behavior is intentionally bounded;
 Outpost Editor remains an ordinary graphical editor rather than a full Vim
