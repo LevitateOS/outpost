@@ -51,6 +51,8 @@ struct EditorTab {
     document: RefCell<Document>,
     vim: RefCell<VimState>,
     label: gtk::Label,
+    tab_button: gtk::Button,
+    tab_header: gtk::Box,
     rendering: Cell<bool>,
 }
 
@@ -84,6 +86,13 @@ impl EditorTab {
         let label = gtk::Label::new(Some(&document.title()));
         label.set_ellipsize(pango::EllipsizeMode::Middle);
         label.set_max_width_chars(24);
+        let tab_button = gtk::Button::new();
+        tab_button.set_has_frame(false);
+        tab_button.set_child(Some(&label));
+        tab_button.add_css_class("editor-header-tab");
+        let tab_header = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        tab_header.add_css_class("editor-header-tab-group");
+        tab_header.append(&tab_button);
         let tab = Rc::new(Self {
             root,
             view,
@@ -91,6 +100,8 @@ impl EditorTab {
             document: RefCell::new(document),
             vim: RefCell::new(VimState::default()),
             label,
+            tab_button,
+            tab_header,
             rendering: Cell::new(false),
         });
         tab.connect_model();
@@ -156,11 +167,11 @@ impl EditorTab {
 struct Editor {
     window: gtk::ApplicationWindow,
     notebook: gtk::Notebook,
+    header_tabs: gtk::Box,
     tabs: RefCell<Vec<Rc<EditorTab>>>,
     live_toggle: gtk::CheckButton,
     spaces_toggle: gtk::CheckButton,
     indent_width: gtk::SpinButton,
-    title_label: gtk::Label,
     mode_label: gtk::Label,
     status: gtk::Label,
     mode_bar: gtk::Box,
@@ -181,7 +192,7 @@ impl Editor {
         install_css();
         let window = gtk::ApplicationWindow::builder()
             .application(application)
-            .title("Outpost Editor")
+            .title("Editor")
             .default_width(1024)
             .default_height(720)
             .build();
@@ -191,6 +202,9 @@ impl Editor {
             .show_tabs(false)
             .build();
         notebook.add_css_class("editor-tabs");
+        let header_tabs = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+        header_tabs.add_css_class("editor-header-tabs");
+        header_tabs.set_visible(false);
 
         let live_toggle = gtk::CheckButton::with_label("Live rendering");
         live_toggle.set_active(true);
@@ -203,9 +217,6 @@ impl Editor {
         let adjustment = gtk::Adjustment::new(f64::from(defaults.width), 1.0, 8.0, 1.0, 1.0, 0.0);
         let indent_width = gtk::SpinButton::new(Some(&adjustment), 1.0, 0);
         indent_width.set_tooltip_text(Some("Spaces per indentation level"));
-        let title_label = gtk::Label::new(Some("Untitled — Outpost Editor"));
-        title_label.set_ellipsize(pango::EllipsizeMode::Middle);
-        title_label.set_max_width_chars(48);
         let mode_label = gtk::Label::new(Some(":"));
         mode_label.add_css_class("editor-mode");
         let status = gtk::Label::new(Some("Markdown • Spaces: 4"));
@@ -247,11 +258,11 @@ impl Editor {
         let editor = Rc::new(Self {
             window,
             notebook,
+            header_tabs,
             tabs: RefCell::new(Vec::new()),
             live_toggle,
             spaces_toggle,
             indent_width,
-            title_label,
             mode_label,
             status,
             mode_bar,
@@ -273,7 +284,7 @@ impl Editor {
 
     fn build_chrome(self: &Rc<Self>) {
         let menu_button = gtk::MenuButton::builder()
-            .label("File")
+            .label("Menu")
             .tooltip_text("Document and editor settings")
             .build();
         menu_button.add_css_class("flat");
@@ -323,8 +334,11 @@ impl Editor {
         menu_button.set_popover(Some(&popover));
 
         let window_bar = gtk::HeaderBar::new();
-        window_bar.set_title_widget(Some(&self.title_label));
+        let title = gtk::Label::new(Some("Editor"));
+        title.add_css_class("title");
+        window_bar.set_title_widget(Some(&title));
         window_bar.pack_start(&menu_button);
+        window_bar.pack_start(&self.header_tabs);
         self.window.set_titlebar(Some(&window_bar));
 
         self.mode_bar.append(&self.mode_label);
@@ -521,12 +535,12 @@ impl Editor {
     fn add_tab(self: &Rc<Self>, mut document: Document) {
         document.indent = self.defaults.get();
         let tab = EditorTab::new(document);
-        let tab_header = gtk::Box::new(gtk::Orientation::Horizontal, 4);
         let close = icon_button("window-close-symbolic", "Close tab");
         close.add_css_class("flat");
-        tab_header.append(&tab.label);
-        tab_header.append(&close);
-        let page = self.notebook.append_page(&tab.root, Some(&tab_header));
+        close.add_css_class("editor-header-tab-close");
+        tab.tab_header.append(&close);
+        self.header_tabs.append(&tab.tab_header);
+        let page = self.notebook.append_page(&tab.root, None::<&gtk::Widget>);
         self.tabs.borrow_mut().push(Rc::clone(&tab));
         self.refresh_tab_visibility();
         self.notebook.set_current_page(Some(page));
@@ -545,6 +559,21 @@ impl Editor {
                 }
             });
             view.add_controller(click);
+        }
+        {
+            let editor = Rc::clone(self);
+            let tab = Rc::clone(&tab);
+            let tab_button = tab.tab_button.clone();
+            tab_button.connect_clicked(move |_| {
+                if let Some(index) = editor
+                    .tabs
+                    .borrow()
+                    .iter()
+                    .position(|candidate| Rc::ptr_eq(candidate, &tab))
+                {
+                    editor.notebook.set_current_page(Some(index as u32));
+                }
+            });
         }
         {
             let editor = Rc::clone(self);
@@ -573,6 +602,7 @@ impl Editor {
             return;
         };
         self.notebook.remove_page(Some(index as u32));
+        self.header_tabs.remove(&tab.tab_header);
         self.tabs.borrow_mut().remove(index);
         if self.tabs.borrow().is_empty() {
             self.add_tab(Document::default());
@@ -583,7 +613,16 @@ impl Editor {
     }
 
     fn refresh_tab_visibility(&self) {
-        self.notebook.set_show_tabs(self.tabs.borrow().len() > 1);
+        self.notebook.set_show_tabs(false);
+        self.header_tabs.set_visible(self.tabs.borrow().len() > 1);
+        let active = self.notebook.current_page().map(|page| page as usize);
+        for (index, tab) in self.tabs.borrow().iter().enumerate() {
+            if Some(index) == active {
+                tab.tab_button.add_css_class("active");
+            } else {
+                tab.tab_button.remove_css_class("active");
+            }
+        }
     }
 
     fn active_tab(&self) -> Option<Rc<EditorTab>> {
@@ -666,6 +705,7 @@ impl Editor {
             return;
         };
         self.notebook.remove_page(Some(index as u32));
+        self.header_tabs.remove(&tab.tab_header);
         self.tabs.borrow_mut().remove(index);
         self.refresh_tab_visibility();
         self.sync_controls_from_active();
@@ -1182,12 +1222,8 @@ impl Editor {
     }
 
     fn refresh_title(&self) {
-        let Some(tab) = self.active_tab() else {
-            return;
-        };
-        let title = format!("{} — Outpost Editor", tab.document.borrow().title());
-        self.title_label.set_label(&title);
-        self.window.set_title(Some(&title));
+        self.window.set_title(Some("Editor"));
+        self.refresh_tab_visibility();
     }
 
     fn refresh_status(&self) {
@@ -1354,21 +1390,27 @@ fn apply_named(buffer: &gtk::TextBuffer, name: &str, start: usize, end: usize) {
 
 fn install_css() {
     let css = format!(
-        ".editor-tabs header {{ background: {}; border-bottom: 1px solid {}; }}
-         .editor-menu-button > button {{ min-width: 48px; min-height: 30px; margin: 2px 4px; padding: 0 8px; }}
+        ".editor-menu-button > button {{ min-width: 58px; min-height: 28px; margin: 2px 4px; padding: 0 10px; border: 1px solid {}; border-radius: 6px; background: {}; }}
+         .editor-menu-button > button:hover {{ background: {}; }}
          .editor-menu {{ min-width: 240px; }}
          .editor-menu-section {{ margin: 6px 8px 3px; color: {}; font-size: 11px; font-weight: 700; }}
          .editor-menu-action {{ min-height: 34px; padding: 0 8px; }}
-         .editor-tabs tab {{ min-height: 34px; padding: 0 8px; }}
-         .editor-tabs tab:checked {{ color: {}; box-shadow: inset 0 -2px {}; }}
+         .editor-header-tabs {{ margin-left: 2px; }}
+         .editor-header-tab-group {{ min-height: 30px; border-radius: 6px; }}
+         .editor-header-tab {{ min-height: 28px; min-width: 88px; padding: 0 8px; border-radius: 6px 0 0 6px; color: {}; }}
+         .editor-header-tab.active {{ color: {}; background: {}; box-shadow: inset 0 -2px {}; }}
+         .editor-header-tab-close {{ min-width: 24px; min-height: 28px; padding: 0; border-radius: 0 6px 6px 0; }}
          textview.editor-document, textview.editor-document text {{ background: {}; color: {}; font-family: Inter, Cantarell, sans-serif; font-size: 15px; }}
          .editor-footer {{ min-height: 30px; padding: 0 12px; background: {}; color: {}; border-top: 1px solid {}; }}
          .editor-mode {{ min-width: 12px; color: {}; font-family: monospace; font-weight: 700; }}
          .editor-status {{ font-size: 12px; }}",
-        outpost_tokens::RAIL.css(),
         outpost_tokens::BORDER.css(),
+        outpost_tokens::CANVAS.css(),
+        outpost_tokens::RAIL.css(),
         outpost_tokens::TEXT_MUTED.css(),
-        outpost_tokens::ACCENT.css(),
+        outpost_tokens::TEXT_MUTED.css(),
+        outpost_tokens::TEXT.css(),
+        outpost_tokens::CANVAS.css(),
         outpost_tokens::ACCENT.css(),
         outpost_tokens::CANVAS.css(),
         outpost_tokens::TEXT.css(),

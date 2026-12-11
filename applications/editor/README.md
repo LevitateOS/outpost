@@ -33,11 +33,11 @@ line. The window menu can show the complete raw document at any time.
 - A primary mouse click places the caret normally and returns to Insert mode,
   so pointer use never requires knowledge of Vim commands
 
-The left side of the native title bar contains one File dropdown for document
-actions, Live Rendering, and indentation settings. The center title persistently
-shows the active filename and modified state, or `Untitled` before a document
-has a name. The document tab strip is hidden for one document and appears only
-when multiple documents are open.
+The left side of the native title bar contains one compact Menu dropdown for
+document actions, Live Rendering, and indentation settings. When multiple
+documents are open, filename tabs appear immediately beside it; the tab strip
+remains hidden for one document. The centered window title stays simply
+`Editor` rather than duplicating the active filename.
 
 Insert mode has no bottom bar. Command mode shows one vi-style line beginning
 with `:`, followed by command text or concise help, and clickable Insert, Save,

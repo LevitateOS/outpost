@@ -38,7 +38,7 @@ pub const APPLICATIONS: [ApplicationSpec; 7] = [
     },
     ApplicationSpec {
         id: "text-editor",
-        title: "Outpost Editor",
+        title: "Editor",
         icon: "document-new-symbolic",
         categories: &["Work", "Create"],
         keywords: &["write", "notes", "document", "markdown", "vim"],
@@ -177,5 +177,14 @@ mod tests {
             result.action,
             SearchAction::Launch(_) | SearchAction::OpenFiles | SearchAction::OpenSettings
         )));
+    }
+
+    #[test]
+    fn editor_uses_the_concise_launcher_name() {
+        let editor = APPLICATIONS
+            .iter()
+            .find(|application| application.id == "text-editor")
+            .expect("editor application");
+        assert_eq!(editor.title, "Editor");
     }
 }
