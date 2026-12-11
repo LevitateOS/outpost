@@ -422,11 +422,7 @@ fn application_command(
             command.arg("--new-window");
             command
         }
-        ApplicationLaunch::TextEditor => {
-            let mut command = Command::new("gnome-text-editor");
-            command.arg("--new-window");
-            command
-        }
+        ApplicationLaunch::TextEditor => Command::new("outpost-editor"),
         ApplicationLaunch::Software => Command::new("gnome-software"),
     }
 }
@@ -590,10 +586,10 @@ mod tests {
     }
 
     #[test]
-    fn text_editor_requests_a_new_window() {
+    fn text_editor_uses_outpost_editor() {
         let command = application_command(1, false, ApplicationLaunch::TextEditor, 1, false, None);
-        assert_eq!(command.get_program(), "gnome-text-editor");
-        assert_eq!(command.get_args().collect::<Vec<_>>(), ["--new-window"]);
+        assert_eq!(command.get_program(), "outpost-editor");
+        assert_eq!(command.get_args().count(), 0);
     }
 
     #[test]

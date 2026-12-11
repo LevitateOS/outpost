@@ -9,6 +9,7 @@ cargo build --release --manifest-path crates/outpost-compositor/Cargo.toml --loc
 cargo build --release --manifest-path crates/outpost-shell/Cargo.toml --locked
 cargo build --release --manifest-path crates/outpost-platform/Cargo.toml --locked
 cargo build --release --manifest-path crates/outpost-workspace/Cargo.toml --locked
+cargo build --release --manifest-path applications/editor/Cargo.toml --locked
 
 sudo install -m 0755 \
     crates/outpost-compositor/target/release/outpost-compositor \
@@ -35,6 +36,13 @@ sudo install -m 0755 \
 sudo install -m 0755 \
     crates/outpost-workspace/target/release/outpost-network-broker \
     /usr/local/sbin/outpost-network-broker
+sudo install -m 0755 \
+    applications/editor/target/release/outpost-editor \
+    /usr/local/bin/outpost-editor
+sudo install -d /usr/share/applications
+sudo install -m 0644 \
+    applications/editor/data/org.resf.Outpost.Editor.desktop \
+    /usr/share/applications/org.resf.Outpost.Editor.desktop
 sudo install -d /usr/share/outpost/extensions
 sudo install -m 0644 \
     platform/extensions/org.resf.outpost.Example.toml \

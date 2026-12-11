@@ -38,10 +38,10 @@ pub const APPLICATIONS: [ApplicationSpec; 7] = [
     },
     ApplicationSpec {
         id: "text-editor",
-        title: "Text Editor",
+        title: "Outpost Editor",
         icon: "document-new-symbolic",
         categories: &["Work", "Create"],
-        keywords: &["write", "notes", "document"],
+        keywords: &["write", "notes", "document", "markdown", "vim"],
     },
     ApplicationSpec {
         id: "calendar",
