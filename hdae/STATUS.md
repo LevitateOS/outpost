@@ -47,7 +47,10 @@ latest refinement moves a File dropdown to the left,
 keeps the active filename or Untitled state centered in the title bar, presents
 Command mode as one `:` line with right-side Insert/Save/Open/Help/Quit actions,
 dedents closing braces, and adds contextual single-line pairing plus `Ctrl+E`.
-`make editor-check` now passes 28 model tests. Read-only guest
+Open and Save As now use an in-process GTK chooser instead of the failing
+portal-dependent native chooser, defaulting to the document directory or user
+home and suggesting `Untitled.md` for a new document. `make editor-check` passes
+28 model tests and audits that `FileChooserNative` is absent. Read-only guest
 inspection showed the review screenshot ran older commit `4e0ee92`, before the
 clean-chrome commit; the running VM was not stopped or redeployed. Updated Rocky
 visual and interaction review remains pending.

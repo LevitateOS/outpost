@@ -75,6 +75,8 @@ and practical Vim-style editing.
   filename or Untitled state in the centered title, unify Command mode into one
   `:` line with right-side actions, dedent closing braces, and add bounded
   single-line delimiter pairing with `Ctrl+E` line-end navigation.
+- [x] Replace the portal-dependent Open and Save As chooser with an in-process
+  GTK chooser that starts in the document directory or user home.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -105,6 +107,9 @@ and practical Vim-style editing.
   `Untitled` before the document has a name.
 - Open, save, save-as, undo, redo, and search operate on the active tab and
   report failures without corrupting the document.
+- Open and Save As do not depend on a desktop portal. Their in-process chooser
+  starts beside the active document or in the user's home for an untitled
+  document, suggests `Untitled.md` for a new save, and closes cleanly on cancel.
 - Tabs/spaces and indentation width are visible settings. Enter, Tab, and
   Shift+Tab preserve indentation, continue or terminate lists correctly, and
   increment ordered-list markers deterministically. Enter after a line ending
@@ -186,6 +191,9 @@ and practical Vim-style editing.
   delimiter without treating a word apostrophe as an opener. The source audit
   confirms the left File dropdown, persistent title widget, one-line `:`
   command UI, Quit action, pairing, and closing-brace wiring.
+- The source audit requires `FileChooserDialog`, its explicit starting folder,
+  and the complete absence of `FileChooserNative`; local build and strict
+  Clippy pass with the portal-independent path.
 - The Markdown model test confirms `## heading with **bold**` stays entirely
   raw at the line end and renders both block and inline spans only after the
   caret moves to the next line.
@@ -240,7 +248,7 @@ and practical Vim-style editing.
 - Actual current-branch commits: `554a082`, `af51d22`, `9877f3b`, `f40ab95`,
   `f9f70ea`, `297543a`, `6c52161`, `dd874b3`, `4e0ee92`, `0b174ec`, plus the
   signed feedback checkpoint, `d70c7e0`, `4dc728c`, `c68cec8`, `8628a90`, and
-  `1a0a703`, `de944ae`, and `f1617aa`
+  `1a0a703`, `de944ae`, `f1617aa`, `74f7747`, and `d414031`
 
 ## Review policy and outcome
 Human runnable Rocky QEMU checkpoint. Technical passage remains open in
