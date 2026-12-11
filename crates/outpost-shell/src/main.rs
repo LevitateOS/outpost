@@ -332,10 +332,9 @@ fn build_ui(application: &Application, workspace: usize) {
     let status_cluster = GtkBox::new(Orientation::Vertical, ui::STATUS_CONTRACT.spacing);
     status_cluster.add_css_class("outpost-status-cluster");
     status_cluster.set_halign(Align::Center);
-    let status_grid = gtk::Grid::new();
-    status_grid.set_row_spacing(ui::STATUS_CONTRACT.spacing as u32);
-    status_grid.set_column_spacing(ui::STATUS_CONTRACT.spacing as u32);
-    status_grid.set_halign(Align::Center);
+    let status_tray = GtkBox::new(Orientation::Vertical, ui::STATUS_CONTRACT.spacing);
+    status_tray.add_css_class("outpost-status-tray");
+    status_tray.set_halign(Align::Center);
     let (clipboard_content, clipboard_history) = clipboard_panel(workspace);
     let clipboard_button = ui::status_panel_button(
         "outpost-clipboard-symbolic",
@@ -345,24 +344,23 @@ fn build_ui(application: &Application, workspace: usize) {
     if let Some(popover) = clipboard_button.popover() {
         popover.connect_map(move |_| refresh_clipboard_history(workspace, &clipboard_history));
     }
-    status_grid.attach(&clipboard_button, 0, 0, 1, 1);
+    status_tray.append(&clipboard_button);
     let audio_button = ui::status_panel_button("outpost-audio-symbolic", "Audio", &audio_panel());
-    status_grid.attach(&audio_button, 1, 0, 1, 1);
+    status_tray.append(&audio_button);
     let wifi_button = ui::status_panel_button("outpost-wifi-symbolic", "Wi-Fi", &wifi_panel());
-    status_grid.attach(&wifi_button, 0, 1, 1, 1);
+    status_tray.append(&wifi_button);
     let battery_button =
         ui::status_panel_button("outpost-battery-symbolic", "Battery", &battery_panel());
-    status_grid.attach(&battery_button, 1, 1, 1, 1);
-    status_cluster.append(&status_grid);
+    status_tray.append(&battery_button);
+    status_cluster.append(&status_tray);
     status_cluster.append(&date_button);
-    let power_separator = Separator::new(Orientation::Horizontal);
-    power_separator.add_css_class("outpost-status-power-separator");
-    status_cluster.append(&power_separator);
     let power_button = ui::status_panel_button(
         "outpost-power-symbolic",
         "Power and restart",
         &power_panel(),
     );
+    power_button.add_css_class("outpost-power-button");
+    power_button.set_size_request(ui::POWER_CONTROL_TARGET, ui::POWER_CONTROL_TARGET);
     status_cluster.append(&power_button);
     rail.append(&status_cluster);
 
@@ -2301,6 +2299,8 @@ mod tests {
         );
         const {
             assert!(ui::STATUS_CONTRACT.target < outpost_tokens::CONTROL_TARGET);
+            assert!(ui::POWER_CONTROL_TARGET > ui::STATUS_CONTRACT.target);
+            assert!(ui::POWER_CONTROL_TARGET < outpost_tokens::CONTROL_TARGET);
             assert!(!ui::STATUS_CONTRACT.autohide);
         }
     }

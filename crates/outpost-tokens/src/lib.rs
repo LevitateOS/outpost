@@ -104,8 +104,12 @@ pub fn shell_stylesheet() -> String {
          .outpost-rail button {{ background: transparent; color: {}; }}\n\
          .outpost-rail image {{ -gtk-icon-size: 24px; }}\n\
          .outpost-status-cluster {{ margin-top: 0; margin-bottom: 0; }}\n\
+         .outpost-status-tray {{ padding: 3px 4px; border: 1px solid rgba(255, 255, 255, 0.095); border-radius: 12px; background: rgba(4, 7, 8, 0.23); box-shadow: inset 1px 1px rgba(0, 0, 0, 0.62), inset -1px -1px rgba(255, 255, 255, 0.045), 0 1px rgba(255, 255, 255, 0.025); }}\n\
          .outpost-rail menubutton.outpost-status-button > button {{ min-width: {}px; min-height: {}px; padding: 0; margin: 0; }}\n\
          .outpost-rail menubutton.outpost-status-button image {{ -gtk-icon-size: {}px; }}\n\
+         .outpost-rail menubutton.outpost-power-button > button {{ min-width: 38px; min-height: 38px; border-radius: 19px; background: rgba(255, 255, 255, 0.035); }}\n\
+         .outpost-rail menubutton.outpost-power-button > button:hover {{ background: rgba(247, 175, 71, 0.14); box-shadow: 0 0 10px rgba(247, 175, 71, 0.20); }}\n\
+         .outpost-rail menubutton.outpost-power-button image {{ -gtk-icon-size: 21px; }}\n\
          .outpost-rail menubutton.outpost-date-button > button, .outpost-rail menubutton.outpost-date-button > button:focus, .outpost-rail menubutton.outpost-date-button > button:focus-visible, .outpost-rail menubutton.outpost-date-button > button:active {{ background: transparent; border: none; border-radius: 8px; padding: 4px 2px; }}\n\
          .outpost-rail menubutton.outpost-date-button > button:hover {{ background: rgba(255, 255, 255, 0.055); }}\n\
          .outpost-date-day {{ color: {}; font-size: 9px; font-weight: 600; }}\n\
@@ -128,7 +132,6 @@ pub fn shell_stylesheet() -> String {
          .outpost-status-action {{ min-height: 36px; padding: 0 12px; background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(255, 255, 255, 0.17); box-shadow: none; }}\n\
          .outpost-status-action:hover {{ background: rgba(247, 175, 71, 0.14); border-color: rgba(247, 175, 71, 0.58); }}\n\
          .outpost-status-action.destructive-action {{ color: #ffb4ab; }}\n\
-         .outpost-status-power-separator {{ margin: 2px 3px; }}\n\
          .outpost-clipboard-panel {{ min-width: 380px; }}\n\
          .outpost-clipboard-history {{ margin-left: 6px; border-top: 1px solid rgba(255, 255, 255, 0.10); }}\n\
          .outpost-clipboard-entry {{ min-height: 52px; padding: 5px 0; background: transparent; border: none; border-bottom: 1px solid rgba(255, 255, 255, 0.10); border-radius: 0; box-shadow: none; }}\n\
@@ -256,6 +259,8 @@ pub fn shell_stylesheet_for_accessibility(appearance: Appearance, high_contrast:
              .outpost-rail { background: rgba(232, 235, 229, 0.97); }\n\
              .outpost-rail button { color: #24302f; }\n\
              .outpost-rail button:hover { background: rgba(20, 43, 40, 0.08); }\n\
+             .outpost-status-tray { background: rgba(22, 47, 44, 0.06); border-color: rgba(36, 48, 47, 0.16); box-shadow: inset 1px 1px rgba(36, 48, 47, 0.24), inset -1px -1px rgba(255, 255, 255, 0.52), 0 1px rgba(255, 255, 255, 0.40); }\n\
+             .outpost-rail menubutton.outpost-power-button > button { background: rgba(22, 47, 44, 0.055); }\n\
              .outpost-rail menubutton.outpost-date-button > button, .outpost-rail menubutton.outpost-date-button > button:focus, .outpost-rail menubutton.outpost-date-button > button:focus-visible, .outpost-rail menubutton.outpost-date-button > button:active { background: transparent; border: none; }\n\
              .outpost-date-day { color: #5f6967; }\n\
              .outpost-date-time { color: #24302f; }\n\
@@ -455,6 +460,11 @@ mod tests {
         ));
         assert!(css.contains("popover.outpost-status-popover > contents"));
         assert!(css.contains(".outpost-status-surface { min-width: 264px"));
+        assert!(css.contains(".outpost-status-tray { padding: 3px 4px"));
+        assert!(css.contains("box-shadow: inset 1px 1px"));
+        assert!(css.contains(
+            ".outpost-rail menubutton.outpost-power-button > button { min-width: 38px; min-height: 38px"
+        ));
     }
 
     #[test]
