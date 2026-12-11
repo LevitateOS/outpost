@@ -162,6 +162,16 @@ tests, strict Clippy, formatting, source audits, and the optimized build; the
 foundation validator and QEMU harness contract also pass. Rocky visual and
 interaction review remains pending, and no QEMU process was changed.
 
+The mode review correction now treats a Markdown fence as decisive Document
+evidence before scanning the fenced code, so an extensionless Markdown file such
+as `testfile` remains Markdown-rendered. Mode choices live in a nested submenu;
+the main menu exposes the current result immediately as, for example,
+`Automatic · Markdown`. Both native popovers suppress their pointer arrows to
+remove the reported top-left artifact. `make editor-check` passes all 44 tests,
+strict Clippy, formatting, source audits, and the optimized build; the
+foundation validator and QEMU harness contract also pass. Rocky visual review
+of the nested menu remains pending, and no QEMU process was changed.
+
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
 architecture and directed the project to build them. They are retained under

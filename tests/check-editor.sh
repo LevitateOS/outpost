@@ -81,6 +81,10 @@ grep -Fq 'pub enum ModeSelection' applications/editor/src/document.rs
 grep -Fq 'pub fn detect_mode' applications/editor/src/document.rs
 grep -Fq 'ModeSelection::Automatic' applications/editor/src/ui.rs
 grep -Fq 'gtk::Label::new(Some("Mode"))' applications/editor/src/ui.rs
+grep -Fq 'gtk::Label::new(Some("Rendering mode"))' applications/editor/src/ui.rs
+grep -Fq 'mode_popover.set_has_arrow(false)' applications/editor/src/ui.rs
+grep -Fq 'popover.set_has_arrow(false)' applications/editor/src/ui.rs
+grep -Fq 'Automatic · {rendering}' applications/editor/src/ui.rs
 grep -Fq 'document.effective_mode() != EditorMode::Document' applications/editor/src/ui.rs
 grep -Fq 'ExCommand::Open' applications/editor/src/ui.rs
 grep -Fq 'distinctive_emacs_sequence' applications/editor/src/ui.rs

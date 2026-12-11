@@ -52,10 +52,13 @@ The left side of the native title bar presents Menu as the first flat title
 tab, followed immediately by filename tabs even when only one document is
 open. Menu and document tabs share the same baseline, hover treatment, and
 active underline rather than using raised button chrome. Menu contains document
-actions, mode selection, Live Rendering, and indentation settings. Mode offers
-Automatic, Document, Code, Config, and DSL. Automatic checks the filename
-first, then conservatively examines the content; a manual choice overrides
-detection only for that tab. The centered window title
+actions, mode selection, Live Rendering, and indentation settings. Its first
+row reports the active rendering, such as `Automatic · Markdown`, and opens a
+nested Mode menu containing Automatic, Document (Markdown), Code, Config, and
+DSL. Automatic checks the filename first, then conservatively examines the
+content; Markdown fences and document markers take precedence over code found
+inside them, and a manual choice overrides detection only for that tab. The
+menu popovers use flat edges without a pointer artifact. The centered window title
 is `Outpost Editor` and does not duplicate the active filename; the application
 launcher remains the concise `Editor`.
 
@@ -95,7 +98,9 @@ the complete source visible and applies syntax coloring. Config mode covers
 structured configuration such as JSON, YAML, TOML, and INI; DSL mode is
 reserved for domain languages such as SQL, GraphQL, Makefiles, and Dockerfiles.
 Automatic mode chooses from the filename before examining content, while
-unknown or empty input defaults to Document mode. Completed fenced
+unknown or empty input defaults to Document mode. Markdown fences are explicit
+Document evidence, so their contents never turn an extensionless document into
+a Code document. Completed fenced
 blocks use a quiet, document-aligned continuous background with neutral
 monospace text rather than inline-code fragments or a bright full-width slab.
 Code inside a fence is syntax-colored immediately, including while its source

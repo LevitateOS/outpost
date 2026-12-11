@@ -79,6 +79,9 @@ fn mode_from_content(source: &str) -> Option<EditorMode> {
         return None;
     }
     let lower = trimmed.to_ascii_lowercase();
+    if looks_like_markdown_document(trimmed) {
+        return Some(EditorMode::Document);
+    }
     if (trimmed.starts_with('{') && trimmed.ends_with('}'))
         || (trimmed.starts_with('[') && trimmed.ends_with(']') && trimmed.contains(':'))
         || trimmed.starts_with("---\n")
@@ -112,6 +115,21 @@ fn mode_from_content(source: &str) -> Option<EditorMode> {
         return Some(EditorMode::Code);
     }
     None
+}
+
+fn looks_like_markdown_document(source: &str) -> bool {
+    source.lines().any(|line| {
+        let line = line.trim_start();
+        line.starts_with("```")
+            || line.starts_with("~~~")
+            || line.starts_with("# ")
+            || line.starts_with("## ")
+            || line.starts_with("### ")
+            || line.starts_with("> ")
+            || line.starts_with("- ")
+            || line.starts_with("* ")
+            || line.starts_with("+ ")
+    })
 }
 
 fn looks_like_config(source: &str) -> bool {
@@ -297,6 +315,16 @@ mod tests {
         );
         assert_eq!(detect_mode(None, "SELECT * FROM users"), EditorMode::Dsl);
         assert_eq!(detect_mode(None, "fn main() {}"), EditorMode::Code);
+    }
+
+    #[test]
+    fn fenced_code_is_document_content_not_a_code_document() {
+        let source = "# Example\n\n```c\nint main(void) {\n    return 0;\n}\n```\n\n* Notes";
+        assert_eq!(detect_mode(None, source), EditorMode::Document);
+        assert_eq!(
+            detect_mode(Some(Path::new("testfile")), source),
+            EditorMode::Document
+        );
     }
 
     #[test]

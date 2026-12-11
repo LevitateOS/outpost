@@ -122,6 +122,9 @@ and practical Vim-style editing.
 - [x] Add per-tab Automatic, Document, Code, Config, and DSL modes to Menu,
   using filename-first and conservative content detection with Document as the
   default.
+- [x] Treat Markdown fences as Document evidence before inspecting their code,
+  present the active rendering in a top-level Mode row, move choices into a
+  nested submenu, and remove popover pointer artifacts.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -156,8 +159,9 @@ and practical Vim-style editing.
 - New documents, recognized Markdown names, and unknown filename extensions all
   resolve to Document mode. Recognized source, configuration, and DSL names
   resolve to Code, Config, and DSL respectively; conservative content detection
-  applies only when the filename does not decide. A manual Menu selection
-  overrides Automatic independently for each tab.
+  applies only when the filename does not decide. Markdown fences and document
+  markers take precedence over code signatures inside them. A manual Menu
+  selection overrides Automatic independently for each tab.
 - Fenced code is syntax-colored while it is being typed without hiding or
   rewriting source. A fence language hint wins; an unlabeled fence uses
   conservative content detection and falls back to generic code coloring.
@@ -172,8 +176,10 @@ and practical Vim-style editing.
 - The main window has no editor toolbar or exposed document-action buttons. One
   compact Menu dropdown on the left side of the native window bar contains
   document actions, per-tab mode, Live Rendering, and indentation configuration.
-  Mode offers Automatic, Document, Code, Config, and DSL, with the effective
-  automatic choice shown beneath it. The fixed
+  The first row shows the selection and effective rendering, such as
+  `Automatic · Markdown`, and opens a nested Mode submenu offering Automatic,
+  Document (Markdown), Code, Config, and DSL. Neither menu popover displays a
+  pointer artifact. The fixed
   centered title is `Outpost Editor`, while the application launcher remains
   `Editor`; filenames and modified state belong only to the always-visible tabs
   beside Menu. Menu and document tabs share one flat
@@ -323,6 +329,12 @@ and practical Vim-style editing.
   Detection tests cover filename precedence, conservative content fallback,
   Document defaulting, and manual override. `./tests/check-foundation.sh` and
   `./tests/check-qemu-harness.sh` also pass; no QEMU process was changed.
+- `make editor-check` -> all 44 tests, strict Clippy, formatting, nested-menu
+  source audits, and the optimized build pass after the mode review correction.
+  The regression reproduces an extensionless Markdown document containing C
+  only inside a fenced block and resolves it to Document. The foundation and
+  QEMU harness contract checks pass; visual review remains pending and no QEMU
+  process was changed.
 - `make editor-check` -> all 37 tests, strict Clippy, formatting, source audits,
   and the optimized build pass after list styling and nested-list editing.
   Model tests cover unordered, ordered, and task-list continuation at nested

@@ -299,8 +299,9 @@ impl Editor {
         config_mode.set_group(Some(&automatic_mode));
         let dsl_mode = gtk::CheckButton::with_label("DSL");
         dsl_mode.set_group(Some(&automatic_mode));
-        let mode_summary = gtk::Label::new(Some("Detected: Document"));
-        mode_summary.set_xalign(0.0);
+        let mode_summary = gtk::Label::new(Some("Automatic · Markdown"));
+        mode_summary.set_hexpand(true);
+        mode_summary.set_xalign(1.0);
         mode_summary.add_css_class("dim-label");
         let mode_label = gtk::Label::new(Some(":"));
         mode_label.add_css_class("editor-mode");
@@ -390,6 +391,42 @@ impl Editor {
         menu.set_margin_start(10);
         menu.set_margin_end(10);
 
+        let mode_row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        let mode_label = gtk::Label::new(Some("Mode"));
+        mode_label.set_xalign(0.0);
+        mode_row.append(&mode_label);
+        mode_row.append(&self.mode_summary);
+        mode_row.append(&gtk::Image::from_icon_name("go-next-symbolic"));
+        let mode_menu_button = gtk::MenuButton::new();
+        mode_menu_button.set_has_frame(false);
+        mode_menu_button.set_child(Some(&mode_row));
+        mode_menu_button.add_css_class("editor-menu-action");
+        mode_menu_button.set_tooltip_text(Some("Choose how this tab is rendered"));
+
+        let mode_menu = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        mode_menu.add_css_class("editor-menu");
+        mode_menu.set_margin_top(10);
+        mode_menu.set_margin_bottom(10);
+        mode_menu.set_margin_start(10);
+        mode_menu.set_margin_end(10);
+        let mode_heading = gtk::Label::new(Some("Rendering mode"));
+        mode_heading.set_xalign(0.0);
+        mode_heading.add_css_class("editor-menu-section");
+        mode_menu.append(&mode_heading);
+        self.document_mode.set_label(Some("Document (Markdown)"));
+        mode_menu.append(&self.automatic_mode);
+        mode_menu.append(&self.document_mode);
+        mode_menu.append(&self.code_mode);
+        mode_menu.append(&self.config_mode);
+        mode_menu.append(&self.dsl_mode);
+        let mode_popover = gtk::Popover::new();
+        mode_popover.set_has_arrow(false);
+        mode_popover.set_position(gtk::PositionType::Right);
+        mode_popover.set_child(Some(&mode_menu));
+        mode_menu_button.set_popover(Some(&mode_popover));
+        menu.append(&mode_menu_button);
+        menu.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+
         let document_label = gtk::Label::new(Some("Document"));
         document_label.set_xalign(0.0);
         document_label.add_css_class("editor-menu-section");
@@ -405,18 +442,6 @@ impl Editor {
         menu.append(&save_button);
         menu.append(&save_as_button);
         menu.append(&search_button);
-
-        menu.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        let mode_section = gtk::Label::new(Some("Mode"));
-        mode_section.set_xalign(0.0);
-        mode_section.add_css_class("editor-menu-section");
-        menu.append(&mode_section);
-        menu.append(&self.automatic_mode);
-        menu.append(&self.document_mode);
-        menu.append(&self.code_mode);
-        menu.append(&self.config_mode);
-        menu.append(&self.dsl_mode);
-        menu.append(&self.mode_summary);
 
         menu.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         let settings_label = gtk::Label::new(Some("Editor"));
@@ -435,6 +460,7 @@ impl Editor {
         menu.append(&width_row);
 
         let popover = gtk::Popover::new();
+        popover.set_has_arrow(false);
         popover.set_child(Some(&menu));
         menu_button.set_popover(Some(&popover));
 
@@ -1772,10 +1798,16 @@ impl Editor {
 }
 
 fn mode_summary(selection: ModeSelection, effective: EditorMode) -> String {
-    if selection == ModeSelection::Automatic {
-        format!("Detected: {}", effective.name())
-    } else {
-        format!("Mode: {}", effective.name())
+    let rendering = match effective {
+        EditorMode::Document => "Markdown",
+        EditorMode::Code => "Code",
+        EditorMode::Config => "Config",
+        EditorMode::Dsl => "DSL",
+    };
+    match selection {
+        ModeSelection::Automatic => format!("Automatic · {rendering}"),
+        ModeSelection::Document => "Document · Markdown".to_owned(),
+        _ => rendering.to_owned(),
     }
 }
 
