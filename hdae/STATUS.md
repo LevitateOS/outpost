@@ -57,7 +57,9 @@ explicit and defaults new, recognized, and unknown filenames to Markdown.
 The launcher name is now corrected in both the desktop entry and the shell's
 authoritative Applications catalog. The editor uses a refined Menu control,
 places multi-document filename tabs beside it in the native title bar, and
-keeps the centered window title simply `Editor` without duplicating a filename.
+keeps the centered window title free of a duplicated filename. The later
+project-owner refinement names that centered title `Outpost Editor` while the
+launcher remains the concise `Editor`.
 `make editor-check` passes 30 model tests; all 20 shell tests, strict shell
 Clippy, the foundation validator, and the QEMU harness contract also pass.
 The latest approved refinement keeps even a single filename tab visible,

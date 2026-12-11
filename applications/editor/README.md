@@ -41,7 +41,8 @@ tab, followed immediately by filename tabs even when only one document is
 open. Menu and document tabs share the same baseline, hover treatment, and
 active underline rather than using raised button chrome. Menu contains document
 actions, Live Rendering, and indentation settings. The centered window title
-stays simply `Editor` rather than duplicating the active filename.
+is `Outpost Editor` and does not duplicate the active filename; the application
+launcher remains the concise `Editor`.
 
 Insert mode has no bottom bar. Command mode shows one vi-style line beginning
 with `:`, followed by command text or concise help, and clickable Insert, Save,

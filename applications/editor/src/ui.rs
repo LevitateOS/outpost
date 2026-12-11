@@ -229,7 +229,7 @@ impl Editor {
         install_css();
         let window = gtk::ApplicationWindow::builder()
             .application(application)
-            .title("Editor")
+            .title("Outpost Editor")
             .default_width(1024)
             .default_height(720)
             .build();
@@ -373,7 +373,7 @@ impl Editor {
         menu_button.set_popover(Some(&popover));
 
         let window_bar = gtk::HeaderBar::new();
-        let title = gtk::Label::new(Some("Editor"));
+        let title = gtk::Label::new(Some("Outpost Editor"));
         title.add_css_class("title");
         window_bar.set_title_widget(Some(&title));
         window_bar.pack_start(&menu_button);
@@ -1565,7 +1565,7 @@ impl Editor {
     }
 
     fn refresh_title(&self) {
-        self.window.set_title(Some("Editor"));
+        self.window.set_title(Some("Outpost Editor"));
         self.refresh_tab_visibility();
     }
 

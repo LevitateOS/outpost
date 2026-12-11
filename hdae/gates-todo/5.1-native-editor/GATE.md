@@ -96,6 +96,8 @@ and practical Vim-style editing.
   completed fenced blocks into a quiet document-aligned code surface.
 - [x] Add automatic, Unicode-safe syntax coloring for hinted, detected, generic,
   incomplete, and actively edited fenced code plus recognized source documents.
+- [x] Use `Outpost Editor` for the centered window title while retaining
+  `Editor` as the concise application-launcher name.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -137,8 +139,9 @@ and practical Vim-style editing.
 - The main window has no editor toolbar or exposed document-action buttons. One
   compact Menu dropdown on the left side of the native window bar contains
   document actions, Live Rendering, and indentation configuration. The fixed
-  centered title is `Editor`; filenames and modified state belong only to the
-  always-visible tabs beside Menu. Menu and document tabs share one flat
+  centered title is `Outpost Editor`, while the application launcher remains
+  `Editor`; filenames and modified state belong only to the always-visible tabs
+  beside Menu. Menu and document tabs share one flat
   baseline, hover treatment, and active underline without raised button chrome.
 - Open, save, save-as, undo, redo, and search operate on the active tab and
   report failures without corrupting the document.
@@ -271,6 +274,9 @@ and practical Vim-style editing.
 - `./tests/check-foundation.sh` -> `Outpost foundation passed`; and
   `./tests/check-qemu-harness.sh` -> `Outpost QEMU harness contract passed`
   after syntax-coloring commit `81f4cf4`. No QEMU process was changed.
+- `make editor-check` -> all 35 tests, title source audits, strict Clippy,
+  formatting, and the optimized build pass after the centered window title
+  changed to `Outpost Editor`; launcher metadata remains `Editor`.
 - The Markdown model test confirms `## heading with **bold**` stays entirely
   raw at the line end and renders both block and inline spans only after the
   caret moves to the next line.

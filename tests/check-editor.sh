@@ -34,7 +34,9 @@ grep -Fq 'tab_header.add_css_class("editor-title-tab")' applications/editor/src/
 grep -Fq '.editor-menu-button > button:checked, .editor-header-tab-group.active' applications/editor/src/ui.rs
 grep -Fq '.editor-header-tab-group:hover' applications/editor/src/ui.rs
 grep -Fq 'window_bar.set_title_widget(Some(&title))' applications/editor/src/ui.rs
-grep -Fq '.title("Editor")' applications/editor/src/ui.rs
+grep -Fq '.title("Outpost Editor")' applications/editor/src/ui.rs
+grep -Fq 'gtk::Label::new(Some("Outpost Editor"))' applications/editor/src/ui.rs
+grep -Fq 'self.window.set_title(Some("Outpost Editor"))' applications/editor/src/ui.rs
 grep -Fq 'title: "Editor"' crates/outpost-shell/src/workflows.rs
 grep -Fq 'parse_ex_command' applications/editor/src/ui.rs
 grep -Fq 'No file name. Use :w filename.md' applications/editor/src/ui.rs
