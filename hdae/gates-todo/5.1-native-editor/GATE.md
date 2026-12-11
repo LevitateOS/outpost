@@ -62,6 +62,9 @@ and practical Vim-style editing.
   the document tab strip unless more than one document is open.
 - [x] Keep the complete active Markdown block in literal source form until the
   caret leaves that heading, quote, list item, or fenced block.
+- [x] Place the compact menu on the right of the native title bar, add bounded
+  Vim write/quit commands with contextual tips, and indent after an opening
+  code brace using the configured indentation policy.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -86,16 +89,18 @@ and practical Vim-style editing.
   more, and disappears again when only one remains. Closing dirty tabs or the
   window cannot silently lose work.
 - The main window has no editor toolbar or exposed document-action buttons. One
-  compact menu in the native window bar contains document actions, Live
-  Rendering, and indentation configuration.
+  compact menu on the right side of the native window bar contains document
+  actions, Live Rendering, and indentation configuration.
 - Open, save, save-as, undo, redo, and search operate on the active tab and
   report failures without corrupting the document.
 - Tabs/spaces and indentation width are visible settings. Enter, Tab, and
   Shift+Tab preserve indentation, continue or terminate lists correctly, and
-  increment ordered-list markers deterministically.
+  increment ordered-list markers deterministically. Enter after a line ending
+  in `{` adds one configured indentation level.
 - Insert, Normal, and Visual modes have a visible state and the documented core
   navigation/editing commands behave deterministically without blocking normal
-  non-Vim editing.
+  non-Vim editing. Normal mode exposes `:w`, `:w filename`, `:wq`, `:q`,
+  `:q!`, and `:help`, including filename and unsaved-change guidance.
 - The editor is a normal unprivileged GTK 4 Wayland client and receives no
   compositor, shell, cross-Workspace, or ambient privileged authority.
 - Local tests and strict Clippy pass; the optimized AArch64 build and runnable
@@ -128,10 +133,13 @@ and practical Vim-style editing.
   reconciled onto `hdae/6-isolation-agents-policy` for immediate QEMU review.
   Gate 6's Workspace supervisor now launches `outpost-editor` rather than
   `gnome-text-editor` without changing the isolation policy or launch protocol.
-- `make editor-check` -> 20 deterministic tests, strict all-target Clippy,
+- `make editor-check` -> 22 deterministic tests, strict all-target Clippy,
   locked offline release build, formatting, and source/dependency audits pass.
 - The editor source audit confirms one window-menu control, no document toolbar
-  icons, and tab-strip visibility driven strictly by an active count above one.
+  icons, the menu packed on the title bar's right side, and tab-strip visibility
+  driven strictly by an active count above one.
+- The Vim command parser tests the bounded write/quit forms, and the indentation
+  model tests spaces and tabs after an opening brace.
 - The Markdown model test confirms `## heading with **bold**` stays entirely
   raw at the line end and renders both block and inline spans only after the
   caret moves to the next line.
@@ -152,6 +160,10 @@ and practical Vim-style editing.
   GDK skipped-frame timing warning appeared during forced process interruption.
 - Rocky execution remains not run; the project owner will start QEMU for the
   runnable review. No QEMU process was started or stopped during reconciliation.
+- Read-only inspection of the running guest after the project-owner screenshot
+  found editor commit `4e0ee92`, before the clean-chrome commit `0b174ec`; this
+  explains the obsolete left menu and visible single tab in that screenshot.
+  The guest was not stopped or redeployed during this feedback implementation.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does
@@ -181,7 +193,7 @@ and practical Vim-style editing.
   interface; file/settings integration; Rocky/QEMU integration and evidence
 - Actual current-branch commits: `554a082`, `af51d22`, `9877f3b`, `f40ab95`,
   `f9f70ea`, `297543a`, `6c52161`, `dd874b3`, `4e0ee92`, `0b174ec`, plus the
-  signed feedback checkpoint
+  signed feedback checkpoint and `d70c7e0`
 
 ## Review policy and outcome
 Human runnable Rocky QEMU checkpoint. Technical passage remains open in

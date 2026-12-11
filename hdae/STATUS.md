@@ -29,12 +29,15 @@ is project-owner launch and interaction review in Rocky QEMU; no QEMU process
 was started or stopped during reconciliation.
 
 The editor review feedback is implemented locally: the custom toolbar is gone,
-one native window-menu control owns document actions and configuration, and the
-tab strip appears only for multiple documents. Active Markdown blocks remain
-literal source until the caret leaves the line or block. `make editor-check`
-passes 20 model tests, strict Clippy, formatting, source audits, and the release
-build; foundation and QEMU-harness contracts also pass. Rocky visual and
-interaction review remains pending.
+one right-aligned native title-bar menu owns document actions and configuration,
+and the tab strip appears only for multiple documents. Active Markdown blocks
+remain literal source until the caret leaves the line or block. Normal mode now
+has bounded write/quit commands and contextual tips, while Enter after `{` adds
+the configured indentation. `make editor-check` passes 22 model tests, strict
+Clippy, formatting, source audits, and the release build. Read-only guest
+inspection showed the review screenshot ran older commit `4e0ee92`, before the
+clean-chrome commit; the running VM was not stopped or redeployed. Updated Rocky
+visual and interaction review remains pending.
 
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
