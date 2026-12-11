@@ -30,7 +30,12 @@ and practical Vim-style editing.
   documented set of navigation and editing commands while retaining ordinary
   GTK shortcuts.
 - Keep the document/rendering boundary format-extensible, but implement only
-  Markdown in this gate.
+  Markdown document rendering in this gate. Syntax coloring is derived
+  presentation for fenced code and recognized source documents, not a second
+  rich-document format.
+- Color code as soon as the editor recognizes code: use fenced-language hints
+  first, filename extensions for source documents, and conservative content
+  detection for unlabeled fences and untitled code.
 - Add deterministic model tests, native build checks, and a runnable Rocky
   Linux QEMU demonstration.
 
@@ -116,6 +121,13 @@ and practical Vim-style editing.
   source.
 - New documents, recognized Markdown names, and unknown filename extensions all
   select Markdown explicitly until another format receives separate approval.
+- Fenced code is syntax-colored while it is being typed without hiding or
+  rewriting source. A fence language hint wins; an unlabeled fence uses
+  conservative content detection and falls back to generic code coloring.
+- Recognized source filenames and confidently detected untitled source are
+  syntax-colored as code documents. Keywords, types, strings, comments,
+  numbers, and constants use deterministic shared tags with Unicode-safe
+  character offsets; ordinary Markdown outside fences is not misclassified.
 - Multiple tabs independently retain text, path, dirty state, cursor state, and
   rendering state. The filename tab remains visible for one document and every
   additional tab appears beside it. Closing dirty tabs or the window cannot
@@ -180,6 +192,9 @@ and practical Vim-style editing.
   formatting differences.
 - `./tests/check-editor.sh` -> source audit, dependency audit, tests, strict
   Clippy, and release build pass.
+- Syntax model tests -> language hint, filename, and content detection plus
+  representative token classes and Unicode offsets pass without adding a
+  parser or browser dependency.
 - Rocky AArch64 editor build and deterministic model suite -> pass with locked
   dependencies.
 - Runnable Rocky QEMU demonstration -> project owner can create tabs, type and

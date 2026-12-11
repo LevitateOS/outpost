@@ -15,6 +15,7 @@ use outpost_editor::{
     markdown::{MarkdownSpan, SpanKind, hidden_markers, parse, presentation_spans},
     settings::EditorSettings,
     storage::{load_utf8, resolve_write_path, save_atomic},
+    syntax::{SyntaxKind, document_language, fenced_regions, highlight as highlight_syntax},
     vim::{ExCommand, VimCommand, VimMode, VimState, distinctive_emacs_sequence, parse_ex_command},
 };
 
@@ -142,13 +143,44 @@ impl EditorTab {
         let end = self.buffer.end_iter();
         self.buffer.remove_all_tags(&start, &end);
         let document = self.document.borrow();
-        if document.live_rendering {
-            let spans = parse(document.text());
-            for span in presentation_spans(&spans, document.cursor) {
-                apply_span(&self.buffer, span);
+        let source = document.text();
+        if let Some(language) = document_language(document.path(), source) {
+            apply_named(&self.buffer, "code-document", 0, source.chars().count());
+            for syntax in highlight_syntax(source, language, 0) {
+                apply_named(
+                    &self.buffer,
+                    syntax_tag_name(syntax.kind),
+                    syntax.range.start,
+                    syntax.range.end,
+                );
             }
-            for range in hidden_markers(&spans, document.cursor) {
-                apply_named(&self.buffer, "hidden", range.start, range.end);
+        } else {
+            let spans = parse(document.text());
+            if document.live_rendering {
+                for span in presentation_spans(&spans, document.cursor) {
+                    apply_span(&self.buffer, span);
+                }
+                for range in hidden_markers(&spans, document.cursor) {
+                    apply_named(&self.buffer, "hidden", range.start, range.end);
+                }
+            }
+            let chars: Vec<char> = source.chars().collect();
+            for region in fenced_regions(source) {
+                apply_named(
+                    &self.buffer,
+                    "code-block",
+                    region.range.start,
+                    region.range.end,
+                );
+                let code: String = chars[region.range.clone()].iter().collect();
+                for syntax in highlight_syntax(&code, region.language, region.range.start) {
+                    apply_named(
+                        &self.buffer,
+                        syntax_tag_name(syntax.kind),
+                        syntax.range.start,
+                        syntax.range.end,
+                    );
+                }
             }
         }
         self.rendering.set(false);
@@ -1437,7 +1469,7 @@ impl Editor {
             return;
         }
         let dialog = gtk::FileChooserDialog::new(
-            Some("Save Markdown Document"),
+            Some("Save Document"),
             Some(&self.window),
             gtk::FileChooserAction::Save,
             &[
@@ -1487,6 +1519,7 @@ impl Editor {
                 document.mark_saved();
                 tab.label.set_label(&document.title());
                 drop(document);
+                tab.render();
                 self.refresh_title();
                 self.set_status(&format!("Saved {}", path.display()));
                 true
@@ -1630,6 +1663,41 @@ fn install_tags(table: &gtk::TextTagTable) {
             .pixels_below_lines(3)
             .build(),
         gtk::TextTag::builder()
+            .name("code-document")
+            .family("monospace")
+            .foreground("#ddd7cf")
+            .build(),
+        gtk::TextTag::builder()
+            .name("syntax-keyword")
+            .foreground("#e1aa62")
+            .weight(650)
+            .build(),
+        gtk::TextTag::builder()
+            .name("syntax-type")
+            .foreground("#78b9c7")
+            .build(),
+        gtk::TextTag::builder()
+            .name("syntax-string")
+            .foreground("#9fbe7b")
+            .build(),
+        gtk::TextTag::builder()
+            .name("syntax-comment")
+            .foreground("#7f908d")
+            .style(pango::Style::Italic)
+            .build(),
+        gtk::TextTag::builder()
+            .name("syntax-number")
+            .foreground("#c69bd6")
+            .build(),
+        gtk::TextTag::builder()
+            .name("syntax-constant")
+            .foreground("#d88d85")
+            .build(),
+        gtk::TextTag::builder()
+            .name("syntax-function")
+            .foreground("#d4c47c")
+            .build(),
+        gtk::TextTag::builder()
             .name("link")
             .underline(pango::Underline::Single)
             .foreground("#f7af47")
@@ -1687,6 +1755,18 @@ fn apply_span(buffer: &gtk::TextBuffer, span: &MarkdownSpan) {
         SpanKind::UnorderedList | SpanKind::OrderedList | SpanKind::TaskList => "list",
     };
     apply_named(buffer, name, span.content.start, span.content.end);
+}
+
+fn syntax_tag_name(kind: SyntaxKind) -> &'static str {
+    match kind {
+        SyntaxKind::Keyword => "syntax-keyword",
+        SyntaxKind::Type => "syntax-type",
+        SyntaxKind::String => "syntax-string",
+        SyntaxKind::Comment => "syntax-comment",
+        SyntaxKind::Number => "syntax-number",
+        SyntaxKind::Constant => "syntax-constant",
+        SyntaxKind::Function => "syntax-function",
+    }
 }
 
 fn apply_named(buffer: &gtk::TextBuffer, name: &str, start: usize, end: usize) {

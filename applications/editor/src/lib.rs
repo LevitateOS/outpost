@@ -7,4 +7,5 @@ pub mod editing;
 pub mod markdown;
 pub mod settings;
 pub mod storage;
+pub mod syntax;
 pub mod vim;

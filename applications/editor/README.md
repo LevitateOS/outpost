@@ -78,6 +78,15 @@ Markdown is the only format implemented in Gate 5.1 and is explicitly detected
 as the default for new, recognized, and unknown filenames. Completed fenced
 blocks use a quiet, document-aligned continuous background with neutral
 monospace text rather than inline-code fragments or a bright full-width slab.
+Code inside a fence is syntax-colored immediately, including while its source
+and fence markers are visible. A fence language hint such as `rust`, `python`,
+or `javascript` takes priority; unlabeled and incomplete fences use conservative
+content detection and then generic code coloring. Recognized source filenames
+and confidently detected untitled code use the same live syntax engine across
+keywords, types, strings, comments, numbers, constants, and functions. The
+engine is native, dependency-free, and preserves Unicode character offsets and
+the exact source bytes.
+
 The authoritative document model and derived
 presentation are separated so a later approved gate can add another plain-text
 format without creating another editor architecture.

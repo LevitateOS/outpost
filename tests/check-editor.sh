@@ -64,6 +64,14 @@ grep -Fq 'DocumentFormat::detect' applications/editor/src/document.rs
 grep -Fq 'ExCommand::Open' applications/editor/src/ui.rs
 grep -Fq 'distinctive_emacs_sequence' applications/editor/src/ui.rs
 grep -Fq 'fence_block_completion' applications/editor/src/ui.rs
+grep -Fq 'pub mod syntax;' applications/editor/src/lib.rs
+grep -Fq 'document_language(document.path(), source)' applications/editor/src/ui.rs
+grep -Fq 'fenced_regions(source)' applications/editor/src/ui.rs
+grep -Fq 'highlight_syntax' applications/editor/src/ui.rs
+grep -Fq '.name("syntax-keyword")' applications/editor/src/ui.rs
+grep -Fq '.name("syntax-comment")' applications/editor/src/ui.rs
+grep -Fq '.name("code-document")' applications/editor/src/ui.rs
+grep -Fq 'Some("Save Document")' applications/editor/src/ui.rs
 if grep -Fq 'FileChooserNative' applications/editor/src/ui.rs; then
     printf '%s\n' 'editor check failed: portal-dependent native chooser remains' >&2
     exit 1
