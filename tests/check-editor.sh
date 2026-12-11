@@ -34,6 +34,10 @@ grep -Fq 'NewlineAction::EndList' applications/editor/src/ui.rs
 grep -Fq 'is_list_item(&line)' applications/editor/src/ui.rs
 grep -Fq 'normalize_ordered_lists(&text)' applications/editor/src/ui.rs
 grep -Fq '.name("list-bullet-marker")' applications/editor/src/ui.rs
+sed -n '/.name("list-bullet-marker")/,/.build()/p' applications/editor/src/ui.rs |
+    grep -Fq '.scale(0.5)'
+sed -n '/.name("list-bullet-marker")/,/.build()/p' applications/editor/src/ui.rs |
+    grep -Fq '.rise(1_900)'
 grep -Fq '.name("list-number-marker")' applications/editor/src/ui.rs
 grep -Fq '.name("list-task-marker")' applications/editor/src/ui.rs
 if sed -n '/.name("list")/,/.build()/p' applications/editor/src/ui.rs | grep -Eq 'left_margin|\.indent'; then

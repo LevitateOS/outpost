@@ -276,6 +276,10 @@ enabled by default and applied per tab.
 audits, and the optimized build. Rocky visual and interaction review remains
 pending, and no QEMU process was changed.
 
+Rendered unordered-list markers now use a compact, raised dot-like treatment
+instead of the previous enlarged star-shaped asterisk. The saved Markdown and
+raw Command view still expose the exact original `*`, `-`, or `+` marker.
+
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
 architecture and directed the project to build them. They are retained under

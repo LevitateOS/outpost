@@ -153,6 +153,8 @@ and practical Vim-style editing.
 - [x] Preserve complete rendering whenever the caret occupies absolute
   top-left offset zero, and add a persisted per-tab Line wrapping switch to
   Menu.
+- [x] Restyle rendered unordered-list markers as compact dot-like bullets while
+  preserving the exact Markdown marker in source and raw modes.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -181,6 +183,9 @@ and practical Vim-style editing.
 - Markdown headings, emphasis, strong emphasis, strikethrough, inline code,
   links, unordered and ordered lists, task lists, block quotes, and fenced code
   have deterministic inline presentation and raw-source editing behavior.
+- Rendered unordered lists use compact dot-like bullet markers at every nesting
+  level rather than enlarged star-shaped asterisks; raw source continues to
+  show and save the original `*`, `-`, or `+` marker unchanged.
 - The third opening backtick at the start of a line immediately creates a blank
   code line and matching closing fence, preserves indentation, and leaves the
   caret after the opening fence for an optional language hint. Enter moves into
@@ -547,6 +552,10 @@ and practical Vim-style editing.
   every other caret position reveals source normally; settings tests cover
   persisted wrapping, and the source audit requires the Menu switch plus
   wrapped and unwrapped GTK modes.
+- `make editor-check` -> all 54 tests, strict Clippy, formatting, source audits,
+  and the optimized build pass after the bullet-marker refinement. The source
+  audit requires the compact marker scale and optical rise; the foundation and
+  QEMU harness contract checks also pass without touching the running VM.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does
