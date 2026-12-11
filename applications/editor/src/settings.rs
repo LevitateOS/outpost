@@ -1,10 +1,9 @@
-use std::{
-    env, fs,
-    io::{self, Write},
-    path::PathBuf,
-};
+use std::{fs, io};
 
-use crate::editing::{IndentSettings, IndentStyle};
+use crate::{
+    editing::{IndentSettings, IndentStyle},
+    storage::{config_path, save_atomic},
+};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct EditorSettings {
@@ -57,20 +56,8 @@ impl EditorSettings {
             .parent()
             .ok_or_else(|| io::Error::other("configuration path has no parent"))?;
         fs::create_dir_all(parent)?;
-        let temporary = path.with_extension(format!("tmp-{}", std::process::id()));
-        let mut file = fs::File::create(&temporary)?;
-        file.write_all(self.serialize().as_bytes())?;
-        file.sync_all()?;
-        fs::rename(temporary, path)
+        save_atomic(&path, &self.serialize())
     }
-}
-
-fn config_path() -> Option<PathBuf> {
-    env::var_os("XDG_CONFIG_HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
-        .map(|root| root.join("outpost/editor.conf"))
 }
 
 #[cfg(test)]

@@ -1,6 +1,5 @@
 use std::{
     cell::{Cell, RefCell},
-    fs,
     path::PathBuf,
     rc::Rc,
 };
@@ -11,6 +10,7 @@ use outpost_editor::{
     editing::{IndentSettings, IndentStyle, NewlineAction, newline_action},
     markdown::{MarkdownSpan, SpanKind, hidden_markers, parse},
     settings::EditorSettings,
+    storage::{load_utf8, save_atomic},
     vim::{VimCommand, VimMode, VimState},
 };
 
@@ -618,7 +618,7 @@ impl Editor {
             if response == gtk::ResponseType::Accept
                 && let Some(path) = dialog.file().and_then(|file| file.path())
             {
-                match fs::read_to_string(&path) {
+                match load_utf8(&path) {
                     Ok(text) => editor.add_tab(Document::from_text(Some(path), text)),
                     Err(error) => editor.set_status(&format!("Open failed: {error}")),
                 }
@@ -662,7 +662,7 @@ impl Editor {
 
     fn write_tab(&self, tab: &EditorTab, path: PathBuf) {
         let text = tab.document.borrow().text().to_owned();
-        match fs::write(&path, text) {
+        match save_atomic(&path, &text) {
             Ok(()) => {
                 let mut document = tab.document.borrow_mut();
                 document.set_path(path.clone());

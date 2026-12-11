@@ -69,7 +69,7 @@ pub fn newline_action(line_before_cursor: &str, settings: IndentSettings) -> New
                 remove_chars: indent.chars().count() + marker_len,
             };
         }
-        return NewlineAction::Insert(format!("\n{indent}{}. ", number + 1));
+        return NewlineAction::Insert(format!("\n{indent}{}. ", number.saturating_add(1)));
     }
 
     let _ = settings;
