@@ -175,6 +175,7 @@ pub struct Document {
     saved_text: String,
     pub cursor: usize,
     pub live_rendering: bool,
+    pub auto_indent: bool,
     pub indent: IndentSettings,
     pub mode: ModeSelection,
 }
@@ -187,6 +188,7 @@ impl Default for Document {
             saved_text: String::new(),
             cursor: 0,
             live_rendering: true,
+            auto_indent: true,
             indent: IndentSettings::default(),
             mode: ModeSelection::Automatic,
         }

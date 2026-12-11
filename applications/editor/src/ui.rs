@@ -61,6 +61,7 @@ struct EditorTab {
     tab_header: gtk::Box,
     emacs_prefix: Cell<bool>,
     rendering: Cell<bool>,
+    yank_register: RefCell<Option<(String, bool)>>,
 }
 
 impl EditorTab {
@@ -112,6 +113,7 @@ impl EditorTab {
             tab_header,
             emacs_prefix: Cell::new(false),
             rendering: Cell::new(false),
+            yank_register: RefCell::new(None),
         });
         tab.connect_model();
         tab.render();
@@ -235,8 +237,9 @@ struct Editor {
     notebook: gtk::Notebook,
     header_tabs: gtk::Box,
     tabs: RefCell<Vec<Rc<EditorTab>>>,
-    live_toggle: gtk::CheckButton,
-    spaces_toggle: gtk::CheckButton,
+    live_toggle: gtk::Switch,
+    auto_indent_toggle: gtk::Switch,
+    indent_style: gtk::DropDown,
     indent_width: gtk::SpinButton,
     automatic_mode: gtk::CheckButton,
     document_mode: gtk::CheckButton,
@@ -258,6 +261,7 @@ struct Editor {
     command_completion_popover: gtk::Popover,
     command_completion_list: gtk::Box,
     defaults: Cell<IndentSettings>,
+    default_auto_indent: Cell<bool>,
     emacs_joke_index: Cell<usize>,
     force_close: Cell<bool>,
 }
@@ -284,17 +288,22 @@ impl Editor {
         header_tabs.add_css_class("editor-header-tabs");
         header_tabs.set_visible(true);
 
-        let live_toggle = gtk::CheckButton::with_label("Live rendering");
+        let live_toggle = gtk::Switch::new();
         live_toggle.set_active(true);
         live_toggle.set_tooltip_text(Some(
             "Render completed Markdown after the caret leaves its source",
         ));
-        let defaults = EditorSettings::load().indent;
-        let spaces_toggle = gtk::CheckButton::with_label("Insert spaces");
-        spaces_toggle.set_active(defaults.style == IndentStyle::Spaces);
+        let saved_settings = EditorSettings::load();
+        let defaults = saved_settings.indent;
+        let auto_indent_toggle = gtk::Switch::new();
+        auto_indent_toggle.set_active(saved_settings.auto_indent);
+        auto_indent_toggle.set_tooltip_text(Some("Continue indentation and list markers on Enter"));
+        let indent_style = gtk::DropDown::from_strings(&["Spaces", "Tabs"]);
+        indent_style.set_selected(u32::from(defaults.style == IndentStyle::Tabs));
+        indent_style.set_tooltip_text(Some("Choose spaces or tab characters for indentation"));
         let adjustment = gtk::Adjustment::new(f64::from(defaults.width), 1.0, 8.0, 1.0, 1.0, 0.0);
         let indent_width = gtk::SpinButton::new(Some(&adjustment), 1.0, 0);
-        indent_width.set_tooltip_text(Some("Spaces per indentation level"));
+        indent_width.set_tooltip_text(Some("Indent size and visual tab stop"));
         let automatic_mode = gtk::CheckButton::with_label("Automatic");
         automatic_mode.set_active(true);
         automatic_mode.set_tooltip_text(Some("Infer the mode from the filename, then content"));
@@ -373,7 +382,8 @@ impl Editor {
             header_tabs,
             tabs: RefCell::new(Vec::new()),
             live_toggle,
-            spaces_toggle,
+            auto_indent_toggle,
+            indent_style,
             indent_width,
             automatic_mode,
             document_mode,
@@ -395,6 +405,7 @@ impl Editor {
             command_completion_popover,
             command_completion_list,
             defaults: Cell::new(defaults),
+            default_auto_indent: Cell::new(saved_settings.auto_indent),
             emacs_joke_index: Cell::new(0),
             force_close: Cell::new(false),
         });
@@ -482,11 +493,21 @@ impl Editor {
         settings_label.set_xalign(0.0);
         settings_label.add_css_class("editor-menu-section");
         menu.append(&settings_label);
-        menu.append(&self.live_toggle);
-        menu.append(&self.spaces_toggle);
+        menu.append(&setting_switch_row("Live rendering", &self.live_toggle));
+        menu.append(&setting_switch_row("Auto-indent", &self.auto_indent_toggle));
+
+        let style_row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        style_row.add_css_class("editor-setting-row");
+        let style_label = gtk::Label::new(Some("Indent with"));
+        style_label.set_hexpand(true);
+        style_label.set_xalign(0.0);
+        style_row.append(&style_label);
+        style_row.append(&self.indent_style);
+        menu.append(&style_row);
 
         let width_row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        let width_label = gtk::Label::new(Some("Indent width"));
+        width_row.add_css_class("editor-setting-row");
+        let width_label = gtk::Label::new(Some("Indent size"));
         width_label.set_hexpand(true);
         width_label.set_xalign(0.0);
         width_row.append(&width_label);
@@ -612,7 +633,7 @@ impl Editor {
         }
         {
             let editor = Rc::clone(self);
-            self.live_toggle.connect_toggled(move |button| {
+            self.live_toggle.connect_active_notify(move |button| {
                 if let Some(tab) = editor.active_tab() {
                     tab.set_live_rendering(button.is_active());
                     editor.refresh_status();
@@ -621,14 +642,27 @@ impl Editor {
         }
         {
             let editor = Rc::clone(self);
-            self.spaces_toggle.connect_toggled(move |button| {
+            self.auto_indent_toggle
+                .connect_active_notify(move |button| {
+                    if let Some(tab) = editor.active_tab() {
+                        tab.document.borrow_mut().auto_indent = button.is_active();
+                        editor.default_auto_indent.set(button.is_active());
+                        editor.persist_settings();
+                        editor.refresh_status();
+                    }
+                });
+        }
+        {
+            let editor = Rc::clone(self);
+            self.indent_style.connect_selected_notify(move |drop_down| {
                 if let Some(tab) = editor.active_tab() {
-                    tab.document.borrow_mut().indent.style = if button.is_active() {
+                    tab.document.borrow_mut().indent.style = if drop_down.selected() == 0 {
                         IndentStyle::Spaces
                     } else {
                         IndentStyle::Tabs
                     };
                     editor.defaults.set(tab.document.borrow().indent);
+                    editor.apply_tab_width(&tab);
                     editor.persist_settings();
                     editor.refresh_status();
                 }
@@ -640,6 +674,7 @@ impl Editor {
                 if let Some(tab) = editor.active_tab() {
                     tab.document.borrow_mut().indent.width = spin.value_as_int() as u8;
                     editor.defaults.set(tab.document.borrow().indent);
+                    editor.apply_tab_width(&tab);
                     editor.persist_settings();
                     editor.refresh_status();
                 }
@@ -765,6 +800,7 @@ impl Editor {
 
     fn add_tab(self: &Rc<Self>, mut document: Document) {
         document.indent = self.defaults.get();
+        document.auto_indent = self.default_auto_indent.get();
         let tab = EditorTab::new(document);
         let close = icon_button("window-close-symbolic", "Close tab");
         close.add_css_class("flat");
@@ -821,6 +857,7 @@ impl Editor {
 
     fn replace_tab_document(&self, tab: &EditorTab, mut document: Document) {
         document.indent = self.defaults.get();
+        document.auto_indent = self.default_auto_indent.get();
         let text = document.text().to_owned();
         tab.rendering.set(true);
         *tab.document.borrow_mut() = document;
@@ -1054,7 +1091,7 @@ impl Editor {
             .buttons(gtk::ButtonsType::Close)
             .text("Editor command help")
             .secondary_text(
-                "Insert: i, a, I, A, o, O\nMove: h/j/k/l, w/b/e/E, 0/^/$, H/M/L, gg/G/{number}G\nEdit: x, dd, dw, d$, D, cc, cw, ciw, C, S, r, J, yy, yiw, p/P, >>/<<, u, Ctrl+R, v\nSearch: /, n, N\nFiles: :o/:e [file], :new, :tabnew, :w, :saveas, :wq, :q/:q!, :qa/:qa!, :wqa\nTyping (, [, \" or ' inserts a matching closer; Ctrl+E jumps to the line end.\n\nClick in the document or choose Insert to resume ordinary editing.",
+                "Insert: i, a, I, A, o, O\nMove: h/j/k/l, w/b/e/E, 0/^/$, H/M/L, gg/G/{number}G\nEdit: x, dd, dw, d$, D, cc, cw, ciw, C, S, r, J, [number]yy, yiw, [number]p/P, >>/<<, u, Ctrl+R, v\nSearch: /, n, N\nFiles: :o/:e [file], :new, :tabnew, :w, :saveas, :wq, :q/:q!, :qa/:qa!, :wqa\nYanks copy to the Outpost clipboard; deletes and changes cut to it.\nTyping (, [, \" or ' inserts a matching closer; Ctrl+E jumps to the line end.\n\nClick in the document or choose Insert to resume ordinary editing.",
             )
             .build();
         dialog.connect_response(|dialog, _| dialog.close());
@@ -1291,7 +1328,14 @@ impl Editor {
                 .emit_move_cursor(gtk::MovementStep::LogicalPositions, -cursor_back, false);
             return;
         }
-        let settings = tab.document.borrow().indent;
+        let document = tab.document.borrow();
+        if !document.auto_indent {
+            drop(document);
+            tab.buffer.insert_at_cursor("\n");
+            return;
+        }
+        let settings = document.indent;
+        drop(document);
         match newline_action(&line, settings) {
             NewlineAction::Insert(text) => tab.buffer.insert_at_cursor(&text),
             NewlineAction::EndList { remove_chars } => {
@@ -1426,6 +1470,8 @@ impl Editor {
                 let mut start = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
                 let mut end = start;
                 end.forward_chars(count.min(i32::MAX as usize) as i32);
+                let text = tab.buffer.text(&start, &end, true).to_string();
+                self.store_register(tab, text, false);
                 tab.buffer.delete(&mut start, &mut end);
             }
             VimCommand::DeleteLine(count) => {
@@ -1435,6 +1481,11 @@ impl Editor {
                 if !end.forward_lines(count.min(i32::MAX as usize) as i32) {
                     end.forward_to_line_end();
                 }
+                let mut text = tab.buffer.text(&start, &end, true).to_string();
+                if !text.ends_with('\n') {
+                    text.push('\n');
+                }
+                self.store_register(tab, text, true);
                 tab.buffer.delete(&mut start, &mut end);
             }
             VimCommand::DeleteWord(count) => self.delete_word(tab, count, false),
@@ -1483,11 +1534,27 @@ impl Editor {
                 tab.vim.borrow_mut().mode = VimMode::Insert;
             }
             VimCommand::Paste { before, count } => {
-                let mut position = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
-                if !before {
-                    position.forward_char();
-                }
-                for _ in 0..count {
+                if let Some((text, linewise)) = tab.yank_register.borrow().as_ref() {
+                    let repeated = text.repeat(count);
+                    let mut position = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
+                    if *linewise {
+                        if before {
+                            position.set_line_offset(0);
+                        } else {
+                            position.forward_to_line_end();
+                            if !position.forward_char() {
+                                tab.buffer.insert(&mut position, "\n");
+                            }
+                        }
+                    } else if !before {
+                        position.forward_char();
+                    }
+                    tab.buffer.insert(&mut position, &repeated);
+                } else {
+                    let mut position = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
+                    if !before {
+                        position.forward_char();
+                    }
                     tab.buffer
                         .paste_clipboard(&tab.view.clipboard(), Some(&position), true);
                 }
@@ -1500,8 +1567,11 @@ impl Editor {
                 if !end.forward_lines(count.min(i32::MAX as usize) as i32) {
                     end.forward_to_line_end();
                 }
-                tab.buffer.select_range(&start, &end);
-                tab.buffer.copy_clipboard(&tab.view.clipboard());
+                let mut text = tab.buffer.text(&start, &end, true).to_string();
+                if !text.ends_with('\n') {
+                    text.push('\n');
+                }
+                self.store_register(tab, text, true);
                 tab.buffer.place_cursor(&cursor);
             }
             VimCommand::YankInnerWord => self.yank_inner_word(tab),
@@ -1575,6 +1645,8 @@ impl Editor {
         for _ in 0..count {
             end.forward_word_end();
         }
+        let text = tab.buffer.text(&start, &end, true).to_string();
+        self.store_register(tab, text, false);
         tab.buffer.delete(&mut start, &mut end);
         if enter_insert {
             self.enter_insert_after_change(tab);
@@ -1585,6 +1657,8 @@ impl Editor {
         let mut start = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
         let mut end = start;
         end.forward_to_line_end();
+        let text = tab.buffer.text(&start, &end, true).to_string();
+        self.store_register(tab, text, false);
         tab.buffer.delete(&mut start, &mut end);
         if enter_insert {
             self.enter_insert_after_change(tab);
@@ -1606,6 +1680,8 @@ impl Editor {
 
     fn change_inner_word(&self, tab: &EditorTab) {
         let (mut start, mut end) = self.word_bounds(tab);
+        let text = tab.buffer.text(&start, &end, true).to_string();
+        self.store_register(tab, text, false);
         tab.buffer.delete(&mut start, &mut end);
         self.enter_insert_after_change(tab);
     }
@@ -1613,8 +1689,8 @@ impl Editor {
     fn yank_inner_word(&self, tab: &EditorTab) {
         let cursor = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
         let (start, end) = self.word_bounds(tab);
-        tab.buffer.select_range(&start, &end);
-        tab.buffer.copy_clipboard(&tab.view.clipboard());
+        let text = tab.buffer.text(&start, &end, true).to_string();
+        self.store_register(tab, text, false);
         tab.buffer.place_cursor(&cursor);
     }
 
@@ -1623,8 +1699,18 @@ impl Editor {
         start.set_line_offset(0);
         let mut end = start;
         end.forward_to_line_end();
+        let text = tab.buffer.text(&start, &end, true).to_string();
+        self.store_register(tab, text, false);
         tab.buffer.delete(&mut start, &mut end);
         self.enter_insert_after_change(tab);
+    }
+
+    fn store_register(&self, tab: &EditorTab, text: String, linewise: bool) {
+        if text.is_empty() {
+            return;
+        }
+        tab.view.clipboard().set_text(&text);
+        tab.yank_register.replace(Some((text, linewise)));
     }
 
     fn join_lines(&self, tab: &EditorTab, count: usize) {
@@ -1821,19 +1907,22 @@ impl Editor {
         let Some(tab) = self.active_tab() else {
             return;
         };
-        let (live_rendering, indent, mode, effective_mode) = {
+        let (live_rendering, auto_indent, indent, mode, effective_mode) = {
             let document = tab.document.borrow();
             (
                 document.live_rendering,
+                document.auto_indent,
                 document.indent,
                 document.mode,
                 document.effective_mode(),
             )
         };
         self.live_toggle.set_active(live_rendering);
-        self.spaces_toggle
-            .set_active(indent.style == IndentStyle::Spaces);
+        self.auto_indent_toggle.set_active(auto_indent);
+        self.indent_style
+            .set_selected(u32::from(indent.style == IndentStyle::Tabs));
         self.indent_width.set_value(f64::from(indent.width));
+        self.apply_tab_width(&tab);
         match mode {
             ModeSelection::Automatic => self.automatic_mode.set_active(true),
             ModeSelection::Document => self.document_mode.set_active(true),
@@ -1861,6 +1950,7 @@ impl Editor {
             return;
         };
         let mode = tab.vim.borrow().mode;
+        tab.view.set_overwrite(mode != VimMode::Insert);
         tab.render();
         if mode == VimMode::Insert {
             self.mode_bar.set_visible(false);
@@ -1887,11 +1977,19 @@ impl Editor {
     fn persist_settings(&self) {
         if let Err(error) = (EditorSettings {
             indent: self.defaults.get(),
+            auto_indent: self.default_auto_indent.get(),
         })
         .save()
         {
             self.set_status(&format!("Could not save editor preferences: {error}"));
         }
+    }
+
+    fn apply_tab_width(&self, tab: &EditorTab) {
+        let width = i32::from(tab.document.borrow().indent.width.clamp(1, 8));
+        let mut tabs = pango::TabArray::new(1, true);
+        tabs.set_tab(0, pango::TabAlign::Left, width * 8);
+        tab.view.set_tabs(&tabs);
     }
 
     fn connect_mode_button(self: &Rc<Self>, button: &gtk::CheckButton, mode: ModeSelection) {
@@ -1942,6 +2040,17 @@ fn menu_action(label: &str, shortcut: &str) -> gtk::Button {
     button.add_css_class("flat");
     button.add_css_class("editor-menu-action");
     button
+}
+
+fn setting_switch_row(label: &str, switch: &gtk::Switch) -> gtk::Box {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    row.add_css_class("editor-setting-row");
+    let label = gtk::Label::new(Some(label));
+    label.set_hexpand(true);
+    label.set_xalign(0.0);
+    row.append(&label);
+    row.append(switch);
+    row
 }
 
 fn install_tags(table: &gtk::TextTagTable) {
@@ -2154,6 +2263,7 @@ fn install_css() {
          .editor-menu-section {{ margin: 6px 8px 3px; color: {}; font-size: 11px; font-weight: 700; }}
          .editor-menu-action, .editor-menu-action > button {{ min-height: 34px; padding: 0 8px; border: none; border-radius: 0; background: transparent; box-shadow: none; }}
          .editor-menu-action:hover, .editor-menu-action > button:hover {{ background: {}; }}
+         .editor-setting-row {{ min-height: 34px; padding: 0 8px; }}
          .editor-new-tab {{ min-width: 28px; min-height: 30px; margin: 0; padding: 0; border: none; border-radius: 0; background: transparent; color: {}; font-size: 18px; box-shadow: none; }}
          .editor-new-tab:hover {{ background: {}; color: {}; }}
          .editor-header-tabs {{ margin-left: 2px; }}

@@ -19,6 +19,12 @@ fi
 
 grep -Fq 'hidden_markers' applications/editor/src/markdown.rs
 grep -Fq 'Live rendering' applications/editor/src/ui.rs
+grep -Fq 'setting_switch_row("Live rendering"' applications/editor/src/ui.rs
+grep -Fq 'setting_switch_row("Auto-indent"' applications/editor/src/ui.rs
+grep -Fq 'gtk::DropDown::from_strings(&["Spaces", "Tabs"])' applications/editor/src/ui.rs
+grep -Fq 'tab.view.set_overwrite(mode != VimMode::Insert)' applications/editor/src/ui.rs
+grep -Fq 'counted_yank_and_paste_commands_preserve_their_counts' applications/editor/src/vim.rs
+grep -Fq 'tab.view.clipboard().set_text(&text)' applications/editor/src/ui.rs
 grep -Fq 'IndentStyle::Tabs' applications/editor/src/ui.rs
 grep -Fq 'NewlineAction::EndList' applications/editor/src/ui.rs
 grep -Fq 'is_list_item(&line)' applications/editor/src/ui.rs

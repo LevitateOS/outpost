@@ -456,6 +456,33 @@ mod tests {
     }
 
     #[test]
+    fn counted_yank_and_paste_commands_preserve_their_counts() {
+        let mut state = VimState {
+            mode: VimMode::Normal,
+            ..VimState::default()
+        };
+        assert_eq!(state.handle('3', false), None);
+        assert_eq!(state.handle('y', false), None);
+        assert_eq!(state.handle('y', false), Some(VimCommand::Yank(3)));
+        assert_eq!(state.handle('4', false), None);
+        assert_eq!(
+            state.handle('p', false),
+            Some(VimCommand::Paste {
+                before: false,
+                count: 4,
+            })
+        );
+        assert_eq!(state.handle('2', false), None);
+        assert_eq!(
+            state.handle('P', false),
+            Some(VimCommand::Paste {
+                before: true,
+                count: 2,
+            })
+        );
+    }
+
+    #[test]
     fn insert_mode_leaves_text_input_unhandled() {
         let mut state = VimState::default();
         assert_eq!(state.handle('j', false), None);

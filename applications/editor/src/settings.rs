@@ -5,9 +5,19 @@ use crate::{
     storage::{config_path, save_atomic},
 };
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct EditorSettings {
     pub indent: IndentSettings,
+    pub auto_indent: bool,
+}
+
+impl Default for EditorSettings {
+    fn default() -> Self {
+        Self {
+            indent: IndentSettings::default(),
+            auto_indent: true,
+        }
+    }
 }
 
 impl EditorSettings {
@@ -25,6 +35,8 @@ impl EditorSettings {
                         settings.indent.width = width.clamp(1, 8);
                     }
                 }
+                ("auto-indent", "true") => settings.auto_indent = true,
+                ("auto-indent", "false") => settings.auto_indent = false,
                 _ => {}
             }
         }
@@ -37,8 +49,9 @@ impl EditorSettings {
             IndentStyle::Tabs => "tabs",
         };
         format!(
-            "format-version=1\nindent-style={style}\nindent-width={}\n",
-            self.indent.width.clamp(1, 8)
+            "format-version=1\nauto-indent={}\nindent-style={style}\nindent-width={}\n",
+            self.auto_indent,
+            self.indent.width.clamp(1, 8),
         )
     }
 
@@ -71,6 +84,7 @@ mod tests {
                 style: IndentStyle::Tabs,
                 width: 7,
             },
+            auto_indent: false,
         };
         assert_eq!(EditorSettings::parse(&settings.serialize()), settings);
     }

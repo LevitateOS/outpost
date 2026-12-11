@@ -145,6 +145,11 @@ and practical Vim-style editing.
   directory for every relative path, launch the editor from home through the
   Applications menu, and show the full absolute startup directory beneath the
   fixed window title.
+- [x] Present Live Rendering and Auto-indent as native switches, separate
+  spaces/tabs into an explicit indentation selector with a numeric size and
+  visual tab stop, use a block overwrite cursor for raw Command/Visual modes,
+  and make counted Vim yanks, cuts, and pastes share an internal register plus
+  the Outpost clipboard.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -163,7 +168,9 @@ and practical Vim-style editing.
   renders every complete supported construct while preserving source text.
 - Entering Command or Visual mode temporarily reveals the same complete raw
   source without changing the Live Rendering toggle. Returning to Insert mode
-  restores presentation only when that saved preference is enabled.
+  restores presentation only when that saved preference is enabled. The text
+  cursor changes from the Insert caret to a block overwrite cursor while raw
+  Command or Visual mode is active.
 - Markdown headings, emphasis, strong emphasis, strikethrough, inline code,
   links, unordered and ordered lists, task lists, block quotes, and fenced code
   have deterministic inline presentation and raw-source editing behavior.
@@ -208,7 +215,9 @@ and practical Vim-style editing.
   baseline, hover treatment, and active underline without raised button chrome.
   Inside the menu, document actions are borderless rows with hover-only
   emphasis; headings, toggles, and indentation controls retain distinct native
-  semantics instead of all appearing as boxed buttons.
+  semantics instead of all appearing as boxed buttons. Live Rendering and
+  Auto-indent use native switches. `Indent with` selects Spaces or Tabs, while
+  `Indent size` controls both spaces per level and the visual tab stop.
 - Open, save, save-as, undo, redo, and search operate on the active tab and
   report failures without corrupting the document.
 - Open and Save As do not depend on a desktop portal. Their in-process chooser
@@ -271,6 +280,10 @@ and practical Vim-style editing.
   `0/^/$`, `H/M/L`, `gg/G`, `D/C/S/r/J`, `dd/dw/d$`, `cc/cw/ciw`, `yy/yiw`,
   `p/P`, `>>/<<`, `/` and `n/N`, plus `:o`/`:e`, `:new`, `:tabnew`, `:saveas`,
   `:qa`/`:qa!`, and `:wqa`; `:help` documents the complete supported set.
+  Counts apply to line yanks and pastes (`3yy`, `4p`, `2P`). Yanks copy to the
+  internal Vim register and Outpost clipboard; delete and change operations cut
+  to both, so subsequent Vim paste is deterministic and other applications can
+  consume the same clipboard text.
 - Only distinctive Emacs sequences (`Ctrl+X Ctrl+F`, `Ctrl+X Ctrl+S`,
   `Ctrl+X Ctrl+C`, `Alt+X`, and `Ctrl+G`) rotate through the humorous
   intervention messages. Ordinary editor chords including Ctrl+A, Ctrl+E,
@@ -514,6 +527,11 @@ and practical Vim-style editing.
 - The Linux-only workspace-supervisor test binary is not host-runnable on macOS
   because it uses `signalfd`, `pipe2`, and `prctl`; the existing source-contract
   audit verifies this launcher-only change pending the Rocky build.
+- `make editor-check` -> all 53 tests, strict Clippy, formatting, source audits,
+  and the optimized build pass after the menu, cursor, and Vim-register
+  refinement. The source audit requires native switches, the explicit
+  spaces/tabs selector, block Command cursor, and Outpost clipboard write;
+  parser regression tests prove counted `yy`, `p`, and `P` retain their counts.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

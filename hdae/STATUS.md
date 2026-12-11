@@ -256,6 +256,17 @@ host-runnable on macOS; its launcher wiring remains covered by the source audit
 pending the Rocky build. Rocky interaction review remains pending, and no QEMU
 process was changed.
 
+The editor menu now exposes native switches for Live Rendering and Auto-indent,
+an explicit Spaces/Tabs selector, and a numeric indent size that also sets the
+visual tab stop. Disabling Auto-indent makes Enter insert only a newline while
+manual Tab and Shift+Tab remain available. Raw Command and Visual modes use a
+block overwrite cursor and continue to suppress rendered Markdown. Counted Vim
+yanks and pastes (`3yy`, `4p`, and `2P`) use a deterministic per-tab register;
+yanks also copy to the Outpost Wayland clipboard, while Vim delete and change
+operations cut to both destinations. `make editor-check` passes all 53 tests,
+strict Clippy, formatting, source audits, and the optimized build. Rocky visual
+and interaction review remains pending, and no QEMU process was changed.
+
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
 architecture and directed the project to build them. They are retained under
