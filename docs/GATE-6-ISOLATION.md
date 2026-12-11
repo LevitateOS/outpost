@@ -237,7 +237,14 @@ inspect that history and reselect an entry for paste. Host Access entries remain
 until the user clears history. Entries originating in an Ephemeral or
 Sandboxed Workspace behave the same while that Workspace exists, but Outpost
 purges them when the Workspace is removed. Clipboard content never enters the
-audit stream.
+audit stream. History captures only explicit clipboard copies; selecting text
+for the Linux primary selection and middle-click paste are neither captured nor
+persisted. Each context retains at most 100 entries, one entry may contain at
+most 10 MiB across its advertised representations, and the complete cache is
+limited to 250 MiB with oldest entries pruned first. Cache directories are
+private to the user, files use mode `0600`, updates are atomic, and disposable
+contexts are purged immediately when their Workspace is removed. Encryption at
+rest is not required.
 Cross-Workspace movement of application windows by drag-and-drop is not
 supported. Screencast, remote desktop, camera, microphone, location, removable
 devices, host D-Bus services, and Unix sockets are denied across an isolation

@@ -179,6 +179,12 @@ visible enforcement, auditing, revocation, and recovery.
   host clipboard context; every Ephemeral and Sandboxed Workspace owns a
   private context that never exchanges clipboard or drag/drop data with any
   other Workspace, regardless of otherwise matching configuration.
+- [x] Confirm clipboard cache bounds and protection: capture only explicit
+  clipboard copies (not primary selection), retain at most 100 entries per
+  context, limit one entry to 10 MiB and the complete cache to 250 MiB, prune
+  oldest-first, use private mode-`0600` atomic storage, and purge disposable
+  contexts immediately on Workspace removal. Encryption at rest is not
+  required.
 
 ## Remaining work
 - [x] Defer GNOME Software compatibility. Outpost will not depend on GNOME
@@ -189,8 +195,8 @@ visible enforcement, auditing, revocation, and recovery.
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
 - [ ] Define exact persistence, network, sharing, namespace, and root-enabled
   behavior for each profile.
-- [ ] Define clipboard cache capacity and per-entry bounds, storage protection,
-  and clear-history UX.
+- [ ] Implement the confirmed clipboard cache, isolation, history, reselection,
+  clear-history UX, and disposable purge behavior.
 - [ ] Implement and verify isolation, policy, agents, brokers, and audit.
 - [ ] Validate negative, hostile, restart, offline, and tamper paths.
 
