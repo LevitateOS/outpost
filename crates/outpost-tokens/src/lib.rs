@@ -70,8 +70,8 @@ pub const SPACE_4: i32 = 16;
 pub const SPACE_6: i32 = 24;
 pub const RAIL_WIDTH: i32 = 64;
 pub const CONTROL_TARGET: i32 = 44;
-pub const STATUS_CONTROL_TARGET: i32 = 26;
-pub const STATUS_ICON_SIZE: i32 = 16;
+pub const STATUS_CONTROL_TARGET: i32 = 28;
+pub const STATUS_ICON_SIZE: i32 = 18;
 pub const STATUS_CLUSTER_SPACING: i32 = 2;
 pub const STATUS_POPUP_MIN_WIDTH: i32 = 264;
 pub const PANEL_WIDTH: i32 = 853;
@@ -104,7 +104,7 @@ pub fn shell_stylesheet() -> String {
          .outpost-rail button {{ background: transparent; color: {}; }}\n\
          .outpost-rail image {{ -gtk-icon-size: 24px; }}\n\
          .outpost-status-cluster {{ margin-top: 0; margin-bottom: 0; }}\n\
-         .outpost-status-tray {{ padding: 3px 4px; border: 1px solid rgba(255, 255, 255, 0.095); border-radius: 12px; background: rgba(4, 7, 8, 0.23); box-shadow: inset 1px 1px rgba(0, 0, 0, 0.62), inset -1px -1px rgba(255, 255, 255, 0.045), 0 1px rgba(255, 255, 255, 0.025); }}\n\
+         .outpost-status-tray {{ min-width: 38px; padding: 4px 3px; border: 1px solid rgba(255, 255, 255, 0.095); border-radius: 12px; background: rgba(4, 7, 8, 0.23); box-shadow: inset 1px 1px rgba(0, 0, 0, 0.62), inset -1px -1px rgba(255, 255, 255, 0.045), 0 1px rgba(255, 255, 255, 0.025); }}\n\
          .outpost-rail menubutton.outpost-status-button > button {{ min-width: {}px; min-height: {}px; padding: 0; margin: 0; }}\n\
          .outpost-rail menubutton.outpost-status-button image {{ -gtk-icon-size: {}px; }}\n\
          .outpost-rail menubutton.outpost-power-button > button {{ min-width: 38px; min-height: 38px; border-radius: 19px; background: rgba(255, 255, 255, 0.035); }}\n\
@@ -439,8 +439,8 @@ mod tests {
     fn accepted_architecture_dimensions_scale_to_qemu_output() {
         assert_eq!(RAIL_WIDTH, 64);
         assert_eq!(CONTROL_TARGET, 44);
-        assert_eq!(STATUS_CONTROL_TARGET, 26);
-        assert_eq!(STATUS_ICON_SIZE, 16);
+        assert_eq!(STATUS_CONTROL_TARGET, 28);
+        assert_eq!(STATUS_ICON_SIZE, 18);
         assert_eq!(STATUS_CLUSTER_SPACING, 2);
         assert_eq!(PANEL_RAIL_GAP, SPACE_2);
         assert_eq!(PANEL_WIDTH + PANEL_PADDING * 2, 925);
@@ -453,14 +453,14 @@ mod tests {
     fn status_controls_are_compact_centered_and_visually_distinct() {
         let css = shell_stylesheet();
         assert!(css.contains(
-            ".outpost-rail menubutton.outpost-status-button > button { min-width: 26px; min-height: 26px"
+            ".outpost-rail menubutton.outpost-status-button > button { min-width: 28px; min-height: 28px"
         ));
         assert!(css.contains(
-            ".outpost-rail menubutton.outpost-status-button image { -gtk-icon-size: 16px; }"
+            ".outpost-rail menubutton.outpost-status-button image { -gtk-icon-size: 18px; }"
         ));
         assert!(css.contains("popover.outpost-status-popover > contents"));
         assert!(css.contains(".outpost-status-surface { min-width: 264px"));
-        assert!(css.contains(".outpost-status-tray { padding: 3px 4px"));
+        assert!(css.contains(".outpost-status-tray { min-width: 38px; padding: 4px 3px"));
         assert!(css.contains("box-shadow: inset 1px 1px"));
         assert!(css.contains(
             ".outpost-rail menubutton.outpost-power-button > button { min-width: 38px; min-height: 38px"

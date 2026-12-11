@@ -98,9 +98,9 @@ Workspace by forging a command argument. The exact release compositor and shell
 binaries are deployed to the running Rocky VM.
 
 The lower rail now separates date/time, status, and power clearly. Status items
-occupy one centered vertical line of 26-pixel controls with 16-pixel symbols
-inside a content-sized recessed tray; its embossed container grows naturally
-with the number of present icons. Date/time remains borderless outside the tray,
+occupy one centered vertical line of 28-pixel controls with 18-pixel symbols
+inside a 38-pixel-wide content-sized recessed tray; its embossed container
+grows naturally with the number of present icons. Date/time remains borderless outside the tray,
 and power is a larger standalone circular control below it. The clipboard popup
 remains a left-indented scrollable table with current-paste highlighting,
 ellipsized text, and decoded image thumbnails plus MIME and byte-size metadata.
