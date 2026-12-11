@@ -33,7 +33,7 @@ claude_skill=$(CDPATH= cd -- .claude/skills/hdae-development && pwd -P)
 test "$agent_skill" = "$claude_skill" || fail 'skill links resolve differently'
 
 gate_count=$(find hdae/gates-* -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')
-test "$gate_count" = 12 || fail "expected 12 gates, found $gate_count"
+test "$gate_count" -ge 13 || fail "expected the 12 foundation gates and approved follow-ons, found $gate_count"
 
 for expected_gate in \
     1-clean-project-foundation \
@@ -41,6 +41,7 @@ for expected_gate in \
     3-architecture-performance-feasibility \
     4-core-desktop-runtime \
     5-workflows-application-platform \
+    5.1-native-editor \
     6-isolation-agents-policy \
     7-system-care-experience \
     7.1-privileged-transaction-broker \

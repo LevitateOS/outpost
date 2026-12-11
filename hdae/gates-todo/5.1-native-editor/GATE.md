@@ -1,0 +1,138 @@
+# Native editor
+
+## Source
+Direct project-owner request on 2026-12-10.
+
+## Goal
+Deliver an Outpost-native, Markdown-first text editor that keeps plain-text
+source authoritative while rendering completed Markdown inline, reveals the
+literal source when the user clicks into formatted content, and supports
+multiple document tabs, configurable indentation, automatic list continuation,
+and practical Vim-style editing.
+
+## Approved scope
+- Add the editor under `applications/editor/` in the Outpost repository.
+- Use native GTK 4 and the shared Outpost visual tokens; do not introduce a
+  browser, WebView, second desktop rendering path, or upstream patch.
+- Keep the saved document as ordinary Markdown. Live rendering is enabled by
+  default, can be disabled with a visible toolbar control, and never rewrites
+  Markdown syntax merely to display formatting.
+- Render completed Markdown inline. Clicking or placing the caret inside a
+  rendered span reveals its literal source delimiters until editing leaves that
+  span.
+- Support multiple document tabs in the first gate.
+- Provide new, open, save, save-as, dirty-state protection, undo/redo, and
+  search workflows.
+- Provide automatic indentation, tabs-versus-spaces selection, configurable
+  indentation width, selection indent/unindent, unordered and ordered list
+  continuation, nested list indentation, and empty-item termination.
+- Provide visible Insert, Normal, and Visual Vim modes with a bounded,
+  documented set of navigation and editing commands while retaining ordinary
+  GTK shortcuts.
+- Keep the document/rendering boundary format-extensible, but implement only
+  Markdown in this gate.
+- Add deterministic model tests, native build checks, and a runnable Rocky
+  Linux QEMU demonstration.
+
+## Non-goals
+- Terminal or game implementation.
+- Rich-text file formats, HTML editing, collaborative editing, plugins, an IDE,
+  or a full Vim clone.
+- Changing compositor, Workspace isolation, agent-policy, or Gate 6 behavior.
+- Automatically closing, merging, pushing, publishing, or releasing the gate.
+
+## Completed work
+- [x] Confirm the live-inline Markdown interaction and raw-source invariant.
+- [x] Confirm multiple document tabs in the first gate.
+- [x] Confirm automatic indentation, tabs/spaces, width, and list continuation.
+- [x] Confirm a dedicated branch and worktree isolated from active Gate 6 work.
+
+## Remaining work
+- [ ] Implement and test the document, Markdown span, indentation, list, and
+  Vim-mode models.
+- [ ] Implement the native GTK 4 editor, tabs, toolbar, file workflows, search,
+  settings, and dirty-state protection.
+- [ ] Apply the shared Outpost visual system and accessibility behavior.
+- [ ] Add the isolated application build and test entry points.
+- [ ] Build and run the editor in Rocky Linux QEMU.
+- [ ] Present the runnable editor for project-owner review.
+
+## Acceptance criteria
+- A document containing `**foobar** ` retains those exact source bytes while
+  displaying `foobar` in bold after the trailing space moves the caret outside
+  the completed span.
+- Clicking or moving the caret into rendered content reveals its Markdown
+  delimiters; leaving the span renders it again without changing source text.
+- Turning Live Rendering off reveals the complete raw source; turning it on
+  renders every complete supported construct while preserving source text.
+- Markdown headings, emphasis, strong emphasis, strikethrough, inline code,
+  links, unordered and ordered lists, task lists, block quotes, and fenced code
+  have deterministic inline presentation and raw-source editing behavior.
+- Multiple tabs independently retain text, path, dirty state, cursor state, and
+  rendering state. Closing dirty tabs or the window cannot silently lose work.
+- Open, save, save-as, undo, redo, and search operate on the active tab and
+  report failures without corrupting the document.
+- Tabs/spaces and indentation width are visible settings. Enter, Tab, and
+  Shift+Tab preserve indentation, continue or terminate lists correctly, and
+  increment ordered-list markers deterministically.
+- Insert, Normal, and Visual modes have a visible state and the documented core
+  navigation/editing commands behave deterministically without blocking normal
+  non-Vim editing.
+- The editor is a normal unprivileged GTK 4 Wayland client and receives no
+  compositor, shell, cross-Workspace, or ambient privileged authority.
+- Local tests and strict Clippy pass; the optimized AArch64 build and runnable
+  Rocky QEMU editor complete without regressing the accepted core checks.
+
+## Verification plan
+- `cargo test --manifest-path applications/editor/Cargo.toml --locked` -> all
+  document, Markdown, indentation, list, tab, and Vim-model tests pass.
+- `cargo clippy --manifest-path applications/editor/Cargo.toml --locked
+  --all-targets -- -D warnings` -> no warnings.
+- `cargo fmt --manifest-path applications/editor/Cargo.toml -- --check` -> no
+  formatting differences.
+- `./tests/check-editor.sh` -> source audit, dependency audit, tests, strict
+  Clippy, and release build pass.
+- Rocky AArch64 editor build and deterministic model suite -> pass with locked
+  dependencies.
+- Runnable Rocky QEMU demonstration -> project owner can create tabs, type and
+  reveal inline Markdown, toggle raw source, change indentation policy,
+  continue and terminate lists, use Vim modes, save/reopen files, and reject
+  or preserve dirty-tab closure.
+- Relevant existing Outpost regression checks -> pass without modification to
+  the active Gate 6 checkout.
+
+## Evidence
+- Gate alignment approved by the project owner on 2026-12-10.
+- Dedicated worktree `/Users/gmk/git/desktop/outpost-editor` created from
+  `main` commit `868f75f`; the active Gate 6 checkout was not modified.
+- Implementation evidence pending.
+
+## Decisions and limitations
+- Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does
+  not reopen or alter Gate 5 and can proceed independently of Gate 6.
+- The source buffer and saved file remain authoritative. Inline presentation
+  is derived state and must be reconstructible at any time.
+- Clicking or caret entry reveals source; pointer hover alone does not change
+  layout.
+- The Live Rendering toolbar control is enabled by default and switches the
+  entire active document between derived presentation and raw source.
+- The first format is Markdown. Future formats require separate approved work
+  and plug into the document/rendering boundary rather than adding another
+  editor architecture.
+- GTKSourceView is not present in the confirmed local dependency baseline, so
+  the gate uses GTK 4 plus an Outpost-owned, deterministically tested model
+  instead of installing or patching the active environment.
+
+## Delivery strategy
+- Working branch: `hdae/5.1-native-editor`
+- Intended base: `main` at `868f75f`
+- Pull request: intended after the human demonstration checkpoint; push and
+  pull-request creation are not authorized
+- Planned commits: gate and architecture; document/editor model; native GTK
+  interface; file/settings integration; Rocky/QEMU integration and evidence
+- Actual commits: pending
+
+## Review policy and outcome
+Human runnable Rocky QEMU checkpoint. Technical passage remains open in
+`gates-todo/` until explicit project-owner acceptance. Terminal work does not
+begin before this checkpoint.

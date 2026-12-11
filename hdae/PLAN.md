@@ -1,7 +1,9 @@
 # Gate plan
 
-The restart consolidates thirty-five legacy gates into twelve reviewable gates.
-The mapping is complete in [`LEGACY-GATE-MAP.md`](LEGACY-GATE-MAP.md).
+The restart consolidated thirty-five legacy gates into twelve reviewable
+foundation gates. The mapping is complete in
+[`LEGACY-GATE-MAP.md`](LEGACY-GATE-MAP.md). New project-owner-directed work is
+recorded as follow-on gates without rewriting the locked foundation history.
 
 ## Order
 
@@ -16,6 +18,9 @@ The mapping is complete in [`LEGACY-GATE-MAP.md`](LEGACY-GATE-MAP.md).
    tiled/floating windows, input, modals, lifecycle, and recovery.
 5. **Outpost workflows and application platform** — Applications, Files,
    Search, Settings, notifications, portals, accessibility, and extensions.
+5.1. **Native editor** — Markdown-first live inline rendering, literal-source
+     editing, multiple document tabs, configurable indentation, list
+     continuation, Vim-style editing, and native file workflows.
 6. **Isolation, agents, and policy** — one application container per Workspace,
    explicit sharing, remote API-based AI providers, agent off-state,
    personal/root/managed policy, auditing, and recovery.
@@ -39,6 +44,8 @@ The mapping is complete in [`LEGACY-GATE-MAP.md`](LEGACY-GATE-MAP.md).
 - Gates 2 and 3 may be planned in parallel but both must be accepted before
   Gate 4 implementation.
 - Gate 4 precedes Gate 5.
+- Gate 5 precedes Gate 5.1. Gate 5.1 is an independent application workstream
+  and does not block or authorize Gate 6.
 - Gates 5 and 6 precede Gate 7.
 - Gate 7 precedes Gate 7.1.
 - Gate 7.1 precedes Gates 7.2 and 7.3.
@@ -63,6 +70,11 @@ accepted Gate 5 on 2026-12-10 after its runnable Rocky QEMU demonstration and
 authorized pull request #4, then reopened Gate 5 before merge for a dynamic
 Overview aspect-ratio regression. Gate 6 remains a separate human checkpoint
 and is not authorized by Gate 5 work.
+
+Gate 5.1 is a separate human checkpoint approved on 2026-12-10. It runs in an
+isolated worktree from the merged Gate 5 base so concurrent Gate 6 work remains
+untouched. The project owner must review the runnable editor before terminal or
+game gates begin.
 
 ## Universal evidence contract
 
