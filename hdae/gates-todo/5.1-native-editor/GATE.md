@@ -176,10 +176,10 @@ and practical Vim-style editing.
 - The main window has no editor toolbar or exposed document-action buttons. One
   compact Menu dropdown on the left side of the native window bar contains
   document actions, per-tab mode, Live Rendering, and indentation configuration.
-  The first row shows the selection and effective rendering, such as
-  `Automatic · Markdown`, and opens a nested Mode submenu offering Automatic,
-  Document (Markdown), Code, Config, and DSL. Neither menu popover displays a
-  pointer artifact. The fixed
+  The first row shows only the effective renderer, such as `Markdown`, and
+  opens a nested Mode submenu offering Automatic, Document (Markdown), Code,
+  Config, and DSL. Automatic remains selectable without cluttering the summary.
+  Neither menu popover displays a pointer artifact or rounded chrome. The fixed
   centered title is `Outpost Editor`, while the application launcher remains
   `Editor`; filenames and modified state belong only to the always-visible tabs
   beside Menu. Menu and document tabs share one flat

@@ -84,7 +84,13 @@ grep -Fq 'gtk::Label::new(Some("Mode"))' applications/editor/src/ui.rs
 grep -Fq 'gtk::Label::new(Some("Rendering mode"))' applications/editor/src/ui.rs
 grep -Fq 'mode_popover.set_has_arrow(false)' applications/editor/src/ui.rs
 grep -Fq 'popover.set_has_arrow(false)' applications/editor/src/ui.rs
-grep -Fq 'Automatic · {rendering}' applications/editor/src/ui.rs
+grep -Fq 'let mode_summary = gtk::Label::new(Some("Markdown"))' applications/editor/src/ui.rs
+grep -Fq 'popover.editor-menu-popover > contents' applications/editor/src/ui.rs
+test "$(grep -Fc 'add_css_class("editor-menu-popover")' applications/editor/src/ui.rs)" -eq 2
+if grep -Fq 'Automatic ·' applications/editor/src/ui.rs; then
+  echo "editor mode summary should show only the effective renderer" >&2
+  exit 1
+fi
 grep -Fq 'document.effective_mode() != EditorMode::Document' applications/editor/src/ui.rs
 grep -Fq 'ExCommand::Open' applications/editor/src/ui.rs
 grep -Fq 'distinctive_emacs_sequence' applications/editor/src/ui.rs

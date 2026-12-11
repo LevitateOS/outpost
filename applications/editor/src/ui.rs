@@ -299,7 +299,7 @@ impl Editor {
         config_mode.set_group(Some(&automatic_mode));
         let dsl_mode = gtk::CheckButton::with_label("DSL");
         dsl_mode.set_group(Some(&automatic_mode));
-        let mode_summary = gtk::Label::new(Some("Automatic · Markdown"));
+        let mode_summary = gtk::Label::new(Some("Markdown"));
         mode_summary.set_hexpand(true);
         mode_summary.set_xalign(1.0);
         mode_summary.add_css_class("dim-label");
@@ -422,6 +422,7 @@ impl Editor {
         let mode_popover = gtk::Popover::new();
         mode_popover.set_has_arrow(false);
         mode_popover.set_position(gtk::PositionType::Right);
+        mode_popover.add_css_class("editor-menu-popover");
         mode_popover.set_child(Some(&mode_menu));
         mode_menu_button.set_popover(Some(&mode_popover));
         menu.append(&mode_menu_button);
@@ -461,6 +462,7 @@ impl Editor {
 
         let popover = gtk::Popover::new();
         popover.set_has_arrow(false);
+        popover.add_css_class("editor-menu-popover");
         popover.set_child(Some(&menu));
         menu_button.set_popover(Some(&popover));
 
@@ -1725,8 +1727,7 @@ impl Editor {
             ModeSelection::Config => self.config_mode.set_active(true),
             ModeSelection::Dsl => self.dsl_mode.set_active(true),
         }
-        self.mode_summary
-            .set_label(&mode_summary(mode, effective_mode));
+        self.mode_summary.set_label(mode_summary(effective_mode));
         self.refresh_title();
         self.refresh_status();
     }
@@ -1737,7 +1738,7 @@ impl Editor {
         if let Some(tab) = self.active_tab() {
             let document = tab.document.borrow();
             self.mode_summary
-                .set_label(&mode_summary(document.mode, document.effective_mode()));
+                .set_label(mode_summary(document.effective_mode()));
         }
     }
 
@@ -1789,25 +1790,18 @@ impl Editor {
                 tab.document.borrow_mut().mode = mode;
                 tab.render();
                 let effective = tab.document.borrow().effective_mode();
-                editor
-                    .mode_summary
-                    .set_label(&mode_summary(mode, effective));
+                editor.mode_summary.set_label(mode_summary(effective));
             }
         });
     }
 }
 
-fn mode_summary(selection: ModeSelection, effective: EditorMode) -> String {
-    let rendering = match effective {
+fn mode_summary(effective: EditorMode) -> &'static str {
+    match effective {
         EditorMode::Document => "Markdown",
         EditorMode::Code => "Code",
         EditorMode::Config => "Config",
         EditorMode::Dsl => "DSL",
-    };
-    match selection {
-        ModeSelection::Automatic => format!("Automatic · {rendering}"),
-        ModeSelection::Document => "Document · Markdown".to_owned(),
-        _ => rendering.to_owned(),
     }
 }
 
@@ -2039,6 +2033,7 @@ fn install_css() {
          .editor-menu-button > button {{ min-width: 58px; min-height: 30px; margin: 0; padding: 0 10px; border: none; border-radius: 0; background: transparent; color: {}; box-shadow: none; }}
          .editor-menu-button > button:hover, .editor-header-tab-group:hover {{ background: {}; }}
          .editor-menu-button > button:checked, .editor-header-tab-group.active {{ color: {}; background: transparent; box-shadow: inset 0 -2px {}; }}
+         popover.editor-menu-popover > contents {{ border-radius: 0; }}
          .editor-menu {{ min-width: 240px; }}
          .editor-menu-section {{ margin: 6px 8px 3px; color: {}; font-size: 11px; font-weight: 700; }}
          .editor-menu-action {{ min-height: 34px; padding: 0 8px; }}

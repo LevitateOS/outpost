@@ -172,6 +172,13 @@ strict Clippy, formatting, source audits, and the optimized build; the
 foundation validator and QEMU harness contract also pass. Rocky visual review
 of the nested menu remains pending, and no QEMU process was changed.
 
+The menu summary is now reduced to the effective renderer alone (`Markdown`,
+`Code`, `Config`, or `DSL`); Automatic remains available inside the Mode
+submenu. GTK supplies rounded corners for native popovers by default, so both
+editor menu surfaces now apply a scoped square-corner override consistent with
+the Outpost title-bar tabs. Rocky visual review of this refinement remains
+pending.
+
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
 architecture and directed the project to build them. They are retained under
