@@ -73,6 +73,17 @@ inspection showed the review screenshot ran older commit `4e0ee92`, before the
 clean-chrome commit; the running VM was not stopped or redeployed. Updated Rocky
 visual and interaction review remains pending.
 
+The latest visual refinement removes the raised Menu treatment and gives Menu
+and every filename tab one flat title-tab language with the same baseline,
+hover surface, and active underline. The active underline now spans the whole
+document tab, including its close control. Completed fenced blocks return to
+the document column with a quieter near-canvas background and neutral monospace
+text instead of the wide gray slab and amber body text. `make editor-check`
+passes all 32 editor tests, strict Clippy, formatting, source audits, and the
+optimized build; the foundation validator and QEMU harness contract pass. No
+running QEMU process was touched, and refreshed Rocky visual review remains
+pending.
+
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
 architecture and directed the project to build them. They are retained under

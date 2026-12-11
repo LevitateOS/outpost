@@ -87,6 +87,8 @@ and practical Vim-style editing.
   the approved practical Vim command set, add the distinctive-sequence Emacs
   Easter egg, and expand a third opening backtick immediately into a fenced
   block with the caret inside.
+- [x] Present Menu and every document as one flat title-tab family, and refine
+  completed fenced blocks into a quiet document-aligned code surface.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -109,8 +111,9 @@ and practical Vim-style editing.
 - The third opening backtick at the start of a line immediately creates a blank
   code line and matching closing fence, preserves indentation, and places the
   caret inside; a genuine closing fence is not paired again. Completed fenced
-  content renders with a continuous monospace paragraph background while both
-  marker lines remain reconstructible source.
+  content renders with a quiet, document-aligned continuous monospace paragraph
+  background and neutral text while both marker lines remain reconstructible
+  source.
 - New documents, recognized Markdown names, and unknown filename extensions all
   select Markdown explicitly until another format receives separate approval.
 - Multiple tabs independently retain text, path, dirty state, cursor state, and
@@ -121,7 +124,8 @@ and practical Vim-style editing.
   compact Menu dropdown on the left side of the native window bar contains
   document actions, Live Rendering, and indentation configuration. The fixed
   centered title is `Editor`; filenames and modified state belong only to the
-  always-visible tabs beside Menu.
+  always-visible tabs beside Menu. Menu and document tabs share one flat
+  baseline, hover treatment, and active underline without raised button chrome.
 - Open, save, save-as, undo, redo, and search operate on the active tab and
   report failures without corrupting the document.
 - Open and Save As do not depend on a desktop portal. Their in-process chooser
@@ -235,6 +239,14 @@ and practical Vim-style editing.
   release build, formatting, source audits, and the unfiltered-chooser audit
   pass after the Vim, Emacs-sequence, single-tab, and fenced-block refinement.
   The foundation validator and QEMU harness contract also pass.
+- `make editor-check` -> all 32 editor tests, strict all-target Clippy, locked
+  optimized build, formatting, and source audits pass after the shared flat
+  title-tab and code-block visual refinement. The source audit requires the
+  common Menu/tab class and interaction selectors, plus the quiet neutral code
+  surface and corrected document-column margin.
+- `./tests/check-foundation.sh` -> `Outpost foundation passed`; and
+  `./tests/check-qemu-harness.sh` -> `Outpost QEMU harness contract passed`
+  after commit `81fdb97`. No running QEMU process was changed.
 - The Markdown model test confirms `## heading with **bold**` stays entirely
   raw at the line end and renders both block and inline spans only after the
   caret moves to the next line.
@@ -290,7 +302,8 @@ and practical Vim-style editing.
   `f9f70ea`, `297543a`, `6c52161`, `dd874b3`, `4e0ee92`, `0b174ec`, plus the
   signed feedback checkpoint, `d70c7e0`, `4dc728c`, `c68cec8`, `8628a90`, and
   `1a0a703`, `de944ae`, `f1617aa`, `74f7747`, `d414031`, `10e2810`, and
-  `e1c6c4e`, `cd82582`, `84aca04`, `87ee8ea`, and `1aaec6b`
+  `e1c6c4e`, `cd82582`, `84aca04`, `87ee8ea`, `1aaec6b`, and visual-refinement
+  commit `81fdb97`
 
 ## Review policy and outcome
 Human runnable Rocky QEMU checkpoint. Technical passage remains open in
