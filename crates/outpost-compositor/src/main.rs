@@ -790,8 +790,7 @@ fn activation_environment(socket_name: &OsStr) -> Vec<String> {
     ]
 }
 
-fn publish_activation_environment(socket_name: &OsStr) -> io::Result<()> {
-    let environment = activation_environment(socket_name);
+fn refresh_portal_services(environment: Vec<String>) -> io::Result<()> {
     let status = Command::new("systemctl")
         .args(["--user", "set-environment"])
         .args(&environment)
@@ -824,6 +823,22 @@ fn publish_activation_environment(socket_name: &OsStr) -> io::Result<()> {
         )));
     }
     Ok(())
+}
+
+fn spawn_portal_refresh(task: impl FnOnce() + Send + 'static) -> io::Result<()> {
+    std::thread::Builder::new()
+        .name("outpost-portal-refresh".to_owned())
+        .spawn(task)
+        .map(|_| ())
+}
+
+fn publish_activation_environment(socket_name: &OsStr) -> io::Result<()> {
+    let environment = activation_environment(socket_name);
+    spawn_portal_refresh(move || {
+        if let Err(error) = refresh_portal_services(environment) {
+            tracing::warn!(?error, "could not publish the Outpost portal environment");
+        }
+    })
 }
 
 fn desktop_setting_values(
@@ -7513,9 +7528,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         socket_name.to_string_lossy()
     ))?;
     install_gtk_theme()?;
-    if let Err(error) = publish_activation_environment(&socket_name) {
-        tracing::warn!(?error, "could not publish the Outpost portal environment");
-    }
+    publish_activation_environment(&socket_name)?;
     publish_desktop_settings(
         state.preferences.appearance,
         state.preferences.application_scale_percent,
@@ -10114,6 +10127,23 @@ mod tests {
                 "XDG_SESSION_TYPE=wayland",
             ]
         );
+    }
+
+    #[test]
+    fn portal_refresh_is_dispatched_without_waiting_for_portal_startup() {
+        let (started_sender, started_receiver) = std::sync::mpsc::channel();
+        let (release_sender, release_receiver) = std::sync::mpsc::channel();
+
+        spawn_portal_refresh(move || {
+            started_sender.send(()).unwrap();
+            release_receiver.recv().unwrap();
+        })
+        .unwrap();
+
+        started_receiver
+            .recv_timeout(Duration::from_secs(1))
+            .unwrap();
+        release_sender.send(()).unwrap();
     }
 
     #[test]
