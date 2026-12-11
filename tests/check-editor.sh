@@ -21,6 +21,8 @@ grep -Fq 'Live Rendering' applications/editor/src/ui.rs
 grep -Fq 'IndentStyle::Tabs' applications/editor/src/ui.rs
 grep -Fq 'NewlineAction::EndList' applications/editor/src/ui.rs
 grep -Fq 'VimMode::Visual' applications/editor/src/ui.rs
+grep -Fq 'outpost_tokens::CANVAS.css()' applications/editor/src/ui.rs
+grep -Fq '.tooltip_text(' applications/editor/src/ui.rs
 grep -Fq 'Command::new("outpost-editor")' \
     crates/outpost-workspace/src/bin/outpost-workspace-supervisor.rs
 grep -Fq 'applications/editor/target/release/outpost-editor' tools/qemu/run-gate4.sh

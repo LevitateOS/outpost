@@ -46,14 +46,18 @@ and practical Vim-style editing.
 - [x] Confirm multiple document tabs in the first gate.
 - [x] Confirm automatic indentation, tabs/spaces, width, and list continuation.
 - [x] Confirm a dedicated branch and worktree isolated from active Gate 6 work.
+- [x] Implement and test the document, Markdown span, indentation, list,
+  settings, atomic-storage, and Vim-mode models.
+- [x] Implement the native GTK 4 editor, multiple tabs, Live Rendering toggle,
+  raw-source reveal, file workflows, search, indentation controls, persisted
+  preferences, Vim mode indicator, and dirty-state protection.
+- [x] Add the application metadata, isolated build/test entry point, Outpost
+  Applications entry, launcher command, and QEMU build/install path.
+- [x] Apply the shared Outpost semantic colors, native GTK widget semantics,
+  keyboard focus behavior, visible mode/status state, and control tooltips.
+- [x] Build and launch the optimized native editor locally.
 
 ## Remaining work
-- [ ] Implement and test the document, Markdown span, indentation, list, and
-  Vim-mode models.
-- [ ] Implement the native GTK 4 editor, tabs, toolbar, file workflows, search,
-  settings, and dirty-state protection.
-- [ ] Apply the shared Outpost visual system and accessibility behavior.
-- [ ] Add the isolated application build and test entry points.
 - [ ] Build and run the editor in Rocky Linux QEMU.
 - [ ] Present the runnable editor for project-owner review.
 
@@ -105,7 +109,20 @@ and practical Vim-style editing.
 - Gate alignment approved by the project owner on 2026-12-10.
 - Dedicated worktree `/Users/gmk/git/desktop/outpost-editor` created from
   `main` commit `868f75f`; the active Gate 6 checkout was not modified.
-- Implementation evidence pending.
+- `make editor-check` -> 19 deterministic tests, strict all-target Clippy,
+  locked offline release build, formatting, and source/dependency audits pass.
+- `./tests/check-foundation.sh` -> `Outpost foundation passed` with the twelve
+  original restart gates preserved and Gate 5.1 recognized as an approved
+  follow-on.
+- `./tests/check-qemu-harness.sh` -> the Rocky verification path requires the
+  editor suite, locked release build, install, and launcher integration.
+- `cargo test` and strict Clippy for `outpost-shell` -> all 18 shell tests pass
+  after the Applications entry changed to Outpost Editor.
+- Native optimized editor launch on macOS -> process remained live until the
+  bounded inspection ended; no crash or GTK/CSS parser error was emitted. One
+  GDK skipped-frame timing warning appeared during forced process interruption.
+- Rocky execution remains not run because the concurrent core QEMU review
+  session owns `127.0.0.1:2222`; it was neither stopped nor modified.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does
@@ -130,9 +147,11 @@ and practical Vim-style editing.
   pull-request creation are not authorized
 - Planned commits: gate and architecture; document/editor model; native GTK
   interface; file/settings integration; Rocky/QEMU integration and evidence
-- Actual commits: pending
+- Actual commits: `147c691`, `044a663`, `2554525`, `a2e4954`, `f67590c`,
+  `da2b617`
 
 ## Review policy and outcome
 Human runnable Rocky QEMU checkpoint. Technical passage remains open in
 `gates-todo/` until explicit project-owner acceptance. Terminal work does not
-begin before this checkpoint.
+begin before this checkpoint. Current outcome: partial; local implementation
+and verification pass, while Rocky execution and human review remain pending.
