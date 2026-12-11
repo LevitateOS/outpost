@@ -4,7 +4,7 @@ use std::{
     rc::Rc,
 };
 
-use gtk::{gdk, glib, pango, prelude::*};
+use gtk::{gdk, gio, glib, pango, prelude::*};
 use outpost_editor::{
     document::Document,
     editing::{IndentSettings, IndentStyle, NewlineAction, newline_action},
@@ -17,8 +17,27 @@ use outpost_editor::{
 const APP_ID: &str = "org.resf.Outpost.Editor";
 
 pub fn run() -> glib::ExitCode {
-    let application = gtk::Application::builder().application_id(APP_ID).build();
-    application.connect_activate(build_window);
+    let application = gtk::Application::builder()
+        .application_id(APP_ID)
+        .flags(gio::ApplicationFlags::HANDLES_OPEN)
+        .build();
+    application.connect_activate(|application| {
+        let editor = Editor::new(application);
+        editor.add_tab(Document::default());
+        editor.window.present();
+    });
+    application.connect_open(|application, files, _| {
+        let editor = Editor::new(application);
+        for file in files {
+            if let Some(path) = file.path() {
+                editor.open_path(path);
+            }
+        }
+        if editor.tabs.borrow().is_empty() {
+            editor.add_tab(Document::default());
+        }
+        editor.window.present();
+    });
     application.run()
 }
 
@@ -200,7 +219,6 @@ impl Editor {
         });
         editor.build_chrome();
         editor.connect_controls();
-        editor.add_tab(Document::default());
         editor
     }
 
@@ -618,10 +636,7 @@ impl Editor {
             if response == gtk::ResponseType::Accept
                 && let Some(path) = dialog.file().and_then(|file| file.path())
             {
-                match load_utf8(&path) {
-                    Ok(text) => editor.add_tab(Document::from_text(Some(path), text)),
-                    Err(error) => editor.set_status(&format!("Open failed: {error}")),
-                }
+                editor.open_path(path);
             }
             dialog.destroy();
         });
@@ -658,6 +673,13 @@ impl Editor {
             }
             dialog.destroy();
         });
+    }
+
+    fn open_path(self: &Rc<Self>, path: PathBuf) {
+        match load_utf8(&path) {
+            Ok(text) => self.add_tab(Document::from_text(Some(path), text)),
+            Err(error) => self.set_status(&format!("Open failed: {error}")),
+        }
     }
 
     fn write_tab(&self, tab: &EditorTab, path: PathBuf) {
@@ -738,11 +760,6 @@ impl Editor {
             self.set_status(&format!("Could not save editor preferences: {error}"));
         }
     }
-}
-
-fn build_window(application: &gtk::Application) {
-    let editor = Editor::new(application);
-    editor.window.present();
 }
 
 fn icon_button(icon: &str, tooltip: &str) -> gtk::Button {
