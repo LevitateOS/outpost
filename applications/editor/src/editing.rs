@@ -223,6 +223,59 @@ pub fn renumber_ordered_tail(tail: &str, indent: &str, mut number: u64) -> Strin
     result
 }
 
+pub fn normalize_ordered_lists(source: &str) -> String {
+    let mut result = String::with_capacity(source.len());
+    let mut levels: Vec<(String, u64)> = Vec::new();
+
+    for line in source.split_inclusive('\n') {
+        let (body, ending) = line
+            .strip_suffix('\n')
+            .map_or((line, ""), |body| (body, "\n"));
+        let indent_end = body
+            .char_indices()
+            .find_map(|(index, ch)| (!matches!(ch, ' ' | '\t')).then_some(index))
+            .unwrap_or(body.len());
+        let indent = &body[..indent_end];
+        let rest = &body[indent_end..];
+        levels.retain(|(level, _)| indent.starts_with(level));
+
+        if let Some((parsed, _, _)) = ordered_marker(rest) {
+            let digits = rest.chars().take_while(char::is_ascii_digit).count();
+            let expected = if let Some((_, next)) = levels
+                .iter_mut()
+                .find(|(level, _)| level.as_str() == indent)
+            {
+                let expected = *next;
+                *next = next.saturating_add(1);
+                expected
+            } else {
+                let first = if indent.is_empty() { parsed } else { 1 };
+                levels.push((indent.to_owned(), first.saturating_add(1)));
+                first
+            };
+            result.push_str(indent);
+            result.push_str(&expected.to_string());
+            result.push_str(&rest[digits..]);
+            result.push_str(ending);
+            continue;
+        }
+
+        if body.trim().is_empty() {
+            levels.clear();
+        } else if unordered_marker(rest).is_some() {
+            levels.retain(|(level, _)| level.len() < indent.len() && indent.starts_with(level));
+        } else if levels
+            .iter()
+            .all(|(level, _)| indent.len() <= level.len() || !indent.starts_with(level))
+        {
+            levels.clear();
+        }
+        result.push_str(line);
+    }
+
+    result
+}
+
 fn unordered_marker(rest: &str) -> Option<(&str, &str)> {
     for marker in ["- [ ] ", "- [x] ", "- [X] ", "- ", "* ", "+ "] {
         if let Some(content) = rest.strip_prefix(marker) {
@@ -338,6 +391,24 @@ mod tests {
         assert_eq!(
             renumber_ordered_tail("2. sibling\n\n2. separate list\n", "", 3),
             "3. sibling\n\n2. separate list\n"
+        );
+    }
+
+    #[test]
+    fn ordered_lists_normalize_after_deletion_and_nesting() {
+        assert_eq!(
+            normalize_ordered_lists("1. first\n4. fourth\n"),
+            "1. first\n2. fourth\n"
+        );
+        assert_eq!(
+            normalize_ordered_lists(
+                "1. parent\n    2. newly nested\n    8. nested sibling\n4. parent sibling\n"
+            ),
+            "1. parent\n    1. newly nested\n    2. nested sibling\n2. parent sibling\n"
+        );
+        assert_eq!(
+            normalize_ordered_lists("9. custom start\n14. next\n\n5. separate\n"),
+            "9. custom start\n10. next\n\n5. separate\n"
         );
     }
 

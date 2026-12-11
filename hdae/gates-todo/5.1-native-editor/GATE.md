@@ -104,6 +104,9 @@ and practical Vim-style editing.
   continuation on Enter.
 - [x] Renumber later ordered-list siblings when Enter inserts a new item,
   without changing nested child numbering or a separate following list.
+- [x] Replace negative list-marker hanging indentation with positive paragraph
+  indentation, close ordered-list numbering gaps after deletion, and give
+  newly nested ordered sublists an independent sequence beginning at `1.`.
 - [x] Keep the caret after a newly completed opening fence so the user can type
   a language hint; Enter then moves into the prebuilt body and syntax coloring
   follows the hint.
@@ -164,8 +167,10 @@ and practical Vim-style editing.
   Shift+Tab preserve indentation, continue or terminate lists correctly, and
   increment ordered-list markers deterministically. Inserting an ordered item
   renumbers later siblings at the same level while preserving nested children
-  and separate lists. Enter after a line ending in `{` adds one configured
-  indentation level.
+  and separate lists. Deleting an item closes numbering gaps, list presentation
+  uses positive paragraph indentation, and Tab starts an independently numbered
+  nested ordered list at `1.`. Enter after a line ending in `{` adds one
+  configured indentation level.
 - Typing `}` on an otherwise blank indented line removes one configured level
   before inserting the brace. Single-line `()`, `[]`, `""`, and `''` pairs are
   inserted contextually, existing closers are stepped over, apostrophes in a
@@ -308,6 +313,11 @@ and practical Vim-style editing.
   and the optimized build pass after the fence-caret refinement. Editing tests
   cover hinted and indented openers moving into the prebuilt body, while syntax
   tests confirm language hints take precedence for coloring.
+- `make editor-check` -> all 39 tests, strict Clippy, formatting, source audits,
+  and the optimized build pass after correcting list indentation and continuous
+  ordered-list normalization. Regression coverage closes gaps after deletion,
+  preserves custom starts and separate lists, and resets a newly nested ordered
+  sublist to `1.`. The source audit rejects negative list indentation.
 - `./tests/check-foundation.sh` -> `Outpost foundation passed`; and
   `./tests/check-qemu-harness.sh` -> `Outpost QEMU harness contract passed`
   after the fence-caret refinement. No running QEMU process was changed.

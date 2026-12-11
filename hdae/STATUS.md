@@ -121,6 +121,13 @@ tests, strict Clippy, formatting, source audits, and the optimized build; the
 foundation and QEMU harness contract checks also pass. No QEMU process was
 changed, and refreshed Rocky interaction review remains pending.
 
+List presentation now uses positive paragraph indentation instead of a negative
+hanging indent. Ordered lists are normalized after every source edit, so deleting
+an item closes numbering gaps and indenting an ordered item with Tab starts an
+independent nested sequence at `1.`. `make editor-check` passes all 39 tests,
+strict Clippy, formatting, source audits, and the optimized build. Rocky visual
+and interaction review remains pending; no QEMU process was changed.
+
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
 architecture and directed the project to build them. They are retained under

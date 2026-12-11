@@ -23,8 +23,13 @@ grep -Fq 'IndentStyle::Tabs' applications/editor/src/ui.rs
 grep -Fq 'NewlineAction::EndList' applications/editor/src/ui.rs
 grep -Fq 'is_list_item(&line)' applications/editor/src/ui.rs
 grep -Fq 'renumber_ordered_tail(&tail, indent, next_number)' applications/editor/src/ui.rs
+grep -Fq 'normalize_ordered_lists(&text)' applications/editor/src/ui.rs
 grep -Fq '.name("list-marker")' applications/editor/src/ui.rs
-grep -Fq '.indent(-14)' applications/editor/src/ui.rs
+grep -Fq '.left_margin(26)' applications/editor/src/ui.rs
+if grep -Fq '.indent(-' applications/editor/src/ui.rs; then
+    printf '%s\n' 'editor check failed: negative list indentation remains' >&2
+    exit 1
+fi
 grep -Fq 'VimMode::Visual' applications/editor/src/ui.rs
 grep -Fq 'outpost_tokens::CANVAS.css()' applications/editor/src/ui.rs
 grep -Fq '.tooltip_text(' applications/editor/src/ui.rs

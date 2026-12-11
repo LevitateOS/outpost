@@ -9,8 +9,9 @@ use outpost_editor::{
     document::Document,
     editing::{
         IndentSettings, IndentStyle, NewlineAction, PairAction, dedent_closing_prefix,
-        fence_block_completion, is_list_item, newline_action, ordered_continuation, pair_action,
-        paired_fence_newline, prebuilt_fence_body_offset, renumber_ordered_tail, should_pair_fence,
+        fence_block_completion, is_list_item, newline_action, normalize_ordered_lists,
+        ordered_continuation, pair_action, paired_fence_newline, prebuilt_fence_body_offset,
+        renumber_ordered_tail, should_pair_fence,
     },
     markdown::{MarkdownSpan, SpanKind, hidden_markers, parse, presentation_spans},
     settings::EditorSettings,
@@ -120,9 +121,23 @@ impl EditorTab {
             if tab.rendering.get() {
                 return;
             }
-            let text = buffer
+            let mut text = buffer
                 .text(&buffer.start_iter(), &buffer.end_iter(), true)
                 .to_string();
+            let normalized = normalize_ordered_lists(&text);
+            if normalized != text {
+                let cursor = buffer.cursor_position().max(0) as usize;
+                tab.rendering.set(true);
+                buffer.set_text(&normalized);
+                let restored = buffer.iter_at_offset(
+                    cursor
+                        .min(normalized.chars().count())
+                        .min(i32::MAX as usize) as i32,
+                );
+                buffer.place_cursor(&restored);
+                tab.rendering.set(false);
+                text = normalized;
+            }
             tab.document.borrow_mut().set_text(text);
             tab.label.set_label(&tab.document.borrow().title());
             tab.render();
@@ -1788,8 +1803,7 @@ fn install_tags(table: &gtk::TextTagTable) {
             .build(),
         gtk::TextTag::builder()
             .name("list")
-            .left_margin(30)
-            .indent(-14)
+            .left_margin(26)
             .pixels_above_lines(2)
             .pixels_below_lines(2)
             .build(),
@@ -1797,6 +1811,7 @@ fn install_tags(table: &gtk::TextTagTable) {
             .name("list-marker")
             .foreground("#f7af47")
             .weight(700)
+            .scale(1.08)
             .build(),
         gtk::TextTag::builder()
             .name("search")

@@ -15,11 +15,12 @@ line. The window menu can show the complete raw document at any time.
 - `Ctrl+F`: find text
 - `Ctrl+Z`, `Ctrl+Shift+Z`, `Ctrl+Y`: undo and redo
 - `Tab`, `Shift+Tab`: indent and unindent using the visible indentation policy
-  (on a bullet, task, or numbered item this creates or removes a nested level)
+  (on a bullet, task, or numbered item this creates or removes a positively
+  indented nested level; a numbered sublist starts its own sequence at `1.`)
 - `Enter`: retain ordinary indentation; add one configured indentation level
   after an opening `{`; continue bullets, tasks, numbered lists, and their
-  nested levels; inserting a numbered item renumbers its later siblings at the
-  same level; an empty list item exits the list
+  nested levels; numbered siblings are normalized after insertion, deletion,
+  or nesting so gaps close automatically; an empty list item exits the list
 - Typing `}` on an otherwise blank indented line removes one configured
   indentation level before inserting the brace
 - `(`, `[`, `"`, and `'` insert a matching single-line closer when appropriate;
