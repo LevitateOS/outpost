@@ -10,7 +10,7 @@ use outpost_editor::{
     editing::{IndentSettings, IndentStyle, NewlineAction, newline_action},
     markdown::{MarkdownSpan, SpanKind, hidden_markers, parse, presentation_spans},
     settings::EditorSettings,
-    storage::{load_utf8, save_atomic},
+    storage::{load_utf8, resolve_write_path, save_atomic},
     vim::{ExCommand, VimCommand, VimMode, VimState, parse_ex_command},
 };
 
@@ -162,6 +162,8 @@ struct Editor {
     mode_bar: gtk::Box,
     insert_button: gtk::Button,
     command_save_button: gtk::Button,
+    command_open_button: gtk::Button,
+    command_help_button: gtk::Button,
     search_bar: gtk::SearchBar,
     search_entry: gtk::SearchEntry,
     command_revealer: gtk::Revealer,
@@ -212,6 +214,12 @@ impl Editor {
         let command_save_button = gtk::Button::with_label("Save");
         command_save_button.set_tooltip_text(Some("Save this document"));
         command_save_button.add_css_class("flat");
+        let command_open_button = gtk::Button::with_label("Open");
+        command_open_button.set_tooltip_text(Some("Open a document"));
+        command_open_button.add_css_class("flat");
+        let command_help_button = gtk::Button::with_label("Help");
+        command_help_button.set_tooltip_text(Some("Show supported editor commands"));
+        command_help_button.add_css_class("flat");
         let search_bar = gtk::SearchBar::new();
         let search_entry = gtk::SearchEntry::builder()
             .placeholder_text("Find in document")
@@ -247,6 +255,8 @@ impl Editor {
             mode_bar,
             insert_button,
             command_save_button,
+            command_open_button,
+            command_help_button,
             search_bar,
             search_entry,
             command_revealer,
@@ -318,6 +328,8 @@ impl Editor {
         self.mode_bar.append(&self.status);
         self.mode_bar.append(&self.insert_button);
         self.mode_bar.append(&self.command_save_button);
+        self.mode_bar.append(&self.command_open_button);
+        self.mode_bar.append(&self.command_help_button);
 
         let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
         content.append(&self.search_bar);
@@ -380,6 +392,18 @@ impl Editor {
             let editor = Rc::clone(self);
             self.command_save_button.connect_clicked(move |_| {
                 editor.save_active(false);
+            });
+        }
+        {
+            let editor = Rc::clone(self);
+            self.command_open_button.connect_clicked(move |_| {
+                editor.open_dialog();
+            });
+        }
+        {
+            let editor = Rc::clone(self);
+            self.command_help_button.connect_clicked(move |_| {
+                editor.show_command_help();
             });
         }
         {
@@ -579,9 +603,7 @@ impl Editor {
                 }
             }
             Ok(ExCommand::Quit { force }) => self.quit_active(force),
-            Ok(ExCommand::Help) => self.set_status(
-                "NORMAL • i/a: insert • :w [file]: save • :wq: save and close • :q!: discard",
-            ),
+            Ok(ExCommand::Help) => self.show_command_help(),
             Err(message) => self.set_status(message),
         }
     }
@@ -591,9 +613,13 @@ impl Editor {
             return false;
         };
         tab.sync_document_from_buffer();
+        let document_path = tab.document.borrow().path().map(PathBuf::from);
         let path = path
             .map(PathBuf::from)
-            .or_else(|| tab.document.borrow().path().map(PathBuf::from));
+            .map(|requested| {
+                resolve_write_path(&requested, document_path.as_deref(), &glib::home_dir())
+            })
+            .or(document_path);
         let Some(path) = path else {
             self.set_status("No file name. Use :w filename.md or Ctrl+Shift+S.");
             return false;
@@ -626,6 +652,20 @@ impl Editor {
         self.tabs.borrow_mut().remove(index);
         self.refresh_tab_visibility();
         self.sync_controls_from_active();
+    }
+
+    fn show_command_help(&self) {
+        let dialog = gtk::MessageDialog::builder()
+            .transient_for(&self.window)
+            .modal(true)
+            .buttons(gtk::ButtonsType::Close)
+            .text("Editor command help")
+            .secondary_text(
+                "Insert: i, a, I, A, o, O\nMove: h, j, k, l, w, b, 0, $, gg, G, {number}G\nEdit: x, dd, yy, p, u, Ctrl+R, v\nFiles: :w, :w filename, :wq, :q, :q!\n\nClick in the document or choose Insert to resume ordinary editing.",
+            )
+            .build();
+        dialog.connect_response(|dialog, _| dialog.close());
+        dialog.present();
     }
 
     fn connect_tab_keys(self: &Rc<Self>, tab: &Rc<EditorTab>) {
@@ -804,6 +844,20 @@ impl Editor {
             VimCommand::WordBackward => {
                 tab.view
                     .emit_move_cursor(gtk::MovementStep::Words, -1, extend)
+            }
+            VimCommand::GoToLine(line) => {
+                let last = tab.buffer.line_count().saturating_sub(1) as usize;
+                let target = line.saturating_sub(1).min(last);
+                let mut cursor = tab.buffer.start_iter();
+                cursor.forward_lines(target as i32);
+                tab.buffer.place_cursor(&cursor);
+                tab.view.scroll_mark_onscreen(&tab.buffer.get_insert());
+            }
+            VimCommand::GoToLastLine => {
+                let mut cursor = tab.buffer.end_iter();
+                cursor.set_line_offset(0);
+                tab.buffer.place_cursor(&cursor);
+                tab.view.scroll_mark_onscreen(&tab.buffer.get_insert());
             }
             VimCommand::DeleteChar => {
                 let mut start = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
@@ -1000,7 +1054,7 @@ impl Editor {
         let message = if mode == VimMode::Visual {
             "Visual selection • Esc: Command • click or i: Insert"
         } else {
-            "i/a/I/A/o/O: Insert • :w: save • :q: close • :help"
+            "i/a/I/A/o/O: Insert • gg/G/{number}G: jump • :w: save • :help"
         };
         self.status.set_label(message);
     }

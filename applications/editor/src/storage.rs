@@ -68,6 +68,17 @@ pub fn save_atomic(path: &Path, contents: &str) -> io::Result<()> {
     result
 }
 
+pub fn resolve_write_path(requested: &Path, document: Option<&Path>, home: &Path) -> PathBuf {
+    if requested.is_absolute() {
+        return requested.to_path_buf();
+    }
+    document
+        .and_then(Path::parent)
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(home)
+        .join(requested)
+}
+
 pub fn config_path() -> Option<PathBuf> {
     std::env::var_os("XDG_CONFIG_HOME")
         .filter(|value| !value.is_empty())
@@ -113,5 +124,26 @@ mod tests {
         assert!(save_atomic(&missing, "replacement").is_err());
         assert_eq!(load_utf8(&path).unwrap(), "original");
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn relative_command_paths_use_document_directory_or_home() {
+        let home = Path::new("/home/outpost");
+        assert_eq!(
+            resolve_write_path(Path::new("testfile"), None, home),
+            PathBuf::from("/home/outpost/testfile")
+        );
+        assert_eq!(
+            resolve_write_path(
+                Path::new("renamed.md"),
+                Some(Path::new("/home/outpost/notes/original.md")),
+                home,
+            ),
+            PathBuf::from("/home/outpost/notes/renamed.md")
+        );
+        assert_eq!(
+            resolve_write_path(Path::new("/tmp/absolute.md"), None, home),
+            PathBuf::from("/tmp/absolute.md")
+        );
     }
 }

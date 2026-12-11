@@ -31,6 +31,8 @@ pub enum VimCommand {
     LineEnd,
     WordForward,
     WordBackward,
+    GoToLine(usize),
+    GoToLastLine,
     DeleteChar,
     DeleteLine,
     OpenBelow,
@@ -77,6 +79,7 @@ pub fn parse_ex_command(input: &str) -> Result<ExCommand, &'static str> {
 pub struct VimState {
     pub mode: VimMode,
     pending: Option<char>,
+    count: Option<usize>,
 }
 
 impl VimState {
@@ -84,6 +87,7 @@ impl VimState {
         if key == '\u{1b}' {
             self.mode = VimMode::Normal;
             self.pending = None;
+            self.count = None;
             return Some(VimCommand::EnterNormal);
         }
         if self.mode == VimMode::Insert {
@@ -94,12 +98,47 @@ impl VimState {
         }
         if self.pending == Some('d') {
             self.pending = None;
+            self.count = None;
             return (key == 'd').then_some(VimCommand::DeleteLine);
         }
         if self.pending == Some('y') {
             self.pending = None;
+            self.count = None;
             return (key == 'y').then_some(VimCommand::Yank);
         }
+        if self.pending == Some('g') {
+            self.pending = None;
+            if key == 'g' {
+                return Some(VimCommand::GoToLine(self.count.take().unwrap_or(1)));
+            }
+            self.count = None;
+            return None;
+        }
+        if key.is_ascii_digit() {
+            let digit = key.to_digit(10).unwrap_or_default() as usize;
+            if digit == 0 && self.count.is_none() {
+                return Some(VimCommand::LineStart);
+            }
+            self.count = Some(
+                self.count
+                    .unwrap_or_default()
+                    .saturating_mul(10)
+                    .saturating_add(digit),
+            );
+            return None;
+        }
+        if key == 'G' {
+            return Some(
+                self.count
+                    .take()
+                    .map_or(VimCommand::GoToLastLine, VimCommand::GoToLine),
+            );
+        }
+        if key == 'g' {
+            self.pending = Some('g');
+            return None;
+        }
+        self.count = None;
         let command = match key {
             'i' => {
                 self.mode = VimMode::Insert;
@@ -146,6 +185,7 @@ impl VimState {
     pub fn enter_insert(&mut self) {
         self.mode = VimMode::Insert;
         self.pending = None;
+        self.count = None;
     }
 }
 
@@ -195,6 +235,24 @@ mod tests {
         state.enter_insert();
         assert_eq!(state.mode, VimMode::Insert);
         assert_eq!(state.handle('d', false), None);
+    }
+
+    #[test]
+    fn document_jump_commands_support_first_last_and_counted_lines() {
+        let mut state = VimState {
+            mode: VimMode::Normal,
+            ..VimState::default()
+        };
+        assert_eq!(state.handle('G', false), Some(VimCommand::GoToLastLine));
+        assert_eq!(state.handle('g', false), None);
+        assert_eq!(state.handle('g', false), Some(VimCommand::GoToLine(1)));
+        assert_eq!(state.handle('4', false), None);
+        assert_eq!(state.handle('2', false), None);
+        assert_eq!(state.handle('G', false), Some(VimCommand::GoToLine(42)));
+        assert_eq!(state.handle('1', false), None);
+        assert_eq!(state.handle('0', false), None);
+        assert_eq!(state.handle('g', false), None);
+        assert_eq!(state.handle('g', false), Some(VimCommand::GoToLine(10)));
     }
 
     #[test]
