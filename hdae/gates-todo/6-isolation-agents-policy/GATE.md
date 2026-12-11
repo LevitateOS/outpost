@@ -168,11 +168,11 @@ visible enforcement, auditing, revocation, and recovery.
   destinations before retaining the blanket private-address denials.
 
 ## Remaining work
-- [ ] Decide the Software application contract for disposable Workspaces.
-  GNOME Software requires both a session bus and PackageKit on the system bus;
-  a private session bus with host PackageKit denied owns its application name
-  but maps no window. Exposing host PackageKit would let an isolated Workspace
-  drive host package management and is not authorized by the accepted boundary.
+- [x] Defer GNOME Software compatibility. Outpost will not depend on GNOME
+  components in its final application platform, and exposing host PackageKit
+  would violate disposable Workspace isolation. Gate 6 instead owns the
+  underlying disposable filesystem and namespace-root capabilities; a future
+  Outpost-native software experience can consume those primitives.
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
 - [ ] Define exact persistence, network, sharing, namespace, and root-enabled
   behavior for each profile.
@@ -441,7 +441,7 @@ visible enforcement, auditing, revocation, and recovery.
   `6f2df31`, `1237e8d`, `2c4c67e`, `a4e61d2`, `ba14de3`, `5b77029`;
   `cd62f1f`, `d91aeba`, `88a27f8`, `94a4e86`, `e6befc3`, `975070e`,
   `d973779`, `8fb02cd`, `bba9582`, `b002ae7`, `63229ab`, `7f20672`,
-  `2a6e4ae`; the Software contract requires project-owner direction
+  `2a6e4ae`; the Software deferral and clipboard direction are pending commit
 
 ## Review policy and outcome
 Human QEMU security and product demonstration checkpoint. No automatic closure.
