@@ -34,10 +34,16 @@ and the tab strip appears only for multiple documents. Active Markdown blocks
 remain literal source until the caret leaves the line or block. Normal mode now
 has bounded write/quit commands and contextual tips, while Enter after `{` adds
 the configured indentation. Its user-facing name is now Command mode, with
-common `i/a/I/A/o/O` insertion paths and clickable Insert and Save actions.
+common `i/a/I/A/o/O` insertion paths and clickable Insert, Save, Open, and Help
+actions.
 Primary document clicks return to normal Insert behavior, whose bottom bar is
-hidden. `make editor-check` passes 24 model tests, strict Clippy, formatting,
-source audits, and the release build. Read-only guest
+hidden. `make editor-check` passes 26 model tests, strict Clippy, formatting,
+source audits, and the release build. The latest feedback fix resolves relative
+`:w` names against the document directory or user home, adds Open and Help to
+the Command bar, and supports `gg`, `G`, and counted line jumps. Live inspection
+confirmed the reported permission failure came from the editor's `/` process
+working directory; 26 model tests now pass, including the exact untitled
+`testfile` path case. Read-only guest
 inspection showed the review screenshot ran older commit `4e0ee92`, before the
 clean-chrome commit; the running VM was not stopped or redeployed. Updated Rocky
 visual and interaction review remains pending.
