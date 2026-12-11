@@ -82,8 +82,15 @@ a human QEMU checkpoint. Sealed policy, direct Workspace supervisors,
 disposable namespaces, and the first authenticated isolated-network path are
 implemented; the complete gate is still partial.
 
-Last evidence: all 71 compositor tests, 19 shell tests, and 16 token tests pass
-on Rocky, including the new
+Last evidence: the retained Rocky VM passes the live clipboard security-context
+matrix. Host Access Workspace 1 copied a unique marker that pasted into a
+second Host Access Workspace through the shared host context. The same marker
+did not paste into Sandboxed Workspace 3; that Workspace produced an
+independent private entry containing only its own marker. Restart retained the
+host history, removed the disposable context, restored Workspace 3's sealed
+Sandboxed policy, and left the session active at `NRestarts=0`. In addition,
+all 71 compositor tests, 19 shell tests, and 16 token tests pass on Rocky,
+including the
 clipboard cache's mode-`0600` atomic round trip, bounds rejection, oldest-first
 pruning, strict context separation, immediate disposable purge, and
 stale-disposable purge on session restart. Strict all-target Clippy and the
@@ -144,8 +151,8 @@ networking are enabled, and namespace-root authority for disposable and
 network-off domains. Host Access/root-enabled/network-off now uses an
 unprivileged user namespace plus a loopback-only network namespace: UID 0 maps
 only to host UID 1000, host-root files and host-network namespace entry remain
-denied, and no privileged helper is installed. Exact next action: run live
-cross-Workspace clipboard positive and denial probes. Persistent,
+denied, and no privileged helper is installed. Exact next action: define and
+probe the Gate 6 resource-control and SELinux policy matrix. Persistent,
 user-reselectable history captures explicit clipboard copies only, not primary
 selection; Host Access Workspaces share one context, while every disposable
 Workspace has a private context purged on removal. The accepted limits are 100

@@ -193,6 +193,11 @@ visible enforcement, auditing, revocation, and recovery.
   compositor-owned selection, persisted atomically, pruned to the accepted
   limits, and purged when a disposable Workspace is removed or a new Outpost
   session begins. Primary selection is not registered or captured.
+- [x] Verify the live cross-Workspace clipboard matrix on Rocky. Two Host
+  Access Workspaces exchange a copied marker through their shared host
+  context; the same marker cannot be pasted into a Sandboxed Workspace, which
+  creates an independent private entry. Restart preserves host history and
+  removes the disposable context.
 
 ## Remaining work
 - [x] Defer GNOME Software compatibility. Outpost will not depend on GNOME
@@ -201,9 +206,9 @@ visible enforcement, auditing, revocation, and recovery.
   underlying disposable filesystem and namespace-root capabilities; a future
   Outpost-native software experience can consume those primitives.
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
-- [ ] Define exact persistence, network, sharing, namespace, and root-enabled
+- [x] Define exact persistence, network, sharing, namespace, and root-enabled
   behavior for each profile.
-- [ ] Implement the confirmed clipboard cache, isolation, history, reselection,
+- [x] Implement the confirmed clipboard cache, isolation, history, reselection,
   clear-history UX, and disposable purge behavior.
 - [ ] Implement and verify isolation, policy, agents, brokers, and audit.
 - [ ] Validate negative, hostile, restart, offline, and tamper paths.
@@ -378,8 +383,18 @@ visible enforcement, auditing, revocation, and recovery.
   mode-`0600` atomic round trips, oversized and duplicate-representation
   rejection, 100-entry oldest-first pruning, private-context separation,
   immediate disposable purge, and stale-disposable purge on session restart.
-  Strict all-target Clippy and the optimized AArch64 build pass. User-facing
-  history browsing, reselection, and clear-history controls remain unfinished.
+  Strict all-target Clippy and the optimized AArch64 build pass.
+- Retained Rocky live clipboard matrix -> a real Ptyxis copy in Host Access
+  Workspace 1 produced the compositor-owned host entry. After Workspace 3 was
+  temporarily started with Host Access for the positive case, pasting there
+  and copying the terminal contents produced a host entry containing the
+  unique `hostshare` marker and no disposable context. With Workspace 3
+  restored to Sandboxed for the denial case, attempting to paste the unique
+  Host Access marker produced no marker in the Sandboxed entry; its copied
+  `sandbox` marker existed only under `workspace-3`. Restart retained the host
+  entries, removed the disposable directory, restored Workspace 3's sealed
+  Sandboxed policy, and left `outpost-session.service` active at
+  `NRestarts=0`.
 
 ## Decisions and limitations
 - Design and threat-model approval precede implementation within this gate.
