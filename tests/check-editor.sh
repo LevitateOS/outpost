@@ -25,7 +25,9 @@ grep -Fq 'outpost_tokens::CANVAS.css()' applications/editor/src/ui.rs
 grep -Fq '.tooltip_text(' applications/editor/src/ui.rs
 grep -Fq '.show_tabs(false)' applications/editor/src/ui.rs
 grep -Fq 'set_show_tabs(self.tabs.borrow().len() > 1)' applications/editor/src/ui.rs
-grep -Fq 'window_bar.pack_end(&menu_button)' applications/editor/src/ui.rs
+grep -Fq 'window_bar.pack_start(&menu_button)' applications/editor/src/ui.rs
+grep -Fq '.label("File")' applications/editor/src/ui.rs
+grep -Fq 'window_bar.set_title_widget(Some(&self.title_label))' applications/editor/src/ui.rs
 grep -Fq 'parse_ex_command' applications/editor/src/ui.rs
 grep -Fq 'No file name. Use :w filename.md' applications/editor/src/ui.rs
 grep -Fq "ends_with('{')" applications/editor/src/editing.rs
@@ -37,6 +39,10 @@ grep -Fq 'resolve_write_path' applications/editor/src/ui.rs
 grep -Fq 'command_open_button' applications/editor/src/ui.rs
 grep -Fq 'command_help_button' applications/editor/src/ui.rs
 grep -Fq 'VimCommand::GoToLastLine' applications/editor/src/ui.rs
+grep -Fq 'dedent_closing_prefix' applications/editor/src/ui.rs
+grep -Fq 'pair_action' applications/editor/src/ui.rs
+grep -Fq 'command_quit_button' applications/editor/src/ui.rs
+grep -Fq 'self.mode_label.set_label(":")' applications/editor/src/ui.rs
 if grep -Eq 'document-(new|open|save)-symbolic' applications/editor/src/ui.rs; then
     printf '%s\n' 'editor check failed: document toolbar buttons remain' >&2
     exit 1

@@ -18,6 +18,10 @@ line. The window menu can show the complete raw document at any time.
 - `Enter`: retain ordinary indentation; add one configured indentation level
   after an opening `{`; continue bullets, tasks, and numbered lists; an empty
   list item exits the list
+- Typing `}` on an otherwise blank indented line removes one configured
+  indentation level before inserting the brace
+- `(`, `[`, `"`, and `'` insert a matching single-line closer when appropriate;
+  typing an existing closer steps over it, and `Ctrl+E` jumps to the line end
 - `Escape`: enter Command mode
 - Command mode: `h/j/k/l`, `0`, `$`, `w`, `b`, `gg`, `G`, `{number}G`, `i`,
   `a`, `I`, `A`, `o`, `O`, `x`, `dd`, `yy`, `p`, `u`, and `Ctrl+R`
@@ -26,13 +30,16 @@ line. The window menu can show the complete raw document at any time.
 - A primary mouse click places the caret normally and returns to Insert mode,
   so pointer use never requires knowledge of Vim commands
 
-The right side of the native title bar contains one menu for document actions,
-Live Rendering, and indentation settings. The document tab strip is hidden for
-one document and appears only when multiple documents are open.
+The left side of the native title bar contains one File dropdown for document
+actions, Live Rendering, and indentation settings. The center title persistently
+shows the active filename and modified state, or `Untitled` before a document
+has a name. The document tab strip is hidden for one document and appears only
+when multiple documents are open.
 
-Insert mode has no bottom bar. Command mode shows a compact assistance bar with
-clickable Insert, Save, Open, and Help actions, common command tips, and the
-`COMMAND` label. Help lists the complete supported subset. A relative
+Insert mode has no bottom bar. Command mode shows one vi-style line beginning
+with `:`, followed by command text or concise help, and clickable Insert, Save,
+Open, Help, and Quit actions on the right. Help lists the complete supported
+subset. A relative
 `:w filename` saves beside an opened document or in the user's home directory
 for an untitled document. Vim behavior is intentionally bounded; Outpost Editor
 remains an ordinary graphical editor rather than a full Vim implementation.

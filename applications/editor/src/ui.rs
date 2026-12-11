@@ -7,7 +7,10 @@ use std::{
 use gtk::{gdk, gio, glib, pango, prelude::*};
 use outpost_editor::{
     document::Document,
-    editing::{IndentSettings, IndentStyle, NewlineAction, newline_action},
+    editing::{
+        IndentSettings, IndentStyle, NewlineAction, PairAction, dedent_closing_prefix,
+        newline_action, pair_action,
+    },
     markdown::{MarkdownSpan, SpanKind, hidden_markers, parse, presentation_spans},
     settings::EditorSettings,
     storage::{load_utf8, resolve_write_path, save_atomic},
@@ -157,6 +160,7 @@ struct Editor {
     live_toggle: gtk::CheckButton,
     spaces_toggle: gtk::CheckButton,
     indent_width: gtk::SpinButton,
+    title_label: gtk::Label,
     mode_label: gtk::Label,
     status: gtk::Label,
     mode_bar: gtk::Box,
@@ -164,9 +168,9 @@ struct Editor {
     command_save_button: gtk::Button,
     command_open_button: gtk::Button,
     command_help_button: gtk::Button,
+    command_quit_button: gtk::Button,
     search_bar: gtk::SearchBar,
     search_entry: gtk::SearchEntry,
-    command_revealer: gtk::Revealer,
     command_entry: gtk::Entry,
     defaults: Cell<IndentSettings>,
     force_close: Cell<bool>,
@@ -199,7 +203,10 @@ impl Editor {
         let adjustment = gtk::Adjustment::new(f64::from(defaults.width), 1.0, 8.0, 1.0, 1.0, 0.0);
         let indent_width = gtk::SpinButton::new(Some(&adjustment), 1.0, 0);
         indent_width.set_tooltip_text(Some("Spaces per indentation level"));
-        let mode_label = gtk::Label::new(Some("COMMAND"));
+        let title_label = gtk::Label::new(Some("Untitled — Outpost Editor"));
+        title_label.set_ellipsize(pango::EllipsizeMode::Middle);
+        title_label.set_max_width_chars(48);
+        let mode_label = gtk::Label::new(Some(":"));
         mode_label.add_css_class("editor-mode");
         let status = gtk::Label::new(Some("Markdown • Spaces: 4"));
         status.set_hexpand(true);
@@ -220,6 +227,9 @@ impl Editor {
         let command_help_button = gtk::Button::with_label("Help");
         command_help_button.set_tooltip_text(Some("Show supported editor commands"));
         command_help_button.add_css_class("flat");
+        let command_quit_button = gtk::Button::with_label("Quit");
+        command_quit_button.set_tooltip_text(Some("Close this document"));
+        command_quit_button.add_css_class("flat");
         let search_bar = gtk::SearchBar::new();
         let search_entry = gtk::SearchEntry::builder()
             .placeholder_text("Find in document")
@@ -232,16 +242,7 @@ impl Editor {
             .has_frame(false)
             .placeholder_text("w, w <file>, wq, q, q!, or help")
             .build();
-        let command_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        command_row.add_css_class("editor-command");
-        let command_prompt = gtk::Label::new(Some(":"));
-        command_prompt.add_css_class("editor-command-prompt");
-        command_row.append(&command_prompt);
-        command_row.append(&command_entry);
-        let command_revealer = gtk::Revealer::builder()
-            .transition_type(gtk::RevealerTransitionType::SlideUp)
-            .child(&command_row)
-            .build();
+        command_entry.set_visible(false);
 
         let editor = Rc::new(Self {
             window,
@@ -250,6 +251,7 @@ impl Editor {
             live_toggle,
             spaces_toggle,
             indent_width,
+            title_label,
             mode_label,
             status,
             mode_bar,
@@ -257,9 +259,9 @@ impl Editor {
             command_save_button,
             command_open_button,
             command_help_button,
+            command_quit_button,
             search_bar,
             search_entry,
-            command_revealer,
             command_entry,
             defaults: Cell::new(defaults),
             force_close: Cell::new(false),
@@ -271,7 +273,7 @@ impl Editor {
 
     fn build_chrome(self: &Rc<Self>) {
         let menu_button = gtk::MenuButton::builder()
-            .icon_name("open-menu-symbolic")
+            .label("File")
             .tooltip_text("Document and editor settings")
             .build();
         menu_button.add_css_class("flat");
@@ -321,20 +323,22 @@ impl Editor {
         menu_button.set_popover(Some(&popover));
 
         let window_bar = gtk::HeaderBar::new();
-        window_bar.pack_end(&menu_button);
+        window_bar.set_title_widget(Some(&self.title_label));
+        window_bar.pack_start(&menu_button);
         self.window.set_titlebar(Some(&window_bar));
 
         self.mode_bar.append(&self.mode_label);
         self.mode_bar.append(&self.status);
+        self.mode_bar.append(&self.command_entry);
         self.mode_bar.append(&self.insert_button);
         self.mode_bar.append(&self.command_save_button);
         self.mode_bar.append(&self.command_open_button);
         self.mode_bar.append(&self.command_help_button);
+        self.mode_bar.append(&self.command_quit_button);
 
         let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
         content.append(&self.search_bar);
         content.append(&self.notebook);
-        content.append(&self.command_revealer);
         content.append(&self.mode_bar);
         self.notebook.set_vexpand(true);
         self.window.set_child(Some(&content));
@@ -408,6 +412,12 @@ impl Editor {
         }
         {
             let editor = Rc::clone(self);
+            self.command_quit_button.connect_clicked(move |_| {
+                editor.quit_active(false);
+            });
+        }
+        {
+            let editor = Rc::clone(self);
             self.live_toggle.connect_toggled(move |button| {
                 if let Some(tab) = editor.active_tab() {
                     tab.set_live_rendering(button.is_active());
@@ -461,7 +471,8 @@ impl Editor {
             self.command_entry.connect_activate(move |entry| {
                 let command = entry.text().to_string();
                 entry.set_text("");
-                editor.command_revealer.set_reveal_child(false);
+                entry.set_visible(false);
+                editor.status.set_visible(true);
                 if let Some(tab) = editor.active_tab() {
                     tab.view.grab_focus();
                 }
@@ -474,7 +485,8 @@ impl Editor {
             keys.connect_key_pressed(move |_, key, _, _| {
                 if key == gdk::Key::Escape {
                     editor.command_entry.set_text("");
-                    editor.command_revealer.set_reveal_child(false);
+                    editor.command_entry.set_visible(false);
+                    editor.status.set_visible(true);
                     if let Some(tab) = editor.active_tab() {
                         tab.view.grab_focus();
                     }
@@ -528,7 +540,7 @@ impl Editor {
             click.connect_released(move |gesture, _, _, _| {
                 if gesture.current_button() == gdk::BUTTON_PRIMARY {
                     tab.vim.borrow_mut().enter_insert();
-                    editor.command_revealer.set_reveal_child(false);
+                    editor.command_entry.set_visible(false);
                     editor.refresh_status();
                 }
             });
@@ -538,6 +550,10 @@ impl Editor {
             let editor = Rc::clone(self);
             let tab = Rc::clone(&tab);
             close.connect_clicked(move |_| editor.close_tab(&tab));
+        }
+        {
+            let editor = Rc::clone(self);
+            tab.buffer.connect_changed(move |_| editor.refresh_title());
         }
         tab.view.grab_focus();
         self.sync_controls_from_active();
@@ -577,9 +593,9 @@ impl Editor {
 
     fn open_command_line(&self) {
         self.command_entry.set_text("");
-        self.command_revealer.set_reveal_child(true);
+        self.status.set_visible(false);
+        self.command_entry.set_visible(true);
         self.command_entry.grab_focus();
-        self.set_status("COMMAND • Enter to run • Esc to cancel");
     }
 
     fn enter_insert_mode(&self) {
@@ -587,7 +603,8 @@ impl Editor {
             return;
         };
         tab.vim.borrow_mut().enter_insert();
-        self.command_revealer.set_reveal_child(false);
+        self.command_entry.set_visible(false);
+        self.status.set_visible(true);
         tab.view.grab_focus();
         self.refresh_status();
     }
@@ -661,7 +678,7 @@ impl Editor {
             .buttons(gtk::ButtonsType::Close)
             .text("Editor command help")
             .secondary_text(
-                "Insert: i, a, I, A, o, O\nMove: h, j, k, l, w, b, 0, $, gg, G, {number}G\nEdit: x, dd, yy, p, u, Ctrl+R, v\nFiles: :w, :w filename, :wq, :q, :q!\n\nClick in the document or choose Insert to resume ordinary editing.",
+                "Insert: i, a, I, A, o, O\nMove: h, j, k, l, w, b, 0, $, gg, G, {number}G\nEdit: x, dd, yy, p, u, Ctrl+R, v\nFiles: :w, :w filename, :wq, :q, :q!\nTyping (, [, \" or ' inserts a matching closer; Ctrl+E jumps to the line end.\n\nClick in the document or choose Insert to resume ordinary editing.",
             )
             .build();
         dialog.connect_response(|dialog, _| dialog.close());
@@ -679,6 +696,14 @@ impl Editor {
                 && let Some(character) = key.to_unicode().map(|value| value.to_ascii_lowercase())
             {
                 match character {
+                    'e' if controlled_tab.vim.borrow().mode == VimMode::Insert => {
+                        controlled_tab.view.emit_move_cursor(
+                            gtk::MovementStep::DisplayLineEnds,
+                            1,
+                            false,
+                        );
+                        return glib::Propagation::Stop;
+                    }
                     's' => {
                         editor.save_active(shift);
                         return glib::Propagation::Stop;
@@ -729,6 +754,14 @@ impl Editor {
                 return glib::Propagation::Proceed;
             };
             let previous_mode = controlled_tab.vim.borrow().mode;
+            if previous_mode == VimMode::Insert {
+                if character == '}' && editor.insert_dedented_closing_brace(&controlled_tab) {
+                    return glib::Propagation::Stop;
+                }
+                if editor.insert_or_skip_pair(&controlled_tab, character) {
+                    return glib::Propagation::Stop;
+                }
+            }
             if previous_mode == VimMode::Normal && character == ':' {
                 editor.open_command_line();
                 return glib::Propagation::Stop;
@@ -745,6 +778,53 @@ impl Editor {
             glib::Propagation::Proceed
         });
         tab.view.add_controller(keys);
+    }
+
+    fn insert_dedented_closing_brace(&self, tab: &EditorTab) -> bool {
+        if tab.buffer.has_selection() {
+            return false;
+        }
+        let cursor = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
+        let mut line_start = cursor;
+        line_start.set_line_offset(0);
+        let prefix = tab.buffer.text(&line_start, &cursor, true).to_string();
+        let Some(replacement) = dedent_closing_prefix(&prefix, tab.document.borrow().indent) else {
+            return false;
+        };
+        let mut end = cursor;
+        tab.buffer.delete(&mut line_start, &mut end);
+        tab.buffer.insert(&mut line_start, &replacement);
+        tab.buffer.insert(&mut line_start, "}");
+        true
+    }
+
+    fn insert_or_skip_pair(&self, tab: &EditorTab, typed: char) -> bool {
+        if tab.buffer.has_selection() {
+            return false;
+        }
+        let source = tab
+            .buffer
+            .text(&tab.buffer.start_iter(), &tab.buffer.end_iter(), true)
+            .to_string();
+        let offset = tab.buffer.cursor_position().max(0) as usize;
+        let previous = offset
+            .checked_sub(1)
+            .and_then(|index| source.chars().nth(index));
+        let next = source.chars().nth(offset);
+        match pair_action(typed, previous, next) {
+            PairAction::Insert(closing) => {
+                tab.buffer.insert_at_cursor(&format!("{typed}{closing}"));
+                tab.view
+                    .emit_move_cursor(gtk::MovementStep::LogicalPositions, -1, false);
+                true
+            }
+            PairAction::Skip => {
+                tab.view
+                    .emit_move_cursor(gtk::MovementStep::LogicalPositions, 1, false);
+                true
+            }
+            PairAction::None => false,
+        }
     }
 
     fn insert_newline(&self, tab: &EditorTab) {
@@ -998,6 +1078,8 @@ impl Editor {
                 document.set_path(path.clone());
                 document.mark_saved();
                 tab.label.set_label(&document.title());
+                drop(document);
+                self.refresh_title();
                 self.set_status(&format!("Saved {}", path.display()));
                 true
             }
@@ -1037,7 +1119,17 @@ impl Editor {
         self.indent_width
             .set_value(f64::from(document.indent.width));
         drop(document);
+        self.refresh_title();
         self.refresh_status();
+    }
+
+    fn refresh_title(&self) {
+        let Some(tab) = self.active_tab() else {
+            return;
+        };
+        let title = format!("{} — Outpost Editor", tab.document.borrow().title());
+        self.title_label.set_label(&title);
+        self.window.set_title(Some(&title));
     }
 
     fn refresh_status(&self) {
@@ -1050,16 +1142,20 @@ impl Editor {
             return;
         }
         self.mode_bar.set_visible(true);
-        self.mode_label.set_label(mode.label());
+        self.mode_label.set_label(":");
+        self.command_entry.set_visible(false);
+        self.status.set_visible(true);
         let message = if mode == VimMode::Visual {
             "Visual selection • Esc: Command • click or i: Insert"
         } else {
-            "i/a/I/A/o/O: Insert • gg/G/{number}G: jump • :w: save • :help"
+            "Commands: gg/G/{number}G jump • type :help for the complete list"
         };
         self.status.set_label(message);
     }
 
     fn set_status(&self, message: &str) {
+        self.command_entry.set_visible(false);
+        self.status.set_visible(true);
         self.status.set_label(message);
     }
 
@@ -1190,17 +1286,15 @@ fn apply_named(buffer: &gtk::TextBuffer, name: &str, start: usize, end: usize) {
 fn install_css() {
     let css = format!(
         ".editor-tabs header {{ background: {}; border-bottom: 1px solid {}; }}
-         .editor-menu-button > button {{ min-width: 32px; min-height: 30px; margin: 2px 4px; padding: 0; }}
+         .editor-menu-button > button {{ min-width: 48px; min-height: 30px; margin: 2px 4px; padding: 0 8px; }}
          .editor-menu {{ min-width: 240px; }}
          .editor-menu-section {{ margin: 6px 8px 3px; color: {}; font-size: 11px; font-weight: 700; }}
          .editor-menu-action {{ min-height: 34px; padding: 0 8px; }}
          .editor-tabs tab {{ min-height: 34px; padding: 0 8px; }}
          .editor-tabs tab:checked {{ color: {}; box-shadow: inset 0 -2px {}; }}
          textview.editor-document, textview.editor-document text {{ background: {}; color: {}; font-family: Inter, Cantarell, sans-serif; font-size: 15px; }}
-         .editor-command {{ min-height: 34px; padding: 0 12px; background: {}; color: {}; border-top: 1px solid {}; }}
-         .editor-command-prompt {{ color: {}; font-family: monospace; font-weight: 700; }}
          .editor-footer {{ min-height: 30px; padding: 0 12px; background: {}; color: {}; border-top: 1px solid {}; }}
-         .editor-mode {{ min-width: 64px; color: {}; font-family: monospace; font-weight: 700; }}
+         .editor-mode {{ min-width: 12px; color: {}; font-family: monospace; font-weight: 700; }}
          .editor-status {{ font-size: 12px; }}",
         outpost_tokens::RAIL.css(),
         outpost_tokens::BORDER.css(),
@@ -1209,10 +1303,6 @@ fn install_css() {
         outpost_tokens::ACCENT.css(),
         outpost_tokens::CANVAS.css(),
         outpost_tokens::TEXT.css(),
-        outpost_tokens::SURFACE.css(),
-        outpost_tokens::TEXT.css(),
-        outpost_tokens::BORDER.css(),
-        outpost_tokens::ACCENT.css(),
         outpost_tokens::SURFACE.css(),
         outpost_tokens::TEXT_MUTED.css(),
         outpost_tokens::BORDER.css(),

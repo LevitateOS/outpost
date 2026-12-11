@@ -41,6 +41,35 @@ pub enum NewlineAction {
     EndList { remove_chars: usize },
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PairAction {
+    Insert(char),
+    Skip,
+    None,
+}
+
+pub fn pair_action(typed: char, previous: Option<char>, next: Option<char>) -> PairAction {
+    if next == Some(typed) && matches!(typed, ')' | ']' | '\'' | '"') {
+        return PairAction::Skip;
+    }
+    match typed {
+        '(' => PairAction::Insert(')'),
+        '[' => PairAction::Insert(']'),
+        '\'' | '"' if previous.is_none_or(|character| !character.is_alphanumeric()) => {
+            PairAction::Insert(typed)
+        }
+        _ => PairAction::None,
+    }
+}
+
+pub fn dedent_closing_prefix(prefix: &str, settings: IndentSettings) -> Option<String> {
+    if prefix.is_empty() || !prefix.chars().all(char::is_whitespace) {
+        return None;
+    }
+    let dedented = unindent_lines(prefix, settings);
+    (dedented != prefix).then_some(dedented)
+}
+
 pub fn newline_action(line_before_cursor: &str, settings: IndentSettings) -> NewlineAction {
     let indent_end = line_before_cursor
         .char_indices()
@@ -213,5 +242,33 @@ mod tests {
             .unit(),
             "\t"
         );
+    }
+
+    #[test]
+    fn closing_brace_dedents_only_an_indented_empty_line() {
+        let spaces = IndentSettings::default();
+        assert_eq!(
+            dedent_closing_prefix("        ", spaces),
+            Some("    ".into())
+        );
+        assert_eq!(dedent_closing_prefix("    value", spaces), None);
+        assert_eq!(dedent_closing_prefix("", spaces), None);
+        let tabs = IndentSettings {
+            style: IndentStyle::Tabs,
+            width: 4,
+        };
+        assert_eq!(dedent_closing_prefix("\t\t", tabs), Some("\t".into()));
+    }
+
+    #[test]
+    fn single_line_pairs_insert_or_step_over_without_breaking_apostrophes() {
+        assert_eq!(pair_action('(', Some('f'), None), PairAction::Insert(')'));
+        assert_eq!(
+            pair_action('"', Some('('), Some(')')),
+            PairAction::Insert('"')
+        );
+        assert_eq!(pair_action('"', Some('o'), Some('"')), PairAction::Skip);
+        assert_eq!(pair_action('\'', Some('n'), None), PairAction::None);
+        assert_eq!(pair_action(')', Some('"'), Some(')')), PairAction::Skip);
     }
 }
