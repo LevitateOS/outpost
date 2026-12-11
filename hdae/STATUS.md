@@ -33,8 +33,11 @@ one right-aligned native title-bar menu owns document actions and configuration,
 and the tab strip appears only for multiple documents. Active Markdown blocks
 remain literal source until the caret leaves the line or block. Normal mode now
 has bounded write/quit commands and contextual tips, while Enter after `{` adds
-the configured indentation. `make editor-check` passes 22 model tests, strict
-Clippy, formatting, source audits, and the release build. Read-only guest
+the configured indentation. Its user-facing name is now Command mode, with
+common `i/a/I/A/o/O` insertion paths and clickable Insert and Save actions.
+Primary document clicks return to normal Insert behavior, whose bottom bar is
+hidden. `make editor-check` passes 24 model tests, strict Clippy, formatting,
+source audits, and the release build. Read-only guest
 inspection showed the review screenshot ran older commit `4e0ee92`, before the
 clean-chrome commit; the running VM was not stopped or redeployed. Updated Rocky
 visual and interaction review remains pending.
