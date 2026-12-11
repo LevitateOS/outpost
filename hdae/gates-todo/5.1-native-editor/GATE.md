@@ -129,8 +129,9 @@ and practical Vim-style editing.
   completion for supported commands and visible filesystem paths.
 - [x] Keep path completion quiet until a filename prefix is typed, hide dotfiles
   unless explicitly requested, cap suggestions, and avoid a full-width popup.
-- [x] Make Tab accept the selected inline suffix or explicitly reveal the next
-  capped path choices in a selectable popup above the Command line.
+- [x] Give every supported Ex command shell-style Tab completion: advance only
+  to the longest shared command or path prefix first, then reveal ambiguous
+  capped choices in a selectable popup above the Command line on the next Tab.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -226,8 +227,11 @@ and practical Vim-style editing.
   typing; Tab accepts the longest unambiguous prefix. Path suggestions remain
   hidden for a blank name or immediately after a directory separator, expose
   dotfiles only after a leading `.`, and show at most eight compact results.
-  Pressing Tab accepts an inline-selected suffix; at a directory boundary it
-  explicitly reveals the capped choices in a selectable popup above the input.
+  Pressing Tab advances only to the next unambiguous command, shared filename
+  prefix, or directory boundary. A second Tab at an ambiguous stopping point
+  reveals the capped choices in a selectable popup above the input. This same
+  behavior applies to command names and every supported Ex command that accepts
+  a filesystem argument (`:e`, `:o`, `:saveas`, `:w`, `:wq`, and `:x`).
   Insert, Save, Open, Help, and Quit actions remain on the right; Insert mode
   continues to hide the entire line.
 - `:w relative-name` never inherits an unwritable launcher working directory:

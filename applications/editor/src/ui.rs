@@ -6,7 +6,7 @@ use std::{
 
 use gtk::{gdk, gio, glib, pango, prelude::*};
 use outpost_editor::{
-    completion::{ex_completions, ex_tab_completions, tab_completion},
+    completion::{ex_completions, ex_tab_completions, tab_completion, typed_completion_input},
     document::{Document, EditorMode, ModeSelection},
     editing::{
         IndentSettings, IndentStyle, NewlineAction, PairAction, dedent_closing_prefix,
@@ -689,18 +689,21 @@ impl Editor {
                     editor.refresh_status();
                     glib::Propagation::Stop
                 } else if key == gdk::Key::Tab {
-                    if editor.command_entry.selection_bounds().is_some() {
-                        editor.command_entry.set_position(-1);
-                        editor.command_completion_popover.popdown();
-                        return glib::Propagation::Stop;
-                    }
-                    let input = editor.command_entry.text().to_string();
+                    let text = editor.command_entry.text().to_string();
+                    let input =
+                        typed_completion_input(&text, editor.command_entry.selection_bounds());
                     let candidates = editor.command_tab_completions(&input);
                     if let Some(completed) = tab_completion(&input, &candidates) {
                         editor.command_entry.set_text(&completed);
                         editor.command_entry.set_position(-1);
+                        editor.command_completion_popover.popdown();
+                    } else {
+                        if text != input {
+                            editor.command_entry.set_text(&input);
+                            editor.command_entry.set_position(-1);
+                        }
+                        editor.show_command_completion_popup(&candidates);
                     }
-                    editor.show_command_completion_popup(&candidates);
                     glib::Propagation::Stop
                 } else {
                     glib::Propagation::Proceed

@@ -197,13 +197,15 @@ audits, and the optimized build; the foundation validator and QEMU harness
 contract also pass. Rocky interaction review remains pending, and no QEMU
 process was changed.
 
-Tab completion now has two explicit behaviors: it accepts a highlighted inline
-suffix immediately, or—when the input ends at a directory boundary—shows the
-next capped choices in a selectable square popover above the Command line.
-`make editor-check` passes all 48 tests, strict Clippy, formatting, source
-audits, and the optimized build; the foundation validator and QEMU harness
-contract also pass. Rocky interaction review remains pending, and no QEMU
-process was changed.
+Tab completion now follows shell stopping points for command names and every
+supported file-taking Ex command. The first Tab advances only through the
+longest shared prefix or directory boundary, so `t` becomes `test` when
+`testfile` and `testdir/` both exist; the next Tab reveals those choices in the
+compact popover above the Command line. Inline suggestions no longer bypass
+that ambiguity boundary. `make editor-check` passes all 51 tests, strict
+Clippy, formatting, source audits, and the optimized build; the foundation
+validator and QEMU harness contract also pass. Rocky interaction review remains
+pending, and no QEMU process was changed.
 
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual

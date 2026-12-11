@@ -1,11 +1,25 @@
 use std::{fs, path::Path};
 
 const COMMANDS: &[&str] = &[
-    "e ", "help", "new", "o ", "q", "q!", "qa", "qa!", "saveas ", "tabnew", "w", "wq", "wqa", "x",
+    "e ", "h", "help", "new", "o ", "q", "q!", "qa", "qa!", "saveas ", "tabnew", "w", "wq", "wqa",
+    "x",
 ];
 
 const PATH_COMMANDS: &[&str] = &["e", "o", "saveas", "w", "wq", "x"];
 const MAX_PATH_COMPLETIONS: usize = 8;
+
+pub fn typed_completion_input(text: &str, selection: Option<(i32, i32)>) -> String {
+    let Some((start, end)) = selection else {
+        return text.to_owned();
+    };
+    let selection_start = start.min(end).max(0) as usize;
+    let selection_end = start.max(end).max(0) as usize;
+    if selection_end == text.chars().count() {
+        text.chars().take(selection_start).collect()
+    } else {
+        text.to_owned()
+    }
+}
 
 pub fn ex_completions(input: &str, document: Option<&Path>, home: &Path) -> Vec<String> {
     completions(input, document, home, false)
@@ -148,6 +162,26 @@ mod tests {
     }
 
     #[test]
+    fn tab_stops_at_the_shared_prefix_before_showing_choices() {
+        let candidates = vec!["o testdir/".to_owned(), "o testfile".to_owned()];
+        assert_eq!(
+            tab_completion("o t", &candidates),
+            Some("o test".to_owned())
+        );
+        assert_eq!(tab_completion("o test", &candidates), None);
+    }
+
+    #[test]
+    fn inline_suggestion_does_not_replace_the_typed_prefix() {
+        assert_eq!(typed_completion_input("o testfile", Some((3, 10))), "o t");
+        assert_eq!(typed_completion_input("o testfile", None), "o testfile");
+        assert_eq!(
+            typed_completion_input("o testfile", Some((2, 6))),
+            "o testfile"
+        );
+    }
+
+    #[test]
     fn completes_relative_and_absolute_paths_without_hiding_extensionless_files() {
         let home = test_directory();
         fs::write(home.join("testfile"), "document").unwrap();
@@ -195,6 +229,22 @@ mod tests {
             ex_completions("o no", Some(&active), &home),
             ["o notes.md".to_owned()]
         );
+
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn every_file_taking_command_uses_path_completion() {
+        let home = test_directory();
+        fs::write(home.join("testfile"), "document").unwrap();
+
+        for command in PATH_COMMANDS {
+            assert_eq!(
+                ex_tab_completions(&format!("{command} t"), None, &home),
+                [format!("{command} testfile")],
+                "{command} should complete filesystem arguments"
+            );
+        }
 
         fs::remove_dir_all(home).unwrap();
     }

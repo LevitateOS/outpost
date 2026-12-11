@@ -72,7 +72,7 @@ grep -Fq 'completion.set_popup_completion(true)' applications/editor/src/ui.rs
 grep -Fq 'completion.set_popup_set_width(false)' applications/editor/src/ui.rs
 grep -Fq 'completion.set_popup_single_match(false)' applications/editor/src/ui.rs
 grep -Fq 'key == gdk::Key::Tab' applications/editor/src/ui.rs
-grep -Fq 'selection_bounds().is_some()' applications/editor/src/ui.rs
+grep -Fq 'typed_completion_input(' applications/editor/src/ui.rs
 grep -Fq 'set_position(gtk::PositionType::Top)' applications/editor/src/ui.rs
 grep -Fq 'show_command_completion_popup' applications/editor/src/ui.rs
 grep -Fq 'gtk::FileChooserDialog::new(' applications/editor/src/ui.rs
