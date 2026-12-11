@@ -77,6 +77,9 @@ and practical Vim-style editing.
   single-line delimiter pairing with `Ctrl+E` line-end navigation.
 - [x] Replace the portal-dependent Open and Save As chooser with an in-process
   GTK chooser that starts in the document directory or user home.
+- [x] Pair opening backtick fences, expand them around the caret on Enter,
+  render completed fenced content as one paragraph-level code block, and make
+  Markdown format detection explicit as the default for every filename.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -96,6 +99,13 @@ and practical Vim-style editing.
 - Markdown headings, emphasis, strong emphasis, strikethrough, inline code,
   links, unordered and ordered lists, task lists, block quotes, and fenced code
   have deterministic inline presentation and raw-source editing behavior.
+- The third opening backtick inserts one matching closing fence. Enter expands
+  the pair around a blank code line while preserving optional language text and
+  indentation; a genuine closing fence is not paired again. Completed fenced
+  content renders with a continuous monospace paragraph background while both
+  marker lines remain reconstructible source.
+- New documents, recognized Markdown names, and unknown filename extensions all
+  select Markdown explicitly until another format receives separate approval.
 - Multiple tabs independently retain text, path, dirty state, cursor state, and
   rendering state. The tab strip is absent for one document, appears for two or
   more, and disappears again when only one remains. Closing dirty tabs or the
@@ -168,7 +178,7 @@ and practical Vim-style editing.
   reconciled onto `hdae/6-isolation-agents-policy` for immediate QEMU review.
   Gate 6's Workspace supervisor now launches `outpost-editor` rather than
   `gnome-text-editor` without changing the isolation policy or launch protocol.
-- `make editor-check` -> 28 deterministic tests, strict all-target Clippy,
+- `make editor-check` -> 30 deterministic tests, strict all-target Clippy,
   locked offline release build, formatting, and source/dependency audits pass.
 - The editor source audit confirms one window-menu control, no document toolbar
   icons, the menu packed on the title bar's right side, and tab-strip visibility
@@ -194,6 +204,11 @@ and practical Vim-style editing.
 - The source audit requires `FileChooserDialog`, its explicit starting folder,
   and the complete absence of `FileChooserNative`; local build and strict
   Clippy pass with the portal-independent path.
+- Fence-editing tests prove an opener pairs once, a closer does not re-pair, and
+  Enter expands an indented language fence with the caret inside. Markdown
+  parsing tests prove code-block content excludes both fence lines. The source
+  audit requires the dedicated paragraph-background code-block tag and explicit
+  Markdown-default format detection.
 - The Markdown model test confirms `## heading with **bold**` stays entirely
   raw at the line end and renders both block and inline spans only after the
   caret moves to the next line.
@@ -248,7 +263,8 @@ and practical Vim-style editing.
 - Actual current-branch commits: `554a082`, `af51d22`, `9877f3b`, `f40ab95`,
   `f9f70ea`, `297543a`, `6c52161`, `dd874b3`, `4e0ee92`, `0b174ec`, plus the
   signed feedback checkpoint, `d70c7e0`, `4dc728c`, `c68cec8`, `8628a90`, and
-  `1a0a703`, `de944ae`, `f1617aa`, `74f7747`, and `d414031`
+  `1a0a703`, `de944ae`, `f1617aa`, `74f7747`, `d414031`, `10e2810`, and
+  `e1c6c4e`
 
 ## Review policy and outcome
 Human runnable Rocky QEMU checkpoint. Technical passage remains open in
