@@ -166,6 +166,10 @@ visible enforcement, auditing, revocation, and recovery.
   network services. The broker derives at most three validated IPv4 resolvers
   from the host configuration and permits only TCP/UDP port 53 to those exact
   destinations before retaining the blanket private-address denials.
+- [x] Confirm the clipboard product direction: Outpost supports persistent
+  clipboard history, clipboard data may flow only between windows with
+  compatible security contexts, cross-Workspace application-window drag/drop
+  is unsupported, and audit records metadata but never clipboard content.
 
 ## Remaining work
 - [x] Defer GNOME Software compatibility. Outpost will not depend on GNOME
@@ -176,6 +180,9 @@ visible enforcement, auditing, revocation, and recovery.
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
 - [ ] Define exact persistence, network, sharing, namespace, and root-enabled
   behavior for each profile.
+- [ ] Define exact clipboard context equivalence, history retention and bounds,
+  disposable-Workspace cleanup, and whether non-application data drag/drop may
+  cross compatible Workspaces.
 - [ ] Implement and verify isolation, policy, agents, brokers, and audit.
 - [ ] Validate negative, hostile, restart, offline, and tamper paths.
 

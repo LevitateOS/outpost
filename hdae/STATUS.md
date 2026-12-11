@@ -102,10 +102,11 @@ configuration is immutable: changing profile, root, networking, or folder
 shares requires a confirmed Workspace stop and restart so no live process can
 retain an old boundary or file descriptor.
 
-Open decisions: cross-Workspace clipboard/drag-and-drop UX, resource and SELinux
-rules after Rocky probes, and later agent and managed-policy authority. GNOME
-Software compatibility is deferred: Gate 6 retains the underlying disposable
-filesystem and namespace-root capabilities without exposing host PackageKit.
+Open decisions: exact clipboard context equivalence and history lifecycle,
+non-application cross-Workspace drag/drop, resource and SELinux rules after
+Rocky probes, and later agent and managed-policy authority. GNOME Software
+compatibility is deferred: Gate 6 retains the underlying disposable filesystem
+and namespace-root capabilities without exposing host PackageKit.
 Sandboxed Network Access on is outbound-only with host, LAN, and peer
 Workspaces denied. Explicit read-only and read-write host-folder shares are
 supported; read-write shares are the sole intentional persistence exception
@@ -126,9 +127,9 @@ network-off domains. Host Access/root-enabled/network-off now uses an
 unprivileged user namespace plus a loopback-only network namespace: UID 0 maps
 only to host UID 1000, host-root files and host-network namespace entry remain
 denied, and no privileged helper is installed. Exact next action: the project
-owner approves or revises the proposed private-by-default, one-transfer
-clipboard and drag-and-drop capability. Agent, managed-policy, resource, and
-SELinux behavior remain open Gate 6 work.
+owner defines clipboard context equivalence, history retention, and whether
+non-application data drag/drop can cross compatible Workspaces. Agent,
+managed-policy, resource, and SELinux behavior remain open Gate 6 work.
 
 ## Last evidence
 
