@@ -42,8 +42,12 @@ source audits, and the release build. The latest feedback fix resolves relative
 `:w` names against the document directory or user home, adds Open and Help to
 the Command bar, and supports `gg`, `G`, and counted line jumps. Live inspection
 confirmed the reported permission failure came from the editor's `/` process
-working directory; 26 model tests now pass, including the exact untitled
-`testfile` path case. Read-only guest
+working directory; the exact untitled `testfile` path case is now covered. The
+latest refinement moves a File dropdown to the left,
+keeps the active filename or Untitled state centered in the title bar, presents
+Command mode as one `:` line with right-side Insert/Save/Open/Help/Quit actions,
+dedents closing braces, and adds contextual single-line pairing plus `Ctrl+E`.
+`make editor-check` now passes 28 model tests. Read-only guest
 inspection showed the review screenshot ran older commit `4e0ee92`, before the
 clean-chrome commit; the running VM was not stopped or redeployed. Updated Rocky
 visual and interaction review remains pending.

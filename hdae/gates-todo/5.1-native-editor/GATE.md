@@ -71,6 +71,10 @@ and practical Vim-style editing.
 - [x] Resolve relative command-save names against the document directory or
   user home, add Open and Help to the Command bar, and support `gg`, `G`, and
   counted line jumps such as `42G`.
+- [x] Replace the hamburger with a left-side File dropdown, persist the active
+  filename or Untitled state in the centered title, unify Command mode into one
+  `:` line with right-side actions, dedent closing braces, and add bounded
+  single-line delimiter pairing with `Ctrl+E` line-end navigation.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -95,14 +99,20 @@ and practical Vim-style editing.
   more, and disappears again when only one remains. Closing dirty tabs or the
   window cannot silently lose work.
 - The main window has no editor toolbar or exposed document-action buttons. One
-  compact menu on the right side of the native window bar contains document
-  actions, Live Rendering, and indentation configuration.
+  compact File dropdown on the left side of the native window bar contains
+  document actions, Live Rendering, and indentation configuration. The centered
+  title persistently identifies the active filename and modified state, or
+  `Untitled` before the document has a name.
 - Open, save, save-as, undo, redo, and search operate on the active tab and
   report failures without corrupting the document.
 - Tabs/spaces and indentation width are visible settings. Enter, Tab, and
   Shift+Tab preserve indentation, continue or terminate lists correctly, and
   increment ordered-list markers deterministically. Enter after a line ending
   in `{` adds one configured indentation level.
+- Typing `}` on an otherwise blank indented line removes one configured level
+  before inserting the brace. Single-line `()`, `[]`, `""`, and `''` pairs are
+  inserted contextually, existing closers are stepped over, apostrophes in a
+  word remain ordinary text, and `Ctrl+E` moves to the line end.
 - Insert, underlying Normal, and Visual behavior has deterministic state and the
   documented core navigation/editing commands do not block ordinary non-Vim
   editing. User-facing Command mode exposes `:w`, `:w filename`, `:wq`, `:q`,
@@ -113,6 +123,9 @@ and practical Vim-style editing.
   bar is absent in Insert mode. Help shows the complete supported Vim subset. A
   primary click in the document places the caret normally and returns to Insert
   mode without requiring Vim knowledge.
+- The Command interface is one bottom line beginning with `:`. Command input
+  replaces its concise hint in place, while Insert, Save, Open, Help, and Quit
+  actions remain on the right; Insert mode continues to hide the entire line.
 - `:w relative-name` never inherits an unwritable launcher working directory:
   it saves beside an existing document or under the user's home for an untitled
   document. Absolute paths remain unchanged.
@@ -150,7 +163,7 @@ and practical Vim-style editing.
   reconciled onto `hdae/6-isolation-agents-policy` for immediate QEMU review.
   Gate 6's Workspace supervisor now launches `outpost-editor` rather than
   `gnome-text-editor` without changing the isolation policy or launch protocol.
-- `make editor-check` -> 26 deterministic tests, strict all-target Clippy,
+- `make editor-check` -> 28 deterministic tests, strict all-target Clippy,
   locked offline release build, formatting, and source/dependency audits pass.
 - The editor source audit confirms one window-menu control, no document toolbar
   icons, the menu packed on the title bar's right side, and tab-strip visibility
@@ -168,6 +181,11 @@ and practical Vim-style editing.
   document, and absolute names remain unchanged.
 - Vim model tests prove `gg`, `G`, `42G`, and `10gg` parsing; the source audit
   confirms Open and Help Command-bar controls and jump-command wiring.
+- Editing-model tests prove configured spaces and tabs dedent one level before
+  a closing brace, and pairing inserts or skips the appropriate single-line
+  delimiter without treating a word apostrophe as an opener. The source audit
+  confirms the left File dropdown, persistent title widget, one-line `:`
+  command UI, Quit action, pairing, and closing-brace wiring.
 - The Markdown model test confirms `## heading with **bold**` stays entirely
   raw at the line end and renders both block and inline spans only after the
   caret moves to the next line.
@@ -222,7 +240,7 @@ and practical Vim-style editing.
 - Actual current-branch commits: `554a082`, `af51d22`, `9877f3b`, `f40ab95`,
   `f9f70ea`, `297543a`, `6c52161`, `dd874b3`, `4e0ee92`, `0b174ec`, plus the
   signed feedback checkpoint, `d70c7e0`, `4dc728c`, `c68cec8`, `8628a90`, and
-  `1a0a703`
+  `1a0a703`, `de944ae`, and `f1617aa`
 
 ## Review policy and outcome
 Human runnable Rocky QEMU checkpoint. Technical passage remains open in
