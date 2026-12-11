@@ -132,6 +132,9 @@ and practical Vim-style editing.
 - [x] Give every supported Ex command shell-style Tab completion: advance only
   to the longest shared command or path prefix first, then reveal ambiguous
   capped choices in a selectable popup above the Command line on the next Tab.
+- [x] Flatten menu actions into quiet rows with hover-only emphasis, preserve
+  native toggle and numeric-control semantics, and add a compact new-tab `+`
+  between Menu and the first filename tab.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -189,8 +192,12 @@ and practical Vim-style editing.
   Neither menu popover displays a pointer artifact or rounded chrome. The fixed
   centered title is `Outpost Editor`, while the application launcher remains
   `Editor`; filenames and modified state belong only to the always-visible tabs
-  beside Menu. Menu and document tabs share one flat
+  beside Menu. A compact `+` between Menu and the first filename tab creates a
+  new document without opening the menu. Menu and document tabs share one flat
   baseline, hover treatment, and active underline without raised button chrome.
+  Inside the menu, document actions are borderless rows with hover-only
+  emphasis; headings, toggles, and indentation controls retain distinct native
+  semantics instead of all appearing as boxed buttons.
 - Open, save, save-as, undo, redo, and search operate on the active tab and
   report failures without corrupting the document.
 - Open and Save As do not depend on a desktop portal. Their in-process chooser
@@ -444,6 +451,13 @@ and practical Vim-style editing.
   `./tests/check-qemu-harness.sh` -> `Outpost QEMU harness contract passed`
   after the explicit Tab-completion refinement. No running QEMU process was
   changed.
+- `make editor-check` -> all 51 tests, strict Clippy, formatting, source audits,
+  and the optimized build pass after flattening the menu action presentation
+  and adding the header `+` new-tab action. Source audits require the requested
+  Menu, `+`, filename-tab ordering and the new-tab click wiring.
+- `./tests/check-foundation.sh` -> `Outpost foundation passed`; and
+  `./tests/check-qemu-harness.sh` -> `Outpost QEMU harness contract passed`
+  after the menu and title-bar refinement. No running QEMU process was changed.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

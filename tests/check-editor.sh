@@ -38,11 +38,14 @@ grep -Fq '.tooltip_text(' applications/editor/src/ui.rs
 grep -Fq '.show_tabs(false)' applications/editor/src/ui.rs
 grep -Fq 'self.header_tabs.set_visible(true)' applications/editor/src/ui.rs
 grep -Fq 'window_bar.pack_start(&menu_button)' applications/editor/src/ui.rs
+grep -Fq 'window_bar.pack_start(&new_tab_button)' applications/editor/src/ui.rs
 grep -Fq 'window_bar.pack_start(&self.header_tabs)' applications/editor/src/ui.rs
+grep -Fq 'new_tab_button.connect_clicked' applications/editor/src/ui.rs
 grep -Fq '.label("Menu")' applications/editor/src/ui.rs
 grep -Fq 'menu_button.add_css_class("editor-title-tab")' applications/editor/src/ui.rs
 grep -Fq 'tab_header.add_css_class("editor-title-tab")' applications/editor/src/ui.rs
 grep -Fq '.editor-menu-button > button:checked, .editor-header-tab-group.active' applications/editor/src/ui.rs
+grep -Fq '.editor-menu-action, .editor-menu-action > button' applications/editor/src/ui.rs
 grep -Fq '.editor-header-tab-group:hover' applications/editor/src/ui.rs
 grep -Fq 'window_bar.set_title_widget(Some(&title))' applications/editor/src/ui.rs
 grep -Fq '.title("Outpost Editor")' applications/editor/src/ui.rs

@@ -399,6 +399,11 @@ impl Editor {
         menu_button.add_css_class("editor-title-tab");
         menu_button.add_css_class("editor-menu-button");
 
+        let new_tab_button = gtk::Button::with_label("+");
+        new_tab_button.set_tooltip_text(Some("New tab (Ctrl+N)"));
+        new_tab_button.add_css_class("flat");
+        new_tab_button.add_css_class("editor-new-tab");
+
         let menu = gtk::Box::new(gtk::Orientation::Vertical, 4);
         menu.add_css_class("editor-menu");
         menu.set_margin_top(10);
@@ -486,6 +491,7 @@ impl Editor {
         title.add_css_class("title");
         window_bar.set_title_widget(Some(&title));
         window_bar.pack_start(&menu_button);
+        window_bar.pack_start(&new_tab_button);
         window_bar.pack_start(&self.header_tabs);
         self.window.set_titlebar(Some(&window_bar));
 
@@ -510,6 +516,12 @@ impl Editor {
             let popover = popover.clone();
             new_button.connect_clicked(move |_| {
                 popover.popdown();
+                editor.add_tab(Document::default());
+            });
+        }
+        {
+            let editor = Rc::clone(self);
+            new_tab_button.connect_clicked(move |_| {
                 editor.add_tab(Document::default());
             });
         }
@@ -1935,6 +1947,7 @@ fn menu_action(label: &str, shortcut: &str) -> gtk::Button {
     let button = gtk::Button::new();
     button.set_has_frame(false);
     button.set_child(Some(&row));
+    button.add_css_class("flat");
     button.add_css_class("editor-menu-action");
     button
 }
@@ -2147,7 +2160,10 @@ fn install_css() {
          popover.editor-command-completion-popover > contents {{ border-radius: 0; }}
          .editor-menu {{ min-width: 240px; }}
          .editor-menu-section {{ margin: 6px 8px 3px; color: {}; font-size: 11px; font-weight: 700; }}
-         .editor-menu-action {{ min-height: 34px; padding: 0 8px; }}
+         .editor-menu-action, .editor-menu-action > button {{ min-height: 34px; padding: 0 8px; border: none; border-radius: 0; background: transparent; box-shadow: none; }}
+         .editor-menu-action:hover, .editor-menu-action > button:hover {{ background: {}; }}
+         .editor-new-tab {{ min-width: 28px; min-height: 30px; margin: 0; padding: 0; border: none; border-radius: 0; background: transparent; color: {}; font-size: 18px; box-shadow: none; }}
+         .editor-new-tab:hover {{ background: {}; color: {}; }}
          .editor-header-tabs {{ margin-left: 2px; }}
          .editor-header-tab-group {{ min-height: 30px; color: {}; }}
          .editor-header-tab-group.active {{ color: {}; }}
@@ -2165,6 +2181,10 @@ fn install_css() {
         outpost_tokens::TEXT.css(),
         outpost_tokens::ACCENT.css(),
         outpost_tokens::TEXT_MUTED.css(),
+        outpost_tokens::RAIL.css(),
+        outpost_tokens::TEXT_MUTED.css(),
+        outpost_tokens::RAIL.css(),
+        outpost_tokens::TEXT.css(),
         outpost_tokens::TEXT_MUTED.css(),
         outpost_tokens::TEXT.css(),
         outpost_tokens::CANVAS.css(),
