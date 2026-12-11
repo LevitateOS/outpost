@@ -156,10 +156,7 @@ pub fn date_panel_button(
     let button = MenuButton::new();
     button.add_css_class("outpost-date-button");
     button.add_css_class("outpost-status-button");
-    button.set_size_request(
-        STATUS_CONTRACT.target * 2 + STATUS_CONTRACT.spacing,
-        STATUS_CONTRACT.target + 6,
-    );
+    button.set_size_request(STATUS_TRAY_WIDTH, STATUS_CONTRACT.target + 6);
     button.set_halign(Align::Center);
     button.set_tooltip_text(Some(tooltip));
     button.set_direction(ArrowType::Right);

@@ -330,6 +330,7 @@ fn build_ui(application: &Application, workspace: usize) {
     rail.append(&spacer);
     let status_cluster = GtkBox::new(Orientation::Vertical, ui::STATUS_CONTRACT.spacing);
     status_cluster.add_css_class("outpost-status-cluster");
+    status_cluster.set_size_request(ui::STATUS_TRAY_WIDTH, -1);
     status_cluster.set_halign(Align::Center);
     let status_tray = GtkBox::new(Orientation::Vertical, ui::STATUS_CONTRACT.spacing);
     status_tray.add_css_class("outpost-status-tray");
@@ -352,8 +353,8 @@ fn build_ui(application: &Application, workspace: usize) {
     let battery_button =
         ui::status_panel_button("outpost-battery-symbolic", "Battery", &battery_panel());
     status_tray.append(&battery_button);
-    status_cluster.append(&status_tray);
     status_cluster.append(&date_button);
+    status_cluster.append(&status_tray);
     let power_button = ui::status_panel_button(
         "outpost-power-symbolic",
         "Power and restart",
@@ -2300,6 +2301,7 @@ mod tests {
         );
         const {
             assert!(ui::STATUS_CONTRACT.target < outpost_tokens::CONTROL_TARGET);
+            assert!(ui::STATUS_TRAY_WIDTH <= outpost_tokens::RAIL_WIDTH - 10);
             assert!(ui::POWER_CONTROL_TARGET > ui::STATUS_CONTRACT.target);
             assert!(ui::POWER_CONTROL_TARGET < outpost_tokens::CONTROL_TARGET);
             assert!(!ui::STATUS_CONTRACT.autohide);
