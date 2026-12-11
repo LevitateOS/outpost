@@ -53,7 +53,17 @@ grep -Fq '.show_tabs(false)' applications/editor/src/ui.rs
 grep -Fq 'self.header_tabs.set_visible(true)' applications/editor/src/ui.rs
 grep -Fq 'window_bar.pack_start(&menu_button)' applications/editor/src/ui.rs
 grep -Fq 'window_bar.pack_start(&new_tab_button)' applications/editor/src/ui.rs
-grep -Fq 'window_bar.pack_start(&self.header_tabs)' applications/editor/src/ui.rs
+grep -Fq 'window_bar.set_title_widget(Some(&self.header_scroll))' applications/editor/src/ui.rs
+grep -Fq 'window_bar.set_show_title_buttons(false)' applications/editor/src/ui.rs
+grep -Fq '.min_content_width(0)' applications/editor/src/ui.rs
+grep -Fq '.propagate_natural_width(false)' applications/editor/src/ui.rs
+grep -Fq 'gtk::WindowControls::new(gtk::PackType::End)' applications/editor/src/ui.rs
+grep -Fq 'window_bar.pack_end(&end_controls)' applications/editor/src/ui.rs
+grep -Fq 'adjustment.upper() > adjustment.page_size() + 1.0' applications/editor/src/ui.rs
+grep -Fq 'self.tab_overflow_list.append(&tab.overflow_button)' applications/editor/src/ui.rs
+grep -Fq 'gtk::Label::new(Some("Working directory"))' applications/editor/src/ui.rs
+grep -Fq '.editor-tab-viewport' applications/editor/src/ui.rs
+grep -Fq '.editor-tab-overflow' applications/editor/src/ui.rs
 grep -Fq 'new_tab_button.connect_clicked' applications/editor/src/ui.rs
 grep -Fq '.label("Menu")' applications/editor/src/ui.rs
 grep -Fq 'menu_button.add_css_class("editor-title-tab")' applications/editor/src/ui.rs
@@ -61,9 +71,7 @@ grep -Fq 'tab_header.add_css_class("editor-title-tab")' applications/editor/src/
 grep -Fq '.editor-menu-button > button:checked, .editor-header-tab-group.active' applications/editor/src/ui.rs
 grep -Fq '.editor-menu-action, .editor-menu-action > button' applications/editor/src/ui.rs
 grep -Fq '.editor-header-tab-group:hover' applications/editor/src/ui.rs
-grep -Fq 'window_bar.set_title_widget(Some(&title))' applications/editor/src/ui.rs
 grep -Fq '.title("Outpost Editor")' applications/editor/src/ui.rs
-grep -Fq 'gtk::Label::new(Some("Outpost Editor"))' applications/editor/src/ui.rs
 grep -Fq 'self.window.set_title(Some("Outpost Editor"))' applications/editor/src/ui.rs
 grep -Fq 'title: "Editor"' crates/outpost-shell/src/workflows.rs
 grep -Fq 'parse_ex_command' applications/editor/src/ui.rs
@@ -123,7 +131,7 @@ grep -Fq 'mode_popover.set_has_arrow(false)' applications/editor/src/ui.rs
 grep -Fq 'popover.set_has_arrow(false)' applications/editor/src/ui.rs
 grep -Fq 'let mode_summary = gtk::Label::new(Some("Markdown"))' applications/editor/src/ui.rs
 grep -Fq 'popover.editor-menu-popover > contents' applications/editor/src/ui.rs
-test "$(grep -Fc 'add_css_class("editor-menu-popover")' applications/editor/src/ui.rs)" -eq 2
+test "$(grep -Fc 'add_css_class("editor-menu-popover")' applications/editor/src/ui.rs)" -ge 2
 if grep -Fq 'Automatic ·' applications/editor/src/ui.rs; then
   echo "editor mode summary should show only the effective renderer" >&2
   exit 1

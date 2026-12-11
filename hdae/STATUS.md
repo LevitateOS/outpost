@@ -179,6 +179,15 @@ editor menu surfaces now apply a scoped square-corner override consistent with
 the Outpost title-bar tabs. Rocky visual review of this refinement remains
 pending.
 
+The editor window bar now dedicates its expandable center only to a
+horizontally scrollable tab viewport. The visible centered title is removed,
+the full startup directory is available in Menu, and a compact tab chooser
+appears only when the tabs overflow. Native minimize, maximize, and close
+controls occupy a separate non-expanding end region, so additional tabs cannot
+push them out of the window. `make editor-check` passes all 54 tests, source
+audits, strict Clippy, formatting, and the optimized build; the foundation and
+QEMU harness contract checks pass as well. No QEMU process was changed.
+
 Command-line input now sits directly beside `:` and uses native GTK inline and
 popup completion while typing. Completion covers the supported Ex commands and
 filesystem entries, including extensionless files; Tab accepts the longest

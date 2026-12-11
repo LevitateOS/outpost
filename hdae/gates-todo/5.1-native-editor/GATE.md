@@ -155,6 +155,10 @@ and practical Vim-style editing.
   Menu.
 - [x] Restyle rendered unordered-list markers as compact dot-like bullets while
   preserving the exact Markdown marker in source and raw modes.
+- [x] Remove the visible centered title from the single-row window bar, move
+  the absolute startup directory into Menu, constrain filename tabs to a
+  horizontally scrollable viewport, and reveal a tab chooser only on overflow
+  while keeping native window controls permanently reserved at the right edge.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -218,13 +222,17 @@ and practical Vim-style editing.
   The first row shows only the effective renderer, such as `Markdown`, and
   opens a nested Mode submenu offering Automatic, Document (Markdown), Code,
   Config, and DSL. Automatic remains selectable without cluttering the summary.
-  Neither menu popover displays a pointer artifact or rounded chrome. The fixed
-  centered title is `Outpost Editor` with the full absolute startup working
-  directory in a subdued subtitle; the application launcher remains `Editor`.
+  Neither menu popover displays a pointer artifact or rounded chrome. The
+  visible window bar omits a redundant centered title; the system window title
+  remains `Outpost Editor`, the full absolute startup directory appears inside
+  Menu, and the application launcher remains `Editor`.
   Filenames and modified state belong only to the always-visible tabs beside
   Menu. A compact `+` between Menu and the first filename tab creates a new
   document without opening the menu. Menu and document tabs share one flat
   baseline, hover treatment, and active underline without raised button chrome.
+  The tab viewport shrinks and scrolls horizontally as tabs accumulate, shows
+  a chooser only when its content overflows, and never displaces the reserved
+  native minimize, maximize, or close controls.
   Inside the menu, document actions are borderless rows with hover-only
   emphasis; headings, toggles, and indentation controls retain distinct native
   semantics instead of all appearing as boxed buttons. Live Rendering and
@@ -556,6 +564,14 @@ and practical Vim-style editing.
   and the optimized build pass after the bullet-marker refinement. The source
   audit requires the compact marker scale and optical rise; the foundation and
   QEMU harness contract checks also pass without touching the running VM.
+- `make editor-check` -> all 54 tests, strict Clippy, formatting, source audits,
+  and the optimized build pass after constraining tabs to the scrollable center
+  viewport and reserving the window-control end region. Source audits require
+  the zero-natural-width viewport, conditional overflow chooser, working
+  directory menu row, and explicit native end controls.
+- `./tests/check-foundation.sh` -> `Outpost foundation passed`; and
+  `./tests/check-qemu-harness.sh` -> `Outpost QEMU harness contract passed`
+  after the title-bar overflow correction. No running QEMU process was changed.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

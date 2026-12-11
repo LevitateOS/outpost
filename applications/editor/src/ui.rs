@@ -57,6 +57,8 @@ struct EditorTab {
     document: RefCell<Document>,
     vim: RefCell<VimState>,
     label: gtk::Label,
+    overflow_label: gtk::Label,
+    overflow_button: gtk::Button,
     tab_button: gtk::Button,
     tab_header: gtk::Box,
     emacs_prefix: Cell<bool>,
@@ -94,6 +96,14 @@ impl EditorTab {
         let label = gtk::Label::new(Some(&document.title()));
         label.set_ellipsize(pango::EllipsizeMode::Middle);
         label.set_max_width_chars(24);
+        let overflow_label = gtk::Label::new(Some(&document.title()));
+        overflow_label.set_ellipsize(pango::EllipsizeMode::Middle);
+        overflow_label.set_max_width_chars(32);
+        overflow_label.set_xalign(0.0);
+        let overflow_button = gtk::Button::new();
+        overflow_button.set_has_frame(false);
+        overflow_button.set_child(Some(&overflow_label));
+        overflow_button.add_css_class("editor-menu-action");
         let tab_button = gtk::Button::new();
         tab_button.set_has_frame(false);
         tab_button.set_child(Some(&label));
@@ -109,6 +119,8 @@ impl EditorTab {
             document: RefCell::new(document),
             vim: RefCell::new(VimState::default()),
             label,
+            overflow_label,
+            overflow_button,
             tab_button,
             tab_header,
             emacs_prefix: Cell::new(false),
@@ -148,7 +160,7 @@ impl EditorTab {
                 text = normalized;
             }
             tab.document.borrow_mut().set_text(text);
-            tab.label.set_label(&tab.document.borrow().title());
+            tab.update_title();
             tab.render();
         });
         let tab = Rc::clone(self);
@@ -223,6 +235,12 @@ impl EditorTab {
         self.render();
     }
 
+    fn update_title(&self) {
+        let title = self.document.borrow().title();
+        self.label.set_label(&title);
+        self.overflow_label.set_label(&title);
+    }
+
     fn sync_document_from_buffer(&self) {
         let text = self
             .buffer
@@ -237,6 +255,9 @@ struct Editor {
     working_directory: PathBuf,
     notebook: gtk::Notebook,
     header_tabs: gtk::Box,
+    header_scroll: gtk::ScrolledWindow,
+    tab_overflow_button: gtk::MenuButton,
+    tab_overflow_list: gtk::Box,
     tabs: RefCell<Vec<Rc<EditorTab>>>,
     live_toggle: gtk::Switch,
     line_wrapping_toggle: gtk::Switch,
@@ -290,6 +311,29 @@ impl Editor {
         let header_tabs = gtk::Box::new(gtk::Orientation::Horizontal, 2);
         header_tabs.add_css_class("editor-header-tabs");
         header_tabs.set_visible(true);
+        let header_scroll = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .vscrollbar_policy(gtk::PolicyType::Never)
+            .min_content_width(0)
+            .propagate_natural_width(false)
+            .hexpand(true)
+            .child(&header_tabs)
+            .build();
+        header_scroll.add_css_class("editor-tab-viewport");
+        let tab_overflow_list = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        tab_overflow_list.add_css_class("editor-tab-overflow-list");
+        let tab_overflow_popover = gtk::Popover::new();
+        tab_overflow_popover.set_has_arrow(false);
+        tab_overflow_popover.add_css_class("editor-menu-popover");
+        tab_overflow_popover.set_child(Some(&tab_overflow_list));
+        let tab_overflow_button = gtk::MenuButton::builder()
+            .icon_name("pan-down-symbolic")
+            .tooltip_text("Show all tabs")
+            .popover(&tab_overflow_popover)
+            .build();
+        tab_overflow_button.add_css_class("flat");
+        tab_overflow_button.add_css_class("editor-tab-overflow");
+        tab_overflow_button.set_visible(false);
 
         let live_toggle = gtk::Switch::new();
         live_toggle.set_active(true);
@@ -386,6 +430,9 @@ impl Editor {
             working_directory,
             notebook,
             header_tabs,
+            header_scroll,
+            tab_overflow_button,
+            tab_overflow_list,
             tabs: RefCell::new(Vec::new()),
             live_toggle,
             line_wrapping_toggle,
@@ -526,6 +573,19 @@ impl Editor {
         width_row.append(&self.indent_width);
         menu.append(&width_row);
 
+        menu.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        let directory_heading = gtk::Label::new(Some("Working directory"));
+        directory_heading.set_xalign(0.0);
+        directory_heading.add_css_class("editor-menu-section");
+        menu.append(&directory_heading);
+        let directory_label = gtk::Label::new(Some(&self.working_directory.display().to_string()));
+        directory_label.set_xalign(0.0);
+        directory_label.set_ellipsize(pango::EllipsizeMode::Middle);
+        directory_label.set_max_width_chars(34);
+        directory_label.set_tooltip_text(Some(&self.working_directory.display().to_string()));
+        directory_label.add_css_class("editor-menu-path");
+        menu.append(&directory_label);
+
         let popover = gtk::Popover::new();
         popover.set_has_arrow(false);
         popover.add_css_class("editor-menu-popover");
@@ -533,19 +593,20 @@ impl Editor {
         menu_button.set_popover(Some(&popover));
 
         let window_bar = gtk::HeaderBar::new();
-        let title = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        let title_label = gtk::Label::new(Some("Outpost Editor"));
-        title_label.add_css_class("title");
-        let directory_label = gtk::Label::new(Some(&self.working_directory.display().to_string()));
-        directory_label.add_css_class("subtitle");
-        directory_label.set_ellipsize(pango::EllipsizeMode::Middle);
-        directory_label.set_max_width_chars(48);
-        title.append(&title_label);
-        title.append(&directory_label);
-        window_bar.set_title_widget(Some(&title));
+        window_bar.set_show_title_buttons(false);
         window_bar.pack_start(&menu_button);
         window_bar.pack_start(&new_tab_button);
-        window_bar.pack_start(&self.header_tabs);
+        window_bar.set_title_widget(Some(&self.header_scroll));
+        let end_controls = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+        end_controls.add_css_class("editor-window-controls");
+        end_controls.set_hexpand(false);
+        end_controls.set_halign(gtk::Align::End);
+        end_controls.append(&self.tab_overflow_button);
+        let window_controls = gtk::WindowControls::new(gtk::PackType::End);
+        window_controls.set_hexpand(false);
+        window_controls.set_halign(gtk::Align::End);
+        end_controls.append(&window_controls);
+        window_bar.pack_end(&end_controls);
         self.window.set_titlebar(Some(&window_bar));
 
         self.mode_bar.append(&self.mode_label);
@@ -720,6 +781,12 @@ impl Editor {
         }
         {
             let editor = Rc::clone(self);
+            self.header_scroll
+                .hadjustment()
+                .connect_changed(move |_| editor.refresh_tab_overflow());
+        }
+        {
+            let editor = Rc::clone(self);
             self.search_entry.connect_search_changed(move |entry| {
                 editor.update_search(entry.text().as_str());
             });
@@ -834,8 +901,13 @@ impl Editor {
         self.header_tabs.append(&tab.tab_header);
         let page = self.notebook.append_page(&tab.root, None::<&gtk::Widget>);
         self.tabs.borrow_mut().push(Rc::clone(&tab));
+        self.tab_overflow_list.append(&tab.overflow_button);
         self.refresh_tab_visibility();
         self.notebook.set_current_page(Some(page));
+        let adjustment = self.header_scroll.hadjustment();
+        glib::idle_add_local_once(move || {
+            adjustment.set_value((adjustment.upper() - adjustment.page_size()).max(0.0));
+        });
         self.connect_tab_keys(&tab);
         self.apply_line_wrapping(&tab);
         {
@@ -871,6 +943,24 @@ impl Editor {
         {
             let editor = Rc::clone(self);
             let tab = Rc::clone(&tab);
+            let overflow_button = tab.overflow_button.clone();
+            overflow_button.connect_clicked(move |_| {
+                if let Some(index) = editor
+                    .tabs
+                    .borrow()
+                    .iter()
+                    .position(|candidate| Rc::ptr_eq(candidate, &tab))
+                {
+                    editor.notebook.set_current_page(Some(index as u32));
+                    tab.tab_button.grab_focus();
+                    tab.view.grab_focus();
+                }
+                editor.tab_overflow_button.popdown();
+            });
+        }
+        {
+            let editor = Rc::clone(self);
+            let tab = Rc::clone(&tab);
             close.connect_clicked(move |_| editor.close_tab(&tab));
         }
         {
@@ -892,7 +982,7 @@ impl Editor {
         tab.buffer.place_cursor(&tab.buffer.start_iter());
         *tab.vim.borrow_mut() = VimState::default();
         tab.rendering.set(false);
-        tab.label.set_label(&tab.document.borrow().title());
+        tab.update_title();
         tab.render();
         tab.view.grab_focus();
         self.sync_controls_from_active();
@@ -913,6 +1003,7 @@ impl Editor {
         };
         self.notebook.remove_page(Some(index as u32));
         self.header_tabs.remove(&tab.tab_header);
+        self.tab_overflow_list.remove(&tab.overflow_button);
         self.tabs.borrow_mut().remove(index);
         if self.tabs.borrow().is_empty() {
             self.add_tab(Document::default());
@@ -933,6 +1024,13 @@ impl Editor {
                 tab.tab_header.remove_css_class("active");
             }
         }
+        self.refresh_tab_overflow();
+    }
+
+    fn refresh_tab_overflow(&self) {
+        let adjustment = self.header_scroll.hadjustment();
+        let overflowing = adjustment.upper() > adjustment.page_size() + 1.0;
+        self.tab_overflow_button.set_visible(overflowing);
     }
 
     fn active_tab(&self) -> Option<Rc<EditorTab>> {
@@ -1075,6 +1173,7 @@ impl Editor {
         };
         self.notebook.remove_page(Some(index as u32));
         self.header_tabs.remove(&tab.tab_header);
+        self.tab_overflow_list.remove(&tab.overflow_button);
         self.tabs.borrow_mut().remove(index);
         self.refresh_tab_visibility();
         self.sync_controls_from_active();
@@ -1898,8 +1997,8 @@ impl Editor {
                 let mut document = tab.document.borrow_mut();
                 document.set_path(path.clone());
                 document.mark_saved();
-                tab.label.set_label(&document.title());
                 drop(document);
+                tab.update_title();
                 tab.render();
                 self.refresh_title();
                 self.set_status(&format!("Saved {}", path.display()));
@@ -2306,7 +2405,13 @@ fn install_css() {
          .editor-setting-row {{ min-height: 34px; padding: 0 8px; }}
          .editor-new-tab {{ min-width: 28px; min-height: 30px; margin: 0; padding: 0; border: none; border-radius: 0; background: transparent; color: {}; font-size: 18px; box-shadow: none; }}
          .editor-new-tab:hover {{ background: {}; color: {}; }}
+         .editor-tab-viewport {{ min-width: 0; }}
          .editor-header-tabs {{ margin-left: 2px; }}
+         .editor-tab-overflow {{ min-width: 30px; min-height: 30px; padding: 0; border: none; border-radius: 0; background: transparent; box-shadow: none; }}
+         .editor-tab-overflow:hover {{ background: {}; }}
+         .editor-tab-overflow-list {{ min-width: 220px; padding: 6px; }}
+         .editor-tab-overflow-list .editor-menu-action {{ min-width: 208px; }}
+         .editor-menu-path {{ margin: 0 8px 6px; color: {}; font-size: 11px; }}
          .editor-header-tab-group {{ min-height: 30px; color: {}; }}
          .editor-header-tab-group.active {{ color: {}; }}
          .editor-header-tab {{ min-height: 30px; min-width: 88px; padding: 0 8px; border: none; border-radius: 0; background: transparent; color: inherit; box-shadow: none; }}
@@ -2329,6 +2434,8 @@ fn install_css() {
         outpost_tokens::TEXT_MUTED.css(),
         outpost_tokens::RAIL.css(),
         outpost_tokens::TEXT.css(),
+        outpost_tokens::RAIL.css(),
+        outpost_tokens::TEXT_MUTED.css(),
         outpost_tokens::TEXT_MUTED.css(),
         outpost_tokens::TEXT.css(),
         outpost_tokens::CANVAS.css(),
