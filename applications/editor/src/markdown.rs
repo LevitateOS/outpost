@@ -120,15 +120,6 @@ pub fn parse(source: &str) -> Vec<MarkdownSpan> {
         line_start = next_line;
     }
 
-    if let Some((open_start, _, _, open_marker)) = fenced_start {
-        spans.push(MarkdownSpan {
-            kind: SpanKind::CodeBlock,
-            full: open_start..chars.len(),
-            content: open_marker.end..chars.len(),
-            markers: vec![open_marker],
-        });
-    }
-
     spans.sort_by(|left, right| {
         left.full
             .start
@@ -321,5 +312,10 @@ mod tests {
     #[test]
     fn escaped_delimiters_do_not_render() {
         assert!(parse(r"\**literal**").is_empty());
+    }
+
+    #[test]
+    fn incomplete_fence_stays_raw() {
+        assert!(parse("```rust\nlet value = 1;\n").is_empty());
     }
 }

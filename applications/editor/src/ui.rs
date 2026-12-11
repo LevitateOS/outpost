@@ -1,0 +1,876 @@
+use std::{
+    cell::{Cell, RefCell},
+    fs,
+    path::PathBuf,
+    rc::Rc,
+};
+
+use gtk::{gdk, glib, pango, prelude::*};
+use outpost_editor::{
+    document::Document,
+    editing::{IndentSettings, IndentStyle, NewlineAction, newline_action},
+    markdown::{MarkdownSpan, SpanKind, hidden_markers, parse},
+    settings::EditorSettings,
+    vim::{VimCommand, VimMode, VimState},
+};
+
+const APP_ID: &str = "org.resf.Outpost.Editor";
+
+pub fn run() -> glib::ExitCode {
+    let application = gtk::Application::builder().application_id(APP_ID).build();
+    application.connect_activate(build_window);
+    application.run()
+}
+
+struct EditorTab {
+    root: gtk::ScrolledWindow,
+    view: gtk::TextView,
+    buffer: gtk::TextBuffer,
+    document: RefCell<Document>,
+    vim: RefCell<VimState>,
+    label: gtk::Label,
+    rendering: Cell<bool>,
+}
+
+impl EditorTab {
+    fn new(document: Document) -> Rc<Self> {
+        let table = gtk::TextTagTable::new();
+        install_tags(&table);
+        let buffer = gtk::TextBuffer::builder()
+            .tag_table(&table)
+            .enable_undo(true)
+            .text(document.text())
+            .build();
+        let view = gtk::TextView::builder()
+            .buffer(&buffer)
+            .monospace(false)
+            .wrap_mode(gtk::WrapMode::WordChar)
+            .left_margin(48)
+            .right_margin(48)
+            .top_margin(32)
+            .bottom_margin(48)
+            .pixels_above_lines(3)
+            .pixels_below_lines(3)
+            .accepts_tab(false)
+            .build();
+        view.add_css_class("editor-document");
+        let root = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Automatic)
+            .vscrollbar_policy(gtk::PolicyType::Automatic)
+            .child(&view)
+            .build();
+        let label = gtk::Label::new(Some(&document.title()));
+        label.set_ellipsize(pango::EllipsizeMode::Middle);
+        label.set_max_width_chars(24);
+        let tab = Rc::new(Self {
+            root,
+            view,
+            buffer,
+            document: RefCell::new(document),
+            vim: RefCell::new(VimState::default()),
+            label,
+            rendering: Cell::new(false),
+        });
+        tab.connect_model();
+        tab.render();
+        tab
+    }
+
+    fn connect_model(self: &Rc<Self>) {
+        let tab = Rc::clone(self);
+        self.buffer.connect_changed(move |buffer| {
+            if tab.rendering.get() {
+                return;
+            }
+            let text = buffer
+                .text(&buffer.start_iter(), &buffer.end_iter(), true)
+                .to_string();
+            tab.document.borrow_mut().set_text(text);
+            tab.label.set_label(&tab.document.borrow().title());
+            tab.render();
+        });
+        let tab = Rc::clone(self);
+        self.buffer.connect_cursor_position_notify(move |_| {
+            let cursor = tab.buffer.cursor_position().max(0) as usize;
+            tab.document.borrow_mut().cursor = cursor;
+            tab.render();
+        });
+    }
+
+    fn render(&self) {
+        if self.rendering.replace(true) {
+            return;
+        }
+        let start = self.buffer.start_iter();
+        let end = self.buffer.end_iter();
+        self.buffer.remove_all_tags(&start, &end);
+        let document = self.document.borrow();
+        if document.live_rendering {
+            let spans = parse(document.text());
+            for span in &spans {
+                apply_span(&self.buffer, span);
+            }
+            for range in hidden_markers(&spans, document.cursor) {
+                apply_named(&self.buffer, "hidden", range.start, range.end);
+            }
+        }
+        self.rendering.set(false);
+    }
+
+    fn set_live_rendering(&self, enabled: bool) {
+        self.document.borrow_mut().live_rendering = enabled;
+        self.render();
+    }
+
+    fn sync_document_from_buffer(&self) {
+        let text = self
+            .buffer
+            .text(&self.buffer.start_iter(), &self.buffer.end_iter(), true)
+            .to_string();
+        self.document.borrow_mut().set_text(text);
+    }
+}
+
+struct Editor {
+    window: gtk::ApplicationWindow,
+    notebook: gtk::Notebook,
+    tabs: RefCell<Vec<Rc<EditorTab>>>,
+    live_toggle: gtk::ToggleButton,
+    spaces_toggle: gtk::CheckButton,
+    indent_width: gtk::SpinButton,
+    mode_label: gtk::Label,
+    status: gtk::Label,
+    search_bar: gtk::SearchBar,
+    search_entry: gtk::SearchEntry,
+    defaults: Cell<IndentSettings>,
+}
+
+impl Editor {
+    fn new(application: &gtk::Application) -> Rc<Self> {
+        install_css();
+        let window = gtk::ApplicationWindow::builder()
+            .application(application)
+            .title("Outpost Editor")
+            .default_width(1024)
+            .default_height(720)
+            .build();
+        let notebook = gtk::Notebook::builder()
+            .scrollable(true)
+            .enable_popup(true)
+            .build();
+        notebook.add_css_class("editor-tabs");
+
+        let live_toggle = gtk::ToggleButton::builder()
+            .label("Live Rendering")
+            .active(true)
+            .tooltip_text("Show rendered Markdown outside the active source span")
+            .build();
+        let defaults = EditorSettings::load().indent;
+        let spaces_toggle = gtk::CheckButton::with_label("Insert spaces");
+        spaces_toggle.set_active(defaults.style == IndentStyle::Spaces);
+        let adjustment = gtk::Adjustment::new(f64::from(defaults.width), 1.0, 8.0, 1.0, 1.0, 0.0);
+        let indent_width = gtk::SpinButton::new(Some(&adjustment), 1.0, 0);
+        indent_width.set_tooltip_text(Some("Spaces per indentation level"));
+        let mode_label = gtk::Label::new(Some("INSERT"));
+        mode_label.add_css_class("editor-mode");
+        let status = gtk::Label::new(Some("Markdown • Spaces: 4"));
+        status.set_hexpand(true);
+        status.set_xalign(0.0);
+        status.add_css_class("editor-status");
+        let search_bar = gtk::SearchBar::new();
+        let search_entry = gtk::SearchEntry::builder()
+            .placeholder_text("Find in document")
+            .hexpand(true)
+            .build();
+        search_bar.set_child(Some(&search_entry));
+        search_bar.connect_entry(&search_entry);
+
+        let editor = Rc::new(Self {
+            window,
+            notebook,
+            tabs: RefCell::new(Vec::new()),
+            live_toggle,
+            spaces_toggle,
+            indent_width,
+            mode_label,
+            status,
+            search_bar,
+            search_entry,
+            defaults: Cell::new(defaults),
+        });
+        editor.build_chrome();
+        editor.connect_controls();
+        editor.add_tab(Document::default());
+        editor
+    }
+
+    fn build_chrome(self: &Rc<Self>) {
+        let header = gtk::HeaderBar::new();
+        header.add_css_class("editor-header");
+        let title = gtk::Label::new(Some("Outpost Editor"));
+        title.add_css_class("title");
+        header.set_title_widget(Some(&title));
+
+        let new_button = icon_button("document-new-symbolic", "New tab");
+        let open_button = icon_button("document-open-symbolic", "Open file");
+        let save_button = icon_button("document-save-symbolic", "Save active document");
+        header.pack_start(&new_button);
+        header.pack_start(&open_button);
+        header.pack_start(&save_button);
+        header.pack_end(&self.live_toggle);
+
+        let indentation = gtk::MenuButton::builder()
+            .label("Indentation")
+            .tooltip_text("Tabs, spaces, and indentation width")
+            .build();
+        let indent_box = gtk::Box::new(gtk::Orientation::Vertical, 10);
+        indent_box.set_margin_top(14);
+        indent_box.set_margin_bottom(14);
+        indent_box.set_margin_start(14);
+        indent_box.set_margin_end(14);
+        let width_row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        width_row.append(&gtk::Label::new(Some("Width")));
+        width_row.append(&self.indent_width);
+        indent_box.append(&self.spaces_toggle);
+        indent_box.append(&width_row);
+        let popover = gtk::Popover::new();
+        popover.set_child(Some(&indent_box));
+        indentation.set_popover(Some(&popover));
+        header.pack_end(&indentation);
+
+        let footer = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        footer.add_css_class("editor-footer");
+        footer.append(&self.status);
+        footer.append(&self.mode_label);
+
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        content.append(&header);
+        content.append(&self.search_bar);
+        content.append(&self.notebook);
+        content.append(&footer);
+        self.notebook.set_vexpand(true);
+        self.window.set_child(Some(&content));
+
+        {
+            let editor = Rc::clone(self);
+            new_button.connect_clicked(move |_| editor.add_tab(Document::default()));
+        }
+        {
+            let editor = Rc::clone(self);
+            open_button.connect_clicked(move |_| editor.open_dialog());
+        }
+        {
+            let editor = Rc::clone(self);
+            save_button.connect_clicked(move |_| editor.save_active(false));
+        }
+    }
+
+    fn connect_controls(self: &Rc<Self>) {
+        {
+            let editor = Rc::clone(self);
+            self.live_toggle.connect_toggled(move |button| {
+                if let Some(tab) = editor.active_tab() {
+                    tab.set_live_rendering(button.is_active());
+                    editor.refresh_status();
+                }
+            });
+        }
+        {
+            let editor = Rc::clone(self);
+            self.spaces_toggle.connect_toggled(move |button| {
+                if let Some(tab) = editor.active_tab() {
+                    tab.document.borrow_mut().indent.style = if button.is_active() {
+                        IndentStyle::Spaces
+                    } else {
+                        IndentStyle::Tabs
+                    };
+                    editor.defaults.set(tab.document.borrow().indent);
+                    editor.persist_settings();
+                    editor.refresh_status();
+                }
+            });
+        }
+        {
+            let editor = Rc::clone(self);
+            self.indent_width.connect_value_changed(move |spin| {
+                if let Some(tab) = editor.active_tab() {
+                    tab.document.borrow_mut().indent.width = spin.value_as_int() as u8;
+                    editor.defaults.set(tab.document.borrow().indent);
+                    editor.persist_settings();
+                    editor.refresh_status();
+                }
+            });
+        }
+        {
+            let editor = Rc::clone(self);
+            self.notebook.connect_switch_page(move |_, _, _| {
+                glib::idle_add_local_once({
+                    let editor = Rc::clone(&editor);
+                    move || editor.sync_controls_from_active()
+                });
+            });
+        }
+        {
+            let editor = Rc::clone(self);
+            self.search_entry.connect_search_changed(move |entry| {
+                editor.update_search(entry.text().as_str());
+            });
+        }
+        {
+            let editor = Rc::clone(self);
+            self.window.connect_close_request(move |_| {
+                if editor
+                    .tabs
+                    .borrow()
+                    .iter()
+                    .any(|tab| tab.document.borrow().is_dirty())
+                {
+                    editor.set_status("Save or close every modified tab before exiting.");
+                    glib::Propagation::Stop
+                } else {
+                    glib::Propagation::Proceed
+                }
+            });
+        }
+    }
+
+    fn add_tab(self: &Rc<Self>, mut document: Document) {
+        document.indent = self.defaults.get();
+        let tab = EditorTab::new(document);
+        let tab_header = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        let close = icon_button("window-close-symbolic", "Close tab");
+        close.add_css_class("flat");
+        tab_header.append(&tab.label);
+        tab_header.append(&close);
+        let page = self.notebook.append_page(&tab.root, Some(&tab_header));
+        self.tabs.borrow_mut().push(Rc::clone(&tab));
+        self.notebook.set_current_page(Some(page));
+        self.connect_tab_keys(&tab);
+        {
+            let editor = Rc::clone(self);
+            let tab = Rc::clone(&tab);
+            close.connect_clicked(move |_| editor.close_tab(&tab));
+        }
+        tab.view.grab_focus();
+        self.sync_controls_from_active();
+    }
+
+    fn close_tab(self: &Rc<Self>, tab: &Rc<EditorTab>) {
+        if tab.document.borrow().is_dirty() {
+            self.set_status("This tab has unsaved changes. Save it before closing.");
+            return;
+        }
+        let Some(index) = self
+            .tabs
+            .borrow()
+            .iter()
+            .position(|candidate| Rc::ptr_eq(candidate, tab))
+        else {
+            return;
+        };
+        self.notebook.remove_page(Some(index as u32));
+        self.tabs.borrow_mut().remove(index);
+        if self.tabs.borrow().is_empty() {
+            self.add_tab(Document::default());
+        }
+        self.sync_controls_from_active();
+    }
+
+    fn active_tab(&self) -> Option<Rc<EditorTab>> {
+        let page = self.notebook.current_page()? as usize;
+        self.tabs.borrow().get(page).cloned()
+    }
+
+    fn connect_tab_keys(self: &Rc<Self>, tab: &Rc<EditorTab>) {
+        let keys = gtk::EventControllerKey::new();
+        let editor = Rc::clone(self);
+        let controlled_tab = Rc::clone(tab);
+        keys.connect_key_pressed(move |_, key, _, modifiers| {
+            let control = modifiers.contains(gdk::ModifierType::CONTROL_MASK);
+            let shift = modifiers.contains(gdk::ModifierType::SHIFT_MASK);
+            if control
+                && let Some(character) = key.to_unicode().map(|value| value.to_ascii_lowercase())
+            {
+                match character {
+                    's' => {
+                        editor.save_active(shift);
+                        return glib::Propagation::Stop;
+                    }
+                    'o' => {
+                        editor.open_dialog();
+                        return glib::Propagation::Stop;
+                    }
+                    'n' | 't' => {
+                        editor.add_tab(Document::default());
+                        return glib::Propagation::Stop;
+                    }
+                    'f' => {
+                        editor.search_bar.set_search_mode(true);
+                        editor.search_entry.grab_focus();
+                        return glib::Propagation::Stop;
+                    }
+                    'z' if shift => {
+                        controlled_tab.buffer.redo();
+                        return glib::Propagation::Stop;
+                    }
+                    'z' => {
+                        controlled_tab.buffer.undo();
+                        return glib::Propagation::Stop;
+                    }
+                    'y' => {
+                        controlled_tab.buffer.redo();
+                        return glib::Propagation::Stop;
+                    }
+                    _ => {}
+                }
+            }
+
+            if (key == gdk::Key::Return || key == gdk::Key::KP_Enter)
+                && controlled_tab.vim.borrow().mode == VimMode::Insert
+            {
+                editor.insert_newline(&controlled_tab);
+                return glib::Propagation::Stop;
+            }
+            if (key == gdk::Key::Tab || key == gdk::Key::ISO_Left_Tab)
+                && controlled_tab.vim.borrow().mode == VimMode::Insert
+            {
+                editor.adjust_indentation(&controlled_tab, shift || key == gdk::Key::ISO_Left_Tab);
+                return glib::Propagation::Stop;
+            }
+
+            let Some(character) = key.to_unicode() else {
+                return glib::Propagation::Proceed;
+            };
+            let previous_mode = controlled_tab.vim.borrow().mode;
+            let command = controlled_tab.vim.borrow_mut().handle(character, control);
+            if let Some(command) = command {
+                editor.apply_vim_command(&controlled_tab, command, character);
+                editor
+                    .mode_label
+                    .set_label(controlled_tab.vim.borrow().mode.label());
+                return glib::Propagation::Stop;
+            }
+            if previous_mode != VimMode::Insert && !control {
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        tab.view.add_controller(keys);
+    }
+
+    fn insert_newline(&self, tab: &EditorTab) {
+        let cursor_offset = tab.buffer.cursor_position();
+        let cursor = tab.buffer.iter_at_offset(cursor_offset);
+        let mut line_start = cursor;
+        line_start.set_line_offset(0);
+        let line = tab.buffer.text(&line_start, &cursor, true).to_string();
+        let settings = tab.document.borrow().indent;
+        match newline_action(&line, settings) {
+            NewlineAction::Insert(text) => tab.buffer.insert_at_cursor(&text),
+            NewlineAction::EndList { remove_chars } => {
+                let mut end = line_start;
+                end.forward_chars(remove_chars as i32);
+                tab.buffer.delete(&mut line_start, &mut end);
+            }
+        }
+    }
+
+    fn adjust_indentation(&self, tab: &EditorTab, remove: bool) {
+        let settings = tab.document.borrow().indent;
+        if let Some((mut start, mut end)) = tab.buffer.selection_bounds() {
+            start.set_line_offset(0);
+            if end.line_offset() != 0 {
+                end.forward_to_line_end();
+            }
+            let source = tab.buffer.text(&start, &end, true).to_string();
+            let replacement = if remove {
+                outpost_editor::editing::unindent_lines(&source, settings)
+            } else {
+                outpost_editor::editing::indent_lines(&source, settings)
+            };
+            tab.buffer.delete(&mut start, &mut end);
+            tab.buffer.insert(&mut start, &replacement);
+        } else if remove {
+            let cursor = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
+            let mut start = cursor;
+            start.set_line_offset(0);
+            let prefix = tab.buffer.text(&start, &cursor, true).to_string();
+            let replacement = outpost_editor::editing::unindent_lines(&prefix, settings);
+            tab.buffer.delete(&mut start, &mut cursor.clone());
+            tab.buffer.insert(&mut start, &replacement);
+        } else {
+            tab.buffer.insert_at_cursor(&settings.unit());
+        }
+    }
+
+    fn apply_vim_command(&self, tab: &EditorTab, command: VimCommand, key: char) {
+        let extend = tab.vim.borrow().mode == VimMode::Visual;
+        match command {
+            VimCommand::EnterInsert => {
+                if key == 'a' {
+                    tab.view
+                        .emit_move_cursor(gtk::MovementStep::LogicalPositions, 1, false);
+                }
+            }
+            VimCommand::EnterNormal => {
+                let cursor = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
+                tab.buffer.place_cursor(&cursor);
+            }
+            VimCommand::EnterVisual => {}
+            VimCommand::MoveLeft => {
+                tab.view
+                    .emit_move_cursor(gtk::MovementStep::LogicalPositions, -1, extend)
+            }
+            VimCommand::MoveRight => {
+                tab.view
+                    .emit_move_cursor(gtk::MovementStep::LogicalPositions, 1, extend)
+            }
+            VimCommand::MoveUp => {
+                tab.view
+                    .emit_move_cursor(gtk::MovementStep::DisplayLines, -1, extend)
+            }
+            VimCommand::MoveDown => {
+                tab.view
+                    .emit_move_cursor(gtk::MovementStep::DisplayLines, 1, extend)
+            }
+            VimCommand::LineStart => {
+                tab.view
+                    .emit_move_cursor(gtk::MovementStep::DisplayLineEnds, -1, extend)
+            }
+            VimCommand::LineEnd => {
+                tab.view
+                    .emit_move_cursor(gtk::MovementStep::DisplayLineEnds, 1, extend)
+            }
+            VimCommand::WordForward => {
+                tab.view
+                    .emit_move_cursor(gtk::MovementStep::Words, 1, extend)
+            }
+            VimCommand::WordBackward => {
+                tab.view
+                    .emit_move_cursor(gtk::MovementStep::Words, -1, extend)
+            }
+            VimCommand::DeleteChar => {
+                let mut start = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
+                let mut end = start;
+                end.forward_char();
+                tab.buffer.delete(&mut start, &mut end);
+            }
+            VimCommand::DeleteLine => {
+                let mut start = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
+                start.set_line_offset(0);
+                let mut end = start;
+                if !end.forward_line() {
+                    end.forward_to_line_end();
+                }
+                tab.buffer.delete(&mut start, &mut end);
+            }
+            VimCommand::OpenBelow => {
+                let mut cursor = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
+                cursor.forward_to_line_end();
+                tab.buffer.place_cursor(&cursor);
+                tab.buffer.insert_at_cursor("\n");
+                tab.vim.borrow_mut().mode = VimMode::Insert;
+            }
+            VimCommand::OpenAbove => {
+                let mut cursor = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
+                cursor.set_line_offset(0);
+                tab.buffer.insert(&mut cursor, "\n");
+                tab.buffer.place_cursor(&cursor);
+                tab.vim.borrow_mut().mode = VimMode::Insert;
+            }
+            VimCommand::Paste => {
+                tab.buffer
+                    .paste_clipboard(&tab.view.clipboard(), None, true);
+            }
+            VimCommand::Yank => {
+                let cursor = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
+                let mut start = cursor;
+                start.set_line_offset(0);
+                let mut end = start;
+                if !end.forward_line() {
+                    end.forward_to_line_end();
+                }
+                tab.buffer.select_range(&start, &end);
+                tab.buffer.copy_clipboard(&tab.view.clipboard());
+                tab.buffer.place_cursor(&cursor);
+            }
+            VimCommand::Undo => tab.buffer.undo(),
+            VimCommand::Redo => tab.buffer.redo(),
+        }
+    }
+
+    fn open_dialog(self: &Rc<Self>) {
+        let dialog = gtk::FileChooserNative::new(
+            Some("Open Markdown Document"),
+            Some(&self.window),
+            gtk::FileChooserAction::Open,
+            Some("Open"),
+            Some("Cancel"),
+        );
+        let filter = gtk::FileFilter::new();
+        filter.set_name(Some("Markdown and text"));
+        filter.add_pattern("*.md");
+        filter.add_pattern("*.markdown");
+        filter.add_pattern("*.txt");
+        dialog.add_filter(&filter);
+        let editor = Rc::clone(self);
+        dialog.run_async(move |dialog, response| {
+            if response == gtk::ResponseType::Accept
+                && let Some(path) = dialog.file().and_then(|file| file.path())
+            {
+                match fs::read_to_string(&path) {
+                    Ok(text) => editor.add_tab(Document::from_text(Some(path), text)),
+                    Err(error) => editor.set_status(&format!("Open failed: {error}")),
+                }
+            }
+            dialog.destroy();
+        });
+    }
+
+    fn save_active(self: &Rc<Self>, force_dialog: bool) {
+        let Some(tab) = self.active_tab() else {
+            return;
+        };
+        tab.sync_document_from_buffer();
+        if !force_dialog && let Some(path) = tab.document.borrow().path().map(PathBuf::from) {
+            self.write_tab(&tab, path);
+            return;
+        }
+        let dialog = gtk::FileChooserNative::new(
+            Some("Save Markdown Document"),
+            Some(&self.window),
+            gtk::FileChooserAction::Save,
+            Some("Save"),
+            Some("Cancel"),
+        );
+        let suggested = tab.document.borrow().title().replace(" •", "");
+        dialog.set_current_name(if suggested == "Untitled" {
+            "Untitled.md"
+        } else {
+            &suggested
+        });
+        let editor = Rc::clone(self);
+        dialog.run_async(move |dialog, response| {
+            if response == gtk::ResponseType::Accept
+                && let Some(path) = dialog.file().and_then(|file| file.path())
+            {
+                editor.write_tab(&tab, path);
+            }
+            dialog.destroy();
+        });
+    }
+
+    fn write_tab(&self, tab: &EditorTab, path: PathBuf) {
+        let text = tab.document.borrow().text().to_owned();
+        match fs::write(&path, text) {
+            Ok(()) => {
+                let mut document = tab.document.borrow_mut();
+                document.set_path(path.clone());
+                document.mark_saved();
+                tab.label.set_label(&document.title());
+                self.set_status(&format!("Saved {}", path.display()));
+            }
+            Err(error) => self.set_status(&format!("Save failed: {error}")),
+        }
+    }
+
+    fn update_search(&self, query: &str) {
+        let Some(tab) = self.active_tab() else {
+            return;
+        };
+        let start = tab.buffer.start_iter();
+        let end = tab.buffer.end_iter();
+        tab.buffer.remove_tag_by_name("search", &start, &end);
+        if query.is_empty() {
+            return;
+        }
+        let source = tab.buffer.text(&start, &end, true).to_string();
+        for (byte_start, _) in source.match_indices(query) {
+            let char_start = source[..byte_start].chars().count();
+            let char_end = char_start + query.chars().count();
+            apply_named(&tab.buffer, "search", char_start, char_end);
+        }
+    }
+
+    fn sync_controls_from_active(&self) {
+        let Some(tab) = self.active_tab() else {
+            return;
+        };
+        let document = tab.document.borrow();
+        self.live_toggle.set_active(document.live_rendering);
+        self.spaces_toggle
+            .set_active(document.indent.style == IndentStyle::Spaces);
+        self.indent_width
+            .set_value(f64::from(document.indent.width));
+        self.mode_label.set_label(tab.vim.borrow().mode.label());
+        drop(document);
+        self.refresh_status();
+    }
+
+    fn refresh_status(&self) {
+        let Some(tab) = self.active_tab() else {
+            return;
+        };
+        let document = tab.document.borrow();
+        let indentation = match document.indent.style {
+            IndentStyle::Spaces => format!("Spaces: {}", document.indent.width),
+            IndentStyle::Tabs => "Tabs".to_owned(),
+        };
+        let rendering = if document.live_rendering {
+            "Live"
+        } else {
+            "Raw"
+        };
+        self.status
+            .set_label(&format!("Markdown • {rendering} • {indentation}"));
+    }
+
+    fn set_status(&self, message: &str) {
+        self.status.set_label(message);
+    }
+
+    fn persist_settings(&self) {
+        if let Err(error) = (EditorSettings {
+            indent: self.defaults.get(),
+        })
+        .save()
+        {
+            self.set_status(&format!("Could not save editor preferences: {error}"));
+        }
+    }
+}
+
+fn build_window(application: &gtk::Application) {
+    let editor = Editor::new(application);
+    editor.window.present();
+}
+
+fn icon_button(icon: &str, tooltip: &str) -> gtk::Button {
+    gtk::Button::builder()
+        .icon_name(icon)
+        .tooltip_text(tooltip)
+        .build()
+}
+
+fn install_tags(table: &gtk::TextTagTable) {
+    let tags = [
+        gtk::TextTag::builder()
+            .name("hidden")
+            .invisible(true)
+            .build(),
+        gtk::TextTag::builder().name("strong").weight(700).build(),
+        gtk::TextTag::builder()
+            .name("emphasis")
+            .style(pango::Style::Italic)
+            .build(),
+        gtk::TextTag::builder()
+            .name("strike")
+            .strikethrough(true)
+            .build(),
+        gtk::TextTag::builder()
+            .name("code")
+            .family("monospace")
+            .background("#20282a")
+            .foreground("#f0c98e")
+            .build(),
+        gtk::TextTag::builder()
+            .name("link")
+            .underline(pango::Underline::Single)
+            .foreground("#f7af47")
+            .build(),
+        gtk::TextTag::builder()
+            .name("heading1")
+            .weight(700)
+            .scale(1.8)
+            .pixels_above_lines(16)
+            .pixels_below_lines(8)
+            .build(),
+        gtk::TextTag::builder()
+            .name("heading2")
+            .weight(700)
+            .scale(1.5)
+            .pixels_above_lines(12)
+            .pixels_below_lines(6)
+            .build(),
+        gtk::TextTag::builder()
+            .name("heading")
+            .weight(650)
+            .scale(1.25)
+            .pixels_above_lines(8)
+            .build(),
+        gtk::TextTag::builder()
+            .name("quote")
+            .foreground("#b9b2aa")
+            .style(pango::Style::Italic)
+            .left_margin(20)
+            .build(),
+        gtk::TextTag::builder().name("list").left_margin(18).build(),
+        gtk::TextTag::builder()
+            .name("search")
+            .background("#79551f")
+            .foreground("#fffaf4")
+            .build(),
+    ];
+    for tag in tags {
+        table.add(&tag);
+    }
+}
+
+fn apply_span(buffer: &gtk::TextBuffer, span: &MarkdownSpan) {
+    let name = match span.kind {
+        SpanKind::Strong => "strong",
+        SpanKind::Emphasis => "emphasis",
+        SpanKind::Strikethrough => "strike",
+        SpanKind::InlineCode | SpanKind::CodeBlock => "code",
+        SpanKind::Link => "link",
+        SpanKind::Heading(1) => "heading1",
+        SpanKind::Heading(2) => "heading2",
+        SpanKind::Heading(_) => "heading",
+        SpanKind::BlockQuote => "quote",
+        SpanKind::UnorderedList | SpanKind::OrderedList | SpanKind::TaskList => "list",
+    };
+    apply_named(buffer, name, span.content.start, span.content.end);
+}
+
+fn apply_named(buffer: &gtk::TextBuffer, name: &str, start: usize, end: usize) {
+    if start >= end {
+        return;
+    }
+    let start = buffer.iter_at_offset(start.min(i32::MAX as usize) as i32);
+    let end = buffer.iter_at_offset(end.min(i32::MAX as usize) as i32);
+    buffer.apply_tag_by_name(name, &start, &end);
+}
+
+fn install_css() {
+    let css = format!(
+        ".editor-header {{ background: {}; color: {}; border-bottom: 1px solid {}; }}
+         .editor-header button, .editor-header menubutton > button {{ min-height: 34px; border-radius: 7px; }}
+         .editor-tabs header {{ background: {}; border-bottom: 1px solid {}; }}
+         .editor-tabs tab {{ min-height: 34px; padding: 0 8px; }}
+         .editor-tabs tab:checked {{ color: {}; box-shadow: inset 0 -2px {}; }}
+         textview.editor-document, textview.editor-document text {{ background: {}; color: {}; font-family: Inter, Cantarell, sans-serif; font-size: 15px; }}
+         .editor-footer {{ min-height: 30px; padding: 0 12px; background: {}; color: {}; border-top: 1px solid {}; }}
+         .editor-mode {{ min-width: 64px; color: {}; font-family: monospace; font-weight: 700; }}
+         .editor-status {{ font-size: 12px; }}",
+        outpost_tokens::SURFACE.css(),
+        outpost_tokens::TEXT.css(),
+        outpost_tokens::BORDER.css(),
+        outpost_tokens::RAIL.css(),
+        outpost_tokens::BORDER.css(),
+        outpost_tokens::ACCENT.css(),
+        outpost_tokens::ACCENT.css(),
+        outpost_tokens::CANVAS.css(),
+        outpost_tokens::TEXT.css(),
+        outpost_tokens::SURFACE.css(),
+        outpost_tokens::TEXT_MUTED.css(),
+        outpost_tokens::BORDER.css(),
+        outpost_tokens::ACCENT.css(),
+    );
+    let provider = gtk::CssProvider::new();
+    provider.load_from_data(&css);
+    gtk::style_context_add_provider_for_display(
+        &gdk::Display::default().expect("display available"),
+        &provider,
+        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+    );
+}

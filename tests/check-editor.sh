@@ -1,0 +1,31 @@
+#!/bin/sh
+set -eu
+
+project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+cd "$project_root"
+
+manifest=applications/editor/Cargo.toml
+
+test -s "$manifest"
+test -s applications/editor/Cargo.lock
+test -s applications/editor/data/org.resf.Outpost.Editor.desktop
+
+if grep -RniE --include='Cargo.toml' --include='*.rs' \
+    'webkit|webview|html.*renderer' applications/editor >/dev/null; then
+    printf '%s\n' 'editor check failed: browser rendering dependency found' >&2
+    exit 1
+fi
+
+grep -Fq 'hidden_markers' applications/editor/src/markdown.rs
+grep -Fq 'Live Rendering' applications/editor/src/ui.rs
+grep -Fq 'IndentStyle::Tabs' applications/editor/src/ui.rs
+grep -Fq 'NewlineAction::EndList' applications/editor/src/ui.rs
+grep -Fq 'VimMode::Visual' applications/editor/src/ui.rs
+
+cargo test --manifest-path "$manifest" --locked --offline
+cargo clippy --manifest-path "$manifest" --locked --offline \
+    --all-targets -- -D warnings
+cargo build --manifest-path "$manifest" --locked --offline --release
+cargo fmt --manifest-path "$manifest" -- --check
+
+printf '%s\n' 'Outpost Editor checks passed'

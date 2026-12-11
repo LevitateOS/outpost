@@ -1,3 +1,5 @@
-fn main() {
-    eprintln!("Outpost Editor UI is not wired yet");
+mod ui;
+
+fn main() -> gtk::glib::ExitCode {
+    ui::run()
 }
