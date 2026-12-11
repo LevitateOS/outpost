@@ -6,7 +6,7 @@ use std::{
 
 use gtk::{gdk, gio, glib, pango, prelude::*};
 use outpost_editor::{
-    document::Document,
+    document::{Document, EditorMode, ModeSelection},
     editing::{
         IndentSettings, IndentStyle, NewlineAction, PairAction, dedent_closing_prefix,
         fence_block_completion, is_list_item, newline_action, normalize_ordered_lists, pair_action,
@@ -15,7 +15,10 @@ use outpost_editor::{
     markdown::{MarkdownSpan, SpanKind, hidden_markers, parse, presentation_spans},
     settings::EditorSettings,
     storage::{load_utf8, resolve_write_path, save_atomic},
-    syntax::{SyntaxKind, document_language, fenced_regions, highlight as highlight_syntax},
+    syntax::{
+        CodeLanguage, SyntaxKind, detect_language, fenced_regions, highlight as highlight_syntax,
+        language_from_path,
+    },
     vim::{ExCommand, VimCommand, VimMode, VimState, distinctive_emacs_sequence, parse_ex_command},
 };
 
@@ -166,7 +169,12 @@ impl EditorTab {
             self.rendering.set(false);
             return;
         }
-        if let Some(language) = document_language(document.path(), source) {
+        if document.effective_mode() != EditorMode::Document {
+            let language = document
+                .path()
+                .and_then(language_from_path)
+                .or_else(|| detect_language(source))
+                .unwrap_or(CodeLanguage::Generic);
             apply_named(&self.buffer, "code-document", 0, source.chars().count());
             for syntax in highlight_syntax(source, language, 0) {
                 apply_named(
@@ -228,6 +236,12 @@ struct Editor {
     live_toggle: gtk::CheckButton,
     spaces_toggle: gtk::CheckButton,
     indent_width: gtk::SpinButton,
+    automatic_mode: gtk::CheckButton,
+    document_mode: gtk::CheckButton,
+    code_mode: gtk::CheckButton,
+    config_mode: gtk::CheckButton,
+    dsl_mode: gtk::CheckButton,
+    mode_summary: gtk::Label,
     mode_label: gtk::Label,
     status: gtk::Label,
     mode_bar: gtk::Box,
@@ -274,6 +288,20 @@ impl Editor {
         let adjustment = gtk::Adjustment::new(f64::from(defaults.width), 1.0, 8.0, 1.0, 1.0, 0.0);
         let indent_width = gtk::SpinButton::new(Some(&adjustment), 1.0, 0);
         indent_width.set_tooltip_text(Some("Spaces per indentation level"));
+        let automatic_mode = gtk::CheckButton::with_label("Automatic");
+        automatic_mode.set_active(true);
+        automatic_mode.set_tooltip_text(Some("Infer the mode from the filename, then content"));
+        let document_mode = gtk::CheckButton::with_label("Document");
+        document_mode.set_group(Some(&automatic_mode));
+        let code_mode = gtk::CheckButton::with_label("Code");
+        code_mode.set_group(Some(&automatic_mode));
+        let config_mode = gtk::CheckButton::with_label("Config");
+        config_mode.set_group(Some(&automatic_mode));
+        let dsl_mode = gtk::CheckButton::with_label("DSL");
+        dsl_mode.set_group(Some(&automatic_mode));
+        let mode_summary = gtk::Label::new(Some("Detected: Document"));
+        mode_summary.set_xalign(0.0);
+        mode_summary.add_css_class("dim-label");
         let mode_label = gtk::Label::new(Some(":"));
         mode_label.add_css_class("editor-mode");
         let status = gtk::Label::new(Some("Markdown • Spaces: 4"));
@@ -320,6 +348,12 @@ impl Editor {
             live_toggle,
             spaces_toggle,
             indent_width,
+            automatic_mode,
+            document_mode,
+            code_mode,
+            config_mode,
+            dsl_mode,
+            mode_summary,
             mode_label,
             status,
             mode_bar,
@@ -371,6 +405,18 @@ impl Editor {
         menu.append(&save_button);
         menu.append(&save_as_button);
         menu.append(&search_button);
+
+        menu.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        let mode_section = gtk::Label::new(Some("Mode"));
+        mode_section.set_xalign(0.0);
+        mode_section.add_css_class("editor-menu-section");
+        menu.append(&mode_section);
+        menu.append(&self.automatic_mode);
+        menu.append(&self.document_mode);
+        menu.append(&self.code_mode);
+        menu.append(&self.config_mode);
+        menu.append(&self.dsl_mode);
+        menu.append(&self.mode_summary);
 
         menu.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         let settings_label = gtk::Label::new(Some("Editor"));
@@ -524,6 +570,11 @@ impl Editor {
                 }
             });
         }
+        self.connect_mode_button(&self.automatic_mode, ModeSelection::Automatic);
+        self.connect_mode_button(&self.document_mode, ModeSelection::Document);
+        self.connect_mode_button(&self.code_mode, ModeSelection::Code);
+        self.connect_mode_button(&self.config_mode, ModeSelection::Config);
+        self.connect_mode_button(&self.dsl_mode, ModeSelection::Dsl);
         {
             let editor = Rc::clone(self);
             self.notebook.connect_switch_page(move |_, _, _| {
@@ -1628,13 +1679,28 @@ impl Editor {
         let Some(tab) = self.active_tab() else {
             return;
         };
-        let document = tab.document.borrow();
-        self.live_toggle.set_active(document.live_rendering);
+        let (live_rendering, indent, mode, effective_mode) = {
+            let document = tab.document.borrow();
+            (
+                document.live_rendering,
+                document.indent,
+                document.mode,
+                document.effective_mode(),
+            )
+        };
+        self.live_toggle.set_active(live_rendering);
         self.spaces_toggle
-            .set_active(document.indent.style == IndentStyle::Spaces);
-        self.indent_width
-            .set_value(f64::from(document.indent.width));
-        drop(document);
+            .set_active(indent.style == IndentStyle::Spaces);
+        self.indent_width.set_value(f64::from(indent.width));
+        match mode {
+            ModeSelection::Automatic => self.automatic_mode.set_active(true),
+            ModeSelection::Document => self.document_mode.set_active(true),
+            ModeSelection::Code => self.code_mode.set_active(true),
+            ModeSelection::Config => self.config_mode.set_active(true),
+            ModeSelection::Dsl => self.dsl_mode.set_active(true),
+        }
+        self.mode_summary
+            .set_label(&mode_summary(mode, effective_mode));
         self.refresh_title();
         self.refresh_status();
     }
@@ -1642,6 +1708,11 @@ impl Editor {
     fn refresh_title(&self) {
         self.window.set_title(Some("Outpost Editor"));
         self.refresh_tab_visibility();
+        if let Some(tab) = self.active_tab() {
+            let document = tab.document.borrow();
+            self.mode_summary
+                .set_label(&mode_summary(document.mode, document.effective_mode()));
+        }
     }
 
     fn refresh_status(&self) {
@@ -1680,6 +1751,31 @@ impl Editor {
         {
             self.set_status(&format!("Could not save editor preferences: {error}"));
         }
+    }
+
+    fn connect_mode_button(self: &Rc<Self>, button: &gtk::CheckButton, mode: ModeSelection) {
+        let editor = Rc::clone(self);
+        button.connect_toggled(move |button| {
+            if !button.is_active() {
+                return;
+            }
+            if let Some(tab) = editor.active_tab() {
+                tab.document.borrow_mut().mode = mode;
+                tab.render();
+                let effective = tab.document.borrow().effective_mode();
+                editor
+                    .mode_summary
+                    .set_label(&mode_summary(mode, effective));
+            }
+        });
+    }
+}
+
+fn mode_summary(selection: ModeSelection, effective: EditorMode) -> String {
+    if selection == ModeSelection::Automatic {
+        format!("Detected: {}", effective.name())
+    } else {
+        format!("Mode: {}", effective.name())
     }
 }
 

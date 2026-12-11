@@ -29,10 +29,13 @@ and practical Vim-style editing.
 - Provide visible Insert, Normal, and Visual Vim modes with a bounded,
   documented set of navigation and editing commands while retaining ordinary
   GTK shortcuts.
-- Keep the document/rendering boundary format-extensible, but implement only
-  Markdown document rendering in this gate. Syntax coloring is derived
-  presentation for fenced code and recognized source documents, not a second
-  rich-document format.
+- Keep the document/rendering boundary format-extensible. Provide per-tab
+  Automatic, Document, Code, Config, and DSL modes: Document owns Markdown
+  presentation; Code owns ordinary source; Config covers JSON, YAML, TOML, and
+  INI-like structures; DSL covers domain languages such as SQL, GraphQL,
+  Makefiles, and Dockerfiles. Automatic detection uses filename before content,
+  and unknown input defaults to Document. Syntax coloring remains derived
+  presentation, not a second rich-document format.
 - Color code as soon as the editor recognizes code: use fenced-language hints
   first, filename extensions for source documents, and conservative content
   detection for unlabeled fences and untitled code.
@@ -116,6 +119,9 @@ and practical Vim-style editing.
   present any opening-fence hint as a small raised label above the body.
 - [x] Make Command and Visual modes reveal the complete unstyled source while
   preserving the document's Live Rendering preference for Insert mode.
+- [x] Add per-tab Automatic, Document, Code, Config, and DSL modes to Menu,
+  using filename-first and conservative content detection with Document as the
+  default.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -148,7 +154,10 @@ and practical Vim-style editing.
   reconstructible source. An empty fence retains one visible code line, and a
   non-empty fence hint remains visible as a compact raised label at its top.
 - New documents, recognized Markdown names, and unknown filename extensions all
-  select Markdown explicitly until another format receives separate approval.
+  resolve to Document mode. Recognized source, configuration, and DSL names
+  resolve to Code, Config, and DSL respectively; conservative content detection
+  applies only when the filename does not decide. A manual Menu selection
+  overrides Automatic independently for each tab.
 - Fenced code is syntax-colored while it is being typed without hiding or
   rewriting source. A fence language hint wins; an unlabeled fence uses
   conservative content detection and falls back to generic code coloring.
@@ -162,7 +171,9 @@ and practical Vim-style editing.
   silently lose work.
 - The main window has no editor toolbar or exposed document-action buttons. One
   compact Menu dropdown on the left side of the native window bar contains
-  document actions, Live Rendering, and indentation configuration. The fixed
+  document actions, per-tab mode, Live Rendering, and indentation configuration.
+  Mode offers Automatic, Document, Code, Config, and DSL, with the effective
+  automatic choice shown beneath it. The fixed
   centered title is `Outpost Editor`, while the application launcher remains
   `Editor`; filenames and modified state belong only to the always-visible tabs
   beside Menu. Menu and document tabs share one flat
@@ -307,6 +318,11 @@ and practical Vim-style editing.
 - `make editor-check` -> all 35 tests, title source audits, strict Clippy,
   formatting, and the optimized build pass after the centered window title
   changed to `Outpost Editor`; launcher metadata remains `Editor`.
+- `make editor-check` -> all 43 tests, strict Clippy, formatting, mode/menu
+  source audits, and the optimized build pass after per-tab editor modes.
+  Detection tests cover filename precedence, conservative content fallback,
+  Document defaulting, and manual override. `./tests/check-foundation.sh` and
+  `./tests/check-qemu-harness.sh` also pass; no QEMU process was changed.
 - `make editor-check` -> all 37 tests, strict Clippy, formatting, source audits,
   and the optimized build pass after list styling and nested-list editing.
   Model tests cover unordered, ordered, and task-list continuation at nested

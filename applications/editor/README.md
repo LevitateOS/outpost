@@ -52,7 +52,10 @@ The left side of the native title bar presents Menu as the first flat title
 tab, followed immediately by filename tabs even when only one document is
 open. Menu and document tabs share the same baseline, hover treatment, and
 active underline rather than using raised button chrome. Menu contains document
-actions, Live Rendering, and indentation settings. The centered window title
+actions, mode selection, Live Rendering, and indentation settings. Mode offers
+Automatic, Document, Code, Config, and DSL. Automatic checks the filename
+first, then conservatively examines the content; a manual choice overrides
+detection only for that tab. The centered window title
 is `Outpost Editor` and does not duplicate the active filename; the application
 launcher remains the concise `Editor`.
 
@@ -85,10 +88,14 @@ cargo run --manifest-path applications/editor/Cargo.toml --locked
 
 Gate verification is available through `make editor-check`.
 
-## Format boundary
+## Mode boundary
 
-Markdown is the only format implemented in Gate 5.1 and is explicitly detected
-as the default for new, recognized, and unknown filenames. Completed fenced
+Document mode provides the Markdown-first inline presentation. Code mode keeps
+the complete source visible and applies syntax coloring. Config mode covers
+structured configuration such as JSON, YAML, TOML, and INI; DSL mode is
+reserved for domain languages such as SQL, GraphQL, Makefiles, and Dockerfiles.
+Automatic mode chooses from the filename before examining content, while
+unknown or empty input defaults to Document mode. Completed fenced
 blocks use a quiet, document-aligned continuous background with neutral
 monospace text rather than inline-code fragments or a bright full-width slab.
 Code inside a fence is syntax-colored immediately, including while its source

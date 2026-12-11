@@ -152,6 +152,16 @@ according to the unchanged per-document Live Rendering preference. The command
 bar explicitly identifies the view as raw source. `make editor-check` passes all
 41 tests, strict Clippy, formatting, source audits, and the optimized build.
 
+Gate 5.1 now also includes per-tab editor modes in Menu. Automatic mode resolves
+Document, Code, Config, or DSL from the filename first and conservative content
+signals second; unknown and empty input remains Markdown-first Document mode.
+Manual mode selection overrides detection for that tab without changing saved
+source. JSON, YAML, TOML, and INI belong to Config, while SQL, GraphQL,
+Makefiles, and Dockerfiles belong to DSL. `make editor-check` passes all 43
+tests, strict Clippy, formatting, source audits, and the optimized build; the
+foundation validator and QEMU harness contract also pass. Rocky visual and
+interaction review remains pending, and no QEMU process was changed.
+
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
 architecture and directed the project to build them. They are retained under

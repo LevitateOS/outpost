@@ -77,12 +77,16 @@ grep -Fq '.paragraph_background(' applications/editor/src/ui.rs
 grep -Fq '.paragraph_background("#20292c")' applications/editor/src/ui.rs
 grep -Fq '.foreground("#ddd7cf")' applications/editor/src/ui.rs
 grep -Fq '.left_margin(56)' applications/editor/src/ui.rs
-grep -Fq 'DocumentFormat::detect' applications/editor/src/document.rs
+grep -Fq 'pub enum ModeSelection' applications/editor/src/document.rs
+grep -Fq 'pub fn detect_mode' applications/editor/src/document.rs
+grep -Fq 'ModeSelection::Automatic' applications/editor/src/ui.rs
+grep -Fq 'gtk::Label::new(Some("Mode"))' applications/editor/src/ui.rs
+grep -Fq 'document.effective_mode() != EditorMode::Document' applications/editor/src/ui.rs
 grep -Fq 'ExCommand::Open' applications/editor/src/ui.rs
 grep -Fq 'distinctive_emacs_sequence' applications/editor/src/ui.rs
 grep -Fq 'fence_block_completion' applications/editor/src/ui.rs
 grep -Fq 'pub mod syntax;' applications/editor/src/lib.rs
-grep -Fq 'document_language(document.path(), source)' applications/editor/src/ui.rs
+grep -Fq '.and_then(language_from_path)' applications/editor/src/ui.rs
 grep -Fq 'fenced_regions(source)' applications/editor/src/ui.rs
 grep -Fq 'highlight_syntax' applications/editor/src/ui.rs
 grep -Fq '.name("syntax-keyword")' applications/editor/src/ui.rs

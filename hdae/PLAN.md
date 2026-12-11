@@ -20,7 +20,8 @@ recorded as follow-on gates without rewriting the locked foundation history.
    Search, Settings, notifications, portals, accessibility, and extensions.
 5.1. **Native editor** — Markdown-first live inline rendering, literal-source
      editing, multiple document tabs, configurable indentation, list
-     continuation, Vim-style editing, and native file workflows.
+     continuation, Vim-style editing, native file workflows, and per-tab
+     automatic or explicit Document, Code, Config, and DSL modes.
 6. **Isolation, agents, and policy** — one application container per Workspace,
    explicit sharing, remote API-based AI providers, agent off-state,
    personal/root/managed policy, auditing, and recovery.
