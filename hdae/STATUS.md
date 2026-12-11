@@ -156,6 +156,13 @@ managed-policy, resource, and SELinux behavior remain open Gate 6 work.
 
 ## Last evidence
 
+- Natural scrolling direction -> the persisted `natural-scroll` preference and
+  existing UI remain unchanged, but the compositor now passes that boolean
+  directly to libinput instead of negating it. Enabled therefore selects
+  libinput natural scrolling and disabled selects conventional scrolling. All
+  71 compositor tests and strict all-target Clippy pass; the optimized AArch64
+  compositor is deployed to the running Rocky VM.
+
 - Sandboxed DNS -> the privileged broker derives a bounded exact IPv4 resolver
   set from `/etc/resolv.conf`, rejects unusable entries, and inserts only TCP
   and UDP port 53 exceptions ahead of its private-address drops. In live
