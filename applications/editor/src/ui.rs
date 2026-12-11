@@ -642,6 +642,21 @@ impl Editor {
         self.sync_controls_from_active();
     }
 
+    fn replace_tab_document(&self, tab: &EditorTab, mut document: Document) {
+        document.indent = self.defaults.get();
+        let text = document.text().to_owned();
+        tab.rendering.set(true);
+        *tab.document.borrow_mut() = document;
+        tab.buffer.set_text(&text);
+        tab.buffer.place_cursor(&tab.buffer.start_iter());
+        *tab.vim.borrow_mut() = VimState::default();
+        tab.rendering.set(false);
+        tab.label.set_label(&tab.document.borrow().title());
+        tab.render();
+        tab.view.grab_focus();
+        self.sync_controls_from_active();
+    }
+
     fn close_tab(self: &Rc<Self>, tab: &Rc<EditorTab>) {
         if tab.document.borrow().is_dirty() {
             self.set_status("This tab has unsaved changes. Save it before closing.");
@@ -1578,7 +1593,17 @@ impl Editor {
 
     fn open_path(self: &Rc<Self>, path: PathBuf) {
         match load_utf8(&path) {
-            Ok(text) => self.add_tab(Document::from_text(Some(path), text)),
+            Ok(text) => {
+                let document = Document::from_text(Some(path), text);
+                if let Some(tab) = self
+                    .active_tab()
+                    .filter(|tab| tab.document.borrow().is_empty_untitled())
+                {
+                    self.replace_tab_document(&tab, document);
+                } else {
+                    self.add_tab(document);
+                }
+            }
             Err(error) => self.set_status(&format!("Open failed: {error}")),
         }
     }

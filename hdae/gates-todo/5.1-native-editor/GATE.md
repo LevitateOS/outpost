@@ -107,6 +107,8 @@ and practical Vim-style editing.
 - [x] Replace negative list-marker hanging indentation with positive paragraph
   indentation, close ordered-list numbering gaps after deletion, and give
   newly nested ordered sublists an independent sequence beginning at `1.`.
+- [x] Reuse the active empty Untitled tab when opening a file, while preserving
+  named empty documents and untitled tabs that contain text.
 - [x] Keep the caret after a newly completed opening fence so the user can type
   a language hint; Enter then moves into the prebuilt body and syntax coloring
   follows the hint.
@@ -163,6 +165,8 @@ and practical Vim-style editing.
   starts beside the active document or in the user's home for an untitled
   document, shows every file including extensionless and unknown names,
   suggests `Untitled.md` for a new save, and closes cleanly on cancel.
+- Opening a file replaces the active tab only when that tab is both untitled
+  and empty; otherwise the opened document receives a new tab.
 - Tabs/spaces and indentation width are visible settings. Enter, Tab, and
   Shift+Tab preserve indentation, continue or terminate lists correctly, and
   increment ordered-list markers deterministically. Inserting an ordered item
@@ -318,6 +322,10 @@ and practical Vim-style editing.
   ordered-list normalization. Regression coverage closes gaps after deletion,
   preserves custom starts and separate lists, and resets a newly nested ordered
   sublist to `1.`. The source audit rejects negative list indentation.
+- `make editor-check` -> all 40 tests, strict Clippy, formatting, source audits,
+  and the optimized build pass after adding empty-Untitled tab replacement.
+  Regression coverage distinguishes the reusable placeholder from a named empty
+  file and from an untitled document containing text.
 - `./tests/check-foundation.sh` -> `Outpost foundation passed`; and
   `./tests/check-qemu-harness.sh` -> `Outpost QEMU harness contract passed`
   after the fence-caret refinement. No running QEMU process was changed.

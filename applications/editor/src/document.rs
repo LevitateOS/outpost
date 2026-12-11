@@ -71,6 +71,10 @@ impl Document {
         self.text != self.saved_text
     }
 
+    pub fn is_empty_untitled(&self) -> bool {
+        self.path.is_none() && self.text.is_empty()
+    }
+
     pub fn mark_saved(&mut self) {
         self.saved_text.clone_from(&self.text);
     }
@@ -130,6 +134,16 @@ mod tests {
         assert_eq!(
             DocumentFormat::detect(Some(Path::new("unknown.data"))),
             DocumentFormat::Markdown
+        );
+    }
+
+    #[test]
+    fn only_an_empty_untitled_document_is_an_open_placeholder() {
+        assert!(Document::default().is_empty_untitled());
+        assert!(!Document::from_text(None, "draft".into()).is_empty_untitled());
+        assert!(
+            !Document::from_text(Some(PathBuf::from("empty.md")), String::new())
+                .is_empty_untitled()
         );
     }
 }

@@ -128,6 +128,11 @@ independent nested sequence at `1.`. `make editor-check` passes all 39 tests,
 strict Clippy, formatting, source audits, and the optimized build. Rocky visual
 and interaction review remains pending; no QEMU process was changed.
 
+Opening a file now replaces the active tab when it is an empty Untitled
+placeholder. Named empty documents and untitled documents containing text remain
+open and receive a separate tab for the opened file. `make editor-check` passes
+all 40 tests, strict Clippy, formatting, source audits, and the optimized build.
+
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
 architecture and directed the project to build them. They are retained under

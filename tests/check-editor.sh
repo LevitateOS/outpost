@@ -56,6 +56,8 @@ grep -Fq 'tab.vim.borrow_mut().enter_insert()' applications/editor/src/ui.rs
 grep -Fq 'VimCommand::EnterInsertLineEnd' applications/editor/src/ui.rs
 grep -Fq 'resolve_write_path' applications/editor/src/ui.rs
 grep -Fq 'command_open_button' applications/editor/src/ui.rs
+grep -Fq 'is_empty_untitled()' applications/editor/src/ui.rs
+grep -Fq 'replace_tab_document(&tab, document)' applications/editor/src/ui.rs
 grep -Fq 'command_help_button' applications/editor/src/ui.rs
 grep -Fq 'VimCommand::GoToLastLine' applications/editor/src/ui.rs
 grep -Fq 'dedent_closing_prefix' applications/editor/src/ui.rs

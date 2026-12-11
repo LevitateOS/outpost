@@ -10,6 +10,7 @@ line. The window menu can show the complete raw document at any time.
 
 - `Ctrl+N` or `Ctrl+T`: new tab
 - `Ctrl+O`: open a Markdown or text file
+  (an active empty Untitled tab is replaced instead of leaving a spare tab)
 - `Ctrl+S`: save
 - `Ctrl+Shift+S`: save as
 - `Ctrl+F`: find text
