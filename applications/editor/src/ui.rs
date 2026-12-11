@@ -6,7 +6,7 @@ use std::{
 
 use gtk::{gdk, gio, glib, pango, prelude::*};
 use outpost_editor::{
-    completion::{ex_completions, tab_completion},
+    completion::{ex_completions, ex_tab_completions, tab_completion},
     document::{Document, EditorMode, ModeSelection},
     editing::{
         IndentSettings, IndentStyle, NewlineAction, PairAction, dedent_closing_prefix,
@@ -254,6 +254,8 @@ struct Editor {
     search_bar: gtk::SearchBar,
     search_entry: gtk::SearchEntry,
     command_entry: gtk::Entry,
+    command_completion_popover: gtk::Popover,
+    command_completion_list: gtk::Box,
     defaults: Cell<IndentSettings>,
     emacs_joke_index: Cell<usize>,
     force_close: Cell<bool>,
@@ -342,6 +344,15 @@ impl Editor {
             .build();
         command_entry.add_css_class("editor-command-entry");
         command_entry.set_visible(false);
+        let command_completion_list = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        command_completion_list.add_css_class("editor-command-completion");
+        let command_completion_popover = gtk::Popover::new();
+        command_completion_popover.set_has_arrow(false);
+        command_completion_popover.set_autohide(true);
+        command_completion_popover.set_position(gtk::PositionType::Top);
+        command_completion_popover.add_css_class("editor-command-completion-popover");
+        command_completion_popover.set_child(Some(&command_completion_list));
+        command_completion_popover.set_parent(&command_entry);
 
         let editor = Rc::new(Self {
             window,
@@ -368,6 +379,8 @@ impl Editor {
             search_bar,
             search_entry,
             command_entry,
+            command_completion_popover,
+            command_completion_list,
             defaults: Cell::new(defaults),
             emacs_joke_index: Cell::new(0),
             force_close: Cell::new(false),
@@ -637,6 +650,7 @@ impl Editor {
             let completion_model = completion_model.clone();
             let completion = completion.clone();
             self.command_entry.connect_changed(move |entry| {
+                editor.command_completion_popover.popdown();
                 completion_model.clear();
                 for candidate in editor.command_completions(entry.text().as_str()) {
                     let row = completion_model.append();
@@ -648,6 +662,7 @@ impl Editor {
         {
             let editor = Rc::clone(self);
             self.command_entry.connect_activate(move |entry| {
+                editor.command_completion_popover.popdown();
                 let command = entry.text().to_string();
                 entry.set_text("");
                 entry.set_visible(false);
@@ -664,6 +679,7 @@ impl Editor {
             keys.set_propagation_phase(gtk::PropagationPhase::Capture);
             keys.connect_key_pressed(move |_, key, _, _| {
                 if key == gdk::Key::Escape {
+                    editor.command_completion_popover.popdown();
                     editor.command_entry.set_text("");
                     editor.command_entry.set_visible(false);
                     editor.status.set_visible(true);
@@ -673,15 +689,18 @@ impl Editor {
                     editor.refresh_status();
                     glib::Propagation::Stop
                 } else if key == gdk::Key::Tab {
+                    if editor.command_entry.selection_bounds().is_some() {
+                        editor.command_entry.set_position(-1);
+                        editor.command_completion_popover.popdown();
+                        return glib::Propagation::Stop;
+                    }
                     let input = editor.command_entry.text().to_string();
-                    let candidates = editor.command_completions(&input);
+                    let candidates = editor.command_tab_completions(&input);
                     if let Some(completed) = tab_completion(&input, &candidates) {
                         editor.command_entry.set_text(&completed);
                         editor.command_entry.set_position(-1);
                     }
-                    if let Some(completion) = editor.command_entry.completion() {
-                        completion.complete();
-                    }
+                    editor.show_command_completion_popup(&candidates);
                     glib::Propagation::Stop
                 } else {
                     glib::Propagation::Proceed
@@ -823,6 +842,7 @@ impl Editor {
     }
 
     fn open_command_line(&self) {
+        self.command_completion_popover.popdown();
         self.command_entry.set_text("");
         self.status.set_visible(false);
         self.command_entry.set_visible(true);
@@ -836,11 +856,52 @@ impl Editor {
         ex_completions(input, document_path.as_deref(), &glib::home_dir())
     }
 
+    fn command_tab_completions(&self, input: &str) -> Vec<String> {
+        let document_path = self
+            .active_tab()
+            .and_then(|tab| tab.document.borrow().path().map(PathBuf::from));
+        ex_tab_completions(input, document_path.as_deref(), &glib::home_dir())
+    }
+
+    fn show_command_completion_popup(self: &Rc<Self>, candidates: &[String]) {
+        while let Some(child) = self.command_completion_list.first_child() {
+            self.command_completion_list.remove(&child);
+        }
+        if candidates.is_empty() {
+            self.command_completion_popover.popdown();
+            return;
+        }
+        for candidate in candidates {
+            let display = candidate
+                .split_once(char::is_whitespace)
+                .map(|(_, path)| path.trim_start())
+                .filter(|path| !path.is_empty())
+                .unwrap_or(candidate.trim_end());
+            let label = gtk::Label::new(Some(display));
+            label.set_xalign(0.0);
+            let button = gtk::Button::new();
+            button.set_has_frame(false);
+            button.add_css_class("editor-command-completion-row");
+            button.set_child(Some(&label));
+            let editor = Rc::clone(self);
+            let candidate = candidate.clone();
+            button.connect_clicked(move |_| {
+                editor.command_entry.set_text(&candidate);
+                editor.command_entry.set_position(-1);
+                editor.command_completion_popover.popdown();
+                editor.command_entry.grab_focus();
+            });
+            self.command_completion_list.append(&button);
+        }
+        self.command_completion_popover.popup();
+    }
+
     fn enter_insert_mode(&self) {
         let Some(tab) = self.active_tab() else {
             return;
         };
         tab.vim.borrow_mut().enter_insert();
+        self.command_completion_popover.popdown();
         self.command_entry.set_visible(false);
         self.status.set_visible(true);
         tab.view.grab_focus();
@@ -2080,6 +2141,7 @@ fn install_css() {
          .editor-menu-button > button:hover, .editor-header-tab-group:hover {{ background: {}; }}
          .editor-menu-button > button:checked, .editor-header-tab-group.active {{ color: {}; background: transparent; box-shadow: inset 0 -2px {}; }}
          popover.editor-menu-popover > contents {{ border-radius: 0; }}
+         popover.editor-command-completion-popover > contents {{ border-radius: 0; }}
          .editor-menu {{ min-width: 240px; }}
          .editor-menu-section {{ margin: 6px 8px 3px; color: {}; font-size: 11px; font-weight: 700; }}
          .editor-menu-action {{ min-height: 34px; padding: 0 8px; }}
@@ -2092,6 +2154,8 @@ fn install_css() {
          .editor-footer {{ min-height: 30px; padding: 0 12px; background: {}; color: {}; border-top: 1px solid {}; }}
          .editor-mode {{ min-width: 8px; color: {}; font-family: monospace; font-weight: 700; }}
          .editor-command-entry {{ margin-left: -2px; }}
+         .editor-command-completion {{ min-width: 240px; padding: 6px; }}
+         .editor-command-completion-row {{ min-height: 28px; padding: 0 8px; border: none; border-radius: 0; background: transparent; box-shadow: none; }}
          .editor-status {{ font-size: 12px; }}",
         outpost_tokens::TEXT_MUTED.css(),
         outpost_tokens::RAIL.css(),

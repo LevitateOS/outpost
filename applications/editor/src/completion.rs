@@ -8,11 +8,19 @@ const PATH_COMMANDS: &[&str] = &["e", "o", "saveas", "w", "wq", "x"];
 const MAX_PATH_COMPLETIONS: usize = 8;
 
 pub fn ex_completions(input: &str, document: Option<&Path>, home: &Path) -> Vec<String> {
+    completions(input, document, home, false)
+}
+
+pub fn ex_tab_completions(input: &str, document: Option<&Path>, home: &Path) -> Vec<String> {
+    completions(input, document, home, true)
+}
+
+fn completions(input: &str, document: Option<&Path>, home: &Path, explicit: bool) -> Vec<String> {
     let input = input.strip_prefix(':').unwrap_or(input);
     if let Some((command, argument)) = input.split_once(char::is_whitespace)
         && PATH_COMMANDS.contains(&command)
     {
-        return path_completions(command, argument.trim_start(), document, home);
+        return path_completions(command, argument.trim_start(), document, home, explicit);
     }
 
     COMMANDS
@@ -37,6 +45,7 @@ fn path_completions(
     argument: &str,
     document: Option<&Path>,
     home: &Path,
+    explicit: bool,
 ) -> Vec<String> {
     let requested = Path::new(argument);
     let base = document
@@ -82,7 +91,7 @@ fn path_completions(
             prefix.to_owned(),
         )
     };
-    if prefix.is_empty() {
+    if prefix.is_empty() && !explicit {
         return Vec::new();
     }
 
@@ -144,10 +153,15 @@ mod tests {
         fs::write(home.join("testfile"), "document").unwrap();
         fs::write(home.join("text.md"), "document").unwrap();
         fs::create_dir(home.join("templates")).unwrap();
+        fs::write(home.join("templates").join("template.md"), "document").unwrap();
         fs::write(home.join(".test-secret"), "document").unwrap();
 
         assert!(ex_completions("o ", None, &home).is_empty());
         assert!(ex_completions("o templates/", None, &home).is_empty());
+        assert_eq!(
+            ex_tab_completions("o templates/", None, &home),
+            ["o templates/template.md".to_owned()]
+        );
 
         assert_eq!(
             ex_completions("o test", None, &home),

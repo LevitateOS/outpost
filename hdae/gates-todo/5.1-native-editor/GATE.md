@@ -129,6 +129,8 @@ and practical Vim-style editing.
   completion for supported commands and visible filesystem paths.
 - [x] Keep path completion quiet until a filename prefix is typed, hide dotfiles
   unless explicitly requested, cap suggestions, and avoid a full-width popup.
+- [x] Make Tab accept the selected inline suffix or explicitly reveal the next
+  capped path choices in a selectable popup above the Command line.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -224,6 +226,8 @@ and practical Vim-style editing.
   typing; Tab accepts the longest unambiguous prefix. Path suggestions remain
   hidden for a blank name or immediately after a directory separator, expose
   dotfiles only after a leading `.`, and show at most eight compact results.
+  Pressing Tab accepts an inline-selected suffix; at a directory boundary it
+  explicitly reveals the capped choices in a selectable popup above the input.
   Insert, Save, Open, Help, and Quit actions remain on the right; Insert mode
   continues to hide the entire line.
 - `:w relative-name` never inherits an unwritable launcher working directory:
@@ -427,6 +431,15 @@ and practical Vim-style editing.
 - `./tests/check-foundation.sh` -> `Outpost foundation passed`; and
   `./tests/check-qemu-harness.sh` -> `Outpost QEMU harness contract passed`
   after bounding the completion popup. No running QEMU process was changed.
+- `make editor-check` -> all 48 tests, strict Clippy, formatting, source audits,
+  and the optimized build pass after separating passive completion from explicit
+  Tab discovery. The path model verifies Tab can enumerate the next entries at
+  a trailing directory separator, while source audits require inline-selection
+  acceptance and a top-positioned selectable popover.
+- `./tests/check-foundation.sh` -> `Outpost foundation passed`; and
+  `./tests/check-qemu-harness.sh` -> `Outpost QEMU harness contract passed`
+  after the explicit Tab-completion refinement. No running QEMU process was
+  changed.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does
