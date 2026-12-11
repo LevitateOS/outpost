@@ -1,3 +1,5 @@
+mod clipboard;
+
 use std::{
     collections::{HashMap, HashSet},
     ffi::{OsStr, OsString},
@@ -8,9 +10,13 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{Arc, Mutex},
+    thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+use clipboard::{
+    ClipboardCache, ClipboardContext, ClipboardEntry, ClipboardRepresentation, MAX_ENTRY_BYTES,
+};
 use input::Device as LibinputDevice;
 use outpost_core::{
     FloatingPlacement, FocusPolicy, FrameId, FrameScheduler, LayoutMode, NewWindowPlacement,
@@ -93,10 +99,11 @@ use smithay::{
         fractional_scale::{self, FractionalScaleHandler, FractionalScaleManagerState},
         output::{OutputHandler, OutputManagerState},
         selection::{
-            SelectionHandler,
+            SelectionHandler, SelectionSource, SelectionTarget,
             data_device::{
                 ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
-                set_data_device_focus,
+                clear_data_device_selection, request_data_device_client_selection,
+                set_data_device_focus, set_data_device_selection,
             },
         },
         shell::xdg::{
@@ -738,6 +745,14 @@ fn preferences_path() -> PathBuf {
     }
     PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/home/outpost".into()))
         .join(".config/outpost/preferences.conf")
+}
+
+fn clipboard_cache_path() -> PathBuf {
+    if let Some(cache_home) = std::env::var_os("XDG_CACHE_HOME") {
+        return PathBuf::from(cache_home).join("outpost/clipboard-v1");
+    }
+    PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/home/outpost".into()))
+        .join(".cache/outpost/clipboard-v1")
 }
 
 fn activation_environment(socket_name: &OsStr) -> Vec<String> {
@@ -2270,6 +2285,13 @@ struct State {
     _viewporter_state: ViewporterState,
     _output_manager_state: OutputManagerState,
     data_device_state: DataDeviceState,
+    clipboard_cache: ClipboardCache,
+    clipboard_context: Option<ClipboardContext>,
+    clipboard_workspace: Option<usize>,
+    pending_clipboard_capture: Option<PendingClipboardCapture>,
+    clipboard_captures: HashMap<u64, ClipboardCaptureAccumulator>,
+    clipboard_results: Arc<Mutex<Vec<ClipboardReadResult>>>,
+    next_clipboard_capture_id: u64,
     seat_state: SeatState<Self>,
     seat: Seat<Self>,
     pointer_location: Point<f64, Logical>,
@@ -2324,7 +2346,174 @@ struct State {
     zoom_notice_until: Option<Instant>,
 }
 
+#[derive(Clone)]
+struct ClipboardSelectionData {
+    representations: Arc<Vec<ClipboardRepresentation>>,
+}
+
+struct PendingClipboardCapture {
+    context: ClipboardContext,
+    workspace: usize,
+    mime_types: Vec<String>,
+}
+
+struct ClipboardCaptureAccumulator {
+    context: ClipboardContext,
+    workspace: usize,
+    remaining: usize,
+    representations: Vec<ClipboardRepresentation>,
+}
+
+struct ClipboardReadResult {
+    capture_id: u64,
+    representation: Option<ClipboardRepresentation>,
+}
+
 impl State {
+    fn clipboard_context_for_workspace(&self, workspace: usize) -> ClipboardContext {
+        match self.preferences.workspace_profiles[workspace] {
+            WorkspaceProfile::HostAccess => ClipboardContext::Host,
+            WorkspaceProfile::Ephemeral | WorkspaceProfile::Sandboxed => {
+                ClipboardContext::Disposable(workspace)
+            }
+        }
+    }
+
+    fn switch_clipboard_context(&mut self, workspace: Option<usize>) {
+        let context = workspace.map(|workspace| self.clipboard_context_for_workspace(workspace));
+        self.clipboard_workspace = workspace;
+        if context == self.clipboard_context {
+            return;
+        }
+        self.pending_clipboard_capture = None;
+        self.clipboard_context = context;
+        let Some(context) = context else {
+            clear_data_device_selection(&self.display_handle, &self.seat);
+            return;
+        };
+        match self.clipboard_cache.entries(context) {
+            Ok(entries) if !entries.is_empty() => {
+                let representations = Arc::new(entries[0].representations.clone());
+                let mime_types = representations
+                    .iter()
+                    .map(|representation| representation.mime_type.clone())
+                    .collect();
+                set_data_device_selection(
+                    &self.display_handle,
+                    &self.seat,
+                    mime_types,
+                    ClipboardSelectionData { representations },
+                );
+            }
+            Ok(_) => clear_data_device_selection(&self.display_handle, &self.seat),
+            Err(error) => {
+                tracing::warn!(?error, "could not load the clipboard context");
+                clear_data_device_selection(&self.display_handle, &self.seat);
+            }
+        }
+    }
+
+    fn begin_pending_clipboard_capture(&mut self) {
+        let Some(pending) = self.pending_clipboard_capture.take() else {
+            return;
+        };
+        if self.clipboard_context != Some(pending.context)
+            || self.clipboard_workspace != Some(pending.workspace)
+        {
+            return;
+        }
+        let capture_id = self.next_clipboard_capture_id;
+        self.next_clipboard_capture_id = self.next_clipboard_capture_id.wrapping_add(1);
+        let mut requested = 0;
+        for mime_type in pending.mime_types.into_iter().take(8) {
+            let Ok((mut reader, writer)) = UnixStream::pair() else {
+                continue;
+            };
+            if request_data_device_client_selection(&self.seat, mime_type.clone(), writer.into())
+                .is_err()
+            {
+                continue;
+            }
+            requested += 1;
+            let results = self.clipboard_results.clone();
+            thread::spawn(move || {
+                let _ = reader.set_read_timeout(Some(Duration::from_secs(2)));
+                let mut data = Vec::new();
+                let representation = match Read::by_ref(&mut reader)
+                    .take((MAX_ENTRY_BYTES + 1) as u64)
+                    .read_to_end(&mut data)
+                {
+                    Ok(_) if data.len() <= MAX_ENTRY_BYTES => {
+                        Some(ClipboardRepresentation { mime_type, data })
+                    }
+                    _ => None,
+                };
+                results.lock().unwrap().push(ClipboardReadResult {
+                    capture_id,
+                    representation,
+                });
+            });
+        }
+        if requested > 0 {
+            self.clipboard_captures.insert(
+                capture_id,
+                ClipboardCaptureAccumulator {
+                    context: pending.context,
+                    workspace: pending.workspace,
+                    remaining: requested,
+                    representations: Vec::new(),
+                },
+            );
+        }
+    }
+
+    fn finish_clipboard_captures(&mut self) {
+        let results = std::mem::take(&mut *self.clipboard_results.lock().unwrap());
+        let mut completed = HashSet::new();
+        for result in results {
+            let Some(capture) = self.clipboard_captures.get_mut(&result.capture_id) else {
+                continue;
+            };
+            capture.remaining = capture.remaining.saturating_sub(1);
+            if let Some(representation) = result.representation {
+                capture.representations.push(representation);
+            }
+            if capture.remaining == 0 {
+                completed.insert(result.capture_id);
+            }
+        }
+        for capture_id in completed {
+            let Some(capture) = self.clipboard_captures.remove(&capture_id) else {
+                continue;
+            };
+            if capture.representations.is_empty() {
+                continue;
+            }
+            let Ok(entry) = ClipboardEntry::new(capture.workspace, capture.representations) else {
+                tracing::warn!(
+                    workspace = capture.workspace + 1,
+                    "clipboard entry exceeded bounds"
+                );
+                continue;
+            };
+            if let Err(error) = self.clipboard_cache.store(capture.context, &entry) {
+                tracing::warn!(?error, "could not persist clipboard history");
+            } else if self.clipboard_context == Some(capture.context) {
+                let representations = Arc::new(entry.representations);
+                let mime_types = representations
+                    .iter()
+                    .map(|representation| representation.mime_type.clone())
+                    .collect();
+                set_data_device_selection(
+                    &self.display_handle,
+                    &self.seat,
+                    mime_types,
+                    ClipboardSelectionData { representations },
+                );
+            }
+        }
+    }
+
     fn overview_workspace_summary(&self, workspace: usize) -> OverviewWorkspaceSummary {
         OverviewWorkspaceSummary {
             workspace,
@@ -4416,6 +4605,20 @@ impl State {
                 workspace = workspace + 1,
                 "Workspace supervisor did not stop cleanly"
             );
+        }
+        if self.preferences.workspace_profiles[workspace] != WorkspaceProfile::HostAccess {
+            if let Err(error) = self.clipboard_cache.purge_disposable(workspace) {
+                tracing::warn!(
+                    ?error,
+                    workspace = workspace + 1,
+                    "could not purge disposable clipboard history"
+                );
+            }
+            if self.clipboard_context == Some(ClipboardContext::Disposable(workspace)) {
+                self.clipboard_context = None;
+                self.clipboard_workspace = None;
+                clear_data_device_selection(&self.display_handle, &self.seat);
+            }
         }
         self.workspace_active[workspace] = false;
         self.preferences.active_workspaces[workspace] = false;
@@ -6650,6 +6853,12 @@ impl SeatHandler for State {
 
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         let client = focused.and_then(|surface| self.display_handle.get_client(surface.id()).ok());
+        let workspace = client
+            .as_ref()
+            .and_then(|client| self.client_workspaces.get(&client.id()).copied());
+        if workspace.is_some() {
+            self.switch_clipboard_context(workspace);
+        }
         set_data_device_focus(&self.display_handle, seat, client);
         for workspace in 0..self.workspace_models.len() {
             if self.workspace_active[workspace] {
@@ -6680,7 +6889,52 @@ impl FractionalScaleHandler for State {
 }
 
 impl SelectionHandler for State {
-    type SelectionUserData = ();
+    type SelectionUserData = ClipboardSelectionData;
+
+    fn new_selection(
+        &mut self,
+        ty: SelectionTarget,
+        source: Option<SelectionSource>,
+        _seat: Seat<Self>,
+    ) {
+        if ty != SelectionTarget::Clipboard {
+            return;
+        }
+        let (Some(context), Some(workspace)) = (self.clipboard_context, self.clipboard_workspace)
+        else {
+            return;
+        };
+        self.pending_clipboard_capture = source.map(|source| PendingClipboardCapture {
+            context,
+            workspace,
+            mime_types: source.mime_types(),
+        });
+    }
+
+    fn send_selection(
+        &mut self,
+        ty: SelectionTarget,
+        mime_type: String,
+        fd: OwnedFd,
+        _seat: Seat<Self>,
+        user_data: &Self::SelectionUserData,
+    ) {
+        if ty != SelectionTarget::Clipboard {
+            return;
+        }
+        let Some(data) = user_data
+            .representations
+            .iter()
+            .find(|representation| representation.mime_type == mime_type)
+            .map(|representation| representation.data.clone())
+        else {
+            return;
+        };
+        thread::spawn(move || {
+            let mut file = std::fs::File::from(fd);
+            let _ = file.write_all(&data);
+        });
+    }
 }
 
 impl DataDeviceHandler for State {
@@ -6889,6 +7143,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let output_size = output.size;
     let physical_output_size = output.physical_size;
     let workspace_active = preferences.active_workspaces.clone();
+    let clipboard_cache = ClipboardCache::open(clipboard_cache_path())?;
+    let clipboard_results = Arc::new(Mutex::new(Vec::new()));
     let mut state = State {
         display_handle,
         wayland_display: socket_name.clone(),
@@ -6899,6 +7155,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         _viewporter_state: viewporter_state,
         _output_manager_state: output_manager_state,
         data_device_state,
+        clipboard_cache,
+        clipboard_context: None,
+        clipboard_workspace: None,
+        pending_clipboard_capture: None,
+        clipboard_captures: HashMap::new(),
+        clipboard_results,
+        next_clipboard_capture_id: 1,
         seat_state,
         seat,
         pointer_location: (
@@ -7004,6 +7267,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     loop {
         event_loop.dispatch(Some(state.render_timeout()), &mut state)?;
+        state.begin_pending_clipboard_capture();
+        state.finish_clipboard_captures();
         state.reap_exited_workspace_supervisors();
         state.render_if_dirty()?;
         state.display_handle.flush_clients()?;

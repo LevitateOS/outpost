@@ -185,6 +185,12 @@ visible enforcement, auditing, revocation, and recovery.
   oldest-first, use private mode-`0600` atomic storage, and purge disposable
   contexts immediately on Workspace removal. Encryption at rest is not
   required.
+- [x] Implement the bounded compositor-owned clipboard cache and context
+  switching foundation. Client clipboard selections are copied into the
+  current Host Access or private disposable context, restored as a
+  compositor-owned selection, persisted atomically, pruned to the accepted
+  limits, and purged when a disposable Workspace is removed or a new Outpost
+  session begins. Primary selection is not registered or captured.
 
 ## Remaining work
 - [x] Defer GNOME Software compatibility. Outpost will not depend on GNOME
@@ -366,6 +372,12 @@ visible enforcement, auditing, revocation, and recovery.
   permits only TCP/UDP port 53 to Rocky's configured `10.0.2.3` resolver before
   dropping `10.0.0.0/8`; HTTP to `10.0.2.2` remains denied. The broker and
   session are active with `NRestarts=0`.
+- Rocky clipboard-cache foundation -> all 69 compositor tests pass, including
+  mode-`0600` atomic round trips, oversized and duplicate-representation
+  rejection, 100-entry oldest-first pruning, private-context separation,
+  immediate disposable purge, and stale-disposable purge on session restart.
+  Strict all-target Clippy and the optimized AArch64 build pass. User-facing
+  history browsing, reselection, and clear-history controls remain unfinished.
 
 ## Decisions and limitations
 - Design and threat-model approval precede implementation within this gate.

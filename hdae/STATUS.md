@@ -82,13 +82,12 @@ a human QEMU checkpoint. Sealed policy, direct Workspace supervisors,
 disposable namespaces, and the first authenticated isolated-network path are
 implemented; the complete gate is still partial.
 
-Last evidence: the retained Rocky Sandboxed Workspace now resolves
-`google.com` and receives HTTP/2 200 from `https://www.google.com/`. The broker
-allows only TCP/UDP port 53 to the validated configured resolver before its
-blanket private-address denials; HTTP to the QEMU private gateway remains
-denied. All 23 Workspace library and binary tests, strict all-target Clippy,
-and the optimized AArch64 build pass. The broker and session remain active with
-zero session restarts.
+Last evidence: all 69 compositor tests pass on Rocky, including the new
+clipboard cache's mode-`0600` atomic round trip, bounds rejection, oldest-first
+pruning, strict context separation, immediate disposable purge, and
+stale-disposable purge on session restart. Strict all-target Clippy and the
+optimized AArch64 build pass. The cache is wired to explicit Wayland clipboard
+selection only; primary selection remains uncaptured.
 
 The first Gate 6 design draft is in `docs/GATE-6-ISOLATION.md`. It records the
 process tree, profile and switch matrix, threat boundaries, folder-share
@@ -126,8 +125,9 @@ networking are enabled, and namespace-root authority for disposable and
 network-off domains. Host Access/root-enabled/network-off now uses an
 unprivileged user namespace plus a loopback-only network namespace: UID 0 maps
 only to host UID 1000, host-root files and host-network namespace entry remain
-denied, and no privileged helper is installed. Exact next action: implement the
-confirmed clipboard cache and compositor isolation path. Persistent,
+denied, and no privileged helper is installed. Exact next action: add the
+user-facing clipboard history browser, reselection, and clear-history controls,
+then run live cross-Workspace positive and denial probes. Persistent,
 user-reselectable history captures explicit clipboard copies only, not primary
 selection; Host Access Workspaces share one context, while every disposable
 Workspace has a private context purged on removal. The accepted limits are 100
