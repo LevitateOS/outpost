@@ -112,6 +112,8 @@ and practical Vim-style editing.
 - [x] Keep the caret after a newly completed opening fence so the user can type
   a language hint; Enter then moves into the prebuilt body and syntax coloring
   follows the hint.
+- [x] Keep completed empty fences visible as a padded one-line code surface and
+  present any opening-fence hint as a small raised label above the body.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -138,7 +140,8 @@ and practical Vim-style editing.
   recognized hint, and a genuine closing fence is not paired again. Completed
   fenced content renders with a quiet, document-aligned continuous monospace
   paragraph background and neutral text while both marker lines remain
-  reconstructible source.
+  reconstructible source. An empty fence retains one visible code line, and a
+  non-empty fence hint remains visible as a compact raised label at its top.
 - New documents, recognized Markdown names, and unknown filename extensions all
   select Markdown explicitly until another format receives separate approval.
 - Fenced code is syntax-colored while it is being typed without hiding or
@@ -326,6 +329,10 @@ and practical Vim-style editing.
   and the optimized build pass after adding empty-Untitled tab replacement.
   Regression coverage distinguishes the reusable placeholder from a named empty
   file and from an untitled document containing text.
+- `make editor-check` -> all 41 tests, strict Clippy, formatting, source audits,
+  and the optimized build pass after refining empty fenced-block presentation.
+  Regression coverage verifies the retained blank code line, visible arbitrary
+  hint label, and hidden fence markers without changing source bytes.
 - `./tests/check-foundation.sh` -> `Outpost foundation passed`; and
   `./tests/check-qemu-harness.sh` -> `Outpost QEMU harness contract passed`
   after the fence-caret refinement. No running QEMU process was changed.

@@ -1757,8 +1757,19 @@ fn install_tags(table: &gtk::TextTagTable) {
             .foreground("#ddd7cf")
             .left_margin(56)
             .right_margin(56)
-            .pixels_above_lines(3)
-            .pixels_below_lines(3)
+            .pixels_above_lines(7)
+            .pixels_below_lines(7)
+            .build(),
+        gtk::TextTag::builder()
+            .name("code-label")
+            .family("monospace")
+            .paragraph_background("#151b1d")
+            .foreground("#8eaaa8")
+            .left_margin(56)
+            .right_margin(56)
+            .pixels_above_lines(5)
+            .scale(0.72)
+            .rise(2_000)
             .build(),
         gtk::TextTag::builder()
             .name("code-document")
@@ -1856,6 +1867,7 @@ fn apply_span(buffer: &gtk::TextBuffer, span: &MarkdownSpan) {
         SpanKind::Strikethrough => "strike",
         SpanKind::InlineCode => "code",
         SpanKind::CodeBlock => "code-block",
+        SpanKind::CodeFenceLabel => "code-label",
         SpanKind::Link => "link",
         SpanKind::Heading(1) => "heading1",
         SpanKind::Heading(2) => "heading2",

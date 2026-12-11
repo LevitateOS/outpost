@@ -133,6 +133,12 @@ placeholder. Named empty documents and untitled documents containing text remain
 open and receive a separate tab for the opened file. `make editor-check` passes
 all 40 tests, strict Clippy, formatting, source audits, and the optimized build.
 
+Completed empty fences now remain visible as a padded one-line code surface
+after the caret leaves them. Any text following the opening fence remains visible
+as a small raised label above the body while the backtick markers hide normally.
+`make editor-check` passes all 41 tests, strict Clippy, formatting, source audits,
+and the optimized build; the saved Markdown source remains unchanged.
+
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
 architecture and directed the project to build them. They are retained under

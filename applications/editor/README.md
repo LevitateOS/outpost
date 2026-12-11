@@ -29,7 +29,9 @@ line. The window menu can show the complete raw document at any time.
 - Typing a third opening backtick at the start of a line immediately creates a
   blank code line and matching three-backtick closing fence while leaving the
   caret after the opening fence for an optional language hint; Enter then moves
-  into the code body, whose syntax coloring follows that hint
+  into the code body, whose syntax coloring follows that hint. When the caret
+  leaves the fence, even an empty body remains a visible one-line code surface
+  and any hint appears as a small raised label at its top
 - `Escape`: enter Command mode
 - Command mode includes counted movement, `h/j/k/l`, `w/b/e/E`, `0/^/$`,
   `H/M/L`, `gg`, `G`, `{number}G`, `i/a/I/A/o/O`, `x`, `dd/dw/d$/D`,

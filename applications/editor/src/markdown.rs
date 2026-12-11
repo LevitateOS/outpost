@@ -10,6 +10,7 @@ pub enum SpanKind {
     Heading(u8),
     BlockQuote,
     CodeBlock,
+    CodeFenceLabel,
     UnorderedList,
     OrderedList,
     TaskList,
@@ -21,6 +22,16 @@ pub struct MarkdownSpan {
     pub full: Range<usize>,
     pub content: Range<usize>,
     pub markers: Vec<Range<usize>>,
+}
+
+#[derive(Clone)]
+struct OpenFence {
+    start: usize,
+    character: char,
+    length: usize,
+    marker: Range<usize>,
+    label: Option<Range<usize>>,
+    content_start: usize,
 }
 
 impl MarkdownSpan {
@@ -58,7 +69,7 @@ pub fn parse(source: &str) -> Vec<MarkdownSpan> {
     let chars: Vec<char> = source.chars().collect();
     let mut spans = Vec::new();
     let mut line_start = 0;
-    let mut fenced_start: Option<(usize, char, usize, Range<usize>, usize)> = None;
+    let mut fenced_start: Option<OpenFence> = None;
 
     while line_start < chars.len() {
         let line_end = chars[line_start..]
@@ -73,20 +84,26 @@ pub fn parse(source: &str) -> Vec<MarkdownSpan> {
             .count();
         let body_start = line_start + indent;
 
-        if let Some((open_start, fence_char, fence_len, open_marker, content_start)) =
-            fenced_start.clone()
-        {
+        if let Some(open) = fenced_start.clone() {
             let closing_len = chars[body_start..content_end]
                 .iter()
-                .take_while(|ch| **ch == fence_char)
+                .take_while(|ch| **ch == open.character)
                 .count();
-            if closing_len >= fence_len {
+            if closing_len >= open.length {
                 spans.push(MarkdownSpan {
                     kind: SpanKind::CodeBlock,
-                    full: open_start..line_end,
-                    content: content_start..line_start,
-                    markers: vec![open_marker, body_start..content_end],
+                    full: open.start..line_end,
+                    content: open.content_start..line_start,
+                    markers: vec![open.marker, body_start..content_end],
                 });
+                if let Some(label) = open.label {
+                    spans.push(MarkdownSpan {
+                        kind: SpanKind::CodeFenceLabel,
+                        full: label.clone(),
+                        content: label,
+                        markers: Vec::new(),
+                    });
+                }
                 fenced_start = None;
             }
             line_start = next_line;
@@ -101,13 +118,23 @@ pub fn parse(source: &str) -> Vec<MarkdownSpan> {
                 .take_while(|ch| **ch == fence_char)
                 .count();
             if fence_len >= 3 {
-                fenced_start = Some((
-                    line_start,
-                    fence_char,
-                    fence_len,
-                    body_start..content_end,
-                    next_line,
-                ));
+                let label_start = (body_start + fence_len..content_end)
+                    .find(|index| !chars[*index].is_whitespace());
+                let label = label_start.map(|start| {
+                    let end = chars[start..content_end]
+                        .iter()
+                        .rposition(|character| !character.is_whitespace())
+                        .map_or(start, |offset| start + offset + 1);
+                    start..end
+                });
+                fenced_start = Some(OpenFence {
+                    start: line_start,
+                    character: fence_char,
+                    length: fence_len,
+                    marker: body_start..body_start + fence_len,
+                    label,
+                    content_start: next_line,
+                });
                 line_start = next_line;
                 continue;
             }
@@ -383,6 +410,34 @@ mod tests {
         assert_eq!(
             &source.chars().collect::<Vec<_>>()[code.content.clone()],
             &['c', 'o', 'd', 'e', '\n']
+        );
+        let label = find(&spans, SpanKind::CodeFenceLabel);
+        assert_eq!(
+            &source.chars().collect::<Vec<_>>()[label.content.clone()],
+            &['r', 's']
+        );
+    }
+
+    #[test]
+    fn empty_fence_keeps_one_code_line_and_exposes_its_label() {
+        let source = "```code\n\n```\n";
+        let spans = parse(source);
+        let code = find(&spans, SpanKind::CodeBlock);
+        let label = find(&spans, SpanKind::CodeFenceLabel);
+
+        assert_eq!(
+            &source.chars().collect::<Vec<_>>()[code.content.clone()],
+            &['\n']
+        );
+        assert_eq!(
+            &source.chars().collect::<Vec<_>>()[label.content.clone()],
+            &['c', 'o', 'd', 'e']
+        );
+        let hidden = hidden_markers(&spans, source.chars().count());
+        assert!(
+            hidden
+                .iter()
+                .all(|range| range.end <= label.full.start || range.start >= label.full.end)
         );
     }
 
