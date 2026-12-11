@@ -27,6 +27,17 @@ impl MarkdownSpan {
     pub fn is_active(&self, caret: usize) -> bool {
         caret >= self.full.start && caret <= self.full.end
     }
+
+    pub fn list_marker(&self) -> Option<Range<usize>> {
+        if !matches!(
+            self.kind,
+            SpanKind::UnorderedList | SpanKind::OrderedList | SpanKind::TaskList
+        ) {
+            return None;
+        }
+        let end = self.content.start.saturating_sub(1);
+        (end > self.full.start).then_some(self.full.start..end)
+    }
 }
 
 impl SpanKind {
@@ -373,6 +384,24 @@ mod tests {
             &source.chars().collect::<Vec<_>>()[code.content.clone()],
             &['c', 'o', 'd', 'e', '\n']
         );
+    }
+
+    #[test]
+    fn nested_lists_keep_source_indentation_and_expose_stylable_markers() {
+        let source = "- parent\n    * child\n        2. grandchild\n";
+        let spans = parse(source);
+        let lists: Vec<_> = spans
+            .iter()
+            .filter(|span| matches!(span.kind, SpanKind::UnorderedList | SpanKind::OrderedList))
+            .collect();
+
+        assert_eq!(lists.len(), 3);
+        assert_eq!(lists[0].list_marker(), Some(0..1));
+        assert_eq!(lists[1].full.start, 13);
+        assert_eq!(lists[1].list_marker(), Some(13..14));
+        assert_eq!(lists[2].full.start, 29);
+        assert_eq!(lists[2].list_marker(), Some(29..31));
+        assert_eq!(source, "- parent\n    * child\n        2. grandchild\n");
     }
 
     #[test]

@@ -98,6 +98,10 @@ and practical Vim-style editing.
   incomplete, and actively edited fenced code plus recognized source documents.
 - [x] Use `Outpost Editor` for the centered window title while retaining
   `Editor` as the concise application-launcher name.
+- [x] Refine bullet, task, and numbered-list presentation with hanging
+  indentation, accented markers, and compact vertical rhythm; make Tab and
+  Shift+Tab nest or unnest the entire active list item and preserve nested
+  continuation on Enter.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -277,6 +281,13 @@ and practical Vim-style editing.
 - `make editor-check` -> all 35 tests, title source audits, strict Clippy,
   formatting, and the optimized build pass after the centered window title
   changed to `Outpost Editor`; launcher metadata remains `Editor`.
+- `make editor-check` -> all 37 tests, strict Clippy, formatting, source audits,
+  and the optimized build pass after list styling and nested-list editing.
+  Model tests cover unordered, ordered, and task-list continuation at nested
+  space and tab indentation, marker preservation, and indent/unindent symmetry.
+- `./tests/check-foundation.sh` -> `Outpost foundation passed`; and
+  `./tests/check-qemu-harness.sh` -> `Outpost QEMU harness contract passed`
+  after the list refinement. No running QEMU process was changed.
 - The Markdown model test confirms `## heading with **bold**` stays entirely
   raw at the line end and renders both block and inline spans only after the
   caret moves to the next line.

@@ -9,7 +9,7 @@ use outpost_editor::{
     document::Document,
     editing::{
         IndentSettings, IndentStyle, NewlineAction, PairAction, dedent_closing_prefix,
-        fence_block_completion, newline_action, pair_action, paired_fence_newline,
+        fence_block_completion, is_list_item, newline_action, pair_action, paired_fence_newline,
         should_pair_fence,
     },
     markdown::{MarkdownSpan, SpanKind, hidden_markers, parse, presentation_spans},
@@ -1063,16 +1063,35 @@ impl Editor {
             };
             tab.buffer.delete(&mut start, &mut end);
             tab.buffer.insert(&mut start, &replacement);
-        } else if remove {
+        } else {
             let cursor = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
             let mut start = cursor;
             start.set_line_offset(0);
-            let prefix = tab.buffer.text(&start, &cursor, true).to_string();
-            let replacement = outpost_editor::editing::unindent_lines(&prefix, settings);
-            tab.buffer.delete(&mut start, &mut cursor.clone());
-            tab.buffer.insert(&mut start, &replacement);
-        } else {
-            tab.buffer.insert_at_cursor(&settings.unit());
+            let mut end = cursor;
+            end.forward_to_line_end();
+            let line = tab.buffer.text(&start, &end, true).to_string();
+            if is_list_item(&line) {
+                if remove {
+                    let indent: String = line
+                        .chars()
+                        .take_while(|character| character.is_whitespace())
+                        .collect();
+                    let replacement = outpost_editor::editing::unindent_lines(&indent, settings);
+                    let mut indent_end = start;
+                    indent_end.forward_chars(indent.chars().count() as i32);
+                    tab.buffer.delete(&mut start, &mut indent_end);
+                    tab.buffer.insert(&mut start, &replacement);
+                } else {
+                    tab.buffer.insert(&mut start, &settings.unit());
+                }
+            } else if remove {
+                let prefix = tab.buffer.text(&start, &cursor, true).to_string();
+                let replacement = outpost_editor::editing::unindent_lines(&prefix, settings);
+                tab.buffer.delete(&mut start, &mut cursor.clone());
+                tab.buffer.insert(&mut start, &replacement);
+            } else {
+                tab.buffer.insert_at_cursor(&settings.unit());
+            }
         }
     }
 
@@ -1728,7 +1747,18 @@ fn install_tags(table: &gtk::TextTagTable) {
             .style(pango::Style::Italic)
             .left_margin(20)
             .build(),
-        gtk::TextTag::builder().name("list").left_margin(18).build(),
+        gtk::TextTag::builder()
+            .name("list")
+            .left_margin(30)
+            .indent(-14)
+            .pixels_above_lines(2)
+            .pixels_below_lines(2)
+            .build(),
+        gtk::TextTag::builder()
+            .name("list-marker")
+            .foreground("#f7af47")
+            .weight(700)
+            .build(),
         gtk::TextTag::builder()
             .name("search")
             .background("#79551f")
@@ -1754,7 +1784,18 @@ fn apply_span(buffer: &gtk::TextBuffer, span: &MarkdownSpan) {
         SpanKind::BlockQuote => "quote",
         SpanKind::UnorderedList | SpanKind::OrderedList | SpanKind::TaskList => "list",
     };
-    apply_named(buffer, name, span.content.start, span.content.end);
+    let range = if matches!(
+        span.kind,
+        SpanKind::UnorderedList | SpanKind::OrderedList | SpanKind::TaskList
+    ) {
+        span.full.clone()
+    } else {
+        span.content.clone()
+    };
+    apply_named(buffer, name, range.start, range.end);
+    if let Some(marker) = span.list_marker() {
+        apply_named(buffer, "list-marker", marker.start, marker.end);
+    }
 }
 
 fn syntax_tag_name(kind: SyntaxKind) -> &'static str {

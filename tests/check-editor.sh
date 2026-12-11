@@ -21,6 +21,9 @@ grep -Fq 'hidden_markers' applications/editor/src/markdown.rs
 grep -Fq 'Live rendering' applications/editor/src/ui.rs
 grep -Fq 'IndentStyle::Tabs' applications/editor/src/ui.rs
 grep -Fq 'NewlineAction::EndList' applications/editor/src/ui.rs
+grep -Fq 'is_list_item(&line)' applications/editor/src/ui.rs
+grep -Fq '.name("list-marker")' applications/editor/src/ui.rs
+grep -Fq '.indent(-14)' applications/editor/src/ui.rs
 grep -Fq 'VimMode::Visual' applications/editor/src/ui.rs
 grep -Fq 'outpost_tokens::CANVAS.css()' applications/editor/src/ui.rs
 grep -Fq '.tooltip_text(' applications/editor/src/ui.rs

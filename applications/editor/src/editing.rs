@@ -167,6 +167,11 @@ fn ordered_marker(rest: &str) -> Option<(u64, usize, &str)> {
     Some((number, digits + 2, &rest[digits + 2..]))
 }
 
+pub fn is_list_item(line: &str) -> bool {
+    let rest = line.trim_start_matches([' ', '\t']);
+    unordered_marker(rest).is_some() || ordered_marker(rest).is_some()
+}
+
 pub fn indent_lines(text: &str, settings: IndentSettings) -> String {
     let unit = settings.normalized().unit();
     text.split_inclusive('\n')
@@ -213,6 +218,32 @@ mod tests {
             newline_action("9. item", settings),
             NewlineAction::Insert("\n10. ".into())
         );
+        assert_eq!(
+            newline_action("    * nested", settings),
+            NewlineAction::Insert("\n    * ".into())
+        );
+        assert_eq!(
+            newline_action("\t2. nested", settings),
+            NewlineAction::Insert("\n\t3. ".into())
+        );
+        assert_eq!(
+            newline_action("    - [x] nested task", settings),
+            NewlineAction::Insert("\n    - [ ] ".into())
+        );
+    }
+
+    #[test]
+    fn recognizes_and_indents_nested_list_items_without_changing_markers() {
+        let settings = IndentSettings {
+            style: IndentStyle::Spaces,
+            width: 2,
+        };
+        for item in ["- bullet", "  * child", "10. numbered", "  - [ ] task"] {
+            assert!(is_list_item(item));
+        }
+        assert!(!is_list_item("ordinary text"));
+        assert_eq!(indent_lines("- child", settings), "  - child");
+        assert_eq!(unindent_lines("  - child", settings), "- child");
     }
 
     #[test]

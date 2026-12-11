@@ -98,6 +98,14 @@ passes all 35 tests, strict Clippy, formatting, source audits, and the optimized
 build; the foundation validator and QEMU harness contract pass. No QEMU process
 was started, stopped, or redeployed; Rocky visual review remains pending.
 
+The current list refinement adds paragraph-level hanging indentation, accented
+bullet, number, and task markers, and compact list spacing. Tab and Shift+Tab
+now nest or unnest the whole active list item, while Enter preserves nested
+unordered, ordered, and task-list indentation. `make editor-check` passes all
+37 tests, strict Clippy, formatting, source audits, and the optimized build.
+The foundation validator and QEMU harness contract also pass. No QEMU process
+was changed; refreshed Rocky visual review remains pending.
+
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
 architecture and directed the project to build them. They are retained under
