@@ -84,6 +84,18 @@ optimized build; the foundation validator and QEMU harness contract pass. No
 running QEMU process was touched, and refreshed Rocky visual review remains
 pending.
 
+Automatic syntax coloring is now part of the Gate 5.1 editor checkpoint.
+Fenced Markdown code is colored immediately, even while the caret keeps its
+literal source visible; language hints win, unlabeled and incomplete fences use
+conservative content detection, and generic coloring remains available when no
+language can be named. Recognized source filenames and confidently detected
+untitled code use the same dependency-free lexer and monospace presentation.
+Keywords, types, strings, comments, numbers, constants, and functions receive
+Unicode-safe derived tags without changing saved bytes. `make editor-check`
+passes all 35 tests, strict Clippy, formatting, source audits, and the optimized
+build; the foundation validator and QEMU harness contract pass. No QEMU process
+was started, stopped, or redeployed; Rocky visual review remains pending.
+
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
 architecture and directed the project to build them. They are retained under

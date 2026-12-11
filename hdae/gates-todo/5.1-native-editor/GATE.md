@@ -94,6 +94,8 @@ and practical Vim-style editing.
   block with the caret inside.
 - [x] Present Menu and every document as one flat title-tab family, and refine
   completed fenced blocks into a quiet document-aligned code surface.
+- [x] Add automatic, Unicode-safe syntax coloring for hinted, detected, generic,
+  incomplete, and actively edited fenced code plus recognized source documents.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -262,6 +264,13 @@ and practical Vim-style editing.
 - `./tests/check-foundation.sh` -> `Outpost foundation passed`; and
   `./tests/check-qemu-harness.sh` -> `Outpost QEMU harness contract passed`
   after commit `81fdb97`. No running QEMU process was changed.
+- `make editor-check` -> all 35 tests, strict all-target Clippy, locked optimized
+  build, formatting, source audits, and dependency audits pass after automatic
+  syntax coloring. Tests cover hint/path/content detection, incomplete fences,
+  Markdown non-detection, representative token classes, and Unicode offsets.
+- `./tests/check-foundation.sh` -> `Outpost foundation passed`; and
+  `./tests/check-qemu-harness.sh` -> `Outpost QEMU harness contract passed`
+  after syntax-coloring commit `81f4cf4`. No QEMU process was changed.
 - The Markdown model test confirms `## heading with **bold**` stays entirely
   raw at the line end and renders both block and inline spans only after the
   caret moves to the next line.
@@ -304,6 +313,10 @@ and practical Vim-style editing.
 - GTKSourceView is not present in the confirmed local dependency baseline, so
   the gate uses GTK 4 plus an Outpost-owned, deterministically tested model
   instead of installing or patching the active environment.
+- Syntax coloring uses that same Outpost-owned derived-presentation boundary.
+  It adds no parser dependency, never mutates source, and falls back to generic
+  string, comment, number, constant, and function coloring when a fenced
+  language cannot be identified.
 
 ## Delivery strategy
 - Working branch: `hdae/6-isolation-agents-policy`, reconciled from the original
@@ -318,7 +331,7 @@ and practical Vim-style editing.
   signed feedback checkpoint, `d70c7e0`, `4dc728c`, `c68cec8`, `8628a90`, and
   `1a0a703`, `de944ae`, `f1617aa`, `74f7747`, `d414031`, `10e2810`, and
   `e1c6c4e`, `cd82582`, `84aca04`, `87ee8ea`, `1aaec6b`, and visual-refinement
-  commit `81fdb97`
+  commit `81fdb97`, plus syntax-coloring commit `81f4cf4`
 
 ## Review policy and outcome
 Human runnable Rocky QEMU checkpoint. Technical passage remains open in
