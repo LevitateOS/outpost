@@ -141,8 +141,10 @@ and practical Vim-style editing.
   visible, without preventing pointer selection of a suggested path.
 - [x] Restore Command-entry focus without selecting its contents, so typing
   after explicit completion choices extends the existing command.
-- [x] Keep relative `:o` and `:e` discovery rooted in the user's home after a
-  document opens, without changing document-relative save behavior.
+- [x] Replace the split open/save bases with one immutable startup working
+  directory for every relative path, launch the editor from home through the
+  Applications menu, and show the full absolute startup directory beneath the
+  fixed window title.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -198,10 +200,11 @@ and practical Vim-style editing.
   opens a nested Mode submenu offering Automatic, Document (Markdown), Code,
   Config, and DSL. Automatic remains selectable without cluttering the summary.
   Neither menu popover displays a pointer artifact or rounded chrome. The fixed
-  centered title is `Outpost Editor`, while the application launcher remains
-  `Editor`; filenames and modified state belong only to the always-visible tabs
-  beside Menu. A compact `+` between Menu and the first filename tab creates a
-  new document without opening the menu. Menu and document tabs share one flat
+  centered title is `Outpost Editor` with the full absolute startup working
+  directory in a subdued subtitle; the application launcher remains `Editor`.
+  Filenames and modified state belong only to the always-visible tabs beside
+  Menu. A compact `+` between Menu and the first filename tab creates a new
+  document without opening the menu. Menu and document tabs share one flat
   baseline, hover treatment, and active underline without raised button chrome.
   Inside the menu, document actions are borderless rows with hover-only
   emphasis; headings, toggles, and indentation controls retain distinct native
@@ -209,9 +212,9 @@ and practical Vim-style editing.
 - Open, save, save-as, undo, redo, and search operate on the active tab and
   report failures without corrupting the document.
 - Open and Save As do not depend on a desktop portal. Their in-process chooser
-  starts beside the active document or in the user's home for an untitled
-  document, shows every file including extensionless and unknown names,
-  suggests `Untitled.md` for a new save, and closes cleanly on cancel.
+  starts in the immutable startup working directory, shows every file including
+  extensionless and unknown names, suggests `Untitled.md` for a new save, and
+  closes cleanly on cancel.
 - Opening a file replaces the active tab only when that tab is both untitled
   and empty; otherwise the opened document receives a new tab.
 - Tabs/spaces and indentation width are visible settings. Enter, Tab, and
@@ -255,13 +258,13 @@ and practical Vim-style editing.
   collapsed caret behavior. Insert, Save, Open, Help, and Quit remain on the
   right as transparent text controls with a restrained surface, underline, and
   text glow only on hover; Insert mode continues to hide the entire line.
-- Relative `:o` and `:e` arguments resolve and complete from the user's home
-  regardless of the active document's directory. Relative save arguments keep
-  resolving beside an existing document or in home for an untitled document;
-  absolute paths remain unchanged for both workflows.
-- `:w relative-name` never inherits an unwritable launcher working directory:
-  it saves beside an existing document or under the user's home for an untitled
-  document. Absolute paths remain unchanged.
+- The editor captures one immutable startup working directory. Shell launches
+  retain their actual current directory, while the Applications menu launches
+  the editor with the user's full home directory as its current directory.
+  Relative paths and completion for every file-taking Ex command (`:e`, `:o`,
+  `:saveas`, `:w`, `:wq`, and `:x`) resolve from that captured directory even
+  after another document opens; absolute paths remain unchanged. Saving an
+  already named document without a new path still writes that document.
 - `gg`, `G`, and `{number}G` jump to the first, last, or requested document line
   and keep the resulting caret visible.
 - The approved practical Vim subset includes counted `h/j/k/l`, `w/b/e/E`,
@@ -500,9 +503,17 @@ and practical Vim-style editing.
   after preserving the Command completion caret. No running QEMU process was
   changed.
 - `make editor-check` -> all 52 tests, strict Clippy, formatting, source audits,
-  and the optimized build pass after separating home-rooted relative open paths
-  from document-relative save paths. Regression coverage keeps `:o` and `:e`
-  in home with an active document while `:w` still follows that document.
+  and the optimized build pass after unifying relative open, save, and
+  completion paths under the immutable startup working directory. Unit tests
+  cover a custom shell CWD, the root directory, missing-CWD home fallback,
+  absolute paths, and every file-taking Ex command. The source audit confirms
+  the full absolute directory subtitle and the supervisor's home launch CWD.
+- `./tests/check-foundation.sh` -> `Outpost foundation passed`; and
+  `./tests/check-qemu-harness.sh` -> `Outpost QEMU harness contract passed`
+  after the startup-directory refinement. No running QEMU process was changed.
+- The Linux-only workspace-supervisor test binary is not host-runnable on macOS
+  because it uses `signalfd`, `pipe2`, and `prctl`; the existing source-contract
+  audit verifies this launcher-only change pending the Rocky build.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

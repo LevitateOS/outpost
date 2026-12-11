@@ -59,8 +59,9 @@ grep -Fq 'mode_bar.set_visible(false)' applications/editor/src/ui.rs
 grep -Fq 'gtk::GestureClick::new()' applications/editor/src/ui.rs
 grep -Fq 'tab.vim.borrow_mut().enter_insert()' applications/editor/src/ui.rs
 grep -Fq 'VimCommand::EnterInsertLineEnd' applications/editor/src/ui.rs
-grep -Fq 'resolve_write_path' applications/editor/src/ui.rs
-grep -Fq 'resolve_open_path' applications/editor/src/ui.rs
+grep -Fq 'resolve_working_path' applications/editor/src/ui.rs
+grep -Fq 'starting_directory' applications/editor/src/ui.rs
+grep -Fq 'self.working_directory.display().to_string()' applications/editor/src/ui.rs
 grep -Fq 'command_open_button' applications/editor/src/ui.rs
 grep -Fq 'is_empty_untitled()' applications/editor/src/ui.rs
 grep -Fq 'replace_tab_document(&tab, document)' applications/editor/src/ui.rs
@@ -138,6 +139,8 @@ if grep -Eq 'document-(new|open|save)-symbolic' applications/editor/src/ui.rs; t
     exit 1
 fi
 grep -Fq 'Command::new("outpost-editor")' \
+    crates/outpost-workspace/src/bin/outpost-workspace-supervisor.rs
+grep -Fq 'command.current_dir(home)' \
     crates/outpost-workspace/src/bin/outpost-workspace-supervisor.rs
 grep -Fq 'applications/editor/target/release/outpost-editor' tools/qemu/run-gate4.sh
 

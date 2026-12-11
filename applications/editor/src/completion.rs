@@ -6,7 +6,6 @@ const COMMANDS: &[&str] = &[
 ];
 
 const PATH_COMMANDS: &[&str] = &["e", "o", "saveas", "w", "wq", "x"];
-const OPEN_COMMANDS: &[&str] = &["e", "o"];
 const MAX_PATH_COMPLETIONS: usize = 8;
 
 pub fn typed_completion_input(text: &str, selection: Option<(i32, i32)>) -> String {
@@ -22,20 +21,20 @@ pub fn typed_completion_input(text: &str, selection: Option<(i32, i32)>) -> Stri
     }
 }
 
-pub fn ex_completions(input: &str, document: Option<&Path>, home: &Path) -> Vec<String> {
-    completions(input, document, home, false)
+pub fn ex_completions(input: &str, working_directory: &Path) -> Vec<String> {
+    completions(input, working_directory, false)
 }
 
-pub fn ex_tab_completions(input: &str, document: Option<&Path>, home: &Path) -> Vec<String> {
-    completions(input, document, home, true)
+pub fn ex_tab_completions(input: &str, working_directory: &Path) -> Vec<String> {
+    completions(input, working_directory, true)
 }
 
-fn completions(input: &str, document: Option<&Path>, home: &Path, explicit: bool) -> Vec<String> {
+fn completions(input: &str, working_directory: &Path, explicit: bool) -> Vec<String> {
     let input = input.strip_prefix(':').unwrap_or(input);
     if let Some((command, argument)) = input.split_once(char::is_whitespace)
         && PATH_COMMANDS.contains(&command)
     {
-        return path_completions(command, argument.trim_start(), document, home, explicit);
+        return path_completions(command, argument.trim_start(), working_directory, explicit);
     }
 
     COMMANDS
@@ -58,19 +57,10 @@ pub fn tab_completion(input: &str, candidates: &[String]) -> Option<String> {
 fn path_completions(
     command: &str,
     argument: &str,
-    document: Option<&Path>,
-    home: &Path,
+    working_directory: &Path,
     explicit: bool,
 ) -> Vec<String> {
     let requested = Path::new(argument);
-    let base = if OPEN_COMMANDS.contains(&command) {
-        home
-    } else {
-        document
-            .and_then(Path::parent)
-            .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or(home)
-    };
     let ends_with_separator = argument.ends_with(std::path::MAIN_SEPARATOR);
     let (display_parent, search_parent, prefix) = if requested.is_absolute() {
         if ends_with_separator {
@@ -106,7 +96,7 @@ fn path_completions(
         };
         (
             display_parent.to_path_buf(),
-            base.join(display_parent),
+            working_directory.join(display_parent),
             prefix.to_owned(),
         )
     };
@@ -157,11 +147,11 @@ mod tests {
 
     #[test]
     fn completes_commands_and_accepts_the_common_prefix() {
-        assert_eq!(ex_completions("he", None, Path::new("/")), ["help"]);
-        let candidates = ex_completions("q", None, Path::new("/"));
+        assert_eq!(ex_completions("he", Path::new("/")), ["help"]);
+        let candidates = ex_completions("q", Path::new("/"));
         assert_eq!(tab_completion("q", &candidates), None);
         assert_eq!(
-            tab_completion("sa", &ex_completions("sa", None, Path::new("/"))),
+            tab_completion("sa", &ex_completions("sa", Path::new("/"))),
             Some("saveas ".to_owned())
         );
     }
@@ -195,27 +185,21 @@ mod tests {
         fs::write(home.join("templates").join("template.md"), "document").unwrap();
         fs::write(home.join(".test-secret"), "document").unwrap();
 
-        assert!(ex_completions("o ", None, &home).is_empty());
-        assert!(ex_completions("o templates/", None, &home).is_empty());
+        assert!(ex_completions("o ", &home).is_empty());
+        assert!(ex_completions("o templates/", &home).is_empty());
         assert_eq!(
-            ex_tab_completions("o templates/", None, &home),
+            ex_tab_completions("o templates/", &home),
             ["o templates/template.md".to_owned()]
         );
 
+        assert_eq!(ex_completions("o test", &home), ["o testfile".to_owned()]);
+        assert_eq!(ex_completions("e tem", &home), ["e templates/".to_owned()]);
         assert_eq!(
-            ex_completions("o test", None, &home),
-            ["o testfile".to_owned()]
-        );
-        assert_eq!(
-            ex_completions("e tem", None, &home),
-            ["e templates/".to_owned()]
-        );
-        assert_eq!(
-            ex_completions(&format!("o {}/tex", home.display()), None, &home),
+            ex_completions(&format!("o {}/tex", home.display()), &home),
             [format!("o {}/text.md", home.display())]
         );
         assert_eq!(
-            ex_completions("o .test", None, &home),
+            ex_completions("o .test", &home),
             ["o .test-secret".to_owned()]
         );
 
@@ -223,28 +207,18 @@ mod tests {
     }
 
     #[test]
-    fn open_paths_stay_in_home_while_save_paths_follow_the_document() {
-        let home = test_directory();
-        fs::write(home.join("testfile"), "document").unwrap();
-        let documents = home.join("documents");
-        fs::create_dir(&documents).unwrap();
-        fs::write(documents.join("notes.md"), "document").unwrap();
-        let active = documents.join("active.md");
+    fn every_relative_path_uses_the_starting_directory() {
+        let working_directory = test_directory();
+        fs::write(working_directory.join("testfile"), "document").unwrap();
 
-        assert_eq!(
-            ex_completions("o test", Some(&active), &home),
-            ["o testfile".to_owned()]
-        );
-        assert_eq!(
-            ex_completions("e test", Some(&active), &home),
-            ["e testfile".to_owned()]
-        );
-        assert_eq!(
-            ex_completions("w no", Some(&active), &home),
-            ["w notes.md".to_owned()]
-        );
+        for command in PATH_COMMANDS {
+            assert_eq!(
+                ex_completions(&format!("{command} test"), &working_directory),
+                [format!("{command} testfile")]
+            );
+        }
 
-        fs::remove_dir_all(home).unwrap();
+        fs::remove_dir_all(working_directory).unwrap();
     }
 
     #[test]
@@ -254,7 +228,7 @@ mod tests {
 
         for command in PATH_COMMANDS {
             assert_eq!(
-                ex_tab_completions(&format!("{command} t"), None, &home),
+                ex_tab_completions(&format!("{command} t"), &home),
                 [format!("{command} testfile")],
                 "{command} should complete filesystem arguments"
             );
@@ -270,7 +244,7 @@ mod tests {
             fs::write(home.join(format!("note-{index}")), "document").unwrap();
         }
 
-        let candidates = ex_completions("o n", None, &home);
+        let candidates = ex_completions("o n", &home);
         assert_eq!(candidates.len(), MAX_PATH_COMPLETIONS);
         assert_eq!(candidates.first().unwrap(), "o note-0");
 

@@ -242,13 +242,19 @@ strict Clippy, formatting, source audits, and the optimized build; the
 foundation validator and QEMU harness contract also pass. Rocky interaction
 review remains pending, and no QEMU process was changed.
 
-Open-command completion no longer follows the active document into its parent
-directory. Relative `:o` and `:e` paths now resolve and complete from the
-Outpost user's home even while another document is open, while relative save
-commands retain their document-directory behavior. Absolute paths remain
-unchanged. `make editor-check` passes all 52 tests, strict Clippy, formatting,
-source audits, and the optimized build. Rocky interaction review remains
-pending, and no QEMU process was changed.
+The editor now captures one immutable startup working directory for relative
+open, save, Save As, chooser, and completion behavior. A shell launch retains
+its actual current directory; the Applications supervisor explicitly launches
+the editor from the user's home. Opening another document never changes this
+base, while absolute paths and direct saves to an existing filename remain
+unchanged. The title bar keeps `Outpost Editor` and shows the full absolute
+startup directory as a subdued subtitle rather than abbreviating home as `~`.
+`make editor-check` passes all 52 tests, strict Clippy, formatting, source
+audits, and the optimized build. The foundation validator and QEMU harness
+contract also pass. The Linux-only workspace-supervisor test binary is not
+host-runnable on macOS; its launcher wiring remains covered by the source audit
+pending the Rocky build. Rocky interaction review remains pending, and no QEMU
+process was changed.
 
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual

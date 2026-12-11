@@ -419,7 +419,13 @@ fn application_command(
             command.arg("--new-window");
             command
         }
-        ApplicationLaunch::TextEditor => Command::new("outpost-editor"),
+        ApplicationLaunch::TextEditor => {
+            let mut command = Command::new("outpost-editor");
+            if let Some(home) = env::var_os("HOME") {
+                command.current_dir(home);
+            }
+            command
+        }
         ApplicationLaunch::Software => Command::new("gnome-software"),
     };
     if let Some(display) = wayland_display {
@@ -614,6 +620,9 @@ mod tests {
         let command = application_command(1, false, ApplicationLaunch::TextEditor, 1, false, None);
         assert_eq!(command.get_program(), "outpost-editor");
         assert_eq!(command.get_args().count(), 0);
+        if let Some(home) = env::var_os("HOME") {
+            assert_eq!(command.get_current_dir(), Some(std::path::Path::new(&home)));
+        }
     }
 
     #[test]

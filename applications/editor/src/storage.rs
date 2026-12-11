@@ -68,23 +68,18 @@ pub fn save_atomic(path: &Path, contents: &str) -> io::Result<()> {
     result
 }
 
-pub fn resolve_write_path(requested: &Path, document: Option<&Path>, home: &Path) -> PathBuf {
+pub fn resolve_working_path(requested: &Path, working_directory: &Path) -> PathBuf {
     if requested.is_absolute() {
         return requested.to_path_buf();
     }
-    document
-        .and_then(Path::parent)
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or(home)
-        .join(requested)
+    working_directory.join(requested)
 }
 
-pub fn resolve_open_path(requested: &Path, home: &Path) -> PathBuf {
-    if requested.is_absolute() {
-        requested.to_path_buf()
-    } else {
-        home.join(requested)
-    }
+pub fn starting_directory(current: Option<&Path>, home: &Path) -> PathBuf {
+    current
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or(home)
+        .to_path_buf()
 }
 
 pub fn config_path() -> Option<PathBuf> {
@@ -135,36 +130,29 @@ mod tests {
     }
 
     #[test]
-    fn relative_command_paths_use_document_directory_or_home() {
-        let home = Path::new("/home/outpost");
+    fn relative_command_paths_use_the_starting_directory() {
+        let working_directory = Path::new("/home/outpost/foobar");
         assert_eq!(
-            resolve_write_path(Path::new("testfile"), None, home),
-            PathBuf::from("/home/outpost/testfile")
+            resolve_working_path(Path::new("testfile"), working_directory),
+            PathBuf::from("/home/outpost/foobar/testfile")
         );
         assert_eq!(
-            resolve_write_path(
-                Path::new("renamed.md"),
-                Some(Path::new("/home/outpost/notes/original.md")),
-                home,
-            ),
-            PathBuf::from("/home/outpost/notes/renamed.md")
-        );
-        assert_eq!(
-            resolve_write_path(Path::new("/tmp/absolute.md"), None, home),
+            resolve_working_path(Path::new("/tmp/absolute.md"), working_directory),
             PathBuf::from("/tmp/absolute.md")
         );
     }
 
     #[test]
-    fn relative_open_paths_stay_in_home() {
+    fn captures_the_current_directory_and_only_falls_back_when_missing() {
         let home = Path::new("/home/outpost");
         assert_eq!(
-            resolve_open_path(Path::new("testfile"), home),
-            PathBuf::from("/home/outpost/testfile")
+            starting_directory(Some(Path::new("/home/outpost/foobar")), home),
+            PathBuf::from("/home/outpost/foobar")
         );
         assert_eq!(
-            resolve_open_path(Path::new("/tmp/absolute.md"), home),
-            PathBuf::from("/tmp/absolute.md")
+            starting_directory(Some(Path::new("/")), home),
+            Path::new("/")
         );
+        assert_eq!(starting_directory(None, home), home);
     }
 }

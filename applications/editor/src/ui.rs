@@ -15,7 +15,7 @@ use outpost_editor::{
     },
     markdown::{MarkdownSpan, SpanKind, hidden_markers, parse, presentation_spans},
     settings::EditorSettings,
-    storage::{load_utf8, resolve_open_path, resolve_write_path, save_atomic},
+    storage::{load_utf8, resolve_working_path, save_atomic, starting_directory},
     syntax::{
         CodeLanguage, SyntaxKind, detect_language, fenced_regions, highlight as highlight_syntax,
         language_from_path,
@@ -231,6 +231,7 @@ impl EditorTab {
 
 struct Editor {
     window: gtk::ApplicationWindow,
+    working_directory: PathBuf,
     notebook: gtk::Notebook,
     header_tabs: gtk::Box,
     tabs: RefCell<Vec<Rc<EditorTab>>>,
@@ -264,6 +265,9 @@ struct Editor {
 impl Editor {
     fn new(application: &gtk::Application) -> Rc<Self> {
         install_css();
+        let home = glib::home_dir();
+        let current_directory = std::env::current_dir().ok();
+        let working_directory = starting_directory(current_directory.as_deref(), &home);
         let window = gtk::ApplicationWindow::builder()
             .application(application)
             .title("Outpost Editor")
@@ -364,6 +368,7 @@ impl Editor {
 
         let editor = Rc::new(Self {
             window,
+            working_directory,
             notebook,
             header_tabs,
             tabs: RefCell::new(Vec::new()),
@@ -495,8 +500,15 @@ impl Editor {
         menu_button.set_popover(Some(&popover));
 
         let window_bar = gtk::HeaderBar::new();
-        let title = gtk::Label::new(Some("Outpost Editor"));
-        title.add_css_class("title");
+        let title = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let title_label = gtk::Label::new(Some("Outpost Editor"));
+        title_label.add_css_class("title");
+        let directory_label = gtk::Label::new(Some(&self.working_directory.display().to_string()));
+        directory_label.add_css_class("subtitle");
+        directory_label.set_ellipsize(pango::EllipsizeMode::Middle);
+        directory_label.set_max_width_chars(48);
+        title.append(&title_label);
+        title.append(&directory_label);
         window_bar.set_title_widget(Some(&title));
         window_bar.pack_start(&menu_button);
         window_bar.pack_start(&new_tab_button);
@@ -873,17 +885,11 @@ impl Editor {
     }
 
     fn command_completions(&self, input: &str) -> Vec<String> {
-        let document_path = self
-            .active_tab()
-            .and_then(|tab| tab.document.borrow().path().map(PathBuf::from));
-        ex_completions(input, document_path.as_deref(), &glib::home_dir())
+        ex_completions(input, &self.working_directory)
     }
 
     fn command_tab_completions(&self, input: &str) -> Vec<String> {
-        let document_path = self
-            .active_tab()
-            .and_then(|tab| tab.document.borrow().path().map(PathBuf::from));
-        ex_tab_completions(input, document_path.as_deref(), &glib::home_dir())
+        ex_tab_completions(input, &self.working_directory)
     }
 
     fn show_command_completion_popup(self: &Rc<Self>, candidates: &[String]) {
@@ -962,13 +968,10 @@ impl Editor {
             return false;
         };
         tab.sync_document_from_buffer();
-        let document_path = tab.document.borrow().path().map(PathBuf::from);
         let path = path
             .map(PathBuf::from)
-            .map(|requested| {
-                resolve_write_path(&requested, document_path.as_deref(), &glib::home_dir())
-            })
-            .or(document_path);
+            .map(|requested| resolve_working_path(&requested, &self.working_directory))
+            .or_else(|| tab.document.borrow().path().map(PathBuf::from));
         let Some(path) = path else {
             self.set_status("No file name. Use :w filename.md or Ctrl+Shift+S.");
             return false;
@@ -981,7 +984,7 @@ impl Editor {
             self.open_dialog();
             return;
         };
-        let path = resolve_open_path(&PathBuf::from(path), &glib::home_dir());
+        let path = resolve_working_path(&PathBuf::from(path), &self.working_directory);
         self.open_path(path);
     }
 
@@ -1706,16 +1709,7 @@ impl Editor {
                 ("Open", gtk::ResponseType::Accept),
             ],
         );
-        let folder = self
-            .active_tab()
-            .and_then(|tab| {
-                tab.document
-                    .borrow()
-                    .path()
-                    .and_then(|path| path.parent())
-                    .map(PathBuf::from)
-            })
-            .unwrap_or_else(glib::home_dir);
+        let folder = self.working_directory.clone();
         let _ = dialog.set_current_folder(Some(&gio::File::for_path(folder)));
         let editor = Rc::clone(self);
         dialog.run_async(move |dialog, response| {
@@ -1747,13 +1741,7 @@ impl Editor {
                 ("Save", gtk::ResponseType::Accept),
             ],
         );
-        let folder = tab
-            .document
-            .borrow()
-            .path()
-            .and_then(|path| path.parent())
-            .map(PathBuf::from)
-            .unwrap_or_else(glib::home_dir);
+        let folder = self.working_directory.clone();
         let _ = dialog.set_current_folder(Some(&gio::File::for_path(folder)));
         let suggested = tab.document.borrow().title().replace(" •", "");
         dialog.set_current_name(if suggested == "Untitled" {
