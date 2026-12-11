@@ -9,6 +9,7 @@ manifest=applications/editor/Cargo.toml
 test -s "$manifest"
 test -s applications/editor/Cargo.lock
 test -s applications/editor/data/org.resf.Outpost.Editor.desktop
+grep -q '^Name=Editor$' applications/editor/data/org.resf.Outpost.Editor.desktop
 
 if grep -RniE --include='Cargo.toml' --include='*.rs' \
     'webkit|webview|html.*renderer' applications/editor >/dev/null; then
