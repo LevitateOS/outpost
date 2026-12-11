@@ -13,6 +13,10 @@ impl VimMode {
             Self::Normal | Self::Visual => "COMMAND",
         }
     }
+
+    pub const fn presents_markdown(self) -> bool {
+        matches!(self, Self::Insert)
+    }
 }
 
 pub fn distinctive_emacs_sequence(prefix: &mut bool, key: char, control: bool, alt: bool) -> bool {
@@ -316,6 +320,9 @@ mod tests {
         assert_eq!(state.mode, VimMode::Insert);
         assert_eq!(VimMode::Normal.label(), "COMMAND");
         assert_eq!(VimMode::Visual.label(), "COMMAND");
+        assert!(!VimMode::Normal.presents_markdown());
+        assert!(!VimMode::Visual.presents_markdown());
+        assert!(VimMode::Insert.presents_markdown());
     }
 
     #[test]

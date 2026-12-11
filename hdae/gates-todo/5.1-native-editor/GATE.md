@@ -114,6 +114,8 @@ and practical Vim-style editing.
   follows the hint.
 - [x] Keep completed empty fences visible as a padded one-line code surface and
   present any opening-fence hint as a small raised label above the body.
+- [x] Make Command and Visual modes reveal the complete unstyled source while
+  preserving the document's Live Rendering preference for Insert mode.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -130,6 +132,9 @@ and practical Vim-style editing.
   delimiters; leaving the span renders it again without changing source text.
 - Turning Live Rendering off reveals the complete raw source; turning it on
   renders every complete supported construct while preserving source text.
+- Entering Command or Visual mode temporarily reveals the same complete raw
+  source without changing the Live Rendering toggle. Returning to Insert mode
+  restores presentation only when that saved preference is enabled.
 - Markdown headings, emphasis, strong emphasis, strikethrough, inline code,
   links, unordered and ordered lists, task lists, block quotes, and fenced code
   have deterministic inline presentation and raw-source editing behavior.
@@ -339,6 +344,10 @@ and practical Vim-style editing.
   tabs, three nesting levels, peer continuation, deletion normalization, and
   Markdown presentation of compound markers. The source audit rejects any list
   tag that overrides literal indentation.
+- `make editor-check` -> all 41 tests, strict Clippy, formatting, source audits,
+  and the optimized build pass after binding raw-source presentation to Vim
+  mode. Mode tests cover Insert, Command, and Visual presentation policy, while
+  source audits verify the raw-mode rendering guard and visible status hint.
 - `./tests/check-foundation.sh` -> `Outpost foundation passed`; and
   `./tests/check-qemu-harness.sh` -> `Outpost QEMU harness contract passed`
   after the fence-caret refinement. No running QEMU process was changed.

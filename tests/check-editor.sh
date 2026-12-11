@@ -31,6 +31,8 @@ if sed -n '/.name("list")/,/.build()/p' applications/editor/src/ui.rs | grep -Eq
     exit 1
 fi
 grep -Fq 'VimMode::Visual' applications/editor/src/ui.rs
+grep -Fq '!self.vim.borrow().mode.presents_markdown()' applications/editor/src/ui.rs
+grep -Fq 'Raw source • Commands:' applications/editor/src/ui.rs
 grep -Fq 'outpost_tokens::CANVAS.css()' applications/editor/src/ui.rs
 grep -Fq '.tooltip_text(' applications/editor/src/ui.rs
 grep -Fq '.show_tabs(false)' applications/editor/src/ui.rs

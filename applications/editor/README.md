@@ -36,7 +36,8 @@ line. The window menu can show the complete raw document at any time.
   into the code body, whose syntax coloring follows that hint. When the caret
   leaves the fence, even an empty body remains a visible one-line code surface
   and any hint appears as a small raised label at its top
-- `Escape`: enter Command mode
+- `Escape`: enter Command mode and reveal the complete unstyled Markdown source;
+  returning to Insert mode restores the document's Live Rendering preference
 - Command mode includes counted movement, `h/j/k/l`, `w/b/e/E`, `0/^/$`,
   `H/M/L`, `gg`, `G`, `{number}G`, `i/a/I/A/o/O`, `x`, `dd/dw/d$/D`,
   `cc/cw/ciw/C/S`, `r`, `J`, `yy/yiw`, `p/P`, `>>/<<`, `/`, `n/N`, `u`,

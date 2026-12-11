@@ -162,6 +162,10 @@ impl EditorTab {
         self.buffer.remove_all_tags(&start, &end);
         let document = self.document.borrow();
         let source = document.text();
+        if !document.live_rendering || !self.vim.borrow().mode.presents_markdown() {
+            self.rendering.set(false);
+            return;
+        }
         if let Some(language) = document_language(document.path(), source) {
             apply_named(&self.buffer, "code-document", 0, source.chars().count());
             for syntax in highlight_syntax(source, language, 0) {
@@ -174,13 +178,11 @@ impl EditorTab {
             }
         } else {
             let spans = parse(document.text());
-            if document.live_rendering {
-                for span in presentation_spans(&spans, document.cursor) {
-                    apply_span(&self.buffer, span);
-                }
-                for range in hidden_markers(&spans, document.cursor) {
-                    apply_named(&self.buffer, "hidden", range.start, range.end);
-                }
+            for span in presentation_spans(&spans, document.cursor) {
+                apply_span(&self.buffer, span);
+            }
+            for range in hidden_markers(&spans, document.cursor) {
+                apply_named(&self.buffer, "hidden", range.start, range.end);
             }
             let chars: Vec<char> = source.chars().collect();
             for region in fenced_regions(source) {
@@ -1647,6 +1649,7 @@ impl Editor {
             return;
         };
         let mode = tab.vim.borrow().mode;
+        tab.render();
         if mode == VimMode::Insert {
             self.mode_bar.set_visible(false);
             return;
@@ -1656,9 +1659,9 @@ impl Editor {
         self.command_entry.set_visible(false);
         self.status.set_visible(true);
         let message = if mode == VimMode::Visual {
-            "Visual selection • Esc: Command • click or i: Insert"
+            "Raw source • Visual selection • Esc: Command • click or i: Insert"
         } else {
-            "Commands: / search • :o file open • :help for the complete list"
+            "Raw source • Commands: / search • :o file open • :help for the complete list"
         };
         self.status.set_label(message);
     }

@@ -146,6 +146,12 @@ hierarchical markers such as `1.1.` and `1.1.1.` while deletion still closes
 gaps. Empty fenced bodies use a higher-contrast surface so their retained blank
 line remains visible below an optional raised label.
 
+Command and Visual modes now remove all derived Markdown and syntax presentation
+so the exact source is visible. Returning to Insert mode restores presentation
+according to the unchanged per-document Live Rendering preference. The command
+bar explicitly identifies the view as raw source. `make editor-check` passes all
+41 tests, strict Clippy, formatting, source audits, and the optimized build.
+
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
 architecture and directed the project to build them. They are retained under
