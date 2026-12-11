@@ -127,6 +127,9 @@ test -n "$supervisor"
 sudo ip -brief link show op0001h >/dev/null
 sudo nsenter -t "$supervisor" -n ip route | grep -q '^default via 10\.200\.1\.1 dev eth0'
 sudo nsenter -t "$supervisor" -n ping -c 1 -W 2 1.1.1.1 >/dev/null
+sudo nsenter -t "$supervisor" -n getent ahostsv4 example.com >/dev/null
+sudo nsenter -t "$supervisor" -n curl -fsS --connect-timeout 5 \
+    https://example.com/ >/dev/null
 
 if sudo nsenter -t "$supervisor" -n ping -c 1 -W 1 10.200.1.1 >/dev/null 2>&1; then
     printf '%s\n' 'Sandboxed Workspace reached its host gateway' >&2
@@ -141,6 +144,10 @@ fi
 
 rules=$(sudo nft list table ip outpost_w0001)
 printf '%s\n' "$rules" | grep -Fq 'iifname "op0001h" drop'
+resolver=$(awk '$1 == "nameserver" && $2 ~ /^[0-9.]+$/ { print $2; exit }' /etc/resolv.conf)
+test -n "$resolver"
+printf '%s\n' "$rules" | grep -Fq "ip daddr $resolver udp dport 53 accept"
+printf '%s\n' "$rules" | grep -Fq "ip daddr $resolver tcp dport 53 accept"
 printf '%s\n' "$rules" | grep -Fq 'ip daddr 10.0.0.0/8 drop'
 printf '%s\n' "$rules" | grep -Fq 'masquerade'
 

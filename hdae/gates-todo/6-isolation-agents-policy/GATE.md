@@ -162,6 +162,10 @@ visible enforcement, auditing, revocation, and recovery.
 - [x] Prevent Overview hover motion from changing focus inside the scaled live
   Workspace views. Overview retains its card hover and click geometry but does
   not route pointer events or pointer-focus policy into client surfaces.
+- [x] Make Sandboxed `Network on` include usable DNS without exposing private
+  network services. The broker derives at most three validated IPv4 resolvers
+  from the host configuration and permits only TCP/UDP port 53 to those exact
+  destinations before retaining the blanket private-address denials.
 
 ## Remaining work
 - [ ] Decide the Software application contract for disposable Workspaces.
@@ -333,6 +337,14 @@ visible enforcement, auditing, revocation, and recovery.
   compositor is deployed with all three configured Workspace shells and both
   active supervisors restored; the system session remains active at
   `NRestarts=0`.
+- Retained Rocky Sandboxed DNS regression -> all 23 Workspace library and
+  binary tests pass on Linux, including validated, deduplicated, bounded, and
+  fail-closed resolver parsing; strict all-target Clippy and the optimized
+  AArch64 build pass. In live Sandboxed Workspace 3, `google.com` resolves and
+  `https://www.google.com/` returns HTTP/2 200. Its generated nftables chain
+  permits only TCP/UDP port 53 to Rocky's configured `10.0.2.3` resolver before
+  dropping `10.0.0.0/8`; HTTP to `10.0.2.2` remains denied. The broker and
+  session are active with `NRestarts=0`.
 
 ## Decisions and limitations
 - Design and threat-model approval precede implementation within this gate.
@@ -402,9 +414,11 @@ visible enforcement, auditing, revocation, and recovery.
   symlink-free `openat2`; mismatch detaches the mount and fails creation before
   any application starts. Subsequent path replacement cannot change the
   already attached mount.
-- Direct IP egress and broker-crash recovery are verified. DNS still needs an
-  explicit resolver path because the Rocky QEMU resolver is a private address
-  intentionally denied by the Sandboxed egress policy.
+- Direct IP egress, DNS, and broker-crash recovery are verified. The broker
+  reads the host resolver configuration itself, rejects loopback, unspecified,
+  multicast, broadcast, and non-IPv4 entries, and permits only DNS transport to
+  the bounded exact resolver set. Every other private-address service remains
+  denied.
 - The Host Access browser correction intentionally does not expose the named
   host Wayland socket inside disposable Workspaces. Sandboxed Firefox receives
   the display name only as helper context while the transferred descriptor
@@ -425,9 +439,10 @@ visible enforcement, auditing, revocation, and recovery.
 - Planned commits: threat/design, Workspace policy, agent capabilities, managed policy, evidence
 - Actual commits: `398e963`, `2f97251`, `3a5dbc8`, `f0af43d`, `1c3f32f`,
   `6f2df31`, `1237e8d`, `2c4c67e`, `a4e61d2`, `ba14de3`, `5b77029`;
-  `cd62f1f`, `d91aeba`, `88a27f8`, `94a4e86`; the live Workspace status
-  checkpoint and disposable-browser compatibility are pending commit; the
-  Software contract requires project-owner direction
+  `cd62f1f`, `d91aeba`, `88a27f8`, `94a4e86`, `e6befc3`, `975070e`,
+  `d973779`, `8fb02cd`, `bba9582`, `b002ae7`, `63229ab`, `7f20672`; the
+  Sandboxed DNS correction is pending commit; the Software contract requires
+  project-owner direction
 
 ## Review policy and outcome
 Human QEMU security and product demonstration checkpoint. No automatic closure.

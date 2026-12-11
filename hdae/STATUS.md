@@ -82,13 +82,13 @@ a human QEMU checkpoint. Sealed policy, direct Workspace supervisors,
 disposable namespaces, and the first authenticated isolated-network path are
 implemented; the complete gate is still partial.
 
-Last evidence: the retained Rocky network probe passes for a
-Sandboxed/root-blocked/network-enabled Workspace, including a forced broker
-crash. It proves authenticated admission, private veth/NAT creation, outbound
-IPv4, host/LAN denial, lease-loss fail-closed Workspace shutdown, compositor
-survival, and exact stale veth/nft/netns cleanup by the restarted broker. The
-session retains zero restarts. Workspace and compositor tests and strict Clippy
-pass on Rocky; local regression commands are rerun before every commit.
+Last evidence: the retained Rocky Sandboxed Workspace now resolves
+`google.com` and receives HTTP/2 200 from `https://www.google.com/`. The broker
+allows only TCP/UDP port 53 to the validated configured resolver before its
+blanket private-address denials; HTTP to the QEMU private gateway remains
+denied. All 23 Workspace library and binary tests, strict all-target Clippy,
+and the optimized AArch64 build pass. The broker and session remain active with
+zero session restarts.
 
 The first Gate 6 design draft is in `docs/GATE-6-ISOLATION.md`. It records the
 process tree, profile and switch matrix, threat boundaries, folder-share
@@ -102,7 +102,7 @@ configuration is immutable: changing profile, root, networking, or folder
 shares requires a confirmed Workspace stop and restart so no live process can
 retain an old boundary or file descriptor.
 
-Open decisions: the disposable-Workspace Software contract, Sandboxed DNS resolver path, cross-Workspace
+Open decisions: the disposable-Workspace Software contract, cross-Workspace
 clipboard/drag-and-drop UX, resource and SELinux rules after Rocky probes, and
 later agent and managed-policy authority.
 Sandboxed Network Access on is outbound-only with host, LAN, and peer
@@ -126,10 +126,17 @@ unprivileged user namespace plus a loopback-only network namespace: UID 0 maps
 only to host UID 1000, host-root files and host-network namespace entry remain
 denied, and no privileged helper is installed. Exact next action: the project
 owner decides whether Software is Host Access-only or should use a future
-brokered package-management capability in disposable Workspaces. Clipboard, DNS, agent, managed-policy,
+brokered package-management capability in disposable Workspaces. Clipboard, agent, managed-policy,
 resource, and SELinux behavior remain open Gate 6 work.
 
 ## Last evidence
+
+- Sandboxed DNS -> the privileged broker derives a bounded exact IPv4 resolver
+  set from `/etc/resolv.conf`, rejects unusable entries, and inserts only TCP
+  and UDP port 53 exceptions ahead of its private-address drops. In live
+  Sandboxed Workspace 3, Google name resolution and HTTPS succeed while HTTP to
+  `10.0.2.2` is still denied. All 23 Workspace tests, strict Clippy, and the
+  optimized AArch64 build pass; both services are active at `NRestarts=0`.
 
 - Disposable Browser compatibility -> each disposable launch now receives an
   independent private Firefox profile with the selected scale and appearance,

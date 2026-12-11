@@ -9,6 +9,7 @@ mod linux {
         fs::{self, OpenOptions},
         io::{self, Read, Write},
         mem,
+        net::Ipv4Addr,
         os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd},
         os::unix::{
             ffi::OsStrExt,
@@ -335,6 +336,7 @@ mod linux {
         guest_address: String,
         subnet: String,
         uplink: String,
+        resolvers: Vec<Ipv4Addr>,
     }
 
     impl NetworkSetup {
@@ -352,6 +354,7 @@ mod linux {
                 guest_address: format!("10.{second}.{third}.2/30"),
                 subnet: format!("10.{second}.{third}.0/30"),
                 uplink: default_uplink()?,
+                resolvers: configured_resolvers()?,
             })
         }
 
@@ -476,6 +479,32 @@ mod linux {
                     "drop",
                 ],
             )?;
+            for resolver in &self.resolvers {
+                let resolver = resolver.to_string();
+                for protocol in ["udp", "tcp"] {
+                    run(
+                        "/usr/sbin/nft",
+                        &[
+                            "add",
+                            "rule",
+                            "ip",
+                            &self.table,
+                            "forward",
+                            "iifname",
+                            &self.host_interface,
+                            "oifname",
+                            &self.uplink,
+                            "ip",
+                            "daddr",
+                            &resolver,
+                            protocol,
+                            "dport",
+                            "53",
+                            "accept",
+                        ],
+                    )?;
+                }
+            }
             for destination in [
                 "10.0.0.0/8",
                 "172.16.0.0/12",
@@ -608,6 +637,44 @@ mod linux {
                         .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
             })
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no default uplink"))
+    }
+
+    fn configured_resolvers() -> io::Result<Vec<Ipv4Addr>> {
+        parse_resolvers(&fs::read_to_string("/etc/resolv.conf")?)
+    }
+
+    fn parse_resolvers(contents: &str) -> io::Result<Vec<Ipv4Addr>> {
+        let mut resolvers = Vec::new();
+        for line in contents.lines() {
+            let fields = line.split_ascii_whitespace().collect::<Vec<_>>();
+            let ["nameserver", address] = fields.as_slice() else {
+                continue;
+            };
+            let Ok(address) = address.parse::<Ipv4Addr>() else {
+                continue;
+            };
+            if address.is_unspecified()
+                || address.is_loopback()
+                || address.is_multicast()
+                || address == Ipv4Addr::BROADCAST
+            {
+                continue;
+            }
+            if !resolvers.contains(&address) {
+                resolvers.push(address);
+            }
+            if resolvers.len() == 3 {
+                break;
+            }
+        }
+        if resolvers.is_empty() {
+            Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "no usable IPv4 resolver is configured",
+            ))
+        } else {
+            Ok(resolvers)
+        }
     }
 
     fn verify_launcher_ancestry(pid: i32) -> io::Result<()> {
@@ -835,7 +902,9 @@ mod linux {
 
     #[cfg(test)]
     mod tests {
-        use super::{parse_resource_name, parse_table_line};
+        use std::{io, net::Ipv4Addr};
+
+        use super::{parse_resolvers, parse_resource_name, parse_table_line};
 
         #[test]
         fn stale_resource_names_are_exact_and_bounded() {
@@ -870,6 +939,32 @@ mod linux {
             ] {
                 assert_eq!(parse_table_line(invalid), None);
             }
+        }
+
+        #[test]
+        fn resolvers_are_validated_deduplicated_and_bounded() {
+            let resolvers = parse_resolvers(
+                "# generated\nnameserver 10.0.2.3\nnameserver ::1\n\
+                 nameserver 127.0.0.53\nnameserver 1.1.1.1\n\
+                 nameserver 10.0.2.3\nnameserver 8.8.8.8\n\
+                 nameserver 9.9.9.9\n",
+            )
+            .expect("usable resolvers");
+            assert_eq!(
+                resolvers,
+                [
+                    Ipv4Addr::new(10, 0, 2, 3),
+                    Ipv4Addr::new(1, 1, 1, 1),
+                    Ipv4Addr::new(8, 8, 8, 8),
+                ]
+            );
+        }
+
+        #[test]
+        fn resolver_configuration_fails_closed_without_a_routable_ipv4_server() {
+            let error = parse_resolvers("nameserver 127.0.0.53\nnameserver ::1\n")
+                .expect_err("loopback-only resolvers must fail closed");
+            assert_eq!(error.kind(), io::ErrorKind::NotFound);
         }
     }
 }
