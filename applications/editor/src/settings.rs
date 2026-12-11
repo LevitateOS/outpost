@@ -9,6 +9,7 @@ use crate::{
 pub struct EditorSettings {
     pub indent: IndentSettings,
     pub auto_indent: bool,
+    pub line_wrapping: bool,
 }
 
 impl Default for EditorSettings {
@@ -16,6 +17,7 @@ impl Default for EditorSettings {
         Self {
             indent: IndentSettings::default(),
             auto_indent: true,
+            line_wrapping: true,
         }
     }
 }
@@ -37,6 +39,8 @@ impl EditorSettings {
                 }
                 ("auto-indent", "true") => settings.auto_indent = true,
                 ("auto-indent", "false") => settings.auto_indent = false,
+                ("line-wrapping", "true") => settings.line_wrapping = true,
+                ("line-wrapping", "false") => settings.line_wrapping = false,
                 _ => {}
             }
         }
@@ -49,8 +53,9 @@ impl EditorSettings {
             IndentStyle::Tabs => "tabs",
         };
         format!(
-            "format-version=1\nauto-indent={}\nindent-style={style}\nindent-width={}\n",
+            "format-version=1\nauto-indent={}\nline-wrapping={}\nindent-style={style}\nindent-width={}\n",
             self.auto_indent,
+            self.line_wrapping,
             self.indent.width.clamp(1, 8),
         )
     }
@@ -85,6 +90,7 @@ mod tests {
                 width: 7,
             },
             auto_indent: false,
+            line_wrapping: false,
         };
         assert_eq!(EditorSettings::parse(&settings.serialize()), settings);
     }

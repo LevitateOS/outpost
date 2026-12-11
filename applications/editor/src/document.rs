@@ -49,6 +49,14 @@ pub fn detect_mode(path: Option<&Path>, source: &str) -> EditorMode {
     mode_from_content(source).unwrap_or(EditorMode::Document)
 }
 
+pub fn presentation_cursor(cursor: usize, initial_render_safe: bool) -> usize {
+    if initial_render_safe {
+        usize::MAX
+    } else {
+        cursor
+    }
+}
+
 fn mode_from_path(path: &Path) -> Option<EditorMode> {
     let name = path.file_name()?.to_str()?;
     let lower_name = name.to_ascii_lowercase();
@@ -175,6 +183,7 @@ pub struct Document {
     saved_text: String,
     pub cursor: usize,
     pub live_rendering: bool,
+    pub line_wrapping: bool,
     pub auto_indent: bool,
     pub indent: IndentSettings,
     pub mode: ModeSelection,
@@ -188,6 +197,7 @@ impl Default for Document {
             saved_text: String::new(),
             cursor: 0,
             live_rendering: true,
+            line_wrapping: true,
             auto_indent: true,
             indent: IndentSettings::default(),
             mode: ModeSelection::Automatic,
@@ -345,5 +355,12 @@ mod tests {
             !Document::from_text(Some(PathBuf::from("empty.md")), String::new())
                 .is_empty_untitled()
         );
+    }
+
+    #[test]
+    fn initial_caret_is_a_one_position_rendering_safe_space() {
+        assert_eq!(presentation_cursor(0, true), usize::MAX);
+        assert_eq!(presentation_cursor(0, false), 0);
+        assert_eq!(presentation_cursor(14, false), 14);
     }
 }

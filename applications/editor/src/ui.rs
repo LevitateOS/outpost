@@ -7,7 +7,7 @@ use std::{
 use gtk::{gdk, gio, glib, pango, prelude::*};
 use outpost_editor::{
     completion::{ex_completions, ex_tab_completions, tab_completion, typed_completion_input},
-    document::{Document, EditorMode, ModeSelection},
+    document::{Document, EditorMode, ModeSelection, presentation_cursor},
     editing::{
         IndentSettings, IndentStyle, NewlineAction, PairAction, dedent_closing_prefix,
         fence_block_completion, is_list_item, newline_action, normalize_ordered_lists, pair_action,
@@ -61,11 +61,13 @@ struct EditorTab {
     tab_header: gtk::Box,
     emacs_prefix: Cell<bool>,
     rendering: Cell<bool>,
+    initial_render_safe: Cell<bool>,
     yank_register: RefCell<Option<(String, bool)>>,
 }
 
 impl EditorTab {
     fn new(document: Document) -> Rc<Self> {
+        let initial_render_safe = !document.text().is_empty();
         let table = gtk::TextTagTable::new();
         install_tags(&table);
         let buffer = gtk::TextBuffer::builder()
@@ -113,6 +115,7 @@ impl EditorTab {
             tab_header,
             emacs_prefix: Cell::new(false),
             rendering: Cell::new(false),
+            initial_render_safe: Cell::new(initial_render_safe),
             yank_register: RefCell::new(None),
         });
         tab.connect_model();
@@ -126,6 +129,7 @@ impl EditorTab {
             if tab.rendering.get() {
                 return;
             }
+            tab.initial_render_safe.set(false);
             let mut text = buffer
                 .text(&buffer.start_iter(), &buffer.end_iter(), true)
                 .to_string();
@@ -155,6 +159,9 @@ impl EditorTab {
         self.buffer.connect_cursor_position_notify(move |_| {
             let cursor = tab.buffer.cursor_position().max(0) as usize;
             tab.document.borrow_mut().cursor = cursor;
+            if cursor != 0 {
+                tab.initial_render_safe.set(false);
+            }
             tab.render();
         });
     }
@@ -189,10 +196,12 @@ impl EditorTab {
             }
         } else {
             let spans = parse(document.text());
-            for span in presentation_spans(&spans, document.cursor) {
+            let presentation_cursor =
+                presentation_cursor(document.cursor, self.initial_render_safe.get());
+            for span in presentation_spans(&spans, presentation_cursor) {
                 apply_span(&self.buffer, span);
             }
-            for range in hidden_markers(&spans, document.cursor) {
+            for range in hidden_markers(&spans, presentation_cursor) {
                 apply_named(&self.buffer, "hidden", range.start, range.end);
             }
             let chars: Vec<char> = source.chars().collect();
@@ -238,6 +247,7 @@ struct Editor {
     header_tabs: gtk::Box,
     tabs: RefCell<Vec<Rc<EditorTab>>>,
     live_toggle: gtk::Switch,
+    line_wrapping_toggle: gtk::Switch,
     auto_indent_toggle: gtk::Switch,
     indent_style: gtk::DropDown,
     indent_width: gtk::SpinButton,
@@ -262,6 +272,7 @@ struct Editor {
     command_completion_list: gtk::Box,
     defaults: Cell<IndentSettings>,
     default_auto_indent: Cell<bool>,
+    default_line_wrapping: Cell<bool>,
     emacs_joke_index: Cell<usize>,
     force_close: Cell<bool>,
 }
@@ -295,6 +306,9 @@ impl Editor {
         ));
         let saved_settings = EditorSettings::load();
         let defaults = saved_settings.indent;
+        let line_wrapping_toggle = gtk::Switch::new();
+        line_wrapping_toggle.set_active(saved_settings.line_wrapping);
+        line_wrapping_toggle.set_tooltip_text(Some("Wrap long lines within the editor window"));
         let auto_indent_toggle = gtk::Switch::new();
         auto_indent_toggle.set_active(saved_settings.auto_indent);
         auto_indent_toggle.set_tooltip_text(Some("Continue indentation and list markers on Enter"));
@@ -382,6 +396,7 @@ impl Editor {
             header_tabs,
             tabs: RefCell::new(Vec::new()),
             live_toggle,
+            line_wrapping_toggle,
             auto_indent_toggle,
             indent_style,
             indent_width,
@@ -406,6 +421,7 @@ impl Editor {
             command_completion_list,
             defaults: Cell::new(defaults),
             default_auto_indent: Cell::new(saved_settings.auto_indent),
+            default_line_wrapping: Cell::new(saved_settings.line_wrapping),
             emacs_joke_index: Cell::new(0),
             force_close: Cell::new(false),
         });
@@ -494,6 +510,10 @@ impl Editor {
         settings_label.add_css_class("editor-menu-section");
         menu.append(&settings_label);
         menu.append(&setting_switch_row("Live rendering", &self.live_toggle));
+        menu.append(&setting_switch_row(
+            "Line wrapping",
+            &self.line_wrapping_toggle,
+        ));
         menu.append(&setting_switch_row("Auto-indent", &self.auto_indent_toggle));
 
         let style_row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
@@ -639,6 +659,18 @@ impl Editor {
                     editor.refresh_status();
                 }
             });
+        }
+        {
+            let editor = Rc::clone(self);
+            self.line_wrapping_toggle
+                .connect_active_notify(move |button| {
+                    if let Some(tab) = editor.active_tab() {
+                        tab.document.borrow_mut().line_wrapping = button.is_active();
+                        editor.default_line_wrapping.set(button.is_active());
+                        editor.apply_line_wrapping(&tab);
+                        editor.persist_settings();
+                    }
+                });
         }
         {
             let editor = Rc::clone(self);
@@ -801,6 +833,7 @@ impl Editor {
     fn add_tab(self: &Rc<Self>, mut document: Document) {
         document.indent = self.defaults.get();
         document.auto_indent = self.default_auto_indent.get();
+        document.line_wrapping = self.default_line_wrapping.get();
         let tab = EditorTab::new(document);
         let close = icon_button("window-close-symbolic", "Close tab");
         close.add_css_class("flat");
@@ -812,6 +845,7 @@ impl Editor {
         self.refresh_tab_visibility();
         self.notebook.set_current_page(Some(page));
         self.connect_tab_keys(&tab);
+        self.apply_line_wrapping(&tab);
         {
             let editor = Rc::clone(self);
             let tab = Rc::clone(&tab);
@@ -820,6 +854,7 @@ impl Editor {
             click.set_button(0);
             click.connect_released(move |gesture, _, _, _| {
                 if gesture.current_button() == gdk::BUTTON_PRIMARY {
+                    tab.initial_render_safe.set(false);
                     tab.vim.borrow_mut().enter_insert();
                     editor.command_entry.set_visible(false);
                     editor.refresh_status();
@@ -858,11 +893,13 @@ impl Editor {
     fn replace_tab_document(&self, tab: &EditorTab, mut document: Document) {
         document.indent = self.defaults.get();
         document.auto_indent = self.default_auto_indent.get();
+        document.line_wrapping = self.default_line_wrapping.get();
         let text = document.text().to_owned();
         tab.rendering.set(true);
         *tab.document.borrow_mut() = document;
         tab.buffer.set_text(&text);
         tab.buffer.place_cursor(&tab.buffer.start_iter());
+        tab.initial_render_safe.set(!text.is_empty());
         *tab.vim.borrow_mut() = VimState::default();
         tab.rendering.set(false);
         tab.label.set_label(&tab.document.borrow().title());
@@ -1907,10 +1944,11 @@ impl Editor {
         let Some(tab) = self.active_tab() else {
             return;
         };
-        let (live_rendering, auto_indent, indent, mode, effective_mode) = {
+        let (live_rendering, line_wrapping, auto_indent, indent, mode, effective_mode) = {
             let document = tab.document.borrow();
             (
                 document.live_rendering,
+                document.line_wrapping,
                 document.auto_indent,
                 document.indent,
                 document.mode,
@@ -1918,11 +1956,13 @@ impl Editor {
             )
         };
         self.live_toggle.set_active(live_rendering);
+        self.line_wrapping_toggle.set_active(line_wrapping);
         self.auto_indent_toggle.set_active(auto_indent);
         self.indent_style
             .set_selected(u32::from(indent.style == IndentStyle::Tabs));
         self.indent_width.set_value(f64::from(indent.width));
         self.apply_tab_width(&tab);
+        self.apply_line_wrapping(&tab);
         match mode {
             ModeSelection::Automatic => self.automatic_mode.set_active(true),
             ModeSelection::Document => self.document_mode.set_active(true),
@@ -1978,6 +2018,7 @@ impl Editor {
         if let Err(error) = (EditorSettings {
             indent: self.defaults.get(),
             auto_indent: self.default_auto_indent.get(),
+            line_wrapping: self.default_line_wrapping.get(),
         })
         .save()
         {
@@ -1990,6 +2031,15 @@ impl Editor {
         let mut tabs = pango::TabArray::new(1, true);
         tabs.set_tab(0, pango::TabAlign::Left, width * 8);
         tab.view.set_tabs(&tabs);
+    }
+
+    fn apply_line_wrapping(&self, tab: &EditorTab) {
+        let mode = if tab.document.borrow().line_wrapping {
+            gtk::WrapMode::WordChar
+        } else {
+            gtk::WrapMode::None
+        };
+        tab.view.set_wrap_mode(mode);
     }
 
     fn connect_mode_button(self: &Rc<Self>, button: &gtk::CheckButton, mode: ModeSelection) {

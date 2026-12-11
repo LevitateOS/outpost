@@ -150,6 +150,9 @@ and practical Vim-style editing.
   visual tab stop, use a block overwrite cursor for raw Command/Visual modes,
   and make counted Vim yanks, cuts, and pastes share an internal register plus
   the Outpost clipboard.
+- [x] Preserve complete rendering at the initial offset-zero caret until the
+  user moves, clicks, or edits, and add a persisted per-tab Line wrapping
+  switch to Menu.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -164,6 +167,10 @@ and practical Vim-style editing.
   the caret to another line. Nested inline markup follows the same block rule.
 - Clicking or moving the caret into rendered content reveals its Markdown
   delimiters; leaving the span renders it again without changing source text.
+- On first load, a non-empty document renders completely even though the caret
+  begins at offset zero. That one initial caret position is a safe rendered
+  space; moving away, clicking into the document, or editing permanently
+  restores normal caret-based source reveal for that load.
 - Turning Live Rendering off reveals the complete raw source; turning it on
   renders every complete supported construct while preserving source text.
 - Entering Command or Visual mode temporarily reveals the same complete raw
@@ -216,8 +223,10 @@ and practical Vim-style editing.
   Inside the menu, document actions are borderless rows with hover-only
   emphasis; headings, toggles, and indentation controls retain distinct native
   semantics instead of all appearing as boxed buttons. Live Rendering and
-  Auto-indent use native switches. `Indent with` selects Spaces or Tabs, while
-  `Indent size` controls both spaces per level and the visual tab stop.
+  Auto-indent use native switches. Line wrapping is a persisted native switch,
+  enabled by default and independently retained by each open tab. `Indent with`
+  selects Spaces or Tabs, while `Indent size` controls both spaces per level
+  and the visual tab stop.
 - Open, save, save-as, undo, redo, and search operate on the active tab and
   report failures without corrupting the document.
 - Open and Save As do not depend on a desktop portal. Their in-process chooser
@@ -532,6 +541,11 @@ and practical Vim-style editing.
   refinement. The source audit requires native switches, the explicit
   spaces/tabs selector, block Command cursor, and Outpost clipboard write;
   parser regression tests prove counted `yy`, `p`, and `P` retain their counts.
+- `make editor-check` -> all 54 tests, strict Clippy, formatting, source audits,
+  and the optimized build pass after the initial-render safe space and wrapping
+  control. The model test proves the initial caret does not reveal source until
+  that safe state ends; settings tests cover persisted wrapping, and the source
+  audit requires the Menu switch plus wrapped and unwrapped GTK modes.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

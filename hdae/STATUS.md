@@ -267,6 +267,15 @@ operations cut to both destinations. `make editor-check` passes all 53 tests,
 strict Clippy, formatting, source audits, and the optimized build. Rocky visual
 and interaction review remains pending, and no QEMU process was changed.
 
+Loaded documents now render completely on first presentation even though GTK
+places the caret at offset zero. That single initial position remains a safe
+rendered space until the user moves, clicks, or edits; normal caret-based source
+reveal then resumes and does not reactivate the safe state. Menu now includes a
+persisted Line wrapping switch, enabled by default and applied per tab.
+`make editor-check` passes all 54 tests, strict Clippy, formatting, source
+audits, and the optimized build. Rocky visual and interaction review remains
+pending, and no QEMU process was changed.
+
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
 architecture and directed the project to build them. They are retained under
