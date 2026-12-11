@@ -6,6 +6,7 @@ const COMMANDS: &[&str] = &[
 ];
 
 const PATH_COMMANDS: &[&str] = &["e", "o", "saveas", "w", "wq", "x"];
+const OPEN_COMMANDS: &[&str] = &["e", "o"];
 const MAX_PATH_COMPLETIONS: usize = 8;
 
 pub fn typed_completion_input(text: &str, selection: Option<(i32, i32)>) -> String {
@@ -62,10 +63,14 @@ fn path_completions(
     explicit: bool,
 ) -> Vec<String> {
     let requested = Path::new(argument);
-    let base = document
-        .and_then(Path::parent)
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or(home);
+    let base = if OPEN_COMMANDS.contains(&command) {
+        home
+    } else {
+        document
+            .and_then(Path::parent)
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or(home)
+    };
     let ends_with_separator = argument.ends_with(std::path::MAIN_SEPARATOR);
     let (display_parent, search_parent, prefix) = if requested.is_absolute() {
         if ends_with_separator {
@@ -218,16 +223,25 @@ mod tests {
     }
 
     #[test]
-    fn relative_paths_start_beside_the_active_document() {
+    fn open_paths_stay_in_home_while_save_paths_follow_the_document() {
         let home = test_directory();
+        fs::write(home.join("testfile"), "document").unwrap();
         let documents = home.join("documents");
         fs::create_dir(&documents).unwrap();
         fs::write(documents.join("notes.md"), "document").unwrap();
         let active = documents.join("active.md");
 
         assert_eq!(
-            ex_completions("o no", Some(&active), &home),
-            ["o notes.md".to_owned()]
+            ex_completions("o test", Some(&active), &home),
+            ["o testfile".to_owned()]
+        );
+        assert_eq!(
+            ex_completions("e test", Some(&active), &home),
+            ["e testfile".to_owned()]
+        );
+        assert_eq!(
+            ex_completions("w no", Some(&active), &home),
+            ["w notes.md".to_owned()]
         );
 
         fs::remove_dir_all(home).unwrap();

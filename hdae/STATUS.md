@@ -242,6 +242,14 @@ strict Clippy, formatting, source audits, and the optimized build; the
 foundation validator and QEMU harness contract also pass. Rocky interaction
 review remains pending, and no QEMU process was changed.
 
+Open-command completion no longer follows the active document into its parent
+directory. Relative `:o` and `:e` paths now resolve and complete from the
+Outpost user's home even while another document is open, while relative save
+commands retain their document-directory behavior. Absolute paths remain
+unchanged. `make editor-check` passes all 52 tests, strict Clippy, formatting,
+source audits, and the optimized build. Rocky interaction review remains
+pending, and no QEMU process was changed.
+
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
 architecture and directed the project to build them. They are retained under

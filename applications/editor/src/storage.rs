@@ -79,6 +79,14 @@ pub fn resolve_write_path(requested: &Path, document: Option<&Path>, home: &Path
         .join(requested)
 }
 
+pub fn resolve_open_path(requested: &Path, home: &Path) -> PathBuf {
+    if requested.is_absolute() {
+        requested.to_path_buf()
+    } else {
+        home.join(requested)
+    }
+}
+
 pub fn config_path() -> Option<PathBuf> {
     std::env::var_os("XDG_CONFIG_HOME")
         .filter(|value| !value.is_empty())
@@ -143,6 +151,19 @@ mod tests {
         );
         assert_eq!(
             resolve_write_path(Path::new("/tmp/absolute.md"), None, home),
+            PathBuf::from("/tmp/absolute.md")
+        );
+    }
+
+    #[test]
+    fn relative_open_paths_stay_in_home() {
+        let home = Path::new("/home/outpost");
+        assert_eq!(
+            resolve_open_path(Path::new("testfile"), home),
+            PathBuf::from("/home/outpost/testfile")
+        );
+        assert_eq!(
+            resolve_open_path(Path::new("/tmp/absolute.md"), home),
             PathBuf::from("/tmp/absolute.md")
         );
     }

@@ -141,6 +141,8 @@ and practical Vim-style editing.
   visible, without preventing pointer selection of a suggested path.
 - [x] Restore Command-entry focus without selecting its contents, so typing
   after explicit completion choices extends the existing command.
+- [x] Keep relative `:o` and `:e` discovery rooted in the user's home after a
+  document opens, without changing document-relative save behavior.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -253,6 +255,10 @@ and practical Vim-style editing.
   collapsed caret behavior. Insert, Save, Open, Help, and Quit remain on the
   right as transparent text controls with a restrained surface, underline, and
   text glow only on hover; Insert mode continues to hide the entire line.
+- Relative `:o` and `:e` arguments resolve and complete from the user's home
+  regardless of the active document's directory. Relative save arguments keep
+  resolving beside an existing document or in home for an untitled document;
+  absolute paths remain unchanged for both workflows.
 - `:w relative-name` never inherits an unwritable launcher working directory:
   it saves beside an existing document or under the user's home for an untitled
   document. Absolute paths remain unchanged.
@@ -493,6 +499,10 @@ and practical Vim-style editing.
   `./tests/check-qemu-harness.sh` -> `Outpost QEMU harness contract passed`
   after preserving the Command completion caret. No running QEMU process was
   changed.
+- `make editor-check` -> all 52 tests, strict Clippy, formatting, source audits,
+  and the optimized build pass after separating home-rooted relative open paths
+  from document-relative save paths. Regression coverage keeps `:o` and `:e`
+  in home with an active document while `:w` still follows that document.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

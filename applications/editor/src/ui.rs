@@ -15,7 +15,7 @@ use outpost_editor::{
     },
     markdown::{MarkdownSpan, SpanKind, hidden_markers, parse, presentation_spans},
     settings::EditorSettings,
-    storage::{load_utf8, resolve_write_path, save_atomic},
+    storage::{load_utf8, resolve_open_path, resolve_write_path, save_atomic},
     syntax::{
         CodeLanguage, SyntaxKind, detect_language, fenced_regions, highlight as highlight_syntax,
         language_from_path,
@@ -981,14 +981,7 @@ impl Editor {
             self.open_dialog();
             return;
         };
-        let document_path = self
-            .active_tab()
-            .and_then(|tab| tab.document.borrow().path().map(PathBuf::from));
-        let path = resolve_write_path(
-            &PathBuf::from(path),
-            document_path.as_deref(),
-            &glib::home_dir(),
-        );
+        let path = resolve_open_path(&PathBuf::from(path), &glib::home_dir());
         self.open_path(path);
     }
 
