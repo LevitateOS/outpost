@@ -91,7 +91,7 @@ and practical Vim-style editing.
 - [x] Keep the single filename tab visible, expose every file in Open, expand
   the approved practical Vim command set, add the distinctive-sequence Emacs
   Easter egg, and expand a third opening backtick immediately into a fenced
-  block with the caret inside.
+  block with a matching closer.
 - [x] Present Menu and every document as one flat title-tab family, and refine
   completed fenced blocks into a quiet document-aligned code surface.
 - [x] Add automatic, Unicode-safe syntax coloring for hinted, detected, generic,
@@ -104,6 +104,9 @@ and practical Vim-style editing.
   continuation on Enter.
 - [x] Renumber later ordered-list siblings when Enter inserts a new item,
   without changing nested child numbering or a separate following list.
+- [x] Keep the caret after a newly completed opening fence so the user can type
+  a language hint; Enter then moves into the prebuilt body and syntax coloring
+  follows the hint.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -124,11 +127,13 @@ and practical Vim-style editing.
   links, unordered and ordered lists, task lists, block quotes, and fenced code
   have deterministic inline presentation and raw-source editing behavior.
 - The third opening backtick at the start of a line immediately creates a blank
-  code line and matching closing fence, preserves indentation, and places the
-  caret inside; a genuine closing fence is not paired again. Completed fenced
-  content renders with a quiet, document-aligned continuous monospace paragraph
-  background and neutral text while both marker lines remain reconstructible
-  source.
+  code line and matching closing fence, preserves indentation, and leaves the
+  caret after the opening fence for an optional language hint. Enter moves into
+  the prebuilt body without adding an extra line, syntax coloring follows a
+  recognized hint, and a genuine closing fence is not paired again. Completed
+  fenced content renders with a quiet, document-aligned continuous monospace
+  paragraph background and neutral text while both marker lines remain
+  reconstructible source.
 - New documents, recognized Markdown names, and unknown filename extensions all
   select Markdown explicitly until another format receives separate approval.
 - Fenced code is syntax-colored while it is being typed without hiding or
@@ -299,6 +304,13 @@ and practical Vim-style editing.
 - `./tests/check-foundation.sh` -> `Outpost foundation passed`; and
   `./tests/check-qemu-harness.sh` -> `Outpost QEMU harness contract passed`
   after ordered-list sibling renumbering. No running QEMU process was changed.
+- `make editor-check` -> all 38 tests, strict Clippy, formatting, source audits,
+  and the optimized build pass after the fence-caret refinement. Editing tests
+  cover hinted and indented openers moving into the prebuilt body, while syntax
+  tests confirm language hints take precedence for coloring.
+- `./tests/check-foundation.sh` -> `Outpost foundation passed`; and
+  `./tests/check-qemu-harness.sh` -> `Outpost QEMU harness contract passed`
+  after the fence-caret refinement. No running QEMU process was changed.
 - The Markdown model test confirms `## heading with **bold**` stays entirely
   raw at the line end and renders both block and inline spans only after the
   caret moves to the next line.

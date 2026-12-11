@@ -86,8 +86,25 @@ pub fn fence_block_completion(line_prefix: &str) -> Option<(String, usize)> {
         return None;
     }
     let insertion = format!("`\n{indent}\n{indent}```");
-    let cursor_forward = 2 + indent.chars().count();
-    Some((insertion, cursor_forward))
+    Some((insertion, 1))
+}
+
+pub fn prebuilt_fence_body_offset(
+    line_before_cursor: &str,
+    source_after_cursor: &str,
+) -> Option<usize> {
+    let indent: String = line_before_cursor
+        .chars()
+        .take_while(|character| character.is_whitespace())
+        .collect();
+    let opener = line_before_cursor.strip_prefix(&indent)?;
+    if !opener.starts_with("```") || opener[3..].contains('`') {
+        return None;
+    }
+    let paired_tail = format!("\n{indent}\n{indent}```");
+    source_after_cursor
+        .starts_with(&paired_tail)
+        .then_some(1 + indent.chars().count())
 }
 
 pub fn paired_fence_newline(
@@ -427,8 +444,14 @@ mod tests {
         assert!(!should_pair_fence("```rust\ncode\n", "``"));
         assert_eq!(
             fence_block_completion("  ``"),
-            Some(("`\n  \n  ```".into(), 4))
+            Some(("`\n  \n  ```".into(), 1))
         );
+        assert_eq!(
+            prebuilt_fence_body_offset("  ```rust", "\n  \n  ```"),
+            Some(3)
+        );
+        assert_eq!(prebuilt_fence_body_offset("```python", "\n\n```"), Some(1));
+        assert_eq!(prebuilt_fence_body_offset("```", "\ncode\n```"), None);
         assert_eq!(
             paired_fence_newline("  ```rust", "```"),
             Some(("\n  \n  ".into(), 3))

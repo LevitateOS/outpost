@@ -61,6 +61,7 @@ grep -Fq 'gtk::FileChooserDialog::new(' applications/editor/src/ui.rs
 grep -Fq 'set_current_folder(Some(&gio::File::for_path(folder)))' applications/editor/src/ui.rs
 grep -Fq 'should_pair_fence' applications/editor/src/ui.rs
 grep -Fq 'paired_fence_newline' applications/editor/src/ui.rs
+grep -Fq 'prebuilt_fence_body_offset' applications/editor/src/ui.rs
 grep -Fq '.name("code-block")' applications/editor/src/ui.rs
 grep -Fq '.paragraph_background(' applications/editor/src/ui.rs
 grep -Fq '.paragraph_background("#151b1d")' applications/editor/src/ui.rs

@@ -10,7 +10,7 @@ use outpost_editor::{
     editing::{
         IndentSettings, IndentStyle, NewlineAction, PairAction, dedent_closing_prefix,
         fence_block_completion, is_list_item, newline_action, ordered_continuation, pair_action,
-        paired_fence_newline, renumber_ordered_tail, should_pair_fence,
+        paired_fence_newline, prebuilt_fence_body_offset, renumber_ordered_tail, should_pair_fence,
     },
     markdown::{MarkdownSpan, SpanKind, hidden_markers, parse, presentation_spans},
     settings::EditorSettings,
@@ -1031,6 +1031,17 @@ impl Editor {
         let mut line_end = cursor;
         line_end.forward_to_line_end();
         let line_after = tab.buffer.text(&cursor, &line_end, true).to_string();
+        let source_after = tab
+            .buffer
+            .text(&cursor, &tab.buffer.end_iter(), true)
+            .to_string();
+        if let Some(offset) = prebuilt_fence_body_offset(&line, &source_after) {
+            let target = tab
+                .buffer
+                .iter_at_offset(cursor_offset.saturating_add(offset as i32));
+            tab.buffer.place_cursor(&target);
+            return;
+        }
         if let Some((text, cursor_back)) = paired_fence_newline(&line, &line_after) {
             tab.buffer.insert_at_cursor(&text);
             tab.view

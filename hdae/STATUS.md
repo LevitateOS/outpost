@@ -113,6 +113,14 @@ audits, and the optimized build; the foundation and QEMU harness contract
 checks also pass. No QEMU process was changed, and refreshed Rocky interaction
 review remains pending.
 
+New fenced blocks now leave the caret after the opening three backticks so a
+language hint can be entered before the code body. Enter moves into the already
+created blank body without adding another line, and the existing hint-first
+syntax path colors the body accordingly. `make editor-check` passes all 38
+tests, strict Clippy, formatting, source audits, and the optimized build; the
+foundation and QEMU harness contract checks also pass. No QEMU process was
+changed, and refreshed Rocky interaction review remains pending.
+
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
 architecture and directed the project to build them. They are retained under
