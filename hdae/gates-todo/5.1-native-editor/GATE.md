@@ -83,6 +83,10 @@ and practical Vim-style editing.
 - [x] Use the concise Editor name in both desktop metadata and the Outpost
   Applications catalog, keep the window title fixed, and place filename tabs
   beside a refined Menu dropdown in the native title bar.
+- [x] Keep the single filename tab visible, expose every file in Open, expand
+  the approved practical Vim command set, add the distinctive-sequence Emacs
+  Easter egg, and expand a third opening backtick immediately into a fenced
+  block with the caret inside.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -102,27 +106,28 @@ and practical Vim-style editing.
 - Markdown headings, emphasis, strong emphasis, strikethrough, inline code,
   links, unordered and ordered lists, task lists, block quotes, and fenced code
   have deterministic inline presentation and raw-source editing behavior.
-- The third opening backtick inserts one matching closing fence. Enter expands
-  the pair around a blank code line while preserving optional language text and
-  indentation; a genuine closing fence is not paired again. Completed fenced
+- The third opening backtick at the start of a line immediately creates a blank
+  code line and matching closing fence, preserves indentation, and places the
+  caret inside; a genuine closing fence is not paired again. Completed fenced
   content renders with a continuous monospace paragraph background while both
   marker lines remain reconstructible source.
 - New documents, recognized Markdown names, and unknown filename extensions all
   select Markdown explicitly until another format receives separate approval.
 - Multiple tabs independently retain text, path, dirty state, cursor state, and
-  rendering state. The tab strip is absent for one document, appears for two or
-  more, and disappears again when only one remains. Closing dirty tabs or the
-  window cannot silently lose work.
+  rendering state. The filename tab remains visible for one document and every
+  additional tab appears beside it. Closing dirty tabs or the window cannot
+  silently lose work.
 - The main window has no editor toolbar or exposed document-action buttons. One
   compact Menu dropdown on the left side of the native window bar contains
   document actions, Live Rendering, and indentation configuration. The fixed
-  centered title is `Editor`; filenames and modified state belong only to tabs,
-  which appear beside Menu when multiple documents are open.
+  centered title is `Editor`; filenames and modified state belong only to the
+  always-visible tabs beside Menu.
 - Open, save, save-as, undo, redo, and search operate on the active tab and
   report failures without corrupting the document.
 - Open and Save As do not depend on a desktop portal. Their in-process chooser
   starts beside the active document or in the user's home for an untitled
-  document, suggests `Untitled.md` for a new save, and closes cleanly on cancel.
+  document, shows every file including extensionless and unknown names,
+  suggests `Untitled.md` for a new save, and closes cleanly on cancel.
 - Tabs/spaces and indentation width are visible settings. Enter, Tab, and
   Shift+Tab preserve indentation, continue or terminate lists correctly, and
   increment ordered-list markers deterministically. Enter after a line ending
@@ -149,6 +154,14 @@ and practical Vim-style editing.
   document. Absolute paths remain unchanged.
 - `gg`, `G`, and `{number}G` jump to the first, last, or requested document line
   and keep the resulting caret visible.
+- The approved practical Vim subset includes counted `h/j/k/l`, `w/b/e/E`,
+  `0/^/$`, `H/M/L`, `gg/G`, `D/C/S/r/J`, `dd/dw/d$`, `cc/cw/ciw`, `yy/yiw`,
+  `p/P`, `>>/<<`, `/` and `n/N`, plus `:o`/`:e`, `:new`, `:tabnew`, `:saveas`,
+  `:qa`/`:qa!`, and `:wqa`; `:help` documents the complete supported set.
+- Only distinctive Emacs sequences (`Ctrl+X Ctrl+F`, `Ctrl+X Ctrl+S`,
+  `Ctrl+X Ctrl+C`, `Alt+X`, and `Ctrl+G`) rotate through the humorous
+  intervention messages. Ordinary editor chords including Ctrl+A, Ctrl+E,
+  Ctrl+S, and Ctrl+W retain their normal behavior.
 - The editor is a normal unprivileged GTK 4 Wayland client and receives no
   compositor, shell, cross-Workspace, or ambient privileged authority.
 - Local tests and strict Clippy pass; the optimized AArch64 build and runnable
@@ -218,6 +231,10 @@ and practical Vim-style editing.
 - `make editor-check`, strict shell Clippy, shell formatting, the foundation
   validator, and the QEMU harness contract pass after the launcher and title-bar
   refinement; all 30 editor tests and 20 shell tests pass.
+- `make editor-check` -> all 32 editor tests, strict all-target Clippy, locked
+  release build, formatting, source audits, and the unfiltered-chooser audit
+  pass after the Vim, Emacs-sequence, single-tab, and fenced-block refinement.
+  The foundation validator and QEMU harness contract also pass.
 - The Markdown model test confirms `## heading with **bold**` stays entirely
   raw at the line end and renders both block and inline spans only after the
   caret moves to the next line.
@@ -273,7 +290,7 @@ and practical Vim-style editing.
   `f9f70ea`, `297543a`, `6c52161`, `dd874b3`, `4e0ee92`, `0b174ec`, plus the
   signed feedback checkpoint, `d70c7e0`, `4dc728c`, `c68cec8`, `8628a90`, and
   `1a0a703`, `de944ae`, `f1617aa`, `74f7747`, `d414031`, `10e2810`, and
-  `e1c6c4e`, `cd82582`, `84aca04`, and `87ee8ea`
+  `e1c6c4e`, `cd82582`, `84aca04`, `87ee8ea`, and `1aaec6b`
 
 ## Review policy and outcome
 Human runnable Rocky QEMU checkpoint. Technical passage remains open in

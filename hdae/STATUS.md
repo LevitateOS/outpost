@@ -60,6 +60,14 @@ places multi-document filename tabs beside it in the native title bar, and
 keeps the centered window title simply `Editor` without duplicating a filename.
 `make editor-check` passes 30 model tests; all 20 shell tests, strict shell
 Clippy, the foundation validator, and the QEMU harness contract also pass.
+The latest approved refinement keeps even a single filename tab visible,
+removes Open's extension filter, adds the agreed practical Vim motion, edit,
+search, file, tab, and all-buffer commands, and confines a rotating Emacs joke
+to distinctive sequences without stealing ordinary editor shortcuts. Typing
+the third opening backtick now immediately creates the blank fenced-code line
+and closing fence with the caret inside. `make editor-check` passes all 32
+editor tests, strict Clippy, the locked release build, formatting, and source
+audits; the foundation validator and QEMU harness contract pass as well.
 Read-only guest
 inspection showed the review screenshot ran older commit `4e0ee92`, before the
 clean-chrome commit; the running VM was not stopped or redeployed. Updated Rocky
