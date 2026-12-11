@@ -229,13 +229,18 @@ requests fail closed.
 
 Clipboard data may flow between windows only when their effective Workspace
 security contexts are compatible. Outpost owns a persistent clipboard with
-history and enforces that compatibility when content is offered and retrieved;
-clipboard content never enters the audit stream. Cross-Workspace movement of
-application windows by drag-and-drop is not supported. Other drag-and-drop,
-screencast, remote desktop, camera, microphone, location, removable devices,
-host D-Bus services, and Unix sockets are denied across an isolation boundary
-unless an explicit capability and broker mediate them. The Wayland connection
-does not confer access to unrelated host sockets or devices.
+history backed by a durable local cache. The user can inspect that history and
+reselect an entry for paste. Host Access entries remain until the user clears
+history. Entries originating in an Ephemeral or Sandboxed Workspace behave the
+same while that Workspace exists, but Outpost purges them when the Workspace is
+removed. Outpost enforces context compatibility when content is offered,
+reselected, or retrieved; clipboard content never enters the audit stream.
+Compatible Workspaces may exchange ordinary text and file drag-and-drop.
+Cross-Workspace movement of application windows by drag-and-drop is not
+supported. Screencast, remote desktop, camera, microphone, location, removable
+devices, host D-Bus services, and Unix sockets are denied across an isolation
+boundary unless an explicit capability and broker mediate them. The Wayland
+connection does not confer access to unrelated host sockets or devices.
 
 ## Audit and recovery
 
@@ -276,9 +281,9 @@ Workspaces, and verify cleanup from outside their namespaces.
 
 ## Design decisions still requiring approval
 
-1. **Clipboard context equivalence and history policy:** the exact effective
-   policy fields that make two Workspaces compatible, plus history retention,
-   capacity, user controls, and behavior when a disposable Workspace closes.
+1. **Clipboard context equivalence and storage bounds:** the exact effective
+   policy fields that make two Workspaces compatible, plus history capacity,
+   per-entry size limits, storage protection, and clear-history UX.
 2. **Resource controls and SELinux labels:** exact CPU, memory, process-count,
    device, cgroup, and label rules after isolated Rocky probes.
 3. **Agent and managed-policy authority:** capability, audit, off-state,

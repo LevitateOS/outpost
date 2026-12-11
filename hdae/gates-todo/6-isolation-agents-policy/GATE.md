@@ -170,6 +170,11 @@ visible enforcement, auditing, revocation, and recovery.
   clipboard history, clipboard data may flow only between windows with
   compatible security contexts, cross-Workspace application-window drag/drop
   is unsupported, and audit records metadata but never clipboard content.
+- [x] Confirm clipboard lifetime and ordinary drag/drop behavior. Host Access
+  history persists in a user-accessible cache until explicitly cleared;
+  Ephemeral and Sandboxed entries work identically while their Workspace
+  exists and are purged when it is removed. Compatible Workspaces may exchange
+  ordinary text and file drag/drop.
 
 ## Remaining work
 - [x] Defer GNOME Software compatibility. Outpost will not depend on GNOME
@@ -180,9 +185,8 @@ visible enforcement, auditing, revocation, and recovery.
 - [ ] Approve threat model, authority UX, presets, and recovery semantics.
 - [ ] Define exact persistence, network, sharing, namespace, and root-enabled
   behavior for each profile.
-- [ ] Define exact clipboard context equivalence, history retention and bounds,
-  disposable-Workspace cleanup, and whether non-application data drag/drop may
-  cross compatible Workspaces.
+- [ ] Define exact clipboard context equivalence, cache capacity and per-entry
+  bounds, storage protection, and clear-history UX.
 - [ ] Implement and verify isolation, policy, agents, brokers, and audit.
 - [ ] Validate negative, hostile, restart, offline, and tamper paths.
 
