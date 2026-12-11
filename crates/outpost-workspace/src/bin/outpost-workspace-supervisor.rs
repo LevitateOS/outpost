@@ -384,7 +384,7 @@ fn application_command(
     start_browser_instance: bool,
     wayland_display: Option<&OsStr>,
 ) -> Command {
-    match application {
+    let mut command = match application {
         ApplicationLaunch::Terminal => {
             let mut command = Command::new("ptyxis");
             command.arg("--standalone");
@@ -410,9 +410,6 @@ fn application_command(
             } else if start_browser_instance {
                 command.arg("--new-instance");
             }
-            if let Some(display) = wayland_display {
-                command.env("WAYLAND_DISPLAY", display);
-            }
             command.env("MOZ_ENABLE_WAYLAND", "1");
             command.env("MOZ_WEBRENDER", "0");
             command
@@ -424,7 +421,11 @@ fn application_command(
         }
         ApplicationLaunch::TextEditor => Command::new("outpost-editor"),
         ApplicationLaunch::Software => Command::new("gnome-software"),
+    };
+    if let Some(display) = wayland_display {
+        command.env("WAYLAND_DISPLAY", display);
     }
+    command
 }
 
 fn unblock_child_exit_signal() -> io::Result<()> {
@@ -583,6 +584,29 @@ mod tests {
     fn host_terminal_keeps_the_normal_command_search_path() {
         let command = application_command(1, false, ApplicationLaunch::Terminal, 1, false, None);
         assert!(!command.get_envs().any(|(key, _)| key == "PATH"));
+    }
+
+    #[test]
+    fn every_application_receives_the_named_display_for_descendant_launches() {
+        for application in [
+            ApplicationLaunch::Terminal,
+            ApplicationLaunch::Files,
+            ApplicationLaunch::TextEditor,
+        ] {
+            let command = application_command(
+                1,
+                false,
+                application,
+                1,
+                false,
+                Some(OsStr::new("wayland-7")),
+            );
+            let display = command
+                .get_envs()
+                .find(|(name, _)| *name == "WAYLAND_DISPLAY")
+                .and_then(|(_, value)| value);
+            assert_eq!(display, Some(OsStr::new("wayland-7")));
+        }
     }
 
     #[test]

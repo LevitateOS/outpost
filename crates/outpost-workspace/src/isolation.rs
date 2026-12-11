@@ -147,6 +147,7 @@ mod linux {
                     io::Error::new(error.kind(), format!("share mount: {error}"))
                 })?;
                 mount_private_writable_paths()?;
+                link_private_wayland_socket()?;
             }
         }
         if plan.network_namespace {
@@ -294,7 +295,28 @@ mod linux {
             Some(OsStr::new("tmpfs")),
             libc::MS_NOSUID | libc::MS_NODEV,
             Some(OsStr::new(&options)),
-        )
+        )?;
+        let Some(display) = env::var_os("OUTPOST_WAYLAND_DISPLAY") else {
+            return Ok(());
+        };
+        let runtime = env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(format!("/run/user/{uid}")));
+        let source = runtime.join(&display);
+        let target = path.join("wayland-display");
+        fs::File::create(&target)?;
+        mount(Some(source.as_os_str()), &target, None, libc::MS_BIND, None)
+    }
+
+    fn link_private_wayland_socket() -> io::Result<()> {
+        let uid = unsafe { libc::geteuid() };
+        let runtime = env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(format!("/run/user/{uid}")));
+        let Some(display) = env::var_os("OUTPOST_WAYLAND_DISPLAY") else {
+            return Ok(());
+        };
+        std::os::unix::fs::symlink("/run/outpost/wayland-display", runtime.join(display))
     }
 
     fn open_share_directory(path: &Path) -> io::Result<OwnedFd> {

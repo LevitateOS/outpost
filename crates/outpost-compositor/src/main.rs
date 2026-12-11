@@ -1750,12 +1750,19 @@ fn workspace_workload_members(
     )
 }
 
-fn read_workspace_process_snapshots(
-    roots: &[(usize, u32)],
-) -> io::Result<Vec<(usize, ProcessResourceSnapshot)>> {
-    let system_stat = fs::read_to_string("/proc/stat")?;
-    let (total_cpu_ticks, logical_cpus) = parse_system_cpu_stat(&system_stat)
-        .ok_or_else(|| io::Error::other("could not parse system CPU statistics"))?;
+fn workspace_for_process_tree(
+    pid: u32,
+    roots: impl IntoIterator<Item = (usize, u32)>,
+    processes: &HashMap<u32, ProcessStat>,
+) -> Option<usize> {
+    roots.into_iter().find_map(|(workspace, root)| {
+        process_tree_members(root, processes)
+            .contains(&pid)
+            .then_some(workspace)
+    })
+}
+
+fn read_process_tree() -> io::Result<HashMap<u32, ProcessStat>> {
     let mut processes = HashMap::new();
     for entry in fs::read_dir("/proc")? {
         let Ok(entry) = entry else { continue };
@@ -1769,13 +1776,24 @@ fn read_workspace_process_snapshots(
         let Ok(stat) = fs::read_to_string(entry.path().join("stat")) else {
             continue;
         };
-        let Some(mut process) = parse_process_stat(&stat) else {
-            continue;
-        };
-        process.memory_kib = fs::read_to_string(entry.path().join("status"))
+        if let Some(process) = parse_process_stat(&stat) {
+            processes.insert(pid, process);
+        }
+    }
+    Ok(processes)
+}
+
+fn read_workspace_process_snapshots(
+    roots: &[(usize, u32)],
+) -> io::Result<Vec<(usize, ProcessResourceSnapshot)>> {
+    let system_stat = fs::read_to_string("/proc/stat")?;
+    let (total_cpu_ticks, logical_cpus) = parse_system_cpu_stat(&system_stat)
+        .ok_or_else(|| io::Error::other("could not parse system CPU statistics"))?;
+    let mut processes = read_process_tree()?;
+    for (pid, process) in &mut processes {
+        process.memory_kib = fs::read_to_string(format!("/proc/{pid}/status"))
             .map(|status| parse_process_memory_kib(&status))
             .unwrap_or(0);
-        processes.insert(pid, process);
     }
     Ok(roots
         .iter()
@@ -2398,6 +2416,23 @@ struct ClipboardReadResult {
 }
 
 impl State {
+    fn workspace_for_process(&mut self, pid: u32) -> Option<usize> {
+        if let Some(workspace) = self.shell_workspace_for_pid(pid) {
+            return Some(workspace);
+        }
+        let processes = read_process_tree().ok()?;
+        let roots =
+            self.workspace_supervisors
+                .iter()
+                .enumerate()
+                .filter_map(|(workspace, supervisor)| {
+                    supervisor
+                        .as_ref()
+                        .map(|supervisor| (workspace, supervisor.id()))
+                });
+        workspace_for_process_tree(pid, roots, &processes)
+    }
+
     fn shell_workspace_for_pid(&mut self, pid: u32) -> Option<usize> {
         self.workspace_shells
             .iter_mut()
@@ -7277,16 +7312,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     event_loop.handle().insert_source(socket, {
         let disconnected_clients = disconnected_clients.clone();
         move |stream, _, state| {
-            state
-                .display_handle
-                .insert_client(
-                    stream,
-                    Arc::new(WaylandClientState {
-                        compositor_state: CompositorClientState::default(),
-                        disconnected_clients: disconnected_clients.clone(),
-                    }),
-                )
-                .expect("insert Wayland client");
+            let Some(workspace) = peer_process_id(&stream)
+                .ok()
+                .and_then(|pid| state.workspace_for_process(pid))
+            else {
+                tracing::warn!("rejected unattributed named-socket Wayland client");
+                return;
+            };
+            match state.display_handle.insert_client(
+                stream,
+                Arc::new(WaylandClientState {
+                    compositor_state: CompositorClientState::default(),
+                    disconnected_clients: disconnected_clients.clone(),
+                }),
+            ) {
+                Ok(client) => {
+                    state.client_workspaces.insert(client.id(), workspace);
+                    tracing::info!(
+                        workspace = workspace + 1,
+                        "attributed named-socket Wayland client by process ancestry"
+                    );
+                }
+                Err(error) => tracing::warn!(?error, "could not insert Wayland client"),
+            }
         }
     })?;
 
@@ -9789,6 +9837,18 @@ mod tests {
             HashSet::from([100, 101, 102, 103])
         );
         assert_eq!(workspace_supervisor_pid(100, &processes), 101);
+        assert_eq!(
+            workspace_for_process_tree(103, [(0, 100)], &processes),
+            Some(0)
+        );
+        assert_eq!(
+            workspace_for_process_tree(200, [(0, 100)], &processes),
+            None
+        );
+        assert_eq!(
+            workspace_for_process_tree(103, [(1, 200), (0, 100)], &processes),
+            Some(0)
+        );
         let (workload_processes, app_count) = workspace_workload_members(101, &processes);
         assert_eq!(app_count, 1);
         assert_eq!(
