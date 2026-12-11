@@ -79,7 +79,11 @@ grep -Fq 'typed_completion_input(' applications/editor/src/ui.rs
 grep -Fq 'set_position(gtk::PositionType::Top)' applications/editor/src/ui.rs
 grep -Fq 'set_halign(gtk::Align::Start)' applications/editor/src/ui.rs
 grep -Fq 'set_pointing_to(Some(&gdk::Rectangle::new(0, 0, 1, 1)))' applications/editor/src/ui.rs
+grep -Fq 'command_completion_popover.set_autohide(false)' applications/editor/src/ui.rs
+grep -Fq 'command_completion_popover.set_focusable(false)' applications/editor/src/ui.rs
 grep -Fq 'show_command_completion_popup' applications/editor/src/ui.rs
+grep -Fq 'button.set_focus_on_click(false)' applications/editor/src/ui.rs
+grep -Fq 'self.command_entry.grab_focus()' applications/editor/src/ui.rs
 grep -Fq 'insert_button.add_css_class("editor-command-action")' applications/editor/src/ui.rs
 grep -Fq '.editor-command-action:hover' applications/editor/src/ui.rs
 grep -Fq 'gtk::FileChooserDialog::new(' applications/editor/src/ui.rs

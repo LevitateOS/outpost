@@ -353,7 +353,8 @@ impl Editor {
         command_completion_list.add_css_class("editor-command-completion");
         let command_completion_popover = gtk::Popover::new();
         command_completion_popover.set_has_arrow(false);
-        command_completion_popover.set_autohide(true);
+        command_completion_popover.set_autohide(false);
+        command_completion_popover.set_focusable(false);
         command_completion_popover.set_position(gtk::PositionType::Top);
         command_completion_popover.set_halign(gtk::Align::Start);
         command_completion_popover.set_pointing_to(Some(&gdk::Rectangle::new(0, 0, 1, 1)));
@@ -903,6 +904,8 @@ impl Editor {
             label.set_xalign(0.0);
             let button = gtk::Button::new();
             button.set_has_frame(false);
+            button.set_focusable(false);
+            button.set_focus_on_click(false);
             button.add_css_class("editor-command-completion-row");
             button.set_child(Some(&label));
             let editor = Rc::clone(self);
@@ -916,6 +919,7 @@ impl Editor {
             self.command_completion_list.append(&button);
         }
         self.command_completion_popover.popup();
+        self.command_entry.grab_focus();
     }
 
     fn enter_insert_mode(&self) {

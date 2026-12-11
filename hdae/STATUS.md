@@ -225,6 +225,15 @@ audits, and the optimized build; the foundation validator and QEMU harness
 contract also pass. Rocky visual review remains pending, and no QEMU process
 was changed.
 
+The explicit completion popover is now non-modal, avoiding GTK's automatic
+keyboard grab, and neither it nor its pointer-selectable rows enters the focus
+chain. Opening choices with the second Tab immediately restores the caret to
+the Command entry, so typing can continue without first clicking the input or
+dismissing the list. `make editor-check` passes all 51 tests, strict Clippy,
+formatting, source audits, and the optimized build; the foundation validator
+and QEMU harness contract also pass. Rocky interaction review remains pending,
+and no QEMU process was changed.
+
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
 architecture and directed the project to build them. They are retained under

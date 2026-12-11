@@ -137,6 +137,8 @@ and practical Vim-style editing.
   between Menu and the first filename tab.
 - [x] Anchor explicit Command completion choices to the lower-left command
   entry and restyle Command actions as transparent text with hover-only glow.
+- [x] Keep the Command entry focused while explicit completion choices are
+  visible, without preventing pointer selection of a suggested path.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -242,9 +244,12 @@ and practical Vim-style editing.
   behavior applies to command names and every supported Ex command that accepts
   a filesystem argument (`:e`, `:o`, `:saveas`, `:w`, `:wq`, and `:x`).
   The choice popover is anchored above the left edge of the command entry, not
-  centered over the document. Insert, Save, Open, Help, and Quit remain on the
-  right as transparent text controls with a restrained surface, underline, and
-  text glow only on hover; Insert mode continues to hide the entire line.
+  centered over the document. It is non-modal, and neither it nor its
+  pointer-selectable rows enters the keyboard focus chain. Typing continues in
+  the command entry while choices are visible. Insert, Save, Open, Help, and
+  Quit remain on the right as transparent text controls with a restrained
+  surface, underline, and text glow only on hover; Insert mode continues to
+  hide the entire line.
 - `:w relative-name` never inherits an unwritable launcher working directory:
   it saves beside an existing document or under the user's home for an untitled
   document. Absolute paths remain unchanged.
@@ -470,6 +475,14 @@ and practical Vim-style editing.
   `./tests/check-qemu-harness.sh` -> `Outpost QEMU harness contract passed`
   after the completion and footer visual correction. No running QEMU process
   was changed.
+- `make editor-check` -> all 51 tests, strict Clippy, formatting, source audits,
+  and the optimized build pass after removing the completion popover and rows
+  from the keyboard focus chain, disabling GTK's modal popover grab, and
+  restoring entry focus after popup.
+- `./tests/check-foundation.sh` -> `Outpost foundation passed`; and
+  `./tests/check-qemu-harness.sh` -> `Outpost QEMU harness contract passed`
+  after the Command completion focus correction. No running QEMU process was
+  changed.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does
