@@ -29,6 +29,20 @@ impl MarkdownSpan {
     }
 }
 
+impl SpanKind {
+    fn is_block(self) -> bool {
+        matches!(
+            self,
+            Self::Heading(_)
+                | Self::BlockQuote
+                | Self::CodeBlock
+                | Self::UnorderedList
+                | Self::OrderedList
+                | Self::TaskList
+        )
+    }
+}
+
 pub fn parse(source: &str) -> Vec<MarkdownSpan> {
     let chars: Vec<char> = source.chars().collect();
     let mut spans = Vec::new();
@@ -250,10 +264,27 @@ fn find_delimiter(chars: &[char], start: usize, end: usize, delimiter: &str) -> 
 }
 
 pub fn hidden_markers(spans: &[MarkdownSpan], caret: usize) -> Vec<Range<usize>> {
+    presentation_spans(spans, caret)
+        .into_iter()
+        .flat_map(|span| span.markers.iter().cloned())
+        .collect()
+}
+
+pub fn presentation_spans(spans: &[MarkdownSpan], caret: usize) -> Vec<&MarkdownSpan> {
+    let active_block = spans
+        .iter()
+        .find(|span| span.kind.is_block() && span.is_active(caret))
+        .map(|span| span.full.clone());
+
     spans
         .iter()
-        .filter(|span| !span.is_active(caret))
-        .flat_map(|span| span.markers.iter().cloned())
+        .filter(|span| {
+            if let Some(block) = &active_block {
+                span.full.end <= block.start || span.full.start >= block.end
+            } else {
+                !span.is_active(caret)
+            }
+        })
         .collect()
 }
 
@@ -283,6 +314,29 @@ mod tests {
         let spans = parse("before **bold** after");
         assert_eq!(hidden_markers(&spans, 0), vec![7..9, 13..15]);
         assert!(hidden_markers(&spans, 10).is_empty());
+    }
+
+    #[test]
+    fn heading_stays_entirely_raw_until_caret_leaves_its_line() {
+        let source = "## heading with **bold**\nnext";
+        let spans = parse(source);
+        let line_end = source[..source.find('\n').unwrap()].chars().count();
+
+        assert!(presentation_spans(&spans, line_end).is_empty());
+        assert!(hidden_markers(&spans, line_end).is_empty());
+
+        let next_line = line_end + 1;
+        let rendered = presentation_spans(&spans, next_line);
+        assert!(
+            rendered
+                .iter()
+                .any(|span| span.kind == SpanKind::Heading(2))
+        );
+        assert!(rendered.iter().any(|span| span.kind == SpanKind::Strong));
+        assert_eq!(
+            hidden_markers(&spans, next_line),
+            vec![0..3, 16..18, 22..24]
+        );
     }
 
     #[test]

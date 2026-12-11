@@ -8,7 +8,7 @@ use gtk::{gdk, gio, glib, pango, prelude::*};
 use outpost_editor::{
     document::Document,
     editing::{IndentSettings, IndentStyle, NewlineAction, newline_action},
-    markdown::{MarkdownSpan, SpanKind, hidden_markers, parse},
+    markdown::{MarkdownSpan, SpanKind, hidden_markers, parse, presentation_spans},
     settings::EditorSettings,
     storage::{load_utf8, save_atomic},
     vim::{VimCommand, VimMode, VimState},
@@ -126,7 +126,7 @@ impl EditorTab {
         let document = self.document.borrow();
         if document.live_rendering {
             let spans = parse(document.text());
-            for span in &spans {
+            for span in presentation_spans(&spans, document.cursor) {
                 apply_span(&self.buffer, span);
             }
             for range in hidden_markers(&spans, document.cursor) {
