@@ -56,6 +56,8 @@ and practical Vim-style editing.
 - [x] Apply the shared Outpost semantic colors, native GTK widget semantics,
   keyboard focus behavior, visible mode/status state, and control tooltips.
 - [x] Build and launch the optimized native editor locally.
+- [x] Integrate the editor onto the current Gate 6 branch, retain its Workspace
+  isolation launch path, and replace GNOME Text Editor in the supervisor.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -102,13 +104,18 @@ and practical Vim-style editing.
   reveal inline Markdown, toggle raw source, change indentation policy,
   continue and terminate lists, use Vim modes, save/reopen files, and reject
   or preserve dirty-tab closure.
-- Relevant existing Outpost regression checks -> pass without modification to
-  the active Gate 6 checkout.
+- Relevant existing Outpost regression checks -> pass after reconciliation
+  onto the active Gate 6 checkout.
 
 ## Evidence
 - Gate alignment approved by the project owner on 2026-12-10.
 - Dedicated worktree `/Users/gmk/git/desktop/outpost-editor` created from
-  `main` commit `868f75f`; the active Gate 6 checkout was not modified.
+  `main` commit `868f75f`; it remains the original isolated implementation
+  record.
+- At the project owner's request on 2026-12-11, the editor commits were
+  reconciled onto `hdae/6-isolation-agents-policy` for immediate QEMU review.
+  Gate 6's Workspace supervisor now launches `outpost-editor` rather than
+  `gnome-text-editor` without changing the isolation policy or launch protocol.
 - `make editor-check` -> 19 deterministic tests, strict all-target Clippy,
   locked offline release build, formatting, and source/dependency audits pass.
 - `./tests/check-foundation.sh` -> `Outpost foundation passed` with the twelve
@@ -116,17 +123,24 @@ and practical Vim-style editing.
   follow-on.
 - `./tests/check-qemu-harness.sh` -> the Rocky verification path requires the
   editor suite, locked release build, install, and launcher integration.
+- `cargo test --manifest-path crates/outpost-workspace/Cargo.toml --locked
+  --lib` -> all 7 portable Workspace protocol and isolation-model tests pass.
+- `cargo check --manifest-path crates/outpost-workspace/Cargo.toml --locked
+  --target x86_64-unknown-linux-gnu --bin outpost-workspace-supervisor` -> the
+  reconciled Linux supervisor compiles with the `outpost-editor` launch path.
 - `cargo test` and strict Clippy for `outpost-shell` -> all 18 shell tests pass
   after the Applications entry changed to Outpost Editor.
 - Native optimized editor launch on macOS -> process remained live until the
   bounded inspection ended; no crash or GTK/CSS parser error was emitted. One
   GDK skipped-frame timing warning appeared during forced process interruption.
-- Rocky execution remains not run because the concurrent core QEMU review
-  session owns `127.0.0.1:2222`; it was neither stopped nor modified.
+- Rocky execution remains not run; the project owner will start QEMU for the
+  runnable review. No QEMU process was started or stopped during reconciliation.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does
-  not reopen or alter Gate 5 and can proceed independently of Gate 6.
+  not reopen or alter Gate 5. Its current-branch reconciliation changes only
+  editor build, installation, metadata, and the existing Text Editor launch
+  target; Gate 6 isolation policy and protocol remain unchanged.
 - The source buffer and saved file remain authoritative. Inline presentation
   is derived state and must be reconstructible at any time.
 - Clicking or caret entry reveals source; pointer hover alone does not change
@@ -141,14 +155,15 @@ and practical Vim-style editing.
   instead of installing or patching the active environment.
 
 ## Delivery strategy
-- Working branch: `hdae/5.1-native-editor`
-- Intended base: `main` at `868f75f`
-- Pull request: intended after the human demonstration checkpoint; push and
-  pull-request creation are not authorized
+- Working branch: `hdae/6-isolation-agents-policy`, reconciled from the original
+  `hdae/5.1-native-editor` branch at the project owner's request
+- Intended base: the current Gate 6 branch; final delivery remains governed by
+  Gate 6 review
+- Pull request: push and pull-request creation are not authorized
 - Planned commits: gate and architecture; document/editor model; native GTK
   interface; file/settings integration; Rocky/QEMU integration and evidence
-- Actual commits: `147c691`, `044a663`, `2554525`, `a2e4954`, `f67590c`,
-  `da2b617`
+- Actual current-branch commits: `554a082`, `af51d22`, `9877f3b`, `f40ab95`,
+  `f9f70ea`, `297543a`, `6c52161`, plus the signed reconciliation checkpoint
 
 ## Review policy and outcome
 Human runnable Rocky QEMU checkpoint. Technical passage remains open in

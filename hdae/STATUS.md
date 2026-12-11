@@ -19,6 +19,15 @@ startup refinement. Gate 6 is active on
 `hdae/6-isolation-agents-policy`; isolation implementation is in progress and
 remains subject to the human Rocky QEMU checkpoint.
 
+At the project owner's request, the approved Gate 5.1 native editor is now
+integrated on this current branch for Rocky QEMU review. The Gate 6 Workspace
+supervisor launches `outpost-editor`, and the QEMU build installs both its
+binary and desktop entry. `make editor-check`, the foundation check, the QEMU
+harness contract, seven portable Workspace tests, formatting, and a Linux
+`outpost-workspace-supervisor` compile check pass. The exact next editor action
+is project-owner launch and interaction review in Rocky QEMU; no QEMU process
+was started or stopped during reconciliation.
+
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
 architecture and directed the project to build them. They are retained under
