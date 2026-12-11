@@ -102,6 +102,8 @@ and practical Vim-style editing.
   indentation, accented markers, and compact vertical rhythm; make Tab and
   Shift+Tab nest or unnest the entire active list item and preserve nested
   continuation on Enter.
+- [x] Renumber later ordered-list siblings when Enter inserts a new item,
+  without changing nested child numbering or a separate following list.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -155,8 +157,10 @@ and practical Vim-style editing.
   suggests `Untitled.md` for a new save, and closes cleanly on cancel.
 - Tabs/spaces and indentation width are visible settings. Enter, Tab, and
   Shift+Tab preserve indentation, continue or terminate lists correctly, and
-  increment ordered-list markers deterministically. Enter after a line ending
-  in `{` adds one configured indentation level.
+  increment ordered-list markers deterministically. Inserting an ordered item
+  renumbers later siblings at the same level while preserving nested children
+  and separate lists. Enter after a line ending in `{` adds one configured
+  indentation level.
 - Typing `}` on an otherwise blank indented line removes one configured level
   before inserting the brace. Single-line `()`, `[]`, `""`, and `''` pairs are
   inserted contextually, existing closers are stepped over, apostrophes in a
@@ -288,6 +292,13 @@ and practical Vim-style editing.
 - `./tests/check-foundation.sh` -> `Outpost foundation passed`; and
   `./tests/check-qemu-harness.sh` -> `Outpost QEMU harness contract passed`
   after the list refinement. No running QEMU process was changed.
+- `make editor-check` -> all 38 tests, strict Clippy, formatting, source audits,
+  and the optimized build pass after ordered-list sibling renumbering. The
+  regression test covers later siblings, nested children, and a separate list
+  after a blank line.
+- `./tests/check-foundation.sh` -> `Outpost foundation passed`; and
+  `./tests/check-qemu-harness.sh` -> `Outpost QEMU harness contract passed`
+  after ordered-list sibling renumbering. No running QEMU process was changed.
 - The Markdown model test confirms `## heading with **bold**` stays entirely
   raw at the line end and renders both block and inline spans only after the
   caret moves to the next line.

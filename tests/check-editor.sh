@@ -22,6 +22,7 @@ grep -Fq 'Live rendering' applications/editor/src/ui.rs
 grep -Fq 'IndentStyle::Tabs' applications/editor/src/ui.rs
 grep -Fq 'NewlineAction::EndList' applications/editor/src/ui.rs
 grep -Fq 'is_list_item(&line)' applications/editor/src/ui.rs
+grep -Fq 'renumber_ordered_tail(&tail, indent, next_number)' applications/editor/src/ui.rs
 grep -Fq '.name("list-marker")' applications/editor/src/ui.rs
 grep -Fq '.indent(-14)' applications/editor/src/ui.rs
 grep -Fq 'VimMode::Visual' applications/editor/src/ui.rs

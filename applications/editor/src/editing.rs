@@ -149,6 +149,63 @@ pub fn newline_action(line_before_cursor: &str, settings: IndentSettings) -> New
     NewlineAction::Insert(format!("\n{indent}{code_indent}"))
 }
 
+pub fn ordered_continuation(line_before_cursor: &str) -> Option<(String, u64)> {
+    let indent_end = line_before_cursor
+        .char_indices()
+        .find_map(|(index, ch)| (!matches!(ch, ' ' | '\t')).then_some(index))
+        .unwrap_or(line_before_cursor.len());
+    let indent = &line_before_cursor[..indent_end];
+    let (number, _, content) = ordered_marker(&line_before_cursor[indent_end..])?;
+    (!content.trim().is_empty()).then(|| (indent.to_owned(), number.saturating_add(1)))
+}
+
+pub fn renumber_ordered_tail(tail: &str, indent: &str, mut number: u64) -> String {
+    let mut result = String::with_capacity(tail.len());
+    let mut renumbering = true;
+
+    for line in tail.split_inclusive('\n') {
+        if !renumbering {
+            result.push_str(line);
+            continue;
+        }
+        let (body, ending) = line
+            .strip_suffix('\n')
+            .map_or((line, ""), |body| (body, "\n"));
+        if body.trim().is_empty() {
+            renumbering = false;
+            result.push_str(line);
+            continue;
+        }
+        let indent_end = body
+            .char_indices()
+            .find_map(|(index, ch)| (!matches!(ch, ' ' | '\t')).then_some(index))
+            .unwrap_or(body.len());
+        let line_indent = &body[..indent_end];
+        let rest = &body[indent_end..];
+
+        if line_indent == indent {
+            if ordered_marker(rest).is_some() {
+                let digits = rest.chars().take_while(char::is_ascii_digit).count();
+                result.push_str(indent);
+                result.push_str(&number.to_string());
+                result.push_str(&rest[digits..]);
+                result.push_str(ending);
+                number = number.saturating_add(1);
+                continue;
+            }
+            renumbering = false;
+        } else if line_indent.starts_with(indent) && line_indent.len() > indent.len() {
+            result.push_str(line);
+            continue;
+        } else {
+            renumbering = false;
+        }
+        result.push_str(line);
+    }
+
+    result
+}
+
 fn unordered_marker(rest: &str) -> Option<(&str, &str)> {
     for marker in ["- [ ] ", "- [x] ", "- [X] ", "- ", "* ", "+ "] {
         if let Some(content) = rest.strip_prefix(marker) {
@@ -244,6 +301,27 @@ mod tests {
         assert!(!is_list_item("ordinary text"));
         assert_eq!(indent_lines("- child", settings), "  - child");
         assert_eq!(unindent_lines("  - child", settings), "- child");
+    }
+
+    #[test]
+    fn inserted_ordered_items_renumber_later_siblings_only() {
+        assert_eq!(ordered_continuation("1. first"), Some(("".into(), 2)));
+        assert_eq!(
+            renumber_ordered_tail(
+                "2. previous second\n    1. nested child\n3. previous third\n",
+                "",
+                3,
+            ),
+            "3. previous second\n    1. nested child\n4. previous third\n"
+        );
+        assert_eq!(
+            renumber_ordered_tail("    5. child\n2. parent sibling\n", "    ", 2),
+            "    2. child\n2. parent sibling\n"
+        );
+        assert_eq!(
+            renumber_ordered_tail("2. sibling\n\n2. separate list\n", "", 3),
+            "3. sibling\n\n2. separate list\n"
+        );
     }
 
     #[test]

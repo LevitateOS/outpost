@@ -18,7 +18,8 @@ line. The window menu can show the complete raw document at any time.
   (on a bullet, task, or numbered item this creates or removes a nested level)
 - `Enter`: retain ordinary indentation; add one configured indentation level
   after an opening `{`; continue bullets, tasks, numbered lists, and their
-  nested levels; an empty list item exits the list
+  nested levels; inserting a numbered item renumbers its later siblings at the
+  same level; an empty list item exits the list
 - Typing `}` on an otherwise blank indented line removes one configured
   indentation level before inserting the brace
 - `(`, `[`, `"`, and `'` insert a matching single-line closer when appropriate;

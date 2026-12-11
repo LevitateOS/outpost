@@ -106,6 +106,13 @@ unordered, ordered, and task-list indentation. `make editor-check` passes all
 The foundation validator and QEMU harness contract also pass. No QEMU process
 was changed; refreshed Rocky visual review remains pending.
 
+Ordered-list insertion now renumbers every later sibling at the same nesting
+level while leaving nested child numbering and separate lists unchanged.
+`make editor-check` passes all 38 tests, strict Clippy, formatting, source
+audits, and the optimized build; the foundation and QEMU harness contract
+checks also pass. No QEMU process was changed, and refreshed Rocky interaction
+review remains pending.
+
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
 architecture and directed the project to build them. They are retained under

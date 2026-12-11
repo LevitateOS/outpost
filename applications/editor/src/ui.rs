@@ -9,8 +9,8 @@ use outpost_editor::{
     document::Document,
     editing::{
         IndentSettings, IndentStyle, NewlineAction, PairAction, dedent_closing_prefix,
-        fence_block_completion, is_list_item, newline_action, pair_action, paired_fence_newline,
-        should_pair_fence,
+        fence_block_completion, is_list_item, newline_action, ordered_continuation, pair_action,
+        paired_fence_newline, renumber_ordered_tail, should_pair_fence,
     },
     markdown::{MarkdownSpan, SpanKind, hidden_markers, parse, presentation_spans},
     settings::EditorSettings,
@@ -1038,14 +1038,42 @@ impl Editor {
             return;
         }
         let settings = tab.document.borrow().indent;
+        let ordered = ordered_continuation(&line);
         match newline_action(&line, settings) {
-            NewlineAction::Insert(text) => tab.buffer.insert_at_cursor(&text),
+            NewlineAction::Insert(text) => {
+                tab.buffer.insert_at_cursor(&text);
+                if let Some((indent, inserted_number)) = ordered {
+                    self.renumber_ordered_following(
+                        tab,
+                        &indent,
+                        inserted_number.saturating_add(1),
+                    );
+                }
+            }
             NewlineAction::EndList { remove_chars } => {
                 let mut end = line_start;
                 end.forward_chars(remove_chars as i32);
                 tab.buffer.delete(&mut line_start, &mut end);
             }
         }
+    }
+
+    fn renumber_ordered_following(&self, tab: &EditorTab, indent: &str, next_number: u64) {
+        let cursor_offset = tab.buffer.cursor_position();
+        let mut start = tab.buffer.iter_at_offset(cursor_offset);
+        if !start.forward_line() {
+            return;
+        }
+        let mut end = tab.buffer.end_iter();
+        let tail = tab.buffer.text(&start, &end, true).to_string();
+        let replacement = renumber_ordered_tail(&tail, indent, next_number);
+        if replacement == tail {
+            return;
+        }
+        tab.buffer.delete(&mut start, &mut end);
+        tab.buffer.insert(&mut start, &replacement);
+        let cursor = tab.buffer.iter_at_offset(cursor_offset);
+        tab.buffer.place_cursor(&cursor);
     }
 
     fn adjust_indentation(&self, tab: &EditorTab, remove: bool) {
