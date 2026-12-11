@@ -22,22 +22,24 @@ line. The window menu can show the complete raw document at any time.
   indentation level before inserting the brace
 - `(`, `[`, `"`, and `'` insert a matching single-line closer when appropriate;
   typing an existing closer steps over it, and `Ctrl+E` jumps to the line end
-- Typing a third opening backtick inserts a matching three-backtick fence;
-  optional language text can be entered before pressing Enter, which expands
-  the pair into a multiline code block with the caret inside
+- Typing a third opening backtick at the start of a line immediately creates a
+  blank code line and matching three-backtick closing fence with the caret
+  inside
 - `Escape`: enter Command mode
-- Command mode: `h/j/k/l`, `0`, `$`, `w`, `b`, `gg`, `G`, `{number}G`, `i`,
-  `a`, `I`, `A`, `o`, `O`, `x`, `dd`, `yy`, `p`, `u`, and `Ctrl+R`
-- Command-line actions: `:w`, `:w filename`, `:wq`, `:q`, `:q!`, and `:help`
+- Command mode includes counted movement, `h/j/k/l`, `w/b/e/E`, `0/^/$`,
+  `H/M/L`, `gg`, `G`, `{number}G`, `i/a/I/A/o/O`, `x`, `dd/dw/d$/D`,
+  `cc/cw/ciw/C/S`, `r`, `J`, `yy/yiw`, `p/P`, `>>/<<`, `/`, `n/N`, `u`,
+  and `Ctrl+R`
+- Command-line actions include `:o`/`:e`, `:new`, `:tabnew`, `:w`,
+  `:saveas`, `:wq`, `:q`/`:q!`, `:qa`/`:qa!`, `:wqa`, and `:help`
 - `v`: enter Vim Visual mode; movement commands extend the selection
 - A primary mouse click places the caret normally and returns to Insert mode,
   so pointer use never requires knowledge of Vim commands
 
 The left side of the native title bar contains one compact Menu dropdown for
-document actions, Live Rendering, and indentation settings. When multiple
-documents are open, filename tabs appear immediately beside it; the tab strip
-remains hidden for one document. The centered window title stays simply
-`Editor` rather than duplicating the active filename.
+document actions, Live Rendering, and indentation settings. Filename tabs
+appear immediately beside it even when only one document is open. The centered
+window title stays simply `Editor` rather than duplicating the active filename.
 
 Insert mode has no bottom bar. Command mode shows one vi-style line beginning
 with `:`, followed by command text or concise help, and clickable Insert, Save,
@@ -49,7 +51,13 @@ remains an ordinary graphical editor rather than a full Vim implementation.
 
 Open and Save As use an in-process GTK chooser rather than depending on a
 desktop portal. The chooser starts beside the active document, or in the user's
-home for an untitled document; Save As initially suggests `Untitled.md`.
+home for an untitled document; Save As initially suggests `Untitled.md`. Open
+always displays extensionless and unknown file types.
+
+Distinctive Emacs sequences (`Ctrl+X Ctrl+F`, `Ctrl+X Ctrl+S`,
+`Ctrl+X Ctrl+C`, `Alt+X`, and `Ctrl+G`) reveal a rotating, harmless joke.
+Ordinary editor shortcuts such as `Ctrl+A`, `Ctrl+E`, `Ctrl+S`, and `Ctrl+W`
+retain their normal behavior.
 
 ## Build and verify
 

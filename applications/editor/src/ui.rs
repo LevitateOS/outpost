@@ -9,12 +9,13 @@ use outpost_editor::{
     document::Document,
     editing::{
         IndentSettings, IndentStyle, NewlineAction, PairAction, dedent_closing_prefix,
-        newline_action, pair_action, paired_fence_newline, should_pair_fence,
+        fence_block_completion, newline_action, pair_action, paired_fence_newline,
+        should_pair_fence,
     },
     markdown::{MarkdownSpan, SpanKind, hidden_markers, parse, presentation_spans},
     settings::EditorSettings,
     storage::{load_utf8, resolve_write_path, save_atomic},
-    vim::{ExCommand, VimCommand, VimMode, VimState, parse_ex_command},
+    vim::{ExCommand, VimCommand, VimMode, VimState, distinctive_emacs_sequence, parse_ex_command},
 };
 
 const APP_ID: &str = "org.resf.Outpost.Editor";
@@ -53,6 +54,7 @@ struct EditorTab {
     label: gtk::Label,
     tab_button: gtk::Button,
     tab_header: gtk::Box,
+    emacs_prefix: Cell<bool>,
     rendering: Cell<bool>,
 }
 
@@ -102,6 +104,7 @@ impl EditorTab {
             label,
             tab_button,
             tab_header,
+            emacs_prefix: Cell::new(false),
             rendering: Cell::new(false),
         });
         tab.connect_model();
@@ -184,6 +187,7 @@ struct Editor {
     search_entry: gtk::SearchEntry,
     command_entry: gtk::Entry,
     defaults: Cell<IndentSettings>,
+    emacs_joke_index: Cell<usize>,
     force_close: Cell<bool>,
 }
 
@@ -204,7 +208,7 @@ impl Editor {
         notebook.add_css_class("editor-tabs");
         let header_tabs = gtk::Box::new(gtk::Orientation::Horizontal, 2);
         header_tabs.add_css_class("editor-header-tabs");
-        header_tabs.set_visible(false);
+        header_tabs.set_visible(true);
 
         let live_toggle = gtk::CheckButton::with_label("Live rendering");
         live_toggle.set_active(true);
@@ -251,7 +255,7 @@ impl Editor {
         let command_entry = gtk::Entry::builder()
             .hexpand(true)
             .has_frame(false)
-            .placeholder_text("w, w <file>, wq, q, q!, or help")
+            .placeholder_text("o <file>, w, wq, q, or help")
             .build();
         command_entry.set_visible(false);
 
@@ -275,6 +279,7 @@ impl Editor {
             search_entry,
             command_entry,
             defaults: Cell::new(defaults),
+            emacs_joke_index: Cell::new(0),
             force_close: Cell::new(false),
         });
         editor.build_chrome();
@@ -614,7 +619,7 @@ impl Editor {
 
     fn refresh_tab_visibility(&self) {
         self.notebook.set_show_tabs(false);
-        self.header_tabs.set_visible(self.tabs.borrow().len() > 1);
+        self.header_tabs.set_visible(true);
         let active = self.notebook.current_page().map(|page| page as usize);
         for (index, tab) in self.tabs.borrow().iter().enumerate() {
             if Some(index) == active {
@@ -658,7 +663,14 @@ impl Editor {
                     self.quit_active(false);
                 }
             }
+            Ok(ExCommand::Open(path)) => self.command_open(path.as_deref()),
+            Ok(ExCommand::NewTab) => self.add_tab(Document::default()),
+            Ok(ExCommand::SaveAs(path)) => {
+                self.command_write(Some(&path));
+            }
             Ok(ExCommand::Quit { force }) => self.quit_active(force),
+            Ok(ExCommand::QuitAll { force }) => self.quit_all(force),
+            Ok(ExCommand::WriteQuitAll) => self.write_quit_all(),
             Ok(ExCommand::Help) => self.show_command_help(),
             Err(message) => self.set_status(message),
         }
@@ -681,6 +693,22 @@ impl Editor {
             return false;
         };
         self.write_tab(&tab, path)
+    }
+
+    fn command_open(self: &Rc<Self>, path: Option<&str>) {
+        let Some(path) = path else {
+            self.open_dialog();
+            return;
+        };
+        let document_path = self
+            .active_tab()
+            .and_then(|tab| tab.document.borrow().path().map(PathBuf::from));
+        let path = resolve_write_path(
+            &PathBuf::from(path),
+            document_path.as_deref(),
+            &glib::home_dir(),
+        );
+        self.open_path(path);
     }
 
     fn quit_active(self: &Rc<Self>, force: bool) {
@@ -711,6 +739,37 @@ impl Editor {
         self.sync_controls_from_active();
     }
 
+    fn quit_all(&self, force: bool) {
+        if !force
+            && self
+                .tabs
+                .borrow()
+                .iter()
+                .any(|tab| tab.document.borrow().is_dirty())
+        {
+            self.set_status("Unsaved changes. Use :wqa or :qa! to discard.");
+            return;
+        }
+        self.force_close.set(true);
+        self.window.close();
+    }
+
+    fn write_quit_all(&self) {
+        let tabs = self.tabs.borrow().clone();
+        for tab in &tabs {
+            tab.sync_document_from_buffer();
+            let Some(path) = tab.document.borrow().path().map(PathBuf::from) else {
+                self.set_status("Every tab needs a filename before :wqa. Use :saveas first.");
+                return;
+            };
+            if !self.write_tab(tab, path) {
+                return;
+            }
+        }
+        self.force_close.set(true);
+        self.window.close();
+    }
+
     fn show_command_help(&self) {
         let dialog = gtk::MessageDialog::builder()
             .transient_for(&self.window)
@@ -718,8 +777,28 @@ impl Editor {
             .buttons(gtk::ButtonsType::Close)
             .text("Editor command help")
             .secondary_text(
-                "Insert: i, a, I, A, o, O\nMove: h, j, k, l, w, b, 0, $, gg, G, {number}G\nEdit: x, dd, yy, p, u, Ctrl+R, v\nFiles: :w, :w filename, :wq, :q, :q!\nTyping (, [, \" or ' inserts a matching closer; Ctrl+E jumps to the line end.\n\nClick in the document or choose Insert to resume ordinary editing.",
+                "Insert: i, a, I, A, o, O\nMove: h/j/k/l, w/b/e/E, 0/^/$, H/M/L, gg/G/{number}G\nEdit: x, dd, dw, d$, D, cc, cw, ciw, C, S, r, J, yy, yiw, p/P, >>/<<, u, Ctrl+R, v\nSearch: /, n, N\nFiles: :o/:e [file], :new, :tabnew, :w, :saveas, :wq, :q/:q!, :qa/:qa!, :wqa\nTyping (, [, \" or ' inserts a matching closer; Ctrl+E jumps to the line end.\n\nClick in the document or choose Insert to resume ordinary editing.",
             )
+            .build();
+        dialog.connect_response(|dialog, _| dialog.close());
+        dialog.present();
+    }
+
+    fn show_emacs_easter_egg(&self) {
+        const MESSAGES: [&str; 4] = [
+            "Friends don't let friends use Emacs.",
+            "This is a Vim-friendly neighborhood. Your modifier keys look suspicious.",
+            "M-x seek-help is unavailable. Press Escape, then type :help.",
+            "Emacs sequence safely contained. No Lisp interpreters were harmed.",
+        ];
+        let index = self.emacs_joke_index.get() % MESSAGES.len();
+        self.emacs_joke_index.set(index + 1);
+        let dialog = gtk::MessageDialog::builder()
+            .transient_for(&self.window)
+            .modal(true)
+            .buttons(gtk::ButtonsType::Close)
+            .text("Editor intervention")
+            .secondary_text(MESSAGES[index])
             .build();
         dialog.connect_response(|dialog, _| dialog.close());
         dialog.present();
@@ -732,9 +811,23 @@ impl Editor {
         keys.connect_key_pressed(move |_, key, _, modifiers| {
             let control = modifiers.contains(gdk::ModifierType::CONTROL_MASK);
             let shift = modifiers.contains(gdk::ModifierType::SHIFT_MASK);
-            if control
-                && let Some(character) = key.to_unicode().map(|value| value.to_ascii_lowercase())
-            {
+            let alt = modifiers.contains(gdk::ModifierType::ALT_MASK);
+            let lowered = key.to_unicode().map(|value| value.to_ascii_lowercase());
+
+            if let Some(character) = lowered {
+                let was_prefix = controlled_tab.emacs_prefix.get();
+                let mut prefix = was_prefix;
+                if distinctive_emacs_sequence(&mut prefix, character, control, alt) {
+                    controlled_tab.emacs_prefix.set(prefix);
+                    editor.show_emacs_easter_egg();
+                    return glib::Propagation::Stop;
+                }
+                controlled_tab.emacs_prefix.set(prefix);
+                if !was_prefix && prefix {
+                    return glib::Propagation::Proceed;
+                }
+            }
+            if control && let Some(character) = lowered {
                 match character {
                     'e' if controlled_tab.vim.borrow().mode == VimMode::Insert => {
                         controlled_tab.view.emit_move_cursor(
@@ -856,9 +949,13 @@ impl Editor {
         if !should_pair_fence(&source_before_line, &line_prefix) {
             return false;
         }
-        tab.buffer.insert_at_cursor("````");
-        tab.view
-            .emit_move_cursor(gtk::MovementStep::LogicalPositions, -3, false);
+        let Some((completion, cursor_forward)) = fence_block_completion(&line_prefix) else {
+            return false;
+        };
+        let target = tab.buffer.cursor_position() + cursor_forward as i32;
+        tab.buffer.insert_at_cursor(&completion);
+        let cursor = tab.buffer.iter_at_offset(target);
+        tab.buffer.place_cursor(&cursor);
         true
     }
 
@@ -966,38 +1063,44 @@ impl Editor {
                 tab.buffer.place_cursor(&cursor);
             }
             VimCommand::EnterVisual => {}
-            VimCommand::MoveLeft => {
+            VimCommand::MoveLeft(count) => tab.view.emit_move_cursor(
+                gtk::MovementStep::LogicalPositions,
+                -(count as i32),
+                extend,
+            ),
+            VimCommand::MoveRight(count) => {
                 tab.view
-                    .emit_move_cursor(gtk::MovementStep::LogicalPositions, -1, extend)
+                    .emit_move_cursor(gtk::MovementStep::LogicalPositions, count as i32, extend)
             }
-            VimCommand::MoveRight => {
+            VimCommand::MoveUp(count) => {
                 tab.view
-                    .emit_move_cursor(gtk::MovementStep::LogicalPositions, 1, extend)
+                    .emit_move_cursor(gtk::MovementStep::DisplayLines, -(count as i32), extend)
             }
-            VimCommand::MoveUp => {
+            VimCommand::MoveDown(count) => {
                 tab.view
-                    .emit_move_cursor(gtk::MovementStep::DisplayLines, -1, extend)
-            }
-            VimCommand::MoveDown => {
-                tab.view
-                    .emit_move_cursor(gtk::MovementStep::DisplayLines, 1, extend)
+                    .emit_move_cursor(gtk::MovementStep::DisplayLines, count as i32, extend)
             }
             VimCommand::LineStart => {
                 tab.view
                     .emit_move_cursor(gtk::MovementStep::DisplayLineEnds, -1, extend)
             }
+            VimCommand::FirstNonBlank => self.move_first_nonblank(tab, extend),
             VimCommand::LineEnd => {
                 tab.view
                     .emit_move_cursor(gtk::MovementStep::DisplayLineEnds, 1, extend)
             }
-            VimCommand::WordForward => {
+            VimCommand::WordForward(count) => {
                 tab.view
-                    .emit_move_cursor(gtk::MovementStep::Words, 1, extend)
+                    .emit_move_cursor(gtk::MovementStep::Words, count as i32, extend)
             }
-            VimCommand::WordBackward => {
+            VimCommand::WordBackward(count) => {
                 tab.view
-                    .emit_move_cursor(gtk::MovementStep::Words, -1, extend)
+                    .emit_move_cursor(gtk::MovementStep::Words, -(count as i32), extend)
             }
+            VimCommand::WordEnd { count, big } => self.move_word_end(tab, count, big, extend),
+            VimCommand::ViewTop => self.move_to_visible_line(tab, 0.0),
+            VimCommand::ViewMiddle => self.move_to_visible_line(tab, 0.5),
+            VimCommand::ViewBottom => self.move_to_visible_line(tab, 1.0),
             VimCommand::GoToLine(line) => {
                 let last = tab.buffer.line_count().saturating_sub(1) as usize;
                 let target = line.saturating_sub(1).min(last);
@@ -1012,21 +1115,36 @@ impl Editor {
                 tab.buffer.place_cursor(&cursor);
                 tab.view.scroll_mark_onscreen(&tab.buffer.get_insert());
             }
-            VimCommand::DeleteChar => {
+            VimCommand::DeleteChar(count) => {
                 let mut start = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
                 let mut end = start;
-                end.forward_char();
+                end.forward_chars(count.min(i32::MAX as usize) as i32);
                 tab.buffer.delete(&mut start, &mut end);
             }
-            VimCommand::DeleteLine => {
+            VimCommand::DeleteLine(count) => {
                 let mut start = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
                 start.set_line_offset(0);
                 let mut end = start;
-                if !end.forward_line() {
+                if !end.forward_lines(count.min(i32::MAX as usize) as i32) {
                     end.forward_to_line_end();
                 }
                 tab.buffer.delete(&mut start, &mut end);
             }
+            VimCommand::DeleteWord(count) => self.delete_word(tab, count, false),
+            VimCommand::DeleteToLineEnd => self.delete_to_line_end(tab, false),
+            VimCommand::ChangeWord(count) => self.delete_word(tab, count, true),
+            VimCommand::ChangeInnerWord => self.change_inner_word(tab),
+            VimCommand::ChangeToLineEnd => self.delete_to_line_end(tab, true),
+            VimCommand::SubstituteLine => self.substitute_line(tab),
+            VimCommand::ReplaceChar(replacement) => {
+                let mut start = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
+                let mut end = start;
+                if end.forward_char() {
+                    tab.buffer.delete(&mut start, &mut end);
+                    tab.buffer.insert(&mut start, &replacement.to_string());
+                }
+            }
+            VimCommand::JoinLines(count) => self.join_lines(tab, count),
             VimCommand::OpenBelow => {
                 let mut cursor = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
                 cursor.forward_to_line_end();
@@ -1057,30 +1175,226 @@ impl Editor {
                 tab.buffer.place_cursor(&cursor);
                 tab.vim.borrow_mut().mode = VimMode::Insert;
             }
-            VimCommand::Paste => {
-                tab.buffer
-                    .paste_clipboard(&tab.view.clipboard(), None, true);
+            VimCommand::Paste { before, count } => {
+                let mut position = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
+                if !before {
+                    position.forward_char();
+                }
+                for _ in 0..count {
+                    tab.buffer
+                        .paste_clipboard(&tab.view.clipboard(), Some(&position), true);
+                }
             }
-            VimCommand::Yank => {
+            VimCommand::Yank(count) => {
                 let cursor = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
                 let mut start = cursor;
                 start.set_line_offset(0);
                 let mut end = start;
-                if !end.forward_line() {
+                if !end.forward_lines(count.min(i32::MAX as usize) as i32) {
                     end.forward_to_line_end();
                 }
                 tab.buffer.select_range(&start, &end);
                 tab.buffer.copy_clipboard(&tab.view.clipboard());
                 tab.buffer.place_cursor(&cursor);
             }
+            VimCommand::YankInnerWord => self.yank_inner_word(tab),
+            VimCommand::Indent { remove, count } => self.indent_current_lines(tab, remove, count),
+            VimCommand::Search => {
+                self.search_bar.set_search_mode(true);
+                self.search_entry.grab_focus();
+            }
+            VimCommand::SearchNext { reverse } => self.move_search(tab, !reverse),
             VimCommand::Undo => tab.buffer.undo(),
             VimCommand::Redo => tab.buffer.redo(),
         }
     }
 
+    fn enter_insert_after_change(&self, tab: &EditorTab) {
+        tab.vim.borrow_mut().enter_insert();
+        tab.view.grab_focus();
+    }
+
+    fn move_first_nonblank(&self, tab: &EditorTab, extend: bool) {
+        let origin = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
+        let mut target = origin;
+        target.set_line_offset(0);
+        while !target.ends_line() && target.char().is_whitespace() {
+            target.forward_char();
+        }
+        if extend {
+            tab.buffer.select_range(&target, &origin);
+        } else {
+            tab.buffer.place_cursor(&target);
+        }
+    }
+
+    fn move_word_end(&self, tab: &EditorTab, count: usize, big: bool, extend: bool) {
+        let origin = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
+        let mut target = origin;
+        for _ in 0..count {
+            if big {
+                while !target.is_end() && target.char().is_whitespace() {
+                    target.forward_char();
+                }
+                while !target.is_end() && !target.char().is_whitespace() {
+                    target.forward_char();
+                }
+                target.backward_char();
+            } else {
+                target.forward_word_end();
+            }
+        }
+        if extend {
+            tab.buffer.select_range(&target, &origin);
+        } else {
+            tab.buffer.place_cursor(&target);
+        }
+    }
+
+    fn move_to_visible_line(&self, tab: &EditorTab, fraction: f64) {
+        let rect = tab.view.visible_rect();
+        let height = rect.height().saturating_sub(1);
+        let y = rect.y() + (f64::from(height) * fraction) as i32;
+        if let Some(mut target) = tab.view.iter_at_location(rect.x(), y) {
+            target.set_line_offset(0);
+            tab.buffer.place_cursor(&target);
+            tab.view.scroll_mark_onscreen(&tab.buffer.get_insert());
+        }
+    }
+
+    fn delete_word(&self, tab: &EditorTab, count: usize, enter_insert: bool) {
+        let mut start = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
+        let mut end = start;
+        for _ in 0..count {
+            end.forward_word_end();
+        }
+        tab.buffer.delete(&mut start, &mut end);
+        if enter_insert {
+            self.enter_insert_after_change(tab);
+        }
+    }
+
+    fn delete_to_line_end(&self, tab: &EditorTab, enter_insert: bool) {
+        let mut start = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
+        let mut end = start;
+        end.forward_to_line_end();
+        tab.buffer.delete(&mut start, &mut end);
+        if enter_insert {
+            self.enter_insert_after_change(tab);
+        }
+    }
+
+    fn word_bounds(&self, tab: &EditorTab) -> (gtk::TextIter, gtk::TextIter) {
+        let cursor = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
+        let mut start = cursor;
+        let mut end = cursor;
+        if !start.starts_word() {
+            start.backward_word_start();
+        }
+        if !end.ends_word() {
+            end.forward_word_end();
+        }
+        (start, end)
+    }
+
+    fn change_inner_word(&self, tab: &EditorTab) {
+        let (mut start, mut end) = self.word_bounds(tab);
+        tab.buffer.delete(&mut start, &mut end);
+        self.enter_insert_after_change(tab);
+    }
+
+    fn yank_inner_word(&self, tab: &EditorTab) {
+        let cursor = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
+        let (start, end) = self.word_bounds(tab);
+        tab.buffer.select_range(&start, &end);
+        tab.buffer.copy_clipboard(&tab.view.clipboard());
+        tab.buffer.place_cursor(&cursor);
+    }
+
+    fn substitute_line(&self, tab: &EditorTab) {
+        let mut start = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
+        start.set_line_offset(0);
+        let mut end = start;
+        end.forward_to_line_end();
+        tab.buffer.delete(&mut start, &mut end);
+        self.enter_insert_after_change(tab);
+    }
+
+    fn join_lines(&self, tab: &EditorTab, count: usize) {
+        for _ in 0..count {
+            let mut end = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
+            end.forward_to_line_end();
+            let mut next = end;
+            if !next.forward_char() {
+                break;
+            }
+            while !next.ends_line() && next.char().is_whitespace() {
+                next.forward_char();
+            }
+            tab.buffer.delete(&mut end, &mut next);
+            tab.buffer.insert(&mut end, " ");
+        }
+    }
+
+    fn indent_current_lines(&self, tab: &EditorTab, remove: bool, count: usize) {
+        let cursor = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
+        let mut start = cursor;
+        start.set_line_offset(0);
+        let mut end = start;
+        if !end.forward_lines(count.min(i32::MAX as usize) as i32) {
+            end.forward_to_line_end();
+        }
+        tab.buffer.select_range(&start, &end);
+        self.adjust_indentation(tab, remove);
+        let mut restored = tab
+            .buffer
+            .iter_at_line(cursor.line())
+            .unwrap_or_else(|| tab.buffer.start_iter());
+        restored.set_line_offset(0);
+        tab.buffer.place_cursor(&restored);
+    }
+
+    fn move_search(&self, tab: &EditorTab, forward: bool) {
+        let query = self.search_entry.text();
+        if query.is_empty() {
+            self.search_bar.set_search_mode(true);
+            self.search_entry.grab_focus();
+            return;
+        }
+        let source = tab
+            .buffer
+            .text(&tab.buffer.start_iter(), &tab.buffer.end_iter(), true)
+            .to_string();
+        let cursor = tab.buffer.cursor_position().max(0) as usize;
+        let cursor_byte = source
+            .char_indices()
+            .nth(cursor)
+            .map_or(source.len(), |(offset, _)| offset);
+        let target = if forward {
+            let next_byte = source
+                .char_indices()
+                .nth(cursor.saturating_add(1))
+                .map_or(source.len(), |(offset, _)| offset);
+            source[next_byte..]
+                .find(query.as_str())
+                .map(|offset| next_byte + offset)
+                .or_else(|| source.find(query.as_str()))
+        } else {
+            source[..cursor_byte]
+                .rfind(query.as_str())
+                .or_else(|| source.rfind(query.as_str()))
+        };
+        if let Some(byte_offset) = target {
+            let character_offset = source[..byte_offset].chars().count() as i32;
+            let target = tab.buffer.iter_at_offset(character_offset);
+            tab.buffer.place_cursor(&target);
+            tab.view.scroll_mark_onscreen(&tab.buffer.get_insert());
+        }
+    }
+
     fn open_dialog(self: &Rc<Self>) {
         let dialog = gtk::FileChooserDialog::new(
-            Some("Open Markdown Document"),
+            Some("Open Document"),
             Some(&self.window),
             gtk::FileChooserAction::Open,
             &[
@@ -1099,12 +1413,6 @@ impl Editor {
             })
             .unwrap_or_else(glib::home_dir);
         let _ = dialog.set_current_folder(Some(&gio::File::for_path(folder)));
-        let filter = gtk::FileFilter::new();
-        filter.set_name(Some("Markdown and text"));
-        filter.add_pattern("*.md");
-        filter.add_pattern("*.markdown");
-        filter.add_pattern("*.txt");
-        dialog.add_filter(&filter);
         let editor = Rc::clone(self);
         dialog.run_async(move |dialog, response| {
             if response == gtk::ResponseType::Accept
@@ -1242,7 +1550,7 @@ impl Editor {
         let message = if mode == VimMode::Visual {
             "Visual selection • Esc: Command • click or i: Insert"
         } else {
-            "Commands: gg/G/{number}G jump • type :help for the complete list"
+            "Commands: / search • :o file open • :help for the complete list"
         };
         self.status.set_label(message);
     }

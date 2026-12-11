@@ -25,7 +25,7 @@ grep -Fq 'VimMode::Visual' applications/editor/src/ui.rs
 grep -Fq 'outpost_tokens::CANVAS.css()' applications/editor/src/ui.rs
 grep -Fq '.tooltip_text(' applications/editor/src/ui.rs
 grep -Fq '.show_tabs(false)' applications/editor/src/ui.rs
-grep -Fq 'header_tabs.set_visible(self.tabs.borrow().len() > 1)' applications/editor/src/ui.rs
+grep -Fq 'self.header_tabs.set_visible(true)' applications/editor/src/ui.rs
 grep -Fq 'window_bar.pack_start(&menu_button)' applications/editor/src/ui.rs
 grep -Fq 'window_bar.pack_start(&self.header_tabs)' applications/editor/src/ui.rs
 grep -Fq '.label("Menu")' applications/editor/src/ui.rs
@@ -54,8 +54,15 @@ grep -Fq 'paired_fence_newline' applications/editor/src/ui.rs
 grep -Fq '.name("code-block")' applications/editor/src/ui.rs
 grep -Fq '.paragraph_background(' applications/editor/src/ui.rs
 grep -Fq 'DocumentFormat::detect' applications/editor/src/document.rs
+grep -Fq 'ExCommand::Open' applications/editor/src/ui.rs
+grep -Fq 'distinctive_emacs_sequence' applications/editor/src/ui.rs
+grep -Fq 'fence_block_completion' applications/editor/src/ui.rs
 if grep -Fq 'FileChooserNative' applications/editor/src/ui.rs; then
     printf '%s\n' 'editor check failed: portal-dependent native chooser remains' >&2
+    exit 1
+fi
+if grep -Fq 'dialog.add_filter' applications/editor/src/ui.rs; then
+    printf '%s\n' 'editor check failed: open dialog still hides unfiltered files' >&2
     exit 1
 fi
 if grep -Eq 'document-(new|open|save)-symbolic' applications/editor/src/ui.rs; then

@@ -80,6 +80,16 @@ pub fn should_pair_fence(source_before_line: &str, line_prefix: &str) -> bool {
             == 0
 }
 
+pub fn fence_block_completion(line_prefix: &str) -> Option<(String, usize)> {
+    let indent = line_prefix.strip_suffix("``")?;
+    if !indent.chars().all(char::is_whitespace) {
+        return None;
+    }
+    let insertion = format!("`\n{indent}\n{indent}```");
+    let cursor_forward = 2 + indent.chars().count();
+    Some((insertion, cursor_forward))
+}
+
 pub fn paired_fence_newline(
     line_before_cursor: &str,
     line_after_cursor: &str,
@@ -306,6 +316,10 @@ mod tests {
     fn fenced_code_pair_opens_once_and_expands_around_the_caret() {
         assert!(should_pair_fence("paragraph\n", "  ``"));
         assert!(!should_pair_fence("```rust\ncode\n", "``"));
+        assert_eq!(
+            fence_block_completion("  ``"),
+            Some(("`\n  \n  ```".into(), 4))
+        );
         assert_eq!(
             paired_fence_newline("  ```rust", "```"),
             Some(("\n  \n  ".into(), 3))

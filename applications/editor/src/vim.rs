@@ -15,6 +15,20 @@ impl VimMode {
     }
 }
 
+pub fn distinctive_emacs_sequence(prefix: &mut bool, key: char, control: bool, alt: bool) -> bool {
+    let key = key.to_ascii_lowercase();
+    if std::mem::take(prefix) && control && matches!(key, 'f' | 's' | 'c') {
+        return true;
+    }
+    if (alt && key == 'x') || (control && key == 'g') {
+        return true;
+    }
+    if control && key == 'x' {
+        *prefix = true;
+    }
+    false
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum VimCommand {
     EnterInsert,
@@ -23,22 +37,39 @@ pub enum VimCommand {
     EnterInsertLineEnd,
     EnterNormal,
     EnterVisual,
-    MoveLeft,
-    MoveDown,
-    MoveUp,
-    MoveRight,
+    MoveLeft(usize),
+    MoveDown(usize),
+    MoveUp(usize),
+    MoveRight(usize),
     LineStart,
+    FirstNonBlank,
     LineEnd,
-    WordForward,
-    WordBackward,
+    WordForward(usize),
+    WordBackward(usize),
+    WordEnd { count: usize, big: bool },
+    ViewTop,
+    ViewMiddle,
+    ViewBottom,
     GoToLine(usize),
     GoToLastLine,
-    DeleteChar,
-    DeleteLine,
+    DeleteChar(usize),
+    DeleteLine(usize),
+    DeleteWord(usize),
+    DeleteToLineEnd,
+    ChangeWord(usize),
+    ChangeInnerWord,
+    ChangeToLineEnd,
+    SubstituteLine,
+    ReplaceChar(char),
+    JoinLines(usize),
     OpenBelow,
     OpenAbove,
-    Paste,
-    Yank,
+    Paste { before: bool, count: usize },
+    Yank(usize),
+    YankInnerWord,
+    Indent { remove: bool, count: usize },
+    Search,
+    SearchNext { reverse: bool },
     Undo,
     Redo,
 }
@@ -47,7 +78,12 @@ pub enum VimCommand {
 pub enum ExCommand {
     Write(Option<String>),
     WriteQuit(Option<String>),
+    Open(Option<String>),
+    NewTab,
+    SaveAs(String),
     Quit { force: bool },
+    QuitAll { force: bool },
+    WriteQuitAll,
     Help,
 }
 
@@ -68,17 +104,36 @@ pub fn parse_ex_command(input: &str) -> Result<ExCommand, &'static str> {
     match command {
         "w" => Ok(ExCommand::Write(argument)),
         "wq" | "x" => Ok(ExCommand::WriteQuit(argument)),
+        "o" | "e" => Ok(ExCommand::Open(argument)),
+        "new" | "tabnew" if argument.is_none() => Ok(ExCommand::NewTab),
+        "saveas" if argument.is_some() => Ok(ExCommand::SaveAs(argument.unwrap())),
         "q" if argument.is_none() => Ok(ExCommand::Quit { force: false }),
         "q!" if argument.is_none() => Ok(ExCommand::Quit { force: true }),
+        "qa" if argument.is_none() => Ok(ExCommand::QuitAll { force: false }),
+        "qa!" if argument.is_none() => Ok(ExCommand::QuitAll { force: true }),
+        "wqa" if argument.is_none() => Ok(ExCommand::WriteQuitAll),
         "help" | "h" if argument.is_none() => Ok(ExCommand::Help),
-        _ => Err("Unknown command. Try :w, :w <file>, :wq, :q, :q!, or :help."),
+        _ => Err("Unknown command. Try :help for the supported command list."),
     }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Pending {
+    Go,
+    Delete,
+    Yank,
+    YankInner,
+    Change,
+    ChangeInner,
+    Indent,
+    Unindent,
+    Replace,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct VimState {
     pub mode: VimMode,
-    pending: Option<char>,
+    pending: Option<Pending>,
     count: Option<usize>,
 }
 
@@ -96,23 +151,37 @@ impl VimState {
         if control && key == 'r' {
             return Some(VimCommand::Redo);
         }
-        if self.pending == Some('d') {
-            self.pending = None;
-            self.count = None;
-            return (key == 'd').then_some(VimCommand::DeleteLine);
-        }
-        if self.pending == Some('y') {
-            self.pending = None;
-            self.count = None;
-            return (key == 'y').then_some(VimCommand::Yank);
-        }
-        if self.pending == Some('g') {
-            self.pending = None;
-            if key == 'g' {
-                return Some(VimCommand::GoToLine(self.count.take().unwrap_or(1)));
-            }
-            self.count = None;
-            return None;
+        if let Some(pending) = self.pending.take() {
+            let count = self.count.take().unwrap_or(1);
+            return match (pending, key) {
+                (Pending::Go, 'g') => Some(VimCommand::GoToLine(count)),
+                (Pending::Delete, 'd') => Some(VimCommand::DeleteLine(count)),
+                (Pending::Delete, 'w') => Some(VimCommand::DeleteWord(count)),
+                (Pending::Delete, '$') => Some(VimCommand::DeleteToLineEnd),
+                (Pending::Yank, 'y') => Some(VimCommand::Yank(count)),
+                (Pending::Yank, 'i') => {
+                    self.pending = Some(Pending::YankInner);
+                    None
+                }
+                (Pending::YankInner, 'w') => Some(VimCommand::YankInnerWord),
+                (Pending::Change, 'c') => Some(VimCommand::SubstituteLine),
+                (Pending::Change, 'w') => Some(VimCommand::ChangeWord(count)),
+                (Pending::Change, 'i') => {
+                    self.pending = Some(Pending::ChangeInner);
+                    None
+                }
+                (Pending::ChangeInner, 'w') => Some(VimCommand::ChangeInnerWord),
+                (Pending::Indent, '>') => Some(VimCommand::Indent {
+                    remove: false,
+                    count,
+                }),
+                (Pending::Unindent, '<') => Some(VimCommand::Indent {
+                    remove: true,
+                    count,
+                }),
+                (Pending::Replace, replacement) => Some(VimCommand::ReplaceChar(replacement)),
+                _ => None,
+            };
         }
         if key.is_ascii_digit() {
             let digit = key.to_digit(10).unwrap_or_default() as usize;
@@ -135,10 +204,10 @@ impl VimState {
             );
         }
         if key == 'g' {
-            self.pending = Some('g');
+            self.pending = Some(Pending::Go);
             return None;
         }
-        self.count = None;
+        let count = self.count.take().unwrap_or(1);
         let command = match key {
             'i' => {
                 self.mode = VimMode::Insert;
@@ -160,21 +229,66 @@ impl VimState {
                 self.mode = VimMode::Visual;
                 VimCommand::EnterVisual
             }
-            'h' => VimCommand::MoveLeft,
-            'j' => VimCommand::MoveDown,
-            'k' => VimCommand::MoveUp,
-            'l' => VimCommand::MoveRight,
+            'h' => VimCommand::MoveLeft(count),
+            'j' => VimCommand::MoveDown(count),
+            'k' => VimCommand::MoveUp(count),
+            'l' => VimCommand::MoveRight(count),
             '0' => VimCommand::LineStart,
+            '^' => VimCommand::FirstNonBlank,
             '$' => VimCommand::LineEnd,
-            'w' => VimCommand::WordForward,
-            'b' => VimCommand::WordBackward,
-            'x' => VimCommand::DeleteChar,
+            'w' => VimCommand::WordForward(count),
+            'b' => VimCommand::WordBackward(count),
+            'e' => VimCommand::WordEnd { count, big: false },
+            'E' => VimCommand::WordEnd { count, big: true },
+            'H' => VimCommand::ViewTop,
+            'M' => VimCommand::ViewMiddle,
+            'L' => VimCommand::ViewBottom,
+            'x' => VimCommand::DeleteChar(count),
+            'D' => VimCommand::DeleteToLineEnd,
+            'C' => VimCommand::ChangeToLineEnd,
+            'S' => VimCommand::SubstituteLine,
+            'r' => {
+                self.pending = Some(Pending::Replace);
+                return None;
+            }
+            'J' => VimCommand::JoinLines(count),
             'o' => VimCommand::OpenBelow,
             'O' => VimCommand::OpenAbove,
-            'p' => VimCommand::Paste,
+            'p' => VimCommand::Paste {
+                before: false,
+                count,
+            },
+            'P' => VimCommand::Paste {
+                before: true,
+                count,
+            },
+            '/' => VimCommand::Search,
+            'n' => VimCommand::SearchNext { reverse: false },
+            'N' => VimCommand::SearchNext { reverse: true },
             'u' => VimCommand::Undo,
-            'd' | 'y' => {
-                self.pending = Some(key);
+            'd' => {
+                self.count = Some(count);
+                self.pending = Some(Pending::Delete);
+                return None;
+            }
+            'y' => {
+                self.count = Some(count);
+                self.pending = Some(Pending::Yank);
+                return None;
+            }
+            'c' => {
+                self.count = Some(count);
+                self.pending = Some(Pending::Change);
+                return None;
+            }
+            '>' => {
+                self.count = Some(count);
+                self.pending = Some(Pending::Indent);
+                return None;
+            }
+            '<' => {
+                self.count = Some(count);
+                self.pending = Some(Pending::Unindent);
                 return None;
             }
             _ => return None,
@@ -261,11 +375,77 @@ mod tests {
             mode: VimMode::Normal,
             ..VimState::default()
         };
-        assert_eq!(state.handle('h', false), Some(VimCommand::MoveLeft));
+        assert_eq!(state.handle('h', false), Some(VimCommand::MoveLeft(1)));
         assert_eq!(state.handle('d', false), None);
-        assert_eq!(state.handle('d', false), Some(VimCommand::DeleteLine));
+        assert_eq!(state.handle('d', false), Some(VimCommand::DeleteLine(1)));
         assert_eq!(state.handle('y', false), None);
-        assert_eq!(state.handle('y', false), Some(VimCommand::Yank));
+        assert_eq!(state.handle('y', false), Some(VimCommand::Yank(1)));
+    }
+
+    #[test]
+    fn common_motion_edit_search_and_count_commands_parse() {
+        let mut state = VimState {
+            mode: VimMode::Normal,
+            ..VimState::default()
+        };
+        assert_eq!(state.handle('3', false), None);
+        assert_eq!(state.handle('j', false), Some(VimCommand::MoveDown(3)));
+        assert_eq!(
+            state.handle('E', false),
+            Some(VimCommand::WordEnd {
+                count: 1,
+                big: true
+            })
+        );
+        assert_eq!(state.handle('d', false), None);
+        assert_eq!(state.handle('$', false), Some(VimCommand::DeleteToLineEnd));
+        assert_eq!(state.handle('c', false), None);
+        assert_eq!(state.handle('i', false), None);
+        assert_eq!(state.handle('w', false), Some(VimCommand::ChangeInnerWord));
+        assert_eq!(state.handle('>', false), None);
+        assert_eq!(
+            state.handle('>', false),
+            Some(VimCommand::Indent {
+                remove: false,
+                count: 1
+            })
+        );
+        assert_eq!(state.handle('/', false), Some(VimCommand::Search));
+        assert_eq!(
+            state.handle('N', false),
+            Some(VimCommand::SearchNext { reverse: true })
+        );
+
+        for (key, expected) in [
+            ('D', VimCommand::DeleteToLineEnd),
+            ('C', VimCommand::ChangeToLineEnd),
+            ('S', VimCommand::SubstituteLine),
+            ('J', VimCommand::JoinLines(1)),
+            (
+                'P',
+                VimCommand::Paste {
+                    before: true,
+                    count: 1,
+                },
+            ),
+        ] {
+            assert_eq!(state.handle(key, false), Some(expected));
+        }
+        assert_eq!(state.handle('r', false), None);
+        assert_eq!(state.handle('Z', false), Some(VimCommand::ReplaceChar('Z')));
+        assert_eq!(state.handle('y', false), None);
+        assert_eq!(state.handle('i', false), None);
+        assert_eq!(state.handle('w', false), Some(VimCommand::YankInnerWord));
+        assert_eq!(state.handle('<', false), None);
+        assert_eq!(
+            state.handle('<', false),
+            Some(VimCommand::Indent {
+                remove: true,
+                count: 1,
+            })
+        );
+        assert_eq!(state.handle('c', false), None);
+        assert_eq!(state.handle('c', false), Some(VimCommand::SubstituteLine));
     }
 
     #[test]
@@ -273,6 +453,19 @@ mod tests {
         let mut state = VimState::default();
         assert_eq!(state.handle('j', false), None);
         assert_eq!(state.mode, VimMode::Insert);
+    }
+
+    #[test]
+    fn only_distinctive_emacs_sequences_trigger_the_easter_egg() {
+        let mut prefix = false;
+        assert!(!distinctive_emacs_sequence(&mut prefix, 's', true, false));
+        assert!(!distinctive_emacs_sequence(&mut prefix, 'x', true, false));
+        assert!(prefix);
+        assert!(distinctive_emacs_sequence(&mut prefix, 'f', true, false));
+        assert!(!prefix);
+        assert!(distinctive_emacs_sequence(&mut prefix, 'x', false, true));
+        assert!(distinctive_emacs_sequence(&mut prefix, 'g', true, false));
+        assert!(!distinctive_emacs_sequence(&mut prefix, 'a', true, false));
     }
 
     #[test]
@@ -287,6 +480,21 @@ mod tests {
             Ok(ExCommand::WriteQuit(Some("notes.md".into())))
         );
         assert_eq!(parse_ex_command(":q!"), Ok(ExCommand::Quit { force: true }));
+        assert_eq!(
+            parse_ex_command(":o testfile"),
+            Ok(ExCommand::Open(Some("testfile".into())))
+        );
+        assert_eq!(parse_ex_command(":e"), Ok(ExCommand::Open(None)));
+        assert_eq!(parse_ex_command(":tabnew"), Ok(ExCommand::NewTab));
+        assert_eq!(
+            parse_ex_command(":saveas notes.md"),
+            Ok(ExCommand::SaveAs("notes.md".into()))
+        );
+        assert_eq!(
+            parse_ex_command(":qa!"),
+            Ok(ExCommand::QuitAll { force: true })
+        );
+        assert_eq!(parse_ex_command(":wqa"), Ok(ExCommand::WriteQuitAll));
         assert!(parse_ex_command(":set number").is_err());
     }
 }
