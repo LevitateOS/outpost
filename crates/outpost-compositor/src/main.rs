@@ -7627,16 +7627,17 @@ fn render_workspace(
                             entry.geometry,
                             Some(focused_window == Some(window)),
                             false,
+                            false,
                         )
                     }),
                 SceneTarget::Rail => surfaces
                     .iter()
                     .find(|record| record.workspace == index && record.role == SurfaceRole::Rail)
-                    .map(|record| (&record.surface, entry.geometry, None, false)),
+                    .map(|record| (&record.surface, entry.geometry, None, false, true)),
                 SceneTarget::EmptyState => surfaces
                     .iter()
                     .find(|record| record.workspace == index && record.role == SurfaceRole::Empty)
-                    .map(|record| (&record.surface, entry.geometry, None, false)),
+                    .map(|record| (&record.surface, entry.geometry, None, false, false)),
                 SceneTarget::Popup { surface, .. } | SceneTarget::Overlay(surface) => popups
                     .iter()
                     .find(|popup| popup.workspace == index && popup.id == surface)
@@ -7646,11 +7647,12 @@ fn render_workspace(
                             entry.geometry,
                             None,
                             popup.role == PopupRole::Overlay,
+                            false,
                         )
                     }),
                 _ => None,
             })
-            .flat_map(|(surface, geometry, focused, overlay)| {
+            .flat_map(|(surface, geometry, focused, overlay, rail)| {
                 let origin = surface_tree_origin(geometry, xdg_window_geometry(surface));
                 let clip = smithay_rect(geometry).to_physical_precise_round(scale);
                 let origin = Point::<i32, Logical>::from(origin).to_physical_precise_round(scale);
@@ -7664,12 +7666,12 @@ fn render_workspace(
                 )
                 .into_iter()
                 .filter_map(move |element| CropRenderElement::from_element(element, scale, clip))
-                .map(move |element| (WorkspaceRenderElement::from(element), overlay));
+                .map(move |element| (WorkspaceRenderElement::from(element), overlay, rail));
                 let borders = focused
                     .map(|focused| {
                         window_border_elements(geometry, scale, focused)
                             .into_iter()
-                            .map(|element| (WorkspaceRenderElement::from(element), false))
+                            .map(|element| (WorkspaceRenderElement::from(element), false, false))
                     })
                     .into_iter()
                     .flatten();
@@ -7677,10 +7679,13 @@ fn render_workspace(
             })
             .collect::<Vec<_>>();
         let mut base_elements = Vec::new();
+        let mut rail_elements = Vec::new();
         let mut overlay_elements = Vec::new();
-        for (element, overlay) in elements {
+        for (element, overlay, rail) in elements {
             if overlay {
                 overlay_elements.push(element);
+            } else if rail {
+                rail_elements.push(element);
             } else {
                 base_elements.push(element);
             }
@@ -7751,6 +7756,7 @@ fn render_workspace(
                 &[rail_damage],
             )?;
         }
+        draw_render_elements(&mut frame, scale, &rail_elements, &[damage])?;
         let rail_edge = smithay_rect(rail_edge_rect(workspace.output(), workspace.work_area()))
             .to_physical_precise_round(scale);
         if let Some(rail_edge_damage) = rail_edge.intersection(damage) {

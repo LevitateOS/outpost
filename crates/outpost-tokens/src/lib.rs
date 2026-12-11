@@ -107,8 +107,9 @@ pub fn shell_stylesheet() -> String {
          .outpost-status-tray {{ min-width: 38px; padding: 4px 3px; border: 1px solid rgba(255, 255, 255, 0.095); border-radius: 12px; background: rgba(4, 7, 8, 0.23); box-shadow: inset 1px 1px rgba(0, 0, 0, 0.62), inset -1px -1px rgba(255, 255, 255, 0.045), 0 1px rgba(255, 255, 255, 0.025); }}\n\
          .outpost-rail menubutton.outpost-status-button > button {{ min-width: {}px; min-height: {}px; padding: 0; margin: 0; }}\n\
          .outpost-rail menubutton.outpost-status-button image {{ -gtk-icon-size: {}px; }}\n\
-         .outpost-rail menubutton.outpost-power-button > button {{ min-width: 38px; min-height: 38px; border-radius: 19px; background: rgba(255, 255, 255, 0.035); }}\n\
-         .outpost-rail menubutton.outpost-power-button > button:hover {{ background: rgba(247, 175, 71, 0.14); box-shadow: 0 0 10px rgba(247, 175, 71, 0.20); }}\n\
+         .outpost-rail menubutton.outpost-power-button {{ min-width: 40px; min-height: 40px; margin-left: 0; margin-right: 0; }}\n\
+         .outpost-rail menubutton.outpost-power-button > button {{ min-width: 40px; min-height: 40px; padding: 0; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 20px; background: rgba(255, 255, 255, 0.075); box-shadow: inset 0 1px rgba(255, 255, 255, 0.035); }}\n\
+         .outpost-rail menubutton.outpost-power-button > button:hover {{ background: rgba(247, 175, 71, 0.16); border-color: rgba(247, 175, 71, 0.25); box-shadow: 0 0 10px rgba(247, 175, 71, 0.20); }}\n\
          .outpost-rail menubutton.outpost-power-button image {{ -gtk-icon-size: 21px; }}\n\
          .outpost-rail menubutton.outpost-date-button > button, .outpost-rail menubutton.outpost-date-button > button:focus, .outpost-rail menubutton.outpost-date-button > button:focus-visible, .outpost-rail menubutton.outpost-date-button > button:active {{ background: transparent; border: none; border-radius: 8px; padding: 4px 2px; }}\n\
          .outpost-rail menubutton.outpost-date-button > button:hover {{ background: rgba(255, 255, 255, 0.055); }}\n\
@@ -467,8 +468,9 @@ mod tests {
         assert!(css.contains(".outpost-status-tray { min-width: 38px; padding: 4px 3px"));
         assert!(css.contains("box-shadow: inset 1px 1px"));
         assert!(css.contains(
-            ".outpost-rail menubutton.outpost-power-button > button { min-width: 38px; min-height: 38px"
+            ".outpost-rail menubutton.outpost-power-button > button { min-width: 40px; min-height: 40px"
         ));
+        assert!(css.contains("border-radius: 20px; background: rgba(255, 255, 255, 0.075)"));
     }
 
     #[test]

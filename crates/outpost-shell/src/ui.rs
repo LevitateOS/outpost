@@ -11,7 +11,7 @@ use std::time::Duration;
 
 pub const PANEL_RAIL_OFFSET: i32 = 0;
 pub const PANEL_AUTOHIDE: bool = false;
-pub const POWER_CONTROL_TARGET: i32 = 38;
+pub const POWER_CONTROL_TARGET: i32 = 40;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PanelContract {

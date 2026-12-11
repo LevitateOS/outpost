@@ -361,6 +361,7 @@ fn build_ui(application: &Application, workspace: usize) {
     );
     power_button.add_css_class("outpost-power-button");
     power_button.set_size_request(ui::POWER_CONTROL_TARGET, ui::POWER_CONTROL_TARGET);
+    power_button.set_halign(Align::Center);
     status_cluster.append(&power_button);
     rail.append(&status_cluster);
 
