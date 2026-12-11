@@ -39,6 +39,38 @@ pub enum VimCommand {
     Redo,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ExCommand {
+    Write(Option<String>),
+    WriteQuit(Option<String>),
+    Quit { force: bool },
+    Help,
+}
+
+pub fn parse_ex_command(input: &str) -> Result<ExCommand, &'static str> {
+    let input = input
+        .trim()
+        .strip_prefix(':')
+        .unwrap_or(input.trim())
+        .trim();
+    let (command, argument) =
+        input
+            .split_once(char::is_whitespace)
+            .map_or((input, None), |(command, argument)| {
+                let argument = argument.trim();
+                (command, (!argument.is_empty()).then(|| argument.to_owned()))
+            });
+
+    match command {
+        "w" => Ok(ExCommand::Write(argument)),
+        "wq" | "x" => Ok(ExCommand::WriteQuit(argument)),
+        "q" if argument.is_none() => Ok(ExCommand::Quit { force: false }),
+        "q!" if argument.is_none() => Ok(ExCommand::Quit { force: true }),
+        "help" | "h" if argument.is_none() => Ok(ExCommand::Help),
+        _ => Err("Unknown command. Try :w, :w <file>, :wq, :q, :q!, or :help."),
+    }
+}
+
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct VimState {
     pub mode: VimMode,
@@ -133,5 +165,20 @@ mod tests {
         let mut state = VimState::default();
         assert_eq!(state.handle('j', false), None);
         assert_eq!(state.mode, VimMode::Insert);
+    }
+
+    #[test]
+    fn ex_commands_parse_bounded_write_and_quit_forms() {
+        assert_eq!(parse_ex_command(":w"), Ok(ExCommand::Write(None)));
+        assert_eq!(
+            parse_ex_command(":w notes.md"),
+            Ok(ExCommand::Write(Some("notes.md".into())))
+        );
+        assert_eq!(
+            parse_ex_command("wq notes.md"),
+            Ok(ExCommand::WriteQuit(Some("notes.md".into())))
+        );
+        assert_eq!(parse_ex_command(":q!"), Ok(ExCommand::Quit { force: true }));
+        assert!(parse_ex_command(":set number").is_err());
     }
 }

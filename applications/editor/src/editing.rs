@@ -72,8 +72,12 @@ pub fn newline_action(line_before_cursor: &str, settings: IndentSettings) -> New
         return NewlineAction::Insert(format!("\n{indent}{}. ", number.saturating_add(1)));
     }
 
-    let _ = settings;
-    NewlineAction::Insert(format!("\n{indent}"))
+    let code_indent = if rest.trim_end().ends_with('{') {
+        settings.normalized().unit()
+    } else {
+        String::new()
+    };
+    NewlineAction::Insert(format!("\n{indent}{code_indent}"))
 }
 
 fn unordered_marker(rest: &str) -> Option<(&str, &str)> {
@@ -159,6 +163,34 @@ mod tests {
         assert_eq!(
             newline_action("\t  code", IndentSettings::default()),
             NewlineAction::Insert("\n\t  ".into())
+        );
+    }
+
+    #[test]
+    fn opening_brace_adds_one_configured_indentation_level() {
+        assert_eq!(
+            newline_action("int main(void) {", IndentSettings::default()),
+            NewlineAction::Insert("\n    ".into())
+        );
+        assert_eq!(
+            newline_action(
+                "  if (ready) {   ",
+                IndentSettings {
+                    style: IndentStyle::Spaces,
+                    width: 2,
+                },
+            ),
+            NewlineAction::Insert("\n    ".into())
+        );
+        assert_eq!(
+            newline_action(
+                "\twhile (ready) {",
+                IndentSettings {
+                    style: IndentStyle::Tabs,
+                    width: 8,
+                },
+            ),
+            NewlineAction::Insert("\n\t\t".into())
         );
     }
 

@@ -15,20 +15,23 @@ line. The window menu can show the complete raw document at any time.
 - `Ctrl+F`: find text
 - `Ctrl+Z`, `Ctrl+Shift+Z`, `Ctrl+Y`: undo and redo
 - `Tab`, `Shift+Tab`: indent and unindent using the visible indentation policy
-- `Enter`: retain ordinary indentation; continue bullets, tasks, and numbered
-  lists; an empty list item exits the list
+- `Enter`: retain ordinary indentation; add one configured indentation level
+  after an opening `{`; continue bullets, tasks, and numbered lists; an empty
+  list item exits the list
 - `Escape`: enter Vim Normal mode
 - Normal mode: `h/j/k/l`, `0`, `$`, `w`, `b`, `i`, `a`, `o`, `O`, `x`, `dd`,
   `yy`, `p`, `u`, and `Ctrl+R`
+- Normal mode commands: `:w`, `:w filename`, `:wq`, `:q`, `:q!`, and `:help`
 - `v`: enter Vim Visual mode; movement commands extend the selection
 
-The window bar contains one menu for document actions, Live Rendering, and
-indentation settings. The document tab strip is hidden for one document and
-appears only when multiple documents are open.
+The right side of the native title bar contains one menu for document actions,
+Live Rendering, and indentation settings. The document tab strip is hidden for
+one document and appears only when multiple documents are open.
 
-The mode indicator is always visible. Vim behavior is intentionally bounded;
-Outpost Editor remains an ordinary graphical editor rather than a full Vim
-implementation.
+The mode indicator and contextual mode tips are always visible. An untitled
+document gives a filename hint when `:w` needs a path. Vim behavior is
+intentionally bounded; Outpost Editor remains an ordinary graphical editor
+rather than a full Vim implementation.
 
 ## Build and verify
 

@@ -11,7 +11,7 @@ use outpost_editor::{
     markdown::{MarkdownSpan, SpanKind, hidden_markers, parse, presentation_spans},
     settings::EditorSettings,
     storage::{load_utf8, save_atomic},
-    vim::{VimCommand, VimMode, VimState},
+    vim::{ExCommand, VimCommand, VimMode, VimState, parse_ex_command},
 };
 
 const APP_ID: &str = "org.resf.Outpost.Editor";
@@ -161,7 +161,10 @@ struct Editor {
     status: gtk::Label,
     search_bar: gtk::SearchBar,
     search_entry: gtk::SearchEntry,
+    command_revealer: gtk::Revealer,
+    command_entry: gtk::Entry,
     defaults: Cell<IndentSettings>,
+    force_close: Cell<bool>,
 }
 
 impl Editor {
@@ -204,6 +207,21 @@ impl Editor {
             .build();
         search_bar.set_child(Some(&search_entry));
         search_bar.connect_entry(&search_entry);
+        let command_entry = gtk::Entry::builder()
+            .hexpand(true)
+            .has_frame(false)
+            .placeholder_text("w, w <file>, wq, q, q!, or help")
+            .build();
+        let command_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        command_row.add_css_class("editor-command");
+        let command_prompt = gtk::Label::new(Some(":"));
+        command_prompt.add_css_class("editor-command-prompt");
+        command_row.append(&command_prompt);
+        command_row.append(&command_entry);
+        let command_revealer = gtk::Revealer::builder()
+            .transition_type(gtk::RevealerTransitionType::SlideUp)
+            .child(&command_row)
+            .build();
 
         let editor = Rc::new(Self {
             window,
@@ -216,7 +234,10 @@ impl Editor {
             status,
             search_bar,
             search_entry,
+            command_revealer,
+            command_entry,
             defaults: Cell::new(defaults),
+            force_close: Cell::new(false),
         });
         editor.build_chrome();
         editor.connect_controls();
@@ -275,7 +296,7 @@ impl Editor {
         menu_button.set_popover(Some(&popover));
 
         let window_bar = gtk::HeaderBar::new();
-        window_bar.pack_start(&menu_button);
+        window_bar.pack_end(&menu_button);
         self.window.set_titlebar(Some(&window_bar));
 
         let footer = gtk::Box::new(gtk::Orientation::Horizontal, 12);
@@ -286,6 +307,7 @@ impl Editor {
         let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
         content.append(&self.search_bar);
         content.append(&self.notebook);
+        content.append(&self.command_revealer);
         content.append(&footer);
         self.notebook.set_vexpand(true);
         self.window.set_child(Some(&content));
@@ -385,8 +407,40 @@ impl Editor {
         }
         {
             let editor = Rc::clone(self);
+            self.command_entry.connect_activate(move |entry| {
+                let command = entry.text().to_string();
+                entry.set_text("");
+                editor.command_revealer.set_reveal_child(false);
+                if let Some(tab) = editor.active_tab() {
+                    tab.view.grab_focus();
+                }
+                editor.execute_ex_command(&command);
+            });
+        }
+        {
+            let editor = Rc::clone(self);
+            let keys = gtk::EventControllerKey::new();
+            keys.connect_key_pressed(move |_, key, _, _| {
+                if key == gdk::Key::Escape {
+                    editor.command_entry.set_text("");
+                    editor.command_revealer.set_reveal_child(false);
+                    if let Some(tab) = editor.active_tab() {
+                        tab.view.grab_focus();
+                    }
+                    editor.refresh_status();
+                    glib::Propagation::Stop
+                } else {
+                    glib::Propagation::Proceed
+                }
+            });
+            self.command_entry.add_controller(keys);
+        }
+        {
+            let editor = Rc::clone(self);
             self.window.connect_close_request(move |_| {
-                if editor
+                if editor.force_close.replace(false) {
+                    glib::Propagation::Proceed
+                } else if editor
                     .tabs
                     .borrow()
                     .iter()
@@ -455,6 +509,73 @@ impl Editor {
         self.tabs.borrow().get(page).cloned()
     }
 
+    fn open_command_line(&self) {
+        self.command_entry.set_text("");
+        self.command_revealer.set_reveal_child(true);
+        self.command_entry.grab_focus();
+        self.set_status("COMMAND • Enter to run • Esc to cancel");
+    }
+
+    fn execute_ex_command(self: &Rc<Self>, input: &str) {
+        match parse_ex_command(input) {
+            Ok(ExCommand::Write(path)) => {
+                self.command_write(path.as_deref());
+            }
+            Ok(ExCommand::WriteQuit(path)) => {
+                if self.command_write(path.as_deref()) {
+                    self.quit_active(false);
+                }
+            }
+            Ok(ExCommand::Quit { force }) => self.quit_active(force),
+            Ok(ExCommand::Help) => self.set_status(
+                "NORMAL • i/a: insert • :w [file]: save • :wq: save and close • :q!: discard",
+            ),
+            Err(message) => self.set_status(message),
+        }
+    }
+
+    fn command_write(&self, path: Option<&str>) -> bool {
+        let Some(tab) = self.active_tab() else {
+            return false;
+        };
+        tab.sync_document_from_buffer();
+        let path = path
+            .map(PathBuf::from)
+            .or_else(|| tab.document.borrow().path().map(PathBuf::from));
+        let Some(path) = path else {
+            self.set_status("No file name. Use :w filename.md or Ctrl+Shift+S.");
+            return false;
+        };
+        self.write_tab(&tab, path)
+    }
+
+    fn quit_active(self: &Rc<Self>, force: bool) {
+        let Some(tab) = self.active_tab() else {
+            return;
+        };
+        if tab.document.borrow().is_dirty() && !force {
+            self.set_status("Unsaved changes. Use :w, :wq, or :q! to discard.");
+            return;
+        }
+        if self.tabs.borrow().len() == 1 {
+            self.force_close.set(force);
+            self.window.close();
+            return;
+        }
+        let Some(index) = self
+            .tabs
+            .borrow()
+            .iter()
+            .position(|candidate| Rc::ptr_eq(candidate, &tab))
+        else {
+            return;
+        };
+        self.notebook.remove_page(Some(index as u32));
+        self.tabs.borrow_mut().remove(index);
+        self.refresh_tab_visibility();
+        self.sync_controls_from_active();
+    }
+
     fn connect_tab_keys(self: &Rc<Self>, tab: &Rc<EditorTab>) {
         let keys = gtk::EventControllerKey::new();
         let editor = Rc::clone(self);
@@ -516,12 +637,17 @@ impl Editor {
                 return glib::Propagation::Proceed;
             };
             let previous_mode = controlled_tab.vim.borrow().mode;
+            if previous_mode == VimMode::Normal && character == ':' {
+                editor.open_command_line();
+                return glib::Propagation::Stop;
+            }
             let command = controlled_tab.vim.borrow_mut().handle(character, control);
             if let Some(command) = command {
                 editor.apply_vim_command(&controlled_tab, command, character);
                 editor
                     .mode_label
                     .set_label(controlled_tab.vim.borrow().mode.label());
+                editor.refresh_status();
                 return glib::Propagation::Stop;
             }
             if previous_mode != VimMode::Insert && !control {
@@ -738,7 +864,7 @@ impl Editor {
         }
     }
 
-    fn write_tab(&self, tab: &EditorTab, path: PathBuf) {
+    fn write_tab(&self, tab: &EditorTab, path: PathBuf) -> bool {
         let text = tab.document.borrow().text().to_owned();
         match save_atomic(&path, &text) {
             Ok(()) => {
@@ -747,8 +873,12 @@ impl Editor {
                 document.mark_saved();
                 tab.label.set_label(&document.title());
                 self.set_status(&format!("Saved {}", path.display()));
+                true
             }
-            Err(error) => self.set_status(&format!("Save failed: {error}")),
+            Err(error) => {
+                self.set_status(&format!("Save failed: {error}"));
+                false
+            }
         }
     }
 
@@ -790,6 +920,7 @@ impl Editor {
             return;
         };
         let document = tab.document.borrow();
+        let mode = tab.vim.borrow().mode;
         let indentation = match document.indent.style {
             IndentStyle::Spaces => format!("Spaces: {}", document.indent.width),
             IndentStyle::Tabs => "Tabs".to_owned(),
@@ -799,8 +930,14 @@ impl Editor {
         } else {
             "Raw"
         };
-        self.status
-            .set_label(&format!("Markdown • {rendering} • {indentation}"));
+        let message = match mode {
+            VimMode::Insert => format!("Markdown • {rendering} • {indentation} • Esc: Normal"),
+            VimMode::Normal => {
+                "NORMAL • i/a: insert • :w [file]: save • :q: close • :help: commands".to_owned()
+            }
+            VimMode::Visual => "VISUAL • Esc: Normal • i: insert".to_owned(),
+        };
+        self.status.set_label(&message);
     }
 
     fn set_status(&self, message: &str) {
@@ -941,6 +1078,8 @@ fn install_css() {
          .editor-tabs tab {{ min-height: 34px; padding: 0 8px; }}
          .editor-tabs tab:checked {{ color: {}; box-shadow: inset 0 -2px {}; }}
          textview.editor-document, textview.editor-document text {{ background: {}; color: {}; font-family: Inter, Cantarell, sans-serif; font-size: 15px; }}
+         .editor-command {{ min-height: 34px; padding: 0 12px; background: {}; color: {}; border-top: 1px solid {}; }}
+         .editor-command-prompt {{ color: {}; font-family: monospace; font-weight: 700; }}
          .editor-footer {{ min-height: 30px; padding: 0 12px; background: {}; color: {}; border-top: 1px solid {}; }}
          .editor-mode {{ min-width: 64px; color: {}; font-family: monospace; font-weight: 700; }}
          .editor-status {{ font-size: 12px; }}",
@@ -951,6 +1090,10 @@ fn install_css() {
         outpost_tokens::ACCENT.css(),
         outpost_tokens::CANVAS.css(),
         outpost_tokens::TEXT.css(),
+        outpost_tokens::SURFACE.css(),
+        outpost_tokens::TEXT.css(),
+        outpost_tokens::BORDER.css(),
+        outpost_tokens::ACCENT.css(),
         outpost_tokens::SURFACE.css(),
         outpost_tokens::TEXT_MUTED.css(),
         outpost_tokens::BORDER.css(),
