@@ -29,6 +29,10 @@ grep -Fq 'self.header_tabs.set_visible(true)' applications/editor/src/ui.rs
 grep -Fq 'window_bar.pack_start(&menu_button)' applications/editor/src/ui.rs
 grep -Fq 'window_bar.pack_start(&self.header_tabs)' applications/editor/src/ui.rs
 grep -Fq '.label("Menu")' applications/editor/src/ui.rs
+grep -Fq 'menu_button.add_css_class("editor-title-tab")' applications/editor/src/ui.rs
+grep -Fq 'tab_header.add_css_class("editor-title-tab")' applications/editor/src/ui.rs
+grep -Fq '.editor-menu-button > button:checked, .editor-header-tab-group.active' applications/editor/src/ui.rs
+grep -Fq '.editor-header-tab-group:hover' applications/editor/src/ui.rs
 grep -Fq 'window_bar.set_title_widget(Some(&title))' applications/editor/src/ui.rs
 grep -Fq '.title("Editor")' applications/editor/src/ui.rs
 grep -Fq 'title: "Editor"' crates/outpost-shell/src/workflows.rs
@@ -53,6 +57,9 @@ grep -Fq 'should_pair_fence' applications/editor/src/ui.rs
 grep -Fq 'paired_fence_newline' applications/editor/src/ui.rs
 grep -Fq '.name("code-block")' applications/editor/src/ui.rs
 grep -Fq '.paragraph_background(' applications/editor/src/ui.rs
+grep -Fq '.paragraph_background("#151b1d")' applications/editor/src/ui.rs
+grep -Fq '.foreground("#ddd7cf")' applications/editor/src/ui.rs
+grep -Fq '.left_margin(56)' applications/editor/src/ui.rs
 grep -Fq 'DocumentFormat::detect' applications/editor/src/document.rs
 grep -Fq 'ExCommand::Open' applications/editor/src/ui.rs
 grep -Fq 'distinctive_emacs_sequence' applications/editor/src/ui.rs

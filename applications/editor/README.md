@@ -36,10 +36,12 @@ line. The window menu can show the complete raw document at any time.
 - A primary mouse click places the caret normally and returns to Insert mode,
   so pointer use never requires knowledge of Vim commands
 
-The left side of the native title bar contains one compact Menu dropdown for
-document actions, Live Rendering, and indentation settings. Filename tabs
-appear immediately beside it even when only one document is open. The centered
-window title stays simply `Editor` rather than duplicating the active filename.
+The left side of the native title bar presents Menu as the first flat title
+tab, followed immediately by filename tabs even when only one document is
+open. Menu and document tabs share the same baseline, hover treatment, and
+active underline rather than using raised button chrome. Menu contains document
+actions, Live Rendering, and indentation settings. The centered window title
+stays simply `Editor` rather than duplicating the active filename.
 
 Insert mode has no bottom bar. Command mode shows one vi-style line beginning
 with `:`, followed by command text or concise help, and clickable Insert, Save,
@@ -74,7 +76,8 @@ Gate verification is available through `make editor-check`.
 
 Markdown is the only format implemented in Gate 5.1 and is explicitly detected
 as the default for new, recognized, and unknown filenames. Completed fenced
-blocks use a continuous paragraph background and monospace presentation rather
-than inline-code fragments. The authoritative document model and derived
+blocks use a quiet, document-aligned continuous background with neutral
+monospace text rather than inline-code fragments or a bright full-width slab.
+The authoritative document model and derived
 presentation are separated so a later approved gate can add another plain-text
 format without creating another editor architecture.

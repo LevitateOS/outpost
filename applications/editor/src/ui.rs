@@ -93,6 +93,7 @@ impl EditorTab {
         tab_button.set_child(Some(&label));
         tab_button.add_css_class("editor-header-tab");
         let tab_header = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        tab_header.add_css_class("editor-title-tab");
         tab_header.add_css_class("editor-header-tab-group");
         tab_header.append(&tab_button);
         let tab = Rc::new(Self {
@@ -293,6 +294,7 @@ impl Editor {
             .tooltip_text("Document and editor settings")
             .build();
         menu_button.add_css_class("flat");
+        menu_button.add_css_class("editor-title-tab");
         menu_button.add_css_class("editor-menu-button");
 
         let menu = gtk::Box::new(gtk::Orientation::Vertical, 4);
@@ -623,9 +625,9 @@ impl Editor {
         let active = self.notebook.current_page().map(|page| page as usize);
         for (index, tab) in self.tabs.borrow().iter().enumerate() {
             if Some(index) == active {
-                tab.tab_button.add_css_class("active");
+                tab.tab_header.add_css_class("active");
             } else {
-                tab.tab_button.remove_css_class("active");
+                tab.tab_header.remove_css_class("active");
             }
         }
     }
@@ -1620,12 +1622,12 @@ fn install_tags(table: &gtk::TextTagTable) {
         gtk::TextTag::builder()
             .name("code-block")
             .family("monospace")
-            .paragraph_background("#20282a")
-            .foreground("#f0c98e")
-            .left_margin(18)
-            .right_margin(18)
-            .pixels_above_lines(5)
-            .pixels_below_lines(5)
+            .paragraph_background("#151b1d")
+            .foreground("#ddd7cf")
+            .left_margin(56)
+            .right_margin(56)
+            .pixels_above_lines(3)
+            .pixels_below_lines(3)
             .build(),
         gtk::TextTag::builder()
             .name("link")
@@ -1698,28 +1700,29 @@ fn apply_named(buffer: &gtk::TextBuffer, name: &str, start: usize, end: usize) {
 
 fn install_css() {
     let css = format!(
-        ".editor-menu-button > button {{ min-width: 58px; min-height: 28px; margin: 2px 4px; padding: 0 10px; border: 1px solid {}; border-radius: 6px; background: {}; }}
-         .editor-menu-button > button:hover {{ background: {}; }}
+        ".editor-title-tab {{ min-height: 30px; margin: 0 2px; border: none; border-radius: 0; background: transparent; box-shadow: none; }}
+         .editor-menu-button > button {{ min-width: 58px; min-height: 30px; margin: 0; padding: 0 10px; border: none; border-radius: 0; background: transparent; color: {}; box-shadow: none; }}
+         .editor-menu-button > button:hover, .editor-header-tab-group:hover {{ background: {}; }}
+         .editor-menu-button > button:checked, .editor-header-tab-group.active {{ color: {}; background: transparent; box-shadow: inset 0 -2px {}; }}
          .editor-menu {{ min-width: 240px; }}
          .editor-menu-section {{ margin: 6px 8px 3px; color: {}; font-size: 11px; font-weight: 700; }}
          .editor-menu-action {{ min-height: 34px; padding: 0 8px; }}
          .editor-header-tabs {{ margin-left: 2px; }}
-         .editor-header-tab-group {{ min-height: 30px; border-radius: 6px; }}
-         .editor-header-tab {{ min-height: 28px; min-width: 88px; padding: 0 8px; border-radius: 6px 0 0 6px; color: {}; }}
-         .editor-header-tab.active {{ color: {}; background: {}; box-shadow: inset 0 -2px {}; }}
-         .editor-header-tab-close {{ min-width: 24px; min-height: 28px; padding: 0; border-radius: 0 6px 6px 0; }}
+         .editor-header-tab-group {{ min-height: 30px; color: {}; }}
+         .editor-header-tab-group.active {{ color: {}; }}
+         .editor-header-tab {{ min-height: 30px; min-width: 88px; padding: 0 8px; border: none; border-radius: 0; background: transparent; color: inherit; box-shadow: none; }}
+         .editor-header-tab-close {{ min-width: 24px; min-height: 30px; padding: 0; border: none; border-radius: 0; background: transparent; color: inherit; box-shadow: none; }}
          textview.editor-document, textview.editor-document text {{ background: {}; color: {}; font-family: Inter, Cantarell, sans-serif; font-size: 15px; }}
          .editor-footer {{ min-height: 30px; padding: 0 12px; background: {}; color: {}; border-top: 1px solid {}; }}
          .editor-mode {{ min-width: 12px; color: {}; font-family: monospace; font-weight: 700; }}
          .editor-status {{ font-size: 12px; }}",
-        outpost_tokens::BORDER.css(),
-        outpost_tokens::CANVAS.css(),
+        outpost_tokens::TEXT_MUTED.css(),
         outpost_tokens::RAIL.css(),
+        outpost_tokens::TEXT.css(),
+        outpost_tokens::ACCENT.css(),
         outpost_tokens::TEXT_MUTED.css(),
         outpost_tokens::TEXT_MUTED.css(),
         outpost_tokens::TEXT.css(),
-        outpost_tokens::CANVAS.css(),
-        outpost_tokens::ACCENT.css(),
         outpost_tokens::CANVAS.css(),
         outpost_tokens::TEXT.css(),
         outpost_tokens::SURFACE.css(),
