@@ -318,18 +318,23 @@ impl Editor {
         let insert_button = gtk::Button::with_label("Insert");
         insert_button.set_tooltip_text(Some("Return to ordinary text editing"));
         insert_button.add_css_class("flat");
+        insert_button.add_css_class("editor-command-action");
         let command_save_button = gtk::Button::with_label("Save");
         command_save_button.set_tooltip_text(Some("Save this document"));
         command_save_button.add_css_class("flat");
+        command_save_button.add_css_class("editor-command-action");
         let command_open_button = gtk::Button::with_label("Open");
         command_open_button.set_tooltip_text(Some("Open a document"));
         command_open_button.add_css_class("flat");
+        command_open_button.add_css_class("editor-command-action");
         let command_help_button = gtk::Button::with_label("Help");
         command_help_button.set_tooltip_text(Some("Show supported editor commands"));
         command_help_button.add_css_class("flat");
+        command_help_button.add_css_class("editor-command-action");
         let command_quit_button = gtk::Button::with_label("Quit");
         command_quit_button.set_tooltip_text(Some("Close this document"));
         command_quit_button.add_css_class("flat");
+        command_quit_button.add_css_class("editor-command-action");
         let search_bar = gtk::SearchBar::new();
         let search_entry = gtk::SearchEntry::builder()
             .placeholder_text("Find in document")
@@ -350,6 +355,8 @@ impl Editor {
         command_completion_popover.set_has_arrow(false);
         command_completion_popover.set_autohide(true);
         command_completion_popover.set_position(gtk::PositionType::Top);
+        command_completion_popover.set_halign(gtk::Align::Start);
+        command_completion_popover.set_pointing_to(Some(&gdk::Rectangle::new(0, 0, 1, 1)));
         command_completion_popover.add_css_class("editor-command-completion-popover");
         command_completion_popover.set_child(Some(&command_completion_list));
         command_completion_popover.set_parent(&command_entry);
@@ -2173,6 +2180,8 @@ fn install_css() {
          .editor-footer {{ min-height: 30px; padding: 0 12px; background: {}; color: {}; border-top: 1px solid {}; }}
          .editor-mode {{ min-width: 8px; color: {}; font-family: monospace; font-weight: 700; }}
          .editor-command-entry {{ margin-left: -2px; }}
+         .editor-command-action {{ min-height: 28px; margin: 0 1px; padding: 0 8px; border: none; border-radius: 0; background: transparent; color: {}; box-shadow: none; }}
+         .editor-command-action:hover {{ background: {}; color: {}; box-shadow: inset 0 -1px {}; text-shadow: 0 0 6px {}; }}
          .editor-command-completion {{ min-width: 240px; padding: 6px; }}
          .editor-command-completion-row {{ min-height: 28px; padding: 0 8px; border: none; border-radius: 0; background: transparent; box-shadow: none; }}
          .editor-status {{ font-size: 12px; }}",
@@ -2192,6 +2201,11 @@ fn install_css() {
         outpost_tokens::SURFACE.css(),
         outpost_tokens::TEXT_MUTED.css(),
         outpost_tokens::BORDER.css(),
+        outpost_tokens::ACCENT.css(),
+        outpost_tokens::TEXT_MUTED.css(),
+        outpost_tokens::RAIL.css(),
+        outpost_tokens::TEXT.css(),
+        outpost_tokens::ACCENT.css(),
         outpost_tokens::ACCENT.css(),
     );
     let provider = gtk::CssProvider::new();

@@ -135,6 +135,8 @@ and practical Vim-style editing.
 - [x] Flatten menu actions into quiet rows with hover-only emphasis, preserve
   native toggle and numeric-control semantics, and add a compact new-tab `+`
   between Menu and the first filename tab.
+- [x] Anchor explicit Command completion choices to the lower-left command
+  entry and restyle Command actions as transparent text with hover-only glow.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -239,8 +241,10 @@ and practical Vim-style editing.
   reveals the capped choices in a selectable popup above the input. This same
   behavior applies to command names and every supported Ex command that accepts
   a filesystem argument (`:e`, `:o`, `:saveas`, `:w`, `:wq`, and `:x`).
-  Insert, Save, Open, Help, and Quit actions remain on the right; Insert mode
-  continues to hide the entire line.
+  The choice popover is anchored above the left edge of the command entry, not
+  centered over the document. Insert, Save, Open, Help, and Quit remain on the
+  right as transparent text controls with a restrained surface, underline, and
+  text glow only on hover; Insert mode continues to hide the entire line.
 - `:w relative-name` never inherits an unwritable launcher working directory:
   it saves beside an existing document or under the user's home for an untitled
   document. Absolute paths remain unchanged.
@@ -458,6 +462,14 @@ and practical Vim-style editing.
 - `./tests/check-foundation.sh` -> `Outpost foundation passed`; and
   `./tests/check-qemu-harness.sh` -> `Outpost QEMU harness contract passed`
   after the menu and title-bar refinement. No running QEMU process was changed.
+- `make editor-check` -> all 51 tests, strict Clippy, formatting, source audits,
+  and the optimized build pass after left-anchoring the completion popover and
+  flattening the footer actions. Source audits require the start alignment,
+  explicit left-edge anchor, and hover-only Command-action style.
+- `./tests/check-foundation.sh` -> `Outpost foundation passed`; and
+  `./tests/check-qemu-harness.sh` -> `Outpost QEMU harness contract passed`
+  after the completion and footer visual correction. No running QEMU process
+  was changed.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

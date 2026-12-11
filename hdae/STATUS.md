@@ -216,6 +216,15 @@ audits, and the optimized build; the foundation validator and QEMU harness
 contract also pass. Rocky visual review remains pending, and no QEMU process
 was changed.
 
+Explicit Command completion choices now open above the command entry's left
+edge instead of in the document center. The right-side Insert, Save, Open,
+Help, and Quit actions are transparent text at rest and gain a restrained
+mineral hover surface, amber underline, and soft text glow only on interaction.
+`make editor-check` passes all 51 tests, strict Clippy, formatting, source
+audits, and the optimized build; the foundation validator and QEMU harness
+contract also pass. Rocky visual review remains pending, and no QEMU process
+was changed.
+
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
 architecture and directed the project to build them. They are retained under
