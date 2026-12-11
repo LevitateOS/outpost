@@ -440,9 +440,8 @@ visible enforcement, auditing, revocation, and recovery.
 - Actual commits: `398e963`, `2f97251`, `3a5dbc8`, `f0af43d`, `1c3f32f`,
   `6f2df31`, `1237e8d`, `2c4c67e`, `a4e61d2`, `ba14de3`, `5b77029`;
   `cd62f1f`, `d91aeba`, `88a27f8`, `94a4e86`, `e6befc3`, `975070e`,
-  `d973779`, `8fb02cd`, `bba9582`, `b002ae7`, `63229ab`, `7f20672`; the
-  Sandboxed DNS correction is pending commit; the Software contract requires
-  project-owner direction
+  `d973779`, `8fb02cd`, `bba9582`, `b002ae7`, `63229ab`, `7f20672`,
+  `2a6e4ae`; the Software contract requires project-owner direction
 
 ## Review policy and outcome
 Human QEMU security and product demonstration checkpoint. No automatic closure.
