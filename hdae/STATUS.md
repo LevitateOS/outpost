@@ -244,13 +244,17 @@ managed-policy, resource, and SELinux behavior remain open Gate 6 work.
   strict Clippy pass; the optimized AArch64 build is deployed in the retained
   VM with the session active at `NRestarts=0`.
 
-- Workspace child reaping -> the supervisor now receives `SIGCHLD` through a
-  blocking `signalfd` included in its existing event wait, immediately returns
-  to reap completed app children, and restores ordinary `SIGCHLD` delivery in
-  each launched application before `exec`. Closed apps therefore cannot remain
-  as zero-memory zombies in the Apps or Processes counters. The deterministic
-  Linux regression forks a child, proves the signal descriptor wakes the
-  supervisor, and reaps the exact PID.
+- Workspace process reaping -> the supervisor receives `SIGCHLD` through a
+  blocking `signalfd` included in its existing event wait, immediately drains
+  `waitpid(-1)`, and restores ordinary `SIGCHLD` delivery in each launched
+  application before `exec`. The earlier implementation waited only on
+  recorded application roots, allowing an orphaned Ptyxis agent adopted by PID
+  1 to remain defunct. The corrected PID-1 reaper collects both roots and all
+  adopted descendants. A deterministic Linux subreaper regression proves the
+  signal wake and collects both an application root and its orphaned
+  descendant. All 23 Workspace tests, strict all-target Clippy, and the
+  optimized AArch64 build pass. The exact supervisor binary is deployed; the
+  session is active at `NRestarts=0` and begins with no defunct Ptyxis agents.
 
 - Host Access air-gapped namespace root -> the retained Rocky namespace probe
   and live session probe both pass for Host Access/root-allowed/network-off.

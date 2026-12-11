@@ -453,17 +453,36 @@ fn unblock_child_exit_signal() -> io::Result<()> {
 
 fn reap_finished(children: &mut Vec<Child>) -> io::Result<Vec<u32>> {
     let mut reaped = Vec::new();
-    let mut index = 0;
-    while index < children.len() {
-        if children[index].try_wait()?.is_some() {
-            let mut child = children.swap_remove(index);
-            reaped.push(child.id());
-            child.wait()?;
-        } else {
-            index += 1;
+    loop {
+        let mut status = 0;
+        // SAFETY: status points to writable storage and -1 requests any child adopted by
+        // this PID-namespace init, including orphaned application descendants.
+        let pid = unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG) };
+        if pid > 0 {
+            let pid = u32::try_from(pid).map_err(|_| io::Error::other("invalid child PID"))?;
+            if let Some(index) = children.iter().position(|child| child.id() == pid) {
+                remove_reaped_child(children, index);
+            }
+            reaped.push(pid);
+            continue;
+        }
+        if pid == 0 {
+            return Ok(reaped);
+        }
+        let error = io::Error::last_os_error();
+        match error.raw_os_error() {
+            Some(libc::EINTR) => continue,
+            Some(libc::ECHILD) => return Ok(reaped),
+            _ => return Err(error),
         }
     }
-    Ok(reaped)
+}
+
+#[allow(clippy::zombie_processes)]
+fn remove_reaped_child(children: &mut Vec<Child>, index: usize) {
+    // waitpid(-1) already collected this exact process. Dropping only releases the
+    // now-stale Child handle; calling Child::wait would incorrectly report ECHILD.
+    drop(children.swap_remove(index));
 }
 
 fn shutdown_children(children: &mut Vec<Child>) -> io::Result<()> {
@@ -636,7 +655,7 @@ mod tests {
     }
 
     #[test]
-    fn child_exit_wakes_the_supervisor_and_is_reaped() {
+    fn child_exit_wakes_the_supervisor_and_orphaned_descendant_is_reaped() {
         let child_events = child_exit_events().expect("SIGCHLD signalfd should open");
         let mut control = [-1; 2];
         // SAFETY: control points to two writable integers for a new pipe.
@@ -646,7 +665,6 @@ mod tests {
         );
         // SAFETY: SIGCHLD is blocked on this test thread, so raise queues it for signalfd.
         assert_eq!(unsafe { libc::raise(libc::SIGCHLD) }, 0);
-
         assert_eq!(
             wait_for_event(control[0], None, child_events.as_raw_fd())
                 .expect("SIGCHLD should wake poll"),
@@ -654,17 +672,35 @@ mod tests {
         );
         drain_child_exit_events(child_events.as_raw_fd()).expect("signal event should drain");
 
-        let mut children = vec![
-            Command::new("/bin/true")
-                .spawn()
-                .expect("child should start"),
-        ];
+        // SAFETY: enabling child-subreaper status makes this supervisor test receive
+        // the deliberately orphaned grandchild exactly as PID 1 does in a Workspace.
+        assert_eq!(unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1) }, 0);
+        let child = Command::new("/bin/sh")
+            .args(["-c", "sleep 0.05 </dev/null >/dev/null 2>&1 &"])
+            .spawn()
+            .expect("orphan fixture should start");
+        let child_pid = child.id();
+        drop(child);
+        let mut children = Vec::new();
         let deadline = Instant::now() + Duration::from_secs(2);
-        while !children.is_empty() && Instant::now() < deadline {
-            let _ = reap_finished(&mut children).expect("finished child should be reaped");
-            thread::sleep(Duration::from_millis(5));
+        let mut reaped = Vec::new();
+        while (reaped.len() < 2 || !reaped.contains(&child_pid)) && Instant::now() < deadline {
+            drain_child_exit_events(child_events.as_raw_fd()).expect("signal event should drain");
+            reaped.extend(reap_finished(&mut children).expect("finished child should be reaped"));
+            if reaped.len() < 2 {
+                thread::sleep(Duration::from_millis(5));
+            }
         }
-        assert!(children.is_empty(), "finished child remained unreaped");
+        // SAFETY: restore ordinary child adoption after the isolated fixture completes.
+        assert_eq!(unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 0) }, 0);
+        assert!(
+            reaped.contains(&child_pid),
+            "application root remained unreaped"
+        );
+        assert!(
+            reaped.len() >= 2,
+            "orphaned application descendant remained unreaped"
+        );
         // SAFETY: both descriptors were created by pipe2 and remain owned by the test.
         unsafe {
             libc::close(control[0]);

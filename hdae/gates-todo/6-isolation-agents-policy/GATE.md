@@ -130,11 +130,13 @@ visible enforcement, auditing, revocation, and recovery.
   memory for that complete workload tree. One shared once-per-second background
   pass updates every active Workspace cache. Hover reads the existing cache;
   background refresh causes no redraw unless a status panel is visible.
-- [x] Reap exited application roots promptly while the supervisor is idle.
-  `SIGCHLD` is consumed through a close-on-exec signal descriptor in the
-  existing blocking event loop; launched applications restore normal child
-  signal delivery before `exec`, and deterministic Linux coverage proves the
-  wake and reap lifecycle.
+- [x] Reap every exited application process promptly while the supervisor is
+  idle. `SIGCHLD` is consumed through a close-on-exec signal descriptor in the
+  existing blocking event loop; the Workspace PID-namespace init drains
+  `waitpid(-1)` so it collects both recorded application roots and orphaned
+  descendants such as exited Ptyxis agents. Launched applications restore
+  normal child signal delivery before `exec`, and deterministic Linux coverage
+  proves the wake, adoption, and reap lifecycle.
 - [x] Keep terminal and editor launches functional inside disposable
   Workspaces. Ptyxis receives a narrowly validated Outpost-owned adapter for
   its user-systemd scope wrapper, so its shell starts directly inside the
