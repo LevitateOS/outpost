@@ -107,7 +107,7 @@ pub fn shell_stylesheet() -> String {
          .outpost-status-tray {{ min-width: 36px; padding: 5px 3px; border: 1px solid rgba(255, 255, 255, 0.13); border-radius: 12px; background: rgba(255, 255, 255, 0.052); box-shadow: inset 1px 1px rgba(255, 255, 255, 0.035), inset -1px -1px rgba(0, 0, 0, 0.44); }}\n\
          .outpost-rail menubutton.outpost-status-button > button {{ min-width: {}px; min-height: {}px; padding: 0; margin: 0; }}\n\
          .outpost-rail menubutton.outpost-status-button image {{ -gtk-icon-size: {}px; }}\n\
-         .outpost-rail menubutton.outpost-power-button {{ min-width: 40px; min-height: 40px; margin-left: 0; margin-right: 0; }}\n\
+         .outpost-rail menubutton.outpost-power-button {{ min-width: 40px; min-height: 40px; margin-top: 6px; margin-left: 0; margin-right: 0; }}\n\
          .outpost-rail menubutton.outpost-power-button > button {{ min-width: 40px; min-height: 40px; padding: 0; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 20px; background: rgba(255, 255, 255, 0.075); box-shadow: inset 0 1px rgba(255, 255, 255, 0.035); }}\n\
          .outpost-rail menubutton.outpost-power-button > button:hover {{ background: rgba(247, 175, 71, 0.16); border-color: rgba(247, 175, 71, 0.25); box-shadow: 0 0 10px rgba(247, 175, 71, 0.20); }}\n\
          .outpost-rail menubutton.outpost-power-button image {{ -gtk-icon-size: 21px; }}\n\
@@ -471,6 +471,11 @@ mod tests {
         assert!(css.contains(
             ".outpost-rail menubutton.outpost-power-button > button { min-width: 40px; min-height: 40px"
         ));
+        assert!(
+            css.contains(
+                "outpost-power-button { min-width: 40px; min-height: 40px; margin-top: 6px"
+            )
+        );
         assert!(css.contains("border-radius: 20px; background: rgba(255, 255, 255, 0.075)"));
     }
 
