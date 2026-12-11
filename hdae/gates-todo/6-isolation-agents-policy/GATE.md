@@ -240,6 +240,13 @@ visible enforcement, auditing, revocation, and recovery.
   off.
 
 ## Evidence
+- Empty-startup QEMU regression -> a fresh Rocky `make qemu-test` run publishes
+  `1 live Workspace framebuffers`, reaches the persistent human-review wait,
+  and remains active at `NRestarts=0`. All 71 compositor tests, strict
+  all-target Clippy, the QEMU harness contract, formatting, and diff checks
+  pass. Readiness no longer depends on removed demo clients or mutable
+  Workspace/window counts; timeout diagnostics now distinguish a running VM
+  that the harness is about to stop from an actual QEMU exit.
 - Design checkpoint draft: `docs/GATE-6-ISOLATION.md` records the confirmed
   product model without claiming implementation. It identifies the isolated
   outbound-network mechanism, share revocation semantics, clipboard transfer

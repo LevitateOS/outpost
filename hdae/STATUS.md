@@ -180,6 +180,15 @@ managed-policy, resource, and SELinux behavior remain open Gate 6 work.
 
 ## Last evidence
 
+- Empty-startup QEMU readiness -> the compositor now publishes its Overview
+  readiness marker after the single empty Workspace rail and framebuffer are
+  live, without waiting for removed Gate 4 demo clients. The harness checks
+  durable session infrastructure rather than mutable window/surface counts and
+  prints explicit guest state before cleanup on a real timeout. A fresh Rocky
+  run reached the normal persistent review wait, remains active at
+  `NRestarts=0`, and passes all 71 compositor tests, strict all-target Clippy,
+  and the QEMU harness contract.
+
 - Natural scrolling direction -> the persisted `natural-scroll` preference and
   existing UI remain unchanged, but the compositor now passes that boolean
   directly to libinput instead of negating it. Enabled therefore selects
