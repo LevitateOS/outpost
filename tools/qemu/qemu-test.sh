@@ -338,7 +338,7 @@ wait_for_qemu_exit() {
 wait_for_outpost() {
     attempts=60
     while [ "$attempts" -gt 0 ]; do
-        if ssh_guest "systemctl is-active --quiet outpost-session.service && find /run/user/1000 -maxdepth 1 -type s -name 'wayland-*' | grep -q . && test \"\$(pgrep -x outpost-shell | wc -l)\" -eq 2 && pgrep -x ptyxis >/dev/null && pgrep -x firefox >/dev/null && grep -qx 'shell_rails=2' /run/user/1000/outpost-gate4-metrics && grep -qx 'shell_empty_states=2' /run/user/1000/outpost-gate4-metrics && grep -qx 'pending_surfaces=0' /run/user/1000/outpost-gate4-metrics && grep -qx 'client_windows=2' /run/user/1000/outpost-gate4-metrics && test -f /run/user/1000/outpost-overview-ready && grep -qx '2 live Workspace framebuffers' /run/user/1000/outpost-overview-ready"; then
+        if ssh_guest "systemctl is-active --quiet outpost-session.service && find /run/user/1000 -maxdepth 1 -type s -name 'wayland-*' | grep -q . && test \"\$(pgrep -x outpost-shell | wc -l)\" -eq 1 && grep -qx 'shell_rails=1' /run/user/1000/outpost-gate4-metrics && grep -qx 'shell_empty_states=1' /run/user/1000/outpost-gate4-metrics && grep -qx 'pending_surfaces=0' /run/user/1000/outpost-gate4-metrics && grep -qx 'client_windows=0' /run/user/1000/outpost-gate4-metrics && test -f /run/user/1000/outpost-overview-ready && grep -qx '1 live Workspace framebuffers' /run/user/1000/outpost-overview-ready"; then
             return
         fi
         if ! kill -0 "$qemu_pid" 2>/dev/null; then
@@ -349,7 +349,7 @@ wait_for_outpost() {
         sleep 2
     done
     ssh_guest 'sudo journalctl -u outpost-session.service -b --no-pager' >&2 || true
-    fail 'direct Outpost session did not acquire the QEMU display'
+    fail 'direct Outpost session did not reach the current one-empty-Workspace QEMU state'
 }
 
 verify_live_metrics() {
