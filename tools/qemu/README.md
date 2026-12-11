@@ -11,9 +11,11 @@
 5. builds and installs the pinned Smithay compositor and native GTK 4 shell in
    the production release profile;
 6. starts Outpost on `tty1` as the direct DRM/libseat Wayland session; and
-7. requires the current clean startup state: one compositor-owned GTK shell
-   rail, one empty Workspace, no demo clients, and the live Overview readiness
-   marker before reporting the session ready for human validation.
+7. requires the session infrastructure: one compositor, a Wayland socket, at
+   least one compositor-owned GTK shell rail, and a live Overview framebuffer
+   marker before reporting the session ready for human validation. Readiness
+   deliberately ignores mutable Workspace and client-window counts so using
+   the visible VM cannot make a healthy session time out.
 
 It intentionally does not replay prior gate suites or run the performance,
 final-close, and recovery matrix. Use `make qemu-verify` when fresh automated

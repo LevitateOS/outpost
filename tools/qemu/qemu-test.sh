@@ -335,10 +335,27 @@ wait_for_qemu_exit() {
     qemu_pid=
 }
 
+report_outpost_readiness() {
+    ssh_guest '
+        printf "session="
+        systemctl is-active outpost-session.service || true
+        printf "session_restarts="
+        systemctl show outpost-session.service -p NRestarts --value || true
+        printf "shells="
+        pgrep -x outpost-shell | wc -l
+        printf "%s\n" "--- metrics ---"
+        cat /run/user/1000/outpost-gate4-metrics 2>/dev/null || true
+        printf "%s\n" "--- overview ---"
+        cat /run/user/1000/outpost-overview-ready 2>/dev/null || true
+        printf "%s\n" "--- session journal ---"
+        sudo journalctl -u outpost-session.service -b --no-pager -n 120 || true
+    ' >&2 || true
+}
+
 wait_for_outpost() {
     attempts=60
     while [ "$attempts" -gt 0 ]; do
-        if ssh_guest "systemctl is-active --quiet outpost-session.service && find /run/user/1000 -maxdepth 1 -type s -name 'wayland-*' | grep -q . && test \"\$(pgrep -x outpost-shell | wc -l)\" -eq 1 && grep -qx 'shell_rails=1' /run/user/1000/outpost-gate4-metrics && grep -qx 'shell_empty_states=1' /run/user/1000/outpost-gate4-metrics && grep -qx 'pending_surfaces=0' /run/user/1000/outpost-gate4-metrics && grep -qx 'client_windows=0' /run/user/1000/outpost-gate4-metrics && test -f /run/user/1000/outpost-overview-ready && grep -qx '1 live Workspace framebuffers' /run/user/1000/outpost-overview-ready"; then
+        if ssh_guest "systemctl is-active --quiet outpost-session.service && find /run/user/1000 -maxdepth 1 -type s -name 'wayland-*' | grep -q . && test \"\$(pgrep -x outpost-shell | wc -l)\" -ge 1 && grep -Eq '^[1-9][0-9]* live Workspace framebuffers$' /run/user/1000/outpost-overview-ready"; then
             return
         fi
         if ! kill -0 "$qemu_pid" 2>/dev/null; then
@@ -348,8 +365,12 @@ wait_for_outpost() {
         attempts=$((attempts - 1))
         sleep 2
     done
-    ssh_guest 'sudo journalctl -u outpost-session.service -b --no-pager' >&2 || true
-    fail 'direct Outpost session did not reach the current one-empty-Workspace QEMU state'
+    report_outpost_readiness
+    if kill -0 "$qemu_pid" 2>/dev/null; then
+        printf '%s\n' \
+            'outpost-qemu: QEMU is still running; the harness will stop it after this readiness failure' >&2
+    fi
+    fail 'direct Outpost session infrastructure did not become ready'
 }
 
 verify_live_metrics() {

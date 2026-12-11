@@ -71,12 +71,17 @@ grep -Fq 'verify_shell_controls' tools/qemu/qemu-test.sh ||
     fail 'Gate 4 does not exercise the native shell protocol'
 grep -Fq 'verify_final_close' tools/qemu/qemu-test.sh ||
     fail 'Gate 4 does not exercise final-close lifecycle'
-grep -Fq 'shell_rails=1' tools/qemu/qemu-test.sh ||
-    fail 'QEMU readiness does not require the current single GTK shell rail'
-grep -Fq 'shell_empty_states=1' tools/qemu/qemu-test.sh ||
-    fail 'QEMU readiness does not require the current empty Workspace state'
-grep -Fq 'client_windows=0' tools/qemu/qemu-test.sh ||
-    fail 'QEMU readiness still requires removed demo applications'
+grep -Fq 'pgrep -x outpost-shell | wc -l' tools/qemu/qemu-test.sh ||
+    fail 'QEMU readiness does not require a live GTK shell process'
+if sed -n '/^wait_for_outpost()/,/^}/p' tools/qemu/qemu-test.sh |
+    grep -Eq 'shell_rails=|shell_empty_states=|pending_surfaces=|client_windows='; then
+    fail 'QEMU readiness depends on mutable Workspace contents'
+fi
+grep -Fq 'report_outpost_readiness' tools/qemu/qemu-test.sh ||
+    fail 'QEMU readiness failures do not report guest state'
+grep -Fq 'QEMU is still running; the harness will stop it' \
+    tools/qemu/qemu-test.sh ||
+    fail 'QEMU readiness timeout does not explain harness cleanup'
 grep -Fq 'rustup component add clippy' tools/qemu/provision-base.sh ||
     fail 'prepared base lacks Clippy required by the Gate checks'
 grep -Fq 'libseat-devel' tools/qemu/provision-base.sh ||

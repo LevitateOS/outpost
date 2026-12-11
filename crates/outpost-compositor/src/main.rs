@@ -4532,19 +4532,12 @@ impl State {
             .iter()
             .filter(|record| record.role == SurfaceRole::Rail)
             .count();
-        let client_windows = self
-            .surfaces
-            .iter()
-            .filter(|record| matches!(record.role, SurfaceRole::Client(_)))
-            .count();
         let empty_states = self
             .surfaces
             .iter()
             .filter(|record| record.role == SurfaceRole::Empty)
             .count();
-        if shell_rails == self.workspace_models.len()
-            && empty_states == self.workspace_models.len()
-            && client_windows >= self.workspace_models.len().min(2)
+        if overview_is_ready(shell_rails, empty_states, self.workspace_models.len())
             && !self.overview_announced
         {
             let workspace_count = self.workspace_models.len();
@@ -6037,6 +6030,14 @@ fn mark_cursor_line(mask: &mut [bool], mut x0: i32, mut y0: i32, x1: i32, y1: i3
             y0 += sy;
         }
     }
+}
+
+const fn overview_is_ready(
+    shell_rails: usize,
+    empty_states: usize,
+    workspace_count: usize,
+) -> bool {
+    workspace_count > 0 && shell_rails == workspace_count && empty_states == workspace_count
 }
 
 fn set_cursor_pixel(pixels: &mut [u8], x: i32, y: i32, shade: u8) {
@@ -9460,6 +9461,10 @@ mod tests {
         assert!(DEFAULT_STARTUP_APPLICATIONS.is_empty());
         assert!(LEGACY_DEMO_PATHS.contains(&"/run/user/1000/outpost-live.html"));
         assert!(LEGACY_DEMO_PATHS.contains(&"/run/user/1000/outpost-terminal-grid"));
+        assert!(overview_is_ready(1, 1, 1));
+        assert!(!overview_is_ready(0, 1, 1));
+        assert!(!overview_is_ready(1, 0, 1));
+        assert!(!overview_is_ready(0, 0, 0));
     }
 
     #[test]
