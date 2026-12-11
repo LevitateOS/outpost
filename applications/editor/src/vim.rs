@@ -10,8 +10,7 @@ impl VimMode {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Insert => "INSERT",
-            Self::Normal => "NORMAL",
-            Self::Visual => "VISUAL",
+            Self::Normal | Self::Visual => "COMMAND",
         }
     }
 }
@@ -19,6 +18,9 @@ impl VimMode {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum VimCommand {
     EnterInsert,
+    EnterInsertAfter,
+    EnterInsertLineStart,
+    EnterInsertLineEnd,
     EnterNormal,
     EnterVisual,
     MoveLeft,
@@ -105,7 +107,15 @@ impl VimState {
             }
             'a' => {
                 self.mode = VimMode::Insert;
-                VimCommand::EnterInsert
+                VimCommand::EnterInsertAfter
+            }
+            'I' => {
+                self.mode = VimMode::Insert;
+                VimCommand::EnterInsertLineStart
+            }
+            'A' => {
+                self.mode = VimMode::Insert;
+                VimCommand::EnterInsertLineEnd
             }
             'v' => {
                 self.mode = VimMode::Visual;
@@ -132,6 +142,11 @@ impl VimState {
         };
         Some(command)
     }
+
+    pub fn enter_insert(&mut self) {
+        self.mode = VimMode::Insert;
+        self.pending = None;
+    }
 }
 
 #[cfg(test)]
@@ -145,6 +160,41 @@ mod tests {
         assert_eq!(state.mode, VimMode::Normal);
         assert_eq!(state.handle('i', false), Some(VimCommand::EnterInsert));
         assert_eq!(state.mode, VimMode::Insert);
+        assert_eq!(VimMode::Normal.label(), "COMMAND");
+        assert_eq!(VimMode::Visual.label(), "COMMAND");
+    }
+
+    #[test]
+    fn common_insert_commands_have_distinct_cursor_intent() {
+        for (key, expected) in [
+            ('i', VimCommand::EnterInsert),
+            ('a', VimCommand::EnterInsertAfter),
+            ('I', VimCommand::EnterInsertLineStart),
+            ('A', VimCommand::EnterInsertLineEnd),
+            ('o', VimCommand::OpenBelow),
+            ('O', VimCommand::OpenAbove),
+        ] {
+            let mut state = VimState {
+                mode: VimMode::Normal,
+                ..VimState::default()
+            };
+            assert_eq!(state.handle(key, false), Some(expected));
+            if matches!(key, 'i' | 'a' | 'I' | 'A') {
+                assert_eq!(state.mode, VimMode::Insert);
+            }
+        }
+    }
+
+    #[test]
+    fn pointer_entry_clears_pending_command_and_enters_insert() {
+        let mut state = VimState {
+            mode: VimMode::Normal,
+            ..VimState::default()
+        };
+        assert_eq!(state.handle('d', false), None);
+        state.enter_insert();
+        assert_eq!(state.mode, VimMode::Insert);
+        assert_eq!(state.handle('d', false), None);
     }
 
     #[test]

@@ -159,6 +159,9 @@ struct Editor {
     indent_width: gtk::SpinButton,
     mode_label: gtk::Label,
     status: gtk::Label,
+    mode_bar: gtk::Box,
+    insert_button: gtk::Button,
+    command_save_button: gtk::Button,
     search_bar: gtk::SearchBar,
     search_entry: gtk::SearchEntry,
     command_revealer: gtk::Revealer,
@@ -194,12 +197,21 @@ impl Editor {
         let adjustment = gtk::Adjustment::new(f64::from(defaults.width), 1.0, 8.0, 1.0, 1.0, 0.0);
         let indent_width = gtk::SpinButton::new(Some(&adjustment), 1.0, 0);
         indent_width.set_tooltip_text(Some("Spaces per indentation level"));
-        let mode_label = gtk::Label::new(Some("INSERT"));
+        let mode_label = gtk::Label::new(Some("COMMAND"));
         mode_label.add_css_class("editor-mode");
         let status = gtk::Label::new(Some("Markdown • Spaces: 4"));
         status.set_hexpand(true);
         status.set_xalign(0.0);
         status.add_css_class("editor-status");
+        let mode_bar = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        mode_bar.add_css_class("editor-footer");
+        mode_bar.set_visible(false);
+        let insert_button = gtk::Button::with_label("Insert");
+        insert_button.set_tooltip_text(Some("Return to ordinary text editing"));
+        insert_button.add_css_class("flat");
+        let command_save_button = gtk::Button::with_label("Save");
+        command_save_button.set_tooltip_text(Some("Save this document"));
+        command_save_button.add_css_class("flat");
         let search_bar = gtk::SearchBar::new();
         let search_entry = gtk::SearchEntry::builder()
             .placeholder_text("Find in document")
@@ -232,6 +244,9 @@ impl Editor {
             indent_width,
             mode_label,
             status,
+            mode_bar,
+            insert_button,
+            command_save_button,
             search_bar,
             search_entry,
             command_revealer,
@@ -299,16 +314,16 @@ impl Editor {
         window_bar.pack_end(&menu_button);
         self.window.set_titlebar(Some(&window_bar));
 
-        let footer = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        footer.add_css_class("editor-footer");
-        footer.append(&self.status);
-        footer.append(&self.mode_label);
+        self.mode_bar.append(&self.mode_label);
+        self.mode_bar.append(&self.status);
+        self.mode_bar.append(&self.insert_button);
+        self.mode_bar.append(&self.command_save_button);
 
         let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
         content.append(&self.search_bar);
         content.append(&self.notebook);
         content.append(&self.command_revealer);
-        content.append(&footer);
+        content.append(&self.mode_bar);
         self.notebook.set_vexpand(true);
         self.window.set_child(Some(&content));
 
@@ -355,6 +370,18 @@ impl Editor {
     }
 
     fn connect_controls(self: &Rc<Self>) {
+        {
+            let editor = Rc::clone(self);
+            self.insert_button.connect_clicked(move |_| {
+                editor.enter_insert_mode();
+            });
+        }
+        {
+            let editor = Rc::clone(self);
+            self.command_save_button.connect_clicked(move |_| {
+                editor.save_active(false);
+            });
+        }
         {
             let editor = Rc::clone(self);
             self.live_toggle.connect_toggled(move |button| {
@@ -471,6 +498,21 @@ impl Editor {
         {
             let editor = Rc::clone(self);
             let tab = Rc::clone(&tab);
+            let view = tab.view.clone();
+            let click = gtk::GestureClick::new();
+            click.set_button(0);
+            click.connect_released(move |gesture, _, _, _| {
+                if gesture.current_button() == gdk::BUTTON_PRIMARY {
+                    tab.vim.borrow_mut().enter_insert();
+                    editor.command_revealer.set_reveal_child(false);
+                    editor.refresh_status();
+                }
+            });
+            view.add_controller(click);
+        }
+        {
+            let editor = Rc::clone(self);
+            let tab = Rc::clone(&tab);
             close.connect_clicked(move |_| editor.close_tab(&tab));
         }
         tab.view.grab_focus();
@@ -514,6 +556,16 @@ impl Editor {
         self.command_revealer.set_reveal_child(true);
         self.command_entry.grab_focus();
         self.set_status("COMMAND • Enter to run • Esc to cancel");
+    }
+
+    fn enter_insert_mode(&self) {
+        let Some(tab) = self.active_tab() else {
+            return;
+        };
+        tab.vim.borrow_mut().enter_insert();
+        self.command_revealer.set_reveal_child(false);
+        tab.view.grab_focus();
+        self.refresh_status();
     }
 
     fn execute_ex_command(self: &Rc<Self>, input: &str) {
@@ -644,9 +696,6 @@ impl Editor {
             let command = controlled_tab.vim.borrow_mut().handle(character, control);
             if let Some(command) = command {
                 editor.apply_vim_command(&controlled_tab, command, character);
-                editor
-                    .mode_label
-                    .set_label(controlled_tab.vim.borrow().mode.label());
                 editor.refresh_status();
                 return glib::Propagation::Stop;
             }
@@ -703,14 +752,21 @@ impl Editor {
         }
     }
 
-    fn apply_vim_command(&self, tab: &EditorTab, command: VimCommand, key: char) {
+    fn apply_vim_command(&self, tab: &EditorTab, command: VimCommand, _key: char) {
         let extend = tab.vim.borrow().mode == VimMode::Visual;
         match command {
-            VimCommand::EnterInsert => {
-                if key == 'a' {
-                    tab.view
-                        .emit_move_cursor(gtk::MovementStep::LogicalPositions, 1, false);
-                }
+            VimCommand::EnterInsert => {}
+            VimCommand::EnterInsertAfter => {
+                tab.view
+                    .emit_move_cursor(gtk::MovementStep::LogicalPositions, 1, false)
+            }
+            VimCommand::EnterInsertLineStart => {
+                tab.view
+                    .emit_move_cursor(gtk::MovementStep::DisplayLineEnds, -1, false)
+            }
+            VimCommand::EnterInsertLineEnd => {
+                tab.view
+                    .emit_move_cursor(gtk::MovementStep::DisplayLineEnds, 1, false)
             }
             VimCommand::EnterNormal => {
                 let cursor = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
@@ -768,13 +824,29 @@ impl Editor {
                 let mut cursor = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
                 cursor.forward_to_line_end();
                 tab.buffer.place_cursor(&cursor);
-                tab.buffer.insert_at_cursor("\n");
+                self.insert_newline(tab);
                 tab.vim.borrow_mut().mode = VimMode::Insert;
             }
             VimCommand::OpenAbove => {
                 let mut cursor = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
                 cursor.set_line_offset(0);
-                tab.buffer.insert(&mut cursor, "\n");
+                let line = tab
+                    .buffer
+                    .text(
+                        &cursor,
+                        &{
+                            let mut end = cursor;
+                            end.forward_to_line_end();
+                            end
+                        },
+                        true,
+                    )
+                    .to_string();
+                let indent: String = line
+                    .chars()
+                    .take_while(|character| character.is_whitespace())
+                    .collect();
+                tab.buffer.insert(&mut cursor, &format!("{indent}\n"));
                 tab.buffer.place_cursor(&cursor);
                 tab.vim.borrow_mut().mode = VimMode::Insert;
             }
@@ -910,7 +982,6 @@ impl Editor {
             .set_active(document.indent.style == IndentStyle::Spaces);
         self.indent_width
             .set_value(f64::from(document.indent.width));
-        self.mode_label.set_label(tab.vim.borrow().mode.label());
         drop(document);
         self.refresh_status();
     }
@@ -919,25 +990,19 @@ impl Editor {
         let Some(tab) = self.active_tab() else {
             return;
         };
-        let document = tab.document.borrow();
         let mode = tab.vim.borrow().mode;
-        let indentation = match document.indent.style {
-            IndentStyle::Spaces => format!("Spaces: {}", document.indent.width),
-            IndentStyle::Tabs => "Tabs".to_owned(),
-        };
-        let rendering = if document.live_rendering {
-            "Live"
+        if mode == VimMode::Insert {
+            self.mode_bar.set_visible(false);
+            return;
+        }
+        self.mode_bar.set_visible(true);
+        self.mode_label.set_label(mode.label());
+        let message = if mode == VimMode::Visual {
+            "Visual selection • Esc: Command • click or i: Insert"
         } else {
-            "Raw"
+            "i/a/I/A/o/O: Insert • :w: save • :q: close • :help"
         };
-        let message = match mode {
-            VimMode::Insert => format!("Markdown • {rendering} • {indentation} • Esc: Normal"),
-            VimMode::Normal => {
-                "NORMAL • i/a: insert • :w [file]: save • :q: close • :help: commands".to_owned()
-            }
-            VimMode::Visual => "VISUAL • Esc: Normal • i: insert".to_owned(),
-        };
-        self.status.set_label(&message);
+        self.status.set_label(message);
     }
 
     fn set_status(&self, message: &str) {

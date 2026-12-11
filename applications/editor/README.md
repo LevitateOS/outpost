@@ -18,20 +18,23 @@ line. The window menu can show the complete raw document at any time.
 - `Enter`: retain ordinary indentation; add one configured indentation level
   after an opening `{`; continue bullets, tasks, and numbered lists; an empty
   list item exits the list
-- `Escape`: enter Vim Normal mode
-- Normal mode: `h/j/k/l`, `0`, `$`, `w`, `b`, `i`, `a`, `o`, `O`, `x`, `dd`,
-  `yy`, `p`, `u`, and `Ctrl+R`
-- Normal mode commands: `:w`, `:w filename`, `:wq`, `:q`, `:q!`, and `:help`
+- `Escape`: enter Command mode
+- Command mode: `h/j/k/l`, `0`, `$`, `w`, `b`, `i`, `a`, `I`, `A`, `o`, `O`,
+  `x`, `dd`, `yy`, `p`, `u`, and `Ctrl+R`
+- Command-line actions: `:w`, `:w filename`, `:wq`, `:q`, `:q!`, and `:help`
 - `v`: enter Vim Visual mode; movement commands extend the selection
+- A primary mouse click places the caret normally and returns to Insert mode,
+  so pointer use never requires knowledge of Vim commands
 
 The right side of the native title bar contains one menu for document actions,
 Live Rendering, and indentation settings. The document tab strip is hidden for
 one document and appears only when multiple documents are open.
 
-The mode indicator and contextual mode tips are always visible. An untitled
-document gives a filename hint when `:w` needs a path. Vim behavior is
-intentionally bounded; Outpost Editor remains an ordinary graphical editor
-rather than a full Vim implementation.
+Insert mode has no bottom bar. Command mode shows a compact assistance bar with
+clickable Insert and Save actions, common insertion-command tips, and the
+`COMMAND` label. An untitled document gives a filename hint when `:w` needs a
+path. Vim behavior is intentionally bounded; Outpost Editor remains an ordinary
+graphical editor rather than a full Vim implementation.
 
 ## Build and verify
 

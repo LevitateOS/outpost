@@ -29,6 +29,10 @@ grep -Fq 'window_bar.pack_end(&menu_button)' applications/editor/src/ui.rs
 grep -Fq 'parse_ex_command' applications/editor/src/ui.rs
 grep -Fq 'No file name. Use :w filename.md' applications/editor/src/ui.rs
 grep -Fq "ends_with('{')" applications/editor/src/editing.rs
+grep -Fq 'mode_bar.set_visible(false)' applications/editor/src/ui.rs
+grep -Fq 'gtk::GestureClick::new()' applications/editor/src/ui.rs
+grep -Fq 'tab.vim.borrow_mut().enter_insert()' applications/editor/src/ui.rs
+grep -Fq 'VimCommand::EnterInsertLineEnd' applications/editor/src/ui.rs
 if grep -Eq 'document-(new|open|save)-symbolic' applications/editor/src/ui.rs; then
     printf '%s\n' 'editor check failed: document toolbar buttons remain' >&2
     exit 1
