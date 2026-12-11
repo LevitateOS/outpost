@@ -49,12 +49,8 @@ pub fn detect_mode(path: Option<&Path>, source: &str) -> EditorMode {
     mode_from_content(source).unwrap_or(EditorMode::Document)
 }
 
-pub fn presentation_cursor(cursor: usize, initial_render_safe: bool) -> usize {
-    if initial_render_safe {
-        usize::MAX
-    } else {
-        cursor
-    }
+pub fn presentation_cursor(cursor: usize) -> usize {
+    if cursor == 0 { usize::MAX } else { cursor }
 }
 
 fn mode_from_path(path: &Path) -> Option<EditorMode> {
@@ -358,9 +354,9 @@ mod tests {
     }
 
     #[test]
-    fn initial_caret_is_a_one_position_rendering_safe_space() {
-        assert_eq!(presentation_cursor(0, true), usize::MAX);
-        assert_eq!(presentation_cursor(0, false), 0);
-        assert_eq!(presentation_cursor(14, false), 14);
+    fn top_left_caret_is_a_persistent_rendering_safe_space() {
+        assert_eq!(presentation_cursor(0), usize::MAX);
+        assert_eq!(presentation_cursor(1), 1);
+        assert_eq!(presentation_cursor(14), 14);
     }
 }

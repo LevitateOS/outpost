@@ -150,9 +150,9 @@ and practical Vim-style editing.
   visual tab stop, use a block overwrite cursor for raw Command/Visual modes,
   and make counted Vim yanks, cuts, and pastes share an internal register plus
   the Outpost clipboard.
-- [x] Preserve complete rendering at the initial offset-zero caret until the
-  user moves, clicks, or edits, and add a persisted per-tab Line wrapping
-  switch to Menu.
+- [x] Preserve complete rendering whenever the caret occupies absolute
+  top-left offset zero, and add a persisted per-tab Line wrapping switch to
+  Menu.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -167,10 +167,10 @@ and practical Vim-style editing.
   the caret to another line. Nested inline markup follows the same block rule.
 - Clicking or moving the caret into rendered content reveals its Markdown
   delimiters; leaving the span renders it again without changing source text.
-- On first load, a non-empty document renders completely even though the caret
-  begins at offset zero. That one initial caret position is a safe rendered
-  space; moving away, clicking into the document, or editing permanently
-  restores normal caret-based source reveal for that load.
+- A non-empty document renders completely whenever the caret occupies absolute
+  top-left offset zero. That one position is a persistent safe rendered space;
+  every other caret position uses normal source reveal, and returning to offset
+  zero renders the first line again.
 - Turning Live Rendering off reveals the complete raw source; turning it on
   renders every complete supported construct while preserving source text.
 - Entering Command or Visual mode temporarily reveals the same complete raw
@@ -543,9 +543,10 @@ and practical Vim-style editing.
   parser regression tests prove counted `yy`, `p`, and `P` retain their counts.
 - `make editor-check` -> all 54 tests, strict Clippy, formatting, source audits,
   and the optimized build pass after the initial-render safe space and wrapping
-  control. The model test proves the initial caret does not reveal source until
-  that safe state ends; settings tests cover persisted wrapping, and the source
-  audit requires the Menu switch plus wrapped and unwrapped GTK modes.
+  control. The model test proves absolute offset zero remains rendered while
+  every other caret position reveals source normally; settings tests cover
+  persisted wrapping, and the source audit requires the Menu switch plus
+  wrapped and unwrapped GTK modes.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

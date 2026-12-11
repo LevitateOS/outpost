@@ -24,7 +24,7 @@ grep -Fq 'setting_switch_row("Auto-indent"' applications/editor/src/ui.rs
 grep -Fq 'setting_switch_row(' applications/editor/src/ui.rs
 grep -Fq '"Line wrapping"' applications/editor/src/ui.rs
 grep -Fq 'gtk::WrapMode::None' applications/editor/src/ui.rs
-grep -Fq 'initial_render_safe' applications/editor/src/ui.rs
+grep -Fq 'presentation_cursor(document.cursor)' applications/editor/src/ui.rs
 grep -Fq 'gtk::DropDown::from_strings(&["Spaces", "Tabs"])' applications/editor/src/ui.rs
 grep -Fq 'tab.view.set_overwrite(mode != VimMode::Insert)' applications/editor/src/ui.rs
 grep -Fq 'counted_yank_and_paste_commands_preserve_their_counts' applications/editor/src/vim.rs

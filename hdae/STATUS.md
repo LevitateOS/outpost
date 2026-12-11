@@ -267,11 +267,11 @@ operations cut to both destinations. `make editor-check` passes all 53 tests,
 strict Clippy, formatting, source audits, and the optimized build. Rocky visual
 and interaction review remains pending, and no QEMU process was changed.
 
-Loaded documents now render completely on first presentation even though GTK
-places the caret at offset zero. That single initial position remains a safe
-rendered space until the user moves, clicks, or edits; normal caret-based source
-reveal then resumes and does not reactivate the safe state. Menu now includes a
-persisted Line wrapping switch, enabled by default and applied per tab.
+Loaded documents now render completely while the caret occupies absolute
+top-left offset zero. That position is a persistent safe rendered space, so
+returning to it does not reveal the first line; any other caret position uses
+normal source reveal. Menu now includes a persisted Line wrapping switch,
+enabled by default and applied per tab.
 `make editor-check` passes all 54 tests, strict Clippy, formatting, source
 audits, and the optimized build. Rocky visual and interaction review remains
 pending, and no QEMU process was changed.

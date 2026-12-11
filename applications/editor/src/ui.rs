@@ -61,13 +61,11 @@ struct EditorTab {
     tab_header: gtk::Box,
     emacs_prefix: Cell<bool>,
     rendering: Cell<bool>,
-    initial_render_safe: Cell<bool>,
     yank_register: RefCell<Option<(String, bool)>>,
 }
 
 impl EditorTab {
     fn new(document: Document) -> Rc<Self> {
-        let initial_render_safe = !document.text().is_empty();
         let table = gtk::TextTagTable::new();
         install_tags(&table);
         let buffer = gtk::TextBuffer::builder()
@@ -115,7 +113,6 @@ impl EditorTab {
             tab_header,
             emacs_prefix: Cell::new(false),
             rendering: Cell::new(false),
-            initial_render_safe: Cell::new(initial_render_safe),
             yank_register: RefCell::new(None),
         });
         tab.connect_model();
@@ -129,7 +126,6 @@ impl EditorTab {
             if tab.rendering.get() {
                 return;
             }
-            tab.initial_render_safe.set(false);
             let mut text = buffer
                 .text(&buffer.start_iter(), &buffer.end_iter(), true)
                 .to_string();
@@ -159,9 +155,6 @@ impl EditorTab {
         self.buffer.connect_cursor_position_notify(move |_| {
             let cursor = tab.buffer.cursor_position().max(0) as usize;
             tab.document.borrow_mut().cursor = cursor;
-            if cursor != 0 {
-                tab.initial_render_safe.set(false);
-            }
             tab.render();
         });
     }
@@ -196,8 +189,7 @@ impl EditorTab {
             }
         } else {
             let spans = parse(document.text());
-            let presentation_cursor =
-                presentation_cursor(document.cursor, self.initial_render_safe.get());
+            let presentation_cursor = presentation_cursor(document.cursor);
             for span in presentation_spans(&spans, presentation_cursor) {
                 apply_span(&self.buffer, span);
             }
@@ -854,7 +846,6 @@ impl Editor {
             click.set_button(0);
             click.connect_released(move |gesture, _, _, _| {
                 if gesture.current_button() == gdk::BUTTON_PRIMARY {
-                    tab.initial_render_safe.set(false);
                     tab.vim.borrow_mut().enter_insert();
                     editor.command_entry.set_visible(false);
                     editor.refresh_status();
@@ -899,7 +890,6 @@ impl Editor {
         *tab.document.borrow_mut() = document;
         tab.buffer.set_text(&text);
         tab.buffer.place_cursor(&tab.buffer.start_iter());
-        tab.initial_render_safe.set(!text.is_empty());
         *tab.vim.borrow_mut() = VimState::default();
         tab.rendering.set(false);
         tab.label.set_label(&tab.document.borrow().title());
