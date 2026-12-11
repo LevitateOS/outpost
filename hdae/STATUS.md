@@ -54,7 +54,13 @@ home and suggesting `Untitled.md` for a new document; the source audit prevents
 expand around the caret on Enter, while completed code
 blocks use a dedicated continuous paragraph background. Format detection is
 explicit and defaults new, recognized, and unknown filenames to Markdown.
-`make editor-check` passes 30 model tests. Read-only guest
+The launcher name is now corrected in both the desktop entry and the shell's
+authoritative Applications catalog. The editor uses a refined Menu control,
+places multi-document filename tabs beside it in the native title bar, and
+keeps the centered window title simply `Editor` without duplicating a filename.
+`make editor-check` passes 30 model tests; all 20 shell tests, strict shell
+Clippy, the foundation validator, and the QEMU harness contract also pass.
+Read-only guest
 inspection showed the review screenshot ran older commit `4e0ee92`, before the
 clean-chrome commit; the running VM was not stopped or redeployed. Updated Rocky
 visual and interaction review remains pending.

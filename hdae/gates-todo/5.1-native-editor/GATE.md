@@ -80,6 +80,9 @@ and practical Vim-style editing.
 - [x] Pair opening backtick fences, expand them around the caret on Enter,
   render completed fenced content as one paragraph-level code block, and make
   Markdown format detection explicit as the default for every filename.
+- [x] Use the concise Editor name in both desktop metadata and the Outpost
+  Applications catalog, keep the window title fixed, and place filename tabs
+  beside a refined Menu dropdown in the native title bar.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -111,10 +114,10 @@ and practical Vim-style editing.
   more, and disappears again when only one remains. Closing dirty tabs or the
   window cannot silently lose work.
 - The main window has no editor toolbar or exposed document-action buttons. One
-  compact File dropdown on the left side of the native window bar contains
-  document actions, Live Rendering, and indentation configuration. The centered
-  title persistently identifies the active filename and modified state, or
-  `Untitled` before the document has a name.
+  compact Menu dropdown on the left side of the native window bar contains
+  document actions, Live Rendering, and indentation configuration. The fixed
+  centered title is `Editor`; filenames and modified state belong only to tabs,
+  which appear beside Menu when multiple documents are open.
 - Open, save, save-as, undo, redo, and search operate on the active tab and
   report failures without corrupting the document.
 - Open and Save As do not depend on a desktop portal. Their in-process chooser
@@ -209,6 +212,12 @@ and practical Vim-style editing.
   parsing tests prove code-block content excludes both fence lines. The source
   audit requires the dedicated paragraph-background code-block tag and explicit
   Markdown-default format detection.
+- The shell workflow test requires the Applications catalog title `Editor`,
+  while the editor source audit requires the same desktop-entry name, fixed
+  window title, Menu label, and header-bar filename-tab container.
+- `make editor-check`, strict shell Clippy, shell formatting, the foundation
+  validator, and the QEMU harness contract pass after the launcher and title-bar
+  refinement; all 30 editor tests and 20 shell tests pass.
 - The Markdown model test confirms `## heading with **bold**` stays entirely
   raw at the line end and renders both block and inline spans only after the
   caret moves to the next line.
@@ -264,7 +273,7 @@ and practical Vim-style editing.
   `f9f70ea`, `297543a`, `6c52161`, `dd874b3`, `4e0ee92`, `0b174ec`, plus the
   signed feedback checkpoint, `d70c7e0`, `4dc728c`, `c68cec8`, `8628a90`, and
   `1a0a703`, `de944ae`, `f1617aa`, `74f7747`, `d414031`, `10e2810`, and
-  `e1c6c4e`
+  `e1c6c4e`, `cd82582`, `84aca04`, and `87ee8ea`
 
 ## Review policy and outcome
 Human runnable Rocky QEMU checkpoint. Technical passage remains open in
