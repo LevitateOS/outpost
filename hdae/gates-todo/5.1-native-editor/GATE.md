@@ -15,7 +15,7 @@ and practical Vim-style editing.
 - Use native GTK 4 and the shared Outpost visual tokens; do not introduce a
   browser, WebView, second desktop rendering path, or upstream patch.
 - Keep the saved document as ordinary Markdown. Live rendering is enabled by
-  default, can be disabled with a visible toolbar control, and never rewrites
+  default, can be disabled from the window menu, and never rewrites
   Markdown syntax merely to display formatting.
 - Render completed Markdown inline. Clicking or placing the caret inside a
   rendered span reveals its literal source delimiters until editing leaves that
@@ -58,6 +58,10 @@ and practical Vim-style editing.
 - [x] Build and launch the optimized native editor locally.
 - [x] Integrate the editor onto the current Gate 6 branch, retain its Workspace
   isolation launch path, and replace GNOME Text Editor in the supervisor.
+- [x] Replace the editor toolbar with one compact window-menu control and hide
+  the document tab strip unless more than one document is open.
+- [x] Keep the complete active Markdown block in literal source form until the
+  caret leaves that heading, quote, list item, or fenced block.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -67,6 +71,9 @@ and practical Vim-style editing.
 - A document containing `**foobar** ` retains those exact source bytes while
   displaying `foobar` in bold after the trailing space moves the caret outside
   the completed span.
+- A heading such as `## header` remains completely literal and unstyled while
+  the caret is on that line; it renders only after Enter or navigation moves
+  the caret to another line. Nested inline markup follows the same block rule.
 - Clicking or moving the caret into rendered content reveals its Markdown
   delimiters; leaving the span renders it again without changing source text.
 - Turning Live Rendering off reveals the complete raw source; turning it on
@@ -75,7 +82,12 @@ and practical Vim-style editing.
   links, unordered and ordered lists, task lists, block quotes, and fenced code
   have deterministic inline presentation and raw-source editing behavior.
 - Multiple tabs independently retain text, path, dirty state, cursor state, and
-  rendering state. Closing dirty tabs or the window cannot silently lose work.
+  rendering state. The tab strip is absent for one document, appears for two or
+  more, and disappears again when only one remains. Closing dirty tabs or the
+  window cannot silently lose work.
+- The main window has no editor toolbar or exposed document-action buttons. One
+  compact menu in the native window bar contains document actions, Live
+  Rendering, and indentation configuration.
 - Open, save, save-as, undo, redo, and search operate on the active tab and
   report failures without corrupting the document.
 - Tabs/spaces and indentation width are visible settings. Enter, Tab, and
@@ -116,8 +128,13 @@ and practical Vim-style editing.
   reconciled onto `hdae/6-isolation-agents-policy` for immediate QEMU review.
   Gate 6's Workspace supervisor now launches `outpost-editor` rather than
   `gnome-text-editor` without changing the isolation policy or launch protocol.
-- `make editor-check` -> 19 deterministic tests, strict all-target Clippy,
+- `make editor-check` -> 20 deterministic tests, strict all-target Clippy,
   locked offline release build, formatting, and source/dependency audits pass.
+- The editor source audit confirms one window-menu control, no document toolbar
+  icons, and tab-strip visibility driven strictly by an active count above one.
+- The Markdown model test confirms `## heading with **bold**` stays entirely
+  raw at the line end and renders both block and inline spans only after the
+  caret moves to the next line.
 - `./tests/check-foundation.sh` -> `Outpost foundation passed` with the twelve
   original restart gates preserved and Gate 5.1 recognized as an approved
   follow-on.
@@ -145,8 +162,8 @@ and practical Vim-style editing.
   is derived state and must be reconstructible at any time.
 - Clicking or caret entry reveals source; pointer hover alone does not change
   layout.
-- The Live Rendering toolbar control is enabled by default and switches the
-  entire active document between derived presentation and raw source.
+- The Live Rendering menu setting is enabled by default and switches the entire
+  active document between derived presentation and raw source.
 - The first format is Markdown. Future formats require separate approved work
   and plug into the document/rendering boundary rather than adding another
   editor architecture.
@@ -163,7 +180,8 @@ and practical Vim-style editing.
 - Planned commits: gate and architecture; document/editor model; native GTK
   interface; file/settings integration; Rocky/QEMU integration and evidence
 - Actual current-branch commits: `554a082`, `af51d22`, `9877f3b`, `f40ab95`,
-  `f9f70ea`, `297543a`, `6c52161`, plus the signed reconciliation checkpoint
+  `f9f70ea`, `297543a`, `6c52161`, `dd874b3`, `4e0ee92`, `0b174ec`, plus the
+  signed feedback checkpoint
 
 ## Review policy and outcome
 Human runnable Rocky QEMU checkpoint. Technical passage remains open in

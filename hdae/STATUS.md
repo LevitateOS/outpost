@@ -28,6 +28,14 @@ harness contract, seven portable Workspace tests, formatting, and a Linux
 is project-owner launch and interaction review in Rocky QEMU; no QEMU process
 was started or stopped during reconciliation.
 
+The editor review feedback is implemented locally: the custom toolbar is gone,
+one native window-menu control owns document actions and configuration, and the
+tab strip appears only for multiple documents. Active Markdown blocks remain
+literal source until the caret leaves the line or block. `make editor-check`
+passes 20 model tests, strict Clippy, formatting, source audits, and the release
+build; foundation and QEMU-harness contracts also pass. Rocky visual and
+interaction review remains pending.
+
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
 architecture and directed the project to build them. They are retained under
