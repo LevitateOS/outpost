@@ -234,6 +234,14 @@ formatting, source audits, and the optimized build; the foundation validator
 and QEMU harness contract also pass. Rocky interaction review remains pending,
 and no QEMU process was changed.
 
+Restoring Command-entry focus now uses GTK's focus-without-selection path both
+when choices open and after a pointer-selected completion. The existing text
+and caret remain intact, so the next typed character extends the command rather
+than replacing the selected line. `make editor-check` passes all 51 tests,
+strict Clippy, formatting, source audits, and the optimized build; the
+foundation validator and QEMU harness contract also pass. Rocky interaction
+review remains pending, and no QEMU process was changed.
+
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
 architecture and directed the project to build them. They are retained under

@@ -83,7 +83,8 @@ grep -Fq 'command_completion_popover.set_autohide(false)' applications/editor/sr
 grep -Fq 'command_completion_popover.set_focusable(false)' applications/editor/src/ui.rs
 grep -Fq 'show_command_completion_popup' applications/editor/src/ui.rs
 grep -Fq 'button.set_focus_on_click(false)' applications/editor/src/ui.rs
-grep -Fq 'self.command_entry.grab_focus()' applications/editor/src/ui.rs
+grep -Fq 'self.command_entry.grab_focus_without_selecting()' applications/editor/src/ui.rs
+grep -Fq 'editor.command_entry.grab_focus_without_selecting()' applications/editor/src/ui.rs
 grep -Fq 'insert_button.add_css_class("editor-command-action")' applications/editor/src/ui.rs
 grep -Fq '.editor-command-action:hover' applications/editor/src/ui.rs
 grep -Fq 'gtk::FileChooserDialog::new(' applications/editor/src/ui.rs

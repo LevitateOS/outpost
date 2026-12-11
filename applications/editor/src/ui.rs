@@ -914,12 +914,12 @@ impl Editor {
                 editor.command_entry.set_text(&candidate);
                 editor.command_entry.set_position(-1);
                 editor.command_completion_popover.popdown();
-                editor.command_entry.grab_focus();
+                editor.command_entry.grab_focus_without_selecting();
             });
             self.command_completion_list.append(&button);
         }
         self.command_completion_popover.popup();
-        self.command_entry.grab_focus();
+        self.command_entry.grab_focus_without_selecting();
     }
 
     fn enter_insert_mode(&self) {
