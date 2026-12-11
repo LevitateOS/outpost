@@ -51,14 +51,16 @@ grep -Fq 'outpost_tokens::CANVAS.css()' applications/editor/src/ui.rs
 grep -Fq '.tooltip_text(' applications/editor/src/ui.rs
 grep -Fq '.show_tabs(false)' applications/editor/src/ui.rs
 grep -Fq 'self.header_tabs.set_visible(true)' applications/editor/src/ui.rs
-grep -Fq 'window_bar.pack_start(&menu_button)' applications/editor/src/ui.rs
-grep -Fq 'window_bar.pack_start(&new_tab_button)' applications/editor/src/ui.rs
-grep -Fq 'window_bar.set_title_widget(Some(&self.header_scroll))' applications/editor/src/ui.rs
-grep -Fq 'window_bar.set_show_title_buttons(false)' applications/editor/src/ui.rs
+grep -Fq 'let window_bar = gtk::Box::new(gtk::Orientation::Horizontal, 0)' applications/editor/src/ui.rs
+grep -Fq 'window_bar.append(&menu_button)' applications/editor/src/ui.rs
+grep -Fq 'window_bar.append(&new_tab_button)' applications/editor/src/ui.rs
+grep -Fq 'window_bar.append(&self.header_scroll)' applications/editor/src/ui.rs
 grep -Fq '.min_content_width(0)' applications/editor/src/ui.rs
 grep -Fq '.propagate_natural_width(false)' applications/editor/src/ui.rs
 grep -Fq 'gtk::WindowControls::new(gtk::PackType::End)' applications/editor/src/ui.rs
-grep -Fq 'window_bar.pack_end(&end_controls)' applications/editor/src/ui.rs
+grep -Fq 'window_bar.append(&end_controls)' applications/editor/src/ui.rs
+grep -Fq 'window_handle.set_child(Some(&window_bar))' applications/editor/src/ui.rs
+grep -Fq '.editor-window-controls {{ min-width: 112px; }}' applications/editor/src/ui.rs
 grep -Fq 'adjustment.upper() > adjustment.page_size() + 1.0' applications/editor/src/ui.rs
 grep -Fq 'self.tab_overflow_list.append(&tab.overflow_button)' applications/editor/src/ui.rs
 grep -Fq 'gtk::Label::new(Some("Working directory"))' applications/editor/src/ui.rs

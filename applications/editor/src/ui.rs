@@ -592,11 +592,12 @@ impl Editor {
         popover.set_child(Some(&menu));
         menu_button.set_popover(Some(&popover));
 
-        let window_bar = gtk::HeaderBar::new();
-        window_bar.set_show_title_buttons(false);
-        window_bar.pack_start(&menu_button);
-        window_bar.pack_start(&new_tab_button);
-        window_bar.set_title_widget(Some(&self.header_scroll));
+        let window_bar = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        window_bar.add_css_class("titlebar");
+        window_bar.add_css_class("editor-window-bar");
+        window_bar.append(&menu_button);
+        window_bar.append(&new_tab_button);
+        window_bar.append(&self.header_scroll);
         let end_controls = gtk::Box::new(gtk::Orientation::Horizontal, 2);
         end_controls.add_css_class("editor-window-controls");
         end_controls.set_hexpand(false);
@@ -606,8 +607,10 @@ impl Editor {
         window_controls.set_hexpand(false);
         window_controls.set_halign(gtk::Align::End);
         end_controls.append(&window_controls);
-        window_bar.pack_end(&end_controls);
-        self.window.set_titlebar(Some(&window_bar));
+        window_bar.append(&end_controls);
+        let window_handle = gtk::WindowHandle::new();
+        window_handle.set_child(Some(&window_bar));
+        self.window.set_titlebar(Some(&window_handle));
 
         self.mode_bar.append(&self.mode_label);
         self.mode_bar.append(&self.status);
@@ -2393,7 +2396,9 @@ fn apply_named(buffer: &gtk::TextBuffer, name: &str, start: usize, end: usize) {
 
 fn install_css() {
     let css = format!(
-        ".editor-title-tab {{ min-height: 30px; margin: 0 2px; border: none; border-radius: 0; background: transparent; box-shadow: none; }}
+        ".editor-window-bar {{ min-height: 46px; }}
+         .editor-window-controls {{ min-width: 112px; }}
+         .editor-title-tab {{ min-height: 30px; margin: 0 2px; border: none; border-radius: 0; background: transparent; box-shadow: none; }}
          .editor-menu-button > button {{ min-width: 58px; min-height: 30px; margin: 0; padding: 0 10px; border: none; border-radius: 0; background: transparent; color: {}; box-shadow: none; }}
          .editor-menu-button > button:hover, .editor-header-tab-group:hover {{ background: {}; }}
          .editor-menu-button > button:checked, .editor-header-tab-group.active {{ color: {}; background: transparent; box-shadow: inset 0 -2px {}; }}
