@@ -7751,7 +7751,6 @@ fn render_workspace(
                 &[rail_damage],
             )?;
         }
-        draw_render_elements(&mut frame, scale, &base_elements, &[damage])?;
         let rail_edge = smithay_rect(rail_edge_rect(workspace.output(), workspace.work_area()))
             .to_physical_precise_round(scale);
         if let Some(rail_edge_damage) = rail_edge.intersection(damage) {
@@ -7761,6 +7760,10 @@ fn render_workspace(
                 &[rail_edge_damage],
             )?;
         }
+        // The rail divider belongs to the desktop background. Application
+        // surfaces and their popups must remain above it when they overlap
+        // the rail.
+        draw_render_elements(&mut frame, scale, &base_elements, &[damage])?;
         if let Some(geometry) = snap_preview {
             let preview = snap_preview_border_elements(geometry, scale);
             draw_render_elements::<PixmanRenderer, _, _>(&mut frame, scale, &preview, &[damage])?;
