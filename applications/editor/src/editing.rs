@@ -1,0 +1,185 @@
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum IndentStyle {
+    Spaces,
+    Tabs,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct IndentSettings {
+    pub style: IndentStyle,
+    pub width: u8,
+}
+
+impl Default for IndentSettings {
+    fn default() -> Self {
+        Self {
+            style: IndentStyle::Spaces,
+            width: 4,
+        }
+    }
+}
+
+impl IndentSettings {
+    pub fn unit(self) -> String {
+        match self.style {
+            IndentStyle::Spaces => " ".repeat(usize::from(self.width.clamp(1, 8))),
+            IndentStyle::Tabs => "\t".to_owned(),
+        }
+    }
+
+    pub fn normalized(self) -> Self {
+        Self {
+            width: self.width.clamp(1, 8),
+            ..self
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum NewlineAction {
+    Insert(String),
+    EndList { remove_chars: usize },
+}
+
+pub fn newline_action(line_before_cursor: &str, settings: IndentSettings) -> NewlineAction {
+    let indent_end = line_before_cursor
+        .char_indices()
+        .find_map(|(index, ch)| (!matches!(ch, ' ' | '\t')).then_some(index))
+        .unwrap_or(line_before_cursor.len());
+    let indent = &line_before_cursor[..indent_end];
+    let rest = &line_before_cursor[indent_end..];
+
+    if let Some((marker, content)) = unordered_marker(rest) {
+        if content.trim().is_empty() {
+            return NewlineAction::EndList {
+                remove_chars: indent.chars().count() + marker.chars().count(),
+            };
+        }
+        let next_marker = if marker.contains("[") {
+            format!("{}- [ ] ", indent)
+        } else {
+            format!("{indent}{marker}")
+        };
+        return NewlineAction::Insert(format!("\n{next_marker}"));
+    }
+
+    if let Some((number, marker_len, content)) = ordered_marker(rest) {
+        if content.trim().is_empty() {
+            return NewlineAction::EndList {
+                remove_chars: indent.chars().count() + marker_len,
+            };
+        }
+        return NewlineAction::Insert(format!("\n{indent}{}. ", number + 1));
+    }
+
+    let _ = settings;
+    NewlineAction::Insert(format!("\n{indent}"))
+}
+
+fn unordered_marker(rest: &str) -> Option<(&str, &str)> {
+    for marker in ["- [ ] ", "- [x] ", "- [X] ", "- ", "* ", "+ "] {
+        if let Some(content) = rest.strip_prefix(marker) {
+            return Some((marker, content));
+        }
+    }
+    None
+}
+
+fn ordered_marker(rest: &str) -> Option<(u64, usize, &str)> {
+    let digits = rest.chars().take_while(char::is_ascii_digit).count();
+    if digits == 0 || !rest[digits..].starts_with(". ") {
+        return None;
+    }
+    let number = rest[..digits].parse().ok()?;
+    Some((number, digits + 2, &rest[digits + 2..]))
+}
+
+pub fn indent_lines(text: &str, settings: IndentSettings) -> String {
+    let unit = settings.normalized().unit();
+    text.split_inclusive('\n')
+        .map(|line| format!("{unit}{line}"))
+        .collect()
+}
+
+pub fn unindent_lines(text: &str, settings: IndentSettings) -> String {
+    let unit = settings.normalized().unit();
+    text.split_inclusive('\n')
+        .map(|line| {
+            if let Some(rest) = line.strip_prefix(&unit) {
+                rest.to_owned()
+            } else if settings.style == IndentStyle::Spaces {
+                let removable = line
+                    .chars()
+                    .take_while(|ch| *ch == ' ')
+                    .count()
+                    .min(usize::from(settings.width.clamp(1, 8)));
+                line[removable..].to_owned()
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn continues_bullets_tasks_and_ordered_lists() {
+        let settings = IndentSettings::default();
+        assert_eq!(
+            newline_action("  - item", settings),
+            NewlineAction::Insert("\n  - ".into())
+        );
+        assert_eq!(
+            newline_action("\t- [x] done", settings),
+            NewlineAction::Insert("\n\t- [ ] ".into())
+        );
+        assert_eq!(
+            newline_action("9. item", settings),
+            NewlineAction::Insert("\n10. ".into())
+        );
+    }
+
+    #[test]
+    fn empty_list_item_ends_the_list() {
+        assert_eq!(
+            newline_action("    - ", IndentSettings::default()),
+            NewlineAction::EndList { remove_chars: 6 }
+        );
+        assert_eq!(
+            newline_action("3. ", IndentSettings::default()),
+            NewlineAction::EndList { remove_chars: 3 }
+        );
+    }
+
+    #[test]
+    fn preserves_ordinary_indentation() {
+        assert_eq!(
+            newline_action("\t  code", IndentSettings::default()),
+            NewlineAction::Insert("\n\t  ".into())
+        );
+    }
+
+    #[test]
+    fn indentation_policy_controls_inserted_unit() {
+        assert_eq!(IndentSettings::default().unit(), "    ");
+        assert_eq!(
+            IndentSettings {
+                style: IndentStyle::Spaces,
+                width: 2
+            }
+            .unit(),
+            "  "
+        );
+        assert_eq!(
+            IndentSettings {
+                style: IndentStyle::Tabs,
+                width: 8
+            }
+            .unit(),
+            "\t"
+        );
+    }
+}
