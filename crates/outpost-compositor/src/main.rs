@@ -3580,6 +3580,7 @@ impl State {
             return;
         };
         let record = self.surfaces.remove(index);
+        let modal_changed = matches!(record.role, SurfaceRole::Modal(_));
         match record.role {
             SurfaceRole::Client(window) => {
                 if self.workspace_models[record.workspace]
@@ -3593,6 +3594,12 @@ impl State {
             SurfaceRole::Pending | SurfaceRole::Rail | SurfaceRole::Empty => {}
         }
         self.damage_workspace(record.workspace, false);
+        if modal_changed {
+            // A modal adds or removes a compositor-owned scrim outside the
+            // dialog surface. Refresh both scanout buffers in full instead of
+            // waiting for later pointer damage to repair the stale buffer.
+            self.full_output_damage = true;
+        }
         self.publish_all_window_state();
     }
 
@@ -3606,6 +3613,7 @@ impl State {
         self.surfaces
             .retain(|record| !clients.contains(&record.client));
         let mut affected_workspaces = Vec::new();
+        let mut modal_changed = false;
         for record in removed {
             match record.role {
                 SurfaceRole::Client(window) => {
@@ -3617,10 +3625,16 @@ impl State {
                         affected_workspaces.push(record.workspace);
                     }
                 }
-                SurfaceRole::Modal(_) => self.workspace_models[record.workspace].set_modal(None),
+                SurfaceRole::Modal(_) => {
+                    self.workspace_models[record.workspace].set_modal(None);
+                    modal_changed = true;
+                }
                 SurfaceRole::Pending | SurfaceRole::Rail | SurfaceRole::Empty => {}
             }
             self.damage_workspace(record.workspace, false);
+        }
+        if modal_changed {
+            self.full_output_damage = true;
         }
         for workspace in affected_workspaces {
             self.configure_workspace(workspace);
@@ -3913,6 +3927,10 @@ impl State {
                 "mapped parented dialog as Workspace modal"
             );
             self.damage_workspace(workspace, true);
+            // The compositor-owned scrim changes pixels outside the dialog's
+            // own surface damage. Force the transition into both scanouts on
+            // its first frame so pointer motion is not needed to complete it.
+            self.full_output_damage = true;
             return;
         }
 
