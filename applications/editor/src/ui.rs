@@ -1294,7 +1294,7 @@ impl Editor {
             completion.set_text_column(0);
             completion.set_inline_completion(true);
             completion.set_inline_selection(true);
-            completion.set_popup_completion(true);
+            completion.set_popup_completion(false);
             completion.set_popup_set_width(false);
             completion.set_popup_single_match(false);
             completion.set_minimum_key_length(1);
@@ -1780,7 +1780,12 @@ impl Editor {
             return;
         };
         tab.vim.borrow_mut().enter_normal();
-        self.refresh_status();
+        tab.view.set_overwrite(true);
+        tab.render();
+        self.mode_bar.set_visible(true);
+        self.mode_label.set_label(":");
+        self.command_entry.set_visible(false);
+        self.status.set_visible(true);
     }
 
     fn execute_ex_command(self: &Rc<Self>, input: &str) {

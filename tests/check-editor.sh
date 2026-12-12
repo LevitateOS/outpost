@@ -216,10 +216,15 @@ fi
 grep -Fq 'if !opens_document_for_editing' applications/editor/src/ui.rs
 grep -Fq 'self.return_to_command_mode();' applications/editor/src/ui.rs
 grep -Fq 'tab.vim.borrow_mut().enter_normal();' applications/editor/src/ui.rs
+if sed -n '/fn return_to_command_mode/,/^    }/p' applications/editor/src/ui.rs |
+    grep -Fq 'refresh_status'; then
+    printf '%s\n' 'editor check failed: command result is overwritten on return to Command mode' >&2
+    exit 1
+fi
 grep -Fq 'self.mode_label.set_label(":")' applications/editor/src/ui.rs
 grep -Fq 'gtk::Box::new(gtk::Orientation::Horizontal, 4)' applications/editor/src/ui.rs
 grep -Fq 'completion.set_inline_completion(true)' applications/editor/src/ui.rs
-grep -Fq 'completion.set_popup_completion(true)' applications/editor/src/ui.rs
+grep -Fq 'completion.set_popup_completion(false)' applications/editor/src/ui.rs
 grep -Fq 'completion.set_popup_set_width(false)' applications/editor/src/ui.rs
 grep -Fq 'completion.set_popup_single_match(false)' applications/editor/src/ui.rs
 grep -Fq 'key == gdk::Key::Tab' applications/editor/src/ui.rs
