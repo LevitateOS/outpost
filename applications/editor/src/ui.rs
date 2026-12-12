@@ -13,7 +13,8 @@ use outpost_editor::{
         IndentSettings, IndentStyle, NewlineAction, PairAction, TableTabAction,
         dedent_closing_prefix, fence_block_completion, is_list_item, newline_action,
         normalize_ordered_lists, pair_action, paired_fence_newline, prebuilt_fence_body_offset,
-        should_pair_fence, table_newline, table_tab_action,
+        should_pair_fence, table_newline, table_tab_action, vim_cursor_after_delete,
+        vim_delete_char_range, vim_delete_line_range, vim_normal_cursor,
     },
     markdown::{
         MarkdownSpan, SpanKind, active_code_block_range, hidden_markers, parse, presentation_spans,
@@ -2086,7 +2087,7 @@ impl Editor {
             }
             let command = controlled_tab.vim.borrow_mut().handle(character, control);
             if let Some(command) = command {
-                editor.apply_vim_command(&controlled_tab, command, character);
+                editor.apply_vim_command(&controlled_tab, command, previous_mode);
                 editor.refresh_status();
                 return glib::Propagation::Stop;
             }
@@ -2309,7 +2310,7 @@ impl Editor {
         true
     }
 
-    fn apply_vim_command(&self, tab: &EditorTab, command: VimCommand, _key: char) {
+    fn apply_vim_command(&self, tab: &EditorTab, command: VimCommand, previous_mode: VimMode) {
         let extend = tab.vim.borrow().mode == VimMode::Visual;
         match command {
             VimCommand::EnterInsert => {}
@@ -2326,7 +2327,19 @@ impl Editor {
                     .emit_move_cursor(gtk::MovementStep::DisplayLineEnds, 1, false)
             }
             VimCommand::EnterNormal => {
-                let cursor = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
+                let source = tab
+                    .buffer
+                    .text(&tab.buffer.start_iter(), &tab.buffer.end_iter(), true)
+                    .to_string();
+                let current = tab.buffer.cursor_position().max(0) as usize;
+                let offset = if previous_mode == VimMode::Insert {
+                    vim_normal_cursor(&source, current)
+                } else {
+                    current
+                };
+                let cursor = tab
+                    .buffer
+                    .iter_at_offset(offset.min(i32::MAX as usize) as i32);
                 tab.buffer.place_cursor(&cursor);
             }
             VimCommand::EnterVisual => {}
@@ -2383,26 +2396,59 @@ impl Editor {
                 tab.view.scroll_mark_onscreen(&tab.buffer.get_insert());
             }
             VimCommand::DeleteChar(count) => {
-                let mut start = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
-                let mut end = start;
-                end.forward_chars(count.min(i32::MAX as usize) as i32);
+                let source = tab
+                    .buffer
+                    .text(&tab.buffer.start_iter(), &tab.buffer.end_iter(), true)
+                    .to_string();
+                let cursor = tab.buffer.cursor_position().max(0) as usize;
+                let range = vim_delete_char_range(&source, cursor, count);
+                let mut start = tab
+                    .buffer
+                    .iter_at_offset(range.start.min(i32::MAX as usize) as i32);
+                let mut end = tab
+                    .buffer
+                    .iter_at_offset(range.end.min(i32::MAX as usize) as i32);
                 let text = tab.buffer.text(&start, &end, true).to_string();
                 self.store_register(tab, text, false);
                 tab.buffer.delete(&mut start, &mut end);
+                let updated = tab
+                    .buffer
+                    .text(&tab.buffer.start_iter(), &tab.buffer.end_iter(), true)
+                    .to_string();
+                let cursor = vim_cursor_after_delete(&updated, range.start);
+                let cursor = tab
+                    .buffer
+                    .iter_at_offset(cursor.min(i32::MAX as usize) as i32);
+                tab.buffer.place_cursor(&cursor);
             }
             VimCommand::DeleteLine(count) => {
-                let mut start = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
-                start.set_line_offset(0);
-                let mut end = start;
-                if !end.forward_lines(count.min(i32::MAX as usize) as i32) {
-                    end.forward_to_line_end();
-                }
+                let source = tab
+                    .buffer
+                    .text(&tab.buffer.start_iter(), &tab.buffer.end_iter(), true)
+                    .to_string();
+                let cursor = tab.buffer.cursor_position().max(0) as usize;
+                let range = vim_delete_line_range(&source, cursor, count);
+                let mut start = tab
+                    .buffer
+                    .iter_at_offset(range.start.min(i32::MAX as usize) as i32);
+                let mut end = tab
+                    .buffer
+                    .iter_at_offset(range.end.min(i32::MAX as usize) as i32);
                 let mut text = tab.buffer.text(&start, &end, true).to_string();
                 if !text.ends_with('\n') {
                     text.push('\n');
                 }
                 self.store_register(tab, text, true);
                 tab.buffer.delete(&mut start, &mut end);
+                let updated = tab
+                    .buffer
+                    .text(&tab.buffer.start_iter(), &tab.buffer.end_iter(), true)
+                    .to_string();
+                let cursor = vim_cursor_after_delete(&updated, range.start);
+                let cursor = tab
+                    .buffer
+                    .iter_at_offset(cursor.min(i32::MAX as usize) as i32);
+                tab.buffer.place_cursor(&cursor);
             }
             VimCommand::DeleteWord(count) => self.delete_word(tab, count, false),
             VimCommand::DeleteToLineEnd => self.delete_to_line_end(tab, false),

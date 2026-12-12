@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum IndentStyle {
     Spaces,
@@ -56,6 +58,68 @@ pub enum TableTabAction {
         text: String,
         cursor: usize,
     },
+}
+
+pub fn vim_normal_cursor(source: &str, insert_cursor: usize) -> usize {
+    let chars = source.chars().collect::<Vec<_>>();
+    let cursor = insert_cursor.min(chars.len());
+    if cursor > 0 && chars[cursor - 1] != '\n' {
+        cursor - 1
+    } else {
+        cursor
+    }
+}
+
+pub fn vim_delete_char_range(source: &str, cursor: usize, count: usize) -> Range<usize> {
+    let chars = source.chars().collect::<Vec<_>>();
+    let start = cursor.min(chars.len());
+    let mut end = start;
+    while end < chars.len() && end - start < count && chars[end] != '\n' {
+        end += 1;
+    }
+    start..end
+}
+
+pub fn vim_cursor_after_delete(source: &str, requested: usize) -> usize {
+    let chars = source.chars().collect::<Vec<_>>();
+    let cursor = requested.min(chars.len());
+    if cursor < chars.len() && chars[cursor] != '\n' {
+        cursor
+    } else if cursor > 0 && chars[cursor - 1] != '\n' {
+        cursor - 1
+    } else {
+        cursor
+    }
+}
+
+pub fn vim_delete_line_range(source: &str, cursor: usize, count: usize) -> Range<usize> {
+    let chars = source.chars().collect::<Vec<_>>();
+    let cursor = cursor.min(chars.len());
+    let mut start = chars[..cursor]
+        .iter()
+        .rposition(|character| *character == '\n')
+        .map_or(0, |newline| newline + 1);
+    let mut end = start;
+    let mut reached_unterminated_end = false;
+
+    for _ in 0..count.max(1) {
+        match chars[end..].iter().position(|character| *character == '\n') {
+            Some(newline) => end += newline + 1,
+            None => {
+                end = chars.len();
+                reached_unterminated_end = true;
+                break;
+            }
+        }
+    }
+
+    // Deleting the final unterminated line also removes the separator before
+    // it. The same rule makes `dd` on the empty line after a final newline
+    // visibly remove that line instead of becoming a no-op.
+    if reached_unterminated_end && start > 0 {
+        start -= 1;
+    }
+    start..end
 }
 
 pub fn pair_action(typed: char, previous: Option<char>, next: Option<char>) -> PairAction {
@@ -567,6 +631,31 @@ pub fn unindent_lines(text: &str, settings: IndentSettings) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn escape_places_the_normal_cursor_on_the_previous_character() {
+        assert_eq!(vim_normal_cursor("abc", 3), 2);
+        assert_eq!(vim_normal_cursor("abc\ndef", 4), 4);
+        assert_eq!(vim_normal_cursor("", 0), 0);
+    }
+
+    #[test]
+    fn x_deletes_characters_without_crossing_a_line_end() {
+        assert_eq!(vim_delete_char_range("abc", 2, 1), 2..3);
+        assert_eq!(vim_delete_char_range("ab\ncd", 2, 1), 2..2);
+        assert_eq!(vim_delete_char_range("ab\ncd", 0, 8), 0..2);
+        assert_eq!(vim_cursor_after_delete("ab", 2), 1);
+        assert_eq!(vim_cursor_after_delete("abx", 2), 2);
+    }
+
+    #[test]
+    fn dd_removes_ordinary_and_final_lines() {
+        assert_eq!(vim_delete_line_range("one\ntwo\nthree", 4, 1), 4..8);
+        assert_eq!(vim_delete_line_range("one\ntwo\nthree", 8, 1), 7..13);
+        assert_eq!(vim_delete_line_range("one\n", 4, 1), 3..4);
+        assert_eq!(vim_delete_line_range("one", 0, 1), 0..3);
+        assert_eq!(vim_delete_line_range("one\ntwo\nthree", 4, 2), 3..13);
+    }
 
     #[test]
     fn continues_bullets_tasks_and_ordered_lists() {
