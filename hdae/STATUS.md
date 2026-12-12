@@ -220,6 +220,18 @@ editor-check` passes all 54 library tests, both title-bar tests, source audits,
 strict Clippy, formatting, and the optimized build; the foundation and QEMU
 harness contract checks pass as well. No QEMU process was changed.
 
+Document mode now recognizes source-authoritative GFM tables and Markdown image
+references. Valid tables require a matching delimiter row, keep the active row
+literal, continue rows on Enter, navigate cells with Tab and Shift+Tab, and add
+a body row from the final cell. Image references present both alt text and the
+target without implicit network access; actual bitmap previews remain pending
+because the GTK source buffer must not receive replacement characters. Setext
+headings, thematic breaks, nested quote markers, and web/email autolinks share
+the same derived presentation path. `make editor-check` passes all 65 model
+tests, source audits, strict Clippy, formatting, and the optimized build. The
+foundation and QEMU harness contract checks pass as well; no QEMU process has
+been changed.
+
 Command-line input now sits directly beside `:` and uses native GTK inline and
 popup completion while typing. Completion covers the supported Ex commands and
 filesystem entries, including extensionless files; Tab accepts the longest

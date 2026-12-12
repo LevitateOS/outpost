@@ -40,6 +40,14 @@ sed -n '/.name("list-bullet-marker")/,/.build()/p' applications/editor/src/ui.rs
     grep -Fq '.rise(1_400)'
 grep -Fq '.name("list-number-marker")' applications/editor/src/ui.rs
 grep -Fq '.name("list-task-marker")' applications/editor/src/ui.rs
+grep -Fq 'SpanKind::TableHeader => "table-header"' applications/editor/src/ui.rs
+grep -Fq 'SpanKind::TableDelimiter => "table-delimiter"' applications/editor/src/ui.rs
+grep -Fq 'SpanKind::TableRow => "table-row"' applications/editor/src/ui.rs
+grep -Fq 'SpanKind::Image => "image"' applications/editor/src/ui.rs
+grep -Fq 'SpanKind::ImageTarget => "image-target"' applications/editor/src/ui.rs
+grep -Fq 'SpanKind::ThematicBreak => "thematic-break"' applications/editor/src/ui.rs
+grep -Fq 'table_newline(&source_before_line, &line, &line_after)' applications/editor/src/ui.rs
+grep -Fq 'table_tab_action(&source, cursor, reverse)' applications/editor/src/ui.rs
 if sed -n '/.name("list")/,/.build()/p' applications/editor/src/ui.rs | grep -Eq 'left_margin|\.indent'; then
     printf '%s\n' 'editor check failed: list tag overrides source indentation' >&2
     exit 1

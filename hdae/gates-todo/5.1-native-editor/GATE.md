@@ -39,6 +39,11 @@ and practical Vim-style editing.
 - Color code as soon as the editor recognizes code: use fenced-language hints
   first, filename extensions for source documents, and conservative content
   detection for unlabeled fences and untitled code.
+- Extend Document mode with source-authoritative GitHub-flavored Markdown
+  tables and image references. Completed table rows receive derived native
+  presentation while the active row remains literal source; Enter and Tab keep
+  table editing structurally continuous. Image syntax presents its alt text and
+  target clearly without fetching remote content or mutating the source.
 - Add deterministic model tests, native build checks, and a runnable Rocky
   Linux QEMU demonstration.
 
@@ -168,6 +173,16 @@ and practical Vim-style editing.
   the full current filename in a hover tooltip and the overflow tab chooser.
 - [x] Increase rendered unordered-list markers from half-size to 65 percent and
   recenter their baseline while preserving the literal source marker.
+- [x] Parse and present GFM table headers, delimiters, alignment markers, and
+  body rows while preserving exact source and active-row editing.
+- [x] Continue table rows with the established column count and support
+  cell-wise Tab and Shift+Tab navigation.
+- [x] Parse and present Markdown images with explicit local/remote fallback
+  behavior and no implicit network access.
+- [x] Add Setext headings, thematic breaks, nested block-quote markers, and
+  web/email autolinks through the same source-authoritative presentation model.
+- [ ] Add actual local-image bitmap previews without inserting replacement
+  characters into the authoritative source buffer or enabling network fetches.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -196,6 +211,21 @@ and practical Vim-style editing.
 - Markdown headings, emphasis, strong emphasis, strikethrough, inline code,
   links, unordered and ordered lists, task lists, block quotes, and fenced code
   have deterministic inline presentation and raw-source editing behavior.
+- A valid GFM table requires a header row followed by a matching delimiter row.
+  Completed headers, delimiters, and body rows receive a quiet native table
+  treatment; placing the caret on a row reveals that complete row as literal
+  Markdown. Escaped and code-span pipes do not create extra columns. Enter at
+  the end of a table row inserts a row with the same column count, while Enter
+  after a new header creates its delimiter and first body row. Tab and
+  Shift+Tab move between cells, and forward Tab from the final body cell creates
+  the next row without changing unrelated pipe-containing prose.
+- Markdown image syntax preserves its exact source. Completed images present
+  the alt text and target as a distinct native image reference; active images,
+  missing local files, unsupported targets, and remote URLs remain safely
+  editable and never trigger an implicit network request.
+- Setext headings, thematic breaks, repeated block-quote markers, and web or
+  email autolinks receive the same derived presentation and active-source
+  reveal behavior as their existing ATX-heading, quote, and link counterparts.
 - Rendered unordered lists use compact dot-like bullet markers at every nesting
   level rather than enlarged star-shaped asterisks; raw source continues to
   show and save the original `*`, `-`, or `+` marker unchanged.
@@ -336,6 +366,9 @@ and practical Vim-style editing.
 - Syntax model tests -> language hint, filename, and content detection plus
   representative token classes and Unicode offsets pass without adding a
   parser or browser dependency.
+- Markdown table and image model tests -> valid and malformed tables, alignment
+  delimiters, escaped/code-span pipes, Unicode offsets, row continuation,
+  cell navigation, and local/remote image references preserve source exactly.
 - Rocky AArch64 editor build and deterministic model suite -> pass with locked
   dependencies.
 - Runnable Rocky QEMU demonstration -> project owner can create tabs, type and
@@ -599,6 +632,10 @@ and practical Vim-style editing.
   unordered-list marker scale from 50 to 65 percent and recentering its
   baseline. The foundation and QEMU harness contract checks pass without
   changing a running QEMU process.
+- `make editor-check` -> all 65 model tests, strict Clippy, formatting, source
+  audits, and the optimized build pass after adding
+  source-authoritative GFM tables, table Enter/Tab editing, Markdown image
+  references, Setext headings, thematic breaks, nested quotes, and autolinks.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

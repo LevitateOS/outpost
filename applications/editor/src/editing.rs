@@ -48,6 +48,16 @@ pub enum PairAction {
     None,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum TableTabAction {
+    MoveTo(usize),
+    InsertRow {
+        offset: usize,
+        text: String,
+        cursor: usize,
+    },
+}
+
 pub fn pair_action(typed: char, previous: Option<char>, next: Option<char>) -> PairAction {
     if next == Some(typed) && matches!(typed, ')' | ']' | '\'' | '"') {
         return PairAction::Skip;
@@ -125,6 +135,235 @@ pub fn paired_fence_newline(
     let insertion = format!("\n{indent}\n{indent}");
     let cursor_back = 1_i32.saturating_add(indent.chars().count().min(i32::MAX as usize) as i32);
     Some((insertion, cursor_back))
+}
+
+pub fn table_newline(
+    source_before_line: &str,
+    line_before_cursor: &str,
+    line_after_cursor: &str,
+) -> Option<(String, i32)> {
+    if !line_after_cursor.is_empty() {
+        return None;
+    }
+    let columns = table_cell_ranges(line_before_cursor)?.len();
+    let previous_lines: Vec<_> = source_before_line.lines().collect();
+    let previous = previous_lines.last().copied();
+
+    let current_is_delimiter = table_delimiter_columns(line_before_cursor) == Some(columns);
+    if current_is_delimiter && previous.and_then(table_column_count) != Some(columns) {
+        return None;
+    }
+
+    let belongs_to_table = current_is_delimiter
+        || previous_lines
+            .iter()
+            .rev()
+            .take_while(|line| table_column_count(line) == Some(columns))
+            .any(|line| table_delimiter_columns(line) == Some(columns));
+    let explicit_new_table = line_before_cursor.trim_start().starts_with('|')
+        && line_before_cursor.trim_end().ends_with('|');
+    if !belongs_to_table && !explicit_new_table {
+        return None;
+    }
+
+    let blank = table_blank_row(columns);
+    let insertion = if belongs_to_table {
+        format!("\n{blank}")
+    } else {
+        let delimiter = table_delimiter_row(columns);
+        format!("\n{delimiter}\n{blank}")
+    };
+    let blank_start = insertion.rfind('\n').map_or(0, |byte| byte + 1);
+    let target = insertion[..blank_start + 2].chars().count();
+    let cursor_back = insertion.chars().count().saturating_sub(target);
+    Some((insertion, cursor_back.min(i32::MAX as usize) as i32))
+}
+
+pub fn table_tab_action(source: &str, cursor: usize, reverse: bool) -> Option<TableTabAction> {
+    struct Line {
+        start: usize,
+        end: usize,
+        cells: Option<Vec<std::ops::Range<usize>>>,
+        delimiter: bool,
+    }
+
+    let mut lines = Vec::new();
+    let mut start = 0;
+    for line in source.split_inclusive('\n') {
+        let body = line.strip_suffix('\n').unwrap_or(line);
+        let end = start + body.chars().count();
+        lines.push(Line {
+            start,
+            end,
+            cells: table_cell_ranges(body),
+            delimiter: table_delimiter_columns(body).is_some(),
+        });
+        start += line.chars().count();
+    }
+    if source.is_empty() || !source.ends_with('\n') {
+        if lines.is_empty() {
+            lines.push(Line {
+                start: 0,
+                end: 0,
+                cells: None,
+                delimiter: false,
+            });
+        }
+    } else {
+        lines.push(Line {
+            start,
+            end: start,
+            cells: None,
+            delimiter: false,
+        });
+    }
+
+    let current = lines
+        .iter()
+        .position(|line| cursor >= line.start && cursor <= line.end)?;
+    let (delimiter_index, columns) = lines.iter().enumerate().find_map(|(index, line)| {
+        let columns = line.cells.as_ref()?.len();
+        (line.delimiter
+            && index > 0
+            && lines[index - 1].cells.as_ref().map(Vec::len) == Some(columns))
+        .then_some((index, columns))
+    })?;
+    let region_start = delimiter_index - 1;
+    let mut region_end = delimiter_index;
+    while region_end + 1 < lines.len()
+        && lines[region_end + 1].cells.as_ref().map(Vec::len) == Some(columns)
+    {
+        region_end += 1;
+    }
+    if current < region_start || current > region_end || lines[current].delimiter {
+        return None;
+    }
+
+    let cells = lines[current].cells.as_ref()?;
+    let local_cursor = cursor.saturating_sub(lines[current].start);
+    let cell_index = cells
+        .iter()
+        .position(|cell| local_cursor <= cell.end)
+        .unwrap_or(cells.len().saturating_sub(1));
+
+    if reverse {
+        if cell_index > 0 {
+            return Some(TableTabAction::MoveTo(
+                lines[current].start + cells[cell_index - 1].start,
+            ));
+        }
+        let previous = if current > delimiter_index + 1 {
+            Some(current - 1)
+        } else if current > region_start {
+            Some(region_start)
+        } else {
+            None
+        }?;
+        let previous_cells = lines[previous].cells.as_ref()?;
+        return Some(TableTabAction::MoveTo(
+            lines[previous].start + previous_cells.last()?.start,
+        ));
+    }
+
+    if cell_index + 1 < cells.len() {
+        return Some(TableTabAction::MoveTo(
+            lines[current].start + cells[cell_index + 1].start,
+        ));
+    }
+    let next = if current == region_start {
+        (delimiter_index < region_end).then_some(delimiter_index + 1)
+    } else {
+        (current < region_end).then_some(current + 1)
+    };
+    if let Some(next) = next {
+        return Some(TableTabAction::MoveTo(
+            lines[next].start + lines[next].cells.as_ref()?.first()?.start,
+        ));
+    }
+
+    let insertion_line = if current == region_start {
+        delimiter_index
+    } else {
+        current
+    };
+    let offset = lines[insertion_line].end;
+    let text = format!("\n{}", table_blank_row(columns));
+    Some(TableTabAction::InsertRow {
+        offset,
+        cursor: offset + 3,
+        text,
+    })
+}
+
+fn table_blank_row(columns: usize) -> String {
+    format!("| {} |", vec![""; columns].join(" | "))
+}
+
+fn table_delimiter_row(columns: usize) -> String {
+    format!("| {} |", vec!["---"; columns].join(" | "))
+}
+
+fn table_column_count(line: &str) -> Option<usize> {
+    table_cell_ranges(line).map(|cells| cells.len())
+}
+
+fn table_delimiter_columns(line: &str) -> Option<usize> {
+    let cells = table_cell_ranges(line)?;
+    cells
+        .iter()
+        .all(|range| {
+            let text: String = line.chars().skip(range.start).take(range.len()).collect();
+            let body = text.trim().trim_start_matches(':').trim_end_matches(':');
+            body.len() >= 3 && body.chars().all(|character| character == '-')
+        })
+        .then_some(cells.len())
+}
+
+fn table_cell_ranges(line: &str) -> Option<Vec<std::ops::Range<usize>>> {
+    let chars: Vec<char> = line.chars().collect();
+    let mut separators = Vec::new();
+    let mut in_code = false;
+    for (index, character) in chars.iter().enumerate() {
+        if *character == '`' && !is_escaped(&chars, index) {
+            in_code = !in_code;
+        } else if *character == '|' && !in_code && !is_escaped(&chars, index) {
+            separators.push(index);
+        }
+    }
+    if separators.is_empty() {
+        return None;
+    }
+    let mut boundaries = Vec::with_capacity(separators.len() + 2);
+    boundaries.push(0);
+    boundaries.extend(separators.iter().map(|separator| separator + 1));
+    boundaries.push(chars.len() + 1);
+    let mut cells = Vec::new();
+    for pair in boundaries.windows(2) {
+        let mut start = pair[0];
+        let mut end = pair[1].saturating_sub(1).min(chars.len());
+        if start == 0 && chars.first() == Some(&'|') {
+            start += 1;
+        }
+        while start < end && chars[start].is_whitespace() {
+            start += 1;
+        }
+        while end > start && chars[end - 1].is_whitespace() {
+            end -= 1;
+        }
+        if start < end || (pair[0] != 0 && pair[1] <= chars.len()) {
+            cells.push(start..end);
+        }
+    }
+    (cells.len() >= 2).then_some(cells)
+}
+
+fn is_escaped(chars: &[char], index: usize) -> bool {
+    let slashes = chars[..index]
+        .iter()
+        .rev()
+        .take_while(|character| **character == '\\')
+        .count();
+    slashes % 2 == 1
 }
 
 pub fn newline_action(line_before_cursor: &str, settings: IndentSettings) -> NewlineAction {
@@ -526,5 +765,60 @@ mod tests {
             Some(("\n  \n  ".into(), 3))
         );
         assert_eq!(paired_fence_newline("not a fence", "```"), None);
+    }
+
+    #[test]
+    fn enter_builds_and_continues_gfm_tables_at_the_first_cell() {
+        let (created, back) = table_newline("", "| Name | Result |", "").unwrap();
+        assert_eq!(created, "\n| --- | --- |\n|  |  |");
+        assert_eq!(back, 5);
+
+        let (continued, back) =
+            table_newline("| Name | Result |\n| --- | --- |\n", "| Alpha | Pass |", "").unwrap();
+        assert_eq!(continued, "\n|  |  |");
+        assert_eq!(back, 5);
+    }
+
+    #[test]
+    fn table_continuation_ignores_prose_and_incomplete_rows() {
+        assert_eq!(table_newline("", "ordinary | prose", ""), None);
+        assert_eq!(table_newline("", "| one | two |", " trailing"), None);
+        assert_eq!(table_newline("not a header\n", "| --- | --- |", ""), None);
+    }
+
+    #[test]
+    fn escaped_and_code_span_pipes_do_not_change_inserted_column_count() {
+        let (created, _) = table_newline("", "| `a|b` | c\\|d |", "").unwrap();
+        assert_eq!(created, "\n| --- | --- |\n|  |  |");
+    }
+
+    #[test]
+    fn tab_moves_across_table_cells_and_appends_a_row_at_the_end() {
+        let source = "| A | B |\n| --- | --- |\n| one | two |";
+        assert_eq!(
+            table_tab_action(source, 2, false),
+            Some(TableTabAction::MoveTo(6))
+        );
+        assert_eq!(
+            table_tab_action(source, 6, false),
+            Some(TableTabAction::MoveTo(26))
+        );
+        assert_eq!(
+            table_tab_action(source, 32, false),
+            Some(TableTabAction::InsertRow {
+                offset: 37,
+                text: "\n|  |  |".into(),
+                cursor: 40,
+            })
+        );
+        assert_eq!(
+            table_tab_action(source, 26, true),
+            Some(TableTabAction::MoveTo(6))
+        );
+    }
+
+    #[test]
+    fn tab_does_not_capture_unrelated_pipe_prose() {
+        assert_eq!(table_tab_action("ordinary | prose", 4, false), None);
     }
 }

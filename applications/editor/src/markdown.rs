@@ -7,6 +7,9 @@ pub enum SpanKind {
     Strikethrough,
     InlineCode,
     Link,
+    Image,
+    ImageTarget,
+    ThematicBreak,
     Heading(u8),
     BlockQuote,
     CodeBlock,
@@ -14,6 +17,9 @@ pub enum SpanKind {
     UnorderedList,
     OrderedList,
     TaskList,
+    TableHeader,
+    TableDelimiter,
+    TableRow,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -61,6 +67,10 @@ impl SpanKind {
                 | Self::UnorderedList
                 | Self::OrderedList
                 | Self::TaskList
+                | Self::TableHeader
+                | Self::TableDelimiter
+                | Self::TableRow
+                | Self::ThematicBreak
         )
     }
 }
@@ -140,6 +150,80 @@ pub fn parse(source: &str) -> Vec<MarkdownSpan> {
             }
         }
 
+        if content_end > body_start
+            && let Some((underline_start, underline_end, after_underline)) =
+                next_line_bounds(&chars, next_line)
+            && let Some(level) = setext_level(&chars, underline_start, underline_end)
+        {
+            spans.push(MarkdownSpan {
+                kind: SpanKind::Heading(level),
+                full: body_start..underline_end,
+                content: body_start..content_end,
+                markers: std::iter::once(underline_start..underline_end).collect(),
+            });
+            scan_inline(&chars, body_start, content_end, &mut spans);
+            line_start = after_underline;
+            continue;
+        }
+
+        if let Some((delimiter_start, delimiter_end, after_delimiter)) =
+            next_line_bounds(&chars, next_line)
+            && let Some(header_cells) = table_cells(&chars, body_start, content_end)
+            && let Some(delimiter_cells) =
+                table_delimiter_cells(&chars, delimiter_start, delimiter_end)
+            && header_cells.len() == delimiter_cells.len()
+        {
+            spans.push(MarkdownSpan {
+                kind: SpanKind::TableHeader,
+                full: body_start..content_end,
+                content: body_start..content_end,
+                markers: Vec::new(),
+            });
+            for cell in &header_cells {
+                scan_inline(&chars, cell.start, cell.end, &mut spans);
+            }
+            spans.push(MarkdownSpan {
+                kind: SpanKind::TableDelimiter,
+                full: delimiter_start..delimiter_end,
+                content: delimiter_start..delimiter_end,
+                markers: Vec::new(),
+            });
+
+            let column_count = header_cells.len();
+            let mut table_line = after_delimiter;
+            while let Some((row_start, row_end, after_row)) = next_line_bounds(&chars, table_line) {
+                let Some(row_cells) = table_cells(&chars, row_start, row_end) else {
+                    break;
+                };
+                if row_cells.len() != column_count {
+                    break;
+                }
+                spans.push(MarkdownSpan {
+                    kind: SpanKind::TableRow,
+                    full: row_start..row_end,
+                    content: row_start..row_end,
+                    markers: Vec::new(),
+                });
+                for cell in &row_cells {
+                    scan_inline(&chars, cell.start, cell.end, &mut spans);
+                }
+                table_line = after_row;
+            }
+            line_start = table_line;
+            continue;
+        }
+
+        if is_thematic_break(&chars, body_start, content_end) {
+            spans.push(MarkdownSpan {
+                kind: SpanKind::ThematicBreak,
+                full: body_start..content_end,
+                content: body_start..content_end,
+                markers: Vec::new(),
+            });
+            line_start = next_line;
+            continue;
+        }
+
         let mut inline_start = body_start;
         let heading_count = chars[body_start..content_end]
             .iter()
@@ -154,12 +238,13 @@ pub fn parse(source: &str) -> Vec<MarkdownSpan> {
                 markers: std::iter::once(body_start..inline_start).collect(),
             });
         } else if chars.get(body_start) == Some(&'>') {
-            inline_start = body_start
-                + if chars.get(body_start + 1) == Some(&' ') {
-                    2
-                } else {
-                    1
-                };
+            inline_start = body_start;
+            while chars.get(inline_start) == Some(&'>') {
+                inline_start += 1;
+                if chars.get(inline_start) == Some(&' ') {
+                    inline_start += 1;
+                }
+            }
             spans.push(MarkdownSpan {
                 kind: SpanKind::BlockQuote,
                 full: body_start..content_end,
@@ -233,6 +318,54 @@ fn scan_inline(chars: &[char], start: usize, end: usize, spans: &mut Vec<Markdow
             continue;
         }
 
+        if chars.get(index) == Some(&'!')
+            && chars.get(index + 1) == Some(&'[')
+            && let Some(label_end) = find_unescaped(chars, index + 2, end, ']')
+            && chars.get(label_end + 1) == Some(&'(')
+            && let Some(url_end) = find_unescaped(chars, label_end + 2, end, ')')
+        {
+            spans.push(MarkdownSpan {
+                kind: SpanKind::Image,
+                full: index..url_end + 1,
+                content: index + 2..label_end,
+                markers: vec![
+                    index..index + 2,
+                    label_end..label_end + 2,
+                    url_end..url_end + 1,
+                ],
+            });
+            spans.push(MarkdownSpan {
+                kind: SpanKind::ImageTarget,
+                full: label_end + 2..url_end,
+                content: label_end + 2..url_end,
+                markers: Vec::new(),
+            });
+            scan_inline(chars, index + 2, label_end, spans);
+            index = url_end + 1;
+            continue;
+        }
+
+        if chars.get(index) == Some(&'<')
+            && let Some(close) = find_unescaped(chars, index + 1, end, '>')
+        {
+            let target: String = chars[index + 1..close].iter().collect();
+            let is_autolink = !target.chars().any(char::is_whitespace)
+                && (target.starts_with("https://")
+                    || target.starts_with("http://")
+                    || target.starts_with("mailto:")
+                    || (target.contains('@') && target.contains('.')));
+            if is_autolink {
+                spans.push(MarkdownSpan {
+                    kind: SpanKind::Link,
+                    full: index..close + 1,
+                    content: index + 1..close,
+                    markers: vec![index..index + 1, close..close + 1],
+                });
+                index = close + 1;
+                continue;
+            }
+        }
+
         if chars.get(index) == Some(&'[')
             && let Some(label_end) = find_unescaped(chars, index + 1, end, ']')
             && chars.get(label_end + 1) == Some(&'(')
@@ -284,6 +417,104 @@ fn scan_inline(chars: &[char], start: usize, end: usize, spans: &mut Vec<Markdow
         }
         index += 1;
     }
+}
+
+fn next_line_bounds(chars: &[char], line_start: usize) -> Option<(usize, usize, usize)> {
+    if line_start >= chars.len() {
+        return None;
+    }
+    let line_end = chars[line_start..]
+        .iter()
+        .position(|character| *character == '\n')
+        .map_or(chars.len(), |offset| line_start + offset);
+    let next_line = (line_end + usize::from(line_end < chars.len())).min(chars.len());
+    let indent = chars[line_start..line_end]
+        .iter()
+        .take_while(|character| matches!(character, ' ' | '\t'))
+        .count();
+    Some((line_start + indent, line_end, next_line))
+}
+
+fn table_cells(chars: &[char], start: usize, end: usize) -> Option<Vec<Range<usize>>> {
+    let mut separators = Vec::new();
+    let mut code_delimiter = false;
+    for index in start..end {
+        if chars[index] == '`' && !escaped(chars, index) {
+            code_delimiter = !code_delimiter;
+        } else if chars[index] == '|' && !code_delimiter && !escaped(chars, index) {
+            separators.push(index);
+        }
+    }
+    if separators.is_empty() {
+        return None;
+    }
+
+    let mut boundaries = Vec::with_capacity(separators.len() + 2);
+    boundaries.push(start);
+    boundaries.extend(separators.iter().map(|separator| separator + 1));
+    boundaries.push(end + 1);
+
+    let mut cells = Vec::new();
+    for pair in boundaries.windows(2) {
+        let mut cell_start = pair[0];
+        let mut cell_end = pair[1].saturating_sub(1).min(end);
+        if cell_start == start && chars.get(cell_start) == Some(&'|') {
+            cell_start += 1;
+        }
+        while cell_start < cell_end && chars[cell_start].is_whitespace() {
+            cell_start += 1;
+        }
+        while cell_end > cell_start && chars[cell_end - 1].is_whitespace() {
+            cell_end -= 1;
+        }
+        if cell_start < cell_end || (pair[0] != start && pair[1] <= end) {
+            cells.push(cell_start..cell_end);
+        }
+    }
+    (cells.len() >= 2).then_some(cells)
+}
+
+fn table_delimiter_cells(chars: &[char], start: usize, end: usize) -> Option<Vec<Range<usize>>> {
+    let cells = table_cells(chars, start, end)?;
+    cells
+        .iter()
+        .all(|cell| {
+            let text: String = chars[cell.clone()].iter().collect();
+            let body = text.trim().trim_start_matches(':').trim_end_matches(':');
+            body.len() >= 3 && body.chars().all(|character| character == '-')
+        })
+        .then_some(cells)
+}
+
+fn setext_level(chars: &[char], start: usize, end: usize) -> Option<u8> {
+    let marker = chars[start..end]
+        .iter()
+        .copied()
+        .filter(|character| !character.is_whitespace())
+        .collect::<Vec<_>>();
+    if marker.is_empty() {
+        return None;
+    }
+    if marker.iter().all(|character| *character == '=') {
+        Some(1)
+    } else if marker.iter().all(|character| *character == '-') {
+        Some(2)
+    } else {
+        None
+    }
+}
+
+fn is_thematic_break(chars: &[char], start: usize, end: usize) -> bool {
+    let markers = chars[start..end]
+        .iter()
+        .copied()
+        .filter(|character| !character.is_whitespace())
+        .collect::<Vec<_>>();
+    markers.len() >= 3
+        && matches!(markers.first(), Some('-' | '*' | '_'))
+        && markers
+            .iter()
+            .all(|character| Some(character) == markers.first())
 }
 
 fn pair_at(chars: &[char], index: usize, end: usize, target: char) -> bool {
@@ -395,6 +626,131 @@ mod tests {
         assert_eq!(find(&spans, SpanKind::Link).content, 3..11);
         assert_eq!(find(&spans, SpanKind::Strong).content, 5..9);
         assert_eq!(find(&spans, SpanKind::InlineCode).content, 40..44);
+    }
+
+    #[test]
+    fn parses_images_without_rewriting_alt_text_or_target() {
+        let source = "before ![é **diagram**](images/flow.png \"Flow\") after";
+        let spans = parse(source);
+        let image = find(&spans, SpanKind::Image);
+        let target = find(&spans, SpanKind::ImageTarget);
+        let chars: Vec<char> = source.chars().collect();
+
+        assert_eq!(
+            chars[image.content.clone()].iter().collect::<String>(),
+            "é **diagram**"
+        );
+        assert_eq!(
+            chars[target.content.clone()].iter().collect::<String>(),
+            "images/flow.png \"Flow\""
+        );
+        assert!(spans.iter().any(|span| span.kind == SpanKind::Strong));
+        assert_eq!(
+            source,
+            "before ![é **diagram**](images/flow.png \"Flow\") after"
+        );
+    }
+
+    #[test]
+    fn parses_gfm_tables_only_with_a_matching_delimiter_row() {
+        let source = "| Name | Result |\n| :--- | ---: |\n| **Alpha** | `ok` |\n";
+        let spans = parse(source);
+
+        assert_eq!(
+            spans
+                .iter()
+                .filter(|span| span.kind == SpanKind::TableHeader)
+                .count(),
+            1
+        );
+        assert_eq!(
+            spans
+                .iter()
+                .filter(|span| span.kind == SpanKind::TableDelimiter)
+                .count(),
+            1
+        );
+        assert_eq!(
+            spans
+                .iter()
+                .filter(|span| span.kind == SpanKind::TableRow)
+                .count(),
+            1
+        );
+        assert!(spans.iter().any(|span| span.kind == SpanKind::Strong));
+        assert!(spans.iter().any(|span| span.kind == SpanKind::InlineCode));
+        assert!(
+            parse("| not | a table |\n| still | prose |\n")
+                .iter()
+                .all(|span| !matches!(
+                    span.kind,
+                    SpanKind::TableHeader | SpanKind::TableDelimiter | SpanKind::TableRow
+                ))
+        );
+    }
+
+    #[test]
+    fn escaped_and_code_span_pipes_do_not_add_table_columns() {
+        let source = "left | right\n--- | ---\n`a|b` | c\\|d\n";
+        let spans = parse(source);
+        assert_eq!(
+            spans
+                .iter()
+                .filter(|span| span.kind == SpanKind::TableRow)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn active_table_row_reveals_only_that_row() {
+        let source = "| A | B |\n| --- | --- |\n| one | two |\n";
+        let spans = parse(source);
+        let body = find(&spans, SpanKind::TableRow);
+        let presented = presentation_spans(&spans, body.content.start + 2);
+
+        assert!(!presented.iter().any(|span| span.kind == SpanKind::TableRow));
+        assert!(
+            presented
+                .iter()
+                .any(|span| span.kind == SpanKind::TableHeader)
+        );
+        assert!(
+            presented
+                .iter()
+                .any(|span| span.kind == SpanKind::TableDelimiter)
+        );
+    }
+
+    #[test]
+    fn parses_setext_headings_thematic_breaks_and_nested_quotes() {
+        let source = "Setext **title**\n===\n\n---\n\n> > nested quote\n";
+        let spans = parse(source);
+        let heading = find(&spans, SpanKind::Heading(1));
+        let quote = find(&spans, SpanKind::BlockQuote);
+
+        assert_eq!(heading.content, 0..16);
+        assert_eq!(heading.markers, vec![17..20]);
+        assert!(spans.iter().any(|span| span.kind == SpanKind::Strong));
+        assert!(
+            spans
+                .iter()
+                .any(|span| span.kind == SpanKind::ThematicBreak)
+        );
+        assert_eq!(quote.content.start, 31);
+    }
+
+    #[test]
+    fn parses_web_and_email_autolinks_but_not_angle_bracket_prose() {
+        let source = "<https://example.test> <person@example.test> <not a link>";
+        let links: Vec<_> = parse(source)
+            .into_iter()
+            .filter(|span| span.kind == SpanKind::Link)
+            .collect();
+
+        assert_eq!(links.len(), 2);
+        assert_eq!(links[0].content, 1..21);
+        assert_eq!(links[1].content, 24..43);
     }
 
     #[test]

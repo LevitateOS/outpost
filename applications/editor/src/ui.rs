@@ -9,9 +9,10 @@ use outpost_editor::{
     completion::{ex_completions, ex_tab_completions, tab_completion, typed_completion_input},
     document::{Document, EditorMode, ModeSelection, presentation_cursor},
     editing::{
-        IndentSettings, IndentStyle, NewlineAction, PairAction, dedent_closing_prefix,
-        fence_block_completion, is_list_item, newline_action, normalize_ordered_lists, pair_action,
-        paired_fence_newline, prebuilt_fence_body_offset, should_pair_fence,
+        IndentSettings, IndentStyle, NewlineAction, PairAction, TableTabAction,
+        dedent_closing_prefix, fence_block_completion, is_list_item, newline_action,
+        normalize_ordered_lists, pair_action, paired_fence_newline, prebuilt_fence_body_offset,
+        should_pair_fence, table_newline, table_tab_action,
     },
     markdown::{MarkdownSpan, SpanKind, hidden_markers, parse, presentation_spans},
     settings::EditorSettings,
@@ -1338,7 +1339,10 @@ impl Editor {
             if (key == gdk::Key::Tab || key == gdk::Key::ISO_Left_Tab)
                 && controlled_tab.vim.borrow().mode == VimMode::Insert
             {
-                editor.adjust_indentation(&controlled_tab, shift || key == gdk::Key::ISO_Left_Tab);
+                let reverse = shift || key == gdk::Key::ISO_Left_Tab;
+                if !editor.navigate_table_cell(&controlled_tab, reverse) {
+                    editor.adjust_indentation(&controlled_tab, reverse);
+                }
                 return glib::Propagation::Stop;
             }
 
@@ -1453,6 +1457,10 @@ impl Editor {
         let mut line_start = cursor;
         line_start.set_line_offset(0);
         let line = tab.buffer.text(&line_start, &cursor, true).to_string();
+        let source_before_line = tab
+            .buffer
+            .text(&tab.buffer.start_iter(), &line_start, true)
+            .to_string();
         let mut line_end = cursor;
         line_end.forward_to_line_end();
         let line_after = tab.buffer.text(&cursor, &line_end, true).to_string();
@@ -1477,6 +1485,13 @@ impl Editor {
         if !document.auto_indent {
             drop(document);
             tab.buffer.insert_at_cursor("\n");
+            return;
+        }
+        if let Some((text, cursor_back)) = table_newline(&source_before_line, &line, &line_after) {
+            drop(document);
+            tab.buffer.insert_at_cursor(&text);
+            tab.view
+                .emit_move_cursor(gtk::MovementStep::LogicalPositions, -cursor_back, false);
             return;
         }
         let settings = document.indent;
@@ -1536,6 +1551,43 @@ impl Editor {
                 tab.buffer.insert_at_cursor(&settings.unit());
             }
         }
+    }
+
+    fn navigate_table_cell(&self, tab: &EditorTab, reverse: bool) -> bool {
+        if tab.buffer.has_selection() {
+            return false;
+        }
+        let source = tab
+            .buffer
+            .text(&tab.buffer.start_iter(), &tab.buffer.end_iter(), true)
+            .to_string();
+        let cursor = tab.buffer.cursor_position().max(0) as usize;
+        let Some(action) = table_tab_action(&source, cursor, reverse) else {
+            return false;
+        };
+        match action {
+            TableTabAction::MoveTo(offset) => {
+                let target = tab
+                    .buffer
+                    .iter_at_offset(offset.min(i32::MAX as usize) as i32);
+                tab.buffer.place_cursor(&target);
+            }
+            TableTabAction::InsertRow {
+                offset,
+                text,
+                cursor,
+            } => {
+                let mut insertion = tab
+                    .buffer
+                    .iter_at_offset(offset.min(i32::MAX as usize) as i32);
+                tab.buffer.insert(&mut insertion, &text);
+                let target = tab
+                    .buffer
+                    .iter_at_offset(cursor.min(i32::MAX as usize) as i32);
+                tab.buffer.place_cursor(&target);
+            }
+        }
+        true
     }
 
     fn apply_vim_command(&self, tab: &EditorTab, command: VimCommand, _key: char) {
@@ -2294,6 +2346,19 @@ fn install_tags(table: &gtk::TextTagTable) {
             .foreground("#f7af47")
             .build(),
         gtk::TextTag::builder()
+            .name("image")
+            .foreground("#f7af47")
+            .weight(700)
+            .background("#20282a")
+            .build(),
+        gtk::TextTag::builder()
+            .name("image-target")
+            .family("monospace")
+            .foreground("#8eaaa8")
+            .scale(0.78)
+            .rise(1_200)
+            .build(),
+        gtk::TextTag::builder()
             .name("heading1")
             .weight(700)
             .scale(1.8)
@@ -2343,6 +2408,38 @@ fn install_tags(table: &gtk::TextTagTable) {
             .weight(700)
             .build(),
         gtk::TextTag::builder()
+            .name("table-header")
+            .family("monospace")
+            .paragraph_background("#20292c")
+            .foreground("#f2ece4")
+            .weight(700)
+            .pixels_above_lines(5)
+            .pixels_below_lines(3)
+            .build(),
+        gtk::TextTag::builder()
+            .name("table-delimiter")
+            .family("monospace")
+            .paragraph_background("#20292c")
+            .foreground("#8eaaa8")
+            .scale(0.82)
+            .build(),
+        gtk::TextTag::builder()
+            .name("table-row")
+            .family("monospace")
+            .paragraph_background("#192123")
+            .foreground("#ddd7cf")
+            .pixels_above_lines(3)
+            .pixels_below_lines(3)
+            .build(),
+        gtk::TextTag::builder()
+            .name("thematic-break")
+            .family("monospace")
+            .foreground("#8eaaa8")
+            .scale(0.82)
+            .pixels_above_lines(6)
+            .pixels_below_lines(6)
+            .build(),
+        gtk::TextTag::builder()
             .name("search")
             .background("#79551f")
             .foreground("#fffaf4")
@@ -2362,11 +2459,17 @@ fn apply_span(buffer: &gtk::TextBuffer, span: &MarkdownSpan) {
         SpanKind::CodeBlock => "code-block",
         SpanKind::CodeFenceLabel => "code-label",
         SpanKind::Link => "link",
+        SpanKind::Image => "image",
+        SpanKind::ImageTarget => "image-target",
         SpanKind::Heading(1) => "heading1",
         SpanKind::Heading(2) => "heading2",
         SpanKind::Heading(_) => "heading",
         SpanKind::BlockQuote => "quote",
         SpanKind::UnorderedList | SpanKind::OrderedList | SpanKind::TaskList => "list",
+        SpanKind::TableHeader => "table-header",
+        SpanKind::TableDelimiter => "table-delimiter",
+        SpanKind::TableRow => "table-row",
+        SpanKind::ThematicBreak => "thematic-break",
     };
     let range = if matches!(
         span.kind,
