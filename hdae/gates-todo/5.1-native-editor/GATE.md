@@ -147,9 +147,9 @@ and practical Vim-style editing.
 - [x] Replace the floating primary menu with a temporary full-width command
   shelf grouped into Document, Rendering, and Editing, and label its title-bar
   trigger `Editor` with a directional open-state arrow.
-- [x] Refine the command shelf into the project-owner-selected compact utility
-  strip: one balanced Document action band, one aligned settings band, visible
-  native switches, quiet separators, and no menu-option underlines.
+- [x] Replace the rejected compact utility strip with the project-owner-selected
+  balanced shelf: equal Document, Rendering, and Editing columns, visible
+  native switches, quiet separators, and a dedicated working-directory footer.
 - [x] Anchor explicit Command completion choices to the lower-left command
   entry and restyle Command actions as transparent text with hover-only glow.
 - [x] Keep the Command entry focused while explicit completion choices are
@@ -296,23 +296,24 @@ and practical Vim-style editing.
   tabs, keeps only modified tabs open, and presents one modal alert naming the
   remaining unsaved documents. A forced quit remains the explicit discard path.
 - The main window has no editor toolbar or exposed document-action buttons. One
-  compact Menu dropdown on the left side of the native window bar contains
-  document actions, per-tab mode, Live Rendering, and indentation configuration.
+  `Editor` control on the left side of the native window bar reveals a balanced
+  full-width shelf containing Document, Rendering, and Editing columns.
   The first row shows only the effective renderer, such as `Markdown`, and
   opens a nested Mode submenu offering Automatic, Document (Markdown), Code,
   Config, and DSL. Automatic remains selectable without cluttering the summary.
-  Neither menu popover displays a pointer artifact or rounded chrome. The
+  The nested Mode popover displays no pointer artifact or rounded chrome. The
   visible window bar omits a redundant centered title; the system window title
   remains `Outpost Editor`, the full absolute startup directory appears inside
-  Menu, and the application launcher remains `Editor`.
+  shelf's quiet footer, and the application launcher remains `Editor`.
   Filenames and modified state belong only to the always-visible tabs beside
   Menu. A compact `+` between Menu and the first filename tab creates a new
-  document without opening the menu. Menu and document tabs share one flat
-  baseline, hover treatment, and active underline without raised button chrome.
+  document without opening the shelf. Editor and document tabs share one flat
+  baseline and hover treatment. The active document uses a shallow ledge and a
+  small round amber status dot rather than a heavy underline or expanding bar.
   The tab viewport shrinks and scrolls horizontally as tabs accumulate, shows
   a chooser only when its content overflows, and never displaces the reserved
   native minimize, maximize, or close controls.
-  Inside the menu, document actions are borderless rows with hover-only
+  Inside the shelf, document actions are borderless rows with hover-only
   emphasis; headings, toggles, and indentation controls retain distinct native
   semantics instead of all appearing as boxed buttons. Live Rendering and
   Auto-indent use native switches. Line wrapping is a persisted native switch,
@@ -720,6 +721,9 @@ and practical Vim-style editing.
 - `make editor-check` -> all 73 model tests and six UI tests, strict Clippy,
   formatting, source audits, and the optimized build pass after making the Ex
   command return path explicitly restore clean Command-mode state.
+- `make editor-check` -> all 73 model tests and six UI tests, strict Clippy,
+  formatting, updated Option A shelf source audits, and the optimized build
+  pass after restoring the balanced shelf and bounded round tab indicator.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

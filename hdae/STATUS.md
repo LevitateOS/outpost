@@ -36,23 +36,24 @@ has bounded write/quit commands and contextual tips, while Enter after `{` adds
 the configured indentation. Its user-facing name is now Command mode, with
 common `i/a/I/A/o/O` insertion paths and clickable Insert, Save, Open, and Help
 actions.
-The latest menu refinement replaces the floating primary popover with a
-full-width temporary command shelf grouped into Document, Rendering, and
-Editing. Its title-bar trigger now reads `Editor` with a down arrow that turns
-up while the shelf is open. The project owner selected the Document ledge
-title-bar concept: inactive filenames remain quiet text, while the active file
-joins a shallow raised surface with a restrained amber edge and status dot.
+The latest menu refinement replaces the rejected compact utility strip with
+the project-owner-selected Option A balanced shelf. Document, Rendering, and
+Editing occupy equal columns with quiet dividers, native switches, and a
+dedicated working-directory footer. Its title-bar trigger reads `Editor` with a
+down arrow that turns up while the shelf is open. Inactive filenames remain
+quiet text, while the active file joins a shallow raised surface with a small
+round amber status dot and no heavy accent bar.
 Tab allocation is width-bounded so overflow appears before the permanently
 reserved native window-control region.
 Application quit now closes every saved or unchanged editor tab first, retains
 only modified tabs, and presents one modal alert naming the unsaved documents.
 Forced quit remains the explicit discard path. The fresh editor suite passes
-72 model tests, five UI tests, strict Clippy, formatting, source audits, and the
+73 model tests, six UI tests, strict Clippy, formatting, source audits, and the
 optimized build.
 Code, Config, and DSL documents now retain the same monospace font across
 Insert, Command, and Visual modes. Raw Command/Visual modes continue to remove
 syntax coloring without changing document typography. The editor suite passes
-72 model tests and six UI tests after this correction.
+73 model tests and six UI tests after this correction.
 Completed Ex commands now explicitly return to Command mode instead of relying
 on incidental widget focus. Writes, opens, new tabs, and command failures no
 longer enter Insert mode; the fresh editor suite passes 73 model tests and six

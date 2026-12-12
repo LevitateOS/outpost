@@ -95,8 +95,8 @@ grep -Fq 'visible_titlebar_tabs(self.window.width(), tabs.len())' applications/e
 grep -Fq 'tab.tab_header.set_visible(visible[index])' applications/editor/src/ui.rs
 grep -Fq 'tabs.iter().any(|tab| !tab.tab_header.is_visible())' applications/editor/src/ui.rs
 grep -Fq 'self.tab_overflow_list.append(&tab.overflow_button)' applications/editor/src/ui.rs
-grep -Fq 'directory_label.set_xalign(1.0)' applications/editor/src/ui.rs
-grep -Fq 'document_spacer.set_hexpand(true)' applications/editor/src/ui.rs
+grep -Fq 'directory_label.set_xalign(0.0)' applications/editor/src/ui.rs
+grep -Fq 'directory_label.set_hexpand(true)' applications/editor/src/ui.rs
 grep -Fq '.editor-tab-viewport' applications/editor/src/ui.rs
 grep -Fq '.editor-tab-overflow' applications/editor/src/ui.rs
 grep -Fq 'new_tab_button.connect_clicked' applications/editor/src/ui.rs
@@ -107,16 +107,19 @@ grep -Fq 'menu_button.add_css_class("editor-title-tab")' applications/editor/src
 grep -Fq 'gtk::RevealerTransitionType::SlideDown' applications/editor/src/ui.rs
 grep -Fq 'menu_revealer.set_reveal_child(button.is_active())' applications/editor/src/ui.rs
 grep -Fq 'content.append(&menu_revealer)' applications/editor/src/ui.rs
-grep -Fq 'document_band.add_css_class("editor-command-band")' applications/editor/src/ui.rs
-grep -Fq 'settings_band.add_css_class("editor-settings-band")' applications/editor/src/ui.rs
-grep -Fq 'let document_heading = shelf_heading("Document")' applications/editor/src/ui.rs
-grep -Fq 'let new_button = shelf_action("New", "Ctrl+N")' applications/editor/src/ui.rs
-grep -Fq 'menu_shelf.append(&document_band)' applications/editor/src/ui.rs
-grep -Fq 'menu_shelf.append(&settings_band)' applications/editor/src/ui.rs
+grep -Fq 'let document_group = menu_group("Document")' applications/editor/src/ui.rs
+grep -Fq 'let rendering_group = menu_group("Rendering")' applications/editor/src/ui.rs
+grep -Fq 'let editing_group = menu_group("Editing")' applications/editor/src/ui.rs
+grep -Fq 'let new_button = menu_action("New tab", "Ctrl+N")' applications/editor/src/ui.rs
+grep -Fq 'shelf_groups.append(&shelf_separator())' applications/editor/src/ui.rs
+grep -Fq 'menu_shelf.append(&shelf_groups)' applications/editor/src/ui.rs
+grep -Fq 'menu_shelf.append(&directory_row)' applications/editor/src/ui.rs
+grep -Fq '.editor-command-shelf-group' applications/editor/src/ui.rs
+grep -Fq '.editor-working-directory' applications/editor/src/ui.rs
 grep -Fq 'switch.set_valign(gtk::Align::Center)' applications/editor/src/ui.rs
 grep -Fq '.editor-command-shelf switch:checked' applications/editor/src/ui.rs
-if grep -Fq 'menu_group(' applications/editor/src/ui.rs; then
-    printf '%s\n' 'editor check failed: superseded three-column command shelf remains' >&2
+if grep -Fq 'editor-settings-band' applications/editor/src/ui.rs; then
+    printf '%s\n' 'editor check failed: rejected utility strip remains' >&2
     exit 1
 fi
 grep -Fq 'tab_header.add_css_class("editor-title-tab")' applications/editor/src/ui.rs
@@ -127,7 +130,8 @@ grep -Fq 'label.set_tooltip_text(Some(&title))' applications/editor/src/ui.rs
 grep -Fq '.editor-menu-button:checked' applications/editor/src/ui.rs
 grep -Fq '.editor-header-tab-group.active' applications/editor/src/ui.rs
 grep -Fq 'border-radius: 8px 8px 0 0' applications/editor/src/ui.rs
-grep -Fq 'box-shadow: inset 0 2px' applications/editor/src/ui.rs
+grep -Fq 'tab_status_dot.set_size_request(7, 7)' applications/editor/src/ui.rs
+grep -Fq 'tab_status_dot.set_vexpand(false)' applications/editor/src/ui.rs
 grep -Fq '.editor-menu-action, .editor-menu-action > button' applications/editor/src/ui.rs
 grep -Fq '.editor-header-tab-group:hover' applications/editor/src/ui.rs
 grep -Fq '.title("Outpost Editor")' applications/editor/src/ui.rs
