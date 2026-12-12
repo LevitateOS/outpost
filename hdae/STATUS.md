@@ -169,6 +169,11 @@ match its compact controls without altering switches elsewhere in Outpost.
 strict Clippy, formatting, source audits, and the optimized build; refreshed
 Rocky visual review remains pending.
 
+Rocky review showed the shared user-priority GTK rule still restored the shelf
+switches to 42 by 22 pixels. A shelf-only provider now follows that shared rule
+at higher priority, preserving the requested 26 by 14 track and 10 by 10 thumb
+without changing global switch geometry. Refreshed Rocky review remains pending.
+
 New fenced blocks now leave the caret after the opening three backticks so a
 language hint can be entered before the code body. Enter moves into the already
 created blank body without adding another line, and the existing hint-first

@@ -834,6 +834,9 @@ and practical Vim-style editing.
 - `make editor-check` -> all 86 model tests and 12 UI tests, strict Clippy,
   formatting, source audits, and the optimized build pass after reducing only
   the editor command-shelf switch track and thumb geometry.
+- `make editor-check` -> all 86 model tests and 12 UI tests, strict Clippy,
+  formatting, source audits, and the optimized build pass after placing the
+  shelf-only compact geometry above the shared user-priority GTK switch rule.
 - `make qemu-redeploy` -> commit `f2948f9` rebuilt and installed the optimized
   editor in the retained Rocky VM at 2026-12-12 18:08:45 UTC. The session and
   network-broker services are active, and deployed source contains no

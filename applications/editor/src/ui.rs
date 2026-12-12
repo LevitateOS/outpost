@@ -3750,6 +3750,20 @@ fn install_css() {
         &provider,
         gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
     );
+
+    // The shared Outpost GTK stylesheet deliberately owns ordinary switch
+    // geometry at user priority. Override only the editor's compact shelf
+    // switches one level later so their size is not restored to 42x22.
+    let compact_switches = gtk::CssProvider::new();
+    compact_switches.load_from_data(
+        ".editor-command-shelf switch { min-width: 26px; min-height: 14px; padding: 1px; border-width: 1px; }\n\
+         .editor-command-shelf switch slider { min-width: 10px; min-height: 10px; padding: 0; margin: 0; border-width: 0; }",
+    );
+    gtk::style_context_add_provider_for_display(
+        &gdk::Display::default().expect("display available"),
+        &compact_switches,
+        gtk::STYLE_PROVIDER_PRIORITY_USER + 1,
+    );
 }
 
 #[cfg(test)]

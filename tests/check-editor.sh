@@ -41,6 +41,9 @@ grep -Fq '.editor-command-shelf switch {{ min-width: 26px; min-height: 14px; pad
     applications/editor/src/ui.rs
 grep -Fq '.editor-command-shelf switch slider {{ min-width: 10px; min-height: 10px;' \
     applications/editor/src/ui.rs
+grep -Fq 'gtk::STYLE_PROVIDER_PRIORITY_USER + 1' applications/editor/src/ui.rs
+grep -Fq 'shared Outpost GTK stylesheet deliberately owns ordinary switch' \
+    applications/editor/src/ui.rs
 grep -Fq 'gtk::Label::new(Some("Wrapping"))' applications/editor/src/ui.rs
 if grep -Fq 'gtk::WrapMode::None' applications/editor/src/ui.rs; then
     printf '%s\n' 'editor check failed: wrapping can still be disabled' >&2
