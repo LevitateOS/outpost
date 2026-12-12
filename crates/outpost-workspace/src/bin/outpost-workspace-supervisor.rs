@@ -326,6 +326,8 @@ fn firefox_user_js(application_scale_percent: u16, appearance: ApplicationAppear
         "user_pref(\"browser.uidensity\", 1);\n\
          user_pref(\"browser.compactmode.show\", true);\n\
          user_pref(\"ui.systemUsesDarkTheme\", {dark});\n\
+         user_pref(\"mousewheel.default.delta_multiplier_x\", 25);\n\
+         user_pref(\"mousewheel.default.delta_multiplier_y\", 25);\n\
          user_pref(\"layout.css.devPixelsPerPx\", \"{scale}\");\n"
     )
 }
@@ -563,6 +565,14 @@ mod tests {
         assert!(
             firefox_user_js(100, ApplicationAppearance::Light)
                 .contains("ui.systemUsesDarkTheme\", 0")
+        );
+        assert!(
+            firefox_user_js(100, ApplicationAppearance::Dark)
+                .contains("mousewheel.default.delta_multiplier_x\", 25")
+        );
+        assert!(
+            firefox_user_js(100, ApplicationAppearance::Dark)
+                .contains("mousewheel.default.delta_multiplier_y\", 25")
         );
     }
 

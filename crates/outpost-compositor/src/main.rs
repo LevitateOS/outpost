@@ -179,6 +179,8 @@ fn firefox_user_js(application_scale_percent: u16) -> String {
     format!(
         "user_pref(\"browser.uidensity\", 1);\n\
          user_pref(\"browser.compactmode.show\", true);\n\
+         user_pref(\"mousewheel.default.delta_multiplier_x\", 25);\n\
+         user_pref(\"mousewheel.default.delta_multiplier_y\", 25);\n\
          user_pref(\"layout.css.devPixelsPerPx\", \"{}\");\n",
         application_scale_value(application_scale_percent)
     )
@@ -10272,6 +10274,8 @@ mod tests {
         let preferences = firefox_user_js(100);
         assert!(preferences.contains("browser.uidensity\", 1"));
         assert!(preferences.contains("browser.compactmode.show\", true"));
+        assert!(preferences.contains("mousewheel.default.delta_multiplier_x\", 25"));
+        assert!(preferences.contains("mousewheel.default.delta_multiplier_y\", 25"));
         assert!(preferences.contains("layout.css.devPixelsPerPx\", \"1.0\""));
         assert!(firefox_user_js(85).contains("layout.css.devPixelsPerPx\", \"0.85\""));
         assert!(firefox_user_js(100).contains("layout.css.devPixelsPerPx\", \"1.0\""));
