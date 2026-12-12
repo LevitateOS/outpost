@@ -197,6 +197,14 @@ behavior. `make editor-check` passes all 54 tests, source audits, strict Clippy,
 formatting, and the optimized build; the foundation and QEMU harness contract
 checks pass as well. No QEMU process was changed.
 
+The initial `Ctrl+X` Emacs prefix now immediately reveals a status-bar quip and
+the available second chords instead of appearing to do nothing. Completing or
+abandoning the prefix clears that temporary hint; a recognized full chord still
+opens the rotating intervention message. `make editor-check` passes all 54
+tests, source audits, strict Clippy, formatting, and the optimized build; the
+foundation and QEMU harness contract checks pass as well. No QEMU process was
+changed.
+
 Command-line input now sits directly beside `:` and uses native GTK inline and
 popup completion while typing. Completion covers the supported Ex commands and
 filesystem entries, including extensionless files; Tab accepts the longest

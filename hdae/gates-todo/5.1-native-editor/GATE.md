@@ -162,6 +162,8 @@ and practical Vim-style editing.
 - [x] Capture distinctive Emacs chords before GTK text handling, retain the
   `Ctrl+X` prefix for its second chord, and rotate the humorous intervention
   messages without intercepting unrelated single-key shortcuts.
+- [x] Give the pending `Ctrl+X` prefix immediate visible feedback in the status
+  bar, then clear that hint when the chord completes or is abandoned.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -579,6 +581,10 @@ and practical Vim-style editing.
   and the optimized build pass after moving distinctive Emacs handling into the
   capture phase and consuming its pending `Ctrl+X` prefix. The foundation and
   QEMU harness contract checks pass without changing a running QEMU process.
+- `make editor-check` -> all 54 tests, strict Clippy, formatting, source audits,
+  and the optimized build pass after adding immediate visible feedback for the
+  pending `Ctrl+X` prefix. The foundation and QEMU harness contract checks pass
+  without changing a running QEMU process.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

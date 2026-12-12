@@ -1247,6 +1247,14 @@ impl Editor {
         dialog.present();
     }
 
+    fn show_emacs_prefix_hint(&self) {
+        self.mode_bar.set_visible(true);
+        self.mode_label.set_label(":");
+        self.set_status(
+            "Emacs prefix detected. Friends don't let friends finish this chord. Ctrl+F/S/C?",
+        );
+    }
+
     fn connect_tab_keys(self: &Rc<Self>, tab: &Rc<EditorTab>) {
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
@@ -1263,12 +1271,17 @@ impl Editor {
                 let mut prefix = was_prefix;
                 if distinctive_emacs_sequence(&mut prefix, character, control, alt) {
                     controlled_tab.emacs_prefix.set(prefix);
+                    editor.refresh_status();
                     editor.show_emacs_easter_egg();
                     return glib::Propagation::Stop;
                 }
                 controlled_tab.emacs_prefix.set(prefix);
                 if !was_prefix && prefix {
+                    editor.show_emacs_prefix_hint();
                     return glib::Propagation::Stop;
+                }
+                if was_prefix && !prefix {
+                    editor.refresh_status();
                 }
             }
             if control && let Some(character) = lowered {
