@@ -448,9 +448,12 @@ const fn libinput_natural_scroll_enabled(natural_scroll: bool) -> bool {
     !natural_scroll
 }
 
-const WHEEL_NOTCH_PIXELS: f64 = 60.0;
+const WHEEL_NOTCH_PIXELS: f64 = 30.0;
+const WHEEL_MAX_PENDING_PIXELS: f64 = 36.0;
 const WHEEL_ANIMATION_FRAMES: u8 = 6;
 const WHEEL_ANIMATION_INTERVAL: Duration = Duration::from_millis(12);
+const WHEEL_DECELERATION_WEIGHTS: [f64; WHEEL_ANIMATION_FRAMES as usize] =
+    [30.0, 24.0, 18.0, 13.0, 9.0, 6.0];
 
 #[derive(Clone, Copy, Debug)]
 struct WheelAnimation {
@@ -465,8 +468,8 @@ struct WheelAnimation {
 
 impl WheelAnimation {
     fn merge(&mut self, horizontal: f64, vertical: f64, time: u32) {
-        self.horizontal_remaining += horizontal;
-        self.vertical_remaining += vertical;
+        self.horizontal_remaining = bounded_wheel_distance(self.horizontal_remaining, horizontal);
+        self.vertical_remaining = bounded_wheel_distance(self.vertical_remaining, vertical);
         self.frames_remaining = WHEEL_ANIMATION_FRAMES;
         self.time = time;
     }
@@ -475,9 +478,13 @@ impl WheelAnimation {
         if now < self.next_frame_at || self.frames_remaining == 0 {
             return None;
         }
-        let divisor = f64::from(self.frames_remaining);
-        let horizontal = self.horizontal_remaining / divisor;
-        let vertical = self.vertical_remaining / divisor;
+        let weight_index = usize::from(WHEEL_ANIMATION_FRAMES - self.frames_remaining);
+        let remaining_weight = WHEEL_DECELERATION_WEIGHTS[weight_index..]
+            .iter()
+            .sum::<f64>();
+        let weight = WHEEL_DECELERATION_WEIGHTS[weight_index] / remaining_weight;
+        let horizontal = self.horizontal_remaining * weight;
+        let vertical = self.vertical_remaining * weight;
         self.horizontal_remaining -= horizontal;
         self.vertical_remaining -= vertical;
         self.frames_remaining -= 1;
@@ -504,6 +511,10 @@ impl WheelAnimation {
             .saturating_add(WHEEL_ANIMATION_INTERVAL.as_millis() as u32);
         Some((frame, done))
     }
+}
+
+fn bounded_wheel_distance(current: f64, added: f64) -> f64 {
+    (current + added).clamp(-WHEEL_MAX_PENDING_PIXELS, WHEEL_MAX_PENDING_PIXELS)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -10644,8 +10655,8 @@ mod tests {
         );
         assert_eq!(wheel.time, 42);
         assert_eq!(wheel.source, Some(AxisSource::Continuous));
-        assert_eq!(wheel.axis.0, -21.0);
-        assert_eq!(wheel.axis.1, 21.0);
+        assert_eq!(wheel.axis.0, -10.5);
+        assert_eq!(wheel.axis.1, 10.5);
         assert_eq!(wheel.v120, None);
         assert_eq!(
             wheel.relative_direction,
@@ -10682,7 +10693,7 @@ mod tests {
             AxisRelativeDirection::Identical,
             AxisRelativeDirection::Identical,
         );
-        assert_eq!(v120_fallback.axis, (0.0, 12.0));
+        assert_eq!(v120_fallback.axis, (0.0, 6.0));
         assert_eq!(v120_fallback.source, Some(AxisSource::Continuous));
         assert_eq!(v120_fallback.v120, None);
 
@@ -10697,7 +10708,7 @@ mod tests {
             AxisRelativeDirection::Identical,
             AxisRelativeDirection::Identical,
         );
-        assert_eq!(qemu_zero_amount.axis, (0.0, 21.0));
+        assert_eq!(qemu_zero_amount.axis, (0.0, 10.5));
         assert_eq!(qemu_zero_amount.source, Some(AxisSource::Continuous));
         assert_eq!(qemu_zero_amount.v120, None);
 
@@ -10716,9 +10727,9 @@ mod tests {
             .axis
             .1
         };
-        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Slow), 12.0);
-        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Standard), 21.0);
-        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Fast), 36.0);
+        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Slow), 6.0);
+        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Standard), 10.5);
+        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Fast), 18.0);
 
         let continuous_wheel = pointer_axis_frame(
             47,
@@ -10740,7 +10751,7 @@ mod tests {
         let now = Instant::now();
         let mut animation = WheelAnimation {
             horizontal_remaining: 0.0,
-            vertical_remaining: 21.0,
+            vertical_remaining: 10.5,
             frames_remaining: WHEEL_ANIMATION_FRAMES,
             next_frame_at: now,
             time: 100,
@@ -10758,8 +10769,30 @@ mod tests {
             assert_eq!(done, index + 1 == WHEEL_ANIMATION_FRAMES);
             assert_eq!(frame.stop.1, done);
         }
-        assert!((total - 21.0).abs() < f64::EPSILON);
+        assert!((total - 10.5).abs() < 1e-10);
         assert_eq!(animation.frames_remaining, 0);
+    }
+
+    #[test]
+    fn wheel_animation_decelerates_without_losing_distance() {
+        let now = Instant::now();
+        let mut animation = WheelAnimation {
+            horizontal_remaining: 0.0,
+            vertical_remaining: 10.5,
+            frames_remaining: WHEEL_ANIMATION_FRAMES,
+            next_frame_at: now,
+            time: 100,
+            horizontal_direction: AxisRelativeDirection::Identical,
+            vertical_direction: AxisRelativeDirection::Identical,
+        };
+        let mut values = Vec::new();
+        for index in 0..WHEEL_ANIMATION_FRAMES {
+            let at = now + WHEEL_ANIMATION_INTERVAL * u32::from(index);
+            let (frame, _) = animation.next_frame(at).expect("scheduled frame");
+            values.push(frame.axis.1);
+        }
+        assert!(values.windows(2).all(|pair| pair[0] > pair[1]));
+        assert!((values.iter().sum::<f64>() - 10.5).abs() < 1e-10);
     }
 
     #[test]
@@ -10767,17 +10800,37 @@ mod tests {
         let now = Instant::now();
         let mut animation = WheelAnimation {
             horizontal_remaining: 0.0,
-            vertical_remaining: 21.0,
+            vertical_remaining: 10.5,
             frames_remaining: 3,
             next_frame_at: now,
             time: 100,
             horizontal_direction: AxisRelativeDirection::Identical,
             vertical_direction: AxisRelativeDirection::Identical,
         };
-        animation.merge(0.0, 21.0, 101);
-        assert_eq!(animation.vertical_remaining, 42.0);
+        animation.merge(0.0, 10.5, 101);
+        assert_eq!(animation.vertical_remaining, 21.0);
         assert_eq!(animation.frames_remaining, WHEEL_ANIMATION_FRAMES);
         assert_eq!(animation.time, 101);
+    }
+
+    #[test]
+    fn rapid_wheel_notches_have_a_bounded_pending_distance() {
+        let now = Instant::now();
+        let mut animation = WheelAnimation {
+            horizontal_remaining: 0.0,
+            vertical_remaining: 10.5,
+            frames_remaining: WHEEL_ANIMATION_FRAMES,
+            next_frame_at: now,
+            time: 100,
+            horizontal_direction: AxisRelativeDirection::Identical,
+            vertical_direction: AxisRelativeDirection::Identical,
+        };
+        for time in 101..111 {
+            animation.merge(0.0, 10.5, time);
+        }
+        assert_eq!(animation.vertical_remaining, WHEEL_MAX_PENDING_PIXELS);
+        animation.merge(0.0, -100.0, 111);
+        assert_eq!(animation.vertical_remaining, -WHEEL_MAX_PENDING_PIXELS);
     }
 
     #[test]
