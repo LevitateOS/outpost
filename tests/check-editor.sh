@@ -93,12 +93,20 @@ grep -Fq 'gtk::Label::new(Some("Working directory"))' applications/editor/src/ui
 grep -Fq '.editor-tab-viewport' applications/editor/src/ui.rs
 grep -Fq '.editor-tab-overflow' applications/editor/src/ui.rs
 grep -Fq 'new_tab_button.connect_clicked' applications/editor/src/ui.rs
-grep -Fq '.label("Menu")' applications/editor/src/ui.rs
+grep -Fq 'gtk::Label::new(Some("Editor"))' applications/editor/src/ui.rs
+grep -Fq 'gtk::Image::from_icon_name("pan-down-symbolic")' applications/editor/src/ui.rs
+grep -Fq '"pan-up-symbolic"' applications/editor/src/ui.rs
 grep -Fq 'menu_button.add_css_class("editor-title-tab")' applications/editor/src/ui.rs
+grep -Fq 'gtk::RevealerTransitionType::SlideDown' applications/editor/src/ui.rs
+grep -Fq 'menu_revealer.set_reveal_child(button.is_active())' applications/editor/src/ui.rs
+grep -Fq 'content.append(&menu_revealer)' applications/editor/src/ui.rs
+grep -Fq 'menu_group("Document")' applications/editor/src/ui.rs
+grep -Fq 'menu_group("Rendering")' applications/editor/src/ui.rs
+grep -Fq 'menu_group("Editing")' applications/editor/src/ui.rs
 grep -Fq 'tab_header.add_css_class("editor-title-tab")' applications/editor/src/ui.rs
 grep -Fq 'label.set_max_width_chars(15)' applications/editor/src/ui.rs
 grep -Fq 'label.set_tooltip_text(Some(&title))' applications/editor/src/ui.rs
-grep -Fq '.editor-menu-button > button:checked, .editor-header-tab-group.active' applications/editor/src/ui.rs
+grep -Fq '.editor-menu-button:checked, .editor-header-tab-group.active' applications/editor/src/ui.rs
 grep -Fq '.editor-menu-action, .editor-menu-action > button' applications/editor/src/ui.rs
 grep -Fq '.editor-header-tab-group:hover' applications/editor/src/ui.rs
 grep -Fq '.title("Outpost Editor")' applications/editor/src/ui.rs

@@ -140,6 +140,9 @@ and practical Vim-style editing.
 - [x] Flatten menu actions into quiet rows with hover-only emphasis, preserve
   native toggle and numeric-control semantics, and add a compact new-tab `+`
   between Menu and the first filename tab.
+- [x] Replace the floating primary menu with a temporary full-width command
+  shelf grouped into Document, Rendering, and Editing, and label its title-bar
+  trigger `Editor` with a directional open-state arrow.
 - [x] Anchor explicit Command completion choices to the lower-left command
   entry and restyle Command actions as transparent text with hover-only glow.
 - [x] Keep the Command entry focused while explicit completion choices are
