@@ -228,6 +228,9 @@ and practical Vim-style editing.
   authoritative Markdown source.
 - [x] Let the persisted Document wrap target use the available Window width or
   a measured 80-, 100-, or 120-column reading width, defaulting to Window.
+- [x] Consolidate wrapping into one always-on choice: Soft wraps visually to
+  the Window, while Hard 80/100/120 inserts source newlines and continuously
+  reflows ordinary prose without rewriting Markdown structures.
 - [x] Remove the rendered code-block surface while the caret is anywhere in a
   fenced block, while retaining derived syntax coloring and restoring the
   surface after the caret leaves the complete fence.
@@ -814,6 +817,10 @@ and practical Vim-style editing.
 - `make editor-check` -> all 82 model tests and 11 UI tests, strict Clippy,
   formatting, source audits, and the optimized build pass after adding the
   persisted Window/80/100/120-column wrap selector.
+- `make editor-check` -> all 84 model tests and 10 UI tests, strict Clippy,
+  formatting, source audits, and the optimized build pass after replacing the
+  wrapping switch and visual-width choices with Soft Window and source-changing
+  Hard 80/100/120 modes.
 - `make qemu-redeploy` -> commit `f2948f9` rebuilt and installed the optimized
   editor in the retained Rocky VM at 2026-12-12 18:08:45 UTC. The session and
   network-broker services are active, and deployed source contains no

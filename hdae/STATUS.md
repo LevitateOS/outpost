@@ -145,6 +145,15 @@ audits, and the optimized build; the foundation and QEMU harness contract
 checks also pass. No QEMU process was changed, and refreshed Rocky interaction
 review remains pending.
 
+Gate 5.1 wrapping is now always enabled through one persisted selector. Soft
+wraps visually to the Window without changing source; Hard 80/100/120 inserts
+real line breaks and continuously reflows ordinary prose while preserving
+fences, tables, headings, quotes, lists, blank lines, and cursor position. Old
+visual-width settings migrate to Soft to avoid unexpectedly rewriting existing
+documents. All 84 editor model tests and 10 UI tests pass with strict Clippy,
+formatting, source audits, and the optimized build; Rocky interaction review
+remains pending.
+
 New fenced blocks now leave the caret after the opening three backticks so a
 language hint can be entered before the code body. Enter moves into the already
 created blank body without adding another line, and the existing hint-first

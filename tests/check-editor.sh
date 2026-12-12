@@ -37,8 +37,14 @@ grep -Fq 'Live rendering' applications/editor/src/ui.rs
 grep -Fq 'setting_switch_row("Live rendering"' applications/editor/src/ui.rs
 grep -Fq 'setting_switch_row("Auto-indent"' applications/editor/src/ui.rs
 grep -Fq 'setting_switch_row(' applications/editor/src/ui.rs
-grep -Fq '"Line wrapping"' applications/editor/src/ui.rs
-grep -Fq 'gtk::WrapMode::None' applications/editor/src/ui.rs
+grep -Fq 'gtk::Label::new(Some("Wrapping"))' applications/editor/src/ui.rs
+if grep -Fq 'gtk::WrapMode::None' applications/editor/src/ui.rs; then
+    printf '%s\n' 'editor check failed: wrapping can still be disabled' >&2
+    exit 1
+fi
+grep -Fq '"Soft — Window"' applications/editor/src/ui.rs
+grep -Fq '"Hard — 80 columns"' applications/editor/src/ui.rs
+grep -Fq 'hard_wrap_markdown' applications/editor/src/ui.rs
 grep -Fq 'const CARET_BOTTOM_SPACE_PX: i32 = 48' applications/editor/src/ui.rs
 grep -Fq '.bottom_margin(CARET_BOTTOM_SPACE_PX)' applications/editor/src/ui.rs
 grep -Fq 'render_pending: Cell<bool>' applications/editor/src/ui.rs

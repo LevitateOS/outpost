@@ -11,17 +11,17 @@ use outpost_editor::{
     document::{Document, EditorMode, ModeSelection, presentation_cursor},
     editing::{
         IndentSettings, IndentStyle, NewlineAction, PairAction, TableTabAction,
-        dedent_closing_prefix, fence_block_completion, is_list_item, newline_action,
-        normalize_ordered_lists, pair_action, paired_fence_newline, prebuilt_fence_body_offset,
-        should_pair_fence, table_newline, table_tab_action, vim_cursor_after_delete,
-        vim_delete_char_range, vim_delete_line_range, vim_linewise_paste,
+        cursor_after_hard_wrap, dedent_closing_prefix, fence_block_completion, hard_wrap_markdown,
+        is_list_item, newline_action, normalize_ordered_lists, pair_action, paired_fence_newline,
+        prebuilt_fence_body_offset, should_pair_fence, table_newline, table_tab_action,
+        vim_cursor_after_delete, vim_delete_char_range, vim_delete_line_range, vim_linewise_paste,
         vim_linewise_register_text, vim_normal_cursor,
     },
     markdown::{
         MarkdownSpan, SpanKind, active_code_block_range, hidden_markers, parse, presentation_spans,
         table_editing_end, table_layouts,
     },
-    settings::{EditorSettings, WrapWidth},
+    settings::{EditorSettings, WrapMode},
     storage::{load_utf8, resolve_working_path, save_atomic, starting_directory},
     syntax::{
         CodeLanguage, SyntaxKind, detect_language, fenced_regions, highlight as highlight_syntax,
@@ -336,6 +336,26 @@ impl EditorTab {
                 tab.rendering.set(false);
                 text = normalized;
             }
+            let hard_width = {
+                let document = tab.document.borrow();
+                (document.effective_mode() == EditorMode::Document)
+                    .then(|| document.wrap_mode.columns())
+                    .flatten()
+            };
+            if let Some(width) = hard_width {
+                let wrapped = hard_wrap_markdown(&text, width);
+                if wrapped != text {
+                    let cursor = buffer.cursor_position().max(0) as usize;
+                    let restored = cursor_after_hard_wrap(&text, cursor, &wrapped);
+                    tab.rendering.set(true);
+                    buffer.set_text(&wrapped);
+                    buffer.place_cursor(
+                        &buffer.iter_at_offset(restored.min(i32::MAX as usize) as i32),
+                    );
+                    tab.rendering.set(false);
+                    text = wrapped;
+                }
+            }
             tab.document.borrow_mut().set_text(text);
             tab.update_title();
             tab.render();
@@ -391,7 +411,7 @@ impl EditorTab {
         let document = self.document.borrow();
         let source = document.text();
         let effective_mode = document.effective_mode();
-        self.apply_wrap_geometry_for(document.line_wrapping, document.wrap_width, effective_mode);
+        self.apply_wrap_geometry_for(document.wrap_mode, effective_mode);
         self.update_format_toast(
             document.mode,
             detected_format_name(document.path(), source, effective_mode),
@@ -463,38 +483,14 @@ impl EditorTab {
 
     fn apply_wrap_geometry(&self) {
         let document = self.document.borrow();
-        self.apply_wrap_geometry_for(
-            document.line_wrapping,
-            document.wrap_width,
-            document.effective_mode(),
-        );
+        self.apply_wrap_geometry_for(document.wrap_mode, document.effective_mode());
     }
 
-    fn apply_wrap_geometry_for(
-        &self,
-        line_wrapping: bool,
-        wrap_width: WrapWidth,
-        mode: EditorMode,
-    ) {
-        self.view.set_wrap_mode(if line_wrapping {
-            gtk::WrapMode::WordChar
-        } else {
-            gtk::WrapMode::None
-        });
-        let character_width = self
-            .view
-            .pango_context()
-            .metrics(None, None)
-            .approximate_char_width()
-            .saturating_add(pango::SCALE - 1)
-            / pango::SCALE;
-        self.view.set_right_margin(document_right_margin(
-            self.view.width(),
-            (line_wrapping && mode == EditorMode::Document)
-                .then(|| wrap_width.columns())
-                .flatten(),
-            character_width,
-        ));
+    fn apply_wrap_geometry_for(&self, _wrap_mode: WrapMode, _mode: EditorMode) {
+        // Wrapping is never disabled. Hard modes insert source newlines, while
+        // WordChar remains as the safety net for narrow windows and long words.
+        self.view.set_wrap_mode(gtk::WrapMode::WordChar);
+        self.view.set_right_margin(DOCUMENT_SIDE_MARGIN_PX);
     }
 
     fn update_format_toast(
@@ -746,8 +742,7 @@ struct Editor {
     tab_overflow_list: gtk::Box,
     tabs: RefCell<Vec<Rc<EditorTab>>>,
     live_toggle: gtk::Switch,
-    line_wrapping_toggle: gtk::Switch,
-    wrap_width: gtk::DropDown,
+    wrap_mode: gtk::DropDown,
     auto_indent_toggle: gtk::Switch,
     indent_style: gtk::DropDown,
     indent_width: gtk::SpinButton,
@@ -772,8 +767,7 @@ struct Editor {
     command_completion_list: gtk::Box,
     defaults: Cell<IndentSettings>,
     default_auto_indent: Cell<bool>,
-    default_line_wrapping: Cell<bool>,
-    default_wrap_width: Cell<WrapWidth>,
+    default_wrap_mode: Cell<WrapMode>,
     emacs_joke_index: Cell<usize>,
     force_close: Cell<bool>,
     unsaved_dialog_open: Cell<bool>,
@@ -831,16 +825,17 @@ impl Editor {
         ));
         let saved_settings = EditorSettings::load();
         let defaults = saved_settings.indent;
-        let line_wrapping_toggle = gtk::Switch::new();
-        line_wrapping_toggle.set_active(saved_settings.line_wrapping);
-        line_wrapping_toggle.set_tooltip_text(Some("Wrap long lines within the editor window"));
-        let wrap_width =
-            gtk::DropDown::from_strings(&["Window", "80 columns", "100 columns", "120 columns"]);
-        wrap_width.set_selected(saved_settings.wrap_width.selected());
-        wrap_width.set_tooltip_text(Some(
-            "Choose the visual line length without changing document text",
+        let wrap_mode = gtk::DropDown::from_strings(&[
+            "Soft — Window",
+            "Hard — 80 columns",
+            "Hard — 100 columns",
+            "Hard — 120 columns",
+        ]);
+        wrap_mode.set_selected(saved_settings.wrap_mode.selected());
+        wrap_mode.set_tooltip_text(Some(
+            "Soft wraps visually; Hard inserts line breaks into ordinary prose",
         ));
-        wrap_width.add_css_class("editor-shelf-choice");
+        wrap_mode.add_css_class("editor-shelf-choice");
         let auto_indent_toggle = gtk::Switch::new();
         auto_indent_toggle.set_active(saved_settings.auto_indent);
         auto_indent_toggle.set_tooltip_text(Some("Continue indentation and list markers on Enter"));
@@ -933,8 +928,7 @@ impl Editor {
             tab_overflow_list,
             tabs: RefCell::new(Vec::new()),
             live_toggle,
-            line_wrapping_toggle,
-            wrap_width,
+            wrap_mode,
             auto_indent_toggle,
             indent_style,
             indent_width,
@@ -959,8 +953,7 @@ impl Editor {
             command_completion_list,
             defaults: Cell::new(defaults),
             default_auto_indent: Cell::new(saved_settings.auto_indent),
-            default_line_wrapping: Cell::new(saved_settings.line_wrapping),
-            default_wrap_width: Cell::new(saved_settings.wrap_width),
+            default_wrap_mode: Cell::new(saved_settings.wrap_mode),
             emacs_joke_index: Cell::new(0),
             force_close: Cell::new(false),
             unsaved_dialog_open: Cell::new(false),
@@ -1046,18 +1039,14 @@ impl Editor {
 
         rendering_group.append(&mode_menu_button);
         rendering_group.append(&setting_switch_row("Live rendering", &self.live_toggle));
-        rendering_group.append(&setting_switch_row(
-            "Line wrapping",
-            &self.line_wrapping_toggle,
-        ));
-        let wrap_width_row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        wrap_width_row.add_css_class("editor-setting-row");
-        let wrap_width_label = gtk::Label::new(Some("Wrap at"));
-        wrap_width_label.set_hexpand(true);
-        wrap_width_label.set_xalign(0.0);
-        wrap_width_row.append(&wrap_width_label);
-        wrap_width_row.append(&self.wrap_width);
-        rendering_group.append(&wrap_width_row);
+        let wrap_mode_row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        wrap_mode_row.add_css_class("editor-setting-row");
+        let wrap_mode_label = gtk::Label::new(Some("Wrapping"));
+        wrap_mode_label.set_hexpand(true);
+        wrap_mode_label.set_xalign(0.0);
+        wrap_mode_row.append(&wrap_mode_label);
+        wrap_mode_row.append(&self.wrap_mode);
+        rendering_group.append(&wrap_mode_row);
 
         editing_group.append(&setting_switch_row("Auto-indent", &self.auto_indent_toggle));
 
@@ -1262,18 +1251,6 @@ impl Editor {
         }
         {
             let editor = Rc::clone(self);
-            self.line_wrapping_toggle
-                .connect_active_notify(move |button| {
-                    if let Some(tab) = editor.active_tab() {
-                        tab.document.borrow_mut().line_wrapping = button.is_active();
-                        editor.default_line_wrapping.set(button.is_active());
-                        editor.apply_line_wrapping(&tab);
-                        editor.persist_settings();
-                    }
-                });
-        }
-        {
-            let editor = Rc::clone(self);
             self.auto_indent_toggle
                 .connect_active_notify(move |button| {
                     if let Some(tab) = editor.active_tab() {
@@ -1286,11 +1263,29 @@ impl Editor {
         }
         {
             let editor = Rc::clone(self);
-            self.wrap_width.connect_selected_notify(move |drop_down| {
+            self.wrap_mode.connect_selected_notify(move |drop_down| {
                 if let Some(tab) = editor.active_tab() {
-                    let width = WrapWidth::from_selected(drop_down.selected());
-                    tab.document.borrow_mut().wrap_width = width;
-                    editor.default_wrap_width.set(width);
+                    let mode = WrapMode::from_selected(drop_down.selected());
+                    tab.document.borrow_mut().wrap_mode = mode;
+                    editor.default_wrap_mode.set(mode);
+                    if let Some(width) = mode.columns() {
+                        tab.sync_document_from_buffer();
+                        let source = tab.document.borrow().text().to_owned();
+                        let wrapped = hard_wrap_markdown(&source, width);
+                        if wrapped != source {
+                            let cursor = tab.buffer.cursor_position().max(0) as usize;
+                            let restored = cursor_after_hard_wrap(&source, cursor, &wrapped);
+                            tab.rendering.set(true);
+                            tab.buffer.set_text(&wrapped);
+                            tab.buffer.place_cursor(
+                                &tab.buffer
+                                    .iter_at_offset(restored.min(i32::MAX as usize) as i32),
+                            );
+                            tab.document.borrow_mut().set_text(wrapped);
+                            tab.rendering.set(false);
+                            tab.render();
+                        }
+                    }
                     editor.apply_line_wrapping(&tab);
                     editor.persist_settings();
                 }
@@ -1464,8 +1459,7 @@ impl Editor {
     fn add_tab(self: &Rc<Self>, mut document: Document) {
         document.indent = self.defaults.get();
         document.auto_indent = self.default_auto_indent.get();
-        document.line_wrapping = self.default_line_wrapping.get();
-        document.wrap_width = self.default_wrap_width.get();
+        document.wrap_mode = self.default_wrap_mode.get();
         let tab = EditorTab::new(document);
         let close = icon_button("window-close-symbolic", "Close tab");
         close.add_css_class("flat");
@@ -1547,8 +1541,7 @@ impl Editor {
     fn replace_tab_document(&self, tab: &EditorTab, mut document: Document) {
         document.indent = self.defaults.get();
         document.auto_indent = self.default_auto_indent.get();
-        document.line_wrapping = self.default_line_wrapping.get();
-        document.wrap_width = self.default_wrap_width.get();
+        document.wrap_mode = self.default_wrap_mode.get();
         let text = document.text().to_owned();
         tab.rendering.set(true);
         *tab.document.borrow_mut() = document;
@@ -2980,12 +2973,11 @@ impl Editor {
         let Some(tab) = self.active_tab() else {
             return;
         };
-        let (live_rendering, line_wrapping, wrap_width, auto_indent, indent, mode, effective_mode) = {
+        let (live_rendering, wrap_mode, auto_indent, indent, mode, effective_mode) = {
             let document = tab.document.borrow();
             (
                 document.live_rendering,
-                document.line_wrapping,
-                document.wrap_width,
+                document.wrap_mode,
                 document.auto_indent,
                 document.indent,
                 document.mode,
@@ -2993,8 +2985,7 @@ impl Editor {
             )
         };
         self.live_toggle.set_active(live_rendering);
-        self.line_wrapping_toggle.set_active(line_wrapping);
-        self.wrap_width.set_selected(wrap_width.selected());
+        self.wrap_mode.set_selected(wrap_mode.selected());
         self.auto_indent_toggle.set_active(auto_indent);
         self.indent_style
             .set_selected(u32::from(indent.style == IndentStyle::Tabs));
@@ -3056,8 +3047,7 @@ impl Editor {
         if let Err(error) = (EditorSettings {
             indent: self.defaults.get(),
             auto_indent: self.default_auto_indent.get(),
-            line_wrapping: self.default_line_wrapping.get(),
-            wrap_width: self.default_wrap_width.get(),
+            wrap_mode: self.default_wrap_mode.get(),
         })
         .save()
         {
@@ -3090,17 +3080,6 @@ impl Editor {
             }
         });
     }
-}
-
-fn document_right_margin(view_width: i32, columns: Option<usize>, character_width: i32) -> i32 {
-    let Some(columns) = columns else {
-        return DOCUMENT_SIDE_MARGIN_PX;
-    };
-    let available = view_width.saturating_sub(DOCUMENT_SIDE_MARGIN_PX * 2);
-    let desired = i32::try_from(columns)
-        .unwrap_or(i32::MAX)
-        .saturating_mul(character_width.max(1));
-    DOCUMENT_SIDE_MARGIN_PX + available.saturating_sub(desired)
 }
 
 fn mode_summary(effective: EditorMode) -> &'static str {
@@ -3700,8 +3679,8 @@ fn install_css() {
 mod titlebar_tests {
     use super::{
         DOCUMENT_SIDE_MARGIN_PX, LIST_BASE_MARGIN_PX, caret_scroll_margin, detected_format_name,
-        document_right_margin, forwarded_scroll_value, list_left_margin, list_line_start,
-        quit_tab_plan, should_refuse_overwrite, uses_code_font, visible_titlebar_tabs,
+        forwarded_scroll_value, list_left_margin, list_line_start, quit_tab_plan,
+        should_refuse_overwrite, uses_code_font, visible_titlebar_tabs,
     };
     use outpost_editor::document::EditorMode;
     use std::path::Path;
@@ -3723,13 +3702,6 @@ mod titlebar_tests {
         assert_eq!(caret_scroll_margin(960), 0.05);
         assert_eq!(caret_scroll_margin(120), 0.25);
         assert_eq!(caret_scroll_margin(0), 0.0);
-    }
-
-    #[test]
-    fn document_wrapping_uses_a_stable_reading_column() {
-        assert_eq!(document_right_margin(856, Some(80), 9), 88);
-        assert_eq!(document_right_margin(1200, Some(100), 9), 252);
-        assert_eq!(document_right_margin(1200, None, 9), 48);
     }
 
     #[test]

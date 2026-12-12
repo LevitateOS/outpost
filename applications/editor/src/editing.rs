@@ -194,6 +194,94 @@ pub fn vim_linewise_paste(
     }
 }
 
+pub fn hard_wrap_markdown(source: &str, width: usize) -> String {
+    let width = width.max(1);
+    let trailing_newline = source.ends_with('\n');
+    let lines = source.lines().collect::<Vec<_>>();
+    let mut output = Vec::new();
+    let mut paragraph = Vec::new();
+
+    let flush = |paragraph: &mut Vec<&str>, output: &mut Vec<String>| {
+        if paragraph.is_empty() {
+            return;
+        }
+        let prose = paragraph
+            .drain(..)
+            .flat_map(str::split_whitespace)
+            .collect::<Vec<_>>();
+        let mut line = String::new();
+        for word in prose {
+            let next_width =
+                line.chars().count() + usize::from(!line.is_empty()) + word.chars().count();
+            if !line.is_empty() && next_width > width {
+                output.push(std::mem::take(&mut line));
+            }
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
+        }
+        output.push(line);
+    };
+
+    let mut fenced = false;
+    for line in lines {
+        let trimmed = line.trim_start();
+        let fence = trimmed.starts_with("```") || trimmed.starts_with("~~~");
+        let structural = fenced || fence || is_structural_markdown_line(line);
+        if structural || line.trim().is_empty() {
+            flush(&mut paragraph, &mut output);
+            output.push(line.to_owned());
+        } else {
+            paragraph.push(line);
+        }
+        if fence {
+            fenced = !fenced;
+        }
+    }
+    flush(&mut paragraph, &mut output);
+
+    let mut result = output.join("\n");
+    if trailing_newline {
+        result.push('\n');
+    }
+    result
+}
+
+pub fn cursor_after_hard_wrap(source: &str, cursor: usize, wrapped: &str) -> usize {
+    let wanted = source
+        .chars()
+        .take(cursor)
+        .filter(|character| !character.is_whitespace())
+        .count();
+    if wanted == 0 {
+        return 0;
+    }
+    let mut seen = 0;
+    for (offset, character) in wrapped.chars().enumerate() {
+        if !character.is_whitespace() {
+            seen += 1;
+            if seen == wanted {
+                return offset + 1;
+            }
+        }
+    }
+    wrapped.chars().count()
+}
+
+fn is_structural_markdown_line(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    let indented = line.starts_with(' ') || line.starts_with('\t');
+    indented
+        || trimmed.starts_with('#')
+        || trimmed.starts_with('>')
+        || trimmed.starts_with('|')
+        || trimmed.starts_with("---")
+        || trimmed.starts_with("***")
+        || trimmed.starts_with("___")
+        || is_list_item(line)
+}
+
 pub fn pair_action(typed: char, previous: Option<char>, next: Option<char>) -> PairAction {
     if next == Some(typed) && matches!(typed, ')' | ']' | '\'' | '"') {
         return PairAction::Skip;
@@ -760,6 +848,23 @@ mod tests {
             assert_eq!(source, expected);
             assert_eq!(&source[cursor..cursor + 3], "two");
         }
+    }
+
+    #[test]
+    fn hard_wrap_reflows_prose_but_preserves_markdown_structures() {
+        let source = "ordinary prose that needs wrapping here\ncontinues as one paragraph\n\n- list text stays on its source line\n```\ncode stays exactly here\n```\n";
+        assert_eq!(
+            hard_wrap_markdown(source, 20),
+            "ordinary prose that\nneeds wrapping here\ncontinues as one\nparagraph\n\n- list text stays on its source line\n```\ncode stays exactly here\n```\n"
+        );
+    }
+
+    #[test]
+    fn hard_wrap_restores_the_cursor_by_source_content() {
+        let source = "one two three four";
+        let wrapped = hard_wrap_markdown(source, 8);
+        assert_eq!(wrapped, "one two\nthree\nfour");
+        assert_eq!(cursor_after_hard_wrap(source, 13, &wrapped), 13);
     }
 
     #[test]
