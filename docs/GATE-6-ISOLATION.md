@@ -9,6 +9,41 @@ Workspace supervisor for each Workspace.
 This document is the design, threat-model, and implementation contract. Its
 individual enforcement claims require the Rocky evidence recorded by Gate 6.
 
+## Policy ownership and precedence
+
+Outpost is policy-transparent to SELinux. The operating system and the
+organization own SELinux users, roles, types, MLS sensitivity levels, MCS
+categories, transitions, and labels. Outpost observes and records its inherited
+process context; it does not invent categories, change MLS levels, relabel
+organizational data, install policy modules at runtime, or synthesize allow
+rules from AVC denials. A Workspace is not an MLS classification level.
+
+One Outpost login session operates within its inherited SELinux security
+context. Applications launched into its Workspaces inherit that context unless
+an administrator-installed policy explicitly defines a transition in a later
+approved integration. Strict MLS deployments change clearance through their
+existing secure-login or `newrole` workflow, producing a separate session
+rather than differently classified Workspaces inside one compositor.
+
+Outpost loads an optional root-owned machine policy before starting any
+Workspace supervisor. The file must be a non-symlinked, single-link regular
+file owned by root and not writable by group or other users. An existing but
+missing-trust, malformed, unsupported, or unsatisfied policy fails the complete
+session closed. Absence retains product defaults.
+
+Authority precedence is organization/SELinux policy, local root-owned Outpost
+policy, user preference, then defaults. Each higher layer may only remove
+authority. Machine policy may disable Workspace profiles, force root blocked,
+force networking off, prohibit persistent read-write shares, require SELinux
+enforcing mode, or require an installed policy name. It may never force root,
+networking, sharing, or another capability on. Users cannot override or mask a
+machine restriction.
+
+Clipboard, drag/drop, shares, and future application movement additionally
+require compatible effective SELinux security contexts. The current
+policy-transparent mode supports one inherited context per Outpost session and
+does not implement cross-context transfer.
+
 ## User model
 
 The New Workspace dialog presents three profiles and two independent switches:
@@ -121,6 +156,11 @@ Unknown policy versions, malformed UID maps, failed namespace creation, failed
 mounts, unavailable enforcement, invalid shares, and broker or policy-service
 loss prevent the Workspace from starting. Outpost must never silently replace
 an Ephemeral or Sandboxed Workspace with Host Access.
+
+An unreadable, untrusted, malformed, or unsatisfied root-owned Outpost policy
+also prevents the session from starting. SELinux denial is never converted into
+an automatic relabel, permissive fallback, generated allow rule, or less
+isolated Workspace profile.
 
 ## Effective profile boundaries
 
@@ -290,10 +330,12 @@ Workspaces, and verify cleanup from outside their namespaces.
 
 ## Design decisions still requiring approval
 
-1. **Clipboard storage bounds:** history capacity, per-entry size limits,
-   storage protection, and clear-history UX.
-2. **Resource controls and SELinux labels:** exact CPU, memory, process-count,
-   device, cgroup, and label rules after isolated Rocky probes.
+1. **Resource controls:** exact CPU, memory, process-count, device, and cgroup
+   rules after isolated Rocky probes.
+2. **Administrator-defined SELinux transitions:** policy-transparent inherited
+   context is the initial contract. Optional named transitions require a later
+   explicit design and administrator-installed policy; Outpost never owns MLS
+   or MCS allocation.
 3. **Agent and managed-policy authority:** capability, audit, off-state,
    enrollment, precedence, recovery, and revocation remain later rounds within
    Gate 6 and cannot inherit ambient Workspace authority.

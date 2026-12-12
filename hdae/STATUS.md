@@ -160,6 +160,18 @@ current branch. Local bitmap previews are deferred to Gate 5.2. Gate 6 remains
 open and is again the active implementation checkpoint after pull-request
 creation.
 
+Pull request #5 merged the accepted Gate 5.1 checkpoint and current Gate 6
+foundation into `main` at `986b54f`. Gate 6 continues on
+`hdae/6-policy-transparent-selinux` with an approved policy-transparent SELinux
+slice. The OS and organization retain ownership of SELinux roles, types,
+transitions, MLS levels, and MCS categories. Outpost observes the inherited
+session context and never relabels or creates policy. An optional root-owned
+machine policy may only restrict Workspace profiles, root, networking,
+persistent shares, and required SELinux state; it cannot grant authority and
+cannot be weakened by user configuration. Local platform contract tests are
+the current evidence; compositor integration and targeted/MLS Rocky probes
+remain the exact next validation step.
+
 Editor preferences are now persisted independently for Document, Code, Config,
 and DSL profiles in the user's Outpost config. Automatic mode follows the
 detected profile, and changing modes immediately applies its indentation, tab

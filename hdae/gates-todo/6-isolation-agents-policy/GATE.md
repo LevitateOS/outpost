@@ -198,6 +198,13 @@ visible enforcement, auditing, revocation, and recovery.
   context; the same marker cannot be pasted into a Sandboxed Workspace, which
   creates an independent private entry. Restart preserves host history and
   removes the disposable context.
+- [x] Approve the initial SELinux and root-policy architecture. Outpost is
+  policy-transparent: one login session inherits its administrator-defined
+  SELinux context, Workspaces are not classification levels, and Outpost never
+  allocates MLS/MCS labels, relabels data, installs runtime modules, or creates
+  allow rules. Optional root-owned machine policy is immutable to the user and
+  may only restrict profiles, root, networking, persistent shares, or required
+  SELinux state; it can never grant authority.
 
 ## Remaining work
 - [x] Defer GNOME Software compatibility. Outpost will not depend on GNOME
@@ -205,7 +212,8 @@ visible enforcement, auditing, revocation, and recovery.
   would violate disposable Workspace isolation. Gate 6 instead owns the
   underlying disposable filesystem and namespace-root capabilities; a future
   Outpost-native software experience can consume those primitives.
-- [ ] Approve threat model, authority UX, presets, and recovery semantics.
+- [ ] Complete approval of the remaining agent, managed-policy, resource, and
+  recovery portions of the threat model and authority UX.
 - [x] Define exact persistence, network, sharing, namespace, and root-enabled
   behavior for each profile.
 - [x] Implement the confirmed clipboard cache, isolation, history, reselection,
@@ -219,6 +227,9 @@ visible enforcement, auditing, revocation, and recovery.
   container; undeclared cross-Workspace process, filesystem, network, IPC,
   device, clipboard, persistence, or capability access fails closed.
 - Invalid, missing, conflicting, expired, revoked, or tampered authority fails safely.
+- Existing organization SELinux policy remains authoritative. Root-owned
+  Outpost policy can only restrict user choices, and an untrusted, malformed,
+  or unsatisfied policy fails closed without relabeling or permissive fallback.
 - Agent actions are capability-bounded, visible, interruptible, auditable, and
   absent in the enforced off-state.
 - Personal owners retain control unless they opt into restrictions; managed
@@ -228,6 +239,9 @@ visible enforcement, auditing, revocation, and recovery.
 
 ## Verification plan
 - Threat-model and effective-policy matrices -> complete and deterministic.
+- Machine-policy ownership, symlink, hard-link, writable-file, malformed-input,
+  restrict-only precedence, SELinux enforcing, and policy-name tests -> exact
+  acceptance or fail-closed denial.
 - Process/filesystem/network/clipboard probes -> allowed and denied cases exact.
 - Process-tree and container attribution -> every launched process belongs to
   its originating Workspace and no undeclared cross-Workspace access succeeds.
@@ -417,6 +431,10 @@ visible enforcement, auditing, revocation, and recovery.
 
 ## Decisions and limitations
 - Design and threat-model approval precede implementation within this gate.
+- The initial SELinux mode is policy-transparent. The OS and organization own
+  labels and transitions; Outpost only observes the inherited process context
+  and evaluates root-owned restrict-only requirements. Differently classified
+  Workspaces and split-network/VPN trust domains are explicitly deferred.
 - Security claims require fresh Rocky evidence, not inheritance from the legacy project.
 - Outpost remains an ordinary unprivileged user process. A dedicated safe
   launcher creates one direct child Workspace supervisor, and that supervisor
@@ -501,11 +519,10 @@ visible enforcement, auditing, revocation, and recovery.
   host IDs and cannot become host root.
 
 ## Delivery strategy
-- Working branch: `hdae/6-isolation-agents-policy`
-- Intended base: `main` at merged Gate 5 commit `868f75f`
-- Pull request: the project owner authorized a current-branch checkpoint pull
-  request on 2026-12-12; Gate 6 remains open and further in-scope commits may
-  continue updating that pull request until its human security checkpoint
+- Working branch: `hdae/6-policy-transparent-selinux`
+- Intended base: `main` at merged checkpoint PR #5 commit `986b54f`
+- Pull request: intended after this Gate 6 continuation reaches a reviewable
+  checkpoint; creation and push are not yet authorized
 - Planned commits: threat/design, Workspace policy, agent capabilities, managed policy, evidence
 - Actual commits: `398e963`, `2f97251`, `3a5dbc8`, `f0af43d`, `1c3f32f`,
   `6f2df31`, `1237e8d`, `2c4c67e`, `a4e61d2`, `ba14de3`, `5b77029`;

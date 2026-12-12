@@ -90,6 +90,11 @@ versioned control operations.
 - No user-facing implementation begins without accepted design evidence.
 - No performance claim is accepted without a fixed workload and retained trace.
 - No security-sensitive action relies on ambient authority.
+- SELinux policy remains owned by the operating system and organization.
+  Outpost inherits and records its session context and never invents MLS/MCS
+  labels, relabels organizational data, or installs runtime allow rules.
+- Optional root-owned Outpost policy is restrict-only. Its authority precedes
+  user preferences and defaults, and a user cannot weaken or mask it.
 
 The detailed module, simplicity, performance, and test contract is in
 [`../docs/ENGINEERING-CONTRACT.md`](../docs/ENGINEERING-CONTRACT.md). The shared
