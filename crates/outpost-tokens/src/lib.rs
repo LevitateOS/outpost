@@ -336,6 +336,8 @@ pub fn gtk_theme_stylesheet() -> String {
          button {{ background-color: {raised}; background-image: none; color: {text}; border: 1px solid {border}; border-radius: 0; box-shadow: none; }}\n\
          button:hover {{ background-color: {accent_soft}; border-color: {accent}; }}\n\
          button:checked, button:active, .suggested-action {{ background-color: {accent}; color: #17130e; border-color: {accent}; }}\n\
+         switch {{ min-width: 42px; min-height: 22px; border-radius: 12px; }}\n\
+         switch slider {{ min-width: 20px; min-height: 20px; border-radius: 10px; }}\n\
          selection, *:selected {{ background-color: {accent_soft}; color: {text}; }}\n\
          scrollbar slider {{ background-color: {border_strong}; border-radius: 0; min-width: 8px; min-height: 8px; }}",
         canvas = CANVAS.css(),
@@ -390,6 +392,8 @@ pub fn gtk_theme_stylesheet_for(appearance: Appearance) -> String {
          button {{ background-color: {raised}; background-image: none; color: {text}; border: 1px solid {border}; border-radius: 0; box-shadow: none; }}\n\
          button:hover {{ background-color: {accent_soft}; border-color: {accent}; }}\n\
          button:checked, button:active, .suggested-action {{ background-color: {accent}; color: #fffaf4; border-color: {accent}; }}\n\
+         switch {{ min-width: 42px; min-height: 22px; border-radius: 12px; }}\n\
+         switch slider {{ min-width: 20px; min-height: 20px; border-radius: 10px; }}\n\
          selection, *:selected {{ background-color: {accent_soft}; color: {text}; }}\n\
          scrollbar slider {{ background-color: {border_strong}; border-radius: 0; min-width: 8px; min-height: 8px; }}",
         header_height = APPLICATION_HEADER_HEIGHT,
@@ -410,7 +414,9 @@ pub fn gtk_user_stylesheet() -> &'static str {
      headerbar windowtitle { min-height: 0; padding: 0; margin: 0; }\n\
      headerbar windowtitle > label.title { font-size: 12px; padding: 0; margin: 0; }\n\
      headerbar button { min-width: 24px; min-height: 24px; padding: 0 3px; margin: 0 1px; }\n\
-     headerbar windowcontrols button { min-width: 24px; min-height: 24px; padding: 0; }\n"
+     headerbar windowcontrols button { min-width: 24px; min-height: 24px; padding: 0; }\n\
+     switch { min-width: 42px; min-height: 22px; border-radius: 12px; }\n\
+     switch slider { min-width: 20px; min-height: 20px; border-radius: 10px; }\n"
 }
 
 #[cfg(test)]
@@ -575,7 +581,7 @@ mod tests {
     }
 
     #[test]
-    fn supported_gtk_clients_use_square_corners_throughout() {
+    fn supported_gtk_clients_use_square_corners_with_rounded_switches() {
         for css in [
             gtk_theme_stylesheet_for(Appearance::Dark),
             gtk_theme_stylesheet_for(Appearance::Light),
@@ -588,19 +594,26 @@ mod tests {
             assert!(css.contains("headerbar, .titlebar {"));
             assert!(css.contains("border-radius: 0"));
             assert!(css.contains("button { background-color:"));
-            for declaration in css.split("border-radius:").skip(1) {
-                assert_eq!(
-                    declaration.split(';').next().map(str::trim),
-                    Some("0"),
-                    "shared GTK theme restored a rounded corner"
-                );
-            }
+            assert!(
+                css.contains("switch { min-width: 42px; min-height: 22px; border-radius: 12px; }")
+            );
+            assert!(css.contains(
+                "switch slider { min-width: 20px; min-height: 20px; border-radius: 10px; }"
+            ));
         }
 
         let user = gtk_user_stylesheet();
         assert!(user.starts_with("* { border-radius: 0; }"));
         assert!(user.contains("window.csd > decoration"));
         assert!(user.contains("headerbar, .titlebar { border-radius: 0; }"));
+        assert!(
+            user.contains("switch { min-width: 42px; min-height: 22px; border-radius: 12px; }")
+        );
+        assert!(
+            user.contains(
+                "switch slider { min-width: 20px; min-height: 20px; border-radius: 10px; }"
+            )
+        );
     }
 
     #[test]

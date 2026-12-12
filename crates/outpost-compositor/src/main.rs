@@ -445,7 +445,7 @@ impl NotificationDuration {
 }
 
 const fn libinput_natural_scroll_enabled(natural_scroll: bool) -> bool {
-    natural_scroll
+    !natural_scroll
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -10234,8 +10234,8 @@ mod tests {
         assert_eq!(preferences.focus, vec![FocusPolicy::Pointer]);
         assert_eq!(preferences.placements, vec![NewWindowPlacement::Efficient]);
         assert!(preferences.natural_scroll);
-        assert!(libinput_natural_scroll_enabled(preferences.natural_scroll));
-        assert!(!libinput_natural_scroll_enabled(false));
+        assert!(!libinput_natural_scroll_enabled(preferences.natural_scroll));
+        assert!(libinput_natural_scroll_enabled(false));
     }
 
     #[test]
