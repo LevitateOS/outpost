@@ -448,6 +448,8 @@ const fn libinput_natural_scroll_enabled(natural_scroll: bool) -> bool {
     !natural_scroll
 }
 
+const WHEEL_STEP_PIXELS: f64 = 10.0;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Preferences {
     appearance: AppearanceMode,
@@ -6922,7 +6924,7 @@ fn scaled_axis_value(
 ) -> Option<f64> {
     match (source, amount, v120) {
         (AxisSource::Wheel, _, Some(value)) if value != 0.0 => {
-            Some(value * 15.0 / 120.0 * speed.multiplier())
+            Some(value * WHEEL_STEP_PIXELS / 120.0 * speed.multiplier())
         }
         (_, Some(value), _) if value != 0.0 => Some(value * speed.multiplier()),
         (_, Some(value), _) => Some(value),
@@ -10543,8 +10545,8 @@ mod tests {
         );
         assert_eq!(wheel.time, 42);
         assert_eq!(wheel.source, Some(AxisSource::Wheel));
-        assert_eq!(wheel.axis.0, -5.25);
-        assert_eq!(wheel.axis.1, 5.25);
+        assert_eq!(wheel.axis.0, -3.5);
+        assert_eq!(wheel.axis.1, 3.5);
         assert_eq!(wheel.v120, Some((-42, 42)));
         assert_eq!(
             wheel.relative_direction,
@@ -10581,7 +10583,7 @@ mod tests {
             AxisRelativeDirection::Identical,
             AxisRelativeDirection::Identical,
         );
-        assert_eq!(v120_fallback.axis, (0.0, 3.0));
+        assert_eq!(v120_fallback.axis, (0.0, 2.0));
         assert_eq!(v120_fallback.v120, Some((0, 24)));
 
         let qemu_zero_amount = pointer_axis_frame(
@@ -10595,7 +10597,7 @@ mod tests {
             AxisRelativeDirection::Identical,
             AxisRelativeDirection::Identical,
         );
-        assert_eq!(qemu_zero_amount.axis, (0.0, 5.25));
+        assert_eq!(qemu_zero_amount.axis, (0.0, 3.5));
         assert_eq!(qemu_zero_amount.v120, Some((0, 42)));
 
         let qemu_fast_raw_amount = |speed| {
@@ -10613,9 +10615,9 @@ mod tests {
             .axis
             .1
         };
-        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Slow), 3.0);
-        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Standard), 5.25);
-        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Fast), 9.0);
+        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Slow), 2.0);
+        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Standard), 3.5);
+        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Fast), 6.0);
 
         let qemu_fast_v120 = |speed| {
             pointer_axis_frame(
