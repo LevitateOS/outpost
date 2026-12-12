@@ -83,6 +83,36 @@ pub const STROKE_SELECTION: i32 = 2;
 pub const APPLICATION_HEADER_HEIGHT: i32 = 36;
 pub const APPLICATION_HEADER_CONTROL: i32 = 26;
 
+/// Shared styling for destructive confirmation and unsaved-work alerts.
+pub fn alert_stylesheet() -> String {
+    format!(
+        ".outpost-alert-window {{ background: transparent; }}\n\
+         .outpost-alert-surface {{ min-width: 420px; padding: 24px; border: 1px solid {}; border-radius: 12px; background: {}; box-shadow: 0 16px 42px rgba(0, 0, 0, 0.42); }}\n\
+         .outpost-alert-kicker {{ color: {}; font-size: 10px; font-weight: 700; letter-spacing: 1.5px; }}\n\
+         .outpost-alert-title {{ color: {}; font-size: 18px; font-weight: 700; }}\n\
+         .outpost-alert-detail {{ color: {}; font-size: 13px; }}\n\
+         .outpost-alert-documents {{ margin-top: 2px; padding: 10px 12px; color: {}; font-size: 12px; background: rgba(255, 255, 255, 0.035); border-radius: 7px; }}\n\
+         .outpost-alert-actions {{ margin-top: 8px; }}\n\
+         button.outpost-alert-action {{ min-height: 34px; padding: 0 14px; border: 1px solid {}; border-radius: 8px; background: rgba(255, 255, 255, 0.045); color: {}; box-shadow: none; }}\n\
+         button.outpost-alert-action:hover {{ background: rgba(255, 255, 255, 0.085); border-color: {}; }}\n\
+         button.outpost-alert-action.destructive-action {{ color: #ffb4ab; }}\n\
+         button.outpost-alert-action.suggested-action {{ background: {}; border-color: {}; color: #17130e; font-weight: 700; }}\n\
+         button.outpost-alert-action.suggested-action:hover {{ background: {}; }}",
+        BORDER.css(),
+        SURFACE.css(),
+        TEXT_MUTED.css(),
+        TEXT.css(),
+        TEXT_MUTED.css(),
+        TEXT.css(),
+        BORDER.css(),
+        TEXT.css(),
+        ACCENT_SUBTLE.css(),
+        ACCENT.css(),
+        ACCENT.css(),
+        FOCUS.css(),
+    )
+}
+
 pub const fn workflow_panel_height(output_height: i32) -> i32 {
     let output_limit = output_height.saturating_mul(PANEL_OUTPUT_PERCENT) / 100;
     let pixel_limit = PANEL_HEIGHT + 2;
@@ -467,6 +497,16 @@ mod tests {
         assert!(css.contains(&SURFACE.css()));
         assert!(css.contains(&ACCENT.css()));
         assert!(!css.contains("var("));
+    }
+
+    #[test]
+    fn alert_styles_are_shared_and_keep_action_semantics_distinct() {
+        let css = alert_stylesheet();
+        assert!(css.contains(".outpost-alert-surface"));
+        assert!(css.contains(".outpost-alert-action.destructive-action"));
+        assert!(css.contains(".outpost-alert-action.suggested-action"));
+        assert!(css.contains(&SURFACE.css()));
+        assert!(css.contains(&ACCENT.css()));
     }
 
     #[test]

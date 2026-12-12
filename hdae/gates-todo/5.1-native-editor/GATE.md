@@ -153,6 +153,9 @@ and practical Vim-style editing.
 - [x] Refine the balanced shelf for dense, elegant use: smaller typography and
   controls, tighter vertical rhythm, aligned values, restrained hover surfaces,
   and a new-tab control allocated directly beside the first document tab.
+- [x] Replace silent dirty-tab close refusal and the unstyled quit message with
+  one shared Outpost unsaved-work alert offering Back, Discard, and Save actions
+  for both tab and window close, including Save As for untitled documents.
 - [x] Anchor explicit Command completion choices to the lower-left command
   entry and restyle Command actions as transparent text with hover-only glow.
 - [x] Keep the Command entry focused while explicit completion choices are
@@ -297,7 +300,11 @@ and practical Vim-style editing.
   additional tab appears beside it. Closing dirty tabs or the window cannot
   silently lose work. A normal application quit closes all saved and unchanged
   tabs, keeps only modified tabs open, and presents one modal alert naming the
-  remaining unsaved documents. A forced quit remains the explicit discard path.
+  remaining unsaved documents. Dirty tab and window close use the shared Outpost
+  alert surface and offer Back to Editor, explicit destructive discard, and a
+  preferred Save or Save All action. Saving an untitled document opens Save As;
+  closing continues only after every requested save succeeds. A forced quit
+  remains the explicit discard path.
 - The main window has no editor toolbar or exposed document-action buttons. One
   `Editor` control on the left side of the native window bar reveals a balanced
   full-width shelf containing Document, Rendering, and Editing columns.
@@ -733,6 +740,10 @@ and practical Vim-style editing.
 - `make editor-check` -> all 73 model tests and six UI tests, strict Clippy,
   formatting, compact-shelf and adjacent-new-tab source audits, and the
   optimized build pass after the density and alignment refinement.
+- `cargo test --manifest-path crates/outpost-tokens/Cargo.toml` -> all 18 shared
+  token tests pass, including destructive and suggested alert-action semantics.
+- `make editor-check` -> all 73 model tests and six UI tests, strict Clippy,
+  formatting, unsaved-alert action/source audits, and the optimized build pass.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

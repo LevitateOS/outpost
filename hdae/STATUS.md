@@ -47,6 +47,12 @@ The balanced shelf now uses smaller typography, tighter rows, compact switches,
 aligned values, and restrained rounded hover surfaces. The `+` control and tab
 viewport share one title-strip allocation, keeping the first tab immediately
 beside the new-tab action without adopting space-hungry angular tab geometry.
+Dirty tab and window close now share one Outpost-styled unsaved-work alert.
+Both routes offer Back to Editor, an explicit destructive discard action, and
+a preferred Save action; window close applies the actions across all remaining
+modified tabs. Untitled documents enter Save As, and closing proceeds only after
+successful saves. The shared alert style is token-owned and independently
+covered by the 18-test token suite.
 Tab allocation is width-bounded so overflow appears before the permanently
 reserved native window-control region.
 Application quit now closes every saved or unchanged editor tab first, retains

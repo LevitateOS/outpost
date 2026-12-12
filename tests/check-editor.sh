@@ -163,8 +163,18 @@ grep -Fq 'dedent_closing_prefix' applications/editor/src/ui.rs
 grep -Fq 'pair_action' applications/editor/src/ui.rs
 grep -Fq 'command_quit_button' applications/editor/src/ui.rs
 grep -Fq 'let modified = editor.prepare_quit();' applications/editor/src/ui.rs
-grep -Fq '.text("Unsaved work remains")' applications/editor/src/ui.rs
-grep -Fq 'Saved and unchanged tabs were closed.' applications/editor/src/ui.rs
+grep -Fq 'self.show_unsaved_tab_alert(tab)' applications/editor/src/ui.rs
+grep -Fq '"Discard Changes"' applications/editor/src/ui.rs
+grep -Fq '"Discard All"' applications/editor/src/ui.rs
+grep -Fq '"Save All"' applications/editor/src/ui.rs
+grep -Fq 'editor.save_tab_then(tab, false' applications/editor/src/ui.rs
+grep -Fq 'editor.save_tabs_then_quit(tabs)' applications/editor/src/ui.rs
+grep -Fq 'css.push_str(&outpost_tokens::alert_stylesheet())' applications/editor/src/ui.rs
+grep -Fq '.outpost-alert-surface' crates/outpost-tokens/src/lib.rs
+if grep -Fq 'This tab has unsaved changes. Save it before closing.' applications/editor/src/ui.rs; then
+    printf '%s\n' 'editor check failed: dirty tab close still silently refuses' >&2
+    exit 1
+fi
 grep -Fq 'editor.return_to_command_mode();' applications/editor/src/ui.rs
 grep -Fq 'tab.vim.borrow_mut().enter_normal();' applications/editor/src/ui.rs
 grep -Fq 'self.mode_label.set_label(":")' applications/editor/src/ui.rs

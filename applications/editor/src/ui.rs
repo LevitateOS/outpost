@@ -96,6 +96,13 @@ pub fn run() -> glib::ExitCode {
     application.run()
 }
 
+struct UnsavedAlert {
+    window: gtk::Window,
+    back: gtk::Button,
+    discard: gtk::Button,
+    save: gtk::Button,
+}
+
 struct EditorTab {
     root: gtk::Overlay,
     scroller: gtk::ScrolledWindow,
@@ -1341,10 +1348,15 @@ impl Editor {
     }
 
     fn close_tab(self: &Rc<Self>, tab: &Rc<EditorTab>) {
+        tab.sync_document_from_buffer();
         if tab.document.borrow().is_dirty() {
-            self.set_status("This tab has unsaved changes. Save it before closing.");
+            self.show_unsaved_tab_alert(tab);
             return;
         }
+        self.finish_close_tab(tab);
+    }
+
+    fn finish_close_tab(self: &Rc<Self>, tab: &Rc<EditorTab>) {
         let Some(index) = self
             .tabs
             .borrow()
@@ -1360,6 +1372,64 @@ impl Editor {
             self.refresh_tab_visibility();
         }
         self.sync_controls_from_active();
+    }
+
+    fn show_unsaved_tab_alert(self: &Rc<Self>, tab: &Rc<EditorTab>) {
+        if self.unsaved_dialog_open.replace(true) {
+            return;
+        }
+        let title = tab.document.borrow().title();
+        let title = title.trim_end_matches(" •");
+        let alert = unsaved_alert(
+            &self.window,
+            "UNSAVED DOCUMENT",
+            "Save changes before closing this tab?",
+            &format!("{title} has changes that have not been saved."),
+            title,
+            "Discard Changes",
+            "Save",
+        );
+        connect_alert_dismissal(self, &alert.window);
+        {
+            let editor = Rc::downgrade(self);
+            let window = alert.window.clone();
+            alert.back.connect_clicked(move |_| {
+                if let Some(editor) = editor.upgrade() {
+                    editor.unsaved_dialog_open.set(false);
+                    tab_focus(&editor);
+                }
+                window.close();
+            });
+        }
+        {
+            let editor = Rc::downgrade(self);
+            let tab = Rc::clone(tab);
+            let window = alert.window.clone();
+            alert.discard.connect_clicked(move |_| {
+                if let Some(editor) = editor.upgrade() {
+                    editor.unsaved_dialog_open.set(false);
+                    editor.finish_close_tab(&tab);
+                }
+                window.close();
+            });
+        }
+        {
+            let editor = Rc::downgrade(self);
+            let tab = Rc::clone(tab);
+            let window = alert.window.clone();
+            alert.save.connect_clicked(move |_| {
+                window.close();
+                if let Some(editor) = editor.upgrade() {
+                    editor.unsaved_dialog_open.set(false);
+                    let tab = Rc::clone(&tab);
+                    let tab_to_close = Rc::clone(&tab);
+                    editor.save_tab_then(tab, false, move |editor| {
+                        editor.finish_close_tab(&tab_to_close);
+                    });
+                }
+            });
+        }
+        alert.window.present();
     }
 
     fn remove_tab_at(&self, index: usize) {
@@ -1411,29 +1481,56 @@ impl Editor {
             .collect::<Vec<_>>()
             .join("\n");
         let count = modified.len();
-        let secondary = format!(
-            "Saved and unchanged tabs were closed. Save or discard the remaining {count} modified {} before quitting:\n\n{names}",
+        let detail = format!(
+            "Saved and unchanged tabs are already closed. {count} modified {} remain.",
             if count == 1 { "document" } else { "documents" }
         );
-        let dialog = gtk::MessageDialog::builder()
-            .transient_for(&self.window)
-            .modal(true)
-            .buttons(gtk::ButtonsType::None)
-            .text("Unsaved work remains")
-            .secondary_text(&secondary)
-            .build();
-        dialog.add_button("Return to Editor", gtk::ResponseType::Close);
-        let editor = Rc::downgrade(self);
-        dialog.connect_response(move |dialog, _| {
-            if let Some(editor) = editor.upgrade() {
-                editor.unsaved_dialog_open.set(false);
-                if let Some(tab) = editor.active_tab() {
-                    tab.view.grab_focus();
+        let alert = unsaved_alert(
+            &self.window,
+            "UNSAVED WORK",
+            "Save changes before closing Editor?",
+            &detail,
+            &names,
+            "Discard All",
+            "Save All",
+        );
+        connect_alert_dismissal(self, &alert.window);
+        {
+            let editor = Rc::downgrade(self);
+            let window = alert.window.clone();
+            alert.back.connect_clicked(move |_| {
+                if let Some(editor) = editor.upgrade() {
+                    editor.unsaved_dialog_open.set(false);
+                    tab_focus(&editor);
                 }
-            }
-            dialog.close();
-        });
-        dialog.present();
+                window.close();
+            });
+        }
+        {
+            let editor = Rc::downgrade(self);
+            let window = alert.window.clone();
+            alert.discard.connect_clicked(move |_| {
+                if let Some(editor) = editor.upgrade() {
+                    editor.unsaved_dialog_open.set(false);
+                    editor.force_close.set(true);
+                    editor.window.close();
+                }
+                window.close();
+            });
+        }
+        {
+            let editor = Rc::downgrade(self);
+            let window = alert.window.clone();
+            alert.save.connect_clicked(move |_| {
+                window.close();
+                if let Some(editor) = editor.upgrade() {
+                    editor.unsaved_dialog_open.set(false);
+                    let tabs = editor.tabs.borrow().clone();
+                    editor.save_tabs_then_quit(tabs);
+                }
+            });
+        }
+        alert.window.present();
     }
 
     fn refresh_tab_visibility(&self) {
@@ -2481,9 +2578,18 @@ impl Editor {
         let Some(tab) = self.active_tab() else {
             return;
         };
+        self.save_tab_then(tab, force_dialog, |_| {});
+    }
+
+    fn save_tab_then<F>(self: &Rc<Self>, tab: Rc<EditorTab>, force_dialog: bool, after_save: F)
+    where
+        F: FnOnce(&Rc<Self>) + 'static,
+    {
         tab.sync_document_from_buffer();
         if !force_dialog && let Some(path) = tab.document.borrow().path().map(PathBuf::from) {
-            self.write_tab(&tab, path);
+            if self.write_tab(&tab, path) {
+                after_save(self);
+            }
             return;
         }
         let dialog = gtk::FileChooserDialog::new(
@@ -2507,12 +2613,25 @@ impl Editor {
         dialog.run_async(move |dialog, response| {
             if response == gtk::ResponseType::Accept
                 && let Some(path) = dialog.file().and_then(|file| file.path())
+                && editor.write_tab(&tab, path)
             {
-                editor.write_tab(&tab, path);
+                after_save(&editor);
             }
             dialog.close();
         });
         dialog.present();
+    }
+
+    fn save_tabs_then_quit(self: &Rc<Self>, mut tabs: Vec<Rc<EditorTab>>) {
+        if tabs.is_empty() {
+            self.force_close.set(true);
+            self.window.close();
+            return;
+        }
+        let tab = tabs.remove(0);
+        self.save_tab_then(tab, false, move |editor| {
+            editor.save_tabs_then_quit(tabs);
+        });
     }
 
     fn open_path(self: &Rc<Self>, path: PathBuf) {
@@ -2703,6 +2822,106 @@ fn icon_button(icon: &str, tooltip: &str) -> gtk::Button {
         .icon_name(icon)
         .tooltip_text(tooltip)
         .build()
+}
+
+fn unsaved_alert(
+    parent: &gtk::ApplicationWindow,
+    kicker: &str,
+    title: &str,
+    detail: &str,
+    documents: &str,
+    discard_label: &str,
+    save_label: &str,
+) -> UnsavedAlert {
+    let window = gtk::Window::builder()
+        .title(title)
+        .transient_for(parent)
+        .modal(true)
+        .decorated(false)
+        .resizable(false)
+        .default_width(470)
+        .build();
+    window.add_css_class("outpost-alert-window");
+
+    let surface = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    surface.add_css_class("outpost-alert-surface");
+    let kicker = gtk::Label::new(Some(kicker));
+    kicker.set_xalign(0.0);
+    kicker.add_css_class("outpost-alert-kicker");
+    surface.append(&kicker);
+    let title = gtk::Label::new(Some(title));
+    title.set_xalign(0.0);
+    title.set_wrap(true);
+    title.add_css_class("outpost-alert-title");
+    surface.append(&title);
+    let detail = gtk::Label::new(Some(detail));
+    detail.set_xalign(0.0);
+    detail.set_wrap(true);
+    detail.set_max_width_chars(56);
+    detail.add_css_class("outpost-alert-detail");
+    surface.append(&detail);
+    let documents = gtk::Label::new(Some(documents));
+    documents.set_xalign(0.0);
+    documents.set_wrap(true);
+    documents.set_selectable(true);
+    documents.add_css_class("outpost-alert-documents");
+    surface.append(&documents);
+
+    let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    actions.set_halign(gtk::Align::End);
+    actions.add_css_class("outpost-alert-actions");
+    let back = gtk::Button::with_label("Back to Editor");
+    back.add_css_class("outpost-alert-action");
+    let discard = gtk::Button::with_label(discard_label);
+    discard.add_css_class("outpost-alert-action");
+    discard.add_css_class("destructive-action");
+    let save = gtk::Button::with_label(save_label);
+    save.add_css_class("outpost-alert-action");
+    save.add_css_class("suggested-action");
+    actions.append(&back);
+    actions.append(&discard);
+    actions.append(&save);
+    surface.append(&actions);
+    window.set_child(Some(&surface));
+    window.set_default_widget(Some(&save));
+
+    let close = gtk::EventControllerKey::new();
+    let weak_window = window.downgrade();
+    close.connect_key_pressed(move |_, key, _, _| {
+        if key == gdk::Key::Escape {
+            if let Some(window) = weak_window.upgrade() {
+                window.close();
+            }
+            glib::Propagation::Stop
+        } else {
+            glib::Propagation::Proceed
+        }
+    });
+    window.add_controller(close);
+
+    UnsavedAlert {
+        window,
+        back,
+        discard,
+        save,
+    }
+}
+
+fn connect_alert_dismissal(editor: &Rc<Editor>, window: &gtk::Window) {
+    let editor = Rc::downgrade(editor);
+    window.connect_close_request(move |_| {
+        if let Some(editor) = editor.upgrade() {
+            editor.unsaved_dialog_open.set(false);
+            tab_focus(&editor);
+        }
+        glib::Propagation::Proceed
+    });
+}
+
+fn tab_focus(editor: &Editor) {
+    if let Some(tab) = editor.active_tab() {
+        tab.view.grab_focus();
+    }
 }
 
 fn menu_group(title: &str) -> gtk::Box {
@@ -3007,7 +3226,7 @@ fn apply_named(buffer: &gtk::TextBuffer, name: &str, start: usize, end: usize) {
 }
 
 fn install_css() {
-    let css = format!(
+    let mut css = format!(
         ".editor-title-tab {{ min-height: 40px; margin: 0 3px; border: none; background: transparent; box-shadow: none; }}
          .editor-menu-button {{ min-width: 74px; min-height: 34px; margin: 0 4px; padding: 0 12px; border: none; border-radius: 0; background: transparent; color: {}; box-shadow: none; }}
          .editor-menu-button:hover, .editor-header-tab-group:hover {{ background: {}; }}
@@ -3103,6 +3322,7 @@ fn install_css() {
         switch_on = outpost_tokens::ACCENT.css(),
         switch_knob = outpost_tokens::TEXT.css(),
     );
+    css.push_str(&outpost_tokens::alert_stylesheet());
     let provider = gtk::CssProvider::new();
     provider.load_from_data(&css);
     gtk::style_context_add_provider_for_display(
