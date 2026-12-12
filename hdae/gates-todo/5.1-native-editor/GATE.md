@@ -164,6 +164,9 @@ and practical Vim-style editing.
 - [x] Preserve complete rendering whenever the caret occupies absolute
   top-left offset zero, and add a persisted per-tab Line wrapping switch to
   Menu.
+- [x] Keep the insertion caret inside the visible viewport after Enter and
+  subsequent movement, with a persistent one-line-equivalent space below the
+  final document line.
 - [x] Restyle rendered unordered-list markers as compact dot-like bullets while
   preserving the exact Markdown marker in source and raw modes.
 - [x] Remove the visible centered title from the single-row window bar, move

@@ -30,6 +30,11 @@ grep -Fq 'setting_switch_row("Auto-indent"' applications/editor/src/ui.rs
 grep -Fq 'setting_switch_row(' applications/editor/src/ui.rs
 grep -Fq '"Line wrapping"' applications/editor/src/ui.rs
 grep -Fq 'gtk::WrapMode::None' applications/editor/src/ui.rs
+grep -Fq 'const CARET_BOTTOM_SPACE_PX: i32 = 48' applications/editor/src/ui.rs
+grep -Fq '.bottom_margin(CARET_BOTTOM_SPACE_PX)' applications/editor/src/ui.rs
+grep -Fq 'tab.keep_cursor_visible()' applications/editor/src/ui.rs
+grep -Fq '.scroll_to_mark(&tab.buffer.get_insert(), margin, false, 0.0, 0.0)' \
+    applications/editor/src/ui.rs
 grep -Fq 'presentation_cursor(document.cursor)' applications/editor/src/ui.rs
 grep -Fq 'gtk::DropDown::from_strings(&["Spaces", "Tabs"])' applications/editor/src/ui.rs
 grep -Fq 'tab.view.set_overwrite(mode != VimMode::Insert)' applications/editor/src/ui.rs

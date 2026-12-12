@@ -30,11 +30,19 @@ use outpost_editor::{
 const APP_ID: &str = "org.resf.Outpost.Editor";
 const TITLEBAR_FIXED_WIDTH: i32 = 244;
 const TITLEBAR_TAB_WIDTH: i32 = 132;
+const CARET_BOTTOM_SPACE_PX: i32 = 48;
 
 fn visible_titlebar_tabs(window_width: i32, tab_count: usize) -> usize {
     let available = window_width.saturating_sub(TITLEBAR_FIXED_WIDTH);
     let capacity = (available / TITLEBAR_TAB_WIDTH).max(1) as usize;
     capacity.min(tab_count)
+}
+
+fn caret_scroll_margin(viewport_height: i32) -> f64 {
+    if viewport_height <= 0 {
+        return 0.0;
+    }
+    (f64::from(CARET_BOTTOM_SPACE_PX) / f64::from(viewport_height)).clamp(0.0, 0.25)
 }
 
 pub fn run() -> glib::ExitCode {
@@ -80,6 +88,7 @@ struct EditorTab {
     rendered_tables: RefCell<Vec<RenderedTable>>,
     rendered_bullets: RefCell<Vec<RenderedBullet>>,
     yank_register: RefCell<Option<(String, bool)>>,
+    scroll_pending: Cell<bool>,
 }
 
 struct RenderedTable {
@@ -108,7 +117,7 @@ impl EditorTab {
             .left_margin(48)
             .right_margin(48)
             .top_margin(32)
-            .bottom_margin(48)
+            .bottom_margin(CARET_BOTTOM_SPACE_PX)
             .pixels_above_lines(3)
             .pixels_below_lines(3)
             .accepts_tab(false)
@@ -165,6 +174,7 @@ impl EditorTab {
             rendered_tables: RefCell::new(Vec::new()),
             rendered_bullets: RefCell::new(Vec::new()),
             yank_register: RefCell::new(None),
+            scroll_pending: Cell::new(false),
         });
         {
             let weak_tab = Rc::downgrade(&tab);
@@ -221,6 +231,23 @@ impl EditorTab {
             let cursor = tab.buffer.cursor_position().max(0) as usize;
             tab.document.borrow_mut().cursor = cursor;
             tab.render();
+            tab.keep_cursor_visible();
+        });
+    }
+
+    fn keep_cursor_visible(self: &Rc<Self>) {
+        if self.scroll_pending.replace(true) {
+            return;
+        }
+        let tab = Rc::downgrade(self);
+        glib::idle_add_local_once(move || {
+            let Some(tab) = tab.upgrade() else {
+                return;
+            };
+            tab.scroll_pending.set(false);
+            let margin = caret_scroll_margin(tab.view.visible_rect().height());
+            tab.view
+                .scroll_to_mark(&tab.buffer.get_insert(), margin, false, 0.0, 0.0);
         });
     }
 
@@ -1629,6 +1656,7 @@ impl Editor {
                 && controlled_tab.vim.borrow().mode == VimMode::Insert
             {
                 editor.insert_newline(&controlled_tab);
+                controlled_tab.keep_cursor_visible();
                 return glib::Propagation::Stop;
             }
             if (key == gdk::Key::Tab || key == gdk::Key::ISO_Left_Tab)
@@ -2917,7 +2945,7 @@ fn install_css() {
 
 #[cfg(test)]
 mod titlebar_tests {
-    use super::visible_titlebar_tabs;
+    use super::{caret_scroll_margin, visible_titlebar_tabs};
 
     #[test]
     fn excess_tabs_never_expand_the_titlebar() {
@@ -2929,5 +2957,12 @@ mod titlebar_tests {
     fn titlebar_keeps_one_active_tab_at_narrow_widths() {
         assert_eq!(visible_titlebar_tabs(200, 20), 1);
         assert_eq!(visible_titlebar_tabs(1024, 0), 0);
+    }
+
+    #[test]
+    fn caret_margin_reserves_bottom_space_without_consuming_small_views() {
+        assert_eq!(caret_scroll_margin(960), 0.05);
+        assert_eq!(caret_scroll_margin(120), 0.25);
+        assert_eq!(caret_scroll_margin(0), 0.0);
     }
 }
