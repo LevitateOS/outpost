@@ -74,8 +74,11 @@ grep -Fq 'SpanKind::ImageTarget => "image-target"' applications/editor/src/ui.rs
 grep -Fq 'SpanKind::ThematicBreak => "thematic-break"' applications/editor/src/ui.rs
 grep -Fq 'table_newline(&source_before_line, &line, &line_after)' applications/editor/src/ui.rs
 grep -Fq 'table_tab_action(&source, cursor, reverse)' applications/editor/src/ui.rs
-if sed -n '/.name("list")/,/.build()/p' applications/editor/src/ui.rs | grep -Eq 'left_margin|\.indent'; then
-    printf '%s\n' 'editor check failed: list tag overrides source indentation' >&2
+grep -Fq 'const DOCUMENT_SIDE_MARGIN_PX: i32 = 48;' applications/editor/src/ui.rs
+grep -Fq 'const LIST_SIDE_MARGIN_PX: i32 = 68;' applications/editor/src/ui.rs
+grep -Fq '.left_margin(LIST_SIDE_MARGIN_PX)' applications/editor/src/ui.rs
+if sed -n '/.name("list")/,/.build()/p' applications/editor/src/ui.rs | grep -Eq '\.indent'; then
+    printf '%s\n' 'editor check failed: list tag replaces source indentation' >&2
     exit 1
 fi
 grep -Fq 'VimMode::Visual' applications/editor/src/ui.rs

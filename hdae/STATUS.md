@@ -1581,3 +1581,9 @@ is anywhere from the opening through closing fence, while keeping derived syntax
 coloring available during editing and restoring the complete surface after exit.
 All 75 editor model tests and seven UI tests pass with strict Clippy, formatting,
 source audits, and the optimized build; Rocky interaction review remains pending.
+
+Gate 5.1 rendered bullet, numbered, and task lists now begin 20 pixels inside
+the normal document margin, with literal source indentation continuing to add
+depth for nested items. All 75 editor model tests and eight UI tests pass with
+strict Clippy, formatting, source audits, and the optimized build; Rocky visual
+review remains pending.

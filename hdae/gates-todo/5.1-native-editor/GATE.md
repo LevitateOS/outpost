@@ -223,6 +223,8 @@ and practical Vim-style editing.
 - [x] Remove the rendered code-block surface while the caret is anywhere in a
   fenced block, while retaining derived syntax coloring and restoring the
   surface after the caret leaves the complete fence.
+- [x] Inset rendered bullet, numbered, and task lists from the normal document
+  margin while preserving each nested item's source-defined indentation.
 - [ ] Add actual local-image bitmap previews without inserting replacement
   characters into the authoritative source buffer or enabling network fetches.
 
@@ -767,6 +769,9 @@ and practical Vim-style editing.
 - `make editor-check` -> all 75 model tests and seven UI tests, strict Clippy,
   formatting, active-fence source audits, and the optimized build pass after
   suppressing the rendered code surface across the complete active fence.
+- `make editor-check` -> all 75 model tests and eight UI tests, strict Clippy,
+  formatting, list-margin source audits, and the optimized build pass after
+  adding a stable 20-pixel rendered-list inset without replacing nesting.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

@@ -30,6 +30,8 @@ use outpost_editor::{
 const APP_ID: &str = "org.resf.Outpost.Editor";
 const TITLEBAR_FIXED_WIDTH: i32 = 244;
 const TITLEBAR_TAB_WIDTH: i32 = 132;
+const DOCUMENT_SIDE_MARGIN_PX: i32 = 48;
+const LIST_SIDE_MARGIN_PX: i32 = 68;
 const CARET_BOTTOM_SPACE_PX: i32 = 48;
 
 fn visible_titlebar_tabs(window_width: i32, tab_count: usize) -> usize {
@@ -178,8 +180,8 @@ impl EditorTab {
             .buffer(&buffer)
             .monospace(false)
             .wrap_mode(gtk::WrapMode::WordChar)
-            .left_margin(48)
-            .right_margin(48)
+            .left_margin(DOCUMENT_SIDE_MARGIN_PX)
+            .right_margin(DOCUMENT_SIDE_MARGIN_PX)
             .top_margin(32)
             .bottom_margin(CARET_BOTTOM_SPACE_PX)
             .pixels_above_lines(3)
@@ -3155,6 +3157,7 @@ fn install_tags(table: &gtk::TextTagTable) {
             .build(),
         gtk::TextTag::builder()
             .name("list")
+            .left_margin(LIST_SIDE_MARGIN_PX)
             .pixels_above_lines(2)
             .pixels_below_lines(2)
             .build(),
@@ -3402,8 +3405,8 @@ fn install_css() {
 #[cfg(test)]
 mod titlebar_tests {
     use super::{
-        caret_scroll_margin, forwarded_scroll_value, quit_tab_plan, should_refuse_overwrite,
-        uses_code_font, visible_titlebar_tabs,
+        DOCUMENT_SIDE_MARGIN_PX, LIST_SIDE_MARGIN_PX, caret_scroll_margin, forwarded_scroll_value,
+        quit_tab_plan, should_refuse_overwrite, uses_code_font, visible_titlebar_tabs,
     };
     use outpost_editor::document::EditorMode;
 
@@ -3424,6 +3427,11 @@ mod titlebar_tests {
         assert_eq!(caret_scroll_margin(960), 0.05);
         assert_eq!(caret_scroll_margin(120), 0.25);
         assert_eq!(caret_scroll_margin(0), 0.0);
+    }
+
+    #[test]
+    fn rendered_lists_are_inset_from_the_document_margin() {
+        assert_eq!(LIST_SIDE_MARGIN_PX - DOCUMENT_SIDE_MARGIN_PX, 20);
     }
 
     #[test]
