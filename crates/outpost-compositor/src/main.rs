@@ -2021,6 +2021,10 @@ enum WorkspaceCloseDisposition {
 }
 
 impl DirectOutput {
+    fn has_pending_damage(&self) -> bool {
+        self.pending_damage.iter().any(|damage| !damage.is_empty())
+    }
+
     fn set_zoom(&mut self, zoom_percent: u16) -> Result<(), Box<dyn std::error::Error>> {
         self.scale = f64::from(zoom_percent) / 100.0;
         self.size = logical_output_size(self.physical_size, zoom_percent);
@@ -3408,7 +3412,10 @@ impl State {
     }
 
     fn frame_is_urgent(&self) -> bool {
-        self.full_output_damage || !self.cursor_damage.is_empty() || self.pending_input_at.is_some()
+        self.full_output_damage
+            || self.output.has_pending_damage()
+            || !self.cursor_damage.is_empty()
+            || self.pending_input_at.is_some()
     }
 
     fn render_timeout(&self) -> Duration {
@@ -3423,7 +3430,13 @@ impl State {
             .filter(|toast| !toast.hovered)
             .map(|toast| toast.remaining)
             .min();
-        if self.output.flip_pending || (!self.output_dirty && !self.scheduler.frame_needed()) {
+        if self.output.flip_pending
+            || !compositor_frame_needed(
+                self.output_dirty,
+                self.scheduler.frame_needed(),
+                self.output.has_pending_damage(),
+            )
+        {
             return wheel_timeout
                 .into_iter()
                 .chain(notification_timeout)
@@ -4622,7 +4635,11 @@ impl State {
         if self.output.flip_pending {
             return Ok(());
         }
-        if !self.output_dirty && !self.scheduler.frame_needed() {
+        if !compositor_frame_needed(
+            self.output_dirty,
+            self.scheduler.frame_needed(),
+            self.output.has_pending_damage(),
+        ) {
             return Ok(());
         }
         if !self.frame_is_urgent() && Instant::now() < self.next_content_frame_at {
@@ -4676,7 +4693,7 @@ impl State {
         );
         output_damage.extend(self.cursor_damage.iter().copied());
         let overview_hover = self.overview_hover_frame(animation_now);
-        if !output_damage.is_empty() {
+        if !output_damage.is_empty() || self.output.has_pending_damage() {
             let output_render_started = Instant::now();
             self.output.render(
                 &mut self.renderer,
@@ -7745,6 +7762,14 @@ fn frame_pacing_wait(now: Instant, next_content_frame_at: Instant, urgent: bool)
     }
 }
 
+const fn compositor_frame_needed(
+    output_dirty: bool,
+    workspace_frame_needed: bool,
+    scanout_damage_pending: bool,
+) -> bool {
+    output_dirty || workspace_frame_needed || scanout_damage_pending
+}
+
 #[allow(clippy::too_many_arguments)]
 fn render_workspace(
     renderer: &mut PixmanRenderer,
@@ -9668,6 +9693,12 @@ mod tests {
             frame_pacing_wait(next + Duration::from_millis(1), next, false),
             Duration::ZERO
         );
+    }
+
+    #[test]
+    fn queued_damage_for_the_inactive_scanout_schedules_a_followup_frame() {
+        assert!(compositor_frame_needed(false, false, true));
+        assert!(!compositor_frame_needed(false, false, false));
     }
 
     #[test]
