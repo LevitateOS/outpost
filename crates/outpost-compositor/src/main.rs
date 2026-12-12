@@ -448,7 +448,63 @@ const fn libinput_natural_scroll_enabled(natural_scroll: bool) -> bool {
     !natural_scroll
 }
 
-const WHEEL_STEP_PIXELS: f64 = 10.0;
+const WHEEL_NOTCH_PIXELS: f64 = 60.0;
+const WHEEL_ANIMATION_FRAMES: u8 = 6;
+const WHEEL_ANIMATION_INTERVAL: Duration = Duration::from_millis(12);
+
+#[derive(Clone, Copy, Debug)]
+struct WheelAnimation {
+    horizontal_remaining: f64,
+    vertical_remaining: f64,
+    frames_remaining: u8,
+    next_frame_at: Instant,
+    time: u32,
+    horizontal_direction: AxisRelativeDirection,
+    vertical_direction: AxisRelativeDirection,
+}
+
+impl WheelAnimation {
+    fn merge(&mut self, horizontal: f64, vertical: f64, time: u32) {
+        self.horizontal_remaining += horizontal;
+        self.vertical_remaining += vertical;
+        self.frames_remaining = WHEEL_ANIMATION_FRAMES;
+        self.time = time;
+    }
+
+    fn next_frame(&mut self, now: Instant) -> Option<(AxisFrame, bool)> {
+        if now < self.next_frame_at || self.frames_remaining == 0 {
+            return None;
+        }
+        let divisor = f64::from(self.frames_remaining);
+        let horizontal = self.horizontal_remaining / divisor;
+        let vertical = self.vertical_remaining / divisor;
+        self.horizontal_remaining -= horizontal;
+        self.vertical_remaining -= vertical;
+        self.frames_remaining -= 1;
+        let done = self.frames_remaining == 0;
+        let mut frame = AxisFrame::new(self.time)
+            .source(AxisSource::Continuous)
+            .relative_direction(Axis::Horizontal, self.horizontal_direction)
+            .relative_direction(Axis::Vertical, self.vertical_direction);
+        if horizontal != 0.0 {
+            frame = frame.value(Axis::Horizontal, horizontal);
+            if done {
+                frame = frame.stop(Axis::Horizontal);
+            }
+        }
+        if vertical != 0.0 {
+            frame = frame.value(Axis::Vertical, vertical);
+            if done {
+                frame = frame.stop(Axis::Vertical);
+            }
+        }
+        self.next_frame_at += WHEEL_ANIMATION_INTERVAL;
+        self.time = self
+            .time
+            .saturating_add(WHEEL_ANIMATION_INTERVAL.as_millis() as u32);
+        Some((frame, done))
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Preferences {
@@ -2406,6 +2462,7 @@ struct State {
     permission_broker: PermissionBroker,
     disconnected_clients: Arc<Mutex<Vec<ClientId>>>,
     input_devices: Vec<LibinputDevice>,
+    wheel_animation: Option<WheelAnimation>,
     zoom_notice_until: Option<Instant>,
 }
 
@@ -3311,6 +3368,11 @@ impl State {
     }
 
     fn render_timeout(&self) -> Duration {
+        let wheel_timeout = self.wheel_animation.map(|animation| {
+            animation
+                .next_frame_at
+                .saturating_duration_since(Instant::now())
+        });
         let notification_timeout = self
             .notification_toasts
             .iter()
@@ -3318,14 +3380,35 @@ impl State {
             .map(|toast| toast.remaining)
             .min();
         if self.output.flip_pending || (!self.output_dirty && !self.scheduler.frame_needed()) {
-            return notification_timeout
+            return wheel_timeout
+                .into_iter()
+                .chain(notification_timeout)
+                .min()
                 .unwrap_or(Duration::from_secs(1))
                 .min(Duration::from_secs(1));
         }
         if self.frame_is_urgent() {
             return Duration::ZERO;
         }
-        frame_pacing_wait(Instant::now(), self.next_content_frame_at, false)
+        let frame_timeout = frame_pacing_wait(Instant::now(), self.next_content_frame_at, false);
+        wheel_timeout.map_or(frame_timeout, |timeout| timeout.min(frame_timeout))
+    }
+
+    fn advance_wheel_animation(&mut self) {
+        let Some((frame, done)) = self
+            .wheel_animation
+            .as_mut()
+            .and_then(|animation| animation.next_frame(Instant::now()))
+        else {
+            return;
+        };
+        if let Some(pointer) = self.seat.get_pointer() {
+            pointer.axis(self, frame);
+            pointer.frame(self);
+        }
+        if done {
+            self.wheel_animation = None;
+        }
     }
 
     fn root_surface(surface: &WlSurface) -> WlSurface {
@@ -5590,7 +5673,37 @@ impl State {
                     return;
                 }
                 self.send_pointer_motion(event.time_msec());
-                if let Some(pointer) = self.seat.get_pointer() {
+                if event.source() == AxisSource::Wheel {
+                    let horizontal = scaled_axis_value(
+                        event.source(),
+                        event.amount(Axis::Horizontal),
+                        event.amount_v120(Axis::Horizontal),
+                        self.preferences.scroll_speed,
+                    )
+                    .unwrap_or_default();
+                    let vertical = scaled_axis_value(
+                        event.source(),
+                        event.amount(Axis::Vertical),
+                        event.amount_v120(Axis::Vertical),
+                        self.preferences.scroll_speed,
+                    )
+                    .unwrap_or_default();
+                    if horizontal != 0.0 || vertical != 0.0 {
+                        if let Some(animation) = self.wheel_animation.as_mut() {
+                            animation.merge(horizontal, vertical, event.time_msec());
+                        } else {
+                            self.wheel_animation = Some(WheelAnimation {
+                                horizontal_remaining: horizontal,
+                                vertical_remaining: vertical,
+                                frames_remaining: WHEEL_ANIMATION_FRAMES,
+                                next_frame_at: Instant::now(),
+                                time: event.time_msec(),
+                                horizontal_direction: event.relative_direction(Axis::Horizontal),
+                                vertical_direction: event.relative_direction(Axis::Vertical),
+                            });
+                        }
+                    }
+                } else if let Some(pointer) = self.seat.get_pointer() {
                     pointer.axis(
                         self,
                         pointer_axis_frame(
@@ -6908,7 +7021,7 @@ fn scaled_axis_value(
 ) -> Option<f64> {
     match (source, amount, v120) {
         (AxisSource::Wheel, _, Some(value)) if value != 0.0 => {
-            Some(value * WHEEL_STEP_PIXELS / 120.0 * speed.multiplier())
+            Some(value * WHEEL_NOTCH_PIXELS / 120.0 * speed.multiplier())
         }
         (_, Some(value), _) if value != 0.0 => Some(value * speed.multiplier()),
         (_, Some(value), _) => Some(value),
@@ -7505,6 +7618,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         permission_broker: PermissionBroker::default(),
         disconnected_clients,
         input_devices: Vec::new(),
+        wheel_animation: None,
         zoom_notice_until: zoom_recalculated.then(|| Instant::now() + Duration::from_secs(6)),
     };
 
@@ -7548,6 +7662,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     loop {
         event_loop.dispatch(Some(state.render_timeout()), &mut state)?;
+        state.advance_wheel_animation();
         state.begin_pending_clipboard_capture();
         state.finish_clipboard_captures();
         state.reap_exited_workspace_supervisors();
@@ -10529,8 +10644,8 @@ mod tests {
         );
         assert_eq!(wheel.time, 42);
         assert_eq!(wheel.source, Some(AxisSource::Continuous));
-        assert_eq!(wheel.axis.0, -3.5);
-        assert_eq!(wheel.axis.1, 3.5);
+        assert_eq!(wheel.axis.0, -21.0);
+        assert_eq!(wheel.axis.1, 21.0);
         assert_eq!(wheel.v120, None);
         assert_eq!(
             wheel.relative_direction,
@@ -10567,7 +10682,7 @@ mod tests {
             AxisRelativeDirection::Identical,
             AxisRelativeDirection::Identical,
         );
-        assert_eq!(v120_fallback.axis, (0.0, 2.0));
+        assert_eq!(v120_fallback.axis, (0.0, 12.0));
         assert_eq!(v120_fallback.source, Some(AxisSource::Continuous));
         assert_eq!(v120_fallback.v120, None);
 
@@ -10582,7 +10697,7 @@ mod tests {
             AxisRelativeDirection::Identical,
             AxisRelativeDirection::Identical,
         );
-        assert_eq!(qemu_zero_amount.axis, (0.0, 3.5));
+        assert_eq!(qemu_zero_amount.axis, (0.0, 21.0));
         assert_eq!(qemu_zero_amount.source, Some(AxisSource::Continuous));
         assert_eq!(qemu_zero_amount.v120, None);
 
@@ -10601,9 +10716,9 @@ mod tests {
             .axis
             .1
         };
-        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Slow), 2.0);
-        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Standard), 3.5);
-        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Fast), 6.0);
+        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Slow), 12.0);
+        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Standard), 21.0);
+        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Fast), 36.0);
 
         let continuous_wheel = pointer_axis_frame(
             47,
@@ -10618,6 +10733,51 @@ mod tests {
         );
         assert_eq!(continuous_wheel.source, Some(AxisSource::Continuous));
         assert_eq!(continuous_wheel.v120, None);
+    }
+
+    #[test]
+    fn wheel_animation_preserves_distance_and_finishes_with_stop() {
+        let now = Instant::now();
+        let mut animation = WheelAnimation {
+            horizontal_remaining: 0.0,
+            vertical_remaining: 21.0,
+            frames_remaining: WHEEL_ANIMATION_FRAMES,
+            next_frame_at: now,
+            time: 100,
+            horizontal_direction: AxisRelativeDirection::Identical,
+            vertical_direction: AxisRelativeDirection::Inverted,
+        };
+        let mut total = 0.0;
+        for index in 0..WHEEL_ANIMATION_FRAMES {
+            let at = now + WHEEL_ANIMATION_INTERVAL * u32::from(index);
+            let (frame, done) = animation.next_frame(at).expect("scheduled frame");
+            assert_eq!(frame.source, Some(AxisSource::Continuous));
+            assert_eq!(frame.v120, None);
+            assert_eq!(frame.relative_direction.1, AxisRelativeDirection::Inverted);
+            total += frame.axis.1;
+            assert_eq!(done, index + 1 == WHEEL_ANIMATION_FRAMES);
+            assert_eq!(frame.stop.1, done);
+        }
+        assert!((total - 21.0).abs() < f64::EPSILON);
+        assert_eq!(animation.frames_remaining, 0);
+    }
+
+    #[test]
+    fn rapid_wheel_notches_merge_without_queuing_another_animation() {
+        let now = Instant::now();
+        let mut animation = WheelAnimation {
+            horizontal_remaining: 0.0,
+            vertical_remaining: 21.0,
+            frames_remaining: 3,
+            next_frame_at: now,
+            time: 100,
+            horizontal_direction: AxisRelativeDirection::Identical,
+            vertical_direction: AxisRelativeDirection::Identical,
+        };
+        animation.merge(0.0, 21.0, 101);
+        assert_eq!(animation.vertical_remaining, 42.0);
+        assert_eq!(animation.frames_remaining, WHEEL_ANIMATION_FRAMES);
+        assert_eq!(animation.time, 101);
     }
 
     #[test]
