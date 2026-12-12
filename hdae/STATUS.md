@@ -169,8 +169,13 @@ session context and never relabels or creates policy. An optional root-owned
 machine policy may only restrict Workspace profiles, root, networking,
 persistent shares, and required SELinux state; it cannot grant authority and
 cannot be weakened by user configuration. Local platform contract tests are
-the current evidence; compositor integration and targeted/MLS Rocky probes
-remain the exact next validation step.
+the current evidence. Rocky targeted-enforcing validation now records the exact
+inherited context, proves a trusted root policy can force network off, and
+proves writable or unsatisfied policy stops the session. The VM was restored to
+normal defaults with the temporary policy removed and `NRestarts=0`. The New
+Workspace dialog now marks prohibited profiles and locked switches visibly.
+Fresh Rocky compositor tests plus a real MLS-policy image remain the exact next
+validation step.
 
 Editor preferences are now persisted independently for Document, Code, Config,
 and DSL profiles in the user's Outpost config. Automatic mode follows the

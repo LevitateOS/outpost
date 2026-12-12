@@ -1975,6 +1975,9 @@ struct WorkspaceCreationState {
     profile: WorkspaceProfile,
     root_access: RootAccess,
     network_access: NetworkAccess,
+    allowed_profiles: [bool; 3],
+    root_locked: bool,
+    network_locked: bool,
 }
 
 impl Default for WorkspaceCreationState {
@@ -1983,6 +1986,9 @@ impl Default for WorkspaceCreationState {
             profile: WorkspaceProfile::HostAccess,
             root_access: RootAccess::Blocked,
             network_access: NetworkAccess::Enabled,
+            allowed_profiles: [true; 3],
+            root_locked: false,
+            network_locked: false,
         }
     }
 }
@@ -1997,7 +2003,22 @@ impl WorkspaceCreationState {
             } else {
                 NetworkAccess::Disabled
             },
+            allowed_profiles: [
+                policy.allows_profile(WorkspaceProfile::HostAccess),
+                policy.allows_profile(WorkspaceProfile::Ephemeral),
+                policy.allows_profile(WorkspaceProfile::Sandboxed),
+            ],
+            root_locked: !policy.root_access_allowed(),
+            network_locked: !policy.network_access_allowed(),
         }
+    }
+
+    fn profile_allowed(self, profile: WorkspaceProfile) -> bool {
+        self.allowed_profiles[match profile {
+            WorkspaceProfile::HostAccess => 0,
+            WorkspaceProfile::Ephemeral => 1,
+            WorkspaceProfile::Sandboxed => 2,
+        }]
     }
 }
 
@@ -8677,12 +8698,13 @@ fn create_workspace_creation(
 
         for (profile, rect) in workspace_creation_profile_rects(size) {
             let selected = profile == creation.profile;
+            let allowed = creation.profile_allowed(profile);
             rounded_rectangle(&context, rect, 9.0);
             context.set_source_rgba(
                 if selected { 0.22 } else { 0.08 },
                 if selected { 0.16 } else { 0.11 },
                 if selected { 0.08 } else { 0.11 },
-                0.98,
+                if allowed { 0.98 } else { 0.48 },
             );
             context.fill()?;
             rounded_rectangle(&context, rect, 9.0);
@@ -8723,7 +8745,11 @@ fn create_workspace_creation(
             };
             context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
             context.set_font_size(16.0);
-            context.set_source_rgb(0.95, 0.92, 0.87);
+            if allowed {
+                context.set_source_rgb(0.95, 0.92, 0.87);
+            } else {
+                context.set_source_rgb(0.48, 0.48, 0.45);
+            }
             context.move_to(f64::from(rect.x + 16), f64::from(rect.y + 31));
             context.show_text(title)?;
             context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
@@ -8735,6 +8761,11 @@ fn create_workspace_creation(
                     f64::from(rect.y + 62 + line as i32 * 21),
                 );
                 context.show_text(text)?;
+            }
+            if !allowed {
+                context.set_source_rgb(0.72, 0.50, 0.25);
+                context.move_to(f64::from(rect.x + 16), f64::from(rect.bottom() - 12));
+                context.show_text("Disabled by machine policy")?;
             }
         }
 
@@ -8752,7 +8783,7 @@ fn create_workspace_creation(
                 creation.network_access == NetworkAccess::Enabled,
             ),
         ];
-        for (y, title, detail, enabled) in rows {
+        for (row, (y, title, detail, enabled)) in rows.into_iter().enumerate() {
             context.set_source_rgba(0.82, 0.82, 0.77, 0.16);
             context.set_line_width(1.0);
             context.move_to(f64::from(frame.x + 28), f64::from(y + 57));
@@ -8768,10 +8799,22 @@ fn create_workspace_creation(
             context.set_source_rgb(0.65, 0.65, 0.61);
             context.move_to(f64::from(frame.x + 28), f64::from(y + 44));
             context.show_text(detail)?;
+            let locked = if row == 0 {
+                creation.root_locked
+            } else {
+                creation.network_locked
+            };
+            if locked {
+                context.set_source_rgb(0.72, 0.50, 0.25);
+                context.move_to(f64::from(frame.x + frame.width - 236), f64::from(y + 24));
+                context.show_text("Locked by machine policy")?;
+            }
 
             let toggle = CoreRect::new(frame.x + frame.width - 92, y + 11, 58, 32);
             rounded_rectangle(&context, toggle, 16.0);
-            if enabled {
+            if locked {
+                context.set_source_rgba(0.13, 0.15, 0.15, 0.72);
+            } else if enabled {
                 context.set_source_rgba(0.66, 0.40, 0.12, 1.0);
             } else {
                 context.set_source_rgba(0.18, 0.21, 0.21, 1.0);
@@ -10243,6 +10286,9 @@ mod tests {
                 profile: WorkspaceProfile::HostAccess,
                 root_access: RootAccess::Blocked,
                 network_access: NetworkAccess::Enabled,
+                allowed_profiles: [true; 3],
+                root_locked: false,
+                network_locked: false,
             }
         );
         assert_eq!(
@@ -10294,6 +10340,22 @@ mod tests {
         assert_eq!(
             workspace_creation_action(size, (900.0, 620.0).into(), 0x111),
             None
+        );
+
+        let policy = MachinePolicy::parse(
+            "version=1\nallowed-profiles=sandboxed\nallow-root=no\nallow-network=no\nallow-read-write-shares=no\nrequire-selinux-enforcing=yes\nrequired-selinux-policy=mls\n",
+        )
+        .unwrap();
+        assert_eq!(
+            WorkspaceCreationState::constrained_by(&policy),
+            WorkspaceCreationState {
+                profile: WorkspaceProfile::Sandboxed,
+                root_access: RootAccess::Blocked,
+                network_access: NetworkAccess::Disabled,
+                allowed_profiles: [false, false, true],
+                root_locked: true,
+                network_locked: true,
+            }
         );
     }
 

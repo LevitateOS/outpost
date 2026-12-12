@@ -254,6 +254,19 @@ visible enforcement, auditing, revocation, and recovery.
   off.
 
 ## Evidence
+- Policy-transparent machine-policy slice -> 16 platform library tests and two
+  extension-control tests pass locally with strict all-target Clippy. The
+  parser is closed and versioned; precedence tests prove it can force root and
+  network off but cannot grant authority; ownership tests reject writable,
+  symlinked, and multiply linked policy files; SELinux discovery preserves the
+  inherited context rather than constructing a new one. A Rocky AArch64
+  release build succeeds. With targeted SELinux enforcing, the live Workspace
+  state records the exact inherited
+  `unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023` context. A temporary
+  root-owned policy forces an existing network-enabled preference off. Making
+  that policy mode `0666` or requiring unavailable policy `mls` stops the
+  session closed; restoring trust or removing the optional policy recovers the
+  session with `NRestarts=0`. The temporary policy was removed after the probe.
 - Empty-startup QEMU regression -> a fresh Rocky `make qemu-test` run publishes
   `1 live Workspace framebuffers`, reaches the persistent human-review wait,
   and remains active at `NRestarts=0`. All 71 compositor tests, strict
