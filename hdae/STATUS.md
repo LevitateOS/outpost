@@ -1595,3 +1595,11 @@ contiguous list as raw Markdown; crossing a blank line or ordinary paragraph
 restores rendered presentation. All 77 editor model tests and nine UI tests pass
 with strict Clippy, formatting, source audits, and the optimized build; Rocky
 interaction review remains pending.
+
+Gate 5.1 caret-driven presentation updates are now coalesced onto GTK's next
+idle cycle. Clicking into or out of a layout-changing Markdown block no longer
+removes and reapplies text tags while GTK is still resolving the pointer against
+the previous text layout. All 77 editor model tests and nine UI tests pass with
+strict Clippy, formatting, the optimized build, and a regression source audit
+that rejects synchronous rendering from the cursor-position callback; refreshed
+Rocky interaction review remains pending.

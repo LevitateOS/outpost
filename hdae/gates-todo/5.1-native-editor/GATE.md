@@ -229,6 +229,9 @@ and practical Vim-style editing.
 - [x] Reveal an entire contiguous list as raw Markdown while the caret is in any
   parent or nested item, then restore presentation after a blank-line or
   ordinary-paragraph boundary is crossed.
+- [x] Defer caret-triggered presentation updates until GTK's next idle cycle so
+  clicking into or out of layout-changing Markdown cannot invalidate the text
+  layout during pointer-position calculation.
 - [ ] Add actual local-image bitmap previews without inserting replacement
   characters into the authoritative source buffer or enabling network fetches.
 
@@ -780,6 +783,10 @@ and practical Vim-style editing.
 - `make editor-check` -> all 77 model tests and nine UI tests, strict Clippy,
   formatting, active-list block source audits, and the optimized build pass
   after making contiguous lists reveal and restore as one editing unit.
+- `make editor-check` -> all 77 model tests and nine UI tests, strict Clippy,
+  formatting, the optimized build, and a source regression audit pass after
+  coalescing caret-triggered rendering onto GTK's idle queue. The audit rejects
+  any direct `render()` call from `connect_cursor_position_notify`.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

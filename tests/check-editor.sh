@@ -32,6 +32,15 @@ grep -Fq '"Line wrapping"' applications/editor/src/ui.rs
 grep -Fq 'gtk::WrapMode::None' applications/editor/src/ui.rs
 grep -Fq 'const CARET_BOTTOM_SPACE_PX: i32 = 48' applications/editor/src/ui.rs
 grep -Fq '.bottom_margin(CARET_BOTTOM_SPACE_PX)' applications/editor/src/ui.rs
+grep -Fq 'render_pending: Cell<bool>' applications/editor/src/ui.rs
+grep -Fq 'tab.queue_render()' applications/editor/src/ui.rs
+grep -Fq 'glib::idle_add_local_once(move || {' applications/editor/src/ui.rs
+if sed -n '/connect_cursor_position_notify/,/^        });/p' \
+    applications/editor/src/ui.rs | grep -Fq 'tab.render();'; then
+    printf '%s\n' \
+        'editor check failed: cursor notification renders synchronously inside GTK layout' >&2
+    exit 1
+fi
 grep -Fq 'tab.keep_cursor_visible()' applications/editor/src/ui.rs
 grep -Fq '.scroll_to_mark(&tab.buffer.get_insert(), margin, false, 0.0, 0.0)' \
     applications/editor/src/ui.rs

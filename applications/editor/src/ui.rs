@@ -155,6 +155,7 @@ struct EditorTab {
     rendered_tables: RefCell<Vec<RenderedTable>>,
     rendered_bullets: RefCell<Vec<RenderedBullet>>,
     yank_register: RefCell<Option<(String, bool)>>,
+    render_pending: Cell<bool>,
     scroll_pending: Cell<bool>,
 }
 
@@ -246,6 +247,7 @@ impl EditorTab {
             rendered_tables: RefCell::new(Vec::new()),
             rendered_bullets: RefCell::new(Vec::new()),
             yank_register: RefCell::new(None),
+            render_pending: Cell::new(false),
             scroll_pending: Cell::new(false),
         });
         {
@@ -302,8 +304,22 @@ impl EditorTab {
         self.buffer.connect_cursor_position_notify(move |_| {
             let cursor = tab.buffer.cursor_position().max(0) as usize;
             tab.document.borrow_mut().cursor = cursor;
-            tab.render();
+            tab.queue_render();
             tab.keep_cursor_visible();
+        });
+    }
+
+    fn queue_render(self: &Rc<Self>) {
+        if self.render_pending.replace(true) {
+            return;
+        }
+        let tab = Rc::downgrade(self);
+        glib::idle_add_local_once(move || {
+            let Some(tab) = tab.upgrade() else {
+                return;
+            };
+            tab.render_pending.set(false);
+            tab.render();
         });
     }
 
