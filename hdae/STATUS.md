@@ -1570,3 +1570,8 @@ created document presents live Markdown immediately. Non-opening Ex commands,
 including `:w`, continue to return to Command mode. All 74 editor model tests
 and six UI tests pass with strict Clippy, formatting, source audits, and the
 optimized build; Rocky interaction review remains pending.
+
+Gate 5.1 rendered tables now forward wheel and trackpad input to the document
+scroller while retaining whole-table click-to-edit behavior. All 74 editor model
+tests and seven UI tests pass with strict Clippy, formatting, source audits, and
+the optimized build; Rocky pointer interaction review remains pending.

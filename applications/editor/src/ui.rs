@@ -45,6 +45,37 @@ fn caret_scroll_margin(viewport_height: i32) -> f64 {
     (f64::from(CARET_BOTTOM_SPACE_PX) / f64::from(viewport_height)).clamp(0.0, 0.25)
 }
 
+fn forwarded_scroll_value(
+    value: f64,
+    lower: f64,
+    upper: f64,
+    page_size: f64,
+    step_increment: f64,
+    delta: f64,
+) -> f64 {
+    let step = if step_increment > 0.0 {
+        step_increment
+    } else {
+        32.0
+    };
+    let maximum = (upper - page_size).max(lower);
+    (value + delta * step).clamp(lower, maximum)
+}
+
+fn forward_scroll(adjustment: &gtk::Adjustment, delta: f64) {
+    if delta == 0.0 {
+        return;
+    }
+    adjustment.set_value(forwarded_scroll_value(
+        adjustment.value(),
+        adjustment.lower(),
+        adjustment.upper(),
+        adjustment.page_size(),
+        adjustment.step_increment(),
+        delta,
+    ));
+}
+
 fn should_refuse_overwrite(
     requested_new_path: bool,
     path_exists: bool,
@@ -476,6 +507,16 @@ impl EditorTab {
             buffer.place_cursor(&iter);
         });
         grid.add_controller(click);
+
+        let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
+        let horizontal_adjustment = self.scroller.hadjustment();
+        let vertical_adjustment = self.scroller.vadjustment();
+        scroll.connect_scroll(move |_, dx, dy| {
+            forward_scroll(&horizontal_adjustment, dx);
+            forward_scroll(&vertical_adjustment, dy);
+            glib::Propagation::Stop
+        });
+        grid.add_controller(scroll);
 
         let widget = grid.upcast::<gtk::Widget>();
         self.root.add_overlay(&widget);
@@ -3355,8 +3396,8 @@ fn install_css() {
 #[cfg(test)]
 mod titlebar_tests {
     use super::{
-        caret_scroll_margin, quit_tab_plan, should_refuse_overwrite, uses_code_font,
-        visible_titlebar_tabs,
+        caret_scroll_margin, forwarded_scroll_value, quit_tab_plan, should_refuse_overwrite,
+        uses_code_font, visible_titlebar_tabs,
     };
     use outpost_editor::document::EditorMode;
 
@@ -3377,6 +3418,26 @@ mod titlebar_tests {
         assert_eq!(caret_scroll_margin(960), 0.05);
         assert_eq!(caret_scroll_margin(120), 0.25);
         assert_eq!(caret_scroll_margin(0), 0.0);
+    }
+
+    #[test]
+    fn rendered_table_scroll_is_forwarded_and_bounded() {
+        assert_eq!(
+            forwarded_scroll_value(100.0, 0.0, 500.0, 100.0, 20.0, 1.0),
+            120.0
+        );
+        assert_eq!(
+            forwarded_scroll_value(390.0, 0.0, 500.0, 100.0, 20.0, 1.0),
+            400.0
+        );
+        assert_eq!(
+            forwarded_scroll_value(10.0, 0.0, 500.0, 100.0, 20.0, -1.0),
+            0.0
+        );
+        assert_eq!(
+            forwarded_scroll_value(10.0, 0.0, 500.0, 100.0, 0.0, 1.0),
+            42.0
+        );
     }
 
     #[test]

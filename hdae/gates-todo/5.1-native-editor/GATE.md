@@ -177,6 +177,8 @@ and practical Vim-style editing.
 - [x] Enter Insert mode with live presentation when `:o`, `:e`, `:new`, or
   `:tabnew` opens an editable document, while preserving Command mode after
   non-opening Ex commands such as `:w`.
+- [x] Forward wheel and trackpad scrolling from clickable rendered-table
+  overlays to the document scroller without weakening whole-table click-to-edit.
 - [x] Keep the insertion caret inside the visible viewport after Enter and
   subsequent movement, with a persistent one-line-equivalent space below the
   final document line.
@@ -755,6 +757,10 @@ and practical Vim-style editing.
   formatting, Ex transition source audits, and the optimized build pass after
   making document-opening commands enter rendered Insert mode without changing
   the established Command-mode return for `:w` and other Ex commands.
+- `make editor-check` -> all 74 model tests and seven UI tests, strict Clippy,
+  formatting, rendered-table scroll source audits, and the optimized build pass
+  after forwarding bounded horizontal and vertical scrolling through clickable
+  table overlays.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

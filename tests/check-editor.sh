@@ -61,6 +61,9 @@ grep -Fq 'grid.add_css_class("markdown-table")' applications/editor/src/ui.rs
 grep -Fq 'label.add_css_class("markdown-table-cell")' applications/editor/src/ui.rs
 grep -Fq '.markdown-table-header-cell' applications/editor/src/ui.rs
 grep -Fq 'grid.set_can_target(true)' applications/editor/src/ui.rs
+grep -Fq 'gtk::EventControllerScrollFlags::BOTH_AXES' applications/editor/src/ui.rs
+grep -Fq 'forward_scroll(&vertical_adjustment, dy)' applications/editor/src/ui.rs
+grep -Fq 'rendered_table_scroll_is_forwarded_and_bounded' applications/editor/src/ui.rs
 grep -Fq 'gtk::GestureClick::new()' applications/editor/src/ui.rs
 grep -Fq 'buffer.place_cursor(&iter)' applications/editor/src/ui.rs
 grep -Fq 'table_editing_end' applications/editor/src/markdown.rs
