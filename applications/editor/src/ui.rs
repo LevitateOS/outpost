@@ -2328,8 +2328,8 @@ fn install_tags(table: &gtk::TextTagTable) {
             .name("list-bullet-marker")
             .foreground("#f7af47")
             .weight(900)
-            .scale(0.5)
-            .rise(1_900)
+            .scale(0.65)
+            .rise(1_400)
             .build(),
         gtk::TextTag::builder()
             .name("list-number-marker")

@@ -166,6 +166,8 @@ and practical Vim-style editing.
   bar, then clear that hint when the chord completes or is abandoned.
 - [x] Ellipsize filename tabs in the middle after 15 characters while exposing
   the full current filename in a hover tooltip and the overflow tab chooser.
+- [x] Increase rendered unordered-list markers from half-size to 65 percent and
+  recenter their baseline while preserving the literal source marker.
 
 ## Remaining work
 - [ ] Build and run the editor in Rocky Linux QEMU.
@@ -592,6 +594,11 @@ and practical Vim-style editing.
   visible filename tabs at 15 characters with middle ellipsis and full-name
   tooltip fallback. The foundation and QEMU harness contract checks pass
   without changing a running QEMU process.
+- `make editor-check` -> all 54 library tests, both title-bar tests, strict
+  Clippy, formatting, source audits, and the optimized build pass after raising
+  unordered-list marker scale from 50 to 65 percent and recentering its
+  baseline. The foundation and QEMU harness contract checks pass without
+  changing a running QEMU process.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

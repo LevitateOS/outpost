@@ -213,6 +213,13 @@ tests, source audits, strict Clippy, formatting, and the optimized build; the
 foundation and QEMU harness contract checks pass as well. No QEMU process was
 changed.
 
+Rendered unordered-list bullets now use a slightly larger 65-percent marker
+scale with a reduced optical rise, improving legibility without competing with
+the list text. Raw and saved Markdown markers remain unchanged. `make
+editor-check` passes all 54 library tests, both title-bar tests, source audits,
+strict Clippy, formatting, and the optimized build; the foundation and QEMU
+harness contract checks pass as well. No QEMU process was changed.
+
 Command-line input now sits directly beside `:` and uses native GTK inline and
 popup completion while typing. Completion covers the supported Ex commands and
 filesystem entries, including extensionless files; Tab accepts the longest
