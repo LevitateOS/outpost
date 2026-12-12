@@ -3280,7 +3280,7 @@ fn apply_span(buffer: &gtk::TextBuffer, span: &MarkdownSpan, source: &[char], ta
     if let Some(marker) = span.list_marker() {
         apply_list_margin(
             buffer,
-            span.full.start,
+            list_line_start(source, marker.start),
             span.full.end,
             list_left_margin(source, marker.start, tab_width),
         );
@@ -3294,12 +3294,17 @@ fn apply_span(buffer: &gtk::TextBuffer, span: &MarkdownSpan, source: &[char], ta
     }
 }
 
-fn list_left_margin(source: &[char], marker_start: usize, tab_width: u8) -> i32 {
+fn list_line_start(source: &[char], marker_start: usize) -> usize {
     let marker_start = marker_start.min(source.len());
-    let line_start = source[..marker_start]
+    source[..marker_start]
         .iter()
         .rposition(|character| *character == '\n')
-        .map_or(0, |index| index + 1);
+        .map_or(0, |index| index + 1)
+}
+
+fn list_left_margin(source: &[char], marker_start: usize, tab_width: u8) -> i32 {
+    let marker_start = marker_start.min(source.len());
+    let line_start = list_line_start(source, marker_start);
     let tab_width = usize::from(tab_width.clamp(1, 8));
     let columns = source[line_start..marker_start]
         .iter()
@@ -3468,7 +3473,7 @@ fn install_css() {
 mod titlebar_tests {
     use super::{
         DOCUMENT_SIDE_MARGIN_PX, LIST_BASE_MARGIN_PX, caret_scroll_margin, forwarded_scroll_value,
-        list_left_margin, quit_tab_plan, should_refuse_overwrite, uses_code_font,
+        list_left_margin, list_line_start, quit_tab_plan, should_refuse_overwrite, uses_code_font,
         visible_titlebar_tabs,
     };
     use outpost_editor::document::EditorMode;
@@ -3503,6 +3508,9 @@ mod titlebar_tests {
             .chars()
             .collect::<Vec<_>>();
 
+        assert_eq!(list_line_start(&source, 0), 0);
+        assert_eq!(list_line_start(&source, 13), 9);
+        assert_eq!(list_line_start(&source, 22), 21);
         assert_eq!(list_left_margin(&source, 0, 4), 68);
         assert_eq!(list_left_margin(&source, 13, 4), 92);
         assert_eq!(list_left_margin(&source, 22, 4), 92);
