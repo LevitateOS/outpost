@@ -54,6 +54,19 @@ fn should_refuse_overwrite(
     requested_new_path && path_exists && !current_path_matches && !force
 }
 
+fn quit_tab_plan(dirty: &[bool]) -> (Vec<usize>, Vec<usize>) {
+    let mut clean = Vec::new();
+    let mut modified = Vec::new();
+    for (index, dirty) in dirty.iter().enumerate() {
+        if *dirty {
+            modified.push(index);
+        } else {
+            clean.push(index);
+        }
+    }
+    (clean, modified)
+}
+
 pub fn run() -> glib::ExitCode {
     let application = gtk::Application::builder()
         .application_id(APP_ID)
@@ -562,6 +575,7 @@ struct Editor {
     default_line_wrapping: Cell<bool>,
     emacs_joke_index: Cell<usize>,
     force_close: Cell<bool>,
+    unsaved_dialog_open: Cell<bool>,
 }
 
 impl Editor {
@@ -737,6 +751,7 @@ impl Editor {
             default_line_wrapping: Cell::new(saved_settings.line_wrapping),
             emacs_joke_index: Cell::new(0),
             force_close: Cell::new(false),
+            unsaved_dialog_open: Cell::new(false),
         });
         editor.build_chrome();
         editor.connect_controls();
@@ -1193,16 +1208,14 @@ impl Editor {
             self.window.connect_close_request(move |_| {
                 if editor.force_close.replace(false) {
                     glib::Propagation::Proceed
-                } else if editor
-                    .tabs
-                    .borrow()
-                    .iter()
-                    .any(|tab| tab.document.borrow().is_dirty())
-                {
-                    editor.set_status("Save or close every modified tab before exiting.");
-                    glib::Propagation::Stop
                 } else {
-                    glib::Propagation::Proceed
+                    let modified = editor.prepare_quit();
+                    if modified.is_empty() {
+                        glib::Propagation::Proceed
+                    } else {
+                        editor.show_unsaved_quit_alert(&modified);
+                        glib::Propagation::Stop
+                    }
                 }
             });
         }
@@ -1320,16 +1333,87 @@ impl Editor {
         else {
             return;
         };
-        self.notebook.remove_page(Some(index as u32));
-        self.header_tabs.remove(&tab.tab_header);
-        self.tab_overflow_list.remove(&tab.overflow_button);
-        self.tabs.borrow_mut().remove(index);
+        self.remove_tab_at(index);
         if self.tabs.borrow().is_empty() {
             self.add_tab(Document::default());
         } else {
             self.refresh_tab_visibility();
         }
         self.sync_controls_from_active();
+    }
+
+    fn remove_tab_at(&self, index: usize) {
+        let tab = self.tabs.borrow().get(index).cloned();
+        let Some(tab) = tab else {
+            return;
+        };
+        self.notebook.remove_page(Some(index as u32));
+        self.header_tabs.remove(&tab.tab_header);
+        self.tab_overflow_list.remove(&tab.overflow_button);
+        self.tabs.borrow_mut().remove(index);
+    }
+
+    fn prepare_quit(&self) -> Vec<String> {
+        let tabs = self.tabs.borrow().clone();
+        for tab in &tabs {
+            tab.sync_document_from_buffer();
+        }
+
+        let dirty = tabs
+            .iter()
+            .map(|tab| tab.document.borrow().is_dirty())
+            .collect::<Vec<_>>();
+        let (clean, modified) = quit_tab_plan(&dirty);
+        if modified.is_empty() {
+            return Vec::new();
+        }
+
+        for index in clean.into_iter().rev() {
+            self.remove_tab_at(index);
+        }
+        self.notebook.set_current_page(Some(0));
+        self.refresh_tab_visibility();
+        self.sync_controls_from_active();
+
+        modified
+            .into_iter()
+            .map(|index| tabs[index].document.borrow().title())
+            .collect()
+    }
+
+    fn show_unsaved_quit_alert(self: &Rc<Self>, modified: &[String]) {
+        if self.unsaved_dialog_open.replace(true) {
+            return;
+        }
+        let names = modified
+            .iter()
+            .map(|title| title.trim_end_matches(" •"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let count = modified.len();
+        let secondary = format!(
+            "Saved and unchanged tabs were closed. Save or discard the remaining {count} modified {} before quitting:\n\n{names}",
+            if count == 1 { "document" } else { "documents" }
+        );
+        let dialog = gtk::MessageDialog::builder()
+            .transient_for(&self.window)
+            .modal(true)
+            .buttons(gtk::ButtonsType::None)
+            .text("Unsaved work remains")
+            .secondary_text(&secondary)
+            .build();
+        dialog.add_button("Return to Editor", gtk::ResponseType::Close);
+        let editor = Rc::downgrade(self);
+        dialog.connect_response(move |dialog, _| {
+            if let Some(editor) = editor.upgrade() {
+                editor.unsaved_dialog_open.set(false);
+                if let Some(tab) = editor.active_tab() {
+                    tab.view.grab_focus();
+                }
+            }
+            dialog.close();
+        });
+        dialog.present();
     }
 
     fn refresh_tab_visibility(&self) {
@@ -1528,13 +1612,13 @@ impl Editor {
         let Some(tab) = self.active_tab() else {
             return;
         };
-        if tab.document.borrow().is_dirty() && !force {
-            self.set_status("Unsaved changes. Use :w, :wq, or :q! to discard.");
-            return;
-        }
         if self.tabs.borrow().len() == 1 {
             self.force_close.set(force);
             self.window.close();
+            return;
+        }
+        if tab.document.borrow().is_dirty() && !force {
+            self.set_status("Unsaved changes. Use :w, :wq, or :q! to discard.");
             return;
         }
         let Some(index) = self
@@ -1554,17 +1638,7 @@ impl Editor {
     }
 
     fn quit_all(&self, force: bool) {
-        if !force
-            && self
-                .tabs
-                .borrow()
-                .iter()
-                .any(|tab| tab.document.borrow().is_dirty())
-        {
-            self.set_status("Unsaved changes. Use :wqa or :qa! to discard.");
-            return;
-        }
-        self.force_close.set(true);
+        self.force_close.set(force);
         self.window.close();
     }
 
@@ -2991,7 +3065,9 @@ fn install_css() {
 
 #[cfg(test)]
 mod titlebar_tests {
-    use super::{caret_scroll_margin, should_refuse_overwrite, visible_titlebar_tabs};
+    use super::{
+        caret_scroll_margin, quit_tab_plan, should_refuse_overwrite, visible_titlebar_tabs,
+    };
 
     #[test]
     fn excess_tabs_never_expand_the_titlebar() {
@@ -3018,5 +3094,13 @@ mod titlebar_tests {
         assert!(!should_refuse_overwrite(true, true, false, true));
         assert!(!should_refuse_overwrite(true, true, true, false));
         assert!(!should_refuse_overwrite(true, false, false, false));
+    }
+
+    #[test]
+    fn quit_closes_clean_tabs_and_retains_modified_tabs() {
+        let (clean, modified) = quit_tab_plan(&[false, true, false, true]);
+
+        assert_eq!(clean, vec![0, 2]);
+        assert_eq!(modified, vec![1, 3]);
     }
 }

@@ -203,6 +203,8 @@ and practical Vim-style editing.
   behavior and no implicit network access.
 - [x] Add Setext headings, thematic breaks, nested block-quote markers, and
   web/email autolinks through the same source-authoritative presentation model.
+- [x] On application quit, close every saved or unchanged tab, retain every
+  modified tab, and present one modal alert listing the unsaved documents.
 - [ ] Add actual local-image bitmap previews without inserting replacement
   characters into the authoritative source buffer or enabling network fetches.
 
@@ -279,7 +281,9 @@ and practical Vim-style editing.
 - Multiple tabs independently retain text, path, dirty state, cursor state, and
   rendering state. The filename tab remains visible for one document and every
   additional tab appears beside it. Closing dirty tabs or the window cannot
-  silently lose work.
+  silently lose work. A normal application quit closes all saved and unchanged
+  tabs, keeps only modified tabs open, and presents one modal alert naming the
+  remaining unsaved documents. A forced quit remains the explicit discard path.
 - The main window has no editor toolbar or exposed document-action buttons. One
   compact Menu dropdown on the left side of the native window bar contains
   document actions, per-tab mode, Live Rendering, and indentation configuration.
@@ -695,6 +699,10 @@ and practical Vim-style editing.
   into the hicolor application-icon directory by the Rocky QEMU harness. Its
   final palette is deliberately restrained to charcoal, warm paper, and muted
   earth-tone details after project-owner visual feedback.
+- `make editor-check` -> all 72 model tests and five UI tests, strict Clippy,
+  formatting, source audits, and the optimized build pass after adding the
+  multi-tab quit partition and unsaved-work modal. The regression test proves
+  clean tabs close while modified tabs remain in their original order.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

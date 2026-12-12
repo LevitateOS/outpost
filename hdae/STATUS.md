@@ -44,6 +44,11 @@ title-bar concept: inactive filenames remain quiet text, while the active file
 joins a shallow raised surface with a restrained amber edge and status dot.
 Tab allocation is width-bounded so overflow appears before the permanently
 reserved native window-control region.
+Application quit now closes every saved or unchanged editor tab first, retains
+only modified tabs, and presents one modal alert naming the unsaved documents.
+Forced quit remains the explicit discard path. The fresh editor suite passes
+72 model tests, five UI tests, strict Clippy, formatting, source audits, and the
+optimized build.
 Primary document clicks return to normal Insert behavior, whose bottom bar is
 hidden. `make editor-check` passes 26 model tests, strict Clippy, formatting,
 source audits, and the release build. The latest feedback fix resolves relative
