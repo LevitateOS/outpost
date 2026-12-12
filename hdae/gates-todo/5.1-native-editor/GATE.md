@@ -226,6 +226,9 @@ and practical Vim-style editing.
 - [x] Inset rendered bullet, numbered, and task lists from the normal document
   margin and derive an additional visual step from each nested item's literal
   source indentation.
+- [x] Reveal an entire contiguous list as raw Markdown while the caret is in any
+  parent or nested item, then restore presentation after a blank-line or
+  ordinary-paragraph boundary is crossed.
 - [ ] Add actual local-image bitmap previews without inserting replacement
   characters into the authoritative source buffer or enabling network fetches.
 
@@ -774,6 +777,9 @@ and practical Vim-style editing.
 - `make editor-check` -> all 75 model tests and nine UI tests, strict Clippy,
   formatting, depth-aware list-margin source audits, and the optimized build
   pass after adding a 20-pixel base inset plus source-derived nesting steps.
+- `make editor-check` -> all 77 model tests and nine UI tests, strict Clippy,
+  formatting, active-list block source audits, and the optimized build pass
+  after making contiguous lists reveal and restore as one editing unit.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

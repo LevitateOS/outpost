@@ -679,8 +679,8 @@ fn find_delimiter(chars: &[char], start: usize, end: usize, delimiter: &str) -> 
     })
 }
 
-pub fn hidden_markers(spans: &[MarkdownSpan], caret: usize) -> Vec<Range<usize>> {
-    presentation_spans(spans, caret)
+pub fn hidden_markers(source: &str, spans: &[MarkdownSpan], caret: usize) -> Vec<Range<usize>> {
+    presentation_spans(source, spans, caret)
         .into_iter()
         .flat_map(|span| span.markers.iter().cloned())
         .collect()
@@ -693,11 +693,17 @@ pub fn active_code_block_range(spans: &[MarkdownSpan], caret: usize) -> Option<R
         .map(|span| span.full.clone())
 }
 
-pub fn presentation_spans(spans: &[MarkdownSpan], caret: usize) -> Vec<&MarkdownSpan> {
-    let active_block = spans
-        .iter()
-        .find(|span| span.kind.is_block() && span.is_active(caret))
-        .map(|span| span.full.clone());
+pub fn presentation_spans<'a>(
+    source: &str,
+    spans: &'a [MarkdownSpan],
+    caret: usize,
+) -> Vec<&'a MarkdownSpan> {
+    let active_block = active_list_block_range(source, spans, caret).or_else(|| {
+        spans
+            .iter()
+            .find(|span| span.kind.is_block() && span.is_active(caret))
+            .map(|span| span.full.clone())
+    });
 
     spans
         .iter()
@@ -709,6 +715,55 @@ pub fn presentation_spans(spans: &[MarkdownSpan], caret: usize) -> Vec<&Markdown
             }
         })
         .collect()
+}
+
+pub fn active_list_block_range(
+    source: &str,
+    spans: &[MarkdownSpan],
+    caret: usize,
+) -> Option<Range<usize>> {
+    let chars = source.chars().collect::<Vec<_>>();
+    let lists = spans
+        .iter()
+        .filter(|span| {
+            matches!(
+                span.kind,
+                SpanKind::UnorderedList | SpanKind::OrderedList | SpanKind::TaskList
+            )
+        })
+        .collect::<Vec<_>>();
+    let active = lists.iter().position(|span| {
+        let start = line_start(&chars, span.full.start);
+        caret >= start && caret <= span.full.end
+    })?;
+
+    let mut first = active;
+    while first > 0
+        && contiguous_list_lines(&chars, lists[first - 1].full.end, lists[first].full.start)
+    {
+        first -= 1;
+    }
+    let mut last = active;
+    while last + 1 < lists.len()
+        && contiguous_list_lines(&chars, lists[last].full.end, lists[last + 1].full.start)
+    {
+        last += 1;
+    }
+
+    Some(line_start(&chars, lists[first].full.start)..lists[last].full.end)
+}
+
+fn line_start(chars: &[char], offset: usize) -> usize {
+    chars[..offset.min(chars.len())]
+        .iter()
+        .rposition(|character| *character == '\n')
+        .map_or(0, |index| index + 1)
+}
+
+fn contiguous_list_lines(chars: &[char], previous_end: usize, next_start: usize) -> bool {
+    let gap = &chars[previous_end.min(chars.len())..next_start.min(chars.len())];
+    gap.iter().all(|character| character.is_whitespace())
+        && gap.iter().filter(|character| **character == '\n').count() == 1
 }
 
 #[cfg(test)]
@@ -727,16 +782,17 @@ mod tests {
         assert_eq!(bold.full, 0..10);
         assert_eq!(bold.content, 2..8);
         assert_eq!(bold.markers, vec![0..2, 8..10]);
-        assert!(hidden_markers(&spans, 10).is_empty());
-        assert_eq!(hidden_markers(&spans, 11), vec![0..2, 8..10]);
+        assert!(hidden_markers(source, &spans, 10).is_empty());
+        assert_eq!(hidden_markers(source, &spans, 11), vec![0..2, 8..10]);
         assert_eq!(source, "**foobar** ");
     }
 
     #[test]
     fn clicking_rendered_content_reveals_its_markers() {
-        let spans = parse("before **bold** after");
-        assert_eq!(hidden_markers(&spans, 0), vec![7..9, 13..15]);
-        assert!(hidden_markers(&spans, 10).is_empty());
+        let source = "before **bold** after";
+        let spans = parse(source);
+        assert_eq!(hidden_markers(source, &spans, 0), vec![7..9, 13..15]);
+        assert!(hidden_markers(source, &spans, 10).is_empty());
     }
 
     #[test]
@@ -745,11 +801,11 @@ mod tests {
         let spans = parse(source);
         let line_end = source[..source.find('\n').unwrap()].chars().count();
 
-        assert!(presentation_spans(&spans, line_end).is_empty());
-        assert!(hidden_markers(&spans, line_end).is_empty());
+        assert!(presentation_spans(source, &spans, line_end).is_empty());
+        assert!(hidden_markers(source, &spans, line_end).is_empty());
 
         let next_line = line_end + 1;
-        let rendered = presentation_spans(&spans, next_line);
+        let rendered = presentation_spans(source, &spans, next_line);
         assert!(
             rendered
                 .iter()
@@ -757,7 +813,7 @@ mod tests {
         );
         assert!(rendered.iter().any(|span| span.kind == SpanKind::Strong));
         assert_eq!(
-            hidden_markers(&spans, next_line),
+            hidden_markers(source, &spans, next_line),
             vec![0..3, 16..18, 22..24]
         );
     }
@@ -918,7 +974,7 @@ mod tests {
     fn rendered_table_hides_only_its_structural_delimiter_row() {
         let source = "| h1 | h2 |\n| --- | --- |\n| one | two |\n";
         let spans = parse(source);
-        let hidden = hidden_markers(&spans, source.chars().count());
+        let hidden = hidden_markers(source, &spans, source.chars().count());
         let delimiter_start = source.find("| ---").unwrap();
         let delimiter_start = source[..delimiter_start].chars().count();
 
@@ -931,7 +987,7 @@ mod tests {
         let source = "| A | B |\n| --- | --- |\n| one | two |\n";
         let spans = parse(source);
         let body = find(&spans, SpanKind::TableRow);
-        let presented = presentation_spans(&spans, body.content.start + 2);
+        let presented = presentation_spans(source, &spans, body.content.start + 2);
 
         assert!(!presented.iter().any(|span| span.kind == SpanKind::TableRow));
         assert!(
@@ -1017,7 +1073,7 @@ mod tests {
             &source.chars().collect::<Vec<_>>()[label.content.clone()],
             &['c', 'o', 'd', 'e']
         );
-        let hidden = hidden_markers(&spans, source.chars().count());
+        let hidden = hidden_markers(source, &spans, source.chars().count());
         assert!(
             hidden
                 .iter()
@@ -1062,6 +1118,44 @@ mod tests {
         assert_eq!(lists[2].full.start, 29);
         assert_eq!(lists[2].list_marker(), Some(29..31));
         assert_eq!(source, "- parent\n    * child\n        2. grandchild\n");
+    }
+
+    #[test]
+    fn active_list_reveals_the_complete_contiguous_list_block() {
+        let source = "- parent\n    * child\n        2. grandchild\n\n- separate\n";
+        let spans = parse(source);
+        let child_line = source.find("    * child").unwrap();
+        let child_indent = source[..child_line + 2].chars().count();
+        let first_block_end = source.find("\n\n").unwrap();
+        let first_block_end = source[..first_block_end].chars().count();
+
+        assert_eq!(
+            active_list_block_range(source, &spans, child_indent),
+            Some(0..first_block_end)
+        );
+        let presented = presentation_spans(source, &spans, child_indent);
+        let visible_lists = presented
+            .iter()
+            .filter(|span| {
+                matches!(
+                    span.kind,
+                    SpanKind::UnorderedList | SpanKind::OrderedList | SpanKind::TaskList
+                )
+            })
+            .count();
+        assert_eq!(visible_lists, 1);
+    }
+
+    #[test]
+    fn ordinary_text_terminates_an_active_list_block() {
+        let source = "- first\nparagraph\n- second\n";
+        let spans = parse(source);
+        let first = find(&spans, SpanKind::UnorderedList);
+
+        assert_eq!(
+            active_list_block_range(source, &spans, first.content.start),
+            Some(first.full.clone())
+        );
     }
 
     #[test]

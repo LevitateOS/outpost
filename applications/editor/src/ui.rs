@@ -360,14 +360,14 @@ impl EditorTab {
             let spans = parse(document.text());
             let chars: Vec<char> = source.chars().collect();
             let presentation_cursor = presentation_cursor(document.cursor);
-            let presented = presentation_spans(&spans, presentation_cursor);
+            let presented = presentation_spans(source, &spans, presentation_cursor);
             for span in &presented {
                 apply_span(&self.buffer, span, &chars, document.indent.width);
                 if span.kind == SpanKind::UnorderedList {
                     self.render_bullet_marker(span);
                 }
             }
-            for range in hidden_markers(&spans, presentation_cursor) {
+            for range in hidden_markers(source, &spans, presentation_cursor) {
                 apply_named(&self.buffer, "hidden", range.start, range.end);
             }
             let active_code_block = active_code_block_range(&spans, presentation_cursor);

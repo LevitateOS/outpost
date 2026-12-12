@@ -1588,3 +1588,10 @@ additional visual margin instead of being collapsed by GTK's paragraph margin,
 so nested items step inward without changing source. All 75 editor model tests
 and nine UI tests pass with strict Clippy, formatting, source audits, and the
 optimized build; Rocky visual review remains pending.
+
+Gate 5.1 lists now follow the same source-authoritative block editing model as
+tables and fenced code. Entering any parent or nested item reveals the complete
+contiguous list as raw Markdown; crossing a blank line or ordinary paragraph
+restores rendered presentation. All 77 editor model tests and nine UI tests pass
+with strict Clippy, formatting, source audits, and the optimized build; Rocky
+interaction review remains pending.

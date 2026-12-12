@@ -79,6 +79,8 @@ grep -Fq 'const LIST_BASE_MARGIN_PX: i32 = 68;' applications/editor/src/ui.rs
 grep -Fq 'const LIST_INDENT_COLUMN_PX: i32 = 6;' applications/editor/src/ui.rs
 grep -Fq 'list_left_margin(source, marker.start, tab_width)' applications/editor/src/ui.rs
 grep -Fq 'fn apply_list_margin(' applications/editor/src/ui.rs
+grep -Fq 'active_list_block_range(source, spans, caret)' applications/editor/src/markdown.rs
+grep -Fq 'active_list_reveals_the_complete_contiguous_list_block' applications/editor/src/markdown.rs
 if sed -n '/.name("list")/,/.build()/p' applications/editor/src/ui.rs | grep -Eq '\.indent'; then
     printf '%s\n' 'editor check failed: list tag replaces source indentation' >&2
     exit 1
