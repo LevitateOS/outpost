@@ -3053,10 +3053,6 @@ fn setting_switch_row(label: &str, switch: &gtk::Switch) -> gtk::Box {
 
 fn install_tags(table: &gtk::TextTagTable) {
     let tags = [
-        gtk::TextTag::builder()
-            .name("hidden")
-            .invisible(true)
-            .build(),
         gtk::TextTag::builder().name("strong").weight(700).build(),
         gtk::TextTag::builder()
             .name("emphasis")
@@ -3235,6 +3231,15 @@ fn install_tags(table: &gtk::TextTagTable) {
             .name("search")
             .background("#79551f")
             .foreground("#fffaf4")
+            .build(),
+        // GTK 4.16 can retain a stale visible-line byte index when an
+        // `invisible` range is toggled and the rendered line is clicked. Keep
+        // Markdown marker bytes in the Pango layout, but collapse and hide
+        // them with the highest-priority tag so hit testing stays addressable.
+        gtk::TextTag::builder()
+            .name("hidden")
+            .foreground_rgba(&gdk::RGBA::new(0.0, 0.0, 0.0, 0.0))
+            .scale(0.01)
             .build(),
     ];
     for tag in tags {

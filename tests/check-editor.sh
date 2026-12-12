@@ -24,6 +24,15 @@ if grep -RniE --include='Cargo.toml' --include='*.rs' \
 fi
 
 grep -Fq 'hidden_markers' applications/editor/src/markdown.rs
+if grep -Fq '.invisible(true)' applications/editor/src/ui.rs; then
+    printf '%s\n' \
+        'editor check failed: invisible text can corrupt GTK visible-line hit testing' >&2
+    exit 1
+fi
+sed -n '/.name("hidden")/,/.build()/p' applications/editor/src/ui.rs |
+    grep -Fq '.foreground_rgba(&gdk::RGBA::new(0.0, 0.0, 0.0, 0.0))'
+sed -n '/.name("hidden")/,/.build()/p' applications/editor/src/ui.rs |
+    grep -Fq '.scale(0.01)'
 grep -Fq 'Live rendering' applications/editor/src/ui.rs
 grep -Fq 'setting_switch_row("Live rendering"' applications/editor/src/ui.rs
 grep -Fq 'setting_switch_row("Auto-indent"' applications/editor/src/ui.rs

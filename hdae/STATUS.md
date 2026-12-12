@@ -1605,3 +1605,12 @@ that rejects synchronous rendering from the cursor-position callback. A
 `make qemu-redeploy` attempt stopped before deployment because no retained VM
 was reachable on SSH port 2222; no replacement VM was started, and refreshed
 Rocky interaction review remains pending.
+
+The retained Rocky VM's terminal log and core PID 76521 identified the remaining
+Gate 5.1 heading-click abort: GTK 4.16.7 reported `Byte index 48 is off the end
+of the line` while mapping a click through a line whose Markdown marker used the
+`invisible` text property. Hidden markers now remain in the Pango byte map under
+a transparent, near-zero-width, highest-priority tag. All 77 editor model tests
+and nine UI tests pass with strict Clippy, formatting, the optimized build, and
+a source audit that prevents reintroducing GTK invisible text; refreshed Rocky
+interaction review remains pending.

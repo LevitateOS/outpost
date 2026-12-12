@@ -232,6 +232,9 @@ and practical Vim-style editing.
 - [x] Defer caret-triggered presentation updates until GTK's next idle cycle so
   clicking into or out of layout-changing Markdown cannot invalidate the text
   layout during pointer-position calculation.
+- [x] Keep hidden Markdown marker bytes addressable in GTK's line layout by
+  replacing the `invisible` text property with a transparent, collapsed,
+  highest-priority marker tag.
 - [ ] Add actual local-image bitmap previews without inserting replacement
   characters into the authoritative source buffer or enabling network fetches.
 
@@ -790,6 +793,12 @@ and practical Vim-style editing.
 - `make qemu-redeploy` -> deployment did not run because no retained Outpost VM
   was reachable on SSH port 2222. Rocky interaction verification of the crash
   fix remains pending; no replacement VM was started.
+- `/tmp/outpost-editor-crash.log` and core PID 76521 -> GTK 4.16.7 aborted in
+  click hit testing with `Byte index 48 is off the end of the line` after the
+  `invisible` marker range changed the visible-line byte mapping.
+- `make editor-check` -> all 77 model tests and nine UI tests, strict Clippy,
+  formatting, optimized build, and a source audit banning GTK invisible text
+  pass after retaining transparent, near-zero-width marker bytes in the layout.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does
