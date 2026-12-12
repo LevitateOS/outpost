@@ -30,6 +30,19 @@ pub struct MarkdownSpan {
     pub markers: Vec<Range<usize>>,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TableCellLayout {
+    pub content: Range<usize>,
+    pub padding_columns: usize,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TableRowLayout {
+    pub full: Range<usize>,
+    pub cells: Vec<TableCellLayout>,
+    pub separators: Vec<Range<usize>>,
+}
+
 #[derive(Clone)]
 struct OpenFence {
     start: usize,
@@ -186,7 +199,7 @@ pub fn parse(source: &str) -> Vec<MarkdownSpan> {
                 kind: SpanKind::TableDelimiter,
                 full: delimiter_start..delimiter_end,
                 content: delimiter_start..delimiter_end,
-                markers: Vec::new(),
+                markers: std::iter::once(delimiter_start..after_delimiter).collect(),
             });
 
             let column_count = header_cells.len();
@@ -486,6 +499,90 @@ fn table_delimiter_cells(chars: &[char], start: usize, end: usize) -> Option<Vec
         .then_some(cells)
 }
 
+pub fn table_layouts(source: &str, spans: &[MarkdownSpan]) -> Vec<TableRowLayout> {
+    let chars: Vec<char> = source.chars().collect();
+    let table_spans = spans
+        .iter()
+        .filter(|span| {
+            matches!(
+                span.kind,
+                SpanKind::TableHeader | SpanKind::TableDelimiter | SpanKind::TableRow
+            )
+        })
+        .collect::<Vec<_>>();
+    let mut layouts = Vec::new();
+    let mut index = 0;
+
+    while index + 1 < table_spans.len() {
+        if table_spans[index].kind != SpanKind::TableHeader
+            || table_spans[index + 1].kind != SpanKind::TableDelimiter
+        {
+            index += 1;
+            continue;
+        }
+
+        let mut rows = vec![table_spans[index]];
+        index += 2;
+        while index < table_spans.len() && table_spans[index].kind == SpanKind::TableRow {
+            rows.push(table_spans[index]);
+            index += 1;
+        }
+
+        let parsed_rows = rows
+            .iter()
+            .filter_map(|row| {
+                table_cells(&chars, row.full.start, row.full.end).map(|cells| (*row, cells))
+            })
+            .collect::<Vec<_>>();
+        let Some(column_count) = parsed_rows.first().map(|(_, cells)| cells.len()) else {
+            continue;
+        };
+        let mut widths = vec![0; column_count];
+        for (_, cells) in &parsed_rows {
+            for (column, cell) in cells.iter().enumerate() {
+                widths[column] = widths[column].max(cell.end.saturating_sub(cell.start));
+            }
+        }
+
+        for (row, cells) in parsed_rows {
+            let separators = table_separator_ranges(&chars, row.full.start, row.full.end);
+            let cells = cells
+                .into_iter()
+                .enumerate()
+                .map(|(column, content)| TableCellLayout {
+                    padding_columns: widths[column]
+                        .saturating_sub(content.end.saturating_sub(content.start))
+                        + usize::from(column + 1 < column_count),
+                    content,
+                })
+                .collect();
+            layouts.push(TableRowLayout {
+                full: row.full.clone(),
+                cells,
+                separators,
+            });
+        }
+    }
+
+    layouts
+}
+
+fn table_separator_ranges(chars: &[char], start: usize, end: usize) -> Vec<Range<usize>> {
+    let mut code_delimiter = false;
+    (start..end)
+        .filter_map(|index| {
+            if chars[index] == '`' && !escaped(chars, index) {
+                code_delimiter = !code_delimiter;
+                None
+            } else if chars[index] == '|' && !code_delimiter && !escaped(chars, index) {
+                Some(index..index + 1)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
 fn setext_level(chars: &[char], start: usize, end: usize) -> Option<u8> {
     let marker = chars[start..end]
         .iter()
@@ -700,6 +797,35 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn table_layout_aligns_columns_without_changing_source() {
+        let source = "| h1 | h2 |\n| --- | --- |\n| one | two |\n| a | b |\n";
+        let spans = parse(source);
+        let layouts = table_layouts(source, &spans);
+
+        assert_eq!(layouts.len(), 3);
+        assert_eq!(layouts[0].cells[0].padding_columns, 2);
+        assert_eq!(layouts[1].cells[0].padding_columns, 1);
+        assert_eq!(layouts[2].cells[0].padding_columns, 3);
+        assert_eq!(layouts[0].separators.len(), 3);
+        assert_eq!(
+            source,
+            "| h1 | h2 |\n| --- | --- |\n| one | two |\n| a | b |\n"
+        );
+    }
+
+    #[test]
+    fn rendered_table_hides_only_its_structural_delimiter_row() {
+        let source = "| h1 | h2 |\n| --- | --- |\n| one | two |\n";
+        let spans = parse(source);
+        let hidden = hidden_markers(&spans, source.chars().count());
+        let delimiter_start = source.find("| ---").unwrap();
+        let delimiter_start = source[..delimiter_start].chars().count();
+
+        assert!(hidden.contains(&(delimiter_start..delimiter_start + 14)));
+        assert!(!hidden.contains(&(0..1)));
     }
 
     #[test]

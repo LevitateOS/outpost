@@ -175,6 +175,8 @@ and practical Vim-style editing.
   recenter their baseline while preserving the literal source marker.
 - [x] Parse and present GFM table headers, delimiters, alignment markers, and
   body rows while preserving exact source and active-row editing.
+- [x] Render completed table structure as aligned native columns with subdued
+  separators and a hidden delimiter row, while keeping the active row literal.
 - [x] Continue table rows with the established column count and support
   cell-wise Tab and Shift+Tab navigation.
 - [x] Parse and present Markdown images with explicit local/remote fallback
@@ -212,9 +214,10 @@ and practical Vim-style editing.
   links, unordered and ordered lists, task lists, block quotes, and fenced code
   have deterministic inline presentation and raw-source editing behavior.
 - A valid GFM table requires a header row followed by a matching delimiter row.
-  Completed headers, delimiters, and body rows receive a quiet native table
-  treatment; placing the caret on a row reveals that complete row as literal
-  Markdown. Escaped and code-span pipes do not create extra columns. Enter at
+  Completed headers and body rows receive a quiet aligned native table
+  treatment, structural delimiter rows collapse from presentation, and placing
+  the caret on a row reveals that complete row as literal Markdown. Escaped and
+  code-span pipes do not create extra columns. Enter at
   the end of a table row inserts a row with the same column count, while Enter
   after a new header creates its delimiter and first body row. Tab and
   Shift+Tab move between cells, and forward Tab from the final body cell creates
@@ -636,6 +639,11 @@ and practical Vim-style editing.
   audits, and the optimized build pass after adding
   source-authoritative GFM tables, table Enter/Tab editing, Markdown image
   references, Setext headings, thematic breaks, nested quotes, and autolinks.
+- `make editor-check` -> all 67 model tests, both title-bar tests, strict
+  Clippy, formatting, source audits, and the optimized build pass after table
+  presentation began deriving column padding from the widest source cell,
+  dimming separators, and hiding the structural delimiter row. Regression
+  coverage proves the source remains byte-for-byte unchanged.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

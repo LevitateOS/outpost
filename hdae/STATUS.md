@@ -232,6 +232,14 @@ tests, source audits, strict Clippy, formatting, and the optimized build. The
 foundation and QEMU harness contract checks pass as well; no QEMU process has
 been changed.
 
+Completed GFM tables now present as one aligned native table rather than a
+stack of shaded source rows. Column spacing is derived from the widest source
+cell, separators are subdued, and the structural dash row is hidden until its
+source is active. The source buffer remains unchanged and an active row still
+returns to literal Markdown. `make editor-check` passes all 67 model tests,
+both title-bar tests, strict Clippy, formatting, source audits, and the optimized
+build. Rocky visual review remains pending, and no QEMU process was changed.
+
 Command-line input now sits directly beside `:` and uses native GTK inline and
 popup completion while typing. Completion covers the supported Ex commands and
 filesystem entries, including extensionless files; Tab accepts the longest

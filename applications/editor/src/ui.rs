@@ -14,7 +14,7 @@ use outpost_editor::{
         normalize_ordered_lists, pair_action, paired_fence_newline, prebuilt_fence_body_offset,
         should_pair_fence, table_newline, table_tab_action,
     },
-    markdown::{MarkdownSpan, SpanKind, hidden_markers, parse, presentation_spans},
+    markdown::{MarkdownSpan, SpanKind, hidden_markers, parse, presentation_spans, table_layouts},
     settings::EditorSettings,
     storage::{load_utf8, resolve_working_path, save_atomic, starting_directory},
     syntax::{
@@ -25,6 +25,7 @@ use outpost_editor::{
 };
 
 const APP_ID: &str = "org.resf.Outpost.Editor";
+const TABLE_PADDING_LIMIT: usize = 32;
 
 pub fn run() -> glib::ExitCode {
     let application = gtk::Application::builder()
@@ -204,8 +205,38 @@ impl EditorTab {
         } else {
             let spans = parse(document.text());
             let presentation_cursor = presentation_cursor(document.cursor);
-            for span in presentation_spans(&spans, presentation_cursor) {
+            let presented = presentation_spans(&spans, presentation_cursor);
+            for span in &presented {
                 apply_span(&self.buffer, span);
+            }
+            for layout in table_layouts(source, &spans) {
+                let row_is_presented = presented.iter().any(|span| {
+                    matches!(span.kind, SpanKind::TableHeader | SpanKind::TableRow)
+                        && span.full == layout.full
+                });
+                if !row_is_presented {
+                    continue;
+                }
+                for separator in layout.separators {
+                    apply_named(
+                        &self.buffer,
+                        "table-separator",
+                        separator.start,
+                        separator.end,
+                    );
+                }
+                for cell in layout.cells {
+                    if cell.content.is_empty() || cell.padding_columns == 0 {
+                        continue;
+                    }
+                    let padding = cell.padding_columns.min(TABLE_PADDING_LIMIT);
+                    apply_named(
+                        &self.buffer,
+                        &format!("table-padding-{padding}"),
+                        cell.content.end - 1,
+                        cell.content.end,
+                    );
+                }
             }
             for range in hidden_markers(&spans, presentation_cursor) {
                 apply_named(&self.buffer, "hidden", range.start, range.end);
@@ -2419,9 +2450,9 @@ fn install_tags(table: &gtk::TextTagTable) {
         gtk::TextTag::builder()
             .name("table-delimiter")
             .family("monospace")
-            .paragraph_background("#20292c")
-            .foreground("#8eaaa8")
-            .scale(0.82)
+            .scale(0.01)
+            .pixels_above_lines(0)
+            .pixels_below_lines(0)
             .build(),
         gtk::TextTag::builder()
             .name("table-row")
@@ -2430,6 +2461,11 @@ fn install_tags(table: &gtk::TextTagTable) {
             .foreground("#ddd7cf")
             .pixels_above_lines(3)
             .pixels_below_lines(3)
+            .build(),
+        gtk::TextTag::builder()
+            .name("table-separator")
+            .foreground("#53686a")
+            .weight(500)
             .build(),
         gtk::TextTag::builder()
             .name("thematic-break")
@@ -2447,6 +2483,14 @@ fn install_tags(table: &gtk::TextTagTable) {
     ];
     for tag in tags {
         table.add(&tag);
+    }
+    for padding in 1..=TABLE_PADDING_LIMIT {
+        table.add(
+            &gtk::TextTag::builder()
+                .name(format!("table-padding-{padding}"))
+                .letter_spacing((padding as i32) * 7 * pango::SCALE)
+                .build(),
+        );
     }
 }
 
