@@ -163,6 +163,12 @@ migrate to all four profiles. `make editor-check` passes all 86 model tests and
 12 UI tests with strict Clippy, formatting, source audits, and the optimized
 build; Rocky interaction review remains pending.
 
+The editor command shelf now uses smaller pill-switch tracks and thumbs that
+match its compact controls without altering switches elsewhere in Outpost.
+`make editor-check` continues to pass all 86 model tests and 12 UI tests with
+strict Clippy, formatting, source audits, and the optimized build; refreshed
+Rocky visual review remains pending.
+
 New fenced blocks now leave the caret after the opening three backticks so a
 language hint can be entered before the code body. Enter moves into the already
 created blank body without adding another line, and the existing hint-first

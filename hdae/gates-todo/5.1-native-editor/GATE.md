@@ -235,6 +235,8 @@ and practical Vim-style editing.
   for indentation, tab width, auto-indent, and wrapping; Automatic mode follows
   its detected profile. Document wrapping breaks on whitespace, while Code,
   Config, and DSL wrap at character boundaries.
+- [x] Scale the command-shelf pill switches to the compact settings density
+  without changing switches elsewhere in Outpost.
 - [x] Remove the rendered code-block surface while the caret is anywhere in a
   fenced block, while retaining derived syntax coloring and restoring the
   surface after the caret leaves the complete fence.
@@ -829,6 +831,9 @@ and practical Vim-style editing.
   formatting, source audits, and the optimized build pass after adding four
   persisted mode profiles, legacy-config migration, automatic profile changes,
   and mode-specific word/character wrapping.
+- `make editor-check` -> all 86 model tests and 12 UI tests, strict Clippy,
+  formatting, source audits, and the optimized build pass after reducing only
+  the editor command-shelf switch track and thumb geometry.
 - `make qemu-redeploy` -> commit `f2948f9` rebuilt and installed the optimized
   editor in the retained Rocky VM at 2026-12-12 18:08:45 UTC. The session and
   network-broker services are active, and deployed source contains no

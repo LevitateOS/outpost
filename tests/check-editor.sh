@@ -37,6 +37,10 @@ grep -Fq 'Live rendering' applications/editor/src/ui.rs
 grep -Fq 'setting_switch_row("Live rendering"' applications/editor/src/ui.rs
 grep -Fq 'setting_switch_row("Auto-indent"' applications/editor/src/ui.rs
 grep -Fq 'setting_switch_row(' applications/editor/src/ui.rs
+grep -Fq '.editor-command-shelf switch {{ min-width: 26px; min-height: 14px; padding: 1px;' \
+    applications/editor/src/ui.rs
+grep -Fq '.editor-command-shelf switch slider {{ min-width: 10px; min-height: 10px;' \
+    applications/editor/src/ui.rs
 grep -Fq 'gtk::Label::new(Some("Wrapping"))' applications/editor/src/ui.rs
 if grep -Fq 'gtk::WrapMode::None' applications/editor/src/ui.rs; then
     printf '%s\n' 'editor check failed: wrapping can still be disabled' >&2

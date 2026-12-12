@@ -3701,9 +3701,9 @@ fn install_css() {
          spinbutton.editor-shelf-stepper text {{ min-width: 20px; min-height: 22px; padding: 0 4px; border: none; background: transparent; box-shadow: none; }}
          spinbutton.editor-shelf-stepper button {{ min-width: 22px; min-height: 22px; padding: 0; border: none; border-left: 1px solid {shelf_border}; border-radius: 0; background: transparent; box-shadow: none; }}
          spinbutton.editor-shelf-stepper button:hover {{ background: {shelf_hover}; }}
-         .editor-command-shelf switch {{ min-width: 32px; min-height: 18px; padding: 2px; border: 1px solid transparent; border-radius: 999px; background: {switch_off}; box-shadow: none; }}
+         .editor-command-shelf switch {{ min-width: 26px; min-height: 14px; padding: 1px; border: 1px solid transparent; border-radius: 999px; background: {switch_off}; box-shadow: none; }}
          .editor-command-shelf switch:checked {{ background: {switch_on}; }}
-         .editor-command-shelf switch slider {{ min-width: 14px; min-height: 14px; margin: 0; border-radius: 999px; background: {switch_knob}; box-shadow: none; }}",
+         .editor-command-shelf switch slider {{ min-width: 10px; min-height: 10px; margin: 0; border-radius: 999px; background: {switch_knob}; box-shadow: none; }}",
         outpost_tokens::TEXT_MUTED.css(),
         outpost_tokens::RAIL.css(),
         outpost_tokens::TEXT.css(),
