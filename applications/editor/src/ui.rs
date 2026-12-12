@@ -14,7 +14,8 @@ use outpost_editor::{
         dedent_closing_prefix, fence_block_completion, is_list_item, newline_action,
         normalize_ordered_lists, pair_action, paired_fence_newline, prebuilt_fence_body_offset,
         should_pair_fence, table_newline, table_tab_action, vim_cursor_after_delete,
-        vim_delete_char_range, vim_delete_line_range, vim_normal_cursor,
+        vim_delete_char_range, vim_delete_line_range, vim_linewise_paste,
+        vim_linewise_register_text, vim_normal_cursor,
     },
     markdown::{
         MarkdownSpan, SpanKind, active_code_block_range, hidden_markers, parse, presentation_spans,
@@ -33,6 +34,7 @@ const APP_ID: &str = "org.resf.Outpost.Editor";
 const TITLEBAR_FIXED_WIDTH: i32 = 244;
 const TITLEBAR_TAB_WIDTH: i32 = 132;
 const DOCUMENT_SIDE_MARGIN_PX: i32 = 48;
+const DOCUMENT_WRAP_WIDTH_PX: i32 = 760;
 const LIST_BASE_MARGIN_PX: i32 = 68;
 const LIST_INDENT_COLUMN_PX: i32 = 6;
 const CARET_BOTTOM_SPACE_PX: i32 = 48;
@@ -295,6 +297,14 @@ impl EditorTab {
                 }
             });
         }
+        {
+            let weak_tab = Rc::downgrade(&tab);
+            tab.view.connect_notify_local(Some("width"), move |_, _| {
+                if let Some(tab) = weak_tab.upgrade() {
+                    tab.apply_wrap_geometry();
+                }
+            });
+        }
         tab.connect_model();
         tab.render();
         tab
@@ -382,6 +392,7 @@ impl EditorTab {
         let document = self.document.borrow();
         let source = document.text();
         let effective_mode = document.effective_mode();
+        self.apply_wrap_geometry_for(document.line_wrapping, effective_mode);
         self.update_format_toast(
             document.mode,
             detected_format_name(document.path(), source, effective_mode),
@@ -449,6 +460,23 @@ impl EditorTab {
             self.render_table_grids(source, &spans, &table_layouts, presentation_cursor);
         }
         self.rendering.set(false);
+    }
+
+    fn apply_wrap_geometry(&self) {
+        let document = self.document.borrow();
+        self.apply_wrap_geometry_for(document.line_wrapping, document.effective_mode());
+    }
+
+    fn apply_wrap_geometry_for(&self, line_wrapping: bool, mode: EditorMode) {
+        self.view.set_wrap_mode(if line_wrapping {
+            gtk::WrapMode::WordChar
+        } else {
+            gtk::WrapMode::None
+        });
+        self.view.set_right_margin(document_right_margin(
+            self.view.width(),
+            line_wrapping && mode == EditorMode::Document,
+        ));
     }
 
     fn update_format_toast(
@@ -2434,10 +2462,7 @@ impl Editor {
                 let mut end = tab
                     .buffer
                     .iter_at_offset(range.end.min(i32::MAX as usize) as i32);
-                let mut text = tab.buffer.text(&start, &end, true).to_string();
-                if !text.ends_with('\n') {
-                    text.push('\n');
-                }
+                let text = vim_linewise_register_text(&source, range.clone());
                 self.store_register(tab, text, true);
                 tab.buffer.delete(&mut start, &mut end);
                 let updated = tab
@@ -2497,21 +2522,34 @@ impl Editor {
             }
             VimCommand::Paste { before, count } => {
                 if let Some((text, linewise)) = tab.yank_register.borrow().as_ref() {
-                    let repeated = text.repeat(count);
-                    let mut position = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
                     if *linewise {
-                        if before {
-                            position.set_line_offset(0);
-                        } else {
-                            position.forward_to_line_end();
-                            if !position.forward_char() {
-                                tab.buffer.insert(&mut position, "\n");
-                            }
+                        let source = tab
+                            .buffer
+                            .text(&tab.buffer.start_iter(), &tab.buffer.end_iter(), true)
+                            .to_string();
+                        let paste = vim_linewise_paste(
+                            &source,
+                            tab.buffer.cursor_position().max(0) as usize,
+                            text,
+                            before,
+                            count,
+                        );
+                        let mut position = tab
+                            .buffer
+                            .iter_at_offset(paste.offset.min(i32::MAX as usize) as i32);
+                        tab.buffer.insert(&mut position, &paste.text);
+                        let cursor = tab
+                            .buffer
+                            .iter_at_offset(paste.cursor.min(i32::MAX as usize) as i32);
+                        tab.buffer.place_cursor(&cursor);
+                    } else {
+                        let repeated = text.repeat(count);
+                        let mut position = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
+                        if !before {
+                            position.forward_char();
                         }
-                    } else if !before {
-                        position.forward_char();
+                        tab.buffer.insert(&mut position, &repeated);
                     }
-                    tab.buffer.insert(&mut position, &repeated);
                 } else {
                     let mut position = tab.buffer.iter_at_offset(tab.buffer.cursor_position());
                     if !before {
@@ -2981,12 +3019,7 @@ impl Editor {
     }
 
     fn apply_line_wrapping(&self, tab: &EditorTab) {
-        let mode = if tab.document.borrow().line_wrapping {
-            gtk::WrapMode::WordChar
-        } else {
-            gtk::WrapMode::None
-        };
-        tab.view.set_wrap_mode(mode);
+        tab.apply_wrap_geometry();
     }
 
     fn connect_mode_button(self: &Rc<Self>, button: &gtk::CheckButton, mode: ModeSelection) {
@@ -3003,6 +3036,14 @@ impl Editor {
             }
         });
     }
+}
+
+fn document_right_margin(view_width: i32, fixed_document_width: bool) -> i32 {
+    if !fixed_document_width {
+        return DOCUMENT_SIDE_MARGIN_PX;
+    }
+    let available = view_width.saturating_sub(DOCUMENT_SIDE_MARGIN_PX * 2);
+    DOCUMENT_SIDE_MARGIN_PX + available.saturating_sub(DOCUMENT_WRAP_WIDTH_PX)
 }
 
 fn mode_summary(effective: EditorMode) -> &'static str {
@@ -3602,8 +3643,8 @@ fn install_css() {
 mod titlebar_tests {
     use super::{
         DOCUMENT_SIDE_MARGIN_PX, LIST_BASE_MARGIN_PX, caret_scroll_margin, detected_format_name,
-        forwarded_scroll_value, list_left_margin, list_line_start, quit_tab_plan,
-        should_refuse_overwrite, uses_code_font, visible_titlebar_tabs,
+        document_right_margin, forwarded_scroll_value, list_left_margin, list_line_start,
+        quit_tab_plan, should_refuse_overwrite, uses_code_font, visible_titlebar_tabs,
     };
     use outpost_editor::document::EditorMode;
     use std::path::Path;
@@ -3625,6 +3666,13 @@ mod titlebar_tests {
         assert_eq!(caret_scroll_margin(960), 0.05);
         assert_eq!(caret_scroll_margin(120), 0.25);
         assert_eq!(caret_scroll_margin(0), 0.0);
+    }
+
+    #[test]
+    fn document_wrapping_uses_a_stable_reading_column() {
+        assert_eq!(document_right_margin(856, true), 48);
+        assert_eq!(document_right_margin(1200, true), 392);
+        assert_eq!(document_right_margin(1200, false), 48);
     }
 
     #[test]

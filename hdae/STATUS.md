@@ -1616,3 +1616,11 @@ a source audit that prevents reintroducing GTK invisible text. Commit `f2948f9`
 was rebuilt and deployed to the retained Rocky VM at 2026-12-12 18:08:45 UTC;
 the session and network-broker services are active, and project-owner
 heading-click retest is pending.
+
+Gate 5.1 linewise edits now follow Vim semantics: `dd` excludes deletion-only
+separator geometry from the register, and repeated `p` leaves the cursor on the
+pasted line without accumulating blank lines. Document mode now wraps to a
+stable 760-pixel reading column and visually reflows after insertions and
+deletions without modifying Markdown source. All 82 editor model tests and 11
+UI tests pass with strict Clippy, formatting, source audits, and the optimized
+build; Rocky interaction review remains pending.

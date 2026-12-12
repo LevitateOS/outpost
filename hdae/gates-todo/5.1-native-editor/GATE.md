@@ -220,6 +220,12 @@ and practical Vim-style editing.
   Insert, Command, and Visual modes while raw modes suppress syntax coloring.
 - [x] Return every completed Ex command to Command mode without implicitly
   entering Insert mode, including writes, opens, new tabs, and failed commands.
+- [x] Match Vim linewise register and paste behavior: `dd` stores only the
+  deleted line content, and repeated `p` keeps the cursor on each pasted line
+  without accumulating blank lines.
+- [x] Wrap Document-mode prose to a stable reading column, dynamically
+  reflowing visual lines after insertions and deletions without changing the
+  authoritative Markdown source.
 - [x] Remove the rendered code-block surface while the caret is anywhere in a
   fenced block, while retaining derived syntax coloring and restoring the
   surface after the caret leaves the complete fence.
@@ -799,6 +805,10 @@ and practical Vim-style editing.
 - `make editor-check` -> all 77 model tests and nine UI tests, strict Clippy,
   formatting, optimized build, and a source audit banning GTK invisible text
   pass after retaining transparent, near-zero-width marker bytes in the layout.
+- `make editor-check` -> all 82 model tests and 11 UI tests, strict Clippy,
+  formatting, source audits, and the optimized build pass after correcting
+  Vim linewise register/paste semantics and adding the fixed Document reading
+  column.
 - `make qemu-redeploy` -> commit `f2948f9` rebuilt and installed the optimized
   editor in the retained Rocky VM at 2026-12-12 18:08:45 UTC. The session and
   network-broker services are active, and deployed source contains no

@@ -60,6 +60,13 @@ pub enum TableTabAction {
     },
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LinewisePaste {
+    pub offset: usize,
+    pub text: String,
+    pub cursor: usize,
+}
+
 pub fn vim_normal_cursor(source: &str, insert_cursor: usize) -> usize {
     let chars = source.chars().collect::<Vec<_>>();
     let cursor = insert_cursor.min(chars.len());
@@ -120,6 +127,71 @@ pub fn vim_delete_line_range(source: &str, cursor: usize, count: usize) -> Range
         start -= 1;
     }
     start..end
+}
+
+pub fn vim_linewise_register_text(source: &str, range: Range<usize>) -> String {
+    let chars = source.chars().collect::<Vec<_>>();
+    let start = range.start.min(chars.len());
+    let end = range.end.min(chars.len()).max(start);
+    let mut deleted = chars[start..end].iter().collect::<String>();
+
+    // Deleting an unterminated final line includes the preceding separator so
+    // the remaining buffer does not retain a blank line. That separator is
+    // deletion geometry, not part of Vim's linewise register.
+    if deleted.starts_with('\n') {
+        deleted.remove(0);
+    }
+    if !deleted.ends_with('\n') {
+        deleted.push('\n');
+    }
+    deleted
+}
+
+pub fn vim_linewise_paste(
+    source: &str,
+    cursor: usize,
+    register: &str,
+    before: bool,
+    count: usize,
+) -> LinewisePaste {
+    let chars = source.chars().collect::<Vec<_>>();
+    let cursor = cursor.min(chars.len());
+    let line_start = chars[..cursor]
+        .iter()
+        .rposition(|character| *character == '\n')
+        .map_or(0, |newline| newline + 1);
+    let line_end = chars[cursor..]
+        .iter()
+        .position(|character| *character == '\n')
+        .map_or(chars.len(), |newline| cursor + newline);
+    let mut repeated = register.repeat(count.max(1));
+
+    if before || source.is_empty() {
+        if source.is_empty() {
+            repeated.truncate(repeated.trim_end_matches('\n').len());
+        }
+        return LinewisePaste {
+            offset: line_start,
+            text: repeated,
+            cursor: line_start,
+        };
+    }
+
+    if line_end < chars.len() {
+        let offset = line_end + 1;
+        LinewisePaste {
+            offset,
+            text: repeated,
+            cursor: offset,
+        }
+    } else {
+        repeated.truncate(repeated.trim_end_matches('\n').len());
+        LinewisePaste {
+            offset: line_end,
+            text: format!("\n{repeated}"),
+            cursor: line_end + 1,
+        }
+    }
 }
 
 pub fn pair_action(typed: char, previous: Option<char>, next: Option<char>) -> PairAction {
@@ -655,6 +727,39 @@ mod tests {
         assert_eq!(vim_delete_line_range("one\n", 4, 1), 3..4);
         assert_eq!(vim_delete_line_range("one", 0, 1), 0..3);
         assert_eq!(vim_delete_line_range("one\ntwo\nthree", 4, 2), 3..13);
+    }
+
+    #[test]
+    fn dd_stores_lines_without_the_separator_used_to_delete_a_final_line() {
+        let source = "one\ntwo";
+        let range = vim_delete_line_range(source, 4, 1);
+        assert_eq!(range, 3..7);
+        assert_eq!(vim_linewise_register_text(source, range), "two\n");
+
+        let source = "one\ntwo\nthree";
+        let range = vim_delete_line_range(source, 4, 2);
+        assert_eq!(vim_linewise_register_text(source, range), "two\nthree\n");
+    }
+
+    #[test]
+    fn repeated_linewise_paste_keeps_the_cursor_on_the_pasted_line() {
+        let mut source = "one\ntwo\nthree".to_owned();
+        let deleted = vim_delete_line_range(&source, 4, 1);
+        let register = vim_linewise_register_text(&source, deleted.clone());
+        source.replace_range(deleted, "");
+        let mut cursor = 4;
+
+        for expected in ["one\nthree\ntwo", "one\nthree\ntwo\ntwo"] {
+            let paste = vim_linewise_paste(&source, cursor, &register, false, 1);
+            let byte = source
+                .char_indices()
+                .nth(paste.offset)
+                .map_or(source.len(), |(byte, _)| byte);
+            source.insert_str(byte, &paste.text);
+            cursor = paste.cursor;
+            assert_eq!(source, expected);
+            assert_eq!(&source[cursor..cursor + 3], "two");
+        }
     }
 
     #[test]
