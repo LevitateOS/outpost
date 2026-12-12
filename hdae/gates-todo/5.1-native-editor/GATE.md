@@ -220,6 +220,9 @@ and practical Vim-style editing.
   Insert, Command, and Visual modes while raw modes suppress syntax coloring.
 - [x] Return every completed Ex command to Command mode without implicitly
   entering Insert mode, including writes, opens, new tabs, and failed commands.
+- [x] Remove the rendered code-block surface while the caret is anywhere in a
+  fenced block, while retaining derived syntax coloring and restoring the
+  surface after the caret leaves the complete fence.
 - [ ] Add actual local-image bitmap previews without inserting replacement
   characters into the authoritative source buffer or enabling network fetches.
 
@@ -761,6 +764,9 @@ and practical Vim-style editing.
   formatting, rendered-table scroll source audits, and the optimized build pass
   after forwarding bounded horizontal and vertical scrolling through clickable
   table overlays.
+- `make editor-check` -> all 75 model tests and seven UI tests, strict Clippy,
+  formatting, active-fence source audits, and the optimized build pass after
+  suppressing the rendered code surface across the complete active fence.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

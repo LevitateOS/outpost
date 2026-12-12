@@ -15,8 +15,8 @@ use outpost_editor::{
         should_pair_fence, table_newline, table_tab_action,
     },
     markdown::{
-        MarkdownSpan, SpanKind, hidden_markers, parse, presentation_spans, table_editing_end,
-        table_layouts,
+        MarkdownSpan, SpanKind, active_code_block_range, hidden_markers, parse, presentation_spans,
+        table_editing_end, table_layouts,
     },
     settings::EditorSettings,
     storage::{load_utf8, resolve_working_path, save_atomic, starting_directory},
@@ -366,14 +366,20 @@ impl EditorTab {
             for range in hidden_markers(&spans, presentation_cursor) {
                 apply_named(&self.buffer, "hidden", range.start, range.end);
             }
+            let active_code_block = active_code_block_range(&spans, presentation_cursor);
             let chars: Vec<char> = source.chars().collect();
             for region in fenced_regions(source) {
-                apply_named(
-                    &self.buffer,
-                    "code-block",
-                    region.range.start,
-                    region.range.end,
-                );
+                let editing_region = active_code_block.as_ref().is_some_and(|block| {
+                    region.range.start >= block.start && region.range.end <= block.end
+                });
+                if !editing_region {
+                    apply_named(
+                        &self.buffer,
+                        "code-block",
+                        region.range.start,
+                        region.range.end,
+                    );
+                }
                 let code: String = chars[region.range.clone()].iter().collect();
                 for syntax in highlight_syntax(&code, region.language, region.range.start) {
                     apply_named(

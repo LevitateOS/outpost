@@ -241,6 +241,8 @@ grep -Fq 'fence_block_completion' applications/editor/src/ui.rs
 grep -Fq 'pub mod syntax;' applications/editor/src/lib.rs
 grep -Fq '.and_then(language_from_path)' applications/editor/src/ui.rs
 grep -Fq 'fenced_regions(source)' applications/editor/src/ui.rs
+grep -Fq 'active_code_block_range(&spans, presentation_cursor)' applications/editor/src/ui.rs
+grep -Fq 'if !editing_region {' applications/editor/src/ui.rs
 grep -Fq 'highlight_syntax' applications/editor/src/ui.rs
 grep -Fq '.name("syntax-keyword")' applications/editor/src/ui.rs
 grep -Fq '.name("syntax-comment")' applications/editor/src/ui.rs

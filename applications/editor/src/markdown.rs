@@ -686,6 +686,13 @@ pub fn hidden_markers(spans: &[MarkdownSpan], caret: usize) -> Vec<Range<usize>>
         .collect()
 }
 
+pub fn active_code_block_range(spans: &[MarkdownSpan], caret: usize) -> Option<Range<usize>> {
+    spans
+        .iter()
+        .find(|span| span.kind == SpanKind::CodeBlock && span.is_active(caret))
+        .map(|span| span.full.clone())
+}
+
 pub fn presentation_spans(spans: &[MarkdownSpan], caret: usize) -> Vec<&MarkdownSpan> {
     let active_block = spans
         .iter()
@@ -1016,6 +1023,27 @@ mod tests {
                 .iter()
                 .all(|range| range.end <= label.full.start || range.start >= label.full.end)
         );
+    }
+
+    #[test]
+    fn active_code_block_includes_its_fences_and_body() {
+        let source = "before\n```c\nint main(void) {}\n```\nafter\n";
+        let spans = parse(source);
+        let code = find(&spans, SpanKind::CodeBlock);
+
+        assert_eq!(
+            active_code_block_range(&spans, code.full.start),
+            Some(code.full.clone())
+        );
+        assert_eq!(
+            active_code_block_range(&spans, code.content.start + 3),
+            Some(code.full.clone())
+        );
+        assert_eq!(
+            active_code_block_range(&spans, code.full.end),
+            Some(code.full.clone())
+        );
+        assert_eq!(active_code_block_range(&spans, code.full.end + 1), None);
     }
 
     #[test]

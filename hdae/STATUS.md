@@ -1575,3 +1575,9 @@ Gate 5.1 rendered tables now forward wheel and trackpad input to the document
 scroller while retaining whole-table click-to-edit behavior. All 74 editor model
 tests and seven UI tests pass with strict Clippy, formatting, source audits, and
 the optimized build; Rocky pointer interaction review remains pending.
+
+Gate 5.1 fenced code now drops its rendered panel background whenever the caret
+is anywhere from the opening through closing fence, while keeping derived syntax
+coloring available during editing and restoring the complete surface after exit.
+All 75 editor model tests and seven UI tests pass with strict Clippy, formatting,
+source audits, and the optimized build; Rocky interaction review remains pending.
