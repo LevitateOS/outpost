@@ -744,6 +744,10 @@ and practical Vim-style editing.
   token tests pass, including destructive and suggested alert-action semantics.
 - `make editor-check` -> all 73 model tests and six UI tests, strict Clippy,
   formatting, unsaved-alert action/source audits, and the optimized build pass.
+- `make editor-check` -> all 73 model tests and six UI tests, strict Clippy,
+  formatting, compact control source audits, and the optimized build pass after
+  tightening the balanced command shelf, calming its switches, and styling its
+  native choice, stepper, and working-directory controls as one visual system.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

@@ -887,8 +887,11 @@ impl Editor {
         shelf_groups.append(&editing_group);
         menu_shelf.append(&shelf_groups);
 
-        let directory_row = gtk::Box::new(gtk::Orientation::Horizontal, 18);
+        let directory_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         directory_row.add_css_class("editor-working-directory");
+        let directory_icon = gtk::Image::from_icon_name("folder-symbolic");
+        directory_icon.add_css_class("editor-working-directory-icon");
+        directory_row.append(&directory_icon);
         let directory_heading = gtk::Label::new(Some("Working directory"));
         directory_heading.set_xalign(0.0);
         directory_heading.add_css_class("editor-working-directory-heading");
@@ -3266,24 +3269,31 @@ fn install_css() {
          .editor-command-completion {{ min-width: 240px; padding: 6px; }}
          .editor-command-completion-row {{ min-height: 28px; padding: 0 8px; border: none; border-radius: 0; background: transparent; box-shadow: none; }}
          .editor-status {{ font-size: 12px; }}
-         .editor-command-shelf {{ min-height: 196px; background: {shelf_surface}; border-bottom: 1px solid {shelf_border}; font-size: 13px; }}
-         .editor-command-shelf-groups {{ min-height: 160px; }}
-         .editor-command-shelf-group {{ min-width: 170px; padding: 11px 28px 8px; }}
-         .editor-command-shelf-heading {{ margin-bottom: 5px; color: {shelf_muted}; font-size: 9px; font-weight: 700; letter-spacing: 1.5px; }}
-         .editor-command-shelf-separator {{ margin: 14px 0 10px; background: {shelf_border}; }}
-         .editor-command-shelf .editor-menu-action {{ min-height: 26px; padding: 0 5px; border: none; border-radius: 4px; background: transparent; box-shadow: none; font-size: 13px; }}
+         .editor-command-shelf {{ min-height: 174px; background: {shelf_surface}; border-bottom: 1px solid {shelf_border}; font-size: 12px; }}
+         .editor-command-shelf-groups {{ min-height: 142px; }}
+         .editor-command-shelf-group {{ min-width: 170px; padding: 8px 26px 6px; }}
+         .editor-command-shelf-heading {{ margin-bottom: 3px; color: {shelf_muted}; font-size: 9px; font-weight: 700; letter-spacing: 1.4px; }}
+         .editor-command-shelf-separator {{ margin: 11px 0 8px; background: {shelf_border}; }}
+         .editor-command-shelf .editor-menu-action {{ min-height: 23px; padding: 0 5px; border: none; border-radius: 4px; background: transparent; box-shadow: none; font-size: 12px; }}
          .editor-command-shelf .editor-menu-action:hover {{ background: {shelf_hover}; }}
-         .editor-command-shelf .editor-menu-action .dim-label {{ color: {shelf_muted}; font-size: 11px; }}
-         .editor-command-shelf .editor-setting-row {{ min-height: 32px; padding: 0 5px; }}
-         .editor-command-shelf .editor-setting-row > label {{ margin-right: 12px; }}
-         .editor-command-shelf .editor-mode-choice {{ min-height: 28px; margin-bottom: 2px; }}
-         .editor-working-directory {{ min-height: 36px; padding: 0 28px; border-top: 1px solid {shelf_border}; }}
-         .editor-working-directory-heading {{ color: {shelf_muted}; font-size: 10px; font-weight: 700; }}
+         .editor-command-shelf .editor-menu-action .dim-label {{ color: {shelf_muted}; font-size: 10px; }}
+         .editor-command-shelf .editor-setting-row {{ min-height: 28px; padding: 0 5px; }}
+         .editor-command-shelf .editor-setting-row > label {{ margin-right: 10px; }}
+         .editor-command-shelf .editor-mode-choice {{ min-height: 25px; margin-bottom: 1px; }}
+         .editor-working-directory {{ min-height: 32px; padding: 0 26px; background: rgba(0, 0, 0, 0.08); border-top: 1px solid {shelf_border}; }}
+         .editor-working-directory-icon {{ color: {shelf_muted}; -gtk-icon-size: 13px; }}
+         .editor-working-directory-heading {{ margin-right: 8px; color: {shelf_muted}; font-size: 9px; font-weight: 700; letter-spacing: 0.4px; }}
          .editor-working-directory .editor-menu-path {{ margin: 0; color: {shelf_muted}; font-size: 11px; }}
-         .editor-shelf-choice, .editor-shelf-stepper {{ min-height: 26px; font-size: 12px; }}
-         .editor-command-shelf switch {{ min-width: 36px; min-height: 20px; padding: 2px; border: none; border-radius: 999px; background: {switch_off}; box-shadow: none; }}
+         .editor-shelf-choice, .editor-shelf-stepper {{ min-height: 24px; font-size: 11px; }}
+         .editor-shelf-choice button {{ min-height: 24px; padding: 0 8px; border: 1px solid {shelf_border}; border-radius: 6px; background: rgba(255, 255, 255, 0.025); box-shadow: none; }}
+         .editor-shelf-choice button:hover {{ border-color: {switch_on}; background: {shelf_hover}; }}
+         spinbutton.editor-shelf-stepper {{ min-height: 24px; border: 1px solid {shelf_border}; border-radius: 6px; background: rgba(255, 255, 255, 0.025); box-shadow: none; }}
+         spinbutton.editor-shelf-stepper text {{ min-width: 20px; min-height: 22px; padding: 0 4px; border: none; background: transparent; box-shadow: none; }}
+         spinbutton.editor-shelf-stepper button {{ min-width: 22px; min-height: 22px; padding: 0; border: none; border-left: 1px solid {shelf_border}; border-radius: 0; background: transparent; box-shadow: none; }}
+         spinbutton.editor-shelf-stepper button:hover {{ background: {shelf_hover}; }}
+         .editor-command-shelf switch {{ min-width: 32px; min-height: 18px; padding: 2px; border: 1px solid transparent; border-radius: 999px; background: {switch_off}; box-shadow: none; }}
          .editor-command-shelf switch:checked {{ background: {switch_on}; }}
-         .editor-command-shelf switch slider {{ min-width: 16px; min-height: 16px; margin: 0; border-radius: 999px; background: {switch_knob}; box-shadow: none; }}",
+         .editor-command-shelf switch slider {{ min-width: 14px; min-height: 14px; margin: 0; border-radius: 999px; background: {switch_knob}; box-shadow: none; }}",
         outpost_tokens::TEXT_MUTED.css(),
         outpost_tokens::RAIL.css(),
         outpost_tokens::TEXT.css(),
@@ -3319,7 +3329,7 @@ fn install_css() {
         shelf_muted = outpost_tokens::TEXT_MUTED.css(),
         shelf_hover = outpost_tokens::RAIL.css(),
         switch_off = outpost_tokens::BORDER.css(),
-        switch_on = outpost_tokens::ACCENT.css(),
+        switch_on = outpost_tokens::ACCENT_SUBTLE.css(),
         switch_knob = outpost_tokens::TEXT.css(),
     );
     css.push_str(&outpost_tokens::alert_stylesheet());

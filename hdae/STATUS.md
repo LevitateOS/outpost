@@ -1557,3 +1557,10 @@ surface is explicitly cleared while its native symbolic icons remain. Seventeen
 token, 24 Workspace, and 76 compositor tests pass in Rocky, with strict Clippy
 for all three crates. The rebuilt session is active at `NRestarts=0`;
 project-owner visual review remains pending.
+
+The Gate 5.1 editor's accepted balanced command shelf now uses a denser row
+rhythm, quieter switches, consistent native choice and stepper surfaces, and a
+subdued working-directory footer. Its three-column information architecture and
+single-row title tabs are unchanged. All 73 editor model tests and six UI tests
+pass with strict Clippy, formatting, source audits, and the optimized build;
+Rocky visual review remains pending.

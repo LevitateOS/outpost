@@ -119,6 +119,9 @@ grep -Fq '.editor-command-shelf-group' applications/editor/src/ui.rs
 grep -Fq '.editor-working-directory' applications/editor/src/ui.rs
 grep -Fq '.editor-command-shelf .editor-menu-action .dim-label' applications/editor/src/ui.rs
 grep -Fq '.editor-shelf-choice, .editor-shelf-stepper' applications/editor/src/ui.rs
+grep -Fq '.editor-working-directory-icon' applications/editor/src/ui.rs
+grep -Fq '.editor-shelf-choice button' applications/editor/src/ui.rs
+grep -Fq 'spinbutton.editor-shelf-stepper button' applications/editor/src/ui.rs
 grep -Fq 'switch.set_valign(gtk::Align::Center)' applications/editor/src/ui.rs
 grep -Fq '.editor-command-shelf switch:checked' applications/editor/src/ui.rs
 if grep -Fq 'editor-settings-band' applications/editor/src/ui.rs; then
