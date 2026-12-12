@@ -174,6 +174,9 @@ and practical Vim-style editing.
 - [x] Preserve complete rendering whenever the caret occupies absolute
   top-left offset zero, and add a persisted per-tab Line wrapping switch to
   Menu.
+- [x] Enter Insert mode with live presentation when `:o`, `:e`, `:new`, or
+  `:tabnew` opens an editable document, while preserving Command mode after
+  non-opening Ex commands such as `:w`.
 - [x] Keep the insertion caret inside the visible viewport after Enter and
   subsequent movement, with a persistent one-line-equivalent space below the
   final document line.
@@ -748,6 +751,10 @@ and practical Vim-style editing.
   formatting, compact control source audits, and the optimized build pass after
   tightening the balanced command shelf, calming its switches, and styling its
   native choice, stepper, and working-directory controls as one visual system.
+- `make editor-check` -> all 74 model tests and six UI tests, strict Clippy,
+  formatting, Ex transition source audits, and the optimized build pass after
+  making document-opening commands enter rendered Insert mode without changing
+  the established Command-mode return for `:w` and other Ex commands.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

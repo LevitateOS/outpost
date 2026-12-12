@@ -91,6 +91,12 @@ pub enum ExCommand {
     Help,
 }
 
+impl ExCommand {
+    pub const fn opens_document_for_editing(&self) -> bool {
+        matches!(self, Self::Open { .. } | Self::NewTab)
+    }
+}
+
 pub fn parse_ex_command(input: &str) -> Result<ExCommand, &'static str> {
     let input = input
         .trim()
@@ -592,5 +598,25 @@ mod tests {
         assert!(parse_ex_command(":new!").is_err());
         assert!(parse_ex_command(":help!").is_err());
         assert!(parse_ex_command(":set number").is_err());
+    }
+
+    #[test]
+    fn document_opening_commands_enter_editing_while_other_ex_commands_do_not() {
+        assert!(
+            parse_ex_command(":o README.md")
+                .unwrap()
+                .opens_document_for_editing()
+        );
+        assert!(
+            parse_ex_command(":new")
+                .unwrap()
+                .opens_document_for_editing()
+        );
+        assert!(!parse_ex_command(":w").unwrap().opens_document_for_editing());
+        assert!(
+            !parse_ex_command(":help")
+                .unwrap()
+                .opens_document_for_editing()
+        );
     }
 }

@@ -1564,3 +1564,9 @@ subdued working-directory footer. Its three-column information architecture and
 single-row title tabs are unchanged. All 73 editor model tests and six UI tests
 pass with strict Clippy, formatting, source audits, and the optimized build;
 Rocky visual review remains pending.
+
+Gate 5.1 document-opening commands now enter Insert mode so a newly opened or
+created document presents live Markdown immediately. Non-opening Ex commands,
+including `:w`, continue to return to Command mode. All 74 editor model tests
+and six UI tests pass with strict Clippy, formatting, source audits, and the
+optimized build; Rocky interaction review remains pending.

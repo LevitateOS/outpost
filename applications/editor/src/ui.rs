@@ -1192,7 +1192,6 @@ impl Editor {
                     tab.view.grab_focus();
                 }
                 editor.execute_ex_command(&command);
-                editor.return_to_command_mode();
             });
         }
         {
@@ -1652,25 +1651,36 @@ impl Editor {
     }
 
     fn execute_ex_command(self: &Rc<Self>, input: &str) {
-        match parse_ex_command(input) {
-            Ok(ExCommand::Write { path, force }) => {
+        let command = match parse_ex_command(input) {
+            Ok(command) => command,
+            Err(message) => {
+                self.set_status(message);
+                self.return_to_command_mode();
+                return;
+            }
+        };
+        let opens_document_for_editing = command.opens_document_for_editing();
+        match command {
+            ExCommand::Write { path, force } => {
                 self.command_write(path.as_deref(), force);
             }
-            Ok(ExCommand::WriteQuit { path, force }) => {
+            ExCommand::WriteQuit { path, force } => {
                 if self.command_write(path.as_deref(), force) {
                     self.quit_active(force);
                 }
             }
-            Ok(ExCommand::Open { path, force }) => self.command_open(path.as_deref(), force),
-            Ok(ExCommand::NewTab) => self.add_tab(Document::default()),
-            Ok(ExCommand::SaveAs { path, force }) => {
+            ExCommand::Open { path, force } => self.command_open(path.as_deref(), force),
+            ExCommand::NewTab => self.add_tab(Document::default()),
+            ExCommand::SaveAs { path, force } => {
                 self.command_write(Some(&path), force);
             }
-            Ok(ExCommand::Quit { force }) => self.quit_active(force),
-            Ok(ExCommand::QuitAll { force }) => self.quit_all(force),
-            Ok(ExCommand::WriteQuitAll { force }) => self.write_quit_all(force),
-            Ok(ExCommand::Help) => self.show_command_help(),
-            Err(message) => self.set_status(message),
+            ExCommand::Quit { force } => self.quit_active(force),
+            ExCommand::QuitAll { force } => self.quit_all(force),
+            ExCommand::WriteQuitAll { force } => self.write_quit_all(force),
+            ExCommand::Help => self.show_command_help(),
+        }
+        if !opens_document_for_editing {
+            self.return_to_command_mode();
         }
     }
 

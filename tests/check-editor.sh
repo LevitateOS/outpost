@@ -144,6 +144,7 @@ grep -Fq '.title("Outpost Editor")' applications/editor/src/ui.rs
 grep -Fq 'self.window.set_title(Some("Outpost Editor"))' applications/editor/src/ui.rs
 grep -Fq 'title: "Editor"' crates/outpost-shell/src/workflows.rs
 grep -Fq 'parse_ex_command' applications/editor/src/ui.rs
+grep -Fq 'command.opens_document_for_editing()' applications/editor/src/ui.rs
 grep -Fq ".strip_suffix('!')" applications/editor/src/vim.rs
 grep -Fq 'force: bool' applications/editor/src/vim.rs
 grep -Fq 'command.strip_suffix(' applications/editor/src/completion.rs
@@ -178,7 +179,8 @@ if grep -Fq 'This tab has unsaved changes. Save it before closing.' applications
     printf '%s\n' 'editor check failed: dirty tab close still silently refuses' >&2
     exit 1
 fi
-grep -Fq 'editor.return_to_command_mode();' applications/editor/src/ui.rs
+grep -Fq 'if !opens_document_for_editing' applications/editor/src/ui.rs
+grep -Fq 'self.return_to_command_mode();' applications/editor/src/ui.rs
 grep -Fq 'tab.vim.borrow_mut().enter_normal();' applications/editor/src/ui.rs
 grep -Fq 'self.mode_label.set_label(":")' applications/editor/src/ui.rs
 grep -Fq 'gtk::Box::new(gtk::Orientation::Horizontal, 4)' applications/editor/src/ui.rs
