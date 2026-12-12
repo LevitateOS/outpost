@@ -362,8 +362,8 @@ tests, strict Clippy, formatting, source audits, and the optimized build.
 
 The Editor now uses a dedicated application icon instead of the generic
 monochrome text-editor theme icon. Its restrained charcoal field, warm paper,
-amber heading, and muted teal detail remain distinct at rail size without the
-previous highly saturated, playful palette.
+and muted earth-tone details retain the original layered composition without
+the previous highly saturated, playful palette.
 The same `outpost-editor` icon is embedded in the shell, used by running-window
 state and the Applications catalog, named by the desktop entry, and installed
 into the hicolor theme for other launchers.
