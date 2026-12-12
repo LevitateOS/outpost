@@ -252,12 +252,13 @@ and practical Vim-style editing.
 - [x] Keep hidden Markdown marker bytes addressable in GTK's line layout by
   replacing the `invisible` text property with a transparent, collapsed,
   highest-priority marker tag.
-- [ ] Add actual local-image bitmap previews without inserting replacement
-  characters into the authoritative source buffer or enabling network fetches.
+- [x] Defer actual local-image bitmap previews to Gate 5.2 so this accepted
+  editor checkpoint retains safe source-preserving image references without
+  expanding its completed scope.
 
 ## Remaining work
-- [ ] Build and run the editor in Rocky Linux QEMU.
-- [ ] Present the runnable editor for project-owner review.
+None. The project owner accepted the runnable Rocky editor on 2026-12-12 and
+authorized its inclusion in the current pull request.
 
 ## Acceptance criteria
 - A document containing `**foobar** ` retains those exact source bytes while
@@ -363,11 +364,13 @@ and practical Vim-style editing.
   Inside the shelf, document actions are borderless rows with hover-only
   emphasis; headings, toggles, and indentation controls retain distinct native
   semantics instead of all appearing as boxed buttons. Live Rendering and
-  Auto-indent use native switches. Line wrapping is a persisted native switch,
-  enabled by default and independently retained by each open tab. `Indent with`
-  selects Spaces or Tabs, while `Indent size` controls both spaces per level
-  and the visual tab stop. Shelf typography and controls remain compact enough
-  to preserve clear column rhythm at the default window width. The new-tab `+`
+  Auto-indent use compact native switches. Wrapping is always enabled through
+  one persisted Soft Window or Hard 80/100/120 choice per effective mode.
+  Document wrapping prefers whitespace, while Code, Config, and DSL wrap at
+  character boundaries. `Indent with` selects Spaces or Tabs, while `Indent
+  size` controls both spaces per level and the visual tab stop. Shelf typography
+  and controls remain compact enough to preserve clear column rhythm at the
+  default window width. The new-tab `+`
   and tab viewport share one allocation container so no artificial gap opens
   before the first document tab.
 - Open, save, save-as, undo, redo, and search operate on the active tab and
@@ -867,9 +870,10 @@ and practical Vim-style editing.
 ## Delivery strategy
 - Working branch: `hdae/6-isolation-agents-policy`, reconciled from the original
   `hdae/5.1-native-editor` branch at the project owner's request
-- Intended base: the current Gate 6 branch; final delivery remains governed by
-  Gate 6 review
-- Pull request: push and pull-request creation are not authorized
+- Intended base: `main` at merged Gate 5 commit `868f75f`; the editor is
+  integrated with the current Gate 6 branch by project-owner direction
+- Pull request: authorized by the project owner on 2026-12-12 as part of the
+  current branch checkpoint
 - Planned commits: gate and architecture; document/editor model; native GTK
   interface; file/settings integration; Rocky/QEMU integration and evidence
 - Actual current-branch commits: `554a082`, `af51d22`, `9877f3b`, `f40ab95`,
@@ -880,7 +884,8 @@ and practical Vim-style editing.
   commit `81fdb97`, plus syntax-coloring commit `81f4cf4`
 
 ## Review policy and outcome
-Human runnable Rocky QEMU checkpoint. Technical passage remains open in
-`gates-todo/` until explicit project-owner acceptance. Terminal work does not
-begin before this checkpoint. Current outcome: partial; local implementation
-and verification pass, while Rocky execution and human review remain pending.
+Human runnable Rocky QEMU checkpoint. The project owner accepted the editor on
+2026-12-12 after iterative Rocky interaction and visual review, authorized a
+pull request containing the complete current branch, and directed work to
+return to Gate 6. Gate 5.1 is closed; local bitmap previews remain explicitly
+deferred to Gate 5.2.

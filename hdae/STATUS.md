@@ -154,6 +154,12 @@ documents. All 84 editor model tests and 10 UI tests pass with strict Clippy,
 formatting, source audits, and the optimized build; Rocky interaction review
 remains pending.
 
+The project owner accepted Gate 5.1 on 2026-12-12 after iterative Rocky visual
+and interaction review and authorized a pull request containing the complete
+current branch. Local bitmap previews are deferred to Gate 5.2. Gate 6 remains
+open and is again the active implementation checkpoint after pull-request
+creation.
+
 Editor preferences are now persisted independently for Document, Code, Config,
 and DSL profiles in the user's Outpost config. Automatic mode follows the
 detected profile, and changing modes immediately applies its indentation, tab

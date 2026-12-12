@@ -503,8 +503,9 @@ visible enforcement, auditing, revocation, and recovery.
 ## Delivery strategy
 - Working branch: `hdae/6-isolation-agents-policy`
 - Intended base: `main` at merged Gate 5 commit `868f75f`
-- Pull request: intended after the gate reaches a reviewable checkpoint;
-  creation and push are not yet authorized
+- Pull request: the project owner authorized a current-branch checkpoint pull
+  request on 2026-12-12; Gate 6 remains open and further in-scope commits may
+  continue updating that pull request until its human security checkpoint
 - Planned commits: threat/design, Workspace policy, agent capabilities, managed policy, evidence
 - Actual commits: `398e963`, `2f97251`, `3a5dbc8`, `f0af43d`, `1c3f32f`,
   `6f2df31`, `1237e8d`, `2c4c67e`, `a4e61d2`, `ba14de3`, `5b77029`;

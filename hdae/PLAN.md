@@ -22,6 +22,8 @@ recorded as follow-on gates without rewriting the locked foundation history.
      editing, multiple document tabs, configurable indentation, list
      continuation, Vim-style editing, native file workflows, and per-tab
      automatic or explicit Document, Code, Config, and DSL modes.
+5.2. **Local editor image previews (deferred)** — bounded local bitmap previews
+     that preserve authoritative Markdown source and never fetch remote images.
 6. **Isolation, agents, and policy** — one application container per Workspace,
    explicit sharing, remote API-based AI providers, agent off-state,
    personal/root/managed policy, auditing, and recovery.
@@ -72,10 +74,9 @@ authorized pull request #4, then reopened Gate 5 before merge for a dynamic
 Overview aspect-ratio regression. Gate 6 remains a separate human checkpoint
 and is not authorized by Gate 5 work.
 
-Gate 5.1 is a separate human checkpoint approved on 2026-12-10. It runs in an
-isolated worktree from the merged Gate 5 base so concurrent Gate 6 work remains
-untouched. The project owner must review the runnable editor before terminal or
-game gates begin.
+Gate 5.1 was approved on 2026-12-10 and accepted after iterative runnable Rocky
+review on 2026-12-12. Local bitmap previews were deferred to Gate 5.2 so work
+returns to Gate 6 without expanding the accepted editor scope.
 
 ## Universal evidence contract
 
