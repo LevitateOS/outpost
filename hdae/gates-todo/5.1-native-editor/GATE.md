@@ -671,7 +671,9 @@ and practical Vim-style editing.
 - The dedicated `outpost-editor.svg` renders successfully through librsvg and
   is embedded in the shell resource manifest, selected by running-window state
   and the Applications catalog, referenced by the desktop entry, and installed
-  into the hicolor application-icon directory by the Rocky QEMU harness.
+  into the hicolor application-icon directory by the Rocky QEMU harness. Its
+  final palette is deliberately restrained to charcoal, warm paper, amber, and
+  one muted teal detail after project-owner visual feedback.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does
