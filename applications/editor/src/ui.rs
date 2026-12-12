@@ -651,9 +651,11 @@ impl Editor {
         let indent_style = gtk::DropDown::from_strings(&["Spaces", "Tabs"]);
         indent_style.set_selected(u32::from(defaults.style == IndentStyle::Tabs));
         indent_style.set_tooltip_text(Some("Choose spaces or tab characters for indentation"));
+        indent_style.add_css_class("editor-shelf-choice");
         let adjustment = gtk::Adjustment::new(f64::from(defaults.width), 1.0, 8.0, 1.0, 1.0, 0.0);
         let indent_width = gtk::SpinButton::new(Some(&adjustment), 1.0, 0);
         indent_width.set_tooltip_text(Some("Indent size and visual tab stop"));
+        indent_width.add_css_class("editor-shelf-stepper");
         let automatic_mode = gtk::CheckButton::with_label("Automatic");
         automatic_mode.set_active(true);
         automatic_mode.set_tooltip_text(Some("Infer the mode from the filename, then content"));
@@ -800,7 +802,7 @@ impl Editor {
         let mode_row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
         let mode_label = gtk::Label::new(Some("Mode"));
         mode_label.set_xalign(0.0);
-        self.mode_summary.set_hexpand(false);
+        self.mode_summary.set_hexpand(true);
         mode_row.append(&mode_label);
         mode_row.append(&self.mode_summary);
         mode_row.append(&gtk::Image::from_icon_name("go-next-symbolic"));
@@ -808,6 +810,7 @@ impl Editor {
         mode_menu_button.set_has_frame(false);
         mode_menu_button.set_child(Some(&mode_row));
         mode_menu_button.add_css_class("editor-menu-action");
+        mode_menu_button.add_css_class("editor-mode-choice");
         mode_menu_button.set_tooltip_text(Some("Choose how this tab is rendered"));
 
         let mode_menu = gtk::Box::new(gtk::Orientation::Vertical, 4);
@@ -914,8 +917,12 @@ impl Editor {
         let window_bar = gtk::HeaderBar::new();
         window_bar.set_show_title_buttons(false);
         window_bar.pack_start(&menu_button);
-        window_bar.pack_start(&new_tab_button);
-        window_bar.set_title_widget(Some(&self.header_scroll));
+        let tab_strip = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        tab_strip.set_hexpand(true);
+        tab_strip.add_css_class("editor-title-tab-strip");
+        tab_strip.append(&new_tab_button);
+        tab_strip.append(&self.header_scroll);
+        window_bar.set_title_widget(Some(&tab_strip));
         let end_controls = gtk::Box::new(gtk::Orientation::Horizontal, 2);
         end_controls.add_css_class("editor-window-controls");
         end_controls.set_hexpand(false);
@@ -3012,20 +3019,21 @@ fn install_css() {
          .editor-menu-action, .editor-menu-action > button {{ min-height: 34px; padding: 0 8px; border: none; border-radius: 0; background: transparent; box-shadow: none; }}
          .editor-menu-action:hover, .editor-menu-action > button:hover {{ background: {}; }}
          .editor-setting-row {{ min-height: 34px; padding: 0 8px; }}
-         .editor-new-tab {{ min-width: 28px; min-height: 30px; margin: 0; padding: 0; border: none; border-radius: 0; background: transparent; color: {}; font-size: 18px; box-shadow: none; }}
+         .editor-new-tab {{ min-width: 24px; min-height: 30px; margin: 0 1px 0 0; padding: 0; border: none; border-radius: 0; background: transparent; color: {}; font-size: 16px; box-shadow: none; }}
          .editor-new-tab:hover {{ background: {}; color: {}; }}
+         .editor-title-tab-strip {{ min-width: 0; }}
          .editor-tab-viewport {{ min-width: 0; }}
-         .editor-header-tabs {{ margin-left: 8px; margin-top: 4px; }}
+         .editor-header-tabs {{ margin-left: 0; margin-top: 4px; }}
          .editor-tab-overflow {{ min-width: 30px; min-height: 30px; padding: 0; border: none; border-radius: 0; background: transparent; box-shadow: none; }}
          .editor-tab-overflow:hover {{ background: {}; }}
          .editor-tab-overflow-list {{ min-width: 220px; padding: 6px; }}
          .editor-tab-overflow-list .editor-menu-action {{ min-width: 208px; }}
          .editor-menu-path {{ margin: 0 8px 6px; color: {}; font-size: 11px; }}
-         .editor-header-tab-group {{ min-height: 36px; margin: 4px 3px 0; padding: 0 8px; color: {}; border: 1px solid transparent; border-bottom: none; border-radius: 8px 8px 0 0; background: transparent; box-shadow: none; }}
+         .editor-header-tab-group {{ min-height: 36px; margin: 4px 2px 0 0; padding: 0 6px; color: {}; border: 1px solid transparent; border-bottom: none; border-radius: 7px 7px 0 0; background: transparent; box-shadow: none; }}
          .editor-header-tab-group:hover {{ background: {}; }}
          .editor-header-tab-group.active {{ color: {}; background: {}; border-color: {}; border-top-color: {}; box-shadow: none; outline-color: {}; }}
          .editor-tab-status-dot {{ min-width: 7px; min-height: 7px; border-radius: 999px; background: {}; }}
-         .editor-header-tab {{ min-height: 34px; min-width: 88px; padding: 0 6px; border: none; border-radius: 0; background: transparent; color: inherit; box-shadow: none; }}
+         .editor-header-tab {{ min-height: 34px; min-width: 80px; padding: 0 5px; border: none; border-radius: 0; background: transparent; color: inherit; box-shadow: none; }}
          .editor-header-tab-close {{ min-width: 22px; min-height: 34px; padding: 0; border: none; border-radius: 0; background: transparent; color: inherit; box-shadow: none; }}
          textview.editor-document, textview.editor-document text {{ background: {}; color: {}; font-family: Inter, Cantarell, sans-serif; font-size: 15px; }}
          .markdown-table {{ background: #181f21; border-top: 1px solid #53686a; border-left: 1px solid #53686a; }}
@@ -3039,21 +3047,24 @@ fn install_css() {
          .editor-command-completion {{ min-width: 240px; padding: 6px; }}
          .editor-command-completion-row {{ min-height: 28px; padding: 0 8px; border: none; border-radius: 0; background: transparent; box-shadow: none; }}
          .editor-status {{ font-size: 12px; }}
-         .editor-command-shelf {{ min-height: 216px; background: {shelf_surface}; border-bottom: 1px solid {shelf_border}; }}
-         .editor-command-shelf-groups {{ min-height: 174px; }}
-         .editor-command-shelf-group {{ min-width: 180px; padding: 14px 26px 10px; }}
-         .editor-command-shelf-heading {{ margin-bottom: 7px; color: {shelf_muted}; font-size: 10px; font-weight: 700; letter-spacing: 1.8px; }}
-         .editor-command-shelf-separator {{ margin: 16px 0 12px; background: {shelf_border}; }}
-         .editor-command-shelf .editor-menu-action {{ min-height: 29px; padding: 0 4px; border: none; border-radius: 0; background: transparent; box-shadow: none; }}
+         .editor-command-shelf {{ min-height: 196px; background: {shelf_surface}; border-bottom: 1px solid {shelf_border}; font-size: 13px; }}
+         .editor-command-shelf-groups {{ min-height: 160px; }}
+         .editor-command-shelf-group {{ min-width: 170px; padding: 11px 28px 8px; }}
+         .editor-command-shelf-heading {{ margin-bottom: 5px; color: {shelf_muted}; font-size: 9px; font-weight: 700; letter-spacing: 1.5px; }}
+         .editor-command-shelf-separator {{ margin: 14px 0 10px; background: {shelf_border}; }}
+         .editor-command-shelf .editor-menu-action {{ min-height: 26px; padding: 0 5px; border: none; border-radius: 4px; background: transparent; box-shadow: none; font-size: 13px; }}
          .editor-command-shelf .editor-menu-action:hover {{ background: {shelf_hover}; }}
-         .editor-command-shelf .editor-setting-row {{ min-height: 36px; padding: 0 4px; }}
-         .editor-command-shelf .editor-setting-row > label {{ margin-right: 10px; }}
-         .editor-working-directory {{ min-height: 40px; padding: 0 26px; border-top: 1px solid {shelf_border}; }}
-         .editor-working-directory-heading {{ color: {shelf_muted}; font-size: 11px; font-weight: 700; }}
+         .editor-command-shelf .editor-menu-action .dim-label {{ color: {shelf_muted}; font-size: 11px; }}
+         .editor-command-shelf .editor-setting-row {{ min-height: 32px; padding: 0 5px; }}
+         .editor-command-shelf .editor-setting-row > label {{ margin-right: 12px; }}
+         .editor-command-shelf .editor-mode-choice {{ min-height: 28px; margin-bottom: 2px; }}
+         .editor-working-directory {{ min-height: 36px; padding: 0 28px; border-top: 1px solid {shelf_border}; }}
+         .editor-working-directory-heading {{ color: {shelf_muted}; font-size: 10px; font-weight: 700; }}
          .editor-working-directory .editor-menu-path {{ margin: 0; color: {shelf_muted}; font-size: 11px; }}
-         .editor-command-shelf switch {{ min-width: 42px; min-height: 22px; padding: 2px; border: none; border-radius: 999px; background: {switch_off}; box-shadow: none; }}
+         .editor-shelf-choice, .editor-shelf-stepper {{ min-height: 26px; font-size: 12px; }}
+         .editor-command-shelf switch {{ min-width: 36px; min-height: 20px; padding: 2px; border: none; border-radius: 999px; background: {switch_off}; box-shadow: none; }}
          .editor-command-shelf switch:checked {{ background: {switch_on}; }}
-         .editor-command-shelf switch slider {{ min-width: 18px; min-height: 18px; margin: 0; border-radius: 999px; background: {switch_knob}; box-shadow: none; }}",
+         .editor-command-shelf switch slider {{ min-width: 16px; min-height: 16px; margin: 0; border-radius: 999px; background: {switch_knob}; box-shadow: none; }}",
         outpost_tokens::TEXT_MUTED.css(),
         outpost_tokens::RAIL.css(),
         outpost_tokens::TEXT.css(),

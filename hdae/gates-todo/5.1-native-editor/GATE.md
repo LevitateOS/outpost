@@ -150,6 +150,9 @@ and practical Vim-style editing.
 - [x] Replace the rejected compact utility strip with the project-owner-selected
   balanced shelf: equal Document, Rendering, and Editing columns, visible
   native switches, quiet separators, and a dedicated working-directory footer.
+- [x] Refine the balanced shelf for dense, elegant use: smaller typography and
+  controls, tighter vertical rhythm, aligned values, restrained hover surfaces,
+  and a new-tab control allocated directly beside the first document tab.
 - [x] Anchor explicit Command completion choices to the lower-left command
   entry and restyle Command actions as transparent text with hover-only glow.
 - [x] Keep the Command entry focused while explicit completion choices are
@@ -319,7 +322,10 @@ and practical Vim-style editing.
   Auto-indent use native switches. Line wrapping is a persisted native switch,
   enabled by default and independently retained by each open tab. `Indent with`
   selects Spaces or Tabs, while `Indent size` controls both spaces per level
-  and the visual tab stop.
+  and the visual tab stop. Shelf typography and controls remain compact enough
+  to preserve clear column rhythm at the default window width. The new-tab `+`
+  and tab viewport share one allocation container so no artificial gap opens
+  before the first document tab.
 - Open, save, save-as, undo, redo, and search operate on the active tab and
   report failures without corrupting the document.
 - Open and Save As do not depend on a desktop portal. Their in-process chooser
@@ -724,6 +730,9 @@ and practical Vim-style editing.
 - `make editor-check` -> all 73 model tests and six UI tests, strict Clippy,
   formatting, updated Option A shelf source audits, and the optimized build
   pass after restoring the balanced shelf and bounded round tab indicator.
+- `make editor-check` -> all 73 model tests and six UI tests, strict Clippy,
+  formatting, compact-shelf and adjacent-new-tab source audits, and the
+  optimized build pass after the density and alignment refinement.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

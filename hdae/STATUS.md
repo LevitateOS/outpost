@@ -43,6 +43,10 @@ dedicated working-directory footer. Its title-bar trigger reads `Editor` with a
 down arrow that turns up while the shelf is open. Inactive filenames remain
 quiet text, while the active file joins a shallow raised surface with a small
 round amber status dot and no heavy accent bar.
+The balanced shelf now uses smaller typography, tighter rows, compact switches,
+aligned values, and restrained rounded hover surfaces. The `+` control and tab
+viewport share one title-strip allocation, keeping the first tab immediately
+beside the new-tab action without adopting space-hungry angular tab geometry.
 Tab allocation is width-bounded so overflow appears before the permanently
 reserved native window-control region.
 Application quit now closes every saved or unchanged editor tab first, retains

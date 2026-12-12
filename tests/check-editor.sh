@@ -84,8 +84,9 @@ grep -Fq '.show_tabs(false)' applications/editor/src/ui.rs
 grep -Fq 'self.header_tabs.set_visible(true)' applications/editor/src/ui.rs
 grep -Fq 'let window_bar = gtk::HeaderBar::new()' applications/editor/src/ui.rs
 grep -Fq 'window_bar.pack_start(&menu_button)' applications/editor/src/ui.rs
-grep -Fq 'window_bar.pack_start(&new_tab_button)' applications/editor/src/ui.rs
-grep -Fq 'window_bar.set_title_widget(Some(&self.header_scroll))' applications/editor/src/ui.rs
+grep -Fq 'tab_strip.append(&new_tab_button)' applications/editor/src/ui.rs
+grep -Fq 'tab_strip.append(&self.header_scroll)' applications/editor/src/ui.rs
+grep -Fq 'window_bar.set_title_widget(Some(&tab_strip))' applications/editor/src/ui.rs
 grep -Fq 'window_bar.set_show_title_buttons(false)' applications/editor/src/ui.rs
 grep -Fq '.min_content_width(0)' applications/editor/src/ui.rs
 grep -Fq '.propagate_natural_width(false)' applications/editor/src/ui.rs
@@ -116,6 +117,8 @@ grep -Fq 'menu_shelf.append(&shelf_groups)' applications/editor/src/ui.rs
 grep -Fq 'menu_shelf.append(&directory_row)' applications/editor/src/ui.rs
 grep -Fq '.editor-command-shelf-group' applications/editor/src/ui.rs
 grep -Fq '.editor-working-directory' applications/editor/src/ui.rs
+grep -Fq '.editor-command-shelf .editor-menu-action .dim-label' applications/editor/src/ui.rs
+grep -Fq '.editor-shelf-choice, .editor-shelf-stepper' applications/editor/src/ui.rs
 grep -Fq 'switch.set_valign(gtk::Align::Center)' applications/editor/src/ui.rs
 grep -Fq '.editor-command-shelf switch:checked' applications/editor/src/ui.rs
 if grep -Fq 'editor-settings-band' applications/editor/src/ui.rs; then
@@ -129,7 +132,7 @@ grep -Fq 'label.set_max_width_chars(15)' applications/editor/src/ui.rs
 grep -Fq 'label.set_tooltip_text(Some(&title))' applications/editor/src/ui.rs
 grep -Fq '.editor-menu-button:checked' applications/editor/src/ui.rs
 grep -Fq '.editor-header-tab-group.active' applications/editor/src/ui.rs
-grep -Fq 'border-radius: 8px 8px 0 0' applications/editor/src/ui.rs
+grep -Fq 'border-radius: 7px 7px 0 0' applications/editor/src/ui.rs
 grep -Fq 'tab_status_dot.set_size_request(7, 7)' applications/editor/src/ui.rs
 grep -Fq 'tab_status_dot.set_vexpand(false)' applications/editor/src/ui.rs
 grep -Fq '.editor-menu-action, .editor-menu-action > button' applications/editor/src/ui.rs
