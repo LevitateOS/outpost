@@ -1624,3 +1624,10 @@ stable 760-pixel reading column and visually reflows after insertions and
 deletions without modifying Markdown source. All 82 editor model tests and 11
 UI tests pass with strict Clippy, formatting, source audits, and the optimized
 build; Rocky interaction review remains pending.
+
+Gate 5.1 now exposes a persisted `Wrap at` selector beside Line wrapping.
+Window uses all available document width by default; 80, 100, and 120 columns
+derive their visual width from the active document font and reflow without
+changing Markdown source. All 82 editor model tests and 11 UI tests pass with
+strict Clippy, formatting, source audits, and the optimized build; Rocky visual
+review remains pending.

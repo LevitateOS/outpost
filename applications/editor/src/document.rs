@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::editing::IndentSettings;
+use crate::settings::WrapWidth;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EditorMode {
@@ -180,6 +181,7 @@ pub struct Document {
     pub cursor: usize,
     pub live_rendering: bool,
     pub line_wrapping: bool,
+    pub wrap_width: WrapWidth,
     pub auto_indent: bool,
     pub indent: IndentSettings,
     pub mode: ModeSelection,
@@ -194,6 +196,7 @@ impl Default for Document {
             cursor: 0,
             live_rendering: true,
             line_wrapping: true,
+            wrap_width: WrapWidth::Window,
             auto_indent: true,
             indent: IndentSettings::default(),
             mode: ModeSelection::Automatic,
