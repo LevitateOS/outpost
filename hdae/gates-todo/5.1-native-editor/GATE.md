@@ -787,6 +787,9 @@ and practical Vim-style editing.
   formatting, the optimized build, and a source regression audit pass after
   coalescing caret-triggered rendering onto GTK's idle queue. The audit rejects
   any direct `render()` call from `connect_cursor_position_notify`.
+- `make qemu-redeploy` -> deployment did not run because no retained Outpost VM
+  was reachable on SSH port 2222. Rocky interaction verification of the crash
+  fix remains pending; no replacement VM was started.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

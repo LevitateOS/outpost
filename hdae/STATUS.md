@@ -1601,5 +1601,7 @@ idle cycle. Clicking into or out of a layout-changing Markdown block no longer
 removes and reapplies text tags while GTK is still resolving the pointer against
 the previous text layout. All 77 editor model tests and nine UI tests pass with
 strict Clippy, formatting, the optimized build, and a regression source audit
-that rejects synchronous rendering from the cursor-position callback; refreshed
+that rejects synchronous rendering from the cursor-position callback. A
+`make qemu-redeploy` attempt stopped before deployment because no retained VM
+was reachable on SSH port 2222; no replacement VM was started, and refreshed
 Rocky interaction review remains pending.
