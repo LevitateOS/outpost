@@ -28,6 +28,14 @@ use outpost_editor::{
 };
 
 const APP_ID: &str = "org.resf.Outpost.Editor";
+const TITLEBAR_FIXED_WIDTH: i32 = 244;
+const TITLEBAR_TAB_WIDTH: i32 = 132;
+
+fn visible_titlebar_tabs(window_width: i32, tab_count: usize) -> usize {
+    let available = window_width.saturating_sub(TITLEBAR_FIXED_WIDTH);
+    let capacity = (available / TITLEBAR_TAB_WIDTH).max(1) as usize;
+    capacity.min(tab_count)
+}
 
 pub fn run() -> glib::ExitCode {
     let application = gtk::Application::builder()
@@ -65,6 +73,7 @@ struct EditorTab {
     overflow_label: gtk::Label,
     overflow_button: gtk::Button,
     tab_button: gtk::Button,
+    tab_status_dot: gtk::Box,
     tab_header: gtk::Box,
     emacs_prefix: Cell<bool>,
     rendering: Cell<bool>,
@@ -124,9 +133,15 @@ impl EditorTab {
         overflow_button.set_has_frame(false);
         overflow_button.set_child(Some(&overflow_label));
         overflow_button.add_css_class("editor-menu-action");
+        let tab_status_dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        tab_status_dot.add_css_class("editor-tab-status-dot");
+        tab_status_dot.set_visible(false);
+        let tab_button_content = gtk::Box::new(gtk::Orientation::Horizontal, 7);
+        tab_button_content.append(&tab_status_dot);
+        tab_button_content.append(&label);
         let tab_button = gtk::Button::new();
         tab_button.set_has_frame(false);
-        tab_button.set_child(Some(&label));
+        tab_button.set_child(Some(&tab_button_content));
         tab_button.add_css_class("editor-header-tab");
         let tab_header = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         tab_header.add_css_class("editor-title-tab");
@@ -143,6 +158,7 @@ impl EditorTab {
             overflow_label,
             overflow_button,
             tab_button,
+            tab_status_dot,
             tab_header,
             emacs_prefix: Cell::new(false),
             rendering: Cell::new(false),
@@ -829,12 +845,11 @@ impl Editor {
             });
         }
 
-        let window_bar = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        window_bar.add_css_class("titlebar");
-        window_bar.add_css_class("editor-window-bar");
-        window_bar.append(&menu_button);
-        window_bar.append(&new_tab_button);
-        window_bar.append(&self.header_scroll);
+        let window_bar = gtk::HeaderBar::new();
+        window_bar.set_show_title_buttons(false);
+        window_bar.pack_start(&menu_button);
+        window_bar.pack_start(&new_tab_button);
+        window_bar.set_title_widget(Some(&self.header_scroll));
         let end_controls = gtk::Box::new(gtk::Orientation::Horizontal, 2);
         end_controls.add_css_class("editor-window-controls");
         end_controls.set_hexpand(false);
@@ -844,10 +859,8 @@ impl Editor {
         window_controls.set_hexpand(false);
         window_controls.set_halign(gtk::Align::End);
         end_controls.append(&window_controls);
-        window_bar.append(&end_controls);
-        let window_handle = gtk::WindowHandle::new();
-        window_handle.set_child(Some(&window_bar));
-        self.window.set_titlebar(Some(&window_handle));
+        window_bar.pack_end(&end_controls);
+        self.window.set_titlebar(Some(&window_bar));
 
         self.mode_bar.append(&self.mode_label);
         self.mode_bar.append(&self.status);
@@ -1036,6 +1049,21 @@ impl Editor {
             self.header_scroll
                 .hadjustment()
                 .connect_changed(move |_| editor.refresh_tab_overflow());
+        }
+        {
+            let editor = Rc::downgrade(self);
+            let last_width = Cell::new(0);
+            self.window.add_tick_callback(move |window, _| {
+                let width = window.width();
+                if width != last_width.replace(width) {
+                    if let Some(editor) = editor.upgrade() {
+                        editor.refresh_tab_visibility();
+                    } else {
+                        return glib::ControlFlow::Break;
+                    }
+                }
+                glib::ControlFlow::Continue
+            });
         }
         {
             let editor = Rc::clone(self);
@@ -1269,7 +1297,25 @@ impl Editor {
         self.notebook.set_show_tabs(false);
         self.header_tabs.set_visible(true);
         let active = self.notebook.current_page().map(|page| page as usize);
-        for (index, tab) in self.tabs.borrow().iter().enumerate() {
+        let tabs = self.tabs.borrow();
+        let visible_count = visible_titlebar_tabs(self.window.width(), tabs.len());
+        let mut visible = vec![false; tabs.len()];
+        if let Some(active) = active.filter(|active| *active < tabs.len()) {
+            visible[active] = true;
+        }
+        let mut remaining = visible_count.saturating_sub(usize::from(active.is_some()));
+        for (index, is_visible) in visible.iter_mut().enumerate() {
+            if remaining == 0 {
+                break;
+            }
+            if Some(index) != active {
+                *is_visible = true;
+                remaining -= 1;
+            }
+        }
+        for (index, tab) in tabs.iter().enumerate() {
+            tab.tab_header.set_visible(visible[index]);
+            tab.tab_status_dot.set_visible(Some(index) == active);
             if Some(index) == active {
                 tab.tab_header.add_css_class("active");
             } else {
@@ -1280,8 +1326,8 @@ impl Editor {
     }
 
     fn refresh_tab_overflow(&self) {
-        let adjustment = self.header_scroll.hadjustment();
-        let overflowing = adjustment.upper() > adjustment.page_size() + 1.0;
+        let tabs = self.tabs.borrow();
+        let overflowing = tabs.iter().any(|tab| !tab.tab_header.is_visible());
         self.tab_overflow_button.set_visible(overflowing);
     }
 
@@ -2775,12 +2821,10 @@ fn apply_named(buffer: &gtk::TextBuffer, name: &str, start: usize, end: usize) {
 
 fn install_css() {
     let css = format!(
-        ".editor-window-bar {{ min-height: 46px; }}
-         .editor-window-controls {{ min-width: 112px; }}
-         .editor-title-tab {{ min-height: 30px; margin: 0 2px; border: none; border-radius: 0; background: transparent; box-shadow: none; }}
-         .editor-menu-button {{ min-width: 58px; min-height: 30px; margin: 0; padding: 0 10px; border: none; border-radius: 0; background: transparent; color: {}; box-shadow: none; }}
+        ".editor-title-tab {{ min-height: 40px; margin: 0 3px; border: none; background: transparent; box-shadow: none; }}
+         .editor-menu-button {{ min-width: 74px; min-height: 34px; margin: 0 4px; padding: 0 12px; border: none; border-radius: 0; background: transparent; color: {}; box-shadow: none; }}
          .editor-menu-button:hover, .editor-header-tab-group:hover {{ background: {}; }}
-         .editor-menu-button:checked, .editor-header-tab-group.active {{ color: {}; background: transparent; box-shadow: inset 0 -2px {}; }}
+         .editor-menu-button:checked {{ color: {}; background: {}; box-shadow: none; }}
          popover.editor-menu-popover > contents {{ border-radius: 0; }}
          popover.editor-command-completion-popover > contents {{ border-radius: 0; }}
          .editor-menu {{ min-width: 240px; }}
@@ -2791,16 +2835,18 @@ fn install_css() {
          .editor-new-tab {{ min-width: 28px; min-height: 30px; margin: 0; padding: 0; border: none; border-radius: 0; background: transparent; color: {}; font-size: 18px; box-shadow: none; }}
          .editor-new-tab:hover {{ background: {}; color: {}; }}
          .editor-tab-viewport {{ min-width: 0; }}
-         .editor-header-tabs {{ margin-left: 2px; }}
+         .editor-header-tabs {{ margin-left: 8px; margin-top: 4px; }}
          .editor-tab-overflow {{ min-width: 30px; min-height: 30px; padding: 0; border: none; border-radius: 0; background: transparent; box-shadow: none; }}
          .editor-tab-overflow:hover {{ background: {}; }}
          .editor-tab-overflow-list {{ min-width: 220px; padding: 6px; }}
          .editor-tab-overflow-list .editor-menu-action {{ min-width: 208px; }}
          .editor-menu-path {{ margin: 0 8px 6px; color: {}; font-size: 11px; }}
-         .editor-header-tab-group {{ min-height: 30px; color: {}; }}
-         .editor-header-tab-group.active {{ color: {}; }}
-         .editor-header-tab {{ min-height: 30px; min-width: 88px; padding: 0 8px; border: none; border-radius: 0; background: transparent; color: inherit; box-shadow: none; }}
-         .editor-header-tab-close {{ min-width: 24px; min-height: 30px; padding: 0; border: none; border-radius: 0; background: transparent; color: inherit; box-shadow: none; }}
+         .editor-header-tab-group {{ min-height: 36px; margin: 4px 3px 0; padding: 0 8px; color: {}; border: 1px solid transparent; border-bottom: none; border-radius: 8px 8px 0 0; background: transparent; box-shadow: none; }}
+         .editor-header-tab-group:hover {{ background: {}; }}
+         .editor-header-tab-group.active {{ color: {}; background: {}; border-color: {}; border-top-color: {}; box-shadow: inset 0 2px {}; }}
+         .editor-tab-status-dot {{ min-width: 7px; min-height: 7px; border-radius: 999px; background: {}; }}
+         .editor-header-tab {{ min-height: 34px; min-width: 88px; padding: 0 6px; border: none; border-radius: 0; background: transparent; color: inherit; box-shadow: none; }}
+         .editor-header-tab-close {{ min-width: 22px; min-height: 34px; padding: 0; border: none; border-radius: 0; background: transparent; color: inherit; box-shadow: none; }}
          textview.editor-document, textview.editor-document text {{ background: {}; color: {}; font-family: Inter, Cantarell, sans-serif; font-size: 15px; }}
          .markdown-table {{ background: #181f21; border-top: 1px solid #53686a; border-left: 1px solid #53686a; }}
          .markdown-table-cell {{ min-width: 72px; padding: 3px 12px; color: #ddd7cf; background: #181f21; border-right: 1px solid #53686a; border-bottom: 1px solid #53686a; font-family: monospace; }}
@@ -2821,16 +2867,22 @@ fn install_css() {
         outpost_tokens::TEXT_MUTED.css(),
         outpost_tokens::RAIL.css(),
         outpost_tokens::TEXT.css(),
+        outpost_tokens::SURFACE.css(),
+        outpost_tokens::TEXT_MUTED.css(),
+        outpost_tokens::RAIL.css(),
+        outpost_tokens::TEXT_MUTED.css(),
+        outpost_tokens::RAIL.css(),
+        outpost_tokens::TEXT.css(),
+        outpost_tokens::RAIL.css(),
+        outpost_tokens::TEXT_MUTED.css(),
+        outpost_tokens::TEXT_MUTED.css(),
+        outpost_tokens::RAIL.css(),
+        outpost_tokens::TEXT.css(),
+        outpost_tokens::SURFACE.css(),
+        outpost_tokens::BORDER.css(),
         outpost_tokens::ACCENT.css(),
-        outpost_tokens::TEXT_MUTED.css(),
-        outpost_tokens::RAIL.css(),
-        outpost_tokens::TEXT_MUTED.css(),
-        outpost_tokens::RAIL.css(),
-        outpost_tokens::TEXT.css(),
-        outpost_tokens::RAIL.css(),
-        outpost_tokens::TEXT_MUTED.css(),
-        outpost_tokens::TEXT_MUTED.css(),
-        outpost_tokens::TEXT.css(),
+        outpost_tokens::ACCENT.css(),
+        outpost_tokens::ACCENT.css(),
         outpost_tokens::CANVAS.css(),
         outpost_tokens::TEXT.css(),
         outpost_tokens::SURFACE.css(),
@@ -2854,4 +2906,21 @@ fn install_css() {
         &provider,
         gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
     );
+}
+
+#[cfg(test)]
+mod titlebar_tests {
+    use super::visible_titlebar_tabs;
+
+    #[test]
+    fn excess_tabs_never_expand_the_titlebar() {
+        assert_eq!(visible_titlebar_tabs(1024, 100), 5);
+        assert_eq!(visible_titlebar_tabs(640, 100), 3);
+    }
+
+    #[test]
+    fn titlebar_keeps_one_active_tab_at_narrow_widths() {
+        assert_eq!(visible_titlebar_tabs(200, 20), 1);
+        assert_eq!(visible_titlebar_tabs(1024, 0), 0);
+    }
 }

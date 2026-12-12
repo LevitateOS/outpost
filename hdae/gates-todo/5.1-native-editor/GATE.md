@@ -167,6 +167,9 @@ and practical Vim-style editing.
   the absolute startup directory into Menu, constrain filename tabs to a
   horizontally scrollable viewport, and reveal a tab chooser only on overflow
   while keeping native window controls permanently reserved at the right edge.
+- [x] Apply the project-owner-selected Document ledge treatment: quiet inactive
+  filenames, one shallow raised active-document surface, and an active-only
+  amber status dot without turning the title bar into browser-style tab boxes.
 - [x] Capture distinctive Emacs chords before GTK text handling, retain the
   `Ctrl+X` prefix for its second chord, and rotate the humorous intervention
   messages without intercepting unrelated single-key shortcuts.
@@ -671,6 +674,11 @@ and practical Vim-style editing.
   table edit boundary and full-grid click-target correction. Regression tests
   cover a blank continuation line, an incomplete pipe-led row, and a following
   paragraph that must remain outside the table edit region.
+- `make editor-check` -> all 71 model tests, both title-bar allocation tests,
+  strict Clippy, formatting, source audits, and the optimized build pass after
+  implementing the selected Document ledge title bar. Source audits require
+  the active-only status dot, ledge geometry, and permanently bounded tab
+  allocation before the overflow and native window controls.
 - The dedicated `outpost-editor.svg` renders successfully through librsvg and
   is embedded in the shell resource manifest, selected by running-window state
   and the Applications catalog, referenced by the desktop entry, and installed

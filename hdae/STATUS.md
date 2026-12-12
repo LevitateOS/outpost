@@ -39,8 +39,11 @@ actions.
 The latest menu refinement replaces the floating primary popover with a
 full-width temporary command shelf grouped into Document, Rendering, and
 Editing. Its title-bar trigger now reads `Editor` with a down arrow that turns
-up while the shelf is open. The title-bar visual treatment remains a separate
-human design decision; this checkpoint intentionally does not restyle it.
+up while the shelf is open. The project owner selected the Document ledge
+title-bar concept: inactive filenames remain quiet text, while the active file
+joins a shallow raised surface with a restrained amber edge and status dot.
+Tab allocation is width-bounded so overflow appears before the permanently
+reserved native window-control region.
 Primary document clicks return to normal Insert behavior, whose bottom bar is
 hidden. `make editor-check` passes 26 model tests, strict Clippy, formatting,
 source audits, and the release build. The latest feedback fix resolves relative

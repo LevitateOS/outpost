@@ -77,17 +77,18 @@ grep -Fq 'outpost_tokens::CANVAS.css()' applications/editor/src/ui.rs
 grep -Fq '.tooltip_text(' applications/editor/src/ui.rs
 grep -Fq '.show_tabs(false)' applications/editor/src/ui.rs
 grep -Fq 'self.header_tabs.set_visible(true)' applications/editor/src/ui.rs
-grep -Fq 'let window_bar = gtk::Box::new(gtk::Orientation::Horizontal, 0)' applications/editor/src/ui.rs
-grep -Fq 'window_bar.append(&menu_button)' applications/editor/src/ui.rs
-grep -Fq 'window_bar.append(&new_tab_button)' applications/editor/src/ui.rs
-grep -Fq 'window_bar.append(&self.header_scroll)' applications/editor/src/ui.rs
+grep -Fq 'let window_bar = gtk::HeaderBar::new()' applications/editor/src/ui.rs
+grep -Fq 'window_bar.pack_start(&menu_button)' applications/editor/src/ui.rs
+grep -Fq 'window_bar.pack_start(&new_tab_button)' applications/editor/src/ui.rs
+grep -Fq 'window_bar.set_title_widget(Some(&self.header_scroll))' applications/editor/src/ui.rs
+grep -Fq 'window_bar.set_show_title_buttons(false)' applications/editor/src/ui.rs
 grep -Fq '.min_content_width(0)' applications/editor/src/ui.rs
 grep -Fq '.propagate_natural_width(false)' applications/editor/src/ui.rs
 grep -Fq 'gtk::WindowControls::new(gtk::PackType::End)' applications/editor/src/ui.rs
-grep -Fq 'window_bar.append(&end_controls)' applications/editor/src/ui.rs
-grep -Fq 'window_handle.set_child(Some(&window_bar))' applications/editor/src/ui.rs
-grep -Fq '.editor-window-controls {{ min-width: 112px; }}' applications/editor/src/ui.rs
-grep -Fq 'adjustment.upper() > adjustment.page_size() + 1.0' applications/editor/src/ui.rs
+grep -Fq 'window_bar.pack_end(&end_controls)' applications/editor/src/ui.rs
+grep -Fq 'visible_titlebar_tabs(self.window.width(), tabs.len())' applications/editor/src/ui.rs
+grep -Fq 'tab.tab_header.set_visible(visible[index])' applications/editor/src/ui.rs
+grep -Fq 'tabs.iter().any(|tab| !tab.tab_header.is_visible())' applications/editor/src/ui.rs
 grep -Fq 'self.tab_overflow_list.append(&tab.overflow_button)' applications/editor/src/ui.rs
 grep -Fq 'gtk::Label::new(Some("Working directory"))' applications/editor/src/ui.rs
 grep -Fq '.editor-tab-viewport' applications/editor/src/ui.rs
@@ -104,9 +105,14 @@ grep -Fq 'menu_group("Document")' applications/editor/src/ui.rs
 grep -Fq 'menu_group("Rendering")' applications/editor/src/ui.rs
 grep -Fq 'menu_group("Editing")' applications/editor/src/ui.rs
 grep -Fq 'tab_header.add_css_class("editor-title-tab")' applications/editor/src/ui.rs
+grep -Fq 'tab_status_dot.add_css_class("editor-tab-status-dot")' applications/editor/src/ui.rs
+grep -Fq 'tab.tab_status_dot.set_visible(Some(index) == active)' applications/editor/src/ui.rs
 grep -Fq 'label.set_max_width_chars(15)' applications/editor/src/ui.rs
 grep -Fq 'label.set_tooltip_text(Some(&title))' applications/editor/src/ui.rs
-grep -Fq '.editor-menu-button:checked, .editor-header-tab-group.active' applications/editor/src/ui.rs
+grep -Fq '.editor-menu-button:checked' applications/editor/src/ui.rs
+grep -Fq '.editor-header-tab-group.active' applications/editor/src/ui.rs
+grep -Fq 'border-radius: 8px 8px 0 0' applications/editor/src/ui.rs
+grep -Fq 'box-shadow: inset 0 2px' applications/editor/src/ui.rs
 grep -Fq '.editor-menu-action, .editor-menu-action > button' applications/editor/src/ui.rs
 grep -Fq '.editor-header-tab-group:hover' applications/editor/src/ui.rs
 grep -Fq '.title("Outpost Editor")' applications/editor/src/ui.rs
