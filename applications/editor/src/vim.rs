@@ -80,14 +80,14 @@ pub enum VimCommand {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ExCommand {
-    Write(Option<String>),
-    WriteQuit(Option<String>),
-    Open(Option<String>),
+    Write { path: Option<String>, force: bool },
+    WriteQuit { path: Option<String>, force: bool },
+    Open { path: Option<String>, force: bool },
     NewTab,
-    SaveAs(String),
+    SaveAs { path: String, force: bool },
     Quit { force: bool },
     QuitAll { force: bool },
-    WriteQuitAll,
+    WriteQuitAll { force: bool },
     Help,
 }
 
@@ -105,18 +105,32 @@ pub fn parse_ex_command(input: &str) -> Result<ExCommand, &'static str> {
                 (command, (!argument.is_empty()).then(|| argument.to_owned()))
             });
 
+    let (command, force) = command
+        .strip_suffix('!')
+        .map_or((command, false), |command| (command, true));
+
     match command {
-        "w" => Ok(ExCommand::Write(argument)),
-        "wq" | "x" => Ok(ExCommand::WriteQuit(argument)),
-        "o" | "e" => Ok(ExCommand::Open(argument)),
-        "new" | "tabnew" if argument.is_none() => Ok(ExCommand::NewTab),
-        "saveas" if argument.is_some() => Ok(ExCommand::SaveAs(argument.unwrap())),
-        "q" if argument.is_none() => Ok(ExCommand::Quit { force: false }),
-        "q!" if argument.is_none() => Ok(ExCommand::Quit { force: true }),
-        "qa" if argument.is_none() => Ok(ExCommand::QuitAll { force: false }),
-        "qa!" if argument.is_none() => Ok(ExCommand::QuitAll { force: true }),
-        "wqa" if argument.is_none() => Ok(ExCommand::WriteQuitAll),
-        "help" | "h" if argument.is_none() => Ok(ExCommand::Help),
+        "w" => Ok(ExCommand::Write {
+            path: argument,
+            force,
+        }),
+        "wq" | "x" => Ok(ExCommand::WriteQuit {
+            path: argument,
+            force,
+        }),
+        "o" | "e" => Ok(ExCommand::Open {
+            path: argument,
+            force,
+        }),
+        "new" | "tabnew" if argument.is_none() && !force => Ok(ExCommand::NewTab),
+        "saveas" if argument.is_some() => Ok(ExCommand::SaveAs {
+            path: argument.unwrap(),
+            force,
+        }),
+        "q" if argument.is_none() => Ok(ExCommand::Quit { force }),
+        "qa" if argument.is_none() => Ok(ExCommand::QuitAll { force }),
+        "wqa" if argument.is_none() => Ok(ExCommand::WriteQuitAll { force }),
+        "help" | "h" if argument.is_none() && !force => Ok(ExCommand::Help),
         _ => Err("Unknown command. Try :help for the supported command list."),
     }
 }
@@ -504,31 +518,60 @@ mod tests {
 
     #[test]
     fn ex_commands_parse_bounded_write_and_quit_forms() {
-        assert_eq!(parse_ex_command(":w"), Ok(ExCommand::Write(None)));
         assert_eq!(
-            parse_ex_command(":w notes.md"),
-            Ok(ExCommand::Write(Some("notes.md".into())))
+            parse_ex_command(":w"),
+            Ok(ExCommand::Write {
+                path: None,
+                force: false
+            })
         );
         assert_eq!(
-            parse_ex_command("wq notes.md"),
-            Ok(ExCommand::WriteQuit(Some("notes.md".into())))
+            parse_ex_command(":w notes.md"),
+            Ok(ExCommand::Write {
+                path: Some("notes.md".into()),
+                force: false
+            })
+        );
+        assert_eq!(
+            parse_ex_command("wq! notes.md"),
+            Ok(ExCommand::WriteQuit {
+                path: Some("notes.md".into()),
+                force: true
+            })
         );
         assert_eq!(parse_ex_command(":q!"), Ok(ExCommand::Quit { force: true }));
         assert_eq!(
-            parse_ex_command(":o testfile"),
-            Ok(ExCommand::Open(Some("testfile".into())))
+            parse_ex_command(":o! testfile"),
+            Ok(ExCommand::Open {
+                path: Some("testfile".into()),
+                force: true
+            })
         );
-        assert_eq!(parse_ex_command(":e"), Ok(ExCommand::Open(None)));
+        assert_eq!(
+            parse_ex_command(":e"),
+            Ok(ExCommand::Open {
+                path: None,
+                force: false
+            })
+        );
         assert_eq!(parse_ex_command(":tabnew"), Ok(ExCommand::NewTab));
         assert_eq!(
-            parse_ex_command(":saveas notes.md"),
-            Ok(ExCommand::SaveAs("notes.md".into()))
+            parse_ex_command(":saveas! notes.md"),
+            Ok(ExCommand::SaveAs {
+                path: "notes.md".into(),
+                force: true
+            })
         );
         assert_eq!(
             parse_ex_command(":qa!"),
             Ok(ExCommand::QuitAll { force: true })
         );
-        assert_eq!(parse_ex_command(":wqa"), Ok(ExCommand::WriteQuitAll));
+        assert_eq!(
+            parse_ex_command(":wqa!"),
+            Ok(ExCommand::WriteQuitAll { force: true })
+        );
+        assert!(parse_ex_command(":new!").is_err());
+        assert!(parse_ex_command(":help!").is_err());
         assert!(parse_ex_command(":set number").is_err());
     }
 }

@@ -45,6 +45,15 @@ fn caret_scroll_margin(viewport_height: i32) -> f64 {
     (f64::from(CARET_BOTTOM_SPACE_PX) / f64::from(viewport_height)).clamp(0.0, 0.25)
 }
 
+fn should_refuse_overwrite(
+    requested_new_path: bool,
+    path_exists: bool,
+    current_path_matches: bool,
+    force: bool,
+) -> bool {
+    requested_new_path && path_exists && !current_path_matches && !force
+}
+
 pub fn run() -> glib::ExitCode {
     let application = gtk::Application::builder()
         .application_id(APP_ID)
@@ -1432,32 +1441,33 @@ impl Editor {
 
     fn execute_ex_command(self: &Rc<Self>, input: &str) {
         match parse_ex_command(input) {
-            Ok(ExCommand::Write(path)) => {
-                self.command_write(path.as_deref());
+            Ok(ExCommand::Write { path, force }) => {
+                self.command_write(path.as_deref(), force);
             }
-            Ok(ExCommand::WriteQuit(path)) => {
-                if self.command_write(path.as_deref()) {
-                    self.quit_active(false);
+            Ok(ExCommand::WriteQuit { path, force }) => {
+                if self.command_write(path.as_deref(), force) {
+                    self.quit_active(force);
                 }
             }
-            Ok(ExCommand::Open(path)) => self.command_open(path.as_deref()),
+            Ok(ExCommand::Open { path, force }) => self.command_open(path.as_deref(), force),
             Ok(ExCommand::NewTab) => self.add_tab(Document::default()),
-            Ok(ExCommand::SaveAs(path)) => {
-                self.command_write(Some(&path));
+            Ok(ExCommand::SaveAs { path, force }) => {
+                self.command_write(Some(&path), force);
             }
             Ok(ExCommand::Quit { force }) => self.quit_active(force),
             Ok(ExCommand::QuitAll { force }) => self.quit_all(force),
-            Ok(ExCommand::WriteQuitAll) => self.write_quit_all(),
+            Ok(ExCommand::WriteQuitAll { force }) => self.write_quit_all(force),
             Ok(ExCommand::Help) => self.show_command_help(),
             Err(message) => self.set_status(message),
         }
     }
 
-    fn command_write(&self, path: Option<&str>) -> bool {
+    fn command_write(&self, path: Option<&str>, force: bool) -> bool {
         let Some(tab) = self.active_tab() else {
             return false;
         };
         tab.sync_document_from_buffer();
+        let requested_new_path = path.is_some();
         let path = path
             .map(PathBuf::from)
             .map(|requested| resolve_working_path(&requested, &self.working_directory))
@@ -1466,10 +1476,46 @@ impl Editor {
             self.set_status("No file name. Use :w filename.md or Ctrl+Shift+S.");
             return false;
         };
+        let current_path = tab.document.borrow().path().map(PathBuf::from);
+        if should_refuse_overwrite(
+            requested_new_path,
+            path.exists(),
+            current_path.as_ref() == Some(&path),
+            force,
+        ) {
+            self.set_status("File already exists. Use :w! filename to overwrite it.");
+            return false;
+        }
         self.write_tab(&tab, path)
     }
 
-    fn command_open(self: &Rc<Self>, path: Option<&str>) {
+    fn command_open(self: &Rc<Self>, path: Option<&str>, force: bool) {
+        if force {
+            let path = path
+                .map(PathBuf::from)
+                .map(|requested| resolve_working_path(&requested, &self.working_directory))
+                .or_else(|| {
+                    self.active_tab()
+                        .and_then(|tab| tab.document.borrow().path().map(PathBuf::from))
+                });
+            let Some(path) = path else {
+                self.set_status("No file name. Use :e! filename to replace this tab.");
+                return;
+            };
+            match load_utf8(&path) {
+                Ok(text) => {
+                    let document = Document::from_text(Some(path.clone()), text);
+                    if let Some(tab) = self.active_tab() {
+                        self.replace_tab_document(&tab, document);
+                    } else {
+                        self.add_tab(document);
+                    }
+                    self.set_status(&format!("Opened {}", path.display()));
+                }
+                Err(error) => self.set_status(&format!("Open failed: {error}")),
+            }
+            return;
+        }
         let Some(path) = path else {
             self.open_dialog();
             return;
@@ -1522,7 +1568,7 @@ impl Editor {
         self.window.close();
     }
 
-    fn write_quit_all(&self) {
+    fn write_quit_all(&self, _force: bool) {
         let tabs = self.tabs.borrow().clone();
         for tab in &tabs {
             tab.sync_document_from_buffer();
@@ -1545,7 +1591,7 @@ impl Editor {
             .buttons(gtk::ButtonsType::Close)
             .text("Editor command help")
             .secondary_text(
-                "Insert: i, a, I, A, o, O\nMove: h/j/k/l, w/b/e/E, 0/^/$, H/M/L, gg/G/{number}G\nEdit: x, dd, dw, d$, D, cc, cw, ciw, C, S, r, J, [number]yy, yiw, [number]p/P, >>/<<, u, Ctrl+R, v\nSearch: /, n, N\nFiles: :o/:e [file], :new, :tabnew, :w, :saveas, :wq, :q/:q!, :qa/:qa!, :wqa\nYanks copy to the Outpost clipboard; deletes and changes cut to it.\nTyping (, [, \" or ' inserts a matching closer; Ctrl+E jumps to the line end.\n\nClick in the document or choose Insert to resume ordinary editing.",
+                "Insert: i, a, I, A, o, O\nMove: h/j/k/l, w/b/e/E, 0/^/$, H/M/L, gg/G/{number}G\nEdit: x, dd, dw, d$, D, cc, cw, ciw, C, S, r, J, [number]yy, yiw, [number]p/P, >>/<<, u, Ctrl+R, v\nSearch: /, n, N\nFiles: :o/:e[!] [file], :new, :tabnew, :w[!], :saveas[!], :wq[!], :q[!], :qa[!], :wqa[!]\nA trailing ! forces overwrite, replacement, or closure where that command supports it.\nYanks copy to the Outpost clipboard; deletes and changes cut to it.\nTyping (, [, \" or ' inserts a matching closer; Ctrl+E jumps to the line end.\n\nClick in the document or choose Insert to resume ordinary editing.",
             )
             .build();
         dialog.connect_response(|dialog, _| dialog.close());
@@ -2945,7 +2991,7 @@ fn install_css() {
 
 #[cfg(test)]
 mod titlebar_tests {
-    use super::{caret_scroll_margin, visible_titlebar_tabs};
+    use super::{caret_scroll_margin, should_refuse_overwrite, visible_titlebar_tabs};
 
     #[test]
     fn excess_tabs_never_expand_the_titlebar() {
@@ -2964,5 +3010,13 @@ mod titlebar_tests {
         assert_eq!(caret_scroll_margin(960), 0.05);
         assert_eq!(caret_scroll_margin(120), 0.25);
         assert_eq!(caret_scroll_margin(0), 0.0);
+    }
+
+    #[test]
+    fn force_modifier_is_required_to_overwrite_a_different_existing_path() {
+        assert!(should_refuse_overwrite(true, true, false, false));
+        assert!(!should_refuse_overwrite(true, true, false, true));
+        assert!(!should_refuse_overwrite(true, true, true, false));
+        assert!(!should_refuse_overwrite(true, false, false, false));
     }
 }

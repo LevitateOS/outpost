@@ -134,6 +134,10 @@ grep -Fq '.title("Outpost Editor")' applications/editor/src/ui.rs
 grep -Fq 'self.window.set_title(Some("Outpost Editor"))' applications/editor/src/ui.rs
 grep -Fq 'title: "Editor"' crates/outpost-shell/src/workflows.rs
 grep -Fq 'parse_ex_command' applications/editor/src/ui.rs
+grep -Fq ".strip_suffix('!')" applications/editor/src/vim.rs
+grep -Fq 'force: bool' applications/editor/src/vim.rs
+grep -Fq 'command.strip_suffix(' applications/editor/src/completion.rs
+grep -Fq 'forced_file_commands_keep_path_completion' applications/editor/src/completion.rs
 grep -Fq 'No file name. Use :w filename.md' applications/editor/src/ui.rs
 grep -Fq "ends_with('{')" applications/editor/src/editing.rs
 grep -Fq 'mode_bar.set_visible(false)' applications/editor/src/ui.rs

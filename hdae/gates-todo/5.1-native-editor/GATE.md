@@ -84,6 +84,10 @@ and practical Vim-style editing.
 - [x] Resolve relative command-save names against the document directory or
   user home, add Open and Help to the Command bar, and support `gg`, `G`, and
   counted line jumps such as `42G`.
+- [x] Treat a trailing Ex-command `!` as a force modifier for write,
+  write-and-quit, open/edit, save-as, quit, quit-all, and write-all-and-quit;
+  preserve force-aware path completion and reject bangs on commands with
+  nothing to force.
 - [x] Replace the hamburger with a left-side File dropdown, persist the active
   filename or Untitled state in the centered title, unify Command mode into one
   `:` line with right-side actions, dedent closing braces, and add bounded

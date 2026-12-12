@@ -1,8 +1,8 @@
 use std::{fs, path::Path};
 
 const COMMANDS: &[&str] = &[
-    "e ", "h", "help", "new", "o ", "q", "q!", "qa", "qa!", "saveas ", "tabnew", "w", "wq", "wqa",
-    "x",
+    "e ", "e! ", "h", "help", "new", "o ", "o! ", "q", "q!", "qa", "qa!", "saveas ", "saveas! ",
+    "tabnew", "w", "w!", "wq", "wq!", "wqa", "wqa!", "x", "x!",
 ];
 
 const PATH_COMMANDS: &[&str] = &["e", "o", "saveas", "w", "wq", "x"];
@@ -32,7 +32,7 @@ pub fn ex_tab_completions(input: &str, working_directory: &Path) -> Vec<String> 
 fn completions(input: &str, working_directory: &Path, explicit: bool) -> Vec<String> {
     let input = input.strip_prefix(':').unwrap_or(input);
     if let Some((command, argument)) = input.split_once(char::is_whitespace)
-        && PATH_COMMANDS.contains(&command)
+        && PATH_COMMANDS.contains(&command.strip_suffix('!').unwrap_or(command))
     {
         return path_completions(command, argument.trim_start(), working_directory, explicit);
     }
@@ -152,7 +152,11 @@ mod tests {
         assert_eq!(tab_completion("q", &candidates), None);
         assert_eq!(
             tab_completion("sa", &ex_completions("sa", Path::new("/"))),
-            Some("saveas ".to_owned())
+            Some("saveas".to_owned())
+        );
+        assert_eq!(
+            tab_completion("saveas", &ex_completions("saveas", Path::new("/"))),
+            None
         );
     }
 
@@ -231,6 +235,22 @@ mod tests {
                 ex_tab_completions(&format!("{command} t"), &home),
                 [format!("{command} testfile")],
                 "{command} should complete filesystem arguments"
+            );
+        }
+
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn forced_file_commands_keep_path_completion() {
+        let home = test_directory();
+        fs::write(home.join("testfile"), "document").unwrap();
+
+        for command in PATH_COMMANDS {
+            let command = format!("{command}!");
+            assert_eq!(
+                ex_tab_completions(&format!("{command} t"), &home),
+                [format!("{command} testfile")]
             );
         }
 
