@@ -248,6 +248,29 @@ pub fn hard_wrap_markdown(source: &str, width: usize) -> String {
     result
 }
 
+pub fn hard_wrap_characters(source: &str, width: usize) -> String {
+    let width = width.max(1);
+    let trailing_newline = source.ends_with('\n');
+    let mut output = Vec::new();
+    for line in source.lines() {
+        let characters = line.chars().collect::<Vec<_>>();
+        if characters.is_empty() {
+            output.push(String::new());
+        } else {
+            output.extend(
+                characters
+                    .chunks(width)
+                    .map(|chunk| chunk.iter().collect::<String>()),
+            );
+        }
+    }
+    let mut result = output.join("\n");
+    if trailing_newline {
+        result.push('\n');
+    }
+    result
+}
+
 pub fn cursor_after_hard_wrap(source: &str, cursor: usize, wrapped: &str) -> usize {
     let wanted = source
         .chars()
@@ -260,6 +283,27 @@ pub fn cursor_after_hard_wrap(source: &str, cursor: usize, wrapped: &str) -> usi
     let mut seen = 0;
     for (offset, character) in wrapped.chars().enumerate() {
         if !character.is_whitespace() {
+            seen += 1;
+            if seen == wanted {
+                return offset + 1;
+            }
+        }
+    }
+    wrapped.chars().count()
+}
+
+pub fn cursor_after_character_wrap(source: &str, cursor: usize, wrapped: &str) -> usize {
+    let wanted = source
+        .chars()
+        .take(cursor)
+        .filter(|character| *character != '\n')
+        .count();
+    if wanted == 0 {
+        return 0;
+    }
+    let mut seen = 0;
+    for (offset, character) in wrapped.chars().enumerate() {
+        if character != '\n' {
             seen += 1;
             if seen == wanted {
                 return offset + 1;
@@ -865,6 +909,17 @@ mod tests {
         let wrapped = hard_wrap_markdown(source, 8);
         assert_eq!(wrapped, "one two\nthree\nfour");
         assert_eq!(cursor_after_hard_wrap(source, 13, &wrapped), 13);
+    }
+
+    #[test]
+    fn character_wrap_breaks_code_without_searching_for_whitespace() {
+        assert_eq!(
+            hard_wrap_characters("abcdefghijk\nshort\n", 4),
+            "abcd\nefgh\nijk\nshor\nt\n"
+        );
+        let source = "abc defgh";
+        let wrapped = hard_wrap_characters(source, 4);
+        assert_eq!(cursor_after_character_wrap(source, 7, &wrapped), 8);
     }
 
     #[test]

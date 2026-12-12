@@ -45,6 +45,14 @@ fi
 grep -Fq '"Soft — Window"' applications/editor/src/ui.rs
 grep -Fq '"Hard — 80 columns"' applications/editor/src/ui.rs
 grep -Fq 'hard_wrap_markdown' applications/editor/src/ui.rs
+grep -Fq 'hard_wrap_characters' applications/editor/src/ui.rs
+grep -Fq 'gtk::WrapMode::Word' applications/editor/src/ui.rs
+grep -Fq 'gtk::WrapMode::Char' applications/editor/src/ui.rs
+grep -Fq 'format-version=2' applications/editor/src/settings.rs
+grep -Fq 'Self::Document => "document"' applications/editor/src/settings.rs
+grep -Fq 'Self::Code => "code"' applications/editor/src/settings.rs
+grep -Fq 'Self::Config => "config"' applications/editor/src/settings.rs
+grep -Fq 'Self::Dsl => "dsl"' applications/editor/src/settings.rs
 grep -Fq 'const CARET_BOTTOM_SPACE_PX: i32 = 48' applications/editor/src/ui.rs
 grep -Fq '.bottom_margin(CARET_BOTTOM_SPACE_PX)' applications/editor/src/ui.rs
 grep -Fq 'render_pending: Cell<bool>' applications/editor/src/ui.rs

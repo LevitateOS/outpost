@@ -154,6 +154,15 @@ documents. All 84 editor model tests and 10 UI tests pass with strict Clippy,
 formatting, source audits, and the optimized build; Rocky interaction review
 remains pending.
 
+Editor preferences are now persisted independently for Document, Code, Config,
+and DSL profiles in the user's Outpost config. Automatic mode follows the
+detected profile, and changing modes immediately applies its indentation, tab
+width, auto-indent, and wrapping preferences. Document text wraps on whitespace;
+Code, Config, and DSL wrap on character boundaries. Legacy global preferences
+migrate to all four profiles. `make editor-check` passes all 86 model tests and
+12 UI tests with strict Clippy, formatting, source audits, and the optimized
+build; Rocky interaction review remains pending.
+
 New fenced blocks now leave the caret after the opening three backticks so a
 language hint can be entered before the code body. Enter moves into the already
 created blank body without adding another line, and the existing hint-first

@@ -231,6 +231,10 @@ and practical Vim-style editing.
 - [x] Consolidate wrapping into one always-on choice: Soft wraps visually to
   the Window, while Hard 80/100/120 inserts source newlines and continuously
   reflows ordinary prose without rewriting Markdown structures.
+- [x] Persist independent Document, Code, Config, and DSL preference profiles
+  for indentation, tab width, auto-indent, and wrapping; Automatic mode follows
+  its detected profile. Document wrapping breaks on whitespace, while Code,
+  Config, and DSL wrap at character boundaries.
 - [x] Remove the rendered code-block surface while the caret is anywhere in a
   fenced block, while retaining derived syntax coloring and restoring the
   surface after the caret leaves the complete fence.
@@ -821,6 +825,10 @@ and practical Vim-style editing.
   formatting, source audits, and the optimized build pass after replacing the
   wrapping switch and visual-width choices with Soft Window and source-changing
   Hard 80/100/120 modes.
+- `make editor-check` -> all 86 model tests and 12 UI tests, strict Clippy,
+  formatting, source audits, and the optimized build pass after adding four
+  persisted mode profiles, legacy-config migration, automatic profile changes,
+  and mode-specific word/character wrapping.
 - `make qemu-redeploy` -> commit `f2948f9` rebuilt and installed the optimized
   editor in the retained Rocky VM at 2026-12-12 18:08:45 UTC. The session and
   network-broker services are active, and deployed source contains no

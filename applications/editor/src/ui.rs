@@ -10,18 +10,19 @@ use outpost_editor::{
     completion::{ex_completions, ex_tab_completions, tab_completion, typed_completion_input},
     document::{Document, EditorMode, ModeSelection, presentation_cursor},
     editing::{
-        IndentSettings, IndentStyle, NewlineAction, PairAction, TableTabAction,
-        cursor_after_hard_wrap, dedent_closing_prefix, fence_block_completion, hard_wrap_markdown,
-        is_list_item, newline_action, normalize_ordered_lists, pair_action, paired_fence_newline,
-        prebuilt_fence_body_offset, should_pair_fence, table_newline, table_tab_action,
-        vim_cursor_after_delete, vim_delete_char_range, vim_delete_line_range, vim_linewise_paste,
+        IndentStyle, NewlineAction, PairAction, TableTabAction, cursor_after_character_wrap,
+        cursor_after_hard_wrap, dedent_closing_prefix, fence_block_completion,
+        hard_wrap_characters, hard_wrap_markdown, is_list_item, newline_action,
+        normalize_ordered_lists, pair_action, paired_fence_newline, prebuilt_fence_body_offset,
+        should_pair_fence, table_newline, table_tab_action, vim_cursor_after_delete,
+        vim_delete_char_range, vim_delete_line_range, vim_linewise_paste,
         vim_linewise_register_text, vim_normal_cursor,
     },
     markdown::{
         MarkdownSpan, SpanKind, active_code_block_range, hidden_markers, parse, presentation_spans,
         table_editing_end, table_layouts,
     },
-    settings::{EditorSettings, WrapMode},
+    settings::{EditorProfile, EditorSettings, ProfileKind, WrapMode},
     storage::{load_utf8, resolve_working_path, save_atomic, starting_directory},
     syntax::{
         CodeLanguage, SyntaxKind, detect_language, fenced_regions, highlight as highlight_syntax,
@@ -101,6 +102,37 @@ fn uses_code_font(mode: EditorMode) -> bool {
     mode != EditorMode::Document
 }
 
+const fn profile_kind(mode: EditorMode) -> ProfileKind {
+    match mode {
+        EditorMode::Document => ProfileKind::Document,
+        EditorMode::Code => ProfileKind::Code,
+        EditorMode::Config => ProfileKind::Config,
+        EditorMode::Dsl => ProfileKind::Dsl,
+    }
+}
+
+fn apply_profile(document: &mut Document, profile: EditorProfile) {
+    document.indent = profile.indent;
+    document.auto_indent = profile.auto_indent;
+    document.wrap_mode = profile.wrap_mode;
+}
+
+fn hard_wrap_for_mode(source: &str, width: usize, mode: EditorMode) -> String {
+    if mode == EditorMode::Document {
+        hard_wrap_markdown(source, width)
+    } else {
+        hard_wrap_characters(source, width)
+    }
+}
+
+fn cursor_after_wrap(source: &str, cursor: usize, wrapped: &str, mode: EditorMode) -> usize {
+    if mode == EditorMode::Document {
+        cursor_after_hard_wrap(source, cursor, wrapped)
+    } else {
+        cursor_after_character_wrap(source, cursor, wrapped)
+    }
+}
+
 fn quit_tab_plan(dirty: &[bool]) -> (Vec<usize>, Vec<usize>) {
     let mut clean = Vec::new();
     let mut modified = Vec::new();
@@ -155,6 +187,9 @@ struct EditorTab {
     format_toast_label: gtk::Label,
     format_toast_serial: Rc<Cell<u64>>,
     detected_format: Cell<Option<&'static str>>,
+    profiles: Rc<Cell<EditorSettings>>,
+    profile_mode: Cell<EditorMode>,
+    profile_changed: Cell<bool>,
     document: RefCell<Document>,
     vim: RefCell<VimState>,
     label: gtk::Label,
@@ -183,7 +218,8 @@ struct RenderedBullet {
 }
 
 impl EditorTab {
-    fn new(document: Document) -> Rc<Self> {
+    fn new(document: Document, profiles: Rc<Cell<EditorSettings>>) -> Rc<Self> {
+        let effective_mode = document.effective_mode();
         let table = gtk::TextTagTable::new();
         install_tags(&table);
         let buffer = gtk::TextBuffer::builder()
@@ -266,6 +302,9 @@ impl EditorTab {
             format_toast_label,
             format_toast_serial: Rc::new(Cell::new(0)),
             detected_format: Cell::new(None),
+            profiles,
+            profile_mode: Cell::new(effective_mode),
+            profile_changed: Cell::new(false),
             document: RefCell::new(document),
             vim: RefCell::new(VimState::default()),
             label,
@@ -336,17 +375,20 @@ impl EditorTab {
                 tab.rendering.set(false);
                 text = normalized;
             }
-            let hard_width = {
-                let document = tab.document.borrow();
-                (document.effective_mode() == EditorMode::Document)
-                    .then(|| document.wrap_mode.columns())
-                    .flatten()
-            };
+            tab.document.borrow_mut().set_text(text.clone());
+            let effective_mode = tab.document.borrow().effective_mode();
+            if tab.profile_mode.replace(effective_mode) != effective_mode {
+                let profile = tab.profiles.get().profile(profile_kind(effective_mode));
+                apply_profile(&mut tab.document.borrow_mut(), profile);
+                tab.profile_changed.set(true);
+                tab.apply_wrap_geometry();
+            }
+            let hard_width = tab.document.borrow().wrap_mode.columns();
             if let Some(width) = hard_width {
-                let wrapped = hard_wrap_markdown(&text, width);
+                let wrapped = hard_wrap_for_mode(&text, width, effective_mode);
                 if wrapped != text {
                     let cursor = buffer.cursor_position().max(0) as usize;
-                    let restored = cursor_after_hard_wrap(&text, cursor, &wrapped);
+                    let restored = cursor_after_wrap(&text, cursor, &wrapped, effective_mode);
                     tab.rendering.set(true);
                     buffer.set_text(&wrapped);
                     buffer.place_cursor(
@@ -486,10 +528,14 @@ impl EditorTab {
         self.apply_wrap_geometry_for(document.wrap_mode, document.effective_mode());
     }
 
-    fn apply_wrap_geometry_for(&self, _wrap_mode: WrapMode, _mode: EditorMode) {
-        // Wrapping is never disabled. Hard modes insert source newlines, while
-        // WordChar remains as the safety net for narrow windows and long words.
-        self.view.set_wrap_mode(gtk::WrapMode::WordChar);
+    fn apply_wrap_geometry_for(&self, _wrap_mode: WrapMode, mode: EditorMode) {
+        // Documents wrap at word boundaries. Programming and configuration
+        // modes wrap at any character so long tokens never leave the viewport.
+        self.view.set_wrap_mode(if mode == EditorMode::Document {
+            gtk::WrapMode::Word
+        } else {
+            gtk::WrapMode::Char
+        });
         self.view.set_right_margin(DOCUMENT_SIDE_MARGIN_PX);
     }
 
@@ -765,9 +811,7 @@ struct Editor {
     command_entry: gtk::Entry,
     command_completion_popover: gtk::Popover,
     command_completion_list: gtk::Box,
-    defaults: Cell<IndentSettings>,
-    default_auto_indent: Cell<bool>,
-    default_wrap_mode: Cell<WrapMode>,
+    profiles: Rc<Cell<EditorSettings>>,
     emacs_joke_index: Cell<usize>,
     force_close: Cell<bool>,
     unsaved_dialog_open: Cell<bool>,
@@ -824,26 +868,28 @@ impl Editor {
             "Render completed Markdown after the caret leaves its source",
         ));
         let saved_settings = EditorSettings::load();
-        let defaults = saved_settings.indent;
+        let profiles = Rc::new(Cell::new(saved_settings));
+        let defaults = saved_settings.document;
         let wrap_mode = gtk::DropDown::from_strings(&[
             "Soft — Window",
             "Hard — 80 columns",
             "Hard — 100 columns",
             "Hard — 120 columns",
         ]);
-        wrap_mode.set_selected(saved_settings.wrap_mode.selected());
+        wrap_mode.set_selected(defaults.wrap_mode.selected());
         wrap_mode.set_tooltip_text(Some(
             "Soft wraps visually; Hard inserts line breaks into ordinary prose",
         ));
         wrap_mode.add_css_class("editor-shelf-choice");
         let auto_indent_toggle = gtk::Switch::new();
-        auto_indent_toggle.set_active(saved_settings.auto_indent);
+        auto_indent_toggle.set_active(defaults.auto_indent);
         auto_indent_toggle.set_tooltip_text(Some("Continue indentation and list markers on Enter"));
         let indent_style = gtk::DropDown::from_strings(&["Spaces", "Tabs"]);
-        indent_style.set_selected(u32::from(defaults.style == IndentStyle::Tabs));
+        indent_style.set_selected(u32::from(defaults.indent.style == IndentStyle::Tabs));
         indent_style.set_tooltip_text(Some("Choose spaces or tab characters for indentation"));
         indent_style.add_css_class("editor-shelf-choice");
-        let adjustment = gtk::Adjustment::new(f64::from(defaults.width), 1.0, 8.0, 1.0, 1.0, 0.0);
+        let adjustment =
+            gtk::Adjustment::new(f64::from(defaults.indent.width), 1.0, 8.0, 1.0, 1.0, 0.0);
         let indent_width = gtk::SpinButton::new(Some(&adjustment), 1.0, 0);
         indent_width.set_tooltip_text(Some("Indent size and visual tab stop"));
         indent_width.add_css_class("editor-shelf-stepper");
@@ -951,9 +997,7 @@ impl Editor {
             command_entry,
             command_completion_popover,
             command_completion_list,
-            defaults: Cell::new(defaults),
-            default_auto_indent: Cell::new(saved_settings.auto_indent),
-            default_wrap_mode: Cell::new(saved_settings.wrap_mode),
+            profiles,
             emacs_joke_index: Cell::new(0),
             force_close: Cell::new(false),
             unsaved_dialog_open: Cell::new(false),
@@ -1255,7 +1299,7 @@ impl Editor {
                 .connect_active_notify(move |button| {
                     if let Some(tab) = editor.active_tab() {
                         tab.document.borrow_mut().auto_indent = button.is_active();
-                        editor.default_auto_indent.set(button.is_active());
+                        editor.remember_active_profile(&tab);
                         editor.persist_settings();
                         editor.refresh_status();
                     }
@@ -1267,14 +1311,17 @@ impl Editor {
                 if let Some(tab) = editor.active_tab() {
                     let mode = WrapMode::from_selected(drop_down.selected());
                     tab.document.borrow_mut().wrap_mode = mode;
-                    editor.default_wrap_mode.set(mode);
                     if let Some(width) = mode.columns() {
                         tab.sync_document_from_buffer();
-                        let source = tab.document.borrow().text().to_owned();
-                        let wrapped = hard_wrap_markdown(&source, width);
+                        let document = tab.document.borrow();
+                        let source = document.text().to_owned();
+                        let effective_mode = document.effective_mode();
+                        drop(document);
+                        let wrapped = hard_wrap_for_mode(&source, width, effective_mode);
                         if wrapped != source {
                             let cursor = tab.buffer.cursor_position().max(0) as usize;
-                            let restored = cursor_after_hard_wrap(&source, cursor, &wrapped);
+                            let restored =
+                                cursor_after_wrap(&source, cursor, &wrapped, effective_mode);
                             tab.rendering.set(true);
                             tab.buffer.set_text(&wrapped);
                             tab.buffer.place_cursor(
@@ -1287,6 +1334,7 @@ impl Editor {
                         }
                     }
                     editor.apply_line_wrapping(&tab);
+                    editor.remember_active_profile(&tab);
                     editor.persist_settings();
                 }
             });
@@ -1300,7 +1348,7 @@ impl Editor {
                     } else {
                         IndentStyle::Tabs
                     };
-                    editor.defaults.set(tab.document.borrow().indent);
+                    editor.remember_active_profile(&tab);
                     editor.apply_tab_width(&tab);
                     editor.persist_settings();
                     editor.refresh_status();
@@ -1312,7 +1360,7 @@ impl Editor {
             self.indent_width.connect_value_changed(move |spin| {
                 if let Some(tab) = editor.active_tab() {
                     tab.document.borrow_mut().indent.width = spin.value_as_int() as u8;
-                    editor.defaults.set(tab.document.borrow().indent);
+                    editor.remember_active_profile(&tab);
                     editor.apply_tab_width(&tab);
                     editor.persist_settings();
                     editor.refresh_status();
@@ -1457,10 +1505,12 @@ impl Editor {
     }
 
     fn add_tab(self: &Rc<Self>, mut document: Document) {
-        document.indent = self.defaults.get();
-        document.auto_indent = self.default_auto_indent.get();
-        document.wrap_mode = self.default_wrap_mode.get();
-        let tab = EditorTab::new(document);
+        let profile = self
+            .profiles
+            .get()
+            .profile(profile_kind(document.effective_mode()));
+        apply_profile(&mut document, profile);
+        let tab = EditorTab::new(document, Rc::clone(&self.profiles));
         let close = icon_button("window-close-symbolic", "Close tab");
         close.add_css_class("flat");
         close.add_css_class("editor-header-tab-close");
@@ -1532,19 +1582,27 @@ impl Editor {
         }
         {
             let editor = Rc::clone(self);
-            tab.buffer.connect_changed(move |_| editor.refresh_title());
+            let tab = Rc::clone(&tab);
+            let buffer = tab.buffer.clone();
+            buffer.connect_changed(move |_| {
+                editor.refresh_title();
+                if tab.profile_changed.replace(false) {
+                    editor.sync_controls_from_active();
+                }
+            });
         }
         tab.view.grab_focus();
         self.sync_controls_from_active();
     }
 
     fn replace_tab_document(&self, tab: &EditorTab, mut document: Document) {
-        document.indent = self.defaults.get();
-        document.auto_indent = self.default_auto_indent.get();
-        document.wrap_mode = self.default_wrap_mode.get();
+        let effective_mode = document.effective_mode();
+        let profile = self.profiles.get().profile(profile_kind(effective_mode));
+        apply_profile(&mut document, profile);
         let text = document.text().to_owned();
         tab.rendering.set(true);
         *tab.document.borrow_mut() = document;
+        tab.profile_mode.set(effective_mode);
         tab.buffer.set_text(&text);
         tab.buffer.place_cursor(&tab.buffer.start_iter());
         *tab.vim.borrow_mut() = VimState::default();
@@ -3044,15 +3102,32 @@ impl Editor {
     }
 
     fn persist_settings(&self) {
-        if let Err(error) = (EditorSettings {
-            indent: self.defaults.get(),
-            auto_indent: self.default_auto_indent.get(),
-            wrap_mode: self.default_wrap_mode.get(),
-        })
-        .save()
-        {
+        if let Err(error) = self.profiles.get().save() {
             self.set_status(&format!("Could not save editor preferences: {error}"));
         }
+    }
+
+    fn remember_active_profile(&self, tab: &EditorTab) {
+        let document = tab.document.borrow();
+        let mut profiles = self.profiles.get();
+        profiles.set_profile(
+            profile_kind(document.effective_mode()),
+            EditorProfile {
+                indent: document.indent,
+                auto_indent: document.auto_indent,
+                wrap_mode: document.wrap_mode,
+            },
+        );
+        self.profiles.set(profiles);
+    }
+
+    fn apply_active_mode_profile(&self, tab: &EditorTab) {
+        let effective_mode = tab.document.borrow().effective_mode();
+        let profile = self.profiles.get().profile(profile_kind(effective_mode));
+        apply_profile(&mut tab.document.borrow_mut(), profile);
+        tab.profile_mode.set(effective_mode);
+        self.apply_tab_width(tab);
+        self.apply_line_wrapping(tab);
     }
 
     fn apply_tab_width(&self, tab: &EditorTab) {
@@ -3074,9 +3149,11 @@ impl Editor {
             }
             if let Some(tab) = editor.active_tab() {
                 tab.document.borrow_mut().mode = mode;
+                editor.apply_active_mode_profile(&tab);
                 tab.render();
                 let effective = tab.document.borrow().effective_mode();
                 editor.mode_summary.set_label(mode_summary(effective));
+                editor.sync_controls_from_active();
             }
         });
     }
@@ -3679,10 +3756,12 @@ fn install_css() {
 mod titlebar_tests {
     use super::{
         DOCUMENT_SIDE_MARGIN_PX, LIST_BASE_MARGIN_PX, caret_scroll_margin, detected_format_name,
-        forwarded_scroll_value, list_left_margin, list_line_start, quit_tab_plan,
-        should_refuse_overwrite, uses_code_font, visible_titlebar_tabs,
+        forwarded_scroll_value, hard_wrap_for_mode, list_left_margin, list_line_start,
+        profile_kind, quit_tab_plan, should_refuse_overwrite, uses_code_font,
+        visible_titlebar_tabs,
     };
     use outpost_editor::document::EditorMode;
+    use outpost_editor::settings::ProfileKind;
     use std::path::Path;
 
     #[test]
@@ -3829,5 +3908,33 @@ mod titlebar_tests {
         assert!(uses_code_font(EditorMode::Code));
         assert!(uses_code_font(EditorMode::Config));
         assert!(uses_code_font(EditorMode::Dsl));
+    }
+
+    #[test]
+    fn every_effective_mode_selects_its_own_persisted_profile() {
+        assert_eq!(profile_kind(EditorMode::Document), ProfileKind::Document);
+        assert_eq!(profile_kind(EditorMode::Code), ProfileKind::Code);
+        assert_eq!(profile_kind(EditorMode::Config), ProfileKind::Config);
+        assert_eq!(profile_kind(EditorMode::Dsl), ProfileKind::Dsl);
+    }
+
+    #[test]
+    fn hard_wrapping_uses_words_for_documents_and_characters_for_code() {
+        assert_eq!(
+            hard_wrap_for_mode("one two", 4, EditorMode::Document),
+            "one\ntwo"
+        );
+        assert_eq!(
+            hard_wrap_for_mode("one two", 4, EditorMode::Code),
+            "one \ntwo"
+        );
+        assert_eq!(
+            hard_wrap_for_mode("one two", 4, EditorMode::Config),
+            "one \ntwo"
+        );
+        assert_eq!(
+            hard_wrap_for_mode("one two", 4, EditorMode::Dsl),
+            "one \ntwo"
+        );
     }
 }
