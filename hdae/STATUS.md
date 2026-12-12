@@ -36,6 +36,11 @@ has bounded write/quit commands and contextual tips, while Enter after `{` adds
 the configured indentation. Its user-facing name is now Command mode, with
 common `i/a/I/A/o/O` insertion paths and clickable Insert, Save, Open, and Help
 actions.
+The latest menu refinement replaces the floating primary popover with a
+full-width temporary command shelf grouped into Document, Rendering, and
+Editing. Its title-bar trigger now reads `Editor` with a down arrow that turns
+up while the shelf is open. The title-bar visual treatment remains a separate
+human design decision; this checkpoint intentionally does not restyle it.
 Primary document clicks return to normal Insert behavior, whose bottom bar is
 hidden. `make editor-check` passes 26 model tests, strict Clippy, formatting,
 source audits, and the release build. The latest feedback fix resolves relative
@@ -1520,6 +1525,8 @@ bars while aligning Firefox's native/XUL window controls with the shared
 Outpost GTK control geometry and states. Shared GTK headers are slightly taller
 at 36 pixels with 26-pixel controls; Firefox receives the same square control
 size, spacing, border, hover, active, and minimize/maximize/close layout through
-its managed profile. Seventeen token, 24 Workspace, and 76 compositor tests pass
-in Rocky, with strict Clippy for all three crates. The rebuilt session is active
-at `NRestarts=0`; project-owner visual review remains pending.
+its managed profile. Firefox's packaged Adwaita-specific circular inner icon
+surface is explicitly cleared while its native symbolic icons remain. Seventeen
+token, 24 Workspace, and 76 compositor tests pass in Rocky, with strict Clippy
+for all three crates. The rebuilt session is active at `NRestarts=0`;
+project-owner visual review remains pending.

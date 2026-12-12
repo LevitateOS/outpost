@@ -408,10 +408,12 @@ visible enforcement, auditing, revocation, and recovery.
   enable one shared-token `userChrome.css` that gives Firefox's existing
   minimize, maximize/restore, and close controls the same square geometry,
   spacing, border, hover, and active states without compositor decorations.
-  Seventeen token, 24 Workspace, and 76 compositor tests pass in Rocky; strict
-  Clippy passes for all three crates. The current checkout is rebuilt and
-  deployed with `outpost-session.service` active at `NRestarts=0`; visual
-  acceptance remains the project-owner checkpoint.
+  Firefox's packaged Adwaita-specific circular inner icon surface is cleared
+  while its native symbolic icons remain. Seventeen token, 24 Workspace, and 76
+  compositor tests pass in Rocky; strict Clippy passes for all three crates.
+  The current checkout is rebuilt and deployed with `outpost-session.service`
+  active at `NRestarts=0`; visual acceptance remains the project-owner
+  checkpoint.
 
 ## Decisions and limitations
 - Design and threat-model approval precede implementation within this gate.

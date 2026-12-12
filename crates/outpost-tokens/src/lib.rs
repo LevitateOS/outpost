@@ -450,7 +450,7 @@ pub fn firefox_chrome_stylesheet(appearance: Appearance) -> String {
          .titlebar-button {{ appearance: none !important; -moz-default-appearance: none !important; box-sizing: border-box !important; min-width: {control}px !important; width: {control}px !important; min-height: {control}px !important; height: {control}px !important; margin: {margin}px 1px !important; padding: 0 !important; border: 1px solid var(--outpost-title-border) !important; border-radius: 0 !important; background: var(--outpost-title-raised) !important; color: var(--outpost-title-text) !important; box-shadow: none !important; }}\n\
          .titlebar-button:hover {{ border-color: var(--outpost-title-accent) !important; background: var(--outpost-title-accent-soft) !important; }}\n\
          .titlebar-button:active {{ border-color: var(--outpost-title-accent) !important; background: var(--outpost-title-accent) !important; color: #17130e !important; }}\n\
-         .titlebar-button > .toolbarbutton-icon {{ width: 16px !important; height: 16px !important; padding: 0 !important; }}\n",
+         .titlebar-button > .toolbarbutton-icon {{ width: 16px !important; height: 16px !important; padding: 0 !important; border-radius: 0 !important; background-color: transparent !important; transition: none !important; }}\n",
         header_height = APPLICATION_HEADER_HEIGHT,
         control = APPLICATION_HEADER_CONTROL,
         margin = (APPLICATION_HEADER_HEIGHT - APPLICATION_HEADER_CONTROL) / 2,
@@ -632,6 +632,9 @@ mod tests {
             assert!(css.contains(":root[sizemode=\"maximized\"] .titlebar-max"));
             assert!(css.contains(".titlebar-button:hover"));
             assert!(css.contains(".titlebar-button:active"));
+            assert!(css.contains(
+                ".titlebar-button > .toolbarbutton-icon { width: 16px !important; height: 16px !important; padding: 0 !important; border-radius: 0 !important; background-color: transparent !important"
+            ));
         }
     }
 
