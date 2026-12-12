@@ -55,17 +55,22 @@ fn forwarded_scroll_value(
     page_size: f64,
     step_increment: f64,
     delta: f64,
+    unit: gdk::ScrollUnit,
 ) -> f64 {
     let step = if step_increment > 0.0 {
         step_increment
     } else {
         32.0
     };
+    let distance = match unit {
+        gdk::ScrollUnit::Surface => delta,
+        _ => delta * step,
+    };
     let maximum = (upper - page_size).max(lower);
-    (value + delta * step).clamp(lower, maximum)
+    (value + distance).clamp(lower, maximum)
 }
 
-fn forward_scroll(adjustment: &gtk::Adjustment, delta: f64) {
+fn forward_scroll(adjustment: &gtk::Adjustment, delta: f64, unit: gdk::ScrollUnit) {
     if delta == 0.0 {
         return;
     }
@@ -76,6 +81,7 @@ fn forward_scroll(adjustment: &gtk::Adjustment, delta: f64) {
         adjustment.page_size(),
         adjustment.step_increment(),
         delta,
+        unit,
     ));
 }
 
@@ -536,9 +542,10 @@ impl EditorTab {
         let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
         let horizontal_adjustment = self.scroller.hadjustment();
         let vertical_adjustment = self.scroller.vadjustment();
-        scroll.connect_scroll(move |_, dx, dy| {
-            forward_scroll(&horizontal_adjustment, dx);
-            forward_scroll(&vertical_adjustment, dy);
+        scroll.connect_scroll(move |controller, dx, dy| {
+            let unit = controller.unit();
+            forward_scroll(&horizontal_adjustment, dx, unit);
+            forward_scroll(&vertical_adjustment, dy, unit);
             glib::Propagation::Stop
         });
         grid.add_controller(scroll);
@@ -3519,20 +3526,64 @@ mod titlebar_tests {
     #[test]
     fn rendered_table_scroll_is_forwarded_and_bounded() {
         assert_eq!(
-            forwarded_scroll_value(100.0, 0.0, 500.0, 100.0, 20.0, 1.0),
+            forwarded_scroll_value(
+                100.0,
+                0.0,
+                500.0,
+                100.0,
+                20.0,
+                1.0,
+                gtk::gdk::ScrollUnit::Wheel,
+            ),
             120.0
         );
         assert_eq!(
-            forwarded_scroll_value(390.0, 0.0, 500.0, 100.0, 20.0, 1.0),
+            forwarded_scroll_value(
+                390.0,
+                0.0,
+                500.0,
+                100.0,
+                20.0,
+                1.0,
+                gtk::gdk::ScrollUnit::Wheel,
+            ),
             400.0
         );
         assert_eq!(
-            forwarded_scroll_value(10.0, 0.0, 500.0, 100.0, 20.0, -1.0),
+            forwarded_scroll_value(
+                10.0,
+                0.0,
+                500.0,
+                100.0,
+                20.0,
+                -1.0,
+                gtk::gdk::ScrollUnit::Wheel,
+            ),
             0.0
         );
         assert_eq!(
-            forwarded_scroll_value(10.0, 0.0, 500.0, 100.0, 0.0, 1.0),
+            forwarded_scroll_value(
+                10.0,
+                0.0,
+                500.0,
+                100.0,
+                0.0,
+                1.0,
+                gtk::gdk::ScrollUnit::Wheel,
+            ),
             42.0
+        );
+        assert_eq!(
+            forwarded_scroll_value(
+                100.0,
+                0.0,
+                500.0,
+                100.0,
+                20.0,
+                3.5,
+                gtk::gdk::ScrollUnit::Surface,
+            ),
+            103.5
         );
     }
 

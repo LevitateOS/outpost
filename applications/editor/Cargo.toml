@@ -6,7 +6,7 @@ publish = false
 rust-version = "1.88"
 
 [dependencies]
-gtk = { package = "gtk4", version = "=0.11.5", features = ["v4_6"] }
+gtk = { package = "gtk4", version = "=0.11.5", features = ["v4_8"] }
 outpost-tokens = { path = "../../crates/outpost-tokens" }
 
 [lib]
