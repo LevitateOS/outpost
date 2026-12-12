@@ -49,6 +49,10 @@ only modified tabs, and presents one modal alert naming the unsaved documents.
 Forced quit remains the explicit discard path. The fresh editor suite passes
 72 model tests, five UI tests, strict Clippy, formatting, source audits, and the
 optimized build.
+Code, Config, and DSL documents now retain the same monospace font across
+Insert, Command, and Visual modes. Raw Command/Visual modes continue to remove
+syntax coloring without changing document typography. The editor suite passes
+72 model tests and six UI tests after this correction.
 Primary document clicks return to normal Insert behavior, whose bottom bar is
 hidden. `make editor-check` passes 26 model tests, strict Clippy, formatting,
 source audits, and the release build. The latest feedback fix resolves relative

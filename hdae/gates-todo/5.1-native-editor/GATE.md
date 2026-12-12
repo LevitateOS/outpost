@@ -205,6 +205,8 @@ and practical Vim-style editing.
   web/email autolinks through the same source-authoritative presentation model.
 - [x] On application quit, close every saved or unchanged tab, retain every
   modified tab, and present one modal alert listing the unsaved documents.
+- [x] Keep Code, Config, and DSL documents in the same monospace font across
+  Insert, Command, and Visual modes while raw modes suppress syntax coloring.
 - [ ] Add actual local-image bitmap previews without inserting replacement
   characters into the authoritative source buffer or enabling network fetches.
 
@@ -278,6 +280,9 @@ and practical Vim-style editing.
   syntax-colored as code documents. Keywords, types, strings, comments,
   numbers, and constants use deterministic shared tags with Unicode-safe
   character offsets; ordinary Markdown outside fences is not misclassified.
+  Code, Config, and DSL documents retain one monospace font when switching
+  between Insert, Command, and Visual modes; interaction mode changes only
+  derived coloring and cursor behavior, never document typography.
 - Multiple tabs independently retain text, path, dirty state, cursor state, and
   rendering state. The filename tab remains visible for one document and every
   additional tab appears beside it. Closing dirty tabs or the window cannot
@@ -703,6 +708,9 @@ and practical Vim-style editing.
   formatting, source audits, and the optimized build pass after adding the
   multi-tab quit partition and unsaved-work modal. The regression test proves
   clean tabs close while modified tabs remain in their original order.
+- `make editor-check` -> all 72 model tests and six UI tests, strict Clippy,
+  formatting, source audits, and the optimized build pass after separating the
+  persistent code-document font from Insert-only syntax presentation.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

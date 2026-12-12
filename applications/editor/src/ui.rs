@@ -54,6 +54,10 @@ fn should_refuse_overwrite(
     requested_new_path && path_exists && !current_path_matches && !force
 }
 
+fn uses_code_font(mode: EditorMode) -> bool {
+    mode != EditorMode::Document
+}
+
 fn quit_tab_plan(dirty: &[bool]) -> (Vec<usize>, Vec<usize>) {
     let mut clean = Vec::new();
     let mut modified = Vec::new();
@@ -284,17 +288,20 @@ impl EditorTab {
         self.clear_rendered_bullets();
         let document = self.document.borrow();
         let source = document.text();
+        let effective_mode = document.effective_mode();
+        if uses_code_font(effective_mode) {
+            apply_named(&self.buffer, "code-document", 0, source.chars().count());
+        }
         if !document.live_rendering || !self.vim.borrow().mode.presents_markdown() {
             self.rendering.set(false);
             return;
         }
-        if document.effective_mode() != EditorMode::Document {
+        if effective_mode != EditorMode::Document {
             let language = document
                 .path()
                 .and_then(language_from_path)
                 .or_else(|| detect_language(source))
                 .unwrap_or(CodeLanguage::Generic);
-            apply_named(&self.buffer, "code-document", 0, source.chars().count());
             for syntax in highlight_syntax(source, language, 0) {
                 apply_named(
                     &self.buffer,
@@ -3066,8 +3073,10 @@ fn install_css() {
 #[cfg(test)]
 mod titlebar_tests {
     use super::{
-        caret_scroll_margin, quit_tab_plan, should_refuse_overwrite, visible_titlebar_tabs,
+        caret_scroll_margin, quit_tab_plan, should_refuse_overwrite, uses_code_font,
+        visible_titlebar_tabs,
     };
+    use outpost_editor::document::EditorMode;
 
     #[test]
     fn excess_tabs_never_expand_the_titlebar() {
@@ -3102,5 +3111,13 @@ mod titlebar_tests {
 
         assert_eq!(clean, vec![0, 2]);
         assert_eq!(modified, vec![1, 3]);
+    }
+
+    #[test]
+    fn code_like_documents_keep_one_font_across_interaction_modes() {
+        assert!(!uses_code_font(EditorMode::Document));
+        assert!(uses_code_font(EditorMode::Code));
+        assert!(uses_code_font(EditorMode::Config));
+        assert!(uses_code_font(EditorMode::Dsl));
     }
 }

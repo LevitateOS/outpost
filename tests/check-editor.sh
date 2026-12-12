@@ -202,7 +202,7 @@ if grep -Fq 'Automatic ·' applications/editor/src/ui.rs; then
   echo "editor mode summary should show only the effective renderer" >&2
   exit 1
 fi
-grep -Fq 'document.effective_mode() != EditorMode::Document' applications/editor/src/ui.rs
+grep -Fq 'effective_mode != EditorMode::Document' applications/editor/src/ui.rs
 grep -Fq 'ExCommand::Open' applications/editor/src/ui.rs
 grep -Fq 'distinctive_emacs_sequence' applications/editor/src/ui.rs
 grep -A8 -F 'fn connect_tab_keys' applications/editor/src/ui.rs | grep -Fq 'keys.set_propagation_phase(gtk::PropagationPhase::Capture)'
@@ -218,6 +218,7 @@ grep -Fq 'highlight_syntax' applications/editor/src/ui.rs
 grep -Fq '.name("syntax-keyword")' applications/editor/src/ui.rs
 grep -Fq '.name("syntax-comment")' applications/editor/src/ui.rs
 grep -Fq '.name("code-document")' applications/editor/src/ui.rs
+grep -Fq 'if uses_code_font(effective_mode)' applications/editor/src/ui.rs
 grep -Fq 'Some("Save Document")' applications/editor/src/ui.rs
 if grep -Fq 'FileChooserNative' applications/editor/src/ui.rs; then
     printf '%s\n' 'editor check failed: portal-dependent native chooser remains' >&2
