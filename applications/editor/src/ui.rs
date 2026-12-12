@@ -31,7 +31,8 @@ const APP_ID: &str = "org.resf.Outpost.Editor";
 const TITLEBAR_FIXED_WIDTH: i32 = 244;
 const TITLEBAR_TAB_WIDTH: i32 = 132;
 const DOCUMENT_SIDE_MARGIN_PX: i32 = 48;
-const LIST_SIDE_MARGIN_PX: i32 = 68;
+const LIST_BASE_MARGIN_PX: i32 = 68;
+const LIST_INDENT_COLUMN_PX: i32 = 6;
 const CARET_BOTTOM_SPACE_PX: i32 = 48;
 
 fn visible_titlebar_tabs(window_width: i32, tab_count: usize) -> usize {
@@ -357,10 +358,11 @@ impl EditorTab {
             }
         } else {
             let spans = parse(document.text());
+            let chars: Vec<char> = source.chars().collect();
             let presentation_cursor = presentation_cursor(document.cursor);
             let presented = presentation_spans(&spans, presentation_cursor);
             for span in &presented {
-                apply_span(&self.buffer, span);
+                apply_span(&self.buffer, span, &chars, document.indent.width);
                 if span.kind == SpanKind::UnorderedList {
                     self.render_bullet_marker(span);
                 }
@@ -369,7 +371,6 @@ impl EditorTab {
                 apply_named(&self.buffer, "hidden", range.start, range.end);
             }
             let active_code_block = active_code_block_range(&spans, presentation_cursor);
-            let chars: Vec<char> = source.chars().collect();
             for region in fenced_regions(source) {
                 let editing_region = active_code_block.as_ref().is_some_and(|block| {
                     region.range.start >= block.start && region.range.end <= block.end
@@ -3157,7 +3158,6 @@ fn install_tags(table: &gtk::TextTagTable) {
             .build(),
         gtk::TextTag::builder()
             .name("list")
-            .left_margin(LIST_SIDE_MARGIN_PX)
             .pixels_above_lines(2)
             .pixels_below_lines(2)
             .build(),
@@ -3226,7 +3226,7 @@ fn install_tags(table: &gtk::TextTagTable) {
     }
 }
 
-fn apply_span(buffer: &gtk::TextBuffer, span: &MarkdownSpan) {
+fn apply_span(buffer: &gtk::TextBuffer, span: &MarkdownSpan, source: &[char], tab_width: u8) {
     let name = match span.kind {
         SpanKind::Strong => "strong",
         SpanKind::Emphasis => "emphasis",
@@ -3257,6 +3257,12 @@ fn apply_span(buffer: &gtk::TextBuffer, span: &MarkdownSpan) {
     };
     apply_named(buffer, name, range.start, range.end);
     if let Some(marker) = span.list_marker() {
+        apply_list_margin(
+            buffer,
+            span.full.start,
+            span.full.end,
+            list_left_margin(source, marker.start, tab_width),
+        );
         let marker_tag = match span.kind {
             SpanKind::UnorderedList => "list-bullet-marker",
             SpanKind::OrderedList => "list-number-marker",
@@ -3265,6 +3271,41 @@ fn apply_span(buffer: &gtk::TextBuffer, span: &MarkdownSpan) {
         };
         apply_named(buffer, marker_tag, marker.start, marker.end);
     }
+}
+
+fn list_left_margin(source: &[char], marker_start: usize, tab_width: u8) -> i32 {
+    let marker_start = marker_start.min(source.len());
+    let line_start = source[..marker_start]
+        .iter()
+        .rposition(|character| *character == '\n')
+        .map_or(0, |index| index + 1);
+    let tab_width = usize::from(tab_width.clamp(1, 8));
+    let columns = source[line_start..marker_start]
+        .iter()
+        .fold(0usize, |columns, character| match character {
+            ' ' => columns.saturating_add(1),
+            '\t' => columns.saturating_add(tab_width - columns % tab_width),
+            _ => columns,
+        });
+    LIST_BASE_MARGIN_PX.saturating_add(
+        i32::try_from(columns)
+            .unwrap_or(i32::MAX)
+            .saturating_mul(LIST_INDENT_COLUMN_PX),
+    )
+}
+
+fn apply_list_margin(buffer: &gtk::TextBuffer, start: usize, end: usize, margin: i32) {
+    let name = format!("list-margin-{margin}");
+    let table = buffer.tag_table();
+    if table.lookup(&name).is_none() {
+        table.add(
+            &gtk::TextTag::builder()
+                .name(&name)
+                .left_margin(margin)
+                .build(),
+        );
+    }
+    apply_named(buffer, &name, start, end);
 }
 
 fn syntax_tag_name(kind: SyntaxKind) -> &'static str {
@@ -3405,8 +3446,9 @@ fn install_css() {
 #[cfg(test)]
 mod titlebar_tests {
     use super::{
-        DOCUMENT_SIDE_MARGIN_PX, LIST_SIDE_MARGIN_PX, caret_scroll_margin, forwarded_scroll_value,
-        quit_tab_plan, should_refuse_overwrite, uses_code_font, visible_titlebar_tabs,
+        DOCUMENT_SIDE_MARGIN_PX, LIST_BASE_MARGIN_PX, caret_scroll_margin, forwarded_scroll_value,
+        list_left_margin, quit_tab_plan, should_refuse_overwrite, uses_code_font,
+        visible_titlebar_tabs,
     };
     use outpost_editor::document::EditorMode;
 
@@ -3431,7 +3473,18 @@ mod titlebar_tests {
 
     #[test]
     fn rendered_lists_are_inset_from_the_document_margin() {
-        assert_eq!(LIST_SIDE_MARGIN_PX - DOCUMENT_SIDE_MARGIN_PX, 20);
+        assert_eq!(LIST_BASE_MARGIN_PX - DOCUMENT_SIDE_MARGIN_PX, 20);
+    }
+
+    #[test]
+    fn nested_rendered_lists_add_source_indentation_to_the_base_inset() {
+        let source = "- parent\n    - child\n\t- tab child\n"
+            .chars()
+            .collect::<Vec<_>>();
+
+        assert_eq!(list_left_margin(&source, 0, 4), 68);
+        assert_eq!(list_left_margin(&source, 13, 4), 92);
+        assert_eq!(list_left_margin(&source, 22, 4), 92);
     }
 
     #[test]

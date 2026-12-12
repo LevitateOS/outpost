@@ -224,7 +224,8 @@ and practical Vim-style editing.
   fenced block, while retaining derived syntax coloring and restoring the
   surface after the caret leaves the complete fence.
 - [x] Inset rendered bullet, numbered, and task lists from the normal document
-  margin while preserving each nested item's source-defined indentation.
+  margin and derive an additional visual step from each nested item's literal
+  source indentation.
 - [ ] Add actual local-image bitmap previews without inserting replacement
   characters into the authoritative source buffer or enabling network fetches.
 
@@ -356,9 +357,10 @@ and practical Vim-style editing.
   increment ordered-list markers deterministically. Inserting an ordered item
   renumbers later siblings at the same level while preserving nested children
   and separate lists. Deleting an item closes numbering gaps, list presentation
-  follows literal source indentation without a paragraph-margin override, and
-  Tab creates hierarchical ordered children such as `1.1.` and `1.1.1.`. Enter
-  after a line ending in `{` adds one configured indentation level.
+  derives depth-aware margins from literal source indentation without rewriting
+  it, and Tab creates hierarchical ordered children such as `1.1.` and
+  `1.1.1.`. Enter after a line ending in `{` adds one configured indentation
+  level.
 - Typing `}` on an otherwise blank indented line removes one configured level
   before inserting the brace. Single-line `()`, `[]`, `""`, and `''` pairs are
   inserted contextually, existing closers are stepped over, apostrophes in a
@@ -769,9 +771,9 @@ and practical Vim-style editing.
 - `make editor-check` -> all 75 model tests and seven UI tests, strict Clippy,
   formatting, active-fence source audits, and the optimized build pass after
   suppressing the rendered code surface across the complete active fence.
-- `make editor-check` -> all 75 model tests and eight UI tests, strict Clippy,
-  formatting, list-margin source audits, and the optimized build pass after
-  adding a stable 20-pixel rendered-list inset without replacing nesting.
+- `make editor-check` -> all 75 model tests and nine UI tests, strict Clippy,
+  formatting, depth-aware list-margin source audits, and the optimized build
+  pass after adding a 20-pixel base inset plus source-derived nesting steps.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

@@ -1583,7 +1583,8 @@ All 75 editor model tests and seven UI tests pass with strict Clippy, formatting
 source audits, and the optimized build; Rocky interaction review remains pending.
 
 Gate 5.1 rendered bullet, numbered, and task lists now begin 20 pixels inside
-the normal document margin, with literal source indentation continuing to add
-depth for nested items. All 75 editor model tests and eight UI tests pass with
-strict Clippy, formatting, source audits, and the optimized build; Rocky visual
-review remains pending.
+the normal document margin. Each source indentation column now derives an
+additional visual margin instead of being collapsed by GTK's paragraph margin,
+so nested items step inward without changing source. All 75 editor model tests
+and nine UI tests pass with strict Clippy, formatting, source audits, and the
+optimized build; Rocky visual review remains pending.
