@@ -351,7 +351,7 @@ fn discover_selinux_from(
             .and_then(|(_, value)| parse_policy_name(value.trim()).ok().flatten())
     });
     let process_context = std::fs::read_to_string(context_path)?;
-    let process_context = process_context.trim();
+    let process_context = process_context.trim().trim_end_matches('\0').trim_end();
     if policy_name.is_none()
         || process_context.is_empty()
         || process_context.len() > 1024
@@ -1373,7 +1373,7 @@ mod tests {
         let context = root.join("current");
         std::fs::write(&enforce, "1\n").unwrap();
         std::fs::write(&config, "SELINUX=enforcing\nSELINUXTYPE=mls\n").unwrap();
-        std::fs::write(&context, "user_u:user_r:user_t:s1:c2\n").unwrap();
+        std::fs::write(&context, "user_u:user_r:user_t:s1:c2\0\n").unwrap();
 
         let state = discover_selinux_from(&enforce, &config, &context).unwrap();
         assert!(state.enabled());
