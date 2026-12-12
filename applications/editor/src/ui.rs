@@ -95,7 +95,8 @@ impl EditorTab {
             .build();
         let label = gtk::Label::new(Some(&document.title()));
         label.set_ellipsize(pango::EllipsizeMode::Middle);
-        label.set_max_width_chars(24);
+        label.set_max_width_chars(15);
+        label.set_tooltip_text(Some(&document.title()));
         let overflow_label = gtk::Label::new(Some(&document.title()));
         overflow_label.set_ellipsize(pango::EllipsizeMode::Middle);
         overflow_label.set_max_width_chars(32);
@@ -238,6 +239,7 @@ impl EditorTab {
     fn update_title(&self) {
         let title = self.document.borrow().title();
         self.label.set_label(&title);
+        self.label.set_tooltip_text(Some(&title));
         self.overflow_label.set_label(&title);
     }
 

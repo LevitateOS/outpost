@@ -70,6 +70,8 @@ grep -Fq 'new_tab_button.connect_clicked' applications/editor/src/ui.rs
 grep -Fq '.label("Menu")' applications/editor/src/ui.rs
 grep -Fq 'menu_button.add_css_class("editor-title-tab")' applications/editor/src/ui.rs
 grep -Fq 'tab_header.add_css_class("editor-title-tab")' applications/editor/src/ui.rs
+grep -Fq 'label.set_max_width_chars(15)' applications/editor/src/ui.rs
+grep -Fq 'label.set_tooltip_text(Some(&title))' applications/editor/src/ui.rs
 grep -Fq '.editor-menu-button > button:checked, .editor-header-tab-group.active' applications/editor/src/ui.rs
 grep -Fq '.editor-menu-action, .editor-menu-action > button' applications/editor/src/ui.rs
 grep -Fq '.editor-header-tab-group:hover' applications/editor/src/ui.rs

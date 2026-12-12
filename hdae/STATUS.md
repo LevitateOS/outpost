@@ -205,6 +205,14 @@ tests, source audits, strict Clippy, formatting, and the optimized build; the
 foundation and QEMU harness contract checks pass as well. No QEMU process was
 changed.
 
+Filename tabs now cap their visible label at 15 characters and use a middle
+ellipsis so the filename prefix and extension remain recognizable. The full
+current filename remains available in the tab tooltip and the longer overflow
+chooser label. `make editor-check` passes all 54 library tests, both title-bar
+tests, source audits, strict Clippy, formatting, and the optimized build; the
+foundation and QEMU harness contract checks pass as well. No QEMU process was
+changed.
+
 Command-line input now sits directly beside `:` and uses native GTK inline and
 popup completion while typing. Completion covers the supported Ex commands and
 filesystem entries, including extensionless files; Tab accepts the longest
