@@ -649,6 +649,12 @@ and practical Vim-style editing.
   padding moved from cell text to the existing whitespace or separator anchor.
   Rendered tables now keep words contiguous, align compact and spaced source,
   use a ruled header and stronger column dividers, and preserve source exactly.
+- Project-owner review rejected styled source rows as a table presentation. The
+  correction replaces that approximation with one native GTK grid containing
+  bordered header and body cells with shared column sizing. The grid is a
+  non-targetable derived layer over the authoritative source rows; entering
+  the table removes it and reveals the complete raw Markdown table for editing.
+  The former letter-spacing presentation path has been removed.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

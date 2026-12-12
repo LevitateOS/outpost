@@ -349,6 +349,13 @@ their Markdown. `make editor-check` passes all 68 model tests, both title-bar
 tests, strict Clippy, formatting, source audits, and the optimized build.
 Rocky visual and interaction review remains pending; no QEMU process changed.
 
+Project-owner review clarified that table presentation must be an actual cell
+grid rather than decorated source rows. Inactive GFM tables now render as a
+native GTK grid with bordered header and body cells and shared column sizing.
+The derived grid does not accept input; clicking through to its source reveals
+the entire raw table for editing, while Command mode remains raw. The previous
+letter-spacing approximation is removed, and saved Markdown remains unchanged.
+
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
 architecture and directed the project to build them. They are retained under

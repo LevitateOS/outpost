@@ -25,7 +25,6 @@ use outpost_editor::{
 };
 
 const APP_ID: &str = "org.resf.Outpost.Editor";
-const TABLE_PADDING_LIMIT: usize = 32;
 
 pub fn run() -> glib::ExitCode {
     let application = gtk::Application::builder()
@@ -53,7 +52,8 @@ pub fn run() -> glib::ExitCode {
 }
 
 struct EditorTab {
-    root: gtk::ScrolledWindow,
+    root: gtk::Overlay,
+    scroller: gtk::ScrolledWindow,
     view: gtk::TextView,
     buffer: gtk::TextBuffer,
     document: RefCell<Document>,
@@ -65,7 +65,13 @@ struct EditorTab {
     tab_header: gtk::Box,
     emacs_prefix: Cell<bool>,
     rendering: Cell<bool>,
+    rendered_tables: RefCell<Vec<RenderedTable>>,
     yank_register: RefCell<Option<(String, bool)>>,
+}
+
+struct RenderedTable {
+    source_start: usize,
+    widget: gtk::Widget,
 }
 
 impl EditorTab {
@@ -90,11 +96,13 @@ impl EditorTab {
             .accepts_tab(false)
             .build();
         view.add_css_class("editor-document");
-        let root = gtk::ScrolledWindow::builder()
+        let scroller = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Automatic)
             .vscrollbar_policy(gtk::PolicyType::Automatic)
             .child(&view)
             .build();
+        let root = gtk::Overlay::new();
+        root.set_child(Some(&scroller));
         let label = gtk::Label::new(Some(&document.title()));
         label.set_ellipsize(pango::EllipsizeMode::Middle);
         label.set_max_width_chars(15);
@@ -117,6 +125,7 @@ impl EditorTab {
         tab_header.append(&tab_button);
         let tab = Rc::new(Self {
             root,
+            scroller,
             view,
             buffer,
             document: RefCell::new(document),
@@ -128,8 +137,23 @@ impl EditorTab {
             tab_header,
             emacs_prefix: Cell::new(false),
             rendering: Cell::new(false),
+            rendered_tables: RefCell::new(Vec::new()),
             yank_register: RefCell::new(None),
         });
+        {
+            let weak_tab = Rc::downgrade(&tab);
+            tab.root.connect_get_child_position(move |_, child| {
+                weak_tab.upgrade()?.table_overlay_position(child)
+            });
+        }
+        for adjustment in [tab.scroller.hadjustment(), tab.scroller.vadjustment()] {
+            let tab = Rc::downgrade(&tab);
+            adjustment.connect_value_changed(move |_| {
+                if let Some(tab) = tab.upgrade() {
+                    tab.root.queue_allocate();
+                }
+            });
+        }
         tab.connect_model();
         tab.render();
         tab
@@ -181,6 +205,7 @@ impl EditorTab {
         let start = self.buffer.start_iter();
         let end = self.buffer.end_iter();
         self.buffer.remove_all_tags(&start, &end);
+        self.clear_rendered_tables();
         let document = self.document.borrow();
         let source = document.text();
         if !document.live_rendering || !self.vim.borrow().mode.presents_markdown() {
@@ -209,35 +234,8 @@ impl EditorTab {
             for span in &presented {
                 apply_span(&self.buffer, span);
             }
-            for layout in table_layouts(source, &spans) {
-                let row_is_presented = presented.iter().any(|span| {
-                    matches!(span.kind, SpanKind::TableHeader | SpanKind::TableRow)
-                        && span.full == layout.full
-                });
-                if !row_is_presented {
-                    continue;
-                }
-                for separator in layout.separators {
-                    apply_named(
-                        &self.buffer,
-                        "table-separator",
-                        separator.start,
-                        separator.end,
-                    );
-                }
-                for cell in layout.cells {
-                    if cell.padding_anchor.is_empty() || cell.padding_columns == 0 {
-                        continue;
-                    }
-                    let padding = cell.padding_columns.min(TABLE_PADDING_LIMIT);
-                    apply_named(
-                        &self.buffer,
-                        &format!("table-padding-{padding}"),
-                        cell.padding_anchor.start,
-                        cell.padding_anchor.end,
-                    );
-                }
-            }
+            let table_layouts = table_layouts(source, &spans);
+            self.render_table_grids(source, &spans, &table_layouts, presentation_cursor);
             for range in hidden_markers(&spans, presentation_cursor) {
                 apply_named(&self.buffer, "hidden", range.start, range.end);
             }
@@ -261,6 +259,110 @@ impl EditorTab {
             }
         }
         self.rendering.set(false);
+    }
+
+    fn clear_rendered_tables(&self) {
+        for table in self.rendered_tables.borrow_mut().drain(..) {
+            self.root.remove_overlay(&table.widget);
+        }
+    }
+
+    fn render_table_grids(
+        &self,
+        source: &str,
+        spans: &[MarkdownSpan],
+        layouts: &[outpost_editor::markdown::TableRowLayout],
+        cursor: usize,
+    ) {
+        let chars = source.chars().collect::<Vec<_>>();
+        let mut block = Vec::new();
+
+        for layout in layouts {
+            let kind = spans
+                .iter()
+                .find(|span| span.full == layout.full)
+                .map(|span| span.kind);
+            if kind == Some(SpanKind::TableHeader) && !block.is_empty() {
+                self.add_table_grid(&chars, &block, cursor);
+                block.clear();
+            }
+            block.push(layout);
+        }
+        if !block.is_empty() {
+            self.add_table_grid(&chars, &block, cursor);
+        }
+    }
+
+    fn add_table_grid(
+        &self,
+        chars: &[char],
+        rows: &[&outpost_editor::markdown::TableRowLayout],
+        cursor: usize,
+    ) {
+        let Some(first) = rows.first() else {
+            return;
+        };
+        let table_end = rows.last().map_or(first.full.end, |row| row.full.end);
+        if (first.full.start..table_end).contains(&cursor) {
+            let start = self.buffer.iter_at_offset(first.full.start as i32);
+            let end = self.buffer.iter_at_offset(table_end as i32);
+            self.buffer.remove_all_tags(&start, &end);
+            return;
+        }
+
+        let grid = gtk::Grid::new();
+        grid.add_css_class("markdown-table");
+        grid.set_row_homogeneous(false);
+        grid.set_column_homogeneous(false);
+        grid.set_can_target(false);
+
+        for (row_index, row) in rows.iter().enumerate() {
+            for (column_index, cell) in row.cells.iter().enumerate() {
+                let text = chars[cell.content.clone()].iter().collect::<String>();
+                let label = gtk::Label::new(Some(&text));
+                label.add_css_class("markdown-table-cell");
+                if row_index == 0 {
+                    label.add_css_class("markdown-table-header-cell");
+                }
+                label.set_xalign(0.0);
+                label.set_hexpand(true);
+                label.set_can_target(false);
+                grid.attach(&label, column_index as i32, row_index as i32, 1, 1);
+            }
+        }
+
+        let widget = grid.upcast::<gtk::Widget>();
+        self.root.add_overlay(&widget);
+        self.root.set_clip_overlay(&widget, true);
+        self.rendered_tables.borrow_mut().push(RenderedTable {
+            source_start: first.full.start,
+            widget,
+        });
+        apply_named(
+            &self.buffer,
+            "table-source-hidden",
+            first.full.start,
+            table_end,
+        );
+        self.root.queue_allocate();
+    }
+
+    fn table_overlay_position(&self, child: &gtk::Widget) -> Option<gdk::Rectangle> {
+        let rendered_tables = self.rendered_tables.borrow();
+        let table = rendered_tables
+            .iter()
+            .find(|table| table.widget == *child)?;
+        let iter = self
+            .buffer
+            .iter_at_offset(table.source_start.min(i32::MAX as usize) as i32);
+        let location = self.view.iter_location(&iter);
+        let (x, y) = self.view.buffer_to_window_coords(
+            gtk::TextWindowType::Widget,
+            location.x(),
+            location.y(),
+        );
+        let (_, natural) = child.preferred_size();
+        Some(gdk::Rectangle::new(x, y, natural.width(), natural.height()))
     }
 
     fn set_live_rendering(&self, enabled: bool) {
@@ -2465,9 +2567,9 @@ fn install_tags(table: &gtk::TextTagTable) {
             .pixels_below_lines(3)
             .build(),
         gtk::TextTag::builder()
-            .name("table-separator")
-            .foreground("#789091")
-            .weight(700)
+            .name("table-source-hidden")
+            .foreground_rgba(&gdk::RGBA::new(0.0, 0.0, 0.0, 0.0))
+            .paragraph_background("#0a0f11")
             .build(),
         gtk::TextTag::builder()
             .name("thematic-break")
@@ -2485,14 +2587,6 @@ fn install_tags(table: &gtk::TextTagTable) {
     ];
     for tag in tags {
         table.add(&tag);
-    }
-    for padding in 1..=TABLE_PADDING_LIMIT {
-        table.add(
-            &gtk::TextTag::builder()
-                .name(format!("table-padding-{padding}"))
-                .letter_spacing((padding as i32) * 7 * pango::SCALE)
-                .build(),
-        );
     }
 }
 
@@ -2587,6 +2681,9 @@ fn install_css() {
          .editor-header-tab {{ min-height: 30px; min-width: 88px; padding: 0 8px; border: none; border-radius: 0; background: transparent; color: inherit; box-shadow: none; }}
          .editor-header-tab-close {{ min-width: 24px; min-height: 30px; padding: 0; border: none; border-radius: 0; background: transparent; color: inherit; box-shadow: none; }}
          textview.editor-document, textview.editor-document text {{ background: {}; color: {}; font-family: Inter, Cantarell, sans-serif; font-size: 15px; }}
+         .markdown-table {{ background: #181f21; border-top: 1px solid #53686a; border-left: 1px solid #53686a; }}
+         .markdown-table-cell {{ min-width: 72px; padding: 3px 12px; color: #ddd7cf; background: #181f21; border-right: 1px solid #53686a; border-bottom: 1px solid #53686a; font-family: monospace; }}
+         .markdown-table-header-cell {{ color: #f2ece4; background: #20292c; font-weight: 700; }}
          .editor-footer {{ min-height: 30px; padding: 0 12px; background: {}; color: {}; border-top: 1px solid {}; }}
          .editor-mode {{ min-width: 8px; color: {}; font-family: monospace; font-weight: 700; }}
          .editor-command-entry {{ margin-left: -2px; }}

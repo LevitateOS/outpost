@@ -44,9 +44,12 @@ grep -Fq 'SpanKind::TableHeader => "table-header"' applications/editor/src/ui.rs
 grep -Fq 'SpanKind::TableDelimiter => "table-delimiter"' applications/editor/src/ui.rs
 grep -Fq 'SpanKind::TableRow => "table-row"' applications/editor/src/ui.rs
 grep -Fq 'table_layouts(source, &spans)' applications/editor/src/ui.rs
-grep -Fq 'cell.padding_anchor.start' applications/editor/src/ui.rs
-grep -Fq '.name("table-separator")' applications/editor/src/ui.rs
-grep -Fq '.letter_spacing((padding as i32) * 7 * pango::SCALE)' applications/editor/src/ui.rs
+grep -Fq 'grid.add_css_class("markdown-table")' applications/editor/src/ui.rs
+grep -Fq 'label.add_css_class("markdown-table-cell")' applications/editor/src/ui.rs
+grep -Fq '.markdown-table-header-cell' applications/editor/src/ui.rs
+grep -Fq 'grid.set_can_target(false)' applications/editor/src/ui.rs
+grep -Fq 'self.root.add_overlay(&widget)' applications/editor/src/ui.rs
+grep -Fq '"table-source-hidden"' applications/editor/src/ui.rs
 grep -Fq 'SpanKind::Image => "image"' applications/editor/src/ui.rs
 grep -Fq 'SpanKind::ImageTarget => "image-target"' applications/editor/src/ui.rs
 grep -Fq 'SpanKind::ThematicBreak => "thematic-break"' applications/editor/src/ui.rs
