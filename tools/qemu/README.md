@@ -11,9 +11,17 @@
 5. builds and installs the pinned Smithay compositor and native GTK 4 shell in
    the production release profile;
 6. starts Outpost on `tty1` as the direct DRM/libseat Wayland session; and
-7. requires two compositor-owned GTK shell rails, compositor-managed Ptyxis
-   and Firefox clients, and the exact two-live-Workspace readiness state before
-   reporting the session ready for human validation.
+7. requires the session infrastructure: one compositor, a Wayland socket, at
+   least one compositor-owned GTK shell rail, and a live Overview framebuffer
+   marker before reporting the session ready for human validation. Readiness
+   deliberately ignores mutable Workspace and client-window counts so using
+   the visible VM cannot make a healthy session time out.
+
+After changing the current checkout, use `make qemu-redeploy` to update the
+already-running VM on the configured SSH port. It syncs the complete working
+tree, rebuilds and installs every Outpost component inside Rocky Linux,
+restarts the network broker and desktop session, and returns only after the
+new Overview framebuffer and shell are ready. It does not create another VM.
 
 It intentionally does not replay prior gate suites or run the performance,
 final-close, and recovery matrix. Use `make qemu-verify` when fresh automated

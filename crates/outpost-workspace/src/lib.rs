@@ -1,0 +1,575 @@
+use std::{
+    ffi::OsStr,
+    io::{self, Read},
+    mem,
+    os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd},
+    os::unix::net::{UnixDatagram, UnixStream},
+    process::{Child, Command, Stdio},
+    time::Duration,
+};
+
+use outpost_platform::SealedWorkspacePolicy;
+
+pub mod isolation;
+pub mod network;
+
+pub const WORKSPACE_RUNTIME_PROTOCOL_VERSION: u16 = 2;
+const MAX_MESSAGE_BYTES: usize = 256;
+
+#[repr(C, align(8))]
+struct ControlBuffer([u8; 64]);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ApplicationLaunch {
+    Terminal,
+    Browser,
+    Files,
+    TextEditor,
+    Software,
+}
+
+impl ApplicationLaunch {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Terminal => "terminal",
+            Self::Browser => "browser",
+            Self::Files => "files",
+            Self::TextEditor => "text-editor",
+            Self::Software => "software",
+        }
+    }
+
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "terminal" => Some(Self::Terminal),
+            "browser" => Some(Self::Browser),
+            "files" => Some(Self::Files),
+            "text-editor" => Some(Self::TextEditor),
+            "software" => Some(Self::Software),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ApplicationAppearance {
+    Dark,
+    Light,
+}
+
+impl ApplicationAppearance {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Dark => "dark",
+            Self::Light => "light",
+        }
+    }
+
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "dark" => Some(Self::Dark),
+            "light" => Some(Self::Light),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LaunchRequest {
+    pub application: ApplicationLaunch,
+    pub application_scale_percent: u16,
+    pub appearance: ApplicationAppearance,
+}
+
+impl LaunchRequest {
+    pub fn new(
+        application: ApplicationLaunch,
+        application_scale_percent: u16,
+        appearance: ApplicationAppearance,
+    ) -> Result<Self, ProtocolError> {
+        if !(85..=115).contains(&application_scale_percent) {
+            return Err(ProtocolError::InvalidScale);
+        }
+        Ok(Self {
+            application,
+            application_scale_percent,
+            appearance,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SupervisorRequest {
+    Launch(LaunchRequest),
+    Shutdown,
+}
+
+impl SupervisorRequest {
+    fn encode(self) -> String {
+        match self {
+            Self::Launch(request) => format!(
+                "v{WORKSPACE_RUNTIME_PROTOCOL_VERSION} launch {} {} {}",
+                request.application.label(),
+                request.application_scale_percent,
+                request.appearance.label(),
+            ),
+            Self::Shutdown => format!("v{WORKSPACE_RUNTIME_PROTOCOL_VERSION} shutdown"),
+        }
+    }
+
+    fn parse(value: &str) -> Result<Self, ProtocolError> {
+        let fields = value.split_ascii_whitespace().collect::<Vec<_>>();
+        match fields.as_slice() {
+            [version, "launch", application, scale, appearance]
+                if *version == format!("v{WORKSPACE_RUNTIME_PROTOCOL_VERSION}") =>
+            {
+                let application = ApplicationLaunch::parse(application)
+                    .ok_or(ProtocolError::UnknownApplication)?;
+                let scale = scale
+                    .parse::<u16>()
+                    .map_err(|_| ProtocolError::InvalidScale)?;
+                let appearance = ApplicationAppearance::parse(appearance)
+                    .ok_or(ProtocolError::InvalidAppearance)?;
+                Ok(Self::Launch(LaunchRequest::new(
+                    application,
+                    scale,
+                    appearance,
+                )?))
+            }
+            [version, "shutdown"]
+                if *version == format!("v{WORKSPACE_RUNTIME_PROTOCOL_VERSION}") =>
+            {
+                Ok(Self::Shutdown)
+            }
+            [version, ..] if version.starts_with('v') => Err(ProtocolError::UnsupportedVersion),
+            _ => Err(ProtocolError::MalformedRequest),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct ReceivedRequest {
+    pub request: SupervisorRequest,
+    pub wayland_socket: Option<OwnedFd>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProtocolError {
+    MalformedRequest,
+    UnsupportedVersion,
+    UnknownApplication,
+    InvalidScale,
+    InvalidAppearance,
+    MissingWaylandSocket,
+    UnexpectedWaylandSocket,
+    TooManyFileDescriptors,
+    TruncatedMessage,
+    InvalidUtf8,
+}
+
+impl std::fmt::Display for ProtocolError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{self:?}")
+    }
+}
+
+impl std::error::Error for ProtocolError {}
+
+pub struct SupervisorChannel {
+    socket: UnixDatagram,
+}
+
+impl SupervisorChannel {
+    pub fn pair() -> io::Result<(Self, Self)> {
+        let (first, second) = UnixDatagram::pair()?;
+        Ok((Self { socket: first }, Self { socket: second }))
+    }
+
+    pub fn from_owned_fd(fd: OwnedFd) -> Self {
+        Self {
+            socket: UnixDatagram::from(fd),
+        }
+    }
+
+    pub fn send_launch(&self, request: LaunchRequest, wayland_socket: RawFd) -> io::Result<()> {
+        send_record(
+            self.socket.as_raw_fd(),
+            SupervisorRequest::Launch(request),
+            Some(wayland_socket),
+        )
+    }
+
+    pub fn send_shutdown(&self) -> io::Result<()> {
+        send_record(self.socket.as_raw_fd(), SupervisorRequest::Shutdown, None)
+    }
+
+    pub fn receive(&self) -> Result<ReceivedRequest, ReceiveError> {
+        receive_record(self.socket.as_raw_fd())
+    }
+
+    pub fn as_raw_fd(&self) -> RawFd {
+        self.socket.as_raw_fd()
+    }
+}
+
+pub struct WorkspaceSupervisor {
+    channel: SupervisorChannel,
+    child: Child,
+}
+
+impl WorkspaceSupervisor {
+    pub fn spawn(policy: &SealedWorkspacePolicy, wayland_display: &OsStr) -> io::Result<Self> {
+        let (parent, child_channel) = SupervisorChannel::pair()?;
+        let (mut readiness, child_readiness) = UnixStream::pair()?;
+        clear_close_on_exec(child_channel.as_raw_fd())?;
+        clear_close_on_exec(child_readiness.as_raw_fd())?;
+        let launcher = std::env::var_os("OUTPOST_WORKSPACE_LAUNCHER")
+            .unwrap_or_else(|| "outpost-workspace-launcher".into());
+        let child = Command::new(launcher)
+            .env(
+                "OUTPOST_WORKSPACE_CONTROL_FD",
+                child_channel.as_raw_fd().to_string(),
+            )
+            .env(
+                "OUTPOST_WORKSPACE_READY_FD",
+                child_readiness.as_raw_fd().to_string(),
+            )
+            .env("OUTPOST_WORKSPACE_POLICY", policy.canonical())
+            .env("OUTPOST_WAYLAND_DISPLAY", wayland_display)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        drop(child_channel);
+        drop(child_readiness);
+        readiness.set_read_timeout(Some(Duration::from_secs(3)))?;
+        let mut child = child;
+        let mut message = [0_u8; 6];
+        if let Err(error) = readiness.read_exact(&mut message) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
+        if message != *b"ready\n" {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(io::Error::other("Workspace supervisor readiness failed"));
+        }
+        Ok(Self {
+            channel: parent,
+            child,
+        })
+    }
+
+    pub fn launch(&self, request: LaunchRequest, wayland_socket: RawFd) -> io::Result<()> {
+        self.channel.send_launch(request, wayland_socket)
+    }
+
+    pub fn shutdown(&mut self) -> io::Result<()> {
+        self.channel.send_shutdown()
+    }
+
+    pub fn shutdown_and_wait(&mut self) -> io::Result<std::process::ExitStatus> {
+        if let Err(error) = self.channel.send_shutdown() {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+            return Err(error);
+        }
+        self.child.wait()
+    }
+
+    pub fn id(&self) -> u32 {
+        self.child.id()
+    }
+
+    pub fn try_wait(&mut self) -> io::Result<Option<std::process::ExitStatus>> {
+        self.child.try_wait()
+    }
+}
+
+#[derive(Debug)]
+pub enum ReceiveError {
+    Io(io::Error),
+    Protocol(ProtocolError),
+}
+
+impl From<io::Error> for ReceiveError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl From<ProtocolError> for ReceiveError {
+    fn from(error: ProtocolError) -> Self {
+        Self::Protocol(error)
+    }
+}
+
+impl std::fmt::Display for ReceiveError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Io(error) => write!(formatter, "{error}"),
+            Self::Protocol(error) => write!(formatter, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for ReceiveError {}
+
+pub fn clear_close_on_exec(fd: RawFd) -> io::Result<()> {
+    // SAFETY: fcntl is called with a live descriptor and integer-only commands.
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
+    if flags < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the descriptor remains owned by the caller; only FD_CLOEXEC changes.
+    if unsafe { libc::fcntl(fd, libc::F_SETFD, flags & !libc::FD_CLOEXEC) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+pub fn set_close_on_exec(fd: RawFd) -> io::Result<()> {
+    // SAFETY: fcntl is called with a live descriptor and integer-only commands.
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
+    if flags < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the descriptor remains owned by the caller; only FD_CLOEXEC changes.
+    if unsafe { libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+pub fn owned_fd_from_argument(value: &OsStr) -> Result<OwnedFd, ProtocolError> {
+    let value = value
+        .to_str()
+        .and_then(|value| value.parse::<RawFd>().ok())
+        .filter(|value| *value >= 0)
+        .ok_or(ProtocolError::MalformedRequest)?;
+    // SAFETY: the process received ownership of this inherited descriptor by contract.
+    Ok(unsafe { OwnedFd::from_raw_fd(value) })
+}
+
+fn send_record(
+    socket: RawFd,
+    request: SupervisorRequest,
+    descriptor: Option<RawFd>,
+) -> io::Result<()> {
+    let payload = request.encode();
+    let bytes = payload.as_bytes();
+    let mut io_vector = libc::iovec {
+        iov_base: bytes.as_ptr().cast_mut().cast(),
+        iov_len: bytes.len(),
+    };
+    // One descriptor is the complete protocol maximum.
+    let mut control = ControlBuffer([0_u8; 64]);
+    let mut message: libc::msghdr = unsafe { mem::zeroed() };
+    message.msg_iov = &mut io_vector;
+    message.msg_iovlen = 1;
+    if let Some(descriptor) = descriptor {
+        // SAFETY: CMSG_SPACE is a pure size calculation for one RawFd payload.
+        let control_length = unsafe { libc::CMSG_SPACE(mem::size_of::<RawFd>() as _) as usize };
+        if control_length > control.0.len() {
+            return Err(io::Error::other("descriptor control buffer is too small"));
+        }
+        message.msg_control = control.0.as_mut_ptr().cast();
+        message.msg_controllen = control_length as _;
+        // SAFETY: message has a correctly sized and aligned-enough byte buffer for one cmsghdr
+        // and one RawFd; all pointers remain live until sendmsg returns.
+        unsafe {
+            let header = libc::CMSG_FIRSTHDR(&message);
+            if header.is_null() {
+                return Err(io::Error::other("descriptor header could not be created"));
+            }
+            (*header).cmsg_level = libc::SOL_SOCKET;
+            (*header).cmsg_type = libc::SCM_RIGHTS;
+            (*header).cmsg_len = libc::CMSG_LEN(mem::size_of::<RawFd>() as _) as _;
+            libc::CMSG_DATA(header).cast::<RawFd>().write(descriptor);
+        }
+    }
+    // SAFETY: msghdr references live payload/control buffers for the duration of the call.
+    let sent = unsafe { libc::sendmsg(socket, &message, libc::MSG_NOSIGNAL) };
+    if sent < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if usize::try_from(sent).ok() != Some(bytes.len()) {
+        return Err(io::Error::new(
+            io::ErrorKind::WriteZero,
+            "incomplete Workspace supervisor record",
+        ));
+    }
+    Ok(())
+}
+
+fn receive_record(socket: RawFd) -> Result<ReceivedRequest, ReceiveError> {
+    let mut payload = [0_u8; MAX_MESSAGE_BYTES];
+    let mut control = ControlBuffer([0_u8; 64]);
+    let mut io_vector = libc::iovec {
+        iov_base: payload.as_mut_ptr().cast(),
+        iov_len: payload.len(),
+    };
+    let mut message: libc::msghdr = unsafe { mem::zeroed() };
+    message.msg_iov = &mut io_vector;
+    message.msg_iovlen = 1;
+    message.msg_control = control.0.as_mut_ptr().cast();
+    message.msg_controllen = control.0.len() as _;
+    // SAFETY: msghdr references initialized writable buffers for the duration of recvmsg.
+    let received = unsafe { libc::recvmsg(socket, &mut message, 0) };
+    if received < 0 {
+        return Err(io::Error::last_os_error().into());
+    }
+    if message.msg_flags & (libc::MSG_TRUNC | libc::MSG_CTRUNC) != 0 {
+        return Err(ProtocolError::TruncatedMessage.into());
+    }
+    let received = usize::try_from(received).map_err(|_| ProtocolError::TruncatedMessage)?;
+    let text = std::str::from_utf8(&payload[..received]).map_err(|_| ProtocolError::InvalidUtf8)?;
+    let request = SupervisorRequest::parse(text)?;
+    let descriptors = received_descriptors(&message)?;
+    let wayland_socket = match (request, descriptors.as_slice()) {
+        (SupervisorRequest::Launch(_), [descriptor]) => {
+            // SAFETY: SCM_RIGHTS delivered a new descriptor owned by this process.
+            set_close_on_exec(*descriptor)?;
+            Some(unsafe { OwnedFd::from_raw_fd(*descriptor) })
+        }
+        (SupervisorRequest::Launch(_), []) => {
+            return Err(ProtocolError::MissingWaylandSocket.into());
+        }
+        (SupervisorRequest::Shutdown, []) => None,
+        (SupervisorRequest::Shutdown, _) => {
+            close_descriptors(&descriptors);
+            return Err(ProtocolError::UnexpectedWaylandSocket.into());
+        }
+        (_, _) => {
+            close_descriptors(&descriptors);
+            return Err(ProtocolError::TooManyFileDescriptors.into());
+        }
+    };
+    Ok(ReceivedRequest {
+        request,
+        wayland_socket,
+    })
+}
+
+fn received_descriptors(message: &libc::msghdr) -> Result<Vec<RawFd>, ProtocolError> {
+    let mut descriptors = Vec::new();
+    // SAFETY: message was initialized by recvmsg and its control buffer remains live.
+    unsafe {
+        let mut header = libc::CMSG_FIRSTHDR(message);
+        while !header.is_null() {
+            if (*header).cmsg_level == libc::SOL_SOCKET && (*header).cmsg_type == libc::SCM_RIGHTS {
+                let header_length = control_message_length(&*header)?;
+                let base_length = libc::CMSG_LEN(0) as usize;
+                if header_length < base_length {
+                    close_descriptors(&descriptors);
+                    return Err(ProtocolError::TruncatedMessage);
+                }
+                let byte_length = header_length - base_length;
+                if !byte_length.is_multiple_of(mem::size_of::<RawFd>()) {
+                    close_descriptors(&descriptors);
+                    return Err(ProtocolError::TruncatedMessage);
+                }
+                let count = byte_length / mem::size_of::<RawFd>();
+                for index in 0..count {
+                    descriptors.push(libc::CMSG_DATA(header).cast::<RawFd>().add(index).read());
+                }
+            }
+            header = libc::CMSG_NXTHDR(message, header);
+        }
+    }
+    if descriptors.len() > 1 {
+        close_descriptors(&descriptors);
+        return Err(ProtocolError::TooManyFileDescriptors);
+    }
+    Ok(descriptors)
+}
+
+#[allow(clippy::useless_conversion)]
+fn control_message_length(header: &libc::cmsghdr) -> Result<usize, ProtocolError> {
+    // cmsg_len is usize on Linux and a narrower unsigned integer on macOS.
+    usize::try_from(header.cmsg_len).map_err(|_| ProtocolError::TruncatedMessage)
+}
+
+fn close_descriptors(descriptors: &[RawFd]) {
+    for descriptor in descriptors {
+        // SAFETY: descriptors came from SCM_RIGHTS and have not been transferred to OwnedFd.
+        unsafe {
+            libc::close(*descriptor);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{fs::File, os::fd::AsRawFd};
+
+    use super::*;
+
+    #[test]
+    fn launch_round_trip_transfers_exactly_one_owned_descriptor() {
+        let (sender, receiver) = SupervisorChannel::pair().unwrap();
+        let file = File::open("/dev/null").unwrap();
+        let request = LaunchRequest::new(
+            ApplicationLaunch::Terminal,
+            100,
+            ApplicationAppearance::Dark,
+        )
+        .unwrap();
+        sender.send_launch(request, file.as_raw_fd()).unwrap();
+        let received = receiver.receive().unwrap();
+        assert_eq!(received.request, SupervisorRequest::Launch(request));
+        assert!(received.wayland_socket.is_some());
+    }
+
+    #[test]
+    fn shutdown_round_trip_has_no_descriptor() {
+        let (sender, receiver) = SupervisorChannel::pair().unwrap();
+        sender.send_shutdown().unwrap();
+        let received = receiver.receive().unwrap();
+        assert_eq!(received.request, SupervisorRequest::Shutdown);
+        assert!(received.wayland_socket.is_none());
+    }
+
+    #[test]
+    fn protocol_rejects_unknown_applications_versions_and_scales() {
+        assert_eq!(
+            SupervisorRequest::parse("v2 launch shell 100 dark"),
+            Err(ProtocolError::UnknownApplication)
+        );
+        assert_eq!(
+            SupervisorRequest::parse("v1 shutdown"),
+            Err(ProtocolError::UnsupportedVersion)
+        );
+        assert_eq!(
+            SupervisorRequest::parse("v2 launch terminal 200 dark"),
+            Err(ProtocolError::InvalidScale)
+        );
+        assert_eq!(
+            SupervisorRequest::parse("v2 launch terminal 100 sepia"),
+            Err(ProtocolError::InvalidAppearance)
+        );
+    }
+
+    #[test]
+    fn application_protocol_is_an_enumeration_not_an_arbitrary_command() {
+        for application in [
+            ApplicationLaunch::Terminal,
+            ApplicationLaunch::Browser,
+            ApplicationLaunch::Files,
+            ApplicationLaunch::TextEditor,
+            ApplicationLaunch::Software,
+        ] {
+            let request =
+                LaunchRequest::new(application, 100, ApplicationAppearance::Light).unwrap();
+            assert_eq!(
+                SupervisorRequest::parse(&SupervisorRequest::Launch(request).encode()),
+                Ok(SupervisorRequest::Launch(request))
+            );
+        }
+        assert_eq!(
+            SupervisorRequest::parse("v2 launch /bin/sh 100 dark"),
+            Err(ProtocolError::UnknownApplication)
+        );
+    }
+}

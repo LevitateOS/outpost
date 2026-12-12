@@ -38,10 +38,10 @@ pub const APPLICATIONS: [ApplicationSpec; 7] = [
     },
     ApplicationSpec {
         id: "text-editor",
-        title: "Text Editor",
-        icon: "document-new-symbolic",
+        title: "Editor",
+        icon: "outpost-editor",
         categories: &["Work", "Create"],
-        keywords: &["write", "notes", "document"],
+        keywords: &["write", "notes", "document", "markdown", "vim"],
     },
     ApplicationSpec {
         id: "calendar",
@@ -177,5 +177,15 @@ mod tests {
             result.action,
             SearchAction::Launch(_) | SearchAction::OpenFiles | SearchAction::OpenSettings
         )));
+    }
+
+    #[test]
+    fn editor_uses_the_concise_launcher_name() {
+        let editor = APPLICATIONS
+            .iter()
+            .find(|application| application.id == "text-editor")
+            .expect("editor application");
+        assert_eq!(editor.title, "Editor");
+        assert_eq!(editor.icon, "outpost-editor");
     }
 }

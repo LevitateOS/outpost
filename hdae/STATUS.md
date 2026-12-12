@@ -12,13 +12,428 @@ remain pristine and unpatched.
 
 ## Current gate
 
-Gates 1 through 4 were accepted by the project owner and moved to
-`gates-done/`. Gate 4 pull request #3 was merged into `main` on 2026-12-08.
-Gate 5 passed its complete automated and live Rocky matrix and was initially
-accepted on 2026-12-10, but the project owner found a three-Workspace Overview
-aspect-ratio regression before merging pull request #4 and explicitly requested
-correction. Gate 5 is reopened on `hdae/5-workflows-application-platform`;
-Gate 6 remains unstarted.
+Gates 1 through 5 were accepted by the project owner and moved to
+`gates-done/`. Gate 5 pull request #4 was merged into `main` as `868f75f` on
+2026-12-10 after the dynamic Overview ratio correction and one-empty-Workspace
+startup refinement. Gate 6 is active on
+`hdae/6-isolation-agents-policy`; isolation implementation is in progress and
+remains subject to the human Rocky QEMU checkpoint.
+
+At the project owner's request, the approved Gate 5.1 native editor is now
+integrated on this current branch for Rocky QEMU review. The Gate 6 Workspace
+supervisor launches `outpost-editor`, and the QEMU build installs both its
+binary and desktop entry. `make editor-check`, the foundation check, the QEMU
+harness contract, seven portable Workspace tests, formatting, and a Linux
+`outpost-workspace-supervisor` compile check pass. The exact next editor action
+is project-owner launch and interaction review in Rocky QEMU; no QEMU process
+was started or stopped during reconciliation.
+
+The editor review feedback is implemented locally: the custom toolbar is gone,
+one right-aligned native title-bar menu owns document actions and configuration,
+and the tab strip appears only for multiple documents. Active Markdown blocks
+remain literal source until the caret leaves the line or block. Normal mode now
+has bounded write/quit commands and contextual tips, while Enter after `{` adds
+the configured indentation. Its user-facing name is now Command mode, with
+common `i/a/I/A/o/O` insertion paths and clickable Insert, Save, Open, and Help
+actions.
+The latest menu refinement replaces the rejected compact utility strip with
+the project-owner-selected Option A balanced shelf. Document, Rendering, and
+Editing occupy equal columns with quiet dividers, native switches, and a
+dedicated working-directory footer. Its title-bar trigger reads `Editor` with a
+down arrow that turns up while the shelf is open. Inactive filenames remain
+quiet text, while the active file joins a shallow raised surface with a small
+round amber status dot and no heavy accent bar.
+The balanced shelf now uses smaller typography, tighter rows, compact switches,
+aligned values, and restrained rounded hover surfaces. The `+` control and tab
+viewport share one title-strip allocation, keeping the first tab immediately
+beside the new-tab action without adopting space-hungry angular tab geometry.
+Dirty tab and window close now share one Outpost-styled unsaved-work alert.
+Both routes offer Back to Editor, an explicit destructive discard action, and
+a preferred Save action; window close applies the actions across all remaining
+modified tabs. Untitled documents enter Save As, and closing proceeds only after
+successful saves. The shared alert style is token-owned and independently
+covered by the 18-test token suite.
+Tab allocation is width-bounded so overflow appears before the permanently
+reserved native window-control region.
+Application quit now closes every saved or unchanged editor tab first, retains
+only modified tabs, and presents one modal alert naming the unsaved documents.
+Forced quit remains the explicit discard path. The fresh editor suite passes
+73 model tests, six UI tests, strict Clippy, formatting, source audits, and the
+optimized build.
+Code, Config, and DSL documents now retain the same monospace font across
+Insert, Command, and Visual modes. Raw Command/Visual modes continue to remove
+syntax coloring without changing document typography. The editor suite passes
+73 model tests and six UI tests after this correction.
+Completed Ex commands now explicitly return to Command mode instead of relying
+on incidental widget focus. Writes, opens, new tabs, and command failures no
+longer enter Insert mode; the fresh editor suite passes 73 model tests and six
+UI tests.
+Primary document clicks return to normal Insert behavior, whose bottom bar is
+hidden. `make editor-check` passes 26 model tests, strict Clippy, formatting,
+source audits, and the release build. The latest feedback fix resolves relative
+`:w` names against the document directory or user home, adds Open and Help to
+the Command bar, and supports `gg`, `G`, and counted line jumps. Live inspection
+confirmed the reported permission failure came from the editor's `/` process
+working directory; the exact untitled `testfile` path case is now covered. The
+latest refinement moves a File dropdown to the left,
+keeps the active filename or Untitled state centered in the title bar, presents
+Command mode as one `:` line with right-side Insert/Save/Open/Help/Quit actions,
+dedents closing braces, and adds contextual single-line pairing plus `Ctrl+E`.
+Open and Save As now use an in-process GTK chooser instead of the failing
+portal-dependent native chooser, defaulting to the document directory or user
+home and suggesting `Untitled.md` for a new document; the source audit prevents
+`FileChooserNative` from returning. Opening backtick fences now pair once and
+expand around the caret on Enter, while completed code
+blocks use a dedicated continuous paragraph background. Format detection is
+explicit and defaults new, recognized, and unknown filenames to Markdown.
+The launcher name is now corrected in both the desktop entry and the shell's
+authoritative Applications catalog. The editor uses a refined Menu control,
+places multi-document filename tabs beside it in the native title bar, and
+keeps the centered window title free of a duplicated filename. The later
+project-owner refinement names that centered title `Outpost Editor` while the
+launcher remains the concise `Editor`.
+`make editor-check` passes 30 model tests; all 20 shell tests, strict shell
+Clippy, the foundation validator, and the QEMU harness contract also pass.
+The latest approved refinement keeps even a single filename tab visible,
+removes Open's extension filter, adds the agreed practical Vim motion, edit,
+search, file, tab, and all-buffer commands, and confines a rotating Emacs joke
+to distinctive sequences without stealing ordinary editor shortcuts. Typing
+the third opening backtick now immediately creates the blank fenced-code line
+and closing fence with the caret inside. `make editor-check` passes all 32
+editor tests, strict Clippy, the locked release build, formatting, and source
+audits; the foundation validator and QEMU harness contract pass as well.
+Read-only guest
+inspection showed the review screenshot ran older commit `4e0ee92`, before the
+clean-chrome commit; the running VM was not stopped or redeployed. Updated Rocky
+visual and interaction review remains pending.
+
+The latest visual refinement removes the raised Menu treatment and gives Menu
+and every filename tab one flat title-tab language with the same baseline,
+hover surface, and active underline. The active underline now spans the whole
+document tab, including its close control. Completed fenced blocks return to
+the document column with a quieter near-canvas background and neutral monospace
+text instead of the wide gray slab and amber body text. `make editor-check`
+passes all 32 editor tests, strict Clippy, formatting, source audits, and the
+optimized build; the foundation validator and QEMU harness contract pass. No
+running QEMU process was touched, and refreshed Rocky visual review remains
+pending.
+
+Automatic syntax coloring is now part of the Gate 5.1 editor checkpoint.
+Fenced Markdown code is colored immediately, even while the caret keeps its
+literal source visible; language hints win, unlabeled and incomplete fences use
+conservative content detection, and generic coloring remains available when no
+language can be named. Recognized source filenames and confidently detected
+untitled code use the same dependency-free lexer and monospace presentation.
+Keywords, types, strings, comments, numbers, constants, and functions receive
+Unicode-safe derived tags without changing saved bytes. `make editor-check`
+passes all 35 tests, strict Clippy, formatting, source audits, and the optimized
+build; the foundation validator and QEMU harness contract pass. No QEMU process
+was started, stopped, or redeployed; Rocky visual review remains pending.
+
+The current list refinement adds paragraph-level hanging indentation, accented
+bullet, number, and task markers, and compact list spacing. Tab and Shift+Tab
+now nest or unnest the whole active list item, while Enter preserves nested
+unordered, ordered, and task-list indentation. `make editor-check` passes all
+37 tests, strict Clippy, formatting, source audits, and the optimized build.
+The foundation validator and QEMU harness contract also pass. No QEMU process
+was changed; refreshed Rocky visual review remains pending.
+
+Ordered-list insertion now renumbers every later sibling at the same nesting
+level while leaving nested child numbering and separate lists unchanged.
+`make editor-check` passes all 38 tests, strict Clippy, formatting, source
+audits, and the optimized build; the foundation and QEMU harness contract
+checks also pass. No QEMU process was changed, and refreshed Rocky interaction
+review remains pending.
+
+Gate 5.1 wrapping is now always enabled through one persisted selector. Soft
+wraps visually to the Window without changing source; Hard 80/100/120 inserts
+real line breaks and continuously reflows ordinary prose while preserving
+fences, tables, headings, quotes, lists, blank lines, and cursor position. Old
+visual-width settings migrate to Soft to avoid unexpectedly rewriting existing
+documents. All 84 editor model tests and 10 UI tests pass with strict Clippy,
+formatting, source audits, and the optimized build; Rocky interaction review
+remains pending.
+
+The project owner accepted Gate 5.1 on 2026-12-12 after iterative Rocky visual
+and interaction review and authorized a pull request containing the complete
+current branch. Local bitmap previews are deferred to Gate 5.2. Gate 6 remains
+open and is again the active implementation checkpoint after pull-request
+creation.
+
+Editor preferences are now persisted independently for Document, Code, Config,
+and DSL profiles in the user's Outpost config. Automatic mode follows the
+detected profile, and changing modes immediately applies its indentation, tab
+width, auto-indent, and wrapping preferences. Document text wraps on whitespace;
+Code, Config, and DSL wrap on character boundaries. Legacy global preferences
+migrate to all four profiles. `make editor-check` passes all 86 model tests and
+12 UI tests with strict Clippy, formatting, source audits, and the optimized
+build; Rocky interaction review remains pending.
+
+The editor command shelf now uses smaller pill-switch tracks and thumbs that
+match its compact controls without altering switches elsewhere in Outpost.
+`make editor-check` continues to pass all 86 model tests and 12 UI tests with
+strict Clippy, formatting, source audits, and the optimized build; refreshed
+Rocky visual review remains pending.
+
+Rocky review showed the shared user-priority GTK rule still restored the shelf
+switches to 42 by 22 pixels. A shelf-only provider now follows that shared rule
+at higher priority, preserving the requested 26 by 14 track and 10 by 10 thumb
+without changing global switch geometry. Refreshed Rocky review remains pending.
+
+New fenced blocks now leave the caret after the opening three backticks so a
+language hint can be entered before the code body. Enter moves into the already
+created blank body without adding another line, and the existing hint-first
+syntax path colors the body accordingly. `make editor-check` passes all 38
+tests, strict Clippy, formatting, source audits, and the optimized build; the
+foundation and QEMU harness contract checks also pass. No QEMU process was
+changed, and refreshed Rocky interaction review remains pending.
+
+List presentation now uses positive paragraph indentation instead of a negative
+hanging indent. Ordered lists are normalized after every source edit, so deleting
+an item closes numbering gaps and indenting an ordered item with Tab starts an
+independent nested sequence at `1.`. `make editor-check` passes all 39 tests,
+strict Clippy, formatting, source audits, and the optimized build. Rocky visual
+and interaction review remains pending; no QEMU process was changed.
+
+Opening a file now replaces the active tab when it is an empty Untitled
+placeholder. Named empty documents and untitled documents containing text remain
+open and receive a separate tab for the opened file. `make editor-check` passes
+all 40 tests, strict Clippy, formatting, source audits, and the optimized build.
+
+Completed empty fences now remain visible as a padded one-line code surface
+after the caret leaves them. Any text following the opening fence remains visible
+as a small raised label above the body while the backtick markers hide normally.
+`make editor-check` passes all 41 tests, strict Clippy, formatting, source audits,
+and the optimized build; the saved Markdown source remains unchanged.
+
+List presentation now leaves paragraph geometry to the document so literal
+spaces or tabs always move nested bullets to the right. Enter creates the next
+peer, and Tab on that item creates a child; ordered children normalize to
+hierarchical markers such as `1.1.` and `1.1.1.` while deletion still closes
+gaps. Empty fenced bodies use a higher-contrast surface so their retained blank
+line remains visible below an optional raised label.
+
+Command and Visual modes now remove all derived Markdown and syntax presentation
+so the exact source is visible. Returning to Insert mode restores presentation
+according to the unchanged per-document Live Rendering preference. The command
+bar explicitly identifies the view as raw source. `make editor-check` passes all
+41 tests, strict Clippy, formatting, source audits, and the optimized build.
+
+Gate 5.1 now also includes per-tab editor modes in Menu. Automatic mode resolves
+Document, Code, Config, or DSL from the filename first and conservative content
+signals second; unknown and empty input remains Markdown-first Document mode.
+Manual mode selection overrides detection for that tab without changing saved
+source. JSON, YAML, TOML, and INI belong to Config, while SQL, GraphQL,
+Makefiles, and Dockerfiles belong to DSL. `make editor-check` passes all 43
+tests, strict Clippy, formatting, source audits, and the optimized build; the
+foundation validator and QEMU harness contract also pass. Rocky visual and
+interaction review remains pending, and no QEMU process was changed.
+
+The mode review correction now treats a Markdown fence as decisive Document
+evidence before scanning the fenced code, so an extensionless Markdown file such
+as `testfile` remains Markdown-rendered. Mode choices live in a nested submenu;
+the main menu exposes the current result immediately as, for example,
+`Automatic · Markdown`. Both native popovers suppress their pointer arrows to
+remove the reported top-left artifact. `make editor-check` passes all 44 tests,
+strict Clippy, formatting, source audits, and the optimized build; the
+foundation validator and QEMU harness contract also pass. Rocky visual review
+of the nested menu remains pending, and no QEMU process was changed.
+
+The menu summary is now reduced to the effective renderer alone (`Markdown`,
+`Code`, `Config`, or `DSL`); Automatic remains available inside the Mode
+submenu. GTK supplies rounded corners for native popovers by default, so both
+editor menu surfaces now apply a scoped square-corner override consistent with
+the Outpost title-bar tabs. Rocky visual review of this refinement remains
+pending.
+
+The editor window bar now dedicates its expandable center only to a
+horizontally scrollable tab viewport. The visible centered title is removed,
+the full startup directory is available in Menu, and a compact tab chooser
+appears only when the tabs overflow. Native minimize, maximize, and close
+controls occupy a separate non-expanding end region, so additional tabs cannot
+push them out of the window. `make editor-check` passes all 54 tests, source
+audits, strict Clippy, formatting, and the optimized build; the foundation and
+QEMU harness contract checks pass as well. No QEMU process was changed.
+
+Distinctive Emacs chords now run through the editor's capture-phase key
+controller, and the initial `Ctrl+X` is retained instead of leaking into GTK's
+text handling before `Ctrl+F`, `Ctrl+S`, or `Ctrl+C` arrives. Completed Emacs
+sequences rotate the existing intervention quips, including “Friends don't let
+friends use Emacs,” while unrelated single-key shortcuts retain their normal
+behavior. `make editor-check` passes all 54 tests, source audits, strict Clippy,
+formatting, and the optimized build; the foundation and QEMU harness contract
+checks pass as well. No QEMU process was changed.
+
+The initial `Ctrl+X` Emacs prefix now immediately reveals a status-bar quip and
+the available second chords instead of appearing to do nothing. Completing or
+abandoning the prefix clears that temporary hint; a recognized full chord still
+opens the rotating intervention message. `make editor-check` passes all 54
+tests, source audits, strict Clippy, formatting, and the optimized build; the
+foundation and QEMU harness contract checks pass as well. No QEMU process was
+changed.
+
+Filename tabs now cap their visible label at 15 characters and use a middle
+ellipsis so the filename prefix and extension remain recognizable. The full
+current filename remains available in the tab tooltip and the longer overflow
+chooser label. `make editor-check` passes all 54 library tests, both title-bar
+tests, source audits, strict Clippy, formatting, and the optimized build; the
+foundation and QEMU harness contract checks pass as well. No QEMU process was
+changed.
+
+Rendered unordered-list bullets now use a slightly larger 65-percent marker
+scale with a reduced optical rise, improving legibility without competing with
+the list text. Raw and saved Markdown markers remain unchanged. `make
+editor-check` passes all 54 library tests, both title-bar tests, source audits,
+strict Clippy, formatting, and the optimized build; the foundation and QEMU
+harness contract checks pass as well. No QEMU process was changed.
+
+Document mode now recognizes source-authoritative GFM tables and Markdown image
+references. Valid tables require a matching delimiter row, keep the active row
+literal, continue rows on Enter, navigate cells with Tab and Shift+Tab, and add
+a body row from the final cell. Image references present both alt text and the
+target without implicit network access; actual bitmap previews remain pending
+because the GTK source buffer must not receive replacement characters. Setext
+headings, thematic breaks, nested quote markers, and web/email autolinks share
+the same derived presentation path. `make editor-check` passes all 65 model
+tests, source audits, strict Clippy, formatting, and the optimized build. The
+foundation and QEMU harness contract checks pass as well; no QEMU process has
+been changed.
+
+Completed GFM tables now present as one aligned native table rather than a
+stack of shaded source rows. Column spacing is derived from the widest source
+cell, separators are subdued, and the structural dash row is hidden until its
+source is active. The source buffer remains unchanged and an active row still
+returns to literal Markdown. `make editor-check` passes all 67 model tests,
+both title-bar tests, strict Clippy, formatting, source audits, and the optimized
+build. Rocky visual review remains pending, and no QEMU process was changed.
+
+Command-line input now sits directly beside `:` and uses native GTK inline and
+popup completion while typing. Completion covers the supported Ex commands and
+filesystem entries, including extensionless files; Tab accepts the longest
+unambiguous prefix. Relative path discovery follows the same active-document or
+home-directory rule as open and save. `make editor-check` passes all 47 tests,
+strict Clippy, formatting, source audits, and the optimized build; the
+foundation validator and QEMU harness contract also pass. Rocky interaction
+review remains pending, and no QEMU process was changed.
+
+Path completion is now deliberately quiet: `:o ` and a trailing directory
+separator show no file dump, dotfiles appear only when the filename prefix
+begins with `.`, and the popup is content-width with at most eight results.
+Command completion, inline completion, and Tab acceptance remain available.
+`make editor-check` passes all 48 tests, strict Clippy, formatting, source
+audits, and the optimized build; the foundation validator and QEMU harness
+contract also pass. Rocky interaction review remains pending, and no QEMU
+process was changed.
+
+Tab completion now follows shell stopping points for command names and every
+supported file-taking Ex command. The first Tab advances only through the
+longest shared prefix or directory boundary, so `t` becomes `test` when
+`testfile` and `testdir/` both exist; the next Tab reveals those choices in the
+compact popover above the Command line. Inline suggestions no longer bypass
+that ambiguity boundary. `make editor-check` passes all 51 tests, strict
+Clippy, formatting, source audits, and the optimized build; the foundation
+validator and QEMU harness contract also pass. Rocky interaction review remains
+pending, and no QEMU process was changed.
+
+The editor menu now presents document actions as quiet borderless rows with
+hover-only emphasis, while section labels, toggles, and indentation controls
+retain their distinct native semantics. A compact `+` in the title bar creates
+a new document and appears in the requested Menu, `+`, filename-tab order.
+`make editor-check` passes all 51 tests, strict Clippy, formatting, source
+audits, and the optimized build; the foundation validator and QEMU harness
+contract also pass. Rocky visual review remains pending, and no QEMU process
+was changed.
+
+Explicit Command completion choices now open above the command entry's left
+edge instead of in the document center. The right-side Insert, Save, Open,
+Help, and Quit actions are transparent text at rest and gain a restrained
+mineral hover surface, amber underline, and soft text glow only on interaction.
+`make editor-check` passes all 51 tests, strict Clippy, formatting, source
+audits, and the optimized build; the foundation validator and QEMU harness
+contract also pass. Rocky visual review remains pending, and no QEMU process
+was changed.
+
+The explicit completion popover is now non-modal, avoiding GTK's automatic
+keyboard grab, and neither it nor its pointer-selectable rows enters the focus
+chain. Opening choices with the second Tab immediately restores the caret to
+the Command entry, so typing can continue without first clicking the input or
+dismissing the list. `make editor-check` passes all 51 tests, strict Clippy,
+formatting, source audits, and the optimized build; the foundation validator
+and QEMU harness contract also pass. Rocky interaction review remains pending,
+and no QEMU process was changed.
+
+Restoring Command-entry focus now uses GTK's focus-without-selection path both
+when choices open and after a pointer-selected completion. The existing text
+and caret remain intact, so the next typed character extends the command rather
+than replacing the selected line. `make editor-check` passes all 51 tests,
+strict Clippy, formatting, source audits, and the optimized build; the
+foundation validator and QEMU harness contract also pass. Rocky interaction
+review remains pending, and no QEMU process was changed.
+
+The editor now captures one immutable startup working directory for relative
+open, save, Save As, chooser, and completion behavior. A shell launch retains
+its actual current directory; the Applications supervisor explicitly launches
+the editor from the user's home. Opening another document never changes this
+base, while absolute paths and direct saves to an existing filename remain
+unchanged. The title bar keeps `Outpost Editor` and shows the full absolute
+startup directory as a subdued subtitle rather than abbreviating home as `~`.
+`make editor-check` passes all 52 tests, strict Clippy, formatting, source
+audits, and the optimized build. The foundation validator and QEMU harness
+contract also pass. The Linux-only workspace-supervisor test binary is not
+host-runnable on macOS; its launcher wiring remains covered by the source audit
+pending the Rocky build. Rocky interaction review remains pending, and no QEMU
+process was changed.
+
+The editor menu now exposes native switches for Live Rendering and Auto-indent,
+an explicit Spaces/Tabs selector, and a numeric indent size that also sets the
+visual tab stop. Disabling Auto-indent makes Enter insert only a newline while
+manual Tab and Shift+Tab remain available. Raw Command and Visual modes use a
+block overwrite cursor and continue to suppress rendered Markdown. Counted Vim
+yanks and pastes (`3yy`, `4p`, and `2P`) use a deterministic per-tab register;
+yanks also copy to the Outpost Wayland clipboard, while Vim delete and change
+operations cut to both destinations. `make editor-check` passes all 53 tests,
+strict Clippy, formatting, source audits, and the optimized build. Rocky visual
+and interaction review remains pending, and no QEMU process was changed.
+
+Loaded documents now render completely while the caret occupies absolute
+top-left offset zero. That position is a persistent safe rendered space, so
+returning to it does not reveal the first line; any other caret position uses
+normal source reveal. Menu now includes a persisted Line wrapping switch,
+enabled by default and applied per tab.
+`make editor-check` passes all 54 tests, strict Clippy, formatting, source
+audits, and the optimized build. Rocky visual and interaction review remains
+pending, and no QEMU process was changed.
+
+Rendered unordered-list markers now use a compact, raised dot-like treatment
+instead of the previous enlarged star-shaped asterisk. The saved Markdown and
+raw Command view still expose the exact original `*`, `-`, or `+` marker.
+
+Rendered GFM tables now use aligned columns, a distinct ruled header, stronger
+column dividers, and consistent row surfaces. Derived padding is attached only
+to existing trailing whitespace or a structural separator, never a cell's last
+letter, so words remain contiguous and compact tables align without rewriting
+their Markdown. `make editor-check` passes all 68 model tests, both title-bar
+tests, strict Clippy, formatting, source audits, and the optimized build.
+Rocky visual and interaction review remains pending; no QEMU process changed.
+
+Project-owner review clarified that table presentation must be an actual cell
+grid rather than decorated source rows. Inactive GFM tables now render as a
+native GTK grid with bordered header and body cells and shared column sizing.
+Every part of the derived grid accepts the same click-to-edit action, revealing
+the entire raw table and returning focus to the source view. The final pipe and
+one following blank or pipe-led line remain in the raw editing region so a new
+row can be started without an intermediate rerender. Command mode remains raw,
+the previous letter-spacing approximation is removed, and saved Markdown
+remains unchanged. `make editor-check` passes all 71 model tests, both title-bar
+tests, strict Clippy, formatting, source audits, and the optimized build.
+
+The Editor now uses a dedicated application icon instead of the generic
+monochrome text-editor theme icon. Its restrained charcoal field, warm paper,
+and muted earth-tone details retain the original layered composition without
+the previous highly saturated, playful palette.
+The same `outpost-editor` icon is embedded in the shell, used by running-window
+state and the Applications catalog, named by the desktop entry, and installed
+into the hicolor theme for other launchers.
 
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
@@ -63,9 +478,232 @@ Confirmed project-owner direction now includes:
   Workspace's single isolation container;
 - remote API AI providers come first, with local settings and root/central
   overrides; and
+- Gate 6 uses direct Outpost child Workspace supervisors and Linux namespace
+  primitives without Bubblewrap or per-Workspace systemd services;
+- New Workspace creation offers Host Access, Ephemeral, and Sandboxed profiles,
+  each with an `Allow root access` switch, and defaults to Host Access with root
+  blocked through inherited `PR_SET_NO_NEW_PRIVS`; and
 - the former Gate 7 is decomposed into five demonstration gates.
 
+## Gate 6 design checkpoint
+
+Active skill: `hdae-development`
+
+Skill path: `.agents/skills/hdae-development/SKILL.md`
+
+Reload after context shift: required
+
+Active gate: Gate 6 implementation. The approved threat-model boundary remains
+a human QEMU checkpoint. Sealed policy, direct Workspace supervisors,
+disposable namespaces, and the first authenticated isolated-network path are
+implemented; the complete gate is still partial.
+
+Last evidence: the retained Rocky VM passes the live clipboard security-context
+matrix. Host Access Workspace 1 copied a unique marker that pasted into a
+second Host Access Workspace through the shared host context. The same marker
+did not paste into Sandboxed Workspace 3; that Workspace produced an
+independent private entry containing only its own marker. Restart retained the
+host history, removed the disposable context, restored Workspace 3's sealed
+Sandboxed policy, and left the session active at `NRestarts=0`. In addition,
+all 71 compositor tests, 19 shell tests, and 16 token tests pass on Rocky,
+including the
+clipboard cache's mode-`0600` atomic round trip, bounds rejection, oldest-first
+pruning, strict context separation, immediate disposable purge, and
+stale-disposable purge on session restart. Strict all-target Clippy and the
+optimized AArch64 builds pass. The cache is wired to explicit Wayland clipboard
+selection only; primary selection remains uncaptured. A compact clipboard rail
+control now presents the full bounded history in a scrollable Workspace popup,
+supports reselection and clear-history, and groups the lower rail as a compact
+two-column status cluster with a full-width date card and separated power
+control. Clipboard history commands authenticate the actual compositor-owned
+shell PID with `SO_PEERCRED`; a same-user application cannot select another
+Workspace by forging a command argument. The exact release compositor and shell
+binaries are deployed to the running Rocky VM.
+
+The lower rail now separates date/time, status, and power clearly. Status items
+occupy one centered vertical line of 28-pixel controls with 18-pixel symbols
+inside a 38-pixel-wide content-sized recessed tray; its embossed container
+grows naturally with the number of present icons. Date/time remains borderless outside the tray,
+and power is a larger standalone circular control below it. The clipboard popup
+remains a left-indented scrollable table with current-paste highlighting,
+ellipsized text, and decoded image thumbnails plus MIME and byte-size metadata.
+The authenticated shell-only history boundary and existing popup switching are
+unchanged. The updated release shell is deployed to Rocky; all 19 shell and 16
+token tests, strict all-target Clippy, and the optimized AArch64 build pass.
+
+The first Gate 6 design draft is in `docs/GATE-6-ISOLATION.md`. It records the
+process tree, profile and switch matrix, threat boundaries, folder-share
+capabilities, fail-closed behavior, lifecycle, audit, recovery, and
+criterion-by-criterion Rocky verification contract without claiming runtime
+implementation.
+
+The isolated network mechanism is a narrow authenticated privileged broker
+using a kernel veth and fixed filtering template. Isolation-defining runtime
+configuration is immutable: changing profile, root, networking, or folder
+shares requires a confirmed Workspace stop and restart so no live process can
+retain an old boundary or file descriptor.
+
+Open decisions: resource and SELinux rules after Rocky probes, and later agent
+and managed-policy authority.
+GNOME Software
+compatibility is deferred: Gate 6 retains the underlying disposable filesystem
+and namespace-root capabilities without exposing host PackageKit.
+Sandboxed Network Access on is outbound-only with host, LAN, and peer
+Workspaces denied. Explicit read-only and read-write host-folder shares are
+supported; read-write shares are the sole intentional persistence exception
+for disposable profiles.
+
+The native New Workspace dialog seals profile, root, and network choices before
+supervisor startup. Kernel enforcement now applies private user, mount, PID,
+IPC, UTS, and optional network namespaces, disposable writable paths, root
+blocking, fixed outbound-only Sandboxed networking, and descriptor-pinned
+read-only/read-write folder shares. The Rocky share probe proves mount flags,
+denied read-only writes, persistent granted read-write changes, and pre-start
+symlink rejection. Disposable Workspaces now also receive a recursively
+read-only undeclared host view; the expanded Rocky namespace probe proves
+`EROFS` for undeclared writes, zero capability sets and denied sudo/namespace
+creation when root is blocked, successful host sudo when Host Access root and
+networking are enabled, and namespace-root authority for disposable and
+network-off domains. Host Access/root-enabled/network-off now uses an
+unprivileged user namespace plus a loopback-only network namespace: UID 0 maps
+only to host UID 1000, host-root files and host-network namespace entry remain
+denied, and no privileged helper is installed. Exact next action: define and
+probe the Gate 6 resource-control and SELinux policy matrix. Persistent,
+user-reselectable history captures explicit clipboard copies only, not primary
+selection; Host Access Workspaces share one context, while every disposable
+Workspace has a private context purged on removal. The accepted limits are 100
+entries per context, 10 MiB per entry, and 250 MiB total with oldest-first
+pruning, private mode-`0600` atomic storage, and no encryption-at-rest
+requirement. Application windows never move across Workspaces. Agent,
+managed-policy, resource, and SELinux behavior remain open Gate 6 work.
+
 ## Last evidence
+
+- Empty-startup QEMU readiness -> the compositor now publishes its Overview
+  readiness marker after the single empty Workspace rail and framebuffer are
+  live, without waiting for removed Gate 4 demo clients. The harness checks
+  durable session infrastructure rather than mutable window/surface counts and
+  prints explicit guest state before cleanup on a real timeout. A fresh Rocky
+  run reached the normal persistent review wait, remains active at
+  `NRestarts=0`, and passes all 71 compositor tests, strict all-target Clippy,
+  and the QEMU harness contract.
+
+- Natural scrolling direction -> the persisted `natural-scroll` preference and
+  existing UI remain unchanged, but the compositor now passes that boolean
+  directly to libinput instead of negating it. Enabled therefore selects
+  libinput natural scrolling and disabled selects conventional scrolling. All
+  71 compositor tests and strict all-target Clippy pass; the optimized AArch64
+  compositor is deployed to the running Rocky VM.
+
+- Sandboxed DNS -> the privileged broker derives a bounded exact IPv4 resolver
+  set from `/etc/resolv.conf`, rejects unusable entries, and inserts only TCP
+  and UDP port 53 exceptions ahead of its private-address drops. In live
+  Sandboxed Workspace 3, Google name resolution and HTTPS succeed while HTTP to
+  `10.0.2.2` is still denied. All 23 Workspace tests, strict Clippy, and the
+  optimized AArch64 build pass; both services are active at `NRestarts=0`.
+
+- Disposable Browser compatibility -> each disposable launch now receives an
+  independent private Firefox profile with the selected scale and appearance,
+  while its transferred Wayland descriptor remains the only compositor
+  authority. All 20 Workspace tests and doc-tests, strict all-target Clippy,
+  and the optimized AArch64 build pass. Two live Sandboxed launch requests
+  register two visible `Mozilla Firefox` windows rather than a profile-lock
+  dialog; the session remains active at `NRestarts=0`. A bounded GNOME Software
+  probe proved that a private session bus with host PackageKit denied maps no
+  window, even with its PackageKit plugin blocked. That experiment was removed;
+  the healthy browser build is deployed and Software needs a product decision
+  rather than implicit host package authority.
+
+- Cross-Workspace Browser routing -> Firefox's desktop-global remote-instance
+  lookup could send a first launch toward a browser already running in another
+  Host Access Workspace. Each Host Access supervisor now establishes its own
+  stable-profile Firefox instance on the first Browser launch and routes later
+  launches only to that profile; disposable launches retain separate private
+  profiles and `--no-remote`. The clean live sequence Workspace 1, Workspace 3,
+  Workspace 1, Workspace 3 produces two visible Firefox windows in each exact
+  Workspace state file. All 20 Workspace tests and doc-tests, strict all-target
+  Clippy, and the optimized AArch64 build pass; the deployed session remains
+  active at `NRestarts=0`.
+
+- Overview pointer-focus regression -> the shared pointer-motion path continued
+  hit-testing scaled live Workspace views while Overview owned the visible
+  interaction, allowing Pointer focus to change beneath the hover overlay.
+  Client pointer routing is now enabled only in Work mode; Overview card hover,
+  selection, and close geometry remain unchanged. All 65 compositor tests,
+  strict all-target Clippy, the optimized AArch64 build, and diff checks pass.
+  The corrected compositor is live with three shells, both active supervisors,
+  and `outpost-session.service` active at `NRestarts=0`.
+
+- Host Access Firefox regression -> the Workspace-supervisor migration retained
+  each launch's private Wayland descriptor but dropped the named display that
+  Firefox's remote helper also requires. The compositor now passes its display
+  name through supervisor startup and only Host Access Firefox receives it;
+  disposable Workspaces retain descriptor-only compositor access. All 18
+  Workspace and 64 compositor tests, strict all-target Clippy, optimized
+  AArch64 builds, and diff checks pass. Two live Host Access launch requests
+  register two visible Firefox windows and the shared VM remains active at
+  `NRestarts=0`. A Sandboxed Firefox launch still exits without a window and is
+  recorded as remaining Gate 6 work rather than weakening its display boundary.
+
+- Disposable application appearance -> a Sandboxed Workspace's private home
+  correctly hid the host GSettings database and user-priority GTK stylesheet,
+  which made Ptyxis light and restored its rounded client-side titlebar corner.
+  The versioned Workspace launch request now carries the selected dark/light
+  appearance and writes only a disposable keyfile plus shared Outpost GTK CSS
+  inside the isolated home. No host configuration, user bus, or upstream patch
+  is exposed. All 16 Workspace and 64 compositor tests, strict all-target
+  Clippy, optimized AArch64 builds, and diff checks pass. Live Sandboxed state
+  reports Outpost dark mode, dark Ptyxis/Text Editor styles, and zero-radius
+  window/header selectors; two terminals retain Bash children and the system
+  session is active at `NRestarts=0`.
+
+- Disposable application launches -> Ptyxis 47.13 attempted to use the absent
+  host user-systemd bus from a Sandboxed Workspace's intentionally private
+  runtime directory. Disposable profiles now give Ptyxis a narrow
+  Outpost-owned scope adapter that accepts only its exact generated
+  `systemd-run --user --scope` invocation and execs the shell directly inside
+  the existing Workspace tree; Host Access behavior is unchanged and no
+  dependency is patched. A live Rocky Sandboxed terminal now has the exact
+  supervisor -> Ptyxis -> Ptyxis agent -> Bash tree and one visible terminal
+  window. Text Editor launches now pass `--new-window`; two live launch requests
+  produce two distinct windows. All 15 Workspace tests and doc-tests, strict
+  all-target Clippy, optimized build, QEMU harness, and diff checks pass. The
+  system Outpost session is active at `NRestarts=0`.
+
+- Overview Workspace status -> hovering a live Workspace now presents a compact
+  label/value status panel with profile, live app-instance count, complete
+  descendant-process count, process-tree CPU and RSS memory, truthful root
+  boundary, and network state. Apps are the live direct children owned and
+  reaped by the Workspace supervisor; Processes are every deeper descendant,
+  excluding the supervisor itself. A shared background pass updates all active
+  Workspace caches once per second, so hover reads an already-current value and
+  never starts with a sampling placeholder. Only a visible status panel causes
+  redraw. The overlay
+  remains in the existing authoritative Overview path with the accepted
+  46-percent scrim and 180-millisecond fade. All 64 Rocky compositor tests and
+  strict Clippy pass; the optimized AArch64 build is deployed in the retained
+  VM with the session active at `NRestarts=0`.
+
+- Workspace process reaping -> the supervisor receives `SIGCHLD` through a
+  blocking `signalfd` included in its existing event wait, immediately drains
+  `waitpid(-1)`, and restores ordinary `SIGCHLD` delivery in each launched
+  application before `exec`. The earlier implementation waited only on
+  recorded application roots, allowing an orphaned Ptyxis agent adopted by PID
+  1 to remain defunct. The corrected PID-1 reaper collects both roots and all
+  adopted descendants. A deterministic Linux subreaper regression proves the
+  signal wake and collects both an application root and its orphaned
+  descendant. All 23 Workspace tests, strict all-target Clippy, and the
+  optimized AArch64 build pass. The exact supervisor binary is deployed; the
+  session is active at `NRestarts=0` and begins with no defunct Ptyxis agents.
+
+- Host Access air-gapped namespace root -> the retained Rocky namespace probe
+  and live session probe both pass for Host Access/root-allowed/network-off.
+  The supervisor is UID 0 only inside a user namespace mapped to host UID 1000,
+  retains the host mount and PID namespaces, receives distinct user and
+  loopback-only network namespaces, cannot read `/root` or enter the host
+  network namespace, and keeps `NoNewPrivs: 0` for unrestricted authority only
+  inside that namespace. No privileged helper or file capability was installed;
+  the live Outpost session remains active without restart.
 
 - Empty startup baseline -> Outpost now starts its configured Workspaces and
   rails without automatically launching the former counting Ptyxis terminal or
@@ -943,3 +1581,88 @@ two. Dynamic Workspace creation and persisted counts remain supported. All 62
 compositor tests, strict Clippy, and the optimized AArch64 build pass on Rocky;
 the shared VM is deployed with `workspace-count=1`, the session active,
 `NRestarts=0`, and no Firefox or Ptyxis demo process.
+
+The current Gate 6 visual refinement preserves integrated client-side title
+bars while aligning Firefox's native/XUL window controls with the shared
+Outpost GTK control geometry and states. Shared GTK headers are slightly taller
+at 36 pixels with 26-pixel controls; Firefox receives the same square control
+size, spacing, border, hover, active, and minimize/maximize/close layout through
+its managed profile. Firefox's packaged Adwaita-specific circular inner icon
+surface is explicitly cleared while its native symbolic icons remain. Seventeen
+token, 24 Workspace, and 76 compositor tests pass in Rocky, with strict Clippy
+for all three crates. The rebuilt session is active at `NRestarts=0`;
+project-owner visual review remains pending.
+
+The Gate 5.1 editor's accepted balanced command shelf now uses a denser row
+rhythm, quieter switches, consistent native choice and stepper surfaces, and a
+subdued working-directory footer. Its three-column information architecture and
+single-row title tabs are unchanged. All 73 editor model tests and six UI tests
+pass with strict Clippy, formatting, source audits, and the optimized build;
+Rocky visual review remains pending.
+
+Gate 5.1 document-opening commands now enter Insert mode so a newly opened or
+created document presents live Markdown immediately. Non-opening Ex commands,
+including `:w`, continue to return to Command mode. All 74 editor model tests
+and six UI tests pass with strict Clippy, formatting, source audits, and the
+optimized build; Rocky interaction review remains pending.
+
+Gate 5.1 rendered tables now forward wheel and trackpad input to the document
+scroller while retaining whole-table click-to-edit behavior. All 74 editor model
+tests and seven UI tests pass with strict Clippy, formatting, source audits, and
+the optimized build; Rocky pointer interaction review remains pending.
+
+Gate 5.1 fenced code now drops its rendered panel background whenever the caret
+is anywhere from the opening through closing fence, while keeping derived syntax
+coloring available during editing and restoring the complete surface after exit.
+All 75 editor model tests and seven UI tests pass with strict Clippy, formatting,
+source audits, and the optimized build; Rocky interaction review remains pending.
+
+Gate 5.1 rendered bullet, numbered, and task lists now begin 20 pixels inside
+the normal document margin. Each source indentation column now derives an
+additional visual margin instead of being collapsed by GTK's paragraph margin,
+so nested items step inward without changing source. All 75 editor model tests
+and nine UI tests pass with strict Clippy, formatting, source audits, and the
+optimized build; Rocky visual review remains pending.
+
+Gate 5.1 lists now follow the same source-authoritative block editing model as
+tables and fenced code. Entering any parent or nested item reveals the complete
+contiguous list as raw Markdown; crossing a blank line or ordinary paragraph
+restores rendered presentation. All 77 editor model tests and nine UI tests pass
+with strict Clippy, formatting, source audits, and the optimized build; Rocky
+interaction review remains pending.
+
+Gate 5.1 caret-driven presentation updates are now coalesced onto GTK's next
+idle cycle. Clicking into or out of a layout-changing Markdown block no longer
+removes and reapplies text tags while GTK is still resolving the pointer against
+the previous text layout. All 77 editor model tests and nine UI tests pass with
+strict Clippy, formatting, the optimized build, and a regression source audit
+that rejects synchronous rendering from the cursor-position callback. A
+`make qemu-redeploy` attempt stopped before deployment because no retained VM
+was reachable on SSH port 2222; no replacement VM was started, and refreshed
+Rocky interaction review remains pending.
+
+The retained Rocky VM's terminal log and core PID 76521 identified the remaining
+Gate 5.1 heading-click abort: GTK 4.16.7 reported `Byte index 48 is off the end
+of the line` while mapping a click through a line whose Markdown marker used the
+`invisible` text property. Hidden markers now remain in the Pango byte map under
+a transparent, near-zero-width, highest-priority tag. All 77 editor model tests
+and nine UI tests pass with strict Clippy, formatting, the optimized build, and
+a source audit that prevents reintroducing GTK invisible text. Commit `f2948f9`
+was rebuilt and deployed to the retained Rocky VM at 2026-12-12 18:08:45 UTC;
+the session and network-broker services are active, and project-owner
+heading-click retest is pending.
+
+Gate 5.1 linewise edits now follow Vim semantics: `dd` excludes deletion-only
+separator geometry from the register, and repeated `p` leaves the cursor on the
+pasted line without accumulating blank lines. Document mode now wraps to a
+stable 760-pixel reading column and visually reflows after insertions and
+deletions without modifying Markdown source. All 82 editor model tests and 11
+UI tests pass with strict Clippy, formatting, source audits, and the optimized
+build; Rocky interaction review remains pending.
+
+Gate 5.1 now exposes a persisted `Wrap at` selector beside Line wrapping.
+Window uses all available document width by default; 80, 100, and 120 columns
+derive their visual width from the active document font and reflow without
+changing Markdown source. All 82 editor model tests and 11 UI tests pass with
+strict Clippy, formatting, source audits, and the optimized build; Rocky visual
+review remains pending.

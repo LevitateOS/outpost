@@ -1,0 +1,768 @@
+use std::{
+    env,
+    ffi::OsStr,
+    io::{self, Write},
+    mem::MaybeUninit,
+    os::unix::net::UnixStream,
+    os::{
+        fd::{AsRawFd, FromRawFd, OwnedFd},
+        unix::process::CommandExt,
+    },
+    path::PathBuf,
+    process::{Child, Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+
+use outpost_platform::WorkspacePolicy;
+use outpost_workspace::{
+    ApplicationAppearance, ApplicationLaunch, SupervisorChannel, SupervisorRequest,
+    clear_close_on_exec, owned_fd_from_argument, set_close_on_exec,
+};
+
+fn main() {
+    if let Err(error) = run() {
+        eprintln!("outpost-workspace-supervisor: {error}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let control = env::var_os("OUTPOST_WORKSPACE_CONTROL_FD")
+        .ok_or("missing Workspace control descriptor")?;
+    let control = owned_fd_from_argument(&control)?;
+    let channel = SupervisorChannel::from_owned_fd(control);
+    let readiness = env::var_os("OUTPOST_WORKSPACE_READY_FD")
+        .ok_or("missing Workspace readiness descriptor")?;
+    let readiness = owned_fd_from_argument(&readiness)?;
+    let mut readiness = UnixStream::from(readiness);
+    let policy = env::var("OUTPOST_WORKSPACE_POLICY").map_err(|_| "missing Workspace policy")?;
+    let policy = WorkspacePolicy::parse(&policy)?;
+    let wayland_display = env::var_os("OUTPOST_WAYLAND_DISPLAY");
+    let network_lease = env::var_os("OUTPOST_WORKSPACE_NETWORK_LEASE_FD")
+        .map(|value| {
+            let lease = owned_fd_from_argument(&value)?;
+            set_close_on_exec(lease.as_raw_fd())?;
+            Ok::<UnixStream, Box<dyn std::error::Error>>(UnixStream::from(lease))
+        })
+        .transpose()?;
+    let child_events = child_exit_events()?;
+    let mut children = Vec::new();
+    let mut launch_sequence = 0_u64;
+    let mut host_browser_instance = None;
+    readiness.write_all(b"ready\n")?;
+    drop(readiness);
+
+    loop {
+        let reaped = reap_finished(&mut children)?;
+        if host_browser_instance.is_some_and(|pid| reaped.contains(&pid)) {
+            host_browser_instance = None;
+        }
+        match wait_for_event(
+            channel.as_raw_fd(),
+            network_lease.as_ref().map(AsRawFd::as_raw_fd),
+            child_events.as_raw_fd(),
+        )? {
+            SupervisorEvent::ChildExited => {
+                drain_child_exit_events(child_events.as_raw_fd())?;
+                continue;
+            }
+            SupervisorEvent::LeaseLost => {
+                shutdown_children(&mut children)?;
+                return Err("Workspace network broker lease was lost".into());
+            }
+            SupervisorEvent::Control => {}
+        }
+        let received = match channel.receive() {
+            Ok(received) => received,
+            Err(error) => {
+                shutdown_children(&mut children)?;
+                return Err(error.into());
+            }
+        };
+        match received.request {
+            SupervisorRequest::Launch(request) => {
+                launch_sequence = launch_sequence.wrapping_add(1);
+                let starts_host_browser_instance = !policy.profile().is_disposable()
+                    && request.application == ApplicationLaunch::Browser
+                    && host_browser_instance.is_none();
+                let wayland_socket = received
+                    .wayland_socket
+                    .ok_or("launch request omitted its Wayland socket")?;
+                clear_close_on_exec(wayland_socket.as_raw_fd())?;
+                let child = spawn_application(
+                    policy.workspace().get(),
+                    policy.profile().is_disposable(),
+                    request.application,
+                    LaunchPreferences {
+                        scale_percent: request.application_scale_percent,
+                        appearance: request.appearance,
+                        sequence: launch_sequence,
+                        start_browser_instance: starts_host_browser_instance,
+                    },
+                    wayland_socket.as_raw_fd(),
+                    wayland_display.as_deref(),
+                )?;
+                if starts_host_browser_instance {
+                    host_browser_instance = Some(child.id());
+                }
+                children.push(child);
+            }
+            SupervisorRequest::Shutdown => {
+                shutdown_children(&mut children)?;
+                return Ok(());
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct LaunchPreferences {
+    scale_percent: u16,
+    appearance: ApplicationAppearance,
+    sequence: u64,
+    start_browser_instance: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SupervisorEvent {
+    Control,
+    LeaseLost,
+    ChildExited,
+}
+
+fn wait_for_event(
+    control: i32,
+    lease: Option<i32>,
+    child_events: i32,
+) -> io::Result<SupervisorEvent> {
+    let mut descriptors = [
+        libc::pollfd {
+            fd: control,
+            events: libc::POLLIN,
+            revents: 0,
+        },
+        libc::pollfd {
+            fd: lease.unwrap_or(-1),
+            events: libc::POLLIN | libc::POLLHUP | libc::POLLERR,
+            revents: 0,
+        },
+        libc::pollfd {
+            fd: child_events,
+            events: libc::POLLIN,
+            revents: 0,
+        },
+    ];
+    loop {
+        // SAFETY: descriptors is initialized and writable for the duration of poll.
+        let result = unsafe { libc::poll(descriptors.as_mut_ptr(), descriptors.len() as _, -1) };
+        if result > 0 {
+            if lease.is_some() && descriptors[1].revents != 0 {
+                return Ok(SupervisorEvent::LeaseLost);
+            }
+            if descriptors[2].revents != 0 {
+                return Ok(SupervisorEvent::ChildExited);
+            }
+            if descriptors[0].revents != 0 {
+                return Ok(SupervisorEvent::Control);
+            }
+            continue;
+        }
+        if result < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(error);
+        }
+    }
+}
+
+fn child_exit_events() -> io::Result<OwnedFd> {
+    let mut signals = MaybeUninit::<libc::sigset_t>::uninit();
+    // SAFETY: signals points to writable sigset_t storage for both libc calls.
+    if unsafe { libc::sigemptyset(signals.as_mut_ptr()) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: sigemptyset initialized signals and SIGCHLD is a valid signal.
+    if unsafe { libc::sigaddset(signals.as_mut_ptr(), libc::SIGCHLD) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: signals was initialized above.
+    let signals = unsafe { signals.assume_init() };
+    // SAFETY: the supervisor is single-threaded and passes a valid signal set.
+    let mask_result =
+        unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, &signals, std::ptr::null_mut()) };
+    if mask_result != 0 {
+        return Err(io::Error::from_raw_os_error(mask_result));
+    }
+    // SAFETY: signals is valid; CLOEXEC prevents applications inheriting this descriptor.
+    let descriptor =
+        unsafe { libc::signalfd(-1, &signals, libc::SFD_CLOEXEC | libc::SFD_NONBLOCK) };
+    if descriptor < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: signalfd returned a new owned descriptor.
+    Ok(unsafe { OwnedFd::from_raw_fd(descriptor) })
+}
+
+fn drain_child_exit_events(descriptor: i32) -> io::Result<()> {
+    loop {
+        let mut event = MaybeUninit::<libc::signalfd_siginfo>::uninit();
+        // SAFETY: event points to writable storage of exactly the supplied size.
+        let result = unsafe {
+            libc::read(
+                descriptor,
+                event.as_mut_ptr().cast(),
+                std::mem::size_of::<libc::signalfd_siginfo>(),
+            )
+        };
+        if result > 0 {
+            continue;
+        }
+        if result == 0 {
+            return Ok(());
+        }
+        let error = io::Error::last_os_error();
+        if error.kind() == io::ErrorKind::WouldBlock {
+            return Ok(());
+        }
+        if error.kind() != io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    }
+}
+
+fn spawn_application(
+    workspace: u32,
+    private_runtime: bool,
+    application: ApplicationLaunch,
+    preferences: LaunchPreferences,
+    wayland_socket: i32,
+    wayland_display: Option<&OsStr>,
+) -> io::Result<Child> {
+    if private_runtime {
+        prepare_private_application_appearance(preferences.appearance)?;
+    }
+    if application == ApplicationLaunch::Browser {
+        prepare_firefox_profile(
+            &firefox_profile(workspace, private_runtime, preferences.sequence),
+            preferences.scale_percent,
+            preferences.appearance,
+        )?;
+    }
+    let mut command = application_command(
+        workspace,
+        private_runtime,
+        application,
+        preferences.sequence,
+        preferences.start_browser_instance,
+        wayland_display,
+    );
+    command
+        .env("WAYLAND_SOCKET", wayland_socket.to_string())
+        .env("GDK_BACKEND", "wayland")
+        .env("GSK_RENDERER", "cairo")
+        .env(
+            "OUTPOST_APPLICATION_SCALE_PERCENT",
+            preferences.scale_percent.to_string(),
+        )
+        .env("GTK_USE_PORTAL", "1")
+        .env(
+            "XDG_DATA_DIRS",
+            format!(
+                "{}:/usr/local/share:/usr/share",
+                outpost_tokens::GTK_THEME_DATA_DIR
+            ),
+        );
+    if private_runtime {
+        command.env("GSETTINGS_BACKEND", "keyfile");
+    }
+    command
+        .process_group(0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    // SAFETY: this closure runs in the child after fork and only restores the
+    // normal SIGCHLD mask before exec so applications can reap their own children.
+    unsafe {
+        command.pre_exec(unblock_child_exit_signal);
+    }
+    command.spawn()
+}
+
+fn firefox_profile(workspace: u32, private_runtime: bool, launch_sequence: u64) -> String {
+    if private_runtime {
+        format!("/run/user/1000/outpost-firefox-workspace-{workspace}-{launch_sequence}")
+    } else {
+        format!("/run/user/1000/outpost-firefox-workspace-{workspace}")
+    }
+}
+
+fn prepare_firefox_profile(
+    profile: &str,
+    application_scale_percent: u16,
+    appearance: ApplicationAppearance,
+) -> io::Result<()> {
+    std::fs::create_dir_all(profile)?;
+    std::fs::write(
+        format!("{profile}/user.js"),
+        firefox_user_js(application_scale_percent, appearance),
+    )?;
+    let chrome = format!("{profile}/chrome");
+    std::fs::create_dir_all(&chrome)?;
+    std::fs::write(
+        format!("{chrome}/userChrome.css"),
+        outpost_tokens::firefox_chrome_stylesheet(match appearance {
+            ApplicationAppearance::Dark => outpost_tokens::Appearance::Dark,
+            ApplicationAppearance::Light => outpost_tokens::Appearance::Light,
+        }),
+    )
+}
+
+fn firefox_user_js(application_scale_percent: u16, appearance: ApplicationAppearance) -> String {
+    let whole = application_scale_percent / 100;
+    let fraction = application_scale_percent % 100;
+    let scale = if fraction == 0 {
+        format!("{whole}.0")
+    } else if fraction.is_multiple_of(10) {
+        format!("{whole}.{}", fraction / 10)
+    } else {
+        format!("{whole}.{fraction:02}")
+    };
+    let dark = u8::from(appearance == ApplicationAppearance::Dark);
+    format!(
+        "user_pref(\"browser.uidensity\", 1);\n\
+         user_pref(\"browser.compactmode.show\", true);\n\
+         user_pref(\"toolkit.legacyUserProfileCustomizations.stylesheets\", true);\n\
+         user_pref(\"widget.gtk.titlebar-button-layout\", \":minimize,maximize,close\");\n\
+         user_pref(\"ui.systemUsesDarkTheme\", {dark});\n\
+         user_pref(\"mousewheel.default.delta_multiplier_x\", 25);\n\
+         user_pref(\"mousewheel.default.delta_multiplier_y\", 25);\n\
+         user_pref(\"layout.css.devPixelsPerPx\", \"{scale}\");\n"
+    )
+}
+
+fn prepare_private_application_appearance(appearance: ApplicationAppearance) -> io::Result<()> {
+    let config_home = env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
+        .ok_or_else(|| {
+            io::Error::new(io::ErrorKind::NotFound, "application config home missing")
+        })?;
+    let token_appearance = match appearance {
+        ApplicationAppearance::Dark => outpost_tokens::Appearance::Dark,
+        ApplicationAppearance::Light => outpost_tokens::Appearance::Light,
+    };
+    let stylesheet = format!(
+        "{}\n{}",
+        outpost_tokens::gtk_theme_stylesheet_for(token_appearance),
+        outpost_tokens::gtk_user_stylesheet()
+    );
+    for version in ["gtk-4.0", "gtk-3.0"] {
+        let directory = config_home.join(version);
+        std::fs::create_dir_all(&directory)?;
+        std::fs::write(directory.join("gtk.css"), &stylesheet)?;
+    }
+    let (color_scheme, gtk_theme, application_style) = match appearance {
+        ApplicationAppearance::Dark => ("prefer-dark", "Outpost", "dark"),
+        ApplicationAppearance::Light => ("default", "Outpost-Light", "light"),
+    };
+    let settings_directory = config_home.join("glib-2.0/settings");
+    std::fs::create_dir_all(&settings_directory)?;
+    std::fs::write(
+        settings_directory.join("keyfile"),
+        private_application_settings(color_scheme, gtk_theme, application_style),
+    )?;
+    Ok(())
+}
+
+fn private_application_settings(
+    color_scheme: &str,
+    gtk_theme: &str,
+    application_style: &str,
+) -> String {
+    format!(
+        "[org/gnome/desktop/interface]\ncolor-scheme='{color_scheme}'\ngtk-theme='{gtk_theme}'\n\
+         \n[org/gnome/Ptyxis]\ninterface-style='{application_style}'\n\
+         \n[org/gnome/TextEditor]\nstyle-variant='{application_style}'\n"
+    )
+}
+
+fn application_command(
+    workspace: u32,
+    private_runtime: bool,
+    application: ApplicationLaunch,
+    launch_sequence: u64,
+    start_browser_instance: bool,
+    wayland_display: Option<&OsStr>,
+) -> Command {
+    let mut command = match application {
+        ApplicationLaunch::Terminal => {
+            let mut command = Command::new("ptyxis");
+            command.arg("--standalone");
+            if private_runtime {
+                let path = env::var_os("PATH").unwrap_or_default();
+                command.env("OUTPOST_PTYXIS_ORIGINAL_PATH", &path);
+                command.env(
+                    "PATH",
+                    format!(
+                        "/usr/libexec/outpost/ptyxis-compat:{}",
+                        path.to_string_lossy()
+                    ),
+                );
+            }
+            command
+        }
+        ApplicationLaunch::Browser => {
+            let profile = firefox_profile(workspace, private_runtime, launch_sequence);
+            let mut command = Command::new("firefox");
+            command.args(["--profile", &profile, "--new-window", "about:blank"]);
+            if private_runtime {
+                command.arg("--no-remote");
+            } else if start_browser_instance {
+                command.arg("--new-instance");
+            }
+            command.env("MOZ_ENABLE_WAYLAND", "1");
+            command.env("MOZ_WEBRENDER", "0");
+            command
+        }
+        ApplicationLaunch::Files => {
+            let mut command = Command::new("nautilus");
+            command.arg("--new-window");
+            command
+        }
+        ApplicationLaunch::TextEditor => {
+            let mut command = Command::new("outpost-editor");
+            if let Some(home) = env::var_os("HOME") {
+                command.current_dir(home);
+            }
+            command
+        }
+        ApplicationLaunch::Software => Command::new("gnome-software"),
+    };
+    if let Some(display) = wayland_display {
+        command.env("WAYLAND_DISPLAY", display);
+    }
+    command
+}
+
+fn unblock_child_exit_signal() -> io::Result<()> {
+    let mut signals = MaybeUninit::<libc::sigset_t>::uninit();
+    // SAFETY: signals points to writable sigset_t storage for both libc calls.
+    if unsafe { libc::sigemptyset(signals.as_mut_ptr()) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: sigemptyset initialized signals and SIGCHLD is a valid signal.
+    if unsafe { libc::sigaddset(signals.as_mut_ptr(), libc::SIGCHLD) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: signals was initialized above and the call changes only this thread's mask.
+    let result =
+        unsafe { libc::pthread_sigmask(libc::SIG_UNBLOCK, signals.as_ptr(), std::ptr::null_mut()) };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::from_raw_os_error(result))
+    }
+}
+
+fn reap_finished(children: &mut Vec<Child>) -> io::Result<Vec<u32>> {
+    let mut reaped = Vec::new();
+    loop {
+        let mut status = 0;
+        // SAFETY: status points to writable storage and -1 requests any child adopted by
+        // this PID-namespace init, including orphaned application descendants.
+        let pid = unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG) };
+        if pid > 0 {
+            let pid = u32::try_from(pid).map_err(|_| io::Error::other("invalid child PID"))?;
+            if let Some(index) = children.iter().position(|child| child.id() == pid) {
+                remove_reaped_child(children, index);
+            }
+            reaped.push(pid);
+            continue;
+        }
+        if pid == 0 {
+            return Ok(reaped);
+        }
+        let error = io::Error::last_os_error();
+        match error.raw_os_error() {
+            Some(libc::EINTR) => continue,
+            Some(libc::ECHILD) => return Ok(reaped),
+            _ => return Err(error),
+        }
+    }
+}
+
+#[allow(clippy::zombie_processes)]
+fn remove_reaped_child(children: &mut Vec<Child>, index: usize) {
+    // waitpid(-1) already collected this exact process. Dropping only releases the
+    // now-stale Child handle; calling Child::wait would incorrectly report ECHILD.
+    drop(children.swap_remove(index));
+}
+
+fn shutdown_children(children: &mut Vec<Child>) -> io::Result<()> {
+    for child in children.iter() {
+        signal_process_group(child.id(), libc::SIGTERM)?;
+    }
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !children.is_empty() && Instant::now() < deadline {
+        let _ = reap_finished(children)?;
+        if !children.is_empty() {
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+    for child in children.iter() {
+        signal_process_group(child.id(), libc::SIGKILL)?;
+    }
+    for child in children.iter_mut() {
+        child.wait()?;
+    }
+    children.clear();
+    Ok(())
+}
+
+fn signal_process_group(pid: u32, signal: i32) -> io::Result<()> {
+    let pid = i32::try_from(pid).map_err(|_| io::Error::other("process identifier overflow"))?;
+    // SAFETY: negative pid targets the child-created process group; signal is fixed by caller.
+    if unsafe { libc::kill(-pid, signal) } < 0 {
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() != Some(libc::ESRCH) {
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn private_appearance_settings_cover_gtk_and_supported_applications() {
+        let settings = private_application_settings("prefer-dark", "Outpost", "dark");
+        assert!(settings.contains("[org/gnome/desktop/interface]"));
+        assert!(settings.contains("gtk-theme='Outpost'"));
+        assert!(settings.contains("[org/gnome/Ptyxis]"));
+        assert!(settings.contains("interface-style='dark'"));
+        assert!(settings.contains("[org/gnome/TextEditor]"));
+        assert!(settings.contains("style-variant='dark'"));
+    }
+
+    #[test]
+    fn private_firefox_profile_uses_the_requested_application_scale() {
+        assert!(
+            firefox_user_js(85, ApplicationAppearance::Dark)
+                .contains("layout.css.devPixelsPerPx\", \"0.85\"")
+        );
+        assert!(
+            firefox_user_js(100, ApplicationAppearance::Dark)
+                .contains("layout.css.devPixelsPerPx\", \"1.0\"")
+        );
+        assert!(
+            firefox_user_js(115, ApplicationAppearance::Light)
+                .contains("layout.css.devPixelsPerPx\", \"1.15\"")
+        );
+    }
+
+    #[test]
+    fn private_firefox_profiles_are_unique_and_follow_appearance() {
+        assert_eq!(firefox_profile(2, false, 7), firefox_profile(2, false, 8));
+        assert_ne!(firefox_profile(2, true, 7), firefox_profile(2, true, 8));
+        assert!(
+            firefox_user_js(100, ApplicationAppearance::Dark)
+                .contains("ui.systemUsesDarkTheme\", 1")
+        );
+        assert!(
+            firefox_user_js(100, ApplicationAppearance::Light)
+                .contains("ui.systemUsesDarkTheme\", 0")
+        );
+        assert!(
+            firefox_user_js(100, ApplicationAppearance::Dark)
+                .contains("toolkit.legacyUserProfileCustomizations.stylesheets\", true")
+        );
+        assert!(
+            firefox_user_js(100, ApplicationAppearance::Dark)
+                .contains("widget.gtk.titlebar-button-layout\", \":minimize,maximize,close\"")
+        );
+        assert!(
+            firefox_user_js(100, ApplicationAppearance::Dark)
+                .contains("mousewheel.default.delta_multiplier_x\", 25")
+        );
+        assert!(
+            firefox_user_js(100, ApplicationAppearance::Dark)
+                .contains("mousewheel.default.delta_multiplier_y\", 25")
+        );
+    }
+
+    #[test]
+    fn private_terminal_uses_the_workspace_scope_adapter() {
+        let command = application_command(2, true, ApplicationLaunch::Terminal, 1, false, None);
+        assert_eq!(command.get_program(), "ptyxis");
+        assert_eq!(command.get_args().collect::<Vec<_>>(), ["--standalone"]);
+        let path = command
+            .get_envs()
+            .find_map(|(key, value)| (key == "PATH").then_some(value.unwrap()))
+            .expect("private terminal should receive a compatibility path");
+        assert!(
+            path.to_string_lossy()
+                .starts_with("/usr/libexec/outpost/ptyxis-compat:")
+        );
+        assert!(
+            command
+                .get_envs()
+                .any(|(key, _)| key == "OUTPOST_PTYXIS_ORIGINAL_PATH")
+        );
+    }
+
+    #[test]
+    fn host_terminal_keeps_the_normal_command_search_path() {
+        let command = application_command(1, false, ApplicationLaunch::Terminal, 1, false, None);
+        assert!(!command.get_envs().any(|(key, _)| key == "PATH"));
+    }
+
+    #[test]
+    fn every_application_receives_the_named_display_for_descendant_launches() {
+        for application in [
+            ApplicationLaunch::Terminal,
+            ApplicationLaunch::Files,
+            ApplicationLaunch::TextEditor,
+        ] {
+            let command = application_command(
+                1,
+                false,
+                application,
+                1,
+                false,
+                Some(OsStr::new("wayland-7")),
+            );
+            let display = command
+                .get_envs()
+                .find(|(name, _)| *name == "WAYLAND_DISPLAY")
+                .and_then(|(_, value)| value);
+            assert_eq!(display, Some(OsStr::new("wayland-7")));
+        }
+    }
+
+    #[test]
+    fn text_editor_uses_outpost_editor() {
+        let command = application_command(1, false, ApplicationLaunch::TextEditor, 1, false, None);
+        assert_eq!(command.get_program(), "outpost-editor");
+        assert_eq!(command.get_args().count(), 0);
+        if let Some(home) = env::var_os("HOME") {
+            assert_eq!(command.get_current_dir(), Some(std::path::Path::new(&home)));
+        }
+    }
+
+    #[test]
+    fn host_browser_receives_named_display_for_firefox_remote_helper() {
+        let command = application_command(
+            1,
+            false,
+            ApplicationLaunch::Browser,
+            1,
+            false,
+            Some(OsStr::new("wayland-7")),
+        );
+        let display = command
+            .get_envs()
+            .find(|(name, _)| *name == "WAYLAND_DISPLAY")
+            .and_then(|(_, value)| value);
+        assert_eq!(display, Some(OsStr::new("wayland-7")));
+        assert!(
+            !command
+                .get_args()
+                .any(|argument| argument == "--new-instance")
+        );
+    }
+
+    #[test]
+    fn first_host_browser_launch_establishes_a_workspace_instance() {
+        let command = application_command(
+            2,
+            false,
+            ApplicationLaunch::Browser,
+            1,
+            true,
+            Some(OsStr::new("wayland-7")),
+        );
+        assert!(
+            command
+                .get_args()
+                .any(|argument| argument == "--new-instance")
+        );
+        assert!(!command.get_args().any(|argument| argument == "--no-remote"));
+    }
+
+    #[test]
+    fn disposable_browser_uses_a_private_instance_on_the_named_session() {
+        let command = application_command(
+            1,
+            true,
+            ApplicationLaunch::Browser,
+            1,
+            false,
+            Some(OsStr::new("wayland-7")),
+        );
+        let display = command
+            .get_envs()
+            .find(|(name, _)| *name == "WAYLAND_DISPLAY")
+            .and_then(|(_, value)| value);
+        assert_eq!(display, Some(OsStr::new("wayland-7")));
+        assert!(command.get_args().any(|argument| argument == "--no-remote"));
+    }
+
+    #[test]
+    fn child_exit_wakes_the_supervisor_and_orphaned_descendant_is_reaped() {
+        let child_events = child_exit_events().expect("SIGCHLD signalfd should open");
+        let mut control = [-1; 2];
+        // SAFETY: control points to two writable integers for a new pipe.
+        assert_eq!(
+            unsafe { libc::pipe2(control.as_mut_ptr(), libc::O_CLOEXEC) },
+            0
+        );
+        // SAFETY: SIGCHLD is blocked on this test thread, so raise queues it for signalfd.
+        assert_eq!(unsafe { libc::raise(libc::SIGCHLD) }, 0);
+        assert_eq!(
+            wait_for_event(control[0], None, child_events.as_raw_fd())
+                .expect("SIGCHLD should wake poll"),
+            SupervisorEvent::ChildExited
+        );
+        drain_child_exit_events(child_events.as_raw_fd()).expect("signal event should drain");
+
+        // SAFETY: enabling child-subreaper status makes this supervisor test receive
+        // the deliberately orphaned grandchild exactly as PID 1 does in a Workspace.
+        assert_eq!(unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1) }, 0);
+        let child = Command::new("/bin/sh")
+            .args(["-c", "sleep 0.05 </dev/null >/dev/null 2>&1 &"])
+            .spawn()
+            .expect("orphan fixture should start");
+        let child_pid = child.id();
+        drop(child);
+        let mut children = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut reaped = Vec::new();
+        while (reaped.len() < 2 || !reaped.contains(&child_pid)) && Instant::now() < deadline {
+            drain_child_exit_events(child_events.as_raw_fd()).expect("signal event should drain");
+            reaped.extend(reap_finished(&mut children).expect("finished child should be reaped"));
+            if reaped.len() < 2 {
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+        // SAFETY: restore ordinary child adoption after the isolated fixture completes.
+        assert_eq!(unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 0) }, 0);
+        assert!(
+            reaped.contains(&child_pid),
+            "application root remained unreaped"
+        );
+        assert!(
+            reaped.len() >= 2,
+            "orphaned application descendant remained unreaped"
+        );
+        // SAFETY: both descriptors were created by pipe2 and remain owned by the test.
+        unsafe {
+            libc::close(control[0]);
+            libc::close(control[1]);
+        }
+    }
+}

@@ -9,4 +9,5 @@ cd "$project_dir"
 ./tests/check-experience.sh
 ./tests/check-architecture.sh
 ./tests/check-runtime.sh
+./tests/check-editor.sh
 ./tools/qemu/run-gate4.sh

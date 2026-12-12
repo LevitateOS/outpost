@@ -1,15 +1,22 @@
+mod clipboard;
+
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     ffi::{OsStr, OsString},
+    fs::{self, OpenOptions},
     io::{self, Cursor, Read, Write},
     os::fd::{AsRawFd, OwnedFd},
     os::unix::net::{UnixListener, UnixStream},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+use clipboard::{
+    ClipboardCache, ClipboardContext, ClipboardEntry, ClipboardRepresentation, MAX_ENTRY_BYTES,
+};
 use input::Device as LibinputDevice;
 use outpost_core::{
     FloatingPlacement, FocusPolicy, FrameId, FrameScheduler, LayoutMode, NewWindowPlacement,
@@ -17,8 +24,13 @@ use outpost_core::{
     WindowId, Workspace, WorkspaceId, overview_viewports,
 };
 use outpost_platform::{
-    ApplicationId as PlatformApplicationId, Capability, PermissionBroker, PortalDecision,
-    PortalRequest, RequestState, WorkspaceId as PlatformWorkspaceId,
+    ApplicationId as PlatformApplicationId, Capability, NetworkAccess, PermissionBroker,
+    PortalDecision, PortalRequest, RequestState, RootAccess, SealedWorkspacePolicy,
+    WorkspaceId as PlatformWorkspaceId, WorkspacePolicy, WorkspaceProfile,
+};
+use outpost_workspace::{
+    ApplicationAppearance, ApplicationLaunch as SupervisorApplication, LaunchRequest,
+    WorkspaceSupervisor,
 };
 use smithay::{
     backend::{
@@ -87,10 +99,11 @@ use smithay::{
         fractional_scale::{self, FractionalScaleHandler, FractionalScaleManagerState},
         output::{OutputHandler, OutputManagerState},
         selection::{
-            SelectionHandler,
+            SelectionHandler, SelectionSource, SelectionTarget,
             data_device::{
                 ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
-                set_data_device_focus,
+                clear_data_device_selection, request_data_device_client_selection,
+                set_data_device_focus, set_data_device_selection,
             },
         },
         shell::xdg::{
@@ -112,13 +125,14 @@ smithay::backend::renderer::element::render_elements! {
 const METRICS_PATH: &str = "/run/user/1000/outpost-gate4-metrics";
 const SHELL_SOCKET_PATH: &str = "/run/user/1000/outpost-shell-v1.sock";
 const WINDOW_STATE_PATH_PREFIX: &str = "/run/user/1000/outpost-windows-v2-";
+const WORKSPACE_POLICY_PATH_PREFIX: &str = "/run/user/1000/outpost-workspace-policy-v1-";
+const WORKSPACE_AUDIT_PATH: &str = "/run/user/1000/outpost-workspace-audit-v1.log";
 const LEGACY_DEMO_PATHS: [&str; 3] = [
     "/run/user/1000/outpost-workload-pids",
     "/run/user/1000/outpost-live.html",
     "/run/user/1000/outpost-terminal-grid",
 ];
 const CONTENT_FRAME_INTERVAL: Duration = Duration::from_millis(33);
-const FIREFOX_NEW_WINDOW_ARGS: [&str; 2] = ["--new-window", "about:blank"];
 const WINDOW_BUTTON_LAYOUT: &str = ":minimize,maximize,close";
 const APPLICATION_FONT_NAME: &str = "Cantarell 10";
 const APPLICATION_MONOSPACE_FONT_NAME: &str = "Monospace 10";
@@ -132,6 +146,7 @@ const NOTIFICATION_TOAST_GAP: i32 = 8;
 const NOTIFICATION_CLOSE_SIZE: i32 = 28;
 const MAX_VISIBLE_NOTIFICATIONS: usize = 4;
 const PANEL_BACKDROP_COLOR: outpost_tokens::Color = outpost_tokens::Color(0, 0, 0, 150);
+const OVERVIEW_RESOURCE_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 
 fn parse_application_scale_percent(value: &str) -> Option<u16> {
     value
@@ -164,6 +179,10 @@ fn firefox_user_js(application_scale_percent: u16) -> String {
     format!(
         "user_pref(\"browser.uidensity\", 1);\n\
          user_pref(\"browser.compactmode.show\", true);\n\
+         user_pref(\"toolkit.legacyUserProfileCustomizations.stylesheets\", true);\n\
+         user_pref(\"widget.gtk.titlebar-button-layout\", \":minimize,maximize,close\");\n\
+         user_pref(\"mousewheel.default.delta_multiplier_x\", 25);\n\
+         user_pref(\"mousewheel.default.delta_multiplier_y\", 25);\n\
          user_pref(\"layout.css.devPixelsPerPx\", \"{}\");\n",
         application_scale_value(application_scale_percent)
     )
@@ -198,6 +217,10 @@ fn window_state_path(workspace: usize) -> PathBuf {
     PathBuf::from(format!("{WINDOW_STATE_PATH_PREFIX}{}", workspace + 1))
 }
 
+fn workspace_policy_state_path(workspace: usize) -> PathBuf {
+    PathBuf::from(format!("{WORKSPACE_POLICY_PATH_PREFIX}{}", workspace + 1))
+}
+
 fn window_icon_name(app_id: &str) -> &str {
     let normalized = app_id.to_ascii_lowercase();
     if normalized.contains("firefox") {
@@ -206,6 +229,8 @@ fn window_icon_name(app_id: &str) -> &str {
         "org.gnome.Ptyxis"
     } else if normalized.contains("nautilus") {
         "org.gnome.Nautilus"
+    } else if normalized.contains("outpost.editor") {
+        "outpost-editor"
     } else if normalized.contains("texteditor") || normalized.contains("text-editor") {
         "org.gnome.TextEditor"
     } else if normalized.contains("software") {
@@ -225,11 +250,24 @@ fn state_field(value: &str) -> String {
         .collect()
 }
 
-fn prepare_firefox_profile(profile: &str, application_scale_percent: u16) -> io::Result<()> {
+fn prepare_firefox_profile(
+    profile: &str,
+    application_scale_percent: u16,
+    appearance: AppearanceMode,
+) -> io::Result<()> {
     std::fs::create_dir_all(profile)?;
     std::fs::write(
         format!("{profile}/user.js"),
         firefox_user_js(application_scale_percent),
+    )?;
+    let chrome = format!("{profile}/chrome");
+    std::fs::create_dir_all(&chrome)?;
+    std::fs::write(
+        format!("{chrome}/userChrome.css"),
+        outpost_tokens::firefox_chrome_stylesheet(match appearance {
+            AppearanceMode::Dark => outpost_tokens::Appearance::Dark,
+            AppearanceMode::Light => outpost_tokens::Appearance::Light,
+        }),
     )
 }
 
@@ -424,9 +462,76 @@ impl NotificationDuration {
 }
 
 const fn libinput_natural_scroll_enabled(natural_scroll: bool) -> bool {
-    // Outpost's user-facing setting describes content movement. The libinput
-    // device flag is the inverse at our Wayland forwarding boundary.
     !natural_scroll
+}
+
+const WHEEL_NOTCH_PIXELS: f64 = 30.0;
+const WHEEL_MAX_PENDING_PIXELS: f64 = 36.0;
+const WHEEL_ANIMATION_FRAMES: u8 = 6;
+const WHEEL_ANIMATION_INTERVAL: Duration = Duration::from_millis(12);
+const WHEEL_DECELERATION_WEIGHTS: [f64; WHEEL_ANIMATION_FRAMES as usize] =
+    [30.0, 24.0, 18.0, 13.0, 9.0, 6.0];
+
+#[derive(Clone, Copy, Debug)]
+struct WheelAnimation {
+    horizontal_remaining: f64,
+    vertical_remaining: f64,
+    frames_remaining: u8,
+    next_frame_at: Instant,
+    time: u32,
+    horizontal_direction: AxisRelativeDirection,
+    vertical_direction: AxisRelativeDirection,
+}
+
+impl WheelAnimation {
+    fn merge(&mut self, horizontal: f64, vertical: f64, time: u32) {
+        self.horizontal_remaining = bounded_wheel_distance(self.horizontal_remaining, horizontal);
+        self.vertical_remaining = bounded_wheel_distance(self.vertical_remaining, vertical);
+        self.frames_remaining = WHEEL_ANIMATION_FRAMES;
+        self.time = time;
+    }
+
+    fn next_frame(&mut self, now: Instant) -> Option<(AxisFrame, bool)> {
+        if now < self.next_frame_at || self.frames_remaining == 0 {
+            return None;
+        }
+        let weight_index = usize::from(WHEEL_ANIMATION_FRAMES - self.frames_remaining);
+        let remaining_weight = WHEEL_DECELERATION_WEIGHTS[weight_index..]
+            .iter()
+            .sum::<f64>();
+        let weight = WHEEL_DECELERATION_WEIGHTS[weight_index] / remaining_weight;
+        let horizontal = self.horizontal_remaining * weight;
+        let vertical = self.vertical_remaining * weight;
+        self.horizontal_remaining -= horizontal;
+        self.vertical_remaining -= vertical;
+        self.frames_remaining -= 1;
+        let done = self.frames_remaining == 0;
+        let mut frame = AxisFrame::new(self.time)
+            .source(AxisSource::Continuous)
+            .relative_direction(Axis::Horizontal, self.horizontal_direction)
+            .relative_direction(Axis::Vertical, self.vertical_direction);
+        if horizontal != 0.0 {
+            frame = frame.value(Axis::Horizontal, horizontal);
+            if done {
+                frame = frame.stop(Axis::Horizontal);
+            }
+        }
+        if vertical != 0.0 {
+            frame = frame.value(Axis::Vertical, vertical);
+            if done {
+                frame = frame.stop(Axis::Vertical);
+            }
+        }
+        self.next_frame_at += WHEEL_ANIMATION_INTERVAL;
+        self.time = self
+            .time
+            .saturating_add(WHEEL_ANIMATION_INTERVAL.as_millis() as u32);
+        Some((frame, done))
+    }
+}
+
+fn bounded_wheel_distance(current: f64, added: f64) -> f64 {
+    (current + added).clamp(-WHEEL_MAX_PENDING_PIXELS, WHEEL_MAX_PENDING_PIXELS)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -445,6 +550,9 @@ struct Preferences {
     layouts: Vec<LayoutMode>,
     focus: Vec<FocusPolicy>,
     placements: Vec<NewWindowPlacement>,
+    workspace_profiles: Vec<WorkspaceProfile>,
+    workspace_root_access: Vec<RootAccess>,
+    workspace_network_access: Vec<NetworkAccess>,
 }
 
 impl Default for Preferences {
@@ -464,6 +572,9 @@ impl Default for Preferences {
             layouts: vec![LayoutMode::Floating],
             focus: vec![FocusPolicy::Pointer],
             placements: vec![NewWindowPlacement::Efficient],
+            workspace_profiles: vec![WorkspaceProfile::HostAccess],
+            workspace_root_access: vec![RootAccess::Blocked],
+            workspace_network_access: vec![NetworkAccess::Enabled],
         }
     }
 }
@@ -566,7 +677,7 @@ impl Preferences {
         );
         for index in 0..self.layouts.len() {
             contents.push_str(&format!(
-                "workspace.{}.active={}\nworkspace.{}.layout={}\nworkspace.{}.focus={}\nworkspace.{}.placement={}\n",
+                "workspace.{}.active={}\nworkspace.{}.layout={}\nworkspace.{}.focus={}\nworkspace.{}.placement={}\nworkspace.{}.profile={}\nworkspace.{}.root={}\nworkspace.{}.network={}\n",
                 index + 1,
                 if self.active_workspaces[index] {
                     "enabled"
@@ -579,6 +690,12 @@ impl Preferences {
                 focus_policy_label(self.focus[index]),
                 index + 1,
                 new_window_placement_label(self.placements[index]),
+                index + 1,
+                self.workspace_profiles[index].label(),
+                index + 1,
+                self.workspace_root_access[index].label(),
+                index + 1,
+                self.workspace_network_access[index].label(),
             ));
         }
         contents
@@ -592,6 +709,12 @@ impl Preferences {
         self.layouts.resize(count, LayoutMode::Floating);
         self.focus.resize(count, FocusPolicy::Pointer);
         self.placements.resize(count, NewWindowPlacement::Efficient);
+        self.workspace_profiles
+            .resize(count, WorkspaceProfile::HostAccess);
+        self.workspace_root_access
+            .resize(count, RootAccess::Blocked);
+        self.workspace_network_access
+            .resize(count, NetworkAccess::Enabled);
     }
 
     fn set_workspace_count(&mut self, count: usize) {
@@ -600,6 +723,12 @@ impl Preferences {
         self.layouts.resize(count, LayoutMode::Floating);
         self.focus.resize(count, FocusPolicy::Pointer);
         self.placements.resize(count, NewWindowPlacement::Efficient);
+        self.workspace_profiles
+            .resize(count, WorkspaceProfile::HostAccess);
+        self.workspace_root_access
+            .resize(count, RootAccess::Blocked);
+        self.workspace_network_access
+            .resize(count, NetworkAccess::Enabled);
     }
 
     fn parse_workspace_preference(&mut self, key: &str, value: &str) {
@@ -644,6 +773,21 @@ impl Preferences {
                     self.placements[index] = placement;
                 }
             }
+            "profile" => {
+                if let Some(profile) = WorkspaceProfile::parse(value) {
+                    self.workspace_profiles[index] = profile;
+                }
+            }
+            "root" => match value {
+                "blocked" => self.workspace_root_access[index] = RootAccess::Blocked,
+                "allowed" => self.workspace_root_access[index] = RootAccess::Allowed,
+                _ => {}
+            },
+            "network" => match value {
+                "disabled" => self.workspace_network_access[index] = NetworkAccess::Disabled,
+                "enabled" => self.workspace_network_access[index] = NetworkAccess::Enabled,
+                _ => {}
+            },
             _ => {}
         }
     }
@@ -689,6 +833,40 @@ fn preferences_path() -> PathBuf {
         .join(".config/outpost/preferences.conf")
 }
 
+fn clipboard_cache_path() -> PathBuf {
+    if let Some(cache_home) = std::env::var_os("XDG_CACHE_HOME") {
+        return PathBuf::from(cache_home).join("outpost/clipboard-v1");
+    }
+    PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/home/outpost".into()))
+        .join(".cache/outpost/clipboard-v1")
+}
+
+#[cfg(target_os = "linux")]
+fn peer_process_id(stream: &UnixStream) -> io::Result<u32> {
+    let mut credentials = std::mem::MaybeUninit::<libc::ucred>::uninit();
+    let mut length = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: getsockopt writes at most `length` bytes into the correctly sized
+    // ucred storage, and the stream owns a valid Unix socket file descriptor.
+    let result = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            credentials.as_mut_ptr().cast(),
+            &mut length,
+        )
+    };
+    if result != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if length as usize != std::mem::size_of::<libc::ucred>() {
+        return Err(io::Error::other("incomplete shell peer credentials"));
+    }
+    // SAFETY: a successful SO_PEERCRED call initialized the complete ucred.
+    let credentials = unsafe { credentials.assume_init() };
+    u32::try_from(credentials.pid).map_err(|_| io::Error::other("invalid shell peer process"))
+}
+
 fn activation_environment(socket_name: &OsStr) -> Vec<String> {
     vec![
         format!("WAYLAND_DISPLAY={}", socket_name.to_string_lossy()),
@@ -698,8 +876,7 @@ fn activation_environment(socket_name: &OsStr) -> Vec<String> {
     ]
 }
 
-fn publish_activation_environment(socket_name: &OsStr) -> io::Result<()> {
-    let environment = activation_environment(socket_name);
+fn refresh_portal_services(environment: Vec<String>) -> io::Result<()> {
     let status = Command::new("systemctl")
         .args(["--user", "set-environment"])
         .args(&environment)
@@ -732,6 +909,22 @@ fn publish_activation_environment(socket_name: &OsStr) -> io::Result<()> {
         )));
     }
     Ok(())
+}
+
+fn spawn_portal_refresh(task: impl FnOnce() + Send + 'static) -> io::Result<()> {
+    std::thread::Builder::new()
+        .name("outpost-portal-refresh".to_owned())
+        .spawn(task)
+        .map(|_| ())
+}
+
+fn publish_activation_environment(socket_name: &OsStr) -> io::Result<()> {
+    let environment = activation_environment(socket_name);
+    spawn_portal_refresh(move || {
+        if let Err(error) = refresh_portal_services(environment) {
+            tracing::warn!(?error, "could not publish the Outpost portal environment");
+        }
+    })
 }
 
 fn desktop_setting_values(
@@ -936,6 +1129,8 @@ fn overview_card_border(hovered: bool) -> (outpost_tokens::Color, f64) {
 const WINDOW_BORDER_WIDTH: i32 = 1;
 const SNAP_PREVIEW_BORDER_WIDTH: i32 = 3;
 const SNAP_PREVIEW_DURATION: Duration = Duration::from_millis(160);
+const OVERVIEW_HOVER_FADE_DURATION: Duration = Duration::from_millis(180);
+const OVERVIEW_HOVER_SCRIM_ALPHA: f64 = 0.46;
 const FLOATING_RESIZE_MARGIN: i32 = 10;
 const FLOATING_TOP_SNAP_MARGIN: i32 = 16;
 const FLOATING_SIDE_SNAP_MARGIN: i32 = 24;
@@ -1046,6 +1241,22 @@ fn snap_preview_border_elements(geometry: CoreRect, scale: f64) -> Vec<SolidColo
         .collect()
 }
 
+fn solid_color_rect_element(
+    geometry: CoreRect,
+    scale: f64,
+    color: [f32; 4],
+) -> SolidColorRenderElement {
+    let physical = smithay_rect(geometry).to_physical_precise_round(scale);
+    let buffer = SolidColorBuffer::new((physical.size.w, physical.size.h), color);
+    SolidColorRenderElement::from_buffer(
+        &buffer,
+        physical.loc,
+        1.0,
+        scale as f32,
+        Kind::Unspecified,
+    )
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum LaunchApplication {
     Terminal,
@@ -1076,6 +1287,16 @@ impl LaunchApplication {
             Self::Files => "Files",
             Self::TextEditor => "Text Editor",
             Self::Software => "Software",
+        }
+    }
+
+    const fn supervisor_application(self) -> SupervisorApplication {
+        match self {
+            Self::Terminal => SupervisorApplication::Terminal,
+            Self::Browser => SupervisorApplication::Browser,
+            Self::Files => SupervisorApplication::Files,
+            Self::TextEditor => SupervisorApplication::TextEditor,
+            Self::Software => SupervisorApplication::Software,
         }
     }
 }
@@ -1376,11 +1597,13 @@ struct DirectOutput {
     overview_chrome: MemoryRenderBuffer,
     overview_chrome_state: OverviewChromeState,
     overview_hover_overlay: Option<MemoryRenderBuffer>,
-    overview_hover_state: (Vec<bool>, Option<usize>),
+    overview_hover_state: (Vec<bool>, Option<OverviewHoverFrame>),
     overview_menu_buffer: Option<MemoryRenderBuffer>,
     overview_menu_state: Option<OverviewContextMenu>,
     workspace_close_confirmation_buffer: Option<MemoryRenderBuffer>,
     workspace_close_confirmation_state: Option<WorkspaceCloseConfirmation>,
+    workspace_creation_buffer: Option<MemoryRenderBuffer>,
+    workspace_creation_state: Option<WorkspaceCreationState>,
     overview_system_settings_buffer: Option<MemoryRenderBuffer>,
     overview_system_settings_state: Option<OverviewSystemSettingsState>,
     zoom_notice: Option<MemoryRenderBuffer>,
@@ -1421,6 +1644,15 @@ enum OverviewSystemSettingAction {
     Close,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum WorkspaceCreationAction {
+    SelectProfile(WorkspaceProfile),
+    ToggleRoot,
+    ToggleNetwork,
+    Cancel,
+    Create,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct OverviewChromeState {
     active: Vec<bool>,
@@ -1429,8 +1661,340 @@ struct OverviewChromeState {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct OverviewWorkspaceSummary {
+    workspace: usize,
+    profile: WorkspaceProfile,
+    root_access: RootAccess,
+    network_access: NetworkAccess,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+struct OverviewWorkspaceStats {
+    app_count: u32,
+    process_count: u32,
+    cpu_tenths_percent: Option<u16>,
+    memory_kib: u64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct OverviewHoverFrame {
+    summary: OverviewWorkspaceSummary,
+    stats: OverviewWorkspaceStats,
+    opacity_percent: u8,
+}
+
+impl OverviewHoverFrame {
+    fn opacity(self) -> f64 {
+        f64::from(self.opacity_percent) / 100.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct OverviewHoverAnimation {
+    summary: OverviewWorkspaceSummary,
+    started_at: Instant,
+    from_opacity: f64,
+    to_opacity: f64,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct WorkspaceResourceSample {
+    captured_at: Instant,
+    total_cpu_ticks: u64,
+    workspace_cpu_ticks: u64,
+    cpu_tenths_percent: Option<u16>,
+    memory_kib: u64,
+    app_count: u32,
+    process_count: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+struct ProcessResourceSnapshot {
+    total_cpu_ticks: u64,
+    workspace_cpu_ticks: u64,
+    memory_kib: u64,
+    logical_cpus: u32,
+    app_count: u32,
+    process_count: u32,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct ProcessStat {
+    command: String,
+    parent_pid: u32,
+    cpu_ticks: u64,
+    memory_kib: u64,
+}
+
+impl OverviewHoverAnimation {
+    fn opacity_at(self, now: Instant) -> f64 {
+        let progress = now.saturating_duration_since(self.started_at).as_secs_f64()
+            / OVERVIEW_HOVER_FADE_DURATION.as_secs_f64();
+        self.from_opacity
+            + (self.to_opacity - self.from_opacity) * smoothstep(progress.clamp(0.0, 1.0))
+    }
+
+    fn is_finished(self, now: Instant) -> bool {
+        now.saturating_duration_since(self.started_at) >= OVERVIEW_HOVER_FADE_DURATION
+    }
+}
+
+impl OverviewWorkspaceSummary {
+    const fn profile_label(self) -> &'static str {
+        match self.profile {
+            WorkspaceProfile::HostAccess => "Host Access",
+            WorkspaceProfile::Ephemeral => "Ephemeral",
+            WorkspaceProfile::Sandboxed => "Sandboxed",
+        }
+    }
+
+    const fn root_label(self) -> &'static str {
+        match (self.root_access, self.profile, self.network_access) {
+            (RootAccess::Blocked, _, _) => "Root blocked",
+            (RootAccess::Allowed, WorkspaceProfile::HostAccess, NetworkAccess::Enabled) => {
+                "Host root allowed"
+            }
+            (RootAccess::Allowed, _, _) => "Namespace root allowed",
+        }
+    }
+
+    const fn network_label(self) -> &'static str {
+        match self.network_access {
+            NetworkAccess::Enabled => "Network on",
+            NetworkAccess::Disabled => "Airgapped",
+        }
+    }
+}
+
+fn parse_system_cpu_stat(contents: &str) -> Option<(u64, u32)> {
+    let mut lines = contents.lines();
+    let total =
+        lines
+            .next()?
+            .split_whitespace()
+            .skip(1)
+            .take(8)
+            .try_fold(0_u64, |total, value| {
+                value
+                    .parse::<u64>()
+                    .ok()
+                    .and_then(|value| total.checked_add(value))
+            })?;
+    let cpu_count = lines
+        .filter_map(|line| line.split_whitespace().next())
+        .filter(|label| {
+            label.strip_prefix("cpu").is_some_and(|suffix| {
+                !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit())
+            })
+        })
+        .count();
+    Some((total, u32::try_from(cpu_count).ok()?.max(1)))
+}
+
+fn parse_process_stat(contents: &str) -> Option<ProcessStat> {
+    let command_start = contents.find('(')? + 1;
+    let command_end = contents.rfind(')')?;
+    let fields = contents
+        .get(command_end + 1..)?
+        .split_whitespace()
+        .collect::<Vec<_>>();
+    let parent_pid = fields.get(1)?.parse::<u32>().ok()?;
+    let user_ticks = fields.get(11)?.parse::<u64>().ok()?;
+    let system_ticks = fields.get(12)?.parse::<u64>().ok()?;
+    Some(ProcessStat {
+        command: contents.get(command_start..command_end)?.to_owned(),
+        parent_pid,
+        cpu_ticks: user_ticks.checked_add(system_ticks)?,
+        memory_kib: 0,
+    })
+}
+
+fn parse_process_memory_kib(contents: &str) -> u64 {
+    contents
+        .lines()
+        .find_map(|line| {
+            let value = line.strip_prefix("VmRSS:")?;
+            value.split_whitespace().next()?.parse::<u64>().ok()
+        })
+        .unwrap_or(0)
+}
+
+fn process_tree_members(root_pid: u32, processes: &HashMap<u32, ProcessStat>) -> HashSet<u32> {
+    let mut members = HashSet::from([root_pid]);
+    loop {
+        let previous_count = members.len();
+        for (pid, process) in processes {
+            if members.contains(&process.parent_pid) {
+                members.insert(*pid);
+            }
+        }
+        if members.len() == previous_count {
+            return members;
+        }
+    }
+}
+
+fn workspace_supervisor_pid(root_pid: u32, processes: &HashMap<u32, ProcessStat>) -> u32 {
+    let mut supervisor_pid = root_pid;
+    while let Some(child) = processes.iter().find_map(|(pid, process)| {
+        (process.parent_pid == supervisor_pid && process.command.starts_with("outpost-workspa"))
+            .then_some(*pid)
+    }) {
+        supervisor_pid = child;
+    }
+    supervisor_pid
+}
+
+fn workspace_workload_members(
+    supervisor_pid: u32,
+    processes: &HashMap<u32, ProcessStat>,
+) -> (Vec<u32>, u32) {
+    let workload_processes = process_tree_members(supervisor_pid, processes)
+        .into_iter()
+        .filter(|pid| *pid != supervisor_pid)
+        .collect::<Vec<_>>();
+    let app_count = workload_processes
+        .iter()
+        .filter(|pid| {
+            processes
+                .get(pid)
+                .is_some_and(|process| process.parent_pid == supervisor_pid)
+        })
+        .count();
+    (
+        workload_processes,
+        u32::try_from(app_count).unwrap_or(u32::MAX),
+    )
+}
+
+fn workspace_for_process_tree(
+    pid: u32,
+    roots: impl IntoIterator<Item = (usize, u32)>,
+    processes: &HashMap<u32, ProcessStat>,
+) -> Option<usize> {
+    roots.into_iter().find_map(|(workspace, root)| {
+        process_tree_members(root, processes)
+            .contains(&pid)
+            .then_some(workspace)
+    })
+}
+
+fn read_process_tree() -> io::Result<HashMap<u32, ProcessStat>> {
+    let mut processes = HashMap::new();
+    for entry in fs::read_dir("/proc")? {
+        let Ok(entry) = entry else { continue };
+        let Some(pid) = entry
+            .file_name()
+            .to_str()
+            .and_then(|name| name.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        let Ok(stat) = fs::read_to_string(entry.path().join("stat")) else {
+            continue;
+        };
+        if let Some(process) = parse_process_stat(&stat) {
+            processes.insert(pid, process);
+        }
+    }
+    Ok(processes)
+}
+
+fn read_workspace_process_snapshots(
+    roots: &[(usize, u32)],
+) -> io::Result<Vec<(usize, ProcessResourceSnapshot)>> {
+    let system_stat = fs::read_to_string("/proc/stat")?;
+    let (total_cpu_ticks, logical_cpus) = parse_system_cpu_stat(&system_stat)
+        .ok_or_else(|| io::Error::other("could not parse system CPU statistics"))?;
+    let mut processes = read_process_tree()?;
+    for (pid, process) in &mut processes {
+        process.memory_kib = fs::read_to_string(format!("/proc/{pid}/status"))
+            .map(|status| parse_process_memory_kib(&status))
+            .unwrap_or(0);
+    }
+    Ok(roots
+        .iter()
+        .map(|(workspace, root_pid)| {
+            let supervisor_pid = workspace_supervisor_pid(*root_pid, &processes);
+            let (workload_processes, app_count) =
+                workspace_workload_members(supervisor_pid, &processes);
+            let workspace_cpu_ticks = workload_processes
+                .iter()
+                .filter_map(|pid| processes.get(pid))
+                .map(|process| process.cpu_ticks)
+                .sum();
+            let memory_kib = workload_processes
+                .iter()
+                .filter_map(|pid| processes.get(pid))
+                .map(|process| process.memory_kib)
+                .sum();
+            (
+                *workspace,
+                ProcessResourceSnapshot {
+                    total_cpu_ticks,
+                    workspace_cpu_ticks,
+                    memory_kib,
+                    logical_cpus,
+                    app_count,
+                    process_count: u32::try_from(workload_processes.len()).unwrap_or(u32::MAX),
+                },
+            )
+        })
+        .collect())
+}
+
+fn cpu_tenths_percent(
+    previous: WorkspaceResourceSample,
+    current: ProcessResourceSnapshot,
+) -> Option<u16> {
+    let total_delta = current
+        .total_cpu_ticks
+        .checked_sub(previous.total_cpu_ticks)?;
+    let workspace_delta = current
+        .workspace_cpu_ticks
+        .checked_sub(previous.workspace_cpu_ticks)?;
+    if total_delta == 0 {
+        return None;
+    }
+    let scaled = u128::from(workspace_delta)
+        .saturating_mul(1000)
+        .saturating_mul(u128::from(current.logical_cpus))
+        .checked_div(u128::from(total_delta))?;
+    Some(u16::try_from(scaled.min(u128::from(u16::MAX))).unwrap_or(u16::MAX))
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct WorkspaceCloseConfirmation {
     workspace: usize,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct WorkspaceCreationState {
+    profile: WorkspaceProfile,
+    root_access: RootAccess,
+    network_access: NetworkAccess,
+}
+
+impl Default for WorkspaceCreationState {
+    fn default() -> Self {
+        Self {
+            profile: WorkspaceProfile::HostAccess,
+            root_access: RootAccess::Blocked,
+            network_access: NetworkAccess::Enabled,
+        }
+    }
+}
+
+fn workspace_root_access_detail(profile: WorkspaceProfile, network: NetworkAccess) -> &'static str {
+    match (profile, network) {
+        (WorkspaceProfile::HostAccess, NetworkAccess::Enabled) => {
+            "Host Access permits normal authenticated host sudo."
+        }
+        (WorkspaceProfile::HostAccess, NetworkAccess::Disabled) => {
+            "Network off uses namespace root; host sudo is unavailable."
+        }
+        _ => "Disposable profiles use namespace root; host root stays unavailable.",
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1457,6 +2021,10 @@ enum WorkspaceCloseDisposition {
 }
 
 impl DirectOutput {
+    fn has_pending_damage(&self) -> bool {
+        self.pending_damage.iter().any(|damage| !damage.is_empty())
+    }
+
     fn set_zoom(&mut self, zoom_percent: u16) -> Result<(), Box<dyn std::error::Error>> {
         self.scale = f64::from(zoom_percent) / 100.0;
         self.size = logical_output_size(self.physical_size, zoom_percent);
@@ -1472,6 +2040,8 @@ impl DirectOutput {
         self.overview_menu_state = None;
         self.workspace_close_confirmation_buffer = None;
         self.workspace_close_confirmation_state = None;
+        self.workspace_creation_buffer = None;
+        self.workspace_creation_state = None;
         self.overview_system_settings_buffer = None;
         self.overview_system_settings_state = None;
         self.notification_toasts = None;
@@ -1522,18 +2092,20 @@ impl DirectOutput {
         cursor_image: &CursorImageStatus,
         cursor_buffer: &MemoryRenderBuffer,
         cursor_shape: CursorShape,
-        overview_hovered: Option<usize>,
+        overview_hover: Option<OverviewHoverFrame>,
         overview_context_menu: Option<OverviewContextMenu>,
         workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
+        workspace_creation: Option<WorkspaceCreationState>,
         overview_system_settings: Option<OverviewSystemSettingsState>,
         damage: &[Rectangle<i32, Physical>],
     ) -> Result<(), Box<dyn std::error::Error>> {
         let chrome_state = OverviewChromeState {
             active: workspace_active.to_vec(),
-            hovered: overview_hovered,
+            hovered: overview_hover.map(|frame| frame.summary.workspace),
             hovered_action: (view_mode == ViewMode::Overview
                 && overview_context_menu.is_none()
                 && workspace_close_confirmation.is_none()
+                && workspace_creation.is_none()
                 && overview_system_settings.is_none())
             .then(|| overview_footer_action_at(self.size, pointer_location))
             .flatten(),
@@ -1556,16 +2128,16 @@ impl DirectOutput {
             )?;
             self.overview_chrome_state = chrome_state;
         }
-        let hover_state = (workspace_active.to_vec(), overview_hovered);
+        let hover_state = (workspace_active.to_vec(), overview_hover);
         if self.overview_hover_state != hover_state {
-            self.overview_hover_overlay = overview_hovered
-                .map(|workspace| {
+            self.overview_hover_overlay = overview_hover
+                .map(|frame| {
                     create_overview_hover_overlay(
                         self.physical_size,
                         self.size,
                         self.scale,
                         workspace_active,
-                        workspace,
+                        frame,
                     )
                 })
                 .transpose()?;
@@ -1640,6 +2212,29 @@ impl DirectOutput {
         }
         let confirmation = self
             .workspace_close_confirmation_buffer
+            .as_ref()
+            .map(|buffer| {
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    (0.0, 0.0),
+                    buffer,
+                    None,
+                    Some(Rectangle::from_size(self.physical_size.to_logical(1)).to_f64()),
+                    Some(self.size.to_logical(1)),
+                    Kind::Unspecified,
+                )
+            })
+            .transpose()?;
+        if self.workspace_creation_state != workspace_creation {
+            self.workspace_creation_buffer = workspace_creation
+                .map(|creation| {
+                    create_workspace_creation(self.physical_size, self.size, self.scale, creation)
+                })
+                .transpose()?;
+            self.workspace_creation_state = workspace_creation;
+        }
+        let workspace_creation = self
+            .workspace_creation_buffer
             .as_ref()
             .map(|buffer| {
                 MemoryRenderBufferRenderElement::from_buffer(
@@ -1803,6 +2398,9 @@ impl DirectOutput {
             if let Some(confirmation) = confirmation {
                 draw_render_elements(&mut frame, self.scale, &[confirmation], &damage)?;
             }
+            if let Some(creation) = workspace_creation {
+                draw_render_elements(&mut frame, self.scale, &[creation], &damage)?;
+            }
             if let Some(settings) = system_settings {
                 draw_render_elements(&mut frame, self.scale, &[settings], &damage)?;
             }
@@ -1852,6 +2450,14 @@ struct State {
     _viewporter_state: ViewporterState,
     _output_manager_state: OutputManagerState,
     data_device_state: DataDeviceState,
+    clipboard_cache: ClipboardCache,
+    clipboard_context: Option<ClipboardContext>,
+    clipboard_workspace: Option<usize>,
+    clipboard_active_entries: HashMap<ClipboardContext, String>,
+    pending_clipboard_capture: Option<PendingClipboardCapture>,
+    clipboard_captures: HashMap<u64, ClipboardCaptureAccumulator>,
+    clipboard_results: Arc<Mutex<Vec<ClipboardReadResult>>>,
+    next_clipboard_capture_id: u64,
     seat_state: SeatState<Self>,
     seat: Seat<Self>,
     pointer_location: Point<f64, Logical>,
@@ -1875,6 +2481,8 @@ struct State {
     wl_output: Output,
     workspace_models: Vec<Workspace>,
     workspace_active: Vec<bool>,
+    workspace_supervisors: Vec<Option<WorkspaceSupervisor>>,
+    workspace_shells: Vec<Option<std::process::Child>>,
     preferences: Preferences,
     preferences_path: PathBuf,
     workspace_buffers: Vec<WorkspaceBuffers>,
@@ -1887,8 +2495,11 @@ struct State {
     pressed_serial: Option<Serial>,
     overview_click_intercepted: bool,
     overview_hovered: Option<usize>,
+    overview_hover_animation: Option<OverviewHoverAnimation>,
+    workspace_resource_samples: Vec<Option<WorkspaceResourceSample>>,
     overview_context_menu: Option<OverviewContextMenu>,
     workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
+    workspace_creation: Option<WorkspaceCreationState>,
     overview_system_settings_open: bool,
     interactive_action: Option<InteractiveAction>,
     snap_preview: Option<SnapPreview>,
@@ -1899,10 +2510,544 @@ struct State {
     permission_broker: PermissionBroker,
     disconnected_clients: Arc<Mutex<Vec<ClientId>>>,
     input_devices: Vec<LibinputDevice>,
+    wheel_animation: Option<WheelAnimation>,
     zoom_notice_until: Option<Instant>,
 }
 
+#[derive(Clone)]
+struct ClipboardSelectionData {
+    representations: Arc<Vec<ClipboardRepresentation>>,
+}
+
+struct PendingClipboardCapture {
+    context: ClipboardContext,
+    workspace: usize,
+    mime_types: Vec<String>,
+}
+
+struct ClipboardCaptureAccumulator {
+    context: ClipboardContext,
+    workspace: usize,
+    remaining: usize,
+    representations: Vec<ClipboardRepresentation>,
+}
+
+struct ClipboardReadResult {
+    capture_id: u64,
+    representation: Option<ClipboardRepresentation>,
+}
+
 impl State {
+    fn workspace_for_process(&mut self, pid: u32) -> Option<usize> {
+        if let Some(workspace) = self.shell_workspace_for_pid(pid) {
+            return Some(workspace);
+        }
+        let processes = read_process_tree().ok()?;
+        let roots =
+            self.workspace_supervisors
+                .iter()
+                .enumerate()
+                .filter_map(|(workspace, supervisor)| {
+                    supervisor
+                        .as_ref()
+                        .map(|supervisor| (workspace, supervisor.id()))
+                });
+        workspace_for_process_tree(pid, roots, &processes)
+    }
+
+    fn shell_workspace_for_pid(&mut self, pid: u32) -> Option<usize> {
+        self.workspace_shells
+            .iter_mut()
+            .enumerate()
+            .find_map(|(workspace, shell)| {
+                let child = shell.as_mut()?;
+                match child.try_wait() {
+                    Ok(None) if child.id() == pid => Some(workspace),
+                    Ok(None) => None,
+                    Ok(Some(_)) | Err(_) => {
+                        *shell = None;
+                        None
+                    }
+                }
+            })
+    }
+
+    fn clipboard_context_for_workspace(&self, workspace: usize) -> ClipboardContext {
+        match self.preferences.workspace_profiles[workspace] {
+            WorkspaceProfile::HostAccess => ClipboardContext::Host,
+            WorkspaceProfile::Ephemeral | WorkspaceProfile::Sandboxed => {
+                ClipboardContext::Disposable(workspace)
+            }
+        }
+    }
+
+    fn switch_clipboard_context(&mut self, workspace: Option<usize>) {
+        let context = workspace.map(|workspace| self.clipboard_context_for_workspace(workspace));
+        self.clipboard_workspace = workspace;
+        if context == self.clipboard_context {
+            return;
+        }
+        self.pending_clipboard_capture = None;
+        self.clipboard_context = context;
+        let Some(context) = context else {
+            clear_data_device_selection(&self.display_handle, &self.seat);
+            return;
+        };
+        match self.clipboard_cache.entries(context) {
+            Ok(entries) if !entries.is_empty() => {
+                let entry = self
+                    .clipboard_active_entries
+                    .get(&context)
+                    .and_then(|active| entries.iter().find(|entry| entry.id == *active))
+                    .unwrap_or(&entries[0]);
+                self.clipboard_active_entries
+                    .insert(context, entry.id.clone());
+                let representations = Arc::new(entry.representations.clone());
+                let mime_types = representations
+                    .iter()
+                    .map(|representation| representation.mime_type.clone())
+                    .collect();
+                set_data_device_selection(
+                    &self.display_handle,
+                    &self.seat,
+                    mime_types,
+                    ClipboardSelectionData { representations },
+                );
+            }
+            Ok(_) => clear_data_device_selection(&self.display_handle, &self.seat),
+            Err(error) => {
+                tracing::warn!(?error, "could not load the clipboard context");
+                clear_data_device_selection(&self.display_handle, &self.seat);
+            }
+        }
+    }
+
+    fn install_clipboard_entry(&mut self, entry: ClipboardEntry) {
+        if let Some(context) = self.clipboard_context {
+            self.clipboard_active_entries
+                .insert(context, entry.id.clone());
+        }
+        let representations = Arc::new(entry.representations);
+        let mime_types = representations
+            .iter()
+            .map(|representation| representation.mime_type.clone())
+            .collect();
+        set_data_device_selection(
+            &self.display_handle,
+            &self.seat,
+            mime_types,
+            ClipboardSelectionData { representations },
+        );
+    }
+
+    fn clipboard_preview(entry: &ClipboardEntry) -> String {
+        let representation = entry
+            .representations
+            .iter()
+            .find(|representation| representation.mime_type.starts_with("text/plain"))
+            .or_else(|| entry.representations.first());
+        let text = representation
+            .and_then(|representation| std::str::from_utf8(&representation.data).ok())
+            .map(|text| text.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|text| !text.is_empty())
+            .unwrap_or_else(|| "Clipboard item".to_owned());
+        text.chars().take(80).collect()
+    }
+
+    fn clipboard_metadata(entry: &ClipboardEntry) -> (&str, &str, usize) {
+        let representation = entry
+            .representations
+            .iter()
+            .find(|representation| representation.mime_type.starts_with("image/"))
+            .or_else(|| {
+                entry
+                    .representations
+                    .iter()
+                    .find(|representation| representation.mime_type.starts_with("text/plain"))
+            })
+            .or_else(|| entry.representations.first());
+        representation
+            .map(|representation| {
+                (
+                    if representation.mime_type.starts_with("image/") {
+                        "image"
+                    } else if representation.mime_type.starts_with("text/") {
+                        "text"
+                    } else {
+                        "data"
+                    },
+                    representation.mime_type.as_str(),
+                    representation.data.len(),
+                )
+            })
+            .unwrap_or(("data", "application/octet-stream", 0))
+    }
+
+    fn begin_pending_clipboard_capture(&mut self) {
+        let Some(pending) = self.pending_clipboard_capture.take() else {
+            return;
+        };
+        if self.clipboard_context != Some(pending.context)
+            || self.clipboard_workspace != Some(pending.workspace)
+        {
+            return;
+        }
+        let capture_id = self.next_clipboard_capture_id;
+        self.next_clipboard_capture_id = self.next_clipboard_capture_id.wrapping_add(1);
+        let mut requested = 0;
+        for mime_type in pending.mime_types.into_iter().take(8) {
+            let Ok((mut reader, writer)) = UnixStream::pair() else {
+                continue;
+            };
+            if request_data_device_client_selection(&self.seat, mime_type.clone(), writer.into())
+                .is_err()
+            {
+                continue;
+            }
+            requested += 1;
+            let results = self.clipboard_results.clone();
+            thread::spawn(move || {
+                let _ = reader.set_read_timeout(Some(Duration::from_secs(2)));
+                let mut data = Vec::new();
+                let representation = match Read::by_ref(&mut reader)
+                    .take((MAX_ENTRY_BYTES + 1) as u64)
+                    .read_to_end(&mut data)
+                {
+                    Ok(_) if data.len() <= MAX_ENTRY_BYTES => {
+                        Some(ClipboardRepresentation { mime_type, data })
+                    }
+                    _ => None,
+                };
+                results.lock().unwrap().push(ClipboardReadResult {
+                    capture_id,
+                    representation,
+                });
+            });
+        }
+        if requested > 0 {
+            self.clipboard_captures.insert(
+                capture_id,
+                ClipboardCaptureAccumulator {
+                    context: pending.context,
+                    workspace: pending.workspace,
+                    remaining: requested,
+                    representations: Vec::new(),
+                },
+            );
+        }
+    }
+
+    fn finish_clipboard_captures(&mut self) {
+        let results = std::mem::take(&mut *self.clipboard_results.lock().unwrap());
+        let mut completed = HashSet::new();
+        for result in results {
+            let Some(capture) = self.clipboard_captures.get_mut(&result.capture_id) else {
+                continue;
+            };
+            capture.remaining = capture.remaining.saturating_sub(1);
+            if let Some(representation) = result.representation {
+                capture.representations.push(representation);
+            }
+            if capture.remaining == 0 {
+                completed.insert(result.capture_id);
+            }
+        }
+        for capture_id in completed {
+            let Some(capture) = self.clipboard_captures.remove(&capture_id) else {
+                continue;
+            };
+            if capture.representations.is_empty() {
+                continue;
+            }
+            let Ok(entry) = ClipboardEntry::new(capture.workspace, capture.representations) else {
+                tracing::warn!(
+                    workspace = capture.workspace + 1,
+                    "clipboard entry exceeded bounds"
+                );
+                continue;
+            };
+            if let Err(error) = self.clipboard_cache.store(capture.context, &entry) {
+                tracing::warn!(?error, "could not persist clipboard history");
+            } else if self.clipboard_context == Some(capture.context) {
+                self.clipboard_active_entries
+                    .insert(capture.context, entry.id.clone());
+                let representations = Arc::new(entry.representations);
+                let mime_types = representations
+                    .iter()
+                    .map(|representation| representation.mime_type.clone())
+                    .collect();
+                set_data_device_selection(
+                    &self.display_handle,
+                    &self.seat,
+                    mime_types,
+                    ClipboardSelectionData { representations },
+                );
+            }
+        }
+    }
+
+    fn overview_workspace_summary(&self, workspace: usize) -> OverviewWorkspaceSummary {
+        OverviewWorkspaceSummary {
+            workspace,
+            profile: self.preferences.workspace_profiles[workspace],
+            root_access: self.preferences.workspace_root_access[workspace],
+            network_access: self.preferences.workspace_network_access[workspace],
+        }
+    }
+
+    fn overview_workspace_stats(&self, workspace: usize) -> OverviewWorkspaceStats {
+        let sample = self
+            .workspace_resource_samples
+            .get(workspace)
+            .copied()
+            .flatten();
+        OverviewWorkspaceStats {
+            app_count: sample.map_or(0, |sample| sample.app_count),
+            process_count: sample.map_or(0, |sample| sample.process_count),
+            cpu_tenths_percent: sample.and_then(|sample| sample.cpu_tenths_percent),
+            memory_kib: sample.map_or(0, |sample| sample.memory_kib),
+        }
+    }
+
+    fn refresh_workspace_resource_samples(&mut self, now: Instant) {
+        let roots = self
+            .workspace_supervisors
+            .iter()
+            .enumerate()
+            .filter_map(|(workspace, supervisor)| {
+                supervisor
+                    .as_ref()
+                    .map(|supervisor| (workspace, supervisor.id()))
+            })
+            .collect::<Vec<_>>();
+        let due = roots.iter().any(|(workspace, _)| {
+            self.workspace_resource_samples[*workspace].is_none_or(|sample| {
+                now.saturating_duration_since(sample.captured_at)
+                    >= OVERVIEW_RESOURCE_REFRESH_INTERVAL
+            })
+        });
+        if !due {
+            return;
+        }
+        let snapshots = match read_workspace_process_snapshots(&roots) {
+            Ok(snapshots) => snapshots,
+            Err(error) => {
+                tracing::debug!(?error, "Workspace resource samples unavailable");
+                return;
+            }
+        };
+        for (workspace, snapshot) in snapshots {
+            let cpu_tenths_percent = self.workspace_resource_samples[workspace]
+                .and_then(|previous| cpu_tenths_percent(previous, snapshot));
+            self.workspace_resource_samples[workspace] = Some(WorkspaceResourceSample {
+                captured_at: now,
+                total_cpu_ticks: snapshot.total_cpu_ticks,
+                workspace_cpu_ticks: snapshot.workspace_cpu_ticks,
+                cpu_tenths_percent,
+                memory_kib: snapshot.memory_kib,
+                app_count: snapshot.app_count,
+                process_count: snapshot.process_count,
+            });
+        }
+        if self.overview_hovered.is_some() {
+            self.output_dirty = true;
+            self.full_output_damage = true;
+        }
+    }
+
+    fn overview_hover_frame(&mut self, now: Instant) -> Option<OverviewHoverFrame> {
+        if self.preferences.reduced_motion {
+            self.overview_hover_animation = None;
+            return self.overview_hovered.map(|workspace| OverviewHoverFrame {
+                summary: self.overview_workspace_summary(workspace),
+                stats: self.overview_workspace_stats(workspace),
+                opacity_percent: 100,
+            });
+        }
+        if let Some(animation) = self.overview_hover_animation {
+            let finished = animation.is_finished(now);
+            let opacity = if finished {
+                animation.to_opacity
+            } else {
+                animation.opacity_at(now)
+            };
+            if finished {
+                self.overview_hover_animation = None;
+            }
+            if opacity <= 0.0 {
+                return None;
+            }
+            return Some(OverviewHoverFrame {
+                summary: animation.summary,
+                stats: self.overview_workspace_stats(animation.summary.workspace),
+                opacity_percent: (opacity * 100.0).round().clamp(1.0, 100.0) as u8,
+            });
+        }
+        self.overview_hovered.map(|workspace| OverviewHoverFrame {
+            summary: self.overview_workspace_summary(workspace),
+            stats: self.overview_workspace_stats(workspace),
+            opacity_percent: 100,
+        })
+    }
+
+    fn set_overview_hovered(&mut self, hovered: Option<usize>) {
+        if self.overview_hovered == hovered {
+            return;
+        }
+        let now = Instant::now();
+        let current = self.overview_hover_frame(now);
+        self.overview_hovered = hovered;
+        self.overview_hover_animation = if self.preferences.reduced_motion {
+            None
+        } else if let Some(workspace) = hovered {
+            let summary = self.overview_workspace_summary(workspace);
+            Some(OverviewHoverAnimation {
+                summary,
+                started_at: now,
+                from_opacity: current
+                    .filter(|frame| frame.summary == summary)
+                    .map_or(0.0, OverviewHoverFrame::opacity),
+                to_opacity: 1.0,
+            })
+        } else {
+            current.map(|frame| OverviewHoverAnimation {
+                summary: frame.summary,
+                started_at: now,
+                from_opacity: frame.opacity(),
+                to_opacity: 0.0,
+            })
+        };
+        self.output_dirty = true;
+        self.full_output_damage = true;
+    }
+
+    fn sealed_workspace_policy(&self, workspace: usize) -> io::Result<SealedWorkspacePolicy> {
+        let id = u32::try_from(workspace + 1)
+            .ok()
+            .and_then(|id| PlatformWorkspaceId::new(id).ok())
+            .ok_or_else(|| io::Error::other("Workspace identifier overflow"))?;
+        WorkspacePolicy::new(id)
+            .with_profile(self.preferences.workspace_profiles[workspace])
+            .with_root_access(self.preferences.workspace_root_access[workspace])
+            .with_network_access(self.preferences.workspace_network_access[workspace])
+            .seal()
+            .map_err(io::Error::other)
+    }
+
+    fn start_workspace_supervisor(&mut self, workspace: usize) -> io::Result<u32> {
+        if self.workspace_supervisors[workspace].is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "Workspace supervisor is already running",
+            ));
+        }
+        let policy = self.sealed_workspace_policy(workspace)?;
+        let mut supervisor = WorkspaceSupervisor::spawn(&policy, &self.wayland_display)?;
+        let pid = supervisor.id();
+        if let Err(error) = self.publish_workspace_policy(workspace, &policy, "running", Some(pid))
+        {
+            let _ = supervisor.shutdown_and_wait();
+            return Err(error);
+        }
+        self.workspace_supervisors[workspace] = Some(supervisor);
+        Ok(pid)
+    }
+
+    fn stop_workspace_supervisor(&mut self, workspace: usize) -> io::Result<()> {
+        if let Some(mut supervisor) = self.workspace_supervisors[workspace].take() {
+            supervisor.shutdown_and_wait()?;
+            let policy = self.sealed_workspace_policy(workspace)?;
+            self.publish_workspace_policy(workspace, &policy, "stopped", None)?;
+        }
+        Ok(())
+    }
+
+    fn reap_exited_workspace_supervisors(&mut self) {
+        for workspace in 0..self.workspace_supervisors.len() {
+            let status = match self.workspace_supervisors[workspace].as_mut() {
+                Some(supervisor) => match supervisor.try_wait() {
+                    Ok(status) => status,
+                    Err(error) => {
+                        tracing::error!(
+                            ?error,
+                            workspace = workspace + 1,
+                            "could not inspect Workspace supervisor"
+                        );
+                        continue;
+                    }
+                },
+                None => None,
+            };
+            let Some(status) = status else {
+                continue;
+            };
+            self.workspace_supervisors[workspace] = None;
+            if let Ok(policy) = self.sealed_workspace_policy(workspace)
+                && let Err(error) =
+                    self.publish_workspace_policy(workspace, &policy, "stopped", None)
+            {
+                tracing::error!(
+                    ?error,
+                    workspace = workspace + 1,
+                    "could not publish stopped Workspace policy"
+                );
+            }
+            if let Err(error) = self.add_notification(
+                "Workspace stopped",
+                format!("Workspace {} lost its isolation service", workspace + 1),
+                Instant::now(),
+            ) {
+                tracing::error!(
+                    ?error,
+                    workspace = workspace + 1,
+                    "could not show Workspace failure notification"
+                );
+            }
+            tracing::error!(
+                ?status,
+                workspace = workspace + 1,
+                "Workspace supervisor exited unexpectedly"
+            );
+        }
+    }
+
+    fn publish_workspace_policy(
+        &self,
+        workspace: usize,
+        policy: &SealedWorkspacePolicy,
+        state: &str,
+        pid: Option<u32>,
+    ) -> io::Result<()> {
+        let path = workspace_policy_state_path(workspace);
+        let temporary = path.with_extension("tmp");
+        let mut contents = format!("state={state}\n");
+        if let Some(pid) = pid {
+            contents.push_str(&format!("supervisor-pid={pid}\n"));
+        }
+        contents.push_str(policy.canonical());
+        std::fs::write(&temporary, contents)?;
+        std::fs::rename(temporary, path)?;
+
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(io::Error::other)?
+            .as_millis();
+        let mut audit = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(WORKSPACE_AUDIT_PATH)?;
+        writeln!(
+            audit,
+            "v1\t{timestamp}\t{}\t{state}\t{}\t{}\t{}\t{}",
+            workspace + 1,
+            policy.profile().label(),
+            policy.root_access().label(),
+            policy.network_access().label(),
+            pid.map_or_else(|| "-".to_owned(), |pid| pid.to_string()),
+        )?;
+        audit.sync_data()
+    }
+
     fn publish_window_state(&self, workspace: usize) -> io::Result<()> {
         let mut contents = String::from("v2\n");
         for window in self.workspace_models[workspace].stack() {
@@ -2053,7 +3198,7 @@ impl State {
             .map_err(|error| format!("Application scale could not be applied: {error}"))?;
         for workspace in 1..=self.workspace_models.len() {
             let profile = format!("/run/user/1000/outpost-firefox-workspace-{workspace}");
-            prepare_firefox_profile(&profile, percent)
+            prepare_firefox_profile(&profile, percent, self.preferences.appearance)
                 .map_err(|error| format!("Firefox scale could not be prepared: {error}"))?;
         }
         self.preferences.application_scale_percent = percent;
@@ -2267,25 +3412,60 @@ impl State {
     }
 
     fn frame_is_urgent(&self) -> bool {
-        self.full_output_damage || !self.cursor_damage.is_empty() || self.pending_input_at.is_some()
+        self.full_output_damage
+            || self.output.has_pending_damage()
+            || !self.cursor_damage.is_empty()
+            || self.pending_input_at.is_some()
     }
 
     fn render_timeout(&self) -> Duration {
+        let wheel_timeout = self.wheel_animation.map(|animation| {
+            animation
+                .next_frame_at
+                .saturating_duration_since(Instant::now())
+        });
         let notification_timeout = self
             .notification_toasts
             .iter()
             .filter(|toast| !toast.hovered)
             .map(|toast| toast.remaining)
             .min();
-        if self.output.flip_pending || (!self.output_dirty && !self.scheduler.frame_needed()) {
-            return notification_timeout
+        if self.output.flip_pending
+            || !compositor_frame_needed(
+                self.output_dirty,
+                self.scheduler.frame_needed(),
+                self.output.has_pending_damage(),
+            )
+        {
+            return wheel_timeout
+                .into_iter()
+                .chain(notification_timeout)
+                .min()
                 .unwrap_or(Duration::from_secs(1))
                 .min(Duration::from_secs(1));
         }
         if self.frame_is_urgent() {
             return Duration::ZERO;
         }
-        frame_pacing_wait(Instant::now(), self.next_content_frame_at, false)
+        let frame_timeout = frame_pacing_wait(Instant::now(), self.next_content_frame_at, false);
+        wheel_timeout.map_or(frame_timeout, |timeout| timeout.min(frame_timeout))
+    }
+
+    fn advance_wheel_animation(&mut self) {
+        let Some((frame, done)) = self
+            .wheel_animation
+            .as_mut()
+            .and_then(|animation| animation.next_frame(Instant::now()))
+        else {
+            return;
+        };
+        if let Some(pointer) = self.seat.get_pointer() {
+            pointer.axis(self, frame);
+            pointer.frame(self);
+        }
+        if done {
+            self.wheel_animation = None;
+        }
     }
 
     fn root_surface(surface: &WlSurface) -> WlSurface {
@@ -2413,6 +3593,7 @@ impl State {
             return;
         };
         let record = self.surfaces.remove(index);
+        let modal_changed = matches!(record.role, SurfaceRole::Modal(_));
         match record.role {
             SurfaceRole::Client(window) => {
                 if self.workspace_models[record.workspace]
@@ -2426,6 +3607,12 @@ impl State {
             SurfaceRole::Pending | SurfaceRole::Rail | SurfaceRole::Empty => {}
         }
         self.damage_workspace(record.workspace, false);
+        if modal_changed {
+            // A modal adds or removes a compositor-owned scrim outside the
+            // dialog surface. Refresh both scanout buffers in full instead of
+            // waiting for later pointer damage to repair the stale buffer.
+            self.full_output_damage = true;
+        }
         self.publish_all_window_state();
     }
 
@@ -2439,6 +3626,7 @@ impl State {
         self.surfaces
             .retain(|record| !clients.contains(&record.client));
         let mut affected_workspaces = Vec::new();
+        let mut modal_changed = false;
         for record in removed {
             match record.role {
                 SurfaceRole::Client(window) => {
@@ -2450,10 +3638,16 @@ impl State {
                         affected_workspaces.push(record.workspace);
                     }
                 }
-                SurfaceRole::Modal(_) => self.workspace_models[record.workspace].set_modal(None),
+                SurfaceRole::Modal(_) => {
+                    self.workspace_models[record.workspace].set_modal(None);
+                    modal_changed = true;
+                }
                 SurfaceRole::Pending | SurfaceRole::Rail | SurfaceRole::Empty => {}
             }
             self.damage_workspace(record.workspace, false);
+        }
+        if modal_changed {
+            self.full_output_damage = true;
         }
         for workspace in affected_workspaces {
             self.configure_workspace(workspace);
@@ -2746,6 +3940,10 @@ impl State {
                 "mapped parented dialog as Workspace modal"
             );
             self.damage_workspace(workspace, true);
+            // The compositor-owned scrim changes pixels outside the dialog's
+            // own surface damage. Force the transition into both scanouts on
+            // its first frame so pointer motion is not needed to complete it.
+            self.full_output_damage = true;
             return;
         }
 
@@ -2933,6 +4131,14 @@ impl State {
     }
 
     fn apply_shell_command(&mut self, command: &str) -> Result<(), String> {
+        self.apply_shell_command_for_workspace(command, None)
+    }
+
+    fn apply_shell_command_for_workspace(
+        &mut self,
+        command: &str,
+        requesting_workspace: Option<usize>,
+    ) -> Result<(), String> {
         let words = command.split_whitespace().collect::<Vec<_>>();
         match words.as_slice() {
             ["v1", "overview"] => {
@@ -2948,6 +4154,100 @@ impl State {
                 } else {
                     Err("That Workspace is not available.".to_owned())
                 }
+            }
+            ["v1", "clipboard-history", workspace] => {
+                let index = parse_workspace(workspace, self.workspace_models.len())
+                    .filter(|index| self.workspace_active[*index])
+                    .ok_or_else(|| "That Workspace is not available.".to_owned())?;
+                if requesting_workspace != Some(index) {
+                    return Err(
+                        "Clipboard history belongs to another Workspace context.".to_owned()
+                    );
+                }
+                let context = self.clipboard_context_for_workspace(index);
+                let entries = self
+                    .clipboard_cache
+                    .entries(context)
+                    .map_err(|error| format!("Clipboard history could not be read: {error}"))?;
+                let mut response = String::from("ok\n");
+                for entry in entries.into_iter().take(100) {
+                    let preview = Self::clipboard_preview(&entry);
+                    let (kind, mime_type, bytes) = Self::clipboard_metadata(&entry);
+                    let active = self
+                        .clipboard_active_entries
+                        .get(&context)
+                        .is_some_and(|id| id == &entry.id);
+                    response.push_str(&format!(
+                        "{}\t{}\t{}\t{}\t{}\t{}\n",
+                        entry.id,
+                        u8::from(active),
+                        kind,
+                        bytes,
+                        encode_hex_text(mime_type),
+                        encode_hex_text(&preview)
+                    ));
+                }
+                Err(format!("__response__{response}"))
+            }
+            ["v1", "clipboard-select", workspace, id] => {
+                let index = parse_workspace(workspace, self.workspace_models.len())
+                    .filter(|index| self.workspace_active[*index])
+                    .ok_or_else(|| "That Workspace is not available.".to_owned())?;
+                if requesting_workspace != Some(index) {
+                    return Err(
+                        "Clipboard history belongs to another Workspace context.".to_owned()
+                    );
+                }
+                let context = self.clipboard_context_for_workspace(index);
+                let entry = self
+                    .clipboard_cache
+                    .select(context, id)
+                    .map_err(|_| "That clipboard entry is not available.".to_owned())?;
+                self.clipboard_context = Some(context);
+                self.clipboard_workspace = Some(index);
+                self.install_clipboard_entry(entry);
+                Ok(())
+            }
+            ["v1", "clipboard-clear", workspace] => {
+                let index = parse_workspace(workspace, self.workspace_models.len())
+                    .filter(|index| self.workspace_active[*index])
+                    .ok_or_else(|| "That Workspace is not available.".to_owned())?;
+                if requesting_workspace != Some(index) {
+                    return Err(
+                        "Clipboard history belongs to another Workspace context.".to_owned()
+                    );
+                }
+                let context = self.clipboard_context_for_workspace(index);
+                self.clipboard_cache
+                    .clear(context)
+                    .map_err(|error| format!("Clipboard history could not be cleared: {error}"))?;
+                if self.clipboard_context == Some(context) {
+                    clear_data_device_selection(&self.display_handle, &self.seat);
+                }
+                self.clipboard_active_entries.remove(&context);
+                Ok(())
+            }
+            ["v1", "clipboard-image", workspace, id] => {
+                let index = parse_workspace(workspace, self.workspace_models.len())
+                    .filter(|index| self.workspace_active[*index])
+                    .ok_or_else(|| "That Workspace is not available.".to_owned())?;
+                if requesting_workspace != Some(index) {
+                    return Err(
+                        "Clipboard history belongs to another Workspace context.".to_owned()
+                    );
+                }
+                let context = self.clipboard_context_for_workspace(index);
+                let entry = self
+                    .clipboard_cache
+                    .select(context, id)
+                    .map_err(|_| "That clipboard entry is not available.".to_owned())?;
+                let image = entry
+                    .representations
+                    .iter()
+                    .find(|representation| representation.mime_type.starts_with("image/"))
+                    .ok_or_else(|| "That clipboard entry does not contain an image.".to_owned())?;
+                let response = format!("ok\n{}\n", encode_hex_bytes(&image.data));
+                Err(format!("__response__{response}"))
             }
             ["v1", "layout", workspace, mode] => {
                 if let Some(index) = parse_workspace(workspace, self.workspace_models.len())
@@ -3288,52 +4588,41 @@ impl State {
         )?;
         self.client_workspaces.insert(client.id(), workspace);
 
-        let mut command = match application {
-            LaunchApplication::Terminal => {
-                let mut command = Command::new("ptyxis");
-                command.arg("--standalone");
-                command
-            }
-            LaunchApplication::Browser => {
-                let profile = format!("/run/user/1000/outpost-firefox-workspace-{}", workspace + 1);
-                prepare_firefox_profile(&profile, self.preferences.application_scale_percent)?;
-                let mut command = Command::new("firefox");
-                command.args(["--profile", &profile]);
-                command.args(FIREFOX_NEW_WINDOW_ARGS);
-                command.env("WAYLAND_DISPLAY", &self.wayland_display);
-                command.env("MOZ_ENABLE_WAYLAND", "1");
-                command.env("MOZ_WEBRENDER", "0");
-                command
-            }
-            LaunchApplication::Files => {
-                let mut command = Command::new("nautilus");
-                command.arg("--new-window");
-                command
-            }
-            LaunchApplication::TextEditor => Command::new("gnome-text-editor"),
-            LaunchApplication::Software => Command::new("gnome-software"),
-        };
-        command
-            .env("WAYLAND_SOCKET", client_stream.as_raw_fd().to_string())
-            .env("GDK_BACKEND", "wayland")
-            .env("GSK_RENDERER", "cairo")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        configure_gtk_theme(&mut command);
-        let child = command.spawn()?;
+        if application == LaunchApplication::Browser {
+            let profile = format!("/run/user/1000/outpost-firefox-workspace-{}", workspace + 1);
+            prepare_firefox_profile(
+                &profile,
+                self.preferences.application_scale_percent,
+                self.preferences.appearance,
+            )?;
+        }
+        let request = LaunchRequest::new(
+            application.supervisor_application(),
+            self.preferences.application_scale_percent,
+            match self.preferences.appearance {
+                AppearanceMode::Dark => ApplicationAppearance::Dark,
+                AppearanceMode::Light => ApplicationAppearance::Light,
+            },
+        )
+        .map_err(io::Error::other)?;
+        let supervisor = self.workspace_supervisors[workspace]
+            .as_ref()
+            .ok_or_else(|| io::Error::other("Workspace supervisor is not running"))?;
+        supervisor.launch(request, client_stream.as_raw_fd())?;
         tracing::info!(
-            pid = child.id(),
+            supervisor_pid = supervisor.id(),
             ?application,
             workspace = workspace + 1,
-            "launched Workspace application"
+            "requested Workspace application launch"
         );
         Ok(())
     }
 
     fn render_if_dirty(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         self.prune_dead_surfaces();
-        self.refresh_notification_toasts(Instant::now())?;
+        let now = Instant::now();
+        self.refresh_notification_toasts(now)?;
+        self.refresh_workspace_resource_samples(now);
         if self
             .zoom_notice_until
             .is_some_and(|deadline| Instant::now() >= deadline)
@@ -3346,7 +4635,11 @@ impl State {
         if self.output.flip_pending {
             return Ok(());
         }
-        if !self.output_dirty && !self.scheduler.frame_needed() {
+        if !compositor_frame_needed(
+            self.output_dirty,
+            self.scheduler.frame_needed(),
+            self.output.has_pending_damage(),
+        ) {
             return Ok(());
         }
         if !self.frame_is_urgent() && Instant::now() < self.next_content_frame_at {
@@ -3399,7 +4692,8 @@ impl State {
             self.output.scale,
         );
         output_damage.extend(self.cursor_damage.iter().copied());
-        if !output_damage.is_empty() {
+        let overview_hover = self.overview_hover_frame(animation_now);
+        if !output_damage.is_empty() || self.output.has_pending_damage() {
             let output_render_started = Instant::now();
             self.output.render(
                 &mut self.renderer,
@@ -3411,9 +4705,10 @@ impl State {
                 &self.cursor_image,
                 &self.cursor_buffer,
                 self.cursor_shape,
-                self.overview_hovered,
+                overview_hover,
                 self.overview_context_menu,
                 self.workspace_close_confirmation,
+                self.workspace_creation,
                 self.overview_system_settings_open
                     .then_some(OverviewSystemSettingsState {
                         appearance: self.preferences.appearance,
@@ -3455,19 +4750,12 @@ impl State {
             .iter()
             .filter(|record| record.role == SurfaceRole::Rail)
             .count();
-        let client_windows = self
-            .surfaces
-            .iter()
-            .filter(|record| matches!(record.role, SurfaceRole::Client(_)))
-            .count();
         let empty_states = self
             .surfaces
             .iter()
             .filter(|record| record.role == SurfaceRole::Empty)
             .count();
-        if shell_rails == self.workspace_models.len()
-            && empty_states == self.workspace_models.len()
-            && client_windows >= self.workspace_models.len().min(2)
+        if overview_is_ready(shell_rails, empty_states, self.workspace_models.len())
             && !self.overview_announced
         {
             let workspace_count = self.workspace_models.len();
@@ -3521,6 +4809,10 @@ impl State {
         {
             self.damage_workspace(preview.workspace, false);
         }
+        if self.overview_hover_animation.is_some() && !self.preferences.reduced_motion {
+            self.output_dirty = true;
+            self.full_output_damage = true;
+        }
         Ok(())
     }
 
@@ -3541,16 +4833,15 @@ impl State {
             .iter()
             .find(|record| record.surface == root)
             .map(|record| {
-                let damage = surface_role_target(record.role)
-                    .and_then(|target| {
-                        self.workspace_models[record.workspace]
-                            .scene_plan()
-                            .entries()
-                            .iter()
-                            .find(|entry| entry.target == target)
-                            .map(|entry| entry.geometry)
-                    })
-                    .unwrap_or_else(|| core_rect(self.output.size));
+                let scene_geometry = surface_role_target(record.role).and_then(|target| {
+                    self.workspace_models[record.workspace]
+                        .scene_plan()
+                        .entries()
+                        .iter()
+                        .find(|entry| entry.target == target)
+                        .map(|entry| entry.geometry)
+                });
+                let damage = surface_role_damage(record.role, scene_geometry, self.output.size);
                 (record.workspace, damage)
             })
             .or_else(|| {
@@ -3625,9 +4916,10 @@ impl State {
         if self.view_mode != view_mode {
             self.overview_context_menu = None;
             self.workspace_close_confirmation = None;
+            self.workspace_creation = None;
             self.overview_system_settings_open = false;
             self.view_mode = view_mode;
-            self.overview_hovered = if view_mode == ViewMode::Overview {
+            let hovered = if view_mode == ViewMode::Overview {
                 overview_card_hit(
                     self.output.size,
                     &self.workspace_active,
@@ -3636,6 +4928,7 @@ impl State {
             } else {
                 None
             };
+            self.set_overview_hovered(hovered);
             self.pending_input_at = Some(input_at);
             self.sync_visibility();
             self.update_cursor_shape();
@@ -3648,6 +4941,7 @@ impl State {
     fn update_overview_hover(&mut self) {
         let hovered = (self.view_mode == ViewMode::Overview
             && self.workspace_close_confirmation.is_none()
+            && self.workspace_creation.is_none()
             && self.overview_context_menu.is_none()
             && !self.overview_system_settings_open)
             .then(|| {
@@ -3658,11 +4952,7 @@ impl State {
                 )
             })
             .flatten();
-        if self.overview_hovered != hovered {
-            self.overview_hovered = hovered;
-            self.output_dirty = true;
-            self.full_output_damage = true;
-        }
+        self.set_overview_hovered(hovered);
     }
 
     fn workspace_has_applications(&self, workspace: usize) -> bool {
@@ -3696,7 +4986,7 @@ impl State {
             WorkspaceCloseDisposition::Confirm => {
                 self.workspace_close_confirmation = Some(WorkspaceCloseConfirmation { workspace });
                 self.overview_context_menu = None;
-                self.overview_hovered = None;
+                self.set_overview_hovered(None);
                 self.output_dirty = true;
                 self.full_output_damage = true;
             }
@@ -3736,20 +5026,47 @@ impl State {
         self.remove_client_surfaces(&client_ids);
         self.client_workspaces
             .retain(|client, _| !client_ids.contains(client));
+        if let Err(error) = self.stop_workspace_supervisor(workspace) {
+            tracing::warn!(
+                ?error,
+                workspace = workspace + 1,
+                "Workspace supervisor did not stop cleanly"
+            );
+        }
+        if self.preferences.workspace_profiles[workspace] != WorkspaceProfile::HostAccess {
+            if let Err(error) = self.clipboard_cache.purge_disposable(workspace) {
+                tracing::warn!(
+                    ?error,
+                    workspace = workspace + 1,
+                    "could not purge disposable clipboard history"
+                );
+            }
+            if self.clipboard_context == Some(ClipboardContext::Disposable(workspace)) {
+                self.clipboard_context = None;
+                self.clipboard_workspace = None;
+                clear_data_device_selection(&self.display_handle, &self.seat);
+            }
+        }
         self.workspace_active[workspace] = false;
         self.preferences.active_workspaces[workspace] = false;
         self.persist_preferences();
         self.overview_context_menu = None;
         self.workspace_close_confirmation = None;
-        self.overview_hovered = None;
+        self.set_overview_hovered(None);
         self.sync_visibility();
         self.output_dirty = true;
         self.full_output_damage = true;
         tracing::info!(workspace = workspace + 1, "Workspace closed from Overview");
     }
 
-    fn add_workspace(&mut self) -> Result<usize, String> {
+    fn add_workspace(&mut self, creation: WorkspaceCreationState) -> Result<usize, String> {
         if let Some(index) = self.workspace_active.iter().position(|active| !active) {
+            self.preferences.workspace_profiles[index] = creation.profile;
+            self.preferences.workspace_root_access[index] = creation.root_access;
+            self.preferences.workspace_network_access[index] = creation.network_access;
+            let supervisor_pid = self.start_workspace_supervisor(index).map_err(|error| {
+                format!("The Workspace supervisor could not be started: {error}")
+            })?;
             self.workspace_active[index] = true;
             self.preferences.active_workspaces[index] = true;
             self.persist_preferences();
@@ -3759,16 +5076,23 @@ impl State {
                 false,
             );
             self.sync_visibility();
-            self.overview_hovered = Some(index);
+            self.set_overview_hovered(Some(index));
             self.output_dirty = true;
             self.full_output_damage = true;
-            tracing::info!(workspace = index + 1, "Workspace restored from Overview");
+            tracing::info!(
+                workspace = index + 1,
+                supervisor_pid,
+                "Workspace restored from Overview"
+            );
             return Ok(index);
         }
 
         let index = self.workspace_models.len();
         self.preferences.ensure_workspace_count(index + 1);
         self.preferences.active_workspaces[index] = true;
+        self.preferences.workspace_profiles[index] = creation.profile;
+        self.preferences.workspace_root_access[index] = creation.root_access;
+        self.preferences.workspace_network_access[index] = creation.network_access;
         let mut workspace = Workspace::new(
             WorkspaceId((index + 1) as u32),
             format!("Workspace {}", index + 1),
@@ -3780,14 +5104,38 @@ impl State {
         workspace.set_new_window_placement(self.preferences.placements[index]);
         let buffers = create_workspace_buffers(self.output.physical_size, index)
             .map_err(|error| format!("The Workspace graphics could not be created: {error}"))?;
-        let shell = spawn_workspace_shell(index + 1, &self.wayland_display, &self.preferences)
+        let mut shell = spawn_workspace_shell(index + 1, &self.wayland_display, &self.preferences)
             .map_err(|error| format!("The Workspace shell could not be started: {error}"))?;
+        let shell_pid = shell.id();
 
         self.workspace_models.push(workspace);
         self.workspace_active.push(true);
+        self.workspace_supervisors.push(None);
+        self.workspace_shells.push(None);
+        self.workspace_resource_samples.push(None);
         self.workspace_buffers.push(buffers);
         self.metrics.workspace_commits.push(0);
         self.metrics.workspace_frames.push(0);
+        let supervisor_pid = match self.start_workspace_supervisor(index) {
+            Ok(pid) => pid,
+            Err(error) => {
+                let _ = shell.kill();
+                let _ = shell.wait();
+                self.workspace_models.pop();
+                self.workspace_active.pop();
+                self.workspace_supervisors.pop();
+                self.workspace_shells.pop();
+                self.workspace_resource_samples.pop();
+                self.workspace_buffers.pop();
+                self.metrics.workspace_commits.pop();
+                self.metrics.workspace_frames.pop();
+                return Err(format!(
+                    "The Workspace supervisor could not be started: {error}"
+                ));
+            }
+        };
+        debug_assert_eq!(shell.id(), shell_pid);
+        self.workspace_shells[index] = Some(shell);
         self.persist_preferences();
         self.scheduler.damage(
             self.workspace_models[index].id(),
@@ -3795,15 +5143,56 @@ impl State {
             false,
         );
         self.sync_visibility();
-        self.overview_hovered = Some(index);
+        self.set_overview_hovered(Some(index));
         self.output_dirty = true;
         self.full_output_damage = true;
         tracing::info!(
-            pid = shell.id(),
+            pid = shell_pid,
+            supervisor_pid,
             workspace = index + 1,
             "Workspace added from Overview"
         );
         Ok(index)
+    }
+
+    fn apply_workspace_creation_action(
+        &mut self,
+        action: WorkspaceCreationAction,
+    ) -> Result<(), String> {
+        let Some(mut creation) = self.workspace_creation else {
+            return Ok(());
+        };
+        match action {
+            WorkspaceCreationAction::SelectProfile(profile) => creation.profile = profile,
+            WorkspaceCreationAction::ToggleRoot => {
+                creation.root_access = match creation.root_access {
+                    RootAccess::Blocked => RootAccess::Allowed,
+                    RootAccess::Allowed => RootAccess::Blocked,
+                };
+            }
+            WorkspaceCreationAction::ToggleNetwork => {
+                creation.network_access = match creation.network_access {
+                    NetworkAccess::Enabled => NetworkAccess::Disabled,
+                    NetworkAccess::Disabled => NetworkAccess::Enabled,
+                };
+            }
+            WorkspaceCreationAction::Cancel => {
+                self.workspace_creation = None;
+                self.update_overview_hover();
+                self.output_dirty = true;
+                self.full_output_damage = true;
+                return Ok(());
+            }
+            WorkspaceCreationAction::Create => {
+                self.add_workspace(creation)?;
+                self.workspace_creation = None;
+                return Ok(());
+            }
+        }
+        self.workspace_creation = Some(creation);
+        self.output_dirty = true;
+        self.full_output_damage = true;
+        Ok(())
     }
 
     fn apply_overview_system_setting(
@@ -4366,7 +5755,37 @@ impl State {
                     return;
                 }
                 self.send_pointer_motion(event.time_msec());
-                if let Some(pointer) = self.seat.get_pointer() {
+                if event.source() == AxisSource::Wheel {
+                    let horizontal = scaled_axis_value(
+                        event.source(),
+                        event.amount(Axis::Horizontal),
+                        event.amount_v120(Axis::Horizontal),
+                        self.preferences.scroll_speed,
+                    )
+                    .unwrap_or_default();
+                    let vertical = scaled_axis_value(
+                        event.source(),
+                        event.amount(Axis::Vertical),
+                        event.amount_v120(Axis::Vertical),
+                        self.preferences.scroll_speed,
+                    )
+                    .unwrap_or_default();
+                    if horizontal != 0.0 || vertical != 0.0 {
+                        if let Some(animation) = self.wheel_animation.as_mut() {
+                            animation.merge(horizontal, vertical, event.time_msec());
+                        } else {
+                            self.wheel_animation = Some(WheelAnimation {
+                                horizontal_remaining: horizontal,
+                                vertical_remaining: vertical,
+                                frames_remaining: WHEEL_ANIMATION_FRAMES,
+                                next_frame_at: Instant::now(),
+                                time: event.time_msec(),
+                                horizontal_direction: event.relative_direction(Axis::Horizontal),
+                                vertical_direction: event.relative_direction(Axis::Vertical),
+                            });
+                        }
+                    }
+                } else if let Some(pointer) = self.seat.get_pointer() {
                     pointer.axis(
                         self,
                         pointer_axis_frame(
@@ -4393,6 +5812,19 @@ impl State {
                             self.dismiss_notification_at_pointer(event.button_code());
                             return;
                         }
+                        if self.view_mode == ViewMode::Overview && self.workspace_creation.is_some()
+                        {
+                            self.overview_click_intercepted = true;
+                            if let Some(action) = workspace_creation_action(
+                                self.output.size,
+                                self.pointer_location,
+                                event.button_code(),
+                            ) && let Err(error) = self.apply_workspace_creation_action(action)
+                            {
+                                tracing::warn!(?error, "could not create Workspace");
+                            }
+                            return;
+                        }
                         if self.view_mode == ViewMode::Overview
                             && self.overview_system_settings_open
                         {
@@ -4417,9 +5849,14 @@ impl State {
                             match action {
                                 OverviewFooterAction::NewWorkspace => {
                                     self.overview_click_intercepted = true;
-                                    if let Err(error) = self.add_workspace() {
-                                        tracing::warn!(?error, "could not add Workspace");
-                                    }
+                                    self.workspace_creation =
+                                        Some(WorkspaceCreationState::default());
+                                    self.overview_context_menu = None;
+                                    self.workspace_close_confirmation = None;
+                                    self.overview_system_settings_open = false;
+                                    self.set_overview_hovered(None);
+                                    self.output_dirty = true;
+                                    self.full_output_damage = true;
                                     return;
                                 }
                                 OverviewFooterAction::Settings => {
@@ -4427,7 +5864,8 @@ impl State {
                                     self.overview_system_settings_open = true;
                                     self.overview_context_menu = None;
                                     self.workspace_close_confirmation = None;
-                                    self.overview_hovered = None;
+                                    self.workspace_creation = None;
+                                    self.set_overview_hovered(None);
                                     self.output_dirty = true;
                                     self.full_output_damage = true;
                                     return;
@@ -4661,7 +6099,8 @@ impl State {
     }
 
     fn send_pointer_motion(&mut self, time: u32) {
-        let target = (self.overview_context_menu.is_none()
+        let target = (workspace_pointer_routing_enabled(self.view_mode)
+            && self.overview_context_menu.is_none()
             && self.workspace_close_confirmation.is_none()
             && self.notification_at_pointer().is_none())
         .then(|| self.view_target())
@@ -4840,6 +6279,14 @@ fn mark_cursor_line(mask: &mut [bool], mut x0: i32, mut y0: i32, x1: i32, y1: i3
     }
 }
 
+const fn overview_is_ready(
+    shell_rails: usize,
+    empty_states: usize,
+    workspace_count: usize,
+) -> bool {
+    workspace_count > 0 && shell_rails == workspace_count && empty_states == workspace_count
+}
+
 fn set_cursor_pixel(pixels: &mut [u8], x: i32, y: i32, shade: u8) {
     if x < 0 || y < 0 || x >= CURSOR_WIDTH as i32 || y >= CURSOR_HEIGHT as i32 {
         return;
@@ -4895,6 +6342,10 @@ const fn cursor_shape_for_resize_edge(edge: xdg_toplevel::ResizeEdge) -> CursorS
 
 const fn overview_uses_default_cursor(view_mode: ViewMode) -> bool {
     matches!(view_mode, ViewMode::Overview)
+}
+
+const fn workspace_pointer_routing_enabled(view_mode: ViewMode) -> bool {
+    matches!(view_mode, ViewMode::Workspace(_))
 }
 
 fn cursor_damage(
@@ -5241,6 +6692,21 @@ fn surface_role_target(role: SurfaceRole) -> Option<SceneTarget> {
     }
 }
 
+fn surface_role_damage(
+    role: SurfaceRole,
+    scene_geometry: Option<CoreRect>,
+    output_size: Size<i32, Physical>,
+) -> CoreRect {
+    // A modal changes pixels outside its own surface: its scrim covers the
+    // complete workspace. This is especially important on the modal's first
+    // buffer commit, which can follow the full-damage classification frame.
+    if matches!(role, SurfaceRole::Modal(_)) {
+        core_rect(output_size)
+    } else {
+        scene_geometry.unwrap_or_else(|| core_rect(output_size))
+    }
+}
+
 const fn should_dismiss_overlay_popups(target_role: Option<SurfaceRole>) -> bool {
     !matches!(target_role, Some(SurfaceRole::Rail))
 }
@@ -5540,6 +7006,68 @@ fn workspace_close_confirmation_action(
     }
 }
 
+fn workspace_creation_frame(size: Size<i32, Physical>) -> CoreRect {
+    let width = 760.min(size.w.saturating_sub(48)).max(1);
+    let height = 540.min(size.h.saturating_sub(48)).max(1);
+    CoreRect::new((size.w - width) / 2, (size.h - height) / 2, width, height)
+}
+
+fn workspace_creation_profile_rects(
+    size: Size<i32, Physical>,
+) -> [(WorkspaceProfile, CoreRect); 3] {
+    let frame = workspace_creation_frame(size);
+    let gap = 12;
+    let width = (frame.width - 48 - gap * 2) / 3;
+    [
+        (
+            WorkspaceProfile::HostAccess,
+            CoreRect::new(frame.x + 24, frame.y + 112, width, 146),
+        ),
+        (
+            WorkspaceProfile::Ephemeral,
+            CoreRect::new(frame.x + 24 + width + gap, frame.y + 112, width, 146),
+        ),
+        (
+            WorkspaceProfile::Sandboxed,
+            CoreRect::new(frame.x + 24 + (width + gap) * 2, frame.y + 112, width, 146),
+        ),
+    ]
+}
+
+fn workspace_creation_action(
+    size: Size<i32, Physical>,
+    point: Point<f64, Logical>,
+    button: u32,
+) -> Option<WorkspaceCreationAction> {
+    if button != 0x110 {
+        return None;
+    }
+    let frame = workspace_creation_frame(size);
+    let point = CorePoint::new(point.x, point.y);
+    if !frame.contains(point) {
+        return Some(WorkspaceCreationAction::Cancel);
+    }
+    if let Some(profile) = workspace_creation_profile_rects(size)
+        .into_iter()
+        .find_map(|(profile, rect)| rect.contains(point).then_some(profile))
+    {
+        return Some(WorkspaceCreationAction::SelectProfile(profile));
+    }
+    if CoreRect::new(frame.x + 24, frame.y + 278, frame.width - 48, 58).contains(point) {
+        return Some(WorkspaceCreationAction::ToggleRoot);
+    }
+    if CoreRect::new(frame.x + 24, frame.y + 344, frame.width - 48, 58).contains(point) {
+        return Some(WorkspaceCreationAction::ToggleNetwork);
+    }
+    if CoreRect::new(frame.x + frame.width - 322, frame.y + 470, 132, 42).contains(point) {
+        return Some(WorkspaceCreationAction::Cancel);
+    }
+    if CoreRect::new(frame.x + frame.width - 178, frame.y + 470, 154, 42).contains(point) {
+        return Some(WorkspaceCreationAction::Create);
+    }
+    None
+}
+
 #[allow(clippy::too_many_arguments)]
 fn pointer_axis_frame(
     time: u32,
@@ -5552,20 +7080,18 @@ fn pointer_axis_frame(
     horizontal_direction: AxisRelativeDirection,
     vertical_direction: AxisRelativeDirection,
 ) -> AxisFrame {
+    let client_source = if source == AxisSource::Wheel {
+        AxisSource::Continuous
+    } else {
+        source
+    };
     let mut frame = AxisFrame::new(time)
-        .source(source)
+        .source(client_source)
         .relative_direction(Axis::Horizontal, horizontal_direction)
         .relative_direction(Axis::Vertical, vertical_direction);
 
     let horizontal = scaled_axis_value(source, horizontal, horizontal_v120, speed);
     let vertical = scaled_axis_value(source, vertical, vertical_v120, speed);
-
-    if let Some(value) = scaled_axis_v120(source, horizontal_v120, speed) {
-        frame = frame.v120(Axis::Horizontal, value);
-    }
-    if let Some(value) = scaled_axis_v120(source, vertical_v120, speed) {
-        frame = frame.v120(Axis::Vertical, value);
-    }
 
     if let Some(value) = horizontal {
         if source == AxisSource::Finger && value == 0.0 {
@@ -5584,20 +7110,6 @@ fn pointer_axis_frame(
     frame
 }
 
-fn scaled_axis_v120(source: AxisSource, value: Option<f64>, speed: ScrollSpeed) -> Option<i32> {
-    if source != AxisSource::Wheel {
-        return None;
-    }
-    value.filter(|value| *value != 0.0).map(|value| {
-        let scaled = (value * speed.multiplier()).round() as i32;
-        if scaled == 0 {
-            value.signum() as i32
-        } else {
-            scaled
-        }
-    })
-}
-
 fn scaled_axis_value(
     source: AxisSource,
     amount: Option<f64>,
@@ -5606,7 +7118,7 @@ fn scaled_axis_value(
 ) -> Option<f64> {
     match (source, amount, v120) {
         (AxisSource::Wheel, _, Some(value)) if value != 0.0 => {
-            Some(value * 15.0 / 120.0 * speed.multiplier())
+            Some(value * WHEEL_NOTCH_PIXELS / 120.0 * speed.multiplier())
         }
         (_, Some(value), _) if value != 0.0 => Some(value * speed.multiplier()),
         (_, Some(value), _) => Some(value),
@@ -5810,6 +7322,12 @@ impl SeatHandler for State {
 
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         let client = focused.and_then(|surface| self.display_handle.get_client(surface.id()).ok());
+        let workspace = client
+            .as_ref()
+            .and_then(|client| self.client_workspaces.get(&client.id()).copied());
+        if workspace.is_some() {
+            self.switch_clipboard_context(workspace);
+        }
         set_data_device_focus(&self.display_handle, seat, client);
         for workspace in 0..self.workspace_models.len() {
             if self.workspace_active[workspace] {
@@ -5840,7 +7358,52 @@ impl FractionalScaleHandler for State {
 }
 
 impl SelectionHandler for State {
-    type SelectionUserData = ();
+    type SelectionUserData = ClipboardSelectionData;
+
+    fn new_selection(
+        &mut self,
+        ty: SelectionTarget,
+        source: Option<SelectionSource>,
+        _seat: Seat<Self>,
+    ) {
+        if ty != SelectionTarget::Clipboard {
+            return;
+        }
+        let (Some(context), Some(workspace)) = (self.clipboard_context, self.clipboard_workspace)
+        else {
+            return;
+        };
+        self.pending_clipboard_capture = source.map(|source| PendingClipboardCapture {
+            context,
+            workspace,
+            mime_types: source.mime_types(),
+        });
+    }
+
+    fn send_selection(
+        &mut self,
+        ty: SelectionTarget,
+        mime_type: String,
+        fd: OwnedFd,
+        _seat: Seat<Self>,
+        user_data: &Self::SelectionUserData,
+    ) {
+        if ty != SelectionTarget::Clipboard {
+            return;
+        }
+        let Some(data) = user_data
+            .representations
+            .iter()
+            .find(|representation| representation.mime_type == mime_type)
+            .map(|representation| representation.data.clone())
+        else {
+            return;
+        };
+        thread::spawn(move || {
+            let mut file = std::fs::File::from(fd);
+            let _ = file.write_all(&data);
+        });
+    }
 }
 
 impl DataDeviceHandler for State {
@@ -5960,16 +7523,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     event_loop.handle().insert_source(socket, {
         let disconnected_clients = disconnected_clients.clone();
         move |stream, _, state| {
-            state
-                .display_handle
-                .insert_client(
-                    stream,
-                    Arc::new(WaylandClientState {
-                        compositor_state: CompositorClientState::default(),
-                        disconnected_clients: disconnected_clients.clone(),
-                    }),
-                )
-                .expect("insert Wayland client");
+            let Some(workspace) = peer_process_id(&stream)
+                .ok()
+                .and_then(|pid| state.workspace_for_process(pid))
+            else {
+                tracing::warn!("rejected unattributed named-socket Wayland client");
+                return;
+            };
+            match state.display_handle.insert_client(
+                stream,
+                Arc::new(WaylandClientState {
+                    compositor_state: CompositorClientState::default(),
+                    disconnected_clients: disconnected_clients.clone(),
+                }),
+            ) {
+                Ok(client) => {
+                    state.client_workspaces.insert(client.id(), workspace);
+                    tracing::info!(
+                        workspace = workspace + 1,
+                        "attributed named-socket Wayland client by process ancestry"
+                    );
+                }
+                Err(error) => tracing::warn!(?error, "could not insert Wayland client"),
+            }
         }
     })?;
 
@@ -5996,10 +7572,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             loop {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
+                        let requesting_workspace = peer_process_id(&stream)
+                            .ok()
+                            .and_then(|pid| state.shell_workspace_for_pid(pid));
                         let mut command = String::new();
                         (&mut stream).take(1024).read_to_string(&mut command)?;
-                        let response = match state.apply_shell_command(&command) {
+                        let response = match state
+                            .apply_shell_command_for_workspace(&command, requesting_workspace)
+                        {
                             Ok(()) => "ok\n".to_owned(),
+                            Err(response) if response.starts_with("__response__") => {
+                                response.trim_start_matches("__response__").to_owned()
+                            }
                             Err(message) => format!("error {message}\n"),
                         };
                         if let Err(error) = stream.write_all(response.as_bytes()) {
@@ -6049,6 +7633,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let output_size = output.size;
     let physical_output_size = output.physical_size;
     let workspace_active = preferences.active_workspaces.clone();
+    let clipboard_cache = ClipboardCache::open(clipboard_cache_path())?;
+    let clipboard_results = Arc::new(Mutex::new(Vec::new()));
     let mut state = State {
         display_handle,
         wayland_display: socket_name.clone(),
@@ -6059,6 +7645,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         _viewporter_state: viewporter_state,
         _output_manager_state: output_manager_state,
         data_device_state,
+        clipboard_cache,
+        clipboard_context: None,
+        clipboard_workspace: None,
+        clipboard_active_entries: HashMap::new(),
+        pending_clipboard_capture: None,
+        clipboard_captures: HashMap::new(),
+        clipboard_results,
+        next_clipboard_capture_id: 1,
         seat_state,
         seat,
         pointer_location: (
@@ -6090,6 +7684,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         wl_output,
         workspace_models,
         workspace_active,
+        workspace_supervisors: (0..workspace_count).map(|_| None).collect(),
+        workspace_shells: (0..workspace_count).map(|_| None).collect(),
         preferences,
         preferences_path,
         workspace_buffers: (0..workspace_count)
@@ -6104,8 +7700,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pressed_serial: None,
         overview_click_intercepted: false,
         overview_hovered: None,
+        overview_hover_animation: None,
+        workspace_resource_samples: vec![None; workspace_count],
         overview_context_menu: None,
         workspace_close_confirmation: None,
+        workspace_creation: None,
         overview_system_settings_open: false,
         interactive_action: None,
         snap_preview: None,
@@ -6116,6 +7715,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         permission_broker: PermissionBroker::default(),
         disconnected_clients,
         input_devices: Vec::new(),
+        wheel_animation: None,
         zoom_notice_until: zoom_recalculated.then(|| Instant::now() + Duration::from_secs(6)),
     };
 
@@ -6125,9 +7725,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         socket_name.to_string_lossy()
     ))?;
     install_gtk_theme()?;
-    if let Err(error) = publish_activation_environment(&socket_name) {
-        tracing::warn!(?error, "could not publish the Outpost portal environment");
-    }
+    publish_activation_environment(&socket_name)?;
     publish_desktop_settings(
         state.preferences.appearance,
         state.preferences.application_scale_percent,
@@ -6137,6 +7735,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.preferences.high_contrast,
     )?;
     state.publish_all_window_state();
+    for workspace in 0..workspace_count {
+        if state.workspace_active[workspace] {
+            let pid = state.start_workspace_supervisor(workspace)?;
+            tracing::info!(
+                pid,
+                workspace = workspace + 1,
+                "launched Workspace supervisor"
+            );
+        }
+    }
     for workspace in 1..=workspace_count {
         let shell = spawn_workspace_shell(workspace, &socket_name, &state.preferences)?;
         tracing::info!(
@@ -6144,12 +7752,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             workspace,
             "launched native GTK shell rail"
         );
+        state.workspace_shells[workspace - 1] = Some(shell);
     }
     for &(workspace, application) in DEFAULT_STARTUP_APPLICATIONS {
         state.launch_application(workspace, application)?;
     }
     loop {
         event_loop.dispatch(Some(state.render_timeout()), &mut state)?;
+        state.advance_wheel_animation();
+        state.begin_pending_clipboard_capture();
+        state.finish_clipboard_captures();
+        state.reap_exited_workspace_supervisors();
         state.render_if_dirty()?;
         state.display_handle.flush_clients()?;
     }
@@ -6161,6 +7774,14 @@ fn frame_pacing_wait(now: Instant, next_content_frame_at: Instant, urgent: bool)
     } else {
         next_content_frame_at.saturating_duration_since(now)
     }
+}
+
+const fn compositor_frame_needed(
+    output_dirty: bool,
+    workspace_frame_needed: bool,
+    scanout_damage_pending: bool,
+) -> bool {
+    output_dirty || workspace_frame_needed || scanout_damage_pending
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -6212,16 +7833,17 @@ fn render_workspace(
                             entry.geometry,
                             Some(focused_window == Some(window)),
                             false,
+                            false,
                         )
                     }),
                 SceneTarget::Rail => surfaces
                     .iter()
                     .find(|record| record.workspace == index && record.role == SurfaceRole::Rail)
-                    .map(|record| (&record.surface, entry.geometry, None, false)),
+                    .map(|record| (&record.surface, entry.geometry, None, false, true)),
                 SceneTarget::EmptyState => surfaces
                     .iter()
                     .find(|record| record.workspace == index && record.role == SurfaceRole::Empty)
-                    .map(|record| (&record.surface, entry.geometry, None, false)),
+                    .map(|record| (&record.surface, entry.geometry, None, false, false)),
                 SceneTarget::Popup { surface, .. } | SceneTarget::Overlay(surface) => popups
                     .iter()
                     .find(|popup| popup.workspace == index && popup.id == surface)
@@ -6231,11 +7853,12 @@ fn render_workspace(
                             entry.geometry,
                             None,
                             popup.role == PopupRole::Overlay,
+                            false,
                         )
                     }),
                 _ => None,
             })
-            .flat_map(|(surface, geometry, focused, overlay)| {
+            .flat_map(|(surface, geometry, focused, overlay, rail)| {
                 let origin = surface_tree_origin(geometry, xdg_window_geometry(surface));
                 let clip = smithay_rect(geometry).to_physical_precise_round(scale);
                 let origin = Point::<i32, Logical>::from(origin).to_physical_precise_round(scale);
@@ -6249,12 +7872,12 @@ fn render_workspace(
                 )
                 .into_iter()
                 .filter_map(move |element| CropRenderElement::from_element(element, scale, clip))
-                .map(move |element| (WorkspaceRenderElement::from(element), overlay));
+                .map(move |element| (WorkspaceRenderElement::from(element), overlay, rail));
                 let borders = focused
                     .map(|focused| {
                         window_border_elements(geometry, scale, focused)
                             .into_iter()
-                            .map(|element| (WorkspaceRenderElement::from(element), false))
+                            .map(|element| (WorkspaceRenderElement::from(element), false, false))
                     })
                     .into_iter()
                     .flatten();
@@ -6262,28 +7885,33 @@ fn render_workspace(
             })
             .collect::<Vec<_>>();
         let mut base_elements = Vec::new();
+        let mut rail_elements = Vec::new();
         let mut overlay_elements = Vec::new();
-        for (element, overlay) in elements {
+        for (element, overlay, rail) in elements {
             if overlay {
                 overlay_elements.push(element);
+            } else if rail {
+                rail_elements.push(element);
             } else {
                 base_elements.push(element);
             }
         }
-        let modal_elements = scene
+        let modal = scene.entries().iter().find_map(|entry| {
+            let SceneTarget::Modal(surface) = entry.target else {
+                return None;
+            };
+            surfaces
+                .iter()
+                .find(|record| {
+                    record.workspace == index && record.role == SurfaceRole::Modal(surface)
+                })
+                .map(|record| (&record.surface, entry.geometry))
+        });
+        let modal_present = scene
             .entries()
             .iter()
-            .find_map(|entry| {
-                let SceneTarget::Modal(surface) = entry.target else {
-                    return None;
-                };
-                surfaces
-                    .iter()
-                    .find(|record| {
-                        record.workspace == index && record.role == SurfaceRole::Modal(surface)
-                    })
-                    .map(|record| (&record.surface, entry.geometry))
-            })
+            .any(|entry| matches!(entry.target, SceneTarget::Modal(_)));
+        let modal_elements = modal
             .map(|(surface, geometry)| {
                 let origin = surface_tree_origin(geometry, xdg_window_geometry(surface));
                 let clip = smithay_rect(geometry).to_physical_precise_round(scale);
@@ -6336,7 +7964,7 @@ fn render_workspace(
                 &[rail_damage],
             )?;
         }
-        draw_render_elements(&mut frame, scale, &base_elements, &[damage])?;
+        draw_render_elements(&mut frame, scale, &rail_elements, &[damage])?;
         let rail_edge = smithay_rect(rail_edge_rect(workspace.output(), workspace.work_area()))
             .to_physical_precise_round(scale);
         if let Some(rail_edge_damage) = rail_edge.intersection(damage) {
@@ -6346,23 +7974,17 @@ fn render_workspace(
                 &[rail_edge_damage],
             )?;
         }
+        // The rail divider belongs to the desktop background. Application
+        // surfaces and their popups must remain above it when they overlap
+        // the rail.
+        draw_render_elements(&mut frame, scale, &base_elements, &[damage])?;
         if let Some(geometry) = snap_preview {
             let preview = snap_preview_border_elements(geometry, scale);
             draw_render_elements::<PixmanRenderer, _, _>(&mut frame, scale, &preview, &[damage])?;
         }
-        if !modal_elements.is_empty() {
+        if modal_present {
             let scrim_color = outpost_tokens::Color(4, 5, 6, 184).as_srgba_f32();
-            let scrim_buffer = SolidColorBuffer::new(
-                (workspace.work_area().width, workspace.work_area().height),
-                scrim_color,
-            );
-            let scrim = SolidColorRenderElement::from_buffer(
-                &scrim_buffer,
-                (workspace.work_area().x, workspace.work_area().y),
-                1.0,
-                1.0,
-                Kind::Unspecified,
-            );
+            let scrim = solid_color_rect_element(workspace.work_area(), scale, scrim_color);
             draw_render_elements::<PixmanRenderer, _, _>(&mut frame, scale, &[scrim], &[damage])?;
             draw_render_elements(&mut frame, scale, &modal_elements, &[damage])?;
         }
@@ -6580,6 +8202,8 @@ fn create_direct_output(
             overview_menu_state: None,
             workspace_close_confirmation_buffer: None,
             workspace_close_confirmation_state: None,
+            workspace_creation_buffer: None,
+            workspace_creation_state: None,
             overview_system_settings_buffer: None,
             overview_system_settings_state: None,
             zoom_notice: None,
@@ -6787,19 +8411,83 @@ fn create_overview_hover_overlay(
     size: Size<i32, Physical>,
     scale: f64,
     active: &[bool],
-    workspace: usize,
+    frame: OverviewHoverFrame,
 ) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
     let mut surface =
         cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
     {
         let context = cairo::Context::new(&surface)?;
         context.scale(scale, scale);
-        if active.iter().filter(|active| **active).count() > 1
-            && let Some((viewport, _)) = overview_layout(size, active)
-                .into_iter()
-                .find(|(_, index)| *index == workspace)
+        if let Some((viewport, _)) = overview_layout(size, active)
+            .into_iter()
+            .find(|(_, index)| *index == frame.summary.workspace)
         {
-            draw_close_control(&context, overview_close_rect(viewport))?;
+            let opacity = frame.opacity();
+            context.rectangle(
+                f64::from(viewport.x),
+                f64::from(viewport.y),
+                f64::from(viewport.width),
+                f64::from(viewport.height),
+            );
+            context.set_source_rgba(0.008, 0.014, 0.015, OVERVIEW_HOVER_SCRIM_ALPHA * opacity);
+            context.fill()?;
+
+            let center_x = f64::from(viewport.x) + f64::from(viewport.width) / 2.0;
+            let center_y = f64::from(viewport.y) + f64::from(viewport.height) / 2.0;
+            let title = format!("Workspace {}", frame.summary.workspace + 1);
+            let apps = match frame.stats.app_count {
+                1 => "1 running".to_owned(),
+                count => format!("{count} running"),
+            };
+            let processes = frame.stats.process_count.to_string();
+            let cpu = frame.stats.cpu_tenths_percent.map_or_else(
+                || "0.0%".to_owned(),
+                |tenths| format!("{}.{:01}%", tenths / 10, tenths % 10),
+            );
+            let memory = format_memory_kib(frame.stats.memory_kib);
+            let rows = [
+                ("Profile", frame.summary.profile_label().to_owned()),
+                ("Apps", apps),
+                ("Processes", processes),
+                ("CPU", cpu),
+                ("Memory", memory),
+                ("Root", frame.summary.root_label().to_owned()),
+                ("Network", frame.summary.network_label().to_owned()),
+            ];
+            let panel_width = f64::from(viewport.width.saturating_sub(40).min(330));
+            let panel_left = center_x - panel_width / 2.0;
+            let panel_right = center_x + panel_width / 2.0;
+            let first_row_y = center_y - 45.0;
+
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+            context.set_source_rgba(0.98, 0.97, 0.94, opacity);
+            context.set_font_size(20.0);
+            let extents = context.text_extents(&title)?;
+            context.move_to(
+                center_x - extents.width() / 2.0 - extents.x_bearing(),
+                center_y - 78.0,
+            );
+            context.show_text(&title)?;
+
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+            context.set_font_size(13.0);
+            for (index, (label, value)) in rows.iter().enumerate() {
+                let baseline = first_row_y + index as f64 * 20.0;
+                context.set_source_rgba(0.76, 0.76, 0.73, opacity * 0.92);
+                context.move_to(panel_left, baseline);
+                context.show_text(label)?;
+                context.set_source_rgba(0.98, 0.97, 0.94, opacity);
+                let extents = context.text_extents(value)?;
+                context.move_to(
+                    panel_right - extents.width() - extents.x_bearing(),
+                    baseline,
+                );
+                context.show_text(value)?;
+            }
+
+            if active.iter().filter(|active| **active).count() > 1 && opacity >= 0.5 {
+                draw_close_control(&context, overview_close_rect(viewport))?;
+            }
         }
     }
     surface.flush();
@@ -6814,6 +8502,16 @@ fn create_overview_hover_overlay(
             (physical_size.w, physical_size.h).into(),
         )]),
     ))
+}
+
+fn format_memory_kib(memory_kib: u64) -> String {
+    if memory_kib >= 1024 * 1024 {
+        format!("{:.1} GiB", memory_kib as f64 / (1024.0 * 1024.0))
+    } else if memory_kib >= 1024 {
+        format!("{} MiB", (memory_kib + 512) / 1024)
+    } else {
+        format!("{memory_kib} KiB")
+    }
 }
 
 fn create_workspace_close_confirmation(
@@ -6868,6 +8566,187 @@ fn create_workspace_close_confirmation(
         context.show_text("Cancel")?;
         context.move_to(f64::from(confirm.x + 25), f64::from(confirm.y + 25));
         context.show_text("Close Workspace")?;
+    }
+    surface.flush();
+    let data = surface.data()?;
+    Ok(MemoryRenderBuffer::from_slice(
+        &data,
+        Fourcc::Argb8888,
+        (physical_size.w, physical_size.h),
+        1,
+        Transform::Normal,
+        Some(vec![Rectangle::from_size(
+            (physical_size.w, physical_size.h).into(),
+        )]),
+    ))
+}
+
+fn create_workspace_creation(
+    physical_size: Size<i32, Physical>,
+    size: Size<i32, Physical>,
+    scale: f64,
+    creation: WorkspaceCreationState,
+) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
+    let mut surface =
+        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
+    {
+        let context = cairo::Context::new(&surface)?;
+        context.scale(scale, scale);
+        context.set_source_rgba(0.0, 0.0, 0.0, 0.60);
+        context.paint()?;
+
+        let frame = workspace_creation_frame(size);
+        rounded_rectangle(&context, frame, 14.0);
+        context.set_source_rgba(0.025, 0.055, 0.058, 0.99);
+        context.fill()?;
+        rounded_rectangle(&context, frame, 14.0);
+        context.set_source_rgba(0.31, 0.34, 0.33, 0.96);
+        context.set_line_width(1.0);
+        context.stroke()?;
+
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+        context.set_source_rgb(0.96, 0.94, 0.90);
+        context.set_font_size(28.0);
+        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 48));
+        context.show_text("New Workspace")?;
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+        context.set_font_size(13.0);
+        context.set_source_rgb(0.67, 0.67, 0.63);
+        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 76));
+        context.show_text("Choose the boundary before this Workspace starts. These settings are sealed while it runs.")?;
+
+        for (profile, rect) in workspace_creation_profile_rects(size) {
+            let selected = profile == creation.profile;
+            rounded_rectangle(&context, rect, 9.0);
+            context.set_source_rgba(
+                if selected { 0.22 } else { 0.08 },
+                if selected { 0.16 } else { 0.11 },
+                if selected { 0.08 } else { 0.11 },
+                0.98,
+            );
+            context.fill()?;
+            rounded_rectangle(&context, rect, 9.0);
+            if selected {
+                context.set_source_rgba(0.97, 0.69, 0.28, 0.96);
+                context.set_line_width(1.8);
+            } else {
+                context.set_source_rgba(0.48, 0.49, 0.46, 0.58);
+                context.set_line_width(1.0);
+            }
+            context.stroke()?;
+
+            let (title, lines) = match profile {
+                WorkspaceProfile::HostAccess => (
+                    "Host Access",
+                    [
+                        "Uses your normal files",
+                        "and host environment.",
+                        "No extra filesystem guardrails.",
+                    ],
+                ),
+                WorkspaceProfile::Ephemeral => (
+                    "Ephemeral",
+                    [
+                        "Temporary writable state.",
+                        "Everything is discarded",
+                        "when the Workspace closes.",
+                    ],
+                ),
+                WorkspaceProfile::Sandboxed => (
+                    "Sandboxed",
+                    [
+                        "Private home and temp paths.",
+                        "Host access requires",
+                        "an explicit folder share.",
+                    ],
+                ),
+            };
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+            context.set_font_size(16.0);
+            context.set_source_rgb(0.95, 0.92, 0.87);
+            context.move_to(f64::from(rect.x + 16), f64::from(rect.y + 31));
+            context.show_text(title)?;
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+            context.set_font_size(12.0);
+            context.set_source_rgb(0.70, 0.70, 0.66);
+            for (line, text) in lines.iter().enumerate() {
+                context.move_to(
+                    f64::from(rect.x + 16),
+                    f64::from(rect.y + 62 + line as i32 * 21),
+                );
+                context.show_text(text)?;
+            }
+        }
+
+        let rows = [
+            (
+                frame.y + 278,
+                "Allow root access",
+                workspace_root_access_detail(creation.profile, creation.network_access),
+                creation.root_access == RootAccess::Allowed,
+            ),
+            (
+                frame.y + 344,
+                "Network access",
+                "Off creates a private loopback-only network for the complete process tree.",
+                creation.network_access == NetworkAccess::Enabled,
+            ),
+        ];
+        for (y, title, detail, enabled) in rows {
+            context.set_source_rgba(0.82, 0.82, 0.77, 0.16);
+            context.set_line_width(1.0);
+            context.move_to(f64::from(frame.x + 28), f64::from(y + 57));
+            context.line_to(f64::from(frame.x + frame.width - 28), f64::from(y + 57));
+            context.stroke()?;
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+            context.set_font_size(15.0);
+            context.set_source_rgb(0.91, 0.89, 0.84);
+            context.move_to(f64::from(frame.x + 28), f64::from(y + 23));
+            context.show_text(title)?;
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+            context.set_font_size(11.5);
+            context.set_source_rgb(0.65, 0.65, 0.61);
+            context.move_to(f64::from(frame.x + 28), f64::from(y + 44));
+            context.show_text(detail)?;
+
+            let toggle = CoreRect::new(frame.x + frame.width - 92, y + 11, 58, 32);
+            rounded_rectangle(&context, toggle, 16.0);
+            if enabled {
+                context.set_source_rgba(0.66, 0.40, 0.12, 1.0);
+            } else {
+                context.set_source_rgba(0.18, 0.21, 0.21, 1.0);
+            }
+            context.fill()?;
+            context.arc(
+                f64::from(if enabled {
+                    toggle.right() - 16
+                } else {
+                    toggle.x + 16
+                }),
+                f64::from(toggle.y + 16),
+                12.0,
+                0.0,
+                std::f64::consts::TAU,
+            );
+            context.set_source_rgb(0.91, 0.89, 0.84);
+            context.fill()?;
+        }
+
+        let cancel = CoreRect::new(frame.x + frame.width - 322, frame.y + 470, 132, 42);
+        rounded_rectangle(&context, cancel, 8.0);
+        context.set_source_rgba(0.14, 0.18, 0.18, 0.98);
+        context.fill()?;
+        let create = CoreRect::new(frame.x + frame.width - 178, frame.y + 470, 154, 42);
+        rounded_rectangle(&context, create, 8.0);
+        context.set_source_rgba(0.58, 0.35, 0.12, 0.98);
+        context.fill()?;
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+        context.set_font_size(14.0);
+        context.set_source_rgb(0.96, 0.94, 0.90);
+        context.move_to(f64::from(cancel.x + 43), f64::from(cancel.y + 26));
+        context.show_text("Cancel")?;
+        context.move_to(f64::from(create.x + 26), f64::from(create.y + 26));
+        context.show_text("Create Workspace")?;
     }
     surface.flush();
     let data = surface.data()?;
@@ -7183,6 +9062,14 @@ fn decode_hex_text(value: &str, maximum_bytes: usize) -> Option<String> {
         })
         .collect::<Option<Vec<_>>>()?;
     String::from_utf8(bytes).ok()
+}
+
+fn encode_hex_text(value: &str) -> String {
+    encode_hex_bytes(value.as_bytes())
+}
+
+fn encode_hex_bytes(value: &[u8]) -> String {
+    value.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn notification_text(value: &str, maximum: usize) -> String {
@@ -7743,6 +9630,21 @@ mod tests {
     }
 
     #[test]
+    fn modal_surface_commit_damages_the_complete_scrim() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let dialog = CoreRect::new(420, 220, 460, 300);
+
+        assert_eq!(
+            surface_role_damage(SurfaceRole::Modal(SurfaceId(1)), Some(dialog), size),
+            core_rect(size)
+        );
+        assert_eq!(
+            surface_role_damage(SurfaceRole::Client(WindowId(1)), Some(dialog), size),
+            dialog
+        );
+    }
+
+    #[test]
     fn rail_tooltips_never_activate_the_workflow_panel_backdrop() {
         assert!(is_workflow_panel(
             PopupRole::Overlay,
@@ -7825,6 +9727,12 @@ mod tests {
     }
 
     #[test]
+    fn queued_damage_for_the_inactive_scanout_schedules_a_followup_frame() {
+        assert!(compositor_frame_needed(false, false, true));
+        assert!(!compositor_frame_needed(false, false, false));
+    }
+
+    #[test]
     fn startup_scanout_is_an_unbranded_canvas_until_the_scene_renders() {
         let pitch = 3 * 4;
         let mut pixels = vec![0xff; pitch * 2];
@@ -7842,6 +9750,10 @@ mod tests {
         assert!(DEFAULT_STARTUP_APPLICATIONS.is_empty());
         assert!(LEGACY_DEMO_PATHS.contains(&"/run/user/1000/outpost-live.html"));
         assert!(LEGACY_DEMO_PATHS.contains(&"/run/user/1000/outpost-terminal-grid"));
+        assert!(overview_is_ready(1, 1, 1));
+        assert!(!overview_is_ready(0, 1, 1));
+        assert!(!overview_is_ready(1, 0, 1));
+        assert!(!overview_is_ready(0, 0, 0));
     }
 
     #[test]
@@ -7862,6 +9774,18 @@ mod tests {
         assert_eq!(window_border_color(false), outpost_tokens::BORDER_STRONG);
         assert_eq!(window_border_color(true), outpost_tokens::FOCUS_BORDER);
         assert_ne!(window_border_color(true), outpost_tokens::ACCENT);
+    }
+
+    #[test]
+    fn modal_scrim_covers_the_scaled_work_area() {
+        let work_area = CoreRect::new(132, 0, 1404, 864);
+        let scale = 1.25;
+        let scrim = solid_color_rect_element(work_area, scale, [0.0, 0.0, 0.0, 0.7]);
+
+        assert_eq!(
+            scrim.geometry(scale.into()),
+            smithay_rect(work_area).to_physical_precise_round(scale)
+        );
     }
 
     #[test]
@@ -7929,6 +9853,12 @@ mod tests {
     fn overview_always_uses_the_outpost_arrow_cursor() {
         assert!(overview_uses_default_cursor(ViewMode::Overview));
         assert!(!overview_uses_default_cursor(ViewMode::Workspace(0)));
+    }
+
+    #[test]
+    fn overview_never_routes_pointer_focus_into_live_workspace_windows() {
+        assert!(!workspace_pointer_routing_enabled(ViewMode::Overview));
+        assert!(workspace_pointer_routing_enabled(ViewMode::Workspace(0)));
     }
 
     #[test]
@@ -8011,6 +9941,48 @@ mod tests {
         ));
 
         assert_eq!(workspace, 1);
+        let host = OverviewWorkspaceSummary {
+            workspace,
+            profile: WorkspaceProfile::HostAccess,
+            root_access: RootAccess::Allowed,
+            network_access: NetworkAccess::Enabled,
+        };
+        assert_eq!(host.profile_label(), "Host Access");
+        assert_eq!(host.root_label(), "Host root allowed");
+        assert_eq!(host.network_label(), "Network on");
+        assert_eq!(format_memory_kib(512), "512 KiB");
+        assert_eq!(format_memory_kib(1536), "2 MiB");
+        assert_eq!(format_memory_kib(1_572_864), "1.5 GiB");
+        let airgapped = OverviewWorkspaceSummary {
+            network_access: NetworkAccess::Disabled,
+            ..host
+        };
+        assert_eq!(airgapped.root_label(), "Namespace root allowed");
+        assert_eq!(airgapped.network_label(), "Airgapped");
+        let blocked = OverviewWorkspaceSummary {
+            profile: WorkspaceProfile::Sandboxed,
+            root_access: RootAccess::Blocked,
+            ..host
+        };
+        assert_eq!(blocked.profile_label(), "Sandboxed");
+        assert_eq!(blocked.root_label(), "Root blocked");
+        let now = Instant::now();
+        let fade_in = OverviewHoverAnimation {
+            summary: host,
+            started_at: now,
+            from_opacity: 0.0,
+            to_opacity: 1.0,
+        };
+        assert_eq!(fade_in.opacity_at(now), 0.0);
+        assert!((fade_in.opacity_at(now + OVERVIEW_HOVER_FADE_DURATION / 2) - 0.5).abs() < 0.001);
+        assert_eq!(fade_in.opacity_at(now + OVERVIEW_HOVER_FADE_DURATION), 1.0);
+        let fade_out = OverviewHoverAnimation {
+            from_opacity: 1.0,
+            to_opacity: 0.0,
+            ..fade_in
+        };
+        assert!((fade_out.opacity_at(now + OVERVIEW_HOVER_FADE_DURATION / 2) - 0.5).abs() < 0.001);
+        assert_eq!(OVERVIEW_HOVER_SCRIM_ALPHA, 0.46);
         assert_eq!(OVERVIEW_CARD_INSET, 0);
         assert_eq!(frame.x, viewport.x - OVERVIEW_CARD_INSET);
         assert_eq!(frame.y, viewport.y - OVERVIEW_CARD_INSET);
@@ -8038,6 +10010,128 @@ mod tests {
         assert_eq!(
             overview_close_hit(size, &[false, true], close_point, 0x110),
             None
+        );
+    }
+
+    #[test]
+    fn workspace_resource_stats_parse_proc_and_follow_the_supervisor_tree() {
+        let (total_ticks, logical_cpus) = parse_system_cpu_stat(
+            "cpu  10 20 30 40 50 60 70 80 90 100\n\
+             cpu0 1 2 3 4 5 6 7 8 9 10\n\
+             cpu1 1 2 3 4 5 6 7 8 9 10\n\
+             intr 0\n",
+        )
+        .expect("system CPU statistics should parse");
+        assert_eq!(total_ticks, 360);
+        assert_eq!(logical_cpus, 2);
+        assert_eq!(
+            parse_process_stat("42 (app worker) S 7 0 0 0 0 0 0 0 0 0 11 13 0 0"),
+            Some(ProcessStat {
+                command: "app worker".to_owned(),
+                parent_pid: 7,
+                cpu_ticks: 24,
+                memory_kib: 0,
+            })
+        );
+        assert_eq!(
+            parse_process_memory_kib("Name:\tapp\nVmRSS:\t  4096 kB\n"),
+            4096
+        );
+
+        let processes = HashMap::from([
+            (
+                100,
+                ProcessStat {
+                    command: "outpost-workspace-launcher".to_owned(),
+                    parent_pid: 1,
+                    cpu_ticks: 1,
+                    memory_kib: 10,
+                },
+            ),
+            (
+                101,
+                ProcessStat {
+                    command: "outpost-workspace-supervisor".to_owned(),
+                    parent_pid: 100,
+                    cpu_ticks: 2,
+                    memory_kib: 20,
+                },
+            ),
+            (
+                102,
+                ProcessStat {
+                    command: "ptyxis".to_owned(),
+                    parent_pid: 101,
+                    cpu_ticks: 3,
+                    memory_kib: 30,
+                },
+            ),
+            (
+                103,
+                ProcessStat {
+                    command: "shell".to_owned(),
+                    parent_pid: 102,
+                    cpu_ticks: 4,
+                    memory_kib: 40,
+                },
+            ),
+            (
+                200,
+                ProcessStat {
+                    command: "unrelated".to_owned(),
+                    parent_pid: 1,
+                    cpu_ticks: 99,
+                    memory_kib: 99,
+                },
+            ),
+        ]);
+        assert_eq!(
+            process_tree_members(100, &processes),
+            HashSet::from([100, 101, 102, 103])
+        );
+        assert_eq!(workspace_supervisor_pid(100, &processes), 101);
+        assert_eq!(
+            workspace_for_process_tree(103, [(0, 100)], &processes),
+            Some(0)
+        );
+        assert_eq!(
+            workspace_for_process_tree(200, [(0, 100)], &processes),
+            None
+        );
+        assert_eq!(
+            workspace_for_process_tree(103, [(1, 200), (0, 100)], &processes),
+            Some(0)
+        );
+        let (workload_processes, app_count) = workspace_workload_members(101, &processes);
+        assert_eq!(app_count, 1);
+        assert_eq!(
+            workload_processes.into_iter().collect::<HashSet<_>>(),
+            HashSet::from([102, 103])
+        );
+
+        let now = Instant::now();
+        let previous = WorkspaceResourceSample {
+            captured_at: now,
+            total_cpu_ticks: 1_000,
+            workspace_cpu_ticks: 100,
+            cpu_tenths_percent: None,
+            memory_kib: 0,
+            app_count: 1,
+            process_count: 1,
+        };
+        assert_eq!(
+            cpu_tenths_percent(
+                previous,
+                ProcessResourceSnapshot {
+                    total_cpu_ticks: 1_400,
+                    workspace_cpu_ticks: 120,
+                    memory_kib: 0,
+                    logical_cpus: 4,
+                    app_count: 1,
+                    process_count: 1,
+                },
+            ),
+            Some(200)
         );
     }
 
@@ -8078,6 +10172,69 @@ mod tests {
             None
         );
         assert_eq!(overview_footer_action_at(size, (640.0, 700.0).into()), None);
+    }
+
+    #[test]
+    fn workspace_creation_defaults_and_actions_are_explicit() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        assert_eq!(
+            WorkspaceCreationState::default(),
+            WorkspaceCreationState {
+                profile: WorkspaceProfile::HostAccess,
+                root_access: RootAccess::Blocked,
+                network_access: NetworkAccess::Enabled,
+            }
+        );
+        assert_eq!(
+            workspace_creation_frame(size),
+            CoreRect::new(260, 130, 760, 540)
+        );
+        let profiles = workspace_creation_profile_rects(size);
+        assert_eq!(profiles[0].0, WorkspaceProfile::HostAccess);
+        assert_eq!(profiles[1].0, WorkspaceProfile::Ephemeral);
+        assert_eq!(profiles[2].0, WorkspaceProfile::Sandboxed);
+        assert_eq!(
+            workspace_root_access_detail(WorkspaceProfile::HostAccess, NetworkAccess::Enabled),
+            "Host Access permits normal authenticated host sudo."
+        );
+        assert_eq!(
+            workspace_root_access_detail(WorkspaceProfile::HostAccess, NetworkAccess::Disabled),
+            "Network off uses namespace root; host sudo is unavailable."
+        );
+        assert_eq!(
+            workspace_root_access_detail(WorkspaceProfile::Sandboxed, NetworkAccess::Enabled),
+            "Disposable profiles use namespace root; host root stays unavailable."
+        );
+        for (profile, rect) in profiles {
+            assert_eq!(
+                workspace_creation_action(
+                    size,
+                    (f64::from(rect.x + 10), f64::from(rect.y + 10)).into(),
+                    0x110,
+                ),
+                Some(WorkspaceCreationAction::SelectProfile(profile))
+            );
+        }
+        assert_eq!(
+            workspace_creation_action(size, (300.0, 430.0).into(), 0x110),
+            Some(WorkspaceCreationAction::ToggleRoot)
+        );
+        assert_eq!(
+            workspace_creation_action(size, (300.0, 500.0).into(), 0x110),
+            Some(WorkspaceCreationAction::ToggleNetwork)
+        );
+        assert_eq!(
+            workspace_creation_action(size, (900.0, 620.0).into(), 0x110),
+            Some(WorkspaceCreationAction::Create)
+        );
+        assert_eq!(
+            workspace_creation_action(size, (40.0, 40.0).into(), 0x110),
+            Some(WorkspaceCreationAction::Cancel)
+        );
+        assert_eq!(
+            workspace_creation_action(size, (900.0, 620.0).into(), 0x111),
+            None
+        );
     }
 
     #[test]
@@ -8213,16 +10370,40 @@ mod tests {
     }
 
     #[test]
+    fn portal_refresh_is_dispatched_without_waiting_for_portal_startup() {
+        let (started_sender, started_receiver) = std::sync::mpsc::channel();
+        let (release_sender, release_receiver) = std::sync::mpsc::channel();
+
+        spawn_portal_refresh(move || {
+            started_sender.send(()).unwrap();
+            release_receiver.recv().unwrap();
+        })
+        .unwrap();
+
+        started_receiver
+            .recv_timeout(Duration::from_secs(1))
+            .unwrap();
+        release_sender.send(()).unwrap();
+    }
+
+    #[test]
     fn launched_firefox_uses_supported_compact_chrome_preferences() {
         let preferences = firefox_user_js(100);
         assert!(preferences.contains("browser.uidensity\", 1"));
         assert!(preferences.contains("browser.compactmode.show\", true"));
+        assert!(
+            preferences.contains("toolkit.legacyUserProfileCustomizations.stylesheets\", true")
+        );
+        assert!(
+            preferences
+                .contains("widget.gtk.titlebar-button-layout\", \":minimize,maximize,close\"")
+        );
+        assert!(preferences.contains("mousewheel.default.delta_multiplier_x\", 25"));
+        assert!(preferences.contains("mousewheel.default.delta_multiplier_y\", 25"));
         assert!(preferences.contains("layout.css.devPixelsPerPx\", \"1.0\""));
         assert!(firefox_user_js(85).contains("layout.css.devPixelsPerPx\", \"0.85\""));
         assert!(firefox_user_js(100).contains("layout.css.devPixelsPerPx\", \"1.0\""));
         assert!(firefox_user_js(115).contains("layout.css.devPixelsPerPx\", \"1.15\""));
-        assert_eq!(FIREFOX_NEW_WINDOW_ARGS, ["--new-window", "about:blank"]);
-        assert!(!FIREFOX_NEW_WINDOW_ARGS.contains(&"--no-remote"));
     }
 
     #[test]
@@ -8260,6 +10441,21 @@ mod tests {
                 NewWindowPlacement::Stacked,
                 NewWindowPlacement::Efficient,
                 NewWindowPlacement::Stacked,
+            ],
+            workspace_profiles: vec![
+                WorkspaceProfile::HostAccess,
+                WorkspaceProfile::Ephemeral,
+                WorkspaceProfile::Sandboxed,
+            ],
+            workspace_root_access: vec![
+                RootAccess::Blocked,
+                RootAccess::Allowed,
+                RootAccess::Blocked,
+            ],
+            workspace_network_access: vec![
+                NetworkAccess::Enabled,
+                NetworkAccess::Disabled,
+                NetworkAccess::Enabled,
             ],
             zoom_percent: 175,
             zoom_output: Some((3840, 2160)),
@@ -8364,6 +10560,17 @@ mod tests {
         assert_eq!(decode_hex_text("abc", 32), None);
         assert_eq!(decode_hex_text("zz", 32), None);
         assert_eq!(decode_hex_text("4142", 1), None);
+    }
+
+    #[test]
+    fn clipboard_preview_encoding_is_protocol_safe() {
+        let encoded = encode_hex_text("one line ☕");
+        assert_eq!(
+            decode_hex_text(&encoded, 80).as_deref(),
+            Some("one line ☕")
+        );
+        assert!(!encoded.contains(char::is_whitespace));
+        assert_eq!(encode_hex_bytes(&[0, 127, 255]), "007fff");
     }
 
     #[test]
@@ -8575,10 +10782,10 @@ mod tests {
             AxisRelativeDirection::Identical,
         );
         assert_eq!(wheel.time, 42);
-        assert_eq!(wheel.source, Some(AxisSource::Wheel));
-        assert_eq!(wheel.axis.0, -5.25);
-        assert_eq!(wheel.axis.1, 5.25);
-        assert_eq!(wheel.v120, Some((-42, 42)));
+        assert_eq!(wheel.source, Some(AxisSource::Continuous));
+        assert_eq!(wheel.axis.0, -10.5);
+        assert_eq!(wheel.axis.1, 10.5);
+        assert_eq!(wheel.v120, None);
         assert_eq!(
             wheel.relative_direction,
             (
@@ -8614,8 +10821,9 @@ mod tests {
             AxisRelativeDirection::Identical,
             AxisRelativeDirection::Identical,
         );
-        assert_eq!(v120_fallback.axis, (0.0, 3.0));
-        assert_eq!(v120_fallback.v120, Some((0, 24)));
+        assert_eq!(v120_fallback.axis, (0.0, 6.0));
+        assert_eq!(v120_fallback.source, Some(AxisSource::Continuous));
+        assert_eq!(v120_fallback.v120, None);
 
         let qemu_zero_amount = pointer_axis_frame(
             45,
@@ -8628,8 +10836,9 @@ mod tests {
             AxisRelativeDirection::Identical,
             AxisRelativeDirection::Identical,
         );
-        assert_eq!(qemu_zero_amount.axis, (0.0, 5.25));
-        assert_eq!(qemu_zero_amount.v120, Some((0, 42)));
+        assert_eq!(qemu_zero_amount.axis, (0.0, 10.5));
+        assert_eq!(qemu_zero_amount.source, Some(AxisSource::Continuous));
+        assert_eq!(qemu_zero_amount.v120, None);
 
         let qemu_fast_raw_amount = |speed| {
             pointer_axis_frame(
@@ -8646,29 +10855,110 @@ mod tests {
             .axis
             .1
         };
-        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Slow), 3.0);
-        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Standard), 5.25);
-        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Fast), 9.0);
+        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Slow), 6.0);
+        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Standard), 10.5);
+        assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Fast), 18.0);
 
-        let qemu_fast_v120 = |speed| {
-            pointer_axis_frame(
-                47,
-                AxisSource::Wheel,
-                None,
-                Some(240.0),
-                None,
-                Some(120.0),
-                speed,
-                AxisRelativeDirection::Identical,
-                AxisRelativeDirection::Identical,
-            )
-            .v120
-            .expect("wheel metadata")
-            .1
+        let continuous_wheel = pointer_axis_frame(
+            47,
+            AxisSource::Wheel,
+            None,
+            Some(240.0),
+            None,
+            Some(120.0),
+            ScrollSpeed::Fast,
+            AxisRelativeDirection::Identical,
+            AxisRelativeDirection::Identical,
+        );
+        assert_eq!(continuous_wheel.source, Some(AxisSource::Continuous));
+        assert_eq!(continuous_wheel.v120, None);
+    }
+
+    #[test]
+    fn wheel_animation_preserves_distance_and_finishes_with_stop() {
+        let now = Instant::now();
+        let mut animation = WheelAnimation {
+            horizontal_remaining: 0.0,
+            vertical_remaining: 10.5,
+            frames_remaining: WHEEL_ANIMATION_FRAMES,
+            next_frame_at: now,
+            time: 100,
+            horizontal_direction: AxisRelativeDirection::Identical,
+            vertical_direction: AxisRelativeDirection::Inverted,
         };
-        assert_eq!(qemu_fast_v120(ScrollSpeed::Slow), 24);
-        assert_eq!(qemu_fast_v120(ScrollSpeed::Standard), 42);
-        assert_eq!(qemu_fast_v120(ScrollSpeed::Fast), 72);
+        let mut total = 0.0;
+        for index in 0..WHEEL_ANIMATION_FRAMES {
+            let at = now + WHEEL_ANIMATION_INTERVAL * u32::from(index);
+            let (frame, done) = animation.next_frame(at).expect("scheduled frame");
+            assert_eq!(frame.source, Some(AxisSource::Continuous));
+            assert_eq!(frame.v120, None);
+            assert_eq!(frame.relative_direction.1, AxisRelativeDirection::Inverted);
+            total += frame.axis.1;
+            assert_eq!(done, index + 1 == WHEEL_ANIMATION_FRAMES);
+            assert_eq!(frame.stop.1, done);
+        }
+        assert!((total - 10.5).abs() < 1e-10);
+        assert_eq!(animation.frames_remaining, 0);
+    }
+
+    #[test]
+    fn wheel_animation_decelerates_without_losing_distance() {
+        let now = Instant::now();
+        let mut animation = WheelAnimation {
+            horizontal_remaining: 0.0,
+            vertical_remaining: 10.5,
+            frames_remaining: WHEEL_ANIMATION_FRAMES,
+            next_frame_at: now,
+            time: 100,
+            horizontal_direction: AxisRelativeDirection::Identical,
+            vertical_direction: AxisRelativeDirection::Identical,
+        };
+        let mut values = Vec::new();
+        for index in 0..WHEEL_ANIMATION_FRAMES {
+            let at = now + WHEEL_ANIMATION_INTERVAL * u32::from(index);
+            let (frame, _) = animation.next_frame(at).expect("scheduled frame");
+            values.push(frame.axis.1);
+        }
+        assert!(values.windows(2).all(|pair| pair[0] > pair[1]));
+        assert!((values.iter().sum::<f64>() - 10.5).abs() < 1e-10);
+    }
+
+    #[test]
+    fn rapid_wheel_notches_merge_without_queuing_another_animation() {
+        let now = Instant::now();
+        let mut animation = WheelAnimation {
+            horizontal_remaining: 0.0,
+            vertical_remaining: 10.5,
+            frames_remaining: 3,
+            next_frame_at: now,
+            time: 100,
+            horizontal_direction: AxisRelativeDirection::Identical,
+            vertical_direction: AxisRelativeDirection::Identical,
+        };
+        animation.merge(0.0, 10.5, 101);
+        assert_eq!(animation.vertical_remaining, 21.0);
+        assert_eq!(animation.frames_remaining, WHEEL_ANIMATION_FRAMES);
+        assert_eq!(animation.time, 101);
+    }
+
+    #[test]
+    fn rapid_wheel_notches_have_a_bounded_pending_distance() {
+        let now = Instant::now();
+        let mut animation = WheelAnimation {
+            horizontal_remaining: 0.0,
+            vertical_remaining: 10.5,
+            frames_remaining: WHEEL_ANIMATION_FRAMES,
+            next_frame_at: now,
+            time: 100,
+            horizontal_direction: AxisRelativeDirection::Identical,
+            vertical_direction: AxisRelativeDirection::Identical,
+        };
+        for time in 101..111 {
+            animation.merge(0.0, 10.5, time);
+        }
+        assert_eq!(animation.vertical_remaining, WHEEL_MAX_PENDING_PIXELS);
+        animation.merge(0.0, -100.0, 111);
+        assert_eq!(animation.vertical_remaining, -WHEEL_MAX_PENDING_PIXELS);
     }
 
     #[test]

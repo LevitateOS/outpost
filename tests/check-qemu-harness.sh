@@ -11,7 +11,8 @@ fail() {
 
 for script in tools/qemu/qemu-test.sh tools/qemu/provision-base.sh \
     tools/qemu/run-gate2.sh tools/qemu/run-gate4.sh \
-    tools/qemu/run-gate4-verify.sh; do
+    tools/qemu/run-gate4-verify.sh tests/workspace-network-probe.sh \
+    tests/workspace-share-probe.sh; do
     test -x "$script" || fail "$script is not executable"
     sh -n "$script" || fail "$script has invalid shell syntax"
 done
@@ -19,6 +20,9 @@ done
 grep -Eq '^qemu-test:' Makefile || fail 'Makefile lacks qemu-test target'
 grep -Fq './tools/qemu/qemu-test.sh test' Makefile ||
     fail 'qemu-test does not call the VM harness'
+grep -Eq '^qemu-redeploy:' Makefile || fail 'Makefile lacks qemu-redeploy target'
+grep -Fq './tools/qemu/qemu-test.sh redeploy' Makefile ||
+    fail 'qemu-redeploy does not call the running VM deployment path'
 grep -Eq '^qemu-verify:' Makefile || fail 'Makefile lacks qemu-verify target'
 grep -Fq './tools/qemu/qemu-test.sh verify' Makefile ||
     fail 'qemu-verify does not call the verification harness'
@@ -30,6 +34,11 @@ grep -Fq 'qemu-img create -q -f qcow2 -F qcow2 -b "$prepared_image"' \
     tools/qemu/qemu-test.sh || fail 'test disk is not a prepared-base overlay'
 grep -Fq 'rsync -a --delete' tools/qemu/qemu-test.sh ||
     fail 'current checkout is not copied into the guest'
+grep -Fq 'redeploy_running_vm' tools/qemu/qemu-test.sh ||
+    fail 'QEMU harness lacks the running VM deployment path'
+grep -Fq 'restart outpost-network-broker.service outpost-session.service' \
+    tools/qemu/qemu-test.sh ||
+    fail 'running VM deployment does not restart rebuilt Outpost services'
 if grep -Fq -- '--exclude .git' tools/qemu/qemu-test.sh; then
     fail 'guest copy excludes Git metadata required by the foundation check'
 fi
@@ -44,20 +53,43 @@ grep -Fq 'crates/outpost-compositor/Cargo.toml' tools/qemu/run-gate4.sh ||
     fail 'guest does not build the direct Smithay session'
 grep -Fq 'crates/outpost-shell/Cargo.toml' tools/qemu/run-gate4.sh ||
     fail 'guest does not build the native GTK shell'
+grep -Fq 'crates/outpost-workspace/Cargo.toml' tools/qemu/run-gate4.sh ||
+    fail 'guest does not build the Workspace launcher and supervisor'
+grep -Fq 'applications/editor/Cargo.toml' tools/qemu/run-gate4.sh ||
+    fail 'guest does not build the native editor'
 grep -Fq 'cargo build --release --manifest-path crates/outpost-compositor/Cargo.toml --locked' \
     tools/qemu/run-gate4.sh || fail 'performance-tested compositor is not a locked release build'
 grep -Fq 'target/release/outpost-compositor' tools/qemu/run-gate4.sh ||
     fail 'direct session does not install the release compositor'
 grep -Fq 'target/release/outpost-shell' tools/qemu/run-gate4.sh ||
     fail 'direct session does not install the release shell'
+grep -Fq 'target/release/outpost-workspace-launcher' tools/qemu/run-gate4.sh ||
+    fail 'direct session does not install the Workspace launcher'
+grep -Fq 'target/release/outpost-workspace-supervisor' tools/qemu/run-gate4.sh ||
+    fail 'direct session does not install the Workspace supervisor'
+grep -Fq 'target/release/outpost-ptyxis-scope' tools/qemu/run-gate4.sh ||
+    fail 'direct session does not install the sandbox terminal scope adapter'
+grep -Fq 'target/release/outpost-network-broker' tools/qemu/run-gate4.sh ||
+    fail 'direct session does not install the Workspace network broker'
+grep -Fq 'outpost-network-broker.service' tools/qemu/run-gate4.sh ||
+    fail 'direct session does not install the Workspace network broker service'
+grep -Fq 'target/release/outpost-editor' tools/qemu/run-gate4.sh ||
+    fail 'direct session does not install the release editor'
 grep -Fq 'verify_shell_controls' tools/qemu/qemu-test.sh ||
     fail 'Gate 4 does not exercise the native shell protocol'
 grep -Fq 'verify_final_close' tools/qemu/qemu-test.sh ||
     fail 'Gate 4 does not exercise final-close lifecycle'
-grep -Fq 'shell_rails=2' tools/qemu/qemu-test.sh ||
-    fail 'Gate 4 does not require both GTK shell rails'
-grep -Fq 'shell_empty_states=2' tools/qemu/qemu-test.sh ||
-    fail 'Gate 4 does not require both GTK empty states'
+grep -Fq 'pgrep -x outpost-shell | wc -l' tools/qemu/qemu-test.sh ||
+    fail 'QEMU readiness does not require a live GTK shell process'
+if sed -n '/^wait_for_outpost()/,/^}/p' tools/qemu/qemu-test.sh |
+    grep -Eq 'shell_rails=|shell_empty_states=|pending_surfaces=|client_windows='; then
+    fail 'QEMU readiness depends on mutable Workspace contents'
+fi
+grep -Fq 'report_outpost_readiness' tools/qemu/qemu-test.sh ||
+    fail 'QEMU readiness failures do not report guest state'
+grep -Fq 'QEMU is still running; the harness will stop it' \
+    tools/qemu/qemu-test.sh ||
+    fail 'QEMU readiness timeout does not explain harness cleanup'
 grep -Fq 'rustup component add clippy' tools/qemu/provision-base.sh ||
     fail 'prepared base lacks Clippy required by the Gate checks'
 grep -Fq 'libseat-devel' tools/qemu/provision-base.sh ||

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Editor
+Comment=Write Markdown with live inline formatting
+Exec=outpost-editor %F
+Icon=outpost-editor
+Terminal=false
+Categories=Utility;TextEditor;
+MimeType=text/plain;text/markdown;
+StartupNotify=true
+StartupWMClass=org.resf.Outpost.Editor

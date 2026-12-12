@@ -10,6 +10,14 @@ cargo test --manifest-path crates/outpost-tokens/Cargo.toml --locked
 cargo clippy --manifest-path crates/outpost-tokens/Cargo.toml --locked -- -D warnings
 cargo test --manifest-path crates/outpost-platform/Cargo.toml --locked
 cargo clippy --manifest-path crates/outpost-platform/Cargo.toml --locked -- -D warnings
+cargo test --manifest-path crates/outpost-workspace/Cargo.toml --locked
+cargo clippy --manifest-path crates/outpost-workspace/Cargo.toml --locked -- -D warnings
+
+if [ "$(uname -s)" = Linux ]; then
+    cargo build --manifest-path crates/outpost-workspace/Cargo.toml --locked --bins
+    python3 tests/workspace-namespace-probe.py \
+        crates/outpost-workspace/target/debug/outpost-workspace-launcher
+fi
 
 if rg -n --glob Cargo.toml '^\[patch\.|git = |path = .*smithay|vendor' crates prototypes; then
     printf '%s\n' 'Gate 4 dependency audit found a prohibited override' >&2

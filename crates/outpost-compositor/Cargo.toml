@@ -8,9 +8,11 @@ rust-version = "1.88"
 [dependencies]
 cairo-rs = { version = "=0.20.7", features = ["png"] }
 input = { version = "=0.9.1", default-features = false, features = ["libinput_1_19"] }
+libc = "0.2.191"
 outpost-core = { path = "../outpost-core" }
 outpost-platform = { path = "../outpost-platform" }
 outpost-tokens = { path = "../outpost-tokens" }
+outpost-workspace = { path = "../outpost-workspace" }
 pixman = { version = "=0.2.1", features = ["drm-fourcc", "sync"] }
 smithay = { version = "=0.7.0", default-features = false, features = ["backend_drm", "backend_libinput", "backend_session_libseat", "backend_udev", "desktop", "renderer_pixman", "wayland_frontend"] }
 tracing = "0.1.41"

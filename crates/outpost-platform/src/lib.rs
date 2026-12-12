@@ -1,9 +1,382 @@
 #![forbid(unsafe_code)]
 
-use std::{collections::BTreeMap, fmt, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+    os::unix::ffi::{OsStrExt, OsStringExt},
+    path::{Component, Path, PathBuf},
+};
 
 pub const PLATFORM_PROTOCOL_VERSION: u16 = 1;
 pub const EXTENSION_MANIFEST_VERSION: i64 = 1;
+pub const WORKSPACE_POLICY_VERSION: u16 = 1;
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum WorkspaceProfile {
+    #[default]
+    HostAccess,
+    Ephemeral,
+    Sandboxed,
+}
+
+impl WorkspaceProfile {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "host-access" => Some(Self::HostAccess),
+            "ephemeral" => Some(Self::Ephemeral),
+            "sandboxed" => Some(Self::Sandboxed),
+            _ => None,
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::HostAccess => "host-access",
+            Self::Ephemeral => "ephemeral",
+            Self::Sandboxed => "sandboxed",
+        }
+    }
+
+    pub const fn is_disposable(self) -> bool {
+        matches!(self, Self::Ephemeral | Self::Sandboxed)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum RootAccess {
+    #[default]
+    Blocked,
+    Allowed,
+}
+
+impl RootAccess {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "blocked" => Some(Self::Blocked),
+            "allowed" => Some(Self::Allowed),
+            _ => None,
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Blocked => "blocked",
+            Self::Allowed => "allowed",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum NetworkAccess {
+    Disabled,
+    #[default]
+    Enabled,
+}
+
+impl NetworkAccess {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "disabled" => Some(Self::Disabled),
+            "enabled" => Some(Self::Enabled),
+            _ => None,
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Disabled => "disabled",
+            Self::Enabled => "enabled",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ShareAccess {
+    ReadOnly,
+    ReadWrite,
+}
+
+impl ShareAccess {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "read-only" => Some(Self::ReadOnly),
+            "read-write" => Some(Self::ReadWrite),
+            _ => None,
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::ReadOnly => "read-only",
+            Self::ReadWrite => "read-write",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FolderShare {
+    id: u64,
+    host_path: PathBuf,
+    access: ShareAccess,
+}
+
+impl FolderShare {
+    pub fn new(id: u64, host_path: PathBuf, access: ShareAccess) -> Result<Self, ContractError> {
+        if id == 0 {
+            return Err(ContractError::InvalidShareId);
+        }
+        validate_share_path(&host_path)?;
+        Ok(Self {
+            id,
+            host_path,
+            access,
+        })
+    }
+
+    pub const fn id(&self) -> u64 {
+        self.id
+    }
+
+    pub fn host_path(&self) -> &Path {
+        &self.host_path
+    }
+
+    pub const fn access(&self) -> ShareAccess {
+        self.access
+    }
+
+    pub fn mount_path(&self) -> PathBuf {
+        PathBuf::from(format!("/run/outpost/shares/{}", self.id))
+    }
+}
+
+fn validate_share_path(path: &Path) -> Result<(), ContractError> {
+    if !path.is_absolute() || path == Path::new("/") {
+        return Err(ContractError::InvalidSharePath);
+    }
+    let normalized = path.components().collect::<PathBuf>();
+    if normalized.as_os_str().as_bytes() != path.as_os_str().as_bytes() {
+        return Err(ContractError::InvalidSharePath);
+    }
+    if path.components().any(|component| {
+        matches!(
+            component,
+            Component::ParentDir | Component::CurDir | Component::Prefix(_)
+        )
+    }) {
+        return Err(ContractError::InvalidSharePath);
+    }
+    Ok(())
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WorkspacePolicy {
+    workspace: WorkspaceId,
+    profile: WorkspaceProfile,
+    root_access: RootAccess,
+    network_access: NetworkAccess,
+    shares: Vec<FolderShare>,
+}
+
+impl WorkspacePolicy {
+    pub fn new(workspace: WorkspaceId) -> Self {
+        Self {
+            workspace,
+            profile: WorkspaceProfile::default(),
+            root_access: RootAccess::default(),
+            network_access: NetworkAccess::default(),
+            shares: Vec::new(),
+        }
+    }
+
+    pub fn with_profile(mut self, profile: WorkspaceProfile) -> Self {
+        self.profile = profile;
+        self
+    }
+
+    pub fn with_root_access(mut self, root_access: RootAccess) -> Self {
+        self.root_access = root_access;
+        self
+    }
+
+    pub fn with_network_access(mut self, network_access: NetworkAccess) -> Self {
+        self.network_access = network_access;
+        self
+    }
+
+    pub fn with_share(mut self, share: FolderShare) -> Self {
+        self.shares.push(share);
+        self
+    }
+
+    pub fn seal(self) -> Result<SealedWorkspacePolicy, ContractError> {
+        validate_workspace_policy(&self)?;
+        let canonical = self.serialize();
+        Ok(SealedWorkspacePolicy {
+            policy: self,
+            canonical,
+        })
+    }
+
+    fn serialize(&self) -> String {
+        let mut value = format!(
+            "version={WORKSPACE_POLICY_VERSION}\nworkspace={}\nprofile={}\nroot={}\nnetwork={}\n",
+            self.workspace.get(),
+            self.profile.label(),
+            self.root_access.label(),
+            self.network_access.label(),
+        );
+        for share in &self.shares {
+            value.push_str(&format!(
+                "share={}:{}:{}\n",
+                share.id,
+                share.access.label(),
+                encode_hex(share.host_path.as_os_str().as_bytes())
+            ));
+        }
+        value
+    }
+
+    pub fn parse(contents: &str) -> Result<SealedWorkspacePolicy, ContractError> {
+        let mut version = None;
+        let mut workspace = None;
+        let mut profile = None;
+        let mut root_access = None;
+        let mut network_access = None;
+        let mut shares = Vec::new();
+        for line in contents.lines() {
+            let (key, value) = line
+                .split_once('=')
+                .ok_or(ContractError::InvalidWorkspacePolicy)?;
+            match key {
+                "version" if version.is_none() => {
+                    version = value.parse::<u16>().ok();
+                }
+                "workspace" if workspace.is_none() => {
+                    workspace = value
+                        .parse::<u32>()
+                        .ok()
+                        .and_then(|value| WorkspaceId::new(value).ok());
+                }
+                "profile" if profile.is_none() => {
+                    profile = WorkspaceProfile::parse(value);
+                }
+                "root" if root_access.is_none() => {
+                    root_access = RootAccess::parse(value);
+                }
+                "network" if network_access.is_none() => {
+                    network_access = NetworkAccess::parse(value);
+                }
+                "share" => shares.push(parse_folder_share(value)?),
+                _ => return Err(ContractError::InvalidWorkspacePolicy),
+            }
+        }
+        if version != Some(WORKSPACE_POLICY_VERSION) {
+            return Err(ContractError::UnsupportedWorkspacePolicyVersion);
+        }
+        let policy = Self {
+            workspace: workspace.ok_or(ContractError::InvalidWorkspacePolicy)?,
+            profile: profile.ok_or(ContractError::InvalidWorkspacePolicy)?,
+            root_access: root_access.ok_or(ContractError::InvalidWorkspacePolicy)?,
+            network_access: network_access.ok_or(ContractError::InvalidWorkspacePolicy)?,
+            shares,
+        };
+        policy.seal()
+    }
+}
+
+fn validate_workspace_policy(policy: &WorkspacePolicy) -> Result<(), ContractError> {
+    if policy.profile == WorkspaceProfile::HostAccess && !policy.shares.is_empty() {
+        return Err(ContractError::SharesRequireDisposableProfile);
+    }
+    let mut ids = BTreeSet::new();
+    let mut paths = BTreeSet::new();
+    for share in &policy.shares {
+        validate_share_path(&share.host_path)?;
+        if !ids.insert(share.id) || !paths.insert(share.host_path.clone()) {
+            return Err(ContractError::DuplicateShare);
+        }
+    }
+    Ok(())
+}
+
+fn parse_folder_share(value: &str) -> Result<FolderShare, ContractError> {
+    let mut fields = value.split(':');
+    let id = fields
+        .next()
+        .and_then(|value| value.parse::<u64>().ok())
+        .ok_or(ContractError::InvalidWorkspacePolicy)?;
+    let access = fields
+        .next()
+        .and_then(ShareAccess::parse)
+        .ok_or(ContractError::InvalidWorkspacePolicy)?;
+    let path = fields
+        .next()
+        .and_then(decode_hex)
+        .map(std::ffi::OsString::from_vec)
+        .map(PathBuf::from)
+        .ok_or(ContractError::InvalidWorkspacePolicy)?;
+    if fields.next().is_some() {
+        return Err(ContractError::InvalidWorkspacePolicy);
+    }
+    FolderShare::new(id, path, access)
+}
+
+fn encode_hex(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut encoded = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        encoded.push(char::from(HEX[usize::from(byte >> 4)]));
+        encoded.push(char::from(HEX[usize::from(byte & 0x0f)]));
+    }
+    encoded
+}
+
+fn decode_hex(value: &str) -> Option<Vec<u8>> {
+    if !value.len().is_multiple_of(2) {
+        return None;
+    }
+    let bytes = value.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len() / 2);
+    for index in (0..bytes.len()).step_by(2) {
+        let high = char::from(bytes[index]).to_digit(16)?;
+        let low = char::from(bytes[index + 1]).to_digit(16)?;
+        decoded.push(u8::try_from((high << 4) | low).ok()?);
+    }
+    Some(decoded)
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SealedWorkspacePolicy {
+    policy: WorkspacePolicy,
+    canonical: String,
+}
+
+impl SealedWorkspacePolicy {
+    pub const fn workspace(&self) -> WorkspaceId {
+        self.policy.workspace
+    }
+
+    pub const fn profile(&self) -> WorkspaceProfile {
+        self.policy.profile
+    }
+
+    pub const fn root_access(&self) -> RootAccess {
+        self.policy.root_access
+    }
+
+    pub const fn network_access(&self) -> NetworkAccess {
+        self.policy.network_access
+    }
+
+    pub fn shares(&self) -> &[FolderShare] {
+        &self.policy.shares
+    }
+
+    pub fn canonical(&self) -> &str {
+        &self.canonical
+    }
+}
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct ApplicationId(String);
@@ -387,6 +760,12 @@ pub enum ContractError {
     UnknownCapability,
     DuplicateCapability,
     InvalidLifecycleTransition,
+    InvalidShareId,
+    InvalidSharePath,
+    DuplicateShare,
+    SharesRequireDisposableProfile,
+    InvalidWorkspacePolicy,
+    UnsupportedWorkspacePolicyVersion,
 }
 
 impl fmt::Display for ContractError {
@@ -408,6 +787,99 @@ mod tests {
             application: ApplicationId::parse("org.example.Editor").unwrap(),
             capability: Capability::OpenFile,
         }
+    }
+
+    #[test]
+    fn new_workspace_policy_defaults_to_host_root_blocked_and_network_enabled() {
+        let policy = WorkspacePolicy::new(WorkspaceId::new(1).unwrap())
+            .seal()
+            .unwrap();
+        assert_eq!(policy.profile(), WorkspaceProfile::HostAccess);
+        assert_eq!(policy.root_access(), RootAccess::Blocked);
+        assert_eq!(policy.network_access(), NetworkAccess::Enabled);
+        assert!(policy.shares().is_empty());
+    }
+
+    #[test]
+    fn sealed_policy_round_trips_non_utf8_paths_without_mutable_fields() {
+        let host_path = PathBuf::from(std::ffi::OsString::from_vec(vec![
+            b'/', b's', b'r', b'v', b'/', 0xf0,
+        ]));
+        let policy = WorkspacePolicy::new(WorkspaceId::new(4).unwrap())
+            .with_profile(WorkspaceProfile::Sandboxed)
+            .with_root_access(RootAccess::Allowed)
+            .with_network_access(NetworkAccess::Disabled)
+            .with_share(FolderShare::new(9, host_path.clone(), ShareAccess::ReadWrite).unwrap())
+            .seal()
+            .unwrap();
+        let parsed = WorkspacePolicy::parse(policy.canonical()).unwrap();
+        assert_eq!(parsed, policy);
+        assert_eq!(parsed.shares()[0].host_path(), host_path);
+        assert_eq!(
+            parsed.shares()[0].mount_path(),
+            PathBuf::from("/run/outpost/shares/9")
+        );
+    }
+
+    #[test]
+    fn host_profile_rejects_shares_and_disposable_profiles_accept_them() {
+        let share =
+            FolderShare::new(1, PathBuf::from("/srv/project"), ShareAccess::ReadOnly).unwrap();
+        assert_eq!(
+            WorkspacePolicy::new(WorkspaceId::new(1).unwrap())
+                .with_share(share.clone())
+                .seal(),
+            Err(ContractError::SharesRequireDisposableProfile)
+        );
+        assert!(
+            WorkspacePolicy::new(WorkspaceId::new(1).unwrap())
+                .with_profile(WorkspaceProfile::Ephemeral)
+                .with_share(share)
+                .seal()
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn policy_rejects_duplicate_broad_relative_and_parent_shares() {
+        for path in ["/", "relative", "/srv/../secret", "/srv/./project"] {
+            assert_eq!(
+                FolderShare::new(1, PathBuf::from(path), ShareAccess::ReadOnly),
+                Err(ContractError::InvalidSharePath)
+            );
+        }
+        let first = FolderShare::new(1, PathBuf::from("/srv/one"), ShareAccess::ReadOnly).unwrap();
+        let duplicate_id =
+            FolderShare::new(1, PathBuf::from("/srv/two"), ShareAccess::ReadOnly).unwrap();
+        assert_eq!(
+            WorkspacePolicy::new(WorkspaceId::new(1).unwrap())
+                .with_profile(WorkspaceProfile::Sandboxed)
+                .with_share(first)
+                .with_share(duplicate_id)
+                .seal(),
+            Err(ContractError::DuplicateShare)
+        );
+    }
+
+    #[test]
+    fn policy_parser_rejects_unknown_duplicate_and_incomplete_fields() {
+        let valid = WorkspacePolicy::new(WorkspaceId::new(1).unwrap())
+            .seal()
+            .unwrap()
+            .canonical()
+            .to_owned();
+        assert_eq!(
+            WorkspacePolicy::parse(&valid.replace("version=1", "version=2")),
+            Err(ContractError::UnsupportedWorkspacePolicyVersion)
+        );
+        assert_eq!(
+            WorkspacePolicy::parse(&(valid.clone() + "root=allowed\n")),
+            Err(ContractError::InvalidWorkspacePolicy)
+        );
+        assert_eq!(
+            WorkspacePolicy::parse("version=1\nworkspace=1\nprofile=host-access\nroot=blocked\n"),
+            Err(ContractError::InvalidWorkspacePolicy)
+        );
     }
 
     #[test]

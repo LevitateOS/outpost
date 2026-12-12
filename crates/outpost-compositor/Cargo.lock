@@ -608,9 +608,11 @@ version = "0.1.0"
 dependencies = [
  "cairo-rs",
  "input",
+ "libc",
  "outpost-core",
  "outpost-platform",
  "outpost-tokens",
+ "outpost-workspace",
  "pixman",
  "smithay",
  "tracing",
@@ -628,6 +630,15 @@ version = "0.1.0"
 [[package]]
 name = "outpost-tokens"
 version = "0.1.0"
+
+[[package]]
+name = "outpost-workspace"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "outpost-platform",
+ "outpost-tokens",
+]
 
 [[package]]
 name = "paste"

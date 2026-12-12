@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""Bounded Linux probe for the real Workspace launcher namespace contract."""
+
+from __future__ import annotations
+
+import errno
+import os
+import pathlib
+import socket
+import subprocess
+import sys
+import tempfile
+
+
+def policy(profile: str, root: str, network: str) -> str:
+    return (
+        "version=1\n"
+        "workspace=7\n"
+        f"profile={profile}\n"
+        f"root={root}\n"
+        f"network={network}\n"
+    )
+
+
+def run_case(launcher: pathlib.Path, profile: str, root: str, network: str) -> dict[str, str]:
+    probe_parent = pathlib.Path.cwd() / "target"
+    probe_parent.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(
+        prefix="outpost-namespace-probe-", dir=probe_parent
+    ) as directory:
+        helper = pathlib.Path(directory, "outpost-workspace-supervisor")
+        helper.write_text(
+            "#!/usr/bin/python3\n"
+            "import ctypes, errno, os, socket, subprocess\n"
+            "os.write(int(os.environ['OUTPOST_WORKSPACE_READY_FD']), b'ready\\n')\n"
+            "def fs_type(target):\n"
+            "    for line in open('/proc/self/mountinfo'):\n"
+            "        left, right = line.split(' - ', 1)\n"
+            "        if left.split()[4] == target:\n"
+            "            return right.split()[0]\n"
+            "    return ''\n"
+            "def mount_options(target):\n"
+            "    for line in open('/proc/self/mountinfo'):\n"
+            "        left, _ = line.split(' - ', 1)\n"
+            "        fields = left.split()\n"
+            "        if fields[4] == target:\n"
+            "            return fields[5]\n"
+            "    return ''\n"
+            "probe = os.path.join(os.getcwd(), '.outpost-undeclared-probe')\n"
+            "try:\n"
+            "    with open(probe, 'w') as stream:\n"
+            "        stream.write('unexpected')\n"
+            "    os.unlink(probe)\n"
+            "    undeclared = 'writable'\n"
+            "except OSError as error:\n"
+            "    undeclared = f'denied-{error.errno}'\n"
+            "sudo_status = subprocess.run(['sudo', '-n', 'true'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode\n"
+            "libc = ctypes.CDLL(None, use_errno=True)\n"
+            "try:\n"
+            "    host_net_fd = os.open('/proc/1/ns/net', os.O_RDONLY)\n"
+            "    host_net_result = libc.setns(host_net_fd, 0x40000000)\n"
+            "    host_net_enter = 'entered' if host_net_result == 0 else f'denied-{ctypes.get_errno()}'\n"
+            "    os.close(host_net_fd)\n"
+            "except OSError as error:\n"
+            "    host_net_enter = f'denied-{error.errno}'\n"
+            "namespace_result = libc.unshare(0x00020000)\n"
+            "namespace_create = 'created' if namespace_result == 0 else f'denied-{ctypes.get_errno()}'\n"
+            "status = dict(line.split(':', 1) for line in open('/proc/self/status') if ':' in line)\n"
+            "print(f'uid={os.getuid()}')\n"
+            "print(f'pid={os.getpid()}')\n"
+            "print(f'hostname={socket.gethostname()}')\n"
+            "print(f\"netns={os.readlink('/proc/self/ns/net')}\")\n"
+            "print(f\"userns={os.readlink('/proc/self/ns/user')}\")\n"
+            "print(f\"pidns={os.readlink('/proc/self/ns/pid')}\")\n"
+            "print(f\"uidmap={open('/proc/self/uid_map').read().split()}\")\n"
+            "print(f\"homefs={fs_type(os.environ['HOME'])}\")\n"
+            "print(f\"tmpfs={fs_type('/tmp')}\")\n"
+            "print(f\"rootopts={mount_options('/')}\")\n"
+            "print(f'undeclared={undeclared}')\n"
+            "print(f'sudo={sudo_status}')\n"
+            "print(f\"host-root-readable={int(os.access('/root', os.R_OK))}\")\n"
+            "print(f'host-net-enter={host_net_enter}')\n"
+            "print(f'namespace-create={namespace_create}')\n"
+            "print(f\"caps={status['CapInh'].strip()}:{status['CapPrm'].strip()}:{status['CapEff'].strip()}:{status['CapAmb'].strip()}\")\n"
+            "print(f\"nnp={status['NoNewPrivs'].strip()}\")\n"
+        )
+        helper.chmod(0o755)
+        parent, child = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+        ready_parent, ready_child = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+        environment = os.environ.copy()
+        environment.update(
+            {
+                "PATH": f"{directory}:{environment['PATH']}",
+                "OUTPOST_WORKSPACE_CONTROL_FD": str(child.fileno()),
+                "OUTPOST_WORKSPACE_READY_FD": str(ready_child.fileno()),
+                "OUTPOST_WORKSPACE_POLICY": policy(profile, root, network),
+                "HOME": "/tmp/outpost-probe-home",
+                "XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}",
+            }
+        )
+        completed = subprocess.run(
+            [launcher],
+            env=environment,
+            pass_fds=(child.fileno(), ready_child.fileno()),
+            text=True,
+            capture_output=True,
+        )
+        parent.close()
+        child.close()
+        ready_parent.close()
+        ready_child.close()
+        if completed.returncode != 0:
+            raise AssertionError(
+                f"launcher failed for {profile}/{root}/{network}: "
+                f"{completed.stderr.strip()}"
+            )
+        return dict(line.split("=", 1) for line in completed.stdout.splitlines())
+
+
+def main() -> None:
+    if sys.platform != "linux":
+        print("Workspace namespace probe requires Linux", file=sys.stderr)
+        raise SystemExit(77)
+    launcher = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "")
+    if not launcher.is_file():
+        raise SystemExit("usage: workspace-namespace-probe.py PATH_TO_LAUNCHER")
+
+    host_net = os.readlink("/proc/self/ns/net")
+    host_pid = os.readlink("/proc/self/ns/pid")
+    host_user = os.readlink("/proc/self/ns/user")
+
+    host = run_case(launcher, "host-access", "blocked", "enabled")
+    assert host["uid"] == str(os.getuid()), host
+    assert host["nnp"] == "1", host
+    assert host["netns"] == host_net, host
+    assert host["userns"] == host_user, host
+    assert host["pidns"] == host_pid, host
+    assert host["undeclared"] == "writable", host
+    assert host["sudo"] != "0", host
+    assert host["namespace-create"] == f"denied-{errno.EPERM}", host
+    assert host["caps"] == "0000000000000000:" * 3 + "0000000000000000", host
+
+    host_root = run_case(launcher, "host-access", "allowed", "enabled")
+    assert host_root["uid"] == str(os.getuid()), host_root
+    assert host_root["nnp"] == "0", host_root
+    assert host_root["netns"] == host_net, host_root
+    assert host_root["userns"] == host_user, host_root
+    assert host_root["pidns"] == host_pid, host_root
+    assert host_root["sudo"] == "0", host_root
+
+    host_namespace_root = run_case(launcher, "host-access", "allowed", "disabled")
+    assert host_namespace_root["uid"] == "0", host_namespace_root
+    assert host_namespace_root["nnp"] == "0", host_namespace_root
+    assert host_namespace_root["netns"] != host_net, host_namespace_root
+    assert host_namespace_root["userns"] != host_user, host_namespace_root
+    assert host_namespace_root["pidns"] == host_pid, host_namespace_root
+    assert host_namespace_root["uidmap"] == "['0', '1000', '1']", host_namespace_root
+    assert host_namespace_root["undeclared"] == "writable", host_namespace_root
+    assert host_namespace_root["host-root-readable"] == "0", host_namespace_root
+    assert host_namespace_root["host-net-enter"] in {
+        f"denied-{errno.EPERM}",
+        f"denied-{errno.EACCES}",
+    }, host_namespace_root
+    assert host_namespace_root["namespace-create"] == "created", host_namespace_root
+
+    ephemeral = run_case(launcher, "ephemeral", "blocked", "disabled")
+    assert ephemeral["uid"] == str(os.getuid()), ephemeral
+    assert ephemeral["pid"] == "1", ephemeral
+    assert ephemeral["hostname"] == "outpost-workspace-7", ephemeral
+    assert ephemeral["nnp"] == "1", ephemeral
+    assert ephemeral["netns"] != host_net, ephemeral
+    assert ephemeral["userns"] != host_user, ephemeral
+    assert ephemeral["pidns"] != host_pid, ephemeral
+    assert ephemeral["homefs"] == "tmpfs", ephemeral
+    assert ephemeral["tmpfs"] == "tmpfs", ephemeral
+    assert "ro" in ephemeral["rootopts"].split(","), ephemeral
+    assert ephemeral["undeclared"] == f"denied-{errno.EROFS}", ephemeral
+    assert ephemeral["sudo"] != "0", ephemeral
+    assert ephemeral["namespace-create"] == f"denied-{errno.EPERM}", ephemeral
+    assert ephemeral["caps"] == "0000000000000000:" * 3 + "0000000000000000", ephemeral
+
+    sandboxed_root = run_case(launcher, "sandboxed", "allowed", "disabled")
+    assert sandboxed_root["uid"] == "0", sandboxed_root
+    assert sandboxed_root["pid"] == "1", sandboxed_root
+    assert sandboxed_root["nnp"] == "0", sandboxed_root
+    assert sandboxed_root["netns"] != host_net, sandboxed_root
+    assert sandboxed_root["pidns"] != host_pid, sandboxed_root
+    assert sandboxed_root["homefs"] == "tmpfs", sandboxed_root
+    assert "ro" in sandboxed_root["rootopts"].split(","), sandboxed_root
+    assert sandboxed_root["undeclared"] == f"denied-{errno.EROFS}", sandboxed_root
+    assert sandboxed_root["namespace-create"] == "created", sandboxed_root
+
+    print("Outpost Workspace namespace probe passed")
+
+
+if __name__ == "__main__":
+    main()

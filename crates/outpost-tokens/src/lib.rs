@@ -70,8 +70,8 @@ pub const SPACE_4: i32 = 16;
 pub const SPACE_6: i32 = 24;
 pub const RAIL_WIDTH: i32 = 64;
 pub const CONTROL_TARGET: i32 = 44;
-pub const STATUS_CONTROL_TARGET: i32 = 36;
-pub const STATUS_ICON_SIZE: i32 = 19;
+pub const STATUS_CONTROL_TARGET: i32 = 28;
+pub const STATUS_ICON_SIZE: i32 = 18;
 pub const STATUS_CLUSTER_SPACING: i32 = 2;
 pub const STATUS_POPUP_MIN_WIDTH: i32 = 264;
 pub const PANEL_WIDTH: i32 = 853;
@@ -80,8 +80,38 @@ pub const PANEL_OUTPUT_PERCENT: i32 = 80;
 pub const PANEL_RAIL_GAP: i32 = 8;
 pub const PANEL_PADDING: i32 = 36;
 pub const STROKE_SELECTION: i32 = 2;
-pub const APPLICATION_HEADER_HEIGHT: i32 = 34;
-pub const APPLICATION_HEADER_CONTROL: i32 = 24;
+pub const APPLICATION_HEADER_HEIGHT: i32 = 36;
+pub const APPLICATION_HEADER_CONTROL: i32 = 26;
+
+/// Shared styling for destructive confirmation and unsaved-work alerts.
+pub fn alert_stylesheet() -> String {
+    format!(
+        ".outpost-alert-window {{ background: transparent; }}\n\
+         .outpost-alert-surface {{ min-width: 420px; padding: 24px; border: 1px solid {}; border-radius: 12px; background: {}; box-shadow: 0 16px 42px rgba(0, 0, 0, 0.42); }}\n\
+         .outpost-alert-kicker {{ color: {}; font-size: 10px; font-weight: 700; letter-spacing: 1.5px; }}\n\
+         .outpost-alert-title {{ color: {}; font-size: 18px; font-weight: 700; }}\n\
+         .outpost-alert-detail {{ color: {}; font-size: 13px; }}\n\
+         .outpost-alert-documents {{ margin-top: 2px; padding: 10px 12px; color: {}; font-size: 12px; background: rgba(255, 255, 255, 0.035); border-radius: 7px; }}\n\
+         .outpost-alert-actions {{ margin-top: 8px; }}\n\
+         button.outpost-alert-action {{ min-height: 34px; padding: 0 14px; border: 1px solid {}; border-radius: 8px; background: rgba(255, 255, 255, 0.045); color: {}; box-shadow: none; }}\n\
+         button.outpost-alert-action:hover {{ background: rgba(255, 255, 255, 0.085); border-color: {}; }}\n\
+         button.outpost-alert-action.destructive-action {{ color: #ffb4ab; }}\n\
+         button.outpost-alert-action.suggested-action {{ background: {}; border-color: {}; color: #17130e; font-weight: 700; }}\n\
+         button.outpost-alert-action.suggested-action:hover {{ background: {}; }}",
+        BORDER.css(),
+        SURFACE.css(),
+        TEXT_MUTED.css(),
+        TEXT.css(),
+        TEXT_MUTED.css(),
+        TEXT.css(),
+        BORDER.css(),
+        TEXT.css(),
+        ACCENT_SUBTLE.css(),
+        ACCENT.css(),
+        ACCENT.css(),
+        FOCUS.css(),
+    )
+}
 
 pub const fn workflow_panel_height(output_height: i32) -> i32 {
     let output_limit = output_height.saturating_mul(PANEL_OUTPUT_PERCENT) / 100;
@@ -98,16 +128,21 @@ pub fn shell_stylesheet() -> String {
         "@define-color outpost_panel_surface #181f21;\n\
          @define-color outpost_panel_border rgba(255, 255, 255, 0.17);\n\
          window, window.background, window.popup, popover, popover.background {{ background: transparent; color: {}; font-family: Inter, Cantarell, sans-serif; }}\n\
-         .outpost-rail {{ background: {}; padding: 14px 10px 10px 10px; }}\n\
+         .outpost-rail {{ background: {}; padding: 14px 5px 10px 5px; }}\n\
          button, checkbutton {{ min-width: {}px; min-height: {}px; padding: 0; border-radius: {}px; }}\n\
          .outpost-rail button, .outpost-rail button:hover, .outpost-rail button:focus, .outpost-rail button:focus-visible, .outpost-rail button:active, .outpost-rail button:checked {{ border: none; outline: none; box-shadow: none; }}\n\
          .outpost-rail button {{ background: transparent; color: {}; }}\n\
          .outpost-rail image {{ -gtk-icon-size: 24px; }}\n\
          .outpost-status-cluster {{ margin-top: 0; margin-bottom: 0; }}\n\
+         .outpost-status-tray {{ min-width: 36px; padding: 5px 3px; border: 1px solid rgba(255, 255, 255, 0.13); border-radius: 12px; background: rgba(255, 255, 255, 0.052); box-shadow: inset 1px 1px rgba(255, 255, 255, 0.035), inset -1px -1px rgba(0, 0, 0, 0.44); }}\n\
          .outpost-rail menubutton.outpost-status-button > button {{ min-width: {}px; min-height: {}px; padding: 0; margin: 0; }}\n\
          .outpost-rail menubutton.outpost-status-button image {{ -gtk-icon-size: {}px; }}\n\
-         .outpost-rail menubutton.outpost-date-button > button, .outpost-rail menubutton.outpost-date-button > button:focus, .outpost-rail menubutton.outpost-date-button > button:focus-visible, .outpost-rail menubutton.outpost-date-button > button:active {{ background: rgba(255, 255, 255, 0.028); border: 1px solid rgba(209, 181, 139, 0.30); border-top-color: rgba(255, 255, 255, 0.16); border-bottom-color: rgba(122, 94, 58, 0.54); border-radius: 8px; padding: 4px 2px; }}\n\
-         .outpost-rail menubutton.outpost-date-button > button:hover {{ background: rgba(255, 255, 255, 0.055); border-color: rgba(247, 175, 71, 0.52); }}\n\
+         .outpost-rail menubutton.outpost-power-button {{ min-width: 40px; min-height: 40px; margin-top: 6px; margin-left: 0; margin-right: 0; }}\n\
+         .outpost-rail menubutton.outpost-power-button > button {{ min-width: 40px; min-height: 40px; padding: 0; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 20px; background: rgba(255, 255, 255, 0.075); box-shadow: inset 0 1px rgba(255, 255, 255, 0.035); }}\n\
+         .outpost-rail menubutton.outpost-power-button > button:hover {{ background: rgba(247, 175, 71, 0.16); border-color: rgba(247, 175, 71, 0.25); box-shadow: 0 0 10px rgba(247, 175, 71, 0.20); }}\n\
+         .outpost-rail menubutton.outpost-power-button image {{ -gtk-icon-size: 21px; }}\n\
+         .outpost-rail menubutton.outpost-date-button > button, .outpost-rail menubutton.outpost-date-button > button:focus, .outpost-rail menubutton.outpost-date-button > button:focus-visible, .outpost-rail menubutton.outpost-date-button > button:active {{ background: transparent; border: none; border-radius: 8px; padding: 4px 2px; }}\n\
+         .outpost-rail menubutton.outpost-date-button > button:hover {{ background: rgba(255, 255, 255, 0.055); }}\n\
          .outpost-date-day {{ color: {}; font-size: 9px; font-weight: 600; }}\n\
          .outpost-date-time {{ color: {}; font-size: 10px; font-weight: 500; font-feature-settings: 'tnum'; }}\n\
          menubutton.outpost-date-button arrow {{ opacity: 0; min-width: 0; min-height: 0; }}\n\
@@ -128,6 +163,15 @@ pub fn shell_stylesheet() -> String {
          .outpost-status-action {{ min-height: 36px; padding: 0 12px; background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(255, 255, 255, 0.17); box-shadow: none; }}\n\
          .outpost-status-action:hover {{ background: rgba(247, 175, 71, 0.14); border-color: rgba(247, 175, 71, 0.58); }}\n\
          .outpost-status-action.destructive-action {{ color: #ffb4ab; }}\n\
+         .outpost-clipboard-panel {{ min-width: 380px; }}\n\
+         .outpost-clipboard-history {{ margin-left: 6px; border-top: 1px solid rgba(255, 255, 255, 0.10); }}\n\
+         .outpost-clipboard-entry {{ min-height: 52px; padding: 5px 0; background: transparent; border: none; border-bottom: 1px solid rgba(255, 255, 255, 0.10); border-radius: 0; box-shadow: none; }}\n\
+         .outpost-clipboard-entry:hover {{ background: rgba(255, 255, 255, 0.045); }}\n\
+         .outpost-clipboard-entry.active {{ background: rgba(247, 175, 71, 0.14); box-shadow: inset 3px 0 #f7af47; }}\n\
+         .outpost-clipboard-title {{ color: {}; font-size: 13px; font-weight: 600; }}\n\
+         .outpost-clipboard-detail {{ color: {}; font-size: 11px; }}\n\
+         .outpost-clipboard-check {{ min-width: 20px; color: #f7af47; font-size: 15px; font-weight: 700; }}\n\
+         .outpost-clipboard-thumbnail {{ min-width: 34px; min-height: 34px; padding: 3px; background: rgba(255, 255, 255, 0.055); border-radius: 5px; }}\n\
          .outpost-status-surface calendar {{ background: transparent; color: {}; border: none; }}\n\
          .outpost-status-surface calendar button {{ min-width: 28px; min-height: 28px; padding: 0; }}\n\
          .outpost-panel-surface {{ background-color: @outpost_panel_surface; background-image: none; border: 1px solid @outpost_panel_border; border-radius: {}px; }}\n\
@@ -204,6 +248,8 @@ pub fn shell_stylesheet() -> String {
         FOCUS.css(),
         TEXT.css(),
         TEXT.css(),
+        TEXT.css(),
+        TEXT_MUTED.css(),
         ACCENT.css(),
         TEXT.css(),
         RADIUS_PANEL,
@@ -244,7 +290,9 @@ pub fn shell_stylesheet_for_accessibility(appearance: Appearance, high_contrast:
              .outpost-rail { background: rgba(232, 235, 229, 0.97); }\n\
              .outpost-rail button { color: #24302f; }\n\
              .outpost-rail button:hover { background: rgba(20, 43, 40, 0.08); }\n\
-             .outpost-rail menubutton.outpost-date-button > button, .outpost-rail menubutton.outpost-date-button > button:focus, .outpost-rail menubutton.outpost-date-button > button:focus-visible, .outpost-rail menubutton.outpost-date-button > button:active { background: rgba(255, 255, 255, 0.20); border-color: rgba(122, 94, 58, 0.30); border-top-color: rgba(255, 255, 255, 0.72); border-bottom-color: rgba(75, 50, 24, 0.42); }\n\
+             .outpost-status-tray { background: rgba(22, 47, 44, 0.06); border-color: rgba(36, 48, 47, 0.16); box-shadow: inset 1px 1px rgba(36, 48, 47, 0.24), inset -1px -1px rgba(255, 255, 255, 0.52), 0 1px rgba(255, 255, 255, 0.40); }\n\
+             .outpost-rail menubutton.outpost-power-button > button { background: rgba(22, 47, 44, 0.055); }\n\
+             .outpost-rail menubutton.outpost-date-button > button, .outpost-rail menubutton.outpost-date-button > button:focus, .outpost-rail menubutton.outpost-date-button > button:focus-visible, .outpost-rail menubutton.outpost-date-button > button:active { background: transparent; border: none; }\n\
              .outpost-date-day { color: #5f6967; }\n\
              .outpost-date-time { color: #24302f; }\n\
              .outpost-rail button:checked, button.active, checkbutton:checked { background: #efd6ae; color: #4b3218; }\n\
@@ -254,6 +302,11 @@ pub fn shell_stylesheet_for_accessibility(appearance: Appearance, high_contrast:
              .outpost-status-action { background: rgba(22, 47, 44, 0.055); color: #1d2929; border-color: rgba(36, 48, 47, 0.20); }\n\
              .outpost-status-action:hover { background: #efd6ae; border-color: #c77c1e; }\n\
              .outpost-status-action.destructive-action { color: #8c1d18; }\n\
+             .outpost-clipboard-history, .outpost-clipboard-entry { border-color: rgba(36, 48, 47, 0.14); }\n\
+             .outpost-clipboard-entry:hover { background: rgba(20, 43, 40, 0.07); }\n\
+             .outpost-clipboard-entry.active { background: #efd6ae; box-shadow: inset 3px 0 #c77c1e; }\n\
+             .outpost-clipboard-title { color: #1d2929; }\n\
+             .outpost-clipboard-detail { color: #5f6967; }\n\
              .outpost-panel-content, .outpost-panel-title, .outpost-section-title, .outpost-card-title { color: #1d2929; }\n\
              .outpost-panel-subtitle, .outpost-card-detail, .outpost-status { color: #5f6967; }\n\
              .outpost-workflow-status { color: #8c1d18; }\n\
@@ -297,6 +350,7 @@ pub fn gtk_theme_stylesheet() -> String {
          @define-color view_fg_color {text};\n\
          @define-color accent_bg_color {accent};\n\
          @define-color accent_fg_color #17130e;\n\
+         * {{ border-radius: 0; }}\n\
          window, .background {{ background-color: {canvas}; color: {text}; }}\n\
          window.csd, window.solid-csd {{ border: 1px solid {border_strong}; border-radius: 0; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.52); }}\n\
          window.csd > decoration, window.solid-csd > decoration {{ border-radius: 0; }}\n\
@@ -304,16 +358,18 @@ pub fn gtk_theme_stylesheet() -> String {
          headerbar, .titlebar {{ min-height: {header_height}px; padding: 0 5px; background-color: {surface}; background-image: none; color: {text}; border-bottom: 1px solid {border}; border-radius: 0; box-shadow: none; }}\n\
          headerbar .title {{ font-size: 12px; font-weight: 600; }}\n\
          headerbar image {{ -gtk-icon-size: 16px; }}\n\
-         headerbar button {{ min-width: {header_control}px; min-height: {header_control}px; padding: 0 4px; margin: 0 1px; border-radius: 5px; }}\n\
+         headerbar button {{ min-width: {header_control}px; min-height: {header_control}px; padding: 0 4px; margin: 0 1px; border-radius: 0; }}\n\
          headerbar windowcontrols button, headerbar button.titlebutton {{ min-width: {header_control}px; min-height: {header_control}px; padding: 0; }}\n\
          headerbar:backdrop, .titlebar:backdrop {{ background-color: {canvas}; color: {muted}; }}\n\
-         popover > contents, menu, .menu {{ background-color: {surface}; color: {text}; border: 1px solid {border}; border-radius: 10px; box-shadow: 0 16px 42px rgba(0, 0, 0, 0.50); }}\n\
+         popover > contents, menu, .menu {{ background-color: {surface}; color: {text}; border: 1px solid {border}; border-radius: 0; box-shadow: 0 16px 42px rgba(0, 0, 0, 0.50); }}\n\
          entry, textview, treeview.view, listview, columnview {{ background-color: {surface}; color: {text}; }}\n\
-         button {{ background-color: {raised}; background-image: none; color: {text}; border: 1px solid {border}; border-radius: 8px; box-shadow: none; }}\n\
+         button {{ background-color: {raised}; background-image: none; color: {text}; border: 1px solid {border}; border-radius: 0; box-shadow: none; }}\n\
          button:hover {{ background-color: {accent_soft}; border-color: {accent}; }}\n\
          button:checked, button:active, .suggested-action {{ background-color: {accent}; color: #17130e; border-color: {accent}; }}\n\
+         switch {{ min-width: 42px; min-height: 22px; border-radius: 12px; }}\n\
+         switch slider {{ min-width: 20px; min-height: 20px; border-radius: 10px; }}\n\
          selection, *:selected {{ background-color: {accent_soft}; color: {text}; }}\n\
-         scrollbar slider {{ background-color: {border_strong}; border-radius: 8px; min-width: 8px; min-height: 8px; }}",
+         scrollbar slider {{ background-color: {border_strong}; border-radius: 0; min-width: 8px; min-height: 8px; }}",
         canvas = CANVAS.css(),
         surface = SURFACE.css(),
         raised = SURFACE_RAISED.css(),
@@ -350,6 +406,7 @@ pub fn gtk_theme_stylesheet_for(appearance: Appearance) -> String {
          @define-color view_fg_color {text};\n\
          @define-color accent_bg_color {accent};\n\
          @define-color accent_fg_color #fffaf4;\n\
+         * {{ border-radius: 0; }}\n\
          window, .background {{ background-color: {canvas}; color: {text}; }}\n\
          window.csd, window.solid-csd {{ border: 1px solid {border_strong}; border-radius: 0; box-shadow: 0 18px 48px rgba(13, 27, 26, 0.24); }}\n\
          window.csd > decoration, window.solid-csd > decoration {{ border-radius: 0; }}\n\
@@ -357,16 +414,18 @@ pub fn gtk_theme_stylesheet_for(appearance: Appearance) -> String {
          headerbar, .titlebar {{ min-height: {header_height}px; padding: 0 5px; background-color: {surface}; background-image: none; color: {text}; border-bottom: 1px solid {border}; border-radius: 0; box-shadow: none; }}\n\
          headerbar .title {{ font-size: 12px; font-weight: 600; }}\n\
          headerbar image {{ -gtk-icon-size: 16px; }}\n\
-         headerbar button {{ min-width: {header_control}px; min-height: {header_control}px; padding: 0 4px; margin: 0 1px; border-radius: 5px; }}\n\
+         headerbar button {{ min-width: {header_control}px; min-height: {header_control}px; padding: 0 4px; margin: 0 1px; border-radius: 0; }}\n\
          headerbar windowcontrols button, headerbar button.titlebutton {{ min-width: {header_control}px; min-height: {header_control}px; padding: 0; }}\n\
          headerbar:backdrop, .titlebar:backdrop {{ background-color: {canvas}; color: {muted}; }}\n\
-         popover > contents, menu, .menu {{ background-color: {surface}; color: {text}; border: 1px solid {border}; border-radius: 10px; box-shadow: 0 16px 42px rgba(13, 27, 26, 0.22); }}\n\
+         popover > contents, menu, .menu {{ background-color: {surface}; color: {text}; border: 1px solid {border}; border-radius: 0; box-shadow: 0 16px 42px rgba(13, 27, 26, 0.22); }}\n\
          entry, textview, treeview.view, listview, columnview {{ background-color: {surface}; color: {text}; }}\n\
-         button {{ background-color: {raised}; background-image: none; color: {text}; border: 1px solid {border}; border-radius: 8px; box-shadow: none; }}\n\
+         button {{ background-color: {raised}; background-image: none; color: {text}; border: 1px solid {border}; border-radius: 0; box-shadow: none; }}\n\
          button:hover {{ background-color: {accent_soft}; border-color: {accent}; }}\n\
          button:checked, button:active, .suggested-action {{ background-color: {accent}; color: #fffaf4; border-color: {accent}; }}\n\
+         switch {{ min-width: 42px; min-height: 22px; border-radius: 12px; }}\n\
+         switch slider {{ min-width: 20px; min-height: 20px; border-radius: 10px; }}\n\
          selection, *:selected {{ background-color: {accent_soft}; color: {text}; }}\n\
-         scrollbar slider {{ background-color: {border_strong}; border-radius: 8px; min-width: 8px; min-height: 8px; }}",
+         scrollbar slider {{ background-color: {border_strong}; border-radius: 0; min-width: 8px; min-height: 8px; }}",
         header_height = APPLICATION_HEADER_HEIGHT,
         header_control = APPLICATION_HEADER_CONTROL,
     )
@@ -374,16 +433,58 @@ pub fn gtk_theme_stylesheet_for(appearance: Appearance) -> String {
 
 /// User-priority GTK 4 adjustments for application widgets whose bundled
 /// libadwaita styles intentionally take precedence over the selected theme.
-/// These selectors apply the shared Outpost window geometry to supported GTK
-/// clients without changing rounded controls, menus, or shell panels.
+/// These selectors apply the shared Outpost geometry to supported GTK clients,
+/// including applications whose bundled styles otherwise restore rounded
+/// controls and popovers. Shell panels use a separate stylesheet.
 pub fn gtk_user_stylesheet() -> &'static str {
-    "window.csd, window.solid-csd, window.csd > decoration, window.solid-csd > decoration, headerbar, .titlebar { border-radius: 0; }\n\
-     headerbar { min-height: 34px; padding: 0 5px; }\n\
-     headerbar windowhandle, headerbar windowhandle > box { min-height: 34px; padding: 0; margin: 0; }\n\
+    "* { border-radius: 0; }\n\
+     window.csd, window.solid-csd, window.csd > decoration, window.solid-csd > decoration, headerbar, .titlebar { border-radius: 0; }\n\
+     headerbar { min-height: 36px; padding: 0 5px; }\n\
+     headerbar windowhandle, headerbar windowhandle > box { min-height: 36px; padding: 0; margin: 0; }\n\
      headerbar windowtitle { min-height: 0; padding: 0; margin: 0; }\n\
      headerbar windowtitle > label.title { font-size: 12px; padding: 0; margin: 0; }\n\
-     headerbar button { min-width: 24px; min-height: 24px; padding: 0 3px; margin: 0 1px; }\n\
-     headerbar windowcontrols button { min-width: 24px; min-height: 24px; padding: 0; }\n"
+     headerbar button { min-width: 26px; min-height: 26px; padding: 0 3px; margin: 0 1px; }\n\
+     headerbar windowcontrols button { min-width: 26px; min-height: 26px; padding: 0; }\n\
+     switch { min-width: 42px; min-height: 22px; border-radius: 12px; }\n\
+     switch slider { min-width: 20px; min-height: 20px; border-radius: 10px; }\n"
+}
+
+/// Firefox owns its integrated tab/title bar instead of using GTK's
+/// `WindowControls`. Keep those native controls aligned with the same Outpost
+/// dimensions and states without adding compositor-side decorations.
+pub fn firefox_chrome_stylesheet(appearance: Appearance) -> String {
+    let (surface, raised, text, border, accent, accent_soft) = match appearance {
+        Appearance::Dark => (
+            SURFACE.css(),
+            SURFACE_RAISED.css(),
+            TEXT.css(),
+            BORDER.css(),
+            ACCENT.css(),
+            ACCENT_SOFT.css(),
+        ),
+        Appearance::Light => (
+            "#f8f8f4".to_owned(),
+            "rgba(22, 47, 44, 0.055)".to_owned(),
+            "#1d2929".to_owned(),
+            "rgba(36, 48, 47, 0.22)".to_owned(),
+            "#c77c1e".to_owned(),
+            "#efd6ae".to_owned(),
+        ),
+    };
+    format!(
+        ":root {{ --outpost-title-surface: {surface}; --outpost-title-raised: {raised}; --outpost-title-text: {text}; --outpost-title-border: {border}; --outpost-title-accent: {accent}; --outpost-title-accent-soft: {accent_soft}; }}\n\
+         .titlebar-buttonbox-container {{ align-self: stretch !important; }}\n\
+         .titlebar-buttonbox {{ height: {header_height}px !important; }}\n\
+         .titlebar-min, .titlebar-max, .titlebar-restore, .titlebar-close {{ display: flex !important; }}\n\
+         :root:not([sizemode=\"maximized\"]) .titlebar-restore, :root[sizemode=\"maximized\"] .titlebar-max {{ display: none !important; }}\n\
+         .titlebar-button {{ appearance: none !important; -moz-default-appearance: none !important; box-sizing: border-box !important; min-width: {control}px !important; width: {control}px !important; min-height: {control}px !important; height: {control}px !important; margin: {margin}px 1px !important; padding: 0 !important; border: 1px solid var(--outpost-title-border) !important; border-radius: 0 !important; background: var(--outpost-title-raised) !important; color: var(--outpost-title-text) !important; box-shadow: none !important; }}\n\
+         .titlebar-button:hover {{ border-color: var(--outpost-title-accent) !important; background: var(--outpost-title-accent-soft) !important; }}\n\
+         .titlebar-button:active {{ border-color: var(--outpost-title-accent) !important; background: var(--outpost-title-accent) !important; color: #17130e !important; }}\n\
+         .titlebar-button > .toolbarbutton-icon {{ width: 16px !important; height: 16px !important; padding: 0 !important; border-radius: 0 !important; background-color: transparent !important; transition: none !important; }}\n",
+        header_height = APPLICATION_HEADER_HEIGHT,
+        control = APPLICATION_HEADER_CONTROL,
+        margin = (APPLICATION_HEADER_HEIGHT - APPLICATION_HEADER_CONTROL) / 2,
+    )
 }
 
 #[cfg(test)]
@@ -396,6 +497,16 @@ mod tests {
         assert!(css.contains(&SURFACE.css()));
         assert!(css.contains(&ACCENT.css()));
         assert!(!css.contains("var("));
+    }
+
+    #[test]
+    fn alert_styles_are_shared_and_keep_action_semantics_distinct() {
+        let css = alert_stylesheet();
+        assert!(css.contains(".outpost-alert-surface"));
+        assert!(css.contains(".outpost-alert-action.destructive-action"));
+        assert!(css.contains(".outpost-alert-action.suggested-action"));
+        assert!(css.contains(&SURFACE.css()));
+        assert!(css.contains(&ACCENT.css()));
     }
 
     #[test]
@@ -417,8 +528,8 @@ mod tests {
     fn accepted_architecture_dimensions_scale_to_qemu_output() {
         assert_eq!(RAIL_WIDTH, 64);
         assert_eq!(CONTROL_TARGET, 44);
-        assert_eq!(STATUS_CONTROL_TARGET, 36);
-        assert_eq!(STATUS_ICON_SIZE, 19);
+        assert_eq!(STATUS_CONTROL_TARGET, 28);
+        assert_eq!(STATUS_ICON_SIZE, 18);
         assert_eq!(STATUS_CLUSTER_SPACING, 2);
         assert_eq!(PANEL_RAIL_GAP, SPACE_2);
         assert_eq!(PANEL_WIDTH + PANEL_PADDING * 2, 925);
@@ -431,25 +542,35 @@ mod tests {
     fn status_controls_are_compact_centered_and_visually_distinct() {
         let css = shell_stylesheet();
         assert!(css.contains(
-            ".outpost-rail menubutton.outpost-status-button > button { min-width: 36px; min-height: 36px"
+            ".outpost-rail menubutton.outpost-status-button > button { min-width: 28px; min-height: 28px"
         ));
         assert!(css.contains(
-            ".outpost-rail menubutton.outpost-status-button image { -gtk-icon-size: 19px; }"
+            ".outpost-rail menubutton.outpost-status-button image { -gtk-icon-size: 18px; }"
         ));
         assert!(css.contains("popover.outpost-status-popover > contents"));
         assert!(css.contains(".outpost-status-surface { min-width: 264px"));
+        assert!(css.contains(".outpost-status-tray { min-width: 36px; padding: 5px 3px"));
+        assert!(css.contains("border-radius: 12px; background: rgba(255, 255, 255, 0.052)"));
+        assert!(css.contains("box-shadow: inset 1px 1px"));
+        assert!(css.contains(
+            ".outpost-rail menubutton.outpost-power-button > button { min-width: 40px; min-height: 40px"
+        ));
+        assert!(
+            css.contains(
+                "outpost-power-button { min-width: 40px; min-height: 40px; margin-top: 6px"
+            )
+        );
+        assert!(css.contains("border-radius: 20px; background: rgba(255, 255, 255, 0.075)"));
     }
 
     #[test]
-    fn date_card_has_distinct_hierarchy_and_mineral_depth() {
+    fn date_card_has_distinct_hierarchy_without_a_border() {
         let dark = shell_stylesheet_for(Appearance::Dark);
         let light = shell_stylesheet_for(Appearance::Light);
         assert!(dark.contains(".outpost-date-day"));
         assert!(dark.contains(".outpost-date-time"));
-        assert!(dark.contains("border-top-color: rgba(255, 255, 255, 0.16)"));
-        assert!(dark.contains("border-bottom-color: rgba(122, 94, 58, 0.54)"));
-        assert!(light.contains("border-top-color: rgba(255, 255, 255, 0.72)"));
-        assert!(light.contains("border-bottom-color: rgba(75, 50, 24, 0.42)"));
+        assert!(dark.contains("background: transparent; border: none"));
+        assert!(light.contains("background: transparent; border: none"));
     }
 
     #[test]
@@ -521,7 +642,7 @@ mod tests {
         assert!(css.contains(&BORDER_STRONG.css()));
         assert!(css.contains("window.csd"));
         assert!(css.contains("headerbar"));
-        assert!(css.contains("min-height: 34px"));
+        assert!(css.contains("min-height: 36px"));
         assert!(css.contains("headerbar windowcontrols button"));
         assert!(css.contains("accent_bg_color"));
     }
@@ -529,20 +650,41 @@ mod tests {
     #[test]
     fn gtk_user_stylesheet_gives_supported_gtk_headers_one_compact_height() {
         let css = gtk_user_stylesheet();
-        assert!(css.contains("headerbar { min-height: 34px"));
-        assert!(css.contains("min-height: 34px"));
-        assert!(css.contains("min-height: 24px"));
+        assert!(css.contains("headerbar { min-height: 36px"));
+        assert!(css.contains("min-height: 36px"));
+        assert!(css.contains("min-height: 26px"));
         assert!(css.contains("windowtitle > label.title"));
         assert!(!css.contains("Firefox"));
         assert!(!css.contains("outpost-rail"));
     }
 
     #[test]
-    fn supported_gtk_windows_use_square_outer_corners() {
+    fn firefox_chrome_matches_shared_window_control_geometry() {
+        for appearance in [Appearance::Dark, Appearance::Light] {
+            let css = firefox_chrome_stylesheet(appearance);
+            assert!(css.contains(".titlebar-buttonbox { height: 36px"));
+            assert!(css.contains("min-width: 26px"));
+            assert!(css.contains("min-height: 26px"));
+            assert!(css.contains("border-radius: 0"));
+            assert!(
+                css.contains(".titlebar-min, .titlebar-max, .titlebar-restore, .titlebar-close")
+            );
+            assert!(css.contains(":root[sizemode=\"maximized\"] .titlebar-max"));
+            assert!(css.contains(".titlebar-button:hover"));
+            assert!(css.contains(".titlebar-button:active"));
+            assert!(css.contains(
+                ".titlebar-button > .toolbarbutton-icon { width: 16px !important; height: 16px !important; padding: 0 !important; border-radius: 0 !important; background-color: transparent !important"
+            ));
+        }
+    }
+
+    #[test]
+    fn supported_gtk_clients_use_square_corners_with_rounded_switches() {
         for css in [
             gtk_theme_stylesheet_for(Appearance::Dark),
             gtk_theme_stylesheet_for(Appearance::Light),
         ] {
+            assert!(css.contains("* { border-radius: 0; }"));
             assert!(css.contains("window.csd, window.solid-csd { border: 1px solid"));
             assert!(css.contains(
                 "window.csd > decoration, window.solid-csd > decoration { border-radius: 0; }"
@@ -550,12 +692,26 @@ mod tests {
             assert!(css.contains("headerbar, .titlebar {"));
             assert!(css.contains("border-radius: 0"));
             assert!(css.contains("button { background-color:"));
-            assert!(css.contains("border-radius: 8px"));
+            assert!(
+                css.contains("switch { min-width: 42px; min-height: 22px; border-radius: 12px; }")
+            );
+            assert!(css.contains(
+                "switch slider { min-width: 20px; min-height: 20px; border-radius: 10px; }"
+            ));
         }
 
         let user = gtk_user_stylesheet();
+        assert!(user.starts_with("* { border-radius: 0; }"));
         assert!(user.contains("window.csd > decoration"));
         assert!(user.contains("headerbar, .titlebar { border-radius: 0; }"));
+        assert!(
+            user.contains("switch { min-width: 42px; min-height: 22px; border-radius: 12px; }")
+        );
+        assert!(
+            user.contains(
+                "switch slider { min-width: 20px; min-height: 20px; border-radius: 10px; }"
+            )
+        );
     }
 
     #[test]

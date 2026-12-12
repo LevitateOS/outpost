@@ -1,0 +1,86 @@
+use std::{env, os::fd::AsRawFd, os::unix::process::CommandExt, process::Command};
+
+use outpost_platform::WorkspacePolicy;
+use outpost_workspace::{
+    clear_close_on_exec,
+    isolation::{
+        IsolationPlan, apply, finalize_privileges, fork_pid_namespace_child,
+        wait_for_namespace_child,
+    },
+    network::NetworkLease,
+    owned_fd_from_argument,
+};
+
+fn main() {
+    match run() {
+        Ok(Some(code)) => std::process::exit(code),
+        Ok(None) => {}
+        Err(error) => {
+            eprintln!("outpost-workspace-launcher: {error}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run() -> Result<Option<i32>, Box<dyn std::error::Error>> {
+    let control = env::var_os("OUTPOST_WORKSPACE_CONTROL_FD")
+        .ok_or("missing Workspace control descriptor")?;
+    let control = owned_fd_from_argument(&control)?;
+    clear_close_on_exec(control.as_raw_fd())?;
+    let readiness = env::var_os("OUTPOST_WORKSPACE_READY_FD")
+        .ok_or("missing Workspace readiness descriptor")?;
+    let readiness = owned_fd_from_argument(&readiness)?;
+    clear_close_on_exec(readiness.as_raw_fd())?;
+    let policy = env::var("OUTPOST_WORKSPACE_POLICY").map_err(|_| "missing Workspace policy")?;
+    let policy = WorkspacePolicy::parse(&policy)?;
+    let plan = IsolationPlan::from_policy(&policy)?;
+    let mut network_lease = plan
+        .network_broker
+        .then(|| NetworkLease::authorize(policy.workspace().get()))
+        .transpose()?;
+    apply(plan, policy.workspace().get(), policy.shares())?;
+    if let Some(network_lease) = network_lease.as_mut() {
+        network_lease.attach_namespace()?;
+    }
+    if let Some(child) = fork_pid_namespace_child(plan.pid_namespace)? {
+        drop(control);
+        drop(readiness);
+        #[cfg(target_os = "linux")]
+        drop(network_lease);
+        #[cfg(not(target_os = "linux"))]
+        let _ = network_lease;
+        let status = wait_for_namespace_child(child)?;
+        return Ok(Some(wait_status_code(status)));
+    }
+    finalize_privileges(plan)?;
+
+    let mut command = Command::new("outpost-workspace-supervisor");
+    command
+        .env(
+            "OUTPOST_WORKSPACE_CONTROL_FD",
+            control.as_raw_fd().to_string(),
+        )
+        .env(
+            "OUTPOST_WORKSPACE_READY_FD",
+            readiness.as_raw_fd().to_string(),
+        )
+        .env("OUTPOST_WORKSPACE_POLICY", policy.canonical());
+    if let Some(network_lease) = network_lease.as_ref() {
+        command.env(
+            "OUTPOST_WORKSPACE_NETWORK_LEASE_FD",
+            network_lease.as_raw_fd().to_string(),
+        );
+    }
+    let error = command.exec();
+    Err(error.into())
+}
+
+fn wait_status_code(status: i32) -> i32 {
+    if libc::WIFEXITED(status) {
+        libc::WEXITSTATUS(status)
+    } else if libc::WIFSIGNALED(status) {
+        128 + libc::WTERMSIG(status)
+    } else {
+        1
+    }
+}

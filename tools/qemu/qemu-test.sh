@@ -335,21 +335,42 @@ wait_for_qemu_exit() {
     qemu_pid=
 }
 
+report_outpost_readiness() {
+    ssh_guest '
+        printf "session="
+        systemctl is-active outpost-session.service || true
+        printf "session_restarts="
+        systemctl show outpost-session.service -p NRestarts --value || true
+        printf "shells="
+        pgrep -x outpost-shell | wc -l
+        printf "%s\n" "--- metrics ---"
+        cat /run/user/1000/outpost-gate4-metrics 2>/dev/null || true
+        printf "%s\n" "--- overview ---"
+        cat /run/user/1000/outpost-overview-ready 2>/dev/null || true
+        printf "%s\n" "--- session journal ---"
+        sudo journalctl -u outpost-session.service -b --no-pager -n 120 || true
+    ' >&2 || true
+}
+
 wait_for_outpost() {
     attempts=60
     while [ "$attempts" -gt 0 ]; do
-        if ssh_guest "systemctl is-active --quiet outpost-session.service && find /run/user/1000 -maxdepth 1 -type s -name 'wayland-*' | grep -q . && test \"\$(pgrep -x outpost-shell | wc -l)\" -eq 2 && pgrep -x ptyxis >/dev/null && pgrep -x firefox >/dev/null && grep -qx 'shell_rails=2' /run/user/1000/outpost-gate4-metrics && grep -qx 'shell_empty_states=2' /run/user/1000/outpost-gate4-metrics && grep -qx 'pending_surfaces=0' /run/user/1000/outpost-gate4-metrics && grep -qx 'client_windows=2' /run/user/1000/outpost-gate4-metrics && test -f /run/user/1000/outpost-overview-ready && grep -qx '2 live Workspace framebuffers' /run/user/1000/outpost-overview-ready"; then
+        if ssh_guest "systemctl is-active --quiet outpost-session.service && find /run/user/1000 -maxdepth 1 -type s -name 'wayland-*' | grep -q . && test \"\$(pgrep -x outpost-shell | wc -l)\" -ge 1 && grep -Eq '^[1-9][0-9]* live Workspace framebuffers$' /run/user/1000/outpost-overview-ready"; then
             return
         fi
-        if ! kill -0 "$qemu_pid" 2>/dev/null; then
+        if [ -n "$qemu_pid" ] && ! kill -0 "$qemu_pid" 2>/dev/null; then
             tail -n 80 "$run_dir/qemu.log" "$run_dir/serial.log" >&2 || true
             fail 'QEMU exited before the direct Outpost session became ready'
         fi
         attempts=$((attempts - 1))
         sleep 2
     done
-    ssh_guest 'sudo journalctl -u outpost-session.service -b --no-pager' >&2 || true
-    fail 'direct Outpost session did not acquire the QEMU display'
+    report_outpost_readiness
+    if [ -n "$qemu_pid" ] && kill -0 "$qemu_pid" 2>/dev/null; then
+        printf '%s\n' \
+            'outpost-qemu: QEMU is still running; the harness will stop it after this readiness failure' >&2
+    fi
+    fail 'direct Outpost session infrastructure did not become ready'
 }
 
 verify_live_metrics() {
@@ -692,6 +713,24 @@ copy_and_build() {
     fi
 }
 
+redeploy_running_vm() {
+    require_command ssh
+    require_command rsync
+    mkdir -p "$cache_dir"
+    ensure_ssh_key
+    ssh_guest true >/dev/null 2>&1 ||
+        fail "no running Outpost QEMU VM is reachable on SSH port $ssh_port"
+
+    copy_and_build review
+    say 'restarting the rebuilt Outpost desktop'
+    ssh_guest '
+        rm -f /run/user/1000/outpost-overview-ready
+        sudo systemctl restart outpost-network-broker.service outpost-session.service
+    '
+    wait_for_outpost
+    say 'current checkout rebuilt and deployed to the running QEMU VM'
+}
+
 cleanup() {
     if [ -n "$qemu_pid" ] && kill -0 "$qemu_pid" 2>/dev/null; then
         kill "$qemu_pid" 2>/dev/null || true
@@ -762,7 +801,8 @@ run_test() {
 
 case "${1:-test}" in
     check) check_host ;;
+    redeploy) redeploy_running_vm ;;
     test) run_test review ;;
     verify) run_test verify ;;
-    *) fail "usage: $0 [check|test|verify]" ;;
+    *) fail "usage: $0 [check|redeploy|test|verify]" ;;
 esac

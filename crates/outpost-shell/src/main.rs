@@ -14,7 +14,8 @@ use std::{
 use glib::variant::ToVariant;
 use gtk::{
     Align, Application, ApplicationWindow, Box as GtkBox, Button, Image, Label, Orientation,
-    PositionType, Scale as GtkScale, Separator, Switch, ToggleButton, gdk, gio, glib, prelude::*,
+    PositionType, Scale as GtkScale, ScrolledWindow, Separator, Switch, ToggleButton, gdk, gio,
+    glib, prelude::*,
 };
 use outpost_tokens::{Appearance, RAIL_WIDTH};
 
@@ -275,7 +276,7 @@ fn build_ui(application: &Application, workspace: usize) {
     gtk::style_context_add_provider_for_display(
         &display,
         &provider,
-        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        gtk::STYLE_PROVIDER_PRIORITY_USER + 1,
     );
     watch_shell_appearance(&settings, &provider);
 
@@ -327,24 +328,42 @@ fn build_ui(application: &Application, workspace: usize) {
     let spacer = GtkBox::new(Orientation::Vertical, 0);
     spacer.set_vexpand(true);
     rail.append(&spacer);
-    rail.append(&Separator::new(Orientation::Horizontal));
     let status_cluster = GtkBox::new(Orientation::Vertical, ui::STATUS_CONTRACT.spacing);
     status_cluster.add_css_class("outpost-status-cluster");
+    status_cluster.set_size_request(ui::STATUS_TRAY_WIDTH, -1);
     status_cluster.set_halign(Align::Center);
+    let status_tray = GtkBox::new(Orientation::Vertical, ui::STATUS_CONTRACT.spacing);
+    status_tray.add_css_class("outpost-status-tray");
+    status_tray.set_size_request(ui::STATUS_TRAY_WIDTH, -1);
+    status_tray.set_halign(Align::Center);
+    let (clipboard_content, clipboard_history) = clipboard_panel(workspace);
+    let clipboard_button = ui::status_panel_button(
+        "outpost-clipboard-symbolic",
+        "Clipboard history",
+        &clipboard_content,
+    );
+    if let Some(popover) = clipboard_button.popover() {
+        popover.connect_map(move |_| refresh_clipboard_history(workspace, &clipboard_history));
+    }
+    status_tray.append(&clipboard_button);
     let audio_button = ui::status_panel_button("outpost-audio-symbolic", "Audio", &audio_panel());
-    status_cluster.append(&audio_button);
+    status_tray.append(&audio_button);
     let wifi_button = ui::status_panel_button("outpost-wifi-symbolic", "Wi-Fi", &wifi_panel());
-    status_cluster.append(&wifi_button);
+    status_tray.append(&wifi_button);
     let battery_button =
         ui::status_panel_button("outpost-battery-symbolic", "Battery", &battery_panel());
-    status_cluster.append(&battery_button);
+    status_tray.append(&battery_button);
+    status_cluster.append(&date_button);
+    status_cluster.append(&status_tray);
     let power_button = ui::status_panel_button(
         "outpost-power-symbolic",
         "Power and restart",
         &power_panel(),
     );
+    power_button.add_css_class("outpost-power-button");
+    power_button.set_size_request(ui::POWER_CONTROL_TARGET, ui::POWER_CONTROL_TARGET);
+    power_button.set_halign(Align::Center);
     status_cluster.append(&power_button);
-    status_cluster.append(&date_button);
     rail.append(&status_cluster);
 
     ui::coordinate_panel_buttons(&[
@@ -352,6 +371,7 @@ fn build_ui(application: &Application, workspace: usize) {
         files_button,
         search_button.clone(),
         settings_button,
+        clipboard_button,
         audio_button,
         wifi_button,
         battery_button,
@@ -1617,6 +1637,205 @@ fn audio_panel() -> GtkBox {
     panel
 }
 
+fn clipboard_panel(workspace: usize) -> (GtkBox, GtkBox) {
+    let panel = ui::small_panel(
+        "Clipboard",
+        "Recent explicit copies in this Workspace context",
+    );
+    panel.add_css_class("outpost-clipboard-panel");
+    let history = GtkBox::new(Orientation::Vertical, 6);
+    history.add_css_class("outpost-clipboard-history");
+    refresh_clipboard_history(workspace, &history);
+    let viewport = ScrolledWindow::new();
+    viewport.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    viewport.set_min_content_height(120);
+    viewport.set_max_content_height(280);
+    viewport.set_child(Some(&history));
+    panel.append(&viewport);
+
+    let clear = Button::with_label("Clear history");
+    clear.add_css_class("outpost-status-action");
+    let history_for_clear = history.clone();
+    clear.connect_clicked(move |_| {
+        if issue_command(&format!("v1 clipboard-clear {workspace}\n")) {
+            refresh_clipboard_history(workspace, &history_for_clear);
+        }
+    });
+    panel.append(&clear);
+    (panel, history)
+}
+
+fn refresh_clipboard_history(workspace: usize, history: &GtkBox) {
+    while let Some(child) = history.first_child() {
+        history.remove(&child);
+    }
+    let response = request_command(&format!("v1 clipboard-history {workspace}\n"));
+    match response {
+        Ok(lines) if lines.is_empty() => {
+            let empty = Label::new(Some("No clipboard history yet."));
+            empty.add_css_class("outpost-panel-subtitle");
+            empty.set_halign(Align::Start);
+            history.append(&empty);
+        }
+        Ok(lines) => {
+            for line in lines {
+                let fields = line.split('\t').collect::<Vec<_>>();
+                let [id, active, kind, bytes, mime_type, preview] = fields.as_slice() else {
+                    continue;
+                };
+                let button = Button::new();
+                button.add_css_class("outpost-clipboard-entry");
+                button.set_halign(Align::Fill);
+                if *active == "1" {
+                    button.add_css_class("active");
+                }
+                let row = GtkBox::new(Orientation::Horizontal, 10);
+                row.set_margin_start(8);
+                row.set_margin_end(8);
+                if *kind == "image" {
+                    let thumbnail = request_clipboard_image(workspace, id)
+                        .and_then(|bytes| {
+                            let bytes = glib::Bytes::from_owned(bytes);
+                            gdk::Texture::from_bytes(&bytes).map_err(|error| error.to_string())
+                        })
+                        .map(|texture| {
+                            let picture = gtk::Picture::for_paintable(&texture);
+                            picture.set_size_request(34, 34);
+                            picture.set_can_shrink(true);
+                            picture.add_css_class("outpost-clipboard-thumbnail");
+                            picture.upcast::<gtk::Widget>()
+                        })
+                        .unwrap_or_else(|_| {
+                            let image = Image::from_icon_name("image-x-generic-symbolic");
+                            image.set_pixel_size(28);
+                            image.add_css_class("outpost-clipboard-thumbnail");
+                            image.upcast::<gtk::Widget>()
+                        });
+                    row.append(&thumbnail);
+                } else {
+                    let marker = Label::new(Some(if *active == "1" { "✓" } else { "" }));
+                    marker.add_css_class("outpost-clipboard-check");
+                    row.append(&marker);
+                }
+                let content = GtkBox::new(Orientation::Vertical, 2);
+                content.set_hexpand(true);
+                let title = Label::new(Some(&ellipsize_clipboard_preview(
+                    &decode_hex_preview(preview),
+                    72,
+                )));
+                title.add_css_class("outpost-clipboard-title");
+                title.set_halign(Align::Start);
+                title.set_xalign(0.0);
+                let mime_type = decode_hex_preview(mime_type);
+                let detail = if *kind == "image" {
+                    format!("{} image · {}", image_kind(&mime_type), format_bytes(bytes))
+                } else {
+                    format!("{} · {}", mime_type, format_bytes(bytes))
+                };
+                let detail = Label::new(Some(&detail));
+                detail.add_css_class("outpost-clipboard-detail");
+                detail.set_halign(Align::Start);
+                content.append(&title);
+                content.append(&detail);
+                row.append(&content);
+                if *kind == "image" && *active == "1" {
+                    let marker = Label::new(Some("✓"));
+                    marker.add_css_class("outpost-clipboard-check");
+                    row.append(&marker);
+                }
+                button.set_child(Some(&row));
+                let id = (*id).to_owned();
+                let history_for_select = history.clone();
+                button.connect_clicked(move |_| {
+                    if issue_command(&format!("v1 clipboard-select {workspace} {id}\n")) {
+                        refresh_clipboard_history(workspace, &history_for_select);
+                    }
+                });
+                history.append(&button);
+            }
+        }
+        Err(message) => {
+            let error = Label::new(Some(&message));
+            error.add_css_class("outpost-workflow-status");
+            error.set_wrap(true);
+            history.append(&error);
+        }
+    }
+}
+
+fn ellipsize_clipboard_preview(value: &str, limit: usize) -> String {
+    let text = value.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.chars().count() <= limit {
+        return text;
+    }
+    let mut preview = text
+        .chars()
+        .take(limit.saturating_sub(1))
+        .collect::<String>();
+    preview.push('…');
+    preview
+}
+
+fn image_kind(mime_type: &str) -> String {
+    mime_type
+        .strip_prefix("image/")
+        .unwrap_or("image")
+        .to_ascii_uppercase()
+}
+
+fn format_bytes(value: &str) -> String {
+    let Ok(bytes) = value.parse::<u64>() else {
+        return "Unknown size".into();
+    };
+    if bytes < 1024 {
+        format!("{bytes} B")
+    } else if bytes < 1024 * 1024 {
+        format!("{:.1} KiB", bytes as f64 / 1024.0)
+    } else {
+        format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0))
+    }
+}
+
+fn decode_hex_preview(value: &str) -> String {
+    if !value.len().is_multiple_of(2) {
+        return "Clipboard item".into();
+    }
+    let bytes = (0..value.len())
+        .step_by(2)
+        .map(|offset| {
+            value
+                .get(offset..offset + 2)
+                .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+        })
+        .collect::<Option<Vec<_>>>();
+    bytes
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .unwrap_or_else(|| "Clipboard item".to_owned())
+}
+
+fn decode_hex_bytes(value: &str) -> Result<Vec<u8>, String> {
+    if !value.len().is_multiple_of(2) {
+        return Err("Clipboard image data was invalid.".into());
+    }
+    (0..value.len())
+        .step_by(2)
+        .map(|offset| {
+            value
+                .get(offset..offset + 2)
+                .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+                .ok_or_else(|| "Clipboard image data was invalid.".to_owned())
+        })
+        .collect()
+}
+
+fn request_clipboard_image(workspace: usize, id: &str) -> Result<Vec<u8>, String> {
+    let lines = request_command_with_limit(
+        &format!("v1 clipboard-image {workspace} {id}\n"),
+        20 * 1024 * 1024,
+    )?;
+    decode_hex_bytes(lines.first().map(String::as_str).unwrap_or_default())
+}
+
 fn wifi_panel() -> GtkBox {
     let panel = ui::small_panel("Wi-Fi", "Connected securely");
     let network = Label::new(Some("Outpost Lab"));
@@ -1768,6 +1987,37 @@ fn issue_command(command: &str) -> bool {
     }
 }
 
+fn request_command(command: &str) -> Result<Vec<String>, String> {
+    request_command_with_limit(command, 16 * 1024)
+}
+
+fn request_command_with_limit(command: &str, limit: u64) -> Result<Vec<String>, String> {
+    let mut stream = UnixStream::connect(CONTROL_SOCKET).map_err(|error| error.to_string())?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .map_err(|error| error.to_string())?;
+    stream
+        .write_all(command.as_bytes())
+        .map_err(|error| error.to_string())?;
+    stream
+        .shutdown(Shutdown::Write)
+        .map_err(|error| error.to_string())?;
+    let mut response = String::new();
+    stream
+        .take(limit)
+        .read_to_string(&mut response)
+        .map_err(|error| error.to_string())?;
+    let mut lines = response.lines();
+    if lines.next() != Some("ok") {
+        return Err(response
+            .trim()
+            .strip_prefix("error ")
+            .unwrap_or("Outpost returned an invalid response.")
+            .to_owned());
+    }
+    Ok(lines.map(str::to_owned).collect())
+}
+
 fn send_command(command: &str) -> Result<(), String> {
     let mut stream = UnixStream::connect(CONTROL_SOCKET).map_err(|error| error.to_string())?;
     stream
@@ -1803,10 +2053,11 @@ mod tests {
     use super::{
         APPEARANCE_CHOICES, APPLICATION_SCALE_LABELS, APPLICATION_SCALE_STEPS, FOCUS_CHOICES,
         LAYOUT_CHOICES, PLACEMENT_CHOICES, PreferenceCommand, RunningWindow, SessionAction,
-        appearance_from_label, application_notification_command, bounded_utf8, nearest_zoom_step,
-        parse_command_response, parse_running_windows, permission_decision_command,
-        permission_request_command, scale_from_preferences, ui, workspace_argument,
-        zoom_from_preferences,
+        appearance_from_label, application_notification_command, bounded_utf8, decode_hex_bytes,
+        decode_hex_preview, ellipsize_clipboard_preview, format_bytes, image_kind,
+        nearest_zoom_step, parse_command_response, parse_running_windows,
+        permission_decision_command, permission_request_command, scale_from_preferences, ui,
+        workspace_argument, zoom_from_preferences,
     };
 
     #[test]
@@ -2041,15 +2292,37 @@ mod tests {
         assert_eq!(
             ui::STATUS_CONTRACT,
             ui::StatusContract {
-                target: 36,
-                icon_size: 19,
+                target: 28,
+                icon_size: 18,
                 spacing: 2,
                 has_backdrop: false,
                 autohide: false,
             }
         );
-        assert!(ui::STATUS_CONTRACT.target < outpost_tokens::CONTROL_TARGET);
-        assert!(!ui::STATUS_CONTRACT.autohide);
+        const {
+            assert!(ui::STATUS_CONTRACT.target < outpost_tokens::CONTROL_TARGET);
+            assert!(ui::STATUS_TRAY_WIDTH <= outpost_tokens::RAIL_WIDTH - 10);
+            assert!(ui::POWER_CONTROL_TARGET > ui::STATUS_CONTRACT.target);
+            assert!(ui::POWER_CONTROL_TARGET < outpost_tokens::CONTROL_TARGET);
+            assert!(!ui::STATUS_CONTRACT.autohide);
+        }
+    }
+
+    #[test]
+    fn clipboard_previews_decode_bounded_utf8_hex() {
+        assert_eq!(decode_hex_preview("48656c6c6f"), "Hello");
+        assert_eq!(decode_hex_preview("zz"), "Clipboard item");
+        assert_eq!(decode_hex_preview("f09f"), "Clipboard item");
+        assert_eq!(decode_hex_bytes("007fff").unwrap(), [0, 127, 255]);
+        assert!(decode_hex_bytes("0").is_err());
+        assert_eq!(
+            ellipsize_clipboard_preview("one  two\nthree", 20),
+            "one two three"
+        );
+        assert_eq!(ellipsize_clipboard_preview("abcdefgh", 5), "abcd…");
+        assert_eq!(image_kind("image/png"), "PNG");
+        assert_eq!(format_bytes("512"), "512 B");
+        assert_eq!(format_bytes("1536"), "1.5 KiB");
     }
 
     #[test]
