@@ -6870,20 +6870,18 @@ fn pointer_axis_frame(
     horizontal_direction: AxisRelativeDirection,
     vertical_direction: AxisRelativeDirection,
 ) -> AxisFrame {
+    let client_source = if source == AxisSource::Wheel {
+        AxisSource::Continuous
+    } else {
+        source
+    };
     let mut frame = AxisFrame::new(time)
-        .source(source)
+        .source(client_source)
         .relative_direction(Axis::Horizontal, horizontal_direction)
         .relative_direction(Axis::Vertical, vertical_direction);
 
     let horizontal = scaled_axis_value(source, horizontal, horizontal_v120, speed);
     let vertical = scaled_axis_value(source, vertical, vertical_v120, speed);
-
-    if let Some(value) = scaled_axis_v120(source, horizontal_v120, speed) {
-        frame = frame.v120(Axis::Horizontal, value);
-    }
-    if let Some(value) = scaled_axis_v120(source, vertical_v120, speed) {
-        frame = frame.v120(Axis::Vertical, value);
-    }
 
     if let Some(value) = horizontal {
         if source == AxisSource::Finger && value == 0.0 {
@@ -6900,20 +6898,6 @@ fn pointer_axis_frame(
         }
     }
     frame
-}
-
-fn scaled_axis_v120(source: AxisSource, value: Option<f64>, speed: ScrollSpeed) -> Option<i32> {
-    if source != AxisSource::Wheel {
-        return None;
-    }
-    value.filter(|value| *value != 0.0).map(|value| {
-        let scaled = (value * speed.multiplier()).round() as i32;
-        if scaled == 0 {
-            value.signum() as i32
-        } else {
-            scaled
-        }
-    })
 }
 
 fn scaled_axis_value(
@@ -10544,10 +10528,10 @@ mod tests {
             AxisRelativeDirection::Identical,
         );
         assert_eq!(wheel.time, 42);
-        assert_eq!(wheel.source, Some(AxisSource::Wheel));
+        assert_eq!(wheel.source, Some(AxisSource::Continuous));
         assert_eq!(wheel.axis.0, -3.5);
         assert_eq!(wheel.axis.1, 3.5);
-        assert_eq!(wheel.v120, Some((-42, 42)));
+        assert_eq!(wheel.v120, None);
         assert_eq!(
             wheel.relative_direction,
             (
@@ -10584,7 +10568,8 @@ mod tests {
             AxisRelativeDirection::Identical,
         );
         assert_eq!(v120_fallback.axis, (0.0, 2.0));
-        assert_eq!(v120_fallback.v120, Some((0, 24)));
+        assert_eq!(v120_fallback.source, Some(AxisSource::Continuous));
+        assert_eq!(v120_fallback.v120, None);
 
         let qemu_zero_amount = pointer_axis_frame(
             45,
@@ -10598,7 +10583,8 @@ mod tests {
             AxisRelativeDirection::Identical,
         );
         assert_eq!(qemu_zero_amount.axis, (0.0, 3.5));
-        assert_eq!(qemu_zero_amount.v120, Some((0, 42)));
+        assert_eq!(qemu_zero_amount.source, Some(AxisSource::Continuous));
+        assert_eq!(qemu_zero_amount.v120, None);
 
         let qemu_fast_raw_amount = |speed| {
             pointer_axis_frame(
@@ -10619,25 +10605,19 @@ mod tests {
         assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Standard), 3.5);
         assert_eq!(qemu_fast_raw_amount(ScrollSpeed::Fast), 6.0);
 
-        let qemu_fast_v120 = |speed| {
-            pointer_axis_frame(
-                47,
-                AxisSource::Wheel,
-                None,
-                Some(240.0),
-                None,
-                Some(120.0),
-                speed,
-                AxisRelativeDirection::Identical,
-                AxisRelativeDirection::Identical,
-            )
-            .v120
-            .expect("wheel metadata")
-            .1
-        };
-        assert_eq!(qemu_fast_v120(ScrollSpeed::Slow), 24);
-        assert_eq!(qemu_fast_v120(ScrollSpeed::Standard), 42);
-        assert_eq!(qemu_fast_v120(ScrollSpeed::Fast), 72);
+        let continuous_wheel = pointer_axis_frame(
+            47,
+            AxisSource::Wheel,
+            None,
+            Some(240.0),
+            None,
+            Some(120.0),
+            ScrollSpeed::Fast,
+            AxisRelativeDirection::Identical,
+            AxisRelativeDirection::Identical,
+        );
+        assert_eq!(continuous_wheel.source, Some(AxisSource::Continuous));
+        assert_eq!(continuous_wheel.v120, None);
     }
 
     #[test]
