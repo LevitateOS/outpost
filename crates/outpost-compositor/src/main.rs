@@ -4833,16 +4833,15 @@ impl State {
             .iter()
             .find(|record| record.surface == root)
             .map(|record| {
-                let damage = surface_role_target(record.role)
-                    .and_then(|target| {
-                        self.workspace_models[record.workspace]
-                            .scene_plan()
-                            .entries()
-                            .iter()
-                            .find(|entry| entry.target == target)
-                            .map(|entry| entry.geometry)
-                    })
-                    .unwrap_or_else(|| core_rect(self.output.size));
+                let scene_geometry = surface_role_target(record.role).and_then(|target| {
+                    self.workspace_models[record.workspace]
+                        .scene_plan()
+                        .entries()
+                        .iter()
+                        .find(|entry| entry.target == target)
+                        .map(|entry| entry.geometry)
+                });
+                let damage = surface_role_damage(record.role, scene_geometry, self.output.size);
                 (record.workspace, damage)
             })
             .or_else(|| {
@@ -6693,6 +6692,21 @@ fn surface_role_target(role: SurfaceRole) -> Option<SceneTarget> {
     }
 }
 
+fn surface_role_damage(
+    role: SurfaceRole,
+    scene_geometry: Option<CoreRect>,
+    output_size: Size<i32, Physical>,
+) -> CoreRect {
+    // A modal changes pixels outside its own surface: its scrim covers the
+    // complete workspace. This is especially important on the modal's first
+    // buffer commit, which can follow the full-damage classification frame.
+    if matches!(role, SurfaceRole::Modal(_)) {
+        core_rect(output_size)
+    } else {
+        scene_geometry.unwrap_or_else(|| core_rect(output_size))
+    }
+}
+
 const fn should_dismiss_overlay_popups(target_role: Option<SurfaceRole>) -> bool {
     !matches!(target_role, Some(SurfaceRole::Rail))
 }
@@ -7882,20 +7896,22 @@ fn render_workspace(
                 base_elements.push(element);
             }
         }
-        let modal_elements = scene
+        let modal = scene.entries().iter().find_map(|entry| {
+            let SceneTarget::Modal(surface) = entry.target else {
+                return None;
+            };
+            surfaces
+                .iter()
+                .find(|record| {
+                    record.workspace == index && record.role == SurfaceRole::Modal(surface)
+                })
+                .map(|record| (&record.surface, entry.geometry))
+        });
+        let modal_present = scene
             .entries()
             .iter()
-            .find_map(|entry| {
-                let SceneTarget::Modal(surface) = entry.target else {
-                    return None;
-                };
-                surfaces
-                    .iter()
-                    .find(|record| {
-                        record.workspace == index && record.role == SurfaceRole::Modal(surface)
-                    })
-                    .map(|record| (&record.surface, entry.geometry))
-            })
+            .any(|entry| matches!(entry.target, SceneTarget::Modal(_)));
+        let modal_elements = modal
             .map(|(surface, geometry)| {
                 let origin = surface_tree_origin(geometry, xdg_window_geometry(surface));
                 let clip = smithay_rect(geometry).to_physical_precise_round(scale);
@@ -7966,7 +7982,7 @@ fn render_workspace(
             let preview = snap_preview_border_elements(geometry, scale);
             draw_render_elements::<PixmanRenderer, _, _>(&mut frame, scale, &preview, &[damage])?;
         }
-        if !modal_elements.is_empty() {
+        if modal_present {
             let scrim_color = outpost_tokens::Color(4, 5, 6, 184).as_srgba_f32();
             let scrim = solid_color_rect_element(workspace.work_area(), scale, scrim_color);
             draw_render_elements::<PixmanRenderer, _, _>(&mut frame, scale, &[scrim], &[damage])?;
@@ -9611,6 +9627,21 @@ mod tests {
             WindowId(7)
         ))));
         assert!(should_dismiss_overlay_popups(None));
+    }
+
+    #[test]
+    fn modal_surface_commit_damages_the_complete_scrim() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let dialog = CoreRect::new(420, 220, 460, 300);
+
+        assert_eq!(
+            surface_role_damage(SurfaceRole::Modal(SurfaceId(1)), Some(dialog), size),
+            core_rect(size)
+        );
+        assert_eq!(
+            surface_role_damage(SurfaceRole::Client(WindowId(1)), Some(dialog), size),
+            dialog
+        );
     }
 
     #[test]
