@@ -2523,6 +2523,7 @@ struct State {
     preferences: Preferences,
     preferences_path: PathBuf,
     machine_policy: MachinePolicy,
+    machine_policy_present: bool,
     selinux_state: SelinuxState,
     workspace_buffers: Vec<WorkspaceBuffers>,
     surfaces: Vec<SurfaceRecord>,
@@ -3068,7 +3069,14 @@ impl State {
     ) -> io::Result<()> {
         let path = workspace_policy_state_path(workspace);
         let temporary = path.with_extension("tmp");
-        let mut contents = format!("state={state}\npolicy-source=machine+user\n");
+        let mut contents = format!(
+            "state={state}\npolicy-source={}\n",
+            if self.machine_policy_present {
+                "machine+user"
+            } else {
+                "defaults+user"
+            }
+        );
         if let Some(pid) = pid {
             contents.push_str(&format!("supervisor-pid={pid}\n"));
         }
@@ -7512,11 +7520,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let preferences_path = preferences_path();
     let mut preferences = Preferences::load(&preferences_path)?;
-    let machine_policy = match load_machine_policy(Path::new(MACHINE_POLICY_PATH), 0) {
-        Ok(policy) => policy,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => MachinePolicy::default(),
-        Err(error) => return Err(error.into()),
-    };
+    let (machine_policy, machine_policy_present) =
+        match load_machine_policy(Path::new(MACHINE_POLICY_PATH), 0) {
+            Ok(policy) => (policy, true),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                (MachinePolicy::default(), false)
+            }
+            Err(error) => return Err(error.into()),
+        };
     let selinux_state = discover_selinux()?;
     selinux_state
         .satisfies(&machine_policy)
@@ -7768,6 +7779,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         preferences,
         preferences_path,
         machine_policy,
+        machine_policy_present,
         selinux_state,
         workspace_buffers: (0..workspace_count)
             .map(|index| create_workspace_buffers(physical_output_size, index))
