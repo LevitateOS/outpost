@@ -41,9 +41,11 @@ grep -Fq 'is_list_item(&line)' applications/editor/src/ui.rs
 grep -Fq 'normalize_ordered_lists(&text)' applications/editor/src/ui.rs
 grep -Fq '.name("list-bullet-marker")' applications/editor/src/ui.rs
 sed -n '/.name("list-bullet-marker")/,/.build()/p' applications/editor/src/ui.rs |
-    grep -Fq '.scale(0.65)'
+    grep -Fq '.foreground_rgba(&gdk::RGBA::new(0.0, 0.0, 0.0, 0.0))'
 sed -n '/.name("list-bullet-marker")/,/.build()/p' applications/editor/src/ui.rs |
-    grep -Fq '.rise(1_400)'
+    grep -Fq '.build()'
+grep -Fq 'bullet.set_draw_func' applications/editor/src/ui.rs
+grep -Fq '.width_request(8)' applications/editor/src/ui.rs
 grep -Fq '.name("list-number-marker")' applications/editor/src/ui.rs
 grep -Fq '.name("list-task-marker")' applications/editor/src/ui.rs
 grep -Fq 'SpanKind::TableHeader => "table-header"' applications/editor/src/ui.rs

@@ -69,10 +69,16 @@ struct EditorTab {
     emacs_prefix: Cell<bool>,
     rendering: Cell<bool>,
     rendered_tables: RefCell<Vec<RenderedTable>>,
+    rendered_bullets: RefCell<Vec<RenderedBullet>>,
     yank_register: RefCell<Option<(String, bool)>>,
 }
 
 struct RenderedTable {
+    source_start: usize,
+    widget: gtk::Widget,
+}
+
+struct RenderedBullet {
     source_start: usize,
     widget: gtk::Widget,
 }
@@ -141,12 +147,13 @@ impl EditorTab {
             emacs_prefix: Cell::new(false),
             rendering: Cell::new(false),
             rendered_tables: RefCell::new(Vec::new()),
+            rendered_bullets: RefCell::new(Vec::new()),
             yank_register: RefCell::new(None),
         });
         {
             let weak_tab = Rc::downgrade(&tab);
             tab.root.connect_get_child_position(move |_, child| {
-                weak_tab.upgrade()?.table_overlay_position(child)
+                weak_tab.upgrade()?.overlay_position(child)
             });
         }
         for adjustment in [tab.scroller.hadjustment(), tab.scroller.vadjustment()] {
@@ -209,6 +216,7 @@ impl EditorTab {
         let end = self.buffer.end_iter();
         self.buffer.remove_all_tags(&start, &end);
         self.clear_rendered_tables();
+        self.clear_rendered_bullets();
         let document = self.document.borrow();
         let source = document.text();
         if !document.live_rendering || !self.vim.borrow().mode.presents_markdown() {
@@ -236,6 +244,9 @@ impl EditorTab {
             let presented = presentation_spans(&spans, presentation_cursor);
             for span in &presented {
                 apply_span(&self.buffer, span);
+                if span.kind == SpanKind::UnorderedList {
+                    self.render_bullet_marker(span);
+                }
             }
             for range in hidden_markers(&spans, presentation_cursor) {
                 apply_named(&self.buffer, "hidden", range.start, range.end);
@@ -268,6 +279,42 @@ impl EditorTab {
         for table in self.rendered_tables.borrow_mut().drain(..) {
             self.root.remove_overlay(&table.widget);
         }
+    }
+
+    fn clear_rendered_bullets(&self) {
+        for bullet in self.rendered_bullets.borrow_mut().drain(..) {
+            self.root.remove_overlay(&bullet.widget);
+        }
+    }
+
+    fn render_bullet_marker(&self, span: &MarkdownSpan) {
+        let Some(marker) = span.list_marker() else {
+            return;
+        };
+        let bullet = gtk::DrawingArea::builder()
+            .width_request(8)
+            .height_request(8)
+            .can_target(false)
+            .build();
+        bullet.set_draw_func(|_, context, width, height| {
+            context.set_source_rgb(0.97, 0.69, 0.28);
+            context.arc(
+                f64::from(width) / 2.0,
+                f64::from(height) / 2.0,
+                f64::from(width.min(height)) / 2.0,
+                0.0,
+                std::f64::consts::TAU,
+            );
+            let _ = context.fill();
+        });
+        let widget = bullet.upcast::<gtk::Widget>();
+        self.root.add_overlay(&widget);
+        self.root.set_clip_overlay(&widget, true);
+        self.rendered_bullets.borrow_mut().push(RenderedBullet {
+            source_start: marker.start,
+            widget,
+        });
+        self.root.queue_allocate();
     }
 
     fn render_table_grids(
@@ -362,7 +409,31 @@ impl EditorTab {
         self.root.queue_allocate();
     }
 
-    fn table_overlay_position(&self, child: &gtk::Widget) -> Option<gdk::Rectangle> {
+    fn overlay_position(&self, child: &gtk::Widget) -> Option<gdk::Rectangle> {
+        if let Some(bullet) = self
+            .rendered_bullets
+            .borrow()
+            .iter()
+            .find(|bullet| bullet.widget == *child)
+        {
+            let iter = self
+                .buffer
+                .iter_at_offset(bullet.source_start.min(i32::MAX as usize) as i32);
+            let location = self.view.iter_location(&iter);
+            let (x, y) = self.view.buffer_to_window_coords(
+                gtk::TextWindowType::Widget,
+                location.x(),
+                location.y(),
+            );
+            let (_, natural) = child.preferred_size();
+            return Some(gdk::Rectangle::new(
+                x + (location.width() - natural.width()) / 2,
+                y + (location.height() - natural.height()) / 2,
+                natural.width(),
+                natural.height(),
+            ));
+        }
+
         let rendered_tables = self.rendered_tables.borrow();
         let table = rendered_tables
             .iter()
@@ -2539,10 +2610,7 @@ fn install_tags(table: &gtk::TextTagTable) {
             .build(),
         gtk::TextTag::builder()
             .name("list-bullet-marker")
-            .foreground("#f7af47")
-            .weight(900)
-            .scale(0.65)
-            .rise(1_400)
+            .foreground_rgba(&gdk::RGBA::new(0.0, 0.0, 0.0, 0.0))
             .build(),
         gtk::TextTag::builder()
             .name("list-number-marker")
