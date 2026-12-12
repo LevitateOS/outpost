@@ -179,6 +179,8 @@ fn firefox_user_js(application_scale_percent: u16) -> String {
     format!(
         "user_pref(\"browser.uidensity\", 1);\n\
          user_pref(\"browser.compactmode.show\", true);\n\
+         user_pref(\"toolkit.legacyUserProfileCustomizations.stylesheets\", true);\n\
+         user_pref(\"widget.gtk.titlebar-button-layout\", \":minimize,maximize,close\");\n\
          user_pref(\"mousewheel.default.delta_multiplier_x\", 25);\n\
          user_pref(\"mousewheel.default.delta_multiplier_y\", 25);\n\
          user_pref(\"layout.css.devPixelsPerPx\", \"{}\");\n",
@@ -248,11 +250,24 @@ fn state_field(value: &str) -> String {
         .collect()
 }
 
-fn prepare_firefox_profile(profile: &str, application_scale_percent: u16) -> io::Result<()> {
+fn prepare_firefox_profile(
+    profile: &str,
+    application_scale_percent: u16,
+    appearance: AppearanceMode,
+) -> io::Result<()> {
     std::fs::create_dir_all(profile)?;
     std::fs::write(
         format!("{profile}/user.js"),
         firefox_user_js(application_scale_percent),
+    )?;
+    let chrome = format!("{profile}/chrome");
+    std::fs::create_dir_all(&chrome)?;
+    std::fs::write(
+        format!("{chrome}/userChrome.css"),
+        outpost_tokens::firefox_chrome_stylesheet(match appearance {
+            AppearanceMode::Dark => outpost_tokens::Appearance::Dark,
+            AppearanceMode::Light => outpost_tokens::Appearance::Light,
+        }),
     )
 }
 
@@ -3163,7 +3178,7 @@ impl State {
             .map_err(|error| format!("Application scale could not be applied: {error}"))?;
         for workspace in 1..=self.workspace_models.len() {
             let profile = format!("/run/user/1000/outpost-firefox-workspace-{workspace}");
-            prepare_firefox_profile(&profile, percent)
+            prepare_firefox_profile(&profile, percent, self.preferences.appearance)
                 .map_err(|error| format!("Firefox scale could not be prepared: {error}"))?;
         }
         self.preferences.application_scale_percent = percent;
@@ -4528,7 +4543,11 @@ impl State {
 
         if application == LaunchApplication::Browser {
             let profile = format!("/run/user/1000/outpost-firefox-workspace-{}", workspace + 1);
-            prepare_firefox_profile(&profile, self.preferences.application_scale_percent)?;
+            prepare_firefox_profile(
+                &profile,
+                self.preferences.application_scale_percent,
+                self.preferences.appearance,
+            )?;
         }
         let request = LaunchRequest::new(
             application.supervisor_application(),
@@ -10274,6 +10293,13 @@ mod tests {
         let preferences = firefox_user_js(100);
         assert!(preferences.contains("browser.uidensity\", 1"));
         assert!(preferences.contains("browser.compactmode.show\", true"));
+        assert!(
+            preferences.contains("toolkit.legacyUserProfileCustomizations.stylesheets\", true")
+        );
+        assert!(
+            preferences
+                .contains("widget.gtk.titlebar-button-layout\", \":minimize,maximize,close\"")
+        );
         assert!(preferences.contains("mousewheel.default.delta_multiplier_x\", 25"));
         assert!(preferences.contains("mousewheel.default.delta_multiplier_y\", 25"));
         assert!(preferences.contains("layout.css.devPixelsPerPx\", \"1.0\""));

@@ -1514,3 +1514,12 @@ two. Dynamic Workspace creation and persisted counts remain supported. All 62
 compositor tests, strict Clippy, and the optimized AArch64 build pass on Rocky;
 the shared VM is deployed with `workspace-count=1`, the session active,
 `NRestarts=0`, and no Firefox or Ptyxis demo process.
+
+The current Gate 6 visual refinement preserves integrated client-side title
+bars while aligning Firefox's native/XUL window controls with the shared
+Outpost GTK control geometry and states. Shared GTK headers are slightly taller
+at 36 pixels with 26-pixel controls; Firefox receives the same square control
+size, spacing, border, hover, active, and minimize/maximize/close layout through
+its managed profile. Seventeen token, 24 Workspace, and 76 compositor tests pass
+in Rocky, with strict Clippy for all three crates. The rebuilt session is active
+at `NRestarts=0`; project-owner visual review remains pending.

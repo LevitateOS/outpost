@@ -308,6 +308,15 @@ fn prepare_firefox_profile(
     std::fs::write(
         format!("{profile}/user.js"),
         firefox_user_js(application_scale_percent, appearance),
+    )?;
+    let chrome = format!("{profile}/chrome");
+    std::fs::create_dir_all(&chrome)?;
+    std::fs::write(
+        format!("{chrome}/userChrome.css"),
+        outpost_tokens::firefox_chrome_stylesheet(match appearance {
+            ApplicationAppearance::Dark => outpost_tokens::Appearance::Dark,
+            ApplicationAppearance::Light => outpost_tokens::Appearance::Light,
+        }),
     )
 }
 
@@ -325,6 +334,8 @@ fn firefox_user_js(application_scale_percent: u16, appearance: ApplicationAppear
     format!(
         "user_pref(\"browser.uidensity\", 1);\n\
          user_pref(\"browser.compactmode.show\", true);\n\
+         user_pref(\"toolkit.legacyUserProfileCustomizations.stylesheets\", true);\n\
+         user_pref(\"widget.gtk.titlebar-button-layout\", \":minimize,maximize,close\");\n\
          user_pref(\"ui.systemUsesDarkTheme\", {dark});\n\
          user_pref(\"mousewheel.default.delta_multiplier_x\", 25);\n\
          user_pref(\"mousewheel.default.delta_multiplier_y\", 25);\n\
@@ -565,6 +576,14 @@ mod tests {
         assert!(
             firefox_user_js(100, ApplicationAppearance::Light)
                 .contains("ui.systemUsesDarkTheme\", 0")
+        );
+        assert!(
+            firefox_user_js(100, ApplicationAppearance::Dark)
+                .contains("toolkit.legacyUserProfileCustomizations.stylesheets\", true")
+        );
+        assert!(
+            firefox_user_js(100, ApplicationAppearance::Dark)
+                .contains("widget.gtk.titlebar-button-layout\", \":minimize,maximize,close\"")
         );
         assert!(
             firefox_user_js(100, ApplicationAppearance::Dark)

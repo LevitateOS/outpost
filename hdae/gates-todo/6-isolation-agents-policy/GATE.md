@@ -403,6 +403,16 @@ visible enforcement, auditing, revocation, and recovery.
   Sandboxed policy, and left `outpost-session.service` active at
   `NRestarts=0`.
 
+- Retained Rocky integrated-titlebar consistency -> the shared Outpost GTK
+  header is 36 pixels with 26-pixel controls, and managed Firefox profiles now
+  enable one shared-token `userChrome.css` that gives Firefox's existing
+  minimize, maximize/restore, and close controls the same square geometry,
+  spacing, border, hover, and active states without compositor decorations.
+  Seventeen token, 24 Workspace, and 76 compositor tests pass in Rocky; strict
+  Clippy passes for all three crates. The current checkout is rebuilt and
+  deployed with `outpost-session.service` active at `NRestarts=0`; visual
+  acceptance remains the project-owner checkpoint.
+
 ## Decisions and limitations
 - Design and threat-model approval precede implementation within this gate.
 - Security claims require fresh Rocky evidence, not inheritance from the legacy project.

@@ -80,8 +80,8 @@ pub const PANEL_OUTPUT_PERCENT: i32 = 80;
 pub const PANEL_RAIL_GAP: i32 = 8;
 pub const PANEL_PADDING: i32 = 36;
 pub const STROKE_SELECTION: i32 = 2;
-pub const APPLICATION_HEADER_HEIGHT: i32 = 34;
-pub const APPLICATION_HEADER_CONTROL: i32 = 24;
+pub const APPLICATION_HEADER_HEIGHT: i32 = 36;
+pub const APPLICATION_HEADER_CONTROL: i32 = 26;
 
 pub const fn workflow_panel_height(output_height: i32) -> i32 {
     let output_limit = output_height.saturating_mul(PANEL_OUTPUT_PERCENT) / 100;
@@ -409,14 +409,52 @@ pub fn gtk_theme_stylesheet_for(appearance: Appearance) -> String {
 pub fn gtk_user_stylesheet() -> &'static str {
     "* { border-radius: 0; }\n\
      window.csd, window.solid-csd, window.csd > decoration, window.solid-csd > decoration, headerbar, .titlebar { border-radius: 0; }\n\
-     headerbar { min-height: 34px; padding: 0 5px; }\n\
-     headerbar windowhandle, headerbar windowhandle > box { min-height: 34px; padding: 0; margin: 0; }\n\
+     headerbar { min-height: 36px; padding: 0 5px; }\n\
+     headerbar windowhandle, headerbar windowhandle > box { min-height: 36px; padding: 0; margin: 0; }\n\
      headerbar windowtitle { min-height: 0; padding: 0; margin: 0; }\n\
      headerbar windowtitle > label.title { font-size: 12px; padding: 0; margin: 0; }\n\
-     headerbar button { min-width: 24px; min-height: 24px; padding: 0 3px; margin: 0 1px; }\n\
-     headerbar windowcontrols button { min-width: 24px; min-height: 24px; padding: 0; }\n\
+     headerbar button { min-width: 26px; min-height: 26px; padding: 0 3px; margin: 0 1px; }\n\
+     headerbar windowcontrols button { min-width: 26px; min-height: 26px; padding: 0; }\n\
      switch { min-width: 42px; min-height: 22px; border-radius: 12px; }\n\
      switch slider { min-width: 20px; min-height: 20px; border-radius: 10px; }\n"
+}
+
+/// Firefox owns its integrated tab/title bar instead of using GTK's
+/// `WindowControls`. Keep those native controls aligned with the same Outpost
+/// dimensions and states without adding compositor-side decorations.
+pub fn firefox_chrome_stylesheet(appearance: Appearance) -> String {
+    let (surface, raised, text, border, accent, accent_soft) = match appearance {
+        Appearance::Dark => (
+            SURFACE.css(),
+            SURFACE_RAISED.css(),
+            TEXT.css(),
+            BORDER.css(),
+            ACCENT.css(),
+            ACCENT_SOFT.css(),
+        ),
+        Appearance::Light => (
+            "#f8f8f4".to_owned(),
+            "rgba(22, 47, 44, 0.055)".to_owned(),
+            "#1d2929".to_owned(),
+            "rgba(36, 48, 47, 0.22)".to_owned(),
+            "#c77c1e".to_owned(),
+            "#efd6ae".to_owned(),
+        ),
+    };
+    format!(
+        ":root {{ --outpost-title-surface: {surface}; --outpost-title-raised: {raised}; --outpost-title-text: {text}; --outpost-title-border: {border}; --outpost-title-accent: {accent}; --outpost-title-accent-soft: {accent_soft}; }}\n\
+         .titlebar-buttonbox-container {{ align-self: stretch !important; }}\n\
+         .titlebar-buttonbox {{ height: {header_height}px !important; }}\n\
+         .titlebar-min, .titlebar-max, .titlebar-restore, .titlebar-close {{ display: flex !important; }}\n\
+         :root:not([sizemode=\"maximized\"]) .titlebar-restore, :root[sizemode=\"maximized\"] .titlebar-max {{ display: none !important; }}\n\
+         .titlebar-button {{ appearance: none !important; -moz-default-appearance: none !important; box-sizing: border-box !important; min-width: {control}px !important; width: {control}px !important; min-height: {control}px !important; height: {control}px !important; margin: {margin}px 1px !important; padding: 0 !important; border: 1px solid var(--outpost-title-border) !important; border-radius: 0 !important; background: var(--outpost-title-raised) !important; color: var(--outpost-title-text) !important; box-shadow: none !important; }}\n\
+         .titlebar-button:hover {{ border-color: var(--outpost-title-accent) !important; background: var(--outpost-title-accent-soft) !important; }}\n\
+         .titlebar-button:active {{ border-color: var(--outpost-title-accent) !important; background: var(--outpost-title-accent) !important; color: #17130e !important; }}\n\
+         .titlebar-button > .toolbarbutton-icon {{ width: 16px !important; height: 16px !important; padding: 0 !important; }}\n",
+        header_height = APPLICATION_HEADER_HEIGHT,
+        control = APPLICATION_HEADER_CONTROL,
+        margin = (APPLICATION_HEADER_HEIGHT - APPLICATION_HEADER_CONTROL) / 2,
+    )
 }
 
 #[cfg(test)]
@@ -564,7 +602,7 @@ mod tests {
         assert!(css.contains(&BORDER_STRONG.css()));
         assert!(css.contains("window.csd"));
         assert!(css.contains("headerbar"));
-        assert!(css.contains("min-height: 34px"));
+        assert!(css.contains("min-height: 36px"));
         assert!(css.contains("headerbar windowcontrols button"));
         assert!(css.contains("accent_bg_color"));
     }
@@ -572,12 +610,29 @@ mod tests {
     #[test]
     fn gtk_user_stylesheet_gives_supported_gtk_headers_one_compact_height() {
         let css = gtk_user_stylesheet();
-        assert!(css.contains("headerbar { min-height: 34px"));
-        assert!(css.contains("min-height: 34px"));
-        assert!(css.contains("min-height: 24px"));
+        assert!(css.contains("headerbar { min-height: 36px"));
+        assert!(css.contains("min-height: 36px"));
+        assert!(css.contains("min-height: 26px"));
         assert!(css.contains("windowtitle > label.title"));
         assert!(!css.contains("Firefox"));
         assert!(!css.contains("outpost-rail"));
+    }
+
+    #[test]
+    fn firefox_chrome_matches_shared_window_control_geometry() {
+        for appearance in [Appearance::Dark, Appearance::Light] {
+            let css = firefox_chrome_stylesheet(appearance);
+            assert!(css.contains(".titlebar-buttonbox { height: 36px"));
+            assert!(css.contains("min-width: 26px"));
+            assert!(css.contains("min-height: 26px"));
+            assert!(css.contains("border-radius: 0"));
+            assert!(
+                css.contains(".titlebar-min, .titlebar-max, .titlebar-restore, .titlebar-close")
+            );
+            assert!(css.contains(":root[sizemode=\"maximized\"] .titlebar-max"));
+            assert!(css.contains(".titlebar-button:hover"));
+            assert!(css.contains(".titlebar-button:active"));
+        }
     }
 
     #[test]
