@@ -33,6 +33,7 @@ pub struct MarkdownSpan {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TableCellLayout {
     pub content: Range<usize>,
+    pub padding_anchor: Range<usize>,
     pub padding_columns: usize,
 }
 
@@ -549,11 +550,29 @@ pub fn table_layouts(source: &str, spans: &[MarkdownSpan]) -> Vec<TableRowLayout
             let cells = cells
                 .into_iter()
                 .enumerate()
-                .map(|(column, content)| TableCellLayout {
-                    padding_columns: widths[column]
-                        .saturating_sub(content.end.saturating_sub(content.start))
-                        + usize::from(column + 1 < column_count),
-                    content,
+                .map(|(column, content)| {
+                    let following_separator = separators
+                        .iter()
+                        .find(|separator| separator.start >= content.end);
+                    let padding_anchor = following_separator.map_or_else(
+                        || content.end..content.end,
+                        |separator| {
+                            if separator.start > content.end
+                                && chars[separator.start - 1].is_whitespace()
+                            {
+                                separator.start - 1..separator.start
+                            } else {
+                                separator.clone()
+                            }
+                        },
+                    );
+                    TableCellLayout {
+                        padding_columns: widths[column]
+                            .saturating_sub(content.end.saturating_sub(content.start))
+                            + usize::from(column + 1 < column_count),
+                        padding_anchor,
+                        content,
+                    }
                 })
                 .collect();
             layouts.push(TableRowLayout {
@@ -809,11 +828,33 @@ mod tests {
         assert_eq!(layouts[0].cells[0].padding_columns, 2);
         assert_eq!(layouts[1].cells[0].padding_columns, 1);
         assert_eq!(layouts[2].cells[0].padding_columns, 3);
+        assert_eq!(
+            source[layouts[1].cells[0].content.clone()].to_string(),
+            "one"
+        );
+        assert_eq!(
+            source[layouts[1].cells[0].padding_anchor.clone()].to_string(),
+            " "
+        );
         assert_eq!(layouts[0].separators.len(), 3);
         assert_eq!(
             source,
             "| h1 | h2 |\n| --- | --- |\n| one | two |\n| a | b |\n"
         );
+    }
+
+    #[test]
+    fn compact_table_padding_anchors_to_separator_without_changing_source() {
+        let source = "|h1|h2|\n|---|---|\n|one|two|\n|a|b|\n";
+        let spans = parse(source);
+        let layouts = table_layouts(source, &spans);
+
+        assert_eq!(layouts.len(), 3);
+        assert_eq!(
+            source[layouts[1].cells[0].padding_anchor.clone()].to_string(),
+            "|"
+        );
+        assert_eq!(source, "|h1|h2|\n|---|---|\n|one|two|\n|a|b|\n");
     }
 
     #[test]

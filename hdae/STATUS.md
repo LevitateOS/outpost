@@ -341,6 +341,14 @@ Rendered unordered-list markers now use a compact, raised dot-like treatment
 instead of the previous enlarged star-shaped asterisk. The saved Markdown and
 raw Command view still expose the exact original `*`, `-`, or `+` marker.
 
+Rendered GFM tables now use aligned columns, a distinct ruled header, stronger
+column dividers, and consistent row surfaces. Derived padding is attached only
+to existing trailing whitespace or a structural separator, never a cell's last
+letter, so words remain contiguous and compact tables align without rewriting
+their Markdown. `make editor-check` passes all 68 model tests, both title-bar
+tests, strict Clippy, formatting, source audits, and the optimized build.
+Rocky visual and interaction review remains pending; no QEMU process changed.
+
 The project owner accepted the Gate 5 Overview, Applications, Files, Search,
 and Settings mockups on 2026-12-08 as the authoritative Outpost visual
 architecture and directed the project to build them. They are retained under

@@ -44,6 +44,7 @@ grep -Fq 'SpanKind::TableHeader => "table-header"' applications/editor/src/ui.rs
 grep -Fq 'SpanKind::TableDelimiter => "table-delimiter"' applications/editor/src/ui.rs
 grep -Fq 'SpanKind::TableRow => "table-row"' applications/editor/src/ui.rs
 grep -Fq 'table_layouts(source, &spans)' applications/editor/src/ui.rs
+grep -Fq 'cell.padding_anchor.start' applications/editor/src/ui.rs
 grep -Fq '.name("table-separator")' applications/editor/src/ui.rs
 grep -Fq '.letter_spacing((padding as i32) * 7 * pango::SCALE)' applications/editor/src/ui.rs
 grep -Fq 'SpanKind::Image => "image"' applications/editor/src/ui.rs

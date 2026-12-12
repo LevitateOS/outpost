@@ -226,15 +226,15 @@ impl EditorTab {
                     );
                 }
                 for cell in layout.cells {
-                    if cell.content.is_empty() || cell.padding_columns == 0 {
+                    if cell.padding_anchor.is_empty() || cell.padding_columns == 0 {
                         continue;
                     }
                     let padding = cell.padding_columns.min(TABLE_PADDING_LIMIT);
                     apply_named(
                         &self.buffer,
                         &format!("table-padding-{padding}"),
-                        cell.content.end - 1,
-                        cell.content.end,
+                        cell.padding_anchor.start,
+                        cell.padding_anchor.end,
                     );
                 }
             }
@@ -2444,6 +2444,8 @@ fn install_tags(table: &gtk::TextTagTable) {
             .paragraph_background("#20292c")
             .foreground("#f2ece4")
             .weight(700)
+            .underline(pango::Underline::Single)
+            .underline_rgba(&gdk::RGBA::parse("#53686a").expect("valid table rule color"))
             .pixels_above_lines(5)
             .pixels_below_lines(3)
             .build(),
@@ -2464,8 +2466,8 @@ fn install_tags(table: &gtk::TextTagTable) {
             .build(),
         gtk::TextTag::builder()
             .name("table-separator")
-            .foreground("#53686a")
-            .weight(500)
+            .foreground("#789091")
+            .weight(700)
             .build(),
         gtk::TextTag::builder()
             .name("thematic-break")

@@ -644,6 +644,11 @@ and practical Vim-style editing.
   presentation began deriving column padding from the widest source cell,
   dimming separators, and hiding the structural delimiter row. Regression
   coverage proves the source remains byte-for-byte unchanged.
+- `make editor-check` -> all 68 model tests, both title-bar tests, strict
+  Clippy, formatting, source audits, and the optimized build pass after table
+  padding moved from cell text to the existing whitespace or separator anchor.
+  Rendered tables now keep words contiguous, align compact and spaced source,
+  use a ruled header and stronger column dividers, and preserve source exactly.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does
