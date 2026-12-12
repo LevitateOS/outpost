@@ -24,9 +24,10 @@ use outpost_core::{
     WindowId, Workspace, WorkspaceId, overview_viewports,
 };
 use outpost_platform::{
-    ApplicationId as PlatformApplicationId, Capability, NetworkAccess, PermissionBroker,
-    PortalDecision, PortalRequest, RequestState, RootAccess, SealedWorkspacePolicy,
-    WorkspaceId as PlatformWorkspaceId, WorkspacePolicy, WorkspaceProfile,
+    ApplicationId as PlatformApplicationId, Capability, MachinePolicy, NetworkAccess,
+    PermissionBroker, PortalDecision, PortalRequest, RequestState, RootAccess,
+    SealedWorkspacePolicy, SelinuxState, WorkspaceId as PlatformWorkspaceId, WorkspacePolicy,
+    WorkspaceProfile, discover_selinux, load_machine_policy,
 };
 use outpost_workspace::{
     ApplicationAppearance, ApplicationLaunch as SupervisorApplication, LaunchRequest,
@@ -127,6 +128,7 @@ const SHELL_SOCKET_PATH: &str = "/run/user/1000/outpost-shell-v1.sock";
 const WINDOW_STATE_PATH_PREFIX: &str = "/run/user/1000/outpost-windows-v2-";
 const WORKSPACE_POLICY_PATH_PREFIX: &str = "/run/user/1000/outpost-workspace-policy-v1-";
 const WORKSPACE_AUDIT_PATH: &str = "/run/user/1000/outpost-workspace-audit-v1.log";
+const MACHINE_POLICY_PATH: &str = "/etc/outpost/policy.conf";
 const LEGACY_DEMO_PATHS: [&str; 3] = [
     "/run/user/1000/outpost-workload-pids",
     "/run/user/1000/outpost-live.html",
@@ -1985,6 +1987,20 @@ impl Default for WorkspaceCreationState {
     }
 }
 
+impl WorkspaceCreationState {
+    fn constrained_by(policy: &MachinePolicy) -> Self {
+        Self {
+            profile: policy.first_allowed_profile(),
+            root_access: RootAccess::Blocked,
+            network_access: if policy.network_access_allowed() {
+                NetworkAccess::Enabled
+            } else {
+                NetworkAccess::Disabled
+            },
+        }
+    }
+}
+
 fn workspace_root_access_detail(profile: WorkspaceProfile, network: NetworkAccess) -> &'static str {
     match (profile, network) {
         (WorkspaceProfile::HostAccess, NetworkAccess::Enabled) => {
@@ -2485,6 +2501,8 @@ struct State {
     workspace_shells: Vec<Option<std::process::Child>>,
     preferences: Preferences,
     preferences_path: PathBuf,
+    machine_policy: MachinePolicy,
+    selinux_state: SelinuxState,
     workspace_buffers: Vec<WorkspaceBuffers>,
     surfaces: Vec<SurfaceRecord>,
     popups: Vec<PopupRecord>,
@@ -2921,15 +2939,24 @@ impl State {
         self.full_output_damage = true;
     }
 
-    fn sealed_workspace_policy(&self, workspace: usize) -> io::Result<SealedWorkspacePolicy> {
+    fn requested_workspace_policy(&self, workspace: usize) -> io::Result<WorkspacePolicy> {
         let id = u32::try_from(workspace + 1)
             .ok()
             .and_then(|id| PlatformWorkspaceId::new(id).ok())
             .ok_or_else(|| io::Error::other("Workspace identifier overflow"))?;
-        WorkspacePolicy::new(id)
+        Ok(WorkspacePolicy::new(id)
             .with_profile(self.preferences.workspace_profiles[workspace])
             .with_root_access(self.preferences.workspace_root_access[workspace])
-            .with_network_access(self.preferences.workspace_network_access[workspace])
+            .with_network_access(self.preferences.workspace_network_access[workspace]))
+    }
+
+    fn sealed_workspace_policy(&self, workspace: usize) -> io::Result<SealedWorkspacePolicy> {
+        self.selinux_state
+            .satisfies(&self.machine_policy)
+            .map_err(io::Error::other)?;
+        self.machine_policy
+            .restrict(self.requested_workspace_policy(workspace)?)
+            .map_err(io::Error::other)?
             .seal()
             .map_err(io::Error::other)
     }
@@ -3020,11 +3047,20 @@ impl State {
     ) -> io::Result<()> {
         let path = workspace_policy_state_path(workspace);
         let temporary = path.with_extension("tmp");
-        let mut contents = format!("state={state}\n");
+        let mut contents = format!("state={state}\npolicy-source=machine+user\n");
         if let Some(pid) = pid {
             contents.push_str(&format!("supervisor-pid={pid}\n"));
         }
         contents.push_str(policy.canonical());
+        contents.push_str(&format!(
+            "selinux-enabled={}\nselinux-enforcing={}\nselinux-policy={}\nselinux-context={}\n",
+            self.selinux_state.enabled(),
+            self.selinux_state.enforcing(),
+            self.selinux_state.policy_name().unwrap_or("disabled"),
+            self.selinux_state
+                .process_context()
+                .unwrap_or("unavailable"),
+        ));
         std::fs::write(&temporary, contents)?;
         std::fs::rename(temporary, path)?;
 
@@ -5163,14 +5199,25 @@ impl State {
             return Ok(());
         };
         match action {
-            WorkspaceCreationAction::SelectProfile(profile) => creation.profile = profile,
+            WorkspaceCreationAction::SelectProfile(profile) => {
+                if !self.machine_policy.allows_profile(profile) {
+                    return Err("That Workspace profile is disabled by machine policy".to_owned());
+                }
+                creation.profile = profile;
+            }
             WorkspaceCreationAction::ToggleRoot => {
+                if !self.machine_policy.root_access_allowed() {
+                    return Err("Root access is disabled by machine policy".to_owned());
+                }
                 creation.root_access = match creation.root_access {
                     RootAccess::Blocked => RootAccess::Allowed,
                     RootAccess::Allowed => RootAccess::Blocked,
                 };
             }
             WorkspaceCreationAction::ToggleNetwork => {
+                if !self.machine_policy.network_access_allowed() {
+                    return Err("Network access is disabled by machine policy".to_owned());
+                }
                 creation.network_access = match creation.network_access {
                     NetworkAccess::Enabled => NetworkAccess::Disabled,
                     NetworkAccess::Disabled => NetworkAccess::Enabled,
@@ -5850,7 +5897,9 @@ impl State {
                                 OverviewFooterAction::NewWorkspace => {
                                     self.overview_click_intercepted = true;
                                     self.workspace_creation =
-                                        Some(WorkspaceCreationState::default());
+                                        Some(WorkspaceCreationState::constrained_by(
+                                            &self.machine_policy,
+                                        ));
                                     self.overview_context_menu = None;
                                     self.workspace_close_confirmation = None;
                                     self.overview_system_settings_open = false;
@@ -7442,6 +7491,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let preferences_path = preferences_path();
     let mut preferences = Preferences::load(&preferences_path)?;
+    let machine_policy = match load_machine_policy(Path::new(MACHINE_POLICY_PATH), 0) {
+        Ok(policy) => policy,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => MachinePolicy::default(),
+        Err(error) => return Err(error.into()),
+    };
+    let selinux_state = discover_selinux()?;
+    selinux_state
+        .satisfies(&machine_policy)
+        .map_err(io::Error::other)?;
 
     let mut event_loop: EventLoop<State> = EventLoop::try_new()?;
     let display: Display<State> = Display::new()?;
@@ -7688,6 +7746,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         workspace_shells: (0..workspace_count).map(|_| None).collect(),
         preferences,
         preferences_path,
+        machine_policy,
+        selinux_state,
         workspace_buffers: (0..workspace_count)
             .map(|index| create_workspace_buffers(physical_output_size, index))
             .collect::<Result<Vec<_>, _>>()?,
