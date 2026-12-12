@@ -179,6 +179,8 @@ and practical Vim-style editing.
   separators and a hidden delimiter row, while keeping the active row literal.
 - [x] Keep the table raw through its final pipe and next row-start line, and
   make every part of the rendered native grid return to source editing.
+- [x] Replace the generic monochrome editor icon with one dedicated full-color
+  icon shared by the rail, Applications catalog, and desktop launcher.
 - [x] Continue table rows with the established column count and support
   cell-wise Tab and Shift+Tab navigation.
 - [x] Parse and present Markdown images with explicit local/remote fallback
@@ -666,6 +668,10 @@ and practical Vim-style editing.
   table edit boundary and full-grid click-target correction. Regression tests
   cover a blank continuation line, an incomplete pipe-led row, and a following
   paragraph that must remain outside the table edit region.
+- The dedicated `outpost-editor.svg` renders successfully through librsvg and
+  is embedded in the shell resource manifest, selected by running-window state
+  and the Applications catalog, referenced by the desktop entry, and installed
+  into the hicolor application-icon directory by the Rocky QEMU harness.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

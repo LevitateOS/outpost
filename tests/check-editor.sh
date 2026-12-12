@@ -10,6 +10,12 @@ test -s "$manifest"
 test -s applications/editor/Cargo.lock
 test -s applications/editor/data/org.resf.Outpost.Editor.desktop
 grep -q '^Name=Editor$' applications/editor/data/org.resf.Outpost.Editor.desktop
+grep -q '^Icon=outpost-editor$' applications/editor/data/org.resf.Outpost.Editor.desktop
+test -s crates/outpost-shell/resources/icons/scalable/apps/outpost-editor.svg
+grep -Fq 'icons/scalable/apps/outpost-editor.svg' \
+    crates/outpost-shell/resources/outpost-shell.gresource.xml
+grep -Fq '"outpost-editor"' crates/outpost-shell/src/workflows.rs
+grep -Fq '"outpost-editor"' crates/outpost-compositor/src/main.rs
 
 if grep -RniE --include='Cargo.toml' --include='*.rs' \
     'webkit|webview|html.*renderer' applications/editor >/dev/null; then
@@ -192,6 +198,7 @@ grep -Fq 'Command::new("outpost-editor")' \
 grep -Fq 'command.current_dir(home)' \
     crates/outpost-workspace/src/bin/outpost-workspace-supervisor.rs
 grep -Fq 'applications/editor/target/release/outpost-editor' tools/qemu/run-gate4.sh
+grep -Fq '/usr/share/icons/hicolor/scalable/apps/outpost-editor.svg' tools/qemu/run-gate4.sh
 
 cargo test --manifest-path "$manifest" --locked --offline
 cargo clippy --manifest-path "$manifest" --locked --offline \

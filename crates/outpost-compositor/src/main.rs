@@ -226,7 +226,7 @@ fn window_icon_name(app_id: &str) -> &str {
     } else if normalized.contains("nautilus") {
         "org.gnome.Nautilus"
     } else if normalized.contains("outpost.editor") {
-        "accessories-text-editor"
+        "outpost-editor"
     } else if normalized.contains("texteditor") || normalized.contains("text-editor") {
         "org.gnome.TextEditor"
     } else if normalized.contains("software") {

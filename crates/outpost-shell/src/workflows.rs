@@ -39,7 +39,7 @@ pub const APPLICATIONS: [ApplicationSpec; 7] = [
     ApplicationSpec {
         id: "text-editor",
         title: "Editor",
-        icon: "document-new-symbolic",
+        icon: "outpost-editor",
         categories: &["Work", "Create"],
         keywords: &["write", "notes", "document", "markdown", "vim"],
     },
@@ -186,5 +186,6 @@ mod tests {
             .find(|application| application.id == "text-editor")
             .expect("editor application");
         assert_eq!(editor.title, "Editor");
+        assert_eq!(editor.icon, "outpost-editor");
     }
 }
