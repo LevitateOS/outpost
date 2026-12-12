@@ -54,6 +54,10 @@ grep -Fq 'tab.keep_cursor_visible()' applications/editor/src/ui.rs
 grep -Fq '.scroll_to_mark(&tab.buffer.get_insert(), margin, false, 0.0, 0.0)' \
     applications/editor/src/ui.rs
 grep -Fq 'presentation_cursor(document.cursor)' applications/editor/src/ui.rs
+grep -Fq 'detected_format_name(document.path(), source, effective_mode)' applications/editor/src/ui.rs
+grep -Fq 'format_toast.set_reveal_child(true)' applications/editor/src/ui.rs
+grep -Fq 'Duration::from_millis(2600)' applications/editor/src/ui.rs
+grep -Fq '.editor-format-toast' applications/editor/src/ui.rs
 grep -Fq 'gtk::DropDown::from_strings(&["Spaces", "Tabs"])' applications/editor/src/ui.rs
 grep -Fq 'tab.view.set_overwrite(mode != VimMode::Insert)' applications/editor/src/ui.rs
 grep -Fq 'counted_yank_and_paste_commands_preserve_their_counts' applications/editor/src/vim.rs

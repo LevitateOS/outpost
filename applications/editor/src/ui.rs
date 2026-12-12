@@ -1,7 +1,8 @@
 use std::{
     cell::{Cell, RefCell},
-    path::PathBuf,
+    path::{Path, PathBuf},
     rc::Rc,
+    time::Duration,
 };
 
 use gtk::{gdk, gio, glib, pango, prelude::*};
@@ -148,6 +149,10 @@ struct EditorTab {
     scroller: gtk::ScrolledWindow,
     view: gtk::TextView,
     buffer: gtk::TextBuffer,
+    format_toast: gtk::Revealer,
+    format_toast_label: gtk::Label,
+    format_toast_serial: Rc<Cell<u64>>,
+    detected_format: Cell<Option<&'static str>>,
     document: RefCell<Document>,
     vim: RefCell<VimState>,
     label: gtk::Label,
@@ -204,6 +209,21 @@ impl EditorTab {
             .build();
         let root = gtk::Overlay::new();
         root.set_child(Some(&scroller));
+        let format_toast_label = gtk::Label::new(None);
+        format_toast_label.add_css_class("editor-format-toast-label");
+        let format_toast_body = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        format_toast_body.add_css_class("editor-format-toast");
+        format_toast_body.append(&format_toast_label);
+        let format_toast = gtk::Revealer::builder()
+            .transition_type(gtk::RevealerTransitionType::Crossfade)
+            .transition_duration(160)
+            .halign(gtk::Align::Center)
+            .valign(gtk::Align::Start)
+            .margin_top(12)
+            .can_target(false)
+            .child(&format_toast_body)
+            .build();
+        root.add_overlay(&format_toast);
         let label = gtk::Label::new(Some(&document.title()));
         label.set_ellipsize(pango::EllipsizeMode::Middle);
         label.set_max_width_chars(15);
@@ -240,6 +260,10 @@ impl EditorTab {
             scroller,
             view,
             buffer,
+            format_toast,
+            format_toast_label,
+            format_toast_serial: Rc::new(Cell::new(0)),
+            detected_format: Cell::new(None),
             document: RefCell::new(document),
             vim: RefCell::new(VimState::default()),
             label,
@@ -357,6 +381,11 @@ impl EditorTab {
         let document = self.document.borrow();
         let source = document.text();
         let effective_mode = document.effective_mode();
+        self.update_format_toast(
+            document.mode,
+            detected_format_name(document.path(), source, effective_mode),
+            !source.trim().is_empty(),
+        );
         if uses_code_font(effective_mode) {
             apply_named(&self.buffer, "code-document", 0, source.chars().count());
         }
@@ -419,6 +448,37 @@ impl EditorTab {
             self.render_table_grids(source, &spans, &table_layouts, presentation_cursor);
         }
         self.rendering.set(false);
+    }
+
+    fn update_format_toast(
+        &self,
+        selection: ModeSelection,
+        format: &'static str,
+        has_content: bool,
+    ) {
+        if selection != ModeSelection::Automatic || !has_content {
+            self.detected_format.set(None);
+            self.format_toast_serial
+                .set(self.format_toast_serial.get().wrapping_add(1));
+            self.format_toast.set_reveal_child(false);
+            return;
+        }
+        if self.detected_format.replace(Some(format)) == Some(format) {
+            return;
+        }
+
+        self.format_toast_label
+            .set_label(&format!("{format} format detected"));
+        self.format_toast.set_reveal_child(true);
+        let serial = self.format_toast_serial.get().wrapping_add(1);
+        self.format_toast_serial.set(serial);
+        let current_serial = Rc::clone(&self.format_toast_serial);
+        let revealer = self.format_toast.clone();
+        glib::timeout_add_local_once(Duration::from_millis(2600), move || {
+            if current_serial.get() == serial {
+                revealer.set_reveal_child(false);
+            }
+        });
     }
 
     fn clear_rendered_tables(&self) {
@@ -2903,6 +2963,15 @@ fn mode_summary(effective: EditorMode) -> &'static str {
     }
 }
 
+fn detected_format_name(path: Option<&Path>, source: &str, mode: EditorMode) -> &'static str {
+    if mode == EditorMode::Document {
+        return mode_summary(mode);
+    }
+    path.and_then(language_from_path)
+        .or_else(|| detect_language(source))
+        .map_or_else(|| mode_summary(mode), CodeLanguage::name)
+}
+
 fn icon_button(icon: &str, tooltip: &str) -> gtk::Button {
     gtk::Button::builder()
         .icon_name(icon)
@@ -3392,6 +3461,8 @@ fn install_css() {
          .editor-header-tab {{ min-height: 34px; min-width: 80px; padding: 0 5px; border: none; border-radius: 0; background: transparent; color: inherit; box-shadow: none; }}
          .editor-header-tab-close {{ min-width: 22px; min-height: 34px; padding: 0; border: none; border-radius: 0; background: transparent; color: inherit; box-shadow: none; }}
          textview.editor-document, textview.editor-document text {{ background: {}; color: {}; font-family: Inter, Cantarell, sans-serif; font-size: 15px; }}
+         .editor-format-toast {{ padding: 7px 13px; border: 1px solid {shelf_border}; border-radius: 999px; background: {shelf_surface}; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.35); }}
+         .editor-format-toast-label {{ color: {switch_knob}; font-size: 12px; font-weight: 600; }}
          .markdown-table {{ background: #181f21; border-top: 1px solid #53686a; border-left: 1px solid #53686a; }}
          .markdown-table-cell {{ min-width: 72px; padding: 3px 12px; color: #ddd7cf; background: #181f21; border-right: 1px solid #53686a; border-bottom: 1px solid #53686a; font-family: monospace; }}
          .markdown-table-header-cell {{ color: #f2ece4; background: #20292c; font-weight: 700; }}
@@ -3479,11 +3550,12 @@ fn install_css() {
 #[cfg(test)]
 mod titlebar_tests {
     use super::{
-        DOCUMENT_SIDE_MARGIN_PX, LIST_BASE_MARGIN_PX, caret_scroll_margin, forwarded_scroll_value,
-        list_left_margin, list_line_start, quit_tab_plan, should_refuse_overwrite, uses_code_font,
-        visible_titlebar_tabs,
+        DOCUMENT_SIDE_MARGIN_PX, LIST_BASE_MARGIN_PX, caret_scroll_margin, detected_format_name,
+        forwarded_scroll_value, list_left_margin, list_line_start, quit_tab_plan,
+        should_refuse_overwrite, uses_code_font, visible_titlebar_tabs,
     };
     use outpost_editor::document::EditorMode;
+    use std::path::Path;
 
     #[test]
     fn excess_tabs_never_expand_the_titlebar() {
@@ -3502,6 +3574,26 @@ mod titlebar_tests {
         assert_eq!(caret_scroll_margin(960), 0.05);
         assert_eq!(caret_scroll_margin(120), 0.25);
         assert_eq!(caret_scroll_margin(0), 0.0);
+    }
+
+    #[test]
+    fn automatic_format_notice_prefers_specific_languages() {
+        assert_eq!(
+            detected_format_name(Some(Path::new("main.rs")), "fn main() {}", EditorMode::Code),
+            "Rust"
+        );
+        assert_eq!(
+            detected_format_name(
+                Some(Path::new("settings.json")),
+                "{\"enabled\": true}",
+                EditorMode::Config,
+            ),
+            "JSON"
+        );
+        assert_eq!(
+            detected_format_name(Some(Path::new("notes.md")), "# Notes", EditorMode::Document),
+            "Markdown"
+        );
     }
 
     #[test]
