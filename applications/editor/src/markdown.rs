@@ -586,6 +586,25 @@ pub fn table_layouts(source: &str, spans: &[MarkdownSpan]) -> Vec<TableRowLayout
     layouts
 }
 
+pub fn table_editing_end(chars: &[char], table_end: usize) -> usize {
+    let table_end = table_end.min(chars.len());
+    if chars.get(table_end) != Some(&'\n') {
+        return table_end;
+    }
+
+    let next_start = table_end + 1;
+    let next_end = chars[next_start..]
+        .iter()
+        .position(|character| *character == '\n')
+        .map_or(chars.len(), |offset| next_start + offset);
+    let next_line = chars[next_start..next_end].iter().collect::<String>();
+    if next_line.trim().is_empty() || next_line.trim_start().starts_with('|') {
+        next_end
+    } else {
+        table_end
+    }
+}
+
 fn table_separator_ranges(chars: &[char], start: usize, end: usize) -> Vec<Range<usize>> {
     let mut code_delimiter = false;
     (start..end)
@@ -841,6 +860,37 @@ mod tests {
             source,
             "| h1 | h2 |\n| --- | --- |\n| one | two |\n| a | b |\n"
         );
+    }
+
+    #[test]
+    fn table_editing_keeps_the_following_row_available() {
+        let source = "| h1 | h2 |\n| --- | --- |\n| one | two |\n\nAfter";
+        let table_end = source.find("\n\nAfter").unwrap();
+        let table_end = source[..table_end].chars().count();
+        let next_line = table_end + 1;
+
+        let chars = source.chars().collect::<Vec<_>>();
+        assert_eq!(table_editing_end(&chars, table_end), next_line);
+    }
+
+    #[test]
+    fn table_editing_keeps_an_incomplete_pipe_row_available() {
+        let source = "| h1 | h2 |\n| --- | --- |\n| one | two |\n| new";
+        let table_end = source.find("\n| new").unwrap();
+        let table_end = source[..table_end].chars().count();
+
+        let chars = source.chars().collect::<Vec<_>>();
+        assert_eq!(table_editing_end(&chars, table_end), chars.len());
+    }
+
+    #[test]
+    fn table_editing_does_not_capture_the_next_paragraph() {
+        let source = "| h1 | h2 |\n| --- | --- |\n| one | two |\nAfter";
+        let table_end = source.find("\nAfter").unwrap();
+        let table_end = source[..table_end].chars().count();
+
+        let chars = source.chars().collect::<Vec<_>>();
+        assert_eq!(table_editing_end(&chars, table_end), table_end);
     }
 
     #[test]

@@ -14,7 +14,10 @@ use outpost_editor::{
         normalize_ordered_lists, pair_action, paired_fence_newline, prebuilt_fence_body_offset,
         should_pair_fence, table_newline, table_tab_action,
     },
-    markdown::{MarkdownSpan, SpanKind, hidden_markers, parse, presentation_spans, table_layouts},
+    markdown::{
+        MarkdownSpan, SpanKind, hidden_markers, parse, presentation_spans, table_editing_end,
+        table_layouts,
+    },
     settings::EditorSettings,
     storage::{load_utf8, resolve_working_path, save_atomic, starting_directory},
     syntax::{
@@ -234,8 +237,6 @@ impl EditorTab {
             for span in &presented {
                 apply_span(&self.buffer, span);
             }
-            let table_layouts = table_layouts(source, &spans);
-            self.render_table_grids(source, &spans, &table_layouts, presentation_cursor);
             for range in hidden_markers(&spans, presentation_cursor) {
                 apply_named(&self.buffer, "hidden", range.start, range.end);
             }
@@ -257,6 +258,8 @@ impl EditorTab {
                     );
                 }
             }
+            let table_layouts = table_layouts(source, &spans);
+            self.render_table_grids(source, &spans, &table_layouts, presentation_cursor);
         }
         self.rendering.set(false);
     }
@@ -303,7 +306,8 @@ impl EditorTab {
             return;
         };
         let table_end = rows.last().map_or(first.full.end, |row| row.full.end);
-        if (first.full.start..table_end).contains(&cursor) {
+        let editing_end = table_editing_end(chars, table_end);
+        if cursor >= first.full.start && cursor <= editing_end {
             let start = self.buffer.iter_at_offset(first.full.start as i32);
             let end = self.buffer.iter_at_offset(table_end as i32);
             self.buffer.remove_all_tags(&start, &end);
@@ -314,7 +318,7 @@ impl EditorTab {
         grid.add_css_class("markdown-table");
         grid.set_row_homogeneous(false);
         grid.set_column_homogeneous(false);
-        grid.set_can_target(false);
+        grid.set_can_target(true);
 
         for (row_index, row) in rows.iter().enumerate() {
             for (column_index, cell) in row.cells.iter().enumerate() {
@@ -330,6 +334,17 @@ impl EditorTab {
                 grid.attach(&label, column_index as i32, row_index as i32, 1, 1);
             }
         }
+
+        let click = gtk::GestureClick::new();
+        let buffer = self.buffer.clone();
+        let view = self.view.clone();
+        let source_start = first.full.start;
+        click.connect_pressed(move |_, _, _, _| {
+            view.grab_focus();
+            let iter = buffer.iter_at_offset(source_start.min(i32::MAX as usize) as i32);
+            buffer.place_cursor(&iter);
+        });
+        grid.add_controller(click);
 
         let widget = grid.upcast::<gtk::Widget>();
         self.root.add_overlay(&widget);

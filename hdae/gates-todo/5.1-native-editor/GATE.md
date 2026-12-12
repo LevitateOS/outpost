@@ -177,6 +177,8 @@ and practical Vim-style editing.
   body rows while preserving exact source and active-row editing.
 - [x] Render completed table structure as aligned native columns with subdued
   separators and a hidden delimiter row, while keeping the active row literal.
+- [x] Keep the table raw through its final pipe and next row-start line, and
+  make every part of the rendered native grid return to source editing.
 - [x] Continue table rows with the established column count and support
   cell-wise Tab and Shift+Tab navigation.
 - [x] Parse and present Markdown images with explicit local/remote fallback
@@ -214,10 +216,12 @@ and practical Vim-style editing.
   links, unordered and ordered lists, task lists, block quotes, and fenced code
   have deterministic inline presentation and raw-source editing behavior.
 - A valid GFM table requires a header row followed by a matching delimiter row.
-  Completed headers and body rows receive a quiet aligned native table
-  treatment, structural delimiter rows collapse from presentation, and placing
-  the caret on a row reveals that complete row as literal Markdown. Escaped and
-  code-span pipes do not create extra columns. Enter at
+  Completed headers and body rows form a bordered native grid with shared
+  column sizing, structural delimiter rows collapse from presentation, and
+  clicking anywhere on the grid reveals the complete literal Markdown table.
+  The raw edit region includes the final pipe and one following blank or
+  pipe-led line for starting a new row, but does not capture a following prose
+  paragraph. Escaped and code-span pipes do not create extra columns. Enter at
   the end of a table row inserts a row with the same column count, while Enter
   after a new header creates its delimiter and first body row. Tab and
   Shift+Tab move between cells, and forward Tab from the final body cell creates
@@ -651,10 +655,17 @@ and practical Vim-style editing.
   use a ruled header and stronger column dividers, and preserve source exactly.
 - Project-owner review rejected styled source rows as a table presentation. The
   correction replaces that approximation with one native GTK grid containing
-  bordered header and body cells with shared column sizing. The grid is a
-  non-targetable derived layer over the authoritative source rows; entering
-  the table removes it and reveals the complete raw Markdown table for editing.
-  The former letter-spacing presentation path has been removed.
+  bordered header and body cells with shared column sizing. The derived grid
+  handles clicks anywhere in its cells, padding, or borders by placing the
+  caret in the authoritative source and revealing the complete raw table. Its
+  raw edit region includes the final pipe and one following blank or pipe-led
+  line so another row can be started before presentation resumes. The former
+  letter-spacing presentation path has been removed.
+- `make editor-check` -> all 71 model tests, both title-bar tests, strict
+  Clippy, formatting, source audits, and the optimized build pass after the
+  table edit boundary and full-grid click-target correction. Regression tests
+  cover a blank continuation line, an incomplete pipe-led row, and a following
+  paragraph that must remain outside the table edit region.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does
