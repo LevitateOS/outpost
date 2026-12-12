@@ -1170,6 +1170,7 @@ impl Editor {
                     tab.view.grab_focus();
                 }
                 editor.execute_ex_command(&command);
+                editor.return_to_command_mode();
             });
         }
         {
@@ -1527,6 +1528,14 @@ impl Editor {
         self.command_entry.set_visible(false);
         self.status.set_visible(true);
         tab.view.grab_focus();
+        self.refresh_status();
+    }
+
+    fn return_to_command_mode(&self) {
+        let Some(tab) = self.active_tab() else {
+            return;
+        };
+        tab.vim.borrow_mut().enter_normal();
         self.refresh_status();
     }
 

@@ -158,6 +158,8 @@ grep -Fq 'command_quit_button' applications/editor/src/ui.rs
 grep -Fq 'let modified = editor.prepare_quit();' applications/editor/src/ui.rs
 grep -Fq '.text("Unsaved work remains")' applications/editor/src/ui.rs
 grep -Fq 'Saved and unchanged tabs were closed.' applications/editor/src/ui.rs
+grep -Fq 'editor.return_to_command_mode();' applications/editor/src/ui.rs
+grep -Fq 'tab.vim.borrow_mut().enter_normal();' applications/editor/src/ui.rs
 grep -Fq 'self.mode_label.set_label(":")' applications/editor/src/ui.rs
 grep -Fq 'gtk::Box::new(gtk::Orientation::Horizontal, 4)' applications/editor/src/ui.rs
 grep -Fq 'completion.set_inline_completion(true)' applications/editor/src/ui.rs

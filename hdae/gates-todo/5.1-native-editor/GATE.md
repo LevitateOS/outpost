@@ -207,6 +207,8 @@ and practical Vim-style editing.
   modified tab, and present one modal alert listing the unsaved documents.
 - [x] Keep Code, Config, and DSL documents in the same monospace font across
   Insert, Command, and Visual modes while raw modes suppress syntax coloring.
+- [x] Return every completed Ex command to Command mode without implicitly
+  entering Insert mode, including writes, opens, new tabs, and failed commands.
 - [ ] Add actual local-image bitmap previews without inserting replacement
   characters into the authoritative source buffer or enabling network fetches.
 
@@ -234,6 +236,10 @@ and practical Vim-style editing.
   restores presentation only when that saved preference is enabled. The text
   cursor changes from the Insert caret to a block overwrite cursor while raw
   Command or Visual mode is active.
+- Running an Ex command from Command mode leaves the active document in Command
+  mode after the command completes. Commands such as `:w`, failed commands,
+  file opens, and new tabs never enter Insert mode implicitly; only an explicit
+  Insert action or Vim insert command does so.
 - Markdown headings, emphasis, strong emphasis, strikethrough, inline code,
   links, unordered and ordered lists, task lists, block quotes, and fenced code
   have deterministic inline presentation and raw-source editing behavior.
@@ -711,6 +717,9 @@ and practical Vim-style editing.
 - `make editor-check` -> all 72 model tests and six UI tests, strict Clippy,
   formatting, source audits, and the optimized build pass after separating the
   persistent code-document font from Insert-only syntax presentation.
+- `make editor-check` -> all 73 model tests and six UI tests, strict Clippy,
+  formatting, source audits, and the optimized build pass after making the Ex
+  command return path explicitly restore clean Command-mode state.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does

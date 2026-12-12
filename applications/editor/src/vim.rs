@@ -158,9 +158,7 @@ pub struct VimState {
 impl VimState {
     pub fn handle(&mut self, key: char, control: bool) -> Option<VimCommand> {
         if key == '\u{1b}' {
-            self.mode = VimMode::Normal;
-            self.pending = None;
-            self.count = None;
+            self.enter_normal();
             return Some(VimCommand::EnterNormal);
         }
         if self.mode == VimMode::Insert {
@@ -319,6 +317,12 @@ impl VimState {
         self.pending = None;
         self.count = None;
     }
+
+    pub fn enter_normal(&mut self) {
+        self.mode = VimMode::Normal;
+        self.pending = None;
+        self.count = None;
+    }
 }
 
 #[cfg(test)]
@@ -337,6 +341,21 @@ mod tests {
         assert!(!VimMode::Normal.presents_markdown());
         assert!(!VimMode::Visual.presents_markdown());
         assert!(VimMode::Insert.presents_markdown());
+    }
+
+    #[test]
+    fn explicit_command_return_clears_pending_normal_state() {
+        let mut state = VimState {
+            mode: VimMode::Visual,
+            pending: Some(Pending::Delete),
+            count: Some(3),
+        };
+
+        state.enter_normal();
+
+        assert_eq!(state.mode, VimMode::Normal);
+        assert_eq!(state.pending, None);
+        assert_eq!(state.count, None);
     }
 
     #[test]
