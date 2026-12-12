@@ -1241,6 +1241,22 @@ fn snap_preview_border_elements(geometry: CoreRect, scale: f64) -> Vec<SolidColo
         .collect()
 }
 
+fn solid_color_rect_element(
+    geometry: CoreRect,
+    scale: f64,
+    color: [f32; 4],
+) -> SolidColorRenderElement {
+    let physical = smithay_rect(geometry).to_physical_precise_round(scale);
+    let buffer = SolidColorBuffer::new((physical.size.w, physical.size.h), color);
+    SolidColorRenderElement::from_buffer(
+        &buffer,
+        physical.loc,
+        1.0,
+        scale as f32,
+        Kind::Unspecified,
+    )
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum LaunchApplication {
     Terminal,
@@ -7909,17 +7925,7 @@ fn render_workspace(
         }
         if !modal_elements.is_empty() {
             let scrim_color = outpost_tokens::Color(4, 5, 6, 184).as_srgba_f32();
-            let scrim_buffer = SolidColorBuffer::new(
-                (workspace.work_area().width, workspace.work_area().height),
-                scrim_color,
-            );
-            let scrim = SolidColorRenderElement::from_buffer(
-                &scrim_buffer,
-                (workspace.work_area().x, workspace.work_area().y),
-                1.0,
-                1.0,
-                Kind::Unspecified,
-            );
+            let scrim = solid_color_rect_element(workspace.work_area(), scale, scrim_color);
             draw_render_elements::<PixmanRenderer, _, _>(&mut frame, scale, &[scrim], &[damage])?;
             draw_render_elements(&mut frame, scale, &modal_elements, &[damage])?;
         }
@@ -9688,6 +9694,18 @@ mod tests {
         assert_eq!(window_border_color(false), outpost_tokens::BORDER_STRONG);
         assert_eq!(window_border_color(true), outpost_tokens::FOCUS_BORDER);
         assert_ne!(window_border_color(true), outpost_tokens::ACCENT);
+    }
+
+    #[test]
+    fn modal_scrim_covers_the_scaled_work_area() {
+        let work_area = CoreRect::new(132, 0, 1404, 864);
+        let scale = 1.25;
+        let scrim = solid_color_rect_element(work_area, scale, [0.0, 0.0, 0.0, 0.7]);
+
+        assert_eq!(
+            scrim.geometry(scale.into()),
+            smithay_rect(work_area).to_physical_precise_round(scale)
+        );
     }
 
     #[test]
