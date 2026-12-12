@@ -725,16 +725,22 @@ impl Editor {
         new_tab_button.add_css_class("flat");
         new_tab_button.add_css_class("editor-new-tab");
 
-        let menu_shelf = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        let menu_shelf = gtk::Box::new(gtk::Orientation::Vertical, 0);
         menu_shelf.add_css_class("editor-command-shelf");
 
-        let document_group = menu_group("Document");
-        let rendering_group = menu_group("Rendering");
-        let editing_group = menu_group("Editing");
+        let document_band = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        document_band.add_css_class("editor-command-band");
+        let document_heading = shelf_heading("Document");
+        document_band.append(&document_heading);
+        document_band.append(&shelf_separator());
+
+        let settings_band = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        settings_band.add_css_class("editor-settings-band");
 
         let mode_row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
         let mode_label = gtk::Label::new(Some("Mode"));
         mode_label.set_xalign(0.0);
+        self.mode_summary.set_hexpand(false);
         mode_row.append(&mode_label);
         mode_row.append(&self.mode_summary);
         mode_row.append(&gtk::Image::from_icon_name("go-next-symbolic"));
@@ -766,24 +772,28 @@ impl Editor {
         mode_popover.add_css_class("editor-menu-popover");
         mode_popover.set_child(Some(&mode_menu));
         mode_menu_button.set_popover(Some(&mode_popover));
-        let new_button = menu_action("New tab", "Ctrl+N");
-        let open_button = menu_action("Open…", "Ctrl+O");
-        let save_button = menu_action("Save", "Ctrl+S");
-        let save_as_button = menu_action("Save as…", "Ctrl+Shift+S");
-        let search_button = menu_action("Find", "Ctrl+F");
-        document_group.append(&new_button);
-        document_group.append(&open_button);
-        document_group.append(&save_button);
-        document_group.append(&save_as_button);
-        document_group.append(&search_button);
+        let new_button = shelf_action("New", "Ctrl+N");
+        let open_button = shelf_action("Open…", "Ctrl+O");
+        let save_button = shelf_action("Save", "Ctrl+S");
+        let save_as_button = shelf_action("Save as…", "Ctrl+Shift+S");
+        let search_button = shelf_action("Find", "Ctrl+F");
+        document_band.append(&new_button);
+        document_band.append(&open_button);
+        document_band.append(&save_button);
+        document_band.append(&save_as_button);
+        document_band.append(&search_button);
 
-        rendering_group.append(&mode_menu_button);
-        rendering_group.append(&setting_switch_row("Live rendering", &self.live_toggle));
-        rendering_group.append(&setting_switch_row(
+        settings_band.append(&mode_menu_button);
+        settings_band.append(&shelf_separator());
+        settings_band.append(&setting_switch_row("Live rendering", &self.live_toggle));
+        settings_band.append(&shelf_separator());
+        settings_band.append(&setting_switch_row(
             "Line wrapping",
             &self.line_wrapping_toggle,
         ));
-        editing_group.append(&setting_switch_row("Auto-indent", &self.auto_indent_toggle));
+        settings_band.append(&shelf_separator());
+        settings_band.append(&setting_switch_row("Auto-indent", &self.auto_indent_toggle));
+        settings_band.append(&shelf_separator());
 
         let style_row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
         style_row.add_css_class("editor-setting-row");
@@ -792,7 +802,8 @@ impl Editor {
         style_label.set_xalign(0.0);
         style_row.append(&style_label);
         style_row.append(&self.indent_style);
-        editing_group.append(&style_row);
+        settings_band.append(&style_row);
+        settings_band.append(&shelf_separator());
 
         let width_row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
         width_row.add_css_class("editor-setting-row");
@@ -801,29 +812,21 @@ impl Editor {
         width_label.set_xalign(0.0);
         width_row.append(&width_label);
         width_row.append(&self.indent_width);
-        editing_group.append(&width_row);
+        settings_band.append(&width_row);
 
-        let directory_heading = gtk::Label::new(Some("Working directory"));
-        directory_heading.set_xalign(0.0);
-        directory_heading.add_css_class("editor-menu-section");
-        document_group.append(&directory_heading);
+        let document_spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        document_spacer.set_hexpand(true);
+        document_band.append(&document_spacer);
         let directory_label = gtk::Label::new(Some(&self.working_directory.display().to_string()));
-        directory_label.set_xalign(0.0);
+        directory_label.set_xalign(1.0);
         directory_label.set_ellipsize(pango::EllipsizeMode::Middle);
         directory_label.set_max_width_chars(34);
         directory_label.set_tooltip_text(Some(&self.working_directory.display().to_string()));
         directory_label.add_css_class("editor-menu-path");
-        document_group.append(&directory_label);
+        document_band.append(&directory_label);
 
-        let first_separator = gtk::Separator::new(gtk::Orientation::Vertical);
-        first_separator.add_css_class("editor-command-shelf-separator");
-        let second_separator = gtk::Separator::new(gtk::Orientation::Vertical);
-        second_separator.add_css_class("editor-command-shelf-separator");
-        menu_shelf.append(&document_group);
-        menu_shelf.append(&first_separator);
-        menu_shelf.append(&rendering_group);
-        menu_shelf.append(&second_separator);
-        menu_shelf.append(&editing_group);
+        menu_shelf.append(&document_band);
+        menu_shelf.append(&settings_band);
 
         let menu_revealer = gtk::Revealer::builder()
             .transition_type(gtk::RevealerTransitionType::SlideDown)
@@ -2526,30 +2529,23 @@ fn icon_button(icon: &str, tooltip: &str) -> gtk::Button {
         .build()
 }
 
-fn menu_group(title: &str) -> gtk::Box {
-    let group = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    group.set_hexpand(true);
-    group.add_css_class("editor-command-shelf-group");
+fn shelf_heading(title: &str) -> gtk::Label {
     let heading = gtk::Label::new(Some(title));
     heading.set_xalign(0.0);
     heading.add_css_class("editor-command-shelf-heading");
-    group.append(&heading);
-    group
+    heading
 }
 
-fn menu_action(label: &str, shortcut: &str) -> gtk::Button {
-    let row = gtk::Box::new(gtk::Orientation::Horizontal, 18);
-    let label = gtk::Label::new(Some(label));
-    label.set_hexpand(true);
-    label.set_xalign(0.0);
-    let shortcut = gtk::Label::new(Some(shortcut));
-    shortcut.add_css_class("dim-label");
-    row.append(&label);
-    row.append(&shortcut);
+fn shelf_separator() -> gtk::Separator {
+    let separator = gtk::Separator::new(gtk::Orientation::Vertical);
+    separator.add_css_class("editor-command-shelf-separator");
+    separator
+}
 
-    let button = gtk::Button::new();
+fn shelf_action(label: &str, shortcut: &str) -> gtk::Button {
+    let button = gtk::Button::with_label(label);
     button.set_has_frame(false);
-    button.set_child(Some(&row));
+    button.set_tooltip_text(Some(&format!("{label} ({shortcut})")));
     button.add_css_class("flat");
     button.add_css_class("editor-menu-action");
     button
@@ -2559,8 +2555,9 @@ fn setting_switch_row(label: &str, switch: &gtk::Switch) -> gtk::Box {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     row.add_css_class("editor-setting-row");
     let label = gtk::Label::new(Some(label));
-    label.set_hexpand(true);
+    label.set_hexpand(false);
     label.set_xalign(0.0);
+    switch.set_valign(gtk::Align::Center);
     row.append(&label);
     row.append(switch);
     row
@@ -2859,11 +2856,18 @@ fn install_css() {
          .editor-command-completion {{ min-width: 240px; padding: 6px; }}
          .editor-command-completion-row {{ min-height: 28px; padding: 0 8px; border: none; border-radius: 0; background: transparent; box-shadow: none; }}
          .editor-status {{ font-size: 12px; }}
-         .editor-command-shelf {{ min-height: 116px; background: {}; border-bottom: 1px solid {}; }}
-         .editor-command-shelf-group {{ min-width: 220px; padding: 10px 24px 12px; }}
-         .editor-command-shelf-heading {{ margin-bottom: 4px; color: {}; font-size: 10px; font-weight: 700; letter-spacing: 1.8px; }}
-         .editor-command-shelf-separator {{ margin: 12px 0; background: {}; }}
-         .editor-command-shelf .editor-menu-action, .editor-command-shelf .editor-setting-row {{ min-height: 28px; padding: 0 4px; }}",
+         .editor-command-shelf {{ min-height: 84px; background: {shelf_surface}; border-bottom: 1px solid {shelf_border}; }}
+         .editor-command-band {{ min-height: 38px; padding: 0 22px; }}
+         .editor-settings-band {{ min-height: 46px; padding: 0 22px; border-top: 1px solid {shelf_border}; }}
+         .editor-command-shelf-heading {{ color: {shelf_muted}; font-size: 10px; font-weight: 700; letter-spacing: 1.8px; }}
+         .editor-command-shelf-separator {{ margin: 8px 10px; background: {shelf_border}; }}
+         .editor-command-shelf .editor-menu-action {{ min-height: 30px; padding: 0 9px; border: none; border-radius: 0; background: transparent; box-shadow: none; }}
+         .editor-command-shelf .editor-menu-action:hover {{ background: {shelf_hover}; }}
+         .editor-command-shelf .editor-setting-row {{ min-height: 30px; padding: 0 2px; }}
+         .editor-command-shelf .editor-setting-row > label {{ margin-right: 4px; }}
+         .editor-command-shelf switch {{ min-width: 42px; min-height: 22px; padding: 2px; border: none; border-radius: 999px; background: {switch_off}; box-shadow: none; }}
+         .editor-command-shelf switch:checked {{ background: {switch_on}; }}
+         .editor-command-shelf switch slider {{ min-width: 18px; min-height: 18px; margin: 0; border-radius: 999px; background: {switch_knob}; box-shadow: none; }}",
         outpost_tokens::TEXT_MUTED.css(),
         outpost_tokens::RAIL.css(),
         outpost_tokens::TEXT.css(),
@@ -2894,10 +2898,13 @@ fn install_css() {
         outpost_tokens::TEXT.css(),
         outpost_tokens::ACCENT.css(),
         outpost_tokens::ACCENT.css(),
-        outpost_tokens::SURFACE.css(),
-        outpost_tokens::ACCENT.css(),
-        outpost_tokens::TEXT_MUTED.css(),
-        outpost_tokens::BORDER.css(),
+        shelf_surface = outpost_tokens::SURFACE.css(),
+        shelf_border = outpost_tokens::BORDER.css(),
+        shelf_muted = outpost_tokens::TEXT_MUTED.css(),
+        shelf_hover = outpost_tokens::RAIL.css(),
+        switch_off = outpost_tokens::BORDER.css(),
+        switch_on = outpost_tokens::ACCENT.css(),
+        switch_knob = outpost_tokens::TEXT.css(),
     );
     let provider = gtk::CssProvider::new();
     provider.load_from_data(&css);

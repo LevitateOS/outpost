@@ -143,6 +143,9 @@ and practical Vim-style editing.
 - [x] Replace the floating primary menu with a temporary full-width command
   shelf grouped into Document, Rendering, and Editing, and label its title-bar
   trigger `Editor` with a directional open-state arrow.
+- [x] Refine the command shelf into the project-owner-selected compact utility
+  strip: one balanced Document action band, one aligned settings band, visible
+  native switches, quiet separators, and no menu-option underlines.
 - [x] Anchor explicit Command completion choices to the lower-left command
   entry and restyle Command actions as transparent text with hover-only glow.
 - [x] Keep the Command entry focused while explicit completion choices are
