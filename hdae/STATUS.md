@@ -1612,5 +1612,7 @@ of the line` while mapping a click through a line whose Markdown marker used the
 `invisible` text property. Hidden markers now remain in the Pango byte map under
 a transparent, near-zero-width, highest-priority tag. All 77 editor model tests
 and nine UI tests pass with strict Clippy, formatting, the optimized build, and
-a source audit that prevents reintroducing GTK invisible text; refreshed Rocky
-interaction review remains pending.
+a source audit that prevents reintroducing GTK invisible text. Commit `f2948f9`
+was rebuilt and deployed to the retained Rocky VM at 2026-12-12 18:08:45 UTC;
+the session and network-broker services are active, and project-owner
+heading-click retest is pending.

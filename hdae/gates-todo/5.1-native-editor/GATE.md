@@ -799,6 +799,10 @@ and practical Vim-style editing.
 - `make editor-check` -> all 77 model tests and nine UI tests, strict Clippy,
   formatting, optimized build, and a source audit banning GTK invisible text
   pass after retaining transparent, near-zero-width marker bytes in the layout.
+- `make qemu-redeploy` -> commit `f2948f9` rebuilt and installed the optimized
+  editor in the retained Rocky VM at 2026-12-12 18:08:45 UTC. The session and
+  network-broker services are active, and deployed source contains no
+  `invisible(true)` marker tag. Project-owner heading-click retest is pending.
 
 ## Decisions and limitations
 - Gate 5.1 is a follow-on to the accepted Gate 5 application platform. It does
