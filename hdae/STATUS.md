@@ -177,6 +177,15 @@ Workspace dialog now marks prohibited profiles and locked switches visibly.
 Fresh Rocky compositor tests plus a real MLS-policy image remain the exact next
 validation step.
 
+The first resource-control feasibility probe rejected a cosmetic delegated
+cgroup slice. PAM/logind moves Outpost from its system service cgroup into a
+root-owned login-session scope, while the writable delegated subtree belongs to
+the user manager. Outpost cannot move launchers across that boundary, and
+same-user Host Access applications could alter or escape user-owned controls.
+The existing supervisor tree remains authoritative for attribution, accounting,
+and teardown. Reliable cgroup membership and limits now explicitly require a
+later narrow privileged design; no cgroup implementation was added.
+
 Editor preferences are now persisted independently for Document, Code, Config,
 and DSL profiles in the user's Outpost config. Automatic mode follows the
 detected profile, and changing modes immediately applies its indentation, tab

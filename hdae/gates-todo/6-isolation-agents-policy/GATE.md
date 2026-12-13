@@ -205,10 +205,13 @@ visible enforcement, auditing, revocation, and recovery.
   allow rules. Optional root-owned machine policy is immutable to the user and
   may only restrict profiles, root, networking, persistent shares, or required
   SELinux state; it can never grant authority.
-- [x] Approve the cgroup v2 resource-control architecture. Every Workspace owns
-  one cgroup beneath the delegated main session service, limits are unlimited
-  by default, root-owned policy may impose only ceilings, and there are no
-  per-Workspace systemd units or privileged resource daemon.
+- [x] Reject best-effort unprivileged cgroups after a live Rocky topology probe.
+  PAM/logind places Outpost in a root-owned session scope, separate from the
+  user-manager delegated subtree, and same-user Host Access applications could
+  escape or rewrite any user-delegated controls. The supervisor process tree
+  remains authoritative; reliable cgroup membership and limits are deferred to
+  a later narrow privileged mechanism rather than reintroducing per-Workspace
+  systemd units or misrepresenting cosmetic grouping as enforcement.
 
 ## Remaining work
 - [x] Defer GNOME Software compatibility. Outpost will not depend on GNOME
@@ -218,8 +221,8 @@ visible enforcement, auditing, revocation, and recovery.
   Outpost-native software experience can consume those primitives.
 - [ ] Complete approval of the remaining agent, managed-policy, resource, and
   recovery portions of the threat model and authority UX.
-- [ ] Implement and verify cgroup v2 CPU, memory, and process-count containment,
-  effective-limit visibility, fail-closed startup, and teardown cleanup.
+- [ ] Design and approve a narrow privileged cgroup mechanism before claiming
+  reliable membership, cleanup, or CPU, memory, and process-count ceilings.
 - [x] Define exact persistence, network, sharing, namespace, and root-enabled
   behavior for each profile.
 - [x] Implement the confirmed clipboard cache, isolation, history, reselection,
@@ -260,6 +263,13 @@ visible enforcement, auditing, revocation, and recovery.
   off.
 
 ## Evidence
+- Rocky cgroup feasibility probe -> `outpost-session.service` reports
+  `/system.slice/outpost-session.service`, but PAM/logind moves the compositor
+  into root-owned `/user.slice/user-1000.slice/session-753.scope` with no
+  delegated controllers. The user-owned delegated subtree is instead
+  `user@1000.service`. Direct cross-branch migration is unavailable to the
+  ordinary Outpost process; making controls user-writable would also let Host
+  Access applications alter or escape them. No cgroup code was added.
 - Policy-transparent machine-policy slice -> 16 platform library tests and two
   extension-control tests pass locally with strict all-target Clippy. The
   parser is closed and versioned; precedence tests prove it can force root and

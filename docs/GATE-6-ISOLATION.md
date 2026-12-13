@@ -306,26 +306,24 @@ surfaces the failure and refuses to reuse the affected runtime identifiers.
 
 ## Resource containment
 
-Every running Workspace owns exactly one cgroup v2 beneath the delegated
-`outpost-session.service` subtree. The trusted Workspace launcher enters that
-cgroup before constructing namespaces or starting the supervisor, so every
-application and descendant inherits the same resource boundary. Outpost does
-not create per-Workspace systemd units and does not require a privileged
-resource daemon.
+The current supervisor process tree remains the authoritative Workspace
+attribution, accounting, and teardown boundary. A direct unprivileged cgroup v2
+implementation is not accepted: PAM/logind moves Outpost into a root-owned
+session scope, while the user-owned delegated subtree belongs to
+`user@1000.service`. Outpost cannot move a launcher between those branches, and
+user-systemd transient scopes would recreate the rejected per-Workspace
+systemd model.
 
-CPU, memory, and process-count limits are unlimited by default. Optional
-root-owned machine policy may impose ceilings through `cpu-max-percent`,
-`memory-max-bytes`, and `pids-max`; user policy may only retain or further
-tighten those ceilings. Effective limits are sealed before Workspace startup,
-published with the effective policy, and shown beside the existing live CPU,
-memory, and process usage. Changing a limit requires stopping and rebuilding
-the Workspace boundary.
+Even if a user-writable delegated cgroup were arranged, Host Access
+applications execute as the same user as Outpost and could move themselves or
+rewrite delegated controls. Such a group would not provide reliable lifecycle
+or administrator-policy enforcement. CPU, memory, and process limits therefore
+remain unlimited and are not accepted from root-owned machine policy.
 
-Outpost fails Workspace startup when the delegated cgroup subtree or a
-requested controller is unavailable, a limit cannot be installed, or the
-launcher cannot enter the prepared cgroup. Limit exhaustion remains contained
-to that Workspace. Closing or crashing a Workspace kills remaining members and
-removes its cgroup before the identifier may be reused.
+Tamper-resistant cgroup membership, cleanup, and resource ceilings require a
+later narrow privileged mechanism that retains control-file ownership outside
+application authority. Outpost will not present best-effort same-user cgroups
+as a security boundary.
 
 ## Verification contract
 
@@ -353,10 +351,15 @@ Workspaces, and verify cleanup from outside their namespaces.
 
 ## Design decisions still requiring approval
 
-1. **Administrator-defined SELinux transitions:** policy-transparent inherited
+1. **Cgroup lifecycle and administrator-enforced resource ceilings:** logind's
+   root-owned session scope prevents direct placement into the user-manager
+   subtree, and same-user Host Access applications can escape or rewrite user-
+   delegated controls. Reliable membership and limits require a later narrow
+   privileged mechanism.
+2. **Administrator-defined SELinux transitions:** policy-transparent inherited
    context is the initial contract. Optional named transitions require a later
    explicit design and administrator-installed policy; Outpost never owns MLS
    or MCS allocation.
-2. **Agent and managed-policy authority:** capability, audit, off-state,
+3. **Agent and managed-policy authority:** capability, audit, off-state,
    enrollment, precedence, recovery, and revocation remain later rounds within
    Gate 6 and cannot inherit ambient Workspace authority.
