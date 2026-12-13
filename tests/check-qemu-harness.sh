@@ -113,6 +113,8 @@ grep -Fq 'verify_live_metrics' tools/qemu/qemu-test.sh ||
     fail 'test does not verify changing Workspace frame and callback metrics'
 grep -Fq 'verify_view_switching' tools/qemu/qemu-test.sh ||
     fail 'test does not verify native keyboard view switching'
+grep -Fq 'attempts=50' tools/qemu/qemu-test.sh ||
+    fail 'view verification does not allow the rate-limited metrics file to update'
 grep -Fq "monitor_command 'sendkey ctrl-shift-spc'" tools/qemu/qemu-test.sh ||
     fail 'test does not verify the accepted Overview shortcut'
 grep -Fq "monitor_command 'sendkey ctrl-1'" tools/qemu/qemu-test.sh ||

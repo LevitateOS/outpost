@@ -402,7 +402,7 @@ monitor_command() {
 
 wait_for_view() {
     expected_view=$1
-    attempts=20
+    attempts=50
     while [ "$attempts" -gt 0 ]; do
         if ssh_guest "grep -qx 'view=$expected_view' /run/user/1000/outpost-gate4-metrics"; then
             return
