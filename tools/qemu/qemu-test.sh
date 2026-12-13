@@ -437,6 +437,8 @@ send_shell_command() {
 verify_shell_controls() {
     send_shell_command 'v1 workspace 1'
     wait_for_view workspace-1
+    send_shell_command 'v1 overview'
+    wait_for_view overview
     send_shell_command 'v1 workspace 2'
     wait_for_view workspace-2
     send_shell_command 'v1 overview'
