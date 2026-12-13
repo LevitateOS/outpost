@@ -528,7 +528,8 @@ threat-model boundary remains a human QEMU checkpoint. Sealed policy, direct
 Workspace supervisors, disposable namespaces, isolated networking, explicit
 folder shares, clipboard isolation/history, policy-transparent SELinux, and
 restrict-only root policy are implemented; the complete gate is still partial
-pending a criterion-by-criterion closeout audit and any missing hostile probes.
+pending the project-owner Rocky QEMU checkpoint. The criterion-by-criterion
+closeout audit and missing hostile probes are complete.
 
 Last evidence: the retained Rocky VM passes the live clipboard security-context
 matrix. Host Access Workspace 1 copied a unique marker that pasted into a
@@ -601,9 +602,8 @@ networking are enabled, and namespace-root authority for disposable and
 network-off domains. Host Access/root-enabled/network-off now uses an
 unprivileged user namespace plus a loopback-only network namespace: UID 0 maps
 only to host UID 1000, host-root files and host-network namespace entry remain
-  denied, and no privileged helper is installed. Exact next action: audit every
-reduced Gate 6 criterion against implementation and retained evidence, then add
-and run only the missing hostile, restart, tamper, or cleanup probes. Persistent,
+  denied, and no privileged helper is installed. Exact next action: project-
+owner review of the reduced Gate 6 Rocky QEMU demonstration. Persistent,
 user-reselectable history captures explicit clipboard copies only, not primary
 selection; Host Access Workspaces share one context, while every disposable
 Workspace has a private context purged on removal. The accepted limits are 100
@@ -613,6 +613,19 @@ requirement. Application windows never move across Workspaces. Deferred Gates
 6.1 through 6.6 own the removed capabilities without expanding Gate 6.
 
 ## Last evidence
+
+- Reduced Gate 6 closeout audit -> fresh Rocky tests pass for the Workspace
+  library (12), Ptyxis adapter (1), supervisor (11), and strict all-target
+  Clippy. The supervisor now adopts daemonized Host Access descendants as a
+  child subreaper and bounded shutdown terminates and reaps even a separate-
+  session descendant. The namespace probe verifies private home, `/tmp`,
+  `/var/tmp`, `/dev/shm`, and runtime tmpfs mounts plus absent restart markers
+  for both disposable profiles. The share probe adds post-start source-path
+  replacement and proves the mounted pinned inode remains authoritative. The
+  network probe adds absent external IPv6, IPv4/IPv6 loopback in network-off,
+  broker-loss teardown, and stale cleanup. All three live probes pass. The
+  installed supervisor hash matches the rebuilt release binary; session and
+  broker services are active with `NRestarts=0`.
 
 - Empty-startup QEMU readiness -> the compositor now publishes its Overview
   readiness marker after the single empty Workspace rail and framebuffer are

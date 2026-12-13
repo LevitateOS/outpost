@@ -127,6 +127,23 @@ try:
     assert process.wait(timeout=5) != 0
     control.close()
     ready.close()
+
+    pinned = root / "pinned"
+    replacement = root / "replacement"
+    pinned.mkdir()
+    replacement.mkdir()
+    (pinned / "identity").write_text("pinned\n")
+    (replacement / "identity").write_text("replacement\n")
+    process, control, ready = start(policy((4, "read-only", pinned)))
+    assert ready.recv(32) == b"ready\n"
+    child = namespace_child(process)
+    pinned.rename(root / "original-moved")
+    replacement.rename(pinned)
+    mounted_identity = nsenter(child, "cat /run/outpost/shares/4/identity").stdout
+    assert mounted_identity == "pinned\n", mounted_identity
+    control.close()
+    ready.close()
+    process.wait(timeout=5)
 finally:
     shutil.rmtree(root)
 

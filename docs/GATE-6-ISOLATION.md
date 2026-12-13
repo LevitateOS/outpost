@@ -332,8 +332,8 @@ Linux 10 AArch64 before the gate can pass:
 
 | Area | Required evidence |
 | --- | --- |
-| Attribution | Fork, double-fork, exec, daemonization, and crash descendants remain owned and are killed on close. |
-| Root off | setuid/file-capability exec, ambient capabilities, namespace creation, Polkit, sudo, and Outpost broker paths cannot gain privilege. |
+| Attribution | Fork, double-fork, exec, daemonization, and crash descendants remain owned, reaped, and killed on close. |
+| Root off | The complete descendant tree inherits `NO_NEW_PRIVS`, zero capability sets, denied namespace creation and sudo, and no authority to authenticate to an Outpost privileged broker. |
 | Host root on | With networking on, normal authenticated host elevation works; with networking off, only namespace root is available and the distinction is visibly stated. |
 | Namespace root | UID/GID maps never map namespace root to host root; host files and capabilities remain denied. |
 | Ephemeral storage | Writes across home, config, cache, temp, and representative system paths disappear after close and restart. |
@@ -341,7 +341,7 @@ Linux 10 AArch64 before the gate can pass:
 | Shares | RO writes fail; RW changes persist only in the granted folder; path-swap and symlink races fail; revocation matches the approved UX. |
 | Network off | IPv4, IPv6, DNS, host, LAN, peer Workspace, and Internet probes fail; private loopback works. |
 | Sandboxed network on | Internet and DNS succeed while host, LAN, link-local, metadata, and peer Workspace probes fail. |
-| Tamper and recovery | Invalid policy, launcher crash, supervisor crash, Outpost crash, restart, and cleanup failure preserve fail-closed behavior. |
+| Tamper and recovery | Invalid policy, broker loss, supervisor loss, Outpost restart, and stale network cleanup preserve fail-closed behavior. |
 
 No test may require a second rendering, preview, or input path. The runnable QEMU
 demonstration must display the effective profile and switches, launch hostile

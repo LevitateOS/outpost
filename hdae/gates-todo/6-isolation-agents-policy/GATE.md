@@ -223,6 +223,16 @@ effective policy, and policy-transparent SELinux behavior.
   remains authoritative; reliable cgroup membership and limits are deferred to
   a later narrow privileged mechanism rather than reintroducing per-Workspace
   systemd units or misrepresenting cosmetic grouping as enforcement.
+- [x] Close the Host Access daemonization lifecycle gap. The supervisor is a
+  child subreaper, discovers its complete adopted descendant tree through
+  `/proc`, and applies bounded TERM/KILL shutdown to processes that create a
+  separate session or process group. Deterministic Linux coverage proves a
+  daemonized descendant is adopted, terminated, and reaped.
+- [x] Expand the hostile closeout probes. Disposable home, temp, shared-memory,
+  and runtime mounts are verified as tmpfs and a marker is absent after a new
+  launcher instance; folder-share path replacement retains the pinned mount;
+  network-on has no IPv6 default route or external IPv6 path; and network-off
+  retains IPv4 and IPv6 loopback with no external route.
 
 ## Remaining work
 - [x] Defer GNOME Software compatibility. Outpost will not depend on GNOME
@@ -237,8 +247,8 @@ effective policy, and policy-transparent SELinux behavior.
   behavior for each profile.
 - [x] Implement the confirmed clipboard cache, isolation, history, reselection,
   clear-history UX, and disposable purge behavior.
-- [ ] Complete a criterion-by-criterion audit of the reduced Gate 6 scope.
-- [ ] Add and run any missing negative, hostile, restart, tamper, and cleanup
+- [x] Complete a criterion-by-criterion audit of the reduced Gate 6 scope.
+- [x] Add and run the missing negative, hostile, restart, tamper, and cleanup
   probes required by that audit.
 - [ ] Present the reduced Gate 6 Rocky QEMU demonstration for project-owner
   review.
@@ -278,7 +288,33 @@ effective policy, and policy-transparent SELinux behavior.
   processes in separate Workspaces, observe isolation and effective policy,
   exercise explicit sharing, deny cross-Workspace access, and verify teardown.
 
+### Reduced-scope closeout audit
+
+| Acceptance criterion | Deterministic evidence | Status |
+| --- | --- | --- |
+| Attributable effective policy | Sealed policy contract tests, exact state file, metadata audit, supervisor protocol enumeration | Passed |
+| One Workspace isolation domain and denied undeclared access | Rocky namespace, network, folder-share, clipboard-context, and daemonized-descendant probes | Passed |
+| Invalid or tampered authority fails closed | Strict policy parsers, trusted-file checks, unauthorized broker denial, broker-loss teardown | Passed |
+| Organization SELinux policy remains authoritative | Targeted-enforcing inherited-context and restrict-only machine-policy probes | Passed |
+| Profiles and switches match visible configuration | Creation-state tests plus Rocky effective-policy and namespace matrices | Passed |
+| Clipboard context, persistence, purge, and content-free audit | Cache tests and live Host Access/Sandboxed clipboard matrix | Passed |
+| No ambient Outpost privilege | Enumerated launch protocol, descriptor count checks, broker peer/ancestry authentication, root-blocked namespace probes | Passed |
+| Restart and teardown preserve boundaries | Disposable restart marker, child subreaper shutdown, broker restart/stale cleanup, clipboard restart purge | Passed |
+| Human product/security demonstration | Project-owner Rocky QEMU review | Pending |
+
 ## Evidence
+- Reduced-scope Rocky closeout -> 12 Workspace library tests, one Ptyxis adapter
+  test, and 11 supervisor tests pass; strict all-target Workspace Clippy passes.
+  The supervisor test daemonizes a process into a separate session and proves
+  bounded shutdown removes it. `workspace-namespace-probe.py` passes with all
+  private writable paths on tmpfs and Ephemeral/Sandboxed restart markers
+  absent. `workspace-share-probe.sh` passes read-only/read-write flags,
+  persistence, symlink rejection, and post-start source-path replacement while
+  retaining the pinned inode. `workspace-network-probe.sh` passes outbound
+  IPv4/DNS, private-destination denial, absent external IPv6, loopback-only
+  network-off behavior, unauthorized-client denial, broker-loss teardown, and
+  exact stale network cleanup. The rebuilt supervisor matches the installed
+  binary hash; session and broker services are active with `NRestarts=0`.
 - Rocky cgroup feasibility probe -> `outpost-session.service` reports
   `/system.slice/outpost-session.service`, but PAM/logind moves the compositor
   into root-owned `/user.slice/user-1000.slice/session-753.scope` with no
