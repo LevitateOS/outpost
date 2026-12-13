@@ -5174,6 +5174,10 @@ impl State {
             self.update_cursor_shape();
             self.output_dirty = true;
             self.full_output_damage = true;
+            self.last_metrics_write = Instant::now() - Duration::from_secs(1);
+            if let Err(error) = self.write_metrics() {
+                tracing::warn!(?error, "could not publish view-change metrics");
+            }
             tracing::info!(view = view_mode.label(), "Outpost view changed");
         }
     }
