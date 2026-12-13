@@ -1768,3 +1768,13 @@ closed, and path replacement retains the pinned identity. All 12 Workspace
 library tests, 12 Workspace binary tests, the focused compositor creation test,
 and strict compositor Clippy pass in Rocky. The rebuilt desktop is deployed to
 the retained VM; project-owner creation and interaction review remains pending.
+
+Gate 6 disposable Workspaces now use a private tmpfs root assembled from the
+existing host top-level paths before the inherited filesystem is sealed
+read-only. This lets explicit share destinations that do not already exist on
+the host, including `/tmp2`, be created only inside the Workspace without
+modifying the host root. The Rocky namespace and folder-share probes pass with
+`/tmp2` as the read-only destination and `/tmp` as the read/write destination;
+all 12 Workspace library tests, 12 Workspace binary tests, and strict
+all-target Workspace Clippy also pass. The rebuilt desktop is deployed to the
+retained VM; project-owner interaction review remains pending.

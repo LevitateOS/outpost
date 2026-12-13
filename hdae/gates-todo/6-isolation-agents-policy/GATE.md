@@ -408,6 +408,12 @@ effective policy, and policy-transparent SELinux behavior.
   startup retains the pinned inode. The repeatable
   `./tests/workspace-share-probe.sh` procedure passes and removes its temporary
   test tree.
+- Retained Rocky new-destination probe -> a disposable Workspace builds a
+  private tmpfs root from the inherited top-level host paths, creates `/tmp2`
+  only inside that root, and mounts the selected read-only host source there.
+  The host has no `/tmp2`; the namespace probe, folder-share probe, 12 Workspace
+  library tests, 12 Workspace binary tests, and strict all-target Workspace
+  Clippy pass after the change.
 - Expanded Rocky namespace probe -> Host Access/root-blocked retains its host
   filesystem and namespaces but has `NoNewPrivs: 1`, four zero capability sets,
   denied namespace creation, and denied sudo. Host Access/root-enabled retains

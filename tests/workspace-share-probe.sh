@@ -83,6 +83,7 @@ def nsenter(pid, script, check=True):
 
 
 try:
+    assert not pathlib.Path("/tmp2").exists(), "host unexpectedly has /tmp2 before probe"
     read_only = root / "read-only"
     read_write = root / "read-write"
     read_only.mkdir()
@@ -92,7 +93,7 @@ try:
 
     process, control, ready = start(
         policy(
-            (1, "read-only", read_only, "/var/tmp/outpost-read-only"),
+            (1, "read-only", read_only, "/tmp2"),
             (2, "read-write", read_write, "/tmp"),
         )
     )
@@ -102,7 +103,7 @@ try:
         raise AssertionError(process.stderr.read())
     child = namespace_child(process)
 
-    mounted_ro = nsenter(child, "findmnt -n -o VFS-OPTIONS -T /var/tmp/outpost-read-only", check=False)
+    mounted_ro = nsenter(child, "findmnt -n -o VFS-OPTIONS -T /tmp2", check=False)
     mounted_rw = nsenter(child, "findmnt -n -o VFS-OPTIONS -T /tmp", check=False)
     if mounted_ro.returncode or mounted_rw.returncode:
         mounts = nsenter(child, "cat /proc/self/mountinfo", check=False).stdout
@@ -116,7 +117,7 @@ try:
     for required in ("rw", "nosuid", "nodev"):
         assert required in options_rw.split(","), (required, options_rw)
 
-    denied = nsenter(child, "touch /var/tmp/outpost-read-only/denied", check=False)
+    denied = nsenter(child, "touch /tmp2/denied", check=False)
     assert denied.returncode != 0, "read-only share accepted a write"
     nsenter(child, "test \"$(cat /tmp/source.txt)\" = 'read-write source'")
     nsenter(child, "printf persistent > /tmp/persisted")
@@ -125,6 +126,7 @@ try:
     control.close()
     ready.close()
     process.wait(timeout=5)
+    assert not pathlib.Path("/tmp2").exists(), "Workspace destination escaped onto host"
 
     symlink = root / "symlink"
     symlink.symlink_to(read_only, target_is_directory=True)

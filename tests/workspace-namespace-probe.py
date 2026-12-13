@@ -14,14 +14,17 @@ import tempfile
 
 def policy(profile: str, root: str, network: str, helper_dir: pathlib.Path) -> str:
     contents = (
-        "version=1\n"
+        "version=2\n"
         "workspace=7\n"
         f"profile={profile}\n"
         f"root={root}\n"
         f"network={network}\n"
     )
     if profile != "host-access":
-        contents += f"share=4095:read-write:{os.fsencode(helper_dir).hex()}\n"
+        contents += (
+            f"share=4095:read-write:{os.fsencode(helper_dir).hex()}:"
+            f"{os.fsencode('/outpost-probe').hex()}\n"
+        )
     return contents
 
 
@@ -99,7 +102,7 @@ def run_case(launcher: pathlib.Path, profile: str, root: str, network: str) -> d
         environment.update(
             {
                 "PATH": (
-                    f"/run/outpost/shares/4095:{environment['PATH']}"
+                    f"/outpost-probe:{environment['PATH']}"
                     if profile != "host-access"
                     else f"{directory}:{environment['PATH']}"
                 ),

@@ -140,14 +140,18 @@ mod linux {
         }
         if plan.mount_namespace {
             make_mounts_private()?;
-            if plan.host_filesystem_read_only {
-                restrict_host_filesystem()?;
-            }
             if plan.private_writable_paths {
                 mount_private_outpost_runtime()?;
                 stage_folder_shares(&shares).map_err(|error| {
                     io::Error::new(error.kind(), format!("share mount: {error}"))
                 })?;
+                mount_private_root()?;
+                prepare_share_destinations(&shares)?;
+            }
+            if plan.host_filesystem_read_only {
+                restrict_host_filesystem()?;
+            }
+            if plan.private_writable_paths {
                 mount_private_writable_paths()?;
                 link_private_wayland_socket()?;
             }
@@ -247,6 +251,85 @@ mod linux {
 
     fn restrict_host_filesystem() -> io::Result<()> {
         apply_mount_attributes(Path::new("/"), MOUNT_ATTR_RDONLY, 0)
+    }
+
+    fn mount_private_root() -> io::Result<()> {
+        let uid = unsafe { libc::geteuid() };
+        let gid = unsafe { libc::getegid() };
+        let options = format!("mode=1777,uid={uid},gid={gid}");
+        mount(
+            Some(OsStr::new("tmpfs")),
+            Path::new("/tmp"),
+            Some(OsStr::new("tmpfs")),
+            libc::MS_NOSUID | libc::MS_NODEV,
+            Some(OsStr::new(&options)),
+        )?;
+
+        let new_root = Path::new("/tmp/.outpost-root");
+        fs::create_dir(new_root)?;
+        mount(
+            Some(OsStr::new("tmpfs")),
+            new_root,
+            Some(OsStr::new("tmpfs")),
+            libc::MS_NOSUID | libc::MS_NODEV,
+            Some(OsStr::new("mode=0755")),
+        )?;
+
+        for entry in fs::read_dir("/")? {
+            let entry = entry?;
+            let name = entry.file_name();
+            if name == OsStr::new("tmp") {
+                continue;
+            }
+            let source = entry.path();
+            let target = new_root.join(&name);
+            let metadata = fs::symlink_metadata(&source)?;
+            if metadata.file_type().is_symlink() {
+                std::os::unix::fs::symlink(fs::read_link(&source)?, &target)?;
+            } else if metadata.is_dir() {
+                fs::create_dir(&target)?;
+                mount(
+                    Some(source.as_os_str()),
+                    &target,
+                    None,
+                    libc::MS_BIND | libc::MS_REC,
+                    None,
+                )?;
+            } else if metadata.is_file() {
+                fs::File::create(&target)?;
+                mount(Some(source.as_os_str()), &target, None, libc::MS_BIND, None)?;
+            }
+        }
+        fs::create_dir(new_root.join("tmp"))?;
+        pivot_to_root(new_root)
+    }
+
+    fn pivot_to_root(new_root: &Path) -> io::Result<()> {
+        let old_root = new_root.join(".old-root");
+        fs::create_dir(&old_root)?;
+        env::set_current_dir(new_root)?;
+        let new_root = CString::new(".").expect("fixed path contains no NUL");
+        let old_root = CString::new(".old-root").expect("fixed path contains no NUL");
+        // SAFETY: both paths are directories on the same private mount and the
+        // process is single-threaded while replacing its mount-namespace root.
+        if unsafe { libc::syscall(libc::SYS_pivot_root, new_root.as_ptr(), old_root.as_ptr()) } < 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        env::set_current_dir("/")?;
+        let old_root = CString::new("/.old-root").expect("fixed path contains no NUL");
+        // SAFETY: old_root names the detached former root inside this namespace.
+        if unsafe { libc::umount2(old_root.as_ptr(), libc::MNT_DETACH) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        fs::remove_dir("/.old-root")
+    }
+
+    fn prepare_share_destinations(shares: &[PreparedFolderShare]) -> io::Result<()> {
+        for share in shares {
+            fs::create_dir_all(&share.workspace_path)?;
+        }
+        Ok(())
     }
 
     fn mount_private_writable_paths() -> io::Result<()> {
