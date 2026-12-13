@@ -18,7 +18,8 @@ Gates 1 through 6 were accepted by the project owner and moved to
 startup refinement. Gate 6's high-impact Workspace isolation and
 policy-transparent SELinux foundation was accepted at the project-owner Rocky
 QEMU checkpoint on 2026-12-12; its dedicated branch is being delivered through
-the authorized pull request. Application portals/devices, agent authority,
+the authorized pull request, <https://github.com/gmkurtzer/outpost/pull/6>.
+Application portals/devices, agent authority,
 central managed policy, privileged resource controls, SELinux login/session
 transitions, and a fourth guarded filesystem profile remain deferred as Gates
 6.1 through 6.6. Gate 7 is now the earliest open gate and has not yet been
