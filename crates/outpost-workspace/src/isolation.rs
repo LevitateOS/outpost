@@ -71,14 +71,13 @@ mod linux {
     const MOUNT_ATTR_NOSUID: u64 = 0x0000_0002;
     const MOUNT_ATTR_NODEV: u64 = 0x0000_0004;
     const MOUNT_ATTR_NOEXEC: u64 = 0x0000_0008;
-    const OPEN_TREE_CLONE: libc::c_uint = 0x0000_0001;
-    const OPEN_TREE_CLOEXEC: libc::c_uint = libc::O_CLOEXEC as libc::c_uint;
-    const MOVE_MOUNT_F_EMPTY_PATH: libc::c_uint = 0x0000_0004;
+    const SHARE_STAGING_ROOT: &str = "/.outpost-share-staging";
 
     #[derive(Debug)]
     struct PreparedFolderShare {
         id: u64,
         access: ShareAccess,
+        host_path: PathBuf,
         workspace_path: PathBuf,
         source: OwnedFd,
     }
@@ -90,6 +89,7 @@ mod linux {
                 Ok(PreparedFolderShare {
                     id: share.id(),
                     access: share.access(),
+                    host_path: share.host_path().to_owned(),
                     workspace_path: share.workspace_path().to_owned(),
                     source: open_share_directory(share.host_path()).map_err(|error| {
                         io::Error::new(
@@ -150,7 +150,7 @@ mod linux {
             if plan.private_writable_paths {
                 mount_private_outpost_runtime()
                     .map_err(|error| stage_error("private Outpost runtime", error))?;
-                mount_private_root().map_err(|error| stage_error("private root", error))?;
+                mount_private_root(&shares).map_err(|error| stage_error("private root", error))?;
                 prepare_share_destinations(&shares)
                     .map_err(|error| stage_error("share destinations", error))?;
             }
@@ -266,7 +266,7 @@ mod linux {
         apply_mount_attributes(Path::new("/"), MOUNT_ATTR_RDONLY, 0)
     }
 
-    fn mount_private_root() -> io::Result<()> {
+    fn mount_private_root(shares: &[PreparedFolderShare]) -> io::Result<()> {
         let uid = unsafe { libc::geteuid() };
         let gid = unsafe { libc::getegid() };
         let options = format!("mode=1777,uid={uid},gid={gid}");
@@ -314,7 +314,32 @@ mod linux {
             }
         }
         fs::create_dir(new_root.join("tmp"))?;
+        stage_folder_shares(new_root, shares)?;
         pivot_to_root(new_root)
+    }
+
+    fn stage_folder_shares(new_root: &Path, shares: &[PreparedFolderShare]) -> io::Result<()> {
+        let root = new_root.join(SHARE_STAGING_ROOT.trim_start_matches('/'));
+        fs::create_dir(&root)?;
+        for share in shares {
+            let target = root.join(share.id.to_string());
+            fs::create_dir(&target)?;
+            mount(
+                Some(share.host_path.as_os_str()),
+                &target,
+                None,
+                libc::MS_BIND,
+                None,
+            )
+            .map_err(|error| {
+                io::Error::new(
+                    error.kind(),
+                    format!("could not stage share {}: {error}", share.id),
+                )
+            })?;
+            verify_share_identity(share, &target)?;
+        }
+        Ok(())
     }
 
     fn pivot_to_root(new_root: &Path) -> io::Result<()> {
@@ -449,12 +474,15 @@ mod linux {
         for share in shares {
             let target = &share.workspace_path;
             fs::create_dir_all(target)?;
-            mount_from_descriptor(&share.source, target).map_err(|error| {
-                io::Error::new(
-                    error.kind(),
-                    format!("could not bind share {}: {error}", share.id),
-                )
-            })?;
+            let source = Path::new(SHARE_STAGING_ROOT).join(share.id.to_string());
+            mount(Some(source.as_os_str()), target, None, libc::MS_MOVE, None).map_err(
+                |error| {
+                    io::Error::new(
+                        error.kind(),
+                        format!("could not move share {}: {error}", share.id),
+                    )
+                },
+            )?;
             verify_share_identity(share, target)?;
             apply_share_attributes(target, share.access).map_err(|error| {
                 io::Error::new(
@@ -463,48 +491,7 @@ mod linux {
                 )
             })?;
         }
-        Ok(())
-    }
-
-    fn mount_from_descriptor(source: &OwnedFd, target: &Path) -> io::Result<()> {
-        let empty = CString::new("").expect("fixed empty path contains no NUL");
-        let current = CString::new(".").expect("fixed path contains no NUL");
-        // SAFETY: source is a live O_PATH directory descriptor and the fixed
-        // relative path `.` resolves that already-open directory itself. This
-        // avoids another lookup of the user-supplied source path while using
-        // the open_tree form supported by the Rocky kernel.
-        let tree = unsafe {
-            libc::syscall(
-                libc::SYS_open_tree,
-                source.as_raw_fd(),
-                current.as_ptr(),
-                OPEN_TREE_CLONE | OPEN_TREE_CLOEXEC,
-            )
-        };
-        if tree < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let tree = i32::try_from(tree)
-            .map_err(|_| io::Error::other("share mount descriptor is outside the fd range"))?;
-        // SAFETY: open_tree returned this newly owned descriptor.
-        let tree = unsafe { OwnedFd::from_raw_fd(tree) };
-        let target = os_cstring(target.as_os_str())?;
-        // SAFETY: tree and target remain live and MOVE_MOUNT_F_EMPTY_PATH moves
-        // the detached mount represented by tree onto the absolute target.
-        if unsafe {
-            libc::syscall(
-                libc::SYS_move_mount,
-                tree.as_raw_fd(),
-                empty.as_ptr(),
-                libc::AT_FDCWD,
-                target.as_ptr(),
-                MOVE_MOUNT_F_EMPTY_PATH,
-            )
-        } < 0
-        {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(())
+        fs::remove_dir(SHARE_STAGING_ROOT)
     }
 
     fn verify_share_identity(share: &PreparedFolderShare, target: &Path) -> io::Result<()> {
