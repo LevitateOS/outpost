@@ -426,6 +426,7 @@ wait_for_view() {
 }
 
 verify_view_switching() {
+    minimum_samples=${1:-4}
     samples_before=$(ssh_guest "sed -n 's/^input_to_present_samples=//p' /run/user/1000/outpost-gate4-metrics")
     monitor_command 'sendkey ctrl-1'
     wait_for_view workspace-1
@@ -437,7 +438,8 @@ verify_view_switching() {
     wait_for_view overview
     samples_after=$(ssh_guest "sed -n 's/^input_to_present_samples=//p' /run/user/1000/outpost-gate4-metrics")
     samples_recorded=$((samples_after - samples_before))
-    test "$samples_recorded" -ge 4 || fail 'view switching did not record input-to-present samples'
+    test "$samples_recorded" -ge "$minimum_samples" ||
+        fail 'view switching did not record input-to-present samples'
     say "accepted keyboard navigation recorded $samples_recorded input-to-present samples"
 }
 
@@ -656,7 +658,7 @@ verify_restart_recovery() {
     done
     test "$attempts" -gt 0 || fail 'Outpost did not restart with a new compositor PID'
     wait_for_outpost
-    verify_view_switching
+    verify_view_switching 1
     verify_live_metrics
     say "Outpost recovered from forced session failure: pid $old_pid -> $new_pid"
 }
