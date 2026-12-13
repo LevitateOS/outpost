@@ -410,6 +410,8 @@ wait_for_view() {
         attempts=$((attempts - 1))
         sleep 0.1
     done
+    observed_view=$(ssh_guest "sed -n 's/^view=//p' /run/user/1000/outpost-gate4-metrics" || true)
+    say "view checkpoint expected $expected_view but observed ${observed_view:-missing}"
     fail "Outpost did not switch to $expected_view"
 }
 
