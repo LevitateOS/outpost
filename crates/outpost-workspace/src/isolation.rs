@@ -71,6 +71,9 @@ mod linux {
     const MOUNT_ATTR_NOSUID: u64 = 0x0000_0002;
     const MOUNT_ATTR_NODEV: u64 = 0x0000_0004;
     const MOUNT_ATTR_NOEXEC: u64 = 0x0000_0008;
+    const OPEN_TREE_CLONE: libc::c_uint = 0x0000_0001;
+    const OPEN_TREE_CLOEXEC: libc::c_uint = libc::O_CLOEXEC as libc::c_uint;
+    const MOVE_MOUNT_F_EMPTY_PATH: libc::c_uint = 0x0000_0004;
 
     #[derive(Debug)]
     struct PreparedFolderShare {
@@ -446,15 +449,12 @@ mod linux {
         for share in shares {
             let target = &share.workspace_path;
             fs::create_dir_all(target)?;
-            let source = PathBuf::from(format!("/proc/self/fd/{}", share.source.as_raw_fd()));
-            mount(Some(source.as_os_str()), target, None, libc::MS_BIND, None).map_err(
-                |error| {
-                    io::Error::new(
-                        error.kind(),
-                        format!("could not bind share {}: {error}", share.id),
-                    )
-                },
-            )?;
+            mount_from_descriptor(&share.source, target).map_err(|error| {
+                io::Error::new(
+                    error.kind(),
+                    format!("could not bind share {}: {error}", share.id),
+                )
+            })?;
             verify_share_identity(share, target)?;
             apply_share_attributes(target, share.access).map_err(|error| {
                 io::Error::new(
@@ -462,6 +462,44 @@ mod linux {
                     format!("could not restrict share {}: {error}", share.id),
                 )
             })?;
+        }
+        Ok(())
+    }
+
+    fn mount_from_descriptor(source: &OwnedFd, target: &Path) -> io::Result<()> {
+        let empty = CString::new("").expect("fixed empty path contains no NUL");
+        // SAFETY: source is a live O_PATH directory descriptor and AT_EMPTY_PATH
+        // asks the kernel to clone that exact tree without resolving a pathname.
+        let tree = unsafe {
+            libc::syscall(
+                libc::SYS_open_tree,
+                source.as_raw_fd(),
+                empty.as_ptr(),
+                OPEN_TREE_CLONE | OPEN_TREE_CLOEXEC | libc::AT_EMPTY_PATH as libc::c_uint,
+            )
+        };
+        if tree < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let tree = i32::try_from(tree)
+            .map_err(|_| io::Error::other("share mount descriptor is outside the fd range"))?;
+        // SAFETY: open_tree returned this newly owned descriptor.
+        let tree = unsafe { OwnedFd::from_raw_fd(tree) };
+        let target = os_cstring(target.as_os_str())?;
+        // SAFETY: tree and target remain live and MOVE_MOUNT_F_EMPTY_PATH moves
+        // the detached mount represented by tree onto the absolute target.
+        if unsafe {
+            libc::syscall(
+                libc::SYS_move_mount,
+                tree.as_raw_fd(),
+                empty.as_ptr(),
+                libc::AT_FDCWD,
+                target.as_ptr(),
+                MOVE_MOUNT_F_EMPTY_PATH,
+            )
+        } < 0
+        {
+            return Err(io::Error::last_os_error());
         }
         Ok(())
     }
