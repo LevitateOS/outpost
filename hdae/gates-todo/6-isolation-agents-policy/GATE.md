@@ -250,6 +250,11 @@ effective policy, and policy-transparent SELinux behavior.
 - [x] Complete a criterion-by-criterion audit of the reduced Gate 6 scope.
 - [x] Add and run the missing negative, hostile, restart, tamper, and cleanup
   probes required by that audit.
+- [x] Clean up New Workspace creation so the main dialog owns profile and the
+  root switch only. Host Access always uses normal host networking. Ephemeral
+  and Sandboxed expose a dedicated isolation subdialog containing Network
+  Access and explicit read-only/read-write folder shares; those choices are
+  sealed into the Workspace policy before startup.
 - [ ] Present the reduced Gate 6 Rocky QEMU demonstration for project-owner
   review.
 
@@ -284,6 +289,10 @@ effective policy, and policy-transparent SELinux behavior.
   correct and disposable state does not return.
 - Human review -> the three profiles and their root, network, sharing,
   clipboard, and persistence consequences are understandable.
+- New Workspace dialog tests -> Host Access has no isolation subdialog or
+  network control; disposable profiles expose network and validated folder
+  share controls, and the resulting sealed policy contains the selected
+  shares and access modes.
 - Runnable QEMU demonstration -> project owner can launch terminal/browser
   processes in separate Workspaces, observe isolation and effective policy,
   exercise explicit sharing, deny cross-Workspace access, and verify teardown.
@@ -509,6 +518,19 @@ effective policy, and policy-transparent SELinux behavior.
   The current checkout is rebuilt and deployed with `outpost-session.service`
   active at `NRestarts=0`; visual acceptance remains the project-owner
   checkpoint.
+- Retained Rocky New Workspace configuration -> the main dialog now owns only
+  profile selection and `Allow root access`. Host Access forces normal host
+  networking and exposes no isolation controls. Ephemeral and Sandboxed open a
+  dedicated isolation subdialog with Network Access plus validated absolute
+  read-only/read-write folder shares. The chosen shares persist in preferences,
+  enter the requested Workspace policy before it is sealed, and are purged when
+  a disposable Workspace closes. All 79 compositor tests and strict all-target
+  Clippy pass in Rocky. The current checkout is rebuilt and deployed with the
+  session and network broker active and `NRestarts=0`. The platform machine-
+  policy symlink test passes on the macOS checkout but exposes a pre-existing
+  Rocky-specific `O_NOFOLLOW` failure when run directly in the guest; no
+  platform source changed in this slice, and that separate security-test issue
+  remains recorded rather than being hidden.
 
 ## Decisions and limitations
 - Design and threat-model approval precede implementation within this gate.
@@ -542,16 +564,11 @@ effective policy, and policy-transparent SELinux behavior.
   and private temporary writable paths including `/tmp` and `/var/tmp`.
   Closing the Workspace discards the entire writable environment; Sandboxed
   state is not persisted by Outpost.
-- Network Access is independent of the profile and root controls. Off places
-  every Workspace process and descendant into an isolated network namespace
+- Network Access is configurable only for Ephemeral and Sandboxed Workspaces.
+  Off places every process and descendant into an isolated network namespace
   with no host or external network path and only private loopback available.
-  It defaults to on for a new Workspace. Every profile permits every
-  combination of the Network Access and Allow root access switches.
-- Host Access with root allowed and Network Access off receives namespace root,
-  not host root. UID 0 maps only to the invoking unprivileged host user, and the
-  private network namespace contains loopback only. It cannot use host sudo,
-  read host-root files, or join the host network namespace. Outpost adds no
-  privileged daemon or file-capability helper for this combination.
+  It defaults to on. Host Access always uses normal host networking; Allow root
+  access remains independent and available for all three profiles.
 - Sandboxed Network Access on uses an isolated network path with outbound
   internet only. Host services, the host LAN, and peer Workspaces are denied
   unless a later explicit capability says otherwise.

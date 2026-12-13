@@ -531,6 +531,19 @@ restrict-only root policy are implemented; the complete gate is still partial
 pending the project-owner Rocky QEMU checkpoint. The criterion-by-criterion
 closeout audit and missing hostile probes are complete.
 
+The remaining product correction is implemented and deployed: the main New
+Workspace dialog keeps only profile selection and the root switch. Host Access
+uses normal host networking and has no isolation subdialog. Ephemeral and
+Sandboxed open a dedicated isolation subdialog containing Network Access and
+validated absolute read-only/read-write folder shares. The selected shares
+persist in preferences, enter the requested policy before sealing, and purge
+when a disposable Workspace closes. All 79 compositor tests and strict
+all-target Clippy pass in Rocky; the rebuilt session and network broker are
+active with `NRestarts=0`. The unchanged platform machine-policy symlink test
+passes locally but reveals a pre-existing Rocky-specific `O_NOFOLLOW` failure
+when run directly in the guest. Project-owner visual and interaction review of
+the dialog remains the Gate 6 checkpoint.
+
 Last evidence: the retained Rocky VM passes the live clipboard security-context
 matrix. Host Access Workspace 1 copied a unique marker that pasted into a
 second Host Access Workspace through the shared host context. The same marker
