@@ -106,11 +106,13 @@ mod linux {
     }
 
     pub fn apply(plan: IsolationPlan, workspace: u32, shares: &[FolderShare]) -> io::Result<()> {
-        set_parent_death_signal()?;
+        set_parent_death_signal().map_err(|error| stage_error("parent death signal", error))?;
         if plan.user_namespace {
-            enter_user_namespace(plan.root_access == outpost_platform::RootAccess::Allowed)?;
+            enter_user_namespace(plan.root_access == outpost_platform::RootAccess::Allowed)
+                .map_err(|error| stage_error("user namespace", error))?;
         }
-        let shares = prepare_folder_shares(shares)?;
+        let shares = prepare_folder_shares(shares)
+            .map_err(|error| stage_error("folder share preparation", error))?;
 
         let mut flags = 0;
         if plan.mount_namespace {
@@ -131,37 +133,50 @@ mod linux {
         if flags != 0 {
             // SAFETY: flags are a fixed combination of Linux namespace constants.
             if unsafe { libc::unshare(flags) } < 0 {
-                return Err(io::Error::last_os_error());
+                return Err(stage_error(
+                    "workspace namespaces",
+                    io::Error::last_os_error(),
+                ));
             }
         }
 
         if plan.uts_namespace {
-            set_hostname(workspace)?;
+            set_hostname(workspace).map_err(|error| stage_error("workspace hostname", error))?;
         }
         if plan.mount_namespace {
-            make_mounts_private()?;
+            make_mounts_private()
+                .map_err(|error| stage_error("private mount propagation", error))?;
             if plan.private_writable_paths {
-                mount_private_outpost_runtime()?;
+                mount_private_outpost_runtime()
+                    .map_err(|error| stage_error("private Outpost runtime", error))?;
                 stage_folder_shares(&shares).map_err(|error| {
                     io::Error::new(error.kind(), format!("share mount: {error}"))
                 })?;
-                mount_private_root()?;
-                prepare_share_destinations(&shares)?;
+                mount_private_root().map_err(|error| stage_error("private root", error))?;
+                prepare_share_destinations(&shares)
+                    .map_err(|error| stage_error("share destinations", error))?;
             }
             if plan.host_filesystem_read_only {
-                restrict_host_filesystem()?;
+                restrict_host_filesystem()
+                    .map_err(|error| stage_error("read-only host filesystem", error))?;
             }
             if plan.private_writable_paths {
-                mount_private_writable_paths()?;
-                link_private_wayland_socket()?;
+                mount_private_writable_paths()
+                    .map_err(|error| stage_error("private writable paths", error))?;
+                link_private_wayland_socket()
+                    .map_err(|error| stage_error("private Wayland socket", error))?;
             }
             mount_folder_shares(&shares)
                 .map_err(|error| io::Error::new(error.kind(), format!("share mount: {error}")))?;
         }
         if plan.network_namespace {
-            bring_loopback_up()?;
+            bring_loopback_up().map_err(|error| stage_error("private loopback", error))?;
         }
         Ok(())
+    }
+
+    fn stage_error(stage: &str, error: io::Error) -> io::Error {
+        io::Error::new(error.kind(), format!("{stage}: {error}"))
     }
 
     pub fn finalize_privileges(plan: IsolationPlan) -> io::Result<()> {
