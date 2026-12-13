@@ -331,8 +331,12 @@ wait_for_qemu_exit() {
     if kill -0 "$qemu_pid" 2>/dev/null; then
         fail 'guest did not power off within two minutes'
     fi
-    wait "$qemu_pid"
+    qemu_exit_status=0
+    wait "$qemu_pid" || qemu_exit_status=$?
     qemu_pid=
+    if [ "$qemu_exit_status" -ne 0 ]; then
+        say "QEMU exited with status $qemu_exit_status after the guest powered off"
+    fi
 }
 
 report_outpost_readiness() {
@@ -688,6 +692,8 @@ prepare_base() {
     ssh_guest 'sudo sh -s' <"$project_root/tools/qemu/provision-base.sh"
     ssh_guest 'sudo poweroff' >/dev/null 2>&1 || true
     wait_for_qemu_exit
+    qemu-img check -q "$base_build" ||
+        fail 'prepared Rocky image failed structural validation'
     mv "$base_build" "$prepared_image"
     printf '%s\n' "$base_fingerprint" >"$prepared_stamp"
     say 'prepared Rocky desktop base cached'

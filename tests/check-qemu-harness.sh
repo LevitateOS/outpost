@@ -94,6 +94,8 @@ grep -Fq 'rustup component add clippy' tools/qemu/provision-base.sh ||
     fail 'prepared base lacks Clippy required by the Gate checks'
 grep -Fq 'rustup component add clippy rustfmt' tools/qemu/provision-base.sh ||
     fail 'prepared base lacks rustfmt required by the Gate checks'
+grep -Fq 'qemu-img check -q "$base_build"' tools/qemu/qemu-test.sh ||
+    fail 'prepared base is cached without structural validation'
 grep -Fq 'libseat-devel' tools/qemu/provision-base.sh ||
     fail 'prepared base lacks the direct-session development dependencies'
 grep -Fq 'systemctl set-default multi-user.target' \
