@@ -26,7 +26,7 @@ if [ ! -x /home/outpost/.cargo/bin/cargo ]; then
         "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal"
 fi
 su - outpost -c \
-    '. "$HOME/.cargo/env" && rustup default stable && rustup component add clippy'
+    '. "$HOME/.cargo/env" && rustup default stable && rustup component add clippy rustfmt'
 
 passwd -d outpost
 systemctl set-default multi-user.target
