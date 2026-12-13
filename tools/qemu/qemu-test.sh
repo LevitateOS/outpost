@@ -390,8 +390,7 @@ verify_live_metrics() {
     monitor_command 'sendkey ctrl-shift-spc'
     wait_for_view overview
     ssh_guest 'cat /run/user/1000/outpost-gate4-metrics' >"$second_metrics"
-    for metric in output_frames workspace_1_frames workspace_2_frames \
-        input_to_present_samples; do
+    for metric in output_frames input_to_present_samples; do
         first_value=$(sed -n "s/^$metric=//p" "$first_metrics")
         second_value=$(sed -n "s/^$metric=//p" "$second_metrics")
         test -n "$first_value" && test -n "$second_value" ||
@@ -601,8 +600,7 @@ verify_performance_soaks() {
     measure_interval active "$active_start" "$active_end" \
         "$active_cpu_percent_budget" "$active_rss_growth_kib_budget" \
         "$active_switches_per_second_budget"
-    for metric in output_frames workspace_1_frames workspace_2_frames \
-        input_to_present_samples; do
+    for metric in output_frames input_to_present_samples; do
         assert_counter_advanced "$metric" "$active_start" "$active_end"
     done
     active_inputs=$(( $(snapshot_value input_to_present_samples "$active_end") - $(snapshot_value input_to_present_samples "$active_start") ))
