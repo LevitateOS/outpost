@@ -1816,3 +1816,12 @@ and `/tmp2` existed in its mount namespace. The original review preferences
 were restored afterward; both services are active at `NRestarts=0`. Closing a
 disposable Workspace still intentionally deletes that Workspace definition and
 its shares.
+
+The isolation dialog now presents adding a mapping as a distinct secondary
+action: a wider, centered `Add shared folder` control with an amber outlined
+surface and a compact plus badge. Its disabled treatment remains visible but
+muted until a source is entered, while the filled amber `Done` action retains
+the primary visual weight. The focused Rocky interaction test and strict
+all-target compositor Clippy pass; the current checkout was rebuilt in a fresh
+QEMU review VM and `outpost-session.service` is active at `NRestarts=0`.
+Project-owner visual acceptance remains pending.

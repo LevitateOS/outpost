@@ -7463,6 +7463,10 @@ fn draw_centered_text(
 
 const ISOLATION_SHARE_ROWS: usize = 3;
 
+fn workspace_add_share_rect(frame: CoreRect) -> CoreRect {
+    CoreRect::new(frame.x + (frame.width - 210) / 2, frame.y + 408, 210, 40)
+}
+
 fn workspace_isolation_frame(size: Size<i32, Physical>) -> CoreRect {
     let width = 660.min(size.w.saturating_sub(64)).max(1);
     let height = 520.min(size.h.saturating_sub(64)).max(1);
@@ -7511,7 +7515,7 @@ fn workspace_isolation_action(
     if CoreRect::new(frame.x + 444, frame.y + 358, 192, 38).contains(point) {
         return Some(WorkspaceCreationAction::ToggleShareAccess);
     }
-    if CoreRect::new(frame.x + (frame.width - 140) / 2, frame.y + 408, 140, 38).contains(point) {
+    if workspace_add_share_rect(frame).contains(point) {
         return Some(WorkspaceCreationAction::AddShare);
     }
     if CoreRect::new(frame.x + frame.width - 154, frame.y + 460, 130, 40).contains(point) {
@@ -9478,33 +9482,68 @@ fn create_workspace_isolation(
             context.show_text(if value.is_empty() { placeholder } else { value })?;
         }
 
-        for (rect, label, enabled) in [
-            (
-                CoreRect::new(frame.x + 444, frame.y + 358, 192, 38),
-                match creation.share_access {
-                    ShareAccess::ReadOnly => "Access: Read only",
-                    ShareAccess::ReadWrite => "Access: Read/write",
-                },
-                true,
-            ),
-            (
-                CoreRect::new(frame.x + (frame.width - 140) / 2, frame.y + 408, 140, 38),
-                "Add folder",
-                !creation.host_share_path_input.is_empty(),
-            ),
-        ] {
-            rounded_rectangle(&context, rect, 6.0);
-            context.set_source_rgba(0.14, 0.18, 0.18, if enabled { 0.98 } else { 0.48 });
-            context.fill()?;
-            context.set_source_rgb(
-                if enabled { 0.91 } else { 0.48 },
-                if enabled { 0.89 } else { 0.48 },
-                if enabled { 0.84 } else { 0.46 },
-            );
-            context.set_font_size(12.0);
-            context.move_to(f64::from(rect.x + 14), f64::from(rect.y + 24));
-            context.show_text(label)?;
-        }
+        let access = CoreRect::new(frame.x + 444, frame.y + 358, 192, 38);
+        rounded_rectangle(&context, access, 6.0);
+        context.set_source_rgba(0.14, 0.18, 0.18, 0.98);
+        context.fill()?;
+        context.set_source_rgb(0.91, 0.89, 0.84);
+        context.set_font_size(12.0);
+        context.move_to(f64::from(access.x + 14), f64::from(access.y + 24));
+        context.show_text(match creation.share_access {
+            ShareAccess::ReadOnly => "Access: Read only",
+            ShareAccess::ReadWrite => "Access: Read/write",
+        })?;
+
+        let add = workspace_add_share_rect(frame);
+        let add_enabled = !creation.host_share_path_input.is_empty();
+        rounded_rectangle(&context, add, 7.0);
+        context.set_source_rgba(
+            if add_enabled { 0.13 } else { 0.11 },
+            if add_enabled { 0.17 } else { 0.14 },
+            if add_enabled { 0.17 } else { 0.14 },
+            if add_enabled { 0.98 } else { 0.58 },
+        );
+        context.fill_preserve()?;
+        context.set_line_width(1.5);
+        context.set_source_rgba(
+            if add_enabled { 0.92 } else { 0.38 },
+            if add_enabled { 0.58 } else { 0.41 },
+            if add_enabled { 0.20 } else { 0.40 },
+            if add_enabled { 0.92 } else { 0.52 },
+        );
+        context.stroke()?;
+
+        let add_label = "Add shared folder";
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+        context.set_font_size(12.0);
+        let label_extents = context.text_extents(add_label)?;
+        let group_width = 18.0 + 9.0 + label_extents.width();
+        let group_x = f64::from(add.x) + (f64::from(add.width) - group_width) / 2.0;
+        let icon_x = group_x + 9.0;
+        let icon_y = f64::from(add.y) + f64::from(add.height) / 2.0;
+        context.arc(icon_x, icon_y, 9.0, 0.0, std::f64::consts::TAU);
+        context.set_source_rgba(
+            if add_enabled { 0.92 } else { 0.34 },
+            if add_enabled { 0.58 } else { 0.36 },
+            if add_enabled { 0.20 } else { 0.35 },
+            if add_enabled { 1.0 } else { 0.68 },
+        );
+        context.fill()?;
+        context.set_source_rgb(0.08, 0.10, 0.10);
+        context.set_line_width(1.6);
+        context.move_to(icon_x - 4.0, icon_y);
+        context.line_to(icon_x + 4.0, icon_y);
+        context.move_to(icon_x, icon_y - 4.0);
+        context.line_to(icon_x, icon_y + 4.0);
+        context.stroke()?;
+        context.set_source_rgb(
+            if add_enabled { 0.94 } else { 0.48 },
+            if add_enabled { 0.92 } else { 0.48 },
+            if add_enabled { 0.87 } else { 0.46 },
+        );
+        context.move_to(group_x + 27.0, f64::from(add.y + 25));
+        context.show_text(add_label)?;
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
 
         let done = CoreRect::new(frame.x + frame.width - 154, frame.y + 460, 130, 40);
         rounded_rectangle(&context, done, 7.0);

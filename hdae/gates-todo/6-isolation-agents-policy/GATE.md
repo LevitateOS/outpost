@@ -563,6 +563,14 @@ effective policy, and policy-transparent SELinux behavior.
   Rocky-specific `O_NOFOLLOW` failure when run directly in the guest; no
   platform source changed in this slice, and that separate security-test issue
   remains recorded rather than being hidden.
+- Retained Rocky shared-folder action refinement -> the mapping editor now uses
+  a wider centered `Add shared folder` secondary action with an amber outline,
+  compact plus badge, and distinct enabled and disabled states. The source,
+  optional destination, and access controls remain one configuration row, and
+  the filled `Done` action remains visually primary. The focused compositor
+  interaction test and strict all-target Clippy pass in a fresh Rocky QEMU VM;
+  the rebuilt session is active at `NRestarts=0`, with project-owner visual
+  acceptance pending.
 
 ## Decisions and limitations
 - Design and threat-model approval precede implementation within this gate.
