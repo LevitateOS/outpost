@@ -800,6 +800,10 @@ run_test() {
     fi
     say 'starting Outpost directly'
     ssh_guest 'sudo systemctl start graphical.target'
+    # Enabling the session unit while graphical.target is already active can
+    # start it before verification preferences are installed. Always restart
+    # the unit here so the compositor reads the final guest configuration.
+    ssh_guest 'sudo systemctl restart outpost-session.service'
     wait_for_outpost
     if [ "$run_mode" = verify ]; then
         verify_shell_controls
