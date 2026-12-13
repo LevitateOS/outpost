@@ -1,33 +1,44 @@
-# Isolation, agents, and policy
+# Workspace isolation and policy foundation
 
 ## Source
 Consolidates legacy Gates 9.44, policy portions of 9.46, and Gates 14 through 17.
 
 ## Goal
-Implement one comprehensible authority model for Workspaces, applications,
-agents, personal owners, and managed systems with explicit capabilities,
-visible enforcement, auditing, revocation, and recovery.
+Implement the high-impact Workspace isolation foundation: three truthful
+profiles, sealed root and network controls, disposable storage, explicit
+folder sharing, process ownership and cleanup, clipboard isolation, visible
+effective policy, and policy-transparent SELinux behavior.
 
 ## Approved scope
 - Define and implement Workspace supervisors and inherited application policy.
 - Create exactly one containerized isolation domain per Workspace; every
   application and descendant process launched there must remain attributable to
   and execute within that domain.
-- Define process, filesystem, resource, network, clipboard, persistence, and
-  IPC, device, and sharing boundaries with useful presets and advanced controls.
-- Start with remote API-based AI providers and implement visible execution,
-  interruption, audit, recovery, secret handling, data-egress controls, and a
-  complete enforced off-state.
-- Implement local user settings with visibly attributable root-level and
-  central-management overrides. Define deterministic precedence, trust, offline
-  behavior, enrollment, revocation, and owner recovery before implementation.
-- Use narrow audited privileged brokers and Rocky Linux SELinux integration.
+- Define process, filesystem, network, clipboard, persistence, IPC, and
+  explicit folder-sharing boundaries for Host Access, Ephemeral, and
+  Sandboxed Workspaces.
+- Enforce the independent root and network switches, disposable writable
+  state, process-tree ownership, prompt reaping, and fail-closed cleanup.
+- Expose effective Workspace configuration and metadata-only audit evidence.
+- Implement local preferences plus optional root-owned restrict-only machine
+  policy with deterministic precedence and fail-closed validation.
+- Use only the already approved narrow networking broker and policy-transparent
+  Rocky Linux SELinux integration.
 
 ## Non-goals
 - Ambient compositor, user, shell, or root authority.
 - An agent required for ordinary work, administration, or recovery.
 - Additional nested or per-application container layers that lack an accepted
   threat-model benefit.
+- Application file/media/device portals, camera, microphone, screencast,
+  remote-desktop, and removable-device mediation.
+- AI agent execution, secret handling, data-egress authority, and agent
+  off-state enforcement.
+- Central-management enrollment, revocation, and recovery.
+- Privileged cgroup membership and CPU, memory, or process ceilings.
+- Outpost-created SELinux transitions, MLS/MCS allocation, or login-manager
+  integration.
+- A fourth guarded or per-file-prompting Workspace profile.
 - Broad system-care operations owned by Gate 7.
 
 ## Completed work
@@ -219,32 +230,37 @@ visible enforcement, auditing, revocation, and recovery.
   would violate disposable Workspace isolation. Gate 6 instead owns the
   underlying disposable filesystem and namespace-root capabilities; a future
   Outpost-native software experience can consume those primitives.
-- [ ] Complete approval of the remaining agent, managed-policy, resource, and
-  recovery portions of the threat model and authority UX.
-- [ ] Design and approve a narrow privileged cgroup mechanism before claiming
-  reliable membership, cleanup, or CPU, memory, and process-count ceilings.
+- [x] Defer application portals and devices, agent authority, central managed
+  policy, privileged cgroup controls, SELinux login transitions, and a guarded
+  filesystem profile to separately named follow-up gates.
 - [x] Define exact persistence, network, sharing, namespace, and root-enabled
   behavior for each profile.
 - [x] Implement the confirmed clipboard cache, isolation, history, reselection,
   clear-history UX, and disposable purge behavior.
-- [ ] Implement and verify isolation, policy, agents, brokers, and audit.
-- [ ] Validate negative, hostile, restart, offline, and tamper paths.
+- [ ] Complete a criterion-by-criterion audit of the reduced Gate 6 scope.
+- [ ] Add and run any missing negative, hostile, restart, tamper, and cleanup
+  probes required by that audit.
+- [ ] Present the reduced Gate 6 Rocky QEMU demonstration for project-owner
+  review.
 
 ## Acceptance criteria
-- Every application and subprocess inherits one attributable effective policy.
+- Every application and subprocess inherits one attributable effective
+  Workspace policy.
 - Every application and descendant process runs in exactly one Workspace
-  container; undeclared cross-Workspace process, filesystem, network, IPC,
-  device, clipboard, persistence, or capability access fails closed.
+  isolation domain; undeclared cross-Workspace process, filesystem, network,
+  IPC, clipboard, persistence, or sharing access fails closed.
 - Invalid, missing, conflicting, expired, revoked, or tampered authority fails safely.
 - Existing organization SELinux policy remains authoritative. Root-owned
   Outpost policy can only restrict user choices, and an untrusted, malformed,
   or unsatisfied policy fails closed without relabeling or permissive fallback.
-- Agent actions are capability-bounded, visible, interruptible, auditable, and
-  absent in the enforced off-state.
-- Personal owners retain control unless they opt into restrictions; managed
-  overrides are visibly attributable and cannot be misrepresented as local choice.
+- Host Access, Ephemeral, and Sandboxed behavior matches the sealed profile,
+  root, network, and share configuration shown to the user.
+- Clipboard content flows only through the accepted host or private disposable
+  context, persists or purges according to that context, and never enters the
+  audit stream.
 - No component receives ambient root, shell, compositor, or cross-Workspace authority.
-- Restart, offline, revocation, and recovery preserve policy and audit integrity.
+- Restart, revocation, teardown, and recovery preserve policy and audit
+  integrity and do not retain disposable writable state.
 
 ## Verification plan
 - Threat-model and effective-policy matrices -> complete and deterministic.
@@ -254,13 +270,13 @@ visible enforcement, auditing, revocation, and recovery.
 - Process/filesystem/network/clipboard probes -> allowed and denied cases exact.
 - Process-tree and container attribution -> every launched process belongs to
   its originating Workspace and no undeclared cross-Workspace access succeeds.
-- Agent hostile/denied/offline/off-state suite -> no undeclared action executes.
-- Policy tamper/restart/reconnect suite -> effective state and audit remain correct.
-- Human review -> authority, consent, management, and recovery are understandable.
+- Policy tamper/restart/reconnect suite -> effective state and audit remain
+  correct and disposable state does not return.
+- Human review -> the three profiles and their root, network, sharing,
+  clipboard, and persistence consequences are understandable.
 - Runnable QEMU demonstration -> project owner can launch terminal/browser
   processes in separate Workspaces, observe isolation and effective policy,
-  exercise explicit sharing, deny cross-Workspace access, and turn agents fully
-  off.
+  exercise explicit sharing, deny cross-Workspace access, and verify teardown.
 
 ## Evidence
 - Rocky cgroup feasibility probe -> `outpost-session.service` reports
@@ -552,7 +568,9 @@ visible enforcement, auditing, revocation, and recovery.
 - Intended base: `main` at merged checkpoint PR #5 commit `986b54f`
 - Pull request: intended after this Gate 6 continuation reaches a reviewable
   checkpoint; creation and push are not yet authorized
-- Planned commits: threat/design, Workspace policy, agent capabilities, managed policy, evidence
+- Planned commits: threat/design; Workspace policy and runtime; clipboard;
+  policy-transparent SELinux and restrict-only machine policy; reduced-scope
+  closeout evidence
 - Actual commits: `398e963`, `2f97251`, `3a5dbc8`, `f0af43d`, `1c3f32f`,
   `6f2df31`, `1237e8d`, `2c4c67e`, `a4e61d2`, `ba14de3`, `5b77029`;
   `cd62f1f`, `d91aeba`, `88a27f8`, `94a4e86`, `e6befc3`, `975070e`,

@@ -262,10 +262,11 @@ accepted as revocation.
 
 ## Portals, clipboard, IPC, and devices
 
-Existing Gate 5 permission requests become enforced capabilities scoped to the
-originating Workspace and application identity. `AllowOnce` is consumed by one
-successful operation. Denied, unavailable, stale, duplicate, or tampered
-requests fail closed.
+Gate 6 does not turn the Gate 5 permission demonstration into an enforcement
+boundary. Brokered file, media, device, camera, microphone, screencast, and
+remote-desktop capabilities are deferred to Gate 6.1. Sandboxed applications
+therefore receive no dynamic exception beyond the explicit folder shares
+sealed into the Workspace at startup.
 
 All Host Access Workspaces share one persistent clipboard and ordinary text and
 file drag-and-drop context because they already execute in the same host
@@ -286,10 +287,9 @@ private to the user, files use mode `0600`, updates are atomic, and disposable
 contexts are purged immediately when their Workspace is removed. Encryption at
 rest is not required.
 Cross-Workspace movement of application windows by drag-and-drop is not
-supported. Screencast, remote desktop, camera, microphone, location, removable
-devices, host D-Bus services, and Unix sockets are denied across an isolation
-boundary unless an explicit capability and broker mediate them. The Wayland
-connection does not confer access to unrelated host sockets or devices.
+supported. Host D-Bus services and unrelated Unix sockets are not exposed to
+disposable Workspaces. The Wayland connection does not confer access to
+unrelated host sockets or devices.
 
 ## Audit and recovery
 
@@ -341,7 +341,6 @@ Linux 10 AArch64 before the gate can pass:
 | Shares | RO writes fail; RW changes persist only in the granted folder; path-swap and symlink races fail; revocation matches the approved UX. |
 | Network off | IPv4, IPv6, DNS, host, LAN, peer Workspace, and Internet probes fail; private loopback works. |
 | Sandboxed network on | Internet and DNS succeed while host, LAN, link-local, metadata, and peer Workspace probes fail. |
-| Portals and devices | Only an exact live capability succeeds once; stale, duplicate, denied, unavailable, and cross-Workspace use fails. |
 | Tamper and recovery | Invalid policy, launcher crash, supervisor crash, Outpost crash, restart, and cleanup failure preserve fail-closed behavior. |
 
 No test may require a second rendering, preview, or input path. The runnable QEMU
@@ -349,17 +348,14 @@ demonstration must display the effective profile and switches, launch hostile
 probes inside separate Workspaces, exercise both share modes, close the
 Workspaces, and verify cleanup from outside their namespaces.
 
-## Design decisions still requiring approval
+## Deferred follow-up boundaries
 
-1. **Cgroup lifecycle and administrator-enforced resource ceilings:** logind's
-   root-owned session scope prevents direct placement into the user-manager
-   subtree, and same-user Host Access applications can escape or rewrite user-
-   delegated controls. Reliable membership and limits require a later narrow
-   privileged mechanism.
-2. **Administrator-defined SELinux transitions:** policy-transparent inherited
-   context is the initial contract. Optional named transitions require a later
-   explicit design and administrator-installed policy; Outpost never owns MLS
-   or MCS allocation.
-3. **Agent and managed-policy authority:** capability, audit, off-state,
-   enrollment, precedence, recovery, and revocation remain later rounds within
-   Gate 6 and cannot inherit ambient Workspace authority.
+- Gate 6.1 owns application portals and device mediation.
+- Gate 6.2 owns agent capability, audit, secrets, egress, recovery, and off-state.
+- Gate 6.3 owns central managed-policy enrollment and lifecycle.
+- Gate 6.4 owns privileged cgroup membership and resource ceilings.
+- Gate 6.5 owns administrator-defined SELinux login/session transitions.
+- Gate 6.6 owns any fourth guarded filesystem-prompting profile.
+
+None of those follow-ups is required for the current Gate 6 checkpoint. The
+current gate must not imply that any of those boundaries is enforced.

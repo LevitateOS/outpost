@@ -24,9 +24,23 @@ recorded as follow-on gates without rewriting the locked foundation history.
      automatic or explicit Document, Code, Config, and DSL modes.
 5.2. **Local editor image previews (deferred)** — bounded local bitmap previews
      that preserve authoritative Markdown source and never fetch remote images.
-6. **Isolation, agents, and policy** — one application container per Workspace,
-   explicit sharing, remote API-based AI providers, agent off-state,
-   personal/root/managed policy, auditing, and recovery.
+6. **Workspace isolation and policy foundation** — Host Access, Ephemeral, and
+   Sandboxed isolation; sealed root and network controls; disposable storage;
+   explicit folder shares; process cleanup; clipboard isolation; effective
+   policy visibility; restrict-only machine policy; policy-transparent SELinux;
+   and hostile teardown/recovery evidence.
+6.1. **Application portals and devices (deferred)** — brokered file, media,
+     camera, microphone, screencast, remote-desktop, and device capabilities.
+6.2. **Agent authority (deferred)** — agent execution, secrets, egress,
+     interruption, audit, recovery, and an enforced off state.
+6.3. **Managed policy lifecycle (deferred)** — central enrollment, precedence,
+     offline behavior, revocation, attribution, and owner recovery.
+6.4. **Privileged resource controls (deferred)** — tamper-resistant cgroup
+     membership and administrator-enforced resource ceilings.
+6.5. **SELinux session transitions (deferred)** — administrator-defined login
+     and Workspace transitions without Outpost-owned MLS/MCS allocation.
+6.6. **Guarded filesystem profile (deferred)** — an optional fourth profile
+     that mediates file access interactively.
 7. **System-care experience** — accepted health, update, failure, rollback,
    safe-mode, diagnostic, and recovery journeys.
 7.1. **Privileged transaction broker** — one narrow real operation with policy,
@@ -50,6 +64,8 @@ recorded as follow-on gates without rewriting the locked foundation history.
 - Gate 5 precedes Gate 5.1. Gate 5.1 is an independent application workstream
   and does not block or authorize Gate 6.
 - Gates 5 and 6 precede Gate 7.
+- Deferred Gates 6.1 through 6.6 do not block the current Gate 6 checkpoint.
+  Their relationship to Gate 8 must be decided if and when they are reactivated.
 - Gate 7 precedes Gate 7.1.
 - Gate 7.1 precedes Gates 7.2 and 7.3.
 - Gates 7.2 and 7.3 precede Gate 7.4.

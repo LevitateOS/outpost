@@ -16,8 +16,12 @@ Gates 1 through 5 were accepted by the project owner and moved to
 `gates-done/`. Gate 5 pull request #4 was merged into `main` as `868f75f` on
 2026-12-10 after the dynamic Overview ratio correction and one-empty-Workspace
 startup refinement. Gate 6 is active on
-`hdae/6-isolation-agents-policy`; isolation implementation is in progress and
-remains subject to the human Rocky QEMU checkpoint.
+`hdae/6-policy-transparent-selinux`; its scope is now the high-impact Workspace
+isolation and policy foundation and remains subject to the human Rocky QEMU
+checkpoint. Application portals/devices, agent authority, central managed
+policy, privileged resource controls, SELinux login/session transitions, and a
+fourth guarded filesystem profile are preserved as deferred Gates 6.1 through
+6.6 and do not block Gate 6.
 
 At the project owner's request, the approved Gate 5.1 native editor is now
 integrated on this current branch for Rocky QEMU review. The Gate 6 Workspace
@@ -519,10 +523,12 @@ Skill path: `.agents/skills/hdae-development/SKILL.md`
 
 Reload after context shift: required
 
-Active gate: Gate 6 implementation. The approved threat-model boundary remains
-a human QEMU checkpoint. Sealed policy, direct Workspace supervisors,
-disposable namespaces, and the first authenticated isolated-network path are
-implemented; the complete gate is still partial.
+Active gate: Gate 6 Workspace isolation and policy foundation. Its approved
+threat-model boundary remains a human QEMU checkpoint. Sealed policy, direct
+Workspace supervisors, disposable namespaces, isolated networking, explicit
+folder shares, clipboard isolation/history, policy-transparent SELinux, and
+restrict-only root policy are implemented; the complete gate is still partial
+pending a criterion-by-criterion closeout audit and any missing hostile probes.
 
 Last evidence: the retained Rocky VM passes the live clipboard security-context
 matrix. Host Access Workspace 1 copied a unique marker that pasted into a
@@ -569,8 +575,10 @@ configuration is immutable: changing profile, root, networking, or folder
 shares requires a confirmed Workspace stop and restart so no live process can
 retain an old boundary or file descriptor.
 
-Open decisions: resource and SELinux rules after Rocky probes, and later agent
-and managed-policy authority.
+Deferred follow-up boundaries: application portals/devices, agent authority,
+central managed policy, privileged cgroup controls, SELinux login/session
+transitions, and a guarded filesystem profile now live in deferred Gates 6.1
+through 6.6. They are not acceptance criteria for the current Gate 6.
 GNOME Software
 compatibility is deferred: Gate 6 retains the underlying disposable filesystem
 and namespace-root capabilities without exposing host PackageKit.
@@ -593,15 +601,16 @@ networking are enabled, and namespace-root authority for disposable and
 network-off domains. Host Access/root-enabled/network-off now uses an
 unprivileged user namespace plus a loopback-only network namespace: UID 0 maps
 only to host UID 1000, host-root files and host-network namespace entry remain
-denied, and no privileged helper is installed. Exact next action: define and
-probe the Gate 6 resource-control and SELinux policy matrix. Persistent,
+  denied, and no privileged helper is installed. Exact next action: audit every
+reduced Gate 6 criterion against implementation and retained evidence, then add
+and run only the missing hostile, restart, tamper, or cleanup probes. Persistent,
 user-reselectable history captures explicit clipboard copies only, not primary
 selection; Host Access Workspaces share one context, while every disposable
 Workspace has a private context purged on removal. The accepted limits are 100
 entries per context, 10 MiB per entry, and 250 MiB total with oldest-first
 pruning, private mode-`0600` atomic storage, and no encryption-at-rest
-requirement. Application windows never move across Workspaces. Agent,
-managed-policy, resource, and SELinux behavior remain open Gate 6 work.
+requirement. Application windows never move across Workspaces. Deferred Gates
+6.1 through 6.6 own the removed capabilities without expanding Gate 6.
 
 ## Last evidence
 
