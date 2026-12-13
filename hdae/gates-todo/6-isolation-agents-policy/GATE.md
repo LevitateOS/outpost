@@ -253,8 +253,9 @@ effective policy, and policy-transparent SELinux behavior.
 - [x] Clean up New Workspace creation so the main dialog owns profile and the
   root switch only. Host Access always uses normal host networking. Ephemeral
   and Sandboxed expose a dedicated isolation subdialog containing Network
-  Access and explicit read-only/read-write folder shares; those choices are
-  sealed into the Workspace policy before startup.
+  Access and explicit read-only/read-write folder shares with separate host
+  source and Workspace destination paths; those choices are sealed into the
+  Workspace policy before startup.
 - [ ] Present the reduced Gate 6 Rocky QEMU demonstration for project-owner
   review.
 
@@ -398,12 +399,15 @@ effective policy, and policy-transparent SELinux behavior.
   `./tests/workspace-network-probe.sh` procedure passes with the Outpost session
   active at `NRestarts=0`.
 - Retained Rocky folder-share probe -> a real Sandboxed/root-blocked/network-off
-  supervisor reaches readiness with one read-only and one read-write share.
-  `findmnt` reports the exact recursive restrictions, a write through the
-  read-only mount fails, a write through the read-write mount persists in the
-  granted host folder, and a symlink share is rejected before readiness. The
-  repeatable `./tests/workspace-share-probe.sh` procedure passes and removes its
-  temporary test tree.
+  supervisor reaches readiness with explicit host-source and
+  Workspace-destination paths for one read-only and one read-write share.
+  `findmnt` reports the exact restrictions, a write through the read-only mount
+  fails, and mapping a host source directly onto Workspace `/tmp` exposes the
+  source marker and persists a Workspace write in the granted host folder. A
+  symlink share is rejected before readiness, and source-path replacement after
+  startup retains the pinned inode. The repeatable
+  `./tests/workspace-share-probe.sh` procedure passes and removes its temporary
+  test tree.
 - Expanded Rocky namespace probe -> Host Access/root-blocked retains its host
   filesystem and namespaces but has `NoNewPrivs: 1`, four zero capability sets,
   denied namespace creation, and denied sudo. Host Access/root-enabled retains

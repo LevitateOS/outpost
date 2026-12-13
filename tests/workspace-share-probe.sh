@@ -25,14 +25,16 @@ root = pathlib.Path(tempfile.mkdtemp(prefix="outpost-share-probe.", dir="/home/o
 
 def policy(*shares):
     lines = [
-        "version=1",
+        "version=2",
         "workspace=9",
         "profile=sandboxed",
         "root=blocked",
         "network=disabled",
     ]
-    for identifier, access, path in shares:
-        lines.append(f"share={identifier}:{access}:{os.fsencode(path).hex()}")
+    for identifier, access, path, destination in shares:
+        lines.append(
+            f"share={identifier}:{access}:{os.fsencode(path).hex()}:{os.fsencode(destination).hex()}"
+        )
     return "\n".join(lines) + "\n"
 
 
@@ -89,7 +91,10 @@ try:
     (read_write / "source.txt").write_text("read-write source\n")
 
     process, control, ready = start(
-        policy((1, "read-only", read_only), (2, "read-write", read_write))
+        policy(
+            (1, "read-only", read_only, "/var/tmp/outpost-read-only"),
+            (2, "read-write", read_write, "/tmp"),
+        )
     )
     response = ready.recv(32)
     if response != b"ready\n":
@@ -97,8 +102,8 @@ try:
         raise AssertionError(process.stderr.read())
     child = namespace_child(process)
 
-    mounted_ro = nsenter(child, "findmnt -n -o VFS-OPTIONS -T /run/outpost/shares/1", check=False)
-    mounted_rw = nsenter(child, "findmnt -n -o VFS-OPTIONS -T /run/outpost/shares/2", check=False)
+    mounted_ro = nsenter(child, "findmnt -n -o VFS-OPTIONS -T /var/tmp/outpost-read-only", check=False)
+    mounted_rw = nsenter(child, "findmnt -n -o VFS-OPTIONS -T /tmp", check=False)
     if mounted_ro.returncode or mounted_rw.returncode:
         mounts = nsenter(child, "cat /proc/self/mountinfo", check=False).stdout
         raise AssertionError(
@@ -111,9 +116,10 @@ try:
     for required in ("rw", "nosuid", "nodev"):
         assert required in options_rw.split(","), (required, options_rw)
 
-    denied = nsenter(child, "touch /run/outpost/shares/1/denied", check=False)
+    denied = nsenter(child, "touch /var/tmp/outpost-read-only/denied", check=False)
     assert denied.returncode != 0, "read-only share accepted a write"
-    nsenter(child, "printf persistent > /run/outpost/shares/2/persisted")
+    nsenter(child, "test \"$(cat /tmp/source.txt)\" = 'read-write source'")
+    nsenter(child, "printf persistent > /tmp/persisted")
     assert (read_write / "persisted").read_text() == "persistent"
 
     control.close()
@@ -122,7 +128,7 @@ try:
 
     symlink = root / "symlink"
     symlink.symlink_to(read_only, target_is_directory=True)
-    process, control, ready = start(policy((3, "read-only", symlink)))
+    process, control, ready = start(policy((3, "read-only", symlink, "/tmp")))
     assert ready.recv(32) == b"", "symlink share unexpectedly reached readiness"
     assert process.wait(timeout=5) != 0
     control.close()
@@ -134,12 +140,12 @@ try:
     replacement.mkdir()
     (pinned / "identity").write_text("pinned\n")
     (replacement / "identity").write_text("replacement\n")
-    process, control, ready = start(policy((4, "read-only", pinned)))
+    process, control, ready = start(policy((4, "read-only", pinned, "/tmp")))
     assert ready.recv(32) == b"ready\n"
     child = namespace_child(process)
     pinned.rename(root / "original-moved")
     replacement.rename(pinned)
-    mounted_identity = nsenter(child, "cat /run/outpost/shares/4/identity").stdout
+    mounted_identity = nsenter(child, "cat /tmp/identity").stdout
     assert mounted_identity == "pinned\n", mounted_identity
     control.close()
     ready.close()

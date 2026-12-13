@@ -706,11 +706,12 @@ impl Preferences {
             ));
             for share in &self.workspace_shares[index] {
                 contents.push_str(&format!(
-                    "workspace.{}.share={}:{}:{}\n",
+                    "workspace.{}.share={}:{}:{}:{}\n",
                     index + 1,
                     share.id(),
                     share.access().label(),
                     encode_hex_bytes(share.host_path().as_os_str().as_bytes()),
+                    encode_hex_bytes(share.workspace_path().as_os_str().as_bytes()),
                 ));
             }
         }
@@ -1674,7 +1675,8 @@ enum WorkspaceCreationAction {
     OpenIsolation,
     ToggleNetwork,
     SelectShare(usize),
-    FocusSharePath,
+    FocusHostSharePath,
+    FocusWorkspaceSharePath,
     AddShare,
     RemoveShare,
     ToggleShareAccess,
@@ -2004,6 +2006,12 @@ enum WorkspaceCreationPage {
     Isolation,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SharePathField {
+    Host,
+    Workspace,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct WorkspaceCreationState {
     profile: WorkspaceProfile,
@@ -2012,8 +2020,9 @@ struct WorkspaceCreationState {
     shares: Vec<FolderShare>,
     selected_share: Option<usize>,
     share_access: ShareAccess,
-    share_path_input: String,
-    editing_share_path: bool,
+    host_share_path_input: String,
+    workspace_share_path_input: String,
+    editing_share_path: Option<SharePathField>,
     page: WorkspaceCreationPage,
     allowed_profiles: [bool; 3],
     root_locked: bool,
@@ -2029,8 +2038,9 @@ impl Default for WorkspaceCreationState {
             shares: Vec::new(),
             selected_share: None,
             share_access: ShareAccess::ReadOnly,
-            share_path_input: String::new(),
-            editing_share_path: false,
+            host_share_path_input: String::new(),
+            workspace_share_path_input: String::new(),
+            editing_share_path: None,
             page: WorkspaceCreationPage::Main,
             allowed_profiles: [true; 3],
             root_locked: false,
@@ -2056,8 +2066,9 @@ impl WorkspaceCreationState {
             shares: Vec::new(),
             selected_share: None,
             share_access: ShareAccess::ReadOnly,
-            share_path_input: String::new(),
-            editing_share_path: false,
+            host_share_path_input: String::new(),
+            workspace_share_path_input: String::new(),
+            editing_share_path: None,
             page: WorkspaceCreationPage::Main,
             allowed_profiles: [
                 policy.allows_profile(WorkspaceProfile::HostAccess),
@@ -2095,10 +2106,15 @@ fn parse_workspace_share(value: &str) -> Option<FolderShare> {
         .and_then(|encoded| decode_hex_bytes(encoded, 4096))
         .map(OsString::from_vec)
         .map(PathBuf::from)?;
+    let workspace_path = fields
+        .next()
+        .and_then(|encoded| decode_hex_bytes(encoded, 4096))
+        .map(OsString::from_vec)
+        .map(PathBuf::from)?;
     if fields.next().is_some() {
         return None;
     }
-    FolderShare::new(id, path, access).ok()
+    FolderShare::new(id, path, workspace_path, access).ok()
 }
 
 fn workspace_root_access_detail(profile: WorkspaceProfile, network: NetworkAccess) -> &'static str {
@@ -5378,37 +5394,51 @@ impl State {
                 if index < creation.shares.len() {
                     creation.selected_share = Some(index);
                     creation.share_access = creation.shares[index].access();
-                    creation.editing_share_path = false;
+                    creation.editing_share_path = None;
                 }
             }
-            WorkspaceCreationAction::FocusSharePath => {
-                creation.editing_share_path = true;
+            WorkspaceCreationAction::FocusHostSharePath => {
+                creation.editing_share_path = Some(SharePathField::Host);
+                creation.selected_share = None;
+            }
+            WorkspaceCreationAction::FocusWorkspaceSharePath => {
+                creation.editing_share_path = Some(SharePathField::Workspace);
                 creation.selected_share = None;
             }
             WorkspaceCreationAction::AddShare => {
-                let entered_path = PathBuf::from(creation.share_path_input.trim());
+                let entered_path = PathBuf::from(creation.host_share_path_input.trim());
                 if !entered_path.is_absolute() || !entered_path.is_dir() {
-                    return Err("Enter an existing absolute folder path".to_owned());
+                    return Err("Enter an existing absolute host folder".to_owned());
                 }
                 let path = fs::canonicalize(&entered_path)
-                    .map_err(|_| "Enter an existing absolute folder path".to_owned())?;
+                    .map_err(|_| "Enter an existing absolute host folder".to_owned())?;
                 if path == Path::new("/") {
                     return Err("The host filesystem root cannot be shared".to_owned());
+                }
+                let entered_workspace_path =
+                    PathBuf::from(creation.workspace_share_path_input.trim());
+                if !entered_workspace_path.is_absolute() {
+                    return Err("Enter an absolute Workspace destination".to_owned());
+                }
+                let workspace_path = entered_workspace_path.components().collect::<PathBuf>();
+                if workspace_path == Path::new("/") {
+                    return Err("The Workspace filesystem root cannot be replaced".to_owned());
                 }
                 if creation
                     .shares
                     .iter()
-                    .any(|share| share.host_path() == path)
+                    .any(|share| share.workspace_path() == workspace_path)
                 {
-                    return Err("That folder is already shared".to_owned());
+                    return Err("That Workspace destination is already used".to_owned());
                 }
                 let id = next_share_id(&creation.shares);
-                let share = FolderShare::new(id, path, creation.share_access)
+                let share = FolderShare::new(id, path, workspace_path, creation.share_access)
                     .map_err(|error| format!("That folder cannot be shared: {error}"))?;
                 creation.shares.push(share);
                 creation.selected_share = Some(creation.shares.len() - 1);
-                creation.share_path_input.clear();
-                creation.editing_share_path = false;
+                creation.host_share_path_input.clear();
+                creation.workspace_share_path_input.clear();
+                creation.editing_share_path = None;
             }
             WorkspaceCreationAction::RemoveShare => {
                 if let Some(index) = creation.selected_share.take()
@@ -5431,14 +5461,18 @@ impl State {
                 if let Some(index) = creation.selected_share
                     && let Some(current) = creation.shares.get(index).cloned()
                 {
-                    creation.shares[index] =
-                        FolderShare::new(current.id(), current.host_path().to_path_buf(), access)
-                            .map_err(|error| format!("That folder cannot be shared: {error}"))?;
+                    creation.shares[index] = FolderShare::new(
+                        current.id(),
+                        current.host_path().to_path_buf(),
+                        current.workspace_path().to_path_buf(),
+                        access,
+                    )
+                    .map_err(|error| format!("That folder cannot be shared: {error}"))?;
                 }
             }
             WorkspaceCreationAction::CloseIsolation => {
                 creation.page = WorkspaceCreationPage::Main;
-                creation.editing_share_path = false;
+                creation.editing_share_path = None;
             }
             WorkspaceCreationAction::Cancel => {
                 self.workspace_creation = None;
@@ -5972,13 +6006,21 @@ impl State {
                             if key_state == smithay::backend::input::KeyState::Pressed
                                 && let Some(creation) = state.workspace_creation.as_mut()
                                 && creation.page == WorkspaceCreationPage::Isolation
-                                && creation.editing_share_path
+                                && creation.editing_share_path.is_some()
                             {
                                 let modified = key.modified_sym();
                                 if modified.raw() == keysyms::KEY_Escape {
-                                    creation.editing_share_path = false;
+                                    creation.editing_share_path = None;
                                 } else if edit_share_path_input(
-                                    &mut creation.share_path_input,
+                                    match creation.editing_share_path {
+                                        Some(SharePathField::Host) => {
+                                            &mut creation.host_share_path_input
+                                        }
+                                        Some(SharePathField::Workspace) => {
+                                            &mut creation.workspace_share_path_input
+                                        }
+                                        None => unreachable!("editing field checked above"),
+                                    },
                                     modified.raw(),
                                     modified.key_char(),
                                 ) {
@@ -7426,8 +7468,12 @@ fn workspace_isolation_action(
             return Some(WorkspaceCreationAction::SelectShare(index));
         }
     }
-    if CoreRect::new(frame.x + 24, frame.y + 358, frame.width - 48, 38).contains(point) {
-        return Some(WorkspaceCreationAction::FocusSharePath);
+    let field_width = (frame.width - 60) / 2;
+    if CoreRect::new(frame.x + 24, frame.y + 358, field_width, 38).contains(point) {
+        return Some(WorkspaceCreationAction::FocusHostSharePath);
+    }
+    if CoreRect::new(frame.x + 36 + field_width, frame.y + 358, field_width, 38).contains(point) {
+        return Some(WorkspaceCreationAction::FocusWorkspaceSharePath);
     }
     if CoreRect::new(frame.x + 24, frame.y + 408, 126, 38).contains(point) {
         return Some(WorkspaceCreationAction::AddShare);
@@ -9328,11 +9374,16 @@ fn create_workspace_isolation(
                 );
                 context.set_font_size(12.5);
                 context.set_source_rgb(0.91, 0.89, 0.84);
-                let path = share.host_path().to_string_lossy();
-                let label = if path.chars().count() > 54 {
+                let mapping = format!(
+                    "{}  →  {}",
+                    share.host_path().display(),
+                    share.workspace_path().display()
+                );
+                let label = if mapping.chars().count() > 54 {
                     format!(
                         "…{}",
-                        path.chars()
+                        mapping
+                            .chars()
                             .rev()
                             .take(53)
                             .collect::<String>()
@@ -9341,7 +9392,7 @@ fn create_workspace_isolation(
                             .collect::<String>()
                     )
                 } else {
-                    path.into_owned()
+                    mapping
                 };
                 context.move_to(f64::from(row.x + 12), f64::from(row.y + 25));
                 context.show_text(&label)?;
@@ -9358,44 +9409,45 @@ fn create_workspace_isolation(
             }
         }
 
-        let path_field = CoreRect::new(frame.x + 24, frame.y + 358, frame.width - 48, 38);
-        rounded_rectangle(&context, path_field, 6.0);
-        context.set_source_rgba(0.08, 0.11, 0.11, 1.0);
-        context.fill()?;
-        rounded_rectangle(&context, path_field, 6.0);
-        context.set_source_rgba(
-            if creation.editing_share_path {
-                0.92
-            } else {
-                0.38
-            },
-            if creation.editing_share_path {
-                0.58
-            } else {
-                0.41
-            },
-            if creation.editing_share_path {
-                0.20
-            } else {
-                0.40
-            },
-            0.92,
-        );
-        context.stroke()?;
-        context.set_font_size(12.0);
-        context.set_source_rgb(0.83, 0.82, 0.78);
-        context.move_to(f64::from(path_field.x + 12), f64::from(path_field.y + 24));
-        context.show_text(if creation.share_path_input.is_empty() {
-            "Enter an absolute host folder path…"
-        } else {
-            &creation.share_path_input
-        })?;
+        let field_width = (frame.width - 60) / 2;
+        for (field, path_field, value, placeholder) in [
+            (
+                SharePathField::Host,
+                CoreRect::new(frame.x + 24, frame.y + 358, field_width, 38),
+                creation.host_share_path_input.as_str(),
+                "Host folder, e.g. /tmp",
+            ),
+            (
+                SharePathField::Workspace,
+                CoreRect::new(frame.x + 36 + field_width, frame.y + 358, field_width, 38),
+                creation.workspace_share_path_input.as_str(),
+                "Workspace path, e.g. /tmp",
+            ),
+        ] {
+            rounded_rectangle(&context, path_field, 6.0);
+            context.set_source_rgba(0.08, 0.11, 0.11, 1.0);
+            context.fill()?;
+            rounded_rectangle(&context, path_field, 6.0);
+            let editing = creation.editing_share_path == Some(field);
+            context.set_source_rgba(
+                if editing { 0.92 } else { 0.38 },
+                if editing { 0.58 } else { 0.41 },
+                if editing { 0.20 } else { 0.40 },
+                0.92,
+            );
+            context.stroke()?;
+            context.set_font_size(11.0);
+            context.set_source_rgb(0.83, 0.82, 0.78);
+            context.move_to(f64::from(path_field.x + 10), f64::from(path_field.y + 24));
+            context.show_text(if value.is_empty() { placeholder } else { value })?;
+        }
 
         for (rect, label, enabled) in [
             (
                 CoreRect::new(frame.x + 24, frame.y + 408, 126, 38),
                 "Add folder",
-                !creation.share_path_input.is_empty(),
+                !creation.host_share_path_input.is_empty()
+                    && !creation.workspace_share_path_input.is_empty(),
             ),
             (
                 CoreRect::new(frame.x + 160, frame.y + 408, 126, 38),
@@ -10874,8 +10926,9 @@ mod tests {
                 shares: Vec::new(),
                 selected_share: None,
                 share_access: ShareAccess::ReadOnly,
-                share_path_input: String::new(),
-                editing_share_path: false,
+                host_share_path_input: String::new(),
+                workspace_share_path_input: String::new(),
+                editing_share_path: None,
                 page: WorkspaceCreationPage::Main,
                 allowed_profiles: [true; 3],
                 root_locked: false,
@@ -10958,7 +11011,20 @@ mod tests {
                 0x110,
                 0,
             ),
-            Some(WorkspaceCreationAction::FocusSharePath)
+            Some(WorkspaceCreationAction::FocusHostSharePath)
+        );
+        assert_eq!(
+            workspace_isolation_action(
+                size,
+                (
+                    f64::from(isolation.right() - 40),
+                    f64::from(isolation.y + 370)
+                )
+                    .into(),
+                0x110,
+                0,
+            ),
+            Some(WorkspaceCreationAction::FocusWorkspaceSharePath)
         );
 
         let policy = MachinePolicy::parse(
@@ -10974,8 +11040,9 @@ mod tests {
                 shares: Vec::new(),
                 selected_share: None,
                 share_access: ShareAccess::ReadOnly,
-                share_path_input: String::new(),
-                editing_share_path: false,
+                host_share_path_input: String::new(),
+                workspace_share_path_input: String::new(),
+                editing_share_path: None,
                 page: WorkspaceCreationPage::Main,
                 allowed_profiles: [false, false, true],
                 root_locked: true,
@@ -10983,10 +11050,13 @@ mod tests {
             }
         );
 
-        let share = parse_workspace_share("7:read-write:2f7372762f70726f6a656374")
-            .expect("valid folder share should parse");
+        let share = parse_workspace_share(
+            "7:read-write:2f7372762f70726f6a656374:2f776f726b73706163652f70726f6a656374",
+        )
+        .expect("valid folder share should parse");
         assert_eq!(share.id(), 7);
         assert_eq!(share.host_path(), Path::new("/srv/project"));
+        assert_eq!(share.workspace_path(), Path::new("/workspace/project"));
         assert_eq!(share.access(), ShareAccess::ReadWrite);
         assert!(parse_workspace_share("7:read-write:relative").is_none());
 
@@ -11015,11 +11085,12 @@ mod tests {
         );
 
         let normalized = fs::canonicalize("/tmp/").expect("/tmp should be available");
-        let share = FolderShare::new(1, normalized, ShareAccess::ReadOnly)
+        let share = FolderShare::new(1, normalized, PathBuf::from("/tmp"), ShareAccess::ReadOnly)
             .expect("a trailing slash should normalize before creating a share");
         let writable = FolderShare::new(
             share.id(),
             share.host_path().to_path_buf(),
+            share.workspace_path().to_path_buf(),
             ShareAccess::ReadWrite,
         )
         .expect("a selected share should toggle to read/write");
@@ -11249,12 +11320,22 @@ mod tests {
             workspace_shares: vec![
                 Vec::new(),
                 vec![
-                    FolderShare::new(1, PathBuf::from("/srv/reference"), ShareAccess::ReadOnly)
-                        .unwrap(),
+                    FolderShare::new(
+                        1,
+                        PathBuf::from("/srv/reference"),
+                        PathBuf::from("/reference"),
+                        ShareAccess::ReadOnly,
+                    )
+                    .unwrap(),
                 ],
                 vec![
-                    FolderShare::new(2, PathBuf::from("/srv/project"), ShareAccess::ReadWrite)
-                        .unwrap(),
+                    FolderShare::new(
+                        2,
+                        PathBuf::from("/srv/project"),
+                        PathBuf::from("/workspace/project"),
+                        ShareAccess::ReadWrite,
+                    )
+                    .unwrap(),
                 ],
             ],
             zoom_percent: 175,

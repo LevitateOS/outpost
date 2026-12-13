@@ -563,6 +563,15 @@ adding a folder and becomes that folder's initial access, or it updates the
 currently selected folder directly. A machine policy that prohibits writable
 shares continues to deny the transition.
 
+Live Sandbox review confirmed the earlier share model exposed host folders only
+under `/run/outpost/shares/<id>` and then established private writable mounts,
+so selecting host `/tmp` did not replace Workspace `/tmp`. Folder shares now
+seal separate host-source and Workspace-destination paths. The runtime prepares
+and pins the host source before namespace setup, establishes the private home,
+runtime, `/tmp`, and `/var/tmp` mounts, then applies explicit share bindings
+last so an intentional `/tmp` destination wins. `/dev`, `/proc`, `/run`, and
+`/sys` destinations remain prohibited.
+
 Last evidence: the retained Rocky VM passes the live clipboard security-context
 matrix. Host Access Workspace 1 copied a unique marker that pasted into a
 second Host Access Workspace through the shared host context. The same marker
@@ -1746,3 +1755,16 @@ derive their visual width from the active document font and reflow without
 changing Markdown source. All 82 editor model tests and 11 UI tests pass with
 strict Clippy, formatting, source audits, and the optimized build; Rocky visual
 review remains pending.
+
+Gate 6 folder shares now carry separate host-source and Workspace-destination
+paths in the sealed version-2 policy. The launcher stages each pinned host
+directory in its private Outpost runtime before disposable `/tmp`, `/var/tmp`,
+home, shared-memory, and runtime mounts are created, then bind-mounts that staged
+directory onto the chosen Workspace destination. The Rocky runtime probe proves
+that a read/write host directory mapped directly onto Workspace `/tmp` replaces
+the private overlay, exposes its source marker, and persists a Workspace write
+to the host source; read-only mappings reject writes, symlink sources fail
+closed, and path replacement retains the pinned identity. All 12 Workspace
+library tests, 12 Workspace binary tests, the focused compositor creation test,
+and strict compositor Clippy pass in Rocky. The rebuilt desktop is deployed to
+the retained VM; project-owner creation and interaction review remains pending.

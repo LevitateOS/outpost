@@ -76,7 +76,8 @@ mod linux {
     struct PreparedFolderShare {
         id: u64,
         access: ShareAccess,
-        path: PathBuf,
+        host_path: PathBuf,
+        workspace_path: PathBuf,
         source: OwnedFd,
     }
 
@@ -87,7 +88,8 @@ mod linux {
                 Ok(PreparedFolderShare {
                     id: share.id(),
                     access: share.access(),
-                    path: share.host_path().to_owned(),
+                    host_path: share.host_path().to_owned(),
+                    workspace_path: share.workspace_path().to_owned(),
                     source: open_share_directory(share.host_path()).map_err(|error| {
                         io::Error::new(
                             error.kind(),
@@ -143,12 +145,14 @@ mod linux {
             }
             if plan.private_writable_paths {
                 mount_private_outpost_runtime()?;
-                mount_folder_shares(&shares).map_err(|error| {
+                stage_folder_shares(&shares).map_err(|error| {
                     io::Error::new(error.kind(), format!("share mount: {error}"))
                 })?;
                 mount_private_writable_paths()?;
                 link_private_wayland_socket()?;
             }
+            mount_folder_shares(&shares)
+                .map_err(|error| io::Error::new(error.kind(), format!("share mount: {error}")))?;
         }
         if plan.network_namespace {
             bring_loopback_up()?;
@@ -346,28 +350,20 @@ mod linux {
     }
 
     fn mount_folder_shares(shares: &[PreparedFolderShare]) -> io::Result<()> {
-        let root = Path::new("/run/outpost/shares");
-        if !shares.is_empty() {
-            fs::create_dir_all(root)?;
-        }
         for share in shares {
-            let target = root.join(share.id.to_string());
-            fs::create_dir(&target)?;
-            mount(
-                Some(share.path.as_os_str()),
-                &target,
-                None,
-                libc::MS_BIND | libc::MS_REC,
-                None,
-            )
-            .map_err(|error| {
-                io::Error::new(
-                    error.kind(),
-                    format!("could not bind share {}: {error}", share.id),
-                )
-            })?;
-            verify_share_identity(share, &target)?;
-            apply_share_attributes(&target, share.access).map_err(|error| {
+            let target = &share.workspace_path;
+            fs::create_dir_all(target)?;
+            let source = staged_share_path(share.id);
+            mount(Some(source.as_os_str()), target, None, libc::MS_BIND, None).map_err(
+                |error| {
+                    io::Error::new(
+                        error.kind(),
+                        format!("could not bind share {}: {error}", share.id),
+                    )
+                },
+            )?;
+            verify_share_identity(share, target)?;
+            apply_share_attributes(target, share.access).map_err(|error| {
                 io::Error::new(
                     error.kind(),
                     format!("could not restrict share {}: {error}", share.id),
@@ -375,6 +371,34 @@ mod linux {
             })?;
         }
         Ok(())
+    }
+
+    fn stage_folder_shares(shares: &[PreparedFolderShare]) -> io::Result<()> {
+        let root = Path::new("/run/outpost/shares");
+        fs::create_dir_all(root)?;
+        for share in shares {
+            let target = staged_share_path(share.id);
+            fs::create_dir_all(&target)?;
+            mount(
+                Some(share.host_path.as_os_str()),
+                &target,
+                None,
+                libc::MS_BIND,
+                None,
+            )
+            .map_err(|error| {
+                io::Error::new(
+                    error.kind(),
+                    format!("could not stage share {}: {error}", share.id),
+                )
+            })?;
+            verify_share_identity(share, &target)?;
+        }
+        Ok(())
+    }
+
+    fn staged_share_path(id: u64) -> PathBuf {
+        PathBuf::from(format!("/run/outpost/shares/{id}"))
     }
 
     fn verify_share_identity(share: &PreparedFolderShare, target: &Path) -> io::Result<()> {
