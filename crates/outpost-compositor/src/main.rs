@@ -2023,7 +2023,7 @@ impl Default for WorkspaceCreationState {
     fn default() -> Self {
         Self {
             profile: WorkspaceProfile::HostAccess,
-            root_access: RootAccess::Blocked,
+            root_access: RootAccess::Allowed,
             network_access: NetworkAccess::Enabled,
             shares: Vec::new(),
             selected_share: None,
@@ -2041,7 +2041,11 @@ impl WorkspaceCreationState {
     fn constrained_by(policy: &MachinePolicy) -> Self {
         Self {
             profile: policy.first_allowed_profile(),
-            root_access: RootAccess::Blocked,
+            root_access: if policy.root_access_allowed() {
+                RootAccess::Allowed
+            } else {
+                RootAccess::Blocked
+            },
             network_access: if policy.network_access_allowed() {
                 NetworkAccess::Enabled
             } else {
@@ -7335,13 +7339,35 @@ fn workspace_creation_action(
     if CoreRect::new(frame.x + 24, frame.y + 344, frame.width - 48, 52).contains(point) {
         return Some(WorkspaceCreationAction::OpenIsolation);
     }
-    if CoreRect::new(frame.x + frame.width - 322, frame.y + 406, 132, 42).contains(point) {
+    let (cancel, create) = workspace_creation_footer_rects(size);
+    if cancel.contains(point) {
         return Some(WorkspaceCreationAction::Cancel);
     }
-    if CoreRect::new(frame.x + frame.width - 178, frame.y + 406, 154, 42).contains(point) {
+    if create.contains(point) {
         return Some(WorkspaceCreationAction::Create);
     }
     None
+}
+
+fn workspace_creation_footer_rects(size: Size<i32, Physical>) -> (CoreRect, CoreRect) {
+    let frame = workspace_creation_frame(size);
+    let bottom = frame.bottom() - 24;
+    let create = CoreRect::new(frame.right() - 24 - 190, bottom - 44, 190, 44);
+    let cancel = CoreRect::new(create.x - 16 - 150, bottom - 44, 150, 44);
+    (cancel, create)
+}
+
+fn draw_centered_text(
+    context: &cairo::Context,
+    rect: CoreRect,
+    text: &str,
+) -> Result<(), cairo::Error> {
+    let extents = context.text_extents(text)?;
+    context.move_to(
+        f64::from(rect.x) + (f64::from(rect.width) - extents.width()) / 2.0 - extents.x_bearing(),
+        f64::from(rect.y) + (f64::from(rect.height) - extents.height()) / 2.0 - extents.y_bearing(),
+    );
+    context.show_text(text)
 }
 
 const ISOLATION_SHARE_ROWS: usize = 3;
@@ -9148,21 +9174,18 @@ fn create_workspace_creation(
             context.show_text("›")?;
         }
 
-        let cancel = CoreRect::new(frame.x + frame.width - 322, frame.y + 406, 132, 42);
+        let (cancel, create) = workspace_creation_footer_rects(size);
         rounded_rectangle(&context, cancel, 8.0);
         context.set_source_rgba(0.14, 0.18, 0.18, 0.98);
         context.fill()?;
-        let create = CoreRect::new(frame.x + frame.width - 178, frame.y + 406, 154, 42);
         rounded_rectangle(&context, create, 8.0);
         context.set_source_rgba(0.58, 0.35, 0.12, 0.98);
         context.fill()?;
         context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
         context.set_font_size(14.0);
         context.set_source_rgb(0.96, 0.94, 0.90);
-        context.move_to(f64::from(cancel.x + 43), f64::from(cancel.y + 26));
-        context.show_text("Cancel")?;
-        context.move_to(f64::from(create.x + 26), f64::from(create.y + 26));
-        context.show_text("Create Workspace")?;
+        draw_centered_text(&context, cancel, "Cancel")?;
+        draw_centered_text(&context, create, "Create Workspace")?;
     }
     surface.flush();
     let data = surface.data()?;
@@ -10824,7 +10847,7 @@ mod tests {
             WorkspaceCreationState::default(),
             WorkspaceCreationState {
                 profile: WorkspaceProfile::HostAccess,
-                root_access: RootAccess::Blocked,
+                root_access: RootAccess::Allowed,
                 network_access: NetworkAccess::Enabled,
                 shares: Vec::new(),
                 selected_share: None,
@@ -10873,6 +10896,13 @@ mod tests {
         assert_eq!(
             workspace_creation_action(size, (300.0, 530.0).into(), 0x110),
             Some(WorkspaceCreationAction::OpenIsolation)
+        );
+        assert_eq!(
+            workspace_creation_footer_rects(size),
+            (
+                CoreRect::new(640, 567, 150, 44),
+                CoreRect::new(806, 567, 190, 44),
+            )
         );
         assert_eq!(
             workspace_creation_action(size, (900.0, 590.0).into(), 0x110),

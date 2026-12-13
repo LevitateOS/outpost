@@ -544,6 +544,12 @@ passes locally but reveals a pre-existing Rocky-specific `O_NOFOLLOW` failure
 when run directly in the guest. Project-owner visual and interaction review of
 the dialog remains the Gate 6 checkpoint.
 
+The project-owner review refinement makes `Allow root access` on by default for
+new Workspaces while preserving restrict-only machine policy: a policy that
+prohibits root forces the switch off and locked. The main-dialog footer now
+uses one shared geometry path for drawing and hit testing, with centered labels,
+equal height, a consistent gap, and a 24-pixel bottom/right inset.
+
 Last evidence: the retained Rocky VM passes the live clipboard security-context
 matrix. Host Access Workspace 1 copied a unique marker that pasted into a
 second Host Access Workspace through the shared host context. The same marker

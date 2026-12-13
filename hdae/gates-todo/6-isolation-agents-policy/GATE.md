@@ -556,7 +556,9 @@ effective policy, and policy-transparent SELinux behavior.
   restriction is inherited by the complete application tree. The threat model
   must also close privilege paths that `NO_NEW_PRIVS` does not cover, including
   external privileged brokers.
-- New Workspace creation defaults to Host Access with `Allow root access` off.
+- New Workspace creation defaults to Host Access with `Allow root access` on.
+  A root-owned machine policy that prohibits root still forces the switch off
+  and locked before the dialog is shown.
   Ephemeral and Sandboxed are explicit user choices.
 - Ephemeral owns a temporary writable filesystem view. Closing the Workspace
   discards the complete view; no Ephemeral state is persisted by Outpost.
