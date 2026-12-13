@@ -666,7 +666,7 @@ mod tests {
         assert_eq!(command.get_args().collect::<Vec<_>>(), ["--standalone"]);
         let path = command
             .get_envs()
-            .find_map(|(key, value)| (key == "PATH").then_some(value.unwrap()))
+            .find_map(|(key, value)| (key == "PATH").then(|| value).flatten())
             .expect("private terminal should receive a compatibility path");
         assert!(
             path.to_string_lossy()
