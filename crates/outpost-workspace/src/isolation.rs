@@ -491,7 +491,7 @@ mod linux {
                 )
             })?;
         }
-        fs::remove_dir(SHARE_STAGING_ROOT)
+        Ok(())
     }
 
     fn verify_share_identity(share: &PreparedFolderShare, target: &Path) -> io::Result<()> {
