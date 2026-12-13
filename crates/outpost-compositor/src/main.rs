@@ -1678,7 +1678,7 @@ enum WorkspaceCreationAction {
     FocusHostSharePath,
     FocusWorkspaceSharePath,
     AddShare,
-    RemoveShare,
+    RemoveShare(usize),
     ToggleShareAccess,
     CloseIsolation,
     Cancel,
@@ -2182,7 +2182,7 @@ fn commit_pending_workspace_share(creation: &mut WorkspaceCreationState) -> Resu
     let share = FolderShare::new(id, path, workspace_path, creation.share_access)
         .map_err(|error| format!("That folder cannot be shared: {error}"))?;
     creation.shares.push(share);
-    creation.selected_share = Some(creation.shares.len() - 1);
+    creation.selected_share = None;
     creation.host_share_path_input.clear();
     creation.workspace_share_path_input.clear();
     creation.editing_share_path = None;
@@ -5467,14 +5467,18 @@ impl State {
             WorkspaceCreationAction::AddShare => {
                 commit_pending_workspace_share(&mut creation)?;
             }
-            WorkspaceCreationAction::RemoveShare => {
-                if let Some(index) = creation.selected_share.take()
-                    && index < creation.shares.len()
-                {
+            WorkspaceCreationAction::RemoveShare(index) => {
+                if index < creation.shares.len() {
                     creation.shares.remove(index);
-                    creation.selected_share = index
-                        .checked_sub(1)
-                        .or_else(|| (!creation.shares.is_empty()).then_some(0));
+                    creation.selected_share = creation
+                        .selected_share
+                        .filter(|selected| *selected != index)
+                        .map(|selected| selected.saturating_sub(usize::from(selected > index)))
+                        .or_else(|| {
+                            index
+                                .checked_sub(1)
+                                .or_else(|| (!creation.shares.is_empty()).then_some(0))
+                        });
                 }
             }
             WorkspaceCreationAction::ToggleShareAccess => {
@@ -5485,17 +5489,6 @@ impl State {
                     return Err("Read/write shares are disabled by machine policy".to_owned());
                 }
                 creation.share_access = access;
-                if let Some(index) = creation.selected_share
-                    && let Some(current) = creation.shares.get(index).cloned()
-                {
-                    creation.shares[index] = FolderShare::new(
-                        current.id(),
-                        current.host_path().to_path_buf(),
-                        current.workspace_path().to_path_buf(),
-                        access,
-                    )
-                    .map_err(|error| format!("That folder cannot be shared: {error}"))?;
-                }
             }
             WorkspaceCreationAction::CloseIsolation => {
                 commit_pending_workspace_share(&mut creation)?;
@@ -7494,32 +7487,32 @@ fn workspace_isolation_action(
         return Some(WorkspaceCreationAction::ToggleNetwork);
     }
     for index in 0..share_count.min(ISOLATION_SHARE_ROWS) {
-        if CoreRect::new(
+        let row = CoreRect::new(
             frame.x + 24,
             frame.y + 212 + index as i32 * 46,
             frame.width - 48,
             40,
-        )
-        .contains(point)
-        {
+        );
+        if CoreRect::new(row.right() - 82, row.y + 5, 72, 30).contains(point) {
+            return Some(WorkspaceCreationAction::RemoveShare(index));
+        }
+        if row.contains(point) {
             return Some(WorkspaceCreationAction::SelectShare(index));
         }
     }
-    let field_width = (frame.width - 60) / 2;
-    if CoreRect::new(frame.x + 24, frame.y + 358, field_width, 38).contains(point) {
+    let host_width = 202;
+    let destination_width = 202;
+    if CoreRect::new(frame.x + 24, frame.y + 358, host_width, 38).contains(point) {
         return Some(WorkspaceCreationAction::FocusHostSharePath);
     }
-    if CoreRect::new(frame.x + 36 + field_width, frame.y + 358, field_width, 38).contains(point) {
+    if CoreRect::new(frame.x + 234, frame.y + 358, destination_width, 38).contains(point) {
         return Some(WorkspaceCreationAction::FocusWorkspaceSharePath);
     }
-    if CoreRect::new(frame.x + 24, frame.y + 408, 126, 38).contains(point) {
-        return Some(WorkspaceCreationAction::AddShare);
-    }
-    if CoreRect::new(frame.x + 160, frame.y + 408, 126, 38).contains(point) {
-        return Some(WorkspaceCreationAction::RemoveShare);
-    }
-    if CoreRect::new(frame.x + 296, frame.y + 408, 184, 38).contains(point) {
+    if CoreRect::new(frame.x + 444, frame.y + 358, 192, 38).contains(point) {
         return Some(WorkspaceCreationAction::ToggleShareAccess);
+    }
+    if CoreRect::new(frame.x + (frame.width - 140) / 2, frame.y + 408, 140, 38).contains(point) {
+        return Some(WorkspaceCreationAction::AddShare);
     }
     if CoreRect::new(frame.x + frame.width - 154, frame.y + 460, 130, 40).contains(point) {
         return Some(WorkspaceCreationAction::CloseIsolation);
@@ -9416,13 +9409,13 @@ fn create_workspace_isolation(
                     share.host_path().display(),
                     share.workspace_path().display()
                 );
-                let label = if mapping.chars().count() > 54 {
+                let label = if mapping.chars().count() > 38 {
                     format!(
                         "…{}",
                         mapping
                             .chars()
                             .rev()
-                            .take(53)
+                            .take(37)
                             .collect::<String>()
                             .chars()
                             .rev()
@@ -9434,11 +9427,18 @@ fn create_workspace_isolation(
                 context.move_to(f64::from(row.x + 12), f64::from(row.y + 25));
                 context.show_text(&label)?;
                 context.set_source_rgb(0.71, 0.67, 0.57);
-                context.move_to(f64::from(row.right() - 96), f64::from(row.y + 25));
+                context.move_to(f64::from(row.right() - 178), f64::from(row.y + 25));
                 context.show_text(match share.access() {
                     ShareAccess::ReadOnly => "Read only",
                     ShareAccess::ReadWrite => "Read/write",
                 })?;
+                let remove = CoreRect::new(row.right() - 82, row.y + 5, 72, 30);
+                rounded_rectangle(&context, remove, 5.0);
+                context.set_source_rgba(0.20, 0.23, 0.23, 0.98);
+                context.fill()?;
+                context.set_source_rgb(0.91, 0.89, 0.84);
+                context.set_font_size(11.0);
+                draw_centered_text(&context, remove, "Remove")?;
             } else if index == 0 && creation.shares.is_empty() {
                 context.set_source_rgb(0.52, 0.52, 0.49);
                 context.move_to(f64::from(row.x + 12), f64::from(row.y + 25));
@@ -9446,19 +9446,18 @@ fn create_workspace_isolation(
             }
         }
 
-        let field_width = (frame.width - 60) / 2;
         for (field, path_field, value, placeholder) in [
             (
                 SharePathField::Host,
-                CoreRect::new(frame.x + 24, frame.y + 358, field_width, 38),
+                CoreRect::new(frame.x + 24, frame.y + 358, 202, 38),
                 creation.host_share_path_input.as_str(),
-                "Host folder, e.g. /tmp",
+                "Source, e.g. /tmp",
             ),
             (
                 SharePathField::Workspace,
-                CoreRect::new(frame.x + 36 + field_width, frame.y + 358, field_width, 38),
+                CoreRect::new(frame.x + 234, frame.y + 358, 202, 38),
                 creation.workspace_share_path_input.as_str(),
-                "Destination (optional; defaults to host path)",
+                "Destination (optional)",
             ),
         ] {
             rounded_rectangle(&context, path_field, 6.0);
@@ -9481,22 +9480,17 @@ fn create_workspace_isolation(
 
         for (rect, label, enabled) in [
             (
-                CoreRect::new(frame.x + 24, frame.y + 408, 126, 38),
-                "Add folder",
-                !creation.host_share_path_input.is_empty(),
-            ),
-            (
-                CoreRect::new(frame.x + 160, frame.y + 408, 126, 38),
-                "Remove",
-                creation.selected_share.is_some(),
-            ),
-            (
-                CoreRect::new(frame.x + 296, frame.y + 408, 184, 38),
+                CoreRect::new(frame.x + 444, frame.y + 358, 192, 38),
                 match creation.share_access {
                     ShareAccess::ReadOnly => "Access: Read only",
                     ShareAccess::ReadWrite => "Access: Read/write",
                 },
                 true,
+            ),
+            (
+                CoreRect::new(frame.x + (frame.width - 140) / 2, frame.y + 408, 140, 38),
+                "Add folder",
+                !creation.host_share_path_input.is_empty(),
             ),
         ] {
             rounded_rectangle(&context, rect, 6.0);
@@ -11052,6 +11046,15 @@ mod tests {
         assert_eq!(
             workspace_isolation_action(
                 size,
+                (f64::from(isolation.x + 300), f64::from(isolation.y + 370)).into(),
+                0x110,
+                0,
+            ),
+            Some(WorkspaceCreationAction::FocusWorkspaceSharePath)
+        );
+        assert_eq!(
+            workspace_isolation_action(
+                size,
                 (
                     f64::from(isolation.right() - 40),
                     f64::from(isolation.y + 370)
@@ -11060,7 +11063,33 @@ mod tests {
                 0x110,
                 0,
             ),
-            Some(WorkspaceCreationAction::FocusWorkspaceSharePath)
+            Some(WorkspaceCreationAction::ToggleShareAccess)
+        );
+        assert_eq!(
+            workspace_isolation_action(
+                size,
+                (
+                    f64::from(isolation.x + isolation.width / 2),
+                    f64::from(isolation.y + 425)
+                )
+                    .into(),
+                0x110,
+                0,
+            ),
+            Some(WorkspaceCreationAction::AddShare)
+        );
+        assert_eq!(
+            workspace_isolation_action(
+                size,
+                (
+                    f64::from(isolation.right() - 50),
+                    f64::from(isolation.y + 230)
+                )
+                    .into(),
+                0x110,
+                1,
+            ),
+            Some(WorkspaceCreationAction::RemoveShare(0))
         );
 
         let policy = MachinePolicy::parse(

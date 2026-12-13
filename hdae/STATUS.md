@@ -1797,3 +1797,22 @@ Shift+Tab returns from the destination to the host field. The focused Rocky
 compositor test and strict all-target Clippy pass after catching and correcting
 an initial focus-transition error; the current desktop is deployed and both
 services remain active at `NRestarts=0`.
+
+The share editor now presents Source, optional Destination, and the pending
+Read only/Read/write access button on one row, with Add folder centered below.
+Each committed mapping owns its own Remove button; changing pending access no
+longer mutates a previously added row. The focused Rocky interaction-geometry
+test, full preference round trip, strict all-target Clippy, and QEMU harness
+contract pass.
+
+Workspace configuration persistence is now proven through a full guest reboot.
+The review QEMU path no longer uses `-no-reboot`, so a guest reboot returns
+instead of terminating and discarding its ephemeral overlay. A controlled
+active Sandboxed Workspace retained its active state, profile, root setting,
+network setting, and `/tmp` to `/tmp2` read/write share in the persistent
+preference file across reboot. When the test image's graphical target was
+started, Outpost recreated the running sealed policy with the identical share
+and `/tmp2` existed in its mount namespace. The original review preferences
+were restored afterward; both services are active at `NRestarts=0`. Closing a
+disposable Workspace still intentionally deletes that Workspace definition and
+its shares.

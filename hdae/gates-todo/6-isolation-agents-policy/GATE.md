@@ -427,6 +427,15 @@ effective policy, and policy-transparent SELinux behavior.
   and then leaves text editing, while Shift+Tab returns destination to host.
   The focused compositor test and strict all-target Clippy pass, and both
   deployed services remain active at `NRestarts=0`.
+- Retained Rocky share-row and reboot persistence -> Source, optional
+  Destination, and pending access share one row; Add folder is centered below;
+  every committed mapping has its own Remove button. A controlled active
+  Sandboxed Workspace retained active/profile/root/network plus its `/tmp` to
+  `/tmp2` read/write share through a full guest reboot. Starting the graphical
+  target recreated the identical running sealed policy and `/tmp2` mount. The
+  QEMU review path now permits guest reboot instead of exiting under
+  `-no-reboot`; the original review preferences were restored afterward. The
+  focused compositor tests, strict Clippy, and QEMU harness contract pass.
 - Expanded Rocky namespace probe -> Host Access/root-blocked retains its host
   filesystem and namespaces but has `NoNewPrivs: 1`, four zero capability sets,
   denied namespace creation, and denied sudo. Host Access/root-enabled retains
