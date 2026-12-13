@@ -12,16 +12,17 @@ remain pristine and unpatched.
 
 ## Current gate
 
-Gates 1 through 5 were accepted by the project owner and moved to
+Gates 1 through 6 were accepted by the project owner and moved to
 `gates-done/`. Gate 5 pull request #4 was merged into `main` as `868f75f` on
 2026-12-10 after the dynamic Overview ratio correction and one-empty-Workspace
-startup refinement. Gate 6 is active on
-`hdae/6-policy-transparent-selinux`; its scope is now the high-impact Workspace
-isolation and policy foundation and remains subject to the human Rocky QEMU
-checkpoint. Application portals/devices, agent authority, central managed
-policy, privileged resource controls, SELinux login/session transitions, and a
-fourth guarded filesystem profile are preserved as deferred Gates 6.1 through
-6.6 and do not block Gate 6.
+startup refinement. Gate 6's high-impact Workspace isolation and
+policy-transparent SELinux foundation was accepted at the project-owner Rocky
+QEMU checkpoint on 2026-12-12; its dedicated branch is being delivered through
+the authorized pull request. Application portals/devices, agent authority,
+central managed policy, privileged resource controls, SELinux login/session
+transitions, and a fourth guarded filesystem profile remain deferred as Gates
+6.1 through 6.6. Gate 7 is now the earliest open gate and has not yet been
+aligned or authorized for implementation.
 
 At the project owner's request, the approved Gate 5.1 native editor is now
 integrated on this current branch for Rocky QEMU review. The Gate 6 Workspace
@@ -1824,4 +1825,13 @@ muted until a source is entered, while the filled amber `Done` action retains
 the primary visual weight. The focused Rocky interaction test and strict
 all-target compositor Clippy pass; the current checkout was rebuilt in a fresh
 QEMU review VM and `outpost-session.service` is active at `NRestarts=0`.
-Project-owner visual acceptance remains pending.
+The project owner accepted the resulting visual treatment with the complete
+Gate 6 demonstration.
+
+The project owner accepted the complete reduced Gate 6 Rocky QEMU
+demonstration on 2026-12-12. Profile selection, root behavior, isolated and
+normal networking, explicit source/destination folder sharing, clipboard
+boundaries, configuration persistence, disposable teardown, and visible
+effective-policy behavior were accepted. Gate 6 has no remaining work and is
+closed at its required human checkpoint; the exact next action is delivery of
+the authorized pull request, followed by separate alignment of Gate 7.

@@ -256,8 +256,9 @@ effective policy, and policy-transparent SELinux behavior.
   Access and explicit read-only/read-write folder shares with separate host
   source and Workspace destination paths; those choices are sealed into the
   Workspace policy before startup.
-- [ ] Present the reduced Gate 6 Rocky QEMU demonstration for project-owner
-  review.
+- [x] Present the reduced Gate 6 Rocky QEMU demonstration for project-owner
+  review. The project owner accepted the demonstrated profile, root, network,
+  folder-sharing, clipboard, persistence, and teardown behavior on 2026-12-12.
 
 ## Acceptance criteria
 - Every application and subprocess inherits one attributable effective
@@ -661,8 +662,8 @@ effective policy, and policy-transparent SELinux behavior.
 ## Delivery strategy
 - Working branch: `hdae/6-policy-transparent-selinux`
 - Intended base: `main` at merged checkpoint PR #5 commit `986b54f`
-- Pull request: intended after this Gate 6 continuation reaches a reviewable
-  checkpoint; creation and push are not yet authorized
+- Pull request: authorized by the project owner after accepting the Gate 6
+  Rocky QEMU checkpoint; pending URL at closeout commit time
 - Planned commits: threat/design; Workspace policy and runtime; clipboard;
   policy-transparent SELinux and restrict-only machine policy; reduced-scope
   closeout evidence
@@ -670,7 +671,12 @@ effective policy, and policy-transparent SELinux behavior.
   `6f2df31`, `1237e8d`, `2c4c67e`, `a4e61d2`, `ba14de3`, `5b77029`;
   `cd62f1f`, `d91aeba`, `88a27f8`, `94a4e86`, `e6befc3`, `975070e`,
   `d973779`, `8fb02cd`, `bba9582`, `b002ae7`, `63229ab`, `7f20672`,
-  `2a6e4ae`; the Software deferral and clipboard direction are pending commit
+  `2a6e4ae`; continuation commits `13ee7e1` through `1228060`; final ledger
+  closeout pending this commit
 
 ## Review policy and outcome
-Human QEMU security and product demonstration checkpoint. No automatic closure.
+Passed and accepted by the project owner at the Rocky QEMU security and product
+demonstration checkpoint on 2026-12-12. The demonstrated profile, root,
+network, folder-sharing, clipboard, persistence, and teardown behavior was
+accepted without remaining Gate 6 work. Deferred Gates 6.1 through 6.6 remain
+separate and do not reopen or block this gate.
