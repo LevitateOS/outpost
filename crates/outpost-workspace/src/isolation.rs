@@ -468,14 +468,17 @@ mod linux {
 
     fn mount_from_descriptor(source: &OwnedFd, target: &Path) -> io::Result<()> {
         let empty = CString::new("").expect("fixed empty path contains no NUL");
-        // SAFETY: source is a live O_PATH directory descriptor and AT_EMPTY_PATH
-        // asks the kernel to clone that exact tree without resolving a pathname.
+        let current = CString::new(".").expect("fixed path contains no NUL");
+        // SAFETY: source is a live O_PATH directory descriptor and the fixed
+        // relative path `.` resolves that already-open directory itself. This
+        // avoids another lookup of the user-supplied source path while using
+        // the open_tree form supported by the Rocky kernel.
         let tree = unsafe {
             libc::syscall(
                 libc::SYS_open_tree,
                 source.as_raw_fd(),
-                empty.as_ptr(),
-                OPEN_TREE_CLONE | OPEN_TREE_CLOEXEC | libc::AT_EMPTY_PATH as libc::c_uint,
+                current.as_ptr(),
+                OPEN_TREE_CLONE | OPEN_TREE_CLOEXEC,
             )
         };
         if tree < 0 {
