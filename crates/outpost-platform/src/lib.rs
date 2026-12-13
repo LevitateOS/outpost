@@ -3,15 +3,19 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt,
+    fs::OpenOptions,
+    io::{self, Read},
     os::unix::ffi::{OsStrExt, OsStringExt},
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Component, Path, PathBuf},
 };
 
 pub const PLATFORM_PROTOCOL_VERSION: u16 = 1;
 pub const EXTENSION_MANIFEST_VERSION: i64 = 1;
-pub const WORKSPACE_POLICY_VERSION: u16 = 1;
+pub const WORKSPACE_POLICY_VERSION: u16 = 2;
+pub const MACHINE_POLICY_VERSION: u16 = 1;
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
 pub enum WorkspaceProfile {
     #[default]
     HostAccess,
@@ -40,6 +44,327 @@ impl WorkspaceProfile {
     pub const fn is_disposable(self) -> bool {
         matches!(self, Self::Ephemeral | Self::Sandboxed)
     }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MachinePolicy {
+    allowed_profiles: BTreeSet<WorkspaceProfile>,
+    root_access_allowed: bool,
+    network_access_allowed: bool,
+    read_write_shares_allowed: bool,
+    require_selinux_enforcing: bool,
+    required_selinux_policy: Option<String>,
+}
+
+impl Default for MachinePolicy {
+    fn default() -> Self {
+        Self {
+            allowed_profiles: [
+                WorkspaceProfile::HostAccess,
+                WorkspaceProfile::Ephemeral,
+                WorkspaceProfile::Sandboxed,
+            ]
+            .into_iter()
+            .collect(),
+            root_access_allowed: true,
+            network_access_allowed: true,
+            read_write_shares_allowed: true,
+            require_selinux_enforcing: false,
+            required_selinux_policy: None,
+        }
+    }
+}
+
+impl MachinePolicy {
+    pub fn parse(contents: &str) -> Result<Self, ContractError> {
+        let mut version = None;
+        let mut allowed_profiles = None;
+        let mut root_access_allowed = None;
+        let mut network_access_allowed = None;
+        let mut read_write_shares_allowed = None;
+        let mut require_selinux_enforcing = None;
+        let mut required_selinux_policy = None;
+        for raw_line in contents.lines() {
+            let line = raw_line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let (key, value) = line
+                .split_once('=')
+                .ok_or(ContractError::InvalidMachinePolicy)?;
+            let key = key.trim();
+            let value = value.trim();
+            match key {
+                "version" if version.is_none() => version = value.parse::<u16>().ok(),
+                "allowed-profiles" if allowed_profiles.is_none() => {
+                    let mut profiles = BTreeSet::new();
+                    for value in value.split(',') {
+                        let profile = WorkspaceProfile::parse(value.trim())
+                            .ok_or(ContractError::InvalidMachinePolicy)?;
+                        if !profiles.insert(profile) {
+                            return Err(ContractError::InvalidMachinePolicy);
+                        }
+                    }
+                    if profiles.is_empty() {
+                        return Err(ContractError::InvalidMachinePolicy);
+                    }
+                    allowed_profiles = Some(profiles);
+                }
+                "allow-root" if root_access_allowed.is_none() => {
+                    root_access_allowed = parse_policy_boolean(value);
+                }
+                "allow-network" if network_access_allowed.is_none() => {
+                    network_access_allowed = parse_policy_boolean(value);
+                }
+                "allow-read-write-shares" if read_write_shares_allowed.is_none() => {
+                    read_write_shares_allowed = parse_policy_boolean(value);
+                }
+                "require-selinux-enforcing" if require_selinux_enforcing.is_none() => {
+                    require_selinux_enforcing = parse_policy_boolean(value);
+                }
+                "required-selinux-policy" if required_selinux_policy.is_none() => {
+                    required_selinux_policy = Some(parse_policy_name(value)?);
+                }
+                _ => return Err(ContractError::InvalidMachinePolicy),
+            }
+        }
+        if version != Some(MACHINE_POLICY_VERSION) {
+            return Err(ContractError::UnsupportedMachinePolicyVersion);
+        }
+        Ok(Self {
+            allowed_profiles: allowed_profiles.ok_or(ContractError::InvalidMachinePolicy)?,
+            root_access_allowed: root_access_allowed.ok_or(ContractError::InvalidMachinePolicy)?,
+            network_access_allowed: network_access_allowed
+                .ok_or(ContractError::InvalidMachinePolicy)?,
+            read_write_shares_allowed: read_write_shares_allowed
+                .ok_or(ContractError::InvalidMachinePolicy)?,
+            require_selinux_enforcing: require_selinux_enforcing
+                .ok_or(ContractError::InvalidMachinePolicy)?,
+            required_selinux_policy: required_selinux_policy
+                .ok_or(ContractError::InvalidMachinePolicy)?,
+        })
+    }
+
+    pub fn canonical(&self) -> String {
+        let profiles = self
+            .allowed_profiles
+            .iter()
+            .map(|profile| profile.label())
+            .collect::<Vec<_>>()
+            .join(",");
+        format!(
+            "version={MACHINE_POLICY_VERSION}\nallowed-profiles={profiles}\nallow-root={}\nallow-network={}\nallow-read-write-shares={}\nrequire-selinux-enforcing={}\nrequired-selinux-policy={}\n",
+            policy_boolean(self.root_access_allowed),
+            policy_boolean(self.network_access_allowed),
+            policy_boolean(self.read_write_shares_allowed),
+            policy_boolean(self.require_selinux_enforcing),
+            self.required_selinux_policy.as_deref().unwrap_or("any"),
+        )
+    }
+
+    pub fn allows_profile(&self, profile: WorkspaceProfile) -> bool {
+        self.allowed_profiles.contains(&profile)
+    }
+
+    pub fn first_allowed_profile(&self) -> WorkspaceProfile {
+        [
+            WorkspaceProfile::HostAccess,
+            WorkspaceProfile::Ephemeral,
+            WorkspaceProfile::Sandboxed,
+        ]
+        .into_iter()
+        .find(|profile| self.allows_profile(*profile))
+        .expect("validated machine policy always permits one profile")
+    }
+
+    pub const fn root_access_allowed(&self) -> bool {
+        self.root_access_allowed
+    }
+
+    pub const fn network_access_allowed(&self) -> bool {
+        self.network_access_allowed
+    }
+
+    pub const fn read_write_shares_allowed(&self) -> bool {
+        self.read_write_shares_allowed
+    }
+
+    pub const fn require_selinux_enforcing(&self) -> bool {
+        self.require_selinux_enforcing
+    }
+
+    pub fn required_selinux_policy(&self) -> Option<&str> {
+        self.required_selinux_policy.as_deref()
+    }
+
+    pub fn restrict(&self, mut policy: WorkspacePolicy) -> Result<WorkspacePolicy, ContractError> {
+        if !self.allows_profile(policy.profile) {
+            return Err(ContractError::WorkspaceProfileProhibited);
+        }
+        if !self.root_access_allowed {
+            policy.root_access = RootAccess::Blocked;
+        }
+        if !self.network_access_allowed {
+            policy.network_access = NetworkAccess::Disabled;
+        }
+        if !self.read_write_shares_allowed
+            && policy
+                .shares
+                .iter()
+                .any(|share| share.access == ShareAccess::ReadWrite)
+        {
+            return Err(ContractError::ReadWriteSharesProhibited);
+        }
+        Ok(policy)
+    }
+}
+
+fn parse_policy_boolean(value: &str) -> Option<bool> {
+    match value {
+        "yes" => Some(true),
+        "no" => Some(false),
+        _ => None,
+    }
+}
+
+const fn policy_boolean(value: bool) -> &'static str {
+    if value { "yes" } else { "no" }
+}
+
+fn parse_policy_name(value: &str) -> Result<Option<String>, ContractError> {
+    if value == "any" {
+        return Ok(None);
+    }
+    let valid = !value.is_empty()
+        && value.len() <= 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'));
+    valid
+        .then(|| Some(value.to_owned()))
+        .ok_or(ContractError::InvalidMachinePolicy)
+}
+
+#[cfg(target_os = "linux")]
+const O_NOFOLLOW: i32 = 0x20_000;
+#[cfg(target_os = "macos")]
+const O_NOFOLLOW: i32 = 0x100;
+
+pub fn load_machine_policy(path: &Path, trusted_uid: u32) -> io::Result<MachinePolicy> {
+    let mut options = OpenOptions::new();
+    options.read(true).custom_flags(O_NOFOLLOW);
+    let mut file = options.open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.file_type().is_file()
+        || metadata.uid() != trusted_uid
+        || metadata.mode() & 0o022 != 0
+        || metadata.nlink() != 1
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "machine policy must be a trusted, non-writable regular file",
+        ));
+    }
+    let mut contents = String::new();
+    file.read_to_string(&mut contents)?;
+    MachinePolicy::parse(&contents).map_err(io::Error::other)
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SelinuxState {
+    enabled: bool,
+    enforcing: bool,
+    policy_name: Option<String>,
+    process_context: Option<String>,
+}
+
+impl SelinuxState {
+    pub const fn disabled() -> Self {
+        Self {
+            enabled: false,
+            enforcing: false,
+            policy_name: None,
+            process_context: None,
+        }
+    }
+
+    pub const fn enabled(&self) -> bool {
+        self.enabled
+    }
+
+    pub const fn enforcing(&self) -> bool {
+        self.enforcing
+    }
+
+    pub fn policy_name(&self) -> Option<&str> {
+        self.policy_name.as_deref()
+    }
+
+    pub fn process_context(&self) -> Option<&str> {
+        self.process_context.as_deref()
+    }
+
+    pub fn satisfies(&self, policy: &MachinePolicy) -> Result<(), ContractError> {
+        if policy.require_selinux_enforcing && (!self.enabled || !self.enforcing) {
+            return Err(ContractError::SelinuxRequirementNotMet);
+        }
+        if let Some(required) = policy.required_selinux_policy.as_deref()
+            && self.policy_name.as_deref() != Some(required)
+        {
+            return Err(ContractError::SelinuxRequirementNotMet);
+        }
+        Ok(())
+    }
+}
+
+pub fn discover_selinux() -> io::Result<SelinuxState> {
+    discover_selinux_from(
+        Path::new("/sys/fs/selinux/enforce"),
+        Path::new("/etc/selinux/config"),
+        Path::new("/proc/self/attr/current"),
+    )
+}
+
+fn discover_selinux_from(
+    enforce_path: &Path,
+    config_path: &Path,
+    context_path: &Path,
+) -> io::Result<SelinuxState> {
+    let enforcing = match std::fs::read_to_string(enforce_path) {
+        Ok(value) => match value.trim() {
+            "1" => true,
+            "0" => false,
+            _ => return Err(io::Error::other("invalid SELinux enforcing state")),
+        },
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(SelinuxState::disabled());
+        }
+        Err(error) => return Err(error),
+    };
+    let config = std::fs::read_to_string(config_path)?;
+    let policy_name = config.lines().find_map(|line| {
+        let line = line.trim();
+        (!line.starts_with('#'))
+            .then(|| line.split_once('='))
+            .flatten()
+            .filter(|(key, _)| key.trim() == "SELINUXTYPE")
+            .and_then(|(_, value)| parse_policy_name(value.trim()).ok().flatten())
+    });
+    let process_context = std::fs::read_to_string(context_path)?;
+    let process_context = process_context.trim().trim_end_matches('\0').trim_end();
+    if policy_name.is_none()
+        || process_context.is_empty()
+        || process_context.len() > 1024
+        || process_context.contains('\0')
+    {
+        return Err(io::Error::other("incomplete SELinux state"));
+    }
+    Ok(SelinuxState {
+        enabled: true,
+        enforcing,
+        policy_name,
+        process_context: Some(process_context.to_owned()),
+    })
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -117,18 +442,27 @@ impl ShareAccess {
 pub struct FolderShare {
     id: u64,
     host_path: PathBuf,
+    workspace_path: PathBuf,
     access: ShareAccess,
 }
 
 impl FolderShare {
-    pub fn new(id: u64, host_path: PathBuf, access: ShareAccess) -> Result<Self, ContractError> {
+    pub fn new(
+        id: u64,
+        host_path: PathBuf,
+        workspace_path: PathBuf,
+        access: ShareAccess,
+    ) -> Result<Self, ContractError> {
         if id == 0 {
             return Err(ContractError::InvalidShareId);
         }
         validate_share_path(&host_path)?;
+        validate_share_path(&workspace_path)?;
+        validate_share_destination(&workspace_path)?;
         Ok(Self {
             id,
             host_path,
+            workspace_path,
             access,
         })
     }
@@ -141,12 +475,16 @@ impl FolderShare {
         &self.host_path
     }
 
+    pub fn workspace_path(&self) -> &Path {
+        &self.workspace_path
+    }
+
     pub const fn access(&self) -> ShareAccess {
         self.access
     }
 
     pub fn mount_path(&self) -> PathBuf {
-        PathBuf::from(format!("/run/outpost/shares/{}", self.id))
+        self.workspace_path.clone()
     }
 }
 
@@ -164,6 +502,16 @@ fn validate_share_path(path: &Path) -> Result<(), ContractError> {
             Component::ParentDir | Component::CurDir | Component::Prefix(_)
         )
     }) {
+        return Err(ContractError::InvalidSharePath);
+    }
+    Ok(())
+}
+
+fn validate_share_destination(path: &Path) -> Result<(), ContractError> {
+    if ["/dev", "/proc", "/run", "/sys"]
+        .iter()
+        .any(|protected| path == Path::new(protected) || path.starts_with(protected))
+    {
         return Err(ContractError::InvalidSharePath);
     }
     Ok(())
@@ -228,10 +576,11 @@ impl WorkspacePolicy {
         );
         for share in &self.shares {
             value.push_str(&format!(
-                "share={}:{}:{}\n",
+                "share={}:{}:{}:{}\n",
                 share.id,
                 share.access.label(),
-                encode_hex(share.host_path.as_os_str().as_bytes())
+                encode_hex(share.host_path.as_os_str().as_bytes()),
+                encode_hex(share.workspace_path.as_os_str().as_bytes())
             ));
         }
         value
@@ -290,10 +639,17 @@ fn validate_workspace_policy(policy: &WorkspacePolicy) -> Result<(), ContractErr
         return Err(ContractError::SharesRequireDisposableProfile);
     }
     let mut ids = BTreeSet::new();
-    let mut paths = BTreeSet::new();
+    let mut workspace_paths = BTreeSet::new();
     for share in &policy.shares {
         validate_share_path(&share.host_path)?;
-        if !ids.insert(share.id) || !paths.insert(share.host_path.clone()) {
+        validate_share_path(&share.workspace_path)?;
+        validate_share_destination(&share.workspace_path)?;
+        if !ids.insert(share.id)
+            || workspace_paths.iter().any(|path: &PathBuf| {
+                share.workspace_path.starts_with(path) || path.starts_with(&share.workspace_path)
+            })
+            || !workspace_paths.insert(share.workspace_path.clone())
+        {
             return Err(ContractError::DuplicateShare);
         }
     }
@@ -310,7 +666,13 @@ fn parse_folder_share(value: &str) -> Result<FolderShare, ContractError> {
         .next()
         .and_then(ShareAccess::parse)
         .ok_or(ContractError::InvalidWorkspacePolicy)?;
-    let path = fields
+    let host_path = fields
+        .next()
+        .and_then(decode_hex)
+        .map(std::ffi::OsString::from_vec)
+        .map(PathBuf::from)
+        .ok_or(ContractError::InvalidWorkspacePolicy)?;
+    let workspace_path = fields
         .next()
         .and_then(decode_hex)
         .map(std::ffi::OsString::from_vec)
@@ -319,7 +681,7 @@ fn parse_folder_share(value: &str) -> Result<FolderShare, ContractError> {
     if fields.next().is_some() {
         return Err(ContractError::InvalidWorkspacePolicy);
     }
-    FolderShare::new(id, path, access)
+    FolderShare::new(id, host_path, workspace_path, access)
 }
 
 fn encode_hex(bytes: &[u8]) -> String {
@@ -766,6 +1128,11 @@ pub enum ContractError {
     SharesRequireDisposableProfile,
     InvalidWorkspacePolicy,
     UnsupportedWorkspacePolicyVersion,
+    InvalidMachinePolicy,
+    UnsupportedMachinePolicyVersion,
+    WorkspaceProfileProhibited,
+    ReadWriteSharesProhibited,
+    SelinuxRequirementNotMet,
 }
 
 impl fmt::Display for ContractError {
@@ -779,6 +1146,7 @@ impl std::error::Error for ContractError {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::{PermissionsExt as _, symlink};
 
     fn request(id: u64) -> PortalRequest {
         PortalRequest {
@@ -809,22 +1177,39 @@ mod tests {
             .with_profile(WorkspaceProfile::Sandboxed)
             .with_root_access(RootAccess::Allowed)
             .with_network_access(NetworkAccess::Disabled)
-            .with_share(FolderShare::new(9, host_path.clone(), ShareAccess::ReadWrite).unwrap())
+            .with_share(
+                FolderShare::new(
+                    9,
+                    host_path.clone(),
+                    PathBuf::from("/workspace/project"),
+                    ShareAccess::ReadWrite,
+                )
+                .unwrap(),
+            )
             .seal()
             .unwrap();
         let parsed = WorkspacePolicy::parse(policy.canonical()).unwrap();
         assert_eq!(parsed, policy);
         assert_eq!(parsed.shares()[0].host_path(), host_path);
         assert_eq!(
+            parsed.shares()[0].workspace_path(),
+            Path::new("/workspace/project")
+        );
+        assert_eq!(
             parsed.shares()[0].mount_path(),
-            PathBuf::from("/run/outpost/shares/9")
+            PathBuf::from("/workspace/project")
         );
     }
 
     #[test]
     fn host_profile_rejects_shares_and_disposable_profiles_accept_them() {
-        let share =
-            FolderShare::new(1, PathBuf::from("/srv/project"), ShareAccess::ReadOnly).unwrap();
+        let share = FolderShare::new(
+            1,
+            PathBuf::from("/srv/project"),
+            PathBuf::from("/workspace/project"),
+            ShareAccess::ReadOnly,
+        )
+        .unwrap();
         assert_eq!(
             WorkspacePolicy::new(WorkspaceId::new(1).unwrap())
                 .with_share(share.clone())
@@ -844,18 +1229,49 @@ mod tests {
     fn policy_rejects_duplicate_broad_relative_and_parent_shares() {
         for path in ["/", "relative", "/srv/../secret", "/srv/./project"] {
             assert_eq!(
-                FolderShare::new(1, PathBuf::from(path), ShareAccess::ReadOnly),
+                FolderShare::new(
+                    1,
+                    PathBuf::from(path),
+                    PathBuf::from(path),
+                    ShareAccess::ReadOnly
+                ),
                 Err(ContractError::InvalidSharePath)
             );
         }
-        let first = FolderShare::new(1, PathBuf::from("/srv/one"), ShareAccess::ReadOnly).unwrap();
-        let duplicate_id =
-            FolderShare::new(1, PathBuf::from("/srv/two"), ShareAccess::ReadOnly).unwrap();
+        let first = FolderShare::new(
+            1,
+            PathBuf::from("/srv/one"),
+            PathBuf::from("/workspace/one"),
+            ShareAccess::ReadOnly,
+        )
+        .unwrap();
+        let duplicate_id = FolderShare::new(
+            1,
+            PathBuf::from("/srv/two"),
+            PathBuf::from("/workspace/two"),
+            ShareAccess::ReadOnly,
+        )
+        .unwrap();
+        assert_eq!(
+            WorkspacePolicy::new(WorkspaceId::new(1).unwrap())
+                .with_profile(WorkspaceProfile::Sandboxed)
+                .with_share(first.clone())
+                .with_share(duplicate_id)
+                .seal(),
+            Err(ContractError::DuplicateShare)
+        );
+        let nested_destination = FolderShare::new(
+            2,
+            PathBuf::from("/srv/two"),
+            PathBuf::from("/workspace/one/nested"),
+            ShareAccess::ReadOnly,
+        )
+        .unwrap();
         assert_eq!(
             WorkspacePolicy::new(WorkspaceId::new(1).unwrap())
                 .with_profile(WorkspaceProfile::Sandboxed)
                 .with_share(first)
-                .with_share(duplicate_id)
+                .with_share(nested_destination)
                 .seal(),
             Err(ContractError::DuplicateShare)
         );
@@ -869,7 +1285,7 @@ mod tests {
             .canonical()
             .to_owned();
         assert_eq!(
-            WorkspacePolicy::parse(&valid.replace("version=1", "version=2")),
+            WorkspacePolicy::parse(&valid.replace("version=2", "version=3")),
             Err(ContractError::UnsupportedWorkspacePolicyVersion)
         );
         assert_eq!(
@@ -877,9 +1293,201 @@ mod tests {
             Err(ContractError::InvalidWorkspacePolicy)
         );
         assert_eq!(
-            WorkspacePolicy::parse("version=1\nworkspace=1\nprofile=host-access\nroot=blocked\n"),
+            WorkspacePolicy::parse("version=2\nworkspace=1\nprofile=host-access\nroot=blocked\n"),
             Err(ContractError::InvalidWorkspacePolicy)
         );
+    }
+
+    fn machine_policy(
+        profiles: &str,
+        root: &str,
+        network: &str,
+        shares: &str,
+        enforcing: &str,
+        selinux_policy: &str,
+    ) -> String {
+        format!(
+            "version=1\nallowed-profiles={profiles}\nallow-root={root}\nallow-network={network}\nallow-read-write-shares={shares}\nrequire-selinux-enforcing={enforcing}\nrequired-selinux-policy={selinux_policy}\n"
+        )
+    }
+
+    #[test]
+    fn machine_policy_is_strict_versioned_and_canonical() {
+        let contents = machine_policy("host-access,sandboxed", "no", "yes", "no", "yes", "mls");
+        let policy = MachinePolicy::parse(&contents).unwrap();
+        assert!(policy.allows_profile(WorkspaceProfile::HostAccess));
+        assert!(!policy.allows_profile(WorkspaceProfile::Ephemeral));
+        assert!(!policy.root_access_allowed());
+        assert!(policy.network_access_allowed());
+        assert!(!policy.read_write_shares_allowed());
+        assert!(policy.require_selinux_enforcing());
+        assert_eq!(policy.required_selinux_policy(), Some("mls"));
+        assert_eq!(MachinePolicy::parse(&policy.canonical()).unwrap(), policy);
+
+        assert_eq!(
+            MachinePolicy::parse(&contents.replace("version=1", "version=2")),
+            Err(ContractError::UnsupportedMachinePolicyVersion)
+        );
+        assert_eq!(
+            MachinePolicy::parse(&(contents.clone() + "allow-root=yes\n")),
+            Err(ContractError::InvalidMachinePolicy)
+        );
+        assert_eq!(
+            MachinePolicy::parse(&contents.replace(
+                "required-selinux-policy=mls",
+                "required-selinux-policy=../../targeted"
+            )),
+            Err(ContractError::InvalidMachinePolicy)
+        );
+    }
+
+    #[test]
+    fn machine_policy_can_only_restrict_workspace_authority() {
+        let policy = MachinePolicy::parse(&machine_policy(
+            "host-access,sandboxed",
+            "no",
+            "no",
+            "no",
+            "no",
+            "any",
+        ))
+        .unwrap();
+        let requested = WorkspacePolicy::new(WorkspaceId::new(1).unwrap())
+            .with_profile(WorkspaceProfile::HostAccess)
+            .with_root_access(RootAccess::Allowed)
+            .with_network_access(NetworkAccess::Enabled);
+        let restricted = policy.restrict(requested).unwrap().seal().unwrap();
+        assert_eq!(restricted.root_access(), RootAccess::Blocked);
+        assert_eq!(restricted.network_access(), NetworkAccess::Disabled);
+
+        let already_restricted = WorkspacePolicy::new(WorkspaceId::new(1).unwrap())
+            .with_root_access(RootAccess::Blocked)
+            .with_network_access(NetworkAccess::Disabled);
+        let unchanged = policy
+            .restrict(already_restricted.clone())
+            .unwrap()
+            .seal()
+            .unwrap();
+        assert_eq!(unchanged, already_restricted.seal().unwrap());
+        assert_eq!(
+            policy.restrict(
+                WorkspacePolicy::new(WorkspaceId::new(2).unwrap())
+                    .with_profile(WorkspaceProfile::Ephemeral)
+            ),
+            Err(ContractError::WorkspaceProfileProhibited)
+        );
+    }
+
+    #[test]
+    fn machine_policy_rejects_prohibited_persistent_shares() {
+        let policy = MachinePolicy::parse(&machine_policy(
+            "sandboxed",
+            "yes",
+            "yes",
+            "no",
+            "no",
+            "any",
+        ))
+        .unwrap();
+        let requested = WorkspacePolicy::new(WorkspaceId::new(3).unwrap())
+            .with_profile(WorkspaceProfile::Sandboxed)
+            .with_share(
+                FolderShare::new(
+                    1,
+                    PathBuf::from("/srv/work"),
+                    PathBuf::from("/srv/work"),
+                    ShareAccess::ReadWrite,
+                )
+                .unwrap(),
+            );
+        assert_eq!(
+            policy.restrict(requested),
+            Err(ContractError::ReadWriteSharesProhibited)
+        );
+    }
+
+    #[test]
+    fn machine_policy_loader_rejects_writable_symlinked_and_linked_files() {
+        let root = std::env::temp_dir().join(format!(
+            "outpost-machine-policy-{}-{}",
+            std::process::id(),
+            std::thread::current().name().unwrap_or("test")
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let policy_path = root.join("policy.conf");
+        std::fs::write(
+            &policy_path,
+            machine_policy("host-access", "no", "no", "no", "no", "any"),
+        )
+        .unwrap();
+        std::fs::set_permissions(&policy_path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let trusted_uid = std::fs::metadata(&policy_path).unwrap().uid();
+        assert!(load_machine_policy(&policy_path, trusted_uid).is_ok());
+
+        std::fs::set_permissions(&policy_path, std::fs::Permissions::from_mode(0o664)).unwrap();
+        assert_eq!(
+            load_machine_policy(&policy_path, trusted_uid)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        std::fs::set_permissions(&policy_path, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+        let linked = root.join("linked.conf");
+        std::fs::hard_link(&policy_path, &linked).unwrap();
+        assert_eq!(
+            load_machine_policy(&policy_path, trusted_uid)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        std::fs::remove_file(&linked).unwrap();
+
+        let symlinked = root.join("symlinked.conf");
+        symlink(&policy_path, &symlinked).unwrap();
+        assert!(load_machine_policy(&symlinked, trusted_uid).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn selinux_state_is_observed_without_inventing_labels() {
+        let root = std::env::temp_dir().join(format!(
+            "outpost-selinux-state-{}-{}",
+            std::process::id(),
+            std::thread::current().name().unwrap_or("test")
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let enforce = root.join("enforce");
+        let config = root.join("config");
+        let context = root.join("current");
+        std::fs::write(&enforce, "1\n").unwrap();
+        std::fs::write(&config, "SELINUX=enforcing\nSELINUXTYPE=mls\n").unwrap();
+        std::fs::write(&context, "user_u:user_r:user_t:s1:c2\0\n").unwrap();
+
+        let state = discover_selinux_from(&enforce, &config, &context).unwrap();
+        assert!(state.enabled());
+        assert!(state.enforcing());
+        assert_eq!(state.policy_name(), Some("mls"));
+        assert_eq!(state.process_context(), Some("user_u:user_r:user_t:s1:c2"));
+        let required = MachinePolicy::parse(&machine_policy(
+            "host-access",
+            "no",
+            "no",
+            "no",
+            "yes",
+            "mls",
+        ))
+        .unwrap();
+        assert_eq!(state.satisfies(&required), Ok(()));
+        std::fs::write(&enforce, "0\n").unwrap();
+        let permissive = discover_selinux_from(&enforce, &config, &context).unwrap();
+        assert_eq!(
+            permissive.satisfies(&required),
+            Err(ContractError::SelinuxRequirementNotMet)
+        );
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

@@ -9,6 +9,41 @@ Workspace supervisor for each Workspace.
 This document is the design, threat-model, and implementation contract. Its
 individual enforcement claims require the Rocky evidence recorded by Gate 6.
 
+## Policy ownership and precedence
+
+Outpost is policy-transparent to SELinux. The operating system and the
+organization own SELinux users, roles, types, MLS sensitivity levels, MCS
+categories, transitions, and labels. Outpost observes and records its inherited
+process context; it does not invent categories, change MLS levels, relabel
+organizational data, install policy modules at runtime, or synthesize allow
+rules from AVC denials. A Workspace is not an MLS classification level.
+
+One Outpost login session operates within its inherited SELinux security
+context. Applications launched into its Workspaces inherit that context unless
+an administrator-installed policy explicitly defines a transition in a later
+approved integration. Strict MLS deployments change clearance through their
+existing secure-login or `newrole` workflow, producing a separate session
+rather than differently classified Workspaces inside one compositor.
+
+Outpost loads an optional root-owned machine policy before starting any
+Workspace supervisor. The file must be a non-symlinked, single-link regular
+file owned by root and not writable by group or other users. An existing but
+missing-trust, malformed, unsupported, or unsatisfied policy fails the complete
+session closed. Absence retains product defaults.
+
+Authority precedence is organization/SELinux policy, local root-owned Outpost
+policy, user preference, then defaults. Each higher layer may only remove
+authority. Machine policy may disable Workspace profiles, force root blocked,
+force networking off, prohibit persistent read-write shares, require SELinux
+enforcing mode, or require an installed policy name. It may never force root,
+networking, sharing, or another capability on. Users cannot override or mask a
+machine restriction.
+
+Clipboard, drag/drop, shares, and future application movement additionally
+require compatible effective SELinux security contexts. The current
+policy-transparent mode supports one inherited context per Outpost session and
+does not implement cross-context transfer.
+
 ## User model
 
 The New Workspace dialog presents three profiles and two independent switches:
@@ -122,6 +157,11 @@ mounts, unavailable enforcement, invalid shares, and broker or policy-service
 loss prevent the Workspace from starting. Outpost must never silently replace
 an Ephemeral or Sandboxed Workspace with Host Access.
 
+An unreadable, untrusted, malformed, or unsatisfied root-owned Outpost policy
+also prevents the session from starting. SELinux denial is never converted into
+an automatic relabel, permissive fallback, generated allow rule, or less
+isolated Workspace profile.
+
 ## Effective profile boundaries
 
 ### Host Access
@@ -222,10 +262,11 @@ accepted as revocation.
 
 ## Portals, clipboard, IPC, and devices
 
-Existing Gate 5 permission requests become enforced capabilities scoped to the
-originating Workspace and application identity. `AllowOnce` is consumed by one
-successful operation. Denied, unavailable, stale, duplicate, or tampered
-requests fail closed.
+Gate 6 does not turn the Gate 5 permission demonstration into an enforcement
+boundary. Brokered file, media, device, camera, microphone, screencast, and
+remote-desktop capabilities are deferred to Gate 6.1. Sandboxed applications
+therefore receive no dynamic exception beyond the explicit folder shares
+sealed into the Workspace at startup.
 
 All Host Access Workspaces share one persistent clipboard and ordinary text and
 file drag-and-drop context because they already execute in the same host
@@ -246,10 +287,9 @@ private to the user, files use mode `0600`, updates are atomic, and disposable
 contexts are purged immediately when their Workspace is removed. Encryption at
 rest is not required.
 Cross-Workspace movement of application windows by drag-and-drop is not
-supported. Screencast, remote desktop, camera, microphone, location, removable
-devices, host D-Bus services, and Unix sockets are denied across an isolation
-boundary unless an explicit capability and broker mediate them. The Wayland
-connection does not confer access to unrelated host sockets or devices.
+supported. Host D-Bus services and unrelated Unix sockets are not exposed to
+disposable Workspaces. The Wayland connection does not confer access to
+unrelated host sockets or devices.
 
 ## Audit and recovery
 
@@ -264,6 +304,27 @@ retained runtime handles. No disposable Workspace is restored from writable
 state after a session restart. If cleanup cannot be proven complete, Outpost
 surfaces the failure and refuses to reuse the affected runtime identifiers.
 
+## Resource containment
+
+The current supervisor process tree remains the authoritative Workspace
+attribution, accounting, and teardown boundary. A direct unprivileged cgroup v2
+implementation is not accepted: PAM/logind moves Outpost into a root-owned
+session scope, while the user-owned delegated subtree belongs to
+`user@1000.service`. Outpost cannot move a launcher between those branches, and
+user-systemd transient scopes would recreate the rejected per-Workspace
+systemd model.
+
+Even if a user-writable delegated cgroup were arranged, Host Access
+applications execute as the same user as Outpost and could move themselves or
+rewrite delegated controls. Such a group would not provide reliable lifecycle
+or administrator-policy enforcement. CPU, memory, and process limits therefore
+remain unlimited and are not accepted from root-owned machine policy.
+
+Tamper-resistant cgroup membership, cleanup, and resource ceilings require a
+later narrow privileged mechanism that retains control-file ownership outside
+application authority. Outpost will not present best-effort same-user cgroups
+as a security boundary.
+
 ## Verification contract
 
 Each row below requires a deterministic positive and negative test on Rocky
@@ -271,8 +332,8 @@ Linux 10 AArch64 before the gate can pass:
 
 | Area | Required evidence |
 | --- | --- |
-| Attribution | Fork, double-fork, exec, daemonization, and crash descendants remain owned and are killed on close. |
-| Root off | setuid/file-capability exec, ambient capabilities, namespace creation, Polkit, sudo, and Outpost broker paths cannot gain privilege. |
+| Attribution | Fork, double-fork, exec, daemonization, and crash descendants remain owned, reaped, and killed on close. |
+| Root off | The complete descendant tree inherits `NO_NEW_PRIVS`, zero capability sets, denied namespace creation and sudo, and no authority to authenticate to an Outpost privileged broker. |
 | Host root on | With networking on, normal authenticated host elevation works; with networking off, only namespace root is available and the distinction is visibly stated. |
 | Namespace root | UID/GID maps never map namespace root to host root; host files and capabilities remain denied. |
 | Ephemeral storage | Writes across home, config, cache, temp, and representative system paths disappear after close and restart. |
@@ -280,20 +341,21 @@ Linux 10 AArch64 before the gate can pass:
 | Shares | RO writes fail; RW changes persist only in the granted folder; path-swap and symlink races fail; revocation matches the approved UX. |
 | Network off | IPv4, IPv6, DNS, host, LAN, peer Workspace, and Internet probes fail; private loopback works. |
 | Sandboxed network on | Internet and DNS succeed while host, LAN, link-local, metadata, and peer Workspace probes fail. |
-| Portals and devices | Only an exact live capability succeeds once; stale, duplicate, denied, unavailable, and cross-Workspace use fails. |
-| Tamper and recovery | Invalid policy, launcher crash, supervisor crash, Outpost crash, restart, and cleanup failure preserve fail-closed behavior. |
+| Tamper and recovery | Invalid policy, broker loss, supervisor loss, Outpost restart, and stale network cleanup preserve fail-closed behavior. |
 
 No test may require a second rendering, preview, or input path. The runnable QEMU
 demonstration must display the effective profile and switches, launch hostile
 probes inside separate Workspaces, exercise both share modes, close the
 Workspaces, and verify cleanup from outside their namespaces.
 
-## Design decisions still requiring approval
+## Deferred follow-up boundaries
 
-1. **Clipboard storage bounds:** history capacity, per-entry size limits,
-   storage protection, and clear-history UX.
-2. **Resource controls and SELinux labels:** exact CPU, memory, process-count,
-   device, cgroup, and label rules after isolated Rocky probes.
-3. **Agent and managed-policy authority:** capability, audit, off-state,
-   enrollment, precedence, recovery, and revocation remain later rounds within
-   Gate 6 and cannot inherit ambient Workspace authority.
+- Gate 6.1 owns application portals and device mediation.
+- Gate 6.2 owns agent capability, audit, secrets, egress, recovery, and off-state.
+- Gate 6.3 owns central managed-policy enrollment and lifecycle.
+- Gate 6.4 owns privileged cgroup membership and resource ceilings.
+- Gate 6.5 owns administrator-defined SELinux login/session transitions.
+- Gate 6.6 owns any fourth guarded filesystem-prompting profile.
+
+None of those follow-ups is required for the current Gate 6 checkpoint. The
+current gate must not imply that any of those boundaries is enforced.

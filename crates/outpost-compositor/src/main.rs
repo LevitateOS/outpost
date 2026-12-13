@@ -6,7 +6,10 @@ use std::{
     fs::{self, OpenOptions},
     io::{self, Cursor, Read, Write},
     os::fd::{AsRawFd, OwnedFd},
-    os::unix::net::{UnixListener, UnixStream},
+    os::unix::{
+        ffi::{OsStrExt, OsStringExt},
+        net::{UnixListener, UnixStream},
+    },
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{Arc, Mutex},
@@ -24,9 +27,10 @@ use outpost_core::{
     WindowId, Workspace, WorkspaceId, overview_viewports,
 };
 use outpost_platform::{
-    ApplicationId as PlatformApplicationId, Capability, NetworkAccess, PermissionBroker,
-    PortalDecision, PortalRequest, RequestState, RootAccess, SealedWorkspacePolicy,
-    WorkspaceId as PlatformWorkspaceId, WorkspacePolicy, WorkspaceProfile,
+    ApplicationId as PlatformApplicationId, Capability, FolderShare, MachinePolicy, NetworkAccess,
+    PermissionBroker, PortalDecision, PortalRequest, RequestState, RootAccess,
+    SealedWorkspacePolicy, SelinuxState, ShareAccess, WorkspaceId as PlatformWorkspaceId,
+    WorkspacePolicy, WorkspaceProfile, discover_selinux, load_machine_policy,
 };
 use outpost_workspace::{
     ApplicationAppearance, ApplicationLaunch as SupervisorApplication, LaunchRequest,
@@ -127,6 +131,7 @@ const SHELL_SOCKET_PATH: &str = "/run/user/1000/outpost-shell-v1.sock";
 const WINDOW_STATE_PATH_PREFIX: &str = "/run/user/1000/outpost-windows-v2-";
 const WORKSPACE_POLICY_PATH_PREFIX: &str = "/run/user/1000/outpost-workspace-policy-v1-";
 const WORKSPACE_AUDIT_PATH: &str = "/run/user/1000/outpost-workspace-audit-v1.log";
+const MACHINE_POLICY_PATH: &str = "/etc/outpost/policy.conf";
 const LEGACY_DEMO_PATHS: [&str; 3] = [
     "/run/user/1000/outpost-workload-pids",
     "/run/user/1000/outpost-live.html",
@@ -553,6 +558,7 @@ struct Preferences {
     workspace_profiles: Vec<WorkspaceProfile>,
     workspace_root_access: Vec<RootAccess>,
     workspace_network_access: Vec<NetworkAccess>,
+    workspace_shares: Vec<Vec<FolderShare>>,
 }
 
 impl Default for Preferences {
@@ -575,6 +581,7 @@ impl Default for Preferences {
             workspace_profiles: vec![WorkspaceProfile::HostAccess],
             workspace_root_access: vec![RootAccess::Blocked],
             workspace_network_access: vec![NetworkAccess::Enabled],
+            workspace_shares: vec![Vec::new()],
         }
     }
 }
@@ -697,6 +704,16 @@ impl Preferences {
                 index + 1,
                 self.workspace_network_access[index].label(),
             ));
+            for share in &self.workspace_shares[index] {
+                contents.push_str(&format!(
+                    "workspace.{}.share={}:{}:{}:{}\n",
+                    index + 1,
+                    share.id(),
+                    share.access().label(),
+                    encode_hex_bytes(share.host_path().as_os_str().as_bytes()),
+                    encode_hex_bytes(share.workspace_path().as_os_str().as_bytes()),
+                ));
+            }
         }
         contents
     }
@@ -715,6 +732,7 @@ impl Preferences {
             .resize(count, RootAccess::Blocked);
         self.workspace_network_access
             .resize(count, NetworkAccess::Enabled);
+        self.workspace_shares.resize_with(count, Vec::new);
     }
 
     fn set_workspace_count(&mut self, count: usize) {
@@ -729,6 +747,7 @@ impl Preferences {
             .resize(count, RootAccess::Blocked);
         self.workspace_network_access
             .resize(count, NetworkAccess::Enabled);
+        self.workspace_shares.resize_with(count, Vec::new);
     }
 
     fn parse_workspace_preference(&mut self, key: &str, value: &str) {
@@ -788,6 +807,11 @@ impl Preferences {
                 "enabled" => self.workspace_network_access[index] = NetworkAccess::Enabled,
                 _ => {}
             },
+            "share" => {
+                if let Some(share) = parse_workspace_share(value) {
+                    self.workspace_shares[index].push(share);
+                }
+            }
             _ => {}
         }
     }
@@ -1648,7 +1672,15 @@ enum OverviewSystemSettingAction {
 enum WorkspaceCreationAction {
     SelectProfile(WorkspaceProfile),
     ToggleRoot,
+    OpenIsolation,
     ToggleNetwork,
+    SelectShare(usize),
+    FocusHostSharePath,
+    FocusWorkspaceSharePath,
+    AddShare,
+    RemoveShare(usize),
+    ToggleShareAccess,
+    CloseIsolation,
     Cancel,
     Create,
 }
@@ -1969,20 +2001,120 @@ struct WorkspaceCloseConfirmation {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum WorkspaceCreationPage {
+    Main,
+    Isolation,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SharePathField {
+    Host,
+    Workspace,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 struct WorkspaceCreationState {
     profile: WorkspaceProfile,
     root_access: RootAccess,
     network_access: NetworkAccess,
+    shares: Vec<FolderShare>,
+    selected_share: Option<usize>,
+    share_access: ShareAccess,
+    host_share_path_input: String,
+    workspace_share_path_input: String,
+    editing_share_path: Option<SharePathField>,
+    page: WorkspaceCreationPage,
+    allowed_profiles: [bool; 3],
+    root_locked: bool,
+    network_locked: bool,
 }
 
 impl Default for WorkspaceCreationState {
     fn default() -> Self {
         Self {
             profile: WorkspaceProfile::HostAccess,
-            root_access: RootAccess::Blocked,
+            root_access: RootAccess::Allowed,
             network_access: NetworkAccess::Enabled,
+            shares: Vec::new(),
+            selected_share: None,
+            share_access: ShareAccess::ReadOnly,
+            host_share_path_input: String::new(),
+            workspace_share_path_input: String::new(),
+            editing_share_path: None,
+            page: WorkspaceCreationPage::Main,
+            allowed_profiles: [true; 3],
+            root_locked: false,
+            network_locked: false,
         }
     }
+}
+
+impl WorkspaceCreationState {
+    fn constrained_by(policy: &MachinePolicy) -> Self {
+        Self {
+            profile: policy.first_allowed_profile(),
+            root_access: if policy.root_access_allowed() {
+                RootAccess::Allowed
+            } else {
+                RootAccess::Blocked
+            },
+            network_access: if policy.network_access_allowed() {
+                NetworkAccess::Enabled
+            } else {
+                NetworkAccess::Disabled
+            },
+            shares: Vec::new(),
+            selected_share: None,
+            share_access: ShareAccess::ReadOnly,
+            host_share_path_input: String::new(),
+            workspace_share_path_input: String::new(),
+            editing_share_path: None,
+            page: WorkspaceCreationPage::Main,
+            allowed_profiles: [
+                policy.allows_profile(WorkspaceProfile::HostAccess),
+                policy.allows_profile(WorkspaceProfile::Ephemeral),
+                policy.allows_profile(WorkspaceProfile::Sandboxed),
+            ],
+            root_locked: !policy.root_access_allowed(),
+            network_locked: !policy.network_access_allowed(),
+        }
+    }
+
+    fn profile_allowed(&self, profile: WorkspaceProfile) -> bool {
+        self.allowed_profiles[match profile {
+            WorkspaceProfile::HostAccess => 0,
+            WorkspaceProfile::Ephemeral => 1,
+            WorkspaceProfile::Sandboxed => 2,
+        }]
+    }
+
+    fn isolated_profile(&self) -> bool {
+        self.profile != WorkspaceProfile::HostAccess
+    }
+}
+
+fn parse_workspace_share(value: &str) -> Option<FolderShare> {
+    let mut fields = value.split(':');
+    let id = fields.next()?.parse::<u64>().ok()?;
+    let access = match fields.next()? {
+        "read-only" => ShareAccess::ReadOnly,
+        "read-write" => ShareAccess::ReadWrite,
+        _ => return None,
+    };
+    let path = fields
+        .next()
+        .and_then(|encoded| decode_hex_bytes(encoded, 4096))
+        .map(OsString::from_vec)
+        .map(PathBuf::from)?;
+    let workspace_path = fields
+        .next()
+        .and_then(|encoded| decode_hex_bytes(encoded, 4096))
+        .map(OsString::from_vec)
+        .map(PathBuf::from)?;
+    if fields.next().is_some() {
+        return None;
+    }
+    FolderShare::new(id, path, workspace_path, access).ok()
 }
 
 fn workspace_root_access_detail(profile: WorkspaceProfile, network: NetworkAccess) -> &'static str {
@@ -1994,6 +2126,81 @@ fn workspace_root_access_detail(profile: WorkspaceProfile, network: NetworkAcces
             "Network off uses namespace root; host sudo is unavailable."
         }
         _ => "Disposable profiles use namespace root; host root stays unavailable.",
+    }
+}
+
+fn next_share_id(shares: &[FolderShare]) -> u64 {
+    shares
+        .iter()
+        .map(FolderShare::id)
+        .max()
+        .unwrap_or(0)
+        .saturating_add(1)
+}
+
+fn commit_pending_workspace_share(creation: &mut WorkspaceCreationState) -> Result<bool, String> {
+    let host_input = creation.host_share_path_input.trim();
+    let workspace_input = creation.workspace_share_path_input.trim();
+    if host_input.is_empty() && workspace_input.is_empty() {
+        return Ok(false);
+    }
+    if host_input.is_empty() {
+        return Err("Enter a host folder before setting a Workspace destination".to_owned());
+    }
+
+    let entered_path = PathBuf::from(host_input);
+    if !entered_path.is_absolute() || !entered_path.is_dir() {
+        return Err("Enter an existing absolute host folder".to_owned());
+    }
+    let path = fs::canonicalize(&entered_path)
+        .map_err(|_| "Enter an existing absolute host folder".to_owned())?;
+    if path == Path::new("/") {
+        return Err("The host filesystem root cannot be shared".to_owned());
+    }
+
+    let entered_workspace_path = if workspace_input.is_empty() {
+        path.clone()
+    } else {
+        PathBuf::from(workspace_input)
+    };
+    if !entered_workspace_path.is_absolute() {
+        return Err("Enter an absolute Workspace destination".to_owned());
+    }
+    let workspace_path = entered_workspace_path.components().collect::<PathBuf>();
+    if workspace_path == Path::new("/") {
+        return Err("The Workspace filesystem root cannot be replaced".to_owned());
+    }
+    if creation
+        .shares
+        .iter()
+        .any(|share| share.workspace_path() == workspace_path)
+    {
+        return Err("That Workspace destination is already used".to_owned());
+    }
+
+    let id = next_share_id(&creation.shares);
+    let share = FolderShare::new(id, path, workspace_path, creation.share_access)
+        .map_err(|error| format!("That folder cannot be shared: {error}"))?;
+    creation.shares.push(share);
+    creation.selected_share = None;
+    creation.host_share_path_input.clear();
+    creation.workspace_share_path_input.clear();
+    creation.editing_share_path = None;
+    Ok(true)
+}
+
+fn next_share_path_field(field: SharePathField, reverse: bool) -> Option<SharePathField> {
+    match (field, reverse) {
+        (SharePathField::Host, false) => Some(SharePathField::Workspace),
+        (SharePathField::Workspace, true) => Some(SharePathField::Host),
+        (SharePathField::Workspace, false) | (SharePathField::Host, true) => None,
+    }
+}
+
+fn toggled_share_access(access: ShareAccess) -> ShareAccess {
+    match access {
+        ShareAccess::ReadOnly => ShareAccess::ReadWrite,
+        ShareAccess::ReadWrite => ShareAccess::ReadOnly,
     }
 }
 
@@ -2227,6 +2434,7 @@ impl DirectOutput {
             .transpose()?;
         if self.workspace_creation_state != workspace_creation {
             self.workspace_creation_buffer = workspace_creation
+                .clone()
                 .map(|creation| {
                     create_workspace_creation(self.physical_size, self.size, self.scale, creation)
                 })
@@ -2485,6 +2693,9 @@ struct State {
     workspace_shells: Vec<Option<std::process::Child>>,
     preferences: Preferences,
     preferences_path: PathBuf,
+    machine_policy: MachinePolicy,
+    machine_policy_present: bool,
+    selinux_state: SelinuxState,
     workspace_buffers: Vec<WorkspaceBuffers>,
     surfaces: Vec<SurfaceRecord>,
     popups: Vec<PopupRecord>,
@@ -2921,15 +3132,28 @@ impl State {
         self.full_output_damage = true;
     }
 
-    fn sealed_workspace_policy(&self, workspace: usize) -> io::Result<SealedWorkspacePolicy> {
+    fn requested_workspace_policy(&self, workspace: usize) -> io::Result<WorkspacePolicy> {
         let id = u32::try_from(workspace + 1)
             .ok()
             .and_then(|id| PlatformWorkspaceId::new(id).ok())
             .ok_or_else(|| io::Error::other("Workspace identifier overflow"))?;
-        WorkspacePolicy::new(id)
+        let policy = WorkspacePolicy::new(id)
             .with_profile(self.preferences.workspace_profiles[workspace])
             .with_root_access(self.preferences.workspace_root_access[workspace])
-            .with_network_access(self.preferences.workspace_network_access[workspace])
+            .with_network_access(self.preferences.workspace_network_access[workspace]);
+        Ok(self.preferences.workspace_shares[workspace]
+            .iter()
+            .cloned()
+            .fold(policy, WorkspacePolicy::with_share))
+    }
+
+    fn sealed_workspace_policy(&self, workspace: usize) -> io::Result<SealedWorkspacePolicy> {
+        self.selinux_state
+            .satisfies(&self.machine_policy)
+            .map_err(io::Error::other)?;
+        self.machine_policy
+            .restrict(self.requested_workspace_policy(workspace)?)
+            .map_err(io::Error::other)?
             .seal()
             .map_err(io::Error::other)
     }
@@ -3020,11 +3244,27 @@ impl State {
     ) -> io::Result<()> {
         let path = workspace_policy_state_path(workspace);
         let temporary = path.with_extension("tmp");
-        let mut contents = format!("state={state}\n");
+        let mut contents = format!(
+            "state={state}\npolicy-source={}\n",
+            if self.machine_policy_present {
+                "machine+user"
+            } else {
+                "defaults+user"
+            }
+        );
         if let Some(pid) = pid {
             contents.push_str(&format!("supervisor-pid={pid}\n"));
         }
         contents.push_str(policy.canonical());
+        contents.push_str(&format!(
+            "selinux-enabled={}\nselinux-enforcing={}\nselinux-policy={}\nselinux-context={}\n",
+            self.selinux_state.enabled(),
+            self.selinux_state.enforcing(),
+            self.selinux_state.policy_name().unwrap_or("disabled"),
+            self.selinux_state
+                .process_context()
+                .unwrap_or("unavailable"),
+        ));
         std::fs::write(&temporary, contents)?;
         std::fs::rename(temporary, path)?;
 
@@ -4708,7 +4948,7 @@ impl State {
                 overview_hover,
                 self.overview_context_menu,
                 self.workspace_close_confirmation,
-                self.workspace_creation,
+                self.workspace_creation.clone(),
                 self.overview_system_settings_open
                     .then_some(OverviewSystemSettingsState {
                         appearance: self.preferences.appearance,
@@ -5049,6 +5289,9 @@ impl State {
         }
         self.workspace_active[workspace] = false;
         self.preferences.active_workspaces[workspace] = false;
+        if self.preferences.workspace_profiles[workspace] != WorkspaceProfile::HostAccess {
+            self.preferences.workspace_shares[workspace].clear();
+        }
         self.persist_preferences();
         self.overview_context_menu = None;
         self.workspace_close_confirmation = None;
@@ -5064,6 +5307,7 @@ impl State {
             self.preferences.workspace_profiles[index] = creation.profile;
             self.preferences.workspace_root_access[index] = creation.root_access;
             self.preferences.workspace_network_access[index] = creation.network_access;
+            self.preferences.workspace_shares[index] = creation.shares.clone();
             let supervisor_pid = self.start_workspace_supervisor(index).map_err(|error| {
                 format!("The Workspace supervisor could not be started: {error}")
             })?;
@@ -5093,6 +5337,7 @@ impl State {
         self.preferences.workspace_profiles[index] = creation.profile;
         self.preferences.workspace_root_access[index] = creation.root_access;
         self.preferences.workspace_network_access[index] = creation.network_access;
+        self.preferences.workspace_shares[index] = creation.shares.clone();
         let mut workspace = Workspace::new(
             WorkspaceId((index + 1) as u32),
             format!("Workspace {}", index + 1),
@@ -5159,22 +5404,96 @@ impl State {
         &mut self,
         action: WorkspaceCreationAction,
     ) -> Result<(), String> {
-        let Some(mut creation) = self.workspace_creation else {
+        let Some(mut creation) = self.workspace_creation.clone() else {
             return Ok(());
         };
         match action {
-            WorkspaceCreationAction::SelectProfile(profile) => creation.profile = profile,
+            WorkspaceCreationAction::SelectProfile(profile) => {
+                if !self.machine_policy.allows_profile(profile) {
+                    return Err("That Workspace profile is disabled by machine policy".to_owned());
+                }
+                creation.profile = profile;
+                if profile == WorkspaceProfile::HostAccess {
+                    creation.network_access = NetworkAccess::Enabled;
+                    creation.shares.clear();
+                    creation.selected_share = None;
+                    creation.page = WorkspaceCreationPage::Main;
+                }
+            }
             WorkspaceCreationAction::ToggleRoot => {
+                if !self.machine_policy.root_access_allowed() {
+                    return Err("Root access is disabled by machine policy".to_owned());
+                }
                 creation.root_access = match creation.root_access {
                     RootAccess::Blocked => RootAccess::Allowed,
                     RootAccess::Allowed => RootAccess::Blocked,
                 };
             }
+            WorkspaceCreationAction::OpenIsolation => {
+                if creation.isolated_profile() {
+                    creation.page = WorkspaceCreationPage::Isolation;
+                }
+            }
             WorkspaceCreationAction::ToggleNetwork => {
+                if !creation.isolated_profile() {
+                    creation.network_access = NetworkAccess::Enabled;
+                    creation.page = WorkspaceCreationPage::Main;
+                    self.workspace_creation = Some(creation);
+                    return Ok(());
+                }
+                if !self.machine_policy.network_access_allowed() {
+                    return Err("Network access is disabled by machine policy".to_owned());
+                }
                 creation.network_access = match creation.network_access {
                     NetworkAccess::Enabled => NetworkAccess::Disabled,
                     NetworkAccess::Disabled => NetworkAccess::Enabled,
                 };
+            }
+            WorkspaceCreationAction::SelectShare(index) => {
+                if index < creation.shares.len() {
+                    creation.selected_share = Some(index);
+                    creation.share_access = creation.shares[index].access();
+                    creation.editing_share_path = None;
+                }
+            }
+            WorkspaceCreationAction::FocusHostSharePath => {
+                creation.editing_share_path = Some(SharePathField::Host);
+                creation.selected_share = None;
+            }
+            WorkspaceCreationAction::FocusWorkspaceSharePath => {
+                creation.editing_share_path = Some(SharePathField::Workspace);
+                creation.selected_share = None;
+            }
+            WorkspaceCreationAction::AddShare => {
+                commit_pending_workspace_share(&mut creation)?;
+            }
+            WorkspaceCreationAction::RemoveShare(index) => {
+                if index < creation.shares.len() {
+                    creation.shares.remove(index);
+                    creation.selected_share = creation
+                        .selected_share
+                        .filter(|selected| *selected != index)
+                        .map(|selected| selected.saturating_sub(usize::from(selected > index)))
+                        .or_else(|| {
+                            index
+                                .checked_sub(1)
+                                .or_else(|| (!creation.shares.is_empty()).then_some(0))
+                        });
+                }
+            }
+            WorkspaceCreationAction::ToggleShareAccess => {
+                let access = toggled_share_access(creation.share_access);
+                if access == ShareAccess::ReadWrite
+                    && !self.machine_policy.read_write_shares_allowed()
+                {
+                    return Err("Read/write shares are disabled by machine policy".to_owned());
+                }
+                creation.share_access = access;
+            }
+            WorkspaceCreationAction::CloseIsolation => {
+                commit_pending_workspace_share(&mut creation)?;
+                creation.page = WorkspaceCreationPage::Main;
+                creation.editing_share_path = None;
             }
             WorkspaceCreationAction::Cancel => {
                 self.workspace_creation = None;
@@ -5184,6 +5503,10 @@ impl State {
                 return Ok(());
             }
             WorkspaceCreationAction::Create => {
+                if creation.profile == WorkspaceProfile::HostAccess {
+                    creation.network_access = NetworkAccess::Enabled;
+                    creation.shares.clear();
+                }
                 self.add_workspace(creation)?;
                 self.workspace_creation = None;
                 return Ok(());
@@ -5701,6 +6024,41 @@ impl State {
                             let keysym = key
                                 .raw_latin_sym_or_raw_current_sym()
                                 .map(|keysym| keysym.raw());
+                            if key_state == smithay::backend::input::KeyState::Pressed
+                                && let Some(creation) = state.workspace_creation.as_mut()
+                                && creation.page == WorkspaceCreationPage::Isolation
+                                && creation.editing_share_path.is_some()
+                            {
+                                let modified = key.modified_sym();
+                                if modified.raw() == keysyms::KEY_Escape {
+                                    creation.editing_share_path = None;
+                                } else if modified.raw() == keysyms::KEY_Tab
+                                    || modified.raw() == keysyms::KEY_ISO_Left_Tab
+                                {
+                                    creation.editing_share_path =
+                                        creation.editing_share_path.and_then(|field| {
+                                            next_share_path_field(field, modifiers.shift)
+                                        });
+                                    state.output_dirty = true;
+                                    state.full_output_damage = true;
+                                } else if edit_share_path_input(
+                                    match creation.editing_share_path {
+                                        Some(SharePathField::Host) => {
+                                            &mut creation.host_share_path_input
+                                        }
+                                        Some(SharePathField::Workspace) => {
+                                            &mut creation.workspace_share_path_input
+                                        }
+                                        None => unreachable!("editing field checked above"),
+                                    },
+                                    modified.raw(),
+                                    modified.key_char(),
+                                ) {
+                                    state.output_dirty = true;
+                                    state.full_output_damage = true;
+                                }
+                                return smithay::input::keyboard::FilterResult::Intercept(());
+                            }
                             if let Some(view) = keysym.and_then(|keysym| {
                                 active_navigation_shortcut(
                                     state.view_mode,
@@ -5815,11 +6173,22 @@ impl State {
                         if self.view_mode == ViewMode::Overview && self.workspace_creation.is_some()
                         {
                             self.overview_click_intercepted = true;
-                            if let Some(action) = workspace_creation_action(
-                                self.output.size,
-                                self.pointer_location,
-                                event.button_code(),
-                            ) && let Err(error) = self.apply_workspace_creation_action(action)
+                            let creation = self.workspace_creation.as_ref().unwrap();
+                            let action = match creation.page {
+                                WorkspaceCreationPage::Main => workspace_creation_action(
+                                    self.output.size,
+                                    self.pointer_location,
+                                    event.button_code(),
+                                ),
+                                WorkspaceCreationPage::Isolation => workspace_isolation_action(
+                                    self.output.size,
+                                    self.pointer_location,
+                                    event.button_code(),
+                                    creation.shares.len(),
+                                ),
+                            };
+                            if let Some(action) = action
+                                && let Err(error) = self.apply_workspace_creation_action(action)
                             {
                                 tracing::warn!(?error, "could not create Workspace");
                             }
@@ -5850,7 +6219,9 @@ impl State {
                                 OverviewFooterAction::NewWorkspace => {
                                     self.overview_click_intercepted = true;
                                     self.workspace_creation =
-                                        Some(WorkspaceCreationState::default());
+                                        Some(WorkspaceCreationState::constrained_by(
+                                            &self.machine_policy,
+                                        ));
                                     self.overview_context_menu = None;
                                     self.workspace_close_confirmation = None;
                                     self.overview_system_settings_open = false;
@@ -7008,7 +7379,7 @@ fn workspace_close_confirmation_action(
 
 fn workspace_creation_frame(size: Size<i32, Physical>) -> CoreRect {
     let width = 760.min(size.w.saturating_sub(48)).max(1);
-    let height = 540.min(size.h.saturating_sub(48)).max(1);
+    let height = 470.min(size.h.saturating_sub(48)).max(1);
     CoreRect::new((size.w - width) / 2, (size.h - height) / 2, width, height)
 }
 
@@ -7056,16 +7427,124 @@ fn workspace_creation_action(
     if CoreRect::new(frame.x + 24, frame.y + 278, frame.width - 48, 58).contains(point) {
         return Some(WorkspaceCreationAction::ToggleRoot);
     }
-    if CoreRect::new(frame.x + 24, frame.y + 344, frame.width - 48, 58).contains(point) {
-        return Some(WorkspaceCreationAction::ToggleNetwork);
+    if CoreRect::new(frame.x + 24, frame.y + 344, frame.width - 48, 52).contains(point) {
+        return Some(WorkspaceCreationAction::OpenIsolation);
     }
-    if CoreRect::new(frame.x + frame.width - 322, frame.y + 470, 132, 42).contains(point) {
+    let (cancel, create) = workspace_creation_footer_rects(size);
+    if cancel.contains(point) {
         return Some(WorkspaceCreationAction::Cancel);
     }
-    if CoreRect::new(frame.x + frame.width - 178, frame.y + 470, 154, 42).contains(point) {
+    if create.contains(point) {
         return Some(WorkspaceCreationAction::Create);
     }
     None
+}
+
+fn workspace_creation_footer_rects(size: Size<i32, Physical>) -> (CoreRect, CoreRect) {
+    let frame = workspace_creation_frame(size);
+    let bottom = frame.bottom() - 24;
+    let create = CoreRect::new(frame.right() - 24 - 190, bottom - 44, 190, 44);
+    let cancel = CoreRect::new(create.x - 16 - 150, bottom - 44, 150, 44);
+    (cancel, create)
+}
+
+fn draw_centered_text(
+    context: &cairo::Context,
+    rect: CoreRect,
+    text: &str,
+) -> Result<(), cairo::Error> {
+    let extents = context.text_extents(text)?;
+    context.move_to(
+        f64::from(rect.x) + (f64::from(rect.width) - extents.width()) / 2.0 - extents.x_bearing(),
+        f64::from(rect.y) + (f64::from(rect.height) - extents.height()) / 2.0 - extents.y_bearing(),
+    );
+    context.show_text(text)
+}
+
+const ISOLATION_SHARE_ROWS: usize = 3;
+
+fn workspace_add_share_rect(frame: CoreRect) -> CoreRect {
+    CoreRect::new(frame.x + (frame.width - 210) / 2, frame.y + 408, 210, 40)
+}
+
+fn workspace_isolation_frame(size: Size<i32, Physical>) -> CoreRect {
+    let width = 660.min(size.w.saturating_sub(64)).max(1);
+    let height = 520.min(size.h.saturating_sub(64)).max(1);
+    CoreRect::new((size.w - width) / 2, (size.h - height) / 2, width, height)
+}
+
+fn workspace_isolation_action(
+    size: Size<i32, Physical>,
+    point: Point<f64, Logical>,
+    button: u32,
+    share_count: usize,
+) -> Option<WorkspaceCreationAction> {
+    if button != 0x110 {
+        return None;
+    }
+    let frame = workspace_isolation_frame(size);
+    let point = CorePoint::new(point.x, point.y);
+    if !frame.contains(point) {
+        return Some(WorkspaceCreationAction::CloseIsolation);
+    }
+    if CoreRect::new(frame.x + 24, frame.y + 92, frame.width - 48, 58).contains(point) {
+        return Some(WorkspaceCreationAction::ToggleNetwork);
+    }
+    for index in 0..share_count.min(ISOLATION_SHARE_ROWS) {
+        let row = CoreRect::new(
+            frame.x + 24,
+            frame.y + 212 + index as i32 * 46,
+            frame.width - 48,
+            40,
+        );
+        if CoreRect::new(row.right() - 82, row.y + 5, 72, 30).contains(point) {
+            return Some(WorkspaceCreationAction::RemoveShare(index));
+        }
+        if row.contains(point) {
+            return Some(WorkspaceCreationAction::SelectShare(index));
+        }
+    }
+    let host_width = 202;
+    let destination_width = 202;
+    if CoreRect::new(frame.x + 24, frame.y + 358, host_width, 38).contains(point) {
+        return Some(WorkspaceCreationAction::FocusHostSharePath);
+    }
+    if CoreRect::new(frame.x + 234, frame.y + 358, destination_width, 38).contains(point) {
+        return Some(WorkspaceCreationAction::FocusWorkspaceSharePath);
+    }
+    if CoreRect::new(frame.x + 444, frame.y + 358, 192, 38).contains(point) {
+        return Some(WorkspaceCreationAction::ToggleShareAccess);
+    }
+    if workspace_add_share_rect(frame).contains(point) {
+        return Some(WorkspaceCreationAction::AddShare);
+    }
+    if CoreRect::new(frame.x + frame.width - 154, frame.y + 460, 130, 40).contains(point) {
+        return Some(WorkspaceCreationAction::CloseIsolation);
+    }
+    None
+}
+
+fn edit_share_path_input(input: &mut String, keysym: u32, text: Option<char>) -> bool {
+    match keysym {
+        keysyms::KEY_BackSpace => {
+            input.pop();
+            true
+        }
+        keysyms::KEY_Delete => {
+            input.clear();
+            true
+        }
+        _ => {
+            let Some(character) = text.filter(|character| !character.is_control()) else {
+                return false;
+            };
+            if input.len() >= 4096 {
+                return true;
+            }
+            input.push(character);
+            true
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -7442,6 +7921,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let preferences_path = preferences_path();
     let mut preferences = Preferences::load(&preferences_path)?;
+    let (machine_policy, machine_policy_present) =
+        match load_machine_policy(Path::new(MACHINE_POLICY_PATH), 0) {
+            Ok(policy) => (policy, true),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                (MachinePolicy::default(), false)
+            }
+            Err(error) => return Err(error.into()),
+        };
+    let selinux_state = discover_selinux()?;
+    selinux_state
+        .satisfies(&machine_policy)
+        .map_err(io::Error::other)?;
 
     let mut event_loop: EventLoop<State> = EventLoop::try_new()?;
     let display: Display<State> = Display::new()?;
@@ -7688,6 +8179,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         workspace_shells: (0..workspace_count).map(|_| None).collect(),
         preferences,
         preferences_path,
+        machine_policy,
+        machine_policy_present,
+        selinux_state,
         workspace_buffers: (0..workspace_count)
             .map(|index| create_workspace_buffers(physical_output_size, index))
             .collect::<Result<Vec<_>, _>>()?,
@@ -8587,6 +9081,9 @@ fn create_workspace_creation(
     scale: f64,
     creation: WorkspaceCreationState,
 ) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
+    if creation.page == WorkspaceCreationPage::Isolation {
+        return create_workspace_isolation(physical_size, size, scale, creation);
+    }
     let mut surface =
         cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
     {
@@ -8617,12 +9114,13 @@ fn create_workspace_creation(
 
         for (profile, rect) in workspace_creation_profile_rects(size) {
             let selected = profile == creation.profile;
+            let allowed = creation.profile_allowed(profile);
             rounded_rectangle(&context, rect, 9.0);
             context.set_source_rgba(
                 if selected { 0.22 } else { 0.08 },
                 if selected { 0.16 } else { 0.11 },
                 if selected { 0.08 } else { 0.11 },
-                0.98,
+                if allowed { 0.98 } else { 0.48 },
             );
             context.fill()?;
             rounded_rectangle(&context, rect, 9.0);
@@ -8663,7 +9161,11 @@ fn create_workspace_creation(
             };
             context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
             context.set_font_size(16.0);
-            context.set_source_rgb(0.95, 0.92, 0.87);
+            if allowed {
+                context.set_source_rgb(0.95, 0.92, 0.87);
+            } else {
+                context.set_source_rgb(0.48, 0.48, 0.45);
+            }
             context.move_to(f64::from(rect.x + 16), f64::from(rect.y + 31));
             context.show_text(title)?;
             context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
@@ -8676,23 +9178,18 @@ fn create_workspace_creation(
                 );
                 context.show_text(text)?;
             }
+            if !allowed {
+                context.set_source_rgb(0.72, 0.50, 0.25);
+                context.move_to(f64::from(rect.x + 16), f64::from(rect.bottom() - 12));
+                context.show_text("Disabled by machine policy")?;
+            }
         }
 
-        let rows = [
-            (
-                frame.y + 278,
-                "Allow root access",
-                workspace_root_access_detail(creation.profile, creation.network_access),
-                creation.root_access == RootAccess::Allowed,
-            ),
-            (
-                frame.y + 344,
-                "Network access",
-                "Off creates a private loopback-only network for the complete process tree.",
-                creation.network_access == NetworkAccess::Enabled,
-            ),
-        ];
-        for (y, title, detail, enabled) in rows {
+        let y = frame.y + 278;
+        let title = "Allow root access";
+        let detail = workspace_root_access_detail(creation.profile, creation.network_access);
+        let enabled = creation.root_access == RootAccess::Allowed;
+        {
             context.set_source_rgba(0.82, 0.82, 0.77, 0.16);
             context.set_line_width(1.0);
             context.move_to(f64::from(frame.x + 28), f64::from(y + 57));
@@ -8708,10 +9205,18 @@ fn create_workspace_creation(
             context.set_source_rgb(0.65, 0.65, 0.61);
             context.move_to(f64::from(frame.x + 28), f64::from(y + 44));
             context.show_text(detail)?;
+            let locked = creation.root_locked;
+            if locked {
+                context.set_source_rgb(0.72, 0.50, 0.25);
+                context.move_to(f64::from(frame.x + frame.width - 236), f64::from(y + 24));
+                context.show_text("Locked by machine policy")?;
+            }
 
             let toggle = CoreRect::new(frame.x + frame.width - 92, y + 11, 58, 32);
             rounded_rectangle(&context, toggle, 16.0);
-            if enabled {
+            if locked {
+                context.set_source_rgba(0.13, 0.15, 0.15, 0.72);
+            } else if enabled {
                 context.set_source_rgba(0.66, 0.40, 0.12, 1.0);
             } else {
                 context.set_source_rgba(0.18, 0.21, 0.21, 1.0);
@@ -8732,21 +9237,322 @@ fn create_workspace_creation(
             context.fill()?;
         }
 
-        let cancel = CoreRect::new(frame.x + frame.width - 322, frame.y + 470, 132, 42);
+        if creation.isolated_profile() {
+            let configure = CoreRect::new(frame.x + 24, frame.y + 344, frame.width - 48, 52);
+            rounded_rectangle(&context, configure, 8.0);
+            context.set_source_rgba(0.12, 0.16, 0.16, 0.98);
+            context.fill()?;
+            rounded_rectangle(&context, configure, 8.0);
+            context.set_source_rgba(0.40, 0.42, 0.40, 0.78);
+            context.set_line_width(1.0);
+            context.stroke()?;
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+            context.set_font_size(14.0);
+            context.set_source_rgb(0.93, 0.91, 0.86);
+            context.move_to(f64::from(configure.x + 18), f64::from(configure.y + 22));
+            context.show_text("Configure isolation…")?;
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+            context.set_font_size(11.5);
+            context.set_source_rgb(0.66, 0.66, 0.62);
+            context.move_to(f64::from(configure.x + 18), f64::from(configure.y + 41));
+            context.show_text(&format!(
+                "{} · {} shared folder{}",
+                if creation.network_access == NetworkAccess::Enabled {
+                    "Network on"
+                } else {
+                    "Airgapped"
+                },
+                creation.shares.len(),
+                if creation.shares.len() == 1 { "" } else { "s" },
+            ))?;
+            context.set_font_size(20.0);
+            context.move_to(
+                f64::from(configure.right() - 30),
+                f64::from(configure.y + 34),
+            );
+            context.show_text("›")?;
+        }
+
+        let (cancel, create) = workspace_creation_footer_rects(size);
         rounded_rectangle(&context, cancel, 8.0);
         context.set_source_rgba(0.14, 0.18, 0.18, 0.98);
         context.fill()?;
-        let create = CoreRect::new(frame.x + frame.width - 178, frame.y + 470, 154, 42);
         rounded_rectangle(&context, create, 8.0);
         context.set_source_rgba(0.58, 0.35, 0.12, 0.98);
         context.fill()?;
         context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
         context.set_font_size(14.0);
         context.set_source_rgb(0.96, 0.94, 0.90);
-        context.move_to(f64::from(cancel.x + 43), f64::from(cancel.y + 26));
-        context.show_text("Cancel")?;
-        context.move_to(f64::from(create.x + 26), f64::from(create.y + 26));
-        context.show_text("Create Workspace")?;
+        draw_centered_text(&context, cancel, "Cancel")?;
+        draw_centered_text(&context, create, "Create Workspace")?;
+    }
+    surface.flush();
+    let data = surface.data()?;
+    Ok(MemoryRenderBuffer::from_slice(
+        &data,
+        Fourcc::Argb8888,
+        (physical_size.w, physical_size.h),
+        1,
+        Transform::Normal,
+        Some(vec![Rectangle::from_size(
+            (physical_size.w, physical_size.h).into(),
+        )]),
+    ))
+}
+
+fn create_workspace_isolation(
+    physical_size: Size<i32, Physical>,
+    size: Size<i32, Physical>,
+    scale: f64,
+    creation: WorkspaceCreationState,
+) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
+    let mut surface =
+        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
+    {
+        let context = cairo::Context::new(&surface)?;
+        context.scale(scale, scale);
+        context.set_source_rgba(0.0, 0.0, 0.0, 0.64);
+        context.paint()?;
+        let frame = workspace_isolation_frame(size);
+        rounded_rectangle(&context, frame, 14.0);
+        context.set_source_rgba(0.025, 0.055, 0.058, 0.995);
+        context.fill()?;
+        rounded_rectangle(&context, frame, 14.0);
+        context.set_source_rgba(0.31, 0.34, 0.33, 0.96);
+        context.set_line_width(1.0);
+        context.stroke()?;
+
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+        context.set_font_size(24.0);
+        context.set_source_rgb(0.96, 0.94, 0.90);
+        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 42));
+        context.show_text("Isolation settings")?;
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+        context.set_font_size(12.5);
+        context.set_source_rgb(0.67, 0.67, 0.63);
+        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 68));
+        context
+            .show_text("Network and host-folder access are sealed when this Workspace starts.")?;
+
+        let network = CoreRect::new(frame.x + 24, frame.y + 92, frame.width - 48, 58);
+        context.set_source_rgba(0.82, 0.82, 0.77, 0.14);
+        context.move_to(f64::from(network.x), f64::from(network.bottom()));
+        context.line_to(f64::from(network.right()), f64::from(network.bottom()));
+        context.stroke()?;
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+        context.set_font_size(15.0);
+        context.set_source_rgb(0.91, 0.89, 0.84);
+        context.move_to(f64::from(network.x + 4), f64::from(network.y + 23));
+        context.show_text("Network access")?;
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+        context.set_font_size(11.5);
+        context.set_source_rgb(0.65, 0.65, 0.61);
+        context.move_to(f64::from(network.x + 4), f64::from(network.y + 44));
+        context
+            .show_text("Off keeps only private loopback. On allows the isolated outbound path.")?;
+        let toggle = CoreRect::new(network.right() - 68, network.y + 11, 58, 32);
+        rounded_rectangle(&context, toggle, 16.0);
+        let network_enabled = creation.network_access == NetworkAccess::Enabled;
+        if creation.network_locked {
+            context.set_source_rgba(0.13, 0.15, 0.15, 0.72);
+        } else if network_enabled {
+            context.set_source_rgba(0.66, 0.40, 0.12, 1.0);
+        } else {
+            context.set_source_rgba(0.18, 0.21, 0.21, 1.0);
+        }
+        context.fill()?;
+        context.arc(
+            f64::from(if network_enabled {
+                toggle.right() - 16
+            } else {
+                toggle.x + 16
+            }),
+            f64::from(toggle.y + 16),
+            12.0,
+            0.0,
+            std::f64::consts::TAU,
+        );
+        context.set_source_rgb(0.91, 0.89, 0.84);
+        context.fill()?;
+
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+        context.set_font_size(14.0);
+        context.set_source_rgb(0.91, 0.89, 0.84);
+        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 184));
+        context.show_text("Shared folders")?;
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+        context.set_font_size(11.0);
+        context.set_source_rgb(0.63, 0.63, 0.59);
+        context.move_to(f64::from(frame.x + 146), f64::from(frame.y + 184));
+        context.show_text("Only these host paths cross the disposable boundary")?;
+
+        for index in 0..ISOLATION_SHARE_ROWS {
+            let row = CoreRect::new(
+                frame.x + 24,
+                frame.y + 212 + index as i32 * 46,
+                frame.width - 48,
+                40,
+            );
+            if let Some(share) = creation.shares.get(index) {
+                rounded_rectangle(&context, row, 6.0);
+                if creation.selected_share == Some(index) {
+                    context.set_source_rgba(0.38, 0.25, 0.10, 0.92);
+                } else {
+                    context.set_source_rgba(0.10, 0.14, 0.14, 0.94);
+                }
+                context.fill()?;
+                context.select_font_face(
+                    "Sans",
+                    cairo::FontSlant::Normal,
+                    cairo::FontWeight::Normal,
+                );
+                context.set_font_size(12.5);
+                context.set_source_rgb(0.91, 0.89, 0.84);
+                let mapping = format!(
+                    "{}  →  {}",
+                    share.host_path().display(),
+                    share.workspace_path().display()
+                );
+                let label = if mapping.chars().count() > 38 {
+                    format!(
+                        "…{}",
+                        mapping
+                            .chars()
+                            .rev()
+                            .take(37)
+                            .collect::<String>()
+                            .chars()
+                            .rev()
+                            .collect::<String>()
+                    )
+                } else {
+                    mapping
+                };
+                context.move_to(f64::from(row.x + 12), f64::from(row.y + 25));
+                context.show_text(&label)?;
+                context.set_source_rgb(0.71, 0.67, 0.57);
+                context.move_to(f64::from(row.right() - 178), f64::from(row.y + 25));
+                context.show_text(match share.access() {
+                    ShareAccess::ReadOnly => "Read only",
+                    ShareAccess::ReadWrite => "Read/write",
+                })?;
+                let remove = CoreRect::new(row.right() - 82, row.y + 5, 72, 30);
+                rounded_rectangle(&context, remove, 5.0);
+                context.set_source_rgba(0.20, 0.23, 0.23, 0.98);
+                context.fill()?;
+                context.set_source_rgb(0.91, 0.89, 0.84);
+                context.set_font_size(11.0);
+                draw_centered_text(&context, remove, "Remove")?;
+            } else if index == 0 && creation.shares.is_empty() {
+                context.set_source_rgb(0.52, 0.52, 0.49);
+                context.move_to(f64::from(row.x + 12), f64::from(row.y + 25));
+                context.show_text("No host folders shared")?;
+            }
+        }
+
+        for (field, path_field, value, placeholder) in [
+            (
+                SharePathField::Host,
+                CoreRect::new(frame.x + 24, frame.y + 358, 202, 38),
+                creation.host_share_path_input.as_str(),
+                "Source, e.g. /tmp",
+            ),
+            (
+                SharePathField::Workspace,
+                CoreRect::new(frame.x + 234, frame.y + 358, 202, 38),
+                creation.workspace_share_path_input.as_str(),
+                "Destination (optional)",
+            ),
+        ] {
+            rounded_rectangle(&context, path_field, 6.0);
+            context.set_source_rgba(0.08, 0.11, 0.11, 1.0);
+            context.fill()?;
+            rounded_rectangle(&context, path_field, 6.0);
+            let editing = creation.editing_share_path == Some(field);
+            context.set_source_rgba(
+                if editing { 0.92 } else { 0.38 },
+                if editing { 0.58 } else { 0.41 },
+                if editing { 0.20 } else { 0.40 },
+                0.92,
+            );
+            context.stroke()?;
+            context.set_font_size(11.0);
+            context.set_source_rgb(0.83, 0.82, 0.78);
+            context.move_to(f64::from(path_field.x + 10), f64::from(path_field.y + 24));
+            context.show_text(if value.is_empty() { placeholder } else { value })?;
+        }
+
+        let access = CoreRect::new(frame.x + 444, frame.y + 358, 192, 38);
+        rounded_rectangle(&context, access, 6.0);
+        context.set_source_rgba(0.14, 0.18, 0.18, 0.98);
+        context.fill()?;
+        context.set_source_rgb(0.91, 0.89, 0.84);
+        context.set_font_size(12.0);
+        context.move_to(f64::from(access.x + 14), f64::from(access.y + 24));
+        context.show_text(match creation.share_access {
+            ShareAccess::ReadOnly => "Access: Read only",
+            ShareAccess::ReadWrite => "Access: Read/write",
+        })?;
+
+        let add = workspace_add_share_rect(frame);
+        let add_enabled = !creation.host_share_path_input.is_empty();
+        rounded_rectangle(&context, add, 7.0);
+        context.set_source_rgba(
+            if add_enabled { 0.13 } else { 0.11 },
+            if add_enabled { 0.17 } else { 0.14 },
+            if add_enabled { 0.17 } else { 0.14 },
+            if add_enabled { 0.98 } else { 0.58 },
+        );
+        context.fill_preserve()?;
+        context.set_line_width(1.5);
+        context.set_source_rgba(
+            if add_enabled { 0.92 } else { 0.38 },
+            if add_enabled { 0.58 } else { 0.41 },
+            if add_enabled { 0.20 } else { 0.40 },
+            if add_enabled { 0.92 } else { 0.52 },
+        );
+        context.stroke()?;
+
+        let add_label = "Add shared folder";
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+        context.set_font_size(12.0);
+        let label_extents = context.text_extents(add_label)?;
+        let group_width = 18.0 + 9.0 + label_extents.width();
+        let group_x = f64::from(add.x) + (f64::from(add.width) - group_width) / 2.0;
+        let icon_x = group_x + 9.0;
+        let icon_y = f64::from(add.y) + f64::from(add.height) / 2.0;
+        context.arc(icon_x, icon_y, 9.0, 0.0, std::f64::consts::TAU);
+        context.set_source_rgba(
+            if add_enabled { 0.92 } else { 0.34 },
+            if add_enabled { 0.58 } else { 0.36 },
+            if add_enabled { 0.20 } else { 0.35 },
+            if add_enabled { 1.0 } else { 0.68 },
+        );
+        context.fill()?;
+        context.set_source_rgb(0.08, 0.10, 0.10);
+        context.set_line_width(1.6);
+        context.move_to(icon_x - 4.0, icon_y);
+        context.line_to(icon_x + 4.0, icon_y);
+        context.move_to(icon_x, icon_y - 4.0);
+        context.line_to(icon_x, icon_y + 4.0);
+        context.stroke()?;
+        context.set_source_rgb(
+            if add_enabled { 0.94 } else { 0.48 },
+            if add_enabled { 0.92 } else { 0.48 },
+            if add_enabled { 0.87 } else { 0.46 },
+        );
+        context.move_to(group_x + 27.0, f64::from(add.y + 25));
+        context.show_text(add_label)?;
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+
+        let done = CoreRect::new(frame.x + frame.width - 154, frame.y + 460, 130, 40);
+        rounded_rectangle(&context, done, 7.0);
+        context.set_source_rgba(0.58, 0.35, 0.12, 0.98);
+        context.fill()?;
+        context.set_source_rgb(0.96, 0.94, 0.90);
+        context.set_font_size(13.0);
+        context.move_to(f64::from(done.x + 45), f64::from(done.y + 25));
+        context.show_text("Done")?;
     }
     surface.flush();
     let data = surface.data()?;
@@ -9047,6 +9853,10 @@ fn create_zoom_notice(
 }
 
 fn decode_hex_text(value: &str, maximum_bytes: usize) -> Option<String> {
+    String::from_utf8(decode_hex_bytes(value, maximum_bytes)?).ok()
+}
+
+fn decode_hex_bytes(value: &str, maximum_bytes: usize) -> Option<Vec<u8>> {
     if !value.len().is_multiple_of(2) || value.len() / 2 > maximum_bytes {
         return None;
     }
@@ -9054,14 +9864,13 @@ fn decode_hex_text(value: &str, maximum_bytes: usize) -> Option<String> {
     if !remainder.is_empty() {
         return None;
     }
-    let bytes = pairs
+    pairs
         .iter()
         .map(|pair| {
             let pair = std::str::from_utf8(pair).ok()?;
             u8::from_str_radix(pair, 16).ok()
         })
-        .collect::<Option<Vec<_>>>()?;
-    String::from_utf8(bytes).ok()
+        .collect::<Option<Vec<_>>>()
 }
 
 fn encode_hex_text(value: &str) -> String {
@@ -10181,13 +10990,23 @@ mod tests {
             WorkspaceCreationState::default(),
             WorkspaceCreationState {
                 profile: WorkspaceProfile::HostAccess,
-                root_access: RootAccess::Blocked,
+                root_access: RootAccess::Allowed,
                 network_access: NetworkAccess::Enabled,
+                shares: Vec::new(),
+                selected_share: None,
+                share_access: ShareAccess::ReadOnly,
+                host_share_path_input: String::new(),
+                workspace_share_path_input: String::new(),
+                editing_share_path: None,
+                page: WorkspaceCreationPage::Main,
+                allowed_profiles: [true; 3],
+                root_locked: false,
+                network_locked: false,
             }
         );
         assert_eq!(
             workspace_creation_frame(size),
-            CoreRect::new(260, 130, 760, 540)
+            CoreRect::new(260, 165, 760, 470)
         );
         let profiles = workspace_creation_profile_rects(size);
         assert_eq!(profiles[0].0, WorkspaceProfile::HostAccess);
@@ -10216,15 +11035,22 @@ mod tests {
             );
         }
         assert_eq!(
-            workspace_creation_action(size, (300.0, 430.0).into(), 0x110),
+            workspace_creation_action(size, (300.0, 460.0).into(), 0x110),
             Some(WorkspaceCreationAction::ToggleRoot)
         );
         assert_eq!(
-            workspace_creation_action(size, (300.0, 500.0).into(), 0x110),
-            Some(WorkspaceCreationAction::ToggleNetwork)
+            workspace_creation_action(size, (300.0, 530.0).into(), 0x110),
+            Some(WorkspaceCreationAction::OpenIsolation)
         );
         assert_eq!(
-            workspace_creation_action(size, (900.0, 620.0).into(), 0x110),
+            workspace_creation_footer_rects(size),
+            (
+                CoreRect::new(640, 567, 150, 44),
+                CoreRect::new(806, 567, 190, 44),
+            )
+        );
+        assert_eq!(
+            workspace_creation_action(size, (900.0, 590.0).into(), 0x110),
             Some(WorkspaceCreationAction::Create)
         );
         assert_eq!(
@@ -10232,8 +11058,181 @@ mod tests {
             Some(WorkspaceCreationAction::Cancel)
         );
         assert_eq!(
-            workspace_creation_action(size, (900.0, 620.0).into(), 0x111),
+            workspace_creation_action(size, (900.0, 590.0).into(), 0x111),
             None
+        );
+
+        let isolation = workspace_isolation_frame(size);
+        assert_eq!(isolation, CoreRect::new(310, 140, 660, 520));
+        assert_eq!(
+            workspace_isolation_action(
+                size,
+                (f64::from(isolation.x + 40), f64::from(isolation.y + 110)).into(),
+                0x110,
+                0,
+            ),
+            Some(WorkspaceCreationAction::ToggleNetwork)
+        );
+        assert_eq!(
+            workspace_isolation_action(
+                size,
+                (f64::from(isolation.x + 40), f64::from(isolation.y + 370)).into(),
+                0x110,
+                0,
+            ),
+            Some(WorkspaceCreationAction::FocusHostSharePath)
+        );
+        assert_eq!(
+            workspace_isolation_action(
+                size,
+                (f64::from(isolation.x + 300), f64::from(isolation.y + 370)).into(),
+                0x110,
+                0,
+            ),
+            Some(WorkspaceCreationAction::FocusWorkspaceSharePath)
+        );
+        assert_eq!(
+            workspace_isolation_action(
+                size,
+                (
+                    f64::from(isolation.right() - 40),
+                    f64::from(isolation.y + 370)
+                )
+                    .into(),
+                0x110,
+                0,
+            ),
+            Some(WorkspaceCreationAction::ToggleShareAccess)
+        );
+        assert_eq!(
+            workspace_isolation_action(
+                size,
+                (
+                    f64::from(isolation.x + isolation.width / 2),
+                    f64::from(isolation.y + 425)
+                )
+                    .into(),
+                0x110,
+                0,
+            ),
+            Some(WorkspaceCreationAction::AddShare)
+        );
+        assert_eq!(
+            workspace_isolation_action(
+                size,
+                (
+                    f64::from(isolation.right() - 50),
+                    f64::from(isolation.y + 230)
+                )
+                    .into(),
+                0x110,
+                1,
+            ),
+            Some(WorkspaceCreationAction::RemoveShare(0))
+        );
+
+        let policy = MachinePolicy::parse(
+            "version=1\nallowed-profiles=sandboxed\nallow-root=no\nallow-network=no\nallow-read-write-shares=no\nrequire-selinux-enforcing=yes\nrequired-selinux-policy=mls\n",
+        )
+        .unwrap();
+        assert_eq!(
+            WorkspaceCreationState::constrained_by(&policy),
+            WorkspaceCreationState {
+                profile: WorkspaceProfile::Sandboxed,
+                root_access: RootAccess::Blocked,
+                network_access: NetworkAccess::Disabled,
+                shares: Vec::new(),
+                selected_share: None,
+                share_access: ShareAccess::ReadOnly,
+                host_share_path_input: String::new(),
+                workspace_share_path_input: String::new(),
+                editing_share_path: None,
+                page: WorkspaceCreationPage::Main,
+                allowed_profiles: [false, false, true],
+                root_locked: true,
+                network_locked: true,
+            }
+        );
+
+        let share = parse_workspace_share(
+            "7:read-write:2f7372762f70726f6a656374:2f776f726b73706163652f70726f6a656374",
+        )
+        .expect("valid folder share should parse");
+        assert_eq!(share.id(), 7);
+        assert_eq!(share.host_path(), Path::new("/srv/project"));
+        assert_eq!(share.workspace_path(), Path::new("/workspace/project"));
+        assert_eq!(share.access(), ShareAccess::ReadWrite);
+        assert!(parse_workspace_share("7:read-write:relative").is_none());
+
+        let mut path = String::new();
+        assert!(edit_share_path_input(
+            &mut path,
+            keysyms::KEY_slash,
+            Some('/')
+        ));
+        assert!(edit_share_path_input(&mut path, keysyms::KEY_h, Some('h')));
+        assert_eq!(path, "/h");
+        assert!(edit_share_path_input(
+            &mut path,
+            keysyms::KEY_BackSpace,
+            None
+        ));
+        assert_eq!(path, "/");
+
+        assert_eq!(
+            toggled_share_access(ShareAccess::ReadOnly),
+            ShareAccess::ReadWrite
+        );
+        assert_eq!(
+            toggled_share_access(ShareAccess::ReadWrite),
+            ShareAccess::ReadOnly
+        );
+
+        let normalized = fs::canonicalize("/tmp/").expect("/tmp should be available");
+        let share = FolderShare::new(1, normalized, PathBuf::from("/tmp"), ShareAccess::ReadOnly)
+            .expect("a trailing slash should normalize before creating a share");
+        let writable = FolderShare::new(
+            share.id(),
+            share.host_path().to_path_buf(),
+            share.workspace_path().to_path_buf(),
+            ShareAccess::ReadWrite,
+        )
+        .expect("a selected share should toggle to read/write");
+        assert_eq!(writable.access(), ShareAccess::ReadWrite);
+
+        let mut pending = WorkspaceCreationState {
+            profile: WorkspaceProfile::Sandboxed,
+            host_share_path_input: "/tmp".to_owned(),
+            workspace_share_path_input: "/tmp2".to_owned(),
+            ..WorkspaceCreationState::default()
+        };
+        assert_eq!(commit_pending_workspace_share(&mut pending), Ok(true));
+        assert_eq!(pending.shares.len(), 1);
+        assert_eq!(pending.shares[0].workspace_path(), Path::new("/tmp2"));
+        assert!(pending.host_share_path_input.is_empty());
+        assert!(pending.workspace_share_path_input.is_empty());
+        assert_eq!(commit_pending_workspace_share(&mut pending), Ok(false));
+
+        pending.host_share_path_input = "/tmp".to_owned();
+        assert_eq!(commit_pending_workspace_share(&mut pending), Ok(true));
+        assert_eq!(pending.shares[1].workspace_path(), Path::new("/tmp"));
+
+        pending.workspace_share_path_input = "/tmp3".to_owned();
+        assert_eq!(
+            commit_pending_workspace_share(&mut pending),
+            Err("Enter a host folder before setting a Workspace destination".to_owned())
+        );
+        assert_eq!(
+            next_share_path_field(SharePathField::Host, false),
+            Some(SharePathField::Workspace)
+        );
+        assert_eq!(
+            next_share_path_field(SharePathField::Workspace, false),
+            None
+        );
+        assert_eq!(
+            next_share_path_field(SharePathField::Workspace, true),
+            Some(SharePathField::Host)
         );
     }
 
@@ -10456,6 +11455,27 @@ mod tests {
                 NetworkAccess::Enabled,
                 NetworkAccess::Disabled,
                 NetworkAccess::Enabled,
+            ],
+            workspace_shares: vec![
+                Vec::new(),
+                vec![
+                    FolderShare::new(
+                        1,
+                        PathBuf::from("/srv/reference"),
+                        PathBuf::from("/reference"),
+                        ShareAccess::ReadOnly,
+                    )
+                    .unwrap(),
+                ],
+                vec![
+                    FolderShare::new(
+                        2,
+                        PathBuf::from("/srv/project"),
+                        PathBuf::from("/workspace/project"),
+                        ShareAccess::ReadWrite,
+                    )
+                    .unwrap(),
+                ],
             ],
             zoom_percent: 175,
             zoom_output: Some((3840, 2160)),

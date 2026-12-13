@@ -12,12 +12,18 @@ remain pristine and unpatched.
 
 ## Current gate
 
-Gates 1 through 5 were accepted by the project owner and moved to
+Gates 1 through 6 were accepted by the project owner and moved to
 `gates-done/`. Gate 5 pull request #4 was merged into `main` as `868f75f` on
 2026-12-10 after the dynamic Overview ratio correction and one-empty-Workspace
-startup refinement. Gate 6 is active on
-`hdae/6-isolation-agents-policy`; isolation implementation is in progress and
-remains subject to the human Rocky QEMU checkpoint.
+startup refinement. Gate 6's high-impact Workspace isolation and
+policy-transparent SELinux foundation was accepted at the project-owner Rocky
+QEMU checkpoint on 2026-12-12; its dedicated branch is being delivered through
+the authorized pull request, <https://github.com/gmkurtzer/outpost/pull/6>.
+Application portals/devices, agent authority,
+central managed policy, privileged resource controls, SELinux login/session
+transitions, and a fourth guarded filesystem profile remain deferred as Gates
+6.1 through 6.6. Gate 7 is now the earliest open gate and has not yet been
+aligned or authorized for implementation.
 
 At the project owner's request, the approved Gate 5.1 native editor is now
 integrated on this current branch for Rocky QEMU review. The Gate 6 Workspace
@@ -159,6 +165,32 @@ and interaction review and authorized a pull request containing the complete
 current branch. Local bitmap previews are deferred to Gate 5.2. Gate 6 remains
 open and is again the active implementation checkpoint after pull-request
 creation.
+
+Pull request #5 merged the accepted Gate 5.1 checkpoint and current Gate 6
+foundation into `main` at `986b54f`. Gate 6 continues on
+`hdae/6-policy-transparent-selinux` with an approved policy-transparent SELinux
+slice. The OS and organization retain ownership of SELinux roles, types,
+transitions, MLS levels, and MCS categories. Outpost observes the inherited
+session context and never relabels or creates policy. An optional root-owned
+machine policy may only restrict Workspace profiles, root, networking,
+persistent shares, and required SELinux state; it cannot grant authority and
+cannot be weakened by user configuration. Local platform contract tests are
+the current evidence. Rocky targeted-enforcing validation now records the exact
+inherited context, proves a trusted root policy can force network off, and
+proves writable or unsatisfied policy stops the session. The VM was restored to
+normal defaults with the temporary policy removed and `NRestarts=0`. The New
+Workspace dialog now marks prohibited profiles and locked switches visibly.
+Fresh Rocky compositor tests plus a real MLS-policy image remain the exact next
+validation step.
+
+The first resource-control feasibility probe rejected a cosmetic delegated
+cgroup slice. PAM/logind moves Outpost from its system service cgroup into a
+root-owned login-session scope, while the writable delegated subtree belongs to
+the user manager. Outpost cannot move launchers across that boundary, and
+same-user Host Access applications could alter or escape user-owned controls.
+The existing supervisor tree remains authoritative for attribution, accounting,
+and teardown. Reliable cgroup membership and limits now explicitly require a
+later narrow privileged design; no cgroup implementation was added.
 
 Editor preferences are now persisted independently for Document, Code, Config,
 and DSL profiles in the user's Outpost config. Automatic mode follows the
@@ -493,10 +525,54 @@ Skill path: `.agents/skills/hdae-development/SKILL.md`
 
 Reload after context shift: required
 
-Active gate: Gate 6 implementation. The approved threat-model boundary remains
-a human QEMU checkpoint. Sealed policy, direct Workspace supervisors,
-disposable namespaces, and the first authenticated isolated-network path are
-implemented; the complete gate is still partial.
+Active gate: Gate 6 Workspace isolation and policy foundation. Its approved
+threat-model boundary remains a human QEMU checkpoint. Sealed policy, direct
+Workspace supervisors, disposable namespaces, isolated networking, explicit
+folder shares, clipboard isolation/history, policy-transparent SELinux, and
+restrict-only root policy are implemented; the complete gate is still partial
+pending the project-owner Rocky QEMU checkpoint. The criterion-by-criterion
+closeout audit and missing hostile probes are complete.
+
+The remaining product correction is implemented and deployed: the main New
+Workspace dialog keeps only profile selection and the root switch. Host Access
+uses normal host networking and has no isolation subdialog. Ephemeral and
+Sandboxed open a dedicated isolation subdialog containing Network Access and
+validated absolute read-only/read-write folder shares. The selected shares
+persist in preferences, enter the requested policy before sealing, and purge
+when a disposable Workspace closes. All 79 compositor tests and strict
+all-target Clippy pass in Rocky; the rebuilt session and network broker are
+active with `NRestarts=0`. The unchanged platform machine-policy symlink test
+passes locally but reveals a pre-existing Rocky-specific `O_NOFOLLOW` failure
+when run directly in the guest. Project-owner visual and interaction review of
+the dialog remains the Gate 6 checkpoint.
+
+The project-owner review refinement makes `Allow root access` on by default for
+new Workspaces while preserving restrict-only machine policy: a policy that
+prohibits root forces the switch off and locked. The main-dialog footer now
+uses one shared geometry path for drawing and hit testing, with centered labels,
+equal height, a consistent gap, and a 24-pixel bottom/right inset.
+
+Rocky interaction review exposed that a valid shared-folder path with a trailing
+slash passed the existence check but was rejected by the normalized policy
+contract, leaving no share selected and therefore no writable toggle. Folder
+input is now canonicalized before policy creation, `/` remains prohibited, and
+the selected normalized share can toggle between read-only and read/write.
+
+Follow-up review showed the writable action was still coupled to row selection:
+focusing the path field cleared the selected row and disabled the control. The
+isolation dialog now keeps an explicit share-access choice. It can be set before
+adding a folder and becomes that folder's initial access, or it updates the
+currently selected folder directly. A machine policy that prohibits writable
+shares continues to deny the transition.
+
+Live Sandbox review confirmed the earlier share model exposed host folders only
+under `/run/outpost/shares/<id>` and then established private writable mounts,
+so selecting host `/tmp` did not replace Workspace `/tmp`. Folder shares now
+seal separate host-source and Workspace-destination paths. The runtime prepares
+and pins the host source before namespace setup, establishes the private home,
+runtime, `/tmp`, and `/var/tmp` mounts, then applies explicit share bindings
+last so an intentional `/tmp` destination wins. `/dev`, `/proc`, `/run`, and
+`/sys` destinations remain prohibited.
 
 Last evidence: the retained Rocky VM passes the live clipboard security-context
 matrix. Host Access Workspace 1 copied a unique marker that pasted into a
@@ -543,8 +619,10 @@ configuration is immutable: changing profile, root, networking, or folder
 shares requires a confirmed Workspace stop and restart so no live process can
 retain an old boundary or file descriptor.
 
-Open decisions: resource and SELinux rules after Rocky probes, and later agent
-and managed-policy authority.
+Deferred follow-up boundaries: application portals/devices, agent authority,
+central managed policy, privileged cgroup controls, SELinux login/session
+transitions, and a guarded filesystem profile now live in deferred Gates 6.1
+through 6.6. They are not acceptance criteria for the current Gate 6.
 GNOME Software
 compatibility is deferred: Gate 6 retains the underlying disposable filesystem
 and namespace-root capabilities without exposing host PackageKit.
@@ -567,17 +645,30 @@ networking are enabled, and namespace-root authority for disposable and
 network-off domains. Host Access/root-enabled/network-off now uses an
 unprivileged user namespace plus a loopback-only network namespace: UID 0 maps
 only to host UID 1000, host-root files and host-network namespace entry remain
-denied, and no privileged helper is installed. Exact next action: define and
-probe the Gate 6 resource-control and SELinux policy matrix. Persistent,
+  denied, and no privileged helper is installed. Exact next action: project-
+owner review of the reduced Gate 6 Rocky QEMU demonstration. Persistent,
 user-reselectable history captures explicit clipboard copies only, not primary
 selection; Host Access Workspaces share one context, while every disposable
 Workspace has a private context purged on removal. The accepted limits are 100
 entries per context, 10 MiB per entry, and 250 MiB total with oldest-first
 pruning, private mode-`0600` atomic storage, and no encryption-at-rest
-requirement. Application windows never move across Workspaces. Agent,
-managed-policy, resource, and SELinux behavior remain open Gate 6 work.
+requirement. Application windows never move across Workspaces. Deferred Gates
+6.1 through 6.6 own the removed capabilities without expanding Gate 6.
 
 ## Last evidence
+
+- Reduced Gate 6 closeout audit -> fresh Rocky tests pass for the Workspace
+  library (12), Ptyxis adapter (1), supervisor (11), and strict all-target
+  Clippy. The supervisor now adopts daemonized Host Access descendants as a
+  child subreaper and bounded shutdown terminates and reaps even a separate-
+  session descendant. The namespace probe verifies private home, `/tmp`,
+  `/var/tmp`, `/dev/shm`, and runtime tmpfs mounts plus absent restart markers
+  for both disposable profiles. The share probe adds post-start source-path
+  replacement and proves the mounted pinned inode remains authoritative. The
+  network probe adds absent external IPv6, IPv4/IPv6 loopback in network-off,
+  broker-loss teardown, and stale cleanup. All three live probes pass. The
+  installed supervisor hash matches the rebuilt release binary; session and
+  broker services are active with `NRestarts=0`.
 
 - Empty-startup QEMU readiness -> the compositor now publishes its Overview
   readiness marker after the single empty Workspace rail and framebuffer are
@@ -1666,3 +1757,82 @@ derive their visual width from the active document font and reflow without
 changing Markdown source. All 82 editor model tests and 11 UI tests pass with
 strict Clippy, formatting, source audits, and the optimized build; Rocky visual
 review remains pending.
+
+Gate 6 folder shares now carry separate host-source and Workspace-destination
+paths in the sealed version-2 policy. The launcher stages each pinned host
+directory in its private Outpost runtime before disposable `/tmp`, `/var/tmp`,
+home, shared-memory, and runtime mounts are created, then bind-mounts that staged
+directory onto the chosen Workspace destination. The Rocky runtime probe proves
+that a read/write host directory mapped directly onto Workspace `/tmp` replaces
+the private overlay, exposes its source marker, and persists a Workspace write
+to the host source; read-only mappings reject writes, symlink sources fail
+closed, and path replacement retains the pinned identity. All 12 Workspace
+library tests, 12 Workspace binary tests, the focused compositor creation test,
+and strict compositor Clippy pass in Rocky. The rebuilt desktop is deployed to
+the retained VM; project-owner creation and interaction review remains pending.
+
+Gate 6 disposable Workspaces now use a private tmpfs root assembled from the
+existing host top-level paths before the inherited filesystem is sealed
+read-only. This lets explicit share destinations that do not already exist on
+the host, including `/tmp2`, be created only inside the Workspace without
+modifying the host root. The Rocky namespace and folder-share probes pass with
+`/tmp2` as the read-only destination and `/tmp` as the read/write destination;
+all 12 Workspace library tests, 12 Workspace binary tests, and strict
+all-target Workspace Clippy also pass. The rebuilt desktop is deployed to the
+retained VM; project-owner interaction review remains pending.
+
+Live inspection of the project-owner-created Sandboxed Workspace showed that
+its sealed version-2 policy contained no `share=` entry: the runtime mount fix
+was correct, but the isolation dialog silently discarded a source/destination
+mapping left in its text fields when Done was pressed without first pressing
+Add folder. Done now validates and commits a complete pending mapping through
+the same path as Add folder; an incomplete or invalid mapping keeps the dialog
+open instead of silently creating an unshared Workspace. The focused Rocky
+compositor regression test and strict all-target Clippy pass, the corrected
+desktop is deployed, and both services remain active at `NRestarts=0`.
+
+The isolation dialog now treats the Workspace destination as optional. An
+omitted destination maps the canonical host folder to the same absolute path
+inside the Workspace; an explicit destination still overrides it. Tab moves
+from the host field to the destination and then out of text editing, while
+Shift+Tab returns from the destination to the host field. The focused Rocky
+compositor test and strict all-target Clippy pass after catching and correcting
+an initial focus-transition error; the current desktop is deployed and both
+services remain active at `NRestarts=0`.
+
+The share editor now presents Source, optional Destination, and the pending
+Read only/Read/write access button on one row, with Add folder centered below.
+Each committed mapping owns its own Remove button; changing pending access no
+longer mutates a previously added row. The focused Rocky interaction-geometry
+test, full preference round trip, strict all-target Clippy, and QEMU harness
+contract pass.
+
+Workspace configuration persistence is now proven through a full guest reboot.
+The review QEMU path no longer uses `-no-reboot`, so a guest reboot returns
+instead of terminating and discarding its ephemeral overlay. A controlled
+active Sandboxed Workspace retained its active state, profile, root setting,
+network setting, and `/tmp` to `/tmp2` read/write share in the persistent
+preference file across reboot. When the test image's graphical target was
+started, Outpost recreated the running sealed policy with the identical share
+and `/tmp2` existed in its mount namespace. The original review preferences
+were restored afterward; both services are active at `NRestarts=0`. Closing a
+disposable Workspace still intentionally deletes that Workspace definition and
+its shares.
+
+The isolation dialog now presents adding a mapping as a distinct secondary
+action: a wider, centered `Add shared folder` control with an amber outlined
+surface and a compact plus badge. Its disabled treatment remains visible but
+muted until a source is entered, while the filled amber `Done` action retains
+the primary visual weight. The focused Rocky interaction test and strict
+all-target compositor Clippy pass; the current checkout was rebuilt in a fresh
+QEMU review VM and `outpost-session.service` is active at `NRestarts=0`.
+The project owner accepted the resulting visual treatment with the complete
+Gate 6 demonstration.
+
+The project owner accepted the complete reduced Gate 6 Rocky QEMU
+demonstration on 2026-12-12. Profile selection, root behavior, isolated and
+normal networking, explicit source/destination folder sharing, clipboard
+boundaries, configuration persistence, disposable teardown, and visible
+effective-policy behavior were accepted. Gate 6 has no remaining work and is
+closed at its required human checkpoint; the exact next action is delivery of
+the authorized pull request, followed by separate alignment of Gate 7.

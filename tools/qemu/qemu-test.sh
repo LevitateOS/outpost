@@ -284,7 +284,7 @@ start_qemu() {
             -display "$display" \
             -serial "file:$serial_log" \
             -monitor "unix:$run_dir/monitor.sock,server=on,wait=off" \
-            -no-reboot >"$run_dir/qemu.log" 2>&1 &
+            >"$run_dir/qemu.log" 2>&1 &
     else
         qemu-system-aarch64 \
             -name 'Outpost Rocky base preparation' \

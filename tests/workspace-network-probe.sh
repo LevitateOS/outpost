@@ -10,7 +10,9 @@ restored=false
 wait_for_session() {
     attempt=0
     while [ "$attempt" -lt 50 ]; do
-        if systemctl is-active --quiet outpost-session.service; then
+        session_pid=$(systemctl show -p MainPID --value outpost-session.service)
+        if systemctl is-active --quiet outpost-session.service &&
+            test "$session_pid" -gt 0 && test -e "/proc/$session_pid"; then
             return
         fi
         attempt=$((attempt + 1))
@@ -141,6 +143,12 @@ if sudo nsenter -t "$supervisor" -n ping -c 1 -W 1 "$host_gateway" >/dev/null 2>
     printf '%s\n' 'Sandboxed Workspace reached the host LAN gateway' >&2
     exit 1
 fi
+test -z "$(sudo nsenter -t "$supervisor" -n ip -6 route show default)"
+if sudo nsenter -t "$supervisor" -n ping -6 -c 1 -W 1 2001:4860:4860::8888 \
+    >/dev/null 2>&1; then
+    printf '%s\n' 'Sandboxed Workspace reached external IPv6' >&2
+    exit 1
+fi
 
 rules=$(sudo nft list table ip outpost_w0001)
 printf '%s\n' "$rules" | grep -Fq 'iifname "op0001h" drop'
@@ -194,15 +202,15 @@ while [ "$attempt" -lt 50 ]; do
 done
 grep -qx 'state=running' "$state"
 supervisor=$(sed -n 's/^supervisor-pid=//p' "$state")
-compositor=$(systemctl show -p MainPID --value outpost-session.service)
+host_process=$$
 test -n "$supervisor"
 for namespace in net user; do
     test "$(readlink "/proc/$supervisor/ns/$namespace")" != \
-        "$(readlink "/proc/$compositor/ns/$namespace")"
+        "$(readlink "/proc/$host_process/ns/$namespace")"
 done
 for namespace in pid mnt; do
     test "$(readlink "/proc/$supervisor/ns/$namespace")" = \
-        "$(readlink "/proc/$compositor/ns/$namespace")"
+        "$(readlink "/proc/$host_process/ns/$namespace")"
 done
 grep -q '^NoNewPrivs:[[:space:]]*0$' "/proc/$supervisor/status"
 test "$(awk 'NR == 1 { print $1 ":" $2 ":" $3 }' "/proc/$supervisor/uid_map")" = '0:1000:1'
@@ -210,6 +218,9 @@ test "$(sudo nsenter -t "$supervisor" -U -n --setuid 0 id -u)" = 0
 test "$(sudo nsenter -t "$supervisor" -n ip -brief link show | awk '$1 != "lo" { count++ } END { print count + 0 }')" -eq 0
 sudo nsenter -t "$supervisor" -n ip link show lo | grep -q 'state UNKNOWN'
 test -z "$(sudo nsenter -t "$supervisor" -n ip route show)"
+test -z "$(sudo nsenter -t "$supervisor" -n ip -6 route show default)"
+sudo nsenter -t "$supervisor" -n ping -c 1 -W 1 127.0.0.1 >/dev/null
+sudo nsenter -t "$supervisor" -n ping -6 -c 1 -W 1 ::1 >/dev/null
 sudo nsenter -t "$supervisor" -U -n --setuid 0 test ! -r /root
 if sudo nsenter -t "$supervisor" -U -n --setuid 0 nsenter -t 1 -n true \
     >/dev/null 2>&1; then

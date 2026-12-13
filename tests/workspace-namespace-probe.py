@@ -12,22 +12,24 @@ import sys
 import tempfile
 
 
-def policy(profile: str, root: str, network: str) -> str:
-    return (
-        "version=1\n"
+def policy(profile: str, root: str, network: str, helper_dir: pathlib.Path) -> str:
+    contents = (
+        "version=2\n"
         "workspace=7\n"
         f"profile={profile}\n"
         f"root={root}\n"
         f"network={network}\n"
     )
+    if profile != "host-access":
+        contents += (
+            f"share=4095:read-write:{os.fsencode(helper_dir).hex()}:"
+            f"{os.fsencode('/outpost-probe').hex()}\n"
+        )
+    return contents
 
 
 def run_case(launcher: pathlib.Path, profile: str, root: str, network: str) -> dict[str, str]:
-    probe_parent = pathlib.Path.cwd() / "target"
-    probe_parent.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(
-        prefix="outpost-namespace-probe-", dir=probe_parent
-    ) as directory:
+    with tempfile.TemporaryDirectory(prefix="outpost-namespace-probe-", dir="/var/tmp") as directory:
         helper = pathlib.Path(directory, "outpost-workspace-supervisor")
         helper.write_text(
             "#!/usr/bin/python3\n"
@@ -46,7 +48,7 @@ def run_case(launcher: pathlib.Path, profile: str, root: str, network: str) -> d
             "        if fields[4] == target:\n"
             "            return fields[5]\n"
             "    return ''\n"
-            "probe = os.path.join(os.getcwd(), '.outpost-undeclared-probe')\n"
+            "probe = ('/usr/.outpost-undeclared-probe' if os.environ.get('OUTPOST_PROBE_DISPOSABLE') == '1' else os.path.join(os.getcwd(), '.outpost-undeclared-probe'))\n"
             "try:\n"
             "    with open(probe, 'w') as stream:\n"
             "        stream.write('unexpected')\n"
@@ -54,6 +56,11 @@ def run_case(launcher: pathlib.Path, profile: str, root: str, network: str) -> d
             "    undeclared = 'writable'\n"
             "except OSError as error:\n"
             "    undeclared = f'denied-{error.errno}'\n"
+            "private_marker = os.path.join(os.environ['HOME'], '.outpost-private-marker')\n"
+            "private_marker_before = int(os.path.exists(private_marker))\n"
+            "if os.environ.get('OUTPOST_PROBE_DISPOSABLE') == '1':\n"
+            "    with open(private_marker, 'w') as stream:\n"
+            "        stream.write('must disappear')\n"
             "sudo_status = subprocess.run(['sudo', '-n', 'true'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode\n"
             "libc = ctypes.CDLL(None, use_errno=True)\n"
             "try:\n"
@@ -75,6 +82,10 @@ def run_case(launcher: pathlib.Path, profile: str, root: str, network: str) -> d
             "print(f\"uidmap={open('/proc/self/uid_map').read().split()}\")\n"
             "print(f\"homefs={fs_type(os.environ['HOME'])}\")\n"
             "print(f\"tmpfs={fs_type('/tmp')}\")\n"
+            "print(f\"vartmpfs={fs_type('/var/tmp')}\")\n"
+            "print(f\"shmfs={fs_type('/dev/shm')}\")\n"
+            "print(f\"runtimefs={fs_type(os.environ['XDG_RUNTIME_DIR'])}\")\n"
+            "print(f'private-marker-before={private_marker_before}')\n"
             "print(f\"rootopts={mount_options('/')}\")\n"
             "print(f'undeclared={undeclared}')\n"
             "print(f'sudo={sudo_status}')\n"
@@ -90,12 +101,19 @@ def run_case(launcher: pathlib.Path, profile: str, root: str, network: str) -> d
         environment = os.environ.copy()
         environment.update(
             {
-                "PATH": f"{directory}:{environment['PATH']}",
+                "PATH": (
+                    f"/outpost-probe:{environment['PATH']}"
+                    if profile != "host-access"
+                    else f"{directory}:{environment['PATH']}"
+                ),
                 "OUTPOST_WORKSPACE_CONTROL_FD": str(child.fileno()),
                 "OUTPOST_WORKSPACE_READY_FD": str(ready_child.fileno()),
-                "OUTPOST_WORKSPACE_POLICY": policy(profile, root, network),
-                "HOME": "/tmp/outpost-probe-home",
+                "OUTPOST_WORKSPACE_POLICY": policy(
+                    profile, root, network, pathlib.Path(directory)
+                ),
+                "HOME": environment["HOME"],
                 "XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}",
+                "OUTPOST_PROBE_DISPOSABLE": "1" if profile != "host-access" else "0",
             }
         )
         completed = subprocess.run(
@@ -173,11 +191,17 @@ def main() -> None:
     assert ephemeral["pidns"] != host_pid, ephemeral
     assert ephemeral["homefs"] == "tmpfs", ephemeral
     assert ephemeral["tmpfs"] == "tmpfs", ephemeral
+    assert ephemeral["vartmpfs"] == "tmpfs", ephemeral
+    assert ephemeral["shmfs"] == "tmpfs", ephemeral
+    assert ephemeral["runtimefs"] == "tmpfs", ephemeral
+    assert ephemeral["private-marker-before"] == "0", ephemeral
     assert "ro" in ephemeral["rootopts"].split(","), ephemeral
     assert ephemeral["undeclared"] == f"denied-{errno.EROFS}", ephemeral
     assert ephemeral["sudo"] != "0", ephemeral
     assert ephemeral["namespace-create"] == f"denied-{errno.EPERM}", ephemeral
     assert ephemeral["caps"] == "0000000000000000:" * 3 + "0000000000000000", ephemeral
+    ephemeral_restarted = run_case(launcher, "ephemeral", "blocked", "disabled")
+    assert ephemeral_restarted["private-marker-before"] == "0", ephemeral_restarted
 
     sandboxed_root = run_case(launcher, "sandboxed", "allowed", "disabled")
     assert sandboxed_root["uid"] == "0", sandboxed_root
@@ -186,9 +210,16 @@ def main() -> None:
     assert sandboxed_root["netns"] != host_net, sandboxed_root
     assert sandboxed_root["pidns"] != host_pid, sandboxed_root
     assert sandboxed_root["homefs"] == "tmpfs", sandboxed_root
+    assert sandboxed_root["tmpfs"] == "tmpfs", sandboxed_root
+    assert sandboxed_root["vartmpfs"] == "tmpfs", sandboxed_root
+    assert sandboxed_root["shmfs"] == "tmpfs", sandboxed_root
+    assert sandboxed_root["runtimefs"] == "tmpfs", sandboxed_root
+    assert sandboxed_root["private-marker-before"] == "0", sandboxed_root
     assert "ro" in sandboxed_root["rootopts"].split(","), sandboxed_root
     assert sandboxed_root["undeclared"] == f"denied-{errno.EROFS}", sandboxed_root
     assert sandboxed_root["namespace-create"] == "created", sandboxed_root
+    sandboxed_restarted = run_case(launcher, "sandboxed", "allowed", "disabled")
+    assert sandboxed_restarted["private-marker-before"] == "0", sandboxed_restarted
 
     print("Outpost Workspace namespace probe passed")
 

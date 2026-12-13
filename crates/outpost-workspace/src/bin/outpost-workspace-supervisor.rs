@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeSet,
     env,
     ffi::OsStr,
     io::{self, Write},
@@ -28,6 +29,7 @@ fn main() {
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
+    set_child_subreaper(true)?;
     let control = env::var_os("OUTPOST_WORKSPACE_CONTROL_FD")
         .ok_or("missing Workspace control descriptor")?;
     let control = owned_fd_from_argument(&control)?;
@@ -494,6 +496,37 @@ fn reap_finished(children: &mut Vec<Child>) -> io::Result<Vec<u32>> {
     }
 }
 
+fn set_child_subreaper(enabled: bool) -> io::Result<()> {
+    // SAFETY: prctl receives the documented integer-only child-subreaper contract.
+    if unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, i32::from(enabled), 0, 0, 0) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+fn descendant_processes() -> io::Result<Vec<u32>> {
+    let supervisor = std::process::id();
+    let mut pending = vec![supervisor];
+    let mut descendants = BTreeSet::new();
+    while let Some(parent) = pending.pop() {
+        let path = format!("/proc/{parent}/task/{parent}/children");
+        let children = match std::fs::read_to_string(path) {
+            Ok(children) => children,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        for child in children.split_whitespace() {
+            let child = child
+                .parse::<u32>()
+                .map_err(|_| io::Error::other("invalid descendant process identifier"))?;
+            if descendants.insert(child) {
+                pending.push(child);
+            }
+        }
+    }
+    Ok(descendants.into_iter().collect())
+}
+
 #[allow(clippy::zombie_processes)]
 fn remove_reaped_child(children: &mut Vec<Child>, index: usize) {
     // waitpid(-1) already collected this exact process. Dropping only releases the
@@ -505,20 +538,51 @@ fn shutdown_children(children: &mut Vec<Child>) -> io::Result<()> {
     for child in children.iter() {
         signal_process_group(child.id(), libc::SIGTERM)?;
     }
+    signal_descendants(libc::SIGTERM)?;
     let deadline = Instant::now() + Duration::from_secs(2);
-    while !children.is_empty() && Instant::now() < deadline {
+    while Instant::now() < deadline {
         let _ = reap_finished(children)?;
-        if !children.is_empty() {
-            thread::sleep(Duration::from_millis(20));
+        let descendants = descendant_processes()?;
+        if children.is_empty() && descendants.is_empty() {
+            return Ok(());
         }
+        signal_pids(&descendants, libc::SIGTERM)?;
+        thread::sleep(Duration::from_millis(20));
     }
     for child in children.iter() {
         signal_process_group(child.id(), libc::SIGKILL)?;
     }
-    for child in children.iter_mut() {
-        child.wait()?;
+    signal_descendants(libc::SIGKILL)?;
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        let _ = reap_finished(children)?;
+        if children.is_empty() && descendant_processes()?.is_empty() {
+            return Ok(());
+        }
+        thread::sleep(Duration::from_millis(20));
     }
-    children.clear();
+    Err(io::Error::other(
+        "Workspace application descendants survived forced shutdown",
+    ))
+}
+
+fn signal_descendants(signal: i32) -> io::Result<()> {
+    signal_pids(&descendant_processes()?, signal)
+}
+
+fn signal_pids(pids: &[u32], signal: i32) -> io::Result<()> {
+    for pid in pids {
+        let pid =
+            i32::try_from(*pid).map_err(|_| io::Error::other("process identifier overflow"))?;
+        // SAFETY: pid was read from this supervisor's /proc descendant tree and
+        // signal is fixed by the shutdown caller.
+        if unsafe { libc::kill(pid, signal) } < 0 {
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() != Some(libc::ESRCH) {
+                return Err(error);
+            }
+        }
+    }
     Ok(())
 }
 
@@ -713,7 +777,7 @@ mod tests {
     }
 
     #[test]
-    fn child_exit_wakes_the_supervisor_and_orphaned_descendant_is_reaped() {
+    fn child_exit_reaps_and_shutdown_kills_daemonized_descendants() {
         let child_events = child_exit_events().expect("SIGCHLD signalfd should open");
         let mut control = [-1; 2];
         // SAFETY: control points to two writable integers for a new pipe.
@@ -732,7 +796,7 @@ mod tests {
 
         // SAFETY: enabling child-subreaper status makes this supervisor test receive
         // the deliberately orphaned grandchild exactly as PID 1 does in a Workspace.
-        assert_eq!(unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1) }, 0);
+        set_child_subreaper(true).expect("test should become a child subreaper");
         let child = Command::new("/bin/sh")
             .args(["-c", "sleep 0.05 </dev/null >/dev/null 2>&1 &"])
             .spawn()
@@ -749,8 +813,6 @@ mod tests {
                 thread::sleep(Duration::from_millis(5));
             }
         }
-        // SAFETY: restore ordinary child adoption after the isolated fixture completes.
-        assert_eq!(unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 0) }, 0);
         assert!(
             reaped.contains(&child_pid),
             "application root remained unreaped"
@@ -759,6 +821,34 @@ mod tests {
             reaped.len() >= 2,
             "orphaned application descendant remained unreaped"
         );
+
+        let daemon_pid_file = format!("/tmp/outpost-supervisor-daemon-{}", std::process::id());
+        let _ = std::fs::remove_file(&daemon_pid_file);
+        let daemon_command = format!(
+            "setsid sh -c 'echo $$ > {daemon_pid_file}; exec sleep 30' </dev/null >/dev/null 2>&1 &"
+        );
+        let daemon_root = Command::new("/bin/sh")
+            .args(["-c", &daemon_command])
+            .process_group(0)
+            .spawn()
+            .expect("daemon fixture should start");
+        let mut children = vec![daemon_root];
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !std::path::Path::new(&daemon_pid_file).is_file() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
+        let daemon_pid = std::fs::read_to_string(&daemon_pid_file)
+            .expect("daemon should publish its PID")
+            .trim()
+            .parse::<i32>()
+            .expect("daemon PID should be numeric");
+        shutdown_children(&mut children).expect("shutdown should collect the complete tree");
+        // SAFETY: signal zero performs existence checking without sending a signal.
+        assert_eq!(unsafe { libc::kill(daemon_pid, 0) }, -1);
+        assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
+        std::fs::remove_file(&daemon_pid_file).expect("daemon fixture should be removable");
+
+        set_child_subreaper(false).expect("test should restore ordinary child adoption");
         // SAFETY: both descriptors were created by pipe2 and remain owned by the test.
         unsafe {
             libc::close(control[0]);

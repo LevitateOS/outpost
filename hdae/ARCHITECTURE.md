@@ -90,6 +90,17 @@ versioned control operations.
 - No user-facing implementation begins without accepted design evidence.
 - No performance claim is accepted without a fixed workload and retained trace.
 - No security-sensitive action relies on ambient authority.
+- SELinux policy remains owned by the operating system and organization.
+  Outpost inherits and records its session context and never invents MLS/MCS
+  labels, relabels organizational data, or installs runtime allow rules.
+- Optional root-owned Outpost policy is restrict-only. Its authority precedes
+  user preferences and defaults, and a user cannot weaken or mask it.
+- The supervisor process tree remains the current Workspace attribution,
+  accounting, and teardown boundary. PAM/logind places Outpost in a root-owned
+  session scope, and same-user Host Access applications can escape or rewrite
+  user-delegated cgroups. Reliable cgroup membership and administrator limits
+  require a later narrow privileged mechanism; best-effort grouping is not
+  represented as a security boundary.
 
 The detailed module, simplicity, performance, and test contract is in
 [`../docs/ENGINEERING-CONTRACT.md`](../docs/ENGINEERING-CONTRACT.md). The shared
