@@ -556,6 +556,13 @@ contract, leaving no share selected and therefore no writable toggle. Folder
 input is now canonicalized before policy creation, `/` remains prohibited, and
 the selected normalized share can toggle between read-only and read/write.
 
+Follow-up review showed the writable action was still coupled to row selection:
+focusing the path field cleared the selected row and disabled the control. The
+isolation dialog now keeps an explicit share-access choice. It can be set before
+adding a folder and becomes that folder's initial access, or it updates the
+currently selected folder directly. A machine policy that prohibits writable
+shares continues to deny the transition.
+
 Last evidence: the retained Rocky VM passes the live clipboard security-context
 matrix. Host Access Workspace 1 copied a unique marker that pasted into a
 second Host Access Workspace through the shared host context. The same marker

@@ -2011,6 +2011,7 @@ struct WorkspaceCreationState {
     network_access: NetworkAccess,
     shares: Vec<FolderShare>,
     selected_share: Option<usize>,
+    share_access: ShareAccess,
     share_path_input: String,
     editing_share_path: bool,
     page: WorkspaceCreationPage,
@@ -2027,6 +2028,7 @@ impl Default for WorkspaceCreationState {
             network_access: NetworkAccess::Enabled,
             shares: Vec::new(),
             selected_share: None,
+            share_access: ShareAccess::ReadOnly,
             share_path_input: String::new(),
             editing_share_path: false,
             page: WorkspaceCreationPage::Main,
@@ -2053,6 +2055,7 @@ impl WorkspaceCreationState {
             },
             shares: Vec::new(),
             selected_share: None,
+            share_access: ShareAccess::ReadOnly,
             share_path_input: String::new(),
             editing_share_path: false,
             page: WorkspaceCreationPage::Main,
@@ -2117,6 +2120,13 @@ fn next_share_id(shares: &[FolderShare]) -> u64 {
         .max()
         .unwrap_or(0)
         .saturating_add(1)
+}
+
+fn toggled_share_access(access: ShareAccess) -> ShareAccess {
+    match access {
+        ShareAccess::ReadOnly => ShareAccess::ReadWrite,
+        ShareAccess::ReadWrite => ShareAccess::ReadOnly,
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -5367,6 +5377,7 @@ impl State {
             WorkspaceCreationAction::SelectShare(index) => {
                 if index < creation.shares.len() {
                     creation.selected_share = Some(index);
+                    creation.share_access = creation.shares[index].access();
                     creation.editing_share_path = false;
                 }
             }
@@ -5392,7 +5403,7 @@ impl State {
                     return Err("That folder is already shared".to_owned());
                 }
                 let id = next_share_id(&creation.shares);
-                let share = FolderShare::new(id, path, ShareAccess::ReadOnly)
+                let share = FolderShare::new(id, path, creation.share_access)
                     .map_err(|error| format!("That folder cannot be shared: {error}"))?;
                 creation.shares.push(share);
                 creation.selected_share = Some(creation.shares.len() - 1);
@@ -5410,13 +5421,16 @@ impl State {
                 }
             }
             WorkspaceCreationAction::ToggleShareAccess => {
+                let access = toggled_share_access(creation.share_access);
+                if access == ShareAccess::ReadWrite
+                    && !self.machine_policy.read_write_shares_allowed()
+                {
+                    return Err("Read/write shares are disabled by machine policy".to_owned());
+                }
+                creation.share_access = access;
                 if let Some(index) = creation.selected_share
                     && let Some(current) = creation.shares.get(index).cloned()
                 {
-                    let access = match current.access() {
-                        ShareAccess::ReadOnly => ShareAccess::ReadWrite,
-                        ShareAccess::ReadWrite => ShareAccess::ReadOnly,
-                    };
                     creation.shares[index] =
                         FolderShare::new(current.id(), current.host_path().to_path_buf(), access)
                             .map_err(|error| format!("That folder cannot be shared: {error}"))?;
@@ -9390,8 +9404,11 @@ fn create_workspace_isolation(
             ),
             (
                 CoreRect::new(frame.x + 296, frame.y + 408, 184, 38),
-                "Toggle read/write",
-                creation.selected_share.is_some(),
+                match creation.share_access {
+                    ShareAccess::ReadOnly => "Access: Read only",
+                    ShareAccess::ReadWrite => "Access: Read/write",
+                },
+                true,
             ),
         ] {
             rounded_rectangle(&context, rect, 6.0);
@@ -10856,6 +10873,7 @@ mod tests {
                 network_access: NetworkAccess::Enabled,
                 shares: Vec::new(),
                 selected_share: None,
+                share_access: ShareAccess::ReadOnly,
                 share_path_input: String::new(),
                 editing_share_path: false,
                 page: WorkspaceCreationPage::Main,
@@ -10955,6 +10973,7 @@ mod tests {
                 network_access: NetworkAccess::Disabled,
                 shares: Vec::new(),
                 selected_share: None,
+                share_access: ShareAccess::ReadOnly,
                 share_path_input: String::new(),
                 editing_share_path: false,
                 page: WorkspaceCreationPage::Main,
@@ -10985,6 +11004,15 @@ mod tests {
             None
         ));
         assert_eq!(path, "/");
+
+        assert_eq!(
+            toggled_share_access(ShareAccess::ReadOnly),
+            ShareAccess::ReadWrite
+        );
+        assert_eq!(
+            toggled_share_access(ShareAccess::ReadWrite),
+            ShareAccess::ReadOnly
+        );
 
         let normalized = fs::canonicalize("/tmp/").expect("/tmp should be available");
         let share = FolderShare::new(1, normalized, ShareAccess::ReadOnly)
