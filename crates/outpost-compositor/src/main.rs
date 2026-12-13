@@ -5375,9 +5375,14 @@ impl State {
                 creation.selected_share = None;
             }
             WorkspaceCreationAction::AddShare => {
-                let path = PathBuf::from(creation.share_path_input.trim());
-                if !path.is_absolute() || !path.is_dir() {
+                let entered_path = PathBuf::from(creation.share_path_input.trim());
+                if !entered_path.is_absolute() || !entered_path.is_dir() {
                     return Err("Enter an existing absolute folder path".to_owned());
+                }
+                let path = fs::canonicalize(&entered_path)
+                    .map_err(|_| "Enter an existing absolute folder path".to_owned())?;
+                if path == Path::new("/") {
+                    return Err("The host filesystem root cannot be shared".to_owned());
                 }
                 if creation
                     .shares
@@ -10980,6 +10985,17 @@ mod tests {
             None
         ));
         assert_eq!(path, "/");
+
+        let normalized = fs::canonicalize("/tmp/").expect("/tmp should be available");
+        let share = FolderShare::new(1, normalized, ShareAccess::ReadOnly)
+            .expect("a trailing slash should normalize before creating a share");
+        let writable = FolderShare::new(
+            share.id(),
+            share.host_path().to_path_buf(),
+            ShareAccess::ReadWrite,
+        )
+        .expect("a selected share should toggle to read/write");
+        assert_eq!(writable.access(), ShareAccess::ReadWrite);
     }
 
     #[test]

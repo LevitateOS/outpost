@@ -550,6 +550,12 @@ prohibits root forces the switch off and locked. The main-dialog footer now
 uses one shared geometry path for drawing and hit testing, with centered labels,
 equal height, a consistent gap, and a 24-pixel bottom/right inset.
 
+Rocky interaction review exposed that a valid shared-folder path with a trailing
+slash passed the existence check but was rejected by the normalized policy
+contract, leaving no share selected and therefore no writable toggle. Folder
+input is now canonicalized before policy creation, `/` remains prohibited, and
+the selected normalized share can toggle between read-only and read/write.
+
 Last evidence: the retained Rocky VM passes the live clipboard security-context
 matrix. Host Access Workspace 1 copied a unique marker that pasted into a
 second Host Access Workspace through the shared host context. The same marker
