@@ -142,6 +142,8 @@ grep -Fq 'retained failure evidence:' tools/qemu/qemu-test.sh ||
     fail 'QEMU failures do not identify their retained diagnostic report'
 grep -Fq 'verify_restart_recovery' tools/qemu/qemu-test.sh ||
     fail 'test does not verify direct-session failure recovery'
+grep -Fq "ssh_guest 'sudo poweroff'" tools/qemu/qemu-test.sh ||
+    fail 'headless verification does not shut down its guest'
 if grep -Fq 'systemctl enable gdm.service' tools/qemu/provision-base.sh; then
     fail 'prepared base still enables GNOME display management'
 fi

@@ -809,6 +809,10 @@ run_test() {
         verify_final_close
         verify_restart_recovery
         say 'Gate 4 verification passed in Rocky Linux'
+        ssh_guest 'sudo poweroff' >/dev/null 2>&1 || true
+        wait_for_qemu_exit
+        test_passed=true
+        return
     fi
     test_passed=true
     say 'direct Outpost Overview is rendering changing Ptyxis and Firefox clients without GNOME/Mutter'
