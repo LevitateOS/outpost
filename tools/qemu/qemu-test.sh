@@ -398,6 +398,10 @@ verify_live_metrics() {
 monitor_command() {
     printf '%s\n' "$1" | nc -U -w 1 "$run_dir/monitor.sock" >/dev/null 2>&1 ||
         fail "QEMU monitor command failed: $1"
+    # QEMU's sendkey default keeps keys pressed for 100 ms. Do not let the
+    # following shortcut inherit a modifier whose view change was already
+    # visible in the metrics file.
+    sleep 0.2
 }
 
 wait_for_view() {

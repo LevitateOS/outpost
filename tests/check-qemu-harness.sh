@@ -121,6 +121,8 @@ grep -Fq "monitor_command 'sendkey ctrl-1'" tools/qemu/qemu-test.sh ||
     fail 'test does not verify the accepted Workspace 1 shortcut'
 grep -Fq "monitor_command 'sendkey ctrl-2'" tools/qemu/qemu-test.sh ||
     fail 'test does not verify the accepted Workspace 2 shortcut'
+grep -Fq 'following shortcut inherit a modifier' tools/qemu/qemu-test.sh ||
+    fail 'QEMU shortcuts do not wait for synthetic modifier release'
 grep -Fq 'soak_seconds=${OUTPOST_QEMU_SOAK_SECONDS:-300}' \
     tools/qemu/qemu-test.sh || fail 'Gate 4 soak does not default to five minutes'
 grep -Fq 'verify_performance_soaks' tools/qemu/qemu-test.sh ||
