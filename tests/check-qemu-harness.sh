@@ -127,6 +127,11 @@ grep -Fq 'soak_seconds=${OUTPOST_QEMU_SOAK_SECONDS:-300}' \
     tools/qemu/qemu-test.sh || fail 'Gate 4 soak does not default to five minutes'
 grep -Fq 'verify_performance_soaks' tools/qemu/qemu-test.sh ||
     fail 'test does not enforce active and idle performance budgets'
+grep -Fq 'active_deadline=' tools/qemu/qemu-test.sh ||
+    fail 'active performance soak does not drive accepted Workspace navigation'
+if grep -Fq 'outpost-workload-pids' tools/qemu/qemu-test.sh; then
+    fail 'performance verification still depends on removed demo applications'
+fi
 grep -Fq 'active_slow_frames * 1000' tools/qemu/qemu-test.sh ||
     fail 'verification does not enforce the 99.9% QEMU frame-time criterion'
 grep -Fq 'render_absolute_us_budget=100000' tools/qemu/qemu-test.sh ||
