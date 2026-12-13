@@ -114,6 +114,11 @@ def run_case(launcher: pathlib.Path, profile: str, root: str, network: str) -> d
                 "HOME": environment["HOME"],
                 "XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}",
                 "OUTPOST_PROBE_DISPOSABLE": "1" if profile != "host-access" else "0",
+                "OUTPOST_TEST_WORKSPACE_SUPERVISOR": (
+                    "/outpost-probe/outpost-workspace-supervisor"
+                    if profile != "host-access"
+                    else str(helper)
+                ),
             }
         )
         completed = subprocess.run(
