@@ -251,11 +251,20 @@ const O_NOFOLLOW: i32 = 0x20_000;
 const O_NOFOLLOW: i32 = 0x100;
 
 pub fn load_machine_policy(path: &Path, trusted_uid: u32) -> io::Result<MachinePolicy> {
+    let path_metadata = std::fs::symlink_metadata(path)?;
+    if path_metadata.file_type().is_symlink() || !path_metadata.file_type().is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "machine policy path must name a regular file directly",
+        ));
+    }
     let mut options = OpenOptions::new();
     options.read(true).custom_flags(O_NOFOLLOW);
     let mut file = options.open(path)?;
     let metadata = file.metadata()?;
     if !metadata.file_type().is_file()
+        || metadata.dev() != path_metadata.dev()
+        || metadata.ino() != path_metadata.ino()
         || metadata.uid() != trusted_uid
         || metadata.mode() & 0o022 != 0
         || metadata.nlink() != 1
