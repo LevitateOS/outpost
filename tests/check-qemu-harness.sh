@@ -77,6 +77,10 @@ grep -Fq 'target/release/outpost-editor' tools/qemu/run-gate4.sh ||
     fail 'direct session does not install the release editor'
 grep -Fq 'verify_shell_controls' tools/qemu/qemu-test.sh ||
     fail 'Gate 4 does not exercise the native shell protocol'
+grep -Fq 'prepare_verification_workspaces' tools/qemu/qemu-test.sh ||
+    fail 'Gate 4 verification does not create its required two-Workspace fixture'
+grep -Fq '"workspace-count=2"' tools/qemu/qemu-test.sh ||
+    fail 'Gate 4 verification fixture does not activate two Workspaces'
 grep -Fq 'verify_final_close' tools/qemu/qemu-test.sh ||
     fail 'Gate 4 does not exercise final-close lifecycle'
 grep -Fq 'pgrep -x outpost-shell | wc -l' tools/qemu/qemu-test.sh ||

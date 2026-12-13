@@ -444,6 +444,15 @@ verify_shell_controls() {
     say 'GTK shell protocol switched Overview and both Workspaces'
 }
 
+prepare_verification_workspaces() {
+    ssh_guest '
+        install -d -m 0700 /home/outpost/.config/outpost
+        printf "%s\n" "version=1" "workspace-count=2" \
+            >/home/outpost/.config/outpost/preferences.conf
+        chmod 0600 /home/outpost/.config/outpost/preferences.conf
+    '
+}
+
 snapshot_value() {
     key=$1
     file=$2
@@ -785,6 +794,9 @@ run_test() {
     wait_for_ssh
     copy_and_build "$run_mode"
 
+    if [ "$run_mode" = verify ]; then
+        prepare_verification_workspaces
+    fi
     say 'starting Outpost directly'
     ssh_guest 'sudo systemctl start graphical.target'
     wait_for_outpost
