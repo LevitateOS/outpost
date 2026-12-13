@@ -61,7 +61,8 @@ use smithay::{
         udev::primary_gpu,
     },
     delegate_compositor, delegate_data_device, delegate_fractional_scale, delegate_output,
-    delegate_seat, delegate_shm, delegate_viewporter, delegate_xdg_shell,
+    delegate_primary_selection, delegate_seat, delegate_shm, delegate_viewporter,
+    delegate_xdg_shell,
     desktop::{
         PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab, PopupUngrabStrategy,
         find_popup_root_surface, utils::bbox_from_surface_tree,
@@ -108,6 +109,9 @@ use smithay::{
                 ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
                 clear_data_device_selection, request_data_device_client_selection,
                 set_data_device_focus, set_data_device_selection,
+            },
+            primary_selection::{
+                PrimarySelectionHandler, PrimarySelectionState, set_primary_focus,
             },
         },
         shell::xdg::{
@@ -2658,6 +2662,7 @@ struct State {
     _viewporter_state: ViewporterState,
     _output_manager_state: OutputManagerState,
     data_device_state: DataDeviceState,
+    primary_selection_state: PrimarySelectionState,
     clipboard_cache: ClipboardCache,
     clipboard_context: Option<ClipboardContext>,
     clipboard_workspace: Option<usize>,
@@ -6249,8 +6254,15 @@ impl State {
                             }
                         }
                         let target = self.view_target().map(|target| target.0);
-                        if should_dismiss_overlay_popups(self.direct_surface_role(target.as_ref()))
-                        {
+                        let target_is_overlay_popup = target.as_ref().is_some_and(|target| {
+                            self.popups.iter().any(|popup| {
+                                popup.role == PopupRole::Overlay && popup.surface == *target
+                            })
+                        });
+                        if should_dismiss_overlay_popups(
+                            self.direct_surface_role(target.as_ref()),
+                            target_is_overlay_popup,
+                        ) {
                             self.dismiss_overlay_popups_outside_target(target.as_ref());
                         }
                         if let Some(confirmation) = self.workspace_close_confirmation {
@@ -7082,8 +7094,11 @@ fn surface_role_damage(
     }
 }
 
-const fn should_dismiss_overlay_popups(target_role: Option<SurfaceRole>) -> bool {
-    !matches!(target_role, Some(SurfaceRole::Rail))
+const fn should_dismiss_overlay_popups(
+    target_role: Option<SurfaceRole>,
+    target_is_overlay_popup: bool,
+) -> bool {
+    !target_is_overlay_popup && !matches!(target_role, Some(SurfaceRole::Rail))
 }
 
 fn smithay_rect(rect: CoreRect) -> Rectangle<i32, Logical> {
@@ -7811,7 +7826,8 @@ impl SeatHandler for State {
         if workspace.is_some() {
             self.switch_clipboard_context(workspace);
         }
-        set_data_device_focus(&self.display_handle, seat, client);
+        set_data_device_focus(&self.display_handle, seat, client.clone());
+        set_primary_focus(&self.display_handle, seat, client);
         for workspace in 0..self.workspace_models.len() {
             if self.workspace_active[workspace] {
                 self.damage_workspace(workspace, false);
@@ -7849,7 +7865,7 @@ impl SelectionHandler for State {
         source: Option<SelectionSource>,
         _seat: Seat<Self>,
     ) {
-        if ty != SelectionTarget::Clipboard {
+        if !selection_belongs_in_clipboard_history(ty) {
             return;
         }
         let (Some(context), Some(workspace)) = (self.clipboard_context, self.clipboard_workspace)
@@ -7889,9 +7905,19 @@ impl SelectionHandler for State {
     }
 }
 
+const fn selection_belongs_in_clipboard_history(target: SelectionTarget) -> bool {
+    matches!(target, SelectionTarget::Clipboard)
+}
+
 impl DataDeviceHandler for State {
     fn data_device_state(&self) -> &DataDeviceState {
         &self.data_device_state
+    }
+}
+
+impl PrimarySelectionHandler for State {
+    fn primary_selection_state(&self) -> &PrimarySelectionState {
+        &self.primary_selection_state
     }
 }
 
@@ -7905,6 +7931,7 @@ delegate_compositor!(State);
 delegate_data_device!(State);
 delegate_fractional_scale!(State);
 delegate_output!(State);
+delegate_primary_selection!(State);
 delegate_seat!(State);
 delegate_shm!(State);
 delegate_viewporter!(State);
@@ -7974,6 +8001,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let viewporter_state = ViewporterState::new::<State>(&display_handle);
     let output_manager_state = OutputManagerState::new_with_xdg_output::<State>(&display_handle);
     let data_device_state = DataDeviceState::new::<State>(&display_handle);
+    let primary_selection_state = PrimarySelectionState::new::<State>(&display_handle);
     let mode = OutputMode {
         size: output.physical_size,
         refresh: 60_000,
@@ -8140,6 +8168,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         _viewporter_state: viewporter_state,
         _output_manager_state: output_manager_state,
         data_device_state,
+        primary_selection_state,
         clipboard_cache,
         clipboard_context: None,
         clipboard_workspace: None,
@@ -10434,12 +10463,30 @@ mod tests {
 
     #[test]
     fn rail_clicks_preserve_the_panel_backdrop_during_modal_replacement() {
-        assert!(!should_dismiss_overlay_popups(Some(SurfaceRole::Rail)));
-        assert!(should_dismiss_overlay_popups(Some(SurfaceRole::Empty)));
-        assert!(should_dismiss_overlay_popups(Some(SurfaceRole::Client(
-            WindowId(7)
-        ))));
-        assert!(should_dismiss_overlay_popups(None));
+        assert!(!should_dismiss_overlay_popups(
+            Some(SurfaceRole::Rail),
+            false
+        ));
+        assert!(!should_dismiss_overlay_popups(None, true));
+        assert!(should_dismiss_overlay_popups(
+            Some(SurfaceRole::Empty),
+            false
+        ));
+        assert!(should_dismiss_overlay_popups(
+            Some(SurfaceRole::Client(WindowId(7))),
+            false
+        ));
+        assert!(should_dismiss_overlay_popups(None, false));
+    }
+
+    #[test]
+    fn primary_selection_is_transient_and_never_enters_clipboard_history() {
+        assert!(selection_belongs_in_clipboard_history(
+            SelectionTarget::Clipboard
+        ));
+        assert!(!selection_belongs_in_clipboard_history(
+            SelectionTarget::Primary
+        ));
     }
 
     #[test]
