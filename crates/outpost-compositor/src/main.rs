@@ -2144,8 +2144,8 @@ fn commit_pending_workspace_share(creation: &mut WorkspaceCreationState) -> Resu
     if host_input.is_empty() && workspace_input.is_empty() {
         return Ok(false);
     }
-    if host_input.is_empty() || workspace_input.is_empty() {
-        return Err("Enter both a host folder and Workspace destination".to_owned());
+    if host_input.is_empty() {
+        return Err("Enter a host folder before setting a Workspace destination".to_owned());
     }
 
     let entered_path = PathBuf::from(host_input);
@@ -2158,7 +2158,11 @@ fn commit_pending_workspace_share(creation: &mut WorkspaceCreationState) -> Resu
         return Err("The host filesystem root cannot be shared".to_owned());
     }
 
-    let entered_workspace_path = PathBuf::from(workspace_input);
+    let entered_workspace_path = if workspace_input.is_empty() {
+        path.clone()
+    } else {
+        PathBuf::from(workspace_input)
+    };
     if !entered_workspace_path.is_absolute() {
         return Err("Enter an absolute Workspace destination".to_owned());
     }
@@ -2183,6 +2187,14 @@ fn commit_pending_workspace_share(creation: &mut WorkspaceCreationState) -> Resu
     creation.workspace_share_path_input.clear();
     creation.editing_share_path = None;
     Ok(true)
+}
+
+fn next_share_path_field(field: SharePathField, reverse: bool) -> Option<SharePathField> {
+    match (field, reverse) {
+        (SharePathField::Host, false) => Some(SharePathField::Workspace),
+        (SharePathField::Workspace, true) => Some(SharePathField::Host),
+        (SharePathField::Workspace, false) | (SharePathField::Host, true) => None,
+    }
 }
 
 fn toggled_share_access(access: ShareAccess) -> ShareAccess {
@@ -6027,6 +6039,15 @@ impl State {
                                 let modified = key.modified_sym();
                                 if modified.raw() == keysyms::KEY_Escape {
                                     creation.editing_share_path = None;
+                                } else if modified.raw() == keysyms::KEY_Tab
+                                    || modified.raw() == keysyms::KEY_ISO_Left_Tab
+                                {
+                                    creation.editing_share_path =
+                                        creation.editing_share_path.and_then(|field| {
+                                            next_share_path_field(field, modifiers.shift)
+                                        });
+                                    state.output_dirty = true;
+                                    state.full_output_damage = true;
                                 } else if edit_share_path_input(
                                     match creation.editing_share_path {
                                         Some(SharePathField::Host) => {
@@ -9437,7 +9458,7 @@ fn create_workspace_isolation(
                 SharePathField::Workspace,
                 CoreRect::new(frame.x + 36 + field_width, frame.y + 358, field_width, 38),
                 creation.workspace_share_path_input.as_str(),
-                "Workspace path, e.g. /tmp",
+                "Destination (optional; defaults to host path)",
             ),
         ] {
             rounded_rectangle(&context, path_field, 6.0);
@@ -9462,8 +9483,7 @@ fn create_workspace_isolation(
             (
                 CoreRect::new(frame.x + 24, frame.y + 408, 126, 38),
                 "Add folder",
-                !creation.host_share_path_input.is_empty()
-                    && !creation.workspace_share_path_input.is_empty(),
+                !creation.host_share_path_input.is_empty(),
             ),
             (
                 CoreRect::new(frame.x + 160, frame.y + 408, 126, 38),
@@ -11126,9 +11146,25 @@ mod tests {
         assert_eq!(commit_pending_workspace_share(&mut pending), Ok(false));
 
         pending.host_share_path_input = "/tmp".to_owned();
+        assert_eq!(commit_pending_workspace_share(&mut pending), Ok(true));
+        assert_eq!(pending.shares[1].workspace_path(), Path::new("/tmp"));
+
+        pending.workspace_share_path_input = "/tmp3".to_owned();
         assert_eq!(
             commit_pending_workspace_share(&mut pending),
-            Err("Enter both a host folder and Workspace destination".to_owned())
+            Err("Enter a host folder before setting a Workspace destination".to_owned())
+        );
+        assert_eq!(
+            next_share_path_field(SharePathField::Host, false),
+            Some(SharePathField::Workspace)
+        );
+        assert_eq!(
+            next_share_path_field(SharePathField::Workspace, false),
+            None
+        );
+        assert_eq!(
+            next_share_path_field(SharePathField::Workspace, true),
+            Some(SharePathField::Host)
         );
     }
 

@@ -1788,3 +1788,12 @@ the same path as Add folder; an incomplete or invalid mapping keeps the dialog
 open instead of silently creating an unshared Workspace. The focused Rocky
 compositor regression test and strict all-target Clippy pass, the corrected
 desktop is deployed, and both services remain active at `NRestarts=0`.
+
+The isolation dialog now treats the Workspace destination as optional. An
+omitted destination maps the canonical host folder to the same absolute path
+inside the Workspace; an explicit destination still overrides it. Tab moves
+from the host field to the destination and then out of text editing, while
+Shift+Tab returns from the destination to the host field. The focused Rocky
+compositor test and strict all-target Clippy pass after catching and correcting
+an initial focus-transition error; the current desktop is deployed and both
+services remain active at `NRestarts=0`.

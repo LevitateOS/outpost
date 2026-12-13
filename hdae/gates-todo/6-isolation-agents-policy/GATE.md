@@ -421,6 +421,12 @@ effective policy, and policy-transparent SELinux behavior.
   the shared helper; incomplete input fails without leaving the isolation
   dialog. The focused compositor test and strict all-target Clippy pass, and
   the rebuilt session and broker remain active at `NRestarts=0`.
+- Retained Rocky optional-destination interaction -> leaving the Workspace
+  destination blank maps the canonical host folder to the same absolute path;
+  an explicit destination remains supported. Tab advances host to destination
+  and then leaves text editing, while Shift+Tab returns destination to host.
+  The focused compositor test and strict all-target Clippy pass, and both
+  deployed services remain active at `NRestarts=0`.
 - Expanded Rocky namespace probe -> Host Access/root-blocked retains its host
   filesystem and namespaces but has `NoNewPrivs: 1`, four zero capability sets,
   denied namespace creation, and denied sudo. Host Access/root-enabled retains
