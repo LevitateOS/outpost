@@ -304,6 +304,29 @@ retained runtime handles. No disposable Workspace is restored from writable
 state after a session restart. If cleanup cannot be proven complete, Outpost
 surfaces the failure and refuses to reuse the affected runtime identifiers.
 
+## Resource containment
+
+Every running Workspace owns exactly one cgroup v2 beneath the delegated
+`outpost-session.service` subtree. The trusted Workspace launcher enters that
+cgroup before constructing namespaces or starting the supervisor, so every
+application and descendant inherits the same resource boundary. Outpost does
+not create per-Workspace systemd units and does not require a privileged
+resource daemon.
+
+CPU, memory, and process-count limits are unlimited by default. Optional
+root-owned machine policy may impose ceilings through `cpu-max-percent`,
+`memory-max-bytes`, and `pids-max`; user policy may only retain or further
+tighten those ceilings. Effective limits are sealed before Workspace startup,
+published with the effective policy, and shown beside the existing live CPU,
+memory, and process usage. Changing a limit requires stopping and rebuilding
+the Workspace boundary.
+
+Outpost fails Workspace startup when the delegated cgroup subtree or a
+requested controller is unavailable, a limit cannot be installed, or the
+launcher cannot enter the prepared cgroup. Limit exhaustion remains contained
+to that Workspace. Closing or crashing a Workspace kills remaining members and
+removes its cgroup before the identifier may be reused.
+
 ## Verification contract
 
 Each row below requires a deterministic positive and negative test on Rocky
@@ -330,12 +353,10 @@ Workspaces, and verify cleanup from outside their namespaces.
 
 ## Design decisions still requiring approval
 
-1. **Resource controls:** exact CPU, memory, process-count, device, and cgroup
-   rules after isolated Rocky probes.
-2. **Administrator-defined SELinux transitions:** policy-transparent inherited
+1. **Administrator-defined SELinux transitions:** policy-transparent inherited
    context is the initial contract. Optional named transitions require a later
    explicit design and administrator-installed policy; Outpost never owns MLS
    or MCS allocation.
-3. **Agent and managed-policy authority:** capability, audit, off-state,
+2. **Agent and managed-policy authority:** capability, audit, off-state,
    enrollment, precedence, recovery, and revocation remain later rounds within
    Gate 6 and cannot inherit ambient Workspace authority.

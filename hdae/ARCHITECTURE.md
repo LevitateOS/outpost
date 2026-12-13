@@ -95,6 +95,12 @@ versioned control operations.
   labels, relabels organizational data, or installs runtime allow rules.
 - Optional root-owned Outpost policy is restrict-only. Its authority precedes
   user preferences and defaults, and a user cannot weaken or mask it.
+- Every running Workspace owns one cgroup v2 inside the main session service's
+  delegated subtree. Applications inherit that boundary; Outpost creates no
+  per-Workspace systemd unit or privileged resource-control daemon.
+- Workspace CPU, memory, and process limits default to unlimited. Root-owned
+  policy may impose ceilings, user policy may only tighten them, and failure to
+  install an effective limit fails Workspace startup closed.
 
 The detailed module, simplicity, performance, and test contract is in
 [`../docs/ENGINEERING-CONTRACT.md`](../docs/ENGINEERING-CONTRACT.md). The shared

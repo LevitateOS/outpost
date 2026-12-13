@@ -205,6 +205,10 @@ visible enforcement, auditing, revocation, and recovery.
   allow rules. Optional root-owned machine policy is immutable to the user and
   may only restrict profiles, root, networking, persistent shares, or required
   SELinux state; it can never grant authority.
+- [x] Approve the cgroup v2 resource-control architecture. Every Workspace owns
+  one cgroup beneath the delegated main session service, limits are unlimited
+  by default, root-owned policy may impose only ceilings, and there are no
+  per-Workspace systemd units or privileged resource daemon.
 
 ## Remaining work
 - [x] Defer GNOME Software compatibility. Outpost will not depend on GNOME
@@ -214,6 +218,8 @@ visible enforcement, auditing, revocation, and recovery.
   Outpost-native software experience can consume those primitives.
 - [ ] Complete approval of the remaining agent, managed-policy, resource, and
   recovery portions of the threat model and authority UX.
+- [ ] Implement and verify cgroup v2 CPU, memory, and process-count containment,
+  effective-limit visibility, fail-closed startup, and teardown cleanup.
 - [x] Define exact persistence, network, sharing, namespace, and root-enabled
   behavior for each profile.
 - [x] Implement the confirmed clipboard cache, isolation, history, reselection,
