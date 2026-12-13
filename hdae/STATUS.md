@@ -1778,3 +1778,13 @@ modifying the host root. The Rocky namespace and folder-share probes pass with
 all 12 Workspace library tests, 12 Workspace binary tests, and strict
 all-target Workspace Clippy also pass. The rebuilt desktop is deployed to the
 retained VM; project-owner interaction review remains pending.
+
+Live inspection of the project-owner-created Sandboxed Workspace showed that
+its sealed version-2 policy contained no `share=` entry: the runtime mount fix
+was correct, but the isolation dialog silently discarded a source/destination
+mapping left in its text fields when Done was pressed without first pressing
+Add folder. Done now validates and commits a complete pending mapping through
+the same path as Add folder; an incomplete or invalid mapping keeps the dialog
+open instead of silently creating an unshared Workspace. The focused Rocky
+compositor regression test and strict all-target Clippy pass, the corrected
+desktop is deployed, and both services remain active at `NRestarts=0`.

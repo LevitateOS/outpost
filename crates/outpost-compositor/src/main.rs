@@ -2138,6 +2138,53 @@ fn next_share_id(shares: &[FolderShare]) -> u64 {
         .saturating_add(1)
 }
 
+fn commit_pending_workspace_share(creation: &mut WorkspaceCreationState) -> Result<bool, String> {
+    let host_input = creation.host_share_path_input.trim();
+    let workspace_input = creation.workspace_share_path_input.trim();
+    if host_input.is_empty() && workspace_input.is_empty() {
+        return Ok(false);
+    }
+    if host_input.is_empty() || workspace_input.is_empty() {
+        return Err("Enter both a host folder and Workspace destination".to_owned());
+    }
+
+    let entered_path = PathBuf::from(host_input);
+    if !entered_path.is_absolute() || !entered_path.is_dir() {
+        return Err("Enter an existing absolute host folder".to_owned());
+    }
+    let path = fs::canonicalize(&entered_path)
+        .map_err(|_| "Enter an existing absolute host folder".to_owned())?;
+    if path == Path::new("/") {
+        return Err("The host filesystem root cannot be shared".to_owned());
+    }
+
+    let entered_workspace_path = PathBuf::from(workspace_input);
+    if !entered_workspace_path.is_absolute() {
+        return Err("Enter an absolute Workspace destination".to_owned());
+    }
+    let workspace_path = entered_workspace_path.components().collect::<PathBuf>();
+    if workspace_path == Path::new("/") {
+        return Err("The Workspace filesystem root cannot be replaced".to_owned());
+    }
+    if creation
+        .shares
+        .iter()
+        .any(|share| share.workspace_path() == workspace_path)
+    {
+        return Err("That Workspace destination is already used".to_owned());
+    }
+
+    let id = next_share_id(&creation.shares);
+    let share = FolderShare::new(id, path, workspace_path, creation.share_access)
+        .map_err(|error| format!("That folder cannot be shared: {error}"))?;
+    creation.shares.push(share);
+    creation.selected_share = Some(creation.shares.len() - 1);
+    creation.host_share_path_input.clear();
+    creation.workspace_share_path_input.clear();
+    creation.editing_share_path = None;
+    Ok(true)
+}
+
 fn toggled_share_access(access: ShareAccess) -> ShareAccess {
     match access {
         ShareAccess::ReadOnly => ShareAccess::ReadWrite,
@@ -5406,39 +5453,7 @@ impl State {
                 creation.selected_share = None;
             }
             WorkspaceCreationAction::AddShare => {
-                let entered_path = PathBuf::from(creation.host_share_path_input.trim());
-                if !entered_path.is_absolute() || !entered_path.is_dir() {
-                    return Err("Enter an existing absolute host folder".to_owned());
-                }
-                let path = fs::canonicalize(&entered_path)
-                    .map_err(|_| "Enter an existing absolute host folder".to_owned())?;
-                if path == Path::new("/") {
-                    return Err("The host filesystem root cannot be shared".to_owned());
-                }
-                let entered_workspace_path =
-                    PathBuf::from(creation.workspace_share_path_input.trim());
-                if !entered_workspace_path.is_absolute() {
-                    return Err("Enter an absolute Workspace destination".to_owned());
-                }
-                let workspace_path = entered_workspace_path.components().collect::<PathBuf>();
-                if workspace_path == Path::new("/") {
-                    return Err("The Workspace filesystem root cannot be replaced".to_owned());
-                }
-                if creation
-                    .shares
-                    .iter()
-                    .any(|share| share.workspace_path() == workspace_path)
-                {
-                    return Err("That Workspace destination is already used".to_owned());
-                }
-                let id = next_share_id(&creation.shares);
-                let share = FolderShare::new(id, path, workspace_path, creation.share_access)
-                    .map_err(|error| format!("That folder cannot be shared: {error}"))?;
-                creation.shares.push(share);
-                creation.selected_share = Some(creation.shares.len() - 1);
-                creation.host_share_path_input.clear();
-                creation.workspace_share_path_input.clear();
-                creation.editing_share_path = None;
+                commit_pending_workspace_share(&mut creation)?;
             }
             WorkspaceCreationAction::RemoveShare => {
                 if let Some(index) = creation.selected_share.take()
@@ -5471,6 +5486,7 @@ impl State {
                 }
             }
             WorkspaceCreationAction::CloseIsolation => {
+                commit_pending_workspace_share(&mut creation)?;
                 creation.page = WorkspaceCreationPage::Main;
                 creation.editing_share_path = None;
             }
@@ -11095,6 +11111,25 @@ mod tests {
         )
         .expect("a selected share should toggle to read/write");
         assert_eq!(writable.access(), ShareAccess::ReadWrite);
+
+        let mut pending = WorkspaceCreationState {
+            profile: WorkspaceProfile::Sandboxed,
+            host_share_path_input: "/tmp".to_owned(),
+            workspace_share_path_input: "/tmp2".to_owned(),
+            ..WorkspaceCreationState::default()
+        };
+        assert_eq!(commit_pending_workspace_share(&mut pending), Ok(true));
+        assert_eq!(pending.shares.len(), 1);
+        assert_eq!(pending.shares[0].workspace_path(), Path::new("/tmp2"));
+        assert!(pending.host_share_path_input.is_empty());
+        assert!(pending.workspace_share_path_input.is_empty());
+        assert_eq!(commit_pending_workspace_share(&mut pending), Ok(false));
+
+        pending.host_share_path_input = "/tmp".to_owned();
+        assert_eq!(
+            commit_pending_workspace_share(&mut pending),
+            Err("Enter both a host folder and Workspace destination".to_owned())
+        );
     }
 
     #[test]

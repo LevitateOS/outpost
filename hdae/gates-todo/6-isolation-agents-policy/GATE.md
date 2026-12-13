@@ -414,6 +414,13 @@ effective policy, and policy-transparent SELinux behavior.
   The host has no `/tmp2`; the namespace probe, folder-share probe, 12 Workspace
   library tests, 12 Workspace binary tests, and strict all-target Workspace
   Clippy pass after the change.
+- Retained Rocky UI share-commit regression -> inspection of the real
+  project-owner-created Sandboxed Workspace proved its sealed policy had no
+  `share=` entry because Done discarded a complete pending mapping unless Add
+  folder was pressed first. Done now validates and commits that mapping through
+  the shared helper; incomplete input fails without leaving the isolation
+  dialog. The focused compositor test and strict all-target Clippy pass, and
+  the rebuilt session and broker remain active at `NRestarts=0`.
 - Expanded Rocky namespace probe -> Host Access/root-blocked retains its host
   filesystem and namespaces but has `NoNewPrivs: 1`, four zero capability sets,
   denied namespace creation, and denied sudo. Host Access/root-enabled retains
