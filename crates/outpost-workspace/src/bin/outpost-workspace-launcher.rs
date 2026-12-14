@@ -1,4 +1,4 @@
-use std::{env, os::fd::AsRawFd, os::unix::process::CommandExt, process::Command};
+use std::{env, ffi::OsString, os::fd::AsRawFd, os::unix::process::CommandExt, process::Command};
 
 use outpost_platform::WorkspacePolicy;
 use outpost_workspace::{
@@ -54,8 +54,9 @@ fn run() -> Result<Option<i32>, Box<dyn std::error::Error>> {
     }
     finalize_privileges(plan)?;
 
-    let mut command = Command::new("outpost-workspace-supervisor");
+    let mut command = Command::new(supervisor_program()?);
     command
+        .env_remove("OUTPOST_TEST_WORKSPACE_SUPERVISOR")
         .env(
             "OUTPOST_WORKSPACE_CONTROL_FD",
             control.as_raw_fd().to_string(),
@@ -75,6 +76,18 @@ fn run() -> Result<Option<i32>, Box<dyn std::error::Error>> {
     Err(error.into())
 }
 
+fn supervisor_program() -> Result<OsString, Box<dyn std::error::Error>> {
+    #[cfg(debug_assertions)]
+    if let Some(program) = env::var_os("OUTPOST_TEST_WORKSPACE_SUPERVISOR") {
+        if !std::path::Path::new(&program).is_absolute() {
+            return Err("test Workspace supervisor path must be absolute".into());
+        }
+        return Ok(program);
+    }
+    Ok(OsString::from(
+        "/usr/local/bin/outpost-workspace-supervisor",
+    ))
+}
 fn wait_status_code(status: i32) -> i32 {
     if libc::WIFEXITED(status) {
         libc::WEXITSTATUS(status)

@@ -77,6 +77,10 @@ grep -Fq 'target/release/outpost-editor' tools/qemu/run-gate4.sh ||
     fail 'direct session does not install the release editor'
 grep -Fq 'verify_shell_controls' tools/qemu/qemu-test.sh ||
     fail 'Gate 4 does not exercise the native shell protocol'
+grep -Fq 'prepare_verification_workspaces' tools/qemu/qemu-test.sh ||
+    fail 'Gate 4 verification does not create its required two-Workspace fixture'
+grep -Fq '"workspace-count=2"' tools/qemu/qemu-test.sh ||
+    fail 'Gate 4 verification fixture does not activate two Workspaces'
 grep -Fq 'verify_final_close' tools/qemu/qemu-test.sh ||
     fail 'Gate 4 does not exercise final-close lifecycle'
 grep -Fq 'pgrep -x outpost-shell | wc -l' tools/qemu/qemu-test.sh ||
@@ -92,6 +96,10 @@ grep -Fq 'QEMU is still running; the harness will stop it' \
     fail 'QEMU readiness timeout does not explain harness cleanup'
 grep -Fq 'rustup component add clippy' tools/qemu/provision-base.sh ||
     fail 'prepared base lacks Clippy required by the Gate checks'
+grep -Fq 'rustup component add clippy rustfmt' tools/qemu/provision-base.sh ||
+    fail 'prepared base lacks rustfmt required by the Gate checks'
+grep -Fq 'qemu-img check -q "$base_build"' tools/qemu/qemu-test.sh ||
+    fail 'prepared base is cached without structural validation'
 grep -Fq 'libseat-devel' tools/qemu/provision-base.sh ||
     fail 'prepared base lacks the direct-session development dependencies'
 grep -Fq 'systemctl set-default multi-user.target' \
@@ -105,16 +113,25 @@ grep -Fq 'verify_live_metrics' tools/qemu/qemu-test.sh ||
     fail 'test does not verify changing Workspace frame and callback metrics'
 grep -Fq 'verify_view_switching' tools/qemu/qemu-test.sh ||
     fail 'test does not verify native keyboard view switching'
+grep -Fq 'attempts=50' tools/qemu/qemu-test.sh ||
+    fail 'view verification does not allow the rate-limited metrics file to update'
 grep -Fq "monitor_command 'sendkey ctrl-shift-spc'" tools/qemu/qemu-test.sh ||
     fail 'test does not verify the accepted Overview shortcut'
 grep -Fq "monitor_command 'sendkey ctrl-1'" tools/qemu/qemu-test.sh ||
     fail 'test does not verify the accepted Workspace 1 shortcut'
 grep -Fq "monitor_command 'sendkey ctrl-2'" tools/qemu/qemu-test.sh ||
     fail 'test does not verify the accepted Workspace 2 shortcut'
+grep -Fq 'following shortcut inherit a modifier' tools/qemu/qemu-test.sh ||
+    fail 'QEMU shortcuts do not wait for synthetic modifier release'
 grep -Fq 'soak_seconds=${OUTPOST_QEMU_SOAK_SECONDS:-300}' \
     tools/qemu/qemu-test.sh || fail 'Gate 4 soak does not default to five minutes'
 grep -Fq 'verify_performance_soaks' tools/qemu/qemu-test.sh ||
     fail 'test does not enforce active and idle performance budgets'
+grep -Fq 'active_deadline=' tools/qemu/qemu-test.sh ||
+    fail 'active performance soak does not drive accepted Workspace navigation'
+if grep -Fq 'outpost-workload-pids' tools/qemu/qemu-test.sh; then
+    fail 'performance verification still depends on removed demo applications'
+fi
 grep -Fq 'active_slow_frames * 1000' tools/qemu/qemu-test.sh ||
     fail 'verification does not enforce the 99.9% QEMU frame-time criterion'
 grep -Fq 'render_absolute_us_budget=100000' tools/qemu/qemu-test.sh ||
@@ -125,6 +142,8 @@ grep -Fq 'retained failure evidence:' tools/qemu/qemu-test.sh ||
     fail 'QEMU failures do not identify their retained diagnostic report'
 grep -Fq 'verify_restart_recovery' tools/qemu/qemu-test.sh ||
     fail 'test does not verify direct-session failure recovery'
+grep -Fq "ssh_guest 'sudo poweroff'" tools/qemu/qemu-test.sh ||
+    fail 'headless verification does not shut down its guest'
 if grep -Fq 'systemctl enable gdm.service' tools/qemu/provision-base.sh; then
     fail 'prepared base still enables GNOME display management'
 fi

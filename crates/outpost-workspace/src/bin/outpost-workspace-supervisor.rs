@@ -404,7 +404,7 @@ fn application_command(
             let mut command = Command::new("ptyxis");
             command.arg("--standalone");
             if private_runtime {
-                let path = env::var_os("PATH").unwrap_or_default();
+                let path = env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin".into());
                 command.env("OUTPOST_PTYXIS_ORIGINAL_PATH", &path);
                 command.env(
                     "PATH",
@@ -666,7 +666,7 @@ mod tests {
         assert_eq!(command.get_args().collect::<Vec<_>>(), ["--standalone"]);
         let path = command
             .get_envs()
-            .find_map(|(key, value)| (key == "PATH").then_some(value.unwrap()))
+            .find_map(|(key, value)| (key == "PATH").then(|| value).flatten())
             .expect("private terminal should receive a compatibility path");
         assert!(
             path.to_string_lossy()

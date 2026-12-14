@@ -71,6 +71,7 @@ mod linux {
     const MOUNT_ATTR_NOSUID: u64 = 0x0000_0002;
     const MOUNT_ATTR_NODEV: u64 = 0x0000_0004;
     const MOUNT_ATTR_NOEXEC: u64 = 0x0000_0008;
+    const SHARE_STAGING_ROOT: &str = "/.outpost-share-staging";
 
     #[derive(Debug)]
     struct PreparedFolderShare {
@@ -106,11 +107,13 @@ mod linux {
     }
 
     pub fn apply(plan: IsolationPlan, workspace: u32, shares: &[FolderShare]) -> io::Result<()> {
-        set_parent_death_signal()?;
+        set_parent_death_signal().map_err(|error| stage_error("parent death signal", error))?;
         if plan.user_namespace {
-            enter_user_namespace(plan.root_access == outpost_platform::RootAccess::Allowed)?;
+            enter_user_namespace(plan.root_access == outpost_platform::RootAccess::Allowed)
+                .map_err(|error| stage_error("user namespace", error))?;
         }
-        let shares = prepare_folder_shares(shares)?;
+        let shares = prepare_folder_shares(shares)
+            .map_err(|error| stage_error("folder share preparation", error))?;
 
         let mut flags = 0;
         if plan.mount_namespace {
@@ -131,37 +134,47 @@ mod linux {
         if flags != 0 {
             // SAFETY: flags are a fixed combination of Linux namespace constants.
             if unsafe { libc::unshare(flags) } < 0 {
-                return Err(io::Error::last_os_error());
+                return Err(stage_error(
+                    "workspace namespaces",
+                    io::Error::last_os_error(),
+                ));
             }
         }
 
         if plan.uts_namespace {
-            set_hostname(workspace)?;
+            set_hostname(workspace).map_err(|error| stage_error("workspace hostname", error))?;
         }
         if plan.mount_namespace {
-            make_mounts_private()?;
+            make_mounts_private()
+                .map_err(|error| stage_error("private mount propagation", error))?;
             if plan.private_writable_paths {
-                mount_private_outpost_runtime()?;
-                stage_folder_shares(&shares).map_err(|error| {
-                    io::Error::new(error.kind(), format!("share mount: {error}"))
-                })?;
-                mount_private_root()?;
-                prepare_share_destinations(&shares)?;
+                mount_private_outpost_runtime()
+                    .map_err(|error| stage_error("private Outpost runtime", error))?;
+                mount_private_root(&shares).map_err(|error| stage_error("private root", error))?;
+                prepare_share_destinations(&shares)
+                    .map_err(|error| stage_error("share destinations", error))?;
             }
             if plan.host_filesystem_read_only {
-                restrict_host_filesystem()?;
+                restrict_host_filesystem()
+                    .map_err(|error| stage_error("read-only host filesystem", error))?;
             }
             if plan.private_writable_paths {
-                mount_private_writable_paths()?;
-                link_private_wayland_socket()?;
+                mount_private_writable_paths()
+                    .map_err(|error| stage_error("private writable paths", error))?;
+                link_private_wayland_socket()
+                    .map_err(|error| stage_error("private Wayland socket", error))?;
             }
             mount_folder_shares(&shares)
                 .map_err(|error| io::Error::new(error.kind(), format!("share mount: {error}")))?;
         }
         if plan.network_namespace {
-            bring_loopback_up()?;
+            bring_loopback_up().map_err(|error| stage_error("private loopback", error))?;
         }
         Ok(())
+    }
+
+    fn stage_error(stage: &str, error: io::Error) -> io::Error {
+        io::Error::new(error.kind(), format!("{stage}: {error}"))
     }
 
     pub fn finalize_privileges(plan: IsolationPlan) -> io::Result<()> {
@@ -253,7 +266,7 @@ mod linux {
         apply_mount_attributes(Path::new("/"), MOUNT_ATTR_RDONLY, 0)
     }
 
-    fn mount_private_root() -> io::Result<()> {
+    fn mount_private_root(shares: &[PreparedFolderShare]) -> io::Result<()> {
         let uid = unsafe { libc::geteuid() };
         let gid = unsafe { libc::getegid() };
         let options = format!("mode=1777,uid={uid},gid={gid}");
@@ -301,7 +314,32 @@ mod linux {
             }
         }
         fs::create_dir(new_root.join("tmp"))?;
+        stage_folder_shares(new_root, shares)?;
         pivot_to_root(new_root)
+    }
+
+    fn stage_folder_shares(new_root: &Path, shares: &[PreparedFolderShare]) -> io::Result<()> {
+        let root = new_root.join(SHARE_STAGING_ROOT.trim_start_matches('/'));
+        fs::create_dir(&root)?;
+        for share in shares {
+            let target = root.join(share.id.to_string());
+            fs::create_dir(&target)?;
+            mount(
+                Some(share.host_path.as_os_str()),
+                &target,
+                None,
+                libc::MS_BIND,
+                None,
+            )
+            .map_err(|error| {
+                io::Error::new(
+                    error.kind(),
+                    format!("could not stage share {}: {error}", share.id),
+                )
+            })?;
+            verify_share_identity(share, &target)?;
+        }
+        Ok(())
     }
 
     fn pivot_to_root(new_root: &Path) -> io::Result<()> {
@@ -369,6 +407,9 @@ mod linux {
     }
 
     fn mount_private_outpost_runtime() -> io::Result<()> {
+        let Some(display) = env::var_os("OUTPOST_WAYLAND_DISPLAY") else {
+            return Ok(());
+        };
         let uid = unsafe { libc::geteuid() };
         let gid = unsafe { libc::getegid() };
         let path = Path::new("/run/outpost");
@@ -383,9 +424,6 @@ mod linux {
             libc::MS_NOSUID | libc::MS_NODEV,
             Some(OsStr::new(&options)),
         )?;
-        let Some(display) = env::var_os("OUTPOST_WAYLAND_DISPLAY") else {
-            return Ok(());
-        };
         let runtime = env::var_os("XDG_RUNTIME_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(format!("/run/user/{uid}")));
@@ -436,12 +474,12 @@ mod linux {
         for share in shares {
             let target = &share.workspace_path;
             fs::create_dir_all(target)?;
-            let source = staged_share_path(share.id);
-            mount(Some(source.as_os_str()), target, None, libc::MS_BIND, None).map_err(
+            let source = Path::new(SHARE_STAGING_ROOT).join(share.id.to_string());
+            mount(Some(source.as_os_str()), target, None, libc::MS_MOVE, None).map_err(
                 |error| {
                     io::Error::new(
                         error.kind(),
-                        format!("could not bind share {}: {error}", share.id),
+                        format!("could not move share {}: {error}", share.id),
                     )
                 },
             )?;
@@ -454,34 +492,6 @@ mod linux {
             })?;
         }
         Ok(())
-    }
-
-    fn stage_folder_shares(shares: &[PreparedFolderShare]) -> io::Result<()> {
-        let root = Path::new("/run/outpost/shares");
-        fs::create_dir_all(root)?;
-        for share in shares {
-            let target = staged_share_path(share.id);
-            fs::create_dir_all(&target)?;
-            mount(
-                Some(share.host_path.as_os_str()),
-                &target,
-                None,
-                libc::MS_BIND,
-                None,
-            )
-            .map_err(|error| {
-                io::Error::new(
-                    error.kind(),
-                    format!("could not stage share {}: {error}", share.id),
-                )
-            })?;
-            verify_share_identity(share, &target)?;
-        }
-        Ok(())
-    }
-
-    fn staged_share_path(id: u64) -> PathBuf {
-        PathBuf::from(format!("/run/outpost/shares/{id}"))
     }
 
     fn verify_share_identity(share: &PreparedFolderShare, target: &Path) -> io::Result<()> {

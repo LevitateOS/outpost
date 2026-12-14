@@ -1,5 +1,15 @@
 # Project status
 
+The project owner rejected the Gate 6.2 AI implementation on 2026-12-14 and
+directed a complete restart of its technical architecture, user interface, and
+user experience. The rejected Assistant runtime, provider, credential, memory,
+schedule, conversation, tool, Editor-integration, and panel implementation has
+been reverted. Only independently useful desktop input, Workspace isolation,
+and QEMU verification fixes discovered during that branch are retained. No
+prior Gate 6.2 implementation or interaction design is an accepted starting
+point. The exact next action is a fresh HDAE discovery and architecture review
+with the project owner before a replacement Gate 6.2 is defined or coded.
+
 ## Outcome and invariants
 
 Create Outpost as a beautiful, lightweight, fast, clean, and simple Rocky Linux

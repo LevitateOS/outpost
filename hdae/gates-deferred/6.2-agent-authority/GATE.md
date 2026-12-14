@@ -43,6 +43,11 @@ with controlled secrets and egress plus a complete enforced off state.
 ## Decisions and limitations
 - Return condition: direct project-owner reactivation after the core isolation
   boundary is accepted and the full agent authority model is aligned.
+- The project owner rejected and reverted the prior Gate 6.2 implementation on
+  2026-12-14. Its architecture, provider/runtime design, tools, application
+  integration, and UI/UX are not an approved foundation for future work.
+- A replacement gate requires fresh discovery, architecture alignment,
+  observable UX flows, and an approved checkpoint map before implementation.
 
 ## Delivery strategy
 - Working branch: to be selected on reactivation
