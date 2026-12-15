@@ -930,6 +930,11 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                                     String::static_type(),
                                     gdk::DragAction::MOVE,
                                 );
+                                add_file_drop_feedback(
+                                    &drop,
+                                    row.clone().upcast(),
+                                    gdk::DragAction::MOVE,
+                                );
                                 drop.connect_drop({
                                     let start_query = Rc::clone(&start_query);
                                     let destination = item.path.clone();
@@ -1045,10 +1050,30 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                                         Some(gdk::ContentProvider::for_value(&token.to_value()))
                                     }
                                 });
+                                drag.connect_drag_begin({
+                                    let row = row.clone();
+                                    let icon = icon.to_owned();
+                                    let name = name.clone();
+                                    move |_, drag| {
+                                        row.add_css_class("dragging");
+                                        let preview = file_drag_preview(&icon, &name);
+                                        gtk::DragIcon::for_drag(drag).set_child(Some(&preview));
+                                        drag.set_hotspot(12, 12);
+                                    }
+                                });
+                                drag.connect_drag_end({
+                                    let row = row.clone();
+                                    move |_, _, _| row.remove_css_class("dragging")
+                                });
                                 row.add_controller(drag);
                                 if item.kind == file_client::EntryKind::Directory {
                                     let drop = gtk::DropTarget::new(
                                         String::static_type(),
+                                        gdk::DragAction::MOVE,
+                                    );
+                                    add_file_drop_feedback(
+                                        &drop,
+                                        row.clone().upcast(),
                                         gdk::DragAction::MOVE,
                                     );
                                     drop.connect_drop({
@@ -1130,6 +1155,11 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
         }
     });
     let bookmark_drop = gtk::DropTarget::new(String::static_type(), gdk::DragAction::COPY);
+    add_file_drop_feedback(
+        &bookmark_drop,
+        bookmark_rows.clone().upcast(),
+        gdk::DragAction::COPY,
+    );
     bookmark_drop.connect_drop({
         let start_query = Rc::clone(&start_query);
         move |_, value, _, _| {
@@ -1230,6 +1260,30 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
         })
     };
     (panel, refresh)
+}
+
+fn file_drag_preview(icon: &str, name: &str) -> GtkBox {
+    let preview = GtkBox::new(Orientation::Horizontal, 8);
+    preview.add_css_class("outpost-file-drag-preview");
+    let image = Image::from_icon_name(icon);
+    image.set_pixel_size(20);
+    let label = Label::new(Some(name));
+    label.set_max_width_chars(28);
+    label.set_ellipsize(pango::EllipsizeMode::Middle);
+    preview.append(&image);
+    preview.append(&label);
+    preview
+}
+
+fn add_file_drop_feedback(target: &gtk::DropTarget, widget: gtk::Widget, action: gdk::DragAction) {
+    target.connect_enter({
+        let widget = widget.clone();
+        move |_, _, _| {
+            widget.add_css_class("drop-target");
+            action
+        }
+    });
+    target.connect_leave(move |_| widget.remove_css_class("drop-target"));
 }
 
 fn remove_box_children(container: &GtkBox) {
