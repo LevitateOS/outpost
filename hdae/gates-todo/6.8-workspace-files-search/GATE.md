@@ -213,6 +213,14 @@ owning Workspace's isolation boundary.
   rebuilt and deployed in Rocky; all 98 Editor checks pass and
   `outpost-session.service` is active with `NRestarts=0`. Project-owner visual
   review remains pending.
+- Files drag feedback now uses GTK's native drag-icon surface to carry a compact
+  icon-and-name badge with the pointer, fades the source row, and visibly
+  highlights eligible directory, system-place, and bookmark destinations on
+  enter/leave. Existing Workspace-supervised move and bookmark semantics are
+  unchanged. Portable 25 shell and 19 token tests plus strict Clippy pass.
+  Exact revision `65165c8` rebuilt and deployed in Rocky;
+  `outpost-session.service` is active with `NRestarts=0`. Project-owner visual
+  and interaction review remains pending.
 
 ## Decisions and limitations
 - The supervisor is the only filesystem discovery authority because it already
@@ -241,7 +249,8 @@ owning Workspace's isolation boundary.
   `14205cf`; Search activation correction `2a4dfaa`; Rocky evidence commit
   `4096216`; Overview layering correction `e13208c`; current Rocky evidence
   `99f6386`; Editor title-bar correction `96aedce`; current Rocky evidence
-  commit pending
+  `9ced0ba`; Files drag-feedback implementation `65165c8`; current Rocky
+  evidence commit pending
 
 ## Review policy and outcome
 Human checkpoint. Automated passage does not close the gate. Stop after the
