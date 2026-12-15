@@ -1234,6 +1234,7 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
     let panel = ui::large_panel("Settings", "");
     panel.add_css_class("outpost-wide-panel");
     panel.add_css_class("outpost-settings-panel");
+    panel.add_css_class("outpost-fixed-panel");
     panel.append(&ui::divider());
     let body = GtkBox::new(Orientation::Horizontal, 28);
     body.set_vexpand(true);
@@ -1538,7 +1539,12 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
     navigation_viewport.set_child(Some(&navigation));
     body.append(&navigation_viewport);
     body.append(&Separator::new(Orientation::Vertical));
-    body.append(&stack);
+    let detail_viewport = ScrolledWindow::new();
+    detail_viewport.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    detail_viewport.set_hexpand(true);
+    detail_viewport.set_vexpand(true);
+    detail_viewport.set_child(Some(&stack));
+    body.append(&detail_viewport);
     panel.append(&body);
     let select_page: SettingsSelector = {
         let stack = stack.clone();

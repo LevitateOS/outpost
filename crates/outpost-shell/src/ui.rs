@@ -66,7 +66,14 @@ fn attach_panel_popover(button: &MenuButton, popover: &Popover, content: &impl I
     transition.set_child(Some(content));
 
     let viewport = ScrolledWindow::new();
-    viewport.set_policy(PolicyType::Never, PolicyType::Automatic);
+    viewport.set_policy(
+        PolicyType::Never,
+        if content.has_css_class("outpost-fixed-panel") {
+            PolicyType::Never
+        } else {
+            PolicyType::Automatic
+        },
+    );
     viewport.set_min_content_width(PANEL_CONTRACT.width);
     viewport.set_max_content_width(PANEL_CONTRACT.width);
     viewport.set_min_content_height(PANEL_CONTRACT.height);
