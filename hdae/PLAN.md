@@ -41,6 +41,9 @@ recorded as follow-on gates without rewriting the locked foundation history.
      and Workspace transitions without Outpost-owned MLS/MCS allocation.
 6.6. **Guarded filesystem profile (deferred)** — an optional fourth profile
      that mediates file access interactively.
+6.7. **Shell controls, settings, and motion** — real lower-rail system controls,
+     complete essential Settings, individual clipboard deletion, a larger live
+     clock, and the accepted Workspace/Overview transition contract.
 7. **System-care experience** — accepted health, update, failure, rollback,
    safe-mode, diagnostic, and recovery journeys.
 7.1. **Privileged transaction broker** — one narrow real operation with policy,
@@ -63,7 +66,7 @@ recorded as follow-on gates without rewriting the locked foundation history.
 - Gate 4 precedes Gate 5.
 - Gate 5 precedes Gate 5.1. Gate 5.1 is an independent application workstream
   and does not block or authorize Gate 6.
-- Gates 5 and 6 precede Gate 7.
+- Gates 5 and 6 precede Gate 6.7; Gate 6.7 precedes Gate 7.
 - Deferred Gates 6.1 through 6.6 do not block the current Gate 6 checkpoint.
   Their relationship to Gate 8 must be decided if and when they are reactivated.
 - Gate 7 precedes Gate 7.1.

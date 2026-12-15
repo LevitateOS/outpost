@@ -1,0 +1,148 @@
+# Shell controls, settings, and motion
+
+## Source
+Project-owner review on 2026-12-14 identified nonfunctional lower-rail
+controls, incomplete Settings coverage, an undersized clock, missing individual
+clipboard deletion, and an unimplemented accepted Workspace-to-Overview motion
+contract.
+
+## Goal
+Make the existing Outpost shell demo-ready: every lower-rail control reports
+real system state and performs its advertised action, Settings manages the
+essential user-facing choices, clipboard history supports individual removal,
+and Workspace/Overview transitions explain navigation without violating the
+single-live-framebuffer architecture.
+
+## Approved scope
+- Repair click, focus, handoff, dismissal, keyboard, and unavailable-service
+  behavior for Clipboard, Audio, Wi-Fi, Battery, Date/Time, and Power popups.
+- Replace hard-coded Audio, Wi-Fi, and Battery demonstrations with live Rocky
+  system integration and honest unavailable or not-applicable states.
+- Keep Clipboard Workspace-local, add deletion of one entry, retain clear-all,
+  and update the popup immediately after either action.
+- Enlarge the rail date and time, update it while the session runs, and provide
+  a useful Date/Time popup.
+- Complete essential Settings for appearance/display, audio, network,
+  date/time, keyboard/input, power, application defaults, Workspace behavior,
+  notifications, accessibility, privacy, and accurate About information.
+- Persist user-owned choices through restart and show root-owned restrictions
+  without allowing the user to weaken them.
+- Implement the accepted 180 ms Workspace-to-Overview ease-out transform,
+  160 ms reverse transform, and 80 ms non-spatial Reduced Motion cross-fade.
+- Preserve live Workspace updates, one render path, shared render/hit-test
+  geometry, damage-driven idling, and existing performance budgets.
+- Add deterministic unit, contract, integration, persistence, unavailable-state,
+  animation-geometry, and regression tests plus Rocky QEMU interaction evidence.
+
+## Non-goals
+- System health, updates, rollback, safe mode, diagnostics, packaging, or other
+  Gate 7 through Gate 7.4 work.
+- AI, agent authority, managed-policy enrollment, new portals, or privileged
+  resource control.
+- General screen remote control, multi-monitor behavior, touch, or a second
+  Workspace preview/rendering path.
+- A complete replacement for established Rocky system services; Outpost uses
+  supported interfaces and represents missing services honestly.
+
+## Completed work
+- [x] Audited the lower-rail construction and popup coordination paths.
+- [x] Identified Clipboard and Power as real integrations and Audio, Wi-Fi, and
+  Battery as hard-coded demonstrations.
+- [x] Audited Settings persistence and identified empty Applications/About pages
+  plus a demonstration-only Privacy page.
+- [x] Reconciled transition research with the already accepted Gate 2 motion
+  contract and the compositor's current instantaneous mode switch.
+- [x] Confirmed a dedicated branch and pull-request delivery strategy.
+
+## Remaining work
+- [ ] Implement real lower-rail state/actions and individual clipboard deletion.
+- [ ] Refine and validate every status popup and the larger live clock.
+- [ ] Implement the approved essential Settings coverage and persistence.
+- [ ] Implement Workspace/Overview transitions and Reduced Motion behavior.
+- [ ] Complete local and Rocky verification and retain the evidence.
+- [ ] Stop for project-owner Rocky QEMU interaction and visual review.
+
+## Acceptance criteria
+- Every lower-rail control opens on the first pointer or keyboard activation,
+  keeps focus usable, hands off directly to a peer, dismisses predictably, and
+  exposes a styled popup whose contents are live or explicitly unavailable.
+- Audio changes the real active output volume and reflects external changes;
+  Wi-Fi reflects the real connection and supports the safe user operations in
+  its popup; Battery reflects the real power source or says no battery exists.
+- Clipboard lists only the current Workspace context, can activate, delete one,
+  or clear all entries, and never exposes another Workspace's history.
+- Date and time are legible at normal scale, update without restarting the
+  shell, and remain correct after date rollover and preference changes.
+- Every approved Settings page contains meaningful controls or accurate system
+  information; no placeholder or demo-only page is presented as complete.
+- User-owned settings survive a session restart; externally changed state is
+  refreshed; unavailable dependencies fail visibly without breaking the rail.
+- Workspace-to-Overview and reverse motion use the accepted durations and
+  transform the same live framebuffer; input is either transformed through the
+  same geometry or safely withheld until a deterministic target exists.
+- Reduced Motion uses an 80 ms cross-fade with no spatial scale or travel.
+- Idle state remains damage-driven and prior shell, compositor, Workspace,
+  editor, isolation, and persistence regression suites pass.
+- The project owner accepts the complete interaction and visual treatment in
+  the Rocky Linux 10 AArch64 QEMU session.
+
+## Verification plan
+- Shell component tests -> every lower control owns one accessible action and
+  popup; peer handoff, dismissal, unavailable states, and clock sizing pass.
+- Clipboard contract tests -> selection, one-entry deletion, clear-all,
+  Workspace isolation, unknown IDs, and immediate refresh pass.
+- System-service adapter tests with controlled fixtures -> Audio, Network,
+  Battery, Date/Time, and Power normalize live, absent, stale, and failure
+  responses without hard-coded demo values.
+- Settings inventory/persistence tests -> every approved page is nonempty,
+  commands round-trip through preferences, root restrictions remain
+  restrict-only, and restart restoration passes.
+- Animation model tests -> endpoints, monotonic easing, accepted durations,
+  reverse interruption, input geometry, Reduced Motion, and damage scheduling
+  produce the expected deterministic frames.
+- `cargo test --manifest-path crates/outpost-shell/Cargo.toml --locked` -> all
+  shell tests pass.
+- `cargo test --manifest-path crates/outpost-compositor/Cargo.toml --locked` ->
+  all compositor tests pass.
+- `cargo clippy --manifest-path crates/outpost-shell/Cargo.toml --locked --all-targets -- -D warnings`
+  and the matching compositor command -> no warnings.
+- `make check-foundation`, `make editor-check`, and the QEMU harness contract ->
+  prior accepted capabilities remain intact.
+- Rocky QEMU scripted service/persistence/animation probes -> live state,
+  actions, restart restoration, absence/failure handling, and frame timing pass.
+- Rocky QEMU project-owner journey -> visual and interaction checkpoint is
+  explicitly accepted or rejected.
+
+## Evidence
+- Repository audit -> Audio, Wi-Fi, and Battery panels contain fixed values;
+  Clipboard and confirmed session actions use compositor commands.
+- Settings audit -> appearance, scale, zoom, scrolling, Workspace behavior,
+  notifications, reduced motion, and high contrast persist; Applications and
+  About are empty and Privacy is a microphone example.
+- Motion audit -> `design/EXPERIENCE.md` specifies 180 ms in, 160 ms out, and
+  80 ms Reduced Motion while `set_view_mode` currently switches immediately.
+- Implementation and runtime evidence: pending.
+
+## Decisions and limitations
+- This is Gate 6.7 because it completes the accepted shell and interaction
+  foundation before Gate 7 introduces the System Care product model.
+- The existing accepted motion contract is authoritative; no new animation
+  style is invented in this gate.
+- Service integrations must use supported Rocky interfaces with bounded
+  timeouts and explicit failure states. Missing hardware is not an error.
+- Human visual review is mandatory but does not replace deterministic tests.
+
+## Delivery strategy
+- Working branch: `hdae/6.7-shell-experience`
+- Intended base: `main`
+- Pull request: intended after project-owner authorization
+- Planned commits: gate and audited contracts; lower-rail services and popup
+  behavior; complete Settings and persistence; Workspace/Overview motion;
+  Rocky evidence and checkpoint reconciliation
+- Actual commits: pending
+
+## Review policy and outcome
+Human checkpoint. The agent may implement and iterate through local and Rocky
+verification, then must stop for project-owner interaction and visual review.
+The gate remains open until every criterion passes and the project owner
+explicitly accepts it. Gate 7 does not begin automatically.

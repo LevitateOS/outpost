@@ -1,5 +1,13 @@
 # Project status
 
+Gate 6.7 Shell controls, settings, and motion was aligned and authorized on
+2026-12-14. The project owner added individual clipboard-entry deletion and
+approved complete essential Settings coverage so Outpost can become ready for
+demonstration and release qualification. Work uses the dedicated
+`hdae/6.7-shell-experience` branch based on `main`, is intended for its own pull
+request, and stops at a Rocky QEMU human interaction and visual checkpoint.
+Implementation has not yet begun.
+
 The project owner rejected the Gate 6.2 AI implementation on 2026-12-14 and
 directed a complete restart of its technical architecture, user interface, and
 user experience. The rejected Assistant runtime, provider, credential, memory,
@@ -21,6 +29,22 @@ damage-driven; Rust, Smithay, and GTK 4 are confirmed; upstream dependencies
 remain pristine and unpatched.
 
 ## Current gate
+
+Gate 6.7 is the active open gate. Its approved scope is recorded in
+`gates-todo/6.7-shell-experience/GATE.md`. The exact next action is to implement
+and test the lower-rail system adapters, popup interaction contract, individual
+clipboard deletion, and live enlarged clock before continuing to Settings and
+Workspace/Overview motion.
+
+Active skill: hdae-development
+Skill path: `.agents/skills/hdae-development/SKILL.md`
+Reload after context shift: required
+Active gate: Gate 6.7, implementation authorized, not yet run
+Last evidence: source and design audit recorded in the gate manifest
+Open decisions or limitations: none; pull-request publication remains separately authorized
+Exact next action: implement the first lower-rail control slice and deterministic tests
+
+## Prior gate history
 
 Gates 1 through 6 were accepted by the project owner and moved to
 `gates-done/`. Gate 5 pull request #4 was merged into `main` as `868f75f` on
