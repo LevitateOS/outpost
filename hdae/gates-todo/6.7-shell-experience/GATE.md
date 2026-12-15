@@ -64,9 +64,9 @@ single-live-framebuffer architecture.
 ## Remaining work
 - [ ] Complete Rocky interaction validation for lower-rail controls and popup
   handoff/dismissal behavior.
-- [ ] Implement the approved essential Settings coverage and persistence.
-- [ ] Implement Workspace/Overview transitions and Reduced Motion behavior.
-- [ ] Complete local and Rocky verification and retain the evidence.
+- [x] Implement the approved essential Settings coverage and persistence.
+- [x] Implement Workspace/Overview transitions and Reduced Motion behavior.
+- [x] Complete local and Rocky automated verification and retain the evidence.
 - [ ] Stop for project-owner Rocky QEMU interaction and visual review.
 
 ## Acceptance criteria
@@ -140,6 +140,22 @@ single-live-framebuffer architecture.
 - The same shell tests and strict Clippy pass after the essential Settings
   inventory; the obsolete demonstration-only microphone permission path is
   removed rather than presented as an implemented portal.
+- Rocky compositor validation -> all 84 tests pass, including clipboard
+  selection/deletion, accepted transition endpoints and durations, Reduced
+  Motion cross-fade geometry, and reversal from the visible intermediate
+  frame; strict all-target Clippy passes.
+- Rocky shell validation -> all 22 tests pass and strict all-target Clippy
+  passes; `outpost-session.service` and `outpost-network-broker.service` are
+  active with `NRestarts=0` after deployment.
+- Retained-VM transition probe -> Workspace 1, Overview, Workspace 2, Overview,
+  and a 40 ms interrupted reverse sequence finish deterministically in
+  Overview. The capture records 23.608 ms maximum render time, zero frames over
+  33 ms, and 8.795 ms maximum input-to-present latency.
+- `./tests/check-foundation.sh`, `make architecture-check`, `make editor-check`,
+  and `sh tests/check-qemu-harness.sh` -> pass. A combined macOS
+  `make runtime-check` reaches the Linux-only Workspace supervisor and stops on
+  unavailable `signalfd`, `prctl`, and `pipe2`; the same supervisor builds in
+  the deployed Rocky release build.
 - `sh tests/check-qemu-harness.sh` -> passes after pinning NetworkManager and
   WirePlumber tools in the prepared Rocky image contract.
 - macOS compositor test attempt -> cannot link the Linux compositor because
@@ -163,8 +179,10 @@ single-live-framebuffer architecture.
 - Planned commits: gate and audited contracts; lower-rail services and popup
   behavior; complete Settings and persistence; Workspace/Overview motion;
   Rocky evidence and checkpoint reconciliation
-- Actual commits: `3fa409d` (gate and audited contracts); clipboard deletion
-  commit pending
+- Actual commits: `3fa409d` (gate and audited contracts); `244eae0` (clipboard
+  deletion); `0583fcf` (live lower-rail services and clock); `65f3258`
+  (essential Settings inventory); `7b11ddc` (Workspace/Overview motion and
+  Rocky-discovered clipboard ID correction); final evidence commit pending
 
 ## Review policy and outcome
 Human checkpoint. The agent may implement and iterate through local and Rocky

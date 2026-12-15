@@ -6,12 +6,18 @@ approved complete essential Settings coverage so Outpost can become ready for
 demonstration and release qualification. Work uses the dedicated
 `hdae/6.7-shell-experience` branch based on `main`, is intended for its own pull
 request, and stops at a Rocky QEMU human interaction and visual checkpoint.
-Implementation is in progress. Individual clipboard entries now have a
-Workspace-scoped delete action with immediate popup refresh; deleting the
-active entry also clears the active Wayland selection. Local shell and token
-tests pass. The compositor clipboard-cache test is implemented but requires
-the Rocky/Linux verification environment because the macOS host lacks the
-Linux seat and device libraries needed to link the compositor.
+Implementation and automated Rocky verification are complete. Individual
+clipboard entries have a Workspace-scoped delete action with immediate popup
+refresh; deleting the active entry also clears the active Wayland selection.
+Audio, Wi-Fi, and Battery use bounded live Rocky interfaces with truthful
+unavailable states; the enlarged clock refreshes while the session runs; and
+essential Settings pages now contain live controls or accurate information.
+Workspace/Overview navigation animates the same live framebuffer using the
+accepted 180 ms enter and 160 ms reverse transforms, while Reduced Motion uses
+an 80 ms non-spatial cross-fade. The exact deployed source passes 84 compositor
+tests, 22 shell tests, strict Clippy for both crates, and retained-VM transition
+and interruption probes. The gate now stops at the required project-owner
+Rocky interaction and visual checkpoint.
 
 The project owner rejected the Gate 6.2 AI implementation on 2026-12-14 and
 directed a complete restart of its technical architecture, user interface, and
@@ -36,19 +42,22 @@ remain pristine and unpatched.
 ## Current gate
 
 Gate 6.7 is the active open gate. Its approved scope is recorded in
-`gates-todo/6.7-shell-experience/GATE.md`. The exact next action is to implement
-and test the lower-rail system adapters, popup interaction contract, individual
-clipboard deletion, and live enlarged clock before continuing to Settings and
-Workspace/Overview motion.
+`gates-todo/6.7-shell-experience/GATE.md`. Automated implementation evidence is
+complete; project-owner review must now exercise every lower-rail popup,
+Settings navigation and persistence, individual clipboard deletion, and both
+normal and Reduced Motion Workspace/Overview transitions in the deployed Rocky
+QEMU session.
 
 Active skill: hdae-development
 Skill path: `.agents/skills/hdae-development/SKILL.md`
 Reload after context shift: required
-Active gate: Gate 6.7, implementation authorized and in progress
-Last evidence: 20 shell tests and 18 token tests pass after clipboard deletion
-Open decisions or limitations: none; pull-request publication remains separately authorized
-Exact next action: commit the live lower-rail system adapter and clock slice,
-then implement and test the Workspace/Overview transition model
+Active gate: Gate 6.7, automated verification complete; human checkpoint pending
+Last evidence: exact deployed source passes 84 Rocky compositor tests, 22 Rocky
+shell tests, strict all-target Clippy for both, service health at zero restarts,
+and a retained-VM transition/reversal probe within recorded performance budgets
+Open decisions or limitations: visual and interaction quality require project-owner review; pull-request publication remains separately authorized
+Exact next action: project owner reviews the deployed Gate 6.7 experience in
+Rocky QEMU and accepts or rejects the checkpoint
 
 ## Prior gate history
 
