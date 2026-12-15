@@ -1,7 +1,7 @@
 use gtk::{
-    Align, ArrowType, Box as GtkBox, Button, EventSequenceState, GestureClick, Grid, Image, Label,
-    MenuButton, Orientation, PolicyType, Popover, PropagationPhase, Revealer,
-    RevealerTransitionType, ScrolledWindow, SearchEntry, Separator, Widget, prelude::*,
+    Align, ArrowType, Box as GtkBox, Button, Grid, Image, Label, MenuButton, Orientation,
+    PolicyType, Popover, Revealer, RevealerTransitionType, ScrolledWindow, SearchEntry, Separator,
+    Widget, prelude::*,
 };
 use outpost_tokens::{
     CONTROL_TARGET, PANEL_HEIGHT, PANEL_OUTPUT_PERCENT, PANEL_WIDTH, STATUS_CLUSTER_SPACING,
@@ -100,20 +100,6 @@ fn attach_panel_popover(button: &MenuButton, popover: &Popover, content: &impl I
         }
     });
     popover.connect_unmap(move |_| transition.set_reveal_child(false));
-
-    let click = GestureClick::new();
-    click.set_button(1);
-    click.set_propagation_phase(PropagationPhase::Capture);
-    click.connect_pressed({
-        let popover = popover.clone();
-        move |gesture, _, _, _| {
-            if popover.is_visible() {
-                gesture.set_state(EventSequenceState::Claimed);
-                animated_popdown(&popover);
-            }
-        }
-    });
-    button.add_controller(click);
 }
 
 fn find_revealer(widget: &Widget) -> Option<Revealer> {

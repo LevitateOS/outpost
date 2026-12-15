@@ -15,9 +15,9 @@ use std::{
 
 use glib::variant::ToVariant;
 use gtk::{
-    Align, Application, ApplicationWindow, Box as GtkBox, Button, Image, Label, Orientation,
-    PositionType, Scale as GtkScale, ScrolledWindow, Separator, Switch, ToggleButton, gdk, gio,
-    glib, pango, prelude::*,
+    Align, Application, ApplicationWindow, Box as GtkBox, Button, EventSequenceState, GestureClick,
+    Image, Label, Orientation, PositionType, PropagationPhase, Scale as GtkScale, ScrolledWindow,
+    Separator, Switch, ToggleButton, gdk, gio, glib, pango, prelude::*,
 };
 use outpost_tokens::{Appearance, RAIL_WIDTH};
 use system_status::{BatteryState, parse_audio_state, parse_network_state, read_battery_state};
@@ -920,6 +920,28 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                                     }
                                 };
                                 let row = ui::file_row(icon, &name, &kind, &size);
+                                if item.kind == file_client::EntryKind::Directory {
+                                    let activate = GestureClick::new();
+                                    activate.set_button(1);
+                                    activate.set_propagation_phase(PropagationPhase::Capture);
+                                    activate.connect_pressed({
+                                        let current = Rc::clone(&current);
+                                        let history = Rc::clone(&history);
+                                        let start_query = Rc::clone(&start_query);
+                                        let path = item.path.clone();
+                                        move |gesture, presses, _, _| {
+                                            if presses != 2 {
+                                                return;
+                                            }
+                                            gesture.set_state(EventSequenceState::Claimed);
+                                            if let Some(previous) = current.borrow().clone() {
+                                                history.borrow_mut().push(previous);
+                                            }
+                                            start_query(BrowserRequest::List(path.clone()));
+                                        }
+                                    });
+                                    row.add_controller(activate);
+                                }
                                 row.connect_clicked({
                                     let selected = Rc::clone(&selected);
                                     let open = open.clone();
