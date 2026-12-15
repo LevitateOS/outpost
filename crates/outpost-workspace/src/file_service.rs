@@ -102,6 +102,7 @@ impl FileScope {
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "HOME is not set"))?;
         let mut scope = Self::new(home, shares)?;
         scope.browse_roots.insert(0, PathBuf::from("/"));
+        fs::create_dir_all(scope.home.join("Downloads"))?;
         fs::create_dir_all(scope.home.join(".local/share/Trash/files"))?;
         fs::create_dir_all(scope.home.join(".local/share/Trash/info"))?;
         Ok(scope)
