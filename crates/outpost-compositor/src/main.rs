@@ -1453,6 +1453,13 @@ struct ViewTransition {
 }
 
 impl ViewTransition {
+    fn selected_index(&self) -> Option<usize> {
+        self.from
+            .iter()
+            .find(|from| self.to.iter().any(|to| to.index == from.index))
+            .map(|view| view.index)
+    }
+
     fn frame(&self, now: Instant) -> Vec<WorkspaceView> {
         let progress = (now.saturating_duration_since(self.started_at).as_secs_f64()
             / self.duration.as_secs_f64())
@@ -1477,6 +1484,12 @@ impl ViewTransition {
                 view.alpha *= progress as f32;
                 view
             }));
+            if let Some(selected) = self.selected_index() {
+                // Smithay treats the first render element as topmost. Keep
+                // both selected-Workspace crossfade elements ahead of fading
+                // sibling cards so a lower-index sibling cannot leak through.
+                views.sort_by_key(|view| view.index != selected);
+            }
             return views;
         }
         let progress = smoothstep(progress);
@@ -1488,6 +1501,11 @@ impl ViewTransition {
             .collect::<Vec<_>>();
         indices.sort_unstable();
         indices.dedup();
+        if let Some(selected) = self.selected_index() {
+            // The first render element is topmost. Workspace-number ordering
+            // otherwise puts the left card above a right-card zoom.
+            indices.sort_by_key(|index| (*index != selected, *index));
+        }
         indices
             .into_iter()
             .filter_map(|index| {
@@ -12519,6 +12537,11 @@ mod tests {
                 reduced_motion: false,
             };
             let midpoint = entering.frame(started_at + OVERVIEW_EXIT_DURATION / 2);
+            assert_eq!(
+                midpoint.first().map(|view| view.index),
+                Some(selected),
+                "selected Workspace must composite above fading siblings"
+            );
             let selected_view = midpoint
                 .iter()
                 .find(|view| view.index == selected)
@@ -12531,6 +12554,30 @@ mod tests {
                 .expect("sibling Workspace fades in place");
             assert_eq!(sibling_view.rect, overview[sibling].rect);
             assert!(sibling_view.alpha < 1.0);
+        }
+    }
+
+    #[test]
+    fn reduced_motion_keeps_the_selected_workspace_above_siblings() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let models = models(size);
+        let overview = workspace_views(&models, &[true, true], size, ViewMode::Overview);
+        let started_at = Instant::now();
+
+        for selected in [0, 1] {
+            let transition = ViewTransition {
+                from: overview.clone(),
+                to: workspace_views(&models, &[true, true], size, ViewMode::Workspace(selected)),
+                started_at,
+                duration: REDUCED_MOTION_VIEW_DURATION,
+                reduced_motion: true,
+            };
+            let midpoint = transition.frame(started_at + REDUCED_MOTION_VIEW_DURATION / 2);
+            assert_eq!(
+                midpoint.first().map(|view| view.index),
+                Some(selected),
+                "selected Workspace crossfade must composite above fading siblings"
+            );
         }
     }
 
