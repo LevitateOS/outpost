@@ -199,6 +199,13 @@ owning Workspace's isolation boundary.
   Editor processes and one authoritative Editor window in each of Workspaces 1
   and 2. `outpost-session.service` is active with `NRestarts=0`; project-owner
   interaction remains pending.
+- Overview layering correction makes the selected Workspace the topmost render
+  element throughout both spatial and reduced-motion transitions. This removes
+  the index-dependent case where the left Overview card could composite above
+  a right-card zoom. Exact revision `e13208c` rebuilt and deployed in Rocky;
+  focused tests prove both left and right selections retain topmost ordering,
+  strict compositor Clippy passes, and `outpost-session.service` is active with
+  `NRestarts=0`. Project-owner visual review remains pending.
 
 ## Decisions and limitations
 - The supervisor is the only filesystem discovery authority because it already
@@ -225,7 +232,8 @@ owning Workspace's isolation boundary.
   `14c1055`, `0d0c66c`, `9248ffe`, `97f320d`, `0d6b7ce`, and `f8d5e83`;
   window-control implementation `733163e`; Overview zoom correction
   `14205cf`; Search activation correction `2a4dfaa`; Rocky evidence commit
-  pending
+  `4096216`; Overview layering correction `e13208c`; current Rocky evidence
+  commit pending
 
 ## Review policy and outcome
 Human checkpoint. Automated passage does not close the gate. Stop after the
