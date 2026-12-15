@@ -1165,8 +1165,8 @@ impl Editor {
         tab_strip.add_css_class("editor-title-tab-strip");
         tab_strip.append(&new_tab_button);
         tab_strip.append(&self.header_scroll);
+        tab_strip.append(&self.tab_overflow_button);
         window_bar.set_title_widget(Some(&tab_strip));
-        window_bar.pack_end(&self.tab_overflow_button);
         self.window.set_titlebar(Some(&window_bar));
 
         self.mode_bar.append(&self.mode_label);
