@@ -2,6 +2,7 @@ mod clipboard;
 
 use std::{
     collections::{HashMap, HashSet},
+    env,
     ffi::{OsStr, OsString},
     fs::{self, OpenOptions},
     io::{self, Cursor, Read, Write},
@@ -354,18 +355,33 @@ impl SessionAction {
         }
     }
 
-    const fn loginctl_arguments(self) -> &'static [&'static str] {
+    fn loginctl_arguments(self, session_id: Option<&OsStr>) -> io::Result<Vec<OsString>> {
         match self {
-            Self::Logout => &["terminate-session", "self"],
-            Self::Restart => &["reboot"],
-            Self::PowerOff => &["poweroff"],
+            Self::Logout => {
+                let session_id = session_id
+                    .filter(|value| !value.is_empty())
+                    .ok_or_else(|| {
+                        io::Error::new(
+                            io::ErrorKind::NotFound,
+                            "the graphical logind session ID is unavailable",
+                        )
+                    })?;
+                Ok(vec![
+                    OsString::from("terminate-session"),
+                    session_id.to_os_string(),
+                ])
+            }
+            Self::Restart => Ok(vec![OsString::from("reboot")]),
+            Self::PowerOff => Ok(vec![OsString::from("poweroff")]),
         }
     }
 }
 
 fn start_session_action(action: SessionAction) -> io::Result<()> {
+    let session_id = env::var_os("XDG_SESSION_ID");
+    let arguments = action.loginctl_arguments(session_id.as_deref())?;
     Command::new("loginctl")
-        .args(action.loginctl_arguments())
+        .args(arguments)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -10646,17 +10662,20 @@ mod tests {
     #[test]
     fn session_actions_map_only_to_bounded_logind_commands() {
         assert_eq!(
-            SessionAction::parse("logout").map(SessionAction::loginctl_arguments),
-            Some(&["terminate-session", "self"][..])
+            SessionAction::Logout
+                .loginctl_arguments(Some(OsStr::new("962")))
+                .unwrap(),
+            [OsString::from("terminate-session"), OsString::from("962")]
         );
         assert_eq!(
-            SessionAction::parse("restart").map(SessionAction::loginctl_arguments),
-            Some(&["reboot"][..])
+            SessionAction::Restart.loginctl_arguments(None).unwrap(),
+            [OsString::from("reboot")]
         );
         assert_eq!(
-            SessionAction::parse("poweroff").map(SessionAction::loginctl_arguments),
-            Some(&["poweroff"][..])
+            SessionAction::PowerOff.loginctl_arguments(None).unwrap(),
+            [OsString::from("poweroff")]
         );
+        assert!(SessionAction::Logout.loginctl_arguments(None).is_err());
         assert_eq!(SessionAction::parse("suspend"), None);
     }
 
