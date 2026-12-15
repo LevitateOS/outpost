@@ -25,6 +25,11 @@ owning Workspace's isolation boundary.
 - Replace the fixed Search catalog with real application, Settings, file, and
   folder providers; debounce queries, cancel stale presentation, rank results,
   and activate the exact target.
+- Let a Files drag dwell briefly over the Applications rail control to open
+  that panel, then let an explicit Editor or Browser drop open the file in the
+  selected application without moving it. Terminal file drops remain deferred.
+- Add one global, persisted application-favorites list, seeded with Browser,
+  Terminal, and Editor, and expose it on the default Applications surface.
 - Preserve Host Access, Ephemeral, Sandboxed, and approved-share visibility.
 - Add deterministic protocol, hostile-path, isolation, cancellation, bounded
   traversal, UI-model, regression, and Rocky QEMU evidence.
@@ -57,7 +62,11 @@ owning Workspace's isolation boundary.
   opening, system places, Trash, drag-to-move, and removable bookmarks.
 - [x] Render the client drag icon, expose eligible drop targets, and add
   right-click Copy/Move/Paste with standard desktop file clipboard formats.
-- [ ] Run local and Rocky automated verification and retain evidence.
+- [x] Implement drag-hover Applications opening and explicit Editor/Browser
+  file-open drops without changing Files move semantics.
+- [x] Implement global persisted application favorites and the seeded default
+  Applications presentation.
+- [x] Run local and Rocky automated verification and retain evidence.
 - [ ] Stop for project-owner Rocky QEMU interaction and visual review.
 
 ## Acceptance criteria
@@ -73,6 +82,13 @@ owning Workspace's isolation boundary.
 - Dragging a visible file or directory onto a directory or system place moves
   it within the owning Workspace. Dropping it into the bookmark area adds a
   removable bookmark instead of moving it.
+- Dwelling a dragged file over Applications opens that panel after a short
+  delay. Dropping it on Editor or Browser opens the same path in that explicit
+  application and never moves the source. Other application targets reject the
+  drop clearly; Terminal file-drop behavior is not implemented in this gate.
+- Application favorites are global, persist in Outpost preferences, survive
+  shell restart, and are visible on the default Applications page. A fresh
+  profile starts with Browser, Terminal, and Editor starred.
 - Search returns real installed Outpost applications, implemented Settings
   destinations, and Workspace-visible files/folders, with stable ranking and
   exact activation.
@@ -107,8 +123,9 @@ owning Workspace's isolation boundary.
   paths produce bounded visible recovery; large trees remain responsive.
 - Rocky pointer/keyboard journey -> first-click rail opening, browse by row,
   typed paths, back/up, filter, open, move by drag, bookmark add/remove, Trash,
-  search, cancel by typing, exact activation, empty state, and error recovery
-  all work in the owning Workspace.
+  search, cancel by typing, exact activation, application-hover opening,
+  explicit Editor/Browser drops, favorite persistence, empty state, and error
+  recovery all work in the owning Workspace.
 - Human visual review -> density, hierarchy, loading feedback, result ranking,
   keyboard focus, and failure presentation are accepted.
 
@@ -252,6 +269,21 @@ owning Workspace's isolation boundary.
   move ‘foobar.txt’” with the denied destination and reason; the source remained
   present and `/foobar.txt` was not created. Rocky passes 27 shell and 88
   compositor tests plus strict Clippy for both crates.
+- Application handoff and favorites correction on 2026-12-15: the Applications
+  rail target opens after a 500 ms file-drag dwell; Browser and Editor are the
+  only accepting application targets, and use an explicit, Workspace-attributed
+  open-with request without moving the source. A controlled Rocky journey
+  dragged `/home/outpost/outpost-drag-test.txt` through Applications into
+  Browser and Editor; Firefox opened the exact `file:///` URI and Editor opened
+  the same empty document. The session remained active with `NRestarts=0`.
+- Application favorites are stored once in global Outpost preferences, filter
+  unknown and duplicate identifiers, and seed Browser, Terminal, and Editor.
+  The deployed Rocky Applications page renders those three favorites above the
+  complete catalog and exposes a star control on every catalog card. Portable
+  verification passes 20 Workspace library, 28 shell, and 19 token tests plus
+  strict Clippy. Rocky verification passes 25 Workspace library, 1 Ptyxis
+  compatibility, 15 supervisor, 28 shell, and 89 compositor tests plus strict
+  compositor and shell Clippy.
 
 ## Decisions and limitations
 - The supervisor is the only filesystem discovery authority because it already
@@ -266,6 +298,8 @@ owning Workspace's isolation boundary.
 - The quick browser now owns the explicitly approved direct open, single-item
   copy/move, Trash, and bookmark interactions. Rename, restore, properties, and
   bulk management remain in Nautilus.
+- Explicit file drops are limited to Editor and Browser. Terminal remains a
+  normal launcher and favorite but is intentionally not a file-drop target.
 
 ## Delivery strategy
 - Working branch: `hdae/6.8-workspace-files-search`
@@ -282,7 +316,7 @@ owning Workspace's isolation boundary.
   `99f6386`; Editor title-bar correction `96aedce`; current Rocky evidence
   `9ced0ba`; Files drag-feedback implementation `65165c8`; current Rocky
   evidence `436b78b`; drag visual refinement `645b44d`; file-operation failure
-  notification commit pending
+  notification `6ffe8e2`; application handoff and favorites commit pending
 
 ## Review policy and outcome
 Human checkpoint. Automated passage does not close the gate. Stop after the

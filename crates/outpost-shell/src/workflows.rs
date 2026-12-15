@@ -59,6 +59,14 @@ pub const APPLICATIONS: [ApplicationSpec; 7] = [
     },
 ];
 
+pub fn accepts_file_drop(application: ApplicationSpec) -> bool {
+    matches!(application.id, "browser" | "text-editor")
+}
+
+pub fn application(id: &str) -> Option<ApplicationSpec> {
+    APPLICATIONS.iter().copied().find(|spec| spec.id == id)
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SearchAction {
     OpenSetting(&'static str),
@@ -146,8 +154,8 @@ fn matches_text(title: &str, keywords: &[&str], query: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        APPLICATIONS, SEARCH_RESULTS, SearchAction, matches_application, matches_search_result,
-        opens_files_panel,
+        APPLICATIONS, SEARCH_RESULTS, SearchAction, accepts_file_drop, application,
+        matches_application, matches_search_result, opens_files_panel,
     };
 
     #[test]
@@ -198,6 +206,19 @@ mod tests {
                 .copied()
                 .filter(|application| application.id != "files")
                 .all(|application| !opens_files_panel(application))
+        );
+    }
+
+    #[test]
+    fn only_browser_and_editor_accept_file_drops() {
+        assert!(accepts_file_drop(application("browser").unwrap()));
+        assert!(accepts_file_drop(application("text-editor").unwrap()));
+        assert!(
+            APPLICATIONS
+                .iter()
+                .copied()
+                .filter(|application| !matches!(application.id, "browser" | "text-editor"))
+                .all(|application| !accepts_file_drop(application))
         );
     }
 }

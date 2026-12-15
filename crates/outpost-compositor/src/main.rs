@@ -35,7 +35,7 @@ use outpost_platform::{
 };
 use outpost_workspace::{
     ApplicationAppearance, ApplicationLaunch as SupervisorApplication, LaunchRequest,
-    OpenPathRequest, WorkspaceSupervisor,
+    OpenPathRequest, OpenPathWithRequest, WorkspaceSupervisor,
     file_service::{FileQuery, FileQueryKind, decode_hex},
 };
 use smithay::{
@@ -573,6 +573,7 @@ struct Preferences {
     natural_scroll: bool,
     notification_location: NotificationLocation,
     notification_duration: NotificationDuration,
+    favorite_applications: Vec<String>,
     zoom_percent: u16,
     zoom_output: Option<(i32, i32)>,
     active_workspaces: Vec<bool>,
@@ -596,6 +597,11 @@ impl Default for Preferences {
             natural_scroll: true,
             notification_location: NotificationLocation::TopRight,
             notification_duration: NotificationDuration::Standard,
+            favorite_applications: vec![
+                "browser".to_owned(),
+                "terminal".to_owned(),
+                "text-editor".to_owned(),
+            ],
             zoom_percent: 100,
             zoom_output: None,
             active_workspaces: vec![true],
@@ -608,6 +614,34 @@ impl Default for Preferences {
             workspace_shares: vec![Vec::new()],
         }
     }
+}
+
+const FAVORITE_APPLICATION_IDS: [&str; 7] = [
+    "terminal",
+    "browser",
+    "files",
+    "settings",
+    "text-editor",
+    "calendar",
+    "software",
+];
+
+fn is_favorite_application_id(value: &str) -> bool {
+    FAVORITE_APPLICATION_IDS.contains(&value)
+}
+
+fn parse_favorite_applications(value: &str) -> Vec<String> {
+    let mut applications = Vec::new();
+    for application in value.split(',').map(str::trim) {
+        if is_favorite_application_id(application)
+            && !applications
+                .iter()
+                .any(|candidate| candidate == application)
+        {
+            applications.push(application.to_owned());
+        }
+    }
+    applications
 }
 
 impl Preferences {
@@ -658,6 +692,9 @@ impl Preferences {
                         preferences.notification_duration = duration;
                     }
                 }
+                "favorite-applications" => {
+                    preferences.favorite_applications = parse_favorite_applications(value.trim());
+                }
                 "zoom-percent" => {
                     if let Some(percent) = parse_zoom_percent(value.trim()) {
                         preferences.zoom_percent = percent;
@@ -680,7 +717,7 @@ impl Preferences {
 
     fn serialize(&self) -> String {
         let mut contents = format!(
-            "version=1\nappearance={}\napplication-scale-percent={}\nreduced-motion={}\nhigh-contrast={}\nscroll-speed={}\nnatural-scroll={}\nnotification-location={}\nnotification-duration={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace-count={}\n",
+            "version=1\nappearance={}\napplication-scale-percent={}\nreduced-motion={}\nhigh-contrast={}\nscroll-speed={}\nnatural-scroll={}\nnotification-location={}\nnotification-duration={}\nfavorite-applications={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace-count={}\n",
             self.appearance.label(),
             self.application_scale_percent,
             if self.reduced_motion {
@@ -701,6 +738,7 @@ impl Preferences {
             },
             self.notification_location.label(),
             self.notification_duration.label(),
+            self.favorite_applications.join(","),
             self.zoom_percent,
             self.zoom_output.unwrap_or((0, 0)).0,
             self.zoom_output.unwrap_or((0, 0)).1,
@@ -4834,6 +4872,30 @@ impl State {
                 tracing::info!(?duration, "shell changed notification duration");
                 Ok(())
             }
+            ["v1", "favorite-applications"] => {
+                let response = format!(
+                    "ok\n{}\n",
+                    self.preferences.favorite_applications.join("\t")
+                );
+                Err(format!("__response__{response}"))
+            }
+            ["v1", "favorite-application", application, state] => {
+                if !is_favorite_application_id(application) {
+                    return Err("That application is not available.".to_owned());
+                }
+                let enabled = parse_enabled_state(state)
+                    .ok_or_else(|| "That favorite state is not available.".to_owned())?;
+                self.preferences
+                    .favorite_applications
+                    .retain(|candidate| candidate != application);
+                if enabled {
+                    self.preferences
+                        .favorite_applications
+                        .push((*application).to_owned());
+                }
+                self.persist_preferences();
+                Ok(())
+            }
             ["v1", "test-notification", workspace] => {
                 let index = parse_workspace(workspace, self.workspace_models.len())
                     .filter(|index| self.workspace_active[*index])
@@ -4982,6 +5044,27 @@ impl State {
                 self.open_workspace_path(index, path)
                     .map_err(|error| format!("Could not open that path: {error}"))
             }
+            ["v1", "open-path-with", workspace, application, path] => {
+                let index = parse_workspace(workspace, self.workspace_models.len())
+                    .filter(|index| self.workspace_active[*index])
+                    .ok_or_else(|| "That Workspace is not available.".to_owned())?;
+                if requesting_workspace != Some(index) {
+                    return Err("Files belong to another Workspace context.".to_owned());
+                }
+                let application = LaunchApplication::parse(application)
+                    .filter(|application| {
+                        matches!(
+                            application,
+                            LaunchApplication::Browser | LaunchApplication::TextEditor
+                        )
+                    })
+                    .ok_or_else(|| "That application does not accept files.".to_owned())?;
+                let path = decode_hex(path, 4096)
+                    .filter(|path| !path.is_empty())
+                    .ok_or_else(|| "That file path is invalid.".to_owned())?;
+                self.open_workspace_path_with(index, application, path)
+                    .map_err(|error| format!("Could not open that path: {error}"))
+            }
             ["v1", "session-action", action] => {
                 let action = SessionAction::parse(action)
                     .ok_or_else(|| "That power action is not available.".to_owned())?;
@@ -5101,6 +5184,39 @@ impl State {
             workspace = workspace + 1,
             "requested exact Workspace path activation"
         );
+        Ok(())
+    }
+
+    fn open_workspace_path_with(
+        &mut self,
+        workspace: usize,
+        application: LaunchApplication,
+        path: Vec<u8>,
+    ) -> io::Result<()> {
+        let (server_stream, client_stream) = UnixStream::pair()?;
+        fcntl_setfd(&client_stream, FdFlags::empty())?;
+        let client = self.display_handle.insert_client(
+            server_stream,
+            Arc::new(WaylandClientState {
+                compositor_state: CompositorClientState::default(),
+                disconnected_clients: self.disconnected_clients.clone(),
+            }),
+        )?;
+        self.client_workspaces.insert(client.id(), workspace);
+        let request = OpenPathWithRequest::new(
+            path,
+            application.supervisor_application(),
+            self.preferences.application_scale_percent,
+            match self.preferences.appearance {
+                AppearanceMode::Dark => ApplicationAppearance::Dark,
+                AppearanceMode::Light => ApplicationAppearance::Light,
+            },
+        )
+        .map_err(io::Error::other)?;
+        let supervisor = self.workspace_supervisors[workspace]
+            .as_ref()
+            .ok_or_else(|| io::Error::other("Workspace supervisor is not running"))?;
+        supervisor.open_path_with(request, client_stream.as_raw_fd())?;
         Ok(())
     }
 
@@ -11966,6 +12082,7 @@ mod tests {
             natural_scroll: false,
             notification_location: NotificationLocation::BottomLeft,
             notification_duration: NotificationDuration::Long,
+            favorite_applications: vec!["browser".to_owned(), "text-editor".to_owned()],
             active_workspaces: vec![true, false, true],
             layouts: vec![
                 LayoutMode::Floating,
@@ -12022,6 +12139,20 @@ mod tests {
             zoom_output: Some((3840, 2160)),
         };
         assert_eq!(Preferences::parse(&preferences.serialize()), preferences);
+    }
+
+    #[test]
+    fn application_favorites_are_global_bounded_and_seeded() {
+        assert_eq!(
+            Preferences::default().favorite_applications,
+            ["browser", "terminal", "text-editor"]
+        );
+        assert_eq!(
+            parse_favorite_applications("text-editor,browser,text-editor,unknown"),
+            ["text-editor", "browser"]
+        );
+        let preferences = Preferences::parse("favorite-applications=files,calendar\n");
+        assert_eq!(preferences.favorite_applications, ["files", "calendar"]);
     }
 
     #[test]

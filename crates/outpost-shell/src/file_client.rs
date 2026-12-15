@@ -97,6 +97,14 @@ pub fn open(workspace: usize, path: &OsStr) -> Result<(), String> {
     crate::send_command(&command)
 }
 
+pub fn open_with(workspace: usize, application: &str, path: &OsStr) -> Result<(), String> {
+    let command = format!(
+        "v1 open-path-with {workspace} {application} {}\n",
+        encode_hex(path.as_bytes())
+    );
+    crate::send_command(&command)
+}
+
 fn query(workspace: usize, kind: &str, value: &[u8]) -> Result<Response, String> {
     let encoded = if value.is_empty() {
         "00".to_owned()

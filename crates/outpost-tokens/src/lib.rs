@@ -224,6 +224,12 @@ pub fn shell_stylesheet() -> String {
          .outpost-place-row.drop-target image, .outpost-file-row.drop-target image {{ color: #f7af47; }}\n\
          .outpost-file-row {{ min-height: 32px; padding: 0; background: transparent; border: none; border-radius: 0; border-bottom: 1px solid rgba(255, 255, 255, 0.045); }}\n\
          .outpost-file-row.dragging {{ opacity: 0.48; transition: 100ms ease-out; }}\n\
+         button.file-drop-target {{ background: rgba(247, 175, 71, 0.14); color: #fffaf4; border-color: rgba(247, 175, 71, 0.92); box-shadow: inset 0 0 0 1px rgba(247, 175, 71, 0.48); transition: 90ms ease-out; }}\n\
+         button.file-drop-unavailable {{ opacity: 0.48; transition: 90ms ease-out; }}\n\
+         .outpost-application-favorites {{ min-height: 78px; }}\n\
+         .outpost-application-favorites button.outpost-card {{ min-width: 112px; min-height: 76px; padding: 8px; }}\n\
+         button.outpost-application-star {{ min-width: 28px; min-height: 28px; margin: 5px; padding: 0; background: rgba(10, 13, 14, 0.72); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 14px; box-shadow: none; }}\n\
+         button.outpost-application-star:hover {{ color: #f7af47; background: rgba(247, 175, 71, 0.16); }}\n\
          .outpost-file-row.selected {{ background: rgba(81, 55, 28, 0.72); box-shadow: inset 2px 0 #f7af47; }}\n\
          .outpost-file-name {{ font-size: 12px; font-weight: 600; }}\n\
          .outpost-file-detail {{ color: #a59f98; font-size: 10px; }}\n\
@@ -731,6 +737,9 @@ mod tests {
         assert!(css.contains(".outpost-place-row.drop-target"));
         assert!(css.contains("box-shadow: inset 2px 0 rgba(247, 175, 71, 0.92)"));
         assert!(css.contains(".outpost-files-bookmarks.drop-target"));
+        assert!(css.contains("button.file-drop-target"));
+        assert!(css.contains("button.file-drop-unavailable"));
+        assert!(css.contains(".outpost-application-favorites"));
     }
 
     #[test]

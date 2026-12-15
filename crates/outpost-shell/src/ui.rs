@@ -335,36 +335,6 @@ fn panel(title: &str, subtitle: &str) -> GtkBox {
     content
 }
 
-pub fn recent_strip() -> GtkBox {
-    let strip = GtkBox::new(Orientation::Horizontal, 24);
-    for icon in [
-        "document-new-symbolic",
-        "folder-symbolic",
-        "document-new-symbolic",
-    ] {
-        let item = GtkBox::new(Orientation::Horizontal, 12);
-        item.set_hexpand(true);
-        let image = Image::from_icon_name(icon);
-        image.set_pixel_size(26);
-        item.append(&image);
-        let lines = GtkBox::new(Orientation::Vertical, 7);
-        lines.set_hexpand(true);
-        let primary = GtkBox::new(Orientation::Horizontal, 0);
-        primary.add_css_class("outpost-recent-primary");
-        primary.set_size_request(106, 9);
-        primary.set_halign(Align::Start);
-        let secondary = GtkBox::new(Orientation::Horizontal, 0);
-        secondary.add_css_class("outpost-recent-secondary");
-        secondary.set_size_request(52, 7);
-        secondary.set_halign(Align::Start);
-        lines.append(&primary);
-        lines.append(&secondary);
-        item.append(&lines);
-        strip.append(&item);
-    }
-    strip
-}
-
 pub fn small_panel(title: &str, detail: &str) -> GtkBox {
     let content = GtkBox::new(Orientation::Vertical, 7);
     content.add_css_class("outpost-status-content");
@@ -418,7 +388,7 @@ pub fn card(icon: &str, title: &str, detail: &str) -> Button {
     button
 }
 
-pub fn card_grid(columns: i32, cards: &[Button]) -> Grid {
+pub fn card_grid<W: IsA<Widget>>(columns: i32, cards: &[W]) -> Grid {
     let grid = Grid::new();
     grid.set_row_spacing(14);
     grid.set_column_spacing(14);

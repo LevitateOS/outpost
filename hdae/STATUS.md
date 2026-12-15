@@ -69,17 +69,19 @@ peer-popup visual checkpoint.
 Active skill: hdae-development
 Skill path: `.agents/skills/hdae-development/SKILL.md`
 Reload after context shift: required
-Active gate: Gate 6.8, implementation complete; Rocky human checkpoint pending
-Last evidence: exact revision `f8d5e83` is deployed in Rocky; 36 Workspace
-target tests, 24 shell tests, and 85 compositor tests pass, with
-`outpost-session.service` active and `NRestarts=0`. The Overview press/release
-latch and pointer target are corrected, Files uses a smaller 32-pixel toolbar,
-Downloads is a stable system place, and empty/text-named files select Outpost
-Editor before generic GIO defaults
-Open decisions or limitations: content indexing and full file mutations are
-excluded; pull-request publication remains separately authorized
-Exact next action: stop for project-owner interaction and visual review in the
-retained Rocky VM
+Active gate: Gate 6.8, approved follow-up implementation in progress
+Last evidence: the exact working revision is deployed in Rocky. A controlled
+file drag dwelled over Applications, then opened the same empty file in both
+the Workspace browser and Editor; the source was not moved and the session
+remained active with zero restarts. The deployed Applications page shows the
+global persisted Browser, Terminal, and Editor defaults. Portable tests pass
+for Workspace, shell, and tokens; Rocky passes 25 Workspace library, 1 Ptyxis,
+15 supervisor, 28 shell, and 89 compositor tests plus strict Clippy.
+Open decisions or limitations: Terminal file drops, content indexing, and full
+file mutations are excluded; pull-request publication remains separately
+authorized
+Exact next action: commit the verified implementation and stop at the required
+project-owner Rocky interaction and visual checkpoint
 
 ## Pending base checkpoint
 

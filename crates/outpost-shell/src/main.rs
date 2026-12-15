@@ -355,11 +355,17 @@ fn build_ui(application: &Application, workspace: usize) {
         &search_panel(workspace, &files_button, &settings_button, select_setting),
     );
     let date_button = ui::date_panel_button("Date and time", &date_panel());
+    let (applications_content, refresh_applications) =
+        applications_panel(workspace, &files_button, &settings_button, &date_button);
     let applications_button = ui::panel_button(
         "outpost-applications-symbolic",
         "Applications",
-        &applications_panel(workspace, &files_button, &settings_button, &date_button),
+        &applications_content,
     );
+    applications_button
+        .popover()
+        .connect_map(move |_| refresh_applications());
+    install_applications_drag_hover(&applications_button);
     rail.append(applications_button.widget());
     rail.append(files_button.widget());
     rail.append(search_button.widget());
@@ -610,11 +616,16 @@ fn applications_panel(
     files_button: &ui::PanelButton,
     settings_button: &ui::PanelButton,
     date_button: &ui::PanelButton,
-) -> GtkBox {
+) -> (GtkBox, Rc<dyn Fn()>) {
     let panel = ui::large_panel("Applications", "");
     panel.add_css_class("outpost-wide-panel");
     let search = ui::search_field("Search applications");
     panel.append(&search);
+    panel.append(&ui::section_title("Favorites"));
+    let favorites = GtkBox::new(Orientation::Horizontal, 12);
+    favorites.add_css_class("outpost-application-favorites");
+    panel.append(&favorites);
+    panel.append(&ui::divider());
     let categories = GtkBox::new(Orientation::Horizontal, 28);
     let active_category = std::rc::Rc::new(std::cell::RefCell::new("All".to_owned()));
     let category_buttons = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Button>::new()));
@@ -632,36 +643,87 @@ fn applications_panel(
     tabs.append(&ui::divider());
     panel.append(&tabs);
     let status = workflow_status();
+    let favorite_ids = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let favorite_buttons = Rc::new(std::cell::RefCell::new(Vec::<(&'static str, Button)>::new()));
+    let render_favorites: Rc<dyn Fn()> = {
+        let favorites = favorites.clone();
+        let favorite_ids = Rc::clone(&favorite_ids);
+        let status = status.clone();
+        let files_button = files_button.clone();
+        let settings_button = settings_button.clone();
+        let date_button = date_button.clone();
+        Rc::new(move || {
+            remove_box_children(&favorites);
+            for id in favorite_ids.borrow().iter() {
+                let Some(spec) = workflows::application(id) else {
+                    continue;
+                };
+                let button = ui::card(spec.icon, spec.title, "");
+                button.add_css_class("outpost-favorite-card");
+                connect_application_action(
+                    &button,
+                    &status,
+                    workspace,
+                    spec,
+                    &files_button,
+                    &settings_button,
+                    &date_button,
+                );
+                add_application_file_drop(&button, &status, workspace, spec);
+                favorites.append(&button);
+            }
+            favorites.set_visible(favorites.first_child().is_some());
+        })
+    };
     let mut cards = Vec::new();
     let mut filter_cards = Vec::new();
     for spec in workflows::APPLICATIONS {
         let card = ui::card(spec.icon, spec.title, "");
-        match spec.id {
-            _ if workflows::opens_files_panel(spec) => {
-                let files_button = files_button.clone();
-                card.connect_clicked(move |button| {
-                    ui::dismiss_containing_panel(button);
-                    files_button.popup();
-                });
+        connect_application_action(
+            &card,
+            &status,
+            workspace,
+            spec,
+            files_button,
+            settings_button,
+            date_button,
+        );
+        add_application_file_drop(&card, &status, workspace, spec);
+        let overlay = gtk::Overlay::new();
+        overlay.set_child(Some(&card));
+        let star = ui::icon_button("non-starred-symbolic", &format!("Star {}", spec.title));
+        star.add_css_class("outpost-application-star");
+        star.set_halign(Align::End);
+        star.set_valign(Align::Start);
+        overlay.add_overlay(&star);
+        favorite_buttons.borrow_mut().push((spec.id, star.clone()));
+        star.connect_clicked({
+            let favorite_ids = Rc::clone(&favorite_ids);
+            let favorite_buttons = Rc::clone(&favorite_buttons);
+            let render_favorites = Rc::clone(&render_favorites);
+            let status = status.clone();
+            move |_| {
+                let enabled = !favorite_ids.borrow().iter().any(|id| id == spec.id);
+                let command = format!(
+                    "v1 favorite-application {} {}\n",
+                    spec.id,
+                    if enabled { "enabled" } else { "disabled" }
+                );
+                match send_command(&command) {
+                    Ok(()) => {
+                        favorite_ids.borrow_mut().retain(|id| id != spec.id);
+                        if enabled {
+                            favorite_ids.borrow_mut().push(spec.id.to_owned());
+                        }
+                        update_favorite_buttons(&favorite_buttons.borrow(), &favorite_ids.borrow());
+                        render_favorites();
+                    }
+                    Err(message) => show_workflow_error(&status, &message),
+                }
             }
-            "settings" => {
-                let settings_button = settings_button.clone();
-                card.connect_clicked(move |button| {
-                    ui::dismiss_containing_panel(button);
-                    settings_button.popup();
-                });
-            }
-            "calendar" => {
-                let date_button = date_button.clone();
-                card.connect_clicked(move |button| {
-                    ui::dismiss_containing_panel(button);
-                    date_button.popup();
-                });
-            }
-            _ => connect_launch(&card, &status, workspace, spec.id),
-        }
-        filter_cards.push((spec, card.clone()));
-        cards.push(card);
+        });
+        filter_cards.push((spec, overlay.clone()));
+        cards.push(overlay);
     }
     let grid = ui::card_grid(4, &cards);
     grid.set_margin_top(9);
@@ -674,9 +736,6 @@ fn applications_panel(
     panel.append(&grid_transition);
     let filter_generation = std::rc::Rc::new(std::cell::Cell::new(0_u64));
     panel.append(&status);
-    panel.append(&ui::divider());
-    panel.append(&ui::section_title("Recent"));
-    panel.append(&ui::recent_strip());
 
     let filter_cards = std::rc::Rc::new(filter_cards);
     let apply_filter: std::rc::Rc<dyn Fn()> = {
@@ -729,7 +788,172 @@ fn applications_panel(
             }
         });
     }
-    panel
+    let refresh: Rc<dyn Fn()> = {
+        let favorite_ids = Rc::clone(&favorite_ids);
+        let favorite_buttons = Rc::clone(&favorite_buttons);
+        let render_favorites = Rc::clone(&render_favorites);
+        let status = status.clone();
+        Rc::new(move || match favorite_application_ids() {
+            Ok(ids) => {
+                *favorite_ids.borrow_mut() = ids;
+                update_favorite_buttons(&favorite_buttons.borrow(), &favorite_ids.borrow());
+                render_favorites();
+                status.set_visible(false);
+            }
+            Err(message) => show_workflow_error(&status, &message),
+        })
+    };
+    (panel, refresh)
+}
+
+fn favorite_application_ids() -> Result<Vec<String>, String> {
+    Ok(request_command("v1 favorite-applications\n")?
+        .first()
+        .map(|line| {
+            line.split('\t')
+                .filter(|id| workflows::application(id).is_some())
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
+fn update_favorite_buttons(buttons: &[(&'static str, Button)], favorites: &[String]) {
+    for (id, button) in buttons {
+        let starred = favorites.iter().any(|favorite| favorite == id);
+        button.set_icon_name(if starred {
+            "starred-symbolic"
+        } else {
+            "non-starred-symbolic"
+        });
+        button.set_tooltip_text(Some(if starred {
+            "Remove from favorites"
+        } else {
+            "Add to favorites"
+        }));
+    }
+}
+
+fn connect_application_action(
+    button: &Button,
+    status: &Label,
+    workspace: usize,
+    spec: workflows::ApplicationSpec,
+    files_button: &ui::PanelButton,
+    settings_button: &ui::PanelButton,
+    date_button: &ui::PanelButton,
+) {
+    match spec.id {
+        _ if workflows::opens_files_panel(spec) => {
+            let files_button = files_button.clone();
+            button.connect_clicked(move |button| {
+                ui::dismiss_containing_panel(button);
+                files_button.popup();
+            });
+        }
+        "settings" => {
+            let settings_button = settings_button.clone();
+            button.connect_clicked(move |button| {
+                ui::dismiss_containing_panel(button);
+                settings_button.popup();
+            });
+        }
+        "calendar" => {
+            let date_button = date_button.clone();
+            button.connect_clicked(move |button| {
+                ui::dismiss_containing_panel(button);
+                date_button.popup();
+            });
+        }
+        _ => connect_launch(button, status, workspace, spec.id),
+    }
+}
+
+fn add_application_file_drop(
+    button: &Button,
+    status: &Label,
+    workspace: usize,
+    spec: workflows::ApplicationSpec,
+) {
+    let drop = gtk::DropTarget::new(String::static_type(), gdk::DragAction::COPY);
+    drop.connect_enter({
+        let button = button.clone();
+        move |_, _, _| {
+            button.add_css_class(if workflows::accepts_file_drop(spec) {
+                "file-drop-target"
+            } else {
+                "file-drop-unavailable"
+            });
+            gdk::DragAction::COPY
+        }
+    });
+    drop.connect_leave({
+        let button = button.clone();
+        move |_| {
+            button.remove_css_class("file-drop-target");
+            button.remove_css_class("file-drop-unavailable");
+        }
+    });
+    drop.connect_drop({
+        let button = button.clone();
+        let status = status.clone();
+        move |_, value, _, _| {
+            let Ok(token) = value.get::<String>() else {
+                return false;
+            };
+            let Some(path) = file_client::path_from_drag_token(&token) else {
+                return false;
+            };
+            if !workflows::accepts_file_drop(spec) {
+                show_workflow_error(
+                    &status,
+                    &format!("{} does not accept files yet.", spec.title),
+                );
+                return true;
+            }
+            match file_client::open_with(workspace, spec.id, path.as_os_str()) {
+                Ok(()) => ui::dismiss_containing_panel_now(&button),
+                Err(message) => show_workflow_error(&status, &message),
+            }
+            true
+        }
+    });
+    button.add_controller(drop);
+}
+
+fn install_applications_drag_hover(button: &ui::PanelButton) {
+    let target = gtk::DropTarget::new(String::static_type(), gdk::DragAction::COPY);
+    let pending = Rc::new(std::cell::RefCell::new(None::<glib::SourceId>));
+    target.connect_enter({
+        let pending = Rc::clone(&pending);
+        let button = button.clone();
+        move |_, _, _| {
+            button.add_css_class("file-drop-target");
+            if pending.borrow().is_none() {
+                *pending.borrow_mut() =
+                    Some(glib::timeout_add_local_once(Duration::from_millis(500), {
+                        let pending = Rc::clone(&pending);
+                        let button = button.clone();
+                        move || {
+                            pending.borrow_mut().take();
+                            button.popup();
+                        }
+                    }));
+            }
+            gdk::DragAction::COPY
+        }
+    });
+    target.connect_leave({
+        let pending = Rc::clone(&pending);
+        let button = button.clone();
+        move |_| {
+            button.remove_css_class("file-drop-target");
+            if let Some(source) = pending.borrow_mut().take() {
+                source.remove();
+            }
+        }
+    });
+    button.add_controller(target);
 }
 
 fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
@@ -1076,7 +1300,7 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                                 };
                                 let row = ui::file_row(icon, &name, &kind, &size);
                                 let drag = gtk::DragSource::new();
-                                drag.set_actions(gdk::DragAction::MOVE);
+                                drag.set_actions(gdk::DragAction::COPY | gdk::DragAction::MOVE);
                                 drag.connect_prepare({
                                     let token = file_client::drag_token(item.path.as_os_str());
                                     move |_, _, _| {

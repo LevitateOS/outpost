@@ -143,6 +143,32 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     wayland_display.as_deref(),
                 )?);
             }
+            SupervisorRequest::OpenPathWith(request) => {
+                launch_sequence = launch_sequence.wrapping_add(1);
+                let requested = PathBuf::from(std::ffi::OsString::from_vec(request.path));
+                let path = file_scope.authorize(&requested)?;
+                if path.is_dir() {
+                    return Err("an application file drop requires a file".into());
+                }
+                let wayland_socket = received
+                    .wayland_socket
+                    .ok_or("open-path-with request omitted its Wayland socket")?;
+                clear_close_on_exec(wayland_socket.as_raw_fd())?;
+                children.push(spawn_path_with(
+                    policy.workspace().get(),
+                    policy.profile().is_disposable(),
+                    request.application,
+                    &path,
+                    LaunchPreferences {
+                        scale_percent: request.application_scale_percent,
+                        appearance: request.appearance,
+                        sequence: launch_sequence,
+                        start_browser_instance: false,
+                    },
+                    wayland_socket.as_raw_fd(),
+                    wayland_display.as_deref(),
+                )?);
+            }
             SupervisorRequest::Shutdown => {
                 shutdown_children(&mut children)?;
                 return Ok(());
@@ -366,6 +392,69 @@ fn spawn_path(
         .stderr(Stdio::null());
     // SAFETY: this closure runs in the child after fork and only restores the
     // normal SIGCHLD mask before exec so applications can reap their own children.
+    unsafe {
+        command.pre_exec(unblock_child_exit_signal);
+    }
+    command.spawn()
+}
+
+fn spawn_path_with(
+    workspace: u32,
+    private_runtime: bool,
+    application: ApplicationLaunch,
+    path: &Path,
+    preferences: LaunchPreferences,
+    wayland_socket: i32,
+    wayland_display: Option<&OsStr>,
+) -> io::Result<Child> {
+    if private_runtime {
+        prepare_private_application_appearance(preferences.appearance)?;
+    }
+    let mut command = match application {
+        ApplicationLaunch::TextEditor => path_command_for(PathApplication::Editor, path),
+        ApplicationLaunch::Browser => {
+            let profile = firefox_profile(workspace, private_runtime, preferences.sequence);
+            prepare_firefox_profile(&profile, preferences.scale_percent, preferences.appearance)?;
+            let mut command = Command::new("firefox");
+            command.args(["--profile", &profile, "--new-window"]);
+            command.arg(path);
+            if private_runtime {
+                command.arg("--no-remote");
+            }
+            command.env("MOZ_ENABLE_WAYLAND", "1");
+            command.env("MOZ_WEBRENDER", "0");
+            command
+        }
+        _ => return Err(io::Error::other("application does not accept file drops")),
+    };
+    if let Some(display) = wayland_display {
+        command.env("WAYLAND_DISPLAY", display);
+    }
+    command
+        .env("WAYLAND_SOCKET", wayland_socket.to_string())
+        .env("GDK_BACKEND", "wayland")
+        .env("GSK_RENDERER", "cairo")
+        .env(
+            "OUTPOST_APPLICATION_SCALE_PERCENT",
+            preferences.scale_percent.to_string(),
+        )
+        .env("GTK_USE_PORTAL", "1")
+        .env(
+            "XDG_DATA_DIRS",
+            format!(
+                "{}:/usr/local/share:/usr/share",
+                outpost_tokens::GTK_THEME_DATA_DIR
+            ),
+        );
+    if private_runtime {
+        command.env("GSETTINGS_BACKEND", "keyfile");
+    }
+    command
+        .process_group(0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    // SAFETY: this closure runs in the child after fork and restores SIGCHLD.
     unsafe {
         command.pre_exec(unblock_child_exit_signal);
     }
@@ -1002,6 +1091,19 @@ mod tests {
         assert_eq!(
             editor.get_args().collect::<Vec<_>>(),
             [OsStr::new("/tmp/note.md")]
+        );
+    }
+
+    #[test]
+    fn explicit_file_targets_use_editor_and_workspace_browser_profiles() {
+        let editor = path_command_for(PathApplication::Editor, Path::new("/tmp/note.md"));
+        assert_eq!(editor.get_program(), "outpost-editor");
+        let profile = firefox_profile(3, false, 8);
+        assert_eq!(profile, "/run/user/1000/outpost-firefox-workspace-3");
+        let private_profile = firefox_profile(3, true, 8);
+        assert_eq!(
+            private_profile,
+            "/run/user/1000/outpost-firefox-workspace-3-8"
         );
     }
 
