@@ -22,6 +22,7 @@ use gtk::{
 use outpost_tokens::{Appearance, RAIL_WIDTH};
 use system_status::{BatteryState, parse_audio_state, parse_network_state, read_battery_state};
 
+mod file_client;
 mod system_status;
 mod ui;
 mod workflows;
@@ -35,6 +36,7 @@ const APPEARANCE_CHOICES: [(&str, &str); 2] = [("Light", "light"), ("Dark", "dar
 const LAYOUT_CHOICES: [(&str, &str); 2] = [("Tiled", "tiled"), ("Floating", "floating")];
 const FOCUS_CHOICES: [(&str, &str); 2] = [("Click", "click"), ("Pointer", "pointer")];
 const PLACEMENT_CHOICES: [(&str, &str); 2] = [("Stacked", "stacked"), ("Efficient", "efficient")];
+type SettingsSelector = Rc<dyn Fn(&str)>;
 const NOTIFICATION_INTERFACE: &str = r#"
 <node>
   <interface name="org.freedesktop.Notifications">
@@ -304,16 +306,18 @@ fn build_ui(application: &Application, workspace: usize) {
         issue_command("v1 overview\n");
     });
     rail.append(&overview);
-    let settings_button = ui::panel_button(
-        "outpost-settings-symbolic",
-        "Settings",
-        &settings_panel(workspace),
-    );
-    let files_button = ui::panel_button("outpost-files-symbolic", "Files", &files_panel(workspace));
+    let (settings_content, select_setting) = settings_panel(workspace);
+    let settings_button =
+        ui::panel_button("outpost-settings-symbolic", "Settings", &settings_content);
+    let (files_content, refresh_files) = files_panel(workspace);
+    let files_button = ui::panel_button("outpost-files-symbolic", "Files", &files_content);
+    if let Some(popover) = files_button.popover() {
+        popover.connect_map(move |_| refresh_files());
+    }
     let search_button = ui::panel_button(
         "outpost-search-symbolic",
         "Search",
-        &search_panel(workspace, &files_button, &settings_button),
+        &search_panel(workspace, &settings_button, select_setting),
     );
     let date_button = ui::date_panel_button("Date and time", &date_panel());
     let applications_button = ui::panel_button(
@@ -689,14 +693,20 @@ fn applications_panel(
     panel
 }
 
-fn files_panel(workspace: usize) -> GtkBox {
+fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
     let panel = ui::large_panel("Files", "");
     panel.add_css_class("outpost-wide-panel");
     let tools = GtkBox::new(Orientation::Horizontal, 14);
-    let location = ui::path_button();
-    location.set_size_request(346, -1);
+    let back = ui::icon_button("go-previous-symbolic", "Back");
+    let up = ui::icon_button("go-up-symbolic", "Parent folder");
+    let location = Button::with_label("Loading…");
+    location.add_css_class("outpost-path");
+    location.set_size_request(300, -1);
+    location.set_hexpand(true);
     let search = ui::search_field("Search files");
     search.set_hexpand(true);
+    tools.append(&back);
+    tools.append(&up);
     tools.append(&location);
     tools.append(&search);
     panel.append(&tools);
@@ -709,110 +719,269 @@ fn files_panel(workspace: usize) -> GtkBox {
     locations.set_hexpand(false);
     locations.set_halign(Align::Start);
     locations.append(&ui::section_title("Locations"));
-    let location_buttons = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Button>::new()));
-    for (icon, title) in [
-        ("user-home-symbolic", "Home"),
-        ("document-new-symbolic", "Documents"),
-        ("folder-download-symbolic", "Downloads"),
-        ("folder-symbolic", "Projects"),
-        ("system-users-symbolic", "Shared"),
-    ] {
-        let row = ui::nav_row(icon, title);
-        if title == "Home" {
-            row.add_css_class("active");
-        }
-        location_buttons.borrow_mut().push(row.clone());
-        locations.append(&row);
-    }
+    let location_rows = GtkBox::new(Orientation::Vertical, 4);
+    locations.append(&location_rows);
     let results = GtkBox::new(Orientation::Vertical, 10);
     results.set_hexpand(true);
-    results.append(&ui::section_title("Recent"));
-    let mut result_rows = Vec::new();
-    for (icon, title, detail, size) in [
-        (
-            "document-new-symbolic",
-            "Project Plan",
-            "Today, 9:41 AM",
-            "2.4 MB",
-        ),
-        (
-            "document-new-symbolic",
-            "Meeting Notes",
-            "Today, 8:17 AM",
-            "436 KB",
-        ),
-        (
-            "folder-symbolic",
-            "Research",
-            "Yesterday, 4:28 PM",
-            "18.6 MB",
-        ),
-    ] {
-        let row = ui::list_row(icon, title, detail, size);
-        if title == "Project Plan" {
-            row.add_css_class("selected");
-        }
-        result_rows.push((title, row.clone()));
-        results.append(&row);
-    }
-    results.append(&ui::divider());
-    results.append(&ui::section_title("Folders"));
-    for (title, detail, size) in [
-        ("Assets", "Jan 24, 2:05 PM", "124 MB"),
-        ("Reports", "Jan 22, 11:36 AM", "8.9 MB"),
-    ] {
-        let row = ui::list_row("folder-symbolic", title, detail, size);
-        result_rows.push((title, row.clone()));
-        results.append(&row);
-    }
+    results.append(&ui::section_title("Contents"));
+    let result_rows = GtkBox::new(Orientation::Vertical, 4);
+    result_rows.set_vexpand(true);
+    let results_scroll = ScrolledWindow::new();
+    results_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    results_scroll.set_vexpand(true);
+    results_scroll.set_child(Some(&result_rows));
+    results.append(&results_scroll);
     body.append(&locations);
     body.append(&Separator::new(Orientation::Vertical));
     body.append(&results);
     panel.append(&body);
     let status = workflow_status();
+    status.set_text("Loading Workspace locations…");
+    status.set_visible(true);
     panel.append(&status);
     let actions = GtkBox::new(Orientation::Horizontal, 12);
     actions.set_halign(Align::End);
-    actions.append(&Button::with_label("Cancel"));
+    let open_location = Button::with_label("Open in Files");
+    actions.append(&open_location);
     let open = Button::with_label("Open");
     open.add_css_class("suggested-action");
-    connect_launch(&open, &status, workspace, "files");
+    open.set_sensitive(false);
     actions.append(&open);
     panel.append(&actions);
 
-    let result_rows = std::rc::Rc::new(result_rows);
+    #[derive(Debug)]
+    enum BrowserRequest {
+        Locations,
+        List(PathBuf),
+    }
+    struct BrowserResult {
+        generation: u64,
+        request: BrowserRequest,
+        response: Result<file_client::Response, String>,
+    }
+    let generation = Rc::new(Cell::new(0_u64));
+    let current = Rc::new(std::cell::RefCell::new(None::<PathBuf>));
+    let history = Rc::new(std::cell::RefCell::new(Vec::<PathBuf>::new()));
+    let selected = Rc::new(std::cell::RefCell::new(None::<file_client::Entry>));
+    let visible_rows = Rc::new(std::cell::RefCell::new(Vec::<(String, Button)>::new()));
+    let (sender, receiver) = std::sync::mpsc::channel::<BrowserResult>();
+    let start_query: Rc<dyn Fn(BrowserRequest)> = {
+        let generation = Rc::clone(&generation);
+        Rc::new(move |request| {
+            let query_generation = generation.get().wrapping_add(1);
+            generation.set(query_generation);
+            let sender = sender.clone();
+            std::thread::spawn(move || {
+                let response = match &request {
+                    BrowserRequest::Locations => file_client::locations(workspace),
+                    BrowserRequest::List(path) => file_client::list(workspace, path.as_os_str()),
+                };
+                let _ = sender.send(BrowserResult {
+                    generation: query_generation,
+                    request,
+                    response,
+                });
+            });
+        })
+    };
+    glib::timeout_add_local(Duration::from_millis(25), {
+        let generation = Rc::clone(&generation);
+        let current = Rc::clone(&current);
+        let history = Rc::clone(&history);
+        let selected = Rc::clone(&selected);
+        let visible_rows = Rc::clone(&visible_rows);
+        let start_query = Rc::clone(&start_query);
+        let location_rows = location_rows.clone();
+        let result_rows = result_rows.clone();
+        let location = location.clone();
+        let status = status.clone();
+        let open = open.clone();
+        move || {
+            while let Ok(result) = receiver.try_recv() {
+                if result.generation != generation.get() {
+                    continue;
+                }
+                match (result.request, result.response) {
+                    (BrowserRequest::Locations, Ok(file_client::Response::Locations(items))) => {
+                        remove_box_children(&location_rows);
+                        let Some(home) = items.first().map(|item| item.path.clone()) else {
+                            status.set_text("No Workspace locations are available.");
+                            continue;
+                        };
+                        for item in items {
+                            let icon = if item.label == "Home" {
+                                "user-home-symbolic"
+                            } else {
+                                "folder-symbolic"
+                            };
+                            let row = ui::nav_row(icon, &item.label);
+                            row.connect_clicked({
+                                let current = Rc::clone(&current);
+                                let history = Rc::clone(&history);
+                                let start_query = Rc::clone(&start_query);
+                                let path = item.path.clone();
+                                move |_| {
+                                    if let Some(previous) = current.borrow().clone() {
+                                        history.borrow_mut().push(previous);
+                                    }
+                                    start_query(BrowserRequest::List(path.clone()));
+                                }
+                            });
+                            location_rows.append(&row);
+                        }
+                        status.set_text("Loading folder…");
+                        start_query(BrowserRequest::List(home));
+                    }
+                    (BrowserRequest::List(path), Ok(file_client::Response::Entries(items))) => {
+                        *current.borrow_mut() = Some(path.clone());
+                        *selected.borrow_mut() = None;
+                        open.set_sensitive(false);
+                        location.set_label(&path.to_string_lossy());
+                        remove_box_children(&result_rows);
+                        visible_rows.borrow_mut().clear();
+                        if items.is_empty() {
+                            let empty = Label::new(Some("This folder is empty."));
+                            empty.add_css_class("outpost-panel-subtitle");
+                            empty.set_margin_top(24);
+                            result_rows.append(&empty);
+                        } else {
+                            for item in items {
+                                let icon = match item.kind {
+                                    file_client::EntryKind::Directory => "folder-symbolic",
+                                    _ => "text-x-generic-symbolic",
+                                };
+                                let name = item.name.to_string_lossy().into_owned();
+                                let detail = match item.kind {
+                                    file_client::EntryKind::Directory => "Folder".to_owned(),
+                                    file_client::EntryKind::Symlink => "Symbolic link".to_owned(),
+                                    file_client::EntryKind::Other => "Special file".to_owned(),
+                                    file_client::EntryKind::File => format_file_size(item.size),
+                                };
+                                let row = ui::list_row(icon, &name, &detail, "Open  ↵");
+                                row.connect_clicked({
+                                    let selected = Rc::clone(&selected);
+                                    let open = open.clone();
+                                    let item = item.clone();
+                                    let visible_rows = Rc::clone(&visible_rows);
+                                    move |active| {
+                                        for (_, row) in visible_rows.borrow().iter() {
+                                            row.remove_css_class("selected");
+                                        }
+                                        active.add_css_class("selected");
+                                        *selected.borrow_mut() = Some(item.clone());
+                                        open.set_sensitive(true);
+                                    }
+                                });
+                                visible_rows.borrow_mut().push((name, row.clone()));
+                                result_rows.append(&row);
+                            }
+                        }
+                        status.set_visible(false);
+                    }
+                    (_, Ok(_)) => status.set_text("The Workspace file response did not match."),
+                    (_, Err(message)) => {
+                        status.set_text(&message);
+                        status.set_visible(true);
+                    }
+                }
+            }
+            glib::ControlFlow::Continue
+        }
+    });
     search.connect_search_changed({
-        let result_rows = std::rc::Rc::clone(&result_rows);
+        let visible_rows = Rc::clone(&visible_rows);
         move |search| {
             let query = search.text().trim().to_ascii_lowercase();
-            for (title, row) in result_rows.iter() {
+            for (title, row) in visible_rows.borrow().iter() {
                 row.set_visible(query.is_empty() || title.to_ascii_lowercase().contains(&query));
             }
         }
     });
-    for row in location_buttons.borrow().iter() {
-        row.connect_clicked({
-            let location_buttons = std::rc::Rc::clone(&location_buttons);
-            move |selected| {
-                for row in location_buttons.borrow().iter() {
-                    row.remove_css_class("active");
-                }
-                selected.add_css_class("active");
+    back.connect_clicked({
+        let history = Rc::clone(&history);
+        let start_query = Rc::clone(&start_query);
+        move |_| {
+            if let Some(path) = history.borrow_mut().pop() {
+                start_query(BrowserRequest::List(path));
             }
-        });
-    }
-    for (_, row) in result_rows.iter() {
-        row.connect_clicked({
-            let result_rows = std::rc::Rc::clone(&result_rows);
-            move |selected| {
-                for (_, row) in result_rows.iter() {
-                    row.remove_css_class("selected");
+        }
+    });
+    up.connect_clicked({
+        let current = Rc::clone(&current);
+        let history = Rc::clone(&history);
+        let start_query = Rc::clone(&start_query);
+        move |_| {
+            let Some(path) = current.borrow().clone() else {
+                return;
+            };
+            let Some(parent) = path.parent().map(Path::to_path_buf) else {
+                return;
+            };
+            history.borrow_mut().push(path);
+            start_query(BrowserRequest::List(parent));
+        }
+    });
+    open.connect_clicked({
+        let selected = Rc::clone(&selected);
+        let current = Rc::clone(&current);
+        let history = Rc::clone(&history);
+        let start_query = Rc::clone(&start_query);
+        let status = status.clone();
+        move |_| {
+            let Some(item) = selected.borrow().clone() else {
+                return;
+            };
+            if item.kind == file_client::EntryKind::Directory {
+                if let Some(path) = current.borrow().clone() {
+                    history.borrow_mut().push(path);
                 }
-                selected.add_css_class("selected");
+                start_query(BrowserRequest::List(item.path));
+            } else if let Err(message) = file_client::open(workspace, item.path.as_os_str()) {
+                show_workflow_error(&status, &message);
             }
-        });
+        }
+    });
+    open_location.connect_clicked({
+        let current = Rc::clone(&current);
+        let status = status.clone();
+        move |button| {
+            let Some(path) = current.borrow().clone() else {
+                return;
+            };
+            match file_client::open(workspace, path.as_os_str()) {
+                Ok(()) => ui::dismiss_containing_panel(button),
+                Err(message) => show_workflow_error(&status, &message),
+            }
+        }
+    });
+    let refresh: Rc<dyn Fn()> = {
+        let start_query = Rc::clone(&start_query);
+        let status = status.clone();
+        Rc::new(move || {
+            status.set_text("Loading Workspace locations…");
+            status.set_visible(true);
+            start_query(BrowserRequest::Locations);
+        })
+    };
+    (panel, refresh)
+}
+
+fn remove_box_children(container: &GtkBox) {
+    while let Some(child) = container.first_child() {
+        container.remove(&child);
     }
-    panel
+}
+
+fn format_file_size(bytes: u64) -> String {
+    if bytes < 1024 {
+        format!("{bytes} B")
+    } else if bytes < 1024 * 1024 {
+        format!("{:.1} KB", bytes as f64 / 1024.0)
+    } else if bytes < 1024 * 1024 * 1024 {
+        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+    } else {
+        format!("{:.1} GB", bytes as f64 / (1024.0 * 1024.0 * 1024.0))
+    }
 }
 
 fn connect_launch(button: &Button, status: &Label, workspace: usize, application: &'static str) {
@@ -842,8 +1011,8 @@ fn show_workflow_error(status: &Label, message: &str) {
 
 fn search_panel(
     workspace: usize,
-    files_button: &gtk::MenuButton,
     settings_button: &gtk::MenuButton,
+    select_setting: SettingsSelector,
 ) -> GtkBox {
     let panel = ui::large_panel("Search", "");
     panel.add_css_class("outpost-wide-panel");
@@ -852,63 +1021,174 @@ fn search_panel(
     search.set_text("");
     panel.append(&search);
     let status = workflow_status();
-    let mut groups = Vec::new();
-    for section in ["Applications", "Files", "Settings"] {
-        let group = GtkBox::new(Orientation::Vertical, 4);
-        group.append(&ui::section_title(section));
-        let mut rows = Vec::new();
-        for result in workflows::SEARCH_RESULTS
-            .into_iter()
-            .filter(|result| result.section == section)
-        {
-            let row = ui::list_row(result.icon, result.title, result.detail, result.trailing);
-            let files_button = files_button.clone();
-            let settings_button = settings_button.clone();
-            let status = status.clone();
-            row.connect_clicked(move |row| match result.action {
-                workflows::SearchAction::Launch(application) => {
-                    let command = format!("v1 launch {workspace} {application}\n");
-                    match send_command(&command) {
-                        Ok(()) => ui::dismiss_containing_panel(row),
-                        Err(message) => show_workflow_error(&status, &message),
+    let applications_group = GtkBox::new(Orientation::Vertical, 4);
+    applications_group.append(&ui::section_title("Applications"));
+    let mut application_rows = Vec::new();
+    for application in workflows::APPLICATIONS
+        .into_iter()
+        .filter(|application| application.id != "calendar")
+    {
+        let row = ui::list_row(
+            application.icon,
+            application.title,
+            "Installed Outpost application",
+            "Open  ↵",
+        );
+        let status = status.clone();
+        let settings_button = settings_button.clone();
+        let select_setting = Rc::clone(&select_setting);
+        row.connect_clicked(move |row| {
+            if application.id == "settings" {
+                select_setting("appearance");
+                ui::dismiss_containing_panel(row);
+                settings_button.popup();
+                return;
+            }
+            let command = format!("v1 launch {workspace} {}\n", application.id);
+            match send_command(&command) {
+                Ok(()) => ui::dismiss_containing_panel(row),
+                Err(message) => show_workflow_error(&status, &message),
+            }
+        });
+        application_rows.push((application, row.clone()));
+        applications_group.append(&row);
+    }
+    panel.append(&applications_group);
+
+    let settings_group = GtkBox::new(Orientation::Vertical, 4);
+    settings_group.append(&ui::section_title("Settings"));
+    let mut setting_rows = Vec::new();
+    for result in workflows::SEARCH_RESULTS
+        .into_iter()
+        .filter(|result| result.section == "Settings")
+    {
+        let row = ui::list_row(result.icon, result.title, result.detail, result.trailing);
+        let settings_button = settings_button.clone();
+        let select_setting = Rc::clone(&select_setting);
+        row.connect_clicked(move |row| {
+            let workflows::SearchAction::OpenSetting(page) = result.action;
+            select_setting(page);
+            ui::dismiss_containing_panel(row);
+            settings_button.popup();
+        });
+        setting_rows.push((result, row.clone()));
+        settings_group.append(&row);
+    }
+    panel.append(&settings_group);
+
+    let files_group = GtkBox::new(Orientation::Vertical, 4);
+    files_group.append(&ui::section_title("Files and folders"));
+    let file_rows = GtkBox::new(Orientation::Vertical, 4);
+    files_group.append(&file_rows);
+    files_group.set_visible(false);
+    panel.append(&files_group);
+    panel.append(&status);
+
+    let generation = Rc::new(Cell::new(0_u64));
+    let (sender, receiver) =
+        std::sync::mpsc::channel::<(u64, Result<file_client::Response, String>)>();
+    glib::timeout_add_local(Duration::from_millis(25), {
+        let generation = Rc::clone(&generation);
+        let files_group = files_group.clone();
+        let file_rows = file_rows.clone();
+        let status = status.clone();
+        move || {
+            while let Ok((result_generation, response)) = receiver.try_recv() {
+                if result_generation != generation.get() {
+                    continue;
+                }
+                remove_box_children(&file_rows);
+                match response {
+                    Ok(file_client::Response::Entries(entries)) => {
+                        for entry in entries {
+                            let icon = if entry.kind == file_client::EntryKind::Directory {
+                                "folder-symbolic"
+                            } else {
+                                "text-x-generic-symbolic"
+                            };
+                            let detail = entry.path.to_string_lossy().into_owned();
+                            let row = ui::list_row(
+                                icon,
+                                &entry.name.to_string_lossy(),
+                                &detail,
+                                "Open  ↵",
+                            );
+                            let path = entry.path.clone();
+                            let status = status.clone();
+                            row.connect_clicked(move |row| {
+                                match file_client::open(workspace, path.as_os_str()) {
+                                    Ok(()) => ui::dismiss_containing_panel(row),
+                                    Err(message) => show_workflow_error(&status, &message),
+                                }
+                            });
+                            file_rows.append(&row);
+                        }
+                        files_group.set_visible(file_rows.first_child().is_some());
+                        status.set_visible(false);
                     }
+                    Ok(_) => show_workflow_error(&status, "Search returned an invalid response."),
+                    Err(message) => show_workflow_error(&status, &message),
                 }
-                workflows::SearchAction::OpenFiles => {
-                    ui::dismiss_containing_panel(row);
-                    files_button.popup();
-                }
-                workflows::SearchAction::OpenSettings => {
-                    ui::dismiss_containing_panel(row);
-                    settings_button.popup();
+            }
+            glib::ControlFlow::Continue
+        }
+    });
+    let application_rows = Rc::new(application_rows);
+    let setting_rows = Rc::new(setting_rows);
+    search.connect_search_changed({
+        let generation = Rc::clone(&generation);
+        let application_rows = Rc::clone(&application_rows);
+        let setting_rows = Rc::clone(&setting_rows);
+        let applications_group = applications_group.clone();
+        let settings_group = settings_group.clone();
+        let files_group = files_group.clone();
+        let file_rows = file_rows.clone();
+        let status = status.clone();
+        move |search| {
+            let query = search.text().trim().to_owned();
+            let mut applications_visible = false;
+            for (application, row) in application_rows.iter() {
+                let visible = workflows::matches_application(*application, "All", &query);
+                row.set_visible(visible);
+                applications_visible |= visible;
+            }
+            applications_group.set_visible(applications_visible);
+            let mut settings_visible = false;
+            for (setting, row) in setting_rows.iter() {
+                let visible = workflows::matches_search_result(*setting, &query);
+                row.set_visible(visible);
+                settings_visible |= visible;
+            }
+            settings_group.set_visible(settings_visible);
+            let query_generation = generation.get().wrapping_add(1);
+            generation.set(query_generation);
+            remove_box_children(&file_rows);
+            files_group.set_visible(false);
+            if query.len() < 2 {
+                status.set_visible(false);
+                return;
+            }
+            status.set_text("Searching Workspace file names…");
+            status.set_visible(true);
+            let sender = sender.clone();
+            glib::timeout_add_local_once(Duration::from_millis(220), {
+                let generation = Rc::clone(&generation);
+                move || {
+                    if generation.get() != query_generation {
+                        return;
+                    }
+                    std::thread::spawn(move || {
+                        let response = file_client::search(workspace, &query);
+                        let _ = sender.send((query_generation, response));
+                    });
                 }
             });
-            group.append(&row);
-            rows.push((result, row));
-        }
-        panel.append(&group);
-        groups.push((group, rows));
-    }
-    panel.append(&status);
-    let groups = std::rc::Rc::new(groups);
-    search.connect_search_changed({
-        let groups = std::rc::Rc::clone(&groups);
-        move |search| {
-            let query = search.text();
-            for (group, rows) in groups.iter() {
-                let mut any_visible = false;
-                for (result, row) in rows {
-                    let visible = workflows::matches_search_result(*result, &query);
-                    row.set_visible(visible);
-                    any_visible |= visible;
-                }
-                group.set_visible(any_visible);
-            }
         }
     });
     panel
 }
 
-fn settings_panel(workspace: usize) -> GtkBox {
+fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
     let panel = ui::large_panel("Settings", "");
     panel.add_css_class("outpost-wide-panel");
     panel.add_css_class("outpost-settings-panel");
@@ -1155,7 +1435,7 @@ fn settings_panel(workspace: usize) -> GtkBox {
     stack.add_named(&privacy_page, Some("privacy"));
     stack.add_named(&about_page, Some("about"));
 
-    let navigation_items = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Button>::new()));
+    let navigation_items = Rc::new(std::cell::RefCell::new(Vec::<(&'static str, Button)>::new()));
     for (icon, title, page) in [
         ("video-display-symbolic", "Appearance", "appearance"),
         ("audio-speakers-symbolic", "Audio", "audio"),
@@ -1193,7 +1473,7 @@ fn settings_panel(workspace: usize) -> GtkBox {
             let refresh_network = Rc::clone(&refresh_network);
             let refresh_power = Rc::clone(&refresh_power);
             move |selected| {
-                for item in navigation_items.borrow().iter() {
+                for (_, item) in navigation_items.borrow().iter() {
                     item.remove_css_class("active");
                 }
                 selected.add_css_class("active");
@@ -1206,7 +1486,7 @@ fn settings_panel(workspace: usize) -> GtkBox {
                 }
             }
         });
-        navigation_items.borrow_mut().push(item.clone());
+        navigation_items.borrow_mut().push((page, item.clone()));
         navigation.append(&item);
     }
 
@@ -1218,7 +1498,21 @@ fn settings_panel(workspace: usize) -> GtkBox {
     body.append(&Separator::new(Orientation::Vertical));
     body.append(&stack);
     panel.append(&body);
-    panel
+    let select_page: SettingsSelector = {
+        let stack = stack.clone();
+        let navigation_items = Rc::clone(&navigation_items);
+        Rc::new(move |page| {
+            for (name, item) in navigation_items.borrow().iter() {
+                if *name == page {
+                    item.add_css_class("active");
+                } else {
+                    item.remove_css_class("active");
+                }
+            }
+            stack.set_visible_child_name(page);
+        })
+    };
+    (panel, select_page)
 }
 
 fn settings_page(title: &str, detail: &str) -> GtkBox {

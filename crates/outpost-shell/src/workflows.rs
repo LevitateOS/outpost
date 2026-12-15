@@ -61,9 +61,7 @@ pub const APPLICATIONS: [ApplicationSpec; 7] = [
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SearchAction {
-    Launch(&'static str),
-    OpenFiles,
-    OpenSettings,
+    OpenSetting(&'static str),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -77,42 +75,15 @@ pub struct SearchResult {
     pub action: SearchAction,
 }
 
-pub const SEARCH_RESULTS: [SearchResult; 6] = [
-    SearchResult {
-        section: "Applications",
-        icon: "web-browser-symbolic",
-        title: "Browser",
-        detail: "Web browsing · Local app",
-        trailing: "Open  ↵",
-        keywords: &["web", "internet", "browse"],
-        action: SearchAction::Launch("browser"),
-    },
-    SearchResult {
-        section: "Files",
-        icon: "document-new-symbolic",
-        title: "Quarterly Report.odt",
-        detail: "Documents · 2.4 MB · Modified Jan 24",
-        trailing: "Open  ↵",
-        keywords: &["quarterly", "report", "document"],
-        action: SearchAction::OpenFiles,
-    },
-    SearchResult {
-        section: "Files",
-        icon: "document-new-symbolic",
-        title: "Research Notes",
-        detail: "Documents · 860 KB · Modified Jan 20",
-        trailing: "Open",
-        keywords: &["research", "notes", "document"],
-        action: SearchAction::OpenFiles,
-    },
+pub const SEARCH_RESULTS: [SearchResult; 5] = [
     SearchResult {
         section: "Settings",
-        icon: "folder-download-symbolic",
-        title: "Downloads",
-        detail: "Storage location · Manage downloaded files",
+        icon: "video-display-symbolic",
+        title: "Appearance",
+        detail: "Theme, density, and desktop zoom",
         trailing: "›",
-        keywords: &["files", "storage"],
-        action: SearchAction::OpenSettings,
+        keywords: &["theme", "dark", "light", "zoom", "scale"],
+        action: SearchAction::OpenSetting("appearance"),
     },
     SearchResult {
         section: "Settings",
@@ -121,7 +92,7 @@ pub const SEARCH_RESULTS: [SearchResult; 6] = [
         detail: "Wi-Fi, Ethernet, and VPN",
         trailing: "›",
         keywords: &["network", "wifi", "internet"],
-        action: SearchAction::OpenSettings,
+        action: SearchAction::OpenSetting("network"),
     },
     SearchResult {
         section: "Settings",
@@ -130,7 +101,25 @@ pub const SEARCH_RESULTS: [SearchResult; 6] = [
         detail: "Display, hearing, input, and more",
         trailing: "›",
         keywords: &["accessibility", "display", "input"],
-        action: SearchAction::OpenSettings,
+        action: SearchAction::OpenSetting("accessibility"),
+    },
+    SearchResult {
+        section: "Settings",
+        icon: "battery-symbolic",
+        title: "Power",
+        detail: "Battery and power status",
+        trailing: "›",
+        keywords: &["battery", "energy"],
+        action: SearchAction::OpenSetting("power"),
+    },
+    SearchResult {
+        section: "Settings",
+        icon: "view-grid-symbolic",
+        title: "Workspace",
+        detail: "Window layout, focus, and placement",
+        trailing: "›",
+        keywords: &["window", "layout", "focus", "placement"],
+        action: SearchAction::OpenSetting("workspace"),
     },
 ];
 
@@ -166,17 +155,18 @@ mod tests {
 
     #[test]
     fn workspace_search_matches_titles_and_keywords() {
-        assert!(matches_search_result(SEARCH_RESULTS[1], "quarterly"));
-        assert!(matches_search_result(SEARCH_RESULTS[4], "wifi"));
-        assert!(!matches_search_result(SEARCH_RESULTS[4], "calendar"));
+        assert!(matches_search_result(SEARCH_RESULTS[0], "theme"));
+        assert!(matches_search_result(SEARCH_RESULTS[1], "wifi"));
+        assert!(!matches_search_result(SEARCH_RESULTS[1], "calendar"));
     }
 
     #[test]
     fn every_search_result_has_an_explicit_action() {
-        assert!(SEARCH_RESULTS.iter().all(|result| matches!(
-            result.action,
-            SearchAction::Launch(_) | SearchAction::OpenFiles | SearchAction::OpenSettings
-        )));
+        assert!(
+            SEARCH_RESULTS
+                .iter()
+                .all(|result| matches!(result.action, SearchAction::OpenSetting(_)))
+        );
     }
 
     #[test]

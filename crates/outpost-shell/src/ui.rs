@@ -349,20 +349,6 @@ pub fn search_field(placeholder: &str) -> SearchEntry {
     search
 }
 
-pub fn path_button() -> Button {
-    let row = GtkBox::new(Orientation::Horizontal, 12);
-    let home = Image::from_icon_name("user-home-symbolic");
-    home.set_pixel_size(22);
-    row.append(&home);
-    row.append(&Label::new(Some("Home")));
-    row.append(&Label::new(Some("›")));
-    row.append(&Label::new(Some("Projects")));
-    let button = Button::new();
-    button.add_css_class("outpost-path");
-    button.set_child(Some(&row));
-    button
-}
-
 pub fn card(icon: &str, title: &str, detail: &str) -> Button {
     let content = GtkBox::new(Orientation::Vertical, 8);
     content.set_halign(Align::Center);
