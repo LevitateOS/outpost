@@ -8391,7 +8391,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             .ok()
                             .and_then(|pid| state.shell_workspace_for_pid(pid));
                         let mut command = String::new();
-                        (&mut stream).take(1024).read_to_string(&mut command)?;
+                        (&mut stream).take(16 * 1024).read_to_string(&mut command)?;
                         if let Some(result) =
                             state.forward_file_query(&command, requesting_workspace, &stream)
                         {

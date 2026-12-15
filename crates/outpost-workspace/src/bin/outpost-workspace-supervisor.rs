@@ -336,15 +336,7 @@ fn spawn_path(
     if private_runtime {
         prepare_private_application_appearance(preferences.appearance)?;
     }
-    let mut command = if path.is_dir() {
-        let mut command = Command::new("nautilus");
-        command.arg("--new-window").arg(path);
-        command
-    } else {
-        let mut command = Command::new("gio");
-        command.arg("open").arg(path);
-        command
-    };
+    let mut command = path_command(path);
     if let Some(display) = wayland_display {
         command.env("WAYLAND_DISPLAY", display);
     }
@@ -378,6 +370,116 @@ fn spawn_path(
         command.pre_exec(unblock_child_exit_signal);
     }
     command.spawn()
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum PathApplication {
+    Directory,
+    SystemDefault,
+    Editor,
+    Browser,
+    Reveal,
+}
+
+fn path_application(path: &Path) -> PathApplication {
+    if path.is_dir() {
+        return PathApplication::Directory;
+    }
+    let content_type = gio_content_type(path);
+    let Some(content_type) = content_type else {
+        return PathApplication::Reveal;
+    };
+    if gio_has_default(&content_type) {
+        PathApplication::SystemDefault
+    } else {
+        fallback_application(&content_type)
+    }
+}
+
+fn gio_content_type(path: &Path) -> Option<String> {
+    let output = Command::new("gio")
+        .args(["info", "--attributes=standard::content-type"])
+        .arg(path)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("standard::content-type:"))
+        .map(str::trim)
+        .filter(|content_type| !content_type.is_empty())
+        .map(str::to_owned)
+}
+
+fn gio_has_default(content_type: &str) -> bool {
+    let output = Command::new("gio")
+        .args(["mime", content_type])
+        .env("LC_ALL", "C")
+        .output();
+    let Ok(output) = output else {
+        return false;
+    };
+    output.status.success()
+        && String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .any(|line| line.starts_with("Default application for"))
+}
+
+fn fallback_application(content_type: &str) -> PathApplication {
+    if content_type.starts_with("text/")
+        || [
+            "application/json",
+            "application/toml",
+            "application/x-shellscript",
+            "application/xml",
+            "application/yaml",
+        ]
+        .contains(&content_type)
+    {
+        PathApplication::Editor
+    } else if content_type.starts_with("image/") || content_type == "application/pdf" {
+        PathApplication::Browser
+    } else {
+        PathApplication::Reveal
+    }
+}
+
+fn path_command(path: &Path) -> Command {
+    path_command_for(path_application(path), path)
+}
+
+fn path_command_for(application: PathApplication, path: &Path) -> Command {
+    match application {
+        PathApplication::Directory => {
+            let mut command = Command::new("nautilus");
+            command.arg("--new-window").arg(path);
+            command
+        }
+        PathApplication::SystemDefault => {
+            let mut command = Command::new("gio");
+            command.arg("open").arg(path);
+            command
+        }
+        PathApplication::Editor => {
+            let mut command = Command::new("outpost-editor");
+            command.arg(path);
+            command
+        }
+        PathApplication::Browser => {
+            let mut command = Command::new("firefox");
+            command.arg("--new-window").arg(path);
+            command.env("MOZ_ENABLE_WAYLAND", "1");
+            command.env("MOZ_WEBRENDER", "0");
+            command
+        }
+        PathApplication::Reveal => {
+            let mut command = Command::new("nautilus");
+            command.arg("--select").arg(path);
+            command
+        }
+    }
 }
 
 fn firefox_profile(workspace: u32, private_runtime: bool, launch_sequence: u64) -> String {
@@ -803,6 +905,40 @@ mod tests {
         if let Some(home) = env::var_os("HOME") {
             assert_eq!(command.get_current_dir(), Some(std::path::Path::new(&home)));
         }
+    }
+
+    #[test]
+    fn mime_fallbacks_are_explicit_and_bounded() {
+        assert_eq!(fallback_application("text/plain"), PathApplication::Editor);
+        assert_eq!(
+            fallback_application("application/json"),
+            PathApplication::Editor
+        );
+        assert_eq!(fallback_application("image/png"), PathApplication::Browser);
+        assert_eq!(
+            fallback_application("application/pdf"),
+            PathApplication::Browser
+        );
+        assert_eq!(
+            fallback_application("application/octet-stream"),
+            PathApplication::Reveal
+        );
+    }
+
+    #[test]
+    fn exact_path_commands_use_standard_openers_and_outpost_fallbacks() {
+        let default = path_command_for(PathApplication::SystemDefault, Path::new("/tmp/note.md"));
+        assert_eq!(default.get_program(), "gio");
+        assert_eq!(
+            default.get_args().collect::<Vec<_>>(),
+            [OsStr::new("open"), OsStr::new("/tmp/note.md")]
+        );
+        let editor = path_command_for(PathApplication::Editor, Path::new("/tmp/note.md"));
+        assert_eq!(editor.get_program(), "outpost-editor");
+        assert_eq!(
+            editor.get_args().collect::<Vec<_>>(),
+            [OsStr::new("/tmp/note.md")]
+        );
     }
 
     #[test]

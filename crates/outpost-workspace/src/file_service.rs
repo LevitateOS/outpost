@@ -78,6 +78,7 @@ pub struct FileEntry {
 #[derive(Clone, Debug)]
 pub struct FileScope {
     home: PathBuf,
+    browse_roots: Vec<PathBuf>,
     roots: Vec<(String, PathBuf)>,
 }
 
@@ -86,7 +87,9 @@ impl FileScope {
         let home = env::var_os("HOME")
             .map(PathBuf::from)
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "HOME is not set"))?;
-        Self::new(home, shares)
+        let mut scope = Self::new(home, shares)?;
+        scope.browse_roots.insert(0, PathBuf::from("/"));
+        Ok(scope)
     }
 
     pub fn new(home: PathBuf, shares: &[FolderShare]) -> io::Result<Self> {
@@ -104,11 +107,21 @@ impl FileScope {
                 .unwrap_or_else(|| "Shared".to_owned());
             roots.push((label, path));
         }
-        Ok(Self { home, roots })
+        let browse_roots = vec![home.clone()];
+        Ok(Self {
+            home,
+            browse_roots,
+            roots,
+        })
     }
 
     pub fn locations(&self) -> Vec<(String, PathBuf)> {
-        let mut locations = vec![("Home".to_owned(), self.home.clone())];
+        let home_label = env::var("USER").unwrap_or_else(|_| "Home".to_owned());
+        let mut locations = Vec::new();
+        if self.browse_roots.iter().any(|root| root == Path::new("/")) {
+            locations.push(("Computer".to_owned(), PathBuf::from("/")));
+        }
+        locations.push((home_label, self.home.clone()));
         for (label, name) in [
             ("Documents", "Documents"),
             ("Downloads", "Downloads"),
@@ -136,9 +149,9 @@ impl FileScope {
         }
         let canonical = fs::canonicalize(requested)?;
         if self
-            .roots
+            .browse_roots
             .iter()
-            .any(|(_, root)| canonical == *root || canonical.starts_with(root))
+            .any(|root| canonical == *root || canonical.starts_with(root))
         {
             Ok(canonical)
         } else {
@@ -430,7 +443,18 @@ mod tests {
             .into_iter()
             .map(|(label, _)| label)
             .collect::<Vec<_>>();
-        assert_eq!(labels, ["Home", "Documents", "Downloads", "Projects"]);
+        assert_eq!(
+            labels.first().map(String::as_str),
+            env::var("USER").ok().as_deref().or(Some("Home"))
+        );
+        assert_eq!(
+            labels
+                .iter()
+                .skip(1)
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            ["Documents", "Downloads", "Projects"]
+        );
         let entries = scope.list(&root).unwrap();
         assert_eq!(
             entries

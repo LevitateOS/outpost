@@ -446,3 +446,55 @@ pub fn nav_row(icon: &str, title: &str) -> Button {
     button.set_child(Some(&row));
     button
 }
+
+pub fn place_row(icon: &str, title: &str, path: &str) -> Button {
+    let row = GtkBox::new(Orientation::Horizontal, 9);
+    let image = Image::from_icon_name(icon);
+    image.set_pixel_size(18);
+    let labels = GtkBox::new(Orientation::Vertical, 0);
+    labels.set_hexpand(true);
+    let title = Label::new(Some(title));
+    title.add_css_class("outpost-file-name");
+    title.set_halign(Align::Start);
+    let path = Label::new(Some(path));
+    path.add_css_class("outpost-file-detail");
+    path.set_halign(Align::Start);
+    labels.append(&title);
+    labels.append(&path);
+    row.append(&image);
+    row.append(&labels);
+    let button = Button::new();
+    button.add_css_class("outpost-place-row");
+    button.set_child(Some(&row));
+    button
+}
+
+pub fn file_row(icon: &str, name: &str, kind: &str, size: &str) -> Button {
+    let row = GtkBox::new(Orientation::Horizontal, 9);
+    row.set_margin_start(8);
+    row.set_margin_end(8);
+    let image = Image::from_icon_name(icon);
+    image.set_pixel_size(18);
+    row.append(&image);
+    let name = Label::new(Some(name));
+    name.add_css_class("outpost-file-name");
+    name.set_halign(Align::Start);
+    name.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    name.set_hexpand(true);
+    row.append(&name);
+    let kind = Label::new(Some(kind));
+    kind.add_css_class("outpost-file-detail");
+    kind.set_width_chars(14);
+    kind.set_halign(Align::Start);
+    row.append(&kind);
+    let size = Label::new(Some(size));
+    size.add_css_class("outpost-file-detail");
+    size.set_width_chars(10);
+    size.set_halign(Align::End);
+    row.append(&size);
+    let button = Button::new();
+    button.add_css_class("outpost-file-row");
+    button.set_child(Some(&row));
+    button.set_hexpand(true);
+    button
+}

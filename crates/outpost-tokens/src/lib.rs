@@ -200,6 +200,12 @@ pub fn shell_stylesheet() -> String {
          .outpost-list-row.selected {{ background: rgba(81, 55, 28, 0.72); border: 1px solid #f7af47; }}\n\
          .outpost-nav-row {{ min-height: 42px; background: transparent; border: none; padding: 0 10px; }}\n\
          .outpost-nav-row.active {{ background: rgba(81, 55, 28, 0.90); color: #f7af47; }}\n\
+         .outpost-place-row {{ min-height: 38px; padding: 2px 7px; background: transparent; border: none; border-radius: 7px; }}\n\
+         .outpost-place-row:hover, .outpost-file-row:hover {{ background: rgba(255, 255, 255, 0.055); }}\n\
+         .outpost-file-row {{ min-height: 34px; padding: 0; background: transparent; border: none; border-radius: 5px; }}\n\
+         .outpost-file-row.selected {{ background: rgba(81, 55, 28, 0.72); box-shadow: inset 3px 0 #f7af47; }}\n\
+         .outpost-file-name {{ font-size: 12px; font-weight: 600; }}\n\
+         .outpost-file-detail {{ color: #a59f98; font-size: 10px; }}\n\
          .outpost-segmented {{ border: 1px solid rgba(255, 255, 255, 0.17); border-radius: 9px; }}\n\
          .outpost-segmented button {{ min-width: 72px; min-height: 38px; background: transparent; border: none; box-shadow: none; }}\n\
          .outpost-segmented button.active, .outpost-segmented button:checked {{ background: rgba(225, 216, 206, 0.36); color: #fffaf4; }}\n\

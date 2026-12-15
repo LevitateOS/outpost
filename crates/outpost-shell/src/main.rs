@@ -711,19 +711,38 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
     tools.append(&search);
     panel.append(&tools);
 
-    let body = GtkBox::new(Orientation::Horizontal, 20);
-    body.set_margin_top(15);
+    let body = GtkBox::new(Orientation::Horizontal, 14);
+    body.set_margin_top(12);
     body.set_vexpand(true);
-    let locations = GtkBox::new(Orientation::Vertical, 12);
-    locations.set_size_request(165, -1);
+    let locations = GtkBox::new(Orientation::Vertical, 8);
+    locations.set_size_request(205, -1);
     locations.set_hexpand(false);
     locations.set_halign(Align::Start);
     locations.append(&ui::section_title("Locations"));
     let location_rows = GtkBox::new(Orientation::Vertical, 4);
     locations.append(&location_rows);
-    let results = GtkBox::new(Orientation::Vertical, 10);
+    let results = GtkBox::new(Orientation::Vertical, 6);
     results.set_hexpand(true);
-    results.append(&ui::section_title("Contents"));
+    let columns = GtkBox::new(Orientation::Horizontal, 9);
+    columns.set_margin_start(35);
+    columns.set_margin_end(8);
+    let name_column = Label::new(Some("Name"));
+    name_column.add_css_class("outpost-file-detail");
+    name_column.set_halign(Align::Start);
+    name_column.set_hexpand(true);
+    let type_column = Label::new(Some("Type"));
+    type_column.add_css_class("outpost-file-detail");
+    type_column.set_width_chars(14);
+    type_column.set_halign(Align::Start);
+    let size_column = Label::new(Some("Size"));
+    size_column.add_css_class("outpost-file-detail");
+    size_column.set_width_chars(10);
+    size_column.set_halign(Align::End);
+    columns.append(&name_column);
+    columns.append(&type_column);
+    columns.append(&size_column);
+    results.append(&columns);
+    results.append(&Separator::new(Orientation::Horizontal));
     let result_rows = GtkBox::new(Orientation::Vertical, 4);
     result_rows.set_vexpand(true);
     let results_scroll = ScrolledWindow::new();
@@ -804,17 +823,29 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                 match (result.request, result.response) {
                     (BrowserRequest::Locations, Ok(file_client::Response::Locations(items))) => {
                         remove_box_children(&location_rows);
-                        let Some(home) = items.first().map(|item| item.path.clone()) else {
+                        let Some(home) = items
+                            .iter()
+                            .find(|item| item.path != Path::new("/"))
+                            .or_else(|| items.first())
+                            .map(|item| item.path.clone())
+                        else {
                             status.set_text("No Workspace locations are available.");
                             continue;
                         };
                         for item in items {
-                            let icon = if item.label == "Home" {
+                            let icon = if item.path == Path::new("/") {
+                                "drive-harddisk-symbolic"
+                            } else if item.path
+                                == std::path::Path::new(
+                                    &std::env::var_os("HOME").unwrap_or_default(),
+                                )
+                            {
                                 "user-home-symbolic"
                             } else {
                                 "folder-symbolic"
                             };
-                            let row = ui::nav_row(icon, &item.label);
+                            let row =
+                                ui::place_row(icon, &item.label, &item.path.to_string_lossy());
                             row.connect_clicked({
                                 let current = Rc::clone(&current);
                                 let history = Rc::clone(&history);
@@ -851,13 +882,21 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                                     _ => "text-x-generic-symbolic",
                                 };
                                 let name = item.name.to_string_lossy().into_owned();
-                                let detail = match item.kind {
-                                    file_client::EntryKind::Directory => "Folder".to_owned(),
-                                    file_client::EntryKind::Symlink => "Symbolic link".to_owned(),
-                                    file_client::EntryKind::Other => "Special file".to_owned(),
-                                    file_client::EntryKind::File => format_file_size(item.size),
+                                let (kind, size) = match item.kind {
+                                    file_client::EntryKind::Directory => {
+                                        ("Folder".to_owned(), String::new())
+                                    }
+                                    file_client::EntryKind::Symlink => {
+                                        ("Symbolic link".to_owned(), String::new())
+                                    }
+                                    file_client::EntryKind::Other => {
+                                        ("Special file".to_owned(), String::new())
+                                    }
+                                    file_client::EntryKind::File => {
+                                        ("File".to_owned(), format_file_size(item.size))
+                                    }
                                 };
-                                let row = ui::list_row(icon, &name, &detail, "Open  ↵");
+                                let row = ui::file_row(icon, &name, &kind, &size);
                                 row.connect_clicked({
                                     let selected = Rc::clone(&selected);
                                     let open = open.clone();
@@ -927,7 +966,7 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
         let history = Rc::clone(&history);
         let start_query = Rc::clone(&start_query);
         let status = status.clone();
-        move |_| {
+        move |button| {
             let Some(item) = selected.borrow().clone() else {
                 return;
             };
@@ -936,8 +975,11 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                     history.borrow_mut().push(path);
                 }
                 start_query(BrowserRequest::List(item.path));
-            } else if let Err(message) = file_client::open(workspace, item.path.as_os_str()) {
-                show_workflow_error(&status, &message);
+            } else {
+                match file_client::open(workspace, item.path.as_os_str()) {
+                    Ok(()) => ui::dismiss_containing_panel(button),
+                    Err(message) => show_workflow_error(&status, &message),
+                }
             }
         }
     });
