@@ -47,8 +47,8 @@ Reload after context shift: required
 Active gate: Gate 6.7, implementation authorized and in progress
 Last evidence: 20 shell tests and 18 token tests pass after clipboard deletion
 Open decisions or limitations: none; pull-request publication remains separately authorized
-Exact next action: commit the clipboard deletion slice, then implement live
-lower-rail system adapters and the enlarged updating clock
+Exact next action: commit the live lower-rail system adapter and clock slice,
+then complete the essential Settings inventory and persistence
 
 ## Prior gate history
 

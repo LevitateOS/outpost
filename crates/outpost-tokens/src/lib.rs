@@ -143,8 +143,8 @@ pub fn shell_stylesheet() -> String {
          .outpost-rail menubutton.outpost-power-button image {{ -gtk-icon-size: 21px; }}\n\
          .outpost-rail menubutton.outpost-date-button > button, .outpost-rail menubutton.outpost-date-button > button:focus, .outpost-rail menubutton.outpost-date-button > button:focus-visible, .outpost-rail menubutton.outpost-date-button > button:active {{ background: transparent; border: none; border-radius: 8px; padding: 4px 2px; }}\n\
          .outpost-rail menubutton.outpost-date-button > button:hover {{ background: rgba(255, 255, 255, 0.055); }}\n\
-         .outpost-date-day {{ color: {}; font-size: 9px; font-weight: 600; }}\n\
-         .outpost-date-time {{ color: {}; font-size: 10px; font-weight: 500; font-feature-settings: 'tnum'; }}\n\
+         .outpost-date-day {{ color: {}; font-size: 10px; font-weight: 650; }}\n\
+         .outpost-date-time {{ color: {}; font-size: 12px; font-weight: 600; font-feature-settings: 'tnum'; }}\n\
          menubutton.outpost-date-button arrow {{ opacity: 0; min-width: 0; min-height: 0; }}\n\
          .outpost-rail button:hover {{ background: rgba(255, 255, 255, 0.055); }}\n\
          .outpost-rail button.outpost-running-window.minimized {{ opacity: 0.46; }}\n\

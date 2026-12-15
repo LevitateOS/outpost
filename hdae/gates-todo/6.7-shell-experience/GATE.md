@@ -55,10 +55,13 @@ single-live-framebuffer architecture.
 - [x] Confirmed a dedicated branch and pull-request delivery strategy.
 - [x] Implemented Workspace-scoped single-entry clipboard deletion, active
   selection clearing, immediate popup refresh, and a path-safe cache test.
+- [x] Replaced fixed Audio, Wi-Fi, and Battery examples with bounded live
+  Rocky integrations and explicit unavailable or no-hardware states.
+- [x] Enlarged the rail clock and made it refresh every 30 seconds.
 
 ## Remaining work
-- [ ] Implement real lower-rail state/actions and individual clipboard deletion.
-- [ ] Refine and validate every status popup and the larger live clock.
+- [ ] Complete Rocky interaction validation for lower-rail controls and popup
+  handoff/dismissal behavior.
 - [ ] Implement the approved essential Settings coverage and persistence.
 - [ ] Implement Workspace/Overview transitions and Reduced Motion behavior.
 - [ ] Complete local and Rocky verification and retain the evidence.
@@ -127,6 +130,13 @@ single-live-framebuffer architecture.
   20 shell tests pass after the clipboard deletion UI and command wiring.
 - `cargo test --manifest-path crates/outpost-tokens/Cargo.toml --locked` -> all
   18 shared style tests pass.
+- `cargo test --manifest-path crates/outpost-shell/Cargo.toml --locked` -> all
+  23 shell tests pass, including controlled Audio, Network, and Battery state
+  normalization fixtures.
+- `cargo clippy --manifest-path crates/outpost-shell/Cargo.toml --locked --all-targets -- -D warnings`
+  -> passes with the asynchronous bounded system adapters.
+- `sh tests/check-qemu-harness.sh` -> passes after pinning NetworkManager and
+  WirePlumber tools in the prepared Rocky image contract.
 - macOS compositor test attempt -> cannot link the Linux compositor because
   `libudev` and `libseat` are unavailable; the new cache deletion test remains
   scheduled for Rocky verification.

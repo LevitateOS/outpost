@@ -7,15 +7,17 @@ dnf -y install \
     curl firefox gcc git gnome-software gnome-text-editor \
     gtk4-devel libdrm-devel \
     libinput-devel libseat-devel libxkbcommon-devel mesa-libGLES pixman-devel \
-    nautilus nftables pkgconf-pkg-config \
-    ptyxis ripgrep rsync systemd-devel wayland-devel \
+    nautilus NetworkManager nftables pkgconf-pkg-config \
+    ptyxis ripgrep rsync systemd-devel wayland-devel wireplumber \
     xdg-desktop-portal xdg-desktop-portal-gtk at-spi2-core
 
 for application in firefox gnome-text-editor nautilus ptyxis; do
     command -v "$application" >/dev/null
 done
+command -v nmcli >/dev/null
+command -v wpctl >/dev/null
 
-rpm -q nftables xdg-desktop-portal xdg-desktop-portal-gtk at-spi2-core
+rpm -q NetworkManager nftables wireplumber xdg-desktop-portal xdg-desktop-portal-gtk at-spi2-core
 
 install -d -o outpost -g outpost /home/outpost/.config
 touch /home/outpost/.config/gnome-initial-setup-done

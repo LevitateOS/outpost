@@ -2,7 +2,9 @@
 
 use std::{
     cell::Cell,
-    env, fs,
+    env,
+    ffi::OsStr,
+    fs,
     io::{Read, Write},
     net::Shutdown,
     os::unix::net::UnixStream,
@@ -18,7 +20,9 @@ use gtk::{
     glib, prelude::*,
 };
 use outpost_tokens::{Appearance, RAIL_WIDTH};
+use system_status::{BatteryState, parse_audio_state, parse_network_state, read_battery_state};
 
+mod system_status;
 mod ui;
 mod workflows;
 
@@ -308,8 +312,7 @@ fn build_ui(application: &Application, workspace: usize) {
         "Search",
         &search_panel(workspace, &files_button, &settings_button),
     );
-    let (date, time) = date_labels();
-    let date_button = ui::date_panel_button(&date, &time, "Date and time", &date_panel());
+    let date_button = ui::date_panel_button("Date and time", &date_panel());
     let applications_button = ui::panel_button(
         "outpost-applications-symbolic",
         "Applications",
@@ -346,12 +349,24 @@ fn build_ui(application: &Application, workspace: usize) {
         popover.connect_map(move |_| refresh_clipboard_history(workspace, &clipboard_history));
     }
     status_tray.append(&clipboard_button);
-    let audio_button = ui::status_panel_button("outpost-audio-symbolic", "Audio", &audio_panel());
+    let (audio_content, refresh_audio) = audio_panel();
+    let audio_button = ui::status_panel_button("outpost-audio-symbolic", "Audio", &audio_content);
+    if let Some(popover) = audio_button.popover() {
+        popover.connect_map(move |_| refresh_audio());
+    }
     status_tray.append(&audio_button);
-    let wifi_button = ui::status_panel_button("outpost-wifi-symbolic", "Wi-Fi", &wifi_panel());
+    let (wifi_content, refresh_wifi) = wifi_panel();
+    let wifi_button = ui::status_panel_button("outpost-wifi-symbolic", "Wi-Fi", &wifi_content);
+    if let Some(popover) = wifi_button.popover() {
+        popover.connect_map(move |_| refresh_wifi());
+    }
     status_tray.append(&wifi_button);
+    let (battery_content, refresh_battery) = battery_panel();
     let battery_button =
-        ui::status_panel_button("outpost-battery-symbolic", "Battery", &battery_panel());
+        ui::status_panel_button("outpost-battery-symbolic", "Battery", &battery_content);
+    if let Some(popover) = battery_button.popover() {
+        popover.connect_map(move |_| refresh_battery());
+    }
     status_tray.append(&battery_button);
     status_cluster.append(&date_button);
     status_cluster.append(&status_tray);
@@ -1619,22 +1634,126 @@ fn zoom_setting_row(zoom_percent: u16) -> GtkBox {
     row
 }
 
-fn audio_panel() -> GtkBox {
+fn run_system_command(arguments: &[&str], callback: impl FnOnce(Result<String, String>) + 'static) {
+    let arguments = arguments.iter().map(OsStr::new).collect::<Vec<_>>();
+    let flags = gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_PIPE;
+    let process = match gio::Subprocess::newv(&arguments, flags) {
+        Ok(process) => process,
+        Err(error) => {
+            callback(Err(error.to_string()));
+            return;
+        }
+    };
+    glib::timeout_add_local_once(Duration::from_secs(3), {
+        let process = process.clone();
+        move || {
+            if !process.has_exited() {
+                process.force_exit();
+            }
+        }
+    });
+    let process_for_result = process.clone();
+    process.communicate_utf8_async(
+        None,
+        None::<&gio::Cancellable>,
+        move |result| match result {
+            Ok((stdout, _stderr)) if process_for_result.is_successful() => {
+                callback(Ok(
+                    stdout.map_or_else(String::new, |value| value.to_string())
+                ));
+            }
+            Ok((_, stderr)) => callback(Err(stderr
+                .map_or_else(
+                    || "The system service returned an error.".to_owned(),
+                    |value| value.to_string(),
+                )
+                .trim()
+                .to_owned())),
+            Err(error) => callback(Err(error.to_string())),
+        },
+    );
+}
+
+fn audio_panel() -> (GtkBox, Rc<dyn Fn()>) {
     let panel = ui::small_panel("Audio", "Output volume");
-    let value = Label::new(Some("68%"));
+    let value = Label::new(Some("Checking…"));
     value.add_css_class("outpost-status-value");
     value.set_halign(Align::Start);
     panel.append(&value);
     let volume = GtkScale::with_range(Orientation::Horizontal, 0.0, 100.0, 1.0);
     volume.set_draw_value(false);
-    volume.set_value(68.0);
+    volume.set_sensitive(false);
     volume.set_hexpand(true);
-    value.set_text(&format!("{}%", volume.value() as i32));
-    volume.connect_value_changed(move |volume| {
-        value.set_text(&format!("{}%", volume.value().round() as i32));
+    let syncing = Rc::new(Cell::new(false));
+    volume.connect_value_changed({
+        let value = value.clone();
+        let syncing = Rc::clone(&syncing);
+        move |volume| {
+            if syncing.get() {
+                return;
+            }
+            let percent = volume.value().round() as u8;
+            value.set_text(&format!("{percent}%"));
+            run_system_command(
+                &[
+                    "wpctl",
+                    "set-volume",
+                    "@DEFAULT_AUDIO_SINK@",
+                    &format!("{percent}%"),
+                ],
+                {
+                    let value = value.clone();
+                    move |result| {
+                        if let Err(error) = result {
+                            value.set_text(&format!("Unavailable · {error}"));
+                        }
+                    }
+                },
+            );
+        }
     });
     panel.append(&volume);
-    panel
+    let mute = Button::with_label("Mute or unmute");
+    mute.add_css_class("outpost-status-action");
+    mute.connect_clicked({
+        let value = value.clone();
+        move |_| {
+            run_system_command(&["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"], {
+                let value = value.clone();
+                move |result| {
+                    if result.is_err() {
+                        value.set_text("Audio service unavailable");
+                    }
+                }
+            });
+        }
+    });
+    panel.append(&mute);
+    let refresh: Rc<dyn Fn()> = Rc::new(move || {
+        value.set_text("Checking…");
+        volume.set_sensitive(false);
+        run_system_command(&["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], {
+            let value = value.clone();
+            let volume = volume.clone();
+            let syncing = Rc::clone(&syncing);
+            move |result| match result.ok().and_then(|output| parse_audio_state(&output)) {
+                Some(state) => {
+                    syncing.set(true);
+                    volume.set_value(f64::from(state.percent));
+                    volume.set_sensitive(true);
+                    syncing.set(false);
+                    value.set_text(&format!(
+                        "{}%{}",
+                        state.percent,
+                        if state.muted { " · Muted" } else { "" }
+                    ));
+                }
+                None => value.set_text("Audio service unavailable"),
+            }
+        });
+    });
+    refresh();
+    (panel, refresh)
 }
 
 fn clipboard_panel(workspace: usize) -> (GtkBox, GtkBox) {
@@ -1852,30 +1971,120 @@ fn request_clipboard_image(workspace: usize, id: &str) -> Result<Vec<u8>, String
     decode_hex_bytes(lines.first().map(String::as_str).unwrap_or_default())
 }
 
-fn wifi_panel() -> GtkBox {
-    let panel = ui::small_panel("Wi-Fi", "Connected securely");
-    let network = Label::new(Some("Outpost Lab"));
+fn wifi_panel() -> (GtkBox, Rc<dyn Fn()>) {
+    let panel = ui::small_panel("Wi-Fi", "NetworkManager connection");
+    let network = Label::new(Some("Checking…"));
     network.add_css_class("outpost-status-value");
     network.set_halign(Align::Start);
+    network.set_wrap(true);
     panel.append(&network);
-    let detail = Label::new(Some("Strong signal · Network access available"));
+    let detail = Label::new(Some("Reading the current connection"));
     detail.add_css_class("outpost-card-detail");
     detail.set_halign(Align::Start);
+    detail.set_wrap(true);
     panel.append(&detail);
-    panel
+    let toggle = Button::with_label("Turn Wi-Fi off");
+    toggle.add_css_class("outpost-status-action");
+    toggle.set_sensitive(false);
+    let enabled = Rc::new(Cell::new(false));
+    toggle.connect_clicked({
+        let enabled = Rc::clone(&enabled);
+        let detail = detail.clone();
+        move |_| {
+            let action = if enabled.get() { "off" } else { "on" };
+            detail.set_text("Updating Wi-Fi…");
+            run_system_command(&["nmcli", "radio", "wifi", action], {
+                let detail = detail.clone();
+                move |result| {
+                    detail.set_text(if result.is_ok() {
+                        "Wi-Fi updated. Reopen this panel to refresh."
+                    } else {
+                        "Wi-Fi could not be changed."
+                    });
+                }
+            });
+        }
+    });
+    panel.append(&toggle);
+    let refresh: Rc<dyn Fn()> = Rc::new(move || {
+        network.set_text("Checking…");
+        detail.set_text("Reading the current connection");
+        toggle.set_sensitive(false);
+        run_system_command(&["nmcli", "-t", "-f", "WIFI", "general"], {
+            let network = network.clone();
+            let detail = detail.clone();
+            let toggle = toggle.clone();
+            let enabled = Rc::clone(&enabled);
+            move |radio| match radio {
+                Ok(radio) => run_system_command(
+                    &["nmcli", "-t", "-f", "TYPE,STATE,CONNECTION", "device"],
+                    move |devices| {
+                        let combined = format!("{}\n{}", radio.trim(), devices.unwrap_or_default());
+                        if let Some(state) = parse_network_state(&combined) {
+                            enabled.set(state.enabled);
+                            toggle.set_label(if state.enabled {
+                                "Turn Wi-Fi off"
+                            } else {
+                                "Turn Wi-Fi on"
+                            });
+                            toggle.set_sensitive(true);
+                            if state.connected {
+                                network.set_text(state.name.as_deref().unwrap_or("Connected"));
+                                detail.set_text("Connected through NetworkManager");
+                            } else if state.enabled {
+                                network.set_text("Not connected");
+                                detail.set_text("Wi-Fi is on, with no active connection");
+                            } else {
+                                network.set_text("Wi-Fi off");
+                                detail.set_text("Wireless networking is disabled");
+                            }
+                        } else {
+                            network.set_text("Network state unavailable");
+                            detail.set_text("NetworkManager returned an unreadable response");
+                        }
+                    },
+                ),
+                Err(_) => {
+                    network.set_text("Network service unavailable");
+                    detail.set_text("NetworkManager is not available in this session");
+                }
+            }
+        });
+    });
+    refresh();
+    (panel, refresh)
 }
 
-fn battery_panel() -> GtkBox {
-    let panel = ui::small_panel("Battery", "Estimated remaining charge");
-    let value = Label::new(Some("92%"));
+fn battery_panel() -> (GtkBox, Rc<dyn Fn()>) {
+    let panel = ui::small_panel("Battery", "Current power source");
+    let value = Label::new(Some("Checking…"));
     value.add_css_class("outpost-status-value");
     value.set_halign(Align::Start);
     panel.append(&value);
-    let detail = Label::new(Some("About 7 hours remaining"));
+    let detail = Label::new(Some("Reading power information"));
     detail.add_css_class("outpost-card-detail");
     detail.set_halign(Align::Start);
+    detail.set_wrap(true);
     panel.append(&detail);
-    panel
+    let refresh: Rc<dyn Fn()> =
+        Rc::new(
+            move || match read_battery_state(Path::new("/sys/class/power_supply")) {
+                Ok(BatteryState::Present { percent, status }) => {
+                    value.set_text(&format!("{percent}%"));
+                    detail.set_text(&status);
+                }
+                Ok(BatteryState::NotPresent) => {
+                    value.set_text("No battery");
+                    detail.set_text("This computer is using external power");
+                }
+                Err(_) => {
+                    value.set_text("Power state unavailable");
+                    detail.set_text("Linux power-supply information is unavailable");
+                }
+            },
+        );
+    refresh();
+    (panel, refresh)
 }
 
 fn power_panel() -> GtkBox {
@@ -1950,7 +2159,7 @@ fn power_panel() -> GtkBox {
 }
 
 fn date_panel() -> GtkBox {
-    let panel = ui::small_panel(&long_date_label(), "Date and time");
+    let panel = ui::small_panel("Date and time", &long_date_label());
     let calendar = gtk::Calendar::new();
     calendar.set_size_request(244, -1);
     panel.append(&calendar);

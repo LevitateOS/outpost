@@ -147,12 +147,7 @@ pub fn icon_button(icon: &str, tooltip: &str) -> Button {
     button
 }
 
-pub fn date_panel_button(
-    date: &str,
-    time: &str,
-    tooltip: &str,
-    content: &impl IsA<Widget>,
-) -> MenuButton {
+pub fn date_panel_button(tooltip: &str, content: &impl IsA<Widget>) -> MenuButton {
     let button = MenuButton::new();
     button.add_css_class("outpost-date-button");
     button.add_css_class("outpost-status-button");
@@ -163,12 +158,20 @@ pub fn date_panel_button(
 
     let clock = GtkBox::new(Orientation::Vertical, 0);
     clock.set_halign(Align::Center);
-    let date = Label::new(Some(date));
+    let date = Label::new(None);
     date.add_css_class("outpost-date-day");
-    let time = Label::new(Some(time));
+    let time = Label::new(None);
     time.add_css_class("outpost-date-time");
     clock.append(&date);
     clock.append(&time);
+    let update_clock = move || {
+        let (date_text, time_text) = crate::date_labels();
+        date.set_text(&date_text);
+        time.set_text(&time_text);
+        gtk::glib::ControlFlow::Continue
+    };
+    update_clock();
+    gtk::glib::timeout_add_seconds_local(30, update_clock);
     MenuButton::set_child(&button, Some(&clock));
 
     let popover = Popover::new();
