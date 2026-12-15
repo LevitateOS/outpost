@@ -136,15 +136,22 @@ impl FileScope {
         if self.browse_roots.iter().any(|root| root == Path::new("/")) {
             locations.push(("Computer".to_owned(), PathBuf::from("/"), false, true));
         }
-        for (label, name) in [
-            ("Documents", "Documents"),
-            ("Downloads", "Downloads"),
-            ("Projects", "Projects"),
-        ] {
-            let path = self.home.join(name);
-            if path.is_dir() {
-                locations.push((label.to_owned(), path, false, true));
-            }
+        let documents = self.home.join("Documents");
+        if documents.is_dir() {
+            locations.push(("Documents".to_owned(), documents, false, true));
+        }
+        // Downloads is a stable desktop place even before the directory has
+        // received its first file. Do not make the rail link appear/disappear
+        // based on incidental directory creation.
+        locations.push((
+            "Downloads".to_owned(),
+            self.home.join("Downloads"),
+            false,
+            true,
+        ));
+        let projects = self.home.join("Projects");
+        if projects.is_dir() {
+            locations.push(("Projects".to_owned(), projects, false, true));
         }
         locations.push((
             "Trash".to_owned(),
@@ -609,13 +616,26 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["Documents", "Downloads", "Projects", "Trash"]
         );
+        fs::remove_dir(root.join("Downloads")).unwrap();
+        let expected_downloads = scope.home.join("Downloads");
+        assert!(
+            scope
+                .locations()
+                .iter()
+                .any(|(label, path, bookmark, directory)| {
+                    label == "Downloads"
+                        && path == &expected_downloads
+                        && !bookmark
+                        && *directory
+                })
+        );
         let entries = scope.list(&root).unwrap();
         assert_eq!(
             entries
                 .iter()
                 .map(|entry| entry.name.as_slice())
                 .collect::<Vec<_>>(),
-            [b"Documents".as_slice(), b"Downloads", b"Projects"]
+            [b"Documents".as_slice(), b"Projects"]
         );
         fs::remove_dir_all(root).unwrap();
     }

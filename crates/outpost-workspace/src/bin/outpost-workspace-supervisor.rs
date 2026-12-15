@@ -389,11 +389,47 @@ fn path_application(path: &Path) -> PathApplication {
     let Some(content_type) = content_type else {
         return PathApplication::Reveal;
     };
-    if gio_has_default(&content_type) {
+    path_application_for(path, &content_type, gio_has_default(&content_type))
+}
+
+fn path_application_for(path: &Path, content_type: &str, has_default: bool) -> PathApplication {
+    if editor_named_path(path)
+        || content_type == "application/x-zerosize"
+        || content_type == "inode/x-empty"
+    {
+        PathApplication::Editor
+    } else if has_default {
         PathApplication::SystemDefault
     } else {
-        fallback_application(&content_type)
+        fallback_application(content_type)
     }
+}
+
+fn editor_named_path(path: &Path) -> bool {
+    let Some(extension) = path.extension().and_then(OsStr::to_str) else {
+        return false;
+    };
+    matches!(
+        extension.to_ascii_lowercase().as_str(),
+        "txt"
+            | "md"
+            | "markdown"
+            | "c"
+            | "h"
+            | "cc"
+            | "cpp"
+            | "rs"
+            | "go"
+            | "py"
+            | "sh"
+            | "toml"
+            | "yaml"
+            | "yml"
+            | "json"
+            | "xml"
+            | "ini"
+            | "conf"
+    )
 }
 
 fn gio_content_type(path: &Path) -> Option<String> {
@@ -922,6 +958,34 @@ mod tests {
         assert_eq!(
             fallback_application("application/octet-stream"),
             PathApplication::Reveal
+        );
+    }
+
+    #[test]
+    fn empty_and_text_named_files_use_editor_before_system_defaults() {
+        assert_eq!(
+            path_application_for(
+                Path::new("/home/outpost/foobar.txt"),
+                "application/x-zerosize",
+                true,
+            ),
+            PathApplication::Editor
+        );
+        assert_eq!(
+            path_application_for(
+                Path::new("/home/outpost/notes.md"),
+                "application/octet-stream",
+                true,
+            ),
+            PathApplication::Editor
+        );
+        assert_eq!(
+            path_application_for(
+                Path::new("/home/outpost/archive.bin"),
+                "application/octet-stream",
+                true,
+            ),
+            PathApplication::SystemDefault
         );
     }
 

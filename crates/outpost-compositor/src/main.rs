@@ -6445,7 +6445,22 @@ impl State {
                 }
             }
             InputEvent::PointerButton { event } => {
-                if self.view_transition.is_some() {
+                if transition_blocks_pointer_button(
+                    self.view_transition.is_some(),
+                    self.view_mode,
+                    self.overview_click_intercepted,
+                    event.state(),
+                ) {
+                    // The press that selects a Workspace in Overview starts the
+                    // transition before its matching release arrives. Consume
+                    // that release here, but also clear the interception latch;
+                    // otherwise the first real Workspace click is discarded.
+                    if release_finishes_intercepted_transition(event.state()) {
+                        self.overview_click_intercepted = false;
+                        self.notification_click_intercepted = false;
+                        self.compositor_resize_intercepted = false;
+                        self.pressed_serial = None;
+                    }
                     return;
                 }
                 let serial = SERIAL_COUNTER.next_serial();
@@ -6704,6 +6719,11 @@ impl State {
                         self.update_cursor_shape();
                     }
                 }
+                // Pointer motion is suppressed while the Overview zoom is
+                // running. Re-evaluate the final Workspace target before
+                // delivering the button so a stationary pointer can click
+                // the rail on its first attempt.
+                self.send_pointer_motion(event.time_msec());
                 if let Some(pointer) = self.seat.get_pointer() {
                     pointer.button(
                         self,
@@ -6795,6 +6815,19 @@ impl State {
             pointer.frame(self);
         }
     }
+}
+
+const fn release_finishes_intercepted_transition(state: ButtonState) -> bool {
+    matches!(state, ButtonState::Released)
+}
+
+const fn transition_blocks_pointer_button(
+    transitioning: bool,
+    view_mode: ViewMode,
+    overview_click_intercepted: bool,
+    _state: ButtonState,
+) -> bool {
+    transitioning && (view_mode == ViewMode::Overview || overview_click_intercepted)
 }
 
 const CURSOR_WIDTH: usize = 24;
@@ -11038,6 +11071,34 @@ mod tests {
     fn overview_never_routes_pointer_focus_into_live_workspace_windows() {
         assert!(!workspace_pointer_routing_enabled(ViewMode::Overview));
         assert!(workspace_pointer_routing_enabled(ViewMode::Workspace(0)));
+    }
+
+    #[test]
+    fn overview_transition_release_cannot_consume_the_next_workspace_click() {
+        assert!(!release_finishes_intercepted_transition(
+            ButtonState::Pressed
+        ));
+        assert!(release_finishes_intercepted_transition(
+            ButtonState::Released
+        ));
+        assert!(transition_blocks_pointer_button(
+            true,
+            ViewMode::Workspace(0),
+            true,
+            ButtonState::Released,
+        ));
+        assert!(!transition_blocks_pointer_button(
+            true,
+            ViewMode::Workspace(0),
+            false,
+            ButtonState::Pressed,
+        ));
+        assert!(!transition_blocks_pointer_button(
+            false,
+            ViewMode::Workspace(0),
+            false,
+            ButtonState::Pressed,
+        ));
     }
 
     #[test]
