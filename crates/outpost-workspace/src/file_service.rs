@@ -1,0 +1,479 @@
+use std::{
+    collections::{HashSet, VecDeque},
+    env, fs, io,
+    os::unix::ffi::{OsStrExt, OsStringExt},
+    path::{Component, Path, PathBuf},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+use outpost_platform::FolderShare;
+
+pub const MAX_DIRECTORY_ENTRIES: usize = 256;
+pub const MAX_SEARCH_RESULTS: usize = 96;
+pub const MAX_SEARCH_VISITS: usize = 20_000;
+pub const MAX_SEARCH_DEPTH: usize = 8;
+pub const MAX_QUERY_DURATION: Duration = Duration::from_millis(750);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FileQueryKind {
+    Locations,
+    List,
+    Search,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FileQuery {
+    pub kind: FileQueryKind,
+    pub value: Vec<u8>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EntryKind {
+    Directory,
+    File,
+    Symlink,
+    Other,
+}
+
+impl EntryKind {
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Directory => "directory",
+            Self::File => "file",
+            Self::Symlink => "symlink",
+            Self::Other => "other",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FileEntry {
+    pub kind: EntryKind,
+    pub path: PathBuf,
+    pub name: Vec<u8>,
+    pub size: u64,
+    pub modified_seconds: u64,
+}
+
+#[derive(Clone, Debug)]
+pub struct FileScope {
+    home: PathBuf,
+    roots: Vec<(String, PathBuf)>,
+}
+
+impl FileScope {
+    pub fn from_environment(shares: &[FolderShare]) -> io::Result<Self> {
+        let home = env::var_os("HOME")
+            .map(PathBuf::from)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "HOME is not set"))?;
+        Self::new(home, shares)
+    }
+
+    pub fn new(home: PathBuf, shares: &[FolderShare]) -> io::Result<Self> {
+        let home = canonical_directory(&home)?;
+        let mut roots = vec![("Home".to_owned(), home.clone())];
+        for share in shares {
+            let path = canonical_directory(share.workspace_path())?;
+            if roots.iter().any(|(_, root)| root == &path) {
+                continue;
+            }
+            let label = path
+                .file_name()
+                .filter(|name| !name.is_empty())
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "Shared".to_owned());
+            roots.push((label, path));
+        }
+        Ok(Self { home, roots })
+    }
+
+    pub fn locations(&self) -> Vec<(String, PathBuf)> {
+        let mut locations = vec![("Home".to_owned(), self.home.clone())];
+        for (label, name) in [
+            ("Documents", "Documents"),
+            ("Downloads", "Downloads"),
+            ("Projects", "Projects"),
+        ] {
+            let path = self.home.join(name);
+            if path.is_dir() {
+                locations.push((label.to_owned(), path));
+            }
+        }
+        locations.extend(self.roots.iter().skip(1).cloned());
+        locations
+    }
+
+    pub fn authorize(&self, requested: &Path) -> io::Result<PathBuf> {
+        if !requested.is_absolute()
+            || requested
+                .components()
+                .any(|component| matches!(component, Component::ParentDir))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "the path is outside the Workspace file scope",
+            ));
+        }
+        let canonical = fs::canonicalize(requested)?;
+        if self
+            .roots
+            .iter()
+            .any(|(_, root)| canonical == *root || canonical.starts_with(root))
+        {
+            Ok(canonical)
+        } else {
+            Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "the path is outside the Workspace file scope",
+            ))
+        }
+    }
+
+    pub fn list(&self, requested: &Path) -> io::Result<Vec<FileEntry>> {
+        let directory = self.authorize(requested)?;
+        if !directory.is_dir() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the requested path is not a directory",
+            ));
+        }
+        let mut entries = Vec::new();
+        for entry in fs::read_dir(directory)?.take(MAX_DIRECTORY_ENTRIES + 1) {
+            if entries.len() == MAX_DIRECTORY_ENTRIES {
+                break;
+            }
+            let entry = entry?;
+            if entry.file_name().as_bytes().starts_with(b".") {
+                continue;
+            }
+            entries.push(file_entry(entry.path())?);
+        }
+        sort_entries(&mut entries);
+        Ok(entries)
+    }
+
+    pub fn search(&self, query: &[u8]) -> io::Result<Vec<FileEntry>> {
+        let query = ascii_lowercase(query);
+        if query.is_empty() {
+            return Ok(Vec::new());
+        }
+        let deadline = Instant::now() + MAX_QUERY_DURATION;
+        let mut queue = VecDeque::new();
+        let mut visited_roots = HashSet::new();
+        for (_, root) in &self.roots {
+            if visited_roots.insert(root.clone()) {
+                queue.push_back((root.clone(), 0_usize));
+            }
+        }
+        let mut visits = 0_usize;
+        let mut results = Vec::new();
+        while let Some((directory, depth)) = queue.pop_front() {
+            if visits >= MAX_SEARCH_VISITS
+                || results.len() >= MAX_SEARCH_RESULTS
+                || Instant::now() >= deadline
+            {
+                break;
+            }
+            let read_dir = match fs::read_dir(directory) {
+                Ok(read_dir) => read_dir,
+                Err(error) if error.kind() == io::ErrorKind::PermissionDenied => continue,
+                Err(error) => return Err(error),
+            };
+            for entry in read_dir {
+                if visits >= MAX_SEARCH_VISITS
+                    || results.len() >= MAX_SEARCH_RESULTS
+                    || Instant::now() >= deadline
+                {
+                    break;
+                }
+                visits += 1;
+                let entry = match entry {
+                    Ok(entry) => entry,
+                    Err(error) if error.kind() == io::ErrorKind::PermissionDenied => continue,
+                    Err(error) => return Err(error),
+                };
+                let name = entry.file_name();
+                let name_bytes = name.as_bytes();
+                if name_bytes.starts_with(b".") {
+                    continue;
+                }
+                let item = match file_entry(entry.path()) {
+                    Ok(item) => item,
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                    Err(error) if error.kind() == io::ErrorKind::PermissionDenied => continue,
+                    Err(error) => return Err(error),
+                };
+                if ascii_lowercase(name_bytes)
+                    .windows(query.len())
+                    .any(|window| window == query)
+                {
+                    results.push(item.clone());
+                }
+                if item.kind == EntryKind::Directory && depth < MAX_SEARCH_DEPTH {
+                    queue.push_back((item.path, depth + 1));
+                }
+            }
+        }
+        sort_entries(&mut results);
+        Ok(results)
+    }
+}
+
+pub fn encode_response(scope: &FileScope, query: &FileQuery) -> Vec<u8> {
+    let result = match query.kind {
+        FileQueryKind::Locations => Ok(scope
+            .locations()
+            .into_iter()
+            .map(|(label, path)| {
+                format!(
+                    "location\t{}\t{}\n",
+                    encode_hex(label.as_bytes()),
+                    encode_hex(path.as_os_str().as_bytes())
+                )
+            })
+            .collect::<String>()),
+        FileQueryKind::List => {
+            let path = PathBuf::from(std::ffi::OsString::from_vec(query.value.clone()));
+            scope.list(&path).map(|entries| encode_entries(&entries))
+        }
+        FileQueryKind::Search => scope
+            .search(&query.value)
+            .map(|entries| encode_entries(&entries)),
+    };
+    match result {
+        Ok(records) => format!("ok\n{records}").into_bytes(),
+        Err(error) => format!(
+            "error\t{}\t{}\n",
+            error_kind(error.kind()),
+            encode_hex(error.to_string().as_bytes())
+        )
+        .into_bytes(),
+    }
+}
+
+fn canonical_directory(path: &Path) -> io::Result<PathBuf> {
+    let path = fs::canonicalize(path)?;
+    if path.is_dir() {
+        Ok(path)
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "file scope root is not a directory",
+        ))
+    }
+}
+
+fn file_entry(path: PathBuf) -> io::Result<FileEntry> {
+    let metadata = fs::symlink_metadata(&path)?;
+    let file_type = metadata.file_type();
+    let kind = if file_type.is_symlink() {
+        EntryKind::Symlink
+    } else if file_type.is_dir() {
+        EntryKind::Directory
+    } else if file_type.is_file() {
+        EntryKind::File
+    } else {
+        EntryKind::Other
+    };
+    let name = path
+        .file_name()
+        .map(|name| name.as_bytes().to_vec())
+        .unwrap_or_default();
+    let modified_seconds = metadata
+        .modified()
+        .unwrap_or(SystemTime::UNIX_EPOCH)
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    Ok(FileEntry {
+        kind,
+        path,
+        name,
+        size: metadata.len(),
+        modified_seconds,
+    })
+}
+
+fn sort_entries(entries: &mut [FileEntry]) {
+    entries.sort_by(|left, right| {
+        let left_group = usize::from(left.kind != EntryKind::Directory);
+        let right_group = usize::from(right.kind != EntryKind::Directory);
+        left_group
+            .cmp(&right_group)
+            .then_with(|| ascii_lowercase(&left.name).cmp(&ascii_lowercase(&right.name)))
+            .then_with(|| left.name.cmp(&right.name))
+    });
+}
+
+fn encode_entries(entries: &[FileEntry]) -> String {
+    entries
+        .iter()
+        .map(|entry| {
+            format!(
+                "entry\t{}\t{}\t{}\t{}\t{}\n",
+                entry.kind.label(),
+                encode_hex(entry.path.as_os_str().as_bytes()),
+                encode_hex(&entry.name),
+                entry.size,
+                entry.modified_seconds
+            )
+        })
+        .collect()
+}
+
+fn ascii_lowercase(value: &[u8]) -> Vec<u8> {
+    value.iter().map(u8::to_ascii_lowercase).collect()
+}
+
+pub fn encode_hex(value: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut encoded = String::with_capacity(value.len() * 2);
+    for byte in value {
+        encoded.push(HEX[usize::from(byte >> 4)] as char);
+        encoded.push(HEX[usize::from(byte & 0x0f)] as char);
+    }
+    encoded
+}
+
+pub fn decode_hex(value: &str, maximum_bytes: usize) -> Option<Vec<u8>> {
+    if !value.len().is_multiple_of(2) || value.len() / 2 > maximum_bytes {
+        return None;
+    }
+    value
+        .as_bytes()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| {
+            let high = (pair[0] as char).to_digit(16)?;
+            let low = (pair[1] as char).to_digit(16)?;
+            u8::try_from((high << 4) | low).ok()
+        })
+        .collect()
+}
+
+fn error_kind(kind: io::ErrorKind) -> &'static str {
+    match kind {
+        io::ErrorKind::NotFound => "not-found",
+        io::ErrorKind::PermissionDenied => "denied",
+        io::ErrorKind::InvalidInput => "invalid",
+        _ => "unavailable",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{fs, os::unix::fs::symlink};
+
+    use super::*;
+
+    fn fixture() -> PathBuf {
+        let path = env::temp_dir().join(format!(
+            "outpost-file-service-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(path.join("Documents/nested")).unwrap();
+        fs::create_dir_all(path.join("Downloads")).unwrap();
+        fs::create_dir_all(path.join("Projects")).unwrap();
+        fs::write(path.join("Documents/Quarterly Report.md"), b"report").unwrap();
+        fs::write(path.join("Documents/nested/research.txt"), b"notes").unwrap();
+        fs::write(path.join(".secret"), b"hidden").unwrap();
+        path
+    }
+
+    #[test]
+    fn locations_and_listing_are_real_sorted_and_hide_dotfiles() {
+        let root = fixture();
+        let scope = FileScope::new(root.clone(), &[]).unwrap();
+        let labels = scope
+            .locations()
+            .into_iter()
+            .map(|(label, _)| label)
+            .collect::<Vec<_>>();
+        assert_eq!(labels, ["Home", "Documents", "Downloads", "Projects"]);
+        let entries = scope.list(&root).unwrap();
+        assert_eq!(
+            entries
+                .iter()
+                .map(|entry| entry.name.as_slice())
+                .collect::<Vec<_>>(),
+            [b"Documents".as_slice(), b"Downloads", b"Projects"]
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn search_is_recursive_bounded_and_does_not_follow_symlinks() {
+        let root = fixture();
+        symlink("/", root.join("Documents/root-link")).unwrap();
+        let scope = FileScope::new(root.clone(), &[]).unwrap();
+        let results = scope.search(b"research").unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].name, b"research.txt");
+        assert!(results.len() <= MAX_SEARCH_RESULTS);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn scope_rejects_parent_escape_and_symlink_escape() {
+        let root = fixture();
+        let outside = root.parent().unwrap().join("outpost-file-service-outside");
+        fs::create_dir_all(&outside).unwrap();
+        symlink(&outside, root.join("escape")).unwrap();
+        let scope = FileScope::new(root.clone(), &[]).unwrap();
+        assert_eq!(
+            scope
+                .authorize(&root.join("../outpost-file-service-outside"))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        assert_eq!(
+            scope.authorize(&root.join("escape")).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(outside).unwrap();
+    }
+
+    #[test]
+    fn response_preserves_non_utf8_names_and_bounded_errors() {
+        let root = fixture();
+        let scope = FileScope::new(root.clone(), &[]).unwrap();
+        let encoded = encode_entries(&[FileEntry {
+            kind: EntryKind::File,
+            path: PathBuf::from(std::ffi::OsString::from_vec(vec![b'/', b'n', 0xff])),
+            name: vec![b'n', 0xff],
+            size: 4,
+            modified_seconds: 0,
+        }]);
+        assert!(encoded.contains("2f6eff\t6eff\t4\t0"));
+        let denied = encode_response(
+            &scope,
+            &FileQuery {
+                kind: FileQueryKind::List,
+                value: b"/".to_vec(),
+            },
+        );
+        assert!(
+            String::from_utf8(denied)
+                .unwrap()
+                .starts_with("error\tdenied\t")
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn hex_round_trip_and_limits_are_exact() {
+        let value = [0, 1, 127, 255];
+        let encoded = encode_hex(&value);
+        assert_eq!(encoded, "00017fff");
+        assert_eq!(decode_hex(&encoded, value.len()).unwrap(), value);
+        assert!(decode_hex(&encoded, value.len() - 1).is_none());
+        assert!(decode_hex("0", 1).is_none());
+    }
+}

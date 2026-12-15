@@ -10,6 +10,7 @@ use std::{
 
 use outpost_platform::SealedWorkspacePolicy;
 
+pub mod file_service;
 pub mod isolation;
 pub mod network;
 
