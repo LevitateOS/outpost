@@ -117,7 +117,10 @@ owning Workspace's isolation boundary.
 - Portable verification on 2026-12-14: 16 `outpost-workspace` library tests
   and 24 `outpost-shell` tests pass; strict Clippy passes for both portable
   targets; foundation, architecture, Editor, and QEMU harness contracts pass.
-  Linux-only compositor/supervisor build and interaction remain for Rocky.
+  The exact branch then built and redeployed successfully inside Rocky Linux;
+  33 Workspace target tests, 24 shell tests, and 84 compositor tests pass.
+  The restarted service is active with `NRestarts=0`. Project-owner
+  interaction and visual acceptance remain.
 
 ## Decisions and limitations
 - The supervisor is the only filesystem discovery authority because it already
