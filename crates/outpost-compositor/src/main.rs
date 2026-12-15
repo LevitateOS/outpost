@@ -1158,6 +1158,9 @@ const WINDOW_BORDER_WIDTH: i32 = 1;
 const SNAP_PREVIEW_BORDER_WIDTH: i32 = 3;
 const SNAP_PREVIEW_DURATION: Duration = Duration::from_millis(160);
 const OVERVIEW_HOVER_FADE_DURATION: Duration = Duration::from_millis(180);
+const OVERVIEW_ENTER_DURATION: Duration = Duration::from_millis(180);
+const OVERVIEW_EXIT_DURATION: Duration = Duration::from_millis(160);
+const REDUCED_MOTION_VIEW_DURATION: Duration = Duration::from_millis(80);
 const OVERVIEW_HOVER_SCRIM_ALPHA: f64 = 0.46;
 const FLOATING_RESIZE_MARGIN: i32 = 10;
 const FLOATING_TOP_SNAP_MARGIN: i32 = 16;
@@ -1417,6 +1420,83 @@ struct WorkspaceView {
     index: usize,
     rect: Rectangle<i32, Logical>,
     view: View,
+    alpha: f32,
+}
+
+#[derive(Clone, Debug)]
+struct ViewTransition {
+    from: Vec<WorkspaceView>,
+    to: Vec<WorkspaceView>,
+    started_at: Instant,
+    duration: Duration,
+    reduced_motion: bool,
+}
+
+impl ViewTransition {
+    fn frame(&self, now: Instant) -> Vec<WorkspaceView> {
+        let progress = (now.saturating_duration_since(self.started_at).as_secs_f64()
+            / self.duration.as_secs_f64())
+        .clamp(0.0, 1.0);
+        if progress == 0.0 {
+            return self.from.clone();
+        }
+        if progress == 1.0 {
+            return self.to.clone();
+        }
+        if self.reduced_motion {
+            let mut views = self
+                .from
+                .iter()
+                .cloned()
+                .map(|mut view| {
+                    view.alpha *= (1.0 - progress) as f32;
+                    view
+                })
+                .collect::<Vec<_>>();
+            views.extend(self.to.iter().cloned().map(|mut view| {
+                view.alpha *= progress as f32;
+                view
+            }));
+            return views;
+        }
+        let progress = smoothstep(progress);
+        let mut indices = self
+            .from
+            .iter()
+            .chain(&self.to)
+            .map(|view| view.index)
+            .collect::<Vec<_>>();
+        indices.sort_unstable();
+        indices.dedup();
+        indices
+            .into_iter()
+            .filter_map(|index| {
+                let from = self.from.iter().find(|view| view.index == index);
+                let to = self.to.iter().find(|view| view.index == index);
+                let template = *to.or(from)?;
+                let from_rect = from
+                    .map(|view| view.rect)
+                    .or_else(|| self.from.first().map(|view| view.rect))
+                    .or_else(|| self.to.first().map(|view| view.rect))?;
+                let to_rect = to
+                    .map(|view| view.rect)
+                    .or_else(|| self.to.first().map(|view| view.rect))
+                    .or_else(|| self.from.first().map(|view| view.rect))?;
+                Some(WorkspaceView {
+                    rect: interpolate_logical_rect(from_rect, to_rect, progress),
+                    alpha: (f64::from(from.map_or(0.0, |view| view.alpha))
+                        + f64::from(
+                            to.map_or(0.0, |view| view.alpha) - from.map_or(0.0, |view| view.alpha),
+                        ) * progress) as f32,
+                    ..template
+                })
+            })
+            .collect()
+    }
+
+    fn finished(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.started_at) >= self.duration
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -2299,6 +2379,7 @@ impl DirectOutput {
         workspace_models: &[Workspace],
         workspace_active: &[bool],
         view_mode: ViewMode,
+        transition_views: Option<&[WorkspaceView]>,
         pointer_location: Point<f64, Logical>,
         cursor_image: &CursorImageStatus,
         cursor_buffer: &MemoryRenderBuffer,
@@ -2535,7 +2616,10 @@ impl DirectOutput {
                     false,
                 )?
             };
-            let views = workspace_views(workspace_models, workspace_active, self.size, view_mode);
+            let views = transition_views.map_or_else(
+                || workspace_views(workspace_models, workspace_active, self.size, view_mode),
+                <[WorkspaceView]>::to_vec,
+            );
             let elements = views
                 .iter()
                 .map(|view| {
@@ -2543,7 +2627,7 @@ impl DirectOutput {
                         renderer,
                         view.rect.loc.to_f64().to_physical(self.scale),
                         &workspaces[view.index].framebuffer,
-                        None,
+                        Some(view.alpha),
                         Some(workspace_view_source(view, self.scale)),
                         Some(view.rect.size),
                         Kind::Unspecified,
@@ -2684,6 +2768,7 @@ struct State {
     scheduler: FrameScheduler,
     overview_announced: bool,
     view_mode: ViewMode,
+    view_transition: Option<ViewTransition>,
     metrics: Metrics,
     last_metrics_write: Instant,
     next_content_frame_at: Instant,
@@ -4917,6 +5002,13 @@ impl State {
         }
         let render_started = Instant::now();
         let animation_now = render_started;
+        let transition_views = self.view_transition.as_ref().map(|transition| {
+            if transition.finished(animation_now) {
+                transition.to.clone()
+            } else {
+                transition.frame(animation_now)
+            }
+        });
         let frame_result = self.scheduler.finish_frame();
         let focused_client = self.focused_client_window();
         for (workspace_id, damage) in &frame_result.rendered {
@@ -4971,6 +5063,7 @@ impl State {
                 &self.workspace_models,
                 &self.workspace_active,
                 self.view_mode,
+                transition_views.as_deref(),
                 self.pointer_location,
                 &self.cursor_image,
                 &self.cursor_buffer,
@@ -5073,6 +5166,17 @@ impl State {
         self.write_metrics()?;
         self.output_dirty = false;
         self.full_output_damage = false;
+        if self
+            .view_transition
+            .as_ref()
+            .is_some_and(|transition| transition.finished(Instant::now()))
+        {
+            self.view_transition = None;
+        }
+        if self.view_transition.is_some() {
+            self.output_dirty = true;
+            self.full_output_damage = true;
+        }
         if let Some(preview) = self.snap_preview
             && !self.preferences.reduced_motion
             && preview.is_animating(Instant::now())
@@ -5184,6 +5288,39 @@ impl State {
 
     fn set_view_mode(&mut self, view_mode: ViewMode, input_at: Instant) {
         if self.view_mode != view_mode {
+            let now = Instant::now();
+            let from = self
+                .view_transition
+                .as_ref()
+                .map(|transition| transition.frame(now))
+                .unwrap_or_else(|| {
+                    workspace_views(
+                        &self.workspace_models,
+                        &self.workspace_active,
+                        self.output.size,
+                        self.view_mode,
+                    )
+                });
+            let to = workspace_views(
+                &self.workspace_models,
+                &self.workspace_active,
+                self.output.size,
+                view_mode,
+            );
+            let duration = if self.preferences.reduced_motion {
+                REDUCED_MOTION_VIEW_DURATION
+            } else if view_mode == ViewMode::Overview {
+                OVERVIEW_ENTER_DURATION
+            } else {
+                OVERVIEW_EXIT_DURATION
+            };
+            self.view_transition = Some(ViewTransition {
+                from,
+                to,
+                started_at: now,
+                duration,
+                reduced_motion: self.preferences.reduced_motion,
+            });
             self.overview_context_menu = None;
             self.workspace_close_confirmation = None;
             self.workspace_creation = None;
@@ -6106,6 +6243,8 @@ impl State {
                                     state.set_view_mode(view, input_at);
                                 }
                                 smithay::input::keyboard::FilterResult::Intercept(())
+                            } else if state.view_transition.is_some() {
+                                smithay::input::keyboard::FilterResult::Intercept(())
                             } else {
                                 smithay::input::keyboard::FilterResult::Forward
                             }
@@ -6124,6 +6263,9 @@ impl State {
                 self.damage_cursor_motion(previous);
                 self.update_interactive_action();
                 self.update_cursor_shape();
+                if self.view_transition.is_some() {
+                    return;
+                }
                 self.send_pointer_motion(event.time_msec());
             }
             InputEvent::PointerMotionAbsolute { event } => {
@@ -6137,9 +6279,15 @@ impl State {
                 self.damage_cursor_motion(previous);
                 self.update_interactive_action();
                 self.update_cursor_shape();
+                if self.view_transition.is_some() {
+                    return;
+                }
                 self.send_pointer_motion(event.time_msec());
             }
             InputEvent::PointerAxis { event } => {
+                if self.view_transition.is_some() {
+                    return;
+                }
                 if self.view_mode == ViewMode::Overview || self.overview_context_menu.is_some() {
                     return;
                 }
@@ -6196,6 +6344,9 @@ impl State {
                 }
             }
             InputEvent::PointerButton { event } => {
+                if self.view_transition.is_some() {
+                    return;
+                }
                 let serial = SERIAL_COUNTER.next_serial();
                 match event.state() {
                     ButtonState::Pressed => {
@@ -6861,6 +7012,19 @@ fn interpolate_rect(from: CoreRect, to: CoreRect, progress: f64) -> CoreRect {
     )
 }
 
+fn interpolate_logical_rect(
+    from: Rectangle<i32, Logical>,
+    to: Rectangle<i32, Logical>,
+    progress: f64,
+) -> Rectangle<i32, Logical> {
+    let rect = interpolate_rect(
+        CoreRect::new(from.loc.x, from.loc.y, from.size.w, from.size.h),
+        CoreRect::new(to.loc.x, to.loc.y, to.size.w, to.size.h),
+        progress,
+    );
+    Rectangle::new((rect.x, rect.y).into(), (rect.width, rect.height).into())
+}
+
 fn floating_placement_geometry(work_area: CoreRect, placement: FloatingPlacement) -> CoreRect {
     match placement {
         FloatingPlacement::Normal | FloatingPlacement::Maximized => work_area,
@@ -7143,6 +7307,7 @@ fn workspace_views(
             .map(|(viewport, index)| WorkspaceView {
                 index,
                 rect: smithay_rect(viewport),
+                alpha: 1.0,
                 view: View {
                     frame: FrameId {
                         workspace: workspaces[index].id(),
@@ -7160,6 +7325,7 @@ fn workspace_views(
             .map(|workspace| WorkspaceView {
                 index,
                 rect: Rectangle::from_size(size.to_logical(1)),
+                alpha: 1.0,
                 view: View {
                     frame: FrameId {
                         workspace: workspace.id(),
@@ -8219,6 +8385,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         scheduler,
         overview_announced: false,
         view_mode: DEFAULT_VIEW_MODE,
+        view_transition: None,
         metrics: Metrics {
             workspace_commits: vec![0; workspace_count],
             workspace_frames: vec![0; workspace_count],
@@ -12125,6 +12292,88 @@ mod tests {
             ),
             vec![Rectangle::from_size(size)]
         );
+    }
+
+    #[test]
+    fn workspace_overview_transition_uses_accepted_geometry_and_timing() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let models = models(size);
+        let from = workspace_views(&models, &[true, true], size, ViewMode::Workspace(0));
+        let to = workspace_views(&models, &[true, true], size, ViewMode::Overview);
+        let started_at = Instant::now();
+        let transition = ViewTransition {
+            from: from.clone(),
+            to: to.clone(),
+            started_at,
+            duration: OVERVIEW_ENTER_DURATION,
+            reduced_motion: false,
+        };
+        assert_eq!(transition.frame(started_at), from);
+        let midpoint = transition.frame(started_at + OVERVIEW_ENTER_DURATION / 2);
+        assert!(midpoint[0].rect.size.w < from[0].rect.size.w);
+        assert!(midpoint[0].rect.size.w > to[0].rect.size.w);
+        assert_eq!(transition.frame(started_at + OVERVIEW_ENTER_DURATION), to);
+        assert!(transition.finished(started_at + OVERVIEW_ENTER_DURATION));
+    }
+
+    #[test]
+    fn reduced_motion_transition_crossfades_without_spatial_motion() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let models = models(size);
+        let from = workspace_views(&models, &[true, true], size, ViewMode::Workspace(0));
+        let to = workspace_views(&models, &[true, true], size, ViewMode::Overview);
+        let started_at = Instant::now();
+        let transition = ViewTransition {
+            from: from.clone(),
+            to: to.clone(),
+            started_at,
+            duration: REDUCED_MOTION_VIEW_DURATION,
+            reduced_motion: true,
+        };
+        let quarter = transition.frame(started_at + REDUCED_MOTION_VIEW_DURATION / 4);
+        assert_eq!(quarter[0].rect, from[0].rect);
+        assert!((quarter[0].alpha - 0.75).abs() < f32::EPSILON);
+        assert_eq!(quarter[from.len()].rect, to[0].rect);
+        assert!((quarter[from.len()].alpha - 0.25).abs() < f32::EPSILON);
+        let midpoint = transition.frame(started_at + REDUCED_MOTION_VIEW_DURATION / 2);
+        assert_eq!(midpoint[0].rect, from[0].rect);
+        assert_eq!(midpoint[from.len()].rect, to[0].rect);
+        assert!((midpoint[0].alpha - 0.5).abs() < f32::EPSILON);
+        assert!((midpoint[from.len()].alpha - 0.5).abs() < f32::EPSILON);
+        assert_eq!(
+            transition.frame(started_at + REDUCED_MOTION_VIEW_DURATION),
+            to
+        );
+    }
+
+    #[test]
+    fn workspace_transition_reverses_from_the_visible_frame() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let models = models(size);
+        let workspace = workspace_views(&models, &[true, true], size, ViewMode::Workspace(0));
+        let overview = workspace_views(&models, &[true, true], size, ViewMode::Overview);
+        let started_at = Instant::now();
+        let entering = ViewTransition {
+            from: workspace.clone(),
+            to: overview,
+            started_at,
+            duration: OVERVIEW_ENTER_DURATION,
+            reduced_motion: false,
+        };
+        let visible = entering.frame(started_at + OVERVIEW_ENTER_DURATION / 3);
+        let reversing = ViewTransition {
+            from: visible.clone(),
+            to: workspace,
+            started_at: started_at + OVERVIEW_ENTER_DURATION / 3,
+            duration: OVERVIEW_EXIT_DURATION,
+            reduced_motion: false,
+        };
+        assert_eq!(reversing.frame(reversing.started_at), visible);
+        assert!(
+            !reversing
+                .finished(reversing.started_at + OVERVIEW_EXIT_DURATION - Duration::from_millis(1))
+        );
+        assert!(reversing.finished(reversing.started_at + OVERVIEW_EXIT_DURATION));
     }
 
     #[test]

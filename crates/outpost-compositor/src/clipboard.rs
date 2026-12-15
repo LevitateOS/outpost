@@ -195,7 +195,11 @@ impl ClipboardCache {
 }
 
 fn valid_entry_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 80 && id.bytes().all(|byte| byte.is_ascii_digit() || byte == b'-')
+    !id.is_empty()
+        && id.len() <= 80
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() || byte == b'-')
 }
 
 fn validate_representations(representations: &[ClipboardRepresentation]) -> io::Result<()> {
