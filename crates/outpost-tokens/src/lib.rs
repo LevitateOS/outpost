@@ -135,17 +135,15 @@ pub fn shell_stylesheet() -> String {
          .outpost-rail image {{ -gtk-icon-size: 24px; }}\n\
          .outpost-status-cluster {{ margin-top: 0; margin-bottom: 0; }}\n\
          .outpost-status-tray {{ min-width: 36px; padding: 5px 3px; border: 1px solid rgba(255, 255, 255, 0.13); border-radius: 12px; background: rgba(255, 255, 255, 0.052); box-shadow: inset 1px 1px rgba(255, 255, 255, 0.035), inset -1px -1px rgba(0, 0, 0, 0.44); }}\n\
-         .outpost-rail menubutton.outpost-status-button > button {{ min-width: {}px; min-height: {}px; padding: 0; margin: 0; }}\n\
-         .outpost-rail menubutton.outpost-status-button image {{ -gtk-icon-size: {}px; }}\n\
-         .outpost-rail menubutton.outpost-power-button {{ min-width: 40px; min-height: 40px; margin-top: 6px; margin-left: 0; margin-right: 0; }}\n\
-         .outpost-rail menubutton.outpost-power-button > button {{ min-width: 40px; min-height: 40px; padding: 0; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 20px; background: rgba(255, 255, 255, 0.075); box-shadow: inset 0 1px rgba(255, 255, 255, 0.035); }}\n\
-         .outpost-rail menubutton.outpost-power-button > button:hover {{ background: rgba(247, 175, 71, 0.16); border-color: rgba(247, 175, 71, 0.25); box-shadow: 0 0 10px rgba(247, 175, 71, 0.20); }}\n\
-         .outpost-rail menubutton.outpost-power-button image {{ -gtk-icon-size: 21px; }}\n\
-         .outpost-rail menubutton.outpost-date-button > button, .outpost-rail menubutton.outpost-date-button > button:focus, .outpost-rail menubutton.outpost-date-button > button:focus-visible, .outpost-rail menubutton.outpost-date-button > button:active {{ background: transparent; border: none; border-radius: 8px; padding: 4px 2px; }}\n\
-         .outpost-rail menubutton.outpost-date-button > button:hover {{ background: rgba(255, 255, 255, 0.055); }}\n\
+         .outpost-rail button.outpost-status-button {{ min-width: {}px; min-height: {}px; padding: 0; margin: 0; }}\n\
+         .outpost-rail button.outpost-status-button image {{ -gtk-icon-size: {}px; }}\n\
+         .outpost-rail button.outpost-power-button {{ min-width: 40px; min-height: 40px; margin-top: 6px; margin-left: 0; margin-right: 0; padding: 0; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 20px; background: rgba(255, 255, 255, 0.075); box-shadow: inset 0 1px rgba(255, 255, 255, 0.035); }}\n\
+         .outpost-rail button.outpost-power-button:hover {{ background: rgba(247, 175, 71, 0.16); border-color: rgba(247, 175, 71, 0.25); box-shadow: 0 0 10px rgba(247, 175, 71, 0.20); }}\n\
+         .outpost-rail button.outpost-power-button image {{ -gtk-icon-size: 21px; }}\n\
+         .outpost-rail button.outpost-date-button, .outpost-rail button.outpost-date-button:focus, .outpost-rail button.outpost-date-button:focus-visible, .outpost-rail button.outpost-date-button:active {{ background: transparent; border: none; border-radius: 8px; padding: 4px 2px; }}\n\
+         .outpost-rail button.outpost-date-button:hover {{ background: rgba(255, 255, 255, 0.055); }}\n\
          .outpost-date-day {{ color: {}; font-size: 10px; font-weight: 650; }}\n\
          .outpost-date-time {{ color: {}; font-size: 12px; font-weight: 600; font-feature-settings: 'tnum'; }}\n\
-         menubutton.outpost-date-button arrow {{ opacity: 0; min-width: 0; min-height: 0; }}\n\
          .outpost-rail button:hover {{ background: rgba(255, 255, 255, 0.055); }}\n\
          .outpost-rail button.outpost-running-window.minimized {{ opacity: 0.46; }}\n\
          .outpost-rail button.outpost-running-window.minimized:hover {{ opacity: 0.72; }}\n\
@@ -184,9 +182,9 @@ pub fn shell_stylesheet() -> String {
          .outpost-panel-content.outpost-wide-panel {{ padding-right: 28px; padding-bottom: 28px; }}\n\
          .outpost-panel-content.outpost-settings-panel {{ border-spacing: 14px; }}\n\
          .outpost-panel-content.outpost-files-panel {{ padding: 0; border-spacing: 0; }}\n\
-         .outpost-files-toolbar {{ min-height: 44px; padding: 5px 8px; background: rgba(255, 255, 255, 0.025); border-bottom: 1px solid rgba(255, 255, 255, 0.12); }}\n\
-         .outpost-files-toolbar-title {{ font-size: 18px; font-weight: 700; margin-right: 8px; }}\n\
-         entry.outpost-path {{ min-height: 32px; padding: 0 10px; }}\n\
+         .outpost-files-toolbar {{ min-height: 36px; padding: 2px 6px; background: rgba(255, 255, 255, 0.025); border-bottom: 1px solid rgba(255, 255, 255, 0.12); }}\n\
+         .outpost-files-toolbar-title {{ font-size: 16px; font-weight: 700; margin-right: 4px; }}\n\
+         entry.outpost-path, entry.outpost-files-search {{ min-height: 28px; padding: 0 8px; }}\n\
          .outpost-files-sidebar {{ min-width: 174px; padding: 7px 6px; background: rgba(7, 10, 11, 0.20); border-right: 1px solid rgba(255, 255, 255, 0.10); }}\n\
          .outpost-files-places-title {{ color: #a59f98; font-size: 10px; font-weight: 700; letter-spacing: 0.8px; padding: 2px 8px 5px 8px; }}\n\
          .outpost-files-list {{ background: rgba(7, 10, 11, 0.08); }}\n\
@@ -313,8 +311,8 @@ pub fn shell_stylesheet_for_accessibility(appearance: Appearance, high_contrast:
              .outpost-rail button { color: #24302f; }\n\
              .outpost-rail button:hover { background: rgba(20, 43, 40, 0.08); }\n\
              .outpost-status-tray { background: rgba(22, 47, 44, 0.06); border-color: rgba(36, 48, 47, 0.16); box-shadow: inset 1px 1px rgba(36, 48, 47, 0.24), inset -1px -1px rgba(255, 255, 255, 0.52), 0 1px rgba(255, 255, 255, 0.40); }\n\
-             .outpost-rail menubutton.outpost-power-button > button { background: rgba(22, 47, 44, 0.055); }\n\
-             .outpost-rail menubutton.outpost-date-button > button, .outpost-rail menubutton.outpost-date-button > button:focus, .outpost-rail menubutton.outpost-date-button > button:focus-visible, .outpost-rail menubutton.outpost-date-button > button:active { background: transparent; border: none; }\n\
+             .outpost-rail button.outpost-power-button { background: rgba(22, 47, 44, 0.055); }\n\
+             .outpost-rail button.outpost-date-button, .outpost-rail button.outpost-date-button:focus, .outpost-rail button.outpost-date-button:focus-visible, .outpost-rail button.outpost-date-button:active { background: transparent; border: none; }\n\
              .outpost-date-day { color: #5f6967; }\n\
              .outpost-date-time { color: #24302f; }\n\
              .outpost-rail button:checked, button.active, checkbutton:checked { background: #efd6ae; color: #4b3218; }\n\
@@ -564,10 +562,10 @@ mod tests {
     fn status_controls_are_compact_centered_and_visually_distinct() {
         let css = shell_stylesheet();
         assert!(css.contains(
-            ".outpost-rail menubutton.outpost-status-button > button { min-width: 28px; min-height: 28px"
+            ".outpost-rail button.outpost-status-button { min-width: 28px; min-height: 28px"
         ));
         assert!(css.contains(
-            ".outpost-rail menubutton.outpost-status-button image { -gtk-icon-size: 18px; }"
+            ".outpost-rail button.outpost-status-button image { -gtk-icon-size: 18px; }"
         ));
         assert!(css.contains("popover.outpost-status-popover > contents"));
         assert!(css.contains(".outpost-status-surface { min-width: 316px"));
@@ -584,7 +582,7 @@ mod tests {
         assert!(css.contains("border-radius: 12px; background: rgba(255, 255, 255, 0.052)"));
         assert!(css.contains("box-shadow: inset 1px 1px"));
         assert!(css.contains(
-            ".outpost-rail menubutton.outpost-power-button > button { min-width: 40px; min-height: 40px"
+            ".outpost-rail button.outpost-power-button { min-width: 40px; min-height: 40px"
         ));
         assert!(
             css.contains(

@@ -1171,6 +1171,7 @@ impl Editor {
         end_controls.set_halign(gtk::Align::End);
         end_controls.append(&self.tab_overflow_button);
         let window_controls = gtk::WindowControls::new(gtk::PackType::End);
+        window_controls.set_decoration_layout(Some(":minimize,maximize,close"));
         window_controls.set_hexpand(false);
         window_controls.set_halign(gtk::Align::End);
         end_controls.append(&window_controls);

@@ -311,9 +311,7 @@ fn build_ui(application: &Application, workspace: usize) {
         ui::panel_button("outpost-settings-symbolic", "Settings", &settings_content);
     let (files_content, refresh_files) = files_panel(workspace);
     let files_button = ui::panel_button("outpost-files-symbolic", "Files", &files_content);
-    if let Some(popover) = files_button.popover() {
-        popover.connect_map(move |_| refresh_files());
-    }
+    files_button.popover().connect_map(move |_| refresh_files());
     let search_button = ui::panel_button(
         "outpost-search-symbolic",
         "Search",
@@ -325,10 +323,10 @@ fn build_ui(application: &Application, workspace: usize) {
         "Applications",
         &applications_panel(workspace, &settings_button, &date_button),
     );
-    rail.append(&applications_button);
-    rail.append(&files_button);
-    rail.append(&search_button);
-    rail.append(&settings_button);
+    rail.append(applications_button.widget());
+    rail.append(files_button.widget());
+    rail.append(search_button.widget());
+    rail.append(settings_button.widget());
     rail.append(&Separator::new(Orientation::Horizontal));
     let running_windows = GtkBox::new(Orientation::Vertical, 4);
     running_windows.add_css_class("outpost-running-windows");
@@ -352,30 +350,26 @@ fn build_ui(application: &Application, workspace: usize) {
         "Clipboard history",
         &clipboard_content,
     );
-    if let Some(popover) = clipboard_button.popover() {
-        popover.connect_map(move |_| refresh_clipboard_history(workspace, &clipboard_history));
-    }
-    status_tray.append(&clipboard_button);
+    clipboard_button
+        .popover()
+        .connect_map(move |_| refresh_clipboard_history(workspace, &clipboard_history));
+    status_tray.append(clipboard_button.widget());
     let (audio_content, refresh_audio) = audio_panel();
     let audio_button = ui::status_panel_button("outpost-audio-symbolic", "Audio", &audio_content);
-    if let Some(popover) = audio_button.popover() {
-        popover.connect_map(move |_| refresh_audio());
-    }
-    status_tray.append(&audio_button);
+    audio_button.popover().connect_map(move |_| refresh_audio());
+    status_tray.append(audio_button.widget());
     let (wifi_content, refresh_wifi) = wifi_panel();
     let wifi_button = ui::status_panel_button("outpost-wifi-symbolic", "Wi-Fi", &wifi_content);
-    if let Some(popover) = wifi_button.popover() {
-        popover.connect_map(move |_| refresh_wifi());
-    }
-    status_tray.append(&wifi_button);
+    wifi_button.popover().connect_map(move |_| refresh_wifi());
+    status_tray.append(wifi_button.widget());
     let (battery_content, refresh_battery) = battery_panel();
     let battery_button =
         ui::status_panel_button("outpost-battery-symbolic", "Battery", &battery_content);
-    if let Some(popover) = battery_button.popover() {
-        popover.connect_map(move |_| refresh_battery());
-    }
-    status_tray.append(&battery_button);
-    status_cluster.append(&date_button);
+    battery_button
+        .popover()
+        .connect_map(move |_| refresh_battery());
+    status_tray.append(battery_button.widget());
+    status_cluster.append(date_button.widget());
     status_cluster.append(&status_tray);
     let power_button = ui::status_panel_button(
         "outpost-power-symbolic",
@@ -385,7 +379,7 @@ fn build_ui(application: &Application, workspace: usize) {
     power_button.add_css_class("outpost-power-button");
     power_button.set_size_request(ui::POWER_CONTROL_TARGET, ui::POWER_CONTROL_TARGET);
     power_button.set_halign(Align::Center);
-    status_cluster.append(&power_button);
+    status_cluster.append(power_button.widget());
     rail.append(&status_cluster);
 
     ui::coordinate_panel_buttons(&[
@@ -576,8 +570,8 @@ fn watch_shell_appearance(settings: &gtk::Settings, provider: &gtk::CssProvider)
 
 fn applications_panel(
     workspace: usize,
-    settings_button: &gtk::MenuButton,
-    date_button: &gtk::MenuButton,
+    settings_button: &ui::PanelButton,
+    date_button: &ui::PanelButton,
 ) -> GtkBox {
     let panel = ui::large_panel("Applications", "");
     panel.add_css_class("outpost-wide-panel");
@@ -705,13 +699,16 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
     let title = Label::new(Some("Files"));
     title.add_css_class("outpost-files-toolbar-title");
     let back = ui::icon_button("go-previous-symbolic", "Back");
+    back.set_size_request(30, 30);
     let up = ui::icon_button("go-up-symbolic", "Parent folder");
+    up.set_size_request(30, 30);
     let location = Entry::new();
     location.set_placeholder_text(Some("Enter a Workspace path"));
     location.add_css_class("outpost-path");
     location.set_size_request(285, -1);
     location.set_hexpand(true);
     let search = ui::search_field("Search files");
+    search.add_css_class("outpost-files-search");
     search.set_size_request(230, -1);
     tools.append(&title);
     tools.append(&back);
@@ -799,10 +796,20 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
         response: Result<Option<file_client::Response>, String>,
     }
     let generation = Rc::new(Cell::new(0_u64));
+    let opening_file = Rc::new(Cell::new(false));
     let current = Rc::new(std::cell::RefCell::new(None::<PathBuf>));
     let history = Rc::new(std::cell::RefCell::new(Vec::<PathBuf>::new()));
     let place_rows = Rc::new(std::cell::RefCell::new(Vec::<(PathBuf, Button)>::new()));
     let visible_rows = Rc::new(std::cell::RefCell::new(Vec::<(String, Button)>::new()));
+    let completion_model = gtk::ListStore::new(&[String::static_type()]);
+    let completion = gtk::EntryCompletion::new();
+    completion.set_model(Some(&completion_model));
+    completion.set_text_column(0);
+    completion.set_minimum_key_length(1);
+    completion.set_inline_completion(true);
+    completion.set_inline_selection(true);
+    completion.set_popup_completion(true);
+    location.set_completion(Some(&completion));
     let (sender, receiver) = std::sync::mpsc::channel::<BrowserResult>();
     let start_query: Rc<dyn Fn(BrowserRequest)> = {
         let generation = Rc::clone(&generation);
@@ -846,11 +853,13 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
         let history = Rc::clone(&history);
         let place_rows = Rc::clone(&place_rows);
         let visible_rows = Rc::clone(&visible_rows);
+        let opening_file = Rc::clone(&opening_file);
         let start_query = Rc::clone(&start_query);
         let location_rows = location_rows.clone();
         let bookmark_rows = bookmark_rows.clone();
         let result_rows = result_rows.clone();
         let location = location.clone();
+        let completion_model = completion_model.clone();
         let status = status.clone();
         move || {
             while let Ok(result) = receiver.try_recv() {
@@ -960,6 +969,11 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                                 location_rows.append(&row);
                             }
                         }
+                        completion_model.clear();
+                        for (path, _) in place_rows.borrow().iter() {
+                            let text = path.to_string_lossy();
+                            completion_model.insert_with_values(None, &[(0, &text.as_ref())]);
+                        }
                         status.set_text("Loading folder…");
                         start_query(BrowserRequest::List(preferred.unwrap_or(home)));
                     }
@@ -976,6 +990,9 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                             }
                         }
                         location.set_text(&path.to_string_lossy());
+                        completion_model.clear();
+                        let current_text = path.to_string_lossy();
+                        completion_model.insert_with_values(None, &[(0, &current_text.as_ref())]);
                         remove_box_children(&result_rows);
                         visible_rows.borrow_mut().clear();
                         if items.is_empty() {
@@ -985,6 +1002,12 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                             result_rows.append(&empty);
                         } else {
                             for item in items {
+                                let completion_name = item.name.to_string_lossy();
+                                completion_model
+                                    .insert_with_values(None, &[(0, &completion_name.as_ref())]);
+                                let completion_text = item.path.to_string_lossy();
+                                completion_model
+                                    .insert_with_values(None, &[(0, &completion_text.as_ref())]);
                                 let icon = match item.kind {
                                     file_client::EntryKind::Directory => "folder-symbolic",
                                     _ => "text-x-generic-symbolic",
@@ -1045,6 +1068,7 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                                     let history = Rc::clone(&history);
                                     let start_query = Rc::clone(&start_query);
                                     let status = status.clone();
+                                    let opening_file = Rc::clone(&opening_file);
                                     let item = item.clone();
                                     move |row| {
                                         if item.kind == file_client::EntryKind::Directory {
@@ -1053,12 +1077,17 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                                             }
                                             start_query(BrowserRequest::List(item.path.clone()));
                                         } else {
+                                            if opening_file.replace(true) {
+                                                return;
+                                            }
+                                            ui::dismiss_containing_panel_now(row);
                                             match file_client::open(
                                                 workspace,
                                                 item.path.as_os_str(),
                                             ) {
-                                                Ok(()) => ui::dismiss_containing_panel(row),
+                                                Ok(()) => {}
                                                 Err(message) => {
+                                                    opening_file.set(false);
                                                     show_workflow_error(&status, &message)
                                                 }
                                             }
@@ -1182,8 +1211,10 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
     });
     let refresh: Rc<dyn Fn()> = {
         let start_query = Rc::clone(&start_query);
+        let opening_file = Rc::clone(&opening_file);
         let status = status.clone();
         Rc::new(move || {
+            opening_file.set(false);
             status.set_text("Loading Workspace locations…");
             status.set_visible(true);
             start_query(BrowserRequest::Locations(None));
@@ -1237,7 +1268,7 @@ fn show_workflow_error(status: &Label, message: &str) {
 
 fn search_panel(
     workspace: usize,
-    settings_button: &gtk::MenuButton,
+    settings_button: &ui::PanelButton,
     select_setting: SettingsSelector,
 ) -> GtkBox {
     let panel = ui::large_panel("Search", "");

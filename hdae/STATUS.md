@@ -69,13 +69,16 @@ peer-popup visual checkpoint.
 Active skill: hdae-development
 Skill path: `.agents/skills/hdae-development/SKILL.md`
 Reload after context shift: required
-Active gate: Gate 6.8, approved and implementation starting
-Last evidence: repository audit proved Files and Search use fixed sample data;
-the supervisor is inside the Workspace mount namespace while the shell is not
+Active gate: Gate 6.8, implementation complete; Rocky human checkpoint pending
+Last evidence: portable 24 shell, 18 token, and 98 Editor tests pass; strict
+shell and Editor Clippy pass after replacing rail MenuButtons, compacting the
+Files toolbar, adding path completion and single-flight opening, and explicitly
+right-aligning Editor window controls
 Open decisions or limitations: content indexing and full file mutations are
 excluded; pull-request publication remains separately authorized
-Exact next action: implement the typed supervisor file-query protocol and its
-bounded deterministic engine, then run the Workspace crate tests
+Exact next action: commit and redeploy the exact branch to the retained Rocky
+VM, run target regressions and service-health checks, then stop for project-owner
+interaction and visual review
 
 ## Pending base checkpoint
 

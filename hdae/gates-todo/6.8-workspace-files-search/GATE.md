@@ -154,6 +154,15 @@ owning Workspace's isolation boundary.
   redeployed in Rocky; 36 Workspace target tests, 24 shell tests, and 84
   compositor tests pass. `outpost-session.service` is active with
   `NRestarts=0`.
+- Follow-up interaction correction replaces GTK `MenuButton` rail triggers
+  with ordinary GTK buttons and explicitly anchored popovers, matching the
+  Overview button's reliable first-click activation path. Files now uses a
+  compact 36-pixel toolbar, native path completion from current entries and
+  places, and a single-flight open guard that dismisses the panel before
+  launching the default handler. Editor explicitly requests right-aligned
+  minimize, maximize, and close controls. Portable 24 shell, 18 token, and 98
+  Editor tests pass with strict shell and Editor Clippy; Rocky deployment and
+  project-owner interaction remain pending.
 
 ## Decisions and limitations
 - The supervisor is the only filesystem discovery authority because it already

@@ -1,13 +1,40 @@
 use gtk::{
-    Align, ArrowType, Box as GtkBox, Button, Grid, Image, Label, MenuButton, Orientation,
-    PolicyType, Popover, Revealer, RevealerTransitionType, ScrolledWindow, SearchEntry, Separator,
-    Widget, prelude::*,
+    Align, Box as GtkBox, Button, Grid, Image, Label, Orientation, PolicyType, Popover, Revealer,
+    RevealerTransitionType, ScrolledWindow, SearchEntry, Separator, Widget, prelude::*,
 };
 use outpost_tokens::{
     CONTROL_TARGET, PANEL_HEIGHT, PANEL_OUTPUT_PERCENT, PANEL_WIDTH, STATUS_CLUSTER_SPACING,
     STATUS_CONTROL_TARGET, STATUS_ICON_SIZE,
 };
 use std::time::Duration;
+
+#[derive(Clone)]
+pub struct PanelButton {
+    button: Button,
+    popover: Popover,
+}
+
+impl std::ops::Deref for PanelButton {
+    type Target = Button;
+
+    fn deref(&self) -> &Self::Target {
+        &self.button
+    }
+}
+
+impl PanelButton {
+    pub fn widget(&self) -> &Button {
+        &self.button
+    }
+
+    pub fn popover(&self) -> Popover {
+        self.popover.clone()
+    }
+
+    pub fn popup(&self) {
+        self.popover.popup();
+    }
+}
 
 pub const PANEL_RAIL_OFFSET: i32 = 0;
 pub const PANEL_AUTOHIDE: bool = false;
@@ -56,7 +83,7 @@ pub const STATUS_CONTRACT: StatusContract = StatusContract {
     autohide: false,
 };
 
-fn attach_panel_popover(button: &MenuButton, popover: &Popover, content: &impl IsA<Widget>) {
+fn attach_panel_popover(popover: &Popover, content: &impl IsA<Widget>) {
     let surface = GtkBox::new(Orientation::Horizontal, 0);
     surface.add_css_class("outpost-panel-surface");
     let transition = Revealer::new();
@@ -85,7 +112,6 @@ fn attach_panel_popover(button: &MenuButton, popover: &Popover, content: &impl I
 
     popover.set_has_arrow(false);
     popover.set_child(Some(&surface));
-    button.set_popover(Some(popover));
     popover.connect_map({
         let transition = transition.clone();
         move |popover| {
@@ -140,14 +166,13 @@ pub fn icon_button(icon: &str, tooltip: &str) -> Button {
     button
 }
 
-pub fn date_panel_button(tooltip: &str, content: &impl IsA<Widget>) -> MenuButton {
-    let button = MenuButton::new();
+pub fn date_panel_button(tooltip: &str, content: &impl IsA<Widget>) -> PanelButton {
+    let button = Button::new();
     button.add_css_class("outpost-date-button");
     button.add_css_class("outpost-status-button");
     button.set_size_request(STATUS_TRAY_WIDTH, STATUS_CONTRACT.target + 6);
     button.set_halign(Align::Center);
     button.set_tooltip_text(Some(tooltip));
-    button.set_direction(ArrowType::Right);
 
     let clock = GtkBox::new(Orientation::Vertical, 0);
     clock.set_halign(Align::Center);
@@ -165,53 +190,47 @@ pub fn date_panel_button(tooltip: &str, content: &impl IsA<Widget>) -> MenuButto
     };
     update_clock();
     gtk::glib::timeout_add_seconds_local(30, update_clock);
-    MenuButton::set_child(&button, Some(&clock));
+    button.set_child(Some(&clock));
 
     let popover = Popover::new();
     popover.add_css_class("outpost-status-popover");
     popover.set_position(gtk::PositionType::Right);
     popover.set_offset(PANEL_RAIL_OFFSET, 0);
     popover.set_autohide(STATUS_CONTRACT.autohide);
-    attach_status_popover(&button, &popover, content);
-    button
+    attach_status_popover(&popover, content);
+    panel_control(button, popover)
 }
 
-pub fn panel_button(icon: &str, tooltip: &str, content: &impl IsA<Widget>) -> MenuButton {
-    let button = MenuButton::new();
-    button.set_icon_name(icon);
+pub fn panel_button(icon: &str, tooltip: &str, content: &impl IsA<Widget>) -> PanelButton {
+    let button = icon_button(icon, tooltip);
     button.set_size_request(CONTROL_TARGET, CONTROL_TARGET);
     button.set_halign(Align::Center);
-    button.set_tooltip_text(Some(tooltip));
-    button.set_direction(ArrowType::Right);
 
     let popover = Popover::new();
     popover.add_css_class("outpost-panel");
     popover.set_position(gtk::PositionType::Right);
     popover.set_offset(PANEL_RAIL_OFFSET, 0);
     popover.set_autohide(PANEL_AUTOHIDE);
-    attach_panel_popover(&button, &popover, content);
-    button
+    attach_panel_popover(&popover, content);
+    panel_control(button, popover)
 }
 
-pub fn status_panel_button(icon: &str, tooltip: &str, content: &impl IsA<Widget>) -> MenuButton {
-    let button = MenuButton::new();
+pub fn status_panel_button(icon: &str, tooltip: &str, content: &impl IsA<Widget>) -> PanelButton {
+    let button = icon_button(icon, tooltip);
     button.add_css_class("outpost-status-button");
-    button.set_icon_name(icon);
     button.set_size_request(STATUS_CONTRACT.target, STATUS_CONTRACT.target);
     button.set_halign(Align::Center);
-    button.set_tooltip_text(Some(tooltip));
-    button.set_direction(ArrowType::Right);
 
     let popover = Popover::new();
     popover.add_css_class("outpost-status-popover");
     popover.set_position(gtk::PositionType::Right);
     popover.set_offset(0, 0);
     popover.set_autohide(STATUS_CONTRACT.autohide);
-    attach_status_popover(&button, &popover, content);
-    button
+    attach_status_popover(&popover, content);
+    panel_control(button, popover)
 }
 
-fn attach_status_popover(button: &MenuButton, popover: &Popover, content: &impl IsA<Widget>) {
+fn attach_status_popover(popover: &Popover, content: &impl IsA<Widget>) {
     let surface = GtkBox::new(Orientation::Vertical, 0);
     surface.add_css_class("outpost-status-surface");
     let transition = Revealer::new();
@@ -222,7 +241,6 @@ fn attach_status_popover(button: &MenuButton, popover: &Popover, content: &impl 
     surface.append(&transition);
     popover.set_has_arrow(false);
     popover.set_child(Some(&surface));
-    button.set_popover(Some(popover));
     popover.connect_map({
         let transition = transition.clone();
         move |_| transition.set_reveal_child(true)
@@ -230,13 +248,34 @@ fn attach_status_popover(button: &MenuButton, popover: &Popover, content: &impl 
     popover.connect_unmap(move |_| transition.set_reveal_child(false));
 }
 
+fn panel_control(button: Button, popover: Popover) -> PanelButton {
+    button.add_css_class("outpost-panel-control");
+    popover.set_parent(&button);
+    popover.connect_map({
+        let button = button.clone();
+        move |_| button.add_css_class("active")
+    });
+    popover.connect_unmap({
+        let button = button.clone();
+        move |_| button.remove_css_class("active")
+    });
+    button.connect_clicked({
+        let popover = popover.clone();
+        move |_| {
+            if popover.is_visible() {
+                animated_popdown(&popover);
+            } else {
+                popover.popup();
+            }
+        }
+    });
+    PanelButton { button, popover }
+}
+
 /// Keep rail panels non-modal so one rail click can crossfade to another panel.
 /// Mapping a panel fades every peer out while its own deferred reveal fades in.
-pub fn coordinate_panel_buttons(buttons: &[MenuButton]) {
-    let popovers = buttons
-        .iter()
-        .filter_map(MenuButton::popover)
-        .collect::<Vec<_>>();
+pub fn coordinate_panel_buttons(buttons: &[PanelButton]) {
+    let popovers = buttons.iter().map(PanelButton::popover).collect::<Vec<_>>();
     for active in &popovers {
         let peers = popovers.clone();
         let active = active.clone();
@@ -263,6 +302,15 @@ pub fn dismiss_containing_panel(widget: &impl IsA<Widget>) {
     };
     if let Ok(popover) = widget.downcast::<Popover>() {
         animated_popdown(&popover);
+    }
+}
+
+pub fn dismiss_containing_panel_now(widget: &impl IsA<Widget>) {
+    let Some(widget) = widget.ancestor(Popover::static_type()) else {
+        return;
+    };
+    if let Ok(popover) = widget.downcast::<Popover>() {
+        popover.popdown();
     }
 }
 
