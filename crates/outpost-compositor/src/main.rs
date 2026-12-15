@@ -1494,14 +1494,11 @@ impl ViewTransition {
                 let from = self.from.iter().find(|view| view.index == index);
                 let to = self.to.iter().find(|view| view.index == index);
                 let template = *to.or(from)?;
-                let from_rect = from
-                    .map(|view| view.rect)
-                    .or_else(|| self.from.first().map(|view| view.rect))
-                    .or_else(|| self.to.first().map(|view| view.rect))?;
-                let to_rect = to
-                    .map(|view| view.rect)
-                    .or_else(|| self.to.first().map(|view| view.rect))
-                    .or_else(|| self.from.first().map(|view| view.rect))?;
+                // Only the Workspace present at both endpoints owns the
+                // spatial zoom. Sibling Overview cards fade in place instead
+                // of borrowing the selected Workspace's full-screen rect.
+                let from_rect = from.or(to)?.rect;
+                let to_rect = to.or(from)?.rect;
                 Some(WorkspaceView {
                     rect: interpolate_logical_rect(from_rect, to_rect, progress),
                     alpha: (f64::from(from.map_or(0.0, |view| view.alpha))
@@ -12502,6 +12499,39 @@ mod tests {
         assert!(midpoint[0].rect.size.w > to[0].rect.size.w);
         assert_eq!(transition.frame(started_at + OVERVIEW_ENTER_DURATION), to);
         assert!(transition.finished(started_at + OVERVIEW_ENTER_DURATION));
+    }
+
+    #[test]
+    fn overview_transition_zooms_only_the_selected_workspace_card() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let models = models(size);
+        let overview = workspace_views(&models, &[true, true], size, ViewMode::Overview);
+        let started_at = Instant::now();
+
+        for selected in [0, 1] {
+            let workspace =
+                workspace_views(&models, &[true, true], size, ViewMode::Workspace(selected));
+            let entering = ViewTransition {
+                from: overview.clone(),
+                to: workspace,
+                started_at,
+                duration: OVERVIEW_EXIT_DURATION,
+                reduced_motion: false,
+            };
+            let midpoint = entering.frame(started_at + OVERVIEW_EXIT_DURATION / 2);
+            let selected_view = midpoint
+                .iter()
+                .find(|view| view.index == selected)
+                .expect("selected Workspace remains visible");
+            assert!(selected_view.rect.size.w > overview[selected].rect.size.w);
+            let sibling = usize::from(selected == 0);
+            let sibling_view = midpoint
+                .iter()
+                .find(|view| view.index == sibling)
+                .expect("sibling Workspace fades in place");
+            assert_eq!(sibling_view.rect, overview[sibling].rect);
+            assert!(sibling_view.alpha < 1.0);
+        }
     }
 
     #[test]
