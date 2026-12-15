@@ -36,6 +36,7 @@ use outpost_platform::{
 use outpost_workspace::{
     ApplicationAppearance, ApplicationLaunch as SupervisorApplication, LaunchRequest,
     WorkspaceSupervisor,
+    file_service::{FileQuery, FileQueryKind, decode_hex},
 };
 use smithay::{
     backend::{
@@ -4483,6 +4484,40 @@ impl State {
         self.apply_shell_command_for_workspace(command, None)
     }
 
+    fn forward_file_query(
+        &mut self,
+        command: &str,
+        requesting_workspace: Option<usize>,
+        response_socket: &UnixStream,
+    ) -> Option<Result<(), String>> {
+        let words = command.split_whitespace().collect::<Vec<_>>();
+        let ["v1", "file-query", workspace, kind, value] = words.as_slice() else {
+            return None;
+        };
+        let result = (|| {
+            let index = parse_workspace(workspace, self.workspace_models.len())
+                .filter(|index| self.workspace_active[*index])
+                .ok_or_else(|| "That Workspace is not available.".to_owned())?;
+            if requesting_workspace != Some(index) {
+                return Err("Files belong to another Workspace context.".to_owned());
+            }
+            let kind = FileQueryKind::parse(kind)
+                .ok_or_else(|| "That file query is not available.".to_owned())?;
+            let value =
+                decode_hex(value, 4096).ok_or_else(|| "That file query is invalid.".to_owned())?;
+            if kind != FileQueryKind::Locations && value.is_empty() {
+                return Err("That file query is invalid.".to_owned());
+            }
+            let supervisor = self.workspace_supervisors[index]
+                .as_ref()
+                .ok_or_else(|| "The Workspace file service is not running.".to_owned())?;
+            supervisor
+                .file_query(FileQuery { kind, value }, response_socket.as_raw_fd())
+                .map_err(|error| format!("The Workspace file query could not start: {error}"))
+        })();
+        Some(result)
+    }
+
     fn apply_shell_command_for_workspace(
         &mut self,
         command: &str,
@@ -8310,17 +8345,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             .and_then(|pid| state.shell_workspace_for_pid(pid));
                         let mut command = String::new();
                         (&mut stream).take(1024).read_to_string(&mut command)?;
-                        let response = match state
-                            .apply_shell_command_for_workspace(&command, requesting_workspace)
+                        if let Some(result) =
+                            state.forward_file_query(&command, requesting_workspace, &stream)
                         {
-                            Ok(()) => "ok\n".to_owned(),
-                            Err(response) if response.starts_with("__response__") => {
-                                response.trim_start_matches("__response__").to_owned()
+                            if let Err(message) = result
+                                && let Err(error) = stream.write_all(
+                                    format!("error\tinvalid\t{}\n", encode_hex_text(&message))
+                                        .as_bytes(),
+                                )
+                            {
+                                tracing::debug!(
+                                    ?error,
+                                    "shell file-query client closed before rejection"
+                                );
                             }
-                            Err(message) => format!("error {message}\n"),
-                        };
-                        if let Err(error) = stream.write_all(response.as_bytes()) {
-                            tracing::debug!(?error, "shell client closed before acknowledgement");
+                        } else {
+                            let response = match state
+                                .apply_shell_command_for_workspace(&command, requesting_workspace)
+                            {
+                                Ok(()) => "ok\n".to_owned(),
+                                Err(response) if response.starts_with("__response__") => {
+                                    response.trim_start_matches("__response__").to_owned()
+                                }
+                                Err(message) => format!("error {message}\n"),
+                            };
+                            if let Err(error) = stream.write_all(response.as_bytes()) {
+                                tracing::debug!(
+                                    ?error,
+                                    "shell client closed before acknowledgement"
+                                );
+                            }
                         }
                     }
                     Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,

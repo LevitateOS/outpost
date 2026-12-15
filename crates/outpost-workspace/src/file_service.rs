@@ -13,6 +13,7 @@ pub const MAX_SEARCH_RESULTS: usize = 96;
 pub const MAX_SEARCH_VISITS: usize = 20_000;
 pub const MAX_SEARCH_DEPTH: usize = 8;
 pub const MAX_QUERY_DURATION: Duration = Duration::from_millis(750);
+pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FileQueryKind {
@@ -42,6 +43,25 @@ impl EntryKind {
             Self::File => "file",
             Self::Symlink => "symlink",
             Self::Other => "other",
+        }
+    }
+}
+
+impl FileQueryKind {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Locations => "locations",
+            Self::List => "list",
+            Self::Search => "search",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "locations" => Some(Self::Locations),
+            "list" => Some(Self::List),
+            "search" => Some(Self::Search),
+            _ => None,
         }
     }
 }
@@ -160,6 +180,7 @@ impl FileScope {
         let deadline = Instant::now() + MAX_QUERY_DURATION;
         let mut queue = VecDeque::new();
         let mut visited_roots = HashSet::new();
+        let mut visited_directories = HashSet::new();
         for (_, root) in &self.roots {
             if visited_roots.insert(root.clone()) {
                 queue.push_back((root.clone(), 0_usize));
@@ -173,6 +194,15 @@ impl FileScope {
                 || Instant::now() >= deadline
             {
                 break;
+            }
+            let canonical = match fs::canonicalize(&directory) {
+                Ok(canonical) => canonical,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) if error.kind() == io::ErrorKind::PermissionDenied => continue,
+                Err(error) => return Err(error),
+            };
+            if !visited_directories.insert(canonical) {
+                continue;
             }
             let read_dir = match fs::read_dir(directory) {
                 Ok(read_dir) => read_dir,
@@ -306,19 +336,22 @@ fn sort_entries(entries: &mut [FileEntry]) {
 }
 
 fn encode_entries(entries: &[FileEntry]) -> String {
-    entries
-        .iter()
-        .map(|entry| {
-            format!(
-                "entry\t{}\t{}\t{}\t{}\t{}\n",
-                entry.kind.label(),
-                encode_hex(entry.path.as_os_str().as_bytes()),
-                encode_hex(&entry.name),
-                entry.size,
-                entry.modified_seconds
-            )
-        })
-        .collect()
+    let mut response = String::new();
+    for entry in entries {
+        let record = format!(
+            "entry\t{}\t{}\t{}\t{}\t{}\n",
+            entry.kind.label(),
+            encode_hex(entry.path.as_os_str().as_bytes()),
+            encode_hex(&entry.name),
+            entry.size,
+            entry.modified_seconds
+        );
+        if response.len() + record.len() > MAX_RESPONSE_BYTES {
+            break;
+        }
+        response.push_str(&record);
+    }
+    response
 }
 
 fn ascii_lowercase(value: &[u8]) -> Vec<u8> {

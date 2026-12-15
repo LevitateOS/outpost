@@ -18,7 +18,9 @@ use std::{
 use outpost_platform::WorkspacePolicy;
 use outpost_workspace::{
     ApplicationAppearance, ApplicationLaunch, SupervisorChannel, SupervisorRequest,
-    clear_close_on_exec, owned_fd_from_argument, set_close_on_exec,
+    clear_close_on_exec,
+    file_service::{FileScope, encode_response},
+    owned_fd_from_argument, set_close_on_exec,
 };
 
 fn main() {
@@ -49,6 +51,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         })
         .transpose()?;
     let child_events = child_exit_events()?;
+    let file_scope = FileScope::from_environment(policy.shares())?;
     let mut children = Vec::new();
     let mut launch_sequence = 0_u64;
     let mut host_browser_instance = None;
@@ -109,6 +112,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     host_browser_instance = Some(child.id());
                 }
                 children.push(child);
+            }
+            SupervisorRequest::FileQuery(query) => {
+                let response = encode_response(&file_scope, &query);
+                let response_socket = received
+                    .response_socket
+                    .ok_or("file query omitted its response socket")?;
+                let mut response_socket = UnixStream::from(response_socket);
+                response_socket.write_all(&response)?;
             }
             SupervisorRequest::Shutdown => {
                 shutdown_children(&mut children)?;

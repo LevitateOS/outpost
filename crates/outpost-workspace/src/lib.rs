@@ -8,6 +8,7 @@ use std::{
     time::Duration,
 };
 
+use file_service::{FileQuery, FileQueryKind, decode_hex, encode_hex};
 use outpost_platform::SealedWorkspacePolicy;
 
 pub mod file_service;
@@ -99,9 +100,10 @@ impl LaunchRequest {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SupervisorRequest {
     Launch(LaunchRequest),
+    FileQuery(FileQuery),
     Shutdown,
 }
 
@@ -113,6 +115,11 @@ impl SupervisorRequest {
                 request.application.label(),
                 request.application_scale_percent,
                 request.appearance.label(),
+            ),
+            Self::FileQuery(query) => format!(
+                "v{WORKSPACE_RUNTIME_PROTOCOL_VERSION} files {} {}",
+                query.kind.label(),
+                encode_hex(&query.value)
             ),
             Self::Shutdown => format!("v{WORKSPACE_RUNTIME_PROTOCOL_VERSION} shutdown"),
         }
@@ -142,6 +149,16 @@ impl SupervisorRequest {
             {
                 Ok(Self::Shutdown)
             }
+            [version, "files", kind, value]
+                if *version == format!("v{WORKSPACE_RUNTIME_PROTOCOL_VERSION}") =>
+            {
+                let kind = FileQueryKind::parse(kind).ok_or(ProtocolError::UnknownFileQuery)?;
+                let value = decode_hex(value, 4096).ok_or(ProtocolError::InvalidFileQuery)?;
+                if kind != FileQueryKind::Locations && value.is_empty() {
+                    return Err(ProtocolError::InvalidFileQuery);
+                }
+                Ok(Self::FileQuery(FileQuery { kind, value }))
+            }
             [version, ..] if version.starts_with('v') => Err(ProtocolError::UnsupportedVersion),
             _ => Err(ProtocolError::MalformedRequest),
         }
@@ -152,6 +169,7 @@ impl SupervisorRequest {
 pub struct ReceivedRequest {
     pub request: SupervisorRequest,
     pub wayland_socket: Option<OwnedFd>,
+    pub response_socket: Option<OwnedFd>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -159,9 +177,12 @@ pub enum ProtocolError {
     MalformedRequest,
     UnsupportedVersion,
     UnknownApplication,
+    UnknownFileQuery,
+    InvalidFileQuery,
     InvalidScale,
     InvalidAppearance,
     MissingWaylandSocket,
+    MissingResponseSocket,
     UnexpectedWaylandSocket,
     TooManyFileDescriptors,
     TruncatedMessage,
@@ -202,6 +223,14 @@ impl SupervisorChannel {
 
     pub fn send_shutdown(&self) -> io::Result<()> {
         send_record(self.socket.as_raw_fd(), SupervisorRequest::Shutdown, None)
+    }
+
+    pub fn send_file_query(&self, query: FileQuery, response_socket: RawFd) -> io::Result<()> {
+        send_record(
+            self.socket.as_raw_fd(),
+            SupervisorRequest::FileQuery(query),
+            Some(response_socket),
+        )
     }
 
     pub fn receive(&self) -> Result<ReceivedRequest, ReceiveError> {
@@ -264,6 +293,10 @@ impl WorkspaceSupervisor {
 
     pub fn launch(&self, request: LaunchRequest, wayland_socket: RawFd) -> io::Result<()> {
         self.channel.send_launch(request, wayland_socket)
+    }
+
+    pub fn file_query(&self, query: FileQuery, response_socket: RawFd) -> io::Result<()> {
+        self.channel.send_file_query(query, response_socket)
     }
 
     pub fn shutdown(&mut self) -> io::Result<()> {
@@ -428,16 +461,24 @@ fn receive_record(socket: RawFd) -> Result<ReceivedRequest, ReceiveError> {
     let text = std::str::from_utf8(&payload[..received]).map_err(|_| ProtocolError::InvalidUtf8)?;
     let request = SupervisorRequest::parse(text)?;
     let descriptors = received_descriptors(&message)?;
-    let wayland_socket = match (request, descriptors.as_slice()) {
+    let (wayland_socket, response_socket) = match (&request, descriptors.as_slice()) {
         (SupervisorRequest::Launch(_), [descriptor]) => {
             // SAFETY: SCM_RIGHTS delivered a new descriptor owned by this process.
             set_close_on_exec(*descriptor)?;
-            Some(unsafe { OwnedFd::from_raw_fd(*descriptor) })
+            (Some(unsafe { OwnedFd::from_raw_fd(*descriptor) }), None)
+        }
+        (SupervisorRequest::FileQuery(_), [descriptor]) => {
+            // SAFETY: SCM_RIGHTS delivered a new descriptor owned by this process.
+            set_close_on_exec(*descriptor)?;
+            (None, Some(unsafe { OwnedFd::from_raw_fd(*descriptor) }))
         }
         (SupervisorRequest::Launch(_), []) => {
             return Err(ProtocolError::MissingWaylandSocket.into());
         }
-        (SupervisorRequest::Shutdown, []) => None,
+        (SupervisorRequest::FileQuery(_), []) => {
+            return Err(ProtocolError::MissingResponseSocket.into());
+        }
+        (SupervisorRequest::Shutdown, []) => (None, None),
         (SupervisorRequest::Shutdown, _) => {
             close_descriptors(&descriptors);
             return Err(ProtocolError::UnexpectedWaylandSocket.into());
@@ -450,6 +491,7 @@ fn receive_record(socket: RawFd) -> Result<ReceivedRequest, ReceiveError> {
     Ok(ReceivedRequest {
         request,
         wayland_socket,
+        response_socket,
     })
 }
 
@@ -521,6 +563,7 @@ mod tests {
         let received = receiver.receive().unwrap();
         assert_eq!(received.request, SupervisorRequest::Launch(request));
         assert!(received.wayland_socket.is_some());
+        assert!(received.response_socket.is_none());
     }
 
     #[test]
@@ -530,6 +573,7 @@ mod tests {
         let received = receiver.receive().unwrap();
         assert_eq!(received.request, SupervisorRequest::Shutdown);
         assert!(received.wayland_socket.is_none());
+        assert!(received.response_socket.is_none());
     }
 
     #[test]
@@ -571,6 +615,43 @@ mod tests {
         assert_eq!(
             SupervisorRequest::parse("v2 launch /bin/sh 100 dark"),
             Err(ProtocolError::UnknownApplication)
+        );
+    }
+
+    #[test]
+    fn file_query_round_trip_transfers_only_the_response_socket() {
+        let (sender, receiver) = SupervisorChannel::pair().unwrap();
+        let (response, _reader) = UnixStream::pair().unwrap();
+        let query = FileQuery {
+            kind: FileQueryKind::Search,
+            value: b"quarterly report".to_vec(),
+        };
+        sender
+            .send_file_query(query.clone(), response.as_raw_fd())
+            .unwrap();
+        let received = receiver.receive().unwrap();
+        assert_eq!(received.request, SupervisorRequest::FileQuery(query));
+        assert!(received.wayland_socket.is_none());
+        assert!(received.response_socket.is_some());
+    }
+
+    #[test]
+    fn file_query_protocol_is_bounded_and_typed() {
+        let query = FileQuery {
+            kind: FileQueryKind::List,
+            value: b"/home/outpost/Documents".to_vec(),
+        };
+        assert_eq!(
+            SupervisorRequest::parse(&SupervisorRequest::FileQuery(query.clone()).encode()),
+            Ok(SupervisorRequest::FileQuery(query))
+        );
+        assert_eq!(
+            SupervisorRequest::parse("v2 files execute 2f"),
+            Err(ProtocolError::UnknownFileQuery)
+        );
+        assert_eq!(
+            SupervisorRequest::parse("v2 files list 0"),
+            Err(ProtocolError::InvalidFileQuery)
         );
     }
 }
