@@ -279,6 +279,26 @@ fn application_notification_command(id: u32, summary: &str, body: &str) -> Strin
     )
 }
 
+fn file_operation_error_notification(
+    workspace: usize,
+    request: &FileBrowserRequest,
+    message: &str,
+) -> Option<String> {
+    let (operation, source, destination) = match request {
+        FileBrowserRequest::Copy(source, destination) => ("copy", source, destination),
+        FileBrowserRequest::Move(source, destination) => ("move", source, destination),
+        _ => return None,
+    };
+    let name = source
+        .file_name()
+        .map(|name| name.to_string_lossy())
+        .unwrap_or_else(|| "item".into());
+    let title = format!("Couldn’t {operation} “{name}”");
+    let detail = format!("Destination: {} · {message}", destination.display());
+    let id = 4_294_000_000_u32.saturating_add(u32::try_from(workspace).unwrap_or(u32::MAX));
+    Some(application_notification_command(id, &title, &detail))
+}
+
 fn build_ui(application: &Application, workspace: usize) {
     gtk::gio::resources_register_include!("outpost-shell.gresource")
         .expect("Outpost shell resources");
@@ -1182,7 +1202,12 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                         start_query(FileBrowserRequest::Locations(current.borrow().clone()));
                     }
                     (_, Ok(_)) => status.set_text("The Workspace file response did not match."),
-                    (_, Err(message)) => {
+                    (request, Err(message)) => {
+                        if let Some(command) =
+                            file_operation_error_notification(workspace, &request, &message)
+                        {
+                            issue_command(&command);
+                        }
                         status.set_text(&message);
                         status.set_visible(true);
                     }
@@ -3238,9 +3263,9 @@ mod tests {
         FileClipboardOperation, LAYOUT_CHOICES, PLACEMENT_CHOICES, PreferenceCommand,
         RunningWindow, SessionAction, appearance_from_label, application_notification_command,
         bounded_utf8, decode_hex_bytes, decode_hex_preview, ellipsize_clipboard_preview,
-        format_bytes, image_kind, nearest_zoom_step, parse_command_response, parse_file_clipboard,
-        parse_running_windows, scale_from_preferences, ui, workspace_argument,
-        zoom_from_preferences,
+        file_operation_error_notification, format_bytes, image_kind, nearest_zoom_step,
+        parse_command_response, parse_file_clipboard, parse_running_windows,
+        scale_from_preferences, ui, workspace_argument, zoom_from_preferences,
     };
 
     #[test]
@@ -3252,6 +3277,37 @@ mod tests {
         );
         assert!(
             application_notification_command(7, &"a".repeat(500), &"b".repeat(500)).len() < 800
+        );
+    }
+
+    #[test]
+    fn failed_file_copy_and_move_operations_prepare_visible_notifications() {
+        let copy = file_operation_error_notification(
+            1,
+            &super::FileBrowserRequest::Copy("/home/outpost/notes.txt".into(), "/".into()),
+            "Permission denied",
+        )
+        .expect("copy failure notification");
+        assert!(copy.starts_with("v1 application-notification 4294000001 "));
+        assert!(copy.contains("436f756c646ee280997420636f7079"));
+        assert!(
+            copy.contains("44657374696e6174696f6e3a202f20c2b7205065726d697373696f6e2064656e696564")
+        );
+
+        let moved = file_operation_error_notification(
+            2,
+            &super::FileBrowserRequest::Move("/home/outpost/src".into(), "/".into()),
+            "Permission denied",
+        )
+        .expect("move failure notification");
+        assert!(moved.contains("436f756c646ee2809974206d6f7665"));
+        assert!(
+            file_operation_error_notification(
+                1,
+                &super::FileBrowserRequest::List("/home/outpost".into()),
+                "Permission denied",
+            )
+            .is_none()
         );
     }
 

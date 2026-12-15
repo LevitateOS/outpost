@@ -246,6 +246,12 @@ owning Workspace's isolation boundary.
   interaction without obscuring the destination. Rocky still passes 88
   compositor, 26 shell, and 19 token tests; strict compositor and shell Clippy
   pass, and the live session reports no GTK CSS or runtime warnings.
+- Failed Copy and Move operations now raise a bounded Outpost notification in
+  addition to the Files footer error. A controlled Rocky move of the empty
+  `foobar.txt` file from Home to Computer (`/`) produced the toast “Couldn’t
+  move ‘foobar.txt’” with the denied destination and reason; the source remained
+  present and `/foobar.txt` was not created. Rocky passes 27 shell and 88
+  compositor tests plus strict Clippy for both crates.
 
 ## Decisions and limitations
 - The supervisor is the only filesystem discovery authority because it already
@@ -275,7 +281,8 @@ owning Workspace's isolation boundary.
   `4096216`; Overview layering correction `e13208c`; current Rocky evidence
   `99f6386`; Editor title-bar correction `96aedce`; current Rocky evidence
   `9ced0ba`; Files drag-feedback implementation `65165c8`; current Rocky
-  evidence `436b78b`; drag visual refinement commit pending
+  evidence `436b78b`; drag visual refinement `645b44d`; file-operation failure
+  notification commit pending
 
 ## Review policy and outcome
 Human checkpoint. Automated passage does not close the gate. Stop after the

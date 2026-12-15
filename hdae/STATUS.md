@@ -1952,3 +1952,10 @@ verifies the pointer badge and Downloads target together. Rocky passes 88
 compositor, 26 shell, and 19 token tests, strict compositor and shell Clippy
 pass, and the live session has no GTK CSS or runtime warnings. The exact next
 action remains project-owner visual acceptance.
+
+Files now reports failed Copy and Move operations with the existing Outpost
+toast layer as well as the inline footer. A controlled Rocky move from Home to
+Computer (`/`) displayed “Couldn’t move ‘foobar.txt’” with the denied
+destination and reason; the source remained intact and the destination was
+unchanged. Rocky passes 27 shell and 88 compositor tests plus strict Clippy for
+both. The exact next action remains project-owner visual acceptance.
