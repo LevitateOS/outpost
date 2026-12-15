@@ -70,12 +70,12 @@ Active skill: hdae-development
 Skill path: `.agents/skills/hdae-development/SKILL.md`
 Reload after context shift: required
 Active gate: Gate 6.8, implementation complete; Rocky human checkpoint pending
-Last evidence: exact revision `9248ffe` is deployed in Rocky; 36 Workspace
-target tests, 24 shell tests, and 84 compositor tests pass, with
-`outpost-session.service` active and `NRestarts=0`. Portable 18 token and 98
-Editor tests plus strict shell and Editor Clippy also pass after replacing rail
-MenuButtons, compacting the Files toolbar, adding path completion and
-single-flight opening, and explicitly right-aligning Editor window controls
+Last evidence: exact revision `f8d5e83` is deployed in Rocky; 36 Workspace
+target tests, 24 shell tests, and 85 compositor tests pass, with
+`outpost-session.service` active and `NRestarts=0`. The Overview press/release
+latch and pointer target are corrected, Files uses a smaller 32-pixel toolbar,
+Downloads is a stable system place, and empty/text-named files select Outpost
+Editor before generic GIO defaults
 Open decisions or limitations: content indexing and full file mutations are
 excluded; pull-request publication remains separately authorized
 Exact next action: stop for project-owner interaction and visual review in the

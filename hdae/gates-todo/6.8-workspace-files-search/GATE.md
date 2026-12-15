@@ -165,6 +165,15 @@ owning Workspace's isolation boundary.
   `9248ffe` rebuilt and deployed in Rocky; 36 Workspace target tests, 24 shell
   tests, and 84 compositor tests pass. `outpost-session.service` is active with
   `NRestarts=0`; project-owner interaction remains pending.
+- Overview input correction clears the intercepted Overview press on its
+  matching release, re-targets the Wayland pointer before button delivery, and
+  permits first-click rail input during the tail of the Workspace zoom. Files
+  now uses a 32-pixel toolbar with a bounded search field, always provisions
+  the immutable Downloads system place, and routes empty or text-named files
+  to Outpost Editor before generic GIO defaults. Exact revision `f8d5e83`
+  rebuilt and deployed in Rocky; 36 Workspace target tests, 24 shell tests,
+  and 85 compositor tests pass. The service is active with `NRestarts=0`;
+  project-owner pointer and visual review remains pending.
 
 ## Decisions and limitations
 - The supervisor is the only filesystem discovery authority because it already
@@ -187,8 +196,9 @@ owning Workspace's isolation boundary.
   authorized yet
 - Planned commits: gate and protocol; Workspace file engine and handoff; real
   Files surface; unified Search surface; Rocky verification and evidence
-- Actual commits: `3bbfe55`, `57bc85e`, `b3ebd2c`, `9c448b0`, `14c1055`, and
-  `0d0c66c`; Rocky evidence commit pending
+- Actual commits include `3bbfe55`, `57bc85e`, `b3ebd2c`, `9c448b0`,
+  `14c1055`, `0d0c66c`, `9248ffe`, `97f320d`, `0d6b7ce`, and `f8d5e83`;
+  Rocky evidence commit pending
 
 ## Review policy and outcome
 Human checkpoint. Automated passage does not close the gate. Stop after the
