@@ -493,7 +493,7 @@ pub fn firefox_chrome_stylesheet(appearance: Appearance) -> String {
     };
     format!(
         ":root {{ --outpost-title-surface: {surface}; --outpost-title-raised: {raised}; --outpost-title-text: {text}; --outpost-title-border: {border}; --outpost-title-accent: {accent}; --outpost-title-accent-soft: {accent_soft}; }}\n\
-         .titlebar-buttonbox-container {{ align-self: stretch !important; }}\n\
+         .titlebar-buttonbox-container {{ align-self: stretch !important; margin-inline-end: 5px !important; }}\n\
          .titlebar-buttonbox {{ height: {header_height}px !important; }}\n\
          .titlebar-min, .titlebar-max, .titlebar-restore, .titlebar-close {{ display: flex !important; }}\n\
          :root:not([sizemode=\"maximized\"]) .titlebar-restore, :root[sizemode=\"maximized\"] .titlebar-max {{ display: none !important; }}\n\
@@ -692,6 +692,7 @@ mod tests {
         for appearance in [Appearance::Dark, Appearance::Light] {
             let css = firefox_chrome_stylesheet(appearance);
             assert!(css.contains(".titlebar-buttonbox { height: 36px"));
+            assert!(css.contains("margin-inline-end: 5px"));
             assert!(css.contains("min-width: 26px"));
             assert!(css.contains("min-height: 26px"));
             assert!(css.contains("border-radius: 0"));

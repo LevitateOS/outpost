@@ -142,12 +142,11 @@ grep -Fq 'window_bar.pack_start(&menu_button)' applications/editor/src/ui.rs
 grep -Fq 'tab_strip.append(&new_tab_button)' applications/editor/src/ui.rs
 grep -Fq 'tab_strip.append(&self.header_scroll)' applications/editor/src/ui.rs
 grep -Fq 'window_bar.set_title_widget(Some(&tab_strip))' applications/editor/src/ui.rs
-grep -Fq 'window_bar.set_show_title_buttons(false)' applications/editor/src/ui.rs
+grep -Fq 'window_bar.set_show_title_buttons(true)' applications/editor/src/ui.rs
 grep -Fq '.min_content_width(0)' applications/editor/src/ui.rs
 grep -Fq '.propagate_natural_width(false)' applications/editor/src/ui.rs
-grep -Fq 'gtk::WindowControls::new(gtk::PackType::End)' applications/editor/src/ui.rs
-grep -Fq 'window_controls.set_decoration_layout(Some(":minimize,maximize,close"))' applications/editor/src/ui.rs
-grep -Fq 'window_bar.pack_end(&end_controls)' applications/editor/src/ui.rs
+grep -Fq 'window_bar.set_decoration_layout(Some(":minimize,maximize,close"))' applications/editor/src/ui.rs
+grep -Fq 'window_bar.pack_end(&self.tab_overflow_button)' applications/editor/src/ui.rs
 grep -Fq 'visible_titlebar_tabs(self.window.width(), tabs.len())' applications/editor/src/ui.rs
 grep -Fq 'tab.tab_header.set_visible(visible[index])' applications/editor/src/ui.rs
 grep -Fq 'tabs.iter().any(|tab| !tab.tab_header.is_visible())' applications/editor/src/ui.rs
