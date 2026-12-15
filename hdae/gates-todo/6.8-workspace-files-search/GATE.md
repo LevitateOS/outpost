@@ -111,6 +111,15 @@ owning Workspace's isolation boundary.
 - Files now presents only live locations and entries, with asynchronous
   loading, back/up navigation, current-folder filtering, selection, empty and
   error states, exact opening, and Nautilus handoff.
+- The Files surface now uses a conventional two-pane layout: Computer, the
+  signed-in user's home, common folders, and approved shares appear as compact
+  places on the left; a compact Name/Type/Size listing appears on the right.
+- Exact file activation now asks GIO for the detected MIME type and configured
+  default application inside the Workspace. Missing associations fall back
+  deterministically to Outpost Editor for text/source, Firefox for supported
+  viewable media, or Nautilus reveal for unknown types; directories open in
+  Nautilus. The Rocky fixture proves `text/plain` currently has no default and
+  therefore uses the Outpost Editor fallback instead of silently exiting.
 - Search now uses the actual Outpost application catalog, implemented Settings
   destinations, and debounced Workspace filename results. Query generations
   prevent a superseded response from replacing newer results.
@@ -121,6 +130,12 @@ owning Workspace's isolation boundary.
   33 Workspace target tests, 24 shell tests, and 84 compositor tests pass.
   The restarted service is active with `NRestarts=0`. Project-owner
   interaction and visual acceptance remain.
+- Follow-up correction on 2026-12-14: portable 16 Workspace library and 24
+  shell tests plus strict Clippy pass. Commit `0f92c0b` rebuilt and redeployed
+  successfully in the retained Rocky VM; 35 Workspace target tests, 24 shell
+  tests, and 84 compositor tests pass. GIO reports `/etc/hosts` as `text/plain`
+  and reports no default application for that type. `outpost-session.service`
+  is active with `NRestarts=0` after deployment.
 
 ## Decisions and limitations
 - The supervisor is the only filesystem discovery authority because it already
