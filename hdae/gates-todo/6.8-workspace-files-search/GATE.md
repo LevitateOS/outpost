@@ -52,7 +52,7 @@ owning Workspace's isolation boundary.
 - [x] Implement exact-path activation inside the owning Workspace.
 - [x] Replace Files sample data with the real asynchronous quick browser.
 - [x] Replace Search sample data with real provider results.
-- [ ] Implement direct activation, editable paths, stable one-click panel
+- [x] Implement direct activation, editable paths, stable one-click panel
   opening, system places, Trash, drag-to-move, and removable bookmarks.
 - [ ] Run local and Rocky automated verification and retain evidence.
 - [ ] Stop for project-owner Rocky QEMU interaction and visual review.
@@ -146,6 +146,14 @@ owning Workspace's isolation boundary.
   tests, and 84 compositor tests pass. GIO reports `/etc/hosts` as `text/plain`
   and reports no default application for that type. `outpost-session.service`
   is active with `NRestarts=0` after deployment.
+- Direct-management correction on 2026-12-14: commit `0d0c66c` removes the
+  stale delayed panel close, makes the path editable, directly activates rows,
+  puts Home first, adds Trash, and keeps moves/bookmarks inside the Workspace
+  supervisor. Portable 17 Workspace library and 24 shell tests plus strict
+  Clippy and repository contracts pass. The exact revision rebuilt and
+  redeployed in Rocky; 36 Workspace target tests, 24 shell tests, and 84
+  compositor tests pass. `outpost-session.service` is active with
+  `NRestarts=0`.
 
 ## Decisions and limitations
 - The supervisor is the only filesystem discovery authority because it already
@@ -168,8 +176,8 @@ owning Workspace's isolation boundary.
   authorized yet
 - Planned commits: gate and protocol; Workspace file engine and handoff; real
   Files surface; unified Search surface; Rocky verification and evidence
-- Actual commits: `3bbfe55`, `57bc85e`, `b3ebd2c`, `9c448b0`, and
-  `14c1055`; Rocky evidence commit pending
+- Actual commits: `3bbfe55`, `57bc85e`, `b3ebd2c`, `9c448b0`, `14c1055`, and
+  `0d0c66c`; Rocky evidence commit pending
 
 ## Review policy and outcome
 Human checkpoint. Automated passage does not close the gate. Stop after the
