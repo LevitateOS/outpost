@@ -315,13 +315,13 @@ fn build_ui(application: &Application, workspace: usize) {
     let search_button = ui::panel_button(
         "outpost-search-symbolic",
         "Search",
-        &search_panel(workspace, &settings_button, select_setting),
+        &search_panel(workspace, &files_button, &settings_button, select_setting),
     );
     let date_button = ui::date_panel_button("Date and time", &date_panel());
     let applications_button = ui::panel_button(
         "outpost-applications-symbolic",
         "Applications",
-        &applications_panel(workspace, &settings_button, &date_button),
+        &applications_panel(workspace, &files_button, &settings_button, &date_button),
     );
     rail.append(applications_button.widget());
     rail.append(files_button.widget());
@@ -570,6 +570,7 @@ fn watch_shell_appearance(settings: &gtk::Settings, provider: &gtk::CssProvider)
 
 fn applications_panel(
     workspace: usize,
+    files_button: &ui::PanelButton,
     settings_button: &ui::PanelButton,
     date_button: &ui::PanelButton,
 ) -> GtkBox {
@@ -599,6 +600,13 @@ fn applications_panel(
     for spec in workflows::APPLICATIONS {
         let card = ui::card(spec.icon, spec.title, "");
         match spec.id {
+            _ if workflows::opens_files_panel(spec) => {
+                let files_button = files_button.clone();
+                card.connect_clicked(move |button| {
+                    ui::dismiss_containing_panel(button);
+                    files_button.popup();
+                });
+            }
             "settings" => {
                 let settings_button = settings_button.clone();
                 card.connect_clicked(move |button| {
@@ -1269,6 +1277,7 @@ fn show_workflow_error(status: &Label, message: &str) {
 
 fn search_panel(
     workspace: usize,
+    files_button: &ui::PanelButton,
     settings_button: &ui::PanelButton,
     select_setting: SettingsSelector,
 ) -> GtkBox {
@@ -1293,9 +1302,15 @@ fn search_panel(
             "Open  ↵",
         );
         let status = status.clone();
+        let files_button = files_button.clone();
         let settings_button = settings_button.clone();
         let select_setting = Rc::clone(&select_setting);
         row.connect_clicked(move |row| {
+            if workflows::opens_files_panel(application) {
+                ui::dismiss_containing_panel(row);
+                files_button.popup();
+                return;
+            }
             if application.id == "settings" {
                 select_setting("appearance");
                 ui::dismiss_containing_panel(row);

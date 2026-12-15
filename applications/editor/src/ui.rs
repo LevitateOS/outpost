@@ -149,7 +149,7 @@ fn quit_tab_plan(dirty: &[bool]) -> (Vec<usize>, Vec<usize>) {
 pub fn run() -> glib::ExitCode {
     let application = gtk::Application::builder()
         .application_id(APP_ID)
-        .flags(gio::ApplicationFlags::HANDLES_OPEN)
+        .flags(gio::ApplicationFlags::HANDLES_OPEN | gio::ApplicationFlags::NON_UNIQUE)
         .build();
     application.connect_activate(|application| {
         let editor = Editor::new(application);

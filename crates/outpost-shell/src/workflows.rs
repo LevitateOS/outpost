@@ -128,6 +128,10 @@ pub fn matches_application(spec: ApplicationSpec, category: &str, query: &str) -
         && matches_text(spec.title, spec.keywords, query)
 }
 
+pub fn opens_files_panel(spec: ApplicationSpec) -> bool {
+    spec.id == "files"
+}
+
 pub fn matches_search_result(result: SearchResult, query: &str) -> bool {
     matches_text(result.title, result.keywords, query)
 }
@@ -143,6 +147,7 @@ fn matches_text(title: &str, keywords: &[&str], query: &str) -> bool {
 mod tests {
     use super::{
         APPLICATIONS, SEARCH_RESULTS, SearchAction, matches_application, matches_search_result,
+        opens_files_panel,
     };
 
     #[test]
@@ -177,5 +182,22 @@ mod tests {
             .expect("editor application");
         assert_eq!(editor.title, "Editor");
         assert_eq!(editor.icon, "outpost-editor");
+    }
+
+    #[test]
+    fn files_catalog_entry_targets_the_outpost_files_panel() {
+        let files = APPLICATIONS
+            .iter()
+            .find(|application| application.id == "files")
+            .copied()
+            .expect("Files application");
+        assert!(opens_files_panel(files));
+        assert!(
+            APPLICATIONS
+                .iter()
+                .copied()
+                .filter(|application| application.id != "files")
+                .all(|application| !opens_files_panel(application))
+        );
     }
 }
