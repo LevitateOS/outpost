@@ -206,6 +206,13 @@ owning Workspace's isolation boundary.
   focused tests prove both left and right selections retain topmost ordering,
   strict compositor Clippy passes, and `outpost-session.service` is active with
   `NRestarts=0`. Project-owner visual review remains pending.
+- Editor title-bar correction moves the conditional tab-overflow control into
+  the title widget, leaving GTK's native minimize, maximize, and close group as
+  the outermost right-edge content. The Editor contract now rejects packing
+  overflow content into the HeaderBar's end section. Exact revision `96aedce`
+  rebuilt and deployed in Rocky; all 98 Editor checks pass and
+  `outpost-session.service` is active with `NRestarts=0`. Project-owner visual
+  review remains pending.
 
 ## Decisions and limitations
 - The supervisor is the only filesystem discovery authority because it already
@@ -233,6 +240,7 @@ owning Workspace's isolation boundary.
   window-control implementation `733163e`; Overview zoom correction
   `14205cf`; Search activation correction `2a4dfaa`; Rocky evidence commit
   `4096216`; Overview layering correction `e13208c`; current Rocky evidence
+  `99f6386`; Editor title-bar correction `96aedce`; current Rocky evidence
   commit pending
 
 ## Review policy and outcome
