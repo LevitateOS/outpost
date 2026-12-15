@@ -47,10 +47,10 @@ owning Workspace's isolation boundary.
   indexing and full file mutations.
 
 ## Remaining work
-- [ ] Implement and test the Workspace file-query protocol and bounded engine.
-- [ ] Implement exact-path activation inside the owning Workspace.
-- [ ] Replace Files sample data with the real asynchronous quick browser.
-- [ ] Replace Search sample data with real provider results.
+- [x] Implement and test the Workspace file-query protocol and bounded engine.
+- [x] Implement exact-path activation inside the owning Workspace.
+- [x] Replace Files sample data with the real asynchronous quick browser.
+- [x] Replace Search sample data with real provider results.
 - [ ] Run local and Rocky automated verification and retain evidence.
 - [ ] Stop for project-owner Rocky QEMU interaction and visual review.
 
@@ -102,7 +102,22 @@ owning Workspace's isolation boundary.
 ## Evidence
 - Initial audit: `crates/outpost-shell/src/main.rs` constructs fixed Files rows
   and `crates/outpost-shell/src/workflows.rs` defines six fixed Search results.
-- Implementation evidence: pending.
+- `outpost-workspace` owns bounded locations, directory listing, recursive
+  filename search, canonical scope authorization, symlink non-traversal,
+  exact-byte wire encoding, and exact-path activation.
+- The compositor attributes every Files/Search/open request to the requesting
+  shell Workspace before passing one bounded request to that Workspace's
+  supervisor.
+- Files now presents only live locations and entries, with asynchronous
+  loading, back/up navigation, current-folder filtering, selection, empty and
+  error states, exact opening, and Nautilus handoff.
+- Search now uses the actual Outpost application catalog, implemented Settings
+  destinations, and debounced Workspace filename results. Query generations
+  prevent a superseded response from replacing newer results.
+- Portable verification on 2026-12-14: 16 `outpost-workspace` library tests
+  and 24 `outpost-shell` tests pass; strict Clippy passes for both portable
+  targets; foundation, architecture, Editor, and QEMU harness contracts pass.
+  Linux-only compositor/supervisor build and interaction remain for Rocky.
 
 ## Decisions and limitations
 - The supervisor is the only filesystem discovery authority because it already
@@ -124,7 +139,8 @@ owning Workspace's isolation boundary.
   authorized yet
 - Planned commits: gate and protocol; Workspace file engine and handoff; real
   Files surface; unified Search surface; Rocky verification and evidence
-- Actual commits: pending
+- Actual commits: `3bbfe55`, `57bc85e`, `b3ebd2c`, `9c448b0`, and
+  `14c1055`; Rocky evidence commit pending
 
 ## Review policy and outcome
 Human checkpoint. Automated passage does not close the gate. Stop after the
