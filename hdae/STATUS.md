@@ -70,15 +70,16 @@ Active skill: hdae-development
 Skill path: `.agents/skills/hdae-development/SKILL.md`
 Reload after context shift: required
 Active gate: Gate 6.8, implementation complete; Rocky human checkpoint pending
-Last evidence: portable 24 shell, 18 token, and 98 Editor tests pass; strict
-shell and Editor Clippy pass after replacing rail MenuButtons, compacting the
-Files toolbar, adding path completion and single-flight opening, and explicitly
-right-aligning Editor window controls
+Last evidence: exact revision `9248ffe` is deployed in Rocky; 36 Workspace
+target tests, 24 shell tests, and 84 compositor tests pass, with
+`outpost-session.service` active and `NRestarts=0`. Portable 18 token and 98
+Editor tests plus strict shell and Editor Clippy also pass after replacing rail
+MenuButtons, compacting the Files toolbar, adding path completion and
+single-flight opening, and explicitly right-aligning Editor window controls
 Open decisions or limitations: content indexing and full file mutations are
 excluded; pull-request publication remains separately authorized
-Exact next action: commit and redeploy the exact branch to the retained Rocky
-VM, run target regressions and service-health checks, then stop for project-owner
-interaction and visual review
+Exact next action: stop for project-owner interaction and visual review in the
+retained Rocky VM
 
 ## Pending base checkpoint
 
