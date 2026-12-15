@@ -6,7 +6,12 @@ approved complete essential Settings coverage so Outpost can become ready for
 demonstration and release qualification. Work uses the dedicated
 `hdae/6.7-shell-experience` branch based on `main`, is intended for its own pull
 request, and stops at a Rocky QEMU human interaction and visual checkpoint.
-Implementation has not yet begun.
+Implementation is in progress. Individual clipboard entries now have a
+Workspace-scoped delete action with immediate popup refresh; deleting the
+active entry also clears the active Wayland selection. Local shell and token
+tests pass. The compositor clipboard-cache test is implemented but requires
+the Rocky/Linux verification environment because the macOS host lacks the
+Linux seat and device libraries needed to link the compositor.
 
 The project owner rejected the Gate 6.2 AI implementation on 2026-12-14 and
 directed a complete restart of its technical architecture, user interface, and
@@ -39,10 +44,11 @@ Workspace/Overview motion.
 Active skill: hdae-development
 Skill path: `.agents/skills/hdae-development/SKILL.md`
 Reload after context shift: required
-Active gate: Gate 6.7, implementation authorized, not yet run
-Last evidence: source and design audit recorded in the gate manifest
+Active gate: Gate 6.7, implementation authorized and in progress
+Last evidence: 20 shell tests and 18 token tests pass after clipboard deletion
 Open decisions or limitations: none; pull-request publication remains separately authorized
-Exact next action: implement the first lower-rail control slice and deterministic tests
+Exact next action: commit the clipboard deletion slice, then implement live
+lower-rail system adapters and the enlarged updating clock
 
 ## Prior gate history
 

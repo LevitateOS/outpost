@@ -4472,6 +4472,31 @@ impl State {
                 self.clipboard_active_entries.remove(&context);
                 Ok(())
             }
+            ["v1", "clipboard-delete", workspace, id] => {
+                let index = parse_workspace(workspace, self.workspace_models.len())
+                    .filter(|index| self.workspace_active[*index])
+                    .ok_or_else(|| "That Workspace is not available.".to_owned())?;
+                if requesting_workspace != Some(index) {
+                    return Err(
+                        "Clipboard history belongs to another Workspace context.".to_owned()
+                    );
+                }
+                let context = self.clipboard_context_for_workspace(index);
+                self.clipboard_cache
+                    .delete(context, id)
+                    .map_err(|_| "That clipboard entry is not available.".to_owned())?;
+                if self
+                    .clipboard_active_entries
+                    .get(&context)
+                    .is_some_and(|active| active == id)
+                {
+                    self.clipboard_active_entries.remove(&context);
+                    if self.clipboard_context == Some(context) {
+                        clear_data_device_selection(&self.display_handle, &self.seat);
+                    }
+                }
+                Ok(())
+            }
             ["v1", "clipboard-image", workspace, id] => {
                 let index = parse_workspace(workspace, self.workspace_models.len())
                     .filter(|index| self.workspace_active[*index])

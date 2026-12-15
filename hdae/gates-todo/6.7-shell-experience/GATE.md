@@ -53,6 +53,8 @@ single-live-framebuffer architecture.
 - [x] Reconciled transition research with the already accepted Gate 2 motion
   contract and the compositor's current instantaneous mode switch.
 - [x] Confirmed a dedicated branch and pull-request delivery strategy.
+- [x] Implemented Workspace-scoped single-entry clipboard deletion, active
+  selection clearing, immediate popup refresh, and a path-safe cache test.
 
 ## Remaining work
 - [ ] Implement real lower-rail state/actions and individual clipboard deletion.
@@ -121,6 +123,13 @@ single-live-framebuffer architecture.
   About are empty and Privacy is a microphone example.
 - Motion audit -> `design/EXPERIENCE.md` specifies 180 ms in, 160 ms out, and
   80 ms Reduced Motion while `set_view_mode` currently switches immediately.
+- `cargo test --manifest-path crates/outpost-shell/Cargo.toml --locked` -> all
+  20 shell tests pass after the clipboard deletion UI and command wiring.
+- `cargo test --manifest-path crates/outpost-tokens/Cargo.toml --locked` -> all
+  18 shared style tests pass.
+- macOS compositor test attempt -> cannot link the Linux compositor because
+  `libudev` and `libseat` are unavailable; the new cache deletion test remains
+  scheduled for Rocky verification.
 - Implementation and runtime evidence: pending.
 
 ## Decisions and limitations
@@ -139,7 +148,8 @@ single-live-framebuffer architecture.
 - Planned commits: gate and audited contracts; lower-rail services and popup
   behavior; complete Settings and persistence; Workspace/Overview motion;
   Rocky evidence and checkpoint reconciliation
-- Actual commits: pending
+- Actual commits: `3fa409d` (gate and audited contracts); clipboard deletion
+  commit pending
 
 ## Review policy and outcome
 Human checkpoint. The agent may implement and iterate through local and Rocky

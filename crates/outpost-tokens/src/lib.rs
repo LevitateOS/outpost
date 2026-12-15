@@ -168,6 +168,8 @@ pub fn shell_stylesheet() -> String {
          .outpost-clipboard-entry {{ min-height: 52px; padding: 5px 0; background: transparent; border: none; border-bottom: 1px solid rgba(255, 255, 255, 0.10); border-radius: 0; box-shadow: none; }}\n\
          .outpost-clipboard-entry:hover {{ background: rgba(255, 255, 255, 0.045); }}\n\
          .outpost-clipboard-entry.active {{ background: rgba(247, 175, 71, 0.14); box-shadow: inset 3px 0 #f7af47; }}\n\
+         .outpost-clipboard-delete {{ min-width: 34px; min-height: 34px; padding: 0; color: #ffb4ab; background: transparent; border: none; border-radius: 17px; box-shadow: none; }}\n\
+         .outpost-clipboard-delete:hover {{ background: rgba(255, 180, 171, 0.12); }}\n\
          .outpost-clipboard-title {{ color: {}; font-size: 13px; font-weight: 600; }}\n\
          .outpost-clipboard-detail {{ color: {}; font-size: 11px; }}\n\
          .outpost-clipboard-check {{ min-width: 20px; color: #f7af47; font-size: 15px; font-weight: 700; }}\n\

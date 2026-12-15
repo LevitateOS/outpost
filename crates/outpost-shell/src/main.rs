@@ -1683,8 +1683,11 @@ fn refresh_clipboard_history(workspace: usize, history: &GtkBox) {
                 let [id, active, kind, bytes, mime_type, preview] = fields.as_slice() else {
                     continue;
                 };
+                let entry = GtkBox::new(Orientation::Horizontal, 4);
+                entry.add_css_class("outpost-clipboard-entry-row");
                 let button = Button::new();
                 button.add_css_class("outpost-clipboard-entry");
+                button.set_hexpand(true);
                 button.set_halign(Align::Fill);
                 if *active == "1" {
                     button.add_css_class("active");
@@ -1744,14 +1747,27 @@ fn refresh_clipboard_history(workspace: usize, history: &GtkBox) {
                     row.append(&marker);
                 }
                 button.set_child(Some(&row));
-                let id = (*id).to_owned();
+                let selection_id = (*id).to_owned();
                 let history_for_select = history.clone();
                 button.connect_clicked(move |_| {
-                    if issue_command(&format!("v1 clipboard-select {workspace} {id}\n")) {
+                    if issue_command(&format!("v1 clipboard-select {workspace} {selection_id}\n")) {
                         refresh_clipboard_history(workspace, &history_for_select);
                     }
                 });
-                history.append(&button);
+                entry.append(&button);
+                let delete = Button::from_icon_name("user-trash-symbolic");
+                delete.add_css_class("outpost-clipboard-delete");
+                delete.set_tooltip_text(Some("Delete this clipboard item"));
+                delete.set_valign(Align::Center);
+                let id = (*id).to_owned();
+                let history_for_delete = history.clone();
+                delete.connect_clicked(move |_| {
+                    if issue_command(&format!("v1 clipboard-delete {workspace} {id}\n")) {
+                        refresh_clipboard_history(workspace, &history_for_delete);
+                    }
+                });
+                entry.append(&delete);
+                history.append(&entry);
             }
         }
         Err(message) => {
