@@ -174,6 +174,13 @@ owning Workspace's isolation boundary.
   rebuilt and deployed in Rocky; 36 Workspace target tests, 24 shell tests,
   and 85 compositor tests pass. The service is active with `NRestarts=0`;
   project-owner pointer and visual review remains pending.
+- Window-control correction removes the Editor's hand-packed replacement
+  controls and lets `GtkHeaderBar` own the standard right-aligned control
+  group in every Editor window. Firefox retains its integrated title bar but
+  now uses the same five-pixel end inset as GTK headers. Portable 98 Editor
+  tests/checks and 18 shared-token tests pass. Exact revision `733163e`
+  rebuilt and deployed in Rocky; `outpost-session.service` is active with
+  `NRestarts=0`. Project-owner visual review remains pending.
 
 ## Decisions and limitations
 - The supervisor is the only filesystem discovery authority because it already
@@ -198,7 +205,7 @@ owning Workspace's isolation boundary.
   Files surface; unified Search surface; Rocky verification and evidence
 - Actual commits include `3bbfe55`, `57bc85e`, `b3ebd2c`, `9c448b0`,
   `14c1055`, `0d0c66c`, `9248ffe`, `97f320d`, `0d6b7ce`, and `f8d5e83`;
-  Rocky evidence commit pending
+  window-control implementation `733163e`; Rocky evidence commit pending
 
 ## Review policy and outcome
 Human checkpoint. Automated passage does not close the gate. Stop after the
