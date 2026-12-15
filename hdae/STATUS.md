@@ -48,7 +48,7 @@ Active gate: Gate 6.7, implementation authorized and in progress
 Last evidence: 20 shell tests and 18 token tests pass after clipboard deletion
 Open decisions or limitations: none; pull-request publication remains separately authorized
 Exact next action: commit the live lower-rail system adapter and clock slice,
-then complete the essential Settings inventory and persistence
+then implement and test the Workspace/Overview transition model
 
 ## Prior gate history
 

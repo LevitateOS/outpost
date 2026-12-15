@@ -58,6 +58,8 @@ single-live-framebuffer architecture.
 - [x] Replaced fixed Audio, Wi-Fi, and Battery examples with bounded live
   Rocky integrations and explicit unavailable or no-hardware states.
 - [x] Enlarged the rail clock and made it refresh every 30 seconds.
+- [x] Replaced empty Applications/About and demo-only Privacy settings with a
+  complete essential inventory, live system pages, and truthful platform data.
 
 ## Remaining work
 - [ ] Complete Rocky interaction validation for lower-rail controls and popup
@@ -135,6 +137,9 @@ single-live-framebuffer architecture.
   normalization fixtures.
 - `cargo clippy --manifest-path crates/outpost-shell/Cargo.toml --locked --all-targets -- -D warnings`
   -> passes with the asynchronous bounded system adapters.
+- The same shell tests and strict Clippy pass after the essential Settings
+  inventory; the obsolete demonstration-only microphone permission path is
+  removed rather than presented as an implemented portal.
 - `sh tests/check-qemu-harness.sh` -> passes after pinning NetworkManager and
   WirePlumber tools in the prepared Rocky image contract.
 - macOS compositor test attempt -> cannot link the Linux compositor because

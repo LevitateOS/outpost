@@ -10,7 +10,7 @@ use std::{
     os::unix::net::UnixStream,
     path::{Path, PathBuf},
     rc::Rc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
 use glib::variant::ToVariant;
@@ -977,7 +977,11 @@ fn settings_panel(workspace: usize) -> GtkBox {
         ],
     ));
     appearance_page.append(&zoom_setting_row(zoom_percent));
-    appearance_page.append(&setting_choice_row(
+    let input_page = settings_page(
+        "Keyboard & Input",
+        "Pointer and scrolling choices are saved automatically.",
+    );
+    input_page.append(&setting_choice_row(
         "Scrolling speed",
         "Adjust wheel and touchpad scrolling. Changes apply immediately.",
         [
@@ -998,7 +1002,7 @@ fn settings_panel(workspace: usize) -> GtkBox {
             ),
         ],
     ));
-    appearance_page.append(&natural_scrolling_toggle_row(natural_scroll == "enabled"));
+    input_page.append(&natural_scrolling_toggle_row(natural_scroll == "enabled"));
 
     let workspace_page = settings_page("Workspace", "These choices apply only to this Workspace.");
     workspace_page.append(&setting_choice_row(
@@ -1123,34 +1127,43 @@ fn settings_panel(workspace: usize) -> GtkBox {
         high_contrast,
         PreferenceCommand::HighContrast,
     ));
+    let (audio_page, refresh_audio) = audio_panel();
+    let (network_page, refresh_network) = wifi_panel();
+    let (power_page, refresh_power) = battery_panel();
+    let date_time_page = date_time_settings_page();
+    let applications_page = applications_settings_page();
+    let privacy_page = privacy_settings_page();
+    let about_page = about_settings_page();
     let stack = gtk::Stack::new();
     stack.set_hexpand(true);
     stack.set_vexpand(true);
     stack.set_transition_type(gtk::StackTransitionType::Crossfade);
     stack.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
     stack.add_named(&appearance_page, Some("appearance"));
+    stack.add_named(&audio_page, Some("audio"));
+    stack.add_named(&network_page, Some("network"));
+    stack.add_named(&date_time_page, Some("date-time"));
+    stack.add_named(&input_page, Some("input"));
+    stack.add_named(&power_page, Some("power"));
     stack.add_named(&workspace_page, Some("workspace"));
     stack.add_named(&notifications_page, Some("notifications"));
     stack.add_named(&accessibility_page, Some("accessibility"));
-    stack.add_named(&permission_settings_page(workspace), Some("privacy"));
-    for (name, title, detail) in [
-        (
-            "applications",
-            "Applications",
-            "Review application defaults and supported integration details.",
-        ),
-        (
-            "about",
-            "About Outpost",
-            "Outpost Gate 5 workflow and application platform.",
-        ),
-    ] {
-        stack.add_named(&settings_page(title, detail), Some(name));
-    }
+    stack.add_named(&applications_page, Some("applications"));
+    stack.add_named(&privacy_page, Some("privacy"));
+    stack.add_named(&about_page, Some("about"));
 
     let navigation_items = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Button>::new()));
     for (icon, title, page) in [
         ("video-display-symbolic", "Appearance", "appearance"),
+        ("audio-speakers-symbolic", "Audio", "audio"),
+        ("network-wireless-symbolic", "Network", "network"),
+        (
+            "preferences-system-time-symbolic",
+            "Date & Time",
+            "date-time",
+        ),
+        ("input-keyboard-symbolic", "Keyboard & Input", "input"),
+        ("battery-symbolic", "Power", "power"),
         ("view-grid-symbolic", "Workspace", "workspace"),
         (
             "preferences-system-notifications-symbolic",
@@ -1173,19 +1186,32 @@ fn settings_panel(workspace: usize) -> GtkBox {
         item.connect_clicked({
             let stack = stack.clone();
             let navigation_items = std::rc::Rc::clone(&navigation_items);
+            let refresh_audio = Rc::clone(&refresh_audio);
+            let refresh_network = Rc::clone(&refresh_network);
+            let refresh_power = Rc::clone(&refresh_power);
             move |selected| {
                 for item in navigation_items.borrow().iter() {
                     item.remove_css_class("active");
                 }
                 selected.add_css_class("active");
                 stack.set_visible_child_name(page);
+                match page {
+                    "audio" => refresh_audio(),
+                    "network" => refresh_network(),
+                    "power" => refresh_power(),
+                    _ => {}
+                }
             }
         });
         navigation_items.borrow_mut().push(item.clone());
         navigation.append(&item);
     }
 
-    body.append(&navigation);
+    let navigation_viewport = ScrolledWindow::new();
+    navigation_viewport.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    navigation_viewport.set_min_content_width(180);
+    navigation_viewport.set_child(Some(&navigation));
+    body.append(&navigation_viewport);
     body.append(&Separator::new(Orientation::Vertical));
     body.append(&stack);
     panel.append(&body);
@@ -1204,118 +1230,93 @@ fn settings_page(title: &str, detail: &str) -> GtkBox {
     page
 }
 
-fn permission_settings_page(workspace: usize) -> GtkBox {
-    let page = settings_page(
-        "Privacy",
-        "Applications receive no ambient authority. Every sensitive request must be allowed once or denied explicitly.",
-    );
-
-    let card = GtkBox::new(Orientation::Vertical, 10);
-    card.add_css_class("outpost-setting-row");
-    let title = Label::new(Some("Microphone permission example"));
+fn information_row(title: &str, detail: &str) -> GtkBox {
+    let row = GtkBox::new(Orientation::Vertical, 4);
+    row.add_css_class("outpost-setting-row");
+    let title = Label::new(Some(title));
     title.add_css_class("outpost-setting-title");
     title.set_halign(Align::Start);
-    card.append(&title);
-    let detail = Label::new(Some(
-        "Browser · microphone · Workspace-local request · one use only",
-    ));
+    row.append(&title);
+    let detail = Label::new(Some(detail));
     detail.add_css_class("outpost-setting-detail");
     detail.set_halign(Align::Start);
     detail.set_wrap(true);
-    card.append(&detail);
+    detail.set_selectable(true);
+    row.append(&detail);
+    row
+}
 
-    let status = Label::new(Some("No permission has been granted."));
-    status.add_css_class("outpost-panel-subtitle");
-    status.set_halign(Align::Start);
-    status.set_wrap(true);
-    card.append(&status);
-
-    let request_id = Rc::new(Cell::new(0_u64));
-    let decisions = GtkBox::new(Orientation::Horizontal, 8);
-    decisions.set_halign(Align::Start);
-    decisions.set_visible(false);
-
-    let deny = Button::with_label("Deny");
-    deny.add_css_class("outpost-test-action");
-    deny.connect_clicked({
-        let request_id = Rc::clone(&request_id);
-        let status = status.clone();
-        let decisions = decisions.clone();
-        move |_| {
-            let command = permission_decision_command(request_id.get(), "deny");
-            match send_command(&command) {
-                Ok(()) => status.set_text("Denied. The application received no authority."),
-                Err(error) => status.set_text(&format!("Permission service unavailable: {error}")),
-            }
-            decisions.set_visible(false);
-        }
-    });
-    decisions.append(&deny);
-
-    let allow = Button::with_label("Allow once");
-    allow.add_css_class("outpost-test-action");
-    allow.connect_clicked({
-        let request_id = Rc::clone(&request_id);
-        let status = status.clone();
-        let decisions = decisions.clone();
-        move |_| {
-            let command = permission_decision_command(request_id.get(), "allow-once");
-            match send_command(&command) {
-                Ok(()) => status.set_text("Allowed once. No persistent authority was granted."),
-                Err(error) => status.set_text(&format!("Permission service unavailable: {error}")),
-            }
-            decisions.set_visible(false);
-        }
-    });
-    decisions.append(&allow);
-    card.append(&decisions);
-
-    let request = Button::with_label("Request microphone access");
-    request.add_css_class("outpost-test-action");
-    request.set_halign(Align::Start);
-    request.connect_clicked({
-        let request_id = Rc::clone(&request_id);
-        let status = status.clone();
-        let decisions = decisions.clone();
-        move |_| {
-            let id = next_permission_request_id();
-            let command = permission_request_command(id, workspace);
-            match send_command(&command) {
-                Ok(()) => {
-                    request_id.set(id);
-                    status.set_text("Browser is requesting microphone access.");
-                    decisions.set_visible(true);
-                }
-                Err(error) => {
-                    status.set_text(&format!(
-                        "Permission service unavailable. Retry when it returns: {error}"
-                    ));
-                    decisions.set_visible(false);
-                }
-            }
-        }
-    });
-    card.append(&request);
-    page.append(&card);
+fn date_time_settings_page() -> GtkBox {
+    let page = settings_page(
+        "Date & Time",
+        "Outpost follows the Rocky Linux system clock and local time zone.",
+    );
+    page.append(&information_row("Current date", &long_date_label()));
+    let zone = fs::read_link("/etc/localtime")
+        .ok()
+        .and_then(|path| path.to_str().map(str::to_owned))
+        .and_then(|path| path.split("zoneinfo/").nth(1).map(str::to_owned))
+        .unwrap_or_else(|| "System default".to_owned());
+    page.append(&information_row("Time zone", &zone));
+    page.append(&information_row(
+        "Clock management",
+        "Automatic time synchronization and time-zone changes are managed by Rocky Linux. The rail clock updates without restarting Outpost.",
+    ));
     page
 }
 
-fn next_permission_request_id() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos()
-        .try_into()
-        .unwrap_or(u64::MAX)
-        .max(1)
+fn applications_settings_page() -> GtkBox {
+    let page = settings_page(
+        "Applications",
+        "Current first-party and system application defaults.",
+    );
+    page.append(&information_row(
+        "Text and code",
+        "Outpost Editor · Markdown, source code, configuration, and DSL documents",
+    ));
+    page.append(&information_row("Files", "Files (Nautilus)"));
+    page.append(&information_row("Web", "Firefox"));
+    page.append(&information_row("Terminal", "Ptyxis"));
+    page.append(&information_row(
+        "Default handling",
+        "File associations remain compatible with standard Rocky Linux desktop entries. Per-type default selection is not yet exposed by Outpost.",
+    ));
+    page
 }
 
-fn permission_request_command(id: u64, workspace: usize) -> String {
-    format!("v1 permission-request {id} {workspace} org.mozilla.firefox microphone\n")
+fn privacy_settings_page() -> GtkBox {
+    let page = settings_page(
+        "Privacy",
+        "Outpost exposes only implemented protections and does not imply unavailable portal controls.",
+    );
+    page.append(&information_row(
+        "Workspace boundary",
+        "Clipboard history and application processes are isolated to this Workspace context. Explicit shares are the only host-folder boundary crossing.",
+    ));
+    page.append(&information_row(
+        "Camera, microphone, and screen",
+        "Brokered device portals are deferred. Outpost does not present demonstration permission prompts as active protection.",
+    ));
+    page.append(&information_row(
+        "Machine policy",
+        "Root-owned policy may restrict Workspace capabilities. User settings cannot weaken those restrictions.",
+    ));
+    page
 }
 
-fn permission_decision_command(id: u64, decision: &str) -> String {
-    format!("v1 permission-decision {id} {decision}\n")
+fn about_settings_page() -> GtkBox {
+    let page = settings_page("About Outpost", "Native Wayland desktop for Rocky Linux.");
+    page.append(&information_row("Version", env!("CARGO_PKG_VERSION")));
+    page.append(&information_row(
+        "Components",
+        "Smithay compositor · GTK 4 shell · Rust 2024",
+    ));
+    page.append(&information_row("Platform", std::env::consts::ARCH));
+    page.append(&information_row(
+        "Project state",
+        "Gate 6.7 shell experience development build",
+    ));
+    page
 }
 
 fn setting_choice_row<const N: usize>(
@@ -2280,9 +2281,8 @@ mod tests {
         LAYOUT_CHOICES, PLACEMENT_CHOICES, PreferenceCommand, RunningWindow, SessionAction,
         appearance_from_label, application_notification_command, bounded_utf8, decode_hex_bytes,
         decode_hex_preview, ellipsize_clipboard_preview, format_bytes, image_kind,
-        nearest_zoom_step, parse_command_response, parse_running_windows,
-        permission_decision_command, permission_request_command, scale_from_preferences, ui,
-        workspace_argument, zoom_from_preferences,
+        nearest_zoom_step, parse_command_response, parse_running_windows, scale_from_preferences,
+        ui, workspace_argument, zoom_from_preferences,
     };
 
     #[test]
@@ -2297,21 +2297,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn permission_journey_uses_explicit_versioned_commands() {
-        assert_eq!(
-            permission_request_command(42, 2),
-            "v1 permission-request 42 2 org.mozilla.firefox microphone\n"
-        );
-        assert_eq!(
-            permission_decision_command(42, "allow-once"),
-            "v1 permission-decision 42 allow-once\n"
-        );
-        assert_eq!(
-            permission_decision_command(42, "deny"),
-            "v1 permission-decision 42 deny\n"
-        );
-    }
     use outpost_tokens::Appearance;
 
     #[test]
