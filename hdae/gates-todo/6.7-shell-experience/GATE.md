@@ -64,8 +64,9 @@ single-live-framebuffer architecture.
 - [x] Enlarged the rail clock and made it refresh every 30 seconds.
 - [x] Replaced empty Applications/About and demo-only Privacy settings with a
   complete essential inventory, live system pages, and truthful platform data.
-- [x] Unified lower-rail popups around a compact 252-pixel utility-panel
-  hierarchy and bounded Clipboard history, rows, previews, and controls.
+- [x] Rebalanced lower-rail popups around a compact 316-pixel utility-panel
+  hierarchy with smaller type, grouped headers, natural-height bounded
+  Clipboard history, wider text columns, and a secondary clear action.
 - [x] Added confirmed Logout through the typed session-action protocol and
   bound it to the compositor's graphical `XDG_SESSION_ID`.
 
@@ -175,6 +176,9 @@ single-live-framebuffer architecture.
 - Exact deployed refinement -> 84 compositor, 22 shell, and 18 token/style
   tests pass; strict all-target compositor and shell Clippy pass; the Outpost
   session is active with `NRestarts=0`.
+- Exact deployed density correction -> all 22 shell and 18 token/style tests
+  plus strict shell Clippy pass; the restarted session remains active with
+  `NRestarts=0`.
 - Retained-VM logind probe -> the compositor is the leader of a Wayland login
   session, carries its exact `XDG_SESSION_ID`, and Logout fails closed if that
   identity is unavailable rather than targeting an ambient caller session.
@@ -203,8 +207,8 @@ single-live-framebuffer architecture.
   deletion); `0583fcf` (live lower-rail services and clock); `65f3258`
   (essential Settings inventory); `7b11ddc` (Workspace/Overview motion and
   Rocky-discovered clipboard ID correction); `f287a59` (compact utility panels
-  and Logout UI); `0dfd59c` (session-bound Logout); final evidence commit
-  pending
+  and Logout UI); `0dfd59c` (session-bound Logout); `51554bc` (rebalanced popup
+  density); final evidence commit pending
 
 ## Review policy and outcome
 Human checkpoint. The agent may implement and iterate through local and Rocky
