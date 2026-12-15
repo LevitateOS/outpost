@@ -17,7 +17,7 @@ use glib::variant::ToVariant;
 use gtk::{
     Align, Application, ApplicationWindow, Box as GtkBox, Button, Image, Label, Orientation,
     PositionType, Scale as GtkScale, ScrolledWindow, Separator, Switch, ToggleButton, gdk, gio,
-    glib, prelude::*,
+    glib, pango, prelude::*,
 };
 use outpost_tokens::{Appearance, RAIL_WIDTH};
 use system_status::{BatteryState, parse_audio_state, parse_network_state, read_battery_state};
@@ -75,6 +75,7 @@ struct RunningWindow {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum SessionAction {
+    Logout,
     Restart,
     PowerOff,
 }
@@ -82,6 +83,7 @@ enum SessionAction {
 impl SessionAction {
     fn encode(self) -> &'static str {
         match self {
+            Self::Logout => "v1 session-action logout\n",
             Self::Restart => "v1 session-action restart\n",
             Self::PowerOff => "v1 session-action poweroff\n",
         }
@@ -89,6 +91,7 @@ impl SessionAction {
 
     fn confirmation(self) -> &'static str {
         match self {
+            Self::Logout => "Log out of Outpost now?",
             Self::Restart => "Restart Outpost now?",
             Self::PowerOff => "Power off this computer now?",
         }
@@ -1763,13 +1766,13 @@ fn clipboard_panel(workspace: usize) -> (GtkBox, GtkBox) {
         "Recent explicit copies in this Workspace context",
     );
     panel.add_css_class("outpost-clipboard-panel");
-    let history = GtkBox::new(Orientation::Vertical, 6);
+    let history = GtkBox::new(Orientation::Vertical, 0);
     history.add_css_class("outpost-clipboard-history");
     refresh_clipboard_history(workspace, &history);
     let viewport = ScrolledWindow::new();
     viewport.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
-    viewport.set_min_content_height(120);
-    viewport.set_max_content_height(280);
+    viewport.set_min_content_height(64);
+    viewport.set_max_content_height(220);
     viewport.set_child(Some(&history));
     panel.append(&viewport);
 
@@ -1812,9 +1815,9 @@ fn refresh_clipboard_history(workspace: usize, history: &GtkBox) {
                 if *active == "1" {
                     button.add_css_class("active");
                 }
-                let row = GtkBox::new(Orientation::Horizontal, 10);
-                row.set_margin_start(8);
-                row.set_margin_end(8);
+                let row = GtkBox::new(Orientation::Horizontal, 8);
+                row.set_margin_start(6);
+                row.set_margin_end(6);
                 if *kind == "image" {
                     let thumbnail = request_clipboard_image(workspace, id)
                         .and_then(|bytes| {
@@ -1823,14 +1826,14 @@ fn refresh_clipboard_history(workspace: usize, history: &GtkBox) {
                         })
                         .map(|texture| {
                             let picture = gtk::Picture::for_paintable(&texture);
-                            picture.set_size_request(34, 34);
+                            picture.set_size_request(28, 28);
                             picture.set_can_shrink(true);
                             picture.add_css_class("outpost-clipboard-thumbnail");
                             picture.upcast::<gtk::Widget>()
                         })
                         .unwrap_or_else(|_| {
                             let image = Image::from_icon_name("image-x-generic-symbolic");
-                            image.set_pixel_size(28);
+                            image.set_pixel_size(24);
                             image.add_css_class("outpost-clipboard-thumbnail");
                             image.upcast::<gtk::Widget>()
                         });
@@ -1844,11 +1847,13 @@ fn refresh_clipboard_history(workspace: usize, history: &GtkBox) {
                 content.set_hexpand(true);
                 let title = Label::new(Some(&ellipsize_clipboard_preview(
                     &decode_hex_preview(preview),
-                    72,
+                    44,
                 )));
                 title.add_css_class("outpost-clipboard-title");
                 title.set_halign(Align::Start);
                 title.set_xalign(0.0);
+                title.set_max_width_chars(28);
+                title.set_ellipsize(pango::EllipsizeMode::End);
                 let mime_type = decode_hex_preview(mime_type);
                 let detail = if *kind == "image" {
                     format!("{} image · {}", image_kind(&mime_type), format_bytes(bytes))
@@ -1858,6 +1863,8 @@ fn refresh_clipboard_history(workspace: usize, history: &GtkBox) {
                 let detail = Label::new(Some(&detail));
                 detail.add_css_class("outpost-clipboard-detail");
                 detail.set_halign(Align::Start);
+                detail.set_max_width_chars(28);
+                detail.set_ellipsize(pango::EllipsizeMode::End);
                 content.append(&title);
                 content.append(&detail);
                 row.append(&content);
@@ -2095,11 +2102,14 @@ fn power_panel() -> GtkBox {
     stack.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
 
     let actions = GtkBox::new(Orientation::Vertical, 8);
+    let logout = Button::with_label("Log Out");
+    logout.add_css_class("outpost-status-action");
     let restart = Button::with_label("Restart");
     restart.add_css_class("outpost-status-action");
     let power_off = Button::with_label("Power Off");
     power_off.add_css_class("outpost-status-action");
     power_off.add_css_class("destructive-action");
+    actions.append(&logout);
     actions.append(&restart);
     actions.append(&power_off);
 
@@ -2129,6 +2139,7 @@ fn power_panel() -> GtkBox {
     stack.set_visible_child_name("actions");
     let selected = Rc::new(Cell::new(SessionAction::Restart));
     for (button, action) in [
+        (logout, SessionAction::Logout),
         (restart, SessionAction::Restart),
         (power_off, SessionAction::PowerOff),
     ] {
@@ -2537,6 +2548,7 @@ mod tests {
 
     #[test]
     fn power_actions_encode_only_after_the_confirmation_choice() {
+        assert_eq!(SessionAction::Logout.encode(), "v1 session-action logout\n");
         assert_eq!(
             SessionAction::Restart.encode(),
             "v1 session-action restart\n"

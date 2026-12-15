@@ -16,12 +16,16 @@ single-live-framebuffer architecture.
 ## Approved scope
 - Repair click, focus, handoff, dismissal, keyboard, and unavailable-service
   behavior for Clipboard, Audio, Wi-Fi, Battery, Date/Time, and Power popups.
+- Apply one compact visual hierarchy and bounded sizing contract across every
+  lower-rail popup; Clipboard history must not dominate its peers.
 - Replace hard-coded Audio, Wi-Fi, and Battery demonstrations with live Rocky
   system integration and honest unavailable or not-applicable states.
 - Keep Clipboard Workspace-local, add deletion of one entry, retain clear-all,
   and update the popup immediately after either action.
 - Enlarge the rail date and time, update it while the session runs, and provide
   a useful Date/Time popup.
+- Add Logout to the Power popup through the existing confirmed session-action
+  path.
 - Complete essential Settings for appearance/display, audio, network,
   date/time, keyboard/input, power, application defaults, Workspace behavior,
   notifications, accessibility, privacy, and accurate About information.
@@ -62,8 +66,9 @@ single-live-framebuffer architecture.
   complete essential inventory, live system pages, and truthful platform data.
 
 ## Remaining work
+- [ ] Refine all lower-rail popup visuals, compact Clipboard, and add Logout.
 - [ ] Complete Rocky interaction validation for lower-rail controls and popup
-  handoff/dismissal behavior.
+  handoff/dismissal behavior after the refinement.
 - [x] Implement the approved essential Settings coverage and persistence.
 - [x] Implement Workspace/Overview transitions and Reduced Motion behavior.
 - [x] Complete local and Rocky automated verification and retain the evidence.
@@ -73,6 +78,9 @@ single-live-framebuffer architecture.
 - Every lower-rail control opens on the first pointer or keyboard activation,
   keeps focus usable, hands off directly to a peer, dismisses predictably, and
   exposes a styled popup whose contents are live or explicitly unavailable.
+- Lower-rail popups share a coherent compact width, spacing, typography, row,
+  and action hierarchy; Clipboard uses a bounded scroller rather than growing
+  into a disproportionately large window.
 - Audio changes the real active output volume and reflects external changes;
   Wi-Fi reflects the real connection and supports the safe user operations in
   its popup; Battery reflects the real power source or says no battery exists.
@@ -80,6 +88,9 @@ single-live-framebuffer architecture.
   or clear all entries, and never exposes another Workspace's history.
 - Date and time are legible at normal scale, update without restarting the
   shell, and remain correct after date rollover and preference changes.
+- Power offers Logout, Restart, and Power Off; Logout uses the same
+  explicit confirmation and typed session-action boundary as other
+  consequential session actions.
 - Every approved Settings page contains meaningful controls or accurate system
   information; no placeholder or demo-only page is presented as complete.
 - User-owned settings survive a session restart; externally changed state is

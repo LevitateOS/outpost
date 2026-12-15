@@ -322,7 +322,7 @@ pub fn recent_strip() -> GtkBox {
 }
 
 pub fn small_panel(title: &str, detail: &str) -> GtkBox {
-    let content = GtkBox::new(Orientation::Vertical, 10);
+    let content = GtkBox::new(Orientation::Vertical, 8);
     content.add_css_class("outpost-status-content");
     let heading = Label::new(Some(title));
     heading.add_css_class("outpost-status-title");

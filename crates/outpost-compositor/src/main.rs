@@ -339,6 +339,7 @@ impl AppearanceMode {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SessionAction {
+    Logout,
     Restart,
     PowerOff,
 }
@@ -346,23 +347,25 @@ enum SessionAction {
 impl SessionAction {
     fn parse(value: &str) -> Option<Self> {
         match value {
+            "logout" => Some(Self::Logout),
             "restart" => Some(Self::Restart),
             "poweroff" => Some(Self::PowerOff),
             _ => None,
         }
     }
 
-    const fn loginctl_verb(self) -> &'static str {
+    const fn loginctl_arguments(self) -> &'static [&'static str] {
         match self {
-            Self::Restart => "reboot",
-            Self::PowerOff => "poweroff",
+            Self::Logout => &["terminate-session", "self"],
+            Self::Restart => &["reboot"],
+            Self::PowerOff => &["poweroff"],
         }
     }
 }
 
 fn start_session_action(action: SessionAction) -> io::Result<()> {
     Command::new("loginctl")
-        .arg(action.loginctl_verb())
+        .args(action.loginctl_arguments())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -10641,14 +10644,18 @@ mod tests {
     }
 
     #[test]
-    fn session_actions_map_only_to_logind_power_verbs() {
+    fn session_actions_map_only_to_bounded_logind_commands() {
         assert_eq!(
-            SessionAction::parse("restart").map(SessionAction::loginctl_verb),
-            Some("reboot")
+            SessionAction::parse("logout").map(SessionAction::loginctl_arguments),
+            Some(&["terminate-session", "self"][..])
         );
         assert_eq!(
-            SessionAction::parse("poweroff").map(SessionAction::loginctl_verb),
-            Some("poweroff")
+            SessionAction::parse("restart").map(SessionAction::loginctl_arguments),
+            Some(&["reboot"][..])
+        );
+        assert_eq!(
+            SessionAction::parse("poweroff").map(SessionAction::loginctl_arguments),
+            Some(&["poweroff"][..])
         );
         assert_eq!(SessionAction::parse("suspend"), None);
     }
