@@ -189,6 +189,16 @@ owning Workspace's isolation boundary.
   Rocky; focused left/right geometry and existing transition regressions pass,
   strict compositor Clippy passes, and the service is active with
   `NRestarts=0`. Project-owner visual review remains pending.
+- Search activation correction routes the Files application result to the
+  existing Outpost Files panel instead of launching Nautilus. Editor launches
+  are now non-unique GTK application instances, preserving the requesting
+  Workspace's Wayland client attribution rather than forwarding a later launch
+  to an Editor process in another Workspace. Portable 25 shell tests and 98
+  Editor tests/checks pass with strict shell and Editor Clippy. Exact revision
+  `2a4dfaa` rebuilt and deployed in Rocky; direct protocol launches created two
+  Editor processes and one authoritative Editor window in each of Workspaces 1
+  and 2. `outpost-session.service` is active with `NRestarts=0`; project-owner
+  interaction remains pending.
 
 ## Decisions and limitations
 - The supervisor is the only filesystem discovery authority because it already
@@ -214,7 +224,8 @@ owning Workspace's isolation boundary.
 - Actual commits include `3bbfe55`, `57bc85e`, `b3ebd2c`, `9c448b0`,
   `14c1055`, `0d0c66c`, `9248ffe`, `97f320d`, `0d6b7ce`, and `f8d5e83`;
   window-control implementation `733163e`; Overview zoom correction
-  `14205cf`; Rocky evidence commit pending
+  `14205cf`; Search activation correction `2a4dfaa`; Rocky evidence commit
+  pending
 
 ## Review policy and outcome
 Human checkpoint. Automated passage does not close the gate. Stop after the
