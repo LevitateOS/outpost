@@ -70,7 +70,8 @@ Active skill: hdae-development
 Skill path: `.agents/skills/hdae-development/SKILL.md`
 Reload after context shift: required
 Active gate: Gate 6.8, approved follow-up implementation in progress
-Last evidence: the exact working revision is deployed in Rocky. A controlled
+Last evidence: exact implementation commit `61e3602` was built and deployed in
+Rocky before the evidence-only follow-up. A controlled
 file drag dwelled over Applications, then opened the same empty file in both
 the Workspace browser and Editor; the source was not moved and the session
 remained active with zero restarts. The deployed Applications page shows the

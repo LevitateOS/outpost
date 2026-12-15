@@ -316,7 +316,7 @@ owning Workspace's isolation boundary.
   `99f6386`; Editor title-bar correction `96aedce`; current Rocky evidence
   `9ced0ba`; Files drag-feedback implementation `65165c8`; current Rocky
   evidence `436b78b`; drag visual refinement `645b44d`; file-operation failure
-  notification `6ffe8e2`; application handoff and favorites commit pending
+  notification `6ffe8e2`; application handoff and favorites `61e3602`
 
 ## Review policy and outcome
 Human checkpoint. Automated passage does not close the gate. Stop after the
