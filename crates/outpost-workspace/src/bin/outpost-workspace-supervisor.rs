@@ -4,12 +4,13 @@ use std::{
     ffi::OsStr,
     io::{self, Write},
     mem::MaybeUninit,
+    os::unix::ffi::OsStringExt,
     os::unix::net::UnixStream,
     os::{
         fd::{AsRawFd, FromRawFd, OwnedFd},
         unix::process::CommandExt,
     },
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     thread,
     time::{Duration, Instant},
@@ -120,6 +121,27 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .ok_or("file query omitted its response socket")?;
                 let mut response_socket = UnixStream::from(response_socket);
                 response_socket.write_all(&response)?;
+            }
+            SupervisorRequest::OpenPath(request) => {
+                launch_sequence = launch_sequence.wrapping_add(1);
+                let requested = PathBuf::from(std::ffi::OsString::from_vec(request.path));
+                let path = file_scope.authorize(&requested)?;
+                let wayland_socket = received
+                    .wayland_socket
+                    .ok_or("open-path request omitted its Wayland socket")?;
+                clear_close_on_exec(wayland_socket.as_raw_fd())?;
+                children.push(spawn_path(
+                    policy.profile().is_disposable(),
+                    &path,
+                    LaunchPreferences {
+                        scale_percent: request.application_scale_percent,
+                        appearance: request.appearance,
+                        sequence: launch_sequence,
+                        start_browser_instance: false,
+                    },
+                    wayland_socket.as_raw_fd(),
+                    wayland_display.as_deref(),
+                )?);
             }
             SupervisorRequest::Shutdown => {
                 shutdown_children(&mut children)?;
@@ -272,6 +294,60 @@ fn spawn_application(
         preferences.start_browser_instance,
         wayland_display,
     );
+    command
+        .env("WAYLAND_SOCKET", wayland_socket.to_string())
+        .env("GDK_BACKEND", "wayland")
+        .env("GSK_RENDERER", "cairo")
+        .env(
+            "OUTPOST_APPLICATION_SCALE_PERCENT",
+            preferences.scale_percent.to_string(),
+        )
+        .env("GTK_USE_PORTAL", "1")
+        .env(
+            "XDG_DATA_DIRS",
+            format!(
+                "{}:/usr/local/share:/usr/share",
+                outpost_tokens::GTK_THEME_DATA_DIR
+            ),
+        );
+    if private_runtime {
+        command.env("GSETTINGS_BACKEND", "keyfile");
+    }
+    command
+        .process_group(0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    // SAFETY: this closure runs in the child after fork and only restores the
+    // normal SIGCHLD mask before exec so applications can reap their own children.
+    unsafe {
+        command.pre_exec(unblock_child_exit_signal);
+    }
+    command.spawn()
+}
+
+fn spawn_path(
+    private_runtime: bool,
+    path: &Path,
+    preferences: LaunchPreferences,
+    wayland_socket: i32,
+    wayland_display: Option<&OsStr>,
+) -> io::Result<Child> {
+    if private_runtime {
+        prepare_private_application_appearance(preferences.appearance)?;
+    }
+    let mut command = if path.is_dir() {
+        let mut command = Command::new("nautilus");
+        command.arg("--new-window").arg(path);
+        command
+    } else {
+        let mut command = Command::new("gio");
+        command.arg("open").arg(path);
+        command
+    };
+    if let Some(display) = wayland_display {
+        command.env("WAYLAND_DISPLAY", display);
+    }
     command
         .env("WAYLAND_SOCKET", wayland_socket.to_string())
         .env("GDK_BACKEND", "wayland")
