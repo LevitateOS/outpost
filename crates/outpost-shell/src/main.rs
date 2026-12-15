@@ -346,9 +346,23 @@ fn build_ui(application: &Application, workspace: usize) {
     let (settings_content, select_setting) = settings_panel(workspace);
     let settings_button =
         ui::panel_button("outpost-settings-symbolic", "Settings", &settings_content);
-    let (files_content, refresh_files) = files_panel(workspace);
+    let (files_content, files_location, refresh_files) = files_panel(workspace);
     let files_button = ui::panel_button("outpost-files-symbolic", "Files", &files_content);
-    files_button.popover().connect_map(move |_| refresh_files());
+    let files_popover = files_button.popover();
+    files_popover.set_autohide(true);
+    files_popover.connect_map(move |_| refresh_files());
+    let location_keys = gtk::EventControllerKey::new();
+    location_keys.connect_key_pressed({
+        let files_popover = files_popover.clone();
+        move |_, key, _, _| {
+            if key == gdk::Key::Escape {
+                files_popover.popdown();
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        }
+    });
+    files_location.add_controller(location_keys);
     let search_button = ui::panel_button(
         "outpost-search-symbolic",
         "Search",
@@ -962,7 +976,7 @@ fn install_applications_drag_hover(button: &ui::PanelButton) {
     button.add_controller(target);
 }
 
-fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
+fn files_panel(workspace: usize) -> (GtkBox, Entry, Rc<dyn Fn()>) {
     let panel = GtkBox::new(Orientation::Vertical, 0);
     panel.add_css_class("outpost-panel-content");
     panel.add_css_class("outpost-wide-panel");
@@ -992,6 +1006,14 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
     tools.append(&location);
     tools.append(&search);
     panel.append(&tools);
+    let suggestions = GtkBox::new(Orientation::Vertical, 1);
+    suggestions.add_css_class("outpost-path-suggestions");
+    let suggestions_revealer = gtk::Revealer::new();
+    suggestions_revealer.set_transition_type(gtk::RevealerTransitionType::SlideDown);
+    suggestions_revealer.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
+    suggestions_revealer.set_reveal_child(false);
+    suggestions_revealer.set_child(Some(&suggestions));
+    panel.append(&suggestions_revealer);
 
     let body = GtkBox::new(Orientation::Horizontal, 0);
     body.set_vexpand(true);
@@ -1081,15 +1103,7 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
     let history = Rc::new(std::cell::RefCell::new(Vec::<PathBuf>::new()));
     let place_rows = Rc::new(std::cell::RefCell::new(Vec::<(PathBuf, Button)>::new()));
     let visible_rows = Rc::new(std::cell::RefCell::new(Vec::<(String, Button)>::new()));
-    let completion_model = gtk::ListStore::new(&[String::static_type()]);
-    let completion = gtk::EntryCompletion::new();
-    completion.set_model(Some(&completion_model));
-    completion.set_text_column(0);
-    completion.set_minimum_key_length(1);
-    completion.set_inline_completion(true);
-    completion.set_inline_selection(true);
-    completion.set_popup_completion(true);
-    location.set_completion(Some(&completion));
+    let suggestion_values = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
     let (sender, receiver) = std::sync::mpsc::channel::<BrowserResult>();
     let start_query: Rc<dyn Fn(FileBrowserRequest)> = {
         let generation = Rc::clone(&generation);
@@ -1146,7 +1160,9 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
         let bookmark_rows = bookmark_rows.clone();
         let result_rows = result_rows.clone();
         let location = location.clone();
-        let completion_model = completion_model.clone();
+        let suggestion_values = Rc::clone(&suggestion_values);
+        let suggestions = suggestions.clone();
+        let suggestions_revealer = suggestions_revealer.clone();
         let status = status.clone();
         move || {
             while let Ok(result) = receiver.try_recv() {
@@ -1256,10 +1272,10 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                                 location_rows.append(&row);
                             }
                         }
-                        completion_model.clear();
+                        suggestion_values.borrow_mut().clear();
                         for (path, _) in place_rows.borrow().iter() {
                             let text = path.to_string_lossy();
-                            completion_model.insert_with_values(None, &[(0, &text.as_ref())]);
+                            suggestion_values.borrow_mut().push(text.into_owned());
                         }
                         status.set_text("Loading folder…");
                         start_query(FileBrowserRequest::List(preferred.unwrap_or(home)));
@@ -1277,9 +1293,11 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                             }
                         }
                         location.set_text(&path.to_string_lossy());
-                        completion_model.clear();
+                        suggestion_values.borrow_mut().clear();
                         let current_text = path.to_string_lossy();
-                        completion_model.insert_with_values(None, &[(0, &current_text.as_ref())]);
+                        suggestion_values
+                            .borrow_mut()
+                            .push(current_text.into_owned());
                         remove_box_children(&result_rows);
                         visible_rows.borrow_mut().clear();
                         if items.is_empty() {
@@ -1289,12 +1307,10 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                             result_rows.append(&empty);
                         } else {
                             for item in items {
-                                let completion_name = item.name.to_string_lossy();
-                                completion_model
-                                    .insert_with_values(None, &[(0, &completion_name.as_ref())]);
                                 let completion_text = item.path.to_string_lossy();
-                                completion_model
-                                    .insert_with_values(None, &[(0, &completion_text.as_ref())]);
+                                suggestion_values
+                                    .borrow_mut()
+                                    .push(completion_text.into_owned());
                                 let icon = match item.kind {
                                     file_client::EntryKind::Directory => "folder-symbolic",
                                     _ => "text-x-generic-symbolic",
@@ -1422,6 +1438,12 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                             }
                         }
                         status.set_visible(false);
+                        render_path_suggestions(
+                            &suggestions,
+                            &suggestions_revealer,
+                            &location,
+                            &suggestion_values.borrow(),
+                        );
                     }
                     (FileBrowserRequest::Move(source, _), Ok(None)) => {
                         if file_clipboard
@@ -1514,6 +1536,25 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
             }
         }
     });
+    location.connect_changed({
+        let suggestions = suggestions.clone();
+        let suggestions_revealer = suggestions_revealer.clone();
+        let suggestion_values = Rc::clone(&suggestion_values);
+        move |entry| {
+            render_path_suggestions(
+                &suggestions,
+                &suggestions_revealer,
+                entry,
+                &suggestion_values.borrow(),
+            );
+        }
+    });
+    let location_focus = gtk::EventControllerFocus::new();
+    location_focus.connect_leave({
+        let suggestions_revealer = suggestions_revealer.clone();
+        move |_| suggestions_revealer.set_reveal_child(false)
+    });
+    location.add_controller(location_focus);
     back.connect_clicked({
         let history = Rc::clone(&history);
         let start_query = Rc::clone(&start_query);
@@ -1542,7 +1583,9 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
         let current = Rc::clone(&current);
         let history = Rc::clone(&history);
         let start_query = Rc::clone(&start_query);
+        let suggestions_revealer = suggestions_revealer.clone();
         move |entry| {
+            suggestions_revealer.set_reveal_child(false);
             let typed = entry.text();
             let typed = typed.trim();
             if typed.is_empty() {
@@ -1590,7 +1633,48 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
             start_query(FileBrowserRequest::Locations(None));
         })
     };
-    (panel, refresh)
+    (panel, location, refresh)
+}
+
+fn render_path_suggestions(
+    container: &GtkBox,
+    revealer: &gtk::Revealer,
+    entry: &Entry,
+    candidates: &[String],
+) {
+    remove_box_children(container);
+    let typed = entry.text();
+    let typed = typed.trim();
+    if !entry.has_focus() || typed.is_empty() {
+        revealer.set_reveal_child(false);
+        return;
+    }
+    let matches = matching_path_suggestions(typed, candidates, 6);
+    for candidate in &matches {
+        let button = Button::with_label(candidate);
+        button.add_css_class("outpost-path-suggestion");
+        button.set_halign(Align::Fill);
+        button.set_focus_on_click(false);
+        button.connect_clicked({
+            let entry = entry.clone();
+            let candidate = candidate.clone();
+            move |_| {
+                entry.set_text(&candidate);
+                entry.emit_by_name::<()>("activate", &[]);
+            }
+        });
+        container.append(&button);
+    }
+    revealer.set_reveal_child(!matches.is_empty());
+}
+
+fn matching_path_suggestions(typed: &str, candidates: &[String], limit: usize) -> Vec<String> {
+    candidates
+        .iter()
+        .filter(|candidate| candidate.as_str() != typed && candidate.starts_with(typed))
+        .take(limit)
+        .cloned()
+        .collect()
 }
 
 fn file_drag_preview(icon: &str, name: &str) -> GtkBox {
@@ -3713,8 +3797,8 @@ mod tests {
         FileClipboardOperation, LAYOUT_CHOICES, PLACEMENT_CHOICES, PreferenceCommand,
         RunningWindow, SessionAction, appearance_from_label, application_notification_command,
         bounded_utf8, decode_hex_bytes, decode_hex_preview, ellipsize_clipboard_preview,
-        file_operation_error_notification, format_bytes, image_kind, nearest_zoom_step,
-        parse_command_response, parse_file_clipboard, parse_running_windows,
+        file_operation_error_notification, format_bytes, image_kind, matching_path_suggestions,
+        nearest_zoom_step, parse_command_response, parse_file_clipboard, parse_running_windows,
         scale_from_preferences, ui, workspace_argument, zoom_from_preferences,
     };
 
@@ -4025,6 +4109,24 @@ mod tests {
             parse_file_clipboard("x-special/gnome-copied-files", b"unknown\nfile:///tmp/a\n"),
             None
         );
+    }
+
+    #[test]
+    fn path_suggestions_exclude_exact_matches_and_remain_bounded() {
+        let candidates = [
+            "/home/outpost".to_owned(),
+            "/home/outpost/Downloads".to_owned(),
+            "/home/outpost/src".to_owned(),
+            "/home/outpost/notes".to_owned(),
+        ];
+        assert_eq!(
+            matching_path_suggestions("/home/outpost", &candidates, 2),
+            [
+                "/home/outpost/Downloads".to_owned(),
+                "/home/outpost/src".to_owned(),
+            ]
+        );
+        assert!(matching_path_suggestions("/tmp", &candidates, 6).is_empty());
     }
 
     #[test]
