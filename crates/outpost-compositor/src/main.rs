@@ -6821,7 +6821,7 @@ const fn release_finishes_intercepted_transition(state: ButtonState) -> bool {
     matches!(state, ButtonState::Released)
 }
 
-const fn transition_blocks_pointer_button(
+fn transition_blocks_pointer_button(
     transitioning: bool,
     view_mode: ViewMode,
     overview_click_intercepted: bool,
