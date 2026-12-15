@@ -181,6 +181,14 @@ owning Workspace's isolation boundary.
   tests/checks and 18 shared-token tests pass. Exact revision `733163e`
   rebuilt and deployed in Rocky; `outpost-session.service` is active with
   `NRestarts=0`. Project-owner visual review remains pending.
+- Overview zoom correction makes only the selected Workspace interpolate
+  between its own Overview card and the full output. Sibling cards now fade in
+  place instead of borrowing the selected Workspace's full-screen geometry,
+  so left and right cards have symmetric focal motion and the reverse path
+  returns to the same card. Exact revision `14205cf` rebuilt and deployed in
+  Rocky; focused left/right geometry and existing transition regressions pass,
+  strict compositor Clippy passes, and the service is active with
+  `NRestarts=0`. Project-owner visual review remains pending.
 
 ## Decisions and limitations
 - The supervisor is the only filesystem discovery authority because it already
@@ -205,7 +213,8 @@ owning Workspace's isolation boundary.
   Files surface; unified Search surface; Rocky verification and evidence
 - Actual commits include `3bbfe55`, `57bc85e`, `b3ebd2c`, `9c448b0`,
   `14c1055`, `0d0c66c`, `9248ffe`, `97f320d`, `0d6b7ce`, and `f8d5e83`;
-  window-control implementation `733163e`; Rocky evidence commit pending
+  window-control implementation `733163e`; Overview zoom correction
+  `14205cf`; Rocky evidence commit pending
 
 ## Review policy and outcome
 Human checkpoint. Automated passage does not close the gate. Stop after the
