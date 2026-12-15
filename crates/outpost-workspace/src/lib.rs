@@ -98,6 +98,42 @@ pub struct OpenPathWithRequest {
     pub appearance: ApplicationAppearance,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OpenPathUsingRequest {
+    pub path: Vec<u8>,
+    pub application_id: String,
+    pub application_scale_percent: u16,
+    pub appearance: ApplicationAppearance,
+}
+
+impl OpenPathUsingRequest {
+    pub fn new(
+        path: Vec<u8>,
+        application_id: String,
+        application_scale_percent: u16,
+        appearance: ApplicationAppearance,
+    ) -> Result<Self, ProtocolError> {
+        if path.is_empty()
+            || application_id.is_empty()
+            || application_id.len() > 255
+            || !application_id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+        {
+            return Err(ProtocolError::InvalidFileQuery);
+        }
+        if !(85..=115).contains(&application_scale_percent) {
+            return Err(ProtocolError::InvalidScale);
+        }
+        Ok(Self {
+            path,
+            application_id,
+            application_scale_percent,
+            appearance,
+        })
+    }
+}
+
 impl OpenPathWithRequest {
     pub fn new(
         path: Vec<u8>,
@@ -110,7 +146,9 @@ impl OpenPathWithRequest {
         }
         if !matches!(
             application,
-            ApplicationLaunch::Browser | ApplicationLaunch::TextEditor
+            ApplicationLaunch::Terminal
+                | ApplicationLaunch::Browser
+                | ApplicationLaunch::TextEditor
         ) {
             return Err(ProtocolError::UnknownApplication);
         }
@@ -169,6 +207,7 @@ pub enum SupervisorRequest {
     FileQuery(FileQuery),
     OpenPath(OpenPathRequest),
     OpenPathWith(OpenPathWithRequest),
+    OpenPathUsing(OpenPathUsingRequest),
     Shutdown,
 }
 
@@ -195,6 +234,13 @@ impl SupervisorRequest {
             Self::OpenPathWith(request) => format!(
                 "v{WORKSPACE_RUNTIME_PROTOCOL_VERSION} open-path-with {} {} {} {}",
                 request.application.label(),
+                encode_hex(&request.path),
+                request.application_scale_percent,
+                request.appearance.label()
+            ),
+            Self::OpenPathUsing(request) => format!(
+                "v{WORKSPACE_RUNTIME_PROTOCOL_VERSION} open-path-using {} {} {} {}",
+                request.application_id,
                 encode_hex(&request.path),
                 request.application_scale_percent,
                 request.appearance.label()
@@ -269,6 +315,27 @@ impl SupervisorRequest {
                 Ok(Self::OpenPathWith(OpenPathWithRequest::new(
                     path,
                     application,
+                    scale,
+                    appearance,
+                )?))
+            }
+            [
+                version,
+                "open-path-using",
+                application_id,
+                path,
+                scale,
+                appearance,
+            ] if *version == format!("v{WORKSPACE_RUNTIME_PROTOCOL_VERSION}") => {
+                let path = decode_hex(path, 4096).ok_or(ProtocolError::InvalidFileQuery)?;
+                let scale = scale
+                    .parse::<u16>()
+                    .map_err(|_| ProtocolError::InvalidScale)?;
+                let appearance = ApplicationAppearance::parse(appearance)
+                    .ok_or(ProtocolError::InvalidAppearance)?;
+                Ok(Self::OpenPathUsing(OpenPathUsingRequest::new(
+                    path,
+                    (*application_id).to_owned(),
                     scale,
                     appearance,
                 )?))
@@ -371,6 +438,18 @@ impl SupervisorChannel {
         )
     }
 
+    pub fn send_open_path_using(
+        &self,
+        request: OpenPathUsingRequest,
+        wayland_socket: RawFd,
+    ) -> io::Result<()> {
+        send_record(
+            self.socket.as_raw_fd(),
+            SupervisorRequest::OpenPathUsing(request),
+            Some(wayland_socket),
+        )
+    }
+
     pub fn receive(&self) -> Result<ReceivedRequest, ReceiveError> {
         receive_record(self.socket.as_raw_fd())
     }
@@ -447,6 +526,14 @@ impl WorkspaceSupervisor {
         wayland_socket: RawFd,
     ) -> io::Result<()> {
         self.channel.send_open_path_with(request, wayland_socket)
+    }
+
+    pub fn open_path_using(
+        &self,
+        request: OpenPathUsingRequest,
+        wayland_socket: RawFd,
+    ) -> io::Result<()> {
+        self.channel.send_open_path_using(request, wayland_socket)
     }
 
     pub fn shutdown(&mut self) -> io::Result<()> {
@@ -615,7 +702,8 @@ fn receive_record(socket: RawFd) -> Result<ReceivedRequest, ReceiveError> {
         (
             SupervisorRequest::Launch(_)
             | SupervisorRequest::OpenPath(_)
-            | SupervisorRequest::OpenPathWith(_),
+            | SupervisorRequest::OpenPathWith(_)
+            | SupervisorRequest::OpenPathUsing(_),
             [descriptor],
         ) => {
             // SAFETY: SCM_RIGHTS delivered a new descriptor owned by this process.
@@ -630,7 +718,8 @@ fn receive_record(socket: RawFd) -> Result<ReceivedRequest, ReceiveError> {
         (
             SupervisorRequest::Launch(_)
             | SupervisorRequest::OpenPath(_)
-            | SupervisorRequest::OpenPathWith(_),
+            | SupervisorRequest::OpenPathWith(_)
+            | SupervisorRequest::OpenPathUsing(_),
             [],
         ) => {
             return Err(ProtocolError::MissingWaylandSocket.into());
@@ -855,6 +944,41 @@ mod tests {
     }
 
     #[test]
+    fn open_path_using_round_trip_transfers_the_compatible_application_id() {
+        let (sender, receiver) = SupervisorChannel::pair().unwrap();
+        let (wayland, _client) = UnixStream::pair().unwrap();
+        let request = OpenPathUsingRequest::new(
+            b"/home/outpost/Documents/report.md".to_vec(),
+            "org.gnome.TextEditor.desktop".to_owned(),
+            100,
+            ApplicationAppearance::Dark,
+        )
+        .unwrap();
+        sender
+            .send_open_path_using(request.clone(), wayland.as_raw_fd())
+            .unwrap();
+        let received = receiver.receive().unwrap();
+        assert_eq!(received.request, SupervisorRequest::OpenPathUsing(request));
+        assert!(received.wayland_socket.is_some());
+        assert!(received.response_socket.is_none());
+    }
+
+    #[test]
+    fn open_path_using_rejects_unbounded_or_command_like_application_ids() {
+        for application_id in ["", "../editor.desktop", "editor desktop", "editor;sh"] {
+            assert_eq!(
+                OpenPathUsingRequest::new(
+                    b"/home/outpost/report.md".to_vec(),
+                    application_id.to_owned(),
+                    100,
+                    ApplicationAppearance::Dark,
+                ),
+                Err(ProtocolError::InvalidFileQuery)
+            );
+        }
+    }
+
+    #[test]
     fn open_path_protocol_preserves_exact_bytes_and_rejects_empty_paths() {
         let request = SupervisorRequest::OpenPath(
             OpenPathRequest::new(
@@ -875,8 +999,12 @@ mod tests {
     }
 
     #[test]
-    fn explicit_open_with_accepts_only_browser_and_editor() {
-        for application in [ApplicationLaunch::Browser, ApplicationLaunch::TextEditor] {
+    fn explicit_open_with_accepts_terminal_browser_and_editor() {
+        for application in [
+            ApplicationLaunch::Terminal,
+            ApplicationLaunch::Browser,
+            ApplicationLaunch::TextEditor,
+        ] {
             let request = SupervisorRequest::OpenPathWith(
                 OpenPathWithRequest::new(
                     b"/home/outpost/report.md".to_vec(),
@@ -891,14 +1019,14 @@ mod tests {
                 Ok(request)
             );
         }
-        assert_eq!(
+        assert!(
             OpenPathWithRequest::new(
                 b"/home/outpost/report.md".to_vec(),
-                ApplicationLaunch::Terminal,
+                ApplicationLaunch::Files,
                 100,
                 ApplicationAppearance::Dark,
-            ),
-            Err(ProtocolError::UnknownApplication)
+            )
+            .is_err()
         );
     }
 }

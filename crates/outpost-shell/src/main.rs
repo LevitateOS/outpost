@@ -621,18 +621,15 @@ fn applications_panel(
     panel.add_css_class("outpost-wide-panel");
     let search = ui::search_field("Search applications");
     panel.append(&search);
-    panel.append(&ui::section_title("Favorites"));
     let favorites = GtkBox::new(Orientation::Horizontal, 12);
     favorites.add_css_class("outpost-application-favorites");
-    panel.append(&favorites);
-    panel.append(&ui::divider());
     let categories = GtkBox::new(Orientation::Horizontal, 28);
-    let active_category = std::rc::Rc::new(std::cell::RefCell::new("All".to_owned()));
+    let active_category = std::rc::Rc::new(std::cell::RefCell::new("Favorites".to_owned()));
     let category_buttons = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Button>::new()));
-    for category in ["All", "Work", "Create", "System"] {
+    for category in ["Favorites", "All", "Work", "Create", "System"] {
         let button = Button::with_label(category);
         button.add_css_class("outpost-tab");
-        if category == "All" {
+        if category == "Favorites" {
             button.add_css_class("active");
         }
         category_buttons.borrow_mut().push(button.clone());
@@ -642,6 +639,12 @@ fn applications_panel(
     tabs.append(&categories);
     tabs.append(&ui::divider());
     panel.append(&tabs);
+    let favorites_transition = gtk::Revealer::new();
+    favorites_transition.set_transition_type(gtk::RevealerTransitionType::Crossfade);
+    favorites_transition.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
+    favorites_transition.set_reveal_child(true);
+    favorites_transition.set_child(Some(&favorites));
+    panel.append(&favorites_transition);
     let status = workflow_status();
     let favorite_ids = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
     let favorite_buttons = Rc::new(std::cell::RefCell::new(Vec::<(&'static str, Button)>::new()));
@@ -731,7 +734,7 @@ fn applications_panel(
     let grid_transition = gtk::Revealer::new();
     grid_transition.set_transition_type(gtk::RevealerTransitionType::Crossfade);
     grid_transition.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
-    grid_transition.set_reveal_child(true);
+    grid_transition.set_reveal_child(false);
     grid_transition.set_child(Some(&grid));
     panel.append(&grid_transition);
     let filter_generation = std::rc::Rc::new(std::cell::Cell::new(0_u64));
@@ -742,12 +745,17 @@ fn applications_panel(
         let filter_cards = std::rc::Rc::clone(&filter_cards);
         let active_category = std::rc::Rc::clone(&active_category);
         let search = search.clone();
+        let favorites_transition = favorites_transition.clone();
+        let grid_transition = grid_transition.clone();
         std::rc::Rc::new(move || {
             let category = active_category.borrow();
             let query = search.text();
+            let favorites_selected = category.as_str() == "Favorites";
             for (spec, card) in filter_cards.iter() {
                 card.set_visible(workflows::matches_application(*spec, &category, &query));
             }
+            favorites_transition.set_reveal_child(favorites_selected);
+            grid_transition.set_reveal_child(!favorites_selected);
         })
     };
     search.connect_search_changed({
@@ -773,7 +781,6 @@ fn applications_panel(
                 let generation = filter_generation.get().wrapping_add(1);
                 filter_generation.set(generation);
                 let apply_filter = std::rc::Rc::clone(&apply_filter);
-                let grid_transition = grid_transition.clone();
                 let filter_generation = std::rc::Rc::clone(&filter_generation);
                 gtk::glib::timeout_add_local_once(
                     std::time::Duration::from_millis(u64::from(ui::PANEL_CONTRACT.transition_ms)),
@@ -782,7 +789,6 @@ fn applications_panel(
                             return;
                         }
                         apply_filter();
-                        grid_transition.set_reveal_child(true);
                     },
                 );
             }
@@ -1025,9 +1031,19 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
     size_column.add_css_class("outpost-file-detail");
     size_column.set_width_chars(10);
     size_column.set_halign(Align::End);
+    let modified_column = Label::new(Some("Modified"));
+    modified_column.add_css_class("outpost-file-detail");
+    modified_column.set_width_chars(16);
+    modified_column.set_halign(Align::Start);
+    let accessed_column = Label::new(Some("Last Accessed"));
+    accessed_column.add_css_class("outpost-file-detail");
+    accessed_column.set_width_chars(16);
+    accessed_column.set_halign(Align::Start);
     columns.append(&name_column);
     columns.append(&type_column);
     columns.append(&size_column);
+    columns.append(&modified_column);
+    columns.append(&accessed_column);
     results.append(&columns);
     let result_rows = GtkBox::new(Orientation::Vertical, 0);
     result_rows.set_vexpand(true);
@@ -1294,11 +1310,15 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                                     file_client::EntryKind::Other => {
                                         ("Special file".to_owned(), String::new())
                                     }
-                                    file_client::EntryKind::File => {
-                                        ("File".to_owned(), format_file_size(item.size))
-                                    }
+                                    file_client::EntryKind::File => (
+                                        format_file_type(&item.content_type),
+                                        format_file_size(item.size),
+                                    ),
                                 };
-                                let row = ui::file_row(icon, &name, &kind, &size);
+                                let modified = format_file_time(item.modified_seconds);
+                                let accessed = format_file_time(item.accessed_seconds);
+                                let row =
+                                    ui::file_row(icon, &name, &kind, &size, &modified, &accessed);
                                 let drag = gtk::DragSource::new();
                                 drag.set_actions(gdk::DragAction::COPY | gdk::DragAction::MOVE);
                                 drag.connect_prepare({
@@ -1325,7 +1345,9 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                                 row.add_controller(drag);
                                 add_file_item_menu(
                                     &row,
-                                    item.path.clone(),
+                                    item.clone(),
+                                    workspace,
+                                    status.clone(),
                                     (item.kind == file_client::EntryKind::Directory)
                                         .then_some(item.path.clone()),
                                     Rc::clone(&file_clipboard),
@@ -1604,11 +1626,14 @@ fn add_file_drop_feedback(target: &gtk::DropTarget, widget: gtk::Widget, action:
 
 fn add_file_item_menu(
     row: &Button,
-    source: PathBuf,
+    entry: file_client::Entry,
+    workspace: usize,
+    status: Label,
     paste_destination: Option<PathBuf>,
     clipboard: Rc<std::cell::RefCell<Option<(FileClipboardOperation, PathBuf)>>>,
     start_query: Rc<dyn Fn(FileBrowserRequest)>,
 ) {
+    let source = entry.path.clone();
     let menu = GestureClick::new();
     menu.set_button(3);
     menu.connect_pressed({
@@ -1622,6 +1647,46 @@ fn add_file_item_menu(
             popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
             popover.set_parent(&row);
             let actions = GtkBox::new(Orientation::Vertical, 1);
+            let open = Button::with_label("Open");
+            open.add_css_class("outpost-file-context-action");
+            open.connect_clicked({
+                let source = source.clone();
+                let popover = popover.clone();
+                let status = status.clone();
+                move |_| match file_client::open(workspace, source.as_os_str()) {
+                    Ok(()) => popover.popdown(),
+                    Err(message) => show_workflow_error(&status, &message),
+                }
+            });
+            actions.append(&open);
+            if entry.kind != file_client::EntryKind::Directory {
+                let open_with = Button::with_label("Open With…");
+                open_with.add_css_class("outpost-file-context-action");
+                open_with.connect_clicked({
+                    let row = row.clone();
+                    let entry = entry.clone();
+                    let popover = popover.clone();
+                    let status = status.clone();
+                    move |_| {
+                        popover.popdown();
+                        show_open_with(&row, workspace, entry.clone(), status.clone());
+                    }
+                });
+                actions.append(&open_with);
+            }
+            let terminal = Button::with_label("Open in Terminal");
+            terminal.add_css_class("outpost-file-context-action");
+            terminal.connect_clicked({
+                let source = source.clone();
+                let popover = popover.clone();
+                let status = status.clone();
+                move |_| match file_client::open_with(workspace, "terminal", source.as_os_str()) {
+                    Ok(()) => popover.popdown(),
+                    Err(message) => show_workflow_error(&status, &message),
+                }
+            });
+            actions.append(&terminal);
+            actions.append(&Separator::new(Orientation::Horizontal));
             for (label, operation) in [
                 ("Copy", FileClipboardOperation::Copy),
                 ("Move", FileClipboardOperation::Move),
@@ -1650,11 +1715,143 @@ fn add_file_item_menu(
                     &popover,
                 );
             }
+            actions.append(&Separator::new(Orientation::Horizontal));
+            let info = Button::with_label("Get Info…");
+            info.add_css_class("outpost-file-context-action");
+            info.connect_clicked({
+                let row = row.clone();
+                let entry = entry.clone();
+                let popover = popover.clone();
+                move |_| {
+                    popover.popdown();
+                    show_file_info(&row, &entry);
+                }
+            });
+            actions.append(&info);
+            let trash = Button::with_label("Move to Trash");
+            trash.add_css_class("outpost-file-context-action");
+            trash.add_css_class("destructive-action");
+            trash.connect_clicked({
+                let source = source.clone();
+                let start_query = Rc::clone(&start_query);
+                let popover = popover.clone();
+                move |_| {
+                    start_query(FileBrowserRequest::Trash(source.clone()));
+                    popover.popdown();
+                }
+            });
+            actions.append(&trash);
             popover.set_child(Some(&actions));
             popover.popup();
         }
     });
     row.add_controller(menu);
+}
+
+fn show_file_info(parent: &Button, entry: &file_client::Entry) {
+    let popover = gtk::Popover::new();
+    popover.add_css_class("outpost-file-info");
+    popover.set_has_arrow(false);
+    popover.set_autohide(true);
+    popover.set_parent(parent);
+    let content = GtkBox::new(Orientation::Vertical, 10);
+    content.set_margin_top(16);
+    content.set_margin_bottom(16);
+    content.set_margin_start(18);
+    content.set_margin_end(18);
+    let title = Label::new(Some(&entry.name.to_string_lossy()));
+    title.add_css_class("outpost-panel-title");
+    title.set_halign(Align::Start);
+    title.set_ellipsize(pango::EllipsizeMode::Middle);
+    content.append(&title);
+    for (label, value) in [
+        ("Type", entry.content_type.clone()),
+        ("Location", entry.path.to_string_lossy().into_owned()),
+        ("Size", format_file_size(entry.size)),
+        ("Modified", format_file_time(entry.modified_seconds)),
+        ("Last accessed", format_file_time(entry.accessed_seconds)),
+        ("Permissions", format!("{:04o}", entry.mode)),
+    ] {
+        let row = GtkBox::new(Orientation::Horizontal, 18);
+        let key = Label::new(Some(label));
+        key.add_css_class("outpost-file-info-key");
+        key.set_width_chars(14);
+        key.set_halign(Align::Start);
+        let value = Label::new(Some(&value));
+        value.add_css_class("outpost-file-info-value");
+        value.set_halign(Align::Start);
+        value.set_selectable(true);
+        value.set_wrap(true);
+        value.set_hexpand(true);
+        row.append(&key);
+        row.append(&value);
+        content.append(&row);
+    }
+    popover.set_child(Some(&content));
+    popover.popup();
+}
+
+fn show_open_with(parent: &Button, workspace: usize, entry: file_client::Entry, status: Label) {
+    let popover = gtk::Popover::new();
+    popover.add_css_class("outpost-open-with");
+    popover.set_has_arrow(false);
+    popover.set_autohide(true);
+    popover.set_parent(parent);
+    let content = GtkBox::new(Orientation::Vertical, 4);
+    content.set_margin_top(12);
+    content.set_margin_bottom(12);
+    content.set_margin_start(12);
+    content.set_margin_end(12);
+    let title = Label::new(Some("Open With"));
+    title.add_css_class("outpost-section-title");
+    title.set_halign(Align::Start);
+    content.append(&title);
+    let applications = gio::AppInfo::all_for_type(&entry.content_type);
+    let application_list = GtkBox::new(Orientation::Vertical, 4);
+    if applications.is_empty() {
+        let empty = Label::new(Some("No compatible applications are installed."));
+        empty.add_css_class("outpost-panel-subtitle");
+        empty.set_wrap(true);
+        application_list.append(&empty);
+    }
+    for application in applications {
+        let Some(id) = application.id() else {
+            continue;
+        };
+        let button = Button::with_label(&application.display_name());
+        button.add_css_class("outpost-file-context-action");
+        button.connect_clicked({
+            let id = id.to_string();
+            let path = entry.path.clone();
+            let popover = popover.clone();
+            let status = status.clone();
+            move |_| match file_client::open_using(workspace, &id, path.as_os_str()) {
+                Ok(()) => popover.popdown(),
+                Err(message) => show_workflow_error(&status, &message),
+            }
+        });
+        application_list.append(&button);
+    }
+    let scroller = gtk::ScrolledWindow::new();
+    scroller.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    scroller.set_propagate_natural_height(true);
+    scroller.set_max_content_height(300);
+    scroller.set_child(Some(&application_list));
+    content.append(&scroller);
+    content.append(&Separator::new(Orientation::Horizontal));
+    let terminal = Button::with_label("Open in Terminal");
+    terminal.add_css_class("outpost-file-context-action");
+    terminal.connect_clicked({
+        let path = entry.path.clone();
+        let popover = popover.clone();
+        move |_| match file_client::open_with(workspace, "terminal", path.as_os_str()) {
+            Ok(()) => popover.popdown(),
+            Err(message) => show_workflow_error(&status, &message),
+        }
+    });
+    content.append(&terminal);
+    popover.set_child(Some(&content));
+    popover.popup();
 }
 
 fn add_file_place_menu(
@@ -1864,6 +2061,35 @@ fn format_file_size(bytes: u64) -> String {
     } else {
         format!("{:.1} GB", bytes as f64 / (1024.0 * 1024.0 * 1024.0))
     }
+}
+
+fn format_file_type(content_type: &str) -> String {
+    match content_type {
+        "text/plain" => "Plain text".to_owned(),
+        "text/markdown" => "Markdown".to_owned(),
+        "application/pdf" => "PDF document".to_owned(),
+        "application/zip" => "ZIP archive".to_owned(),
+        "image/jpeg" => "JPEG image".to_owned(),
+        "image/png" => "PNG image".to_owned(),
+        "image/svg+xml" => "SVG image".to_owned(),
+        value if value.starts_with("text/") => "Text document".to_owned(),
+        value if value.starts_with("image/") => "Image".to_owned(),
+        value if value.starts_with("audio/") => "Audio".to_owned(),
+        value if value.starts_with("video/") => "Video".to_owned(),
+        "application/octet-stream" | "inode/file" | "" => "File".to_owned(),
+        value => value.to_owned(),
+    }
+}
+
+fn format_file_time(seconds: u64) -> String {
+    if seconds == 0 {
+        return "Unavailable".to_owned();
+    }
+    glib::DateTime::from_unix_local(i64::try_from(seconds).unwrap_or(i64::MAX))
+        .ok()
+        .and_then(|time| time.format("%b %-d, %Y %-I:%M %p").ok())
+        .map(|value| value.to_string())
+        .unwrap_or_else(|| "Unavailable".to_owned())
 }
 
 fn connect_launch(button: &Button, status: &Label, workspace: usize, application: &'static str) {

@@ -36,6 +36,9 @@ pub struct Entry {
     pub name: OsString,
     pub size: u64,
     pub modified_seconds: u64,
+    pub accessed_seconds: u64,
+    pub mode: u32,
+    pub content_type: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -100,6 +103,22 @@ pub fn open(workspace: usize, path: &OsStr) -> Result<(), String> {
 pub fn open_with(workspace: usize, application: &str, path: &OsStr) -> Result<(), String> {
     let command = format!(
         "v1 open-path-with {workspace} {application} {}\n",
+        encode_hex(path.as_bytes())
+    );
+    crate::send_command(&command)
+}
+
+pub fn open_using(workspace: usize, application_id: &str, path: &OsStr) -> Result<(), String> {
+    if application_id.is_empty()
+        || application_id.len() > 255
+        || !application_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+    {
+        return Err("That application is not available.".to_owned());
+    }
+    let command = format!(
+        "v1 open-path-using {workspace} {application_id} {}\n",
         encode_hex(path.as_bytes())
     );
     crate::send_command(&command)
@@ -183,7 +202,18 @@ fn parse_response(kind: &str, response: &[u8]) -> Result<Response, String> {
     let mut entries = Vec::new();
     for line in lines {
         let fields = line.split('\t').collect::<Vec<_>>();
-        let ["entry", kind, path, name, size, modified] = fields.as_slice() else {
+        let [
+            "entry",
+            kind,
+            path,
+            name,
+            size,
+            modified,
+            accessed,
+            mode,
+            content_type,
+        ] = fields.as_slice()
+        else {
             return Err("The Workspace file entry was invalid.".to_owned());
         };
         let kind = match *kind {
@@ -206,6 +236,15 @@ fn parse_response(kind: &str, response: &[u8]) -> Result<Response, String> {
             modified_seconds: modified
                 .parse()
                 .map_err(|_| "The Workspace file date was invalid.".to_owned())?,
+            accessed_seconds: accessed
+                .parse()
+                .map_err(|_| "The Workspace file access date was invalid.".to_owned())?,
+            mode: mode
+                .parse()
+                .map_err(|_| "The Workspace file permissions were invalid.".to_owned())?,
+            content_type: decode_hex(content_type, 4096)
+                .map(|value| String::from_utf8_lossy(&value).into_owned())
+                .ok_or_else(|| "The Workspace content type was invalid.".to_owned())?,
         });
     }
     Ok(Response::Entries(entries))
@@ -265,13 +304,19 @@ mod tests {
                 directory: true,
             }])
         );
-        let entries =
-            parse_response("list", b"ok\nentry\tfile\t2f746d702fff\tff\t12\t99\n").unwrap();
+        let entries = parse_response(
+            "list",
+            b"ok\nentry\tfile\t2f746d702fff\tff\t12\t99\t88\t416\t746578742f706c61696e\n",
+        )
+        .unwrap();
         let Response::Entries(entries) = entries else {
             panic!("entry response");
         };
         assert_eq!(entries[0].name.as_bytes(), b"\xff");
         assert_eq!(entries[0].path.as_os_str().as_bytes(), b"/tmp/\xff");
+        assert_eq!(entries[0].accessed_seconds, 88);
+        assert_eq!(entries[0].mode, 0o640);
+        assert_eq!(entries[0].content_type, "text/plain");
     }
 
     #[test]

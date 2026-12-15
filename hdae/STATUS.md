@@ -81,8 +81,17 @@ for Workspace, shell, and tokens; Rocky passes 25 Workspace library, 1 Ptyxis,
 Open decisions or limitations: Terminal file drops, content indexing, and full
 file mutations are excluded; pull-request publication remains separately
 authorized
-Exact next action: commit the verified implementation and stop at the required
-project-owner Rocky interaction and visual checkpoint
+The project owner expanded the open gate with truthful Type, Size, Modified,
+and Last Accessed columns; a compact grouped context menu; Get Info; full GIO
+Open With; an explicit Open in Terminal action; and Favorites as the first
+Applications tab. Terminal file drag-and-drop remains deferred.
+The follow-up now passes 22 Workspace library tests, 28 shell tests, Clippy for
+both portable crates, the architecture and QEMU-harness contracts, and a Rocky
+release build/deploy. Live Rocky GIO checks enumerate GNOME Text Editor and the
+Outpost Editor for text/plain and text/markdown.
+Exact next action: stop at the project-owner Rocky interaction and visual
+checkpoint for metadata, context actions, Open With, terminal opening, and the
+Favorites tab
 
 ## Pending base checkpoint
 

@@ -43,6 +43,7 @@ sudo install -d /usr/share/applications
 sudo install -m 0644 \
     applications/editor/data/org.resf.Outpost.Editor.desktop \
     /usr/share/applications/org.resf.Outpost.Editor.desktop
+sudo update-desktop-database /usr/share/applications
 sudo install -d /usr/share/icons/hicolor/scalable/apps
 sudo install -m 0644 \
     crates/outpost-shell/resources/icons/scalable/apps/outpost-editor.svg \

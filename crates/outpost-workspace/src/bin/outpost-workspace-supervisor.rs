@@ -147,7 +147,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 launch_sequence = launch_sequence.wrapping_add(1);
                 let requested = PathBuf::from(std::ffi::OsString::from_vec(request.path));
                 let path = file_scope.authorize(&requested)?;
-                if path.is_dir() {
+                if path.is_dir() && request.application != ApplicationLaunch::Terminal {
                     return Err("an application file drop requires a file".into());
                 }
                 let wayland_socket = received
@@ -165,6 +165,36 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         sequence: launch_sequence,
                         start_browser_instance: false,
                     },
+                    wayland_socket.as_raw_fd(),
+                    wayland_display.as_deref(),
+                )?);
+            }
+            SupervisorRequest::OpenPathUsing(request) => {
+                launch_sequence = launch_sequence.wrapping_add(1);
+                let requested = PathBuf::from(std::ffi::OsString::from_vec(request.path));
+                let path = file_scope.authorize(&requested)?;
+                if path.is_dir() {
+                    return Err("Open With requires a file".into());
+                }
+                let content_type =
+                    gio_content_type(&path).ok_or("the file content type could not be detected")?;
+                if !gio_compatible_application_ids(&content_type)
+                    .iter()
+                    .any(|id| id == &request.application_id)
+                {
+                    return Err("the selected application is not compatible with this file".into());
+                }
+                let wayland_socket = received
+                    .wayland_socket
+                    .ok_or("open-path-using request omitted its Wayland socket")?;
+                clear_close_on_exec(wayland_socket.as_raw_fd())?;
+                let mut command = Command::new("gtk-launch");
+                command.arg(&request.application_id).arg(&path);
+                children.push(spawn_path_command(
+                    command,
+                    policy.profile().is_disposable(),
+                    request.application_scale_percent,
+                    request.appearance,
                     wayland_socket.as_raw_fd(),
                     wayland_display.as_deref(),
                 )?);
@@ -407,10 +437,24 @@ fn spawn_path_with(
     wayland_socket: i32,
     wayland_display: Option<&OsStr>,
 ) -> io::Result<Child> {
-    if private_runtime {
-        prepare_private_application_appearance(preferences.appearance)?;
-    }
-    let mut command = match application {
+    let command = match application {
+        ApplicationLaunch::Terminal => {
+            let directory = path
+                .is_dir()
+                .then(|| path.to_path_buf())
+                .or_else(|| path.parent().map(Path::to_path_buf))
+                .ok_or_else(|| io::Error::other("the terminal location is unavailable"))?;
+            let mut command = application_command(
+                workspace,
+                private_runtime,
+                ApplicationLaunch::Terminal,
+                preferences.sequence,
+                false,
+                wayland_display,
+            );
+            command.current_dir(directory);
+            command
+        }
         ApplicationLaunch::TextEditor => path_command_for(PathApplication::Editor, path),
         ApplicationLaunch::Browser => {
             let profile = firefox_profile(workspace, private_runtime, preferences.sequence);
@@ -427,6 +471,27 @@ fn spawn_path_with(
         }
         _ => return Err(io::Error::other("application does not accept file drops")),
     };
+    spawn_path_command(
+        command,
+        private_runtime,
+        preferences.scale_percent,
+        preferences.appearance,
+        wayland_socket,
+        wayland_display,
+    )
+}
+
+fn spawn_path_command(
+    mut command: Command,
+    private_runtime: bool,
+    scale_percent: u16,
+    appearance: ApplicationAppearance,
+    wayland_socket: i32,
+    wayland_display: Option<&OsStr>,
+) -> io::Result<Child> {
+    if private_runtime {
+        prepare_private_application_appearance(appearance)?;
+    }
     if let Some(display) = wayland_display {
         command.env("WAYLAND_DISPLAY", display);
     }
@@ -436,7 +501,7 @@ fn spawn_path_with(
         .env("GSK_RENDERER", "cairo")
         .env(
             "OUTPOST_APPLICATION_SCALE_PERCENT",
-            preferences.scale_percent.to_string(),
+            scale_percent.to_string(),
         )
         .env("GTK_USE_PORTAL", "1")
         .env(
@@ -550,6 +615,41 @@ fn gio_has_default(content_type: &str) -> bool {
         && String::from_utf8_lossy(&output.stdout)
             .lines()
             .any(|line| line.starts_with("Default application for"))
+}
+
+fn gio_compatible_application_ids(content_type: &str) -> Vec<String> {
+    let output = Command::new("gio")
+        .args(["mime", content_type])
+        .env("LC_ALL", "C")
+        .output();
+    let Ok(output) = output else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    parse_gio_compatible_application_ids(&String::from_utf8_lossy(&output.stdout))
+}
+
+fn parse_gio_compatible_application_ids(output: &str) -> Vec<String> {
+    let mut applications = Vec::new();
+    for line in output.lines() {
+        let trimmed = line.trim();
+        let candidate = trimmed
+            .starts_with("Default application for")
+            .then(|| trimmed.rsplit_once(": ").map(|(_, id)| id))
+            .flatten();
+        if let Some(id) = candidate {
+            if id.ends_with(".desktop") && !applications.iter().any(|known| known == id) {
+                applications.push(id.to_owned());
+            }
+            continue;
+        }
+        if trimmed.ends_with(".desktop") && !applications.iter().any(|known| known == trimmed) {
+            applications.push(trimmed.to_owned());
+        }
+    }
+    applications
 }
 
 fn fallback_application(content_type: &str) -> PathApplication {
@@ -915,6 +1015,23 @@ fn signal_process_group(pid: u32, signal: i32) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gio_compatible_applications_include_default_registered_and_recommended_ids() {
+        let output = "Default application for ‘text/plain’: org.gnome.TextEditor.desktop\n\
+Registered applications:\n\
+  org.gnome.TextEditor.desktop\n\
+  org.gnome.gedit.desktop\n\
+Recommended applications:\n\
+  org.gnome.gedit.desktop\n";
+        assert_eq!(
+            parse_gio_compatible_application_ids(output),
+            [
+                "org.gnome.TextEditor.desktop".to_owned(),
+                "org.gnome.gedit.desktop".to_owned(),
+            ]
+        );
+    }
 
     #[test]
     fn private_appearance_settings_cover_gtk_and_supported_applications() {

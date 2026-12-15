@@ -477,7 +477,14 @@ pub fn place_row(icon: &str, title: &str) -> Button {
     button
 }
 
-pub fn file_row(icon: &str, name: &str, kind: &str, size: &str) -> Button {
+pub fn file_row(
+    icon: &str,
+    name: &str,
+    kind: &str,
+    size: &str,
+    modified: &str,
+    accessed: &str,
+) -> Button {
     let row = GtkBox::new(Orientation::Horizontal, 9);
     row.set_margin_start(8);
     row.set_margin_end(8);
@@ -500,6 +507,13 @@ pub fn file_row(icon: &str, name: &str, kind: &str, size: &str) -> Button {
     size.set_width_chars(10);
     size.set_halign(Align::End);
     row.append(&size);
+    for value in [modified, accessed] {
+        let label = Label::new(Some(value));
+        label.add_css_class("outpost-file-detail");
+        label.set_width_chars(16);
+        label.set_halign(Align::Start);
+        row.append(&label);
+    }
     let button = Button::new();
     button.add_css_class("outpost-file-row");
     button.set_child(Some(&row));

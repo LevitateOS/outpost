@@ -75,6 +75,8 @@ grep -Fq 'outpost-network-broker.service' tools/qemu/run-gate4.sh ||
     fail 'direct session does not install the Workspace network broker service'
 grep -Fq 'target/release/outpost-editor' tools/qemu/run-gate4.sh ||
     fail 'direct session does not install the release editor'
+grep -Fq 'update-desktop-database /usr/share/applications' tools/qemu/run-gate4.sh ||
+    fail 'direct session does not refresh MIME application associations'
 grep -Fq 'verify_shell_controls' tools/qemu/qemu-test.sh ||
     fail 'Gate 4 does not exercise the native shell protocol'
 grep -Fq 'prepare_verification_workspaces' tools/qemu/qemu-test.sh ||
@@ -102,6 +104,8 @@ grep -Fq 'qemu-img check -q "$base_build"' tools/qemu/qemu-test.sh ||
     fail 'prepared base is cached without structural validation'
 grep -Fq 'libseat-devel' tools/qemu/provision-base.sh ||
     fail 'prepared base lacks the direct-session development dependencies'
+grep -Fq 'desktop-file-utils' tools/qemu/provision-base.sh ||
+    fail 'prepared base lacks the MIME application cache utility'
 grep -Fq 'systemctl set-default multi-user.target' \
     tools/qemu/provision-base.sh ||
     fail 'prepared base would enter the desktop before the Linux build'

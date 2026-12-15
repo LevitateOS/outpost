@@ -35,7 +35,7 @@ use outpost_platform::{
 };
 use outpost_workspace::{
     ApplicationAppearance, ApplicationLaunch as SupervisorApplication, LaunchRequest,
-    OpenPathRequest, OpenPathWithRequest, WorkspaceSupervisor,
+    OpenPathRequest, OpenPathUsingRequest, OpenPathWithRequest, WorkspaceSupervisor,
     file_service::{FileQuery, FileQueryKind, decode_hex},
 };
 use smithay::{
@@ -5055,7 +5055,9 @@ impl State {
                     .filter(|application| {
                         matches!(
                             application,
-                            LaunchApplication::Browser | LaunchApplication::TextEditor
+                            LaunchApplication::Terminal
+                                | LaunchApplication::Browser
+                                | LaunchApplication::TextEditor
                         )
                     })
                     .ok_or_else(|| "That application does not accept files.".to_owned())?;
@@ -5063,6 +5065,19 @@ impl State {
                     .filter(|path| !path.is_empty())
                     .ok_or_else(|| "That file path is invalid.".to_owned())?;
                 self.open_workspace_path_with(index, application, path)
+                    .map_err(|error| format!("Could not open that path: {error}"))
+            }
+            ["v1", "open-path-using", workspace, application_id, path] => {
+                let index = parse_workspace(workspace, self.workspace_models.len())
+                    .filter(|index| self.workspace_active[*index])
+                    .ok_or_else(|| "That Workspace is not available.".to_owned())?;
+                if requesting_workspace != Some(index) {
+                    return Err("Files belong to another Workspace context.".to_owned());
+                }
+                let path = decode_hex(path, 4096)
+                    .filter(|path| !path.is_empty())
+                    .ok_or_else(|| "That file path is invalid.".to_owned())?;
+                self.open_workspace_path_using(index, application_id, path)
                     .map_err(|error| format!("Could not open that path: {error}"))
             }
             ["v1", "session-action", action] => {
@@ -5218,6 +5233,38 @@ impl State {
             .ok_or_else(|| io::Error::other("Workspace supervisor is not running"))?;
         supervisor.open_path_with(request, client_stream.as_raw_fd())?;
         Ok(())
+    }
+
+    fn open_workspace_path_using(
+        &mut self,
+        workspace: usize,
+        application_id: &str,
+        path: Vec<u8>,
+    ) -> io::Result<()> {
+        let (server_stream, client_stream) = UnixStream::pair()?;
+        fcntl_setfd(&client_stream, FdFlags::empty())?;
+        let client = self.display_handle.insert_client(
+            server_stream,
+            Arc::new(WaylandClientState {
+                compositor_state: CompositorClientState::default(),
+                disconnected_clients: self.disconnected_clients.clone(),
+            }),
+        )?;
+        self.client_workspaces.insert(client.id(), workspace);
+        let request = OpenPathUsingRequest::new(
+            path,
+            application_id.to_owned(),
+            self.preferences.application_scale_percent,
+            match self.preferences.appearance {
+                AppearanceMode::Dark => ApplicationAppearance::Dark,
+                AppearanceMode::Light => ApplicationAppearance::Light,
+            },
+        )
+        .map_err(io::Error::other)?;
+        let supervisor = self.workspace_supervisors[workspace]
+            .as_ref()
+            .ok_or_else(|| io::Error::other("Workspace supervisor is not running"))?;
+        supervisor.open_path_using(request, client_stream.as_raw_fd())
     }
 
     fn render_if_dirty(&mut self) -> Result<(), Box<dyn std::error::Error>> {

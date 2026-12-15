@@ -89,6 +89,9 @@ pub struct FileEntry {
     pub name: Vec<u8>,
     pub size: u64,
     pub modified_seconds: u64,
+    pub accessed_seconds: u64,
+    pub mode: u32,
+    pub content_type: String,
 }
 
 #[derive(Clone, Debug)]
@@ -341,6 +344,7 @@ impl FileScope {
             entries.push(file_entry(entry.path())?);
         }
         sort_entries(&mut entries);
+        enrich_content_types(&mut entries);
         Ok(entries)
     }
 
@@ -417,6 +421,7 @@ impl FileScope {
             }
         }
         sort_entries(&mut results);
+        enrich_content_types(&mut results);
         Ok(results)
     }
 }
@@ -557,13 +562,61 @@ fn file_entry(path: PathBuf) -> io::Result<FileEntry> {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
+    let accessed_seconds = metadata
+        .accessed()
+        .unwrap_or(SystemTime::UNIX_EPOCH)
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    use std::os::unix::fs::MetadataExt;
     Ok(FileEntry {
         kind,
         path,
         name,
         size: metadata.len(),
         modified_seconds,
+        accessed_seconds,
+        mode: metadata.mode() & 0o7777,
+        content_type: String::new(),
     })
+}
+
+fn enrich_content_types(entries: &mut [FileEntry]) {
+    for chunk in entries.chunks_mut(32) {
+        let mut command = Command::new("gio");
+        command.args(["info", "--attributes=standard::content-type"]);
+        for entry in chunk.iter() {
+            command.arg(&entry.path);
+        }
+        let Ok(output) = command.output() else {
+            continue;
+        };
+        if !output.status.success() {
+            continue;
+        }
+        let types = String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("standard::content-type:"))
+            .map(str::trim)
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        if types.len() == chunk.len() {
+            for (entry, content_type) in chunk.iter_mut().zip(types) {
+                entry.content_type = content_type;
+            }
+        }
+    }
+    for entry in entries {
+        if entry.content_type.is_empty() {
+            entry.content_type = match entry.kind {
+                EntryKind::Directory => "inode/directory",
+                EntryKind::Symlink => "inode/symlink",
+                EntryKind::File => "application/octet-stream",
+                EntryKind::Other => "inode/unknown",
+            }
+            .to_owned();
+        }
+    }
 }
 
 fn sort_entries(entries: &mut [FileEntry]) {
@@ -581,12 +634,15 @@ fn encode_entries(entries: &[FileEntry]) -> String {
     let mut response = String::new();
     for entry in entries {
         let record = format!(
-            "entry\t{}\t{}\t{}\t{}\t{}\n",
+            "entry\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
             entry.kind.label(),
             encode_hex(entry.path.as_os_str().as_bytes()),
             encode_hex(&entry.name),
             entry.size,
-            entry.modified_seconds
+            entry.modified_seconds,
+            entry.accessed_seconds,
+            entry.mode,
+            encode_hex(entry.content_type.as_bytes())
         );
         if response.len() + record.len() > MAX_RESPONSE_BYTES {
             break;
@@ -801,8 +857,11 @@ mod tests {
             name: vec![b'n', 0xff],
             size: 4,
             modified_seconds: 0,
+            accessed_seconds: 0,
+            mode: 0o640,
+            content_type: "text/plain".to_owned(),
         }]);
-        assert!(encoded.contains("2f6eff\t6eff\t4\t0"));
+        assert!(encoded.contains("2f6eff\t6eff\t4\t0\t0\t416\t746578742f706c61696e"));
         let denied = encode_response(
             &scope,
             &FileQuery {

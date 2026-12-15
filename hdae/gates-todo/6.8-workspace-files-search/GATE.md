@@ -29,7 +29,15 @@ owning Workspace's isolation boundary.
   that panel, then let an explicit Editor or Browser drop open the file in the
   selected application without moving it. Terminal file drops remain deferred.
 - Add one global, persisted application-favorites list, seeded with Browser,
-  Terminal, and Editor, and expose it on the default Applications surface.
+  Terminal, and Editor, and expose Favorites as the first Applications tab.
+- Expand the Files list with truthful type, size, modified, and last-accessed
+  metadata from the owning Workspace.
+- Replace the ad hoc file context menu with a compact grouped menu containing
+  Open, Open With, Open in Terminal, Copy, Move, Trash, and Get Info actions.
+- Let Get Info present the exact path, detected type/MIME, size, access and
+  modification times, and Unix permissions. Let Open With enumerate every
+  GIO-compatible installed application for the detected type rather than only
+  Outpost-managed applications.
 - Preserve Host Access, Ephemeral, Sandboxed, and approved-share visibility.
 - Add deterministic protocol, hostile-path, isolation, cancellation, bounded
   traversal, UI-model, regression, and Rocky QEMU evidence.
@@ -67,6 +75,11 @@ owning Workspace's isolation boundary.
 - [x] Implement global persisted application favorites and the seeded default
   Applications presentation.
 - [x] Run local and Rocky automated verification and retain evidence.
+- [x] Add expanded metadata columns and protocol coverage.
+- [x] Add the refined context menu, Get Info, full GIO Open With, and Open in
+  Terminal.
+- [x] Move Favorites into the Applications tab row.
+- [x] Re-run portable and Rocky verification for this approved follow-up.
 - [ ] Stop for project-owner Rocky QEMU interaction and visual review.
 
 ## Acceptance criteria
@@ -87,8 +100,15 @@ owning Workspace's isolation boundary.
   application and never moves the source. Other application targets reject the
   drop clearly; Terminal file-drop behavior is not implemented in this gate.
 - Application favorites are global, persist in Outpost preferences, survive
-  shell restart, and are visible on the default Applications page. A fresh
-  profile starts with Browser, Terminal, and Editor starred.
+  shell restart, and are visible as the first Applications tab. A fresh profile
+  starts with Browser, Terminal, and Editor starred.
+- Files rows show Name, Type, Size, Modified, and Last Accessed using metadata
+  returned by the owning Workspace; unavailable timestamps remain explicit.
+- The file context menu is compact and grouped. Get Info truthfully reports
+  exact path, detected type/MIME, size, timestamps, and Unix permissions.
+  Open With lists all compatible GIO applications and launches the selected
+  application for that exact path. Open in Terminal launches a terminal rooted
+  at the selected directory, or at a selected file's parent directory.
 - Search returns real installed Outpost applications, implemented Settings
   destinations, and Workspace-visible files/folders, with stable ranking and
   exact activation.
@@ -110,8 +130,8 @@ owning Workspace's isolation boundary.
   protocol, traversal, hostile-path, limits, metadata, and activation models
   pass.
 - `cargo test --manifest-path crates/outpost-shell/Cargo.toml --locked` ->
-  response parsing, ranking, navigation, stale-result rejection, and surface
-  regression tests pass.
+  response parsing, metadata formatting, Open With parsing, ranking,
+  navigation, stale-result rejection, and surface regression tests pass.
 - `cargo test --manifest-path crates/outpost-compositor/Cargo.toml --locked` ->
   shell attribution, request handoff, exact-path launch, and prior compositor
   regressions pass.
@@ -125,7 +145,8 @@ owning Workspace's isolation boundary.
   typed paths, back/up, filter, open, move by drag, bookmark add/remove, Trash,
   search, cancel by typing, exact activation, application-hover opening,
   explicit Editor/Browser drops, favorite persistence, empty state, and error
-  recovery all work in the owning Workspace.
+  recovery, metadata columns, Get Info, GIO Open With, Open in Terminal, and
+  the Favorites tab all work in the owning Workspace.
 - Human visual review -> density, hierarchy, loading feedback, result ranking,
   keyboard focus, and failure presentation are accepted.
 
@@ -300,6 +321,8 @@ owning Workspace's isolation boundary.
   bulk management remain in Nautilus.
 - Explicit file drops are limited to Editor and Browser. Terminal remains a
   normal launcher and favorite but is intentionally not a file-drop target.
+- Open in Terminal is an explicit context-menu action and does not change the
+  deferred Terminal drag-and-drop boundary.
 
 ## Delivery strategy
 - Working branch: `hdae/6.8-workspace-files-search`
