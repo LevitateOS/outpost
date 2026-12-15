@@ -64,9 +64,12 @@ single-live-framebuffer architecture.
 - [x] Enlarged the rail clock and made it refresh every 30 seconds.
 - [x] Replaced empty Applications/About and demo-only Privacy settings with a
   complete essential inventory, live system pages, and truthful platform data.
+- [x] Unified lower-rail popups around a compact 252-pixel utility-panel
+  hierarchy and bounded Clipboard history, rows, previews, and controls.
+- [x] Added confirmed Logout through the typed session-action protocol and
+  bound it to the compositor's graphical `XDG_SESSION_ID`.
 
 ## Remaining work
-- [ ] Refine all lower-rail popup visuals, compact Clipboard, and add Logout.
 - [ ] Complete Rocky interaction validation for lower-rail controls and popup
   handoff/dismissal behavior after the refinement.
 - [x] Implement the approved essential Settings coverage and persistence.
@@ -169,10 +172,16 @@ single-live-framebuffer architecture.
   the deployed Rocky release build.
 - `sh tests/check-qemu-harness.sh` -> passes after pinning NetworkManager and
   WirePlumber tools in the prepared Rocky image contract.
+- Exact deployed refinement -> 84 compositor, 22 shell, and 18 token/style
+  tests pass; strict all-target compositor and shell Clippy pass; the Outpost
+  session is active with `NRestarts=0`.
+- Retained-VM logind probe -> the compositor is the leader of a Wayland login
+  session, carries its exact `XDG_SESSION_ID`, and Logout fails closed if that
+  identity is unavailable rather than targeting an ambient caller session.
 - macOS compositor test attempt -> cannot link the Linux compositor because
   `libudev` and `libseat` are unavailable; the new cache deletion test remains
   scheduled for Rocky verification.
-- Implementation and runtime evidence: pending.
+- Human popup interaction and visual acceptance: pending.
 
 ## Decisions and limitations
 - This is Gate 6.7 because it completes the accepted shell and interaction
@@ -193,7 +202,9 @@ single-live-framebuffer architecture.
 - Actual commits: `3fa409d` (gate and audited contracts); `244eae0` (clipboard
   deletion); `0583fcf` (live lower-rail services and clock); `65f3258`
   (essential Settings inventory); `7b11ddc` (Workspace/Overview motion and
-  Rocky-discovered clipboard ID correction); final evidence commit pending
+  Rocky-discovered clipboard ID correction); `f287a59` (compact utility panels
+  and Logout UI); `0dfd59c` (session-bound Logout); final evidence commit
+  pending
 
 ## Review policy and outcome
 Human checkpoint. The agent may implement and iterate through local and Rocky

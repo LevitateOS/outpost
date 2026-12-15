@@ -6,7 +6,15 @@ approved complete essential Settings coverage so Outpost can become ready for
 demonstration and release qualification. Work uses the dedicated
 `hdae/6.7-shell-experience` branch based on `main`, is intended for its own pull
 request, and stops at a Rocky QEMU human interaction and visual checkpoint.
-Implementation and automated Rocky verification are complete. Individual
+Implementation and automated Rocky verification are complete. A visual audit
+found that Clipboard used a disproportionate 380-pixel surface, 52-pixel rows,
+and a 280-pixel history viewport while peer utility popups started at 264
+pixels. The lower rail now uses one compact 252-pixel hierarchy with tighter
+typography, spacing, controls, Clipboard rows and previews, plus a bounded
+220-pixel Clipboard viewport. Power now adds confirmed Logout. Logout resolves
+the compositor's exact graphical `XDG_SESSION_ID` and fails closed when the
+identity is unavailable rather than terminating an ambient caller session.
+Individual
 clipboard entries have a Workspace-scoped delete action with immediate popup
 refresh; deleting the active entry also clears the active Wayland selection.
 Audio, Wi-Fi, and Battery use bounded live Rocky interfaces with truthful
@@ -51,13 +59,15 @@ QEMU session.
 Active skill: hdae-development
 Skill path: `.agents/skills/hdae-development/SKILL.md`
 Reload after context shift: required
-Active gate: Gate 6.7, automated verification complete; human checkpoint pending
+Active gate: Gate 6.7, refined implementation deployed; human checkpoint pending
 Last evidence: exact deployed source passes 84 Rocky compositor tests, 22 Rocky
-shell tests, strict all-target Clippy for both, service health at zero restarts,
-and a retained-VM transition/reversal probe within recorded performance budgets
+shell tests, 18 token/style tests, strict all-target Clippy for compositor and
+shell, service health at zero restarts, and graphical Wayland session identity
+verification for the confirmed Logout boundary
 Open decisions or limitations: visual and interaction quality require project-owner review; pull-request publication remains separately authorized
-Exact next action: project owner reviews the deployed Gate 6.7 experience in
-Rocky QEMU and accepts or rejects the checkpoint
+Exact next action: project owner reviews the compact Clipboard and peer popups,
+confirmed Power actions, and the rest of the deployed Gate 6.7 experience in
+Rocky QEMU, then accepts or rejects the checkpoint
 
 ## Prior gate history
 
