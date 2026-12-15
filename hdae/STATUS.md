@@ -1943,3 +1943,12 @@ the complete 38-test Workspace suite; compositor and shell strict Clippy pass.
 Workspace strict Clippy is limited by one unrelated pre-existing supervisor
 test warning. The exact checkout is deployed in the retained VM, and the next
 action is project-owner drag and context-menu review.
+
+The 2026-12-15 drag refinement replaces the heavy carried-file tile and target
+outline with a compact translucent pill offset below-right of the pointer, a
+small Move cue, a 48%-opacity source row, and a restrained inset destination
+wash with a thin amber leading edge. A held-button Rocky framebuffer capture
+verifies the pointer badge and Downloads target together. Rocky passes 88
+compositor, 26 shell, and 19 token tests, strict compositor and shell Clippy
+pass, and the live session has no GTK CSS or runtime warnings. The exact next
+action remains project-owner visual acceptance.

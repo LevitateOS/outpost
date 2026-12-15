@@ -238,6 +238,14 @@ owning Workspace's isolation boundary.
   Workspace binary tests. Strict compositor and shell Clippy pass. Workspace
   strict Clippy reaches one pre-existing unrelated `then(|| value)` warning in
   the supervisor test module.
+- Drag visual refinement on 2026-12-15: the carried file is now a compact,
+  translucent icon-and-name pill offset below-right of the pointer with a small
+  Move cue. The source row recedes to 48% opacity, while eligible destinations
+  receive a quiet inset wash, brighter icon and label, and a two-pixel amber
+  leading edge. A held-button Rocky framebuffer capture verifies the complete
+  interaction without obscuring the destination. Rocky still passes 88
+  compositor, 26 shell, and 19 token tests; strict compositor and shell Clippy
+  pass, and the live session reports no GTK CSS or runtime warnings.
 
 ## Decisions and limitations
 - The supervisor is the only filesystem discovery authority because it already
@@ -267,7 +275,7 @@ owning Workspace's isolation boundary.
   `4096216`; Overview layering correction `e13208c`; current Rocky evidence
   `99f6386`; Editor title-bar correction `96aedce`; current Rocky evidence
   `9ced0ba`; Files drag-feedback implementation `65165c8`; current Rocky
-  evidence commit pending
+  evidence `436b78b`; drag visual refinement commit pending
 
 ## Review policy and outcome
 Human checkpoint. Automated passage does not close the gate. Stop after the

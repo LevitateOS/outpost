@@ -1323,15 +1323,22 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
 }
 
 fn file_drag_preview(icon: &str, name: &str) -> GtkBox {
-    let preview = GtkBox::new(Orientation::Horizontal, 8);
+    let preview = GtkBox::new(Orientation::Horizontal, 6);
     preview.add_css_class("outpost-file-drag-preview");
     let image = Image::from_icon_name(icon);
-    image.set_pixel_size(20);
+    image.set_pixel_size(18);
     let label = Label::new(Some(name));
-    label.set_max_width_chars(28);
+    label.set_max_width_chars(24);
     label.set_ellipsize(pango::EllipsizeMode::Middle);
+    let operation = Label::new(Some("Move"));
+    operation.add_css_class("outpost-file-drag-action");
     preview.append(&image);
     preview.append(&label);
+    preview.append(&operation);
+    glib::idle_add_local_once({
+        let preview = preview.clone();
+        move || preview.add_css_class("lifted")
+    });
     preview
 }
 

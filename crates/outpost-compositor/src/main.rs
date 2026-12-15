@@ -2716,9 +2716,7 @@ impl DirectOutput {
                     render_elements_from_surface_tree(
                         renderer,
                         surface,
-                        pointer_location
-                            .to_i32_round::<i32>()
-                            .to_physical_precise_round(self.scale),
+                        dnd_icon_origin(pointer_location).to_physical_precise_round(self.scale),
                         self.scale,
                         1.0,
                         Kind::Cursor,
@@ -7131,6 +7129,14 @@ fn dnd_icon_damage(
     .map(|damage| damage.to_physical_precise_round(scale))
 }
 
+fn dnd_icon_origin(location: Point<f64, Logical>) -> Point<i32, Logical> {
+    (
+        location.x.round() as i32 + 10,
+        location.y.round() as i32 + 10,
+    )
+        .into()
+}
+
 fn core_rect(size: Size<i32, Physical>) -> CoreRect {
     CoreRect::new(0, 0, size.w, size.h)
 }
@@ -11211,6 +11217,10 @@ mod tests {
         assert_eq!(
             dnd_icon_damage((640.0, 400.0).into(), size, 1.0),
             Some(Rectangle::new((608, 368).into(), (384, 128).into()))
+        );
+        assert_eq!(
+            dnd_icon_origin((640.0, 400.0).into()),
+            Point::from((650, 410))
         );
     }
 
