@@ -183,6 +183,14 @@ pub fn shell_stylesheet() -> String {
          .outpost-panel-content {{ color: {}; padding: 24px {}px 28px {}px; }}\n\
          .outpost-panel-content.outpost-wide-panel {{ padding-right: 28px; padding-bottom: 28px; }}\n\
          .outpost-panel-content.outpost-settings-panel {{ border-spacing: 14px; }}\n\
+         .outpost-panel-content.outpost-files-panel {{ padding: 0; border-spacing: 0; }}\n\
+         .outpost-files-toolbar {{ min-height: 48px; padding: 8px 12px; background: rgba(255, 255, 255, 0.025); border-bottom: 1px solid rgba(255, 255, 255, 0.12); }}\n\
+         .outpost-files-toolbar-title {{ font-size: 18px; font-weight: 700; margin-right: 8px; }}\n\
+         .outpost-files-sidebar {{ min-width: 174px; padding: 10px 8px; background: rgba(7, 10, 11, 0.20); border-right: 1px solid rgba(255, 255, 255, 0.10); }}\n\
+         .outpost-files-places-title {{ color: #a59f98; font-size: 10px; font-weight: 700; letter-spacing: 0.8px; padding: 2px 8px 5px 8px; }}\n\
+         .outpost-files-list {{ background: rgba(7, 10, 11, 0.08); }}\n\
+         .outpost-files-columns {{ min-height: 28px; padding: 0 10px 0 37px; background: rgba(255, 255, 255, 0.025); border-bottom: 1px solid rgba(255, 255, 255, 0.10); }}\n\
+         .outpost-files-footer {{ min-height: 46px; padding: 6px 12px; background: rgba(255, 255, 255, 0.025); border-top: 1px solid rgba(255, 255, 255, 0.10); }}\n\
          .outpost-panel-content.outpost-date-panel {{ padding-left: 28px; padding-right: 28px; }}\n\
          .outpost-date-panel .outpost-panel-title {{ font-size: 24px; }}\n\
          .outpost-date-panel .outpost-section-title {{ font-size: 20px; }}\n\
@@ -200,10 +208,11 @@ pub fn shell_stylesheet() -> String {
          .outpost-list-row.selected {{ background: rgba(81, 55, 28, 0.72); border: 1px solid #f7af47; }}\n\
          .outpost-nav-row {{ min-height: 42px; background: transparent; border: none; padding: 0 10px; }}\n\
          .outpost-nav-row.active {{ background: rgba(81, 55, 28, 0.90); color: #f7af47; }}\n\
-         .outpost-place-row {{ min-height: 38px; padding: 2px 7px; background: transparent; border: none; border-radius: 7px; }}\n\
+         .outpost-place-row {{ min-height: 32px; padding: 0 7px; background: transparent; border: none; border-radius: 6px; }}\n\
          .outpost-place-row:hover, .outpost-file-row:hover {{ background: rgba(255, 255, 255, 0.055); }}\n\
-         .outpost-file-row {{ min-height: 34px; padding: 0; background: transparent; border: none; border-radius: 5px; }}\n\
-         .outpost-file-row.selected {{ background: rgba(81, 55, 28, 0.72); box-shadow: inset 3px 0 #f7af47; }}\n\
+         .outpost-place-row.active {{ background: rgba(247, 175, 71, 0.16); color: #f7af47; }}\n\
+         .outpost-file-row {{ min-height: 32px; padding: 0; background: transparent; border: none; border-radius: 0; border-bottom: 1px solid rgba(255, 255, 255, 0.045); }}\n\
+         .outpost-file-row.selected {{ background: rgba(81, 55, 28, 0.72); box-shadow: inset 2px 0 #f7af47; }}\n\
          .outpost-file-name {{ font-size: 12px; font-weight: 600; }}\n\
          .outpost-file-detail {{ color: #a59f98; font-size: 10px; }}\n\
          .outpost-segmented {{ border: 1px solid rgba(255, 255, 255, 0.17); border-radius: 9px; }}\n\
@@ -223,7 +232,7 @@ pub fn shell_stylesheet() -> String {
          button.outpost-configure {{ min-width: 104px; min-height: 38px; background: transparent; border: 1px solid #f7af47; box-shadow: 0 0 10px rgba(247, 175, 71, 0.28); }}\n\
          button.outpost-test-action {{ min-width: 164px; min-height: 40px; padding: 0 18px; background: rgba(255, 255, 255, 0.045); color: #e1d8ce; border: 1px solid rgba(247, 175, 71, 0.58); border-radius: 9px; box-shadow: none; font-weight: 600; }}\n\
          button.outpost-test-action:hover {{ background: rgba(247, 175, 71, 0.14); color: #fffaf4; border-color: #f7af47; }}\n\
-         button.outpost-path {{ min-height: 42px; background-color: rgba(255, 255, 255, 0.045); background-image: none; border: 1px solid rgba(255, 255, 255, 0.17); }}\n\
+         button.outpost-path {{ min-height: 32px; background-color: rgba(255, 255, 255, 0.045); background-image: none; border: 1px solid rgba(255, 255, 255, 0.17); }}\n\
          button.suggested-action {{ min-width: 92px; background: #f7af47; color: #17130e; font-weight: 700; }}\n\
          .outpost-calendar {{ color: #e1d8ce; font-size: 13px; font-family: monospace; }}\n\
          button.outpost-calendar-day {{ min-width: 28px; min-height: 28px; background: transparent; border: 1px solid transparent; padding: 0; }}\n\

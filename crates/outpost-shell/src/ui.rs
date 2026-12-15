@@ -454,22 +454,16 @@ pub fn nav_row(icon: &str, title: &str) -> Button {
     button
 }
 
-pub fn place_row(icon: &str, title: &str, path: &str) -> Button {
+pub fn place_row(icon: &str, title: &str) -> Button {
     let row = GtkBox::new(Orientation::Horizontal, 9);
     let image = Image::from_icon_name(icon);
-    image.set_pixel_size(18);
-    let labels = GtkBox::new(Orientation::Vertical, 0);
-    labels.set_hexpand(true);
+    image.set_pixel_size(16);
     let title = Label::new(Some(title));
     title.add_css_class("outpost-file-name");
     title.set_halign(Align::Start);
-    let path = Label::new(Some(path));
-    path.add_css_class("outpost-file-detail");
-    path.set_halign(Align::Start);
-    labels.append(&title);
-    labels.append(&path);
+    title.set_hexpand(true);
     row.append(&image);
-    row.append(&labels);
+    row.append(&title);
     let button = Button::new();
     button.add_css_class("outpost-place-row");
     button.set_child(Some(&row));

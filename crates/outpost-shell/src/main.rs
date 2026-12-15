@@ -694,38 +694,49 @@ fn applications_panel(
 }
 
 fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
-    let panel = ui::large_panel("Files", "");
+    let panel = GtkBox::new(Orientation::Vertical, 0);
+    panel.add_css_class("outpost-panel-content");
     panel.add_css_class("outpost-wide-panel");
-    let tools = GtkBox::new(Orientation::Horizontal, 14);
+    panel.add_css_class("outpost-files-panel");
+    panel.add_css_class("outpost-fixed-panel");
+    panel.set_size_request(outpost_tokens::PANEL_WIDTH, outpost_tokens::PANEL_HEIGHT);
+    let tools = GtkBox::new(Orientation::Horizontal, 8);
+    tools.add_css_class("outpost-files-toolbar");
+    let title = Label::new(Some("Files"));
+    title.add_css_class("outpost-files-toolbar-title");
     let back = ui::icon_button("go-previous-symbolic", "Back");
     let up = ui::icon_button("go-up-symbolic", "Parent folder");
     let location = Button::with_label("Loading…");
     location.add_css_class("outpost-path");
-    location.set_size_request(300, -1);
+    location.set_size_request(285, -1);
     location.set_hexpand(true);
     let search = ui::search_field("Search files");
-    search.set_hexpand(true);
+    search.set_size_request(230, -1);
+    tools.append(&title);
     tools.append(&back);
     tools.append(&up);
     tools.append(&location);
     tools.append(&search);
     panel.append(&tools);
 
-    let body = GtkBox::new(Orientation::Horizontal, 14);
-    body.set_margin_top(12);
+    let body = GtkBox::new(Orientation::Horizontal, 0);
     body.set_vexpand(true);
-    let locations = GtkBox::new(Orientation::Vertical, 8);
-    locations.set_size_request(205, -1);
+    let locations = GtkBox::new(Orientation::Vertical, 4);
+    locations.add_css_class("outpost-files-sidebar");
+    locations.set_size_request(174, -1);
     locations.set_hexpand(false);
     locations.set_halign(Align::Start);
-    locations.append(&ui::section_title("Locations"));
-    let location_rows = GtkBox::new(Orientation::Vertical, 4);
+    let places_title = Label::new(Some("PLACES"));
+    places_title.add_css_class("outpost-files-places-title");
+    places_title.set_halign(Align::Start);
+    locations.append(&places_title);
+    let location_rows = GtkBox::new(Orientation::Vertical, 1);
     locations.append(&location_rows);
-    let results = GtkBox::new(Orientation::Vertical, 6);
+    let results = GtkBox::new(Orientation::Vertical, 0);
+    results.add_css_class("outpost-files-list");
     results.set_hexpand(true);
     let columns = GtkBox::new(Orientation::Horizontal, 9);
-    columns.set_margin_start(35);
-    columns.set_margin_end(8);
+    columns.add_css_class("outpost-files-columns");
     let name_column = Label::new(Some("Name"));
     name_column.add_css_class("outpost-file-detail");
     name_column.set_halign(Align::Start);
@@ -742,8 +753,7 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
     columns.append(&type_column);
     columns.append(&size_column);
     results.append(&columns);
-    results.append(&Separator::new(Orientation::Horizontal));
-    let result_rows = GtkBox::new(Orientation::Vertical, 4);
+    let result_rows = GtkBox::new(Orientation::Vertical, 0);
     result_rows.set_vexpand(true);
     let results_scroll = ScrolledWindow::new();
     results_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
@@ -751,15 +761,16 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
     results_scroll.set_child(Some(&result_rows));
     results.append(&results_scroll);
     body.append(&locations);
-    body.append(&Separator::new(Orientation::Vertical));
     body.append(&results);
     panel.append(&body);
     let status = workflow_status();
     status.set_text("Loading Workspace locations…");
     status.set_visible(true);
-    panel.append(&status);
     let actions = GtkBox::new(Orientation::Horizontal, 12);
-    actions.set_halign(Align::End);
+    actions.add_css_class("outpost-files-footer");
+    status.set_hexpand(true);
+    status.set_halign(Align::Start);
+    actions.append(&status);
     let open_location = Button::with_label("Open in Files");
     actions.append(&open_location);
     let open = Button::with_label("Open");
@@ -782,6 +793,7 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
     let current = Rc::new(std::cell::RefCell::new(None::<PathBuf>));
     let history = Rc::new(std::cell::RefCell::new(Vec::<PathBuf>::new()));
     let selected = Rc::new(std::cell::RefCell::new(None::<file_client::Entry>));
+    let place_rows = Rc::new(std::cell::RefCell::new(Vec::<(PathBuf, Button)>::new()));
     let visible_rows = Rc::new(std::cell::RefCell::new(Vec::<(String, Button)>::new()));
     let (sender, receiver) = std::sync::mpsc::channel::<BrowserResult>();
     let start_query: Rc<dyn Fn(BrowserRequest)> = {
@@ -808,6 +820,7 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
         let current = Rc::clone(&current);
         let history = Rc::clone(&history);
         let selected = Rc::clone(&selected);
+        let place_rows = Rc::clone(&place_rows);
         let visible_rows = Rc::clone(&visible_rows);
         let start_query = Rc::clone(&start_query);
         let location_rows = location_rows.clone();
@@ -823,6 +836,7 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                 match (result.request, result.response) {
                     (BrowserRequest::Locations, Ok(file_client::Response::Locations(items))) => {
                         remove_box_children(&location_rows);
+                        place_rows.borrow_mut().clear();
                         let Some(home) = items
                             .iter()
                             .find(|item| item.path != Path::new("/"))
@@ -844,8 +858,7 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                             } else {
                                 "folder-symbolic"
                             };
-                            let row =
-                                ui::place_row(icon, &item.label, &item.path.to_string_lossy());
+                            let row = ui::place_row(icon, &item.label);
                             row.connect_clicked({
                                 let current = Rc::clone(&current);
                                 let history = Rc::clone(&history);
@@ -858,6 +871,9 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                                     start_query(BrowserRequest::List(path.clone()));
                                 }
                             });
+                            place_rows
+                                .borrow_mut()
+                                .push((item.path.clone(), row.clone()));
                             location_rows.append(&row);
                         }
                         status.set_text("Loading folder…");
@@ -867,6 +883,13 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                         *current.borrow_mut() = Some(path.clone());
                         *selected.borrow_mut() = None;
                         open.set_sensitive(false);
+                        for (place, row) in place_rows.borrow().iter() {
+                            if *place == path {
+                                row.add_css_class("active");
+                            } else {
+                                row.remove_css_class("active");
+                            }
+                        }
                         location.set_label(&path.to_string_lossy());
                         remove_box_children(&result_rows);
                         visible_rows.borrow_mut().clear();
