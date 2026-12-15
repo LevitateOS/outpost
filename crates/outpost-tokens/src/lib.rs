@@ -184,13 +184,15 @@ pub fn shell_stylesheet() -> String {
          .outpost-panel-content.outpost-wide-panel {{ padding-right: 28px; padding-bottom: 28px; }}\n\
          .outpost-panel-content.outpost-settings-panel {{ border-spacing: 14px; }}\n\
          .outpost-panel-content.outpost-files-panel {{ padding: 0; border-spacing: 0; }}\n\
-         .outpost-files-toolbar {{ min-height: 48px; padding: 8px 12px; background: rgba(255, 255, 255, 0.025); border-bottom: 1px solid rgba(255, 255, 255, 0.12); }}\n\
+         .outpost-files-toolbar {{ min-height: 44px; padding: 5px 8px; background: rgba(255, 255, 255, 0.025); border-bottom: 1px solid rgba(255, 255, 255, 0.12); }}\n\
          .outpost-files-toolbar-title {{ font-size: 18px; font-weight: 700; margin-right: 8px; }}\n\
-         .outpost-files-sidebar {{ min-width: 174px; padding: 10px 8px; background: rgba(7, 10, 11, 0.20); border-right: 1px solid rgba(255, 255, 255, 0.10); }}\n\
+         entry.outpost-path {{ min-height: 32px; padding: 0 10px; }}\n\
+         .outpost-files-sidebar {{ min-width: 174px; padding: 7px 6px; background: rgba(7, 10, 11, 0.20); border-right: 1px solid rgba(255, 255, 255, 0.10); }}\n\
          .outpost-files-places-title {{ color: #a59f98; font-size: 10px; font-weight: 700; letter-spacing: 0.8px; padding: 2px 8px 5px 8px; }}\n\
          .outpost-files-list {{ background: rgba(7, 10, 11, 0.08); }}\n\
          .outpost-files-columns {{ min-height: 28px; padding: 0 10px 0 37px; background: rgba(255, 255, 255, 0.025); border-bottom: 1px solid rgba(255, 255, 255, 0.10); }}\n\
-         .outpost-files-footer {{ min-height: 46px; padding: 6px 12px; background: rgba(255, 255, 255, 0.025); border-top: 1px solid rgba(255, 255, 255, 0.10); }}\n\
+         .outpost-files-footer {{ min-height: 34px; padding: 2px 8px; background: rgba(255, 255, 255, 0.025); border-top: 1px solid rgba(255, 255, 255, 0.10); }}\n\
+         .outpost-files-bookmark-separator {{ margin: 6px 7px 5px 7px; background: rgba(255, 255, 255, 0.13); }}\n\
          .outpost-panel-content.outpost-date-panel {{ padding-left: 28px; padding-right: 28px; }}\n\
          .outpost-date-panel .outpost-panel-title {{ font-size: 24px; }}\n\
          .outpost-date-panel .outpost-section-title {{ font-size: 20px; }}\n\

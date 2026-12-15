@@ -15,9 +15,9 @@ use std::{
 
 use glib::variant::ToVariant;
 use gtk::{
-    Align, Application, ApplicationWindow, Box as GtkBox, Button, EventSequenceState, GestureClick,
-    Image, Label, Orientation, PositionType, PropagationPhase, Scale as GtkScale, ScrolledWindow,
-    Separator, Switch, ToggleButton, gdk, gio, glib, pango, prelude::*,
+    Align, Application, ApplicationWindow, Box as GtkBox, Button, Entry, GestureClick, Image,
+    Label, Orientation, PositionType, Scale as GtkScale, ScrolledWindow, Separator, Switch,
+    ToggleButton, gdk, gio, glib, pango, prelude::*,
 };
 use outpost_tokens::{Appearance, RAIL_WIDTH};
 use system_status::{BatteryState, parse_audio_state, parse_network_state, read_battery_state};
@@ -706,7 +706,8 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
     title.add_css_class("outpost-files-toolbar-title");
     let back = ui::icon_button("go-previous-symbolic", "Back");
     let up = ui::icon_button("go-up-symbolic", "Parent folder");
-    let location = Button::with_label("Loading…");
+    let location = Entry::new();
+    location.set_placeholder_text(Some("Enter a Workspace path"));
     location.add_css_class("outpost-path");
     location.set_size_request(285, -1);
     location.set_hexpand(true);
@@ -732,6 +733,14 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
     locations.append(&places_title);
     let location_rows = GtkBox::new(Orientation::Vertical, 1);
     locations.append(&location_rows);
+    let bookmark_separator = Separator::new(Orientation::Horizontal);
+    bookmark_separator.add_css_class("outpost-files-bookmark-separator");
+    locations.append(&bookmark_separator);
+    let bookmark_rows = GtkBox::new(Orientation::Vertical, 1);
+    bookmark_rows.add_css_class("outpost-files-bookmarks");
+    bookmark_rows.set_vexpand(true);
+    bookmark_rows.set_tooltip_text(Some("Drop a file or folder here to add it to Places"));
+    locations.append(&bookmark_rows);
     let results = GtkBox::new(Orientation::Vertical, 0);
     results.add_css_class("outpost-files-list");
     results.set_hexpand(true);
@@ -773,26 +782,25 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
     actions.append(&status);
     let open_location = Button::with_label("Open in Files");
     actions.append(&open_location);
-    let open = Button::with_label("Open");
-    open.add_css_class("suggested-action");
-    open.set_sensitive(false);
-    actions.append(&open);
     panel.append(&actions);
 
     #[derive(Debug)]
     enum BrowserRequest {
-        Locations,
+        Locations(Option<PathBuf>),
         List(PathBuf),
+        Move(PathBuf, PathBuf),
+        AddBookmark(PathBuf),
+        RemoveBookmark(PathBuf),
+        Trash(PathBuf),
     }
     struct BrowserResult {
         generation: u64,
         request: BrowserRequest,
-        response: Result<file_client::Response, String>,
+        response: Result<Option<file_client::Response>, String>,
     }
     let generation = Rc::new(Cell::new(0_u64));
     let current = Rc::new(std::cell::RefCell::new(None::<PathBuf>));
     let history = Rc::new(std::cell::RefCell::new(Vec::<PathBuf>::new()));
-    let selected = Rc::new(std::cell::RefCell::new(None::<file_client::Entry>));
     let place_rows = Rc::new(std::cell::RefCell::new(Vec::<(PathBuf, Button)>::new()));
     let visible_rows = Rc::new(std::cell::RefCell::new(Vec::<(String, Button)>::new()));
     let (sender, receiver) = std::sync::mpsc::channel::<BrowserResult>();
@@ -804,8 +812,25 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
             let sender = sender.clone();
             std::thread::spawn(move || {
                 let response = match &request {
-                    BrowserRequest::Locations => file_client::locations(workspace),
-                    BrowserRequest::List(path) => file_client::list(workspace, path.as_os_str()),
+                    BrowserRequest::Locations(_) => file_client::locations(workspace).map(Some),
+                    BrowserRequest::List(path) => {
+                        file_client::list(workspace, path.as_os_str()).map(Some)
+                    }
+                    BrowserRequest::Move(source, destination) => file_client::move_into(
+                        workspace,
+                        source.as_os_str(),
+                        destination.as_os_str(),
+                    )
+                    .map(|()| None),
+                    BrowserRequest::AddBookmark(path) => {
+                        file_client::add_bookmark(workspace, path.as_os_str()).map(|()| None)
+                    }
+                    BrowserRequest::RemoveBookmark(path) => {
+                        file_client::remove_bookmark(workspace, path.as_os_str()).map(|()| None)
+                    }
+                    BrowserRequest::Trash(path) => {
+                        file_client::trash(workspace, path.as_os_str()).map(|()| None)
+                    }
                 };
                 let _ = sender.send(BrowserResult {
                     generation: query_generation,
@@ -819,23 +844,26 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
         let generation = Rc::clone(&generation);
         let current = Rc::clone(&current);
         let history = Rc::clone(&history);
-        let selected = Rc::clone(&selected);
         let place_rows = Rc::clone(&place_rows);
         let visible_rows = Rc::clone(&visible_rows);
         let start_query = Rc::clone(&start_query);
         let location_rows = location_rows.clone();
+        let bookmark_rows = bookmark_rows.clone();
         let result_rows = result_rows.clone();
         let location = location.clone();
         let status = status.clone();
-        let open = open.clone();
         move || {
             while let Ok(result) = receiver.try_recv() {
                 if result.generation != generation.get() {
                     continue;
                 }
                 match (result.request, result.response) {
-                    (BrowserRequest::Locations, Ok(file_client::Response::Locations(items))) => {
+                    (
+                        BrowserRequest::Locations(preferred),
+                        Ok(Some(file_client::Response::Locations(items))),
+                    ) => {
                         remove_box_children(&location_rows);
+                        remove_box_children(&bookmark_rows);
                         place_rows.borrow_mut().clear();
                         let Some(home) = items
                             .iter()
@@ -847,16 +875,19 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                             continue;
                         };
                         for item in items {
-                            let icon = if item.path == Path::new("/") {
+                            let is_trash = item.label == "Trash";
+                            let icon = if is_trash {
+                                "user-trash-symbolic"
+                            } else if item.path == Path::new("/") {
                                 "drive-harddisk-symbolic"
-                            } else if item.path
-                                == std::path::Path::new(
-                                    &std::env::var_os("HOME").unwrap_or_default(),
-                                )
+                            } else if item.label
+                                == std::env::var("USER").unwrap_or_else(|_| "Home".to_owned())
                             {
                                 "user-home-symbolic"
-                            } else {
+                            } else if item.directory {
                                 "folder-symbolic"
+                            } else {
+                                "text-x-generic-symbolic"
                             };
                             let row = ui::place_row(icon, &item.label);
                             row.connect_clicked({
@@ -864,25 +895,79 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                                 let history = Rc::clone(&history);
                                 let start_query = Rc::clone(&start_query);
                                 let path = item.path.clone();
+                                let directory = item.directory;
                                 move |_| {
-                                    if let Some(previous) = current.borrow().clone() {
-                                        history.borrow_mut().push(previous);
+                                    if directory {
+                                        if let Some(previous) = current.borrow().clone() {
+                                            history.borrow_mut().push(previous);
+                                        }
+                                        start_query(BrowserRequest::List(path.clone()));
+                                    } else {
+                                        let _ = file_client::open(workspace, path.as_os_str());
                                     }
-                                    start_query(BrowserRequest::List(path.clone()));
                                 }
                             });
+                            if item.directory {
+                                let drop = gtk::DropTarget::new(
+                                    String::static_type(),
+                                    gdk::DragAction::MOVE,
+                                );
+                                drop.connect_drop({
+                                    let start_query = Rc::clone(&start_query);
+                                    let destination = item.path.clone();
+                                    move |_, value, _, _| {
+                                        let Ok(token) = value.get::<String>() else {
+                                            return false;
+                                        };
+                                        let Some(source) =
+                                            file_client::path_from_drag_token(&token)
+                                        else {
+                                            return false;
+                                        };
+                                        if is_trash {
+                                            start_query(BrowserRequest::Trash(source));
+                                        } else {
+                                            start_query(BrowserRequest::Move(
+                                                source,
+                                                destination.clone(),
+                                            ));
+                                        }
+                                        true
+                                    }
+                                });
+                                row.add_controller(drop);
+                            }
+                            if item.custom {
+                                row.set_tooltip_text(Some("Right-click to remove from Places"));
+                                let remove = GestureClick::new();
+                                remove.set_button(3);
+                                remove.connect_pressed({
+                                    let start_query = Rc::clone(&start_query);
+                                    let path = item.path.clone();
+                                    move |gesture, _, _, _| {
+                                        gesture.set_state(gtk::EventSequenceState::Claimed);
+                                        start_query(BrowserRequest::RemoveBookmark(path.clone()));
+                                    }
+                                });
+                                row.add_controller(remove);
+                            }
                             place_rows
                                 .borrow_mut()
                                 .push((item.path.clone(), row.clone()));
-                            location_rows.append(&row);
+                            if item.custom {
+                                bookmark_rows.append(&row);
+                            } else {
+                                location_rows.append(&row);
+                            }
                         }
                         status.set_text("Loading folder…");
-                        start_query(BrowserRequest::List(home));
+                        start_query(BrowserRequest::List(preferred.unwrap_or(home)));
                     }
-                    (BrowserRequest::List(path), Ok(file_client::Response::Entries(items))) => {
+                    (
+                        BrowserRequest::List(path),
+                        Ok(Some(file_client::Response::Entries(items))),
+                    ) => {
                         *current.borrow_mut() = Some(path.clone());
-                        *selected.borrow_mut() = None;
-                        open.set_sensitive(false);
                         for (place, row) in place_rows.borrow().iter() {
                             if *place == path {
                                 row.add_css_class("active");
@@ -890,7 +975,7 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                                 row.remove_css_class("active");
                             }
                         }
-                        location.set_label(&path.to_string_lossy());
+                        location.set_text(&path.to_string_lossy());
                         remove_box_children(&result_rows);
                         visible_rows.borrow_mut().clear();
                         if items.is_empty() {
@@ -920,40 +1005,64 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                                     }
                                 };
                                 let row = ui::file_row(icon, &name, &kind, &size);
+                                let drag = gtk::DragSource::new();
+                                drag.set_actions(gdk::DragAction::MOVE);
+                                drag.connect_prepare({
+                                    let token = file_client::drag_token(item.path.as_os_str());
+                                    move |_, _, _| {
+                                        Some(gdk::ContentProvider::for_value(&token.to_value()))
+                                    }
+                                });
+                                row.add_controller(drag);
                                 if item.kind == file_client::EntryKind::Directory {
-                                    let activate = GestureClick::new();
-                                    activate.set_button(1);
-                                    activate.set_propagation_phase(PropagationPhase::Capture);
-                                    activate.connect_pressed({
-                                        let current = Rc::clone(&current);
-                                        let history = Rc::clone(&history);
+                                    let drop = gtk::DropTarget::new(
+                                        String::static_type(),
+                                        gdk::DragAction::MOVE,
+                                    );
+                                    drop.connect_drop({
                                         let start_query = Rc::clone(&start_query);
-                                        let path = item.path.clone();
-                                        move |gesture, presses, _, _| {
-                                            if presses != 2 {
-                                                return;
-                                            }
-                                            gesture.set_state(EventSequenceState::Claimed);
-                                            if let Some(previous) = current.borrow().clone() {
-                                                history.borrow_mut().push(previous);
-                                            }
-                                            start_query(BrowserRequest::List(path.clone()));
+                                        let destination = item.path.clone();
+                                        move |_, value, _, _| {
+                                            let Ok(token) = value.get::<String>() else {
+                                                return false;
+                                            };
+                                            let Some(source) =
+                                                file_client::path_from_drag_token(&token)
+                                            else {
+                                                return false;
+                                            };
+                                            start_query(BrowserRequest::Move(
+                                                source,
+                                                destination.clone(),
+                                            ));
+                                            true
                                         }
                                     });
-                                    row.add_controller(activate);
+                                    row.add_controller(drop);
                                 }
                                 row.connect_clicked({
-                                    let selected = Rc::clone(&selected);
-                                    let open = open.clone();
+                                    let current = Rc::clone(&current);
+                                    let history = Rc::clone(&history);
+                                    let start_query = Rc::clone(&start_query);
+                                    let status = status.clone();
                                     let item = item.clone();
-                                    let visible_rows = Rc::clone(&visible_rows);
-                                    move |active| {
-                                        for (_, row) in visible_rows.borrow().iter() {
-                                            row.remove_css_class("selected");
+                                    move |row| {
+                                        if item.kind == file_client::EntryKind::Directory {
+                                            if let Some(path) = current.borrow().clone() {
+                                                history.borrow_mut().push(path);
+                                            }
+                                            start_query(BrowserRequest::List(item.path.clone()));
+                                        } else {
+                                            match file_client::open(
+                                                workspace,
+                                                item.path.as_os_str(),
+                                            ) {
+                                                Ok(()) => ui::dismiss_containing_panel(row),
+                                                Err(message) => {
+                                                    show_workflow_error(&status, &message)
+                                                }
+                                            }
                                         }
-                                        active.add_css_class("selected");
-                                        *selected.borrow_mut() = Some(item.clone());
-                                        open.set_sensitive(true);
                                     }
                                 });
                                 visible_rows.borrow_mut().push((name, row.clone()));
@@ -961,6 +1070,16 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                             }
                         }
                         status.set_visible(false);
+                    }
+                    (BrowserRequest::Move(_, _), Ok(None))
+                    | (BrowserRequest::Trash(_), Ok(None)) => {
+                        if let Some(path) = current.borrow().clone() {
+                            start_query(BrowserRequest::List(path));
+                        }
+                    }
+                    (BrowserRequest::AddBookmark(_), Ok(None))
+                    | (BrowserRequest::RemoveBookmark(_), Ok(None)) => {
+                        start_query(BrowserRequest::Locations(current.borrow().clone()));
                     }
                     (_, Ok(_)) => status.set_text("The Workspace file response did not match."),
                     (_, Err(message)) => {
@@ -972,6 +1091,21 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
             glib::ControlFlow::Continue
         }
     });
+    let bookmark_drop = gtk::DropTarget::new(String::static_type(), gdk::DragAction::COPY);
+    bookmark_drop.connect_drop({
+        let start_query = Rc::clone(&start_query);
+        move |_, value, _, _| {
+            let Ok(token) = value.get::<String>() else {
+                return false;
+            };
+            let Some(path) = file_client::path_from_drag_token(&token) else {
+                return false;
+            };
+            start_query(BrowserRequest::AddBookmark(path));
+            true
+        }
+    });
+    bookmark_rows.add_controller(bookmark_drop);
     search.connect_search_changed({
         let visible_rows = Rc::clone(&visible_rows);
         move |search| {
@@ -1005,27 +1139,32 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
             start_query(BrowserRequest::List(parent));
         }
     });
-    open.connect_clicked({
-        let selected = Rc::clone(&selected);
+    location.connect_activate({
         let current = Rc::clone(&current);
         let history = Rc::clone(&history);
         let start_query = Rc::clone(&start_query);
-        let status = status.clone();
-        move |button| {
-            let Some(item) = selected.borrow().clone() else {
+        move |entry| {
+            let typed = entry.text();
+            let typed = typed.trim();
+            if typed.is_empty() {
                 return;
-            };
-            if item.kind == file_client::EntryKind::Directory {
-                if let Some(path) = current.borrow().clone() {
-                    history.borrow_mut().push(path);
-                }
-                start_query(BrowserRequest::List(item.path));
-            } else {
-                match file_client::open(workspace, item.path.as_os_str()) {
-                    Ok(()) => ui::dismiss_containing_panel(button),
-                    Err(message) => show_workflow_error(&status, &message),
-                }
             }
+            let path = if typed == "~" {
+                PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+            } else if let Some(relative) = typed.strip_prefix("~/") {
+                PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(relative)
+            } else if Path::new(typed).is_absolute() {
+                PathBuf::from(typed)
+            } else {
+                current
+                    .borrow()
+                    .as_ref()
+                    .map_or_else(|| PathBuf::from(typed), |base| base.join(typed))
+            };
+            if let Some(previous) = current.borrow().clone() {
+                history.borrow_mut().push(previous);
+            }
+            start_query(BrowserRequest::List(path));
         }
     });
     open_location.connect_clicked({
@@ -1047,7 +1186,7 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
         Rc::new(move || {
             status.set_text("Loading Workspace locations…");
             status.set_visible(true);
-            start_query(BrowserRequest::Locations);
+            start_query(BrowserRequest::Locations(None));
         })
     };
     (panel, refresh)

@@ -243,7 +243,10 @@ pub fn coordinate_panel_buttons(buttons: &[MenuButton]) {
         active.clone().connect_map(move |_| {
             for peer in &peers {
                 if peer != &active {
-                    animated_popdown(peer);
+                    // A delayed popdown can outlive a later reopen and close the
+                    // panel on the user's first click. Peer switching must be
+                    // synchronous; the newly mapped panel still fades in.
+                    peer.popdown();
                 }
             }
         });

@@ -19,8 +19,9 @@ owning Workspace's isolation boundary.
 - Replace the fixed Files demonstration with real locations, navigation,
   breadcrumbs, sorting, selection, keyboard activation, loading, empty, stale,
   unavailable, and permission-denied states.
-- Keep Files a quick browser; hand full management work to Nautilus at the
-  selected location.
+- Keep Files compact, while supporting direct navigation/opening, typed paths,
+  drag-to-move, Trash, and user-managed sidebar bookmarks inside the owning
+  Workspace. Hand broader management work to Nautilus.
 - Replace the fixed Search catalog with real application, Settings, file, and
   folder providers; debounce queries, cancel stale presentation, rank results,
   and activate the exact target.
@@ -30,7 +31,7 @@ owning Workspace's isolation boundary.
 
 ## Non-goals
 - File-content indexing or remote/cloud search.
-- Replacing Nautilus with copy, move, rename, trash, restore, or properties
+- Replacing Nautilus with copy, rename, restore, properties, or bulk-management
   workflows.
 - Guarded per-file authorization, portals/devices, or changes to the deferred
   guarded-filesystem profile.
@@ -43,14 +44,16 @@ owning Workspace's isolation boundary.
 - [x] Confirmed the shell runs outside the Workspace filesystem boundary and
   the supervisor runs inside it.
 - [x] Approved a dedicated stacked branch and separate pull request delivery.
-- [x] Approved filename/metadata search for this gate and deferred content
-  indexing and full file mutations.
+- [x] Approved filename/metadata search and the compact browser interactions;
+  content indexing and broader file management remain deferred.
 
 ## Remaining work
 - [x] Implement and test the Workspace file-query protocol and bounded engine.
 - [x] Implement exact-path activation inside the owning Workspace.
 - [x] Replace Files sample data with the real asynchronous quick browser.
 - [x] Replace Search sample data with real provider results.
+- [ ] Implement direct activation, editable paths, stable one-click panel
+  opening, system places, Trash, drag-to-move, and removable bookmarks.
 - [ ] Run local and Rocky automated verification and retain evidence.
 - [ ] Stop for project-owner Rocky QEMU interaction and visual review.
 
@@ -58,9 +61,15 @@ owning Workspace's isolation boundary.
 - Files never displays invented entries: every location and row comes from the
   active Workspace or is an explicit empty, loading, unavailable, stale, or
   error state.
-- Files can navigate real directories, move back/up, filter the current
-  location, select a row, open the exact file or folder, and open the current
-  location in Nautilus.
+- Files opens from the rail on the first click; it can navigate real
+  directories by direct row activation, back/up, an editable exact path, and
+  current-folder filtering. Files open with their default handler.
+- The signed-in user's home is the first system place. Computer, common
+  folders, and Trash remain immutable system places. User bookmarks appear
+  below a divider, survive panel reopening, and can be removed by right-click.
+- Dragging a visible file or directory onto a directory or system place moves
+  it within the owning Workspace. Dropping it into the bookmark area adds a
+  removable bookmark instead of moving it.
 - Search returns real installed Outpost applications, implemented Settings
   destinations, and Workspace-visible files/folders, with stable ranking and
   exact activation.
@@ -93,7 +102,8 @@ owning Workspace's isolation boundary.
 - Rocky controlled fixtures -> Host Access sees its real fixture; disposable
   profiles see only their private home and declared shares; denied and vanished
   paths produce bounded visible recovery; large trees remain responsive.
-- Rocky pointer/keyboard journey -> browse, back/up, filter, select, open,
+- Rocky pointer/keyboard journey -> first-click rail opening, browse by row,
+  typed paths, back/up, filter, open, move by drag, bookmark add/remove, Trash,
   search, cancel by typing, exact activation, empty state, and error recovery
   all work in the owning Workspace.
 - Human visual review -> density, hierarchy, loading feedback, result ranking,
@@ -147,8 +157,9 @@ owning Workspace's isolation boundary.
   thread nor compositor render loop performs filesystem traversal.
 - This gate uses bounded live filename/metadata traversal. A persistent index
   or Tracker integration requires separate evidence and is not selected here.
-- Full file management remains in Nautilus; this gate does not build a second
-  file manager.
+- The quick browser now owns the explicitly approved direct open, move, Trash,
+  and bookmark interactions. Copy, rename, restore, properties, and bulk
+  management remain in Nautilus.
 
 ## Delivery strategy
 - Working branch: `hdae/6.8-workspace-files-search`

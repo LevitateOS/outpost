@@ -25,6 +25,8 @@ pub enum EntryKind {
 pub struct Location {
     pub label: String,
     pub path: PathBuf,
+    pub custom: bool,
+    pub directory: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -52,6 +54,35 @@ pub fn list(workspace: usize, path: &OsStr) -> Result<Response, String> {
 
 pub fn search(workspace: usize, value: &str) -> Result<Response, String> {
     query(workspace, "search", value.as_bytes())
+}
+
+pub fn move_into(workspace: usize, source: &OsStr, destination: &OsStr) -> Result<(), String> {
+    let mut value = source.as_bytes().to_vec();
+    value.push(0);
+    value.extend_from_slice(destination.as_bytes());
+    query(workspace, "move", &value).map(|_| ())
+}
+
+pub fn add_bookmark(workspace: usize, path: &OsStr) -> Result<(), String> {
+    query(workspace, "bookmark-add", path.as_bytes()).map(|_| ())
+}
+
+pub fn remove_bookmark(workspace: usize, path: &OsStr) -> Result<(), String> {
+    query(workspace, "bookmark-remove", path.as_bytes()).map(|_| ())
+}
+
+pub fn trash(workspace: usize, path: &OsStr) -> Result<(), String> {
+    query(workspace, "trash", path.as_bytes()).map(|_| ())
+}
+
+pub fn drag_token(path: &OsStr) -> String {
+    encode_hex(path.as_bytes())
+}
+
+pub fn path_from_drag_token(token: &str) -> Option<PathBuf> {
+    decode_hex(token, 4096)
+        .map(OsString::from_vec)
+        .map(PathBuf::from)
 }
 
 pub fn open(workspace: usize, path: &OsStr) -> Result<(), String> {
@@ -108,14 +139,29 @@ fn parse_response(kind: &str, response: &[u8]) -> Result<Response, String> {
         let mut locations = Vec::new();
         for line in lines {
             let fields = line.split('\t').collect::<Vec<_>>();
-            let ["location", label, path] = fields.as_slice() else {
+            let ["location", label, path, source, kind] = fields.as_slice() else {
                 return Err("The Workspace locations response was invalid.".to_owned());
             };
             let label = decode_hex(label, 4096)
                 .map(|label| String::from_utf8_lossy(&label).into_owned())
                 .ok_or_else(|| "The Workspace location label was invalid.".to_owned())?;
             let path = decode_path(path)?;
-            locations.push(Location { label, path });
+            let custom = match *source {
+                "system" => false,
+                "custom" => true,
+                _ => return Err("The Workspace location type was invalid.".to_owned()),
+            };
+            let directory = match *kind {
+                "directory" => true,
+                "file" => false,
+                _ => return Err("The Workspace location kind was invalid.".to_owned()),
+            };
+            locations.push(Location {
+                label,
+                path,
+                custom,
+                directory,
+            });
         }
         return Ok(Response::Locations(locations));
     }
@@ -192,7 +238,7 @@ mod tests {
     fn parses_locations_and_non_utf8_entries_without_path_loss() {
         let locations = parse_response(
             "locations",
-            b"ok\nlocation\t486f6d65\t2f686f6d652f6f7574706f7374\n",
+            b"ok\nlocation\t486f6d65\t2f686f6d652f6f7574706f7374\tsystem\tdirectory\n",
         )
         .unwrap();
         assert_eq!(
@@ -200,6 +246,8 @@ mod tests {
             Response::Locations(vec![Location {
                 label: "Home".to_owned(),
                 path: PathBuf::from("/home/outpost"),
+                custom: false,
+                directory: true,
             }])
         );
         let entries =

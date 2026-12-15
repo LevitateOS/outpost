@@ -3,6 +3,7 @@ use std::{
     env, fs, io,
     os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Component, Path, PathBuf},
+    process::Command,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -20,6 +21,10 @@ pub enum FileQueryKind {
     Locations,
     List,
     Search,
+    Move,
+    BookmarkAdd,
+    BookmarkRemove,
+    Trash,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -53,6 +58,10 @@ impl FileQueryKind {
             Self::Locations => "locations",
             Self::List => "list",
             Self::Search => "search",
+            Self::Move => "move",
+            Self::BookmarkAdd => "bookmark-add",
+            Self::BookmarkRemove => "bookmark-remove",
+            Self::Trash => "trash",
         }
     }
 
@@ -61,6 +70,10 @@ impl FileQueryKind {
             "locations" => Some(Self::Locations),
             "list" => Some(Self::List),
             "search" => Some(Self::Search),
+            "move" => Some(Self::Move),
+            "bookmark-add" => Some(Self::BookmarkAdd),
+            "bookmark-remove" => Some(Self::BookmarkRemove),
+            "trash" => Some(Self::Trash),
             _ => None,
         }
     }
@@ -89,6 +102,8 @@ impl FileScope {
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "HOME is not set"))?;
         let mut scope = Self::new(home, shares)?;
         scope.browse_roots.insert(0, PathBuf::from("/"));
+        fs::create_dir_all(scope.home.join(".local/share/Trash/files"))?;
+        fs::create_dir_all(scope.home.join(".local/share/Trash/info"))?;
         Ok(scope)
     }
 
@@ -115,13 +130,12 @@ impl FileScope {
         })
     }
 
-    pub fn locations(&self) -> Vec<(String, PathBuf)> {
+    pub fn locations(&self) -> Vec<(String, PathBuf, bool, bool)> {
         let home_label = env::var("USER").unwrap_or_else(|_| "Home".to_owned());
-        let mut locations = Vec::new();
+        let mut locations = vec![(home_label, self.home.clone(), false, true)];
         if self.browse_roots.iter().any(|root| root == Path::new("/")) {
-            locations.push(("Computer".to_owned(), PathBuf::from("/")));
+            locations.push(("Computer".to_owned(), PathBuf::from("/"), false, true));
         }
-        locations.push((home_label, self.home.clone()));
         for (label, name) in [
             ("Documents", "Documents"),
             ("Downloads", "Downloads"),
@@ -129,11 +143,113 @@ impl FileScope {
         ] {
             let path = self.home.join(name);
             if path.is_dir() {
-                locations.push((label.to_owned(), path));
+                locations.push((label.to_owned(), path, false, true));
             }
         }
-        locations.extend(self.roots.iter().skip(1).cloned());
+        locations.push((
+            "Trash".to_owned(),
+            self.home.join(".local/share/Trash/files"),
+            false,
+            true,
+        ));
+        locations.extend(
+            self.roots
+                .iter()
+                .skip(1)
+                .cloned()
+                .map(|(label, path)| (label, path, false, true)),
+        );
+        locations.extend(self.bookmarks().into_iter().map(|path| {
+            let label = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| path.to_string_lossy().into_owned());
+            let directory = path.is_dir();
+            (label, path, true, directory)
+        }));
         locations
+    }
+
+    fn bookmark_file(&self) -> PathBuf {
+        self.home.join(".config/outpost/file-bookmarks-v1")
+    }
+
+    fn bookmarks(&self) -> Vec<PathBuf> {
+        fs::read(self.bookmark_file())
+            .ok()
+            .map(|contents| {
+                contents
+                    .split(|byte| *byte == b'\n')
+                    .filter(|line| !line.is_empty())
+                    .filter_map(|line| std::str::from_utf8(line).ok())
+                    .filter_map(|line| decode_hex(line, 4096))
+                    .map(|path| PathBuf::from(std::ffi::OsString::from_vec(path)))
+                    .filter(|path| self.authorize(path).is_ok())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn write_bookmarks(&self, bookmarks: &[PathBuf]) -> io::Result<()> {
+        let file = self.bookmark_file();
+        if let Some(parent) = file.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut contents = Vec::new();
+        for path in bookmarks {
+            contents.extend_from_slice(encode_hex(path.as_os_str().as_bytes()).as_bytes());
+            contents.push(b'\n');
+        }
+        fs::write(file, contents)
+    }
+
+    pub fn add_bookmark(&self, requested: &Path) -> io::Result<()> {
+        let path = self.authorize(requested)?;
+        let mut bookmarks = self.bookmarks();
+        if !bookmarks.contains(&path) {
+            bookmarks.push(path);
+        }
+        self.write_bookmarks(&bookmarks)
+    }
+
+    pub fn remove_bookmark(&self, requested: &Path) -> io::Result<()> {
+        let path = self.authorize(requested)?;
+        let mut bookmarks = self.bookmarks();
+        bookmarks.retain(|bookmark| bookmark != &path);
+        self.write_bookmarks(&bookmarks)
+    }
+
+    pub fn move_into(&self, source: &Path, destination: &Path) -> io::Result<()> {
+        let source = self.authorize(source)?;
+        let destination = self.authorize(destination)?;
+        if !destination.is_dir() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the move destination is not a directory",
+            ));
+        }
+        let name = source.file_name().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "the source cannot be moved")
+        })?;
+        let target = destination.join(name);
+        if target.exists() {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "an item with that name already exists",
+            ));
+        }
+        fs::rename(source, target)
+    }
+
+    pub fn trash(&self, requested: &Path) -> io::Result<()> {
+        let path = self.authorize(requested)?;
+        let status = Command::new("gio").arg("trash").arg(&path).status()?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(io::Error::other("the item could not be moved to Trash"))
+        }
     }
 
     pub fn authorize(&self, requested: &Path) -> io::Result<PathBuf> {
@@ -267,11 +383,13 @@ pub fn encode_response(scope: &FileScope, query: &FileQuery) -> Vec<u8> {
         FileQueryKind::Locations => Ok(scope
             .locations()
             .into_iter()
-            .map(|(label, path)| {
+            .map(|(label, path, custom, directory)| {
                 format!(
-                    "location\t{}\t{}\n",
+                    "location\t{}\t{}\t{}\t{}\n",
                     encode_hex(label.as_bytes()),
-                    encode_hex(path.as_os_str().as_bytes())
+                    encode_hex(path.as_os_str().as_bytes()),
+                    if custom { "custom" } else { "system" },
+                    if directory { "directory" } else { "file" }
                 )
             })
             .collect::<String>()),
@@ -282,6 +400,21 @@ pub fn encode_response(scope: &FileScope, query: &FileQuery) -> Vec<u8> {
         FileQueryKind::Search => scope
             .search(&query.value)
             .map(|entries| encode_entries(&entries)),
+        FileQueryKind::Move => split_pair(&query.value)
+            .and_then(|(source, destination)| scope.move_into(&source, &destination))
+            .map(|()| String::new()),
+        FileQueryKind::BookmarkAdd => {
+            let path = PathBuf::from(std::ffi::OsString::from_vec(query.value.clone()));
+            scope.add_bookmark(&path).map(|()| String::new())
+        }
+        FileQueryKind::BookmarkRemove => {
+            let path = PathBuf::from(std::ffi::OsString::from_vec(query.value.clone()));
+            scope.remove_bookmark(&path).map(|()| String::new())
+        }
+        FileQueryKind::Trash => {
+            let path = PathBuf::from(std::ffi::OsString::from_vec(query.value.clone()));
+            scope.trash(&path).map(|()| String::new())
+        }
     };
     match result {
         Ok(records) => format!("ok\n{records}").into_bytes(),
@@ -292,6 +425,27 @@ pub fn encode_response(scope: &FileScope, query: &FileQuery) -> Vec<u8> {
         )
         .into_bytes(),
     }
+}
+
+fn split_pair(value: &[u8]) -> io::Result<(PathBuf, PathBuf)> {
+    let Some(separator) = value.iter().position(|byte| *byte == 0) else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid move request",
+        ));
+    };
+    let (source, destination) = value.split_at(separator);
+    let destination = &destination[1..];
+    if source.is_empty() || destination.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid move request",
+        ));
+    }
+    Ok((
+        PathBuf::from(std::ffi::OsString::from_vec(source.to_vec())),
+        PathBuf::from(std::ffi::OsString::from_vec(destination.to_vec())),
+    ))
 }
 
 fn canonical_directory(path: &Path) -> io::Result<PathBuf> {
@@ -441,7 +595,7 @@ mod tests {
         let labels = scope
             .locations()
             .into_iter()
-            .map(|(label, _)| label)
+            .map(|(label, _, _, _)| label)
             .collect::<Vec<_>>();
         assert_eq!(
             labels.first().map(String::as_str),
@@ -453,7 +607,7 @@ mod tests {
                 .skip(1)
                 .map(String::as_str)
                 .collect::<Vec<_>>(),
-            ["Documents", "Downloads", "Projects"]
+            ["Documents", "Downloads", "Projects", "Trash"]
         );
         let entries = scope.list(&root).unwrap();
         assert_eq!(
@@ -475,6 +629,40 @@ mod tests {
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].name, b"research.txt");
         assert!(results.len() <= MAX_SEARCH_RESULTS);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn move_and_bookmarks_stay_inside_the_authorized_scope() {
+        let root = fixture();
+        let scope = FileScope::new(root.clone(), &[]).unwrap();
+        let source = root.join("move-me.txt");
+        fs::write(&source, b"move").unwrap();
+
+        scope.move_into(&source, &root.join("Documents")).unwrap();
+        assert!(!source.exists());
+        assert!(root.join("Documents/move-me.txt").is_file());
+
+        let bookmark = root.join("Documents");
+        let canonical_bookmark = fs::canonicalize(&bookmark).unwrap();
+        scope.add_bookmark(&bookmark).unwrap();
+        let custom = scope
+            .locations()
+            .into_iter()
+            .filter(|(_, _, custom, _)| *custom)
+            .collect::<Vec<_>>();
+        assert_eq!(custom.len(), 1);
+        assert_eq!(custom[0].1, canonical_bookmark);
+        scope.remove_bookmark(&custom[0].1).unwrap();
+        assert!(
+            scope
+                .locations()
+                .into_iter()
+                .all(|(_, _, custom, _)| !custom)
+        );
+
+        assert!(scope.move_into(Path::new("/etc/hosts"), &root).is_err());
+        assert!(scope.add_bookmark(Path::new("/etc")).is_err());
         fs::remove_dir_all(root).unwrap();
     }
 
