@@ -1,5 +1,15 @@
 # Project status
 
+Gate 6.8 Workspace Files and Search was aligned and authorized on 2026-12-14.
+It uses the dedicated `hdae/6.8-workspace-files-search` branch stacked on
+`hdae/6.7-shell-experience` and is intended for its own pull request after the
+base gate is accepted. The approved implementation replaces fixed Files and
+Search demonstrations with a Workspace-supervisor-owned file service, a real
+quick browser, unified filename/metadata search, and exact target activation.
+Content indexing and full file mutations remain excluded. Work stops at a
+Rocky QEMU project-owner interaction and visual checkpoint; push and pull
+request publication remain separately authorized.
+
 Gate 6.7 Shell controls, settings, and motion was aligned and authorized on
 2026-12-14. The project owner added individual clipboard-entry deletion and
 approved complete essential Settings coverage so Outpost can become ready for
@@ -50,6 +60,24 @@ damage-driven; Rust, Smithay, and GTK 4 are confirmed; upstream dependencies
 remain pristine and unpatched.
 
 ## Current gate
+
+Gate 6.8 is the active implementation gate. Its authoritative scope is
+`gates-todo/6.8-workspace-files-search/GATE.md`. Gate 6.7 remains technically
+complete on the stacked base and still awaits the independent Clipboard and
+peer-popup visual checkpoint.
+
+Active skill: hdae-development
+Skill path: `.agents/skills/hdae-development/SKILL.md`
+Reload after context shift: required
+Active gate: Gate 6.8, approved and implementation starting
+Last evidence: repository audit proved Files and Search use fixed sample data;
+the supervisor is inside the Workspace mount namespace while the shell is not
+Open decisions or limitations: content indexing and full file mutations are
+excluded; pull-request publication remains separately authorized
+Exact next action: implement the typed supervisor file-query protocol and its
+bounded deterministic engine, then run the Workspace crate tests
+
+## Pending base checkpoint
 
 Gate 6.7 is the active open gate. Its approved scope is recorded in
 `gates-todo/6.7-shell-experience/GATE.md`. Automated implementation evidence is

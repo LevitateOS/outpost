@@ -44,6 +44,9 @@ recorded as follow-on gates without rewriting the locked foundation history.
 6.7. **Shell controls, settings, and motion** — real lower-rail system controls,
      complete essential Settings, individual clipboard deletion, a larger live
      clock, and the accepted Workspace/Overview transition contract.
+6.8. **Workspace Files and Search** — real Workspace-scoped file browsing,
+     filename/metadata search, exact target activation, and bounded asynchronous
+     failure handling through the Workspace supervisor.
 7. **System-care experience** — accepted health, update, failure, rollback,
    safe-mode, diagnostic, and recovery journeys.
 7.1. **Privileged transaction broker** — one narrow real operation with policy,
@@ -66,7 +69,8 @@ recorded as follow-on gates without rewriting the locked foundation history.
 - Gate 4 precedes Gate 5.
 - Gate 5 precedes Gate 5.1. Gate 5.1 is an independent application workstream
   and does not block or authorize Gate 6.
-- Gates 5 and 6 precede Gate 6.7; Gate 6.7 precedes Gate 7.
+- Gates 5 and 6 precede Gate 6.7; Gate 6.7 precedes Gate 6.8; Gate 6.8 precedes
+  Gate 7.
 - Deferred Gates 6.1 through 6.6 do not block the current Gate 6 checkpoint.
   Their relationship to Gate 8 must be decided if and when they are reactivated.
 - Gate 7 precedes Gate 7.1.
