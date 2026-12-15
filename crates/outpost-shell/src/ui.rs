@@ -322,19 +322,22 @@ pub fn recent_strip() -> GtkBox {
 }
 
 pub fn small_panel(title: &str, detail: &str) -> GtkBox {
-    let content = GtkBox::new(Orientation::Vertical, 8);
+    let content = GtkBox::new(Orientation::Vertical, 7);
     content.add_css_class("outpost-status-content");
+    let header = GtkBox::new(Orientation::Vertical, 2);
+    header.add_css_class("outpost-status-header");
     let heading = Label::new(Some(title));
     heading.add_css_class("outpost-status-title");
     heading.set_halign(Align::Start);
-    content.append(&heading);
+    header.append(&heading);
     if !detail.is_empty() {
         let description = Label::new(Some(detail));
         description.add_css_class("outpost-panel-subtitle");
         description.set_halign(Align::Start);
         description.set_wrap(true);
-        content.append(&description);
+        header.append(&description);
     }
+    content.append(&header);
     content
 }
 

@@ -156,24 +156,26 @@ pub fn shell_stylesheet() -> String {
          popover.outpost-panel > contents {{ background: transparent; border: none; border-radius: 0; padding: 0; box-shadow: none; }}\n\
          popover.outpost-status-popover > arrow {{ opacity: 0; min-width: 0; min-height: 0; border: none; }}\n\
          popover.outpost-status-popover > contents {{ background: transparent; border: none; padding: 0; box-shadow: none; }}\n\
-         .outpost-status-surface {{ min-width: 252px; background-color: @outpost_panel_surface; color: {}; border: 1px solid @outpost_panel_border; border-radius: 12px; padding: 14px; }}\n\
-         .outpost-status-content {{ border-spacing: 8px; }}\n\
-         .outpost-status-title {{ color: {}; font-size: 15px; font-weight: 700; }}\n\
-         .outpost-status-surface .outpost-panel-subtitle {{ font-size: 11px; }}\n\
-         .outpost-status-value {{ color: {}; font-size: 22px; font-weight: 650; }}\n\
-         .outpost-status-action {{ min-height: 34px; padding: 0 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(255, 255, 255, 0.17); box-shadow: none; }}\n\
+         .outpost-status-surface {{ min-width: 316px; background-color: @outpost_panel_surface; color: {}; border: 1px solid @outpost_panel_border; border-radius: 12px; padding: 12px; }}\n\
+         .outpost-status-content {{ border-spacing: 7px; }}\n\
+         .outpost-status-header {{ border-spacing: 2px; }}\n\
+         .outpost-status-title {{ color: {}; font-size: 14px; font-weight: 700; }}\n\
+         .outpost-status-surface .outpost-panel-subtitle {{ font-size: 10px; }}\n\
+         .outpost-status-value {{ color: {}; font-size: 20px; font-weight: 650; }}\n\
+         .outpost-status-action {{ min-height: 32px; padding: 0 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(255, 255, 255, 0.17); box-shadow: none; }}\n\
+         .outpost-status-secondary {{ min-height: 28px; padding: 0 9px; font-size: 11px; }}\n\
          .outpost-status-action:hover {{ background: rgba(247, 175, 71, 0.14); border-color: rgba(247, 175, 71, 0.58); }}\n\
          .outpost-status-action.destructive-action {{ color: #ffb4ab; }}\n\
-         .outpost-clipboard-panel {{ min-width: 252px; }}\n\
+         .outpost-clipboard-panel {{ min-width: 316px; }}\n\
          .outpost-clipboard-history {{ border-top: 1px solid rgba(255, 255, 255, 0.10); }}\n\
          .outpost-clipboard-entry {{ min-height: 44px; padding: 3px 0; background: transparent; border: none; border-bottom: 1px solid rgba(255, 255, 255, 0.10); border-radius: 0; box-shadow: none; }}\n\
          .outpost-clipboard-entry:hover {{ background: rgba(255, 255, 255, 0.045); }}\n\
          .outpost-clipboard-entry.active {{ background: rgba(247, 175, 71, 0.14); box-shadow: inset 3px 0 #f7af47; }}\n\
          .outpost-clipboard-delete {{ min-width: 30px; min-height: 30px; padding: 0; color: #ffb4ab; background: transparent; border: none; border-radius: 15px; box-shadow: none; }}\n\
          .outpost-clipboard-delete:hover {{ background: rgba(255, 180, 171, 0.12); }}\n\
-         .outpost-clipboard-title {{ color: {}; font-size: 12px; font-weight: 600; }}\n\
-         .outpost-clipboard-detail {{ color: {}; font-size: 10px; }}\n\
-         .outpost-clipboard-check {{ min-width: 16px; color: #f7af47; font-size: 13px; font-weight: 700; }}\n\
+         .outpost-clipboard-title {{ color: {}; font-size: 11px; font-weight: 600; }}\n\
+         .outpost-clipboard-detail {{ color: {}; font-size: 9px; }}\n\
+         .outpost-clipboard-check {{ min-width: 16px; color: #f7af47; }}\n\
          .outpost-clipboard-thumbnail {{ min-width: 28px; min-height: 28px; padding: 2px; background: rgba(255, 255, 255, 0.055); border-radius: 5px; }}\n\
          .outpost-status-surface calendar {{ background: transparent; color: {}; border: none; }}\n\
          .outpost-status-surface calendar button {{ min-width: 28px; min-height: 28px; padding: 0; }}\n\
@@ -551,15 +553,16 @@ mod tests {
             ".outpost-rail menubutton.outpost-status-button image { -gtk-icon-size: 18px; }"
         ));
         assert!(css.contains("popover.outpost-status-popover > contents"));
-        assert!(css.contains(".outpost-status-surface { min-width: 252px"));
+        assert!(css.contains(".outpost-status-surface { min-width: 316px"));
         assert!(css.contains(".outpost-status-title { color:"));
-        assert!(css.contains("font-size: 15px; font-weight: 700;"));
+        assert!(css.contains("font-size: 14px; font-weight: 700;"));
         assert!(
-            css.contains(".outpost-status-surface .outpost-panel-subtitle { font-size: 11px; }")
+            css.contains(".outpost-status-surface .outpost-panel-subtitle { font-size: 10px; }")
         );
-        assert!(css.contains("font-size: 22px; font-weight: 650;"));
-        assert!(css.contains(".outpost-clipboard-panel { min-width: 252px; }"));
+        assert!(css.contains("font-size: 20px; font-weight: 650;"));
+        assert!(css.contains(".outpost-clipboard-panel { min-width: 316px; }"));
         assert!(css.contains(".outpost-clipboard-entry { min-height: 44px"));
+        assert!(css.contains(".outpost-status-secondary { min-height: 28px"));
         assert!(css.contains(".outpost-status-tray { min-width: 36px; padding: 5px 3px"));
         assert!(css.contains("border-radius: 12px; background: rgba(255, 255, 255, 0.052)"));
         assert!(css.contains("box-shadow: inset 1px 1px"));

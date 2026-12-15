@@ -1761,23 +1761,23 @@ fn audio_panel() -> (GtkBox, Rc<dyn Fn()>) {
 }
 
 fn clipboard_panel(workspace: usize) -> (GtkBox, GtkBox) {
-    let panel = ui::small_panel(
-        "Clipboard",
-        "Recent explicit copies in this Workspace context",
-    );
+    let panel = ui::small_panel("Clipboard", "Workspace clipboard history");
     panel.add_css_class("outpost-clipboard-panel");
     let history = GtkBox::new(Orientation::Vertical, 0);
     history.add_css_class("outpost-clipboard-history");
     refresh_clipboard_history(workspace, &history);
     let viewport = ScrolledWindow::new();
     viewport.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
-    viewport.set_min_content_height(64);
+    viewport.set_min_content_height(44);
     viewport.set_max_content_height(220);
+    viewport.set_propagate_natural_height(true);
     viewport.set_child(Some(&history));
     panel.append(&viewport);
 
     let clear = Button::with_label("Clear history");
     clear.add_css_class("outpost-status-action");
+    clear.add_css_class("outpost-status-secondary");
+    clear.set_halign(Align::End);
     let history_for_clear = history.clone();
     clear.connect_clicked(move |_| {
         if issue_command(&format!("v1 clipboard-clear {workspace}\n")) {
@@ -1838,21 +1838,26 @@ fn refresh_clipboard_history(workspace: usize, history: &GtkBox) {
                             image.upcast::<gtk::Widget>()
                         });
                     row.append(&thumbnail);
-                } else {
-                    let marker = Label::new(Some(if *active == "1" { "✓" } else { "" }));
+                } else if *active == "1" {
+                    let marker = Image::from_icon_name("object-select-symbolic");
+                    marker.set_pixel_size(14);
                     marker.add_css_class("outpost-clipboard-check");
+                    row.append(&marker);
+                } else {
+                    let marker = GtkBox::new(Orientation::Horizontal, 0);
+                    marker.set_size_request(16, -1);
                     row.append(&marker);
                 }
                 let content = GtkBox::new(Orientation::Vertical, 2);
                 content.set_hexpand(true);
                 let title = Label::new(Some(&ellipsize_clipboard_preview(
                     &decode_hex_preview(preview),
-                    44,
+                    52,
                 )));
                 title.add_css_class("outpost-clipboard-title");
                 title.set_halign(Align::Start);
                 title.set_xalign(0.0);
-                title.set_max_width_chars(28);
+                title.set_max_width_chars(36);
                 title.set_ellipsize(pango::EllipsizeMode::End);
                 let mime_type = decode_hex_preview(mime_type);
                 let detail = if *kind == "image" {
@@ -1863,13 +1868,14 @@ fn refresh_clipboard_history(workspace: usize, history: &GtkBox) {
                 let detail = Label::new(Some(&detail));
                 detail.add_css_class("outpost-clipboard-detail");
                 detail.set_halign(Align::Start);
-                detail.set_max_width_chars(28);
+                detail.set_max_width_chars(36);
                 detail.set_ellipsize(pango::EllipsizeMode::End);
                 content.append(&title);
                 content.append(&detail);
                 row.append(&content);
                 if *kind == "image" && *active == "1" {
-                    let marker = Label::new(Some("✓"));
+                    let marker = Image::from_icon_name("object-select-symbolic");
+                    marker.set_pixel_size(14);
                     marker.add_css_class("outpost-clipboard-check");
                     row.append(&marker);
                 }
