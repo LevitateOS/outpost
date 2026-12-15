@@ -82,6 +82,23 @@ enum SessionAction {
     PowerOff,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum FileClipboardOperation {
+    Copy,
+    Move,
+}
+
+#[derive(Debug)]
+enum FileBrowserRequest {
+    Locations(Option<PathBuf>),
+    List(PathBuf),
+    Copy(PathBuf, PathBuf),
+    Move(PathBuf, PathBuf),
+    AddBookmark(PathBuf),
+    RemoveBookmark(PathBuf),
+    Trash(PathBuf),
+}
+
 impl SessionAction {
     fn encode(self) -> &'static str {
         match self {
@@ -790,22 +807,16 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
     actions.append(&open_location);
     panel.append(&actions);
 
-    #[derive(Debug)]
-    enum BrowserRequest {
-        Locations(Option<PathBuf>),
-        List(PathBuf),
-        Move(PathBuf, PathBuf),
-        AddBookmark(PathBuf),
-        RemoveBookmark(PathBuf),
-        Trash(PathBuf),
-    }
     struct BrowserResult {
         generation: u64,
-        request: BrowserRequest,
+        request: FileBrowserRequest,
         response: Result<Option<file_client::Response>, String>,
     }
     let generation = Rc::new(Cell::new(0_u64));
     let opening_file = Rc::new(Cell::new(false));
+    let file_clipboard = Rc::new(std::cell::RefCell::new(
+        None::<(FileClipboardOperation, PathBuf)>,
+    ));
     let current = Rc::new(std::cell::RefCell::new(None::<PathBuf>));
     let history = Rc::new(std::cell::RefCell::new(Vec::<PathBuf>::new()));
     let place_rows = Rc::new(std::cell::RefCell::new(Vec::<(PathBuf, Button)>::new()));
@@ -820,7 +831,7 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
     completion.set_popup_completion(true);
     location.set_completion(Some(&completion));
     let (sender, receiver) = std::sync::mpsc::channel::<BrowserResult>();
-    let start_query: Rc<dyn Fn(BrowserRequest)> = {
+    let start_query: Rc<dyn Fn(FileBrowserRequest)> = {
         let generation = Rc::clone(&generation);
         Rc::new(move |request| {
             let query_generation = generation.get().wrapping_add(1);
@@ -828,23 +839,29 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
             let sender = sender.clone();
             std::thread::spawn(move || {
                 let response = match &request {
-                    BrowserRequest::Locations(_) => file_client::locations(workspace).map(Some),
-                    BrowserRequest::List(path) => {
+                    FileBrowserRequest::Locations(_) => file_client::locations(workspace).map(Some),
+                    FileBrowserRequest::List(path) => {
                         file_client::list(workspace, path.as_os_str()).map(Some)
                     }
-                    BrowserRequest::Move(source, destination) => file_client::move_into(
+                    FileBrowserRequest::Copy(source, destination) => file_client::copy_into(
                         workspace,
                         source.as_os_str(),
                         destination.as_os_str(),
                     )
                     .map(|()| None),
-                    BrowserRequest::AddBookmark(path) => {
+                    FileBrowserRequest::Move(source, destination) => file_client::move_into(
+                        workspace,
+                        source.as_os_str(),
+                        destination.as_os_str(),
+                    )
+                    .map(|()| None),
+                    FileBrowserRequest::AddBookmark(path) => {
                         file_client::add_bookmark(workspace, path.as_os_str()).map(|()| None)
                     }
-                    BrowserRequest::RemoveBookmark(path) => {
+                    FileBrowserRequest::RemoveBookmark(path) => {
                         file_client::remove_bookmark(workspace, path.as_os_str()).map(|()| None)
                     }
-                    BrowserRequest::Trash(path) => {
+                    FileBrowserRequest::Trash(path) => {
                         file_client::trash(workspace, path.as_os_str()).map(|()| None)
                     }
                 };
@@ -863,6 +880,7 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
         let place_rows = Rc::clone(&place_rows);
         let visible_rows = Rc::clone(&visible_rows);
         let opening_file = Rc::clone(&opening_file);
+        let file_clipboard = Rc::clone(&file_clipboard);
         let start_query = Rc::clone(&start_query);
         let location_rows = location_rows.clone();
         let bookmark_rows = bookmark_rows.clone();
@@ -877,7 +895,7 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                 }
                 match (result.request, result.response) {
                     (
-                        BrowserRequest::Locations(preferred),
+                        FileBrowserRequest::Locations(preferred),
                         Ok(Some(file_client::Response::Locations(items))),
                     ) => {
                         remove_box_children(&location_rows);
@@ -919,7 +937,7 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                                         if let Some(previous) = current.borrow().clone() {
                                             history.borrow_mut().push(previous);
                                         }
-                                        start_query(BrowserRequest::List(path.clone()));
+                                        start_query(FileBrowserRequest::List(path.clone()));
                                     } else {
                                         let _ = file_client::open(workspace, path.as_os_str());
                                     }
@@ -948,9 +966,9 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                                             return false;
                                         };
                                         if is_trash {
-                                            start_query(BrowserRequest::Trash(source));
+                                            start_query(FileBrowserRequest::Trash(source));
                                         } else {
-                                            start_query(BrowserRequest::Move(
+                                            start_query(FileBrowserRequest::Move(
                                                 source,
                                                 destination.clone(),
                                             ));
@@ -960,19 +978,14 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                                 });
                                 row.add_controller(drop);
                             }
-                            if item.custom {
-                                row.set_tooltip_text(Some("Right-click to remove from Places"));
-                                let remove = GestureClick::new();
-                                remove.set_button(3);
-                                remove.connect_pressed({
-                                    let start_query = Rc::clone(&start_query);
-                                    let path = item.path.clone();
-                                    move |gesture, _, _, _| {
-                                        gesture.set_state(gtk::EventSequenceState::Claimed);
-                                        start_query(BrowserRequest::RemoveBookmark(path.clone()));
-                                    }
-                                });
-                                row.add_controller(remove);
+                            if !is_trash && (item.directory || item.custom) {
+                                add_file_place_menu(
+                                    &row,
+                                    item.directory.then_some(item.path.clone()),
+                                    item.custom.then_some(item.path.clone()),
+                                    Rc::clone(&file_clipboard),
+                                    Rc::clone(&start_query),
+                                );
                             }
                             place_rows
                                 .borrow_mut()
@@ -989,10 +1002,10 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                             completion_model.insert_with_values(None, &[(0, &text.as_ref())]);
                         }
                         status.set_text("Loading folder…");
-                        start_query(BrowserRequest::List(preferred.unwrap_or(home)));
+                        start_query(FileBrowserRequest::List(preferred.unwrap_or(home)));
                     }
                     (
-                        BrowserRequest::List(path),
+                        FileBrowserRequest::List(path),
                         Ok(Some(file_client::Response::Entries(items))),
                     ) => {
                         *current.borrow_mut() = Some(path.clone());
@@ -1066,6 +1079,14 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                                     move |_, _, _| row.remove_css_class("dragging")
                                 });
                                 row.add_controller(drag);
+                                add_file_item_menu(
+                                    &row,
+                                    item.path.clone(),
+                                    (item.kind == file_client::EntryKind::Directory)
+                                        .then_some(item.path.clone()),
+                                    Rc::clone(&file_clipboard),
+                                    Rc::clone(&start_query),
+                                );
                                 if item.kind == file_client::EntryKind::Directory {
                                     let drop = gtk::DropTarget::new(
                                         String::static_type(),
@@ -1088,7 +1109,7 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                                             else {
                                                 return false;
                                             };
-                                            start_query(BrowserRequest::Move(
+                                            start_query(FileBrowserRequest::Move(
                                                 source,
                                                 destination.clone(),
                                             ));
@@ -1109,7 +1130,9 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                                             if let Some(path) = current.borrow().clone() {
                                                 history.borrow_mut().push(path);
                                             }
-                                            start_query(BrowserRequest::List(item.path.clone()));
+                                            start_query(FileBrowserRequest::List(
+                                                item.path.clone(),
+                                            ));
                                         } else {
                                             if opening_file.replace(true) {
                                                 return;
@@ -1134,15 +1157,29 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                         }
                         status.set_visible(false);
                     }
-                    (BrowserRequest::Move(_, _), Ok(None))
-                    | (BrowserRequest::Trash(_), Ok(None)) => {
+                    (FileBrowserRequest::Move(source, _), Ok(None)) => {
+                        if file_clipboard
+                            .borrow()
+                            .as_ref()
+                            .is_some_and(|(operation, path)| {
+                                *operation == FileClipboardOperation::Move && *path == source
+                            })
+                        {
+                            file_clipboard.borrow_mut().take();
+                        }
                         if let Some(path) = current.borrow().clone() {
-                            start_query(BrowserRequest::List(path));
+                            start_query(FileBrowserRequest::List(path));
                         }
                     }
-                    (BrowserRequest::AddBookmark(_), Ok(None))
-                    | (BrowserRequest::RemoveBookmark(_), Ok(None)) => {
-                        start_query(BrowserRequest::Locations(current.borrow().clone()));
+                    (FileBrowserRequest::Copy(_, _), Ok(None))
+                    | (FileBrowserRequest::Trash(_), Ok(None)) => {
+                        if let Some(path) = current.borrow().clone() {
+                            start_query(FileBrowserRequest::List(path));
+                        }
+                    }
+                    (FileBrowserRequest::AddBookmark(_), Ok(None))
+                    | (FileBrowserRequest::RemoveBookmark(_), Ok(None)) => {
+                        start_query(FileBrowserRequest::Locations(current.borrow().clone()));
                     }
                     (_, Ok(_)) => status.set_text("The Workspace file response did not match."),
                     (_, Err(message)) => {
@@ -1169,11 +1206,34 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
             let Some(path) = file_client::path_from_drag_token(&token) else {
                 return false;
             };
-            start_query(BrowserRequest::AddBookmark(path));
+            start_query(FileBrowserRequest::AddBookmark(path));
             true
         }
     });
     bookmark_rows.add_controller(bookmark_drop);
+    let result_menu = GestureClick::new();
+    result_menu.set_button(3);
+    result_menu.connect_pressed({
+        let current = Rc::clone(&current);
+        let file_clipboard = Rc::clone(&file_clipboard);
+        let start_query = Rc::clone(&start_query);
+        let result_rows = result_rows.clone();
+        move |gesture, _, x, y| {
+            let Some(destination) = current.borrow().clone() else {
+                return;
+            };
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+            show_file_paste_menu(
+                result_rows.clone().upcast(),
+                x,
+                y,
+                destination,
+                Rc::clone(&file_clipboard),
+                Rc::clone(&start_query),
+            );
+        }
+    });
+    result_rows.add_controller(result_menu);
     search.connect_search_changed({
         let visible_rows = Rc::clone(&visible_rows);
         move |search| {
@@ -1188,7 +1248,7 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
         let start_query = Rc::clone(&start_query);
         move |_| {
             if let Some(path) = history.borrow_mut().pop() {
-                start_query(BrowserRequest::List(path));
+                start_query(FileBrowserRequest::List(path));
             }
         }
     });
@@ -1204,7 +1264,7 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
                 return;
             };
             history.borrow_mut().push(path);
-            start_query(BrowserRequest::List(parent));
+            start_query(FileBrowserRequest::List(parent));
         }
     });
     location.connect_activate({
@@ -1232,7 +1292,7 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
             if let Some(previous) = current.borrow().clone() {
                 history.borrow_mut().push(previous);
             }
-            start_query(BrowserRequest::List(path));
+            start_query(FileBrowserRequest::List(path));
         }
     });
     open_location.connect_clicked({
@@ -1256,7 +1316,7 @@ fn files_panel(workspace: usize) -> (GtkBox, Rc<dyn Fn()>) {
             opening_file.set(false);
             status.set_text("Loading Workspace locations…");
             status.set_visible(true);
-            start_query(BrowserRequest::Locations(None));
+            start_query(FileBrowserRequest::Locations(None));
         })
     };
     (panel, refresh)
@@ -1284,6 +1344,252 @@ fn add_file_drop_feedback(target: &gtk::DropTarget, widget: gtk::Widget, action:
         }
     });
     target.connect_leave(move |_| widget.remove_css_class("drop-target"));
+}
+
+fn add_file_item_menu(
+    row: &Button,
+    source: PathBuf,
+    paste_destination: Option<PathBuf>,
+    clipboard: Rc<std::cell::RefCell<Option<(FileClipboardOperation, PathBuf)>>>,
+    start_query: Rc<dyn Fn(FileBrowserRequest)>,
+) {
+    let menu = GestureClick::new();
+    menu.set_button(3);
+    menu.connect_pressed({
+        let row = row.clone();
+        move |gesture, _, x, y| {
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+            let popover = gtk::Popover::new();
+            popover.add_css_class("outpost-file-context-menu");
+            popover.set_has_arrow(false);
+            popover.set_autohide(true);
+            popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+            popover.set_parent(&row);
+            let actions = GtkBox::new(Orientation::Vertical, 1);
+            for (label, operation) in [
+                ("Copy", FileClipboardOperation::Copy),
+                ("Move", FileClipboardOperation::Move),
+            ] {
+                let action = Button::with_label(label);
+                action.add_css_class("outpost-file-context-action");
+                action.connect_clicked({
+                    let clipboard = Rc::clone(&clipboard);
+                    let source = source.clone();
+                    let popover = popover.clone();
+                    move |_| {
+                        *clipboard.borrow_mut() = Some((operation, source.clone()));
+                        install_file_clipboard(operation, &source);
+                        popover.popdown();
+                    }
+                });
+                actions.append(&action);
+            }
+            if let Some(destination) = paste_destination.clone() {
+                actions.append(&Separator::new(Orientation::Horizontal));
+                append_file_paste_action(
+                    &actions,
+                    destination,
+                    Rc::clone(&clipboard),
+                    Rc::clone(&start_query),
+                    &popover,
+                );
+            }
+            popover.set_child(Some(&actions));
+            popover.popup();
+        }
+    });
+    row.add_controller(menu);
+}
+
+fn add_file_place_menu(
+    row: &Button,
+    destination: Option<PathBuf>,
+    removable: Option<PathBuf>,
+    clipboard: Rc<std::cell::RefCell<Option<(FileClipboardOperation, PathBuf)>>>,
+    start_query: Rc<dyn Fn(FileBrowserRequest)>,
+) {
+    if removable.is_some() {
+        row.set_tooltip_text(Some("Right-click for location actions"));
+    }
+    let menu = GestureClick::new();
+    menu.set_button(3);
+    menu.connect_pressed({
+        let row = row.clone();
+        move |gesture, _, x, y| {
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+            let popover = gtk::Popover::new();
+            popover.add_css_class("outpost-file-context-menu");
+            popover.set_has_arrow(false);
+            popover.set_autohide(true);
+            popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+            popover.set_parent(&row);
+            let actions = GtkBox::new(Orientation::Vertical, 1);
+            if let Some(destination) = destination.clone() {
+                append_file_paste_action(
+                    &actions,
+                    destination,
+                    Rc::clone(&clipboard),
+                    Rc::clone(&start_query),
+                    &popover,
+                );
+            }
+            if let Some(path) = removable.clone() {
+                if destination.is_some() {
+                    actions.append(&Separator::new(Orientation::Horizontal));
+                }
+                let remove = Button::with_label("Remove from Places");
+                remove.add_css_class("outpost-file-context-action");
+                remove.connect_clicked({
+                    let start_query = Rc::clone(&start_query);
+                    let popover = popover.clone();
+                    move |_| {
+                        start_query(FileBrowserRequest::RemoveBookmark(path.clone()));
+                        popover.popdown();
+                    }
+                });
+                actions.append(&remove);
+            }
+            popover.set_child(Some(&actions));
+            popover.popup();
+        }
+    });
+    row.add_controller(menu);
+}
+
+fn show_file_paste_menu(
+    parent: gtk::Widget,
+    x: f64,
+    y: f64,
+    destination: PathBuf,
+    clipboard: Rc<std::cell::RefCell<Option<(FileClipboardOperation, PathBuf)>>>,
+    start_query: Rc<dyn Fn(FileBrowserRequest)>,
+) {
+    let popover = gtk::Popover::new();
+    popover.add_css_class("outpost-file-context-menu");
+    popover.set_has_arrow(false);
+    popover.set_autohide(true);
+    popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+    popover.set_parent(&parent);
+    let actions = GtkBox::new(Orientation::Vertical, 1);
+    append_file_paste_action(&actions, destination, clipboard, start_query, &popover);
+    popover.set_child(Some(&actions));
+    popover.popup();
+}
+
+fn append_file_paste_action(
+    actions: &GtkBox,
+    destination: PathBuf,
+    clipboard: Rc<std::cell::RefCell<Option<(FileClipboardOperation, PathBuf)>>>,
+    start_query: Rc<dyn Fn(FileBrowserRequest)>,
+    popover: &gtk::Popover,
+) {
+    let paste = Button::with_label("Paste Here");
+    paste.add_css_class("outpost-file-context-action");
+    paste.set_sensitive(clipboard.borrow().is_some() || system_file_clipboard_available());
+    paste.connect_clicked({
+        let popover = popover.clone();
+        move |_| {
+            if let Some((operation, source)) = clipboard.borrow().clone() {
+                start_query(file_paste_request(operation, source, destination.clone()));
+            } else {
+                paste_system_file_clipboard(destination.clone(), Rc::clone(&start_query));
+            }
+            popover.popdown();
+        }
+    });
+    actions.append(&paste);
+}
+
+fn file_paste_request(
+    operation: FileClipboardOperation,
+    source: PathBuf,
+    destination: PathBuf,
+) -> FileBrowserRequest {
+    match operation {
+        FileClipboardOperation::Copy => FileBrowserRequest::Copy(source, destination),
+        FileClipboardOperation::Move => FileBrowserRequest::Move(source, destination),
+    }
+}
+
+fn system_file_clipboard_available() -> bool {
+    let formats = gdk::Display::default()
+        .expect("Outpost shell display")
+        .clipboard()
+        .formats();
+    formats.contain_mime_type("x-special/gnome-copied-files")
+        || formats.contain_mime_type("text/uri-list")
+}
+
+fn paste_system_file_clipboard(destination: PathBuf, start_query: Rc<dyn Fn(FileBrowserRequest)>) {
+    gdk::Display::default()
+        .expect("Outpost shell display")
+        .clipboard()
+        .read_async(
+            &["x-special/gnome-copied-files", "text/uri-list"],
+            glib::Priority::DEFAULT,
+            gio::Cancellable::NONE,
+            move |result| {
+                let Ok((stream, mime_type)) = result else {
+                    return;
+                };
+                stream.read_bytes_async(
+                    64 * 1024,
+                    glib::Priority::DEFAULT,
+                    gio::Cancellable::NONE,
+                    move |result| {
+                        let Ok(bytes) = result else {
+                            return;
+                        };
+                        let Some((operation, source)) =
+                            parse_file_clipboard(&mime_type, bytes.as_ref())
+                        else {
+                            return;
+                        };
+                        start_query(file_paste_request(operation, source, destination));
+                    },
+                );
+            },
+        );
+}
+
+fn parse_file_clipboard(
+    mime_type: &str,
+    bytes: &[u8],
+) -> Option<(FileClipboardOperation, PathBuf)> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    let mut lines = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'));
+    let (operation, uri) = if mime_type == "x-special/gnome-copied-files" {
+        let operation = match lines.next()? {
+            "copy" => FileClipboardOperation::Copy,
+            "cut" => FileClipboardOperation::Move,
+            _ => return None,
+        };
+        (operation, lines.next()?)
+    } else {
+        (FileClipboardOperation::Copy, lines.next()?)
+    };
+    gio::File::for_uri(uri).path().map(|path| (operation, path))
+}
+
+fn install_file_clipboard(operation: FileClipboardOperation, source: &Path) {
+    let uri = gio::File::for_path(source).uri();
+    let operation_name = match operation {
+        FileClipboardOperation::Copy => "copy",
+        FileClipboardOperation::Move => "cut",
+    };
+    let gnome = glib::Bytes::from_owned(format!("{operation_name}\n{uri}\n").into_bytes());
+    let uri_list = glib::Bytes::from_owned(format!("{uri}\r\n").into_bytes());
+    let provider = gdk::ContentProvider::new_union(&[
+        gdk::ContentProvider::for_bytes("x-special/gnome-copied-files", &gnome),
+        gdk::ContentProvider::for_bytes("text/uri-list", &uri_list),
+    ]);
+    let _ = gdk::Display::default()
+        .expect("Outpost shell display")
+        .clipboard()
+        .set_content(Some(&provider));
 }
 
 fn remove_box_children(container: &GtkBox) {
@@ -2922,11 +3228,12 @@ fn parse_command_response(response: &str) -> Result<(), String> {
 mod tests {
     use super::{
         APPEARANCE_CHOICES, APPLICATION_SCALE_LABELS, APPLICATION_SCALE_STEPS, FOCUS_CHOICES,
-        LAYOUT_CHOICES, PLACEMENT_CHOICES, PreferenceCommand, RunningWindow, SessionAction,
-        appearance_from_label, application_notification_command, bounded_utf8, decode_hex_bytes,
-        decode_hex_preview, ellipsize_clipboard_preview, format_bytes, image_kind,
-        nearest_zoom_step, parse_command_response, parse_running_windows, scale_from_preferences,
-        ui, workspace_argument, zoom_from_preferences,
+        FileClipboardOperation, LAYOUT_CHOICES, PLACEMENT_CHOICES, PreferenceCommand,
+        RunningWindow, SessionAction, appearance_from_label, application_notification_command,
+        bounded_utf8, decode_hex_bytes, decode_hex_preview, ellipsize_clipboard_preview,
+        format_bytes, image_kind, nearest_zoom_step, parse_command_response, parse_file_clipboard,
+        parse_running_windows, scale_from_preferences, ui, workspace_argument,
+        zoom_from_preferences,
     };
 
     #[test]
@@ -3177,6 +3484,34 @@ mod tests {
         assert_eq!(image_kind("image/png"), "PNG");
         assert_eq!(format_bytes("512"), "512 B");
         assert_eq!(format_bytes("1536"), "1.5 KiB");
+    }
+
+    #[test]
+    fn standard_file_clipboards_preserve_copy_and_move_intent() {
+        assert_eq!(
+            parse_file_clipboard(
+                "x-special/gnome-copied-files",
+                b"cut\nfile:///tmp/hello%20world.txt\n",
+            ),
+            Some((
+                FileClipboardOperation::Move,
+                std::path::PathBuf::from("/tmp/hello world.txt"),
+            ))
+        );
+        assert_eq!(
+            parse_file_clipboard(
+                "text/uri-list",
+                b"# copied file\r\nfile:///tmp/report.txt\r\n"
+            ),
+            Some((
+                FileClipboardOperation::Copy,
+                std::path::PathBuf::from("/tmp/report.txt"),
+            ))
+        );
+        assert_eq!(
+            parse_file_clipboard("x-special/gnome-copied-files", b"unknown\nfile:///tmp/a\n"),
+            None
+        );
     }
 
     #[test]

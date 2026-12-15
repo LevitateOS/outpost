@@ -31,8 +31,9 @@ owning Workspace's isolation boundary.
 
 ## Non-goals
 - File-content indexing or remote/cloud search.
-- Replacing Nautilus with copy, rename, restore, properties, or bulk-management
-  workflows.
+- Replacing Nautilus with rename, restore, properties, or bulk-management
+  workflows. The approved follow-up adds single-item Copy/Move/Paste because it
+  is the keyboard/context-menu equivalent of the existing single-item drag.
 - Guarded per-file authorization, portals/devices, or changes to the deferred
   guarded-filesystem profile.
 - Host-wide search from a disposable Workspace.
@@ -54,6 +55,8 @@ owning Workspace's isolation boundary.
 - [x] Replace Search sample data with real provider results.
 - [x] Implement direct activation, editable paths, stable one-click panel
   opening, system places, Trash, drag-to-move, and removable bookmarks.
+- [x] Render the client drag icon, expose eligible drop targets, and add
+  right-click Copy/Move/Paste with standard desktop file clipboard formats.
 - [ ] Run local and Rocky automated verification and retain evidence.
 - [ ] Stop for project-owner Rocky QEMU interaction and visual review.
 
@@ -212,7 +215,7 @@ owning Workspace's isolation boundary.
   overflow content into the HeaderBar's end section. Exact revision `96aedce`
   rebuilt and deployed in Rocky; all 98 Editor checks pass and
   `outpost-session.service` is active with `NRestarts=0`. Project-owner visual
-  review remains pending.
+    review remains pending.
 - Files drag feedback now uses GTK's native drag-icon surface to carry a compact
   icon-and-name badge with the pointer, fades the source row, and visibly
   highlights eligible directory, system-place, and bookmark destinations on
@@ -221,6 +224,20 @@ owning Workspace's isolation boundary.
   Exact revision `65165c8` rebuilt and deployed in Rocky;
   `outpost-session.service` is active with `NRestarts=0`. Project-owner visual
   and interaction review remains pending.
+- Drag visibility and file-operation correction on 2026-12-15: the compositor
+  now tracks and renders Smithay's client DnD icon surface above Workspace
+  content and damages both the old and new pointer regions. A held-button Rocky
+  framebuffer capture proves `foobar.txt` follows the pointer as a labeled
+  badge while Downloads has the amber target outline; the post-drop capture
+  proves the source disappeared and the Downloads place became current.
+  Right-click on a file presents Copy and Move, and right-click on an eligible
+  destination presents Paste Here. Outpost publishes and consumes
+  `x-special/gnome-copied-files` and `text/uri-list`; all actual copy/move work
+  still passes through the attributed Workspace supervisor. Rocky passes 88
+  compositor, 26 shell, and 23 Workspace library tests plus 15 additional
+  Workspace binary tests. Strict compositor and shell Clippy pass. Workspace
+  strict Clippy reaches one pre-existing unrelated `then(|| value)` warning in
+  the supervisor test module.
 
 ## Decisions and limitations
 - The supervisor is the only filesystem discovery authority because it already
@@ -232,9 +249,9 @@ owning Workspace's isolation boundary.
   thread nor compositor render loop performs filesystem traversal.
 - This gate uses bounded live filename/metadata traversal. A persistent index
   or Tracker integration requires separate evidence and is not selected here.
-- The quick browser now owns the explicitly approved direct open, move, Trash,
-  and bookmark interactions. Copy, rename, restore, properties, and bulk
-  management remain in Nautilus.
+- The quick browser now owns the explicitly approved direct open, single-item
+  copy/move, Trash, and bookmark interactions. Rename, restore, properties, and
+  bulk management remain in Nautilus.
 
 ## Delivery strategy
 - Working branch: `hdae/6.8-workspace-files-search`

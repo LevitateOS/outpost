@@ -21,6 +21,7 @@ pub enum FileQueryKind {
     Locations,
     List,
     Search,
+    Copy,
     Move,
     BookmarkAdd,
     BookmarkRemove,
@@ -58,6 +59,7 @@ impl FileQueryKind {
             Self::Locations => "locations",
             Self::List => "list",
             Self::Search => "search",
+            Self::Copy => "copy",
             Self::Move => "move",
             Self::BookmarkAdd => "bookmark-add",
             Self::BookmarkRemove => "bookmark-remove",
@@ -70,6 +72,7 @@ impl FileQueryKind {
             "locations" => Some(Self::Locations),
             "list" => Some(Self::List),
             "search" => Some(Self::Search),
+            "copy" => Some(Self::Copy),
             "move" => Some(Self::Move),
             "bookmark-add" => Some(Self::BookmarkAdd),
             "bookmark-remove" => Some(Self::BookmarkRemove),
@@ -247,7 +250,39 @@ impl FileScope {
                 "an item with that name already exists",
             ));
         }
-        fs::rename(source, target)
+        match fs::rename(&source, &target) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
+                if let Err(copy_error) = copy_path(&source, &target) {
+                    let _ = remove_path(&target);
+                    return Err(copy_error);
+                }
+                remove_path(&source)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    pub fn copy_into(&self, source: &Path, destination: &Path) -> io::Result<()> {
+        let source = self.authorize(source)?;
+        let destination = self.authorize(destination)?;
+        if !destination.is_dir() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the copy destination is not a directory",
+            ));
+        }
+        let name = source.file_name().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "the source cannot be copied")
+        })?;
+        let target = destination.join(name);
+        if target.exists() {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "an item with that name already exists",
+            ));
+        }
+        copy_path(&source, &target)
     }
 
     pub fn trash(&self, requested: &Path) -> io::Result<()> {
@@ -408,6 +443,9 @@ pub fn encode_response(scope: &FileScope, query: &FileQuery) -> Vec<u8> {
         FileQueryKind::Search => scope
             .search(&query.value)
             .map(|entries| encode_entries(&entries)),
+        FileQueryKind::Copy => split_pair(&query.value)
+            .and_then(|(source, destination)| scope.copy_into(&source, &destination))
+            .map(|()| String::new()),
         FileQueryKind::Move => split_pair(&query.value)
             .and_then(|(source, destination)| scope.move_into(&source, &destination))
             .map(|()| String::new()),
@@ -432,6 +470,35 @@ pub fn encode_response(scope: &FileScope, query: &FileQuery) -> Vec<u8> {
             encode_hex(error.to_string().as_bytes())
         )
         .into_bytes(),
+    }
+}
+
+fn copy_path(source: &Path, target: &Path) -> io::Result<()> {
+    let metadata = fs::symlink_metadata(source)?;
+    if metadata.is_file() {
+        fs::copy(source, target).map(|_| ())
+    } else if metadata.is_dir() {
+        fs::create_dir(target)?;
+        for entry in fs::read_dir(source)? {
+            let entry = entry?;
+            copy_path(&entry.path(), &target.join(entry.file_name()))?;
+        }
+        Ok(())
+    } else if metadata.file_type().is_symlink() {
+        std::os::unix::fs::symlink(fs::read_link(source)?, target)
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "special files cannot be copied",
+        ))
+    }
+}
+
+fn remove_path(path: &Path) -> io::Result<()> {
+    if fs::symlink_metadata(path)?.is_dir() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
     }
 }
 
@@ -624,10 +691,7 @@ mod tests {
                 .locations()
                 .iter()
                 .any(|(label, path, bookmark, directory)| {
-                    label == "Downloads"
-                        && path == &expected_downloads
-                        && !bookmark
-                        && *directory
+                    label == "Downloads" && path == &expected_downloads && !bookmark && *directory
                 })
         );
         let entries = scope.list(&root).unwrap();
@@ -684,6 +748,24 @@ mod tests {
 
         assert!(scope.move_into(Path::new("/etc/hosts"), &root).is_err());
         assert!(scope.add_bookmark(Path::new("/etc")).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn copy_preserves_files_and_directories_inside_the_authorized_scope() {
+        let root = fixture();
+        let scope = FileScope::new(root.clone(), &[]).unwrap();
+        let source = root.join("copy-me");
+        fs::create_dir(&source).unwrap();
+        fs::write(source.join("nested.txt"), b"copy").unwrap();
+
+        scope.copy_into(&source, &root.join("Documents")).unwrap();
+        assert!(source.join("nested.txt").is_file());
+        assert_eq!(
+            fs::read(root.join("Documents/copy-me/nested.txt")).unwrap(),
+            b"copy"
+        );
+        assert!(scope.copy_into(Path::new("/etc"), &root).is_err());
         fs::remove_dir_all(root).unwrap();
     }
 

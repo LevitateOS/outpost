@@ -195,6 +195,9 @@ pub fn shell_stylesheet() -> String {
          .outpost-file-drag-preview label {{ font-size: 12px; font-weight: 650; }}\n\
          .outpost-file-drag-preview image {{ color: #f7af47; }}\n\
          .outpost-files-bookmarks.drop-target {{ background: rgba(247, 175, 71, 0.10); border: 1px dashed rgba(247, 175, 71, 0.72); border-radius: 7px; }}\n\
+         popover.outpost-file-context-menu > contents {{ padding: 4px; background: #181f21; border: 1px solid rgba(255, 255, 255, 0.17); border-radius: 8px; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.34); }}\n\
+         button.outpost-file-context-action {{ min-width: 128px; min-height: 30px; padding: 0 10px; background: transparent; border: none; border-radius: 5px; box-shadow: none; }}\n\
+         button.outpost-file-context-action:hover {{ background: rgba(247, 175, 71, 0.14); }}\n\
          .outpost-panel-content.outpost-date-panel {{ padding-left: 28px; padding-right: 28px; }}\n\
          .outpost-date-panel .outpost-panel-title {{ font-size: 24px; }}\n\
          .outpost-date-panel .outpost-section-title {{ font-size: 20px; }}\n\

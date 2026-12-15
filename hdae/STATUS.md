@@ -1929,3 +1929,17 @@ boundaries, configuration persistence, disposable teardown, and visible
 effective-policy behavior were accepted. Gate 6 has no remaining work and is
 closed at its required human checkpoint; the exact next action is delivery of
 the authorized pull request, followed by separate alignment of Gate 7.
+
+Gate 6.8 Files drag feedback now crosses the compositor boundary correctly.
+The compositor renders the client-provided Wayland DnD icon above Workspace
+content, and GTK directory/place targets show their amber enter/leave outline.
+A held-button Rocky framebuffer capture proves `foobar.txt` follows the pointer
+as a labeled badge over Downloads; the post-drop capture proves the move
+completed once. Right-click file actions now provide Copy and Move, eligible
+destinations provide Paste Here, and Outpost both publishes and consumes the
+standard GNOME file-operation and URI-list clipboard formats while retaining
+Workspace-supervisor authorization. Rocky passes 88 compositor, 26 shell, and
+the complete 38-test Workspace suite; compositor and shell strict Clippy pass.
+Workspace strict Clippy is limited by one unrelated pre-existing supervisor
+test warning. The exact checkout is deployed in the retained VM, and the next
+action is project-owner drag and context-menu review.

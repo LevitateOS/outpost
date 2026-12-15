@@ -63,6 +63,13 @@ pub fn move_into(workspace: usize, source: &OsStr, destination: &OsStr) -> Resul
     query(workspace, "move", &value).map(|_| ())
 }
 
+pub fn copy_into(workspace: usize, source: &OsStr, destination: &OsStr) -> Result<(), String> {
+    let mut value = source.as_bytes().to_vec();
+    value.push(0);
+    value.extend_from_slice(destination.as_bytes());
+    query(workspace, "copy", &value).map(|_| ())
+}
+
 pub fn add_bookmark(workspace: usize, path: &OsStr) -> Result<(), String> {
     query(workspace, "bookmark-add", path.as_bytes()).map(|_| ())
 }

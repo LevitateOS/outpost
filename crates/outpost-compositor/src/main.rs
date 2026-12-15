@@ -90,7 +90,7 @@ use smithay::{
         wayland_server::{
             Client, Display, DisplayHandle, Resource,
             backend::{ClientData, ClientId, DisconnectReason},
-            protocol::{wl_buffer, wl_seat, wl_surface::WlSurface},
+            protocol::{wl_buffer, wl_data_source::WlDataSource, wl_seat, wl_surface::WlSurface},
         },
     },
     utils::{
@@ -2417,6 +2417,7 @@ impl DirectOutput {
         transition_views: Option<&[WorkspaceView]>,
         pointer_location: Point<f64, Logical>,
         cursor_image: &CursorImageStatus,
+        dnd_icon: Option<&WlSurface>,
         cursor_buffer: &MemoryRenderBuffer,
         cursor_shape: CursorShape,
         overview_hover: Option<OverviewHoverFrame>,
@@ -2710,6 +2711,20 @@ impl DirectOutput {
                 } else {
                     Vec::new()
                 };
+            let dnd_icon: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> = dnd_icon
+                .map(|surface| {
+                    render_elements_from_surface_tree(
+                        renderer,
+                        surface,
+                        pointer_location
+                            .to_i32_round::<i32>()
+                            .to_physical_precise_round(self.scale),
+                        self.scale,
+                        1.0,
+                        Kind::Cursor,
+                    )
+                })
+                .unwrap_or_default();
             let mut target = renderer.bind(&mut image)?;
             let mut frame = renderer.render(&mut target, self.physical_size, Transform::Normal)?;
             // Overview intentionally leaves background around its Workspace
@@ -2744,6 +2759,7 @@ impl DirectOutput {
             if let Some(cursor) = named_cursor {
                 draw_render_elements(&mut frame, self.scale, &[cursor], &damage)?;
             }
+            draw_render_elements(&mut frame, self.scale, &dnd_icon, &damage)?;
             draw_render_elements(&mut frame, self.scale, &surface_cursor, &damage)?;
             frame.finish()?.wait()?;
         }
@@ -2794,6 +2810,7 @@ struct State {
     seat: Seat<Self>,
     pointer_location: Point<f64, Logical>,
     cursor_image: CursorImageStatus,
+    dnd_icon: Option<WlSurface>,
     cursor_buffer: MemoryRenderBuffer,
     cursor_shape: CursorShape,
     cursor_damage: Vec<Rectangle<i32, Physical>>,
@@ -5182,6 +5199,7 @@ impl State {
                 transition_views.as_deref(),
                 self.pointer_location,
                 &self.cursor_image,
+                self.dnd_icon.as_ref(),
                 &self.cursor_buffer,
                 self.cursor_shape,
                 overview_hover,
@@ -5202,6 +5220,10 @@ impl State {
             self.next_content_frame_at = Instant::now() + CONTENT_FRAME_INTERVAL;
             self.cursor_damage.clear();
             if let CursorImageStatus::Surface(surface) = &self.cursor_image {
+                let elapsed = self.start_time.elapsed().as_millis() as u32;
+                self.metrics.frame_callbacks += send_frames(surface, elapsed) as u64;
+            }
+            if let Some(surface) = &self.dnd_icon {
                 let elapsed = self.start_time.elapsed().as_millis() as u32;
                 self.metrics.frame_callbacks += send_frames(surface, elapsed) as u64;
             }
@@ -5312,6 +5334,10 @@ impl State {
             self.damage_cursor_at(self.pointer_location);
             return;
         }
+        if self.dnd_icon.as_ref().is_some_and(|icon| *icon == root) {
+            self.damage_cursor_at(self.pointer_location);
+            return;
+        }
         if self.surfaces.iter().any(|record| {
             record.surface == root
                 && matches!(record.role, SurfaceRole::Client(window) if self.workspace_models[record.workspace].is_minimized(window) == Some(true))
@@ -5364,6 +5390,17 @@ impl State {
     fn damage_cursor_motion(&mut self, previous: Point<f64, Logical>) {
         self.damage_cursor_at(previous);
         self.damage_cursor_at(self.pointer_location);
+        if self.dnd_icon.is_some() {
+            self.damage_dnd_icon_at(previous);
+            self.damage_dnd_icon_at(self.pointer_location);
+        }
+    }
+
+    fn damage_dnd_icon_at(&mut self, location: Point<f64, Logical>) {
+        if let Some(damage) = dnd_icon_damage(location, self.output.size, self.output.scale) {
+            self.cursor_damage.push(damage);
+            self.output_dirty = true;
+        }
     }
 
     fn desired_cursor_shape(&self) -> CursorShape {
@@ -7077,6 +7114,23 @@ fn cursor_damage(
     .map(|damage| damage.to_physical_precise_round(scale))
 }
 
+fn dnd_icon_damage(
+    location: Point<f64, Logical>,
+    output_size: Size<i32, Physical>,
+    scale: f64,
+) -> Option<Rectangle<i32, Physical>> {
+    Rectangle::<i32, Logical>::new(
+        (
+            location.x.floor() as i32 - 32,
+            location.y.floor() as i32 - 32,
+        )
+            .into(),
+        (384, 128).into(),
+    )
+    .intersection(Rectangle::from_size(output_size.to_logical(1)))
+    .map(|damage| damage.to_physical_precise_round(scale))
+}
+
 fn core_rect(size: Size<i32, Physical>) -> CoreRect {
     CoreRect::new(0, 0, size.w, size.h)
 }
@@ -8261,7 +8315,24 @@ impl PrimarySelectionHandler for State {
     }
 }
 
-impl ClientDndGrabHandler for State {}
+impl ClientDndGrabHandler for State {
+    fn started(
+        &mut self,
+        _source: Option<WlDataSource>,
+        icon: Option<WlSurface>,
+        _seat: Seat<Self>,
+    ) {
+        self.damage_dnd_icon_at(self.pointer_location);
+        self.dnd_icon = icon;
+        self.damage_dnd_icon_at(self.pointer_location);
+    }
+
+    fn dropped(&mut self, _target: Option<WlSurface>, _validated: bool, _seat: Seat<Self>) {
+        self.damage_dnd_icon_at(self.pointer_location);
+        self.dnd_icon = None;
+        self.damage_dnd_icon_at(self.pointer_location);
+    }
+}
 
 impl ServerDndGrabHandler for State {
     fn send(&mut self, _mime_type: String, _fd: OwnedFd, _seat: Seat<Self>) {}
@@ -8544,6 +8615,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
             .into(),
         cursor_image: CursorImageStatus::default_named(),
+        dnd_icon: None,
         cursor_buffer: default_cursor_buffer(),
         cursor_shape: CursorShape::Arrow,
         cursor_damage: Vec::new(),
@@ -11126,6 +11198,19 @@ mod tests {
         assert_eq!(
             cursor_damage((640.0, 400.0).into(), size, 1.0),
             Some(Rectangle::new((608, 368).into(), (96, 96).into()))
+        );
+    }
+
+    #[test]
+    fn drag_icon_damage_follows_the_pointer_and_is_clipped() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        assert_eq!(
+            dnd_icon_damage((0.0, 0.0).into(), size, 1.0),
+            Some(Rectangle::new((0, 0).into(), (352, 96).into()))
+        );
+        assert_eq!(
+            dnd_icon_damage((640.0, 400.0).into(), size, 1.0),
+            Some(Rectangle::new((608, 368).into(), (384, 128).into()))
         );
     }
 
