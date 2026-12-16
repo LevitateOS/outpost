@@ -170,6 +170,13 @@ owning Workspace's isolation boundary.
   for the duplicate click gesture, then releases it after 250 ms. A file can
   therefore be opened again after its Editor window closes, or opened in an
   additional Editor window, without restoring the earlier double-open race.
+- Extensionless text files now route to Outpost Editor from their detected
+  text MIME type before consulting a generic system default. This keeps files
+  such as `/home/outpost/foobar` inside the requesting Workspace instead of
+  handing them to a desktop-activated GNOME Text Editor process.
+  Rocky passes the exact regression plus all 44 Workspace tests and strict
+  all-target Clippy. The installed release supervisor matches the tested build;
+  the restarted session is active with `NRestarts=0`.
 - The isolation configuration page now exposes an explicit `Start Workspace`
   action beside `Back`; starting directly from that page commits a pending
   valid share before launch. Closing the final Editor tab now closes the
@@ -181,11 +188,13 @@ owning Workspace's isolation boundary.
   signed-in user's home, common folders, and approved shares appear as compact
   places on the left; a compact Name/Type/Size listing appears on the right.
 - Exact file activation now asks GIO for the detected MIME type and configured
-  default application inside the Workspace. Missing associations fall back
-  deterministically to Outpost Editor for text/source, Firefox for supported
+  default application inside the Workspace. Text/source types route
+  deterministically to Outpost Editor before generic defaults; missing
+  associations fall back to Firefox for supported
   viewable media, or Nautilus reveal for unknown types; directories open in
-  Nautilus. The Rocky fixture proves `text/plain` currently has no default and
-  therefore uses the Outpost Editor fallback instead of silently exiting.
+  Nautilus. The Rocky fixture proves that even when GNOME Text Editor is the
+  `text/plain` default, extensionless text still uses Outpost Editor instead of
+  silently escaping the requesting Workspace.
 - Search now uses the actual Outpost application catalog, implemented Settings
   destinations, and debounced Workspace filename results. Query generations
   prevent a superseded response from replacing newer results.

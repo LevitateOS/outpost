@@ -78,6 +78,13 @@ Settings detail scrollbar reserves content space at the panel edge. Host
 suites pass 33 shell, 99 Editor, and 21 token tests plus strict Clippy. Rocky
 passes all 89 compositor tests and strict compositor Clippy;
 `outpost-session.service` is active with `NRestarts=0`.
+The subsequent exact-path correction routes extensionless `text/plain` files
+such as `/home/outpost/foobar` to Outpost Editor before the GNOME system
+default, preserving Workspace attribution for the launched application.
+Rocky passes the exact regression plus all 44 Workspace tests and strict
+all-target Clippy. The release supervisor was rebuilt, installed, and restarted
+in the retained VM; its installed checksum matches the tested release binary,
+and `outpost-session.service` is active with `NRestarts=0`.
 Open decisions or limitations: Terminal file drops, content indexing, and full
 file mutations are excluded; the post-merge correction branch is ready for a
 separate review, but publication and merge remain project-owner decisions
