@@ -363,6 +363,9 @@ fn build_ui(application: &Application, workspace: usize) {
                 files_popover.popdown();
                 return glib::Propagation::Stop;
             }
+            if key == gdk::Key::Tab || key == gdk::Key::ISO_Left_Tab {
+                files_suggestions.popdown();
+            }
             glib::Propagation::Proceed
         }
     });
@@ -1106,6 +1109,8 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) 
     let open_location = Button::with_label("Open in Files");
     actions.append(&open_location);
     panel.append(&actions);
+    dismiss_popover_on_click(&body, &suggestions_popover);
+    dismiss_popover_on_click(&actions, &suggestions_popover);
 
     struct BrowserResult {
         generation: u64,
@@ -1731,6 +1736,16 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) 
         })
     };
     (panel, location, suggestions_popover, refresh)
+}
+
+fn dismiss_popover_on_click(widget: &impl IsA<gtk::Widget>, popover: &gtk::Popover) {
+    let click = GestureClick::new();
+    click.set_button(1);
+    click.connect_pressed({
+        let popover = popover.clone();
+        move |_, _, _, _| popover.popdown()
+    });
+    widget.add_controller(click);
 }
 
 fn render_path_suggestions(
