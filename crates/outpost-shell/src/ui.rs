@@ -1,6 +1,5 @@
 use gtk::{
-    Align, ArrowType, Box as GtkBox, Button, EventSequenceState, GestureClick, Grid, Image, Label,
-    MenuButton, Orientation, PolicyType, Popover, PropagationPhase, Revealer,
+    Align, Box as GtkBox, Button, Grid, Image, Label, Orientation, PolicyType, Popover, Revealer,
     RevealerTransitionType, ScrolledWindow, SearchEntry, Separator, Widget, prelude::*,
 };
 use outpost_tokens::{
@@ -8,6 +7,34 @@ use outpost_tokens::{
     STATUS_CONTROL_TARGET, STATUS_ICON_SIZE,
 };
 use std::time::Duration;
+
+#[derive(Clone)]
+pub struct PanelButton {
+    button: Button,
+    popover: Popover,
+}
+
+impl std::ops::Deref for PanelButton {
+    type Target = Button;
+
+    fn deref(&self) -> &Self::Target {
+        &self.button
+    }
+}
+
+impl PanelButton {
+    pub fn widget(&self) -> &Button {
+        &self.button
+    }
+
+    pub fn popover(&self) -> Popover {
+        self.popover.clone()
+    }
+
+    pub fn popup(&self) {
+        self.popover.popup();
+    }
+}
 
 pub const PANEL_RAIL_OFFSET: i32 = 0;
 pub const PANEL_AUTOHIDE: bool = false;
@@ -56,7 +83,7 @@ pub const STATUS_CONTRACT: StatusContract = StatusContract {
     autohide: false,
 };
 
-fn attach_panel_popover(button: &MenuButton, popover: &Popover, content: &impl IsA<Widget>) {
+fn attach_panel_popover(popover: &Popover, content: &impl IsA<Widget>) {
     let surface = GtkBox::new(Orientation::Horizontal, 0);
     surface.add_css_class("outpost-panel-surface");
     let transition = Revealer::new();
@@ -66,7 +93,14 @@ fn attach_panel_popover(button: &MenuButton, popover: &Popover, content: &impl I
     transition.set_child(Some(content));
 
     let viewport = ScrolledWindow::new();
-    viewport.set_policy(PolicyType::Never, PolicyType::Automatic);
+    viewport.set_policy(
+        PolicyType::Never,
+        if content.has_css_class("outpost-fixed-panel") {
+            PolicyType::Never
+        } else {
+            PolicyType::Automatic
+        },
+    );
     viewport.set_min_content_width(PANEL_CONTRACT.width);
     viewport.set_max_content_width(PANEL_CONTRACT.width);
     viewport.set_min_content_height(PANEL_CONTRACT.height);
@@ -78,7 +112,6 @@ fn attach_panel_popover(button: &MenuButton, popover: &Popover, content: &impl I
 
     popover.set_has_arrow(false);
     popover.set_child(Some(&surface));
-    button.set_popover(Some(popover));
     popover.connect_map({
         let transition = transition.clone();
         move |popover| {
@@ -93,20 +126,6 @@ fn attach_panel_popover(button: &MenuButton, popover: &Popover, content: &impl I
         }
     });
     popover.connect_unmap(move |_| transition.set_reveal_child(false));
-
-    let click = GestureClick::new();
-    click.set_button(1);
-    click.set_propagation_phase(PropagationPhase::Capture);
-    click.connect_pressed({
-        let popover = popover.clone();
-        move |gesture, _, _, _| {
-            if popover.is_visible() {
-                gesture.set_state(EventSequenceState::Claimed);
-                animated_popdown(&popover);
-            }
-        }
-    });
-    button.add_controller(click);
 }
 
 fn find_revealer(widget: &Widget) -> Option<Revealer> {
@@ -147,75 +166,71 @@ pub fn icon_button(icon: &str, tooltip: &str) -> Button {
     button
 }
 
-pub fn date_panel_button(
-    date: &str,
-    time: &str,
-    tooltip: &str,
-    content: &impl IsA<Widget>,
-) -> MenuButton {
-    let button = MenuButton::new();
+pub fn date_panel_button(tooltip: &str, content: &impl IsA<Widget>) -> PanelButton {
+    let button = Button::new();
     button.add_css_class("outpost-date-button");
     button.add_css_class("outpost-status-button");
     button.set_size_request(STATUS_TRAY_WIDTH, STATUS_CONTRACT.target + 6);
     button.set_halign(Align::Center);
     button.set_tooltip_text(Some(tooltip));
-    button.set_direction(ArrowType::Right);
 
     let clock = GtkBox::new(Orientation::Vertical, 0);
     clock.set_halign(Align::Center);
-    let date = Label::new(Some(date));
+    let date = Label::new(None);
     date.add_css_class("outpost-date-day");
-    let time = Label::new(Some(time));
+    let time = Label::new(None);
     time.add_css_class("outpost-date-time");
     clock.append(&date);
     clock.append(&time);
-    MenuButton::set_child(&button, Some(&clock));
+    let update_clock = move || {
+        let (date_text, time_text) = crate::date_labels();
+        date.set_text(&date_text);
+        time.set_text(&time_text);
+        gtk::glib::ControlFlow::Continue
+    };
+    update_clock();
+    gtk::glib::timeout_add_seconds_local(30, update_clock);
+    button.set_child(Some(&clock));
 
     let popover = Popover::new();
     popover.add_css_class("outpost-status-popover");
     popover.set_position(gtk::PositionType::Right);
     popover.set_offset(PANEL_RAIL_OFFSET, 0);
     popover.set_autohide(STATUS_CONTRACT.autohide);
-    attach_status_popover(&button, &popover, content);
-    button
+    attach_status_popover(&popover, content);
+    panel_control(button, popover)
 }
 
-pub fn panel_button(icon: &str, tooltip: &str, content: &impl IsA<Widget>) -> MenuButton {
-    let button = MenuButton::new();
-    button.set_icon_name(icon);
+pub fn panel_button(icon: &str, tooltip: &str, content: &impl IsA<Widget>) -> PanelButton {
+    let button = icon_button(icon, tooltip);
     button.set_size_request(CONTROL_TARGET, CONTROL_TARGET);
     button.set_halign(Align::Center);
-    button.set_tooltip_text(Some(tooltip));
-    button.set_direction(ArrowType::Right);
 
     let popover = Popover::new();
     popover.add_css_class("outpost-panel");
     popover.set_position(gtk::PositionType::Right);
     popover.set_offset(PANEL_RAIL_OFFSET, 0);
     popover.set_autohide(PANEL_AUTOHIDE);
-    attach_panel_popover(&button, &popover, content);
-    button
+    attach_panel_popover(&popover, content);
+    panel_control(button, popover)
 }
 
-pub fn status_panel_button(icon: &str, tooltip: &str, content: &impl IsA<Widget>) -> MenuButton {
-    let button = MenuButton::new();
+pub fn status_panel_button(icon: &str, tooltip: &str, content: &impl IsA<Widget>) -> PanelButton {
+    let button = icon_button(icon, tooltip);
     button.add_css_class("outpost-status-button");
-    button.set_icon_name(icon);
     button.set_size_request(STATUS_CONTRACT.target, STATUS_CONTRACT.target);
     button.set_halign(Align::Center);
-    button.set_tooltip_text(Some(tooltip));
-    button.set_direction(ArrowType::Right);
 
     let popover = Popover::new();
     popover.add_css_class("outpost-status-popover");
     popover.set_position(gtk::PositionType::Right);
     popover.set_offset(0, 0);
     popover.set_autohide(STATUS_CONTRACT.autohide);
-    attach_status_popover(&button, &popover, content);
-    button
+    attach_status_popover(&popover, content);
+    panel_control(button, popover)
 }
 
-fn attach_status_popover(button: &MenuButton, popover: &Popover, content: &impl IsA<Widget>) {
+fn attach_status_popover(popover: &Popover, content: &impl IsA<Widget>) {
     let surface = GtkBox::new(Orientation::Vertical, 0);
     surface.add_css_class("outpost-status-surface");
     let transition = Revealer::new();
@@ -226,7 +241,6 @@ fn attach_status_popover(button: &MenuButton, popover: &Popover, content: &impl 
     surface.append(&transition);
     popover.set_has_arrow(false);
     popover.set_child(Some(&surface));
-    button.set_popover(Some(popover));
     popover.connect_map({
         let transition = transition.clone();
         move |_| transition.set_reveal_child(true)
@@ -234,20 +248,44 @@ fn attach_status_popover(button: &MenuButton, popover: &Popover, content: &impl 
     popover.connect_unmap(move |_| transition.set_reveal_child(false));
 }
 
+fn panel_control(button: Button, popover: Popover) -> PanelButton {
+    button.add_css_class("outpost-panel-control");
+    popover.set_parent(&button);
+    popover.connect_map({
+        let button = button.clone();
+        move |_| button.add_css_class("active")
+    });
+    popover.connect_unmap({
+        let button = button.clone();
+        move |_| button.remove_css_class("active")
+    });
+    button.connect_clicked({
+        let popover = popover.clone();
+        move |_| {
+            if popover.is_visible() {
+                animated_popdown(&popover);
+            } else {
+                popover.popup();
+            }
+        }
+    });
+    PanelButton { button, popover }
+}
+
 /// Keep rail panels non-modal so one rail click can crossfade to another panel.
 /// Mapping a panel fades every peer out while its own deferred reveal fades in.
-pub fn coordinate_panel_buttons(buttons: &[MenuButton]) {
-    let popovers = buttons
-        .iter()
-        .filter_map(MenuButton::popover)
-        .collect::<Vec<_>>();
+pub fn coordinate_panel_buttons(buttons: &[PanelButton]) {
+    let popovers = buttons.iter().map(PanelButton::popover).collect::<Vec<_>>();
     for active in &popovers {
         let peers = popovers.clone();
         let active = active.clone();
         active.clone().connect_map(move |_| {
             for peer in &peers {
                 if peer != &active {
-                    animated_popdown(peer);
+                    // A delayed popdown can outlive a later reopen and close the
+                    // panel on the user's first click. Peer switching must be
+                    // synchronous; the newly mapped panel still fades in.
+                    peer.popdown();
                 }
             }
         });
@@ -264,6 +302,15 @@ pub fn dismiss_containing_panel(widget: &impl IsA<Widget>) {
     };
     if let Ok(popover) = widget.downcast::<Popover>() {
         animated_popdown(&popover);
+    }
+}
+
+pub fn dismiss_containing_panel_now(widget: &impl IsA<Widget>) {
+    let Some(widget) = widget.ancestor(Popover::static_type()) else {
+        return;
+    };
+    if let Ok(popover) = widget.downcast::<Popover>() {
+        popover.popdown();
     }
 }
 
@@ -288,50 +335,23 @@ fn panel(title: &str, subtitle: &str) -> GtkBox {
     content
 }
 
-pub fn recent_strip() -> GtkBox {
-    let strip = GtkBox::new(Orientation::Horizontal, 24);
-    for icon in [
-        "document-new-symbolic",
-        "folder-symbolic",
-        "document-new-symbolic",
-    ] {
-        let item = GtkBox::new(Orientation::Horizontal, 12);
-        item.set_hexpand(true);
-        let image = Image::from_icon_name(icon);
-        image.set_pixel_size(26);
-        item.append(&image);
-        let lines = GtkBox::new(Orientation::Vertical, 7);
-        lines.set_hexpand(true);
-        let primary = GtkBox::new(Orientation::Horizontal, 0);
-        primary.add_css_class("outpost-recent-primary");
-        primary.set_size_request(106, 9);
-        primary.set_halign(Align::Start);
-        let secondary = GtkBox::new(Orientation::Horizontal, 0);
-        secondary.add_css_class("outpost-recent-secondary");
-        secondary.set_size_request(52, 7);
-        secondary.set_halign(Align::Start);
-        lines.append(&primary);
-        lines.append(&secondary);
-        item.append(&lines);
-        strip.append(&item);
-    }
-    strip
-}
-
 pub fn small_panel(title: &str, detail: &str) -> GtkBox {
-    let content = GtkBox::new(Orientation::Vertical, 10);
+    let content = GtkBox::new(Orientation::Vertical, 7);
     content.add_css_class("outpost-status-content");
+    let header = GtkBox::new(Orientation::Vertical, 2);
+    header.add_css_class("outpost-status-header");
     let heading = Label::new(Some(title));
     heading.add_css_class("outpost-status-title");
     heading.set_halign(Align::Start);
-    content.append(&heading);
+    header.append(&heading);
     if !detail.is_empty() {
         let description = Label::new(Some(detail));
         description.add_css_class("outpost-panel-subtitle");
         description.set_halign(Align::Start);
         description.set_wrap(true);
-        content.append(&description);
+        header.append(&description);
     }
+    content.append(&header);
     content
 }
 
@@ -341,20 +361,6 @@ pub fn search_field(placeholder: &str) -> SearchEntry {
     search.set_placeholder_text(Some(placeholder));
     search.set_hexpand(true);
     search
-}
-
-pub fn path_button() -> Button {
-    let row = GtkBox::new(Orientation::Horizontal, 12);
-    let home = Image::from_icon_name("user-home-symbolic");
-    home.set_pixel_size(22);
-    row.append(&home);
-    row.append(&Label::new(Some("Home")));
-    row.append(&Label::new(Some("›")));
-    row.append(&Label::new(Some("Projects")));
-    let button = Button::new();
-    button.add_css_class("outpost-path");
-    button.set_child(Some(&row));
-    button
 }
 
 pub fn card(icon: &str, title: &str, detail: &str) -> Button {
@@ -382,7 +388,7 @@ pub fn card(icon: &str, title: &str, detail: &str) -> Button {
     button
 }
 
-pub fn card_grid(columns: i32, cards: &[Button]) -> Grid {
+pub fn card_grid<W: IsA<Widget>>(columns: i32, cards: &[W]) -> Grid {
     let grid = Grid::new();
     grid.set_row_spacing(14);
     grid.set_column_spacing(14);
@@ -452,5 +458,65 @@ pub fn nav_row(icon: &str, title: &str) -> Button {
     let button = Button::new();
     button.add_css_class("outpost-nav-row");
     button.set_child(Some(&row));
+    button
+}
+
+pub fn place_row(icon: &str, title: &str) -> Button {
+    let row = GtkBox::new(Orientation::Horizontal, 9);
+    let image = Image::from_icon_name(icon);
+    image.set_pixel_size(16);
+    let title = Label::new(Some(title));
+    title.add_css_class("outpost-file-name");
+    title.set_halign(Align::Start);
+    title.set_hexpand(true);
+    row.append(&image);
+    row.append(&title);
+    let button = Button::new();
+    button.add_css_class("outpost-place-row");
+    button.set_child(Some(&row));
+    button
+}
+
+pub fn file_row(
+    icon: &str,
+    name: &str,
+    kind: &str,
+    size: &str,
+    modified: &str,
+    accessed: &str,
+) -> Button {
+    let row = GtkBox::new(Orientation::Horizontal, 9);
+    row.set_margin_start(8);
+    row.set_margin_end(8);
+    let image = Image::from_icon_name(icon);
+    image.set_pixel_size(18);
+    row.append(&image);
+    let name = Label::new(Some(name));
+    name.add_css_class("outpost-file-name");
+    name.set_halign(Align::Start);
+    name.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    name.set_hexpand(true);
+    row.append(&name);
+    let kind = Label::new(Some(kind));
+    kind.add_css_class("outpost-file-detail");
+    kind.set_width_chars(14);
+    kind.set_halign(Align::Start);
+    row.append(&kind);
+    let size = Label::new(Some(size));
+    size.add_css_class("outpost-file-detail");
+    size.set_width_chars(10);
+    size.set_halign(Align::End);
+    row.append(&size);
+    for value in [modified, accessed] {
+        let label = Label::new(Some(value));
+        label.add_css_class("outpost-file-detail");
+        label.set_width_chars(16);
+        label.set_halign(Align::Start);
+        row.append(&label);
+    }
+    let button = Button::new();
+    button.add_css_class("outpost-file-row");
+    button.set_child(Some(&row));
+    button.set_hexpand(true);
     button
 }

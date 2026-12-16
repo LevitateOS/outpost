@@ -119,6 +119,18 @@ impl ClipboardCache {
         remove_context_directory(&self.context_directory(context))
     }
 
+    pub fn delete(&self, context: ClipboardContext, id: &str) -> io::Result<()> {
+        if !valid_entry_id(id) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid clipboard entry identifier",
+            ));
+        }
+        let directory = self.context_directory(context);
+        fs::remove_file(directory.join(format!("{id}.clip")))?;
+        File::open(directory)?.sync_all()
+    }
+
     pub fn select(&self, context: ClipboardContext, id: &str) -> io::Result<ClipboardEntry> {
         if !valid_entry_id(id) {
             return Err(io::Error::new(
@@ -183,7 +195,11 @@ impl ClipboardCache {
 }
 
 fn valid_entry_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 80 && id.bytes().all(|byte| byte.is_ascii_digit() || byte == b'-')
+    !id.is_empty()
+        && id.len() <= 80
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() || byte == b'-')
 }
 
 fn validate_representations(representations: &[ClipboardRepresentation]) -> io::Result<()> {
@@ -501,6 +517,25 @@ mod tests {
                 .select(ClipboardContext::Disposable(0), &expected.id)
                 .is_err()
         );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn deletes_only_the_requested_entry_and_rejects_paths() {
+        let root = temporary_root("delete");
+        let cache = ClipboardCache::open(root.clone()).unwrap();
+        let removed = entry(0, "remove me");
+        let retained = entry(0, "keep me");
+        cache.store(ClipboardContext::Host, &removed).unwrap();
+        cache.store(ClipboardContext::Host, &retained).unwrap();
+
+        cache.delete(ClipboardContext::Host, &removed.id).unwrap();
+        assert!(cache.select(ClipboardContext::Host, &removed.id).is_err());
+        assert_eq!(
+            cache.select(ClipboardContext::Host, &retained.id).unwrap(),
+            retained
+        );
+        assert!(cache.delete(ClipboardContext::Host, "../host").is_err());
         fs::remove_dir_all(root).unwrap();
     }
 }

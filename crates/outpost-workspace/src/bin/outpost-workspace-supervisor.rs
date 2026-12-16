@@ -4,12 +4,13 @@ use std::{
     ffi::OsStr,
     io::{self, Write},
     mem::MaybeUninit,
+    os::unix::ffi::OsStringExt,
     os::unix::net::UnixStream,
     os::{
         fd::{AsRawFd, FromRawFd, OwnedFd},
         unix::process::CommandExt,
     },
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     thread,
     time::{Duration, Instant},
@@ -18,7 +19,9 @@ use std::{
 use outpost_platform::WorkspacePolicy;
 use outpost_workspace::{
     ApplicationAppearance, ApplicationLaunch, SupervisorChannel, SupervisorRequest,
-    clear_close_on_exec, owned_fd_from_argument, set_close_on_exec,
+    clear_close_on_exec,
+    file_service::{FileScope, encode_response},
+    owned_fd_from_argument, set_close_on_exec,
 };
 
 fn main() {
@@ -49,6 +52,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         })
         .transpose()?;
     let child_events = child_exit_events()?;
+    let file_scope = FileScope::from_environment(policy.shares())?;
     let mut children = Vec::new();
     let mut launch_sequence = 0_u64;
     let mut host_browser_instance = None;
@@ -109,6 +113,91 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     host_browser_instance = Some(child.id());
                 }
                 children.push(child);
+            }
+            SupervisorRequest::FileQuery(query) => {
+                let response = encode_response(&file_scope, &query);
+                let response_socket = received
+                    .response_socket
+                    .ok_or("file query omitted its response socket")?;
+                let mut response_socket = UnixStream::from(response_socket);
+                response_socket.write_all(&response)?;
+            }
+            SupervisorRequest::OpenPath(request) => {
+                launch_sequence = launch_sequence.wrapping_add(1);
+                let requested = PathBuf::from(std::ffi::OsString::from_vec(request.path));
+                let path = file_scope.authorize(&requested)?;
+                let wayland_socket = received
+                    .wayland_socket
+                    .ok_or("open-path request omitted its Wayland socket")?;
+                clear_close_on_exec(wayland_socket.as_raw_fd())?;
+                children.push(spawn_path(
+                    policy.profile().is_disposable(),
+                    &path,
+                    LaunchPreferences {
+                        scale_percent: request.application_scale_percent,
+                        appearance: request.appearance,
+                        sequence: launch_sequence,
+                        start_browser_instance: false,
+                    },
+                    wayland_socket.as_raw_fd(),
+                    wayland_display.as_deref(),
+                )?);
+            }
+            SupervisorRequest::OpenPathWith(request) => {
+                launch_sequence = launch_sequence.wrapping_add(1);
+                let requested = PathBuf::from(std::ffi::OsString::from_vec(request.path));
+                let path = file_scope.authorize(&requested)?;
+                if path.is_dir() && request.application != ApplicationLaunch::Terminal {
+                    return Err("an application file drop requires a file".into());
+                }
+                let wayland_socket = received
+                    .wayland_socket
+                    .ok_or("open-path-with request omitted its Wayland socket")?;
+                clear_close_on_exec(wayland_socket.as_raw_fd())?;
+                children.push(spawn_path_with(
+                    policy.workspace().get(),
+                    policy.profile().is_disposable(),
+                    request.application,
+                    &path,
+                    LaunchPreferences {
+                        scale_percent: request.application_scale_percent,
+                        appearance: request.appearance,
+                        sequence: launch_sequence,
+                        start_browser_instance: false,
+                    },
+                    wayland_socket.as_raw_fd(),
+                    wayland_display.as_deref(),
+                )?);
+            }
+            SupervisorRequest::OpenPathUsing(request) => {
+                launch_sequence = launch_sequence.wrapping_add(1);
+                let requested = PathBuf::from(std::ffi::OsString::from_vec(request.path));
+                let path = file_scope.authorize(&requested)?;
+                if path.is_dir() {
+                    return Err("Open With requires a file".into());
+                }
+                let content_type =
+                    gio_content_type(&path).ok_or("the file content type could not be detected")?;
+                if !gio_compatible_application_ids(&content_type)
+                    .iter()
+                    .any(|id| id == &request.application_id)
+                {
+                    return Err("the selected application is not compatible with this file".into());
+                }
+                let wayland_socket = received
+                    .wayland_socket
+                    .ok_or("open-path-using request omitted its Wayland socket")?;
+                clear_close_on_exec(wayland_socket.as_raw_fd())?;
+                let mut command = Command::new("gtk-launch");
+                command.arg(&request.application_id).arg(&path);
+                children.push(spawn_path_command(
+                    command,
+                    policy.profile().is_disposable(),
+                    request.application_scale_percent,
+                    request.appearance,
+                    wayland_socket.as_raw_fd(),
+                    wayland_display.as_deref(),
+                )?);
             }
             SupervisorRequest::Shutdown => {
                 shutdown_children(&mut children)?;
@@ -291,6 +380,331 @@ fn spawn_application(
         command.pre_exec(unblock_child_exit_signal);
     }
     command.spawn()
+}
+
+fn spawn_path(
+    private_runtime: bool,
+    path: &Path,
+    preferences: LaunchPreferences,
+    wayland_socket: i32,
+    wayland_display: Option<&OsStr>,
+) -> io::Result<Child> {
+    if private_runtime {
+        prepare_private_application_appearance(preferences.appearance)?;
+    }
+    let mut command = path_command(path);
+    if let Some(display) = wayland_display {
+        command.env("WAYLAND_DISPLAY", display);
+    }
+    command
+        .env("WAYLAND_SOCKET", wayland_socket.to_string())
+        .env("GDK_BACKEND", "wayland")
+        .env("GSK_RENDERER", "cairo")
+        .env(
+            "OUTPOST_APPLICATION_SCALE_PERCENT",
+            preferences.scale_percent.to_string(),
+        )
+        .env("GTK_USE_PORTAL", "1")
+        .env(
+            "XDG_DATA_DIRS",
+            format!(
+                "{}:/usr/local/share:/usr/share",
+                outpost_tokens::GTK_THEME_DATA_DIR
+            ),
+        );
+    if private_runtime {
+        command.env("GSETTINGS_BACKEND", "keyfile");
+    }
+    command
+        .process_group(0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    // SAFETY: this closure runs in the child after fork and only restores the
+    // normal SIGCHLD mask before exec so applications can reap their own children.
+    unsafe {
+        command.pre_exec(unblock_child_exit_signal);
+    }
+    command.spawn()
+}
+
+fn spawn_path_with(
+    workspace: u32,
+    private_runtime: bool,
+    application: ApplicationLaunch,
+    path: &Path,
+    preferences: LaunchPreferences,
+    wayland_socket: i32,
+    wayland_display: Option<&OsStr>,
+) -> io::Result<Child> {
+    let command = match application {
+        ApplicationLaunch::Terminal => {
+            let directory = path
+                .is_dir()
+                .then(|| path.to_path_buf())
+                .or_else(|| path.parent().map(Path::to_path_buf))
+                .ok_or_else(|| io::Error::other("the terminal location is unavailable"))?;
+            let mut command = application_command(
+                workspace,
+                private_runtime,
+                ApplicationLaunch::Terminal,
+                preferences.sequence,
+                false,
+                wayland_display,
+            );
+            command.current_dir(directory);
+            command
+        }
+        ApplicationLaunch::TextEditor => path_command_for(PathApplication::Editor, path),
+        ApplicationLaunch::Browser => {
+            let profile = firefox_profile(workspace, private_runtime, preferences.sequence);
+            prepare_firefox_profile(&profile, preferences.scale_percent, preferences.appearance)?;
+            let mut command = Command::new("firefox");
+            command.args(["--profile", &profile, "--new-window"]);
+            command.arg(path);
+            if private_runtime {
+                command.arg("--no-remote");
+            }
+            command.env("MOZ_ENABLE_WAYLAND", "1");
+            command.env("MOZ_WEBRENDER", "0");
+            command
+        }
+        _ => return Err(io::Error::other("application does not accept file drops")),
+    };
+    spawn_path_command(
+        command,
+        private_runtime,
+        preferences.scale_percent,
+        preferences.appearance,
+        wayland_socket,
+        wayland_display,
+    )
+}
+
+fn spawn_path_command(
+    mut command: Command,
+    private_runtime: bool,
+    scale_percent: u16,
+    appearance: ApplicationAppearance,
+    wayland_socket: i32,
+    wayland_display: Option<&OsStr>,
+) -> io::Result<Child> {
+    if private_runtime {
+        prepare_private_application_appearance(appearance)?;
+    }
+    if let Some(display) = wayland_display {
+        command.env("WAYLAND_DISPLAY", display);
+    }
+    command
+        .env("WAYLAND_SOCKET", wayland_socket.to_string())
+        .env("GDK_BACKEND", "wayland")
+        .env("GSK_RENDERER", "cairo")
+        .env(
+            "OUTPOST_APPLICATION_SCALE_PERCENT",
+            scale_percent.to_string(),
+        )
+        .env("GTK_USE_PORTAL", "1")
+        .env(
+            "XDG_DATA_DIRS",
+            format!(
+                "{}:/usr/local/share:/usr/share",
+                outpost_tokens::GTK_THEME_DATA_DIR
+            ),
+        );
+    if private_runtime {
+        command.env("GSETTINGS_BACKEND", "keyfile");
+    }
+    command
+        .process_group(0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    // SAFETY: this closure runs in the child after fork and restores SIGCHLD.
+    unsafe {
+        command.pre_exec(unblock_child_exit_signal);
+    }
+    command.spawn()
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum PathApplication {
+    Directory,
+    SystemDefault,
+    Editor,
+    Browser,
+    Reveal,
+}
+
+fn path_application(path: &Path) -> PathApplication {
+    if path.is_dir() {
+        return PathApplication::Directory;
+    }
+    let content_type = gio_content_type(path);
+    let Some(content_type) = content_type else {
+        return PathApplication::Reveal;
+    };
+    path_application_for(path, &content_type, gio_has_default(&content_type))
+}
+
+fn path_application_for(path: &Path, content_type: &str, has_default: bool) -> PathApplication {
+    if editor_named_path(path)
+        || content_type == "application/x-zerosize"
+        || content_type == "inode/x-empty"
+    {
+        PathApplication::Editor
+    } else if has_default {
+        PathApplication::SystemDefault
+    } else {
+        fallback_application(content_type)
+    }
+}
+
+fn editor_named_path(path: &Path) -> bool {
+    let Some(extension) = path.extension().and_then(OsStr::to_str) else {
+        return false;
+    };
+    matches!(
+        extension.to_ascii_lowercase().as_str(),
+        "txt"
+            | "md"
+            | "markdown"
+            | "c"
+            | "h"
+            | "cc"
+            | "cpp"
+            | "rs"
+            | "go"
+            | "py"
+            | "sh"
+            | "toml"
+            | "yaml"
+            | "yml"
+            | "json"
+            | "xml"
+            | "ini"
+            | "conf"
+    )
+}
+
+fn gio_content_type(path: &Path) -> Option<String> {
+    let output = Command::new("gio")
+        .args(["info", "--attributes=standard::content-type"])
+        .arg(path)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("standard::content-type:"))
+        .map(str::trim)
+        .filter(|content_type| !content_type.is_empty())
+        .map(str::to_owned)
+}
+
+fn gio_has_default(content_type: &str) -> bool {
+    let output = Command::new("gio")
+        .args(["mime", content_type])
+        .env("LC_ALL", "C")
+        .output();
+    let Ok(output) = output else {
+        return false;
+    };
+    output.status.success()
+        && String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .any(|line| line.starts_with("Default application for"))
+}
+
+fn gio_compatible_application_ids(content_type: &str) -> Vec<String> {
+    let output = Command::new("gio")
+        .args(["mime", content_type])
+        .env("LC_ALL", "C")
+        .output();
+    let Ok(output) = output else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    parse_gio_compatible_application_ids(&String::from_utf8_lossy(&output.stdout))
+}
+
+fn parse_gio_compatible_application_ids(output: &str) -> Vec<String> {
+    let mut applications = Vec::new();
+    for line in output.lines() {
+        let trimmed = line.trim();
+        let candidate = trimmed
+            .starts_with("Default application for")
+            .then(|| trimmed.rsplit_once(": ").map(|(_, id)| id))
+            .flatten();
+        if let Some(id) = candidate {
+            if id.ends_with(".desktop") && !applications.iter().any(|known| known == id) {
+                applications.push(id.to_owned());
+            }
+            continue;
+        }
+        if trimmed.ends_with(".desktop") && !applications.iter().any(|known| known == trimmed) {
+            applications.push(trimmed.to_owned());
+        }
+    }
+    applications
+}
+
+fn fallback_application(content_type: &str) -> PathApplication {
+    if content_type.starts_with("text/")
+        || [
+            "application/json",
+            "application/toml",
+            "application/x-shellscript",
+            "application/xml",
+            "application/yaml",
+        ]
+        .contains(&content_type)
+    {
+        PathApplication::Editor
+    } else if content_type.starts_with("image/") || content_type == "application/pdf" {
+        PathApplication::Browser
+    } else {
+        PathApplication::Reveal
+    }
+}
+
+fn path_command(path: &Path) -> Command {
+    path_command_for(path_application(path), path)
+}
+
+fn path_command_for(application: PathApplication, path: &Path) -> Command {
+    match application {
+        PathApplication::Directory => {
+            let mut command = Command::new("nautilus");
+            command.arg("--new-window").arg(path);
+            command
+        }
+        PathApplication::SystemDefault => {
+            let mut command = Command::new("gio");
+            command.arg("open").arg(path);
+            command
+        }
+        PathApplication::Editor => {
+            let mut command = Command::new("outpost-editor");
+            command.arg(path);
+            command
+        }
+        PathApplication::Browser => {
+            let mut command = Command::new("firefox");
+            command.arg("--new-window").arg(path);
+            command.env("MOZ_ENABLE_WAYLAND", "1");
+            command.env("MOZ_WEBRENDER", "0");
+            command
+        }
+        PathApplication::Reveal => {
+            let mut command = Command::new("nautilus");
+            command.arg("--select").arg(path);
+            command
+        }
+    }
 }
 
 fn firefox_profile(workspace: u32, private_runtime: bool, launch_sequence: u64) -> String {
@@ -603,6 +1017,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn gio_compatible_applications_include_default_registered_and_recommended_ids() {
+        let output = "Default application for ‘text/plain’: org.gnome.TextEditor.desktop\n\
+Registered applications:\n\
+  org.gnome.TextEditor.desktop\n\
+  org.gnome.gedit.desktop\n\
+Recommended applications:\n\
+  org.gnome.gedit.desktop\n";
+        assert_eq!(
+            parse_gio_compatible_application_ids(output),
+            [
+                "org.gnome.TextEditor.desktop".to_owned(),
+                "org.gnome.gedit.desktop".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
     fn private_appearance_settings_cover_gtk_and_supported_applications() {
         let settings = private_application_settings("prefer-dark", "Outpost", "dark");
         assert!(settings.contains("[org/gnome/desktop/interface]"));
@@ -716,6 +1147,81 @@ mod tests {
         if let Some(home) = env::var_os("HOME") {
             assert_eq!(command.get_current_dir(), Some(std::path::Path::new(&home)));
         }
+    }
+
+    #[test]
+    fn mime_fallbacks_are_explicit_and_bounded() {
+        assert_eq!(fallback_application("text/plain"), PathApplication::Editor);
+        assert_eq!(
+            fallback_application("application/json"),
+            PathApplication::Editor
+        );
+        assert_eq!(fallback_application("image/png"), PathApplication::Browser);
+        assert_eq!(
+            fallback_application("application/pdf"),
+            PathApplication::Browser
+        );
+        assert_eq!(
+            fallback_application("application/octet-stream"),
+            PathApplication::Reveal
+        );
+    }
+
+    #[test]
+    fn empty_and_text_named_files_use_editor_before_system_defaults() {
+        assert_eq!(
+            path_application_for(
+                Path::new("/home/outpost/foobar.txt"),
+                "application/x-zerosize",
+                true,
+            ),
+            PathApplication::Editor
+        );
+        assert_eq!(
+            path_application_for(
+                Path::new("/home/outpost/notes.md"),
+                "application/octet-stream",
+                true,
+            ),
+            PathApplication::Editor
+        );
+        assert_eq!(
+            path_application_for(
+                Path::new("/home/outpost/archive.bin"),
+                "application/octet-stream",
+                true,
+            ),
+            PathApplication::SystemDefault
+        );
+    }
+
+    #[test]
+    fn exact_path_commands_use_standard_openers_and_outpost_fallbacks() {
+        let default = path_command_for(PathApplication::SystemDefault, Path::new("/tmp/note.md"));
+        assert_eq!(default.get_program(), "gio");
+        assert_eq!(
+            default.get_args().collect::<Vec<_>>(),
+            [OsStr::new("open"), OsStr::new("/tmp/note.md")]
+        );
+        let editor = path_command_for(PathApplication::Editor, Path::new("/tmp/note.md"));
+        assert_eq!(editor.get_program(), "outpost-editor");
+        assert_eq!(
+            editor.get_args().collect::<Vec<_>>(),
+            [OsStr::new("/tmp/note.md")]
+        );
+    }
+
+    #[test]
+    fn explicit_file_targets_use_editor_and_workspace_browser_profiles() {
+        let editor = path_command_for(PathApplication::Editor, Path::new("/tmp/note.md"));
+        assert_eq!(editor.get_program(), "outpost-editor");
+        let profile = firefox_profile(3, false, 8);
+        assert_eq!(profile, "/run/user/1000/outpost-firefox-workspace-3");
+        let private_profile = firefox_profile(3, true, 8);
+        assert_eq!(
+            private_profile,
+            "/run/user/1000/outpost-firefox-workspace-3-8"
+        );
     }
 
     #[test]

@@ -1,0 +1,142 @@
+use std::{fs, path::Path};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AudioState {
+    pub percent: u8,
+    pub muted: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NetworkState {
+    pub enabled: bool,
+    pub connected: bool,
+    pub name: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum BatteryState {
+    Present { percent: u8, status: String },
+    NotPresent,
+}
+
+pub fn parse_audio_state(output: &str) -> Option<AudioState> {
+    let line = output.lines().find(|line| line.contains("Volume:"))?;
+    let fraction = line.split_whitespace().nth(1)?.parse::<f64>().ok()?;
+    Some(AudioState {
+        percent: (fraction.clamp(0.0, 1.5) * 100.0).round() as u8,
+        muted: line.contains("[MUTED]"),
+    })
+}
+
+pub fn parse_network_state(output: &str) -> Option<NetworkState> {
+    let mut lines = output.lines();
+    let enabled = match lines.next()?.trim() {
+        "enabled" => true,
+        "disabled" => false,
+        _ => return None,
+    };
+    let name = lines.find_map(|line| {
+        let mut fields = line.splitn(3, ':');
+        let kind = fields.next()?;
+        let state = fields.next()?;
+        let connection = fields.next()?.trim();
+        (kind == "wifi" && state == "connected" && !connection.is_empty() && connection != "--")
+            .then(|| connection.to_owned())
+    });
+    Some(NetworkState {
+        enabled,
+        connected: name.is_some(),
+        name,
+    })
+}
+
+pub fn read_battery_state(root: &Path) -> Result<BatteryState, String> {
+    let entries = fs::read_dir(root).map_err(|error| error.to_string())?;
+    for entry in entries {
+        let path = entry.map_err(|error| error.to_string())?.path();
+        let kind = fs::read_to_string(path.join("type")).unwrap_or_default();
+        if kind.trim() != "Battery" {
+            continue;
+        }
+        let present = fs::read_to_string(path.join("present"))
+            .unwrap_or_else(|_| "1".to_owned())
+            .trim()
+            == "1";
+        if !present {
+            continue;
+        }
+        let percent = fs::read_to_string(path.join("capacity"))
+            .map_err(|error| error.to_string())?
+            .trim()
+            .parse::<u8>()
+            .map_err(|error| error.to_string())?
+            .min(100);
+        let status = fs::read_to_string(path.join("status"))
+            .unwrap_or_else(|_| "Unknown".to_owned())
+            .trim()
+            .to_owned();
+        return Ok(BatteryState::Present { percent, status });
+    }
+    Ok(BatteryState::NotPresent)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn audio_output_normalizes_volume_and_mute() {
+        assert_eq!(
+            parse_audio_state("Volume: 0.68 [MUTED]\n"),
+            Some(AudioState {
+                percent: 68,
+                muted: true
+            })
+        );
+        assert_eq!(parse_audio_state("not a volume"), None);
+    }
+
+    #[test]
+    fn network_output_distinguishes_disabled_disconnected_and_connected() {
+        assert_eq!(
+            parse_network_state("disabled\n--\n"),
+            Some(NetworkState {
+                enabled: false,
+                connected: false,
+                name: None
+            })
+        );
+        assert_eq!(
+            parse_network_state("enabled\nethernet:connected:Wired\nwifi:connected:Outpost Lab\n"),
+            Some(NetworkState {
+                enabled: true,
+                connected: true,
+                name: Some("Outpost Lab".into())
+            })
+        );
+    }
+
+    #[test]
+    fn battery_reader_reports_real_or_absent_hardware() {
+        let root = std::env::temp_dir().join(format!(
+            "outpost-power-supply-{}-{}",
+            std::process::id(),
+            std::thread::current().name().unwrap_or("test")
+        ));
+        let battery = root.join("BAT0");
+        fs::create_dir_all(&battery).unwrap();
+        fs::write(battery.join("type"), "Battery\n").unwrap();
+        fs::write(battery.join("capacity"), "73\n").unwrap();
+        fs::write(battery.join("status"), "Discharging\n").unwrap();
+        assert_eq!(
+            read_battery_state(&root).unwrap(),
+            BatteryState::Present {
+                percent: 73,
+                status: "Discharging".into()
+            }
+        );
+        fs::remove_dir_all(&battery).unwrap();
+        assert_eq!(read_battery_state(&root).unwrap(), BatteryState::NotPresent);
+        fs::remove_dir_all(root).unwrap();
+    }
+}

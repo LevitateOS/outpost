@@ -149,7 +149,7 @@ fn quit_tab_plan(dirty: &[bool]) -> (Vec<usize>, Vec<usize>) {
 pub fn run() -> glib::ExitCode {
     let application = gtk::Application::builder()
         .application_id(APP_ID)
-        .flags(gio::ApplicationFlags::HANDLES_OPEN)
+        .flags(gio::ApplicationFlags::HANDLES_OPEN | gio::ApplicationFlags::NON_UNIQUE)
         .build();
     application.connect_activate(|application| {
         let editor = Editor::new(application);
@@ -1157,24 +1157,16 @@ impl Editor {
             });
         }
         let window_bar = gtk::HeaderBar::new();
-        window_bar.set_show_title_buttons(false);
+        window_bar.set_show_title_buttons(true);
+        window_bar.set_decoration_layout(Some(":minimize,maximize,close"));
         window_bar.pack_start(&menu_button);
         let tab_strip = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         tab_strip.set_hexpand(true);
         tab_strip.add_css_class("editor-title-tab-strip");
         tab_strip.append(&new_tab_button);
         tab_strip.append(&self.header_scroll);
+        tab_strip.append(&self.tab_overflow_button);
         window_bar.set_title_widget(Some(&tab_strip));
-        let end_controls = gtk::Box::new(gtk::Orientation::Horizontal, 2);
-        end_controls.add_css_class("editor-window-controls");
-        end_controls.set_hexpand(false);
-        end_controls.set_halign(gtk::Align::End);
-        end_controls.append(&self.tab_overflow_button);
-        let window_controls = gtk::WindowControls::new(gtk::PackType::End);
-        window_controls.set_hexpand(false);
-        window_controls.set_halign(gtk::Align::End);
-        end_controls.append(&window_controls);
-        window_bar.pack_end(&end_controls);
         self.window.set_titlebar(Some(&window_bar));
 
         self.mode_bar.append(&self.mode_label);

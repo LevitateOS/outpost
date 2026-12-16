@@ -2,23 +2,28 @@
 
 use std::{
     cell::Cell,
-    env, fs,
+    env,
+    ffi::OsStr,
+    fs,
     io::{Read, Write},
     net::Shutdown,
     os::unix::net::UnixStream,
     path::{Path, PathBuf},
     rc::Rc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
 use glib::variant::ToVariant;
 use gtk::{
-    Align, Application, ApplicationWindow, Box as GtkBox, Button, Image, Label, Orientation,
-    PositionType, Scale as GtkScale, ScrolledWindow, Separator, Switch, ToggleButton, gdk, gio,
-    glib, prelude::*,
+    Align, Application, ApplicationWindow, Box as GtkBox, Button, Entry, GestureClick, Image,
+    Label, Orientation, PositionType, Scale as GtkScale, ScrolledWindow, Separator, Switch,
+    ToggleButton, gdk, gio, glib, pango, prelude::*,
 };
 use outpost_tokens::{Appearance, RAIL_WIDTH};
+use system_status::{BatteryState, parse_audio_state, parse_network_state, read_battery_state};
 
+mod file_client;
+mod system_status;
 mod ui;
 mod workflows;
 
@@ -31,6 +36,34 @@ const APPEARANCE_CHOICES: [(&str, &str); 2] = [("Light", "light"), ("Dark", "dar
 const LAYOUT_CHOICES: [(&str, &str); 2] = [("Tiled", "tiled"), ("Floating", "floating")];
 const FOCUS_CHOICES: [(&str, &str); 2] = [("Click", "click"), ("Pointer", "pointer")];
 const PLACEMENT_CHOICES: [(&str, &str); 2] = [("Stacked", "stacked"), ("Efficient", "efficient")];
+const OUTPOST_AUTHOR_MAINTAINER: &str = "Gregory Kurtzer";
+const SETTINGS_NAVIGATION: [(&str, &str, &str); 12] = [
+    ("help-about-symbolic", "About", "about"),
+    ("video-display-symbolic", "Appearance", "appearance"),
+    ("audio-speakers-symbolic", "Audio", "audio"),
+    ("network-wireless-symbolic", "Network", "network"),
+    (
+        "preferences-system-time-symbolic",
+        "Date & Time",
+        "date-time",
+    ),
+    ("input-keyboard-symbolic", "Keyboard & Input", "input"),
+    ("battery-symbolic", "Power", "power"),
+    ("view-grid-symbolic", "Workspace", "workspace"),
+    (
+        "preferences-system-notifications-symbolic",
+        "Notifications",
+        "notifications",
+    ),
+    (
+        "preferences-desktop-accessibility-symbolic",
+        "Accessibility",
+        "accessibility",
+    ),
+    ("view-app-grid-symbolic", "Applications", "applications"),
+    ("security-high-symbolic", "Privacy", "privacy"),
+];
+type SettingsSelector = Rc<dyn Fn(&str)>;
 const NOTIFICATION_INTERFACE: &str = r#"
 <node>
   <interface name="org.freedesktop.Notifications">
@@ -71,13 +104,32 @@ struct RunningWindow {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum SessionAction {
+    Logout,
     Restart,
     PowerOff,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum FileClipboardOperation {
+    Copy,
+    Move,
+}
+
+#[derive(Debug)]
+enum FileBrowserRequest {
+    Locations(Option<PathBuf>),
+    List(PathBuf),
+    Copy(PathBuf, PathBuf),
+    Move(PathBuf, PathBuf),
+    AddBookmark(PathBuf),
+    RemoveBookmark(PathBuf),
+    Trash(PathBuf),
 }
 
 impl SessionAction {
     fn encode(self) -> &'static str {
         match self {
+            Self::Logout => "v1 session-action logout\n",
             Self::Restart => "v1 session-action restart\n",
             Self::PowerOff => "v1 session-action poweroff\n",
         }
@@ -85,6 +137,7 @@ impl SessionAction {
 
     fn confirmation(self) -> &'static str {
         match self {
+            Self::Logout => "Log out of Outpost now?",
             Self::Restart => "Restart Outpost now?",
             Self::PowerOff => "Power off this computer now?",
         }
@@ -253,6 +306,26 @@ fn application_notification_command(id: u32, summary: &str, body: &str) -> Strin
     )
 }
 
+fn file_operation_error_notification(
+    workspace: usize,
+    request: &FileBrowserRequest,
+    message: &str,
+) -> Option<String> {
+    let (operation, source, destination) = match request {
+        FileBrowserRequest::Copy(source, destination) => ("copy", source, destination),
+        FileBrowserRequest::Move(source, destination) => ("move", source, destination),
+        _ => return None,
+    };
+    let name = source
+        .file_name()
+        .map(|name| name.to_string_lossy())
+        .unwrap_or_else(|| "item".into());
+    let title = format!("Couldn’t {operation} “{name}”");
+    let detail = format!("Destination: {} · {message}", destination.display());
+    let id = 4_294_000_000_u32.saturating_add(u32::try_from(workspace).unwrap_or(u32::MAX));
+    Some(application_notification_command(id, &title, &detail))
+}
+
 fn build_ui(application: &Application, workspace: usize) {
     gtk::gio::resources_register_include!("outpost-shell.gresource")
         .expect("Outpost shell resources");
@@ -297,28 +370,54 @@ fn build_ui(application: &Application, workspace: usize) {
         issue_command("v1 overview\n");
     });
     rail.append(&overview);
-    let settings_button = ui::panel_button(
-        "outpost-settings-symbolic",
-        "Settings",
-        &settings_panel(workspace),
-    );
-    let files_button = ui::panel_button("outpost-files-symbolic", "Files", &files_panel(workspace));
+    let (settings_content, select_setting) = settings_panel(workspace);
+    let settings_button =
+        ui::panel_button("outpost-settings-symbolic", "Settings", &settings_content);
+    let (files_content, files_location, files_suggestions, refresh_files) = files_panel(workspace);
+    let files_button = ui::panel_button("outpost-files-symbolic", "Files", &files_content);
+    let files_popover = files_button.popover();
+    files_popover.connect_map(move |_| refresh_files());
+    let location_keys = gtk::EventControllerKey::new();
+    location_keys.connect_key_pressed({
+        let files_popover = files_popover.clone();
+        let files_suggestions = files_suggestions.clone();
+        move |_, key, _, _| {
+            if key == gdk::Key::Escape {
+                if files_suggestions.is_visible() {
+                    files_suggestions.popdown();
+                    return glib::Propagation::Stop;
+                }
+                files_popover.popdown();
+                return glib::Propagation::Stop;
+            }
+            if key == gdk::Key::Tab || key == gdk::Key::ISO_Left_Tab {
+                files_suggestions.popdown();
+            }
+            glib::Propagation::Proceed
+        }
+    });
+    files_location.add_controller(location_keys);
     let search_button = ui::panel_button(
         "outpost-search-symbolic",
         "Search",
-        &search_panel(workspace, &files_button, &settings_button),
+        &search_panel(workspace, &files_button, &settings_button, select_setting),
     );
-    let (date, time) = date_labels();
-    let date_button = ui::date_panel_button(&date, &time, "Date and time", &date_panel());
+    let date_button = ui::date_panel_button("Date and time", &date_panel());
+    let (applications_content, refresh_applications) =
+        applications_panel(workspace, &files_button, &settings_button, &date_button);
     let applications_button = ui::panel_button(
         "outpost-applications-symbolic",
         "Applications",
-        &applications_panel(workspace, &settings_button, &date_button),
+        &applications_content,
     );
-    rail.append(&applications_button);
-    rail.append(&files_button);
-    rail.append(&search_button);
-    rail.append(&settings_button);
+    applications_button
+        .popover()
+        .connect_map(move |_| refresh_applications());
+    install_applications_drag_hover(&applications_button);
+    rail.append(applications_button.widget());
+    rail.append(files_button.widget());
+    rail.append(search_button.widget());
+    rail.append(settings_button.widget());
     rail.append(&Separator::new(Orientation::Horizontal));
     let running_windows = GtkBox::new(Orientation::Vertical, 4);
     running_windows.add_css_class("outpost-running-windows");
@@ -342,18 +441,26 @@ fn build_ui(application: &Application, workspace: usize) {
         "Clipboard history",
         &clipboard_content,
     );
-    if let Some(popover) = clipboard_button.popover() {
-        popover.connect_map(move |_| refresh_clipboard_history(workspace, &clipboard_history));
-    }
-    status_tray.append(&clipboard_button);
-    let audio_button = ui::status_panel_button("outpost-audio-symbolic", "Audio", &audio_panel());
-    status_tray.append(&audio_button);
-    let wifi_button = ui::status_panel_button("outpost-wifi-symbolic", "Wi-Fi", &wifi_panel());
-    status_tray.append(&wifi_button);
+    clipboard_button
+        .popover()
+        .connect_map(move |_| refresh_clipboard_history(workspace, &clipboard_history));
+    status_tray.append(clipboard_button.widget());
+    let (audio_content, refresh_audio) = audio_panel();
+    let audio_button = ui::status_panel_button("outpost-audio-symbolic", "Audio", &audio_content);
+    audio_button.popover().connect_map(move |_| refresh_audio());
+    status_tray.append(audio_button.widget());
+    let (wifi_content, refresh_wifi) = wifi_panel();
+    let wifi_button = ui::status_panel_button("outpost-wifi-symbolic", "Wi-Fi", &wifi_content);
+    wifi_button.popover().connect_map(move |_| refresh_wifi());
+    status_tray.append(wifi_button.widget());
+    let (battery_content, refresh_battery) = battery_panel();
     let battery_button =
-        ui::status_panel_button("outpost-battery-symbolic", "Battery", &battery_panel());
-    status_tray.append(&battery_button);
-    status_cluster.append(&date_button);
+        ui::status_panel_button("outpost-battery-symbolic", "Battery", &battery_content);
+    battery_button
+        .popover()
+        .connect_map(move |_| refresh_battery());
+    status_tray.append(battery_button.widget());
+    status_cluster.append(date_button.widget());
     status_cluster.append(&status_tray);
     let power_button = ui::status_panel_button(
         "outpost-power-symbolic",
@@ -363,7 +470,7 @@ fn build_ui(application: &Application, workspace: usize) {
     power_button.add_css_class("outpost-power-button");
     power_button.set_size_request(ui::POWER_CONTROL_TARGET, ui::POWER_CONTROL_TARGET);
     power_button.set_halign(Align::Center);
-    status_cluster.append(&power_button);
+    status_cluster.append(power_button.widget());
     rail.append(&status_cluster);
 
     ui::coordinate_panel_buttons(&[
@@ -554,20 +661,27 @@ fn watch_shell_appearance(settings: &gtk::Settings, provider: &gtk::CssProvider)
 
 fn applications_panel(
     workspace: usize,
-    settings_button: &gtk::MenuButton,
-    date_button: &gtk::MenuButton,
-) -> GtkBox {
+    files_button: &ui::PanelButton,
+    settings_button: &ui::PanelButton,
+    date_button: &ui::PanelButton,
+) -> (GtkBox, Rc<dyn Fn()>) {
     let panel = ui::large_panel("Applications", "");
     panel.add_css_class("outpost-wide-panel");
+    panel.add_css_class("outpost-applications-panel");
     let search = ui::search_field("Search applications");
     panel.append(&search);
+    let favorites = GtkBox::new(Orientation::Horizontal, 12);
+    favorites.add_css_class("outpost-application-favorites");
+    let favorites_section = GtkBox::new(Orientation::Vertical, 5);
+    favorites_section.add_css_class("outpost-application-favorites-section");
+    favorites_section.append(&favorites);
     let categories = GtkBox::new(Orientation::Horizontal, 28);
-    let active_category = std::rc::Rc::new(std::cell::RefCell::new("All".to_owned()));
+    let active_category = std::rc::Rc::new(std::cell::RefCell::new("Favorites".to_owned()));
     let category_buttons = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Button>::new()));
-    for category in ["All", "Work", "Create", "System"] {
+    for category in ["Favorites", "All", "Work", "Create", "System"] {
         let button = Button::with_label(category);
         button.add_css_class("outpost-tab");
-        if category == "All" {
+        if category == "Favorites" {
             button.add_css_class("active");
         }
         category_buttons.borrow_mut().push(button.clone());
@@ -577,57 +691,129 @@ fn applications_panel(
     tabs.append(&categories);
     tabs.append(&ui::divider());
     panel.append(&tabs);
+    let favorites_transition = gtk::Revealer::new();
+    favorites_transition.set_transition_type(gtk::RevealerTransitionType::Crossfade);
+    favorites_transition.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
+    favorites_transition.set_reveal_child(true);
+    favorites_transition.set_valign(Align::Start);
+    favorites_transition.set_child(Some(&favorites_section));
+    panel.append(&favorites_transition);
     let status = workflow_status();
+    let favorite_ids = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let favorite_buttons = Rc::new(std::cell::RefCell::new(Vec::<(&'static str, Button)>::new()));
+    let render_favorites: Rc<dyn Fn()> = {
+        let favorites = favorites.clone();
+        let favorite_ids = Rc::clone(&favorite_ids);
+        let status = status.clone();
+        let files_button = files_button.clone();
+        let settings_button = settings_button.clone();
+        let date_button = date_button.clone();
+        Rc::new(move || {
+            remove_box_children(&favorites);
+            for id in favorite_ids.borrow().iter() {
+                let Some(spec) = workflows::application(id) else {
+                    continue;
+                };
+                let button = ui::card(spec.icon, spec.title, "");
+                button.add_css_class("outpost-favorite-card");
+                button.add_css_class("outpost-application-card");
+                connect_application_action(
+                    &button,
+                    &status,
+                    workspace,
+                    spec,
+                    &files_button,
+                    &settings_button,
+                    &date_button,
+                );
+                add_application_file_drop(&button, &status, workspace, spec);
+                favorites.append(&button);
+            }
+            favorites.set_visible(favorites.first_child().is_some());
+        })
+    };
     let mut cards = Vec::new();
     let mut filter_cards = Vec::new();
     for spec in workflows::APPLICATIONS {
         let card = ui::card(spec.icon, spec.title, "");
-        match spec.id {
-            "settings" => {
-                let settings_button = settings_button.clone();
-                card.connect_clicked(move |button| {
-                    ui::dismiss_containing_panel(button);
-                    settings_button.popup();
-                });
+        card.add_css_class("outpost-application-card");
+        connect_application_action(
+            &card,
+            &status,
+            workspace,
+            spec,
+            files_button,
+            settings_button,
+            date_button,
+        );
+        add_application_file_drop(&card, &status, workspace, spec);
+        let overlay = gtk::Overlay::new();
+        overlay.set_child(Some(&card));
+        let star = Button::from_icon_name("non-starred-symbolic");
+        star.set_tooltip_text(Some(&format!("Star {}", spec.title)));
+        star.add_css_class("outpost-application-star");
+        star.set_halign(Align::End);
+        star.set_valign(Align::Start);
+        overlay.add_overlay(&star);
+        favorite_buttons.borrow_mut().push((spec.id, star.clone()));
+        star.connect_clicked({
+            let favorite_ids = Rc::clone(&favorite_ids);
+            let favorite_buttons = Rc::clone(&favorite_buttons);
+            let render_favorites = Rc::clone(&render_favorites);
+            let status = status.clone();
+            move |_| {
+                let enabled = !favorite_ids.borrow().iter().any(|id| id == spec.id);
+                let command = format!(
+                    "v1 favorite-application {} {}\n",
+                    spec.id,
+                    if enabled { "enabled" } else { "disabled" }
+                );
+                match send_command(&command) {
+                    Ok(()) => {
+                        favorite_ids.borrow_mut().retain(|id| id != spec.id);
+                        if enabled {
+                            favorite_ids.borrow_mut().push(spec.id.to_owned());
+                        }
+                        update_favorite_buttons(&favorite_buttons.borrow(), &favorite_ids.borrow());
+                        render_favorites();
+                    }
+                    Err(message) => show_workflow_error(&status, &message),
+                }
             }
-            "calendar" => {
-                let date_button = date_button.clone();
-                card.connect_clicked(move |button| {
-                    ui::dismiss_containing_panel(button);
-                    date_button.popup();
-                });
-            }
-            _ => connect_launch(&card, &status, workspace, spec.id),
-        }
-        filter_cards.push((spec, card.clone()));
-        cards.push(card);
+        });
+        filter_cards.push((spec, overlay.clone()));
+        cards.push(overlay);
     }
     let grid = ui::card_grid(4, &cards);
     grid.set_margin_top(9);
     grid.set_margin_bottom(18);
+    grid.set_valign(Align::Start);
     let grid_transition = gtk::Revealer::new();
     grid_transition.set_transition_type(gtk::RevealerTransitionType::Crossfade);
     grid_transition.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
-    grid_transition.set_reveal_child(true);
+    grid_transition.set_reveal_child(false);
+    grid_transition.set_valign(Align::Start);
     grid_transition.set_child(Some(&grid));
     panel.append(&grid_transition);
     let filter_generation = std::rc::Rc::new(std::cell::Cell::new(0_u64));
     panel.append(&status);
-    panel.append(&ui::divider());
-    panel.append(&ui::section_title("Recent"));
-    panel.append(&ui::recent_strip());
 
     let filter_cards = std::rc::Rc::new(filter_cards);
     let apply_filter: std::rc::Rc<dyn Fn()> = {
         let filter_cards = std::rc::Rc::clone(&filter_cards);
         let active_category = std::rc::Rc::clone(&active_category);
         let search = search.clone();
+        let favorites_transition = favorites_transition.clone();
+        let grid_transition = grid_transition.clone();
         std::rc::Rc::new(move || {
             let category = active_category.borrow();
             let query = search.text();
+            let favorites_selected = category.as_str() == "Favorites";
             for (spec, card) in filter_cards.iter() {
                 card.set_visible(workflows::matches_application(*spec, &category, &query));
             }
+            favorites_transition.set_reveal_child(favorites_selected);
+            grid_transition.set_reveal_child(!favorites_selected);
         })
     };
     search.connect_search_changed({
@@ -653,7 +839,6 @@ fn applications_panel(
                 let generation = filter_generation.get().wrapping_add(1);
                 filter_generation.set(generation);
                 let apply_filter = std::rc::Rc::clone(&apply_filter);
-                let grid_transition = grid_transition.clone();
                 let filter_generation = std::rc::Rc::clone(&filter_generation);
                 gtk::glib::timeout_add_local_once(
                     std::time::Duration::from_millis(u64::from(ui::PANEL_CONTRACT.transition_ms)),
@@ -662,139 +847,1524 @@ fn applications_panel(
                             return;
                         }
                         apply_filter();
-                        grid_transition.set_reveal_child(true);
                     },
                 );
             }
         });
     }
-    panel
+    let refresh: Rc<dyn Fn()> = {
+        let favorite_ids = Rc::clone(&favorite_ids);
+        let favorite_buttons = Rc::clone(&favorite_buttons);
+        let render_favorites = Rc::clone(&render_favorites);
+        let status = status.clone();
+        Rc::new(move || match favorite_application_ids() {
+            Ok(ids) => {
+                *favorite_ids.borrow_mut() = ids;
+                update_favorite_buttons(&favorite_buttons.borrow(), &favorite_ids.borrow());
+                render_favorites();
+                status.set_visible(false);
+            }
+            Err(message) => show_workflow_error(&status, &message),
+        })
+    };
+    (panel, refresh)
 }
 
-fn files_panel(workspace: usize) -> GtkBox {
-    let panel = ui::large_panel("Files", "");
+fn favorite_application_ids() -> Result<Vec<String>, String> {
+    Ok(request_command("v1 favorite-applications\n")?
+        .first()
+        .map(|line| {
+            line.split('\t')
+                .filter(|id| workflows::application(id).is_some())
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
+fn update_favorite_buttons(buttons: &[(&'static str, Button)], favorites: &[String]) {
+    for (id, button) in buttons {
+        let starred = favorites.iter().any(|favorite| favorite == id);
+        button.set_icon_name(if starred {
+            "starred-symbolic"
+        } else {
+            "non-starred-symbolic"
+        });
+        button.set_tooltip_text(Some(if starred {
+            "Remove from favorites"
+        } else {
+            "Add to favorites"
+        }));
+    }
+}
+
+fn connect_application_action(
+    button: &Button,
+    status: &Label,
+    workspace: usize,
+    spec: workflows::ApplicationSpec,
+    files_button: &ui::PanelButton,
+    settings_button: &ui::PanelButton,
+    date_button: &ui::PanelButton,
+) {
+    match spec.id {
+        _ if workflows::opens_files_panel(spec) => {
+            let files_button = files_button.clone();
+            button.connect_clicked(move |button| {
+                ui::dismiss_containing_panel(button);
+                files_button.popup();
+            });
+        }
+        "settings" => {
+            let settings_button = settings_button.clone();
+            button.connect_clicked(move |button| {
+                ui::dismiss_containing_panel(button);
+                settings_button.popup();
+            });
+        }
+        "calendar" => {
+            let date_button = date_button.clone();
+            button.connect_clicked(move |button| {
+                ui::dismiss_containing_panel(button);
+                date_button.popup();
+            });
+        }
+        _ => connect_launch(button, status, workspace, spec.id),
+    }
+}
+
+fn add_application_file_drop(
+    button: &Button,
+    status: &Label,
+    workspace: usize,
+    spec: workflows::ApplicationSpec,
+) {
+    let drop = gtk::DropTarget::new(String::static_type(), gdk::DragAction::COPY);
+    drop.connect_enter({
+        let button = button.clone();
+        move |_, _, _| {
+            button.add_css_class(if workflows::accepts_file_drop(spec) {
+                "file-drop-target"
+            } else {
+                "file-drop-unavailable"
+            });
+            gdk::DragAction::COPY
+        }
+    });
+    drop.connect_leave({
+        let button = button.clone();
+        move |_| {
+            button.remove_css_class("file-drop-target");
+            button.remove_css_class("file-drop-unavailable");
+        }
+    });
+    drop.connect_drop({
+        let button = button.clone();
+        let status = status.clone();
+        move |_, value, _, _| {
+            let Ok(token) = value.get::<String>() else {
+                return false;
+            };
+            let Some(path) = file_client::path_from_drag_token(&token) else {
+                return false;
+            };
+            if !workflows::accepts_file_drop(spec) {
+                show_workflow_error(
+                    &status,
+                    &format!("{} does not accept files yet.", spec.title),
+                );
+                return true;
+            }
+            match file_client::open_with(workspace, spec.id, path.as_os_str()) {
+                Ok(()) => ui::dismiss_containing_panel_now(&button),
+                Err(message) => show_workflow_error(&status, &message),
+            }
+            true
+        }
+    });
+    button.add_controller(drop);
+}
+
+fn install_applications_drag_hover(button: &ui::PanelButton) {
+    let target = gtk::DropTarget::new(String::static_type(), gdk::DragAction::COPY);
+    let pending = Rc::new(std::cell::RefCell::new(None::<glib::SourceId>));
+    target.connect_enter({
+        let pending = Rc::clone(&pending);
+        let button = button.clone();
+        move |_, _, _| {
+            button.add_css_class("file-drop-target");
+            if pending.borrow().is_none() {
+                *pending.borrow_mut() =
+                    Some(glib::timeout_add_local_once(Duration::from_millis(500), {
+                        let pending = Rc::clone(&pending);
+                        let button = button.clone();
+                        move || {
+                            pending.borrow_mut().take();
+                            button.popup();
+                        }
+                    }));
+            }
+            gdk::DragAction::COPY
+        }
+    });
+    target.connect_leave({
+        let pending = Rc::clone(&pending);
+        let button = button.clone();
+        move |_| {
+            button.remove_css_class("file-drop-target");
+            if let Some(source) = pending.borrow_mut().take() {
+                source.remove();
+            }
+        }
+    });
+    button.add_controller(target);
+}
+
+fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) {
+    let panel = GtkBox::new(Orientation::Vertical, 0);
+    panel.add_css_class("outpost-panel-content");
     panel.add_css_class("outpost-wide-panel");
-    let tools = GtkBox::new(Orientation::Horizontal, 14);
-    let location = ui::path_button();
-    location.set_size_request(346, -1);
+    panel.add_css_class("outpost-files-panel");
+    panel.add_css_class("outpost-fixed-panel");
+    panel.set_size_request(outpost_tokens::PANEL_WIDTH, outpost_tokens::PANEL_HEIGHT);
+    let tools = GtkBox::new(Orientation::Horizontal, 4);
+    tools.add_css_class("outpost-files-toolbar");
+    let title = Label::new(Some("Files"));
+    title.add_css_class("outpost-files-toolbar-title");
+    let back = ui::icon_button("go-previous-symbolic", "Back");
+    back.set_size_request(26, 26);
+    let up = ui::icon_button("go-up-symbolic", "Parent folder");
+    up.set_size_request(26, 26);
+    let location = Entry::new();
+    location.set_placeholder_text(Some("Enter a Workspace path"));
+    location.add_css_class("outpost-path");
+    location.set_size_request(300, 24);
+    location.set_hexpand(true);
     let search = ui::search_field("Search files");
-    search.set_hexpand(true);
+    search.add_css_class("outpost-files-search");
+    search.set_size_request(176, 24);
+    search.set_hexpand(false);
+    tools.append(&title);
+    tools.append(&back);
+    tools.append(&up);
     tools.append(&location);
     tools.append(&search);
     panel.append(&tools);
+    let suggestions = GtkBox::new(Orientation::Vertical, 1);
+    suggestions.add_css_class("outpost-path-suggestions");
+    let suggestions_popover = gtk::Popover::new();
+    suggestions_popover.add_css_class("outpost-path-suggestions-popover");
+    suggestions_popover.set_has_arrow(false);
+    // Autohiding popovers take a GTK input grab, which prevents the anchored
+    // entry from receiving cursor and keyboard events while suggestions show.
+    // Dismiss this non-modal completion popup explicitly on focus loss instead.
+    suggestions_popover.set_autohide(false);
+    suggestions_popover.set_position(PositionType::Bottom);
+    suggestions_popover.set_parent(&location);
+    suggestions_popover.set_child(Some(&suggestions));
 
-    let body = GtkBox::new(Orientation::Horizontal, 20);
-    body.set_margin_top(15);
+    let body = GtkBox::new(Orientation::Horizontal, 0);
     body.set_vexpand(true);
-    let locations = GtkBox::new(Orientation::Vertical, 12);
-    locations.set_size_request(165, -1);
+    let locations = GtkBox::new(Orientation::Vertical, 4);
+    locations.add_css_class("outpost-files-sidebar");
+    locations.set_size_request(174, -1);
     locations.set_hexpand(false);
     locations.set_halign(Align::Start);
-    locations.append(&ui::section_title("Locations"));
-    let location_buttons = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Button>::new()));
-    for (icon, title) in [
-        ("user-home-symbolic", "Home"),
-        ("document-new-symbolic", "Documents"),
-        ("folder-download-symbolic", "Downloads"),
-        ("folder-symbolic", "Projects"),
-        ("system-users-symbolic", "Shared"),
-    ] {
-        let row = ui::nav_row(icon, title);
-        if title == "Home" {
-            row.add_css_class("active");
-        }
-        location_buttons.borrow_mut().push(row.clone());
-        locations.append(&row);
-    }
-    let results = GtkBox::new(Orientation::Vertical, 10);
+    let places_title = Label::new(Some("PLACES"));
+    places_title.add_css_class("outpost-files-places-title");
+    places_title.set_halign(Align::Start);
+    locations.append(&places_title);
+    let location_rows = GtkBox::new(Orientation::Vertical, 1);
+    locations.append(&location_rows);
+    let bookmark_separator = Separator::new(Orientation::Horizontal);
+    bookmark_separator.add_css_class("outpost-files-bookmark-separator");
+    locations.append(&bookmark_separator);
+    let bookmark_rows = GtkBox::new(Orientation::Vertical, 1);
+    bookmark_rows.add_css_class("outpost-files-bookmarks");
+    bookmark_rows.set_vexpand(true);
+    bookmark_rows.set_tooltip_text(Some("Drop a file or folder here to add it to Places"));
+    locations.append(&bookmark_rows);
+    let results = GtkBox::new(Orientation::Vertical, 0);
+    results.add_css_class("outpost-files-list");
     results.set_hexpand(true);
-    results.append(&ui::section_title("Recent"));
-    let mut result_rows = Vec::new();
-    for (icon, title, detail, size) in [
-        (
-            "document-new-symbolic",
-            "Project Plan",
-            "Today, 9:41 AM",
-            "2.4 MB",
-        ),
-        (
-            "document-new-symbolic",
-            "Meeting Notes",
-            "Today, 8:17 AM",
-            "436 KB",
-        ),
-        (
-            "folder-symbolic",
-            "Research",
-            "Yesterday, 4:28 PM",
-            "18.6 MB",
-        ),
-    ] {
-        let row = ui::list_row(icon, title, detail, size);
-        if title == "Project Plan" {
-            row.add_css_class("selected");
-        }
-        result_rows.push((title, row.clone()));
-        results.append(&row);
-    }
-    results.append(&ui::divider());
-    results.append(&ui::section_title("Folders"));
-    for (title, detail, size) in [
-        ("Assets", "Jan 24, 2:05 PM", "124 MB"),
-        ("Reports", "Jan 22, 11:36 AM", "8.9 MB"),
-    ] {
-        let row = ui::list_row("folder-symbolic", title, detail, size);
-        result_rows.push((title, row.clone()));
-        results.append(&row);
-    }
+    let columns = GtkBox::new(Orientation::Horizontal, 9);
+    columns.add_css_class("outpost-files-columns");
+    let name_column = Label::new(Some("Name"));
+    name_column.add_css_class("outpost-file-detail");
+    name_column.set_halign(Align::Start);
+    name_column.set_hexpand(true);
+    let type_column = Label::new(Some("Type"));
+    type_column.add_css_class("outpost-file-detail");
+    type_column.set_width_chars(14);
+    type_column.set_halign(Align::Start);
+    let size_column = Label::new(Some("Size"));
+    size_column.add_css_class("outpost-file-detail");
+    size_column.set_width_chars(10);
+    size_column.set_halign(Align::End);
+    let modified_column = Label::new(Some("Modified"));
+    modified_column.add_css_class("outpost-file-detail");
+    modified_column.set_width_chars(16);
+    modified_column.set_halign(Align::Start);
+    let accessed_column = Label::new(Some("Last Accessed"));
+    accessed_column.add_css_class("outpost-file-detail");
+    accessed_column.set_width_chars(16);
+    accessed_column.set_halign(Align::Start);
+    columns.append(&name_column);
+    columns.append(&type_column);
+    columns.append(&size_column);
+    columns.append(&modified_column);
+    columns.append(&accessed_column);
+    results.append(&columns);
+    let result_rows = GtkBox::new(Orientation::Vertical, 0);
+    result_rows.set_vexpand(true);
+    let results_scroll = ScrolledWindow::new();
+    results_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    results_scroll.set_vexpand(true);
+    results_scroll.set_child(Some(&result_rows));
+    results.append(&results_scroll);
     body.append(&locations);
-    body.append(&Separator::new(Orientation::Vertical));
     body.append(&results);
     panel.append(&body);
     let status = workflow_status();
-    panel.append(&status);
+    status.set_text("Loading Workspace locations…");
+    status.set_visible(true);
     let actions = GtkBox::new(Orientation::Horizontal, 12);
-    actions.set_halign(Align::End);
-    actions.append(&Button::with_label("Cancel"));
-    let open = Button::with_label("Open");
-    open.add_css_class("suggested-action");
-    connect_launch(&open, &status, workspace, "files");
-    actions.append(&open);
+    actions.add_css_class("outpost-files-footer");
+    status.set_hexpand(true);
+    status.set_halign(Align::Start);
+    actions.append(&status);
+    let open_location = Button::with_label("Open in Files");
+    actions.append(&open_location);
     panel.append(&actions);
+    dismiss_popover_on_click(&body, &suggestions_popover);
+    dismiss_popover_on_click(&actions, &suggestions_popover);
 
-    let result_rows = std::rc::Rc::new(result_rows);
+    struct BrowserResult {
+        generation: u64,
+        request: FileBrowserRequest,
+        response: Result<Option<file_client::Response>, String>,
+    }
+    struct SuggestionResult {
+        generation: u64,
+        typed: String,
+        response: Result<file_client::Response, String>,
+    }
+    let generation = Rc::new(Cell::new(0_u64));
+    let opening_file = Rc::new(Cell::new(false));
+    let file_clipboard = Rc::new(std::cell::RefCell::new(
+        None::<(FileClipboardOperation, PathBuf)>,
+    ));
+    let current = Rc::new(std::cell::RefCell::new(None::<PathBuf>));
+    let history = Rc::new(std::cell::RefCell::new(Vec::<PathBuf>::new()));
+    let place_rows = Rc::new(std::cell::RefCell::new(Vec::<(PathBuf, Button)>::new()));
+    let visible_rows = Rc::new(std::cell::RefCell::new(Vec::<(String, Button)>::new()));
+    let suggestion_values = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let location_focused = Rc::new(Cell::new(false));
+    let (sender, receiver) = std::sync::mpsc::channel::<BrowserResult>();
+    let suggestion_generation = Rc::new(Cell::new(0_u64));
+    let (suggestion_sender, suggestion_receiver) = std::sync::mpsc::channel::<SuggestionResult>();
+    let start_query: Rc<dyn Fn(FileBrowserRequest)> = {
+        let generation = Rc::clone(&generation);
+        Rc::new(move |request| {
+            let query_generation = generation.get().wrapping_add(1);
+            generation.set(query_generation);
+            let sender = sender.clone();
+            std::thread::spawn(move || {
+                let response = match &request {
+                    FileBrowserRequest::Locations(_) => file_client::locations(workspace).map(Some),
+                    FileBrowserRequest::List(path) => {
+                        file_client::list(workspace, path.as_os_str()).map(Some)
+                    }
+                    FileBrowserRequest::Copy(source, destination) => file_client::copy_into(
+                        workspace,
+                        source.as_os_str(),
+                        destination.as_os_str(),
+                    )
+                    .map(|()| None),
+                    FileBrowserRequest::Move(source, destination) => file_client::move_into(
+                        workspace,
+                        source.as_os_str(),
+                        destination.as_os_str(),
+                    )
+                    .map(|()| None),
+                    FileBrowserRequest::AddBookmark(path) => {
+                        file_client::add_bookmark(workspace, path.as_os_str()).map(|()| None)
+                    }
+                    FileBrowserRequest::RemoveBookmark(path) => {
+                        file_client::remove_bookmark(workspace, path.as_os_str()).map(|()| None)
+                    }
+                    FileBrowserRequest::Trash(path) => {
+                        file_client::trash(workspace, path.as_os_str()).map(|()| None)
+                    }
+                };
+                let _ = sender.send(BrowserResult {
+                    generation: query_generation,
+                    request,
+                    response,
+                });
+            });
+        })
+    };
+    let request_suggestions: Rc<dyn Fn(String)> = {
+        let current = Rc::clone(&current);
+        let suggestion_generation = Rc::clone(&suggestion_generation);
+        Rc::new(move |typed| {
+            let query_generation = suggestion_generation.get().wrapping_add(1);
+            suggestion_generation.set(query_generation);
+            let Some(directory) = completion_directory(&typed, current.borrow().as_deref()) else {
+                return;
+            };
+            let suggestion_sender = suggestion_sender.clone();
+            std::thread::spawn(move || {
+                let response = file_client::list(workspace, directory.as_os_str());
+                let _ = suggestion_sender.send(SuggestionResult {
+                    generation: query_generation,
+                    typed,
+                    response,
+                });
+            });
+        })
+    };
+    glib::timeout_add_local(Duration::from_millis(25), {
+        let generation = Rc::clone(&generation);
+        let current = Rc::clone(&current);
+        let history = Rc::clone(&history);
+        let place_rows = Rc::clone(&place_rows);
+        let visible_rows = Rc::clone(&visible_rows);
+        let opening_file = Rc::clone(&opening_file);
+        let file_clipboard = Rc::clone(&file_clipboard);
+        let start_query = Rc::clone(&start_query);
+        let location_rows = location_rows.clone();
+        let bookmark_rows = bookmark_rows.clone();
+        let result_rows = result_rows.clone();
+        let location = location.clone();
+        let suggestion_values = Rc::clone(&suggestion_values);
+        let suggestions = suggestions.clone();
+        let suggestions_popover = suggestions_popover.clone();
+        let suggestion_generation = Rc::clone(&suggestion_generation);
+        let location_focused = Rc::clone(&location_focused);
+        let status = status.clone();
+        move || {
+            while let Ok(result) = receiver.try_recv() {
+                if result.generation != generation.get() {
+                    continue;
+                }
+                match (result.request, result.response) {
+                    (
+                        FileBrowserRequest::Locations(preferred),
+                        Ok(Some(file_client::Response::Locations(items))),
+                    ) => {
+                        remove_box_children(&location_rows);
+                        remove_box_children(&bookmark_rows);
+                        place_rows.borrow_mut().clear();
+                        let Some(home) = items
+                            .iter()
+                            .find(|item| item.path != Path::new("/"))
+                            .or_else(|| items.first())
+                            .map(|item| item.path.clone())
+                        else {
+                            status.set_text("No Workspace locations are available.");
+                            continue;
+                        };
+                        for item in items {
+                            let is_trash = item.label == "Trash";
+                            let icon = if is_trash {
+                                "user-trash-symbolic"
+                            } else if item.path == Path::new("/") {
+                                "drive-harddisk-symbolic"
+                            } else if item.label
+                                == std::env::var("USER").unwrap_or_else(|_| "Home".to_owned())
+                            {
+                                "user-home-symbolic"
+                            } else if item.directory {
+                                "folder-symbolic"
+                            } else {
+                                "text-x-generic-symbolic"
+                            };
+                            let row = ui::place_row(icon, &item.label);
+                            row.connect_clicked({
+                                let current = Rc::clone(&current);
+                                let history = Rc::clone(&history);
+                                let start_query = Rc::clone(&start_query);
+                                let path = item.path.clone();
+                                let directory = item.directory;
+                                move |_| {
+                                    if directory {
+                                        if let Some(previous) = current.borrow().clone() {
+                                            history.borrow_mut().push(previous);
+                                        }
+                                        start_query(FileBrowserRequest::List(path.clone()));
+                                    } else {
+                                        let _ = file_client::open(workspace, path.as_os_str());
+                                    }
+                                }
+                            });
+                            if item.directory {
+                                let drop = gtk::DropTarget::new(
+                                    String::static_type(),
+                                    gdk::DragAction::MOVE,
+                                );
+                                add_file_drop_feedback(
+                                    &drop,
+                                    row.clone().upcast(),
+                                    gdk::DragAction::MOVE,
+                                );
+                                drop.connect_drop({
+                                    let start_query = Rc::clone(&start_query);
+                                    let destination = item.path.clone();
+                                    move |_, value, _, _| {
+                                        let Ok(token) = value.get::<String>() else {
+                                            return false;
+                                        };
+                                        let Some(source) =
+                                            file_client::path_from_drag_token(&token)
+                                        else {
+                                            return false;
+                                        };
+                                        if is_trash {
+                                            start_query(FileBrowserRequest::Trash(source));
+                                        } else {
+                                            start_query(FileBrowserRequest::Move(
+                                                source,
+                                                destination.clone(),
+                                            ));
+                                        }
+                                        true
+                                    }
+                                });
+                                row.add_controller(drop);
+                            }
+                            if !is_trash && (item.directory || item.custom) {
+                                add_file_place_menu(
+                                    &row,
+                                    item.directory.then_some(item.path.clone()),
+                                    item.custom.then_some(item.path.clone()),
+                                    Rc::clone(&file_clipboard),
+                                    Rc::clone(&start_query),
+                                );
+                            }
+                            place_rows
+                                .borrow_mut()
+                                .push((item.path.clone(), row.clone()));
+                            if item.custom {
+                                bookmark_rows.append(&row);
+                            } else {
+                                location_rows.append(&row);
+                            }
+                        }
+                        suggestion_values.borrow_mut().clear();
+                        for (path, _) in place_rows.borrow().iter() {
+                            let text = path.to_string_lossy();
+                            suggestion_values.borrow_mut().push(text.into_owned());
+                        }
+                        status.set_text("Loading folder…");
+                        start_query(FileBrowserRequest::List(preferred.unwrap_or(home)));
+                    }
+                    (
+                        FileBrowserRequest::List(path),
+                        Ok(Some(file_client::Response::Entries(items))),
+                    ) => {
+                        *current.borrow_mut() = Some(path.clone());
+                        for (place, row) in place_rows.borrow().iter() {
+                            if *place == path {
+                                row.add_css_class("active");
+                            } else {
+                                row.remove_css_class("active");
+                            }
+                        }
+                        location.set_text(&path.to_string_lossy());
+                        suggestion_values.borrow_mut().clear();
+                        let current_text = path.to_string_lossy();
+                        suggestion_values
+                            .borrow_mut()
+                            .push(current_text.into_owned());
+                        remove_box_children(&result_rows);
+                        visible_rows.borrow_mut().clear();
+                        if items.is_empty() {
+                            let empty = Label::new(Some("This folder is empty."));
+                            empty.add_css_class("outpost-panel-subtitle");
+                            empty.set_margin_top(24);
+                            result_rows.append(&empty);
+                        } else {
+                            for item in items {
+                                let completion_text = item.path.to_string_lossy();
+                                suggestion_values
+                                    .borrow_mut()
+                                    .push(completion_text.into_owned());
+                                let icon = match item.kind {
+                                    file_client::EntryKind::Directory => "folder-symbolic",
+                                    _ => "text-x-generic-symbolic",
+                                };
+                                let name = item.name.to_string_lossy().into_owned();
+                                let (kind, size) = match item.kind {
+                                    file_client::EntryKind::Directory => {
+                                        ("Folder".to_owned(), String::new())
+                                    }
+                                    file_client::EntryKind::Symlink => {
+                                        ("Symbolic link".to_owned(), String::new())
+                                    }
+                                    file_client::EntryKind::Other => {
+                                        ("Special file".to_owned(), String::new())
+                                    }
+                                    file_client::EntryKind::File => (
+                                        format_file_type(&item.content_type),
+                                        format_file_size(item.size),
+                                    ),
+                                };
+                                let modified = format_file_time(item.modified_seconds);
+                                let accessed = format_file_time(item.accessed_seconds);
+                                let row =
+                                    ui::file_row(icon, &name, &kind, &size, &modified, &accessed);
+                                let drag = gtk::DragSource::new();
+                                drag.set_actions(gdk::DragAction::COPY | gdk::DragAction::MOVE);
+                                drag.connect_prepare({
+                                    let path = item.path.clone();
+                                    move |_, _, _| Some(file_drag_content(&path))
+                                });
+                                drag.connect_drag_begin({
+                                    let row = row.clone();
+                                    let icon = icon.to_owned();
+                                    let name = name.clone();
+                                    move |_, drag| {
+                                        row.add_css_class("dragging");
+                                        let preview = file_drag_preview(&icon, &name);
+                                        gtk::DragIcon::for_drag(drag).set_child(Some(&preview));
+                                        drag.set_hotspot(12, 12);
+                                    }
+                                });
+                                drag.connect_drag_end({
+                                    let row = row.clone();
+                                    move |_, _, _| row.remove_css_class("dragging")
+                                });
+                                row.add_controller(drag);
+                                add_file_item_menu(
+                                    &row,
+                                    item.clone(),
+                                    workspace,
+                                    status.clone(),
+                                    (item.kind == file_client::EntryKind::Directory)
+                                        .then_some(item.path.clone()),
+                                    Rc::clone(&file_clipboard),
+                                    Rc::clone(&start_query),
+                                );
+                                if item.kind == file_client::EntryKind::Directory {
+                                    let drop = gtk::DropTarget::new(
+                                        String::static_type(),
+                                        gdk::DragAction::MOVE,
+                                    );
+                                    add_file_drop_feedback(
+                                        &drop,
+                                        row.clone().upcast(),
+                                        gdk::DragAction::MOVE,
+                                    );
+                                    drop.connect_drop({
+                                        let start_query = Rc::clone(&start_query);
+                                        let destination = item.path.clone();
+                                        move |_, value, _, _| {
+                                            let Ok(token) = value.get::<String>() else {
+                                                return false;
+                                            };
+                                            let Some(source) =
+                                                file_client::path_from_drag_token(&token)
+                                            else {
+                                                return false;
+                                            };
+                                            start_query(FileBrowserRequest::Move(
+                                                source,
+                                                destination.clone(),
+                                            ));
+                                            true
+                                        }
+                                    });
+                                    row.add_controller(drop);
+                                }
+                                row.connect_clicked({
+                                    let current = Rc::clone(&current);
+                                    let history = Rc::clone(&history);
+                                    let start_query = Rc::clone(&start_query);
+                                    let status = status.clone();
+                                    let opening_file = Rc::clone(&opening_file);
+                                    let item = item.clone();
+                                    move |row| {
+                                        if item.kind == file_client::EntryKind::Directory {
+                                            if let Some(path) = current.borrow().clone() {
+                                                history.borrow_mut().push(path);
+                                            }
+                                            start_query(FileBrowserRequest::List(
+                                                item.path.clone(),
+                                            ));
+                                        } else {
+                                            if opening_file.replace(true) {
+                                                return;
+                                            }
+                                            ui::dismiss_containing_panel_now(row);
+                                            match file_client::open(
+                                                workspace,
+                                                item.path.as_os_str(),
+                                            ) {
+                                                Ok(()) => {}
+                                                Err(message) => {
+                                                    opening_file.set(false);
+                                                    show_workflow_error(&status, &message)
+                                                }
+                                            }
+                                        }
+                                    }
+                                });
+                                visible_rows.borrow_mut().push((name, row.clone()));
+                                result_rows.append(&row);
+                            }
+                        }
+                        status.set_visible(false);
+                        if location_focused.get() {
+                            render_path_suggestions(
+                                &suggestions,
+                                &suggestions_popover,
+                                &location,
+                                &suggestion_values.borrow(),
+                            );
+                        }
+                    }
+                    (FileBrowserRequest::Move(source, _), Ok(None)) => {
+                        if file_clipboard
+                            .borrow()
+                            .as_ref()
+                            .is_some_and(|(operation, path)| {
+                                *operation == FileClipboardOperation::Move && *path == source
+                            })
+                        {
+                            file_clipboard.borrow_mut().take();
+                        }
+                        if let Some(path) = current.borrow().clone() {
+                            start_query(FileBrowserRequest::List(path));
+                        }
+                    }
+                    (FileBrowserRequest::Copy(_, _), Ok(None))
+                    | (FileBrowserRequest::Trash(_), Ok(None)) => {
+                        if let Some(path) = current.borrow().clone() {
+                            start_query(FileBrowserRequest::List(path));
+                        }
+                    }
+                    (FileBrowserRequest::AddBookmark(_), Ok(None))
+                    | (FileBrowserRequest::RemoveBookmark(_), Ok(None)) => {
+                        start_query(FileBrowserRequest::Locations(current.borrow().clone()));
+                    }
+                    (_, Ok(_)) => status.set_text("The Workspace file response did not match."),
+                    (request, Err(message)) => {
+                        if let Some(command) =
+                            file_operation_error_notification(workspace, &request, &message)
+                        {
+                            issue_command(&command);
+                        }
+                        status.set_text(&message);
+                        status.set_visible(true);
+                    }
+                }
+            }
+            while let Ok(result) = suggestion_receiver.try_recv() {
+                if result.generation != suggestion_generation.get()
+                    || result.typed != location.text().trim()
+                {
+                    continue;
+                }
+                let Ok(file_client::Response::Entries(items)) = result.response else {
+                    suggestions_popover.popdown();
+                    continue;
+                };
+                *suggestion_values.borrow_mut() = completion_candidates(&items);
+                if location_focused.get() {
+                    render_path_suggestions(
+                        &suggestions,
+                        &suggestions_popover,
+                        &location,
+                        &suggestion_values.borrow(),
+                    );
+                }
+            }
+            glib::ControlFlow::Continue
+        }
+    });
+    let bookmark_drop = gtk::DropTarget::new(String::static_type(), gdk::DragAction::COPY);
+    add_file_drop_feedback(
+        &bookmark_drop,
+        bookmark_rows.clone().upcast(),
+        gdk::DragAction::COPY,
+    );
+    bookmark_drop.connect_drop({
+        let start_query = Rc::clone(&start_query);
+        move |_, value, _, _| {
+            let Ok(token) = value.get::<String>() else {
+                return false;
+            };
+            let Some(path) = file_client::path_from_drag_token(&token) else {
+                return false;
+            };
+            start_query(FileBrowserRequest::AddBookmark(path));
+            true
+        }
+    });
+    bookmark_rows.add_controller(bookmark_drop);
+    let result_menu = GestureClick::new();
+    result_menu.set_button(3);
+    result_menu.connect_pressed({
+        let current = Rc::clone(&current);
+        let file_clipboard = Rc::clone(&file_clipboard);
+        let start_query = Rc::clone(&start_query);
+        let result_rows = result_rows.clone();
+        move |gesture, _, x, y| {
+            let Some(destination) = current.borrow().clone() else {
+                return;
+            };
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+            show_file_paste_menu(
+                result_rows.clone().upcast(),
+                x,
+                y,
+                destination,
+                Rc::clone(&file_clipboard),
+                Rc::clone(&start_query),
+            );
+        }
+    });
+    result_rows.add_controller(result_menu);
     search.connect_search_changed({
-        let result_rows = std::rc::Rc::clone(&result_rows);
+        let visible_rows = Rc::clone(&visible_rows);
         move |search| {
             let query = search.text().trim().to_ascii_lowercase();
-            for (title, row) in result_rows.iter() {
+            for (title, row) in visible_rows.borrow().iter() {
                 row.set_visible(query.is_empty() || title.to_ascii_lowercase().contains(&query));
             }
         }
     });
-    for row in location_buttons.borrow().iter() {
-        row.connect_clicked({
-            let location_buttons = std::rc::Rc::clone(&location_buttons);
-            move |selected| {
-                for row in location_buttons.borrow().iter() {
-                    row.remove_css_class("active");
-                }
-                selected.add_css_class("active");
+    location.connect_changed({
+        let suggestions = suggestions.clone();
+        let suggestions_popover = suggestions_popover.clone();
+        let suggestion_values = Rc::clone(&suggestion_values);
+        let location_focused = Rc::clone(&location_focused);
+        let request_suggestions = Rc::clone(&request_suggestions);
+        move |entry| {
+            if location_focused.get() {
+                render_path_suggestions(
+                    &suggestions,
+                    &suggestions_popover,
+                    entry,
+                    &suggestion_values.borrow(),
+                );
+                request_suggestions(entry.text().trim().to_owned());
+            }
+        }
+    });
+    let location_focus = gtk::EventControllerFocus::new();
+    location_focus.connect_enter({
+        let suggestions = suggestions.clone();
+        let suggestions_popover = suggestions_popover.clone();
+        let suggestion_values = Rc::clone(&suggestion_values);
+        let location = location.clone();
+        let location_focused = Rc::clone(&location_focused);
+        let request_suggestions = Rc::clone(&request_suggestions);
+        move |_| {
+            location_focused.set(true);
+            render_path_suggestions(
+                &suggestions,
+                &suggestions_popover,
+                &location,
+                &suggestion_values.borrow(),
+            );
+            request_suggestions(location.text().trim().to_owned());
+        }
+    });
+    location_focus.connect_leave({
+        let location_focused = Rc::clone(&location_focused);
+        let suggestions_popover = suggestions_popover.clone();
+        move |_| {
+            location_focused.set(false);
+            suggestions_popover.popdown();
+        }
+    });
+    location.add_controller(location_focus);
+    back.connect_clicked({
+        let history = Rc::clone(&history);
+        let start_query = Rc::clone(&start_query);
+        move |_| {
+            if let Some(path) = history.borrow_mut().pop() {
+                start_query(FileBrowserRequest::List(path));
+            }
+        }
+    });
+    up.connect_clicked({
+        let current = Rc::clone(&current);
+        let history = Rc::clone(&history);
+        let start_query = Rc::clone(&start_query);
+        move |_| {
+            let Some(path) = current.borrow().clone() else {
+                return;
+            };
+            let Some(parent) = path.parent().map(Path::to_path_buf) else {
+                return;
+            };
+            history.borrow_mut().push(path);
+            start_query(FileBrowserRequest::List(parent));
+        }
+    });
+    location.connect_activate({
+        let current = Rc::clone(&current);
+        let history = Rc::clone(&history);
+        let start_query = Rc::clone(&start_query);
+        let suggestions_popover = suggestions_popover.clone();
+        move |entry| {
+            suggestions_popover.popdown();
+            let typed = entry.text();
+            let typed = typed.trim();
+            if typed.is_empty() {
+                return;
+            }
+            let path = if typed == "~" {
+                PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+            } else if let Some(relative) = typed.strip_prefix("~/") {
+                PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(relative)
+            } else if Path::new(typed).is_absolute() {
+                PathBuf::from(typed)
+            } else {
+                current
+                    .borrow()
+                    .as_ref()
+                    .map_or_else(|| PathBuf::from(typed), |base| base.join(typed))
+            };
+            if let Some(previous) = current.borrow().clone() {
+                history.borrow_mut().push(previous);
+            }
+            start_query(FileBrowserRequest::List(path));
+        }
+    });
+    open_location.connect_clicked({
+        let current = Rc::clone(&current);
+        let status = status.clone();
+        move |button| {
+            let Some(path) = current.borrow().clone() else {
+                return;
+            };
+            match file_client::open(workspace, path.as_os_str()) {
+                Ok(()) => ui::dismiss_containing_panel(button),
+                Err(message) => show_workflow_error(&status, &message),
+            }
+        }
+    });
+    let refresh: Rc<dyn Fn()> = {
+        let start_query = Rc::clone(&start_query);
+        let opening_file = Rc::clone(&opening_file);
+        let status = status.clone();
+        Rc::new(move || {
+            opening_file.set(false);
+            status.set_text("Loading Workspace locations…");
+            status.set_visible(true);
+            start_query(FileBrowserRequest::Locations(None));
+        })
+    };
+    (panel, location, suggestions_popover, refresh)
+}
+
+fn dismiss_popover_on_click(widget: &impl IsA<gtk::Widget>, popover: &gtk::Popover) {
+    let click = GestureClick::new();
+    click.set_button(1);
+    click.connect_pressed({
+        let popover = popover.clone();
+        move |_, _, _, _| popover.popdown()
+    });
+    widget.add_controller(click);
+}
+
+fn render_path_suggestions(
+    container: &GtkBox,
+    popover: &gtk::Popover,
+    entry: &Entry,
+    candidates: &[String],
+) {
+    remove_box_children(container);
+    let typed = entry.text();
+    let typed = typed.trim();
+    if typed.is_empty() {
+        popover.popdown();
+        return;
+    }
+    let matches = matching_path_suggestions(typed, candidates, 6);
+    for candidate in &matches {
+        let button = Button::with_label(candidate);
+        button.add_css_class("outpost-path-suggestion");
+        button.set_halign(Align::Fill);
+        button.set_focus_on_click(false);
+        if let Some(label) = button.child().and_downcast::<Label>() {
+            label.set_halign(Align::Start);
+            label.set_xalign(0.0);
+        }
+        button.connect_clicked({
+            let entry = entry.clone();
+            let candidate = candidate.clone();
+            move |_| {
+                entry.set_text(&candidate);
+                entry.emit_by_name::<()>("activate", &[]);
             }
         });
+        container.append(&button);
     }
-    for (_, row) in result_rows.iter() {
-        row.connect_clicked({
-            let result_rows = std::rc::Rc::clone(&result_rows);
-            move |selected| {
-                for (_, row) in result_rows.iter() {
-                    row.remove_css_class("selected");
+    if matches.is_empty() {
+        popover.popdown();
+    } else {
+        popover.popup();
+    }
+}
+
+fn completion_directory(typed: &str, current: Option<&Path>) -> Option<PathBuf> {
+    let typed = typed.trim();
+    if typed.is_empty() {
+        return None;
+    }
+    let path = if typed == "~" {
+        PathBuf::from(std::env::var_os("HOME")?)
+    } else if let Some(relative) = typed.strip_prefix("~/") {
+        PathBuf::from(std::env::var_os("HOME")?).join(relative)
+    } else if Path::new(typed).is_absolute() {
+        PathBuf::from(typed)
+    } else {
+        current?.join(typed)
+    };
+    if typed.ends_with('/') {
+        Some(path)
+    } else {
+        path.parent().map(Path::to_path_buf)
+    }
+}
+
+fn completion_candidates(items: &[file_client::Entry]) -> Vec<String> {
+    items
+        .iter()
+        .map(|item| {
+            let mut path = item.path.to_string_lossy().into_owned();
+            if item.kind == file_client::EntryKind::Directory && !path.ends_with('/') {
+                path.push('/');
+            }
+            path
+        })
+        .collect()
+}
+
+fn matching_path_suggestions(typed: &str, candidates: &[String], limit: usize) -> Vec<String> {
+    candidates
+        .iter()
+        .filter(|candidate| candidate.as_str() != typed && candidate.starts_with(typed))
+        .take(limit)
+        .cloned()
+        .collect()
+}
+
+fn file_drag_preview(icon: &str, name: &str) -> GtkBox {
+    let preview = GtkBox::new(Orientation::Horizontal, 6);
+    preview.add_css_class("outpost-file-drag-preview");
+    let image = Image::from_icon_name(icon);
+    image.set_pixel_size(18);
+    let label = Label::new(Some(name));
+    label.set_max_width_chars(24);
+    label.set_ellipsize(pango::EllipsizeMode::Middle);
+    let operation = Label::new(Some("Move"));
+    operation.add_css_class("outpost-file-drag-action");
+    preview.append(&image);
+    preview.append(&label);
+    preview.append(&operation);
+    glib::idle_add_local_once({
+        let preview = preview.clone();
+        move || preview.add_css_class("lifted")
+    });
+    preview
+}
+
+fn file_drag_content(path: &Path) -> gdk::ContentProvider {
+    let token = file_client::drag_token(path.as_os_str());
+    let internal = gdk::ContentProvider::for_value(&token.to_value());
+    let uri_list = glib::Bytes::from_owned(file_drag_uri_list(path));
+    let desktop_file = gdk::ContentProvider::for_bytes("text/uri-list", &uri_list);
+    gdk::ContentProvider::new_union(&[internal, desktop_file])
+}
+
+fn file_drag_uri_list(path: &Path) -> Vec<u8> {
+    format!("{}\r\n", gio::File::for_path(path).uri()).into_bytes()
+}
+
+fn add_file_drop_feedback(target: &gtk::DropTarget, widget: gtk::Widget, action: gdk::DragAction) {
+    target.connect_enter({
+        let widget = widget.clone();
+        move |_, _, _| {
+            widget.add_css_class("drop-target");
+            action
+        }
+    });
+    target.connect_leave(move |_| widget.remove_css_class("drop-target"));
+}
+
+fn add_file_item_menu(
+    row: &Button,
+    entry: file_client::Entry,
+    workspace: usize,
+    status: Label,
+    paste_destination: Option<PathBuf>,
+    clipboard: Rc<std::cell::RefCell<Option<(FileClipboardOperation, PathBuf)>>>,
+    start_query: Rc<dyn Fn(FileBrowserRequest)>,
+) {
+    let source = entry.path.clone();
+    let menu = GestureClick::new();
+    menu.set_button(3);
+    menu.connect_pressed({
+        let row = row.clone();
+        move |gesture, _, x, y| {
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+            let popover = gtk::Popover::new();
+            popover.add_css_class("outpost-file-context-menu");
+            popover.set_has_arrow(false);
+            popover.set_autohide(true);
+            popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+            popover.set_parent(&row);
+            let actions = GtkBox::new(Orientation::Vertical, 1);
+            let open = Button::with_label("Open");
+            open.add_css_class("outpost-file-context-action");
+            open.connect_clicked({
+                let source = source.clone();
+                let popover = popover.clone();
+                let status = status.clone();
+                move |_| match file_client::open(workspace, source.as_os_str()) {
+                    Ok(()) => popover.popdown(),
+                    Err(message) => show_workflow_error(&status, &message),
                 }
-                selected.add_css_class("selected");
+            });
+            actions.append(&open);
+            if entry.kind != file_client::EntryKind::Directory {
+                let open_with = Button::with_label("Open With…");
+                open_with.add_css_class("outpost-file-context-action");
+                open_with.connect_clicked({
+                    let row = row.clone();
+                    let entry = entry.clone();
+                    let popover = popover.clone();
+                    let status = status.clone();
+                    move |_| {
+                        popover.popdown();
+                        show_open_with(&row, workspace, entry.clone(), status.clone());
+                    }
+                });
+                actions.append(&open_with);
+            }
+            let terminal = Button::with_label("Open in Terminal");
+            terminal.add_css_class("outpost-file-context-action");
+            terminal.connect_clicked({
+                let source = source.clone();
+                let popover = popover.clone();
+                let status = status.clone();
+                move |_| match file_client::open_with(workspace, "terminal", source.as_os_str()) {
+                    Ok(()) => popover.popdown(),
+                    Err(message) => show_workflow_error(&status, &message),
+                }
+            });
+            actions.append(&terminal);
+            actions.append(&Separator::new(Orientation::Horizontal));
+            for (label, operation) in [
+                ("Copy", FileClipboardOperation::Copy),
+                ("Move", FileClipboardOperation::Move),
+            ] {
+                let action = Button::with_label(label);
+                action.add_css_class("outpost-file-context-action");
+                action.connect_clicked({
+                    let clipboard = Rc::clone(&clipboard);
+                    let source = source.clone();
+                    let popover = popover.clone();
+                    move |_| {
+                        *clipboard.borrow_mut() = Some((operation, source.clone()));
+                        install_file_clipboard(operation, &source);
+                        popover.popdown();
+                    }
+                });
+                actions.append(&action);
+            }
+            if let Some(destination) = paste_destination.clone() {
+                actions.append(&Separator::new(Orientation::Horizontal));
+                append_file_paste_action(
+                    &actions,
+                    destination,
+                    Rc::clone(&clipboard),
+                    Rc::clone(&start_query),
+                    &popover,
+                );
+            }
+            actions.append(&Separator::new(Orientation::Horizontal));
+            let info = Button::with_label("Get Info…");
+            info.add_css_class("outpost-file-context-action");
+            info.connect_clicked({
+                let row = row.clone();
+                let entry = entry.clone();
+                let popover = popover.clone();
+                move |_| {
+                    popover.popdown();
+                    show_file_info(&row, &entry);
+                }
+            });
+            actions.append(&info);
+            let trash = Button::with_label("Move to Trash");
+            trash.add_css_class("outpost-file-context-action");
+            trash.add_css_class("destructive-action");
+            trash.connect_clicked({
+                let source = source.clone();
+                let start_query = Rc::clone(&start_query);
+                let popover = popover.clone();
+                move |_| {
+                    start_query(FileBrowserRequest::Trash(source.clone()));
+                    popover.popdown();
+                }
+            });
+            actions.append(&trash);
+            popover.set_child(Some(&actions));
+            popover.popup();
+        }
+    });
+    row.add_controller(menu);
+}
+
+fn show_file_info(parent: &Button, entry: &file_client::Entry) {
+    let popover = gtk::Popover::new();
+    popover.add_css_class("outpost-file-info");
+    popover.set_has_arrow(false);
+    popover.set_autohide(true);
+    popover.set_parent(parent);
+    let content = GtkBox::new(Orientation::Vertical, 10);
+    content.set_margin_top(16);
+    content.set_margin_bottom(16);
+    content.set_margin_start(18);
+    content.set_margin_end(18);
+    let title = Label::new(Some(&entry.name.to_string_lossy()));
+    title.add_css_class("outpost-panel-title");
+    title.set_halign(Align::Start);
+    title.set_ellipsize(pango::EllipsizeMode::Middle);
+    content.append(&title);
+    for (label, value) in [
+        ("Type", entry.content_type.clone()),
+        ("Location", entry.path.to_string_lossy().into_owned()),
+        ("Size", format_file_size(entry.size)),
+        ("Modified", format_file_time(entry.modified_seconds)),
+        ("Last accessed", format_file_time(entry.accessed_seconds)),
+        ("Permissions", format!("{:04o}", entry.mode)),
+    ] {
+        let row = GtkBox::new(Orientation::Horizontal, 18);
+        let key = Label::new(Some(label));
+        key.add_css_class("outpost-file-info-key");
+        key.set_width_chars(14);
+        key.set_halign(Align::Start);
+        let value = Label::new(Some(&value));
+        value.add_css_class("outpost-file-info-value");
+        value.set_halign(Align::Start);
+        value.set_selectable(true);
+        value.set_wrap(true);
+        value.set_hexpand(true);
+        row.append(&key);
+        row.append(&value);
+        content.append(&row);
+    }
+    popover.set_child(Some(&content));
+    popover.popup();
+}
+
+fn show_open_with(parent: &Button, workspace: usize, entry: file_client::Entry, status: Label) {
+    let popover = gtk::Popover::new();
+    popover.add_css_class("outpost-open-with");
+    popover.set_has_arrow(false);
+    popover.set_autohide(true);
+    popover.set_parent(parent);
+    let content = GtkBox::new(Orientation::Vertical, 4);
+    content.set_margin_top(12);
+    content.set_margin_bottom(12);
+    content.set_margin_start(12);
+    content.set_margin_end(12);
+    let title = Label::new(Some("Open With"));
+    title.add_css_class("outpost-section-title");
+    title.set_halign(Align::Start);
+    content.append(&title);
+    let applications = gio::AppInfo::all_for_type(&entry.content_type);
+    let application_list = GtkBox::new(Orientation::Vertical, 4);
+    if applications.is_empty() {
+        let empty = Label::new(Some("No compatible applications are installed."));
+        empty.add_css_class("outpost-panel-subtitle");
+        empty.set_wrap(true);
+        application_list.append(&empty);
+    }
+    for application in applications {
+        let Some(id) = application.id() else {
+            continue;
+        };
+        let button = Button::with_label(&application.display_name());
+        button.add_css_class("outpost-file-context-action");
+        button.connect_clicked({
+            let id = id.to_string();
+            let path = entry.path.clone();
+            let popover = popover.clone();
+            let status = status.clone();
+            move |_| match file_client::open_using(workspace, &id, path.as_os_str()) {
+                Ok(()) => popover.popdown(),
+                Err(message) => show_workflow_error(&status, &message),
             }
         });
+        application_list.append(&button);
     }
-    panel
+    let scroller = gtk::ScrolledWindow::new();
+    scroller.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    scroller.set_propagate_natural_height(true);
+    scroller.set_max_content_height(300);
+    scroller.set_child(Some(&application_list));
+    content.append(&scroller);
+    content.append(&Separator::new(Orientation::Horizontal));
+    let terminal = Button::with_label("Open in Terminal");
+    terminal.add_css_class("outpost-file-context-action");
+    terminal.connect_clicked({
+        let path = entry.path.clone();
+        let popover = popover.clone();
+        move |_| match file_client::open_with(workspace, "terminal", path.as_os_str()) {
+            Ok(()) => popover.popdown(),
+            Err(message) => show_workflow_error(&status, &message),
+        }
+    });
+    content.append(&terminal);
+    popover.set_child(Some(&content));
+    popover.popup();
+}
+
+fn add_file_place_menu(
+    row: &Button,
+    destination: Option<PathBuf>,
+    removable: Option<PathBuf>,
+    clipboard: Rc<std::cell::RefCell<Option<(FileClipboardOperation, PathBuf)>>>,
+    start_query: Rc<dyn Fn(FileBrowserRequest)>,
+) {
+    if removable.is_some() {
+        row.set_tooltip_text(Some("Right-click for location actions"));
+    }
+    let menu = GestureClick::new();
+    menu.set_button(3);
+    menu.connect_pressed({
+        let row = row.clone();
+        move |gesture, _, x, y| {
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+            let popover = gtk::Popover::new();
+            popover.add_css_class("outpost-file-context-menu");
+            popover.set_has_arrow(false);
+            popover.set_autohide(true);
+            popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+            popover.set_parent(&row);
+            let actions = GtkBox::new(Orientation::Vertical, 1);
+            if let Some(destination) = destination.clone() {
+                append_file_paste_action(
+                    &actions,
+                    destination,
+                    Rc::clone(&clipboard),
+                    Rc::clone(&start_query),
+                    &popover,
+                );
+            }
+            if let Some(path) = removable.clone() {
+                if destination.is_some() {
+                    actions.append(&Separator::new(Orientation::Horizontal));
+                }
+                let remove = Button::with_label("Remove from Places");
+                remove.add_css_class("outpost-file-context-action");
+                remove.connect_clicked({
+                    let start_query = Rc::clone(&start_query);
+                    let popover = popover.clone();
+                    move |_| {
+                        start_query(FileBrowserRequest::RemoveBookmark(path.clone()));
+                        popover.popdown();
+                    }
+                });
+                actions.append(&remove);
+            }
+            popover.set_child(Some(&actions));
+            popover.popup();
+        }
+    });
+    row.add_controller(menu);
+}
+
+fn show_file_paste_menu(
+    parent: gtk::Widget,
+    x: f64,
+    y: f64,
+    destination: PathBuf,
+    clipboard: Rc<std::cell::RefCell<Option<(FileClipboardOperation, PathBuf)>>>,
+    start_query: Rc<dyn Fn(FileBrowserRequest)>,
+) {
+    let popover = gtk::Popover::new();
+    popover.add_css_class("outpost-file-context-menu");
+    popover.set_has_arrow(false);
+    popover.set_autohide(true);
+    popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+    popover.set_parent(&parent);
+    let actions = GtkBox::new(Orientation::Vertical, 1);
+    append_file_paste_action(&actions, destination, clipboard, start_query, &popover);
+    popover.set_child(Some(&actions));
+    popover.popup();
+}
+
+fn append_file_paste_action(
+    actions: &GtkBox,
+    destination: PathBuf,
+    clipboard: Rc<std::cell::RefCell<Option<(FileClipboardOperation, PathBuf)>>>,
+    start_query: Rc<dyn Fn(FileBrowserRequest)>,
+    popover: &gtk::Popover,
+) {
+    let paste = Button::with_label("Paste Here");
+    paste.add_css_class("outpost-file-context-action");
+    paste.set_sensitive(clipboard.borrow().is_some() || system_file_clipboard_available());
+    paste.connect_clicked({
+        let popover = popover.clone();
+        move |_| {
+            if let Some((operation, source)) = clipboard.borrow().clone() {
+                start_query(file_paste_request(operation, source, destination.clone()));
+            } else {
+                paste_system_file_clipboard(destination.clone(), Rc::clone(&start_query));
+            }
+            popover.popdown();
+        }
+    });
+    actions.append(&paste);
+}
+
+fn file_paste_request(
+    operation: FileClipboardOperation,
+    source: PathBuf,
+    destination: PathBuf,
+) -> FileBrowserRequest {
+    match operation {
+        FileClipboardOperation::Copy => FileBrowserRequest::Copy(source, destination),
+        FileClipboardOperation::Move => FileBrowserRequest::Move(source, destination),
+    }
+}
+
+fn system_file_clipboard_available() -> bool {
+    let formats = gdk::Display::default()
+        .expect("Outpost shell display")
+        .clipboard()
+        .formats();
+    formats.contain_mime_type("x-special/gnome-copied-files")
+        || formats.contain_mime_type("text/uri-list")
+}
+
+fn paste_system_file_clipboard(destination: PathBuf, start_query: Rc<dyn Fn(FileBrowserRequest)>) {
+    gdk::Display::default()
+        .expect("Outpost shell display")
+        .clipboard()
+        .read_async(
+            &["x-special/gnome-copied-files", "text/uri-list"],
+            glib::Priority::DEFAULT,
+            gio::Cancellable::NONE,
+            move |result| {
+                let Ok((stream, mime_type)) = result else {
+                    return;
+                };
+                stream.read_bytes_async(
+                    64 * 1024,
+                    glib::Priority::DEFAULT,
+                    gio::Cancellable::NONE,
+                    move |result| {
+                        let Ok(bytes) = result else {
+                            return;
+                        };
+                        let Some((operation, source)) =
+                            parse_file_clipboard(&mime_type, bytes.as_ref())
+                        else {
+                            return;
+                        };
+                        start_query(file_paste_request(operation, source, destination));
+                    },
+                );
+            },
+        );
+}
+
+fn parse_file_clipboard(
+    mime_type: &str,
+    bytes: &[u8],
+) -> Option<(FileClipboardOperation, PathBuf)> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    let mut lines = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'));
+    let (operation, uri) = if mime_type == "x-special/gnome-copied-files" {
+        let operation = match lines.next()? {
+            "copy" => FileClipboardOperation::Copy,
+            "cut" => FileClipboardOperation::Move,
+            _ => return None,
+        };
+        (operation, lines.next()?)
+    } else {
+        (FileClipboardOperation::Copy, lines.next()?)
+    };
+    gio::File::for_uri(uri).path().map(|path| (operation, path))
+}
+
+fn install_file_clipboard(operation: FileClipboardOperation, source: &Path) {
+    let uri = gio::File::for_path(source).uri();
+    let operation_name = match operation {
+        FileClipboardOperation::Copy => "copy",
+        FileClipboardOperation::Move => "cut",
+    };
+    let gnome = glib::Bytes::from_owned(format!("{operation_name}\n{uri}\n").into_bytes());
+    let uri_list = glib::Bytes::from_owned(format!("{uri}\r\n").into_bytes());
+    let provider = gdk::ContentProvider::new_union(&[
+        gdk::ContentProvider::for_bytes("x-special/gnome-copied-files", &gnome),
+        gdk::ContentProvider::for_bytes("text/uri-list", &uri_list),
+    ]);
+    let _ = gdk::Display::default()
+        .expect("Outpost shell display")
+        .clipboard()
+        .set_content(Some(&provider));
+}
+
+fn remove_box_children(container: &GtkBox) {
+    while let Some(child) = container.first_child() {
+        container.remove(&child);
+    }
+}
+
+fn format_file_size(bytes: u64) -> String {
+    if bytes < 1024 {
+        format!("{bytes} B")
+    } else if bytes < 1024 * 1024 {
+        format!("{:.1} KB", bytes as f64 / 1024.0)
+    } else if bytes < 1024 * 1024 * 1024 {
+        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+    } else {
+        format!("{:.1} GB", bytes as f64 / (1024.0 * 1024.0 * 1024.0))
+    }
+}
+
+fn format_file_type(content_type: &str) -> String {
+    match content_type {
+        "text/plain" => "Plain text".to_owned(),
+        "text/markdown" => "Markdown".to_owned(),
+        "application/pdf" => "PDF document".to_owned(),
+        "application/zip" => "ZIP archive".to_owned(),
+        "image/jpeg" => "JPEG image".to_owned(),
+        "image/png" => "PNG image".to_owned(),
+        "image/svg+xml" => "SVG image".to_owned(),
+        value if value.starts_with("text/") => "Text document".to_owned(),
+        value if value.starts_with("image/") => "Image".to_owned(),
+        value if value.starts_with("audio/") => "Audio".to_owned(),
+        value if value.starts_with("video/") => "Video".to_owned(),
+        "application/octet-stream" | "inode/file" | "" => "File".to_owned(),
+        value => value.to_owned(),
+    }
+}
+
+fn format_file_time(seconds: u64) -> String {
+    if seconds == 0 {
+        return "Unavailable".to_owned();
+    }
+    glib::DateTime::from_unix_local(i64::try_from(seconds).unwrap_or(i64::MAX))
+        .ok()
+        .and_then(|time| time.format("%b %-d, %Y %-I:%M %p").ok())
+        .map(|value| value.to_string())
+        .unwrap_or_else(|| "Unavailable".to_owned())
 }
 
 fn connect_launch(button: &Button, status: &Label, workspace: usize, application: &'static str) {
@@ -824,8 +2394,9 @@ fn show_workflow_error(status: &Label, message: &str) {
 
 fn search_panel(
     workspace: usize,
-    files_button: &gtk::MenuButton,
-    settings_button: &gtk::MenuButton,
+    files_button: &ui::PanelButton,
+    settings_button: &ui::PanelButton,
+    select_setting: SettingsSelector,
 ) -> GtkBox {
     let panel = ui::large_panel("Search", "");
     panel.add_css_class("outpost-wide-panel");
@@ -834,66 +2405,184 @@ fn search_panel(
     search.set_text("");
     panel.append(&search);
     let status = workflow_status();
-    let mut groups = Vec::new();
-    for section in ["Applications", "Files", "Settings"] {
-        let group = GtkBox::new(Orientation::Vertical, 4);
-        group.append(&ui::section_title(section));
-        let mut rows = Vec::new();
-        for result in workflows::SEARCH_RESULTS
-            .into_iter()
-            .filter(|result| result.section == section)
-        {
-            let row = ui::list_row(result.icon, result.title, result.detail, result.trailing);
-            let files_button = files_button.clone();
-            let settings_button = settings_button.clone();
-            let status = status.clone();
-            row.connect_clicked(move |row| match result.action {
-                workflows::SearchAction::Launch(application) => {
-                    let command = format!("v1 launch {workspace} {application}\n");
-                    match send_command(&command) {
-                        Ok(()) => ui::dismiss_containing_panel(row),
-                        Err(message) => show_workflow_error(&status, &message),
+    let applications_group = GtkBox::new(Orientation::Vertical, 4);
+    applications_group.append(&ui::section_title("Applications"));
+    let mut application_rows = Vec::new();
+    for application in workflows::APPLICATIONS
+        .into_iter()
+        .filter(|application| application.id != "calendar")
+    {
+        let row = ui::list_row(
+            application.icon,
+            application.title,
+            "Installed Outpost application",
+            "Open  ↵",
+        );
+        let status = status.clone();
+        let files_button = files_button.clone();
+        let settings_button = settings_button.clone();
+        let select_setting = Rc::clone(&select_setting);
+        row.connect_clicked(move |row| {
+            if workflows::opens_files_panel(application) {
+                ui::dismiss_containing_panel(row);
+                files_button.popup();
+                return;
+            }
+            if application.id == "settings" {
+                select_setting("appearance");
+                ui::dismiss_containing_panel(row);
+                settings_button.popup();
+                return;
+            }
+            let command = format!("v1 launch {workspace} {}\n", application.id);
+            match send_command(&command) {
+                Ok(()) => ui::dismiss_containing_panel(row),
+                Err(message) => show_workflow_error(&status, &message),
+            }
+        });
+        application_rows.push((application, row.clone()));
+        applications_group.append(&row);
+    }
+    panel.append(&applications_group);
+
+    let settings_group = GtkBox::new(Orientation::Vertical, 4);
+    settings_group.append(&ui::section_title("Settings"));
+    let mut setting_rows = Vec::new();
+    for result in workflows::SEARCH_RESULTS
+        .into_iter()
+        .filter(|result| result.section == "Settings")
+    {
+        let row = ui::list_row(result.icon, result.title, result.detail, result.trailing);
+        let settings_button = settings_button.clone();
+        let select_setting = Rc::clone(&select_setting);
+        row.connect_clicked(move |row| {
+            let workflows::SearchAction::OpenSetting(page) = result.action;
+            select_setting(page);
+            ui::dismiss_containing_panel(row);
+            settings_button.popup();
+        });
+        setting_rows.push((result, row.clone()));
+        settings_group.append(&row);
+    }
+    panel.append(&settings_group);
+
+    let files_group = GtkBox::new(Orientation::Vertical, 4);
+    files_group.append(&ui::section_title("Files and folders"));
+    let file_rows = GtkBox::new(Orientation::Vertical, 4);
+    files_group.append(&file_rows);
+    files_group.set_visible(false);
+    panel.append(&files_group);
+    panel.append(&status);
+
+    let generation = Rc::new(Cell::new(0_u64));
+    let (sender, receiver) =
+        std::sync::mpsc::channel::<(u64, Result<file_client::Response, String>)>();
+    glib::timeout_add_local(Duration::from_millis(25), {
+        let generation = Rc::clone(&generation);
+        let files_group = files_group.clone();
+        let file_rows = file_rows.clone();
+        let status = status.clone();
+        move || {
+            while let Ok((result_generation, response)) = receiver.try_recv() {
+                if result_generation != generation.get() {
+                    continue;
+                }
+                remove_box_children(&file_rows);
+                match response {
+                    Ok(file_client::Response::Entries(entries)) => {
+                        for entry in entries {
+                            let icon = if entry.kind == file_client::EntryKind::Directory {
+                                "folder-symbolic"
+                            } else {
+                                "text-x-generic-symbolic"
+                            };
+                            let detail = entry.path.to_string_lossy().into_owned();
+                            let row = ui::list_row(
+                                icon,
+                                &entry.name.to_string_lossy(),
+                                &detail,
+                                "Open  ↵",
+                            );
+                            let path = entry.path.clone();
+                            let status = status.clone();
+                            row.connect_clicked(move |row| {
+                                match file_client::open(workspace, path.as_os_str()) {
+                                    Ok(()) => ui::dismiss_containing_panel(row),
+                                    Err(message) => show_workflow_error(&status, &message),
+                                }
+                            });
+                            file_rows.append(&row);
+                        }
+                        files_group.set_visible(file_rows.first_child().is_some());
+                        status.set_visible(false);
                     }
+                    Ok(_) => show_workflow_error(&status, "Search returned an invalid response."),
+                    Err(message) => show_workflow_error(&status, &message),
                 }
-                workflows::SearchAction::OpenFiles => {
-                    ui::dismiss_containing_panel(row);
-                    files_button.popup();
-                }
-                workflows::SearchAction::OpenSettings => {
-                    ui::dismiss_containing_panel(row);
-                    settings_button.popup();
+            }
+            glib::ControlFlow::Continue
+        }
+    });
+    let application_rows = Rc::new(application_rows);
+    let setting_rows = Rc::new(setting_rows);
+    search.connect_search_changed({
+        let generation = Rc::clone(&generation);
+        let application_rows = Rc::clone(&application_rows);
+        let setting_rows = Rc::clone(&setting_rows);
+        let applications_group = applications_group.clone();
+        let settings_group = settings_group.clone();
+        let files_group = files_group.clone();
+        let file_rows = file_rows.clone();
+        let status = status.clone();
+        move |search| {
+            let query = search.text().trim().to_owned();
+            let mut applications_visible = false;
+            for (application, row) in application_rows.iter() {
+                let visible = workflows::matches_application(*application, "All", &query);
+                row.set_visible(visible);
+                applications_visible |= visible;
+            }
+            applications_group.set_visible(applications_visible);
+            let mut settings_visible = false;
+            for (setting, row) in setting_rows.iter() {
+                let visible = workflows::matches_search_result(*setting, &query);
+                row.set_visible(visible);
+                settings_visible |= visible;
+            }
+            settings_group.set_visible(settings_visible);
+            let query_generation = generation.get().wrapping_add(1);
+            generation.set(query_generation);
+            remove_box_children(&file_rows);
+            files_group.set_visible(false);
+            if query.len() < 2 {
+                status.set_visible(false);
+                return;
+            }
+            status.set_text("Searching Workspace file names…");
+            status.set_visible(true);
+            let sender = sender.clone();
+            glib::timeout_add_local_once(Duration::from_millis(220), {
+                let generation = Rc::clone(&generation);
+                move || {
+                    if generation.get() != query_generation {
+                        return;
+                    }
+                    std::thread::spawn(move || {
+                        let response = file_client::search(workspace, &query);
+                        let _ = sender.send((query_generation, response));
+                    });
                 }
             });
-            group.append(&row);
-            rows.push((result, row));
-        }
-        panel.append(&group);
-        groups.push((group, rows));
-    }
-    panel.append(&status);
-    let groups = std::rc::Rc::new(groups);
-    search.connect_search_changed({
-        let groups = std::rc::Rc::clone(&groups);
-        move |search| {
-            let query = search.text();
-            for (group, rows) in groups.iter() {
-                let mut any_visible = false;
-                for (result, row) in rows {
-                    let visible = workflows::matches_search_result(*result, &query);
-                    row.set_visible(visible);
-                    any_visible |= visible;
-                }
-                group.set_visible(any_visible);
-            }
         }
     });
     panel
 }
 
-fn settings_panel(workspace: usize) -> GtkBox {
+fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
     let panel = ui::large_panel("Settings", "");
     panel.add_css_class("outpost-wide-panel");
     panel.add_css_class("outpost-settings-panel");
+    panel.add_css_class("outpost-fixed-panel");
     panel.append(&ui::divider());
     let body = GtkBox::new(Orientation::Horizontal, 28);
     body.set_vexpand(true);
@@ -962,7 +2651,11 @@ fn settings_panel(workspace: usize) -> GtkBox {
         ],
     ));
     appearance_page.append(&zoom_setting_row(zoom_percent));
-    appearance_page.append(&setting_choice_row(
+    let input_page = settings_page(
+        "Keyboard & Input",
+        "Pointer and scrolling choices are saved automatically.",
+    );
+    input_page.append(&setting_choice_row(
         "Scrolling speed",
         "Adjust wheel and touchpad scrolling. Changes apply immediately.",
         [
@@ -983,7 +2676,7 @@ fn settings_panel(workspace: usize) -> GtkBox {
             ),
         ],
     ));
-    appearance_page.append(&natural_scrolling_toggle_row(natural_scroll == "enabled"));
+    input_page.append(&natural_scrolling_toggle_row(natural_scroll == "enabled"));
 
     let workspace_page = settings_page("Workspace", "These choices apply only to this Workspace.");
     workspace_page.append(&setting_choice_row(
@@ -1108,73 +2801,92 @@ fn settings_panel(workspace: usize) -> GtkBox {
         high_contrast,
         PreferenceCommand::HighContrast,
     ));
+    let (audio_page, refresh_audio) = audio_panel();
+    let (network_page, refresh_network) = wifi_panel();
+    let (power_page, refresh_power) = battery_panel();
+    let date_time_page = date_time_settings_page();
+    let applications_page = applications_settings_page();
+    let privacy_page = privacy_settings_page();
+    let about_page = about_settings_page();
     let stack = gtk::Stack::new();
     stack.set_hexpand(true);
     stack.set_vexpand(true);
     stack.set_transition_type(gtk::StackTransitionType::Crossfade);
     stack.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
     stack.add_named(&appearance_page, Some("appearance"));
+    stack.add_named(&audio_page, Some("audio"));
+    stack.add_named(&network_page, Some("network"));
+    stack.add_named(&date_time_page, Some("date-time"));
+    stack.add_named(&input_page, Some("input"));
+    stack.add_named(&power_page, Some("power"));
     stack.add_named(&workspace_page, Some("workspace"));
     stack.add_named(&notifications_page, Some("notifications"));
     stack.add_named(&accessibility_page, Some("accessibility"));
-    stack.add_named(&permission_settings_page(workspace), Some("privacy"));
-    for (name, title, detail) in [
-        (
-            "applications",
-            "Applications",
-            "Review application defaults and supported integration details.",
-        ),
-        (
-            "about",
-            "About Outpost",
-            "Outpost Gate 5 workflow and application platform.",
-        ),
-    ] {
-        stack.add_named(&settings_page(title, detail), Some(name));
-    }
+    stack.add_named(&applications_page, Some("applications"));
+    stack.add_named(&privacy_page, Some("privacy"));
+    stack.add_named(&about_page, Some("about"));
+    stack.set_visible_child_name("about");
 
-    let navigation_items = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Button>::new()));
-    for (icon, title, page) in [
-        ("video-display-symbolic", "Appearance", "appearance"),
-        ("view-grid-symbolic", "Workspace", "workspace"),
-        (
-            "preferences-system-notifications-symbolic",
-            "Notifications",
-            "notifications",
-        ),
-        (
-            "preferences-desktop-accessibility-symbolic",
-            "Accessibility",
-            "accessibility",
-        ),
-        ("view-app-grid-symbolic", "Applications", "applications"),
-        ("security-high-symbolic", "Privacy", "privacy"),
-        ("help-about-symbolic", "About", "about"),
-    ] {
+    let navigation_items = Rc::new(std::cell::RefCell::new(Vec::<(&'static str, Button)>::new()));
+    for (icon, title, page) in SETTINGS_NAVIGATION {
         let item = ui::nav_row(icon, title);
-        if page == "appearance" {
+        if page == "about" {
             item.add_css_class("active");
         }
         item.connect_clicked({
             let stack = stack.clone();
             let navigation_items = std::rc::Rc::clone(&navigation_items);
+            let refresh_audio = Rc::clone(&refresh_audio);
+            let refresh_network = Rc::clone(&refresh_network);
+            let refresh_power = Rc::clone(&refresh_power);
             move |selected| {
-                for item in navigation_items.borrow().iter() {
+                for (_, item) in navigation_items.borrow().iter() {
                     item.remove_css_class("active");
                 }
                 selected.add_css_class("active");
                 stack.set_visible_child_name(page);
+                match page {
+                    "audio" => refresh_audio(),
+                    "network" => refresh_network(),
+                    "power" => refresh_power(),
+                    _ => {}
+                }
             }
         });
-        navigation_items.borrow_mut().push(item.clone());
+        navigation_items.borrow_mut().push((page, item.clone()));
         navigation.append(&item);
     }
 
-    body.append(&navigation);
+    let navigation_viewport = ScrolledWindow::new();
+    navigation_viewport.add_css_class("outpost-settings-scroll");
+    navigation_viewport.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    navigation_viewport.set_min_content_width(180);
+    navigation_viewport.set_child(Some(&navigation));
+    body.append(&navigation_viewport);
     body.append(&Separator::new(Orientation::Vertical));
-    body.append(&stack);
+    let detail_viewport = ScrolledWindow::new();
+    detail_viewport.add_css_class("outpost-settings-scroll");
+    detail_viewport.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    detail_viewport.set_hexpand(true);
+    detail_viewport.set_vexpand(true);
+    detail_viewport.set_child(Some(&stack));
+    body.append(&detail_viewport);
     panel.append(&body);
-    panel
+    let select_page: SettingsSelector = {
+        let stack = stack.clone();
+        let navigation_items = Rc::clone(&navigation_items);
+        Rc::new(move |page| {
+            for (name, item) in navigation_items.borrow().iter() {
+                if *name == page {
+                    item.add_css_class("active");
+                } else {
+                    item.remove_css_class("active");
+                }
+            }
+            stack.set_visible_child_name(page);
+        })
+    };
+    (panel, select_page)
 }
 
 fn settings_page(title: &str, detail: &str) -> GtkBox {
@@ -1189,118 +2901,100 @@ fn settings_page(title: &str, detail: &str) -> GtkBox {
     page
 }
 
-fn permission_settings_page(workspace: usize) -> GtkBox {
-    let page = settings_page(
-        "Privacy",
-        "Applications receive no ambient authority. Every sensitive request must be allowed once or denied explicitly.",
-    );
-
-    let card = GtkBox::new(Orientation::Vertical, 10);
-    card.add_css_class("outpost-setting-row");
-    let title = Label::new(Some("Microphone permission example"));
+fn information_row(title: &str, detail: &str) -> GtkBox {
+    let row = GtkBox::new(Orientation::Vertical, 4);
+    row.add_css_class("outpost-setting-row");
+    let title = Label::new(Some(title));
     title.add_css_class("outpost-setting-title");
     title.set_halign(Align::Start);
-    card.append(&title);
-    let detail = Label::new(Some(
-        "Browser · microphone · Workspace-local request · one use only",
-    ));
+    row.append(&title);
+    let detail = Label::new(Some(detail));
     detail.add_css_class("outpost-setting-detail");
     detail.set_halign(Align::Start);
     detail.set_wrap(true);
-    card.append(&detail);
+    detail.set_selectable(true);
+    row.append(&detail);
+    row
+}
 
-    let status = Label::new(Some("No permission has been granted."));
-    status.add_css_class("outpost-panel-subtitle");
-    status.set_halign(Align::Start);
-    status.set_wrap(true);
-    card.append(&status);
-
-    let request_id = Rc::new(Cell::new(0_u64));
-    let decisions = GtkBox::new(Orientation::Horizontal, 8);
-    decisions.set_halign(Align::Start);
-    decisions.set_visible(false);
-
-    let deny = Button::with_label("Deny");
-    deny.add_css_class("outpost-test-action");
-    deny.connect_clicked({
-        let request_id = Rc::clone(&request_id);
-        let status = status.clone();
-        let decisions = decisions.clone();
-        move |_| {
-            let command = permission_decision_command(request_id.get(), "deny");
-            match send_command(&command) {
-                Ok(()) => status.set_text("Denied. The application received no authority."),
-                Err(error) => status.set_text(&format!("Permission service unavailable: {error}")),
-            }
-            decisions.set_visible(false);
-        }
-    });
-    decisions.append(&deny);
-
-    let allow = Button::with_label("Allow once");
-    allow.add_css_class("outpost-test-action");
-    allow.connect_clicked({
-        let request_id = Rc::clone(&request_id);
-        let status = status.clone();
-        let decisions = decisions.clone();
-        move |_| {
-            let command = permission_decision_command(request_id.get(), "allow-once");
-            match send_command(&command) {
-                Ok(()) => status.set_text("Allowed once. No persistent authority was granted."),
-                Err(error) => status.set_text(&format!("Permission service unavailable: {error}")),
-            }
-            decisions.set_visible(false);
-        }
-    });
-    decisions.append(&allow);
-    card.append(&decisions);
-
-    let request = Button::with_label("Request microphone access");
-    request.add_css_class("outpost-test-action");
-    request.set_halign(Align::Start);
-    request.connect_clicked({
-        let request_id = Rc::clone(&request_id);
-        let status = status.clone();
-        let decisions = decisions.clone();
-        move |_| {
-            let id = next_permission_request_id();
-            let command = permission_request_command(id, workspace);
-            match send_command(&command) {
-                Ok(()) => {
-                    request_id.set(id);
-                    status.set_text("Browser is requesting microphone access.");
-                    decisions.set_visible(true);
-                }
-                Err(error) => {
-                    status.set_text(&format!(
-                        "Permission service unavailable. Retry when it returns: {error}"
-                    ));
-                    decisions.set_visible(false);
-                }
-            }
-        }
-    });
-    card.append(&request);
-    page.append(&card);
+fn date_time_settings_page() -> GtkBox {
+    let page = settings_page(
+        "Date & Time",
+        "Outpost follows the Rocky Linux system clock and local time zone.",
+    );
+    page.append(&information_row("Current date", &long_date_label()));
+    let zone = fs::read_link("/etc/localtime")
+        .ok()
+        .and_then(|path| path.to_str().map(str::to_owned))
+        .and_then(|path| path.split("zoneinfo/").nth(1).map(str::to_owned))
+        .unwrap_or_else(|| "System default".to_owned());
+    page.append(&information_row("Time zone", &zone));
+    page.append(&information_row(
+        "Clock management",
+        "Automatic time synchronization and time-zone changes are managed by Rocky Linux. The rail clock updates without restarting Outpost.",
+    ));
     page
 }
 
-fn next_permission_request_id() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos()
-        .try_into()
-        .unwrap_or(u64::MAX)
-        .max(1)
+fn applications_settings_page() -> GtkBox {
+    let page = settings_page(
+        "Applications",
+        "Current first-party and system application defaults.",
+    );
+    page.append(&information_row(
+        "Text and code",
+        "Outpost Editor · Markdown, source code, configuration, and DSL documents",
+    ));
+    page.append(&information_row("Files", "Files (Nautilus)"));
+    page.append(&information_row("Web", "Firefox"));
+    page.append(&information_row("Terminal", "Ptyxis"));
+    page.append(&information_row(
+        "Default handling",
+        "File associations remain compatible with standard Rocky Linux desktop entries. Per-type default selection is not yet exposed by Outpost.",
+    ));
+    page
 }
 
-fn permission_request_command(id: u64, workspace: usize) -> String {
-    format!("v1 permission-request {id} {workspace} org.mozilla.firefox microphone\n")
+fn privacy_settings_page() -> GtkBox {
+    let page = settings_page(
+        "Privacy",
+        "Outpost exposes only implemented protections and does not imply unavailable portal controls.",
+    );
+    page.append(&information_row(
+        "Workspace boundary",
+        "Clipboard history and application processes are isolated to this Workspace context. Explicit shares are the only host-folder boundary crossing.",
+    ));
+    page.append(&information_row(
+        "Camera, microphone, and screen",
+        "Brokered device portals are deferred. Outpost does not present demonstration permission prompts as active protection.",
+    ));
+    page.append(&information_row(
+        "Machine policy",
+        "Root-owned policy may restrict Workspace capabilities. User settings cannot weaken those restrictions.",
+    ));
+    page
 }
 
-fn permission_decision_command(id: u64, decision: &str) -> String {
-    format!("v1 permission-decision {id} {decision}\n")
+fn about_settings_page() -> GtkBox {
+    let page = settings_page(
+        "About Outpost",
+        "An original native Wayland desktop and workspace environment for Rocky Linux 10.",
+    );
+    page.append(&information_row("Project", "Outpost"));
+    page.append(&information_row(
+        "Author and maintainer",
+        OUTPOST_AUTHOR_MAINTAINER,
+    ));
+    page.append(&information_row("Version", env!("CARGO_PKG_VERSION")));
+    page.append(&information_row(
+        "Architecture",
+        "Native Smithay Wayland compositor · GTK 4 shell and first-party applications · Rust 2024",
+    ));
+    page.append(&information_row(
+        "Platform",
+        &format!("Rocky Linux 10 · {}", std::env::consts::ARCH),
+    ));
+    page
 }
 
 fn setting_choice_row<const N: usize>(
@@ -1544,6 +3238,8 @@ fn zoom_setting_row(zoom_percent: u16) -> GtkBox {
     scale.set_round_digits(0);
     scale.set_value(f64::from(zoom_percent));
     scale.set_hexpand(true);
+    scale.set_margin_start(20);
+    scale.set_margin_end(20);
     for percent in ZOOM_STEPS {
         let label = match percent {
             100 => Some("100%"),
@@ -1619,42 +3315,146 @@ fn zoom_setting_row(zoom_percent: u16) -> GtkBox {
     row
 }
 
-fn audio_panel() -> GtkBox {
+fn run_system_command(arguments: &[&str], callback: impl FnOnce(Result<String, String>) + 'static) {
+    let arguments = arguments.iter().map(OsStr::new).collect::<Vec<_>>();
+    let flags = gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_PIPE;
+    let process = match gio::Subprocess::newv(&arguments, flags) {
+        Ok(process) => process,
+        Err(error) => {
+            callback(Err(error.to_string()));
+            return;
+        }
+    };
+    glib::timeout_add_local_once(Duration::from_secs(3), {
+        let process = process.clone();
+        move || {
+            if !process.has_exited() {
+                process.force_exit();
+            }
+        }
+    });
+    let process_for_result = process.clone();
+    process.communicate_utf8_async(
+        None,
+        None::<&gio::Cancellable>,
+        move |result| match result {
+            Ok((stdout, _stderr)) if process_for_result.is_successful() => {
+                callback(Ok(
+                    stdout.map_or_else(String::new, |value| value.to_string())
+                ));
+            }
+            Ok((_, stderr)) => callback(Err(stderr
+                .map_or_else(
+                    || "The system service returned an error.".to_owned(),
+                    |value| value.to_string(),
+                )
+                .trim()
+                .to_owned())),
+            Err(error) => callback(Err(error.to_string())),
+        },
+    );
+}
+
+fn audio_panel() -> (GtkBox, Rc<dyn Fn()>) {
     let panel = ui::small_panel("Audio", "Output volume");
-    let value = Label::new(Some("68%"));
+    let value = Label::new(Some("Checking…"));
     value.add_css_class("outpost-status-value");
     value.set_halign(Align::Start);
     panel.append(&value);
     let volume = GtkScale::with_range(Orientation::Horizontal, 0.0, 100.0, 1.0);
     volume.set_draw_value(false);
-    volume.set_value(68.0);
+    volume.set_sensitive(false);
     volume.set_hexpand(true);
-    value.set_text(&format!("{}%", volume.value() as i32));
-    volume.connect_value_changed(move |volume| {
-        value.set_text(&format!("{}%", volume.value().round() as i32));
+    let syncing = Rc::new(Cell::new(false));
+    volume.connect_value_changed({
+        let value = value.clone();
+        let syncing = Rc::clone(&syncing);
+        move |volume| {
+            if syncing.get() {
+                return;
+            }
+            let percent = volume.value().round() as u8;
+            value.set_text(&format!("{percent}%"));
+            run_system_command(
+                &[
+                    "wpctl",
+                    "set-volume",
+                    "@DEFAULT_AUDIO_SINK@",
+                    &format!("{percent}%"),
+                ],
+                {
+                    let value = value.clone();
+                    move |result| {
+                        if let Err(error) = result {
+                            value.set_text(&format!("Unavailable · {error}"));
+                        }
+                    }
+                },
+            );
+        }
     });
     panel.append(&volume);
-    panel
+    let mute = Button::with_label("Mute or unmute");
+    mute.add_css_class("outpost-status-action");
+    mute.connect_clicked({
+        let value = value.clone();
+        move |_| {
+            run_system_command(&["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"], {
+                let value = value.clone();
+                move |result| {
+                    if result.is_err() {
+                        value.set_text("Audio service unavailable");
+                    }
+                }
+            });
+        }
+    });
+    panel.append(&mute);
+    let refresh: Rc<dyn Fn()> = Rc::new(move || {
+        value.set_text("Checking…");
+        volume.set_sensitive(false);
+        run_system_command(&["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], {
+            let value = value.clone();
+            let volume = volume.clone();
+            let syncing = Rc::clone(&syncing);
+            move |result| match result.ok().and_then(|output| parse_audio_state(&output)) {
+                Some(state) => {
+                    syncing.set(true);
+                    volume.set_value(f64::from(state.percent));
+                    volume.set_sensitive(true);
+                    syncing.set(false);
+                    value.set_text(&format!(
+                        "{}%{}",
+                        state.percent,
+                        if state.muted { " · Muted" } else { "" }
+                    ));
+                }
+                None => value.set_text("Audio service unavailable"),
+            }
+        });
+    });
+    refresh();
+    (panel, refresh)
 }
 
 fn clipboard_panel(workspace: usize) -> (GtkBox, GtkBox) {
-    let panel = ui::small_panel(
-        "Clipboard",
-        "Recent explicit copies in this Workspace context",
-    );
+    let panel = ui::small_panel("Clipboard", "Workspace clipboard history");
     panel.add_css_class("outpost-clipboard-panel");
-    let history = GtkBox::new(Orientation::Vertical, 6);
+    let history = GtkBox::new(Orientation::Vertical, 0);
     history.add_css_class("outpost-clipboard-history");
     refresh_clipboard_history(workspace, &history);
     let viewport = ScrolledWindow::new();
     viewport.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
-    viewport.set_min_content_height(120);
-    viewport.set_max_content_height(280);
+    viewport.set_min_content_height(44);
+    viewport.set_max_content_height(220);
+    viewport.set_propagate_natural_height(true);
     viewport.set_child(Some(&history));
     panel.append(&viewport);
 
     let clear = Button::with_label("Clear history");
     clear.add_css_class("outpost-status-action");
+    clear.add_css_class("outpost-status-secondary");
+    clear.set_halign(Align::End);
     let history_for_clear = history.clone();
     clear.connect_clicked(move |_| {
         if issue_command(&format!("v1 clipboard-clear {workspace}\n")) {
@@ -1683,15 +3483,18 @@ fn refresh_clipboard_history(workspace: usize, history: &GtkBox) {
                 let [id, active, kind, bytes, mime_type, preview] = fields.as_slice() else {
                     continue;
                 };
+                let entry = GtkBox::new(Orientation::Horizontal, 4);
+                entry.add_css_class("outpost-clipboard-entry-row");
                 let button = Button::new();
                 button.add_css_class("outpost-clipboard-entry");
+                button.set_hexpand(true);
                 button.set_halign(Align::Fill);
                 if *active == "1" {
                     button.add_css_class("active");
                 }
-                let row = GtkBox::new(Orientation::Horizontal, 10);
-                row.set_margin_start(8);
-                row.set_margin_end(8);
+                let row = GtkBox::new(Orientation::Horizontal, 8);
+                row.set_margin_start(6);
+                row.set_margin_end(6);
                 if *kind == "image" {
                     let thumbnail = request_clipboard_image(workspace, id)
                         .and_then(|bytes| {
@@ -1700,32 +3503,39 @@ fn refresh_clipboard_history(workspace: usize, history: &GtkBox) {
                         })
                         .map(|texture| {
                             let picture = gtk::Picture::for_paintable(&texture);
-                            picture.set_size_request(34, 34);
+                            picture.set_size_request(28, 28);
                             picture.set_can_shrink(true);
                             picture.add_css_class("outpost-clipboard-thumbnail");
                             picture.upcast::<gtk::Widget>()
                         })
                         .unwrap_or_else(|_| {
                             let image = Image::from_icon_name("image-x-generic-symbolic");
-                            image.set_pixel_size(28);
+                            image.set_pixel_size(24);
                             image.add_css_class("outpost-clipboard-thumbnail");
                             image.upcast::<gtk::Widget>()
                         });
                     row.append(&thumbnail);
-                } else {
-                    let marker = Label::new(Some(if *active == "1" { "✓" } else { "" }));
+                } else if *active == "1" {
+                    let marker = Image::from_icon_name("object-select-symbolic");
+                    marker.set_pixel_size(14);
                     marker.add_css_class("outpost-clipboard-check");
+                    row.append(&marker);
+                } else {
+                    let marker = GtkBox::new(Orientation::Horizontal, 0);
+                    marker.set_size_request(16, -1);
                     row.append(&marker);
                 }
                 let content = GtkBox::new(Orientation::Vertical, 2);
                 content.set_hexpand(true);
                 let title = Label::new(Some(&ellipsize_clipboard_preview(
                     &decode_hex_preview(preview),
-                    72,
+                    52,
                 )));
                 title.add_css_class("outpost-clipboard-title");
                 title.set_halign(Align::Start);
                 title.set_xalign(0.0);
+                title.set_max_width_chars(36);
+                title.set_ellipsize(pango::EllipsizeMode::End);
                 let mime_type = decode_hex_preview(mime_type);
                 let detail = if *kind == "image" {
                     format!("{} image · {}", image_kind(&mime_type), format_bytes(bytes))
@@ -1735,23 +3545,39 @@ fn refresh_clipboard_history(workspace: usize, history: &GtkBox) {
                 let detail = Label::new(Some(&detail));
                 detail.add_css_class("outpost-clipboard-detail");
                 detail.set_halign(Align::Start);
+                detail.set_max_width_chars(36);
+                detail.set_ellipsize(pango::EllipsizeMode::End);
                 content.append(&title);
                 content.append(&detail);
                 row.append(&content);
                 if *kind == "image" && *active == "1" {
-                    let marker = Label::new(Some("✓"));
+                    let marker = Image::from_icon_name("object-select-symbolic");
+                    marker.set_pixel_size(14);
                     marker.add_css_class("outpost-clipboard-check");
                     row.append(&marker);
                 }
                 button.set_child(Some(&row));
-                let id = (*id).to_owned();
+                let selection_id = (*id).to_owned();
                 let history_for_select = history.clone();
                 button.connect_clicked(move |_| {
-                    if issue_command(&format!("v1 clipboard-select {workspace} {id}\n")) {
+                    if issue_command(&format!("v1 clipboard-select {workspace} {selection_id}\n")) {
                         refresh_clipboard_history(workspace, &history_for_select);
                     }
                 });
-                history.append(&button);
+                entry.append(&button);
+                let delete = Button::from_icon_name("user-trash-symbolic");
+                delete.add_css_class("outpost-clipboard-delete");
+                delete.set_tooltip_text(Some("Delete this clipboard item"));
+                delete.set_valign(Align::Center);
+                let id = (*id).to_owned();
+                let history_for_delete = history.clone();
+                delete.connect_clicked(move |_| {
+                    if issue_command(&format!("v1 clipboard-delete {workspace} {id}\n")) {
+                        refresh_clipboard_history(workspace, &history_for_delete);
+                    }
+                });
+                entry.append(&delete);
+                history.append(&entry);
             }
         }
         Err(message) => {
@@ -1836,30 +3662,120 @@ fn request_clipboard_image(workspace: usize, id: &str) -> Result<Vec<u8>, String
     decode_hex_bytes(lines.first().map(String::as_str).unwrap_or_default())
 }
 
-fn wifi_panel() -> GtkBox {
-    let panel = ui::small_panel("Wi-Fi", "Connected securely");
-    let network = Label::new(Some("Outpost Lab"));
+fn wifi_panel() -> (GtkBox, Rc<dyn Fn()>) {
+    let panel = ui::small_panel("Wi-Fi", "NetworkManager connection");
+    let network = Label::new(Some("Checking…"));
     network.add_css_class("outpost-status-value");
     network.set_halign(Align::Start);
+    network.set_wrap(true);
     panel.append(&network);
-    let detail = Label::new(Some("Strong signal · Network access available"));
+    let detail = Label::new(Some("Reading the current connection"));
     detail.add_css_class("outpost-card-detail");
     detail.set_halign(Align::Start);
+    detail.set_wrap(true);
     panel.append(&detail);
-    panel
+    let toggle = Button::with_label("Turn Wi-Fi off");
+    toggle.add_css_class("outpost-status-action");
+    toggle.set_sensitive(false);
+    let enabled = Rc::new(Cell::new(false));
+    toggle.connect_clicked({
+        let enabled = Rc::clone(&enabled);
+        let detail = detail.clone();
+        move |_| {
+            let action = if enabled.get() { "off" } else { "on" };
+            detail.set_text("Updating Wi-Fi…");
+            run_system_command(&["nmcli", "radio", "wifi", action], {
+                let detail = detail.clone();
+                move |result| {
+                    detail.set_text(if result.is_ok() {
+                        "Wi-Fi updated. Reopen this panel to refresh."
+                    } else {
+                        "Wi-Fi could not be changed."
+                    });
+                }
+            });
+        }
+    });
+    panel.append(&toggle);
+    let refresh: Rc<dyn Fn()> = Rc::new(move || {
+        network.set_text("Checking…");
+        detail.set_text("Reading the current connection");
+        toggle.set_sensitive(false);
+        run_system_command(&["nmcli", "-t", "-f", "WIFI", "general"], {
+            let network = network.clone();
+            let detail = detail.clone();
+            let toggle = toggle.clone();
+            let enabled = Rc::clone(&enabled);
+            move |radio| match radio {
+                Ok(radio) => run_system_command(
+                    &["nmcli", "-t", "-f", "TYPE,STATE,CONNECTION", "device"],
+                    move |devices| {
+                        let combined = format!("{}\n{}", radio.trim(), devices.unwrap_or_default());
+                        if let Some(state) = parse_network_state(&combined) {
+                            enabled.set(state.enabled);
+                            toggle.set_label(if state.enabled {
+                                "Turn Wi-Fi off"
+                            } else {
+                                "Turn Wi-Fi on"
+                            });
+                            toggle.set_sensitive(true);
+                            if state.connected {
+                                network.set_text(state.name.as_deref().unwrap_or("Connected"));
+                                detail.set_text("Connected through NetworkManager");
+                            } else if state.enabled {
+                                network.set_text("Not connected");
+                                detail.set_text("Wi-Fi is on, with no active connection");
+                            } else {
+                                network.set_text("Wi-Fi off");
+                                detail.set_text("Wireless networking is disabled");
+                            }
+                        } else {
+                            network.set_text("Network state unavailable");
+                            detail.set_text("NetworkManager returned an unreadable response");
+                        }
+                    },
+                ),
+                Err(_) => {
+                    network.set_text("Network service unavailable");
+                    detail.set_text("NetworkManager is not available in this session");
+                }
+            }
+        });
+    });
+    refresh();
+    (panel, refresh)
 }
 
-fn battery_panel() -> GtkBox {
-    let panel = ui::small_panel("Battery", "Estimated remaining charge");
-    let value = Label::new(Some("92%"));
+fn battery_panel() -> (GtkBox, Rc<dyn Fn()>) {
+    let panel = ui::small_panel("Battery", "Current power source");
+    let value = Label::new(Some("Checking…"));
     value.add_css_class("outpost-status-value");
     value.set_halign(Align::Start);
     panel.append(&value);
-    let detail = Label::new(Some("About 7 hours remaining"));
+    let detail = Label::new(Some("Reading power information"));
     detail.add_css_class("outpost-card-detail");
     detail.set_halign(Align::Start);
+    detail.set_wrap(true);
     panel.append(&detail);
-    panel
+    let refresh: Rc<dyn Fn()> =
+        Rc::new(
+            move || match read_battery_state(Path::new("/sys/class/power_supply")) {
+                Ok(BatteryState::Present { percent, status }) => {
+                    value.set_text(&format!("{percent}%"));
+                    detail.set_text(&status);
+                }
+                Ok(BatteryState::NotPresent) => {
+                    value.set_text("No battery");
+                    detail.set_text("This computer is using external power");
+                }
+                Err(_) => {
+                    value.set_text("Power state unavailable");
+                    detail.set_text("Linux power-supply information is unavailable");
+                }
+            },
+        );
+    refresh();
+    (panel, refresh)
 }
 
 fn power_panel() -> GtkBox {
@@ -1869,11 +3785,14 @@ fn power_panel() -> GtkBox {
     stack.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
 
     let actions = GtkBox::new(Orientation::Vertical, 8);
+    let logout = Button::with_label("Log Out");
+    logout.add_css_class("outpost-status-action");
     let restart = Button::with_label("Restart");
     restart.add_css_class("outpost-status-action");
     let power_off = Button::with_label("Power Off");
     power_off.add_css_class("outpost-status-action");
     power_off.add_css_class("destructive-action");
+    actions.append(&logout);
     actions.append(&restart);
     actions.append(&power_off);
 
@@ -1903,6 +3822,7 @@ fn power_panel() -> GtkBox {
     stack.set_visible_child_name("actions");
     let selected = Rc::new(Cell::new(SessionAction::Restart));
     for (button, action) in [
+        (logout, SessionAction::Logout),
         (restart, SessionAction::Restart),
         (power_off, SessionAction::PowerOff),
     ] {
@@ -1934,7 +3854,7 @@ fn power_panel() -> GtkBox {
 }
 
 fn date_panel() -> GtkBox {
-    let panel = ui::small_panel(&long_date_label(), "Date and time");
+    let panel = ui::small_panel("Date and time", &long_date_label());
     let calendar = gtk::Calendar::new();
     calendar.set_size_request(244, -1);
     panel.append(&calendar);
@@ -2052,12 +3972,13 @@ fn parse_command_response(response: &str) -> Result<(), String> {
 mod tests {
     use super::{
         APPEARANCE_CHOICES, APPLICATION_SCALE_LABELS, APPLICATION_SCALE_STEPS, FOCUS_CHOICES,
-        LAYOUT_CHOICES, PLACEMENT_CHOICES, PreferenceCommand, RunningWindow, SessionAction,
-        appearance_from_label, application_notification_command, bounded_utf8, decode_hex_bytes,
-        decode_hex_preview, ellipsize_clipboard_preview, format_bytes, image_kind,
-        nearest_zoom_step, parse_command_response, parse_running_windows,
-        permission_decision_command, permission_request_command, scale_from_preferences, ui,
-        workspace_argument, zoom_from_preferences,
+        FileClipboardOperation, LAYOUT_CHOICES, PLACEMENT_CHOICES, PreferenceCommand,
+        RunningWindow, SETTINGS_NAVIGATION, SessionAction, appearance_from_label,
+        application_notification_command, bounded_utf8, completion_directory, decode_hex_bytes,
+        decode_hex_preview, ellipsize_clipboard_preview, file_drag_uri_list,
+        file_operation_error_notification, format_bytes, image_kind, matching_path_suggestions,
+        nearest_zoom_step, parse_command_response, parse_file_clipboard, parse_running_windows,
+        scale_from_preferences, ui, workspace_argument, zoom_from_preferences,
     };
 
     #[test]
@@ -2073,21 +3994,45 @@ mod tests {
     }
 
     #[test]
-    fn permission_journey_uses_explicit_versioned_commands() {
-        assert_eq!(
-            permission_request_command(42, 2),
-            "v1 permission-request 42 2 org.mozilla.firefox microphone\n"
+    fn failed_file_copy_and_move_operations_prepare_visible_notifications() {
+        let copy = file_operation_error_notification(
+            1,
+            &super::FileBrowserRequest::Copy("/home/outpost/notes.txt".into(), "/".into()),
+            "Permission denied",
+        )
+        .expect("copy failure notification");
+        assert!(copy.starts_with("v1 application-notification 4294000001 "));
+        assert!(copy.contains("436f756c646ee280997420636f7079"));
+        assert!(
+            copy.contains("44657374696e6174696f6e3a202f20c2b7205065726d697373696f6e2064656e696564")
         );
-        assert_eq!(
-            permission_decision_command(42, "allow-once"),
-            "v1 permission-decision 42 allow-once\n"
-        );
-        assert_eq!(
-            permission_decision_command(42, "deny"),
-            "v1 permission-decision 42 deny\n"
+
+        let moved = file_operation_error_notification(
+            2,
+            &super::FileBrowserRequest::Move("/home/outpost/src".into(), "/".into()),
+            "Permission denied",
+        )
+        .expect("move failure notification");
+        assert!(moved.contains("436f756c646ee2809974206d6f7665"));
+        assert!(
+            file_operation_error_notification(
+                1,
+                &super::FileBrowserRequest::List("/home/outpost".into()),
+                "Permission denied",
+            )
+            .is_none()
         );
     }
+
     use outpost_tokens::Appearance;
+
+    #[test]
+    fn about_is_the_first_settings_destination() {
+        assert_eq!(
+            SETTINGS_NAVIGATION[0],
+            ("help-about-symbolic", "About", "about")
+        );
+    }
 
     #[test]
     fn shell_accepts_every_positive_workspace_number() {
@@ -2267,6 +4212,7 @@ mod tests {
     #[test]
     fn rail_panel_popovers_do_not_add_a_pointer_offset() {
         assert_eq!(ui::PANEL_RAIL_OFFSET, 0);
+        assert!(!ui::PANEL_AUTOHIDE);
     }
 
     #[test]
@@ -2326,7 +4272,79 @@ mod tests {
     }
 
     #[test]
+    fn standard_file_clipboards_preserve_copy_and_move_intent() {
+        assert_eq!(
+            parse_file_clipboard(
+                "x-special/gnome-copied-files",
+                b"cut\nfile:///tmp/hello%20world.txt\n",
+            ),
+            Some((
+                FileClipboardOperation::Move,
+                std::path::PathBuf::from("/tmp/hello world.txt"),
+            ))
+        );
+        assert_eq!(
+            parse_file_clipboard(
+                "text/uri-list",
+                b"# copied file\r\nfile:///tmp/report.txt\r\n"
+            ),
+            Some((
+                FileClipboardOperation::Copy,
+                std::path::PathBuf::from("/tmp/report.txt"),
+            ))
+        );
+        assert_eq!(
+            parse_file_clipboard("x-special/gnome-copied-files", b"unknown\nfile:///tmp/a\n"),
+            None
+        );
+    }
+
+    #[test]
+    fn path_suggestions_exclude_exact_matches_and_remain_bounded() {
+        let candidates = [
+            "/home/outpost".to_owned(),
+            "/home/outpost/Downloads".to_owned(),
+            "/home/outpost/src".to_owned(),
+            "/home/outpost/notes".to_owned(),
+        ];
+        assert_eq!(
+            matching_path_suggestions("/home/outpost", &candidates, 2),
+            [
+                "/home/outpost/Downloads".to_owned(),
+                "/home/outpost/src".to_owned(),
+            ]
+        );
+        assert!(matching_path_suggestions("/tmp", &candidates, 6).is_empty());
+    }
+
+    #[test]
+    fn path_suggestions_query_the_directory_being_completed() {
+        let current = std::path::Path::new("/home/outpost");
+        assert_eq!(
+            completion_directory("/home/outpost/s", Some(current)),
+            Some("/home/outpost".into())
+        );
+        assert_eq!(
+            completion_directory("/home/outpost/src/", Some(current)),
+            Some("/home/outpost/src".into())
+        );
+        assert_eq!(
+            completion_directory("src/", Some(current)),
+            Some("/home/outpost/src".into())
+        );
+    }
+
+    #[test]
+    fn file_drags_publish_a_standard_escaped_uri_list() {
+        assert_eq!(
+            file_drag_uri_list(std::path::Path::new("/home/outpost/My Notes.txt")),
+            b"file:///home/outpost/My%20Notes.txt\r\n"
+        );
+    }
+
+    #[test]
     fn power_actions_encode_only_after_the_confirmation_choice() {
+        assert_eq!(SessionAction::Logout.encode(), "v1 session-action logout\n");
         assert_eq!(
             SessionAction::Restart.encode(),
             "v1 session-action restart\n"

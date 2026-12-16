@@ -2,6 +2,7 @@ mod clipboard;
 
 use std::{
     collections::{HashMap, HashSet},
+    env,
     ffi::{OsStr, OsString},
     fs::{self, OpenOptions},
     io::{self, Cursor, Read, Write},
@@ -34,7 +35,8 @@ use outpost_platform::{
 };
 use outpost_workspace::{
     ApplicationAppearance, ApplicationLaunch as SupervisorApplication, LaunchRequest,
-    WorkspaceSupervisor,
+    OpenPathRequest, OpenPathUsingRequest, OpenPathWithRequest, WorkspaceSupervisor,
+    file_service::{FileQuery, FileQueryKind, decode_hex},
 };
 use smithay::{
     backend::{
@@ -88,7 +90,7 @@ use smithay::{
         wayland_server::{
             Client, Display, DisplayHandle, Resource,
             backend::{ClientData, ClientId, DisconnectReason},
-            protocol::{wl_buffer, wl_seat, wl_surface::WlSurface},
+            protocol::{wl_buffer, wl_data_source::WlDataSource, wl_seat, wl_surface::WlSurface},
         },
     },
     utils::{
@@ -339,6 +341,7 @@ impl AppearanceMode {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SessionAction {
+    Logout,
     Restart,
     PowerOff,
 }
@@ -346,23 +349,40 @@ enum SessionAction {
 impl SessionAction {
     fn parse(value: &str) -> Option<Self> {
         match value {
+            "logout" => Some(Self::Logout),
             "restart" => Some(Self::Restart),
             "poweroff" => Some(Self::PowerOff),
             _ => None,
         }
     }
 
-    const fn loginctl_verb(self) -> &'static str {
+    fn loginctl_arguments(self, session_id: Option<&OsStr>) -> io::Result<Vec<OsString>> {
         match self {
-            Self::Restart => "reboot",
-            Self::PowerOff => "poweroff",
+            Self::Logout => {
+                let session_id = session_id
+                    .filter(|value| !value.is_empty())
+                    .ok_or_else(|| {
+                        io::Error::new(
+                            io::ErrorKind::NotFound,
+                            "the graphical logind session ID is unavailable",
+                        )
+                    })?;
+                Ok(vec![
+                    OsString::from("terminate-session"),
+                    session_id.to_os_string(),
+                ])
+            }
+            Self::Restart => Ok(vec![OsString::from("reboot")]),
+            Self::PowerOff => Ok(vec![OsString::from("poweroff")]),
         }
     }
 }
 
 fn start_session_action(action: SessionAction) -> io::Result<()> {
+    let session_id = env::var_os("XDG_SESSION_ID");
+    let arguments = action.loginctl_arguments(session_id.as_deref())?;
     Command::new("loginctl")
-        .arg(action.loginctl_verb())
+        .args(arguments)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -553,6 +573,7 @@ struct Preferences {
     natural_scroll: bool,
     notification_location: NotificationLocation,
     notification_duration: NotificationDuration,
+    favorite_applications: Vec<String>,
     zoom_percent: u16,
     zoom_output: Option<(i32, i32)>,
     active_workspaces: Vec<bool>,
@@ -576,6 +597,11 @@ impl Default for Preferences {
             natural_scroll: true,
             notification_location: NotificationLocation::TopRight,
             notification_duration: NotificationDuration::Standard,
+            favorite_applications: vec![
+                "browser".to_owned(),
+                "terminal".to_owned(),
+                "text-editor".to_owned(),
+            ],
             zoom_percent: 100,
             zoom_output: None,
             active_workspaces: vec![true],
@@ -588,6 +614,34 @@ impl Default for Preferences {
             workspace_shares: vec![Vec::new()],
         }
     }
+}
+
+const FAVORITE_APPLICATION_IDS: [&str; 7] = [
+    "terminal",
+    "browser",
+    "files",
+    "settings",
+    "text-editor",
+    "calendar",
+    "software",
+];
+
+fn is_favorite_application_id(value: &str) -> bool {
+    FAVORITE_APPLICATION_IDS.contains(&value)
+}
+
+fn parse_favorite_applications(value: &str) -> Vec<String> {
+    let mut applications = Vec::new();
+    for application in value.split(',').map(str::trim) {
+        if is_favorite_application_id(application)
+            && !applications
+                .iter()
+                .any(|candidate| candidate == application)
+        {
+            applications.push(application.to_owned());
+        }
+    }
+    applications
 }
 
 impl Preferences {
@@ -638,6 +692,9 @@ impl Preferences {
                         preferences.notification_duration = duration;
                     }
                 }
+                "favorite-applications" => {
+                    preferences.favorite_applications = parse_favorite_applications(value.trim());
+                }
                 "zoom-percent" => {
                     if let Some(percent) = parse_zoom_percent(value.trim()) {
                         preferences.zoom_percent = percent;
@@ -660,7 +717,7 @@ impl Preferences {
 
     fn serialize(&self) -> String {
         let mut contents = format!(
-            "version=1\nappearance={}\napplication-scale-percent={}\nreduced-motion={}\nhigh-contrast={}\nscroll-speed={}\nnatural-scroll={}\nnotification-location={}\nnotification-duration={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace-count={}\n",
+            "version=1\nappearance={}\napplication-scale-percent={}\nreduced-motion={}\nhigh-contrast={}\nscroll-speed={}\nnatural-scroll={}\nnotification-location={}\nnotification-duration={}\nfavorite-applications={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace-count={}\n",
             self.appearance.label(),
             self.application_scale_percent,
             if self.reduced_motion {
@@ -681,6 +738,7 @@ impl Preferences {
             },
             self.notification_location.label(),
             self.notification_duration.label(),
+            self.favorite_applications.join(","),
             self.zoom_percent,
             self.zoom_output.unwrap_or((0, 0)).0,
             self.zoom_output.unwrap_or((0, 0)).1,
@@ -1158,6 +1216,9 @@ const WINDOW_BORDER_WIDTH: i32 = 1;
 const SNAP_PREVIEW_BORDER_WIDTH: i32 = 3;
 const SNAP_PREVIEW_DURATION: Duration = Duration::from_millis(160);
 const OVERVIEW_HOVER_FADE_DURATION: Duration = Duration::from_millis(180);
+const OVERVIEW_ENTER_DURATION: Duration = Duration::from_millis(180);
+const OVERVIEW_EXIT_DURATION: Duration = Duration::from_millis(160);
+const REDUCED_MOTION_VIEW_DURATION: Duration = Duration::from_millis(80);
 const OVERVIEW_HOVER_SCRIM_ALPHA: f64 = 0.46;
 const FLOATING_RESIZE_MARGIN: i32 = 10;
 const FLOATING_TOP_SNAP_MARGIN: i32 = 16;
@@ -1417,6 +1478,98 @@ struct WorkspaceView {
     index: usize,
     rect: Rectangle<i32, Logical>,
     view: View,
+    alpha: f32,
+}
+
+#[derive(Clone, Debug)]
+struct ViewTransition {
+    from: Vec<WorkspaceView>,
+    to: Vec<WorkspaceView>,
+    started_at: Instant,
+    duration: Duration,
+    reduced_motion: bool,
+}
+
+impl ViewTransition {
+    fn selected_index(&self) -> Option<usize> {
+        self.from
+            .iter()
+            .find(|from| self.to.iter().any(|to| to.index == from.index))
+            .map(|view| view.index)
+    }
+
+    fn frame(&self, now: Instant) -> Vec<WorkspaceView> {
+        let progress = (now.saturating_duration_since(self.started_at).as_secs_f64()
+            / self.duration.as_secs_f64())
+        .clamp(0.0, 1.0);
+        if progress == 0.0 {
+            return self.from.clone();
+        }
+        if progress == 1.0 {
+            return self.to.clone();
+        }
+        if self.reduced_motion {
+            let mut views = self
+                .from
+                .iter()
+                .cloned()
+                .map(|mut view| {
+                    view.alpha *= (1.0 - progress) as f32;
+                    view
+                })
+                .collect::<Vec<_>>();
+            views.extend(self.to.iter().cloned().map(|mut view| {
+                view.alpha *= progress as f32;
+                view
+            }));
+            if let Some(selected) = self.selected_index() {
+                // Smithay treats the first render element as topmost. Keep
+                // both selected-Workspace crossfade elements ahead of fading
+                // sibling cards so a lower-index sibling cannot leak through.
+                views.sort_by_key(|view| view.index != selected);
+            }
+            return views;
+        }
+        let progress = smoothstep(progress);
+        let mut indices = self
+            .from
+            .iter()
+            .chain(&self.to)
+            .map(|view| view.index)
+            .collect::<Vec<_>>();
+        indices.sort_unstable();
+        indices.dedup();
+        if let Some(selected) = self.selected_index() {
+            // The first render element is topmost. Workspace-number ordering
+            // otherwise puts the left card above a right-card zoom.
+            indices.sort_by_key(|index| (*index != selected, *index));
+        }
+        indices
+            .into_iter()
+            .filter_map(|index| {
+                let from = self.from.iter().find(|view| view.index == index);
+                let to = self.to.iter().find(|view| view.index == index);
+                let template = *to.or(from)?;
+                // Only the Workspace present at both endpoints owns the
+                // spatial zoom. Sibling Overview cards fade in place instead
+                // of borrowing the selected Workspace's full-screen rect.
+                let from_rect = from.or(to)?.rect;
+                let to_rect = to.or(from)?.rect;
+                Some(WorkspaceView {
+                    rect: interpolate_logical_rect(from_rect, to_rect, progress),
+                    alpha: (f64::from(from.map_or(0.0, |view| view.alpha))
+                        + f64::from(
+                            to.map_or(0.0, |view| view.alpha) - from.map_or(0.0, |view| view.alpha),
+                        ) * progress) as f32,
+                    ..template
+                })
+            })
+            .collect()
+    }
+
+    fn finished(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.started_at) >= self.duration
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -2299,8 +2452,10 @@ impl DirectOutput {
         workspace_models: &[Workspace],
         workspace_active: &[bool],
         view_mode: ViewMode,
+        transition_views: Option<&[WorkspaceView]>,
         pointer_location: Point<f64, Logical>,
         cursor_image: &CursorImageStatus,
+        dnd_icon: Option<&WlSurface>,
         cursor_buffer: &MemoryRenderBuffer,
         cursor_shape: CursorShape,
         overview_hover: Option<OverviewHoverFrame>,
@@ -2535,7 +2690,10 @@ impl DirectOutput {
                     false,
                 )?
             };
-            let views = workspace_views(workspace_models, workspace_active, self.size, view_mode);
+            let views = transition_views.map_or_else(
+                || workspace_views(workspace_models, workspace_active, self.size, view_mode),
+                <[WorkspaceView]>::to_vec,
+            );
             let elements = views
                 .iter()
                 .map(|view| {
@@ -2543,7 +2701,7 @@ impl DirectOutput {
                         renderer,
                         view.rect.loc.to_f64().to_physical(self.scale),
                         &workspaces[view.index].framebuffer,
-                        None,
+                        Some(view.alpha),
                         Some(workspace_view_source(view, self.scale)),
                         Some(view.rect.size),
                         Kind::Unspecified,
@@ -2591,6 +2749,18 @@ impl DirectOutput {
                 } else {
                     Vec::new()
                 };
+            let dnd_icon: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> = dnd_icon
+                .map(|surface| {
+                    render_elements_from_surface_tree(
+                        renderer,
+                        surface,
+                        dnd_icon_origin(pointer_location).to_physical_precise_round(self.scale),
+                        self.scale,
+                        1.0,
+                        Kind::Cursor,
+                    )
+                })
+                .unwrap_or_default();
             let mut target = renderer.bind(&mut image)?;
             let mut frame = renderer.render(&mut target, self.physical_size, Transform::Normal)?;
             // Overview intentionally leaves background around its Workspace
@@ -2625,6 +2795,7 @@ impl DirectOutput {
             if let Some(cursor) = named_cursor {
                 draw_render_elements(&mut frame, self.scale, &[cursor], &damage)?;
             }
+            draw_render_elements(&mut frame, self.scale, &dnd_icon, &damage)?;
             draw_render_elements(&mut frame, self.scale, &surface_cursor, &damage)?;
             frame.finish()?.wait()?;
         }
@@ -2675,6 +2846,7 @@ struct State {
     seat: Seat<Self>,
     pointer_location: Point<f64, Logical>,
     cursor_image: CursorImageStatus,
+    dnd_icon: Option<WlSurface>,
     cursor_buffer: MemoryRenderBuffer,
     cursor_shape: CursorShape,
     cursor_damage: Vec<Rectangle<i32, Physical>>,
@@ -2684,6 +2856,7 @@ struct State {
     scheduler: FrameScheduler,
     overview_announced: bool,
     view_mode: ViewMode,
+    view_transition: Option<ViewTransition>,
     metrics: Metrics,
     last_metrics_write: Instant,
     next_content_frame_at: Instant,
@@ -4379,6 +4552,40 @@ impl State {
         self.apply_shell_command_for_workspace(command, None)
     }
 
+    fn forward_file_query(
+        &mut self,
+        command: &str,
+        requesting_workspace: Option<usize>,
+        response_socket: &UnixStream,
+    ) -> Option<Result<(), String>> {
+        let words = command.split_whitespace().collect::<Vec<_>>();
+        let ["v1", "file-query", workspace, kind, value] = words.as_slice() else {
+            return None;
+        };
+        let result = (|| {
+            let index = parse_workspace(workspace, self.workspace_models.len())
+                .filter(|index| self.workspace_active[*index])
+                .ok_or_else(|| "That Workspace is not available.".to_owned())?;
+            if requesting_workspace != Some(index) {
+                return Err("Files belong to another Workspace context.".to_owned());
+            }
+            let kind = FileQueryKind::parse(kind)
+                .ok_or_else(|| "That file query is not available.".to_owned())?;
+            let value =
+                decode_hex(value, 4096).ok_or_else(|| "That file query is invalid.".to_owned())?;
+            if kind != FileQueryKind::Locations && value.is_empty() {
+                return Err("That file query is invalid.".to_owned());
+            }
+            let supervisor = self.workspace_supervisors[index]
+                .as_ref()
+                .ok_or_else(|| "The Workspace file service is not running.".to_owned())?;
+            supervisor
+                .file_query(FileQuery { kind, value }, response_socket.as_raw_fd())
+                .map_err(|error| format!("The Workspace file query could not start: {error}"))
+        })();
+        Some(result)
+    }
+
     fn apply_shell_command_for_workspace(
         &mut self,
         command: &str,
@@ -4470,6 +4677,31 @@ impl State {
                     clear_data_device_selection(&self.display_handle, &self.seat);
                 }
                 self.clipboard_active_entries.remove(&context);
+                Ok(())
+            }
+            ["v1", "clipboard-delete", workspace, id] => {
+                let index = parse_workspace(workspace, self.workspace_models.len())
+                    .filter(|index| self.workspace_active[*index])
+                    .ok_or_else(|| "That Workspace is not available.".to_owned())?;
+                if requesting_workspace != Some(index) {
+                    return Err(
+                        "Clipboard history belongs to another Workspace context.".to_owned()
+                    );
+                }
+                let context = self.clipboard_context_for_workspace(index);
+                self.clipboard_cache
+                    .delete(context, id)
+                    .map_err(|_| "That clipboard entry is not available.".to_owned())?;
+                if self
+                    .clipboard_active_entries
+                    .get(&context)
+                    .is_some_and(|active| active == id)
+                {
+                    self.clipboard_active_entries.remove(&context);
+                    if self.clipboard_context == Some(context) {
+                        clear_data_device_selection(&self.display_handle, &self.seat);
+                    }
+                }
                 Ok(())
             }
             ["v1", "clipboard-image", workspace, id] => {
@@ -4640,6 +4872,30 @@ impl State {
                 tracing::info!(?duration, "shell changed notification duration");
                 Ok(())
             }
+            ["v1", "favorite-applications"] => {
+                let response = format!(
+                    "ok\n{}\n",
+                    self.preferences.favorite_applications.join("\t")
+                );
+                Err(format!("__response__{response}"))
+            }
+            ["v1", "favorite-application", application, state] => {
+                if !is_favorite_application_id(application) {
+                    return Err("That application is not available.".to_owned());
+                }
+                let enabled = parse_enabled_state(state)
+                    .ok_or_else(|| "That favorite state is not available.".to_owned())?;
+                self.preferences
+                    .favorite_applications
+                    .retain(|candidate| candidate != application);
+                if enabled {
+                    self.preferences
+                        .favorite_applications
+                        .push((*application).to_owned());
+                }
+                self.persist_preferences();
+                Ok(())
+            }
             ["v1", "test-notification", workspace] => {
                 let index = parse_workspace(workspace, self.workspace_models.len())
                     .filter(|index| self.workspace_active[*index])
@@ -4773,6 +5029,57 @@ impl State {
                         format!("{} could not be opened: {error}", application.label())
                     })
             }
+            ["v1", "open-path", workspace, path] => {
+                let index = parse_workspace(workspace, self.workspace_models.len())
+                    .filter(|index| self.workspace_active[*index])
+                    .ok_or_else(|| "That Workspace is not available.".to_owned())?;
+                if requesting_workspace != Some(index) {
+                    return Err("Files belong to another Workspace context.".to_owned());
+                }
+                let path = decode_hex(path, 4096)
+                    .ok_or_else(|| "That file path is invalid.".to_owned())?;
+                if path.is_empty() {
+                    return Err("That file path is invalid.".to_owned());
+                }
+                self.open_workspace_path(index, path)
+                    .map_err(|error| format!("Could not open that path: {error}"))
+            }
+            ["v1", "open-path-with", workspace, application, path] => {
+                let index = parse_workspace(workspace, self.workspace_models.len())
+                    .filter(|index| self.workspace_active[*index])
+                    .ok_or_else(|| "That Workspace is not available.".to_owned())?;
+                if requesting_workspace != Some(index) {
+                    return Err("Files belong to another Workspace context.".to_owned());
+                }
+                let application = LaunchApplication::parse(application)
+                    .filter(|application| {
+                        matches!(
+                            application,
+                            LaunchApplication::Terminal
+                                | LaunchApplication::Browser
+                                | LaunchApplication::TextEditor
+                        )
+                    })
+                    .ok_or_else(|| "That application does not accept files.".to_owned())?;
+                let path = decode_hex(path, 4096)
+                    .filter(|path| !path.is_empty())
+                    .ok_or_else(|| "That file path is invalid.".to_owned())?;
+                self.open_workspace_path_with(index, application, path)
+                    .map_err(|error| format!("Could not open that path: {error}"))
+            }
+            ["v1", "open-path-using", workspace, application_id, path] => {
+                let index = parse_workspace(workspace, self.workspace_models.len())
+                    .filter(|index| self.workspace_active[*index])
+                    .ok_or_else(|| "That Workspace is not available.".to_owned())?;
+                if requesting_workspace != Some(index) {
+                    return Err("Files belong to another Workspace context.".to_owned());
+                }
+                let path = decode_hex(path, 4096)
+                    .filter(|path| !path.is_empty())
+                    .ok_or_else(|| "That file path is invalid.".to_owned())?;
+                self.open_workspace_path_using(index, application_id, path)
+                    .map_err(|error| format!("Could not open that path: {error}"))
+            }
             ["v1", "session-action", action] => {
                 let action = SessionAction::parse(action)
                     .ok_or_else(|| "That power action is not available.".to_owned())?;
@@ -4863,6 +5170,103 @@ impl State {
         Ok(())
     }
 
+    fn open_workspace_path(&mut self, workspace: usize, path: Vec<u8>) -> io::Result<()> {
+        let (server_stream, client_stream) = UnixStream::pair()?;
+        fcntl_setfd(&client_stream, FdFlags::empty())?;
+        let client = self.display_handle.insert_client(
+            server_stream,
+            Arc::new(WaylandClientState {
+                compositor_state: CompositorClientState::default(),
+                disconnected_clients: self.disconnected_clients.clone(),
+            }),
+        )?;
+        self.client_workspaces.insert(client.id(), workspace);
+        let supervisor = self.workspace_supervisors[workspace]
+            .as_ref()
+            .ok_or_else(|| io::Error::other("Workspace supervisor is not running"))?;
+        let request = OpenPathRequest::new(
+            path,
+            self.preferences.application_scale_percent,
+            match self.preferences.appearance {
+                AppearanceMode::Dark => ApplicationAppearance::Dark,
+                AppearanceMode::Light => ApplicationAppearance::Light,
+            },
+        )
+        .map_err(io::Error::other)?;
+        supervisor.open_path(request, client_stream.as_raw_fd())?;
+        tracing::info!(
+            supervisor_pid = supervisor.id(),
+            workspace = workspace + 1,
+            "requested exact Workspace path activation"
+        );
+        Ok(())
+    }
+
+    fn open_workspace_path_with(
+        &mut self,
+        workspace: usize,
+        application: LaunchApplication,
+        path: Vec<u8>,
+    ) -> io::Result<()> {
+        let (server_stream, client_stream) = UnixStream::pair()?;
+        fcntl_setfd(&client_stream, FdFlags::empty())?;
+        let client = self.display_handle.insert_client(
+            server_stream,
+            Arc::new(WaylandClientState {
+                compositor_state: CompositorClientState::default(),
+                disconnected_clients: self.disconnected_clients.clone(),
+            }),
+        )?;
+        self.client_workspaces.insert(client.id(), workspace);
+        let request = OpenPathWithRequest::new(
+            path,
+            application.supervisor_application(),
+            self.preferences.application_scale_percent,
+            match self.preferences.appearance {
+                AppearanceMode::Dark => ApplicationAppearance::Dark,
+                AppearanceMode::Light => ApplicationAppearance::Light,
+            },
+        )
+        .map_err(io::Error::other)?;
+        let supervisor = self.workspace_supervisors[workspace]
+            .as_ref()
+            .ok_or_else(|| io::Error::other("Workspace supervisor is not running"))?;
+        supervisor.open_path_with(request, client_stream.as_raw_fd())?;
+        Ok(())
+    }
+
+    fn open_workspace_path_using(
+        &mut self,
+        workspace: usize,
+        application_id: &str,
+        path: Vec<u8>,
+    ) -> io::Result<()> {
+        let (server_stream, client_stream) = UnixStream::pair()?;
+        fcntl_setfd(&client_stream, FdFlags::empty())?;
+        let client = self.display_handle.insert_client(
+            server_stream,
+            Arc::new(WaylandClientState {
+                compositor_state: CompositorClientState::default(),
+                disconnected_clients: self.disconnected_clients.clone(),
+            }),
+        )?;
+        self.client_workspaces.insert(client.id(), workspace);
+        let request = OpenPathUsingRequest::new(
+            path,
+            application_id.to_owned(),
+            self.preferences.application_scale_percent,
+            match self.preferences.appearance {
+                AppearanceMode::Dark => ApplicationAppearance::Dark,
+                AppearanceMode::Light => ApplicationAppearance::Light,
+            },
+        )
+        .map_err(io::Error::other)?;
+        let supervisor = self.workspace_supervisors[workspace]
+            .as_ref()
+            .ok_or_else(|| io::Error::other("Workspace supervisor is not running"))?;
+        supervisor.open_path_using(request, client_stream.as_raw_fd())
+    }
+
     fn render_if_dirty(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         self.prune_dead_surfaces();
         let now = Instant::now();
@@ -4892,6 +5296,13 @@ impl State {
         }
         let render_started = Instant::now();
         let animation_now = render_started;
+        let transition_views = self.view_transition.as_ref().map(|transition| {
+            if transition.finished(animation_now) {
+                transition.to.clone()
+            } else {
+                transition.frame(animation_now)
+            }
+        });
         let frame_result = self.scheduler.finish_frame();
         let focused_client = self.focused_client_window();
         for (workspace_id, damage) in &frame_result.rendered {
@@ -4946,8 +5357,10 @@ impl State {
                 &self.workspace_models,
                 &self.workspace_active,
                 self.view_mode,
+                transition_views.as_deref(),
                 self.pointer_location,
                 &self.cursor_image,
+                self.dnd_icon.as_ref(),
                 &self.cursor_buffer,
                 self.cursor_shape,
                 overview_hover,
@@ -4968,6 +5381,10 @@ impl State {
             self.next_content_frame_at = Instant::now() + CONTENT_FRAME_INTERVAL;
             self.cursor_damage.clear();
             if let CursorImageStatus::Surface(surface) = &self.cursor_image {
+                let elapsed = self.start_time.elapsed().as_millis() as u32;
+                self.metrics.frame_callbacks += send_frames(surface, elapsed) as u64;
+            }
+            if let Some(surface) = &self.dnd_icon {
                 let elapsed = self.start_time.elapsed().as_millis() as u32;
                 self.metrics.frame_callbacks += send_frames(surface, elapsed) as u64;
             }
@@ -5048,6 +5465,17 @@ impl State {
         self.write_metrics()?;
         self.output_dirty = false;
         self.full_output_damage = false;
+        if self
+            .view_transition
+            .as_ref()
+            .is_some_and(|transition| transition.finished(Instant::now()))
+        {
+            self.view_transition = None;
+        }
+        if self.view_transition.is_some() {
+            self.output_dirty = true;
+            self.full_output_damage = true;
+        }
         if let Some(preview) = self.snap_preview
             && !self.preferences.reduced_motion
             && preview.is_animating(Instant::now())
@@ -5064,6 +5492,10 @@ impl State {
     fn mark_surface_dirty(&mut self, surface: &WlSurface) {
         let root = Self::root_surface(surface);
         if matches!(&self.cursor_image, CursorImageStatus::Surface(cursor) if *cursor == root) {
+            self.damage_cursor_at(self.pointer_location);
+            return;
+        }
+        if self.dnd_icon.as_ref().is_some_and(|icon| *icon == root) {
             self.damage_cursor_at(self.pointer_location);
             return;
         }
@@ -5119,6 +5551,17 @@ impl State {
     fn damage_cursor_motion(&mut self, previous: Point<f64, Logical>) {
         self.damage_cursor_at(previous);
         self.damage_cursor_at(self.pointer_location);
+        if self.dnd_icon.is_some() {
+            self.damage_dnd_icon_at(previous);
+            self.damage_dnd_icon_at(self.pointer_location);
+        }
+    }
+
+    fn damage_dnd_icon_at(&mut self, location: Point<f64, Logical>) {
+        if let Some(damage) = dnd_icon_damage(location, self.output.size, self.output.scale) {
+            self.cursor_damage.push(damage);
+            self.output_dirty = true;
+        }
     }
 
     fn desired_cursor_shape(&self) -> CursorShape {
@@ -5159,6 +5602,39 @@ impl State {
 
     fn set_view_mode(&mut self, view_mode: ViewMode, input_at: Instant) {
         if self.view_mode != view_mode {
+            let now = Instant::now();
+            let from = self
+                .view_transition
+                .as_ref()
+                .map(|transition| transition.frame(now))
+                .unwrap_or_else(|| {
+                    workspace_views(
+                        &self.workspace_models,
+                        &self.workspace_active,
+                        self.output.size,
+                        self.view_mode,
+                    )
+                });
+            let to = workspace_views(
+                &self.workspace_models,
+                &self.workspace_active,
+                self.output.size,
+                view_mode,
+            );
+            let duration = if self.preferences.reduced_motion {
+                REDUCED_MOTION_VIEW_DURATION
+            } else if view_mode == ViewMode::Overview {
+                OVERVIEW_ENTER_DURATION
+            } else {
+                OVERVIEW_EXIT_DURATION
+            };
+            self.view_transition = Some(ViewTransition {
+                from,
+                to,
+                started_at: now,
+                duration,
+                reduced_motion: self.preferences.reduced_motion,
+            });
             self.overview_context_menu = None;
             self.workspace_close_confirmation = None;
             self.workspace_creation = None;
@@ -6081,6 +6557,8 @@ impl State {
                                     state.set_view_mode(view, input_at);
                                 }
                                 smithay::input::keyboard::FilterResult::Intercept(())
+                            } else if state.view_transition.is_some() {
+                                smithay::input::keyboard::FilterResult::Intercept(())
                             } else {
                                 smithay::input::keyboard::FilterResult::Forward
                             }
@@ -6099,6 +6577,9 @@ impl State {
                 self.damage_cursor_motion(previous);
                 self.update_interactive_action();
                 self.update_cursor_shape();
+                if self.view_transition.is_some() {
+                    return;
+                }
                 self.send_pointer_motion(event.time_msec());
             }
             InputEvent::PointerMotionAbsolute { event } => {
@@ -6112,9 +6593,15 @@ impl State {
                 self.damage_cursor_motion(previous);
                 self.update_interactive_action();
                 self.update_cursor_shape();
+                if self.view_transition.is_some() {
+                    return;
+                }
                 self.send_pointer_motion(event.time_msec());
             }
             InputEvent::PointerAxis { event } => {
+                if self.view_transition.is_some() {
+                    return;
+                }
                 if self.view_mode == ViewMode::Overview || self.overview_context_menu.is_some() {
                     return;
                 }
@@ -6171,6 +6658,24 @@ impl State {
                 }
             }
             InputEvent::PointerButton { event } => {
+                if transition_blocks_pointer_button(
+                    self.view_transition.is_some(),
+                    self.view_mode,
+                    self.overview_click_intercepted,
+                    event.state(),
+                ) {
+                    // The press that selects a Workspace in Overview starts the
+                    // transition before its matching release arrives. Consume
+                    // that release here, but also clear the interception latch;
+                    // otherwise the first real Workspace click is discarded.
+                    if release_finishes_intercepted_transition(event.state()) {
+                        self.overview_click_intercepted = false;
+                        self.notification_click_intercepted = false;
+                        self.compositor_resize_intercepted = false;
+                        self.pressed_serial = None;
+                    }
+                    return;
+                }
                 let serial = SERIAL_COUNTER.next_serial();
                 match event.state() {
                     ButtonState::Pressed => {
@@ -6427,6 +6932,11 @@ impl State {
                         self.update_cursor_shape();
                     }
                 }
+                // Pointer motion is suppressed while the Overview zoom is
+                // running. Re-evaluate the final Workspace target before
+                // delivering the button so a stationary pointer can click
+                // the rail on its first attempt.
+                self.send_pointer_motion(event.time_msec());
                 if let Some(pointer) = self.seat.get_pointer() {
                     pointer.button(
                         self,
@@ -6518,6 +7028,19 @@ impl State {
             pointer.frame(self);
         }
     }
+}
+
+const fn release_finishes_intercepted_transition(state: ButtonState) -> bool {
+    matches!(state, ButtonState::Released)
+}
+
+fn transition_blocks_pointer_button(
+    transitioning: bool,
+    view_mode: ViewMode,
+    overview_click_intercepted: bool,
+    _state: ButtonState,
+) -> bool {
+    transitioning && (view_mode == ViewMode::Overview || overview_click_intercepted)
 }
 
 const CURSOR_WIDTH: usize = 24;
@@ -6752,6 +7275,31 @@ fn cursor_damage(
     .map(|damage| damage.to_physical_precise_round(scale))
 }
 
+fn dnd_icon_damage(
+    location: Point<f64, Logical>,
+    output_size: Size<i32, Physical>,
+    scale: f64,
+) -> Option<Rectangle<i32, Physical>> {
+    Rectangle::<i32, Logical>::new(
+        (
+            location.x.floor() as i32 - 32,
+            location.y.floor() as i32 - 32,
+        )
+            .into(),
+        (384, 128).into(),
+    )
+    .intersection(Rectangle::from_size(output_size.to_logical(1)))
+    .map(|damage| damage.to_physical_precise_round(scale))
+}
+
+fn dnd_icon_origin(location: Point<f64, Logical>) -> Point<i32, Logical> {
+    (
+        location.x.round() as i32 + 10,
+        location.y.round() as i32 + 10,
+    )
+        .into()
+}
+
 fn core_rect(size: Size<i32, Physical>) -> CoreRect {
     CoreRect::new(0, 0, size.w, size.h)
 }
@@ -6834,6 +7382,19 @@ fn interpolate_rect(from: CoreRect, to: CoreRect, progress: f64) -> CoreRect {
         interpolate(from.width, to.width, progress),
         interpolate(from.height, to.height, progress),
     )
+}
+
+fn interpolate_logical_rect(
+    from: Rectangle<i32, Logical>,
+    to: Rectangle<i32, Logical>,
+    progress: f64,
+) -> Rectangle<i32, Logical> {
+    let rect = interpolate_rect(
+        CoreRect::new(from.loc.x, from.loc.y, from.size.w, from.size.h),
+        CoreRect::new(to.loc.x, to.loc.y, to.size.w, to.size.h),
+        progress,
+    );
+    Rectangle::new((rect.x, rect.y).into(), (rect.width, rect.height).into())
 }
 
 fn floating_placement_geometry(work_area: CoreRect, placement: FloatingPlacement) -> CoreRect {
@@ -7118,6 +7679,7 @@ fn workspace_views(
             .map(|(viewport, index)| WorkspaceView {
                 index,
                 rect: smithay_rect(viewport),
+                alpha: 1.0,
                 view: View {
                     frame: FrameId {
                         workspace: workspaces[index].id(),
@@ -7135,6 +7697,7 @@ fn workspace_views(
             .map(|workspace| WorkspaceView {
                 index,
                 rect: Rectangle::from_size(size.to_logical(1)),
+                alpha: 1.0,
                 view: View {
                     frame: FrameId {
                         workspace: workspace.id(),
@@ -7921,7 +8484,24 @@ impl PrimarySelectionHandler for State {
     }
 }
 
-impl ClientDndGrabHandler for State {}
+impl ClientDndGrabHandler for State {
+    fn started(
+        &mut self,
+        _source: Option<WlDataSource>,
+        icon: Option<WlSurface>,
+        _seat: Seat<Self>,
+    ) {
+        self.damage_dnd_icon_at(self.pointer_location);
+        self.dnd_icon = icon;
+        self.damage_dnd_icon_at(self.pointer_location);
+    }
+
+    fn dropped(&mut self, _target: Option<WlSurface>, _validated: bool, _seat: Seat<Self>) {
+        self.damage_dnd_icon_at(self.pointer_location);
+        self.dnd_icon = None;
+        self.damage_dnd_icon_at(self.pointer_location);
+    }
+}
 
 impl ServerDndGrabHandler for State {
     fn send(&mut self, _mime_type: String, _fd: OwnedFd, _seat: Seat<Self>) {}
@@ -8099,18 +8679,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             .ok()
                             .and_then(|pid| state.shell_workspace_for_pid(pid));
                         let mut command = String::new();
-                        (&mut stream).take(1024).read_to_string(&mut command)?;
-                        let response = match state
-                            .apply_shell_command_for_workspace(&command, requesting_workspace)
+                        (&mut stream).take(16 * 1024).read_to_string(&mut command)?;
+                        if let Some(result) =
+                            state.forward_file_query(&command, requesting_workspace, &stream)
                         {
-                            Ok(()) => "ok\n".to_owned(),
-                            Err(response) if response.starts_with("__response__") => {
-                                response.trim_start_matches("__response__").to_owned()
+                            if let Err(message) = result
+                                && let Err(error) = stream.write_all(
+                                    format!("error\tinvalid\t{}\n", encode_hex_text(&message))
+                                        .as_bytes(),
+                                )
+                            {
+                                tracing::debug!(
+                                    ?error,
+                                    "shell file-query client closed before rejection"
+                                );
                             }
-                            Err(message) => format!("error {message}\n"),
-                        };
-                        if let Err(error) = stream.write_all(response.as_bytes()) {
-                            tracing::debug!(?error, "shell client closed before acknowledgement");
+                        } else {
+                            let response = match state
+                                .apply_shell_command_for_workspace(&command, requesting_workspace)
+                            {
+                                Ok(()) => "ok\n".to_owned(),
+                                Err(response) if response.starts_with("__response__") => {
+                                    response.trim_start_matches("__response__").to_owned()
+                                }
+                                Err(message) => format!("error {message}\n"),
+                            };
+                            if let Err(error) = stream.write_all(response.as_bytes()) {
+                                tracing::debug!(
+                                    ?error,
+                                    "shell client closed before acknowledgement"
+                                );
+                            }
                         }
                     }
                     Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
@@ -8185,6 +8784,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
             .into(),
         cursor_image: CursorImageStatus::default_named(),
+        dnd_icon: None,
         cursor_buffer: default_cursor_buffer(),
         cursor_shape: CursorShape::Arrow,
         cursor_damage: Vec::new(),
@@ -8194,6 +8794,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         scheduler,
         overview_announced: false,
         view_mode: DEFAULT_VIEW_MODE,
+        view_transition: None,
         metrics: Metrics {
             workspace_commits: vec![0; workspace_count],
             workspace_frames: vec![0; workspace_count],
@@ -10449,15 +11050,22 @@ mod tests {
     }
 
     #[test]
-    fn session_actions_map_only_to_logind_power_verbs() {
+    fn session_actions_map_only_to_bounded_logind_commands() {
         assert_eq!(
-            SessionAction::parse("restart").map(SessionAction::loginctl_verb),
-            Some("reboot")
+            SessionAction::Logout
+                .loginctl_arguments(Some(OsStr::new("962")))
+                .unwrap(),
+            [OsString::from("terminate-session"), OsString::from("962")]
         );
         assert_eq!(
-            SessionAction::parse("poweroff").map(SessionAction::loginctl_verb),
-            Some("poweroff")
+            SessionAction::Restart.loginctl_arguments(None).unwrap(),
+            [OsString::from("reboot")]
         );
+        assert_eq!(
+            SessionAction::PowerOff.loginctl_arguments(None).unwrap(),
+            [OsString::from("poweroff")]
+        );
+        assert!(SessionAction::Logout.loginctl_arguments(None).is_err());
         assert_eq!(SessionAction::parse("suspend"), None);
     }
 
@@ -10722,6 +11330,34 @@ mod tests {
     }
 
     #[test]
+    fn overview_transition_release_cannot_consume_the_next_workspace_click() {
+        assert!(!release_finishes_intercepted_transition(
+            ButtonState::Pressed
+        ));
+        assert!(release_finishes_intercepted_transition(
+            ButtonState::Released
+        ));
+        assert!(transition_blocks_pointer_button(
+            true,
+            ViewMode::Workspace(0),
+            true,
+            ButtonState::Released,
+        ));
+        assert!(!transition_blocks_pointer_button(
+            true,
+            ViewMode::Workspace(0),
+            false,
+            ButtonState::Pressed,
+        ));
+        assert!(!transition_blocks_pointer_button(
+            false,
+            ViewMode::Workspace(0),
+            false,
+            ButtonState::Pressed,
+        ));
+    }
+
+    #[test]
     fn cursor_damage_is_clipped_to_the_output() {
         let size = Size::<i32, Physical>::from((1280, 800));
         assert_eq!(
@@ -10731,6 +11367,23 @@ mod tests {
         assert_eq!(
             cursor_damage((640.0, 400.0).into(), size, 1.0),
             Some(Rectangle::new((608, 368).into(), (96, 96).into()))
+        );
+    }
+
+    #[test]
+    fn drag_icon_damage_follows_the_pointer_and_is_clipped() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        assert_eq!(
+            dnd_icon_damage((0.0, 0.0).into(), size, 1.0),
+            Some(Rectangle::new((0, 0).into(), (352, 96).into()))
+        );
+        assert_eq!(
+            dnd_icon_damage((640.0, 400.0).into(), size, 1.0),
+            Some(Rectangle::new((608, 368).into(), (384, 128).into()))
+        );
+        assert_eq!(
+            dnd_icon_origin((640.0, 400.0).into()),
+            Point::from((650, 410))
         );
     }
 
@@ -11476,6 +12129,7 @@ mod tests {
             natural_scroll: false,
             notification_location: NotificationLocation::BottomLeft,
             notification_duration: NotificationDuration::Long,
+            favorite_applications: vec!["browser".to_owned(), "text-editor".to_owned()],
             active_workspaces: vec![true, false, true],
             layouts: vec![
                 LayoutMode::Floating,
@@ -11532,6 +12186,20 @@ mod tests {
             zoom_output: Some((3840, 2160)),
         };
         assert_eq!(Preferences::parse(&preferences.serialize()), preferences);
+    }
+
+    #[test]
+    fn application_favorites_are_global_bounded_and_seeded() {
+        assert_eq!(
+            Preferences::default().favorite_applications,
+            ["browser", "terminal", "text-editor"]
+        );
+        assert_eq!(
+            parse_favorite_applications("text-editor,browser,text-editor,unknown"),
+            ["text-editor", "browser"]
+        );
+        let preferences = Preferences::parse("favorite-applications=files,calendar\n");
+        assert_eq!(preferences.favorite_applications, ["files", "calendar"]);
     }
 
     #[test]
@@ -12100,6 +12768,150 @@ mod tests {
             ),
             vec![Rectangle::from_size(size)]
         );
+    }
+
+    #[test]
+    fn workspace_overview_transition_uses_accepted_geometry_and_timing() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let models = models(size);
+        let from = workspace_views(&models, &[true, true], size, ViewMode::Workspace(0));
+        let to = workspace_views(&models, &[true, true], size, ViewMode::Overview);
+        let started_at = Instant::now();
+        let transition = ViewTransition {
+            from: from.clone(),
+            to: to.clone(),
+            started_at,
+            duration: OVERVIEW_ENTER_DURATION,
+            reduced_motion: false,
+        };
+        assert_eq!(transition.frame(started_at), from);
+        let midpoint = transition.frame(started_at + OVERVIEW_ENTER_DURATION / 2);
+        assert!(midpoint[0].rect.size.w < from[0].rect.size.w);
+        assert!(midpoint[0].rect.size.w > to[0].rect.size.w);
+        assert_eq!(transition.frame(started_at + OVERVIEW_ENTER_DURATION), to);
+        assert!(transition.finished(started_at + OVERVIEW_ENTER_DURATION));
+    }
+
+    #[test]
+    fn overview_transition_zooms_only_the_selected_workspace_card() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let models = models(size);
+        let overview = workspace_views(&models, &[true, true], size, ViewMode::Overview);
+        let started_at = Instant::now();
+
+        for selected in [0, 1] {
+            let workspace =
+                workspace_views(&models, &[true, true], size, ViewMode::Workspace(selected));
+            let entering = ViewTransition {
+                from: overview.clone(),
+                to: workspace,
+                started_at,
+                duration: OVERVIEW_EXIT_DURATION,
+                reduced_motion: false,
+            };
+            let midpoint = entering.frame(started_at + OVERVIEW_EXIT_DURATION / 2);
+            assert_eq!(
+                midpoint.first().map(|view| view.index),
+                Some(selected),
+                "selected Workspace must composite above fading siblings"
+            );
+            let selected_view = midpoint
+                .iter()
+                .find(|view| view.index == selected)
+                .expect("selected Workspace remains visible");
+            assert!(selected_view.rect.size.w > overview[selected].rect.size.w);
+            let sibling = usize::from(selected == 0);
+            let sibling_view = midpoint
+                .iter()
+                .find(|view| view.index == sibling)
+                .expect("sibling Workspace fades in place");
+            assert_eq!(sibling_view.rect, overview[sibling].rect);
+            assert!(sibling_view.alpha < 1.0);
+        }
+    }
+
+    #[test]
+    fn reduced_motion_keeps_the_selected_workspace_above_siblings() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let models = models(size);
+        let overview = workspace_views(&models, &[true, true], size, ViewMode::Overview);
+        let started_at = Instant::now();
+
+        for selected in [0, 1] {
+            let transition = ViewTransition {
+                from: overview.clone(),
+                to: workspace_views(&models, &[true, true], size, ViewMode::Workspace(selected)),
+                started_at,
+                duration: REDUCED_MOTION_VIEW_DURATION,
+                reduced_motion: true,
+            };
+            let midpoint = transition.frame(started_at + REDUCED_MOTION_VIEW_DURATION / 2);
+            assert_eq!(
+                midpoint.first().map(|view| view.index),
+                Some(selected),
+                "selected Workspace crossfade must composite above fading siblings"
+            );
+        }
+    }
+
+    #[test]
+    fn reduced_motion_transition_crossfades_without_spatial_motion() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let models = models(size);
+        let from = workspace_views(&models, &[true, true], size, ViewMode::Workspace(0));
+        let to = workspace_views(&models, &[true, true], size, ViewMode::Overview);
+        let started_at = Instant::now();
+        let transition = ViewTransition {
+            from: from.clone(),
+            to: to.clone(),
+            started_at,
+            duration: REDUCED_MOTION_VIEW_DURATION,
+            reduced_motion: true,
+        };
+        let quarter = transition.frame(started_at + REDUCED_MOTION_VIEW_DURATION / 4);
+        assert_eq!(quarter[0].rect, from[0].rect);
+        assert!((quarter[0].alpha - 0.75).abs() < f32::EPSILON);
+        assert_eq!(quarter[from.len()].rect, to[0].rect);
+        assert!((quarter[from.len()].alpha - 0.25).abs() < f32::EPSILON);
+        let midpoint = transition.frame(started_at + REDUCED_MOTION_VIEW_DURATION / 2);
+        assert_eq!(midpoint[0].rect, from[0].rect);
+        assert_eq!(midpoint[from.len()].rect, to[0].rect);
+        assert!((midpoint[0].alpha - 0.5).abs() < f32::EPSILON);
+        assert!((midpoint[from.len()].alpha - 0.5).abs() < f32::EPSILON);
+        assert_eq!(
+            transition.frame(started_at + REDUCED_MOTION_VIEW_DURATION),
+            to
+        );
+    }
+
+    #[test]
+    fn workspace_transition_reverses_from_the_visible_frame() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let models = models(size);
+        let workspace = workspace_views(&models, &[true, true], size, ViewMode::Workspace(0));
+        let overview = workspace_views(&models, &[true, true], size, ViewMode::Overview);
+        let started_at = Instant::now();
+        let entering = ViewTransition {
+            from: workspace.clone(),
+            to: overview,
+            started_at,
+            duration: OVERVIEW_ENTER_DURATION,
+            reduced_motion: false,
+        };
+        let visible = entering.frame(started_at + OVERVIEW_ENTER_DURATION / 3);
+        let reversing = ViewTransition {
+            from: visible.clone(),
+            to: workspace,
+            started_at: started_at + OVERVIEW_ENTER_DURATION / 3,
+            duration: OVERVIEW_EXIT_DURATION,
+            reduced_motion: false,
+        };
+        assert_eq!(reversing.frame(reversing.started_at), visible);
+        assert!(
+            !reversing
+                .finished(reversing.started_at + OVERVIEW_EXIT_DURATION - Duration::from_millis(1))
+        );
+        assert!(reversing.finished(reversing.started_at + OVERVIEW_EXIT_DURATION));
     }
 
     #[test]

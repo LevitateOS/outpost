@@ -59,11 +59,17 @@ pub const APPLICATIONS: [ApplicationSpec; 7] = [
     },
 ];
 
+pub fn accepts_file_drop(application: ApplicationSpec) -> bool {
+    matches!(application.id, "browser" | "text-editor")
+}
+
+pub fn application(id: &str) -> Option<ApplicationSpec> {
+    APPLICATIONS.iter().copied().find(|spec| spec.id == id)
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SearchAction {
-    Launch(&'static str),
-    OpenFiles,
-    OpenSettings,
+    OpenSetting(&'static str),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -77,42 +83,15 @@ pub struct SearchResult {
     pub action: SearchAction,
 }
 
-pub const SEARCH_RESULTS: [SearchResult; 6] = [
-    SearchResult {
-        section: "Applications",
-        icon: "web-browser-symbolic",
-        title: "Browser",
-        detail: "Web browsing · Local app",
-        trailing: "Open  ↵",
-        keywords: &["web", "internet", "browse"],
-        action: SearchAction::Launch("browser"),
-    },
-    SearchResult {
-        section: "Files",
-        icon: "document-new-symbolic",
-        title: "Quarterly Report.odt",
-        detail: "Documents · 2.4 MB · Modified Jan 24",
-        trailing: "Open  ↵",
-        keywords: &["quarterly", "report", "document"],
-        action: SearchAction::OpenFiles,
-    },
-    SearchResult {
-        section: "Files",
-        icon: "document-new-symbolic",
-        title: "Research Notes",
-        detail: "Documents · 860 KB · Modified Jan 20",
-        trailing: "Open",
-        keywords: &["research", "notes", "document"],
-        action: SearchAction::OpenFiles,
-    },
+pub const SEARCH_RESULTS: [SearchResult; 5] = [
     SearchResult {
         section: "Settings",
-        icon: "folder-download-symbolic",
-        title: "Downloads",
-        detail: "Storage location · Manage downloaded files",
+        icon: "video-display-symbolic",
+        title: "Appearance",
+        detail: "Theme, density, and desktop zoom",
         trailing: "›",
-        keywords: &["files", "storage"],
-        action: SearchAction::OpenSettings,
+        keywords: &["theme", "dark", "light", "zoom", "scale"],
+        action: SearchAction::OpenSetting("appearance"),
     },
     SearchResult {
         section: "Settings",
@@ -121,7 +100,7 @@ pub const SEARCH_RESULTS: [SearchResult; 6] = [
         detail: "Wi-Fi, Ethernet, and VPN",
         trailing: "›",
         keywords: &["network", "wifi", "internet"],
-        action: SearchAction::OpenSettings,
+        action: SearchAction::OpenSetting("network"),
     },
     SearchResult {
         section: "Settings",
@@ -130,13 +109,35 @@ pub const SEARCH_RESULTS: [SearchResult; 6] = [
         detail: "Display, hearing, input, and more",
         trailing: "›",
         keywords: &["accessibility", "display", "input"],
-        action: SearchAction::OpenSettings,
+        action: SearchAction::OpenSetting("accessibility"),
+    },
+    SearchResult {
+        section: "Settings",
+        icon: "battery-symbolic",
+        title: "Power",
+        detail: "Battery and power status",
+        trailing: "›",
+        keywords: &["battery", "energy"],
+        action: SearchAction::OpenSetting("power"),
+    },
+    SearchResult {
+        section: "Settings",
+        icon: "view-grid-symbolic",
+        title: "Workspace",
+        detail: "Window layout, focus, and placement",
+        trailing: "›",
+        keywords: &["window", "layout", "focus", "placement"],
+        action: SearchAction::OpenSetting("workspace"),
     },
 ];
 
 pub fn matches_application(spec: ApplicationSpec, category: &str, query: &str) -> bool {
     (category == "All" || spec.categories.contains(&category))
         && matches_text(spec.title, spec.keywords, query)
+}
+
+pub fn opens_files_panel(spec: ApplicationSpec) -> bool {
+    spec.id == "files"
 }
 
 pub fn matches_search_result(result: SearchResult, query: &str) -> bool {
@@ -153,7 +154,8 @@ fn matches_text(title: &str, keywords: &[&str], query: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        APPLICATIONS, SEARCH_RESULTS, SearchAction, matches_application, matches_search_result,
+        APPLICATIONS, SEARCH_RESULTS, SearchAction, accepts_file_drop, application,
+        matches_application, matches_search_result, opens_files_panel,
     };
 
     #[test]
@@ -166,17 +168,18 @@ mod tests {
 
     #[test]
     fn workspace_search_matches_titles_and_keywords() {
-        assert!(matches_search_result(SEARCH_RESULTS[1], "quarterly"));
-        assert!(matches_search_result(SEARCH_RESULTS[4], "wifi"));
-        assert!(!matches_search_result(SEARCH_RESULTS[4], "calendar"));
+        assert!(matches_search_result(SEARCH_RESULTS[0], "theme"));
+        assert!(matches_search_result(SEARCH_RESULTS[1], "wifi"));
+        assert!(!matches_search_result(SEARCH_RESULTS[1], "calendar"));
     }
 
     #[test]
     fn every_search_result_has_an_explicit_action() {
-        assert!(SEARCH_RESULTS.iter().all(|result| matches!(
-            result.action,
-            SearchAction::Launch(_) | SearchAction::OpenFiles | SearchAction::OpenSettings
-        )));
+        assert!(
+            SEARCH_RESULTS
+                .iter()
+                .all(|result| matches!(result.action, SearchAction::OpenSetting(_)))
+        );
     }
 
     #[test]
@@ -187,5 +190,35 @@ mod tests {
             .expect("editor application");
         assert_eq!(editor.title, "Editor");
         assert_eq!(editor.icon, "outpost-editor");
+    }
+
+    #[test]
+    fn files_catalog_entry_targets_the_outpost_files_panel() {
+        let files = APPLICATIONS
+            .iter()
+            .find(|application| application.id == "files")
+            .copied()
+            .expect("Files application");
+        assert!(opens_files_panel(files));
+        assert!(
+            APPLICATIONS
+                .iter()
+                .copied()
+                .filter(|application| application.id != "files")
+                .all(|application| !opens_files_panel(application))
+        );
+    }
+
+    #[test]
+    fn only_browser_and_editor_accept_file_drops() {
+        assert!(accepts_file_drop(application("browser").unwrap()));
+        assert!(accepts_file_drop(application("text-editor").unwrap()));
+        assert!(
+            APPLICATIONS
+                .iter()
+                .copied()
+                .filter(|application| !matches!(application.id, "browser" | "text-editor"))
+                .all(|application| !accepts_file_drop(application))
+        );
     }
 }

@@ -1,5 +1,44 @@
 # Project status
 
+Gate 6.8 Workspace Files and Search was aligned and authorized on 2026-12-14.
+It uses the dedicated `hdae/6.8-workspace-files-search` branch stacked on
+`hdae/6.7-shell-experience` and is intended for its own pull request after the
+base gate is accepted. The approved implementation replaces fixed Files and
+Search demonstrations with a Workspace-supervisor-owned file service, a real
+quick browser, unified filename/metadata search, and exact target activation.
+Content indexing and full file mutations remain excluded. Work stops at a
+Rocky QEMU project-owner interaction and visual checkpoint; push and pull
+request publication remain separately authorized.
+
+Gate 6.7 Shell controls, settings, and motion was aligned and authorized on
+2026-12-14. The project owner added individual clipboard-entry deletion and
+approved complete essential Settings coverage so Outpost can become ready for
+demonstration and release qualification. Work uses the dedicated
+`hdae/6.7-shell-experience` branch based on `main`, is intended for its own pull
+request, and stops at a Rocky QEMU human interaction and visual checkpoint.
+Implementation and automated Rocky verification are complete. A visual audit
+found that Clipboard used a disproportionate 380-pixel surface, 52-pixel rows,
+and a 280-pixel history viewport while peer utility popups started at 264
+pixels. The first 252-pixel correction was rejected because it cramped and
+clipped Clipboard content. The deployed revision now uses a middle 316-pixel
+width with smaller type, grouped header spacing, wider text columns, a natural
+height Clipboard history capped at 220 pixels, and a compact secondary clear
+action. Power now adds confirmed Logout. Logout resolves
+the compositor's exact graphical `XDG_SESSION_ID` and fails closed when the
+identity is unavailable rather than terminating an ambient caller session.
+Individual
+clipboard entries have a Workspace-scoped delete action with immediate popup
+refresh; deleting the active entry also clears the active Wayland selection.
+Audio, Wi-Fi, and Battery use bounded live Rocky interfaces with truthful
+unavailable states; the enlarged clock refreshes while the session runs; and
+essential Settings pages now contain live controls or accurate information.
+Workspace/Overview navigation animates the same live framebuffer using the
+accepted 180 ms enter and 160 ms reverse transforms, while Reduced Motion uses
+an 80 ms non-spatial cross-fade. The exact deployed source passes 84 compositor
+tests, 22 shell tests, strict Clippy for both crates, and retained-VM transition
+and interruption probes. The gate now stops at the required project-owner
+Rocky interaction and visual checkpoint.
+
 The project owner rejected the Gate 6.2 AI implementation on 2026-12-14 and
 directed a complete restart of its technical architecture, user interface, and
 user experience. The rejected Assistant runtime, provider, credential, memory,
@@ -24,6 +63,62 @@ damage-driven; Rust, Smithay, and GTK 4 are confirmed; upstream dependencies
 remain pristine and unpatched.
 
 ## Current gate
+
+Gate 6.8 is the active implementation gate. Its authoritative scope is
+`gates-todo/6.8-workspace-files-search/GATE.md`. Gate 6.7 remains technically
+complete on the stacked base and still awaits the independent Clipboard and
+peer-popup visual checkpoint.
+
+Active skill: hdae-development
+Skill path: `.agents/skills/hdae-development/SKILL.md`
+Reload after context shift: required
+Active gate: Gate 6.8, approved follow-up implementation in progress
+Last evidence: exact implementation commit `61e3602` was built and deployed in
+Rocky before the evidence-only follow-up. A controlled
+file drag dwelled over Applications, then opened the same empty file in both
+the Workspace browser and Editor; the source was not moved and the session
+remained active with zero restarts. The deployed Applications page shows the
+global persisted Browser, Terminal, and Editor defaults. Portable tests pass
+for Workspace, shell, and tokens; Rocky passes 25 Workspace library, 1 Ptyxis,
+15 supervisor, 28 shell, and 89 compositor tests plus strict Clippy.
+Open decisions or limitations: Terminal file drops, content indexing, and full
+file mutations are excluded; pull-request publication remains separately
+authorized
+The project owner expanded the open gate with truthful Type, Size, Modified,
+and Last Accessed columns; a compact grouped context menu; Get Info; full GIO
+Open With; an explicit Open in Terminal action; and Favorites as the first
+Applications tab. Terminal file drag-and-drop remains deferred.
+The follow-up now passes 22 Workspace library tests, 28 shell tests, Clippy for
+both portable crates, the architecture and QEMU-harness contracts, and a Rocky
+release build/deploy. Live Rocky GIO checks enumerate GNOME Text Editor and the
+Outpost Editor for text/plain and text/markdown.
+Exact next action: stop at the project-owner Rocky interaction and visual
+checkpoint for metadata, context actions, Open With, terminal opening, and the
+Favorites tab
+
+## Pending base checkpoint
+
+Gate 6.7 is the active open gate. Its approved scope is recorded in
+`gates-todo/6.7-shell-experience/GATE.md`. Automated implementation evidence is
+complete; project-owner review must now exercise every lower-rail popup,
+Settings navigation and persistence, individual clipboard deletion, and both
+normal and Reduced Motion Workspace/Overview transitions in the deployed Rocky
+QEMU session.
+
+Active skill: hdae-development
+Skill path: `.agents/skills/hdae-development/SKILL.md`
+Reload after context shift: required
+Active gate: Gate 6.7, refined implementation deployed; human checkpoint pending
+Last evidence: exact deployed density correction passes 22 Rocky shell tests,
+18 Rocky token/style tests, strict all-target shell Clippy, and service health
+at zero restarts; the preceding exact source also passes 84 compositor tests
+and graphical Wayland identity verification for the confirmed Logout boundary
+Open decisions or limitations: visual and interaction quality require project-owner review; pull-request publication remains separately authorized
+Exact next action: project owner reviews the compact Clipboard and peer popups,
+confirmed Power actions, and the rest of the deployed Gate 6.7 experience in
+Rocky QEMU, then accepts or rejects the checkpoint
+
+## Prior gate history
 
 Gates 1 through 6 were accepted by the project owner and moved to
 `gates-done/`. Gate 5 pull request #4 was merged into `main` as `868f75f` on
@@ -1849,3 +1944,33 @@ boundaries, configuration persistence, disposable teardown, and visible
 effective-policy behavior were accepted. Gate 6 has no remaining work and is
 closed at its required human checkpoint; the exact next action is delivery of
 the authorized pull request, followed by separate alignment of Gate 7.
+
+Gate 6.8 Files drag feedback now crosses the compositor boundary correctly.
+The compositor renders the client-provided Wayland DnD icon above Workspace
+content, and GTK directory/place targets show their amber enter/leave outline.
+A held-button Rocky framebuffer capture proves `foobar.txt` follows the pointer
+as a labeled badge over Downloads; the post-drop capture proves the move
+completed once. Right-click file actions now provide Copy and Move, eligible
+destinations provide Paste Here, and Outpost both publishes and consumes the
+standard GNOME file-operation and URI-list clipboard formats while retaining
+Workspace-supervisor authorization. Rocky passes 88 compositor, 26 shell, and
+the complete 38-test Workspace suite; compositor and shell strict Clippy pass.
+Workspace strict Clippy is limited by one unrelated pre-existing supervisor
+test warning. The exact checkout is deployed in the retained VM, and the next
+action is project-owner drag and context-menu review.
+
+The 2026-12-15 drag refinement replaces the heavy carried-file tile and target
+outline with a compact translucent pill offset below-right of the pointer, a
+small Move cue, a 48%-opacity source row, and a restrained inset destination
+wash with a thin amber leading edge. A held-button Rocky framebuffer capture
+verifies the pointer badge and Downloads target together. Rocky passes 88
+compositor, 26 shell, and 19 token tests, strict compositor and shell Clippy
+pass, and the live session has no GTK CSS or runtime warnings. The exact next
+action remains project-owner visual acceptance.
+
+Files now reports failed Copy and Move operations with the existing Outpost
+toast layer as well as the inline footer. A controlled Rocky move from Home to
+Computer (`/`) displayed “Couldn’t move ‘foobar.txt’” with the denied
+destination and reason; the source remained intact and the destination was
+unchanged. Rocky passes 27 shell and 88 compositor tests plus strict Clippy for
+both. The exact next action remains project-owner visual acceptance.
