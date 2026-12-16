@@ -349,7 +349,6 @@ fn build_ui(application: &Application, workspace: usize) {
     let (files_content, files_location, refresh_files) = files_panel(workspace);
     let files_button = ui::panel_button("outpost-files-symbolic", "Files", &files_content);
     let files_popover = files_button.popover();
-    files_popover.set_autohide(true);
     files_popover.connect_map(move |_| refresh_files());
     let location_keys = gtk::EventControllerKey::new();
     location_keys.connect_key_pressed({
@@ -633,10 +632,22 @@ fn applications_panel(
 ) -> (GtkBox, Rc<dyn Fn()>) {
     let panel = ui::large_panel("Applications", "");
     panel.add_css_class("outpost-wide-panel");
+    panel.add_css_class("outpost-applications-panel");
     let search = ui::search_field("Search applications");
     panel.append(&search);
     let favorites = GtkBox::new(Orientation::Horizontal, 12);
     favorites.add_css_class("outpost-application-favorites");
+    let favorites_section = GtkBox::new(Orientation::Vertical, 5);
+    favorites_section.add_css_class("outpost-application-favorites-section");
+    let favorites_heading = Label::new(Some("Quick launch"));
+    favorites_heading.add_css_class("outpost-application-favorites-title");
+    favorites_heading.set_halign(Align::Start);
+    let favorites_hint = Label::new(Some("Your pinned applications, ready for this Workspace"));
+    favorites_hint.add_css_class("outpost-application-favorites-hint");
+    favorites_hint.set_halign(Align::Start);
+    favorites_section.append(&favorites_heading);
+    favorites_section.append(&favorites_hint);
+    favorites_section.append(&favorites);
     let categories = GtkBox::new(Orientation::Horizontal, 28);
     let active_category = std::rc::Rc::new(std::cell::RefCell::new("Favorites".to_owned()));
     let category_buttons = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Button>::new()));
@@ -657,7 +668,7 @@ fn applications_panel(
     favorites_transition.set_transition_type(gtk::RevealerTransitionType::Crossfade);
     favorites_transition.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
     favorites_transition.set_reveal_child(true);
-    favorites_transition.set_child(Some(&favorites));
+    favorites_transition.set_child(Some(&favorites_section));
     panel.append(&favorites_transition);
     let status = workflow_status();
     let favorite_ids = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
@@ -677,6 +688,7 @@ fn applications_panel(
                 };
                 let button = ui::card(spec.icon, spec.title, "");
                 button.add_css_class("outpost-favorite-card");
+                button.add_css_class("outpost-application-card");
                 connect_application_action(
                     &button,
                     &status,
@@ -696,6 +708,7 @@ fn applications_panel(
     let mut filter_cards = Vec::new();
     for spec in workflows::APPLICATIONS {
         let card = ui::card(spec.icon, spec.title, "");
+        card.add_css_class("outpost-application-card");
         connect_application_action(
             &card,
             &status,
@@ -1550,6 +1563,20 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, Rc<dyn Fn()>) {
         }
     });
     let location_focus = gtk::EventControllerFocus::new();
+    location_focus.connect_enter({
+        let suggestions = suggestions.clone();
+        let suggestions_revealer = suggestions_revealer.clone();
+        let suggestion_values = Rc::clone(&suggestion_values);
+        let location = location.clone();
+        move |_| {
+            render_path_suggestions(
+                &suggestions,
+                &suggestions_revealer,
+                &location,
+                &suggestion_values.borrow(),
+            );
+        }
+    });
     location_focus.connect_leave({
         let suggestions_revealer = suggestions_revealer.clone();
         move |_| suggestions_revealer.set_reveal_child(false)
@@ -4025,6 +4052,7 @@ mod tests {
     #[test]
     fn rail_panel_popovers_do_not_add_a_pointer_offset() {
         assert_eq!(ui::PANEL_RAIL_OFFSET, 0);
+        assert!(!ui::PANEL_AUTOHIDE);
     }
 
     #[test]
