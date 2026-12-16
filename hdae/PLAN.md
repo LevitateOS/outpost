@@ -69,6 +69,8 @@ recorded as follow-on gates without rewriting the locked foundation history.
 - Gate 4 precedes Gate 5.
 - Gate 5 precedes Gate 5.1. Gate 5.1 is an independent application workstream
   and does not block or authorize Gate 6.
+- Gate 6.9 is a corrective checkpoint stacked after Gate 6.8 for signed-in-user
+  startup, normal real-root escalation, and the disposable full-root overlay.
 - Gates 5 and 6 precede Gate 6.7; Gate 6.7 precedes Gate 6.8; Gate 6.8 precedes
   Gate 7.
 - Deferred Gates 6.1 through 6.6 do not block the current Gate 6 checkpoint.

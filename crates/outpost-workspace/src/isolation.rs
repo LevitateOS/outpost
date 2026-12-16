@@ -306,6 +306,7 @@ mod linux {
             libc::MS_NOSUID | libc::MS_NODEV,
             Some(OsStr::new("mode=0755")),
         )?;
+        label_private_root(new_root)?;
 
         for entry in fs::read_dir("/")? {
             let entry = entry?;
@@ -377,6 +378,7 @@ mod linux {
             0,
             Some(OsStr::new(&options)),
         )?;
+        label_private_root(&merged)?;
         apply_mount_attributes(&lower_path, MOUNT_ATTR_RDONLY, 0)?;
         mount_private_devices(&merged)?;
         pivot_to_root(&merged)
@@ -438,6 +440,29 @@ mod linux {
                     None,
                 )?;
             }
+        }
+        Ok(())
+    }
+
+    fn label_private_root(root: &Path) -> io::Result<()> {
+        if !Path::new("/sys/fs/selinux/enforce").is_file() {
+            return Ok(());
+        }
+        let root = os_cstring(root.as_os_str())?;
+        let name = CString::new("security.selinux").expect("fixed xattr name contains no NUL");
+        let label = b"system_u:object_r:root_t:s0\0";
+        // SAFETY: root, name, and label are initialized and remain live for the syscall.
+        if unsafe {
+            libc::setxattr(
+                root.as_ptr(),
+                name.as_ptr(),
+                label.as_ptr().cast(),
+                label.len(),
+                0,
+            )
+        } < 0
+        {
+            return Err(io::Error::last_os_error());
         }
         Ok(())
     }

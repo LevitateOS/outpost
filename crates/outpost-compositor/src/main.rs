@@ -1995,12 +1995,9 @@ impl OverviewWorkspaceSummary {
     }
 
     const fn root_label(self) -> &'static str {
-        match (self.root_access, self.profile, self.network_access) {
-            (RootAccess::Blocked, _, _) => "Root blocked",
-            (RootAccess::Allowed, WorkspaceProfile::HostAccess, NetworkAccess::Enabled) => {
-                "Host root allowed"
-            }
-            (RootAccess::Allowed, _, _) => "Namespace root allowed",
+        match self.root_access {
+            RootAccess::Blocked => "Root blocked",
+            RootAccess::Allowed => "Root escalation allowed",
         }
     }
 
@@ -11693,7 +11690,7 @@ mod tests {
             network_access: NetworkAccess::Enabled,
         };
         assert_eq!(host.profile_label(), "Host Access");
-        assert_eq!(host.root_label(), "Host root allowed");
+        assert_eq!(host.root_label(), "Root escalation allowed");
         assert_eq!(host.network_label(), "Network on");
         assert_eq!(format_memory_kib(512), "512 KiB");
         assert_eq!(format_memory_kib(1536), "2 MiB");
@@ -11702,7 +11699,7 @@ mod tests {
             network_access: NetworkAccess::Disabled,
             ..host
         };
-        assert_eq!(airgapped.root_label(), "Namespace root allowed");
+        assert_eq!(airgapped.root_label(), "Root escalation allowed");
         assert_eq!(airgapped.network_label(), "Airgapped");
         let blocked = OverviewWorkspaceSummary {
             profile: WorkspaceProfile::Sandboxed,

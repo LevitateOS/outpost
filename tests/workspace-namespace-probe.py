@@ -28,7 +28,14 @@ def policy(profile: str, root: str, network: str, helper_dir: pathlib.Path) -> s
     return contents
 
 
-def run_case(launcher: pathlib.Path, profile: str, root: str, network: str) -> dict[str, str]:
+def run_case(
+    launcher: pathlib.Path,
+    profile: str,
+    root: str,
+    network: str,
+    *,
+    dnf_transaction: bool = False,
+) -> dict[str, str]:
     with tempfile.TemporaryDirectory(prefix="outpost-namespace-probe-", dir="/var/tmp") as directory:
         helper = pathlib.Path(directory, "outpost-workspace-supervisor")
         helper.write_text(
@@ -111,11 +118,22 @@ def run_case(launcher: pathlib.Path, profile: str, root: str, network: str) -> d
             "print(f'sudo-marker-before={sudo_marker_before}')\n"
             "print(f\"sudo-system-write={sudo_system_write}\")\n"
             "print(f\"devices={','.join(sorted(os.listdir('/dev')))}\")\n"
+            "for label_path in ['/', '/etc/shadow', '/usr/bin/sudo']:\n"
+            "    try:\n"
+            "        label = os.getxattr(label_path, 'security.selinux').decode().rstrip(chr(0))\n"
+            "    except OSError as error:\n"
+            "        label = f'error-{error.errno}'\n"
+            "    print(f'selinux-{label_path.replace(chr(47), chr(95))}={label}')\n"
             "print(f\"host-root-readable={int(os.access('/root', os.R_OK))}\")\n"
             "print(f'host-net-enter={host_net_enter}')\n"
             "print(f'namespace-create={namespace_create}')\n"
             "print(f\"caps={status['CapInh'].strip()}:{status['CapPrm'].strip()}:{status['CapEff'].strip()}:{status['CapAmb'].strip()}\")\n"
             "print(f\"nnp={status['NoNewPrivs'].strip()}\")\n"
+            "if os.environ.get('OUTPOST_PROBE_DNF') == '1':\n"
+            "    dnf = subprocess.run(['sudo', '-n', 'dnf', '-y', '--setopt=install_weak_deps=False', 'install', 'tree'], capture_output=True, text=True)\n"
+            "    print(f'dnf={dnf.returncode}')\n"
+            "    print(f\"dnf-installed={subprocess.run(['rpm', '-q', 'tree'], stdout=subprocess.DEVNULL).returncode == 0}\")\n"
+            "    print(f\"dnf-detail={dnf.stderr.strip().replace('=', ':').replace(chr(10), ' | ')}\")\n"
             "sys.stdout.flush()\n"
             "os._exit(0)\n"
         )
@@ -138,6 +156,7 @@ def run_case(launcher: pathlib.Path, profile: str, root: str, network: str) -> d
                 "HOME": environment["HOME"],
                 "XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}",
                 "OUTPOST_PROBE_DISPOSABLE": "1" if profile != "host-access" else "0",
+                "OUTPOST_PROBE_DNF": "1" if dnf_transaction else "0",
                 "OUTPOST_TEST_WORKSPACE_SUPERVISOR": (
                     "/outpost-probe/outpost-workspace-supervisor"
                     if profile != "host-access"
@@ -154,7 +173,7 @@ def run_case(launcher: pathlib.Path, profile: str, root: str, network: str) -> d
             stderr=subprocess.PIPE,
         )
         try:
-            stdout, stderr = process.communicate(timeout=20)
+            stdout, stderr = process.communicate(timeout=300 if dnf_transaction else 20)
         except subprocess.TimeoutExpired as error:
             process.kill()
             process.wait()
@@ -256,6 +275,18 @@ def main() -> None:
     ephemeral_root_restarted = run_case(launcher, "ephemeral", "allowed", "disabled")
     assert ephemeral_root_restarted["private-marker-before"] == "0", ephemeral_root_restarted
     assert ephemeral_root_restarted["sudo-marker-before"] == "0", ephemeral_root_restarted
+
+    assert subprocess.run(
+        ["rpm", "-q", "tree"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    ).returncode != 0
+    ephemeral_dnf = run_case(
+        launcher, "ephemeral", "allowed", "enabled", dnf_transaction=True
+    )
+    assert ephemeral_dnf["dnf"] == "0", ephemeral_dnf
+    assert ephemeral_dnf["dnf-installed"] == "True", ephemeral_dnf
+    assert subprocess.run(
+        ["rpm", "-q", "tree"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    ).returncode != 0, ephemeral_dnf
 
     sandboxed_root = run_case(launcher, "sandboxed", "allowed", "disabled")
     assert sandboxed_root["uid"] == str(os.getuid()), sandboxed_root
