@@ -166,7 +166,7 @@ mod linux {
                 mount_private_outpost_runtime()
                     .map_err(|error| stage_error("private Outpost runtime", error))?;
                 if plan.full_root_overlay {
-                    mount_overlay_root(&shares)
+                    mount_overlay_root()
                         .map_err(|error| stage_error("disposable root overlay", error))?;
                 } else {
                     mount_private_root(&shares)
@@ -185,8 +185,12 @@ mod linux {
                 link_private_wayland_socket()
                     .map_err(|error| stage_error("private Wayland socket", error))?;
             }
-            mount_folder_shares(&shares)
-                .map_err(|error| io::Error::new(error.kind(), format!("share mount: {error}")))?;
+            if plan.full_root_overlay {
+                mount_detached_folder_shares(&shares)
+            } else {
+                mount_folder_shares(&shares)
+            }
+            .map_err(|error| io::Error::new(error.kind(), format!("share mount: {error}")))?;
         }
         if plan.network_namespace {
             bring_loopback_up().map_err(|error| stage_error("private loopback", error))?;
@@ -306,7 +310,7 @@ mod linux {
         for entry in fs::read_dir("/")? {
             let entry = entry?;
             let name = entry.file_name();
-            if name == OsStr::new("tmp") {
+            if name == OsStr::new("tmp") || name == OsStr::new("dev") {
                 continue;
             }
             let source = entry.path();
@@ -329,11 +333,12 @@ mod linux {
             }
         }
         fs::create_dir(new_root.join("tmp"))?;
+        mount_private_devices(new_root)?;
         stage_folder_shares(new_root, shares)?;
         pivot_to_root(new_root)
     }
 
-    fn mount_overlay_root(shares: &[PreparedFolderShare]) -> io::Result<()> {
+    fn mount_overlay_root() -> io::Result<()> {
         let lower = clone_root_mount()?;
         mount(
             Some(OsStr::new("tmpfs")),
@@ -359,7 +364,6 @@ mod linux {
             fs::create_dir(directory)?;
         }
         move_detached_mount(&lower, &lower_path)?;
-        apply_mount_attributes(&lower_path, MOUNT_ATTR_RDONLY, 0)?;
         let options = format!(
             "lowerdir={},upperdir={},workdir={}",
             lower_path.display(),
@@ -370,19 +374,87 @@ mod linux {
             Some(OsStr::new("overlay")),
             &merged,
             Some(OsStr::new("overlay")),
-            libc::MS_NODEV,
+            0,
             Some(OsStr::new(&options)),
         )?;
-        stage_folder_shares(&merged, shares)?;
+        apply_mount_attributes(&lower_path, MOUNT_ATTR_RDONLY, 0)?;
+        mount_private_devices(&merged)?;
         pivot_to_root(&merged)
     }
 
+    fn mount_private_devices(root: &Path) -> io::Result<()> {
+        let devices = root.join("dev");
+        if !devices.is_dir() {
+            fs::create_dir(&devices)?;
+        }
+        mount(
+            Some(OsStr::new("tmpfs")),
+            &devices,
+            Some(OsStr::new("tmpfs")),
+            libc::MS_NOSUID | libc::MS_NOEXEC,
+            Some(OsStr::new("mode=0755")),
+        )?;
+
+        for name in ["null", "zero", "full", "random", "urandom", "tty"] {
+            let source = Path::new("/dev").join(name);
+            let target = devices.join(name);
+            fs::File::create(&target)?;
+            mount(Some(source.as_os_str()), &target, None, libc::MS_BIND, None)?;
+        }
+
+        let points = devices.join("pts");
+        fs::create_dir(&points)?;
+        mount(
+            Some(OsStr::new("devpts")),
+            &points,
+            Some(OsStr::new("devpts")),
+            libc::MS_NOSUID | libc::MS_NOEXEC,
+            Some(OsStr::new("newinstance,ptmxmode=0666,mode=0620,gid=5")),
+        )?;
+        fs::create_dir(devices.join("shm"))?;
+        std::os::unix::fs::symlink("pts/ptmx", devices.join("ptmx"))?;
+        std::os::unix::fs::symlink("/proc/self/fd", devices.join("fd"))?;
+        std::os::unix::fs::symlink("/proc/self/fd/0", devices.join("stdin"))?;
+        std::os::unix::fs::symlink("/proc/self/fd/1", devices.join("stdout"))?;
+        std::os::unix::fs::symlink("/proc/self/fd/2", devices.join("stderr"))?;
+
+        let host_dri = Path::new("/dev/dri");
+        if host_dri.is_dir() {
+            let private_dri = devices.join("dri");
+            fs::create_dir(&private_dri)?;
+            for entry in fs::read_dir(host_dri)? {
+                let entry = entry?;
+                let name = entry.file_name();
+                if !name.as_bytes().starts_with(b"renderD") {
+                    continue;
+                }
+                let target = private_dri.join(&name);
+                fs::File::create(&target)?;
+                mount(
+                    Some(entry.path().as_os_str()),
+                    &target,
+                    None,
+                    libc::MS_BIND,
+                    None,
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     fn clone_root_mount() -> io::Result<OwnedFd> {
-        let root = CString::new("/").expect("fixed root contains no NUL");
-        let flags = libc::OPEN_TREE_CLONE | libc::OPEN_TREE_CLOEXEC | libc::AT_RECURSIVE as u32;
-        // SAFETY: root is a live absolute path and flags request a detached clone.
+        clone_mount(Path::new("/"), true)
+    }
+
+    fn clone_mount(path: &Path, recursive: bool) -> io::Result<OwnedFd> {
+        let path = os_cstring(path.as_os_str())?;
+        let mut flags = libc::OPEN_TREE_CLONE | libc::OPEN_TREE_CLOEXEC;
+        if recursive {
+            flags |= libc::AT_RECURSIVE as u32;
+        }
+        // SAFETY: path is a live absolute path and flags request a detached clone.
         let descriptor =
-            unsafe { libc::syscall(libc::SYS_open_tree, libc::AT_FDCWD, root.as_ptr(), flags) };
+            unsafe { libc::syscall(libc::SYS_open_tree, libc::AT_FDCWD, path.as_ptr(), flags) };
         if descriptor < 0 {
             return Err(io::Error::last_os_error());
         }
@@ -394,10 +466,18 @@ mod linux {
 
     fn stage_folder_shares(new_root: &Path, shares: &[PreparedFolderShare]) -> io::Result<()> {
         let root = new_root.join(SHARE_STAGING_ROOT.trim_start_matches('/'));
-        fs::create_dir(&root)?;
+        match fs::create_dir(&root) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists && root.is_dir() => {}
+            Err(error) => return Err(error),
+        }
         for share in shares {
             let target = root.join(share.id.to_string());
-            fs::create_dir(&target)?;
+            match fs::create_dir(&target) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists && target.is_dir() => {}
+                Err(error) => return Err(error),
+            }
             move_detached_mount(&share.mount, &target).map_err(|error| {
                 io::Error::new(
                     error.kind(),
@@ -602,6 +682,41 @@ mod linux {
         Ok(())
     }
 
+    fn mount_detached_folder_shares(shares: &[PreparedFolderShare]) -> io::Result<()> {
+        for share in shares {
+            let target = &share.workspace_path;
+            fs::create_dir_all(target).map_err(|error| {
+                io::Error::new(
+                    error.kind(),
+                    format!(
+                        "could not create destination {} for share {}: {error}",
+                        target.display(),
+                        share.id
+                    ),
+                )
+            })?;
+            move_detached_mount(&share.mount, target).map_err(|error| {
+                io::Error::new(
+                    error.kind(),
+                    format!("could not attach share {}: {error}", share.id),
+                )
+            })?;
+            verify_attached_share_identity(share, target).map_err(|error| {
+                io::Error::new(
+                    error.kind(),
+                    format!("could not verify share {}: {error}", share.id),
+                )
+            })?;
+            apply_share_attributes(target, share.access).map_err(|error| {
+                io::Error::new(
+                    error.kind(),
+                    format!("could not restrict share {}: {error}", share.id),
+                )
+            })?;
+        }
+        Ok(())
+    }
+
     fn verify_share_identity(share: &PreparedFolderShare, target: &Path) -> io::Result<()> {
         let source = fs::metadata(format!("/proc/self/fd/{}", share.source.as_raw_fd()))?;
         let mounted = fs::metadata(target)?;
@@ -615,6 +730,28 @@ mod linux {
             io::ErrorKind::PermissionDenied,
             format!("folder share {} changed while it was mounted", share.id),
         ))
+    }
+
+    fn verify_attached_share_identity(
+        share: &PreparedFolderShare,
+        target: &Path,
+    ) -> io::Result<()> {
+        let mounted = fs::metadata(target)?;
+        // The host pathname and procfs descriptor link are intentionally absent
+        // after pivot_root, so compare the still-open pinned descriptor directly.
+        let mut source: libc::stat = unsafe { mem::zeroed() };
+        // SAFETY: source is initialized storage and the descriptor remains owned.
+        if unsafe { libc::fstat(share.source.as_raw_fd(), &raw mut source) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if source.st_dev == mounted.dev() && source.st_ino == mounted.ino() {
+            Ok(())
+        } else {
+            Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("folder share {} changed while it was mounted", share.id),
+            ))
+        }
     }
 
     fn share_mount_attributes(access: ShareAccess) -> (u64, u64) {

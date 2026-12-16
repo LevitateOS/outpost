@@ -81,6 +81,7 @@ fn run() -> Result<Option<i32>, Box<dyn std::error::Error>> {
 }
 
 fn verify_session_parent() -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(debug_assertions)]
     if env::var_os("OUTPOST_TEST_WORKSPACE_SUPERVISOR").is_some() {
         return Ok(());
     }
