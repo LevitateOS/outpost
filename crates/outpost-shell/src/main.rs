@@ -1025,7 +1025,10 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) 
     let suggestions_popover = gtk::Popover::new();
     suggestions_popover.add_css_class("outpost-path-suggestions-popover");
     suggestions_popover.set_has_arrow(false);
-    suggestions_popover.set_autohide(true);
+    // Autohiding popovers take a GTK input grab, which prevents the anchored
+    // entry from receiving cursor and keyboard events while suggestions show.
+    // Dismiss this non-modal completion popup explicitly on focus loss instead.
+    suggestions_popover.set_autohide(false);
     suggestions_popover.set_position(PositionType::Bottom);
     suggestions_popover.set_parent(&location);
     suggestions_popover.set_child(Some(&suggestions));
@@ -1642,8 +1645,10 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) 
     });
     location_focus.connect_leave({
         let location_focused = Rc::clone(&location_focused);
+        let suggestions_popover = suggestions_popover.clone();
         move |_| {
             location_focused.set(false);
+            suggestions_popover.popdown();
         }
     });
     location.add_controller(location_focus);
