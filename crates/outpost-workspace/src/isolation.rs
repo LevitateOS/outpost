@@ -74,6 +74,15 @@ mod linux {
     const MOUNT_ATTR_NODEV: u64 = 0x0000_0004;
     const MOUNT_ATTR_NOEXEC: u64 = 0x0000_0008;
     const SHARE_STAGING_ROOT: &str = "/.outpost-share-staging";
+    const CAP_NET_ADMIN: libc::c_ulong = 12;
+    const CAP_NET_RAW: libc::c_ulong = 13;
+    const CAP_SYS_MODULE: libc::c_ulong = 16;
+    const CAP_SYS_RAWIO: libc::c_ulong = 17;
+    const CAP_SYS_PTRACE: libc::c_ulong = 19;
+    const CAP_SYS_ADMIN: libc::c_ulong = 21;
+    const CAP_SYS_BOOT: libc::c_ulong = 22;
+    const CAP_SYS_TIME: libc::c_ulong = 25;
+    const CAP_MKNOD: libc::c_ulong = 27;
 
     #[derive(Debug)]
     struct PreparedFolderShare {
@@ -839,15 +848,15 @@ mod linux {
         // setuid root, while authority over host namespaces, devices, kernel,
         // boot, tracing, and networking is permanently outside the Workspace.
         for capability in [
-            libc::CAP_SYS_ADMIN,
-            libc::CAP_SYS_BOOT,
-            libc::CAP_SYS_MODULE,
-            libc::CAP_SYS_PTRACE,
-            libc::CAP_SYS_RAWIO,
-            libc::CAP_NET_ADMIN,
-            libc::CAP_NET_RAW,
-            libc::CAP_MKNOD,
-            libc::CAP_SYS_TIME,
+            CAP_SYS_ADMIN,
+            CAP_SYS_BOOT,
+            CAP_SYS_MODULE,
+            CAP_SYS_PTRACE,
+            CAP_SYS_RAWIO,
+            CAP_NET_ADMIN,
+            CAP_NET_RAW,
+            CAP_MKNOD,
+            CAP_SYS_TIME,
         ] {
             // SAFETY: capability is a fixed Linux capability number.
             if unsafe { libc::prctl(libc::PR_CAPBSET_DROP, capability, 0, 0, 0) } < 0 {

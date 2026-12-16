@@ -167,7 +167,7 @@ mod linux {
 
     fn handle_connection(
         mut stream: UnixStream,
-        expected_uid: u32,
+        _expected_uid: u32,
         active: &Mutex<BTreeSet<u32>>,
     ) -> io::Result<()> {
         let peer = peer_credentials(&stream)?;
