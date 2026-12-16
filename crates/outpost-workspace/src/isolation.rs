@@ -77,30 +77,37 @@ mod linux {
     struct PreparedFolderShare {
         id: u64,
         access: ShareAccess,
-        host_path: PathBuf,
         workspace_path: PathBuf,
         source: OwnedFd,
+        mount: OwnedFd,
     }
 
     fn prepare_folder_shares(shares: &[FolderShare]) -> io::Result<Vec<PreparedFolderShare>> {
         shares
             .iter()
             .map(|share| {
+                let source = open_share_directory(share.host_path()).map_err(|error| {
+                    io::Error::new(
+                        error.kind(),
+                        format!(
+                            "could not prepare folder share {} from {}: {error}",
+                            share.id(),
+                            share.host_path().display()
+                        ),
+                    )
+                })?;
+                let mount = clone_share_mount(&source).map_err(|error| {
+                    io::Error::new(
+                        error.kind(),
+                        format!("could not pin folder share {}: {error}", share.id()),
+                    )
+                })?;
                 Ok(PreparedFolderShare {
                     id: share.id(),
                     access: share.access(),
-                    host_path: share.host_path().to_owned(),
                     workspace_path: share.workspace_path().to_owned(),
-                    source: open_share_directory(share.host_path()).map_err(|error| {
-                        io::Error::new(
-                            error.kind(),
-                            format!(
-                                "could not prepare folder share {} from {}: {error}",
-                                share.id(),
-                                share.host_path().display()
-                            ),
-                        )
-                    })?,
+                    source,
+                    mount,
                 })
             })
             .collect()
@@ -112,9 +119,6 @@ mod linux {
             enter_user_namespace(plan.root_access == outpost_platform::RootAccess::Allowed)
                 .map_err(|error| stage_error("user namespace", error))?;
         }
-        let shares = prepare_folder_shares(shares)
-            .map_err(|error| stage_error("folder share preparation", error))?;
-
         let mut flags = 0;
         if plan.mount_namespace {
             flags |= libc::CLONE_NEWNS;
@@ -140,6 +144,9 @@ mod linux {
                 ));
             }
         }
+
+        let shares = prepare_folder_shares(shares)
+            .map_err(|error| stage_error("folder share preparation", error))?;
 
         if plan.uts_namespace {
             set_hostname(workspace).map_err(|error| stage_error("workspace hostname", error))?;
@@ -324,20 +331,54 @@ mod linux {
         for share in shares {
             let target = root.join(share.id.to_string());
             fs::create_dir(&target)?;
-            mount(
-                Some(share.host_path.as_os_str()),
-                &target,
-                None,
-                libc::MS_BIND,
-                None,
-            )
-            .map_err(|error| {
+            move_detached_mount(&share.mount, &target).map_err(|error| {
                 io::Error::new(
                     error.kind(),
                     format!("could not stage share {}: {error}", share.id),
                 )
             })?;
             verify_share_identity(share, &target)?;
+        }
+        Ok(())
+    }
+
+    fn clone_share_mount(source: &OwnedFd) -> io::Result<OwnedFd> {
+        let empty = CString::new("").expect("empty path contains no NUL");
+        let flags = libc::OPEN_TREE_CLONE | libc::OPEN_TREE_CLOEXEC | libc::AT_EMPTY_PATH as u32;
+        // SAFETY: source is a pinned directory descriptor and empty requests that descriptor.
+        let descriptor = unsafe {
+            libc::syscall(
+                libc::SYS_open_tree,
+                source.as_raw_fd(),
+                empty.as_ptr(),
+                flags,
+            )
+        };
+        if descriptor < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let descriptor = i32::try_from(descriptor)
+            .map_err(|_| io::Error::other("share mount descriptor is outside the fd range"))?;
+        // SAFETY: open_tree returned this newly owned descriptor.
+        Ok(unsafe { OwnedFd::from_raw_fd(descriptor) })
+    }
+
+    fn move_detached_mount(source: &OwnedFd, target: &Path) -> io::Result<()> {
+        let empty = CString::new("").expect("empty path contains no NUL");
+        let target = os_cstring(target.as_os_str())?;
+        // SAFETY: source owns a detached mount and target is a live directory path.
+        if unsafe {
+            libc::syscall(
+                libc::SYS_move_mount,
+                source.as_raw_fd(),
+                empty.as_ptr(),
+                libc::AT_FDCWD,
+                target.as_ptr(),
+                libc::MOVE_MOUNT_F_EMPTY_PATH,
+            )
+        } < 0
+        {
+            return Err(io::Error::last_os_error());
         }
         Ok(())
     }

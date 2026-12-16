@@ -86,9 +86,11 @@ in the retained VM; its installed checksum matches the tested release binary,
 and `outpost-session.service` is active with `NRestarts=0`.
 The Workspace creation correction makes isolation a configuration subpage:
 `Save configuration` returns to the summary, which owns the single `Start
-Workspace` action. Any creation failure now remains visible as a notification.
-The focused interaction contract and all 89 compositor tests pass with strict
-all-target Clippy in Rocky.
+Workspace` action. Any creation failure now remains visible in full inside the
+dialog while the notification points back to it. Folder shares are cloned from
+their pinned descriptors before private writable paths hide the host pathname;
+the Rocky probe now covers the exact `/tmp` to `/foobar` case. All 89 compositor
+tests and 44 Workspace tests pass with strict all-target Clippy in Rocky.
 Open decisions or limitations: Terminal file drops, content indexing, and full
 file mutations are excluded; the post-merge correction branch is ready for a
 separate review, but publication and merge remain project-owner decisions

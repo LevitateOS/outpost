@@ -180,8 +180,11 @@ owning Workspace's isolation boundary.
 - The isolation configuration page now exposes an explicit `Save configuration`
   action beside `Back`; both actions commit a pending valid share and return to
   the creation summary. The summary owns the single `Start Workspace` action.
-  Creation failures stay on-screen and produce a visible notification instead
-  of looking like an inert button. Closing the final Editor tab now closes the
+  Creation failures stay on-screen in full and produce a visible notification
+  instead of looking like an inert button. Folder shares are mounted from a
+  descriptor-cloned detached mount, so a source under a subsequently private
+  path remains the same pinned directory; the Rocky probe covers `/tmp` shared
+  at `/foobar`. Closing the final Editor tab now closes the
   Editor instead of synthesizing a new Untitled tab.
 - Settings reserves non-overlay scrollbar space, removes its outer right and
   bottom padding, and restores that breathing room inside the scroll content,

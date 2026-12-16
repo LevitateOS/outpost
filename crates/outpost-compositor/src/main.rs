@@ -2185,6 +2185,7 @@ struct WorkspaceCreationState {
     allowed_profiles: [bool; 3],
     root_locked: bool,
     network_locked: bool,
+    launch_error: Option<String>,
 }
 
 impl Default for WorkspaceCreationState {
@@ -2203,6 +2204,7 @@ impl Default for WorkspaceCreationState {
             allowed_profiles: [true; 3],
             root_locked: false,
             network_locked: false,
+            launch_error: None,
         }
     }
 }
@@ -2235,6 +2237,7 @@ impl WorkspaceCreationState {
             ],
             root_locked: !policy.root_access_allowed(),
             network_locked: !policy.network_access_allowed(),
+            launch_error: None,
         }
     }
 
@@ -5900,6 +5903,9 @@ impl State {
         let Some(mut creation) = self.workspace_creation.clone() else {
             return Ok(());
         };
+        if action != WorkspaceCreationAction::Create {
+            creation.launch_error = None;
+        }
         match action {
             WorkspaceCreationAction::SelectProfile(profile) => {
                 if !self.machine_policy.allows_profile(profile) {
@@ -5997,15 +6003,26 @@ impl State {
                 return Ok(());
             }
             WorkspaceCreationAction::Create => {
+                creation.launch_error = None;
                 if creation.profile == WorkspaceProfile::HostAccess {
                     creation.network_access = NetworkAccess::Enabled;
                     creation.shares.clear();
                 } else {
                     commit_pending_workspace_share(&mut creation)?;
                 }
-                self.add_workspace(creation)?;
-                self.workspace_creation = None;
-                return Ok(());
+                match self.add_workspace(creation.clone()) {
+                    Ok(_) => {
+                        self.workspace_creation = None;
+                        return Ok(());
+                    }
+                    Err(error) => {
+                        creation.launch_error = Some(workspace_launch_error_detail(&error));
+                        self.workspace_creation = Some(creation);
+                        self.output_dirty = true;
+                        self.full_output_damage = true;
+                        return Err(error);
+                    }
+                }
             }
         }
         self.workspace_creation = Some(creation);
@@ -6720,8 +6737,14 @@ impl State {
                                 } else {
                                     "Workspace configuration needs attention"
                                 };
+                                let detail = if action == WorkspaceCreationAction::Create {
+                                    "The complete error is shown in the Workspace dialog."
+                                        .to_owned()
+                                } else {
+                                    error.clone()
+                                };
                                 if let Err(notification_error) =
-                                    self.add_notification(title, error.clone(), Instant::now())
+                                    self.add_notification(title, detail, Instant::now())
                                 {
                                     tracing::warn!(
                                         ?notification_error,
@@ -7985,7 +8008,7 @@ fn workspace_close_confirmation_action(
 
 fn workspace_creation_frame(size: Size<i32, Physical>) -> CoreRect {
     let width = 760.min(size.w.saturating_sub(48)).max(1);
-    let height = 470.min(size.h.saturating_sub(48)).max(1);
+    let height = 510.min(size.h.saturating_sub(48)).max(1);
     CoreRect::new((size.w - width) / 2, (size.h - height) / 2, width, height)
 }
 
@@ -8052,6 +8075,47 @@ fn workspace_creation_footer_rects(size: Size<i32, Physical>) -> (CoreRect, Core
     let create = CoreRect::new(frame.right() - 24 - 190, bottom - 44, 190, 44);
     let cancel = CoreRect::new(create.x - 16 - 150, bottom - 44, 150, 44);
     (cancel, create)
+}
+
+fn workspace_launch_error_detail(error: &str) -> String {
+    let detail = error
+        .strip_prefix("The Workspace supervisor could not be started: ")
+        .unwrap_or(error);
+    let detail = detail
+        .strip_prefix("outpost-workspace-launcher: ")
+        .unwrap_or(detail)
+        .trim();
+    if detail.is_empty() {
+        "The Workspace supervisor exited before it reported why.".to_owned()
+    } else {
+        detail.to_owned()
+    }
+}
+
+fn wrap_text_lines(context: &cairo::Context, text: &str, max_width: f64) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut current = String::new();
+    for word in text.split_whitespace() {
+        let candidate = if current.is_empty() {
+            word.to_owned()
+        } else {
+            format!("{current} {word}")
+        };
+        if !current.is_empty()
+            && context
+                .text_extents(&candidate)
+                .is_ok_and(|extents| extents.width() > max_width)
+        {
+            lines.push(current);
+            current = word.to_owned();
+        } else {
+            current = candidate;
+        }
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    lines
 }
 
 fn draw_centered_text(
@@ -9941,6 +10005,32 @@ fn create_workspace_creation(
             context.show_text("›")?;
         }
 
+        if let Some(error) = creation.launch_error.as_deref() {
+            let error_frame = CoreRect::new(frame.x + 24, frame.y + 404, frame.width - 48, 54);
+            rounded_rectangle(&context, error_frame, 7.0);
+            context.set_source_rgba(0.32, 0.12, 0.08, 0.82);
+            context.fill()?;
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+            context.set_font_size(12.0);
+            context.set_source_rgb(0.97, 0.69, 0.28);
+            context.move_to(f64::from(error_frame.x + 14), f64::from(error_frame.y + 20));
+            context.show_text("Workspace did not start")?;
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+            context.set_font_size(11.0);
+            context.set_source_rgb(0.91, 0.86, 0.80);
+            for (line, text) in wrap_text_lines(&context, error, f64::from(error_frame.width - 28))
+                .into_iter()
+                .take(2)
+                .enumerate()
+            {
+                context.move_to(
+                    f64::from(error_frame.x + 14),
+                    f64::from(error_frame.y + 38 + line as i32 * 14),
+                );
+                context.show_text(&text)?;
+            }
+        }
+
         let (cancel, create) = workspace_creation_footer_rects(size);
         rounded_rectangle(&context, cancel, 8.0);
         context.set_source_rgba(0.14, 0.18, 0.18, 0.98);
@@ -11743,11 +11833,12 @@ mod tests {
                 allowed_profiles: [true; 3],
                 root_locked: false,
                 network_locked: false,
+                launch_error: None,
             }
         );
         assert_eq!(
             workspace_creation_frame(size),
-            CoreRect::new(260, 165, 760, 470)
+            CoreRect::new(260, 145, 760, 510)
         );
         let profiles = workspace_creation_profile_rects(size);
         assert_eq!(profiles[0].0, WorkspaceProfile::HostAccess);
@@ -11786,8 +11877,8 @@ mod tests {
         assert_eq!(
             workspace_creation_footer_rects(size),
             (
-                CoreRect::new(640, 567, 150, 44),
-                CoreRect::new(806, 567, 190, 44),
+                CoreRect::new(640, 587, 150, 44),
+                CoreRect::new(806, 587, 190, 44),
             )
         );
         assert_eq!(
@@ -11907,6 +11998,7 @@ mod tests {
                 allowed_profiles: [false, false, true],
                 root_locked: true,
                 network_locked: true,
+                launch_error: None,
             }
         );
 
@@ -11978,6 +12070,13 @@ mod tests {
         assert_eq!(save_workspace_isolation(&mut pending), Ok(()));
         assert_eq!(pending.page, WorkspaceCreationPage::Main);
         assert_eq!(pending.editing_share_path, None);
+
+        assert_eq!(
+            workspace_launch_error_detail(
+                "The Workspace supervisor could not be started: outpost-workspace-launcher: share mount: Permission denied"
+            ),
+            "share mount: Permission denied"
+        );
 
         pending.workspace_share_path_input = "/tmp3".to_owned();
         assert_eq!(
