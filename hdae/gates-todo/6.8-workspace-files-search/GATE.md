@@ -27,7 +27,8 @@ owning Workspace's isolation boundary.
   and activate the exact target.
 - Let a Files drag dwell briefly over the Applications rail control to open
   that panel, then let an explicit Editor or Browser drop open the file in the
-  selected application without moving it. Terminal file drops remain deferred.
+  selected application without moving it. Let a drop into an existing terminal
+  insert the safely quoted Workspace path at the cursor without executing it.
 - Add one global, persisted application-favorites list, seeded with Browser,
   Terminal, and Editor, and expose Favorites as the first Applications tab.
 - Expand the Files list with truthful type, size, modified, and last-accessed
@@ -80,6 +81,8 @@ owning Workspace's isolation boundary.
   Terminal.
 - [x] Move Favorites into the Applications tab row.
 - [x] Re-run portable and Rocky verification for this approved follow-up.
+- [x] Publish standard desktop file drag data so existing terminals insert the
+  dropped Workspace path without changing Files-to-Files move behavior.
 - [ ] Stop for project-owner Rocky QEMU interaction and visual review.
 
 ## Acceptance criteria
@@ -98,7 +101,8 @@ owning Workspace's isolation boundary.
 - Dwelling a dragged file over Applications opens that panel after a short
   delay. Dropping it on Editor or Browser opens the same path in that explicit
   application and never moves the source. Other application targets reject the
-  drop clearly; Terminal file-drop behavior is not implemented in this gate.
+  drop clearly. Dropping a Files item into an existing terminal inserts its
+  quoted path at the cursor and does not execute a command.
 - Application favorites are global, persist in Outpost preferences, survive
   shell restart, and are visible as the first Applications tab. A fresh profile
   starts with Browser, Terminal, and Editor starred.
@@ -319,10 +323,11 @@ owning Workspace's isolation boundary.
 - The quick browser now owns the explicitly approved direct open, single-item
   copy/move, Trash, and bookmark interactions. Rename, restore, properties, and
   bulk management remain in Nautilus.
-- Explicit file drops are limited to Editor and Browser. Terminal remains a
-  normal launcher and favorite but is intentionally not a file-drop target.
-- Open in Terminal is an explicit context-menu action and does not change the
-  deferred Terminal drag-and-drop boundary.
+- Explicit application-card file drops remain limited to Editor and Browser.
+  Files also publishes a standard desktop file payload so an already-open
+  terminal can accept the path directly; no terminal is launched automatically.
+- Open in Terminal remains the explicit context-menu action for launching a new
+  terminal rooted at a selected location.
 
 ## Delivery strategy
 - Working branch: `hdae/6.8-workspace-files-search`

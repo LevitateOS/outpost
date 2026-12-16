@@ -1391,10 +1391,8 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) 
                                 let drag = gtk::DragSource::new();
                                 drag.set_actions(gdk::DragAction::COPY | gdk::DragAction::MOVE);
                                 drag.connect_prepare({
-                                    let token = file_client::drag_token(item.path.as_os_str());
-                                    move |_, _, _| {
-                                        Some(gdk::ContentProvider::for_value(&token.to_value()))
-                                    }
+                                    let path = item.path.clone();
+                                    move |_, _, _| Some(file_drag_content(&path))
                                 });
                                 drag.connect_drag_begin({
                                     let row = row.clone();
@@ -1849,6 +1847,18 @@ fn file_drag_preview(icon: &str, name: &str) -> GtkBox {
         move || preview.add_css_class("lifted")
     });
     preview
+}
+
+fn file_drag_content(path: &Path) -> gdk::ContentProvider {
+    let token = file_client::drag_token(path.as_os_str());
+    let internal = gdk::ContentProvider::for_value(&token.to_value());
+    let uri_list = glib::Bytes::from_owned(file_drag_uri_list(path));
+    let desktop_file = gdk::ContentProvider::for_bytes("text/uri-list", &uri_list);
+    gdk::ContentProvider::new_union(&[internal, desktop_file])
+}
+
+fn file_drag_uri_list(path: &Path) -> Vec<u8> {
+    format!("{}\r\n", gio::File::for_path(path).uri()).into_bytes()
 }
 
 fn add_file_drop_feedback(target: &gtk::DropTarget, widget: gtk::Widget, action: gdk::DragAction) {
@@ -3951,10 +3961,10 @@ mod tests {
         FileClipboardOperation, LAYOUT_CHOICES, PLACEMENT_CHOICES, PreferenceCommand,
         RunningWindow, SessionAction, appearance_from_label, application_notification_command,
         bounded_utf8, completion_directory, decode_hex_bytes, decode_hex_preview,
-        ellipsize_clipboard_preview, file_operation_error_notification, format_bytes, image_kind,
-        matching_path_suggestions, nearest_zoom_step, parse_command_response, parse_file_clipboard,
-        parse_running_windows, scale_from_preferences, ui, workspace_argument,
-        zoom_from_preferences,
+        ellipsize_clipboard_preview, file_drag_uri_list, file_operation_error_notification,
+        format_bytes, image_kind, matching_path_suggestions, nearest_zoom_step,
+        parse_command_response, parse_file_clipboard, parse_running_windows,
+        scale_from_preferences, ui, workspace_argument, zoom_from_preferences,
     };
 
     #[test]
@@ -4299,6 +4309,14 @@ mod tests {
         assert_eq!(
             completion_directory("src/", Some(current)),
             Some("/home/outpost/src".into())
+        );
+    }
+
+    #[test]
+    fn file_drags_publish_a_standard_escaped_uri_list() {
+        assert_eq!(
+            file_drag_uri_list(std::path::Path::new("/home/outpost/My Notes.txt")),
+            b"file:///home/outpost/My%20Notes.txt\r\n"
         );
     }
 
