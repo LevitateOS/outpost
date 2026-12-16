@@ -61,7 +61,20 @@ remain pristine and unpatched.
 
 ## Current gate
 
-Gate 6.8 is the active implementation gate. Its authoritative scope is
+Gate 6.9 is the active corrective checkpoint on
+`hdae/6.9-disposable-root-overlay`. Ephemeral and Sandboxed now start as the
+signed-in user. Root blocked applies `NO_NEW_PRIVS` and empty capability sets;
+root allowed preserves normal authenticated elevation to real UID 0 without a
+user-namespace fakeroot. Ephemeral uses a complete tmpfs OverlayFS upper/work
+layer over the host root, while Sandboxed retains its read-only private root;
+both retain private process/network views and a constrained device set. Rocky
+passes 91 compositor tests, 44 Workspace tests, strict all-target Clippy, the
+namespace/escalation/storage probe, and a bounded non-persistent DNF install.
+The exact committed build is deployed with the session active at zero restarts.
+The next action is the project-owner interaction, security, and persistence
+checkpoint; publication and merge remain separate decisions.
+
+Gate 6.8 remains the stacked base beneath this correction. Its authoritative scope is
 `gates-todo/6.8-workspace-files-search/GATE.md`. Gate 6.7 remains technically
 complete on the stacked base and still awaits the independent Clipboard and
 peer-popup visual checkpoint.

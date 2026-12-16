@@ -37,15 +37,17 @@ Ephemeral a complete disposable writable root filesystem.
 - [x] Align the identity, escalation, and persistence contract with the project
   owner.
 - [x] Inspect the existing namespace, launcher, broker, and mount boundaries.
+- [x] Implement privileged namespace construction with signed-in-user startup.
+- [x] Implement the full-root tmpfs OverlayFS for Ephemeral.
+- [x] Preserve Sandboxed isolation, explicit shares, and a constrained device
+  view.
+- [x] Correct creation UI wording and durable architecture documentation.
+- [x] Add and run root-blocked, root-enabled, overlay, teardown, DNF, and
+  regression tests on Rocky Linux.
+- [x] Deploy the exact tested build for the project-owner checkpoint.
 
 ## Remaining work
-- [ ] Implement privileged namespace construction with signed-in-user startup.
-- [ ] Implement the full-root tmpfs OverlayFS for Ephemeral.
-- [ ] Preserve Sandboxed isolation and explicit share behavior.
-- [ ] Correct creation UI and durable architecture documentation.
-- [ ] Add and run root-blocked, root-enabled, overlay, teardown, and regression
-  tests on Rocky Linux.
-- [ ] Deploy the exact tested build for the project-owner checkpoint.
+- [ ] Project-owner interaction, security, and persistence checkpoint.
 
 ## Acceptance criteria
 - Ephemeral and Sandboxed supervisors and applications begin with the signed-in
@@ -79,7 +81,27 @@ Ephemeral a complete disposable writable root filesystem.
 - Existing repository and QEMU harness checks -> pass.
 
 ## Evidence
-- Pending implementation.
+- `cargo test --manifest-path crates/outpost-workspace/Cargo.toml --locked --lib`
+  on macOS -> 22 passed.
+- `cargo clippy --manifest-path crates/outpost-workspace/Cargo.toml --locked
+  --lib -- -D warnings` -> passed; macOS cannot build the Linux-only compositor
+  graph because libudev and libseat are unavailable, so its authoritative
+  checks ran in Rocky.
+- `sh tests/check-architecture.sh` and `sh tests/check-qemu-harness.sh` ->
+  passed.
+- Rocky `cargo test --manifest-path crates/outpost-compositor/Cargo.toml
+  --locked` -> 91 passed; strict all-target Clippy passed.
+- Rocky `cargo test --manifest-path crates/outpost-workspace/Cargo.toml
+  --locked` -> 44 tests across library and binaries passed; strict all-target
+  Clippy passed.
+- Rocky `tests/workspace-namespace-probe.py` through a debug-only root-owned
+  mode-4755 launcher -> passed signed-in UID, root-blocked `NoNewPrivs`, real
+  UID 0 through `sudo`, private PID/network views, constrained `/dev`,
+  Sandboxed read-only root, descriptor-pinned shares, Ephemeral restart
+  disposal, and a bounded `dnf install tree` visible only inside the overlay.
+- The committed release build was redeployed. `outpost-session.service` is
+  `active` with `NRestarts=0`; `/usr/local/bin/outpost-workspace-launcher` is
+  root-owned mode 4755.
 
 ## Decisions and limitations
 - “Root” means real UID 0 reached through normal operating-system
@@ -90,6 +112,9 @@ Ephemeral a complete disposable writable root filesystem.
   network, or kernel isolation.
 - A full system upgrade can be tested, but reboot and host bootloader/kernel
   activation are outside this gate.
+- SELinux requires the private root mount itself to retain the standard
+  `root_t` label; lower system objects keep their existing labels. The Rocky
+  probe covers PAM account validation through real `sudo`.
 
 ## Delivery strategy
 - Working branch: `hdae/6.9-disposable-root-overlay`
@@ -97,9 +122,11 @@ Ephemeral a complete disposable writable root filesystem.
 - Pull request: intended as a stacked review only if separately authorized
 - Planned commits: gate and contract; privileged launcher and overlay runtime;
   UI and documentation; Rocky verification and checkpoint evidence
-- Actual commits: pending
+- Actual commits: `363bf58`, `6214d2d`, `2022e4b`, `7d483f9`, `7918d82`,
+  `a540817`, `b4f2eee`, plus the final evidence commit.
 
 ## Review policy and outcome
-Human checkpoint. Implementation may run autonomously through deterministic
-verification and Rocky deployment, then stops for project-owner interaction,
-security, and persistence review. Merge and publication remain separate.
+Human checkpoint. Implementation and deterministic Rocky verification pass;
+the exact committed build is deployed. The gate remains open for project-owner
+interaction, security, and persistence review. Merge and publication remain
+separate.
