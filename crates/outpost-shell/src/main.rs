@@ -346,15 +346,20 @@ fn build_ui(application: &Application, workspace: usize) {
     let (settings_content, select_setting) = settings_panel(workspace);
     let settings_button =
         ui::panel_button("outpost-settings-symbolic", "Settings", &settings_content);
-    let (files_content, files_location, refresh_files) = files_panel(workspace);
+    let (files_content, files_location, files_suggestions, refresh_files) = files_panel(workspace);
     let files_button = ui::panel_button("outpost-files-symbolic", "Files", &files_content);
     let files_popover = files_button.popover();
     files_popover.connect_map(move |_| refresh_files());
     let location_keys = gtk::EventControllerKey::new();
     location_keys.connect_key_pressed({
         let files_popover = files_popover.clone();
+        let files_suggestions = files_suggestions.clone();
         move |_, key, _, _| {
             if key == gdk::Key::Escape {
+                if files_suggestions.is_visible() {
+                    files_suggestions.popdown();
+                    return glib::Propagation::Stop;
+                }
                 files_popover.popdown();
                 return glib::Propagation::Stop;
             }
@@ -985,7 +990,7 @@ fn install_applications_drag_hover(button: &ui::PanelButton) {
     button.add_controller(target);
 }
 
-fn files_panel(workspace: usize) -> (GtkBox, Entry, Rc<dyn Fn()>) {
+fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) {
     let panel = GtkBox::new(Orientation::Vertical, 0);
     panel.add_css_class("outpost-panel-content");
     panel.add_css_class("outpost-wide-panel");
@@ -1017,12 +1022,13 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, Rc<dyn Fn()>) {
     panel.append(&tools);
     let suggestions = GtkBox::new(Orientation::Vertical, 1);
     suggestions.add_css_class("outpost-path-suggestions");
-    let suggestions_revealer = gtk::Revealer::new();
-    suggestions_revealer.set_transition_type(gtk::RevealerTransitionType::SlideDown);
-    suggestions_revealer.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
-    suggestions_revealer.set_reveal_child(false);
-    suggestions_revealer.set_child(Some(&suggestions));
-    panel.append(&suggestions_revealer);
+    let suggestions_popover = gtk::Popover::new();
+    suggestions_popover.add_css_class("outpost-path-suggestions-popover");
+    suggestions_popover.set_has_arrow(false);
+    suggestions_popover.set_autohide(true);
+    suggestions_popover.set_position(PositionType::Bottom);
+    suggestions_popover.set_parent(&location);
+    suggestions_popover.set_child(Some(&suggestions));
 
     let body = GtkBox::new(Orientation::Horizontal, 0);
     body.set_vexpand(true);
@@ -1103,6 +1109,11 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, Rc<dyn Fn()>) {
         request: FileBrowserRequest,
         response: Result<Option<file_client::Response>, String>,
     }
+    struct SuggestionResult {
+        generation: u64,
+        typed: String,
+        response: Result<file_client::Response, String>,
+    }
     let generation = Rc::new(Cell::new(0_u64));
     let opening_file = Rc::new(Cell::new(false));
     let file_clipboard = Rc::new(std::cell::RefCell::new(
@@ -1115,6 +1126,8 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, Rc<dyn Fn()>) {
     let suggestion_values = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
     let location_focused = Rc::new(Cell::new(false));
     let (sender, receiver) = std::sync::mpsc::channel::<BrowserResult>();
+    let suggestion_generation = Rc::new(Cell::new(0_u64));
+    let (suggestion_sender, suggestion_receiver) = std::sync::mpsc::channel::<SuggestionResult>();
     let start_query: Rc<dyn Fn(FileBrowserRequest)> = {
         let generation = Rc::clone(&generation);
         Rc::new(move |request| {
@@ -1157,6 +1170,26 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, Rc<dyn Fn()>) {
             });
         })
     };
+    let request_suggestions: Rc<dyn Fn(String)> = {
+        let current = Rc::clone(&current);
+        let suggestion_generation = Rc::clone(&suggestion_generation);
+        Rc::new(move |typed| {
+            let query_generation = suggestion_generation.get().wrapping_add(1);
+            suggestion_generation.set(query_generation);
+            let Some(directory) = completion_directory(&typed, current.borrow().as_deref()) else {
+                return;
+            };
+            let suggestion_sender = suggestion_sender.clone();
+            std::thread::spawn(move || {
+                let response = file_client::list(workspace, directory.as_os_str());
+                let _ = suggestion_sender.send(SuggestionResult {
+                    generation: query_generation,
+                    typed,
+                    response,
+                });
+            });
+        })
+    };
     glib::timeout_add_local(Duration::from_millis(25), {
         let generation = Rc::clone(&generation);
         let current = Rc::clone(&current);
@@ -1172,7 +1205,8 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, Rc<dyn Fn()>) {
         let location = location.clone();
         let suggestion_values = Rc::clone(&suggestion_values);
         let suggestions = suggestions.clone();
-        let suggestions_revealer = suggestions_revealer.clone();
+        let suggestions_popover = suggestions_popover.clone();
+        let suggestion_generation = Rc::clone(&suggestion_generation);
         let location_focused = Rc::clone(&location_focused);
         let status = status.clone();
         move || {
@@ -1452,7 +1486,7 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, Rc<dyn Fn()>) {
                         if location_focused.get() {
                             render_path_suggestions(
                                 &suggestions,
-                                &suggestions_revealer,
+                                &suggestions_popover,
                                 &location,
                                 &suggestion_values.borrow(),
                             );
@@ -1492,6 +1526,26 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, Rc<dyn Fn()>) {
                         status.set_text(&message);
                         status.set_visible(true);
                     }
+                }
+            }
+            while let Ok(result) = suggestion_receiver.try_recv() {
+                if result.generation != suggestion_generation.get()
+                    || result.typed != location.text().trim()
+                {
+                    continue;
+                }
+                let Ok(file_client::Response::Entries(items)) = result.response else {
+                    suggestions_popover.popdown();
+                    continue;
+                };
+                *suggestion_values.borrow_mut() = completion_candidates(&items);
+                if location_focused.get() {
+                    render_path_suggestions(
+                        &suggestions,
+                        &suggestions_popover,
+                        &location,
+                        &suggestion_values.borrow(),
+                    );
                 }
             }
             glib::ControlFlow::Continue
@@ -1551,43 +1605,45 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, Rc<dyn Fn()>) {
     });
     location.connect_changed({
         let suggestions = suggestions.clone();
-        let suggestions_revealer = suggestions_revealer.clone();
+        let suggestions_popover = suggestions_popover.clone();
         let suggestion_values = Rc::clone(&suggestion_values);
         let location_focused = Rc::clone(&location_focused);
+        let request_suggestions = Rc::clone(&request_suggestions);
         move |entry| {
             if location_focused.get() {
                 render_path_suggestions(
                     &suggestions,
-                    &suggestions_revealer,
+                    &suggestions_popover,
                     entry,
                     &suggestion_values.borrow(),
                 );
+                request_suggestions(entry.text().trim().to_owned());
             }
         }
     });
     let location_focus = gtk::EventControllerFocus::new();
     location_focus.connect_enter({
         let suggestions = suggestions.clone();
-        let suggestions_revealer = suggestions_revealer.clone();
+        let suggestions_popover = suggestions_popover.clone();
         let suggestion_values = Rc::clone(&suggestion_values);
         let location = location.clone();
         let location_focused = Rc::clone(&location_focused);
+        let request_suggestions = Rc::clone(&request_suggestions);
         move |_| {
             location_focused.set(true);
             render_path_suggestions(
                 &suggestions,
-                &suggestions_revealer,
+                &suggestions_popover,
                 &location,
                 &suggestion_values.borrow(),
             );
+            request_suggestions(location.text().trim().to_owned());
         }
     });
     location_focus.connect_leave({
-        let suggestions_revealer = suggestions_revealer.clone();
         let location_focused = Rc::clone(&location_focused);
         move |_| {
             location_focused.set(false);
-            suggestions_revealer.set_reveal_child(false);
         }
     });
     location.add_controller(location_focus);
@@ -1619,9 +1675,9 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, Rc<dyn Fn()>) {
         let current = Rc::clone(&current);
         let history = Rc::clone(&history);
         let start_query = Rc::clone(&start_query);
-        let suggestions_revealer = suggestions_revealer.clone();
+        let suggestions_popover = suggestions_popover.clone();
         move |entry| {
-            suggestions_revealer.set_reveal_child(false);
+            suggestions_popover.popdown();
             let typed = entry.text();
             let typed = typed.trim();
             if typed.is_empty() {
@@ -1669,12 +1725,12 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, Rc<dyn Fn()>) {
             start_query(FileBrowserRequest::Locations(None));
         })
     };
-    (panel, location, refresh)
+    (panel, location, suggestions_popover, refresh)
 }
 
 fn render_path_suggestions(
     container: &GtkBox,
-    revealer: &gtk::Revealer,
+    popover: &gtk::Popover,
     entry: &Entry,
     candidates: &[String],
 ) {
@@ -1682,7 +1738,7 @@ fn render_path_suggestions(
     let typed = entry.text();
     let typed = typed.trim();
     if typed.is_empty() {
-        revealer.set_reveal_child(false);
+        popover.popdown();
         return;
     }
     let matches = matching_path_suggestions(typed, candidates, 6);
@@ -1691,6 +1747,10 @@ fn render_path_suggestions(
         button.add_css_class("outpost-path-suggestion");
         button.set_halign(Align::Fill);
         button.set_focus_on_click(false);
+        if let Some(label) = button.child().and_downcast::<Label>() {
+            label.set_halign(Align::Start);
+            label.set_xalign(0.0);
+        }
         button.connect_clicked({
             let entry = entry.clone();
             let candidate = candidate.clone();
@@ -1701,7 +1761,45 @@ fn render_path_suggestions(
         });
         container.append(&button);
     }
-    revealer.set_reveal_child(!matches.is_empty());
+    if matches.is_empty() {
+        popover.popdown();
+    } else {
+        popover.popup();
+    }
+}
+
+fn completion_directory(typed: &str, current: Option<&Path>) -> Option<PathBuf> {
+    let typed = typed.trim();
+    if typed.is_empty() {
+        return None;
+    }
+    let path = if typed == "~" {
+        PathBuf::from(std::env::var_os("HOME")?)
+    } else if let Some(relative) = typed.strip_prefix("~/") {
+        PathBuf::from(std::env::var_os("HOME")?).join(relative)
+    } else if Path::new(typed).is_absolute() {
+        PathBuf::from(typed)
+    } else {
+        current?.join(typed)
+    };
+    if typed.ends_with('/') {
+        Some(path)
+    } else {
+        path.parent().map(Path::to_path_buf)
+    }
+}
+
+fn completion_candidates(items: &[file_client::Entry]) -> Vec<String> {
+    items
+        .iter()
+        .map(|item| {
+            let mut path = item.path.to_string_lossy().into_owned();
+            if item.kind == file_client::EntryKind::Directory && !path.ends_with('/') {
+                path.push('/');
+            }
+            path
+        })
+        .collect()
 }
 
 fn matching_path_suggestions(typed: &str, candidates: &[String], limit: usize) -> Vec<String> {
@@ -3832,10 +3930,11 @@ mod tests {
         APPEARANCE_CHOICES, APPLICATION_SCALE_LABELS, APPLICATION_SCALE_STEPS, FOCUS_CHOICES,
         FileClipboardOperation, LAYOUT_CHOICES, PLACEMENT_CHOICES, PreferenceCommand,
         RunningWindow, SessionAction, appearance_from_label, application_notification_command,
-        bounded_utf8, decode_hex_bytes, decode_hex_preview, ellipsize_clipboard_preview,
-        file_operation_error_notification, format_bytes, image_kind, matching_path_suggestions,
-        nearest_zoom_step, parse_command_response, parse_file_clipboard, parse_running_windows,
-        scale_from_preferences, ui, workspace_argument, zoom_from_preferences,
+        bounded_utf8, completion_directory, decode_hex_bytes, decode_hex_preview,
+        ellipsize_clipboard_preview, file_operation_error_notification, format_bytes, image_kind,
+        matching_path_suggestions, nearest_zoom_step, parse_command_response, parse_file_clipboard,
+        parse_running_windows, scale_from_preferences, ui, workspace_argument,
+        zoom_from_preferences,
     };
 
     #[test]
@@ -4164,6 +4263,23 @@ mod tests {
             ]
         );
         assert!(matching_path_suggestions("/tmp", &candidates, 6).is_empty());
+    }
+
+    #[test]
+    fn path_suggestions_query_the_directory_being_completed() {
+        let current = std::path::Path::new("/home/outpost");
+        assert_eq!(
+            completion_directory("/home/outpost/s", Some(current)),
+            Some("/home/outpost".into())
+        );
+        assert_eq!(
+            completion_directory("/home/outpost/src/", Some(current)),
+            Some("/home/outpost/src".into())
+        );
+        assert_eq!(
+            completion_directory("src/", Some(current)),
+            Some("/home/outpost/src".into())
+        );
     }
 
     #[test]

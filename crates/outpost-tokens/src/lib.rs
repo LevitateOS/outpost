@@ -185,7 +185,8 @@ pub fn shell_stylesheet() -> String {
          .outpost-files-toolbar {{ min-height: 32px; padding: 1px 5px; background: rgba(255, 255, 255, 0.025); border-bottom: 1px solid rgba(255, 255, 255, 0.12); }}\n\
          .outpost-files-toolbar-title {{ font-size: 15px; font-weight: 700; margin-right: 2px; }}\n\
          entry.outpost-path, entry.outpost-files-search, .outpost-files-search {{ min-height: 24px; padding: 0 6px; }}\n\
-         .outpost-path-suggestions {{ padding: 2px 5px 4px 165px; background: rgba(255, 255, 255, 0.035); border-bottom: 1px solid rgba(255, 255, 255, 0.12); }}\n\
+         popover.outpost-path-suggestions-popover > contents {{ padding: 3px; background: #181f21; border: 1px solid rgba(255, 255, 255, 0.17); border-radius: 7px; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.34); }}\n\
+         .outpost-path-suggestions {{ min-width: 420px; }}\n\
          button.outpost-path-suggestion {{ min-height: 26px; padding: 0 8px; background: transparent; border: none; border-radius: 4px; box-shadow: none; text-align: left; }}\n\
          button.outpost-path-suggestion:hover {{ background: rgba(247, 175, 71, 0.14); }}\n\
          .outpost-files-sidebar {{ min-width: 174px; padding: 7px 6px; background: rgba(7, 10, 11, 0.20); border-right: 1px solid rgba(255, 255, 255, 0.10); }}\n\
