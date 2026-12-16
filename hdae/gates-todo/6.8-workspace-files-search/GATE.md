@@ -166,6 +166,17 @@ owning Workspace's isolation boundary.
 - Files now presents only live locations and entries, with asynchronous
   loading, back/up navigation, current-folder filtering, selection, empty and
   error states, exact opening, and Nautilus handoff.
+- Follow-up regression correction on 2026-12-16 keeps the file-open guard only
+  for the duplicate click gesture, then releases it after 250 ms. A file can
+  therefore be opened again after its Editor window closes, or opened in an
+  additional Editor window, without restoring the earlier double-open race.
+- The isolation configuration page now exposes an explicit `Start Workspace`
+  action beside `Back`; starting directly from that page commits a pending
+  valid share before launch. Closing the final Editor tab now closes the
+  Editor instead of synthesizing a new Untitled tab.
+- Settings reserves non-overlay scrollbar space, removes its outer right and
+  bottom padding, and restores that breathing room inside the scroll content,
+  so the scrollbar sits on the panel edge without covering controls.
 - The Files surface now uses a conventional two-pane layout: Computer, the
   signed-in user's home, common folders, and approved shares appear as compact
   places on the left; a compact Name/Type/Size listing appears on the right.
@@ -332,8 +343,8 @@ owning Workspace's isolation boundary.
 ## Delivery strategy
 - Working branch: `hdae/6.8-workspace-files-search`
 - Intended base: `hdae/6.7-shell-experience` (stacked; rebase after Gate 6.7)
-- Pull request: intended as a separate stacked pull request; publication is not
-  authorized yet
+- Pull request: stacked pull request #9 is published for review; this correction
+  set updates that existing review without changing its base
 - Planned commits: gate and protocol; Workspace file engine and handoff; real
   Files surface; unified Search surface; Rocky verification and evidence
 - Actual commits include `3bbfe55`, `57bc85e`, `b3ebd2c`, `9c448b0`,

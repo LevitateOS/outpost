@@ -5991,6 +5991,8 @@ impl State {
                 if creation.profile == WorkspaceProfile::HostAccess {
                     creation.network_access = NetworkAccess::Enabled;
                     creation.shares.clear();
+                } else {
+                    commit_pending_workspace_share(&mut creation)?;
                 }
                 self.add_workspace(creation)?;
                 self.workspace_creation = None;
@@ -8049,6 +8051,12 @@ fn workspace_add_share_rect(frame: CoreRect) -> CoreRect {
     CoreRect::new(frame.x + (frame.width - 210) / 2, frame.y + 408, 210, 40)
 }
 
+fn workspace_isolation_footer_rects(frame: CoreRect) -> (CoreRect, CoreRect) {
+    let start = CoreRect::new(frame.right() - 204, frame.y + 460, 180, 40);
+    let back = CoreRect::new(start.x - 122, frame.y + 460, 110, 40);
+    (back, start)
+}
+
 fn workspace_isolation_frame(size: Size<i32, Physical>) -> CoreRect {
     let width = 660.min(size.w.saturating_sub(64)).max(1);
     let height = 520.min(size.h.saturating_sub(64)).max(1);
@@ -8100,8 +8108,12 @@ fn workspace_isolation_action(
     if workspace_add_share_rect(frame).contains(point) {
         return Some(WorkspaceCreationAction::AddShare);
     }
-    if CoreRect::new(frame.x + frame.width - 154, frame.y + 460, 130, 40).contains(point) {
+    let (back, start) = workspace_isolation_footer_rects(frame);
+    if back.contains(point) {
         return Some(WorkspaceCreationAction::CloseIsolation);
+    }
+    if start.contains(point) {
+        return Some(WorkspaceCreationAction::Create);
     }
     None
 }
@@ -10179,14 +10191,17 @@ fn create_workspace_isolation(
         context.show_text(add_label)?;
         context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
 
-        let done = CoreRect::new(frame.x + frame.width - 154, frame.y + 460, 130, 40);
-        rounded_rectangle(&context, done, 7.0);
+        let (back, start) = workspace_isolation_footer_rects(frame);
+        rounded_rectangle(&context, back, 7.0);
+        context.set_source_rgba(0.14, 0.18, 0.18, 0.98);
+        context.fill()?;
+        rounded_rectangle(&context, start, 7.0);
         context.set_source_rgba(0.58, 0.35, 0.12, 0.98);
         context.fill()?;
         context.set_source_rgb(0.96, 0.94, 0.90);
         context.set_font_size(13.0);
-        context.move_to(f64::from(done.x + 45), f64::from(done.y + 25));
-        context.show_text("Done")?;
+        draw_centered_text(&context, back, "Back")?;
+        draw_centered_text(&context, start, "Start Workspace")?;
     }
     surface.flush();
     let data = surface.data()?;
@@ -11769,6 +11784,13 @@ mod tests {
         let isolation = workspace_isolation_frame(size);
         assert_eq!(isolation, CoreRect::new(310, 140, 660, 520));
         assert_eq!(
+            workspace_isolation_footer_rects(isolation),
+            (
+                CoreRect::new(644, 600, 110, 40),
+                CoreRect::new(766, 600, 180, 40)
+            )
+        );
+        assert_eq!(
             workspace_isolation_action(
                 size,
                 (f64::from(isolation.x + 40), f64::from(isolation.y + 110)).into(),
@@ -11833,6 +11855,14 @@ mod tests {
                 1,
             ),
             Some(WorkspaceCreationAction::RemoveShare(0))
+        );
+        assert_eq!(
+            workspace_isolation_action(size, (850.0, 620.0).into(), 0x110, 0),
+            Some(WorkspaceCreationAction::Create)
+        );
+        assert_eq!(
+            workspace_isolation_action(size, (700.0, 620.0).into(), 0x110, 0),
+            Some(WorkspaceCreationAction::CloseIsolation)
         );
 
         let policy = MachinePolicy::parse(

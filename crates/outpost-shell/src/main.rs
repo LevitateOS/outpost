@@ -37,6 +37,7 @@ const LAYOUT_CHOICES: [(&str, &str); 2] = [("Tiled", "tiled"), ("Floating", "flo
 const FOCUS_CHOICES: [(&str, &str); 2] = [("Click", "click"), ("Pointer", "pointer")];
 const PLACEMENT_CHOICES: [(&str, &str); 2] = [("Stacked", "stacked"), ("Efficient", "efficient")];
 const OUTPOST_AUTHOR_MAINTAINER: &str = "Gregory Kurtzer";
+const FILE_OPEN_DEBOUNCE: Duration = Duration::from_millis(250);
 const SETTINGS_NAVIGATION: [(&str, &str, &str); 12] = [
     ("help-about-symbolic", "About", "about"),
     ("video-display-symbolic", "Appearance", "appearance"),
@@ -64,6 +65,14 @@ const SETTINGS_NAVIGATION: [(&str, &str, &str); 12] = [
     ("security-high-symbolic", "Privacy", "privacy"),
 ];
 type SettingsSelector = Rc<dyn Fn(&str)>;
+
+fn begin_file_open(opening: &Cell<bool>) -> bool {
+    !opening.replace(true)
+}
+
+fn finish_file_open(opening: &Cell<bool>) {
+    opening.set(false);
+}
 const NOTIFICATION_INTERFACE: &str = r#"
 <node>
   <interface name="org.freedesktop.Notifications">
@@ -1494,19 +1503,19 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) 
                                                 item.path.clone(),
                                             ));
                                         } else {
-                                            if opening_file.replace(true) {
+                                            if !begin_file_open(&opening_file) {
                                                 return;
                                             }
                                             ui::dismiss_containing_panel_now(row);
-                                            match file_client::open(
-                                                workspace,
-                                                item.path.as_os_str(),
-                                            ) {
-                                                Ok(()) => {}
-                                                Err(message) => {
-                                                    opening_file.set(false);
-                                                    show_workflow_error(&status, &message)
-                                                }
+                                            let result =
+                                                file_client::open(workspace, item.path.as_os_str());
+                                            let opening_file = Rc::clone(&opening_file);
+                                            glib::timeout_add_local_once(
+                                                FILE_OPEN_DEBOUNCE,
+                                                move || finish_file_open(&opening_file),
+                                            );
+                                            if let Err(message) = result {
+                                                show_workflow_error(&status, &message);
                                             }
                                         }
                                     }
@@ -1754,7 +1763,7 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) 
         let opening_file = Rc::clone(&opening_file);
         let status = status.clone();
         Rc::new(move || {
-            opening_file.set(false);
+            finish_file_open(&opening_file);
             status.set_text("Loading Workspace locations…");
             status.set_visible(true);
             start_query(FileBrowserRequest::Locations(None));
@@ -2811,6 +2820,8 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
     let stack = gtk::Stack::new();
     stack.set_hexpand(true);
     stack.set_vexpand(true);
+    stack.set_margin_end(28);
+    stack.set_margin_bottom(28);
     stack.set_transition_type(gtk::StackTransitionType::Crossfade);
     stack.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
     stack.add_named(&appearance_page, Some("appearance"));
@@ -2861,12 +2872,14 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
     navigation_viewport.add_css_class("outpost-settings-scroll");
     navigation_viewport.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
     navigation_viewport.set_min_content_width(180);
+    navigation_viewport.set_margin_bottom(28);
     navigation_viewport.set_child(Some(&navigation));
     body.append(&navigation_viewport);
     body.append(&Separator::new(Orientation::Vertical));
     let detail_viewport = ScrolledWindow::new();
     detail_viewport.add_css_class("outpost-settings-scroll");
     detail_viewport.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    detail_viewport.set_overlay_scrolling(false);
     detail_viewport.set_hexpand(true);
     detail_viewport.set_vexpand(true);
     detail_viewport.set_child(Some(&stack));
@@ -3974,12 +3987,22 @@ mod tests {
         APPEARANCE_CHOICES, APPLICATION_SCALE_LABELS, APPLICATION_SCALE_STEPS, FOCUS_CHOICES,
         FileClipboardOperation, LAYOUT_CHOICES, PLACEMENT_CHOICES, PreferenceCommand,
         RunningWindow, SETTINGS_NAVIGATION, SessionAction, appearance_from_label,
-        application_notification_command, bounded_utf8, completion_directory, decode_hex_bytes,
-        decode_hex_preview, ellipsize_clipboard_preview, file_drag_uri_list,
-        file_operation_error_notification, format_bytes, image_kind, matching_path_suggestions,
-        nearest_zoom_step, parse_command_response, parse_file_clipboard, parse_running_windows,
-        scale_from_preferences, ui, workspace_argument, zoom_from_preferences,
+        application_notification_command, begin_file_open, bounded_utf8, completion_directory,
+        decode_hex_bytes, decode_hex_preview, ellipsize_clipboard_preview, file_drag_uri_list,
+        file_operation_error_notification, finish_file_open, format_bytes, image_kind,
+        matching_path_suggestions, nearest_zoom_step, parse_command_response, parse_file_clipboard,
+        parse_running_windows, scale_from_preferences, ui, workspace_argument,
+        zoom_from_preferences,
     };
+
+    #[test]
+    fn file_open_debounce_blocks_only_the_same_gesture() {
+        let opening = std::cell::Cell::new(false);
+        assert!(begin_file_open(&opening));
+        assert!(!begin_file_open(&opening));
+        finish_file_open(&opening);
+        assert!(begin_file_open(&opening));
+    }
 
     #[test]
     fn application_notifications_use_bounded_versioned_commands() {

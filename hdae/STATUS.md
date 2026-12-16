@@ -2,13 +2,13 @@
 
 Gate 6.8 Workspace Files and Search was aligned and authorized on 2026-12-14.
 It uses the dedicated `hdae/6.8-workspace-files-search` branch stacked on
-`hdae/6.7-shell-experience` and is intended for its own pull request after the
-base gate is accepted. The approved implementation replaces fixed Files and
+`hdae/6.7-shell-experience` and is published as stacked pull request #9. The
+approved implementation replaces fixed Files and
 Search demonstrations with a Workspace-supervisor-owned file service, a real
 quick browser, unified filename/metadata search, and exact target activation.
 Content indexing and full file mutations remain excluded. Work stops at a
-Rocky QEMU project-owner interaction and visual checkpoint; push and pull
-request publication remain separately authorized.
+Rocky QEMU project-owner interaction and visual checkpoint; merge remains a
+separate project-owner decision.
 
 Gate 6.7 Shell controls, settings, and motion was aligned and authorized on
 2026-12-14. The project owner added individual clipboard-entry deletion and
@@ -70,17 +70,17 @@ Active skill: hdae-development
 Skill path: `.agents/skills/hdae-development/SKILL.md`
 Reload after context shift: required
 Active gate: Gate 6.8, approved follow-up implementation in progress
-Last evidence: exact implementation commit `61e3602` was built and deployed in
-Rocky before the evidence-only follow-up. A controlled
-file drag dwelled over Applications, then opened the same empty file in both
-the Workspace browser and Editor; the source was not moved and the session
-remained active with zero restarts. The deployed Applications page shows the
-global persisted Browser, Terminal, and Editor defaults. Portable tests pass
-for Workspace, shell, and tokens; Rocky passes 25 Workspace library, 1 Ptyxis,
-15 supervisor, 28 shell, and 89 compositor tests plus strict Clippy.
+Last evidence: the 2026-12-16 correction checkout was rebuilt and redeployed in
+the retained Rocky VM. Reopening a previously closed file uses a bounded
+gesture debounce; the isolation configuration provides a direct Start
+Workspace action; closing the final Editor tab closes the Editor; and the
+Settings detail scrollbar reserves content space at the panel edge. Host
+suites pass 33 shell, 99 Editor, and 21 token tests plus strict Clippy. Rocky
+passes all 89 compositor tests and strict compositor Clippy;
+`outpost-session.service` is active with `NRestarts=0`.
 Open decisions or limitations: Terminal file drops, content indexing, and full
-file mutations are excluded; pull-request publication remains separately
-authorized
+file mutations are excluded; pull request #9 remains pending project-owner
+review and merge authorization
 The project owner expanded the open gate with truthful Type, Size, Modified,
 and Last Accessed columns; a compact grouped context menu; Get Info; full GIO
 Open With; an explicit Open in Terminal action; and Favorites as the first

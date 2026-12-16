@@ -180,7 +180,7 @@ pub fn shell_stylesheet() -> String {
          .outpost-panel-surface {{ background-color: @outpost_panel_surface; background-image: none; border: 1px solid @outpost_panel_border; border-radius: {}px; }}\n\
          .outpost-panel-content {{ color: {}; padding: 24px {}px 28px {}px; }}\n\
          .outpost-panel-content.outpost-wide-panel {{ padding-right: 28px; padding-bottom: 28px; }}\n\
-         .outpost-panel-content.outpost-settings-panel {{ border-spacing: 14px; }}\n\
+         .outpost-panel-content.outpost-settings-panel {{ padding-right: 0; padding-bottom: 0; border-spacing: 14px; }}\n\
          scrolledwindow.outpost-settings-scroll undershoot, scrolledwindow.outpost-settings-scroll overshoot {{ background: none; box-shadow: none; }}\n\
          .outpost-panel-content.outpost-files-panel {{ padding: 0; border-spacing: 0; }}\n\
          .outpost-files-toolbar {{ min-height: 32px; padding: 1px 5px; background: rgba(255, 255, 255, 0.025); border-bottom: 1px solid rgba(255, 255, 255, 0.12); }}\n\
@@ -550,6 +550,14 @@ mod tests {
         assert!(css.contains(&SURFACE.css()));
         assert!(css.contains(&ACCENT.css()));
         assert!(!css.contains("var("));
+    }
+
+    #[test]
+    fn settings_scrollbar_can_reach_the_panel_edge() {
+        let css = shell_stylesheet();
+        assert!(css.contains(
+            ".outpost-panel-content.outpost-settings-panel { padding-right: 0; padding-bottom: 0;"
+        ));
     }
 
     #[test]
