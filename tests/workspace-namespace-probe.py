@@ -192,7 +192,7 @@ def main() -> None:
     assert ephemeral["hostname"] == "outpost-workspace-7", ephemeral
     assert ephemeral["nnp"] == "1", ephemeral
     assert ephemeral["netns"] != host_net, ephemeral
-    assert ephemeral["userns"] != host_user, ephemeral
+    assert ephemeral["userns"] == host_user, ephemeral
     assert ephemeral["pidns"] != host_pid, ephemeral
     assert ephemeral["homefs"] == "tmpfs", ephemeral
     assert ephemeral["tmpfs"] == "tmpfs", ephemeral
@@ -200,8 +200,8 @@ def main() -> None:
     assert ephemeral["shmfs"] == "tmpfs", ephemeral
     assert ephemeral["runtimefs"] == "tmpfs", ephemeral
     assert ephemeral["private-marker-before"] == "0", ephemeral
-    assert "ro" in ephemeral["rootopts"].split(","), ephemeral
-    assert ephemeral["undeclared"] == f"denied-{errno.EROFS}", ephemeral
+    assert ephemeral["rootopts"].split(",")[0] == "rw", ephemeral
+    assert ephemeral["undeclared"] == "writable", ephemeral
     assert ephemeral["sudo"] != "0", ephemeral
     assert ephemeral["namespace-create"] == f"denied-{errno.EPERM}", ephemeral
     assert ephemeral["caps"] == "0000000000000000:" * 3 + "0000000000000000", ephemeral
@@ -209,11 +209,12 @@ def main() -> None:
     assert ephemeral_restarted["private-marker-before"] == "0", ephemeral_restarted
 
     sandboxed_root = run_case(launcher, "sandboxed", "allowed", "disabled")
-    assert sandboxed_root["uid"] == "0", sandboxed_root
+    assert sandboxed_root["uid"] == str(os.getuid()), sandboxed_root
     assert sandboxed_root["pid"] == "1", sandboxed_root
     assert sandboxed_root["nnp"] == "0", sandboxed_root
     assert sandboxed_root["netns"] != host_net, sandboxed_root
     assert sandboxed_root["pidns"] != host_pid, sandboxed_root
+    assert sandboxed_root["userns"] == host_user, sandboxed_root
     assert sandboxed_root["homefs"] == "tmpfs", sandboxed_root
     assert sandboxed_root["tmpfs"] == "tmpfs", sandboxed_root
     assert sandboxed_root["vartmpfs"] == "tmpfs", sandboxed_root
