@@ -181,6 +181,7 @@ pub fn shell_stylesheet() -> String {
          .outpost-panel-content {{ color: {}; padding: 24px {}px 28px {}px; }}\n\
          .outpost-panel-content.outpost-wide-panel {{ padding-right: 28px; padding-bottom: 28px; }}\n\
          .outpost-panel-content.outpost-settings-panel {{ border-spacing: 14px; }}\n\
+         scrolledwindow.outpost-settings-scroll undershoot, scrolledwindow.outpost-settings-scroll overshoot {{ background: none; box-shadow: none; }}\n\
          .outpost-panel-content.outpost-files-panel {{ padding: 0; border-spacing: 0; }}\n\
          .outpost-files-toolbar {{ min-height: 32px; padding: 1px 5px; background: rgba(255, 255, 255, 0.025); border-bottom: 1px solid rgba(255, 255, 255, 0.12); }}\n\
          .outpost-files-toolbar-title {{ font-size: 15px; font-weight: 700; margin-right: 2px; }}\n\

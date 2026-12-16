@@ -2858,12 +2858,14 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
     }
 
     let navigation_viewport = ScrolledWindow::new();
+    navigation_viewport.add_css_class("outpost-settings-scroll");
     navigation_viewport.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
     navigation_viewport.set_min_content_width(180);
     navigation_viewport.set_child(Some(&navigation));
     body.append(&navigation_viewport);
     body.append(&Separator::new(Orientation::Vertical));
     let detail_viewport = ScrolledWindow::new();
+    detail_viewport.add_css_class("outpost-settings-scroll");
     detail_viewport.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
     detail_viewport.set_hexpand(true);
     detail_viewport.set_vexpand(true);
@@ -3236,6 +3238,8 @@ fn zoom_setting_row(zoom_percent: u16) -> GtkBox {
     scale.set_round_digits(0);
     scale.set_value(f64::from(zoom_percent));
     scale.set_hexpand(true);
+    scale.set_margin_start(20);
+    scale.set_margin_end(20);
     for percent in ZOOM_STEPS {
         let label = match percent {
             100 => Some("100%"),
