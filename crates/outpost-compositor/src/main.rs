@@ -152,6 +152,8 @@ const APPLICATION_SCALE_STEPS: [u16; 3] = [85, 100, 115];
 const ZOOM_STEPS: [u16; 7] = [100, 125, 150, 175, 200, 225, 250];
 const NOTIFICATION_TOAST_WIDTH: i32 = 304;
 const NOTIFICATION_TOAST_HEIGHT: i32 = 68;
+const NOTIFICATION_EXPANDED_WIDTH: i32 = 420;
+const NOTIFICATION_EXPANDED_MIN_HEIGHT: i32 = 104;
 const NOTIFICATION_TOAST_MARGIN: i32 = 14;
 const NOTIFICATION_TOAST_GAP: i32 = 8;
 const NOTIFICATION_CLOSE_SIZE: i32 = 28;
@@ -1580,11 +1582,12 @@ struct NotificationToast {
     remaining: Duration,
     last_update: Instant,
     hovered: bool,
+    expanded: bool,
 }
 
 impl NotificationToast {
     fn update(&mut self, now: Instant) -> bool {
-        if !self.hovered {
+        if !self.hovered && !self.expanded {
             self.remaining = self
                 .remaining
                 .saturating_sub(now.saturating_duration_since(self.last_update));
@@ -1594,35 +1597,88 @@ impl NotificationToast {
     }
 }
 
+fn notification_wrapped_lines(value: &str, maximum: usize) -> Vec<String> {
+    let flattened = state_field(value);
+    if flattened.is_empty() {
+        return vec![String::new()];
+    }
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for word in flattened.split_whitespace() {
+        if word.chars().count() > maximum {
+            if !line.is_empty() {
+                lines.push(std::mem::take(&mut line));
+            }
+            let mut chunk = String::new();
+            for character in word.chars() {
+                chunk.push(character);
+                if chunk.chars().count() == maximum {
+                    lines.push(std::mem::take(&mut chunk));
+                }
+            }
+            line = chunk;
+        } else if line.is_empty() {
+            line.push_str(word);
+        } else if line.chars().count() + 1 + word.chars().count() <= maximum {
+            line.push(' ');
+            line.push_str(word);
+        } else {
+            lines.push(std::mem::take(&mut line));
+            line.push_str(word);
+        }
+    }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    lines
+}
+
+fn notification_toast_size(toast: &NotificationToast) -> (i32, i32) {
+    if !toast.expanded {
+        return (NOTIFICATION_TOAST_WIDTH, NOTIFICATION_TOAST_HEIGHT);
+    }
+    let title_lines = notification_wrapped_lines(&toast.title, 40).len() as i32;
+    let detail_lines = notification_wrapped_lines(&toast.detail, 54).len() as i32;
+    let height = 25 + title_lines * 19 + detail_lines * 17 + 18;
+    (
+        NOTIFICATION_EXPANDED_WIDTH,
+        height.max(NOTIFICATION_EXPANDED_MIN_HEIGHT),
+    )
+}
+
 fn notification_toast_rects(
     size: Size<i32, Physical>,
     location: NotificationLocation,
-    count: usize,
+    toasts: &[NotificationToast],
 ) -> Vec<CoreRect> {
     let usable_x = outpost_tokens::RAIL_WIDTH + NOTIFICATION_TOAST_MARGIN;
-    let right_x = size
-        .w
-        .saturating_sub(NOTIFICATION_TOAST_MARGIN + NOTIFICATION_TOAST_WIDTH);
-    let bottom_y = size
-        .h
-        .saturating_sub(NOTIFICATION_TOAST_MARGIN + NOTIFICATION_TOAST_HEIGHT);
-    (0..count)
-        .map(|index| {
-            let offset = i32::try_from(index).unwrap_or(i32::MAX)
-                * (NOTIFICATION_TOAST_HEIGHT + NOTIFICATION_TOAST_GAP);
+    let mut top_y = NOTIFICATION_TOAST_MARGIN;
+    let mut bottom_y = size.h.saturating_sub(NOTIFICATION_TOAST_MARGIN);
+    toasts
+        .iter()
+        .map(|toast| {
+            let (width, height) = notification_toast_size(toast);
             let x = match location {
                 NotificationLocation::TopLeft | NotificationLocation::BottomLeft => usable_x,
-                NotificationLocation::TopRight | NotificationLocation::BottomRight => right_x,
+                NotificationLocation::TopRight | NotificationLocation::BottomRight => {
+                    size.w.saturating_sub(NOTIFICATION_TOAST_MARGIN + width)
+                }
             };
             let y = match location {
-                NotificationLocation::TopLeft | NotificationLocation::TopRight => {
-                    NOTIFICATION_TOAST_MARGIN + offset
-                }
+                NotificationLocation::TopLeft | NotificationLocation::TopRight => top_y,
                 NotificationLocation::BottomLeft | NotificationLocation::BottomRight => {
-                    bottom_y.saturating_sub(offset)
+                    bottom_y.saturating_sub(height)
                 }
             };
-            CoreRect::new(x, y, NOTIFICATION_TOAST_WIDTH, NOTIFICATION_TOAST_HEIGHT)
+            match location {
+                NotificationLocation::TopLeft | NotificationLocation::TopRight => {
+                    top_y = top_y.saturating_add(height + NOTIFICATION_TOAST_GAP);
+                }
+                NotificationLocation::BottomLeft | NotificationLocation::BottomRight => {
+                    bottom_y = y.saturating_sub(NOTIFICATION_TOAST_GAP);
+                }
+            }
+            CoreRect::new(x, y, width, height)
         })
         .collect()
 }
@@ -3737,7 +3793,17 @@ impl State {
         now: Instant,
     ) -> Result<(), Box<dyn std::error::Error>> {
         if self.notification_toasts.len() >= MAX_VISIBLE_NOTIFICATIONS {
-            self.notification_toasts.remove(0);
+            let Some(index) = self
+                .notification_toasts
+                .iter()
+                .position(|toast| !toast.expanded)
+            else {
+                tracing::warn!(
+                    "all visible notifications are pinned; retaining them until dismissal"
+                );
+                return Ok(());
+            };
+            self.notification_toasts.remove(index);
         }
         self.notification_toasts.push(NotificationToast {
             id: self.next_notification_id,
@@ -3746,6 +3812,7 @@ impl State {
             remaining: self.preferences.notification_duration.value(),
             last_update: now,
             hovered: false,
+            expanded: false,
         });
         self.next_notification_id = self.next_notification_id.saturating_add(1);
         self.rebuild_notification_toasts()
@@ -3769,7 +3836,18 @@ impl State {
             toast.hovered = false;
         } else {
             if self.notification_toasts.len() >= MAX_VISIBLE_NOTIFICATIONS {
-                self.notification_toasts.remove(0);
+                let Some(index) = self
+                    .notification_toasts
+                    .iter()
+                    .position(|toast| !toast.expanded)
+                else {
+                    tracing::warn!(
+                        id,
+                        "all visible notifications are pinned; retaining them until dismissal"
+                    );
+                    return Ok(());
+                };
+                self.notification_toasts.remove(index);
             }
             self.notification_toasts.push(NotificationToast {
                 id,
@@ -3778,6 +3856,7 @@ impl State {
                 remaining: self.preferences.notification_duration.value(),
                 last_update: Instant::now(),
                 hovered: false,
+                expanded: false,
             });
         }
         self.next_notification_id = self.next_notification_id.max(id.saturating_add(1));
@@ -3788,7 +3867,7 @@ impl State {
         notification_toast_rects(
             self.output.size,
             self.preferences.notification_location,
-            self.notification_toasts.len(),
+            &self.notification_toasts,
         )
         .into_iter()
         .enumerate()
@@ -3821,20 +3900,23 @@ impl State {
         Ok(())
     }
 
-    fn dismiss_notification_at_pointer(&mut self, button: u32) -> bool {
+    fn activate_notification_at_pointer(&mut self, button: u32) -> bool {
         let Some((index, frame)) = self.notification_at_pointer() else {
             return false;
         };
-        if button == 0x110
-            && notification_close_rect(frame).contains(CorePoint::new(
-                self.pointer_location.x,
-                self.pointer_location.y,
-            ))
-        {
-            let id = self.notification_toasts[index].id;
-            self.notification_toasts.remove(index);
-            if let Err(error) = self.rebuild_notification_toasts() {
-                tracing::warn!(?error, id, "could not dismiss notification toast");
+        if button == 0x110 {
+            let pointer = CorePoint::new(self.pointer_location.x, self.pointer_location.y);
+            if notification_close_rect(frame).contains(pointer) {
+                let id = self.notification_toasts[index].id;
+                self.notification_toasts.remove(index);
+                if let Err(error) = self.rebuild_notification_toasts() {
+                    tracing::warn!(?error, id, "could not dismiss notification toast");
+                }
+            } else if !self.notification_toasts[index].expanded {
+                self.notification_toasts[index].expanded = true;
+                if let Err(error) = self.rebuild_notification_toasts() {
+                    tracing::warn!(?error, "could not expand notification toast");
+                }
             }
         }
         true
@@ -6709,7 +6791,7 @@ impl State {
                     ButtonState::Pressed => {
                         if self.notification_at_pointer().is_some() {
                             self.notification_click_intercepted = true;
-                            self.dismiss_notification_at_pointer(event.button_code());
+                            self.activate_notification_at_pointer(event.button_code());
                             return;
                         }
                         if self.view_mode == ViewMode::Overview && self.workspace_creation.is_some()
@@ -10667,7 +10749,7 @@ fn create_notification_toasts(
     {
         let context = cairo::Context::new(&surface)?;
         context.scale(scale, scale);
-        let rects = notification_toast_rects(size, location, toasts.len());
+        let rects = notification_toast_rects(size, location, toasts);
         for (toast, frame) in toasts.iter().zip(rects) {
             for spread in (2..=6).rev().step_by(2) {
                 rounded_rectangle(
@@ -10768,8 +10850,17 @@ fn create_notification_toasts(
                 f64::from(text[2]),
                 f64::from(text[3]),
             );
-            context.move_to(f64::from(frame.x + 44), f64::from(frame.y + 27));
-            context.show_text(&notification_text(&toast.title, 27))?;
+            let title_lines = if toast.expanded {
+                notification_wrapped_lines(&toast.title, 40)
+            } else {
+                vec![notification_text(&toast.title, 27)]
+            };
+            let mut baseline = frame.y + 27;
+            for line in title_lines {
+                context.move_to(f64::from(frame.x + 44), f64::from(baseline));
+                context.show_text(&line)?;
+                baseline += 19;
+            }
             context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
             context.set_font_size(11.5);
             let muted = outpost_tokens::TEXT_MUTED.as_srgba_f32();
@@ -10779,8 +10870,21 @@ fn create_notification_toasts(
                 f64::from(muted[2]),
                 0.84,
             );
-            context.move_to(f64::from(frame.x + 44), f64::from(frame.y + 49));
-            context.show_text(&notification_text(&toast.detail, 34))?;
+            let detail_lines = if toast.expanded {
+                notification_wrapped_lines(&toast.detail, 54)
+            } else {
+                vec![notification_text(&toast.detail, 34)]
+            };
+            baseline = if toast.expanded {
+                baseline + 3
+            } else {
+                frame.y + 49
+            };
+            for line in detail_lines {
+                context.move_to(f64::from(frame.x + 44), f64::from(baseline));
+                context.show_text(&line)?;
+                baseline += 17;
+            }
 
             let close = notification_close_rect(frame);
             context.set_source_rgba(0.88, 0.85, 0.81, if toast.hovered { 0.94 } else { 0.72 });
@@ -12395,10 +12499,35 @@ mod tests {
     #[test]
     fn notification_toasts_anchor_to_each_configured_corner() {
         let size = Size::<i32, Physical>::from((1280, 800));
-        let top_left = notification_toast_rects(size, NotificationLocation::TopLeft, 1)[0];
-        let top_right = notification_toast_rects(size, NotificationLocation::TopRight, 1)[0];
-        let bottom_left = notification_toast_rects(size, NotificationLocation::BottomLeft, 1)[0];
-        let bottom_right = notification_toast_rects(size, NotificationLocation::BottomRight, 1)[0];
+        let toast = NotificationToast {
+            id: 1,
+            title: "Title".to_owned(),
+            detail: "Detail".to_owned(),
+            remaining: Duration::from_secs(5),
+            last_update: Instant::now(),
+            hovered: false,
+            expanded: false,
+        };
+        let top_left = notification_toast_rects(
+            size,
+            NotificationLocation::TopLeft,
+            std::slice::from_ref(&toast),
+        )[0];
+        let top_right = notification_toast_rects(
+            size,
+            NotificationLocation::TopRight,
+            std::slice::from_ref(&toast),
+        )[0];
+        let bottom_left = notification_toast_rects(
+            size,
+            NotificationLocation::BottomLeft,
+            std::slice::from_ref(&toast),
+        )[0];
+        let bottom_right = notification_toast_rects(
+            size,
+            NotificationLocation::BottomRight,
+            std::slice::from_ref(&toast),
+        )[0];
 
         assert_eq!(
             top_left.x,
@@ -12423,7 +12552,11 @@ mod tests {
         assert_eq!((close.width, close.height), (28, 28));
         assert!(top_left.contains(CorePoint::new(f64::from(close.x), f64::from(close.y))));
 
-        let stacked = notification_toast_rects(size, NotificationLocation::TopRight, 2);
+        let stacked = notification_toast_rects(
+            size,
+            NotificationLocation::TopRight,
+            &[toast.clone(), toast.clone()],
+        );
         assert_eq!(stacked[1].y - stacked[0].y, 76);
     }
 
@@ -12437,6 +12570,7 @@ mod tests {
             remaining: Duration::from_secs(5),
             last_update: started,
             hovered: false,
+            expanded: false,
         };
         assert!(!toast.update(started + Duration::from_secs(2)));
         assert_eq!(toast.remaining, Duration::from_secs(3));
@@ -12445,6 +12579,59 @@ mod tests {
         assert_eq!(toast.remaining, Duration::from_secs(3));
         toast.hovered = false;
         assert!(toast.update(started + Duration::from_secs(15)));
+    }
+
+    #[test]
+    fn expanded_notification_is_pinned_and_uses_complete_wrapped_text() {
+        let started = Instant::now();
+        let mut toast = NotificationToast {
+            id: 1,
+            title: "Workspace could not be started because the supervisor failed".to_owned(),
+            detail: "The Workspace supervisor could not mount the requested shared folder at its configured destination.".to_owned(),
+            remaining: Duration::from_secs(3),
+            last_update: started,
+            hovered: false,
+            expanded: true,
+        };
+
+        assert!(!toast.update(started + Duration::from_secs(30)));
+        assert_eq!(toast.remaining, Duration::from_secs(3));
+        let title = notification_wrapped_lines(&toast.title, 40).join(" ");
+        let detail = notification_wrapped_lines(&toast.detail, 54).join(" ");
+        assert_eq!(title, toast.title);
+        assert_eq!(detail, toast.detail);
+        let rect = notification_toast_rects(
+            Size::<i32, Physical>::from((1280, 800)),
+            NotificationLocation::TopRight,
+            &[toast],
+        )[0];
+        assert_eq!(rect.width, NOTIFICATION_EXPANDED_WIDTH);
+        assert!(rect.height >= NOTIFICATION_EXPANDED_MIN_HEIGHT);
+    }
+
+    #[test]
+    fn pinned_notifications_are_not_selected_for_overflow_eviction() {
+        let now = Instant::now();
+        let mut toasts = [true, false, true, false]
+            .into_iter()
+            .enumerate()
+            .map(|(index, expanded)| NotificationToast {
+                id: index as u64 + 1,
+                title: "Title".to_owned(),
+                detail: "Detail".to_owned(),
+                remaining: Duration::from_secs(5),
+                last_update: now,
+                hovered: false,
+                expanded,
+            })
+            .collect::<Vec<_>>();
+
+        let removable = toasts.iter().position(|toast| !toast.expanded).unwrap();
+        assert_eq!(toasts.remove(removable).id, 2);
+        assert_eq!(
+            toasts.iter().map(|toast| toast.id).collect::<Vec<_>>(),
+            [1, 3, 4]
+        );
     }
 
     #[test]

@@ -91,6 +91,12 @@ dialog while the notification points back to it. Folder shares are cloned from
 their pinned descriptors before private writable paths hide the host pathname;
 the Rocky probe now covers the exact `/tmp` to `/foobar` case. All 89 compositor
 tests and 44 Workspace tests pass with strict all-target Clippy in Rocky.
+The notification follow-up expands a clicked toast, shows its complete wrapped
+title and detail, and pins it until explicit close even after its configured
+timeout or newer notification arrival. The exact source passes 91 compositor
+tests and strict all-target Clippy in Rocky; the deployed session is active
+with `NRestarts=0`, and a controlled live click plus delayed framebuffer
+capture verifies the toast remains visible.
 Open decisions or limitations: Terminal file drops, content indexing, and full
 file mutations are excluded; the post-merge correction branch is ready for a
 separate review, but publication and merge remain project-owner decisions

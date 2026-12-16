@@ -334,6 +334,14 @@ owning Workspace's isolation boundary.
   strict Clippy. Rocky verification passes 25 Workspace library, 1 Ptyxis
   compatibility, 15 supervisor, 28 shell, and 89 compositor tests plus strict
   compositor and shell Clippy.
+- Notification interaction correction on 2026-12-16: clicking a toast body now
+  expands it to show its complete wrapped title and detail, pins it beyond the
+  configured timeout and pointer hover, and retains it when newer notifications
+  arrive. The close control remains the explicit dismissal path. The exact
+  source passes 91 Rocky compositor tests and strict all-target Clippy; the
+  deployed session is active with `NRestarts=0`. A controlled live click and
+  framebuffer capture after the configured timeout verify the expanded toast
+  remains visible with its full failure text.
 
 ## Decisions and limitations
 - The supervisor is the only filesystem discovery authority because it already
