@@ -233,16 +233,15 @@ pub fn shell_stylesheet() -> String {
          .outpost-applications-panel .outpost-tab {{ min-width: 68px; margin: 0 3px 0 0; border-radius: 7px 7px 0 0; }}\n\
          .outpost-applications-panel .outpost-tab:hover {{ background: rgba(255, 255, 255, 0.045); }}\n\
          .outpost-applications-panel .outpost-tab.active {{ background: rgba(247, 175, 71, 0.10); box-shadow: inset 0 -2px #f7af47; }}\n\
-         .outpost-application-favorites-section {{ min-height: 150px; margin-top: 14px; padding: 15px 17px 17px 17px; background: rgba(255, 255, 255, 0.025); border: 1px solid rgba(255, 255, 255, 0.10); border-radius: 12px; }}\n\
-         .outpost-application-favorites-title {{ color: #fffaf4; font-size: 15px; font-weight: 700; }}\n\
-         .outpost-application-favorites-hint {{ color: #a59f98; font-size: 11px; margin-bottom: 7px; }}\n\
+         .outpost-application-favorites-section {{ margin-top: 15px; }}\n\
          .outpost-application-favorites {{ min-height: 96px; }}\n\
-         button.outpost-application-card {{ min-width: 142px; min-height: 96px; padding: 10px; background: rgba(255, 255, 255, 0.032); border-color: rgba(255, 255, 255, 0.14); border-radius: 11px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16); transition: 120ms ease-out; }}\n\
+         button.outpost-application-card {{ min-width: 142px; min-height: 96px; padding: 10px; background: rgba(255, 255, 255, 0.032); border-color: rgba(255, 255, 255, 0.14); border-radius: 10px; box-shadow: none; transition: 120ms ease-out; }}\n\
          button.outpost-application-card:hover {{ background: rgba(247, 175, 71, 0.10); border-color: rgba(247, 175, 71, 0.62); box-shadow: 0 7px 18px rgba(0, 0, 0, 0.24); }}\n\
          button.outpost-application-card image {{ color: #f0e7dd; -gtk-icon-shadow: 0 2px 6px rgba(0, 0, 0, 0.34); }}\n\
          button.outpost-application-card:hover image {{ color: #f7af47; }}\n\
          .outpost-application-favorites button.outpost-card {{ min-width: 142px; min-height: 92px; padding: 9px; }}\n\
-         button.outpost-application-star {{ min-width: 28px; min-height: 28px; margin: 5px; padding: 0; background: rgba(10, 13, 14, 0.72); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 14px; box-shadow: none; }}\n\
+         button.outpost-application-star {{ min-width: 24px; min-height: 24px; margin: 6px; padding: 0; background: rgba(10, 13, 14, 0.68); border: 1px solid rgba(255, 255, 255, 0.10); border-radius: 12px; box-shadow: none; }}\n\
+         button.outpost-application-star image {{ -gtk-icon-size: 14px; }}\n\
          button.outpost-application-star:hover {{ color: #f7af47; background: rgba(247, 175, 71, 0.16); }}\n\
          .outpost-file-row.selected {{ background: rgba(81, 55, 28, 0.72); box-shadow: inset 2px 0 #f7af47; }}\n\
          .outpost-file-name {{ font-size: 12px; font-weight: 600; }}\n\

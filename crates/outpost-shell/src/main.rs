@@ -639,14 +639,6 @@ fn applications_panel(
     favorites.add_css_class("outpost-application-favorites");
     let favorites_section = GtkBox::new(Orientation::Vertical, 5);
     favorites_section.add_css_class("outpost-application-favorites-section");
-    let favorites_heading = Label::new(Some("Quick launch"));
-    favorites_heading.add_css_class("outpost-application-favorites-title");
-    favorites_heading.set_halign(Align::Start);
-    let favorites_hint = Label::new(Some("Your pinned applications, ready for this Workspace"));
-    favorites_hint.add_css_class("outpost-application-favorites-hint");
-    favorites_hint.set_halign(Align::Start);
-    favorites_section.append(&favorites_heading);
-    favorites_section.append(&favorites_hint);
     favorites_section.append(&favorites);
     let categories = GtkBox::new(Orientation::Horizontal, 28);
     let active_category = std::rc::Rc::new(std::cell::RefCell::new("Favorites".to_owned()));
@@ -668,6 +660,7 @@ fn applications_panel(
     favorites_transition.set_transition_type(gtk::RevealerTransitionType::Crossfade);
     favorites_transition.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
     favorites_transition.set_reveal_child(true);
+    favorites_transition.set_valign(Align::Start);
     favorites_transition.set_child(Some(&favorites_section));
     panel.append(&favorites_transition);
     let status = workflow_status();
@@ -721,7 +714,8 @@ fn applications_panel(
         add_application_file_drop(&card, &status, workspace, spec);
         let overlay = gtk::Overlay::new();
         overlay.set_child(Some(&card));
-        let star = ui::icon_button("non-starred-symbolic", &format!("Star {}", spec.title));
+        let star = Button::from_icon_name("non-starred-symbolic");
+        star.set_tooltip_text(Some(&format!("Star {}", spec.title)));
         star.add_css_class("outpost-application-star");
         star.set_halign(Align::End);
         star.set_valign(Align::Start);
@@ -758,10 +752,12 @@ fn applications_panel(
     let grid = ui::card_grid(4, &cards);
     grid.set_margin_top(9);
     grid.set_margin_bottom(18);
+    grid.set_valign(Align::Start);
     let grid_transition = gtk::Revealer::new();
     grid_transition.set_transition_type(gtk::RevealerTransitionType::Crossfade);
     grid_transition.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
     grid_transition.set_reveal_child(false);
+    grid_transition.set_valign(Align::Start);
     grid_transition.set_child(Some(&grid));
     panel.append(&grid_transition);
     let filter_generation = std::rc::Rc::new(std::cell::Cell::new(0_u64));
@@ -1117,6 +1113,7 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, Rc<dyn Fn()>) {
     let place_rows = Rc::new(std::cell::RefCell::new(Vec::<(PathBuf, Button)>::new()));
     let visible_rows = Rc::new(std::cell::RefCell::new(Vec::<(String, Button)>::new()));
     let suggestion_values = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let location_focused = Rc::new(Cell::new(false));
     let (sender, receiver) = std::sync::mpsc::channel::<BrowserResult>();
     let start_query: Rc<dyn Fn(FileBrowserRequest)> = {
         let generation = Rc::clone(&generation);
@@ -1176,6 +1173,7 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, Rc<dyn Fn()>) {
         let suggestion_values = Rc::clone(&suggestion_values);
         let suggestions = suggestions.clone();
         let suggestions_revealer = suggestions_revealer.clone();
+        let location_focused = Rc::clone(&location_focused);
         let status = status.clone();
         move || {
             while let Ok(result) = receiver.try_recv() {
@@ -1451,12 +1449,14 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, Rc<dyn Fn()>) {
                             }
                         }
                         status.set_visible(false);
-                        render_path_suggestions(
-                            &suggestions,
-                            &suggestions_revealer,
-                            &location,
-                            &suggestion_values.borrow(),
-                        );
+                        if location_focused.get() {
+                            render_path_suggestions(
+                                &suggestions,
+                                &suggestions_revealer,
+                                &location,
+                                &suggestion_values.borrow(),
+                            );
+                        }
                     }
                     (FileBrowserRequest::Move(source, _), Ok(None)) => {
                         if file_clipboard
@@ -1553,13 +1553,16 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, Rc<dyn Fn()>) {
         let suggestions = suggestions.clone();
         let suggestions_revealer = suggestions_revealer.clone();
         let suggestion_values = Rc::clone(&suggestion_values);
+        let location_focused = Rc::clone(&location_focused);
         move |entry| {
-            render_path_suggestions(
-                &suggestions,
-                &suggestions_revealer,
-                entry,
-                &suggestion_values.borrow(),
-            );
+            if location_focused.get() {
+                render_path_suggestions(
+                    &suggestions,
+                    &suggestions_revealer,
+                    entry,
+                    &suggestion_values.borrow(),
+                );
+            }
         }
     });
     let location_focus = gtk::EventControllerFocus::new();
@@ -1568,7 +1571,9 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, Rc<dyn Fn()>) {
         let suggestions_revealer = suggestions_revealer.clone();
         let suggestion_values = Rc::clone(&suggestion_values);
         let location = location.clone();
+        let location_focused = Rc::clone(&location_focused);
         move |_| {
+            location_focused.set(true);
             render_path_suggestions(
                 &suggestions,
                 &suggestions_revealer,
@@ -1579,7 +1584,11 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, Rc<dyn Fn()>) {
     });
     location_focus.connect_leave({
         let suggestions_revealer = suggestions_revealer.clone();
-        move |_| suggestions_revealer.set_reveal_child(false)
+        let location_focused = Rc::clone(&location_focused);
+        move |_| {
+            location_focused.set(false);
+            suggestions_revealer.set_reveal_child(false);
+        }
     });
     location.add_controller(location_focus);
     back.connect_clicked({
@@ -1672,7 +1681,7 @@ fn render_path_suggestions(
     remove_box_children(container);
     let typed = entry.text();
     let typed = typed.trim();
-    if !entry.has_focus() || typed.is_empty() {
+    if typed.is_empty() {
         revealer.set_reveal_child(false);
         return;
     }
