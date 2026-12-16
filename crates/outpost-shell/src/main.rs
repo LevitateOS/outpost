@@ -36,6 +36,33 @@ const APPEARANCE_CHOICES: [(&str, &str); 2] = [("Light", "light"), ("Dark", "dar
 const LAYOUT_CHOICES: [(&str, &str); 2] = [("Tiled", "tiled"), ("Floating", "floating")];
 const FOCUS_CHOICES: [(&str, &str); 2] = [("Click", "click"), ("Pointer", "pointer")];
 const PLACEMENT_CHOICES: [(&str, &str); 2] = [("Stacked", "stacked"), ("Efficient", "efficient")];
+const OUTPOST_AUTHOR_MAINTAINER: &str = "Gregory Kurtzer";
+const SETTINGS_NAVIGATION: [(&str, &str, &str); 12] = [
+    ("help-about-symbolic", "About", "about"),
+    ("video-display-symbolic", "Appearance", "appearance"),
+    ("audio-speakers-symbolic", "Audio", "audio"),
+    ("network-wireless-symbolic", "Network", "network"),
+    (
+        "preferences-system-time-symbolic",
+        "Date & Time",
+        "date-time",
+    ),
+    ("input-keyboard-symbolic", "Keyboard & Input", "input"),
+    ("battery-symbolic", "Power", "power"),
+    ("view-grid-symbolic", "Workspace", "workspace"),
+    (
+        "preferences-system-notifications-symbolic",
+        "Notifications",
+        "notifications",
+    ),
+    (
+        "preferences-desktop-accessibility-symbolic",
+        "Accessibility",
+        "accessibility",
+    ),
+    ("view-app-grid-symbolic", "Applications", "applications"),
+    ("security-high-symbolic", "Privacy", "privacy"),
+];
 type SettingsSelector = Rc<dyn Fn(&str)>;
 const NOTIFICATION_INTERFACE: &str = r#"
 <node>
@@ -2798,36 +2825,12 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
     stack.add_named(&applications_page, Some("applications"));
     stack.add_named(&privacy_page, Some("privacy"));
     stack.add_named(&about_page, Some("about"));
+    stack.set_visible_child_name("about");
 
     let navigation_items = Rc::new(std::cell::RefCell::new(Vec::<(&'static str, Button)>::new()));
-    for (icon, title, page) in [
-        ("video-display-symbolic", "Appearance", "appearance"),
-        ("audio-speakers-symbolic", "Audio", "audio"),
-        ("network-wireless-symbolic", "Network", "network"),
-        (
-            "preferences-system-time-symbolic",
-            "Date & Time",
-            "date-time",
-        ),
-        ("input-keyboard-symbolic", "Keyboard & Input", "input"),
-        ("battery-symbolic", "Power", "power"),
-        ("view-grid-symbolic", "Workspace", "workspace"),
-        (
-            "preferences-system-notifications-symbolic",
-            "Notifications",
-            "notifications",
-        ),
-        (
-            "preferences-desktop-accessibility-symbolic",
-            "Accessibility",
-            "accessibility",
-        ),
-        ("view-app-grid-symbolic", "Applications", "applications"),
-        ("security-high-symbolic", "Privacy", "privacy"),
-        ("help-about-symbolic", "About", "about"),
-    ] {
+    for (icon, title, page) in SETTINGS_NAVIGATION {
         let item = ui::nav_row(icon, title);
-        if page == "appearance" {
+        if page == "about" {
             item.add_css_class("active");
         }
         item.connect_clicked({
@@ -2971,16 +2974,23 @@ fn privacy_settings_page() -> GtkBox {
 }
 
 fn about_settings_page() -> GtkBox {
-    let page = settings_page("About Outpost", "Native Wayland desktop for Rocky Linux.");
+    let page = settings_page(
+        "About Outpost",
+        "An original native Wayland desktop and workspace environment for Rocky Linux 10.",
+    );
+    page.append(&information_row("Project", "Outpost"));
+    page.append(&information_row(
+        "Author and maintainer",
+        OUTPOST_AUTHOR_MAINTAINER,
+    ));
     page.append(&information_row("Version", env!("CARGO_PKG_VERSION")));
     page.append(&information_row(
-        "Components",
-        "Smithay compositor · GTK 4 shell · Rust 2024",
+        "Architecture",
+        "Native Smithay Wayland compositor · GTK 4 shell and first-party applications · Rust 2024",
     ));
-    page.append(&information_row("Platform", std::env::consts::ARCH));
     page.append(&information_row(
-        "Project state",
-        "Gate 6.7 shell experience development build",
+        "Platform",
+        &format!("Rocky Linux 10 · {}", std::env::consts::ARCH),
     ));
     page
 }
@@ -3959,11 +3969,11 @@ mod tests {
     use super::{
         APPEARANCE_CHOICES, APPLICATION_SCALE_LABELS, APPLICATION_SCALE_STEPS, FOCUS_CHOICES,
         FileClipboardOperation, LAYOUT_CHOICES, PLACEMENT_CHOICES, PreferenceCommand,
-        RunningWindow, SessionAction, appearance_from_label, application_notification_command,
-        bounded_utf8, completion_directory, decode_hex_bytes, decode_hex_preview,
-        ellipsize_clipboard_preview, file_drag_uri_list, file_operation_error_notification,
-        format_bytes, image_kind, matching_path_suggestions, nearest_zoom_step,
-        parse_command_response, parse_file_clipboard, parse_running_windows,
+        RunningWindow, SETTINGS_NAVIGATION, SessionAction, appearance_from_label,
+        application_notification_command, bounded_utf8, completion_directory, decode_hex_bytes,
+        decode_hex_preview, ellipsize_clipboard_preview, file_drag_uri_list,
+        file_operation_error_notification, format_bytes, image_kind, matching_path_suggestions,
+        nearest_zoom_step, parse_command_response, parse_file_clipboard, parse_running_windows,
         scale_from_preferences, ui, workspace_argument, zoom_from_preferences,
     };
 
@@ -4011,6 +4021,14 @@ mod tests {
     }
 
     use outpost_tokens::Appearance;
+
+    #[test]
+    fn about_is_the_first_settings_destination() {
+        assert_eq!(
+            SETTINGS_NAVIGATION[0],
+            ("help-about-symbolic", "About", "about")
+        );
+    }
 
     #[test]
     fn shell_accepts_every_positive_workspace_number() {
