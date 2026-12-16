@@ -2335,14 +2335,15 @@ fn parse_workspace_share(value: &str) -> Option<FolderShare> {
 }
 
 fn workspace_root_access_detail(profile: WorkspaceProfile, network: NetworkAccess) -> &'static str {
-    match (profile, network) {
-        (WorkspaceProfile::HostAccess, NetworkAccess::Enabled) => {
-            "Host Access permits normal authenticated host sudo."
+    match profile {
+        WorkspaceProfile::HostAccess => "Permits normal authenticated sudo on the host.",
+        WorkspaceProfile::Ephemeral => {
+            "Permits authenticated sudo; every unshared filesystem change is discarded."
         }
-        (WorkspaceProfile::HostAccess, NetworkAccess::Disabled) => {
-            "Network off uses namespace root; host sudo is unavailable."
+        WorkspaceProfile::Sandboxed if network == NetworkAccess::Disabled => {
+            "Permits authenticated sudo inside the isolated, offline Workspace."
         }
-        _ => "Disposable profiles use namespace root; host root stays unavailable.",
+        WorkspaceProfile::Sandboxed => "Permits authenticated sudo inside the isolated Workspace.",
     }
 }
 
@@ -11950,15 +11951,15 @@ mod tests {
         assert_eq!(profiles[2].0, WorkspaceProfile::Sandboxed);
         assert_eq!(
             workspace_root_access_detail(WorkspaceProfile::HostAccess, NetworkAccess::Enabled),
-            "Host Access permits normal authenticated host sudo."
+            "Permits normal authenticated sudo on the host."
         );
         assert_eq!(
             workspace_root_access_detail(WorkspaceProfile::HostAccess, NetworkAccess::Disabled),
-            "Network off uses namespace root; host sudo is unavailable."
+            "Permits normal authenticated sudo on the host."
         );
         assert_eq!(
             workspace_root_access_detail(WorkspaceProfile::Sandboxed, NetworkAccess::Enabled),
-            "Disposable profiles use namespace root; host root stays unavailable."
+            "Permits authenticated sudo inside the isolated Workspace."
         );
         for (profile, rect) in profiles {
             assert_eq!(

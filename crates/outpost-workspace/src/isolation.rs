@@ -17,6 +17,7 @@ pub struct IsolationPlan {
     pub network_namespace: bool,
     pub network_broker: bool,
     pub host_filesystem_read_only: bool,
+    pub full_root_overlay: bool,
     pub private_writable_paths: bool,
     pub no_new_privileges: bool,
 }
@@ -35,14 +36,15 @@ impl IsolationPlan {
             profile,
             root_access,
             network_access,
-            user_namespace: disposable || network_namespace,
+            user_namespace: false,
             mount_namespace: disposable,
             pid_namespace: disposable,
             ipc_namespace: disposable,
             uts_namespace: disposable,
             network_namespace,
             network_broker,
-            host_filesystem_read_only: disposable,
+            host_filesystem_read_only: profile == WorkspaceProfile::Sandboxed,
+            full_root_overlay: profile == WorkspaceProfile::Ephemeral,
             private_writable_paths: disposable,
             no_new_privileges: root_access == RootAccess::Blocked,
         })
@@ -115,10 +117,7 @@ mod linux {
 
     pub fn apply(plan: IsolationPlan, workspace: u32, shares: &[FolderShare]) -> io::Result<()> {
         set_parent_death_signal().map_err(|error| stage_error("parent death signal", error))?;
-        if plan.user_namespace {
-            enter_user_namespace(plan.root_access == outpost_platform::RootAccess::Allowed)
-                .map_err(|error| stage_error("user namespace", error))?;
-        }
+        require_privileged_setup(plan)?;
         let mut flags = 0;
         if plan.mount_namespace {
             flags |= libc::CLONE_NEWNS;
@@ -157,7 +156,13 @@ mod linux {
             if plan.private_writable_paths {
                 mount_private_outpost_runtime()
                     .map_err(|error| stage_error("private Outpost runtime", error))?;
-                mount_private_root(&shares).map_err(|error| stage_error("private root", error))?;
+                if plan.full_root_overlay {
+                    mount_overlay_root(&shares)
+                        .map_err(|error| stage_error("disposable root overlay", error))?;
+                } else {
+                    mount_private_root(&shares)
+                        .map_err(|error| stage_error("private root", error))?;
+                }
                 prepare_share_destinations(&shares)
                     .map_err(|error| stage_error("share destinations", error))?;
             }
@@ -186,8 +191,13 @@ mod linux {
 
     pub fn finalize_privileges(plan: IsolationPlan) -> io::Result<()> {
         if plan.no_new_privileges {
-            drop_capabilities()?;
+            drop_capability_bounding_set()?;
+            drop_to_invoking_user()?;
+            clear_capability_sets()?;
             set_no_new_privileges()?;
+        } else {
+            restrict_workspace_root_capabilities()?;
+            drop_to_invoking_user()?;
         }
         Ok(())
     }
@@ -238,24 +248,13 @@ mod linux {
         Ok(())
     }
 
-    fn enter_user_namespace(map_root: bool) -> io::Result<()> {
-        let outside_uid = unsafe { libc::getuid() };
-        let outside_gid = unsafe { libc::getgid() };
-        // SAFETY: the launcher is single-threaded and requests one new user namespace.
-        if unsafe { libc::unshare(libc::CLONE_NEWUSER) } < 0 {
-            return Err(io::Error::last_os_error());
+    fn require_privileged_setup(plan: IsolationPlan) -> io::Result<()> {
+        if (plan.mount_namespace || plan.network_namespace) && unsafe { libc::geteuid() } != 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "isolated Workspace setup requires the privileged Outpost launcher",
+            ));
         }
-        fs::write("/proc/self/setgroups", "deny\n")?;
-        let inside_uid = if map_root { 0 } else { outside_uid };
-        let inside_gid = if map_root { 0 } else { outside_gid };
-        fs::write(
-            "/proc/self/uid_map",
-            format!("{inside_uid} {outside_uid} 1\n"),
-        )?;
-        fs::write(
-            "/proc/self/gid_map",
-            format!("{inside_gid} {outside_gid} 1\n"),
-        )?;
         Ok(())
     }
 
@@ -274,8 +273,8 @@ mod linux {
     }
 
     fn mount_private_root(shares: &[PreparedFolderShare]) -> io::Result<()> {
-        let uid = unsafe { libc::geteuid() };
-        let gid = unsafe { libc::getegid() };
+        let uid = unsafe { libc::getuid() };
+        let gid = unsafe { libc::getgid() };
         let options = format!("mode=1777,uid={uid},gid={gid}");
         mount(
             Some(OsStr::new("tmpfs")),
@@ -323,6 +322,65 @@ mod linux {
         fs::create_dir(new_root.join("tmp"))?;
         stage_folder_shares(new_root, shares)?;
         pivot_to_root(new_root)
+    }
+
+    fn mount_overlay_root(shares: &[PreparedFolderShare]) -> io::Result<()> {
+        let lower = clone_root_mount()?;
+        mount(
+            Some(OsStr::new("tmpfs")),
+            Path::new("/tmp"),
+            Some(OsStr::new("tmpfs")),
+            libc::MS_NOSUID | libc::MS_NODEV,
+            Some(OsStr::new("mode=1777")),
+        )?;
+        let state = Path::new("/tmp/.outpost-overlay");
+        let lower_path = state.join("lower");
+        let upper = state.join("upper");
+        let work = state.join("work");
+        let merged = state.join("root");
+        fs::create_dir(state)?;
+        mount(
+            Some(OsStr::new("tmpfs")),
+            state,
+            Some(OsStr::new("tmpfs")),
+            libc::MS_NOSUID | libc::MS_NODEV,
+            Some(OsStr::new("mode=0700")),
+        )?;
+        for directory in [&lower_path, &upper, &work, &merged] {
+            fs::create_dir(directory)?;
+        }
+        move_detached_mount(&lower, &lower_path)?;
+        apply_mount_attributes(&lower_path, MOUNT_ATTR_RDONLY, 0)?;
+        let options = format!(
+            "lowerdir={},upperdir={},workdir={}",
+            lower_path.display(),
+            upper.display(),
+            work.display()
+        );
+        mount(
+            Some(OsStr::new("overlay")),
+            &merged,
+            Some(OsStr::new("overlay")),
+            libc::MS_NODEV,
+            Some(OsStr::new(&options)),
+        )?;
+        stage_folder_shares(&merged, shares)?;
+        pivot_to_root(&merged)
+    }
+
+    fn clone_root_mount() -> io::Result<OwnedFd> {
+        let root = CString::new("/").expect("fixed root contains no NUL");
+        let flags = libc::OPEN_TREE_CLONE | libc::OPEN_TREE_CLOEXEC | libc::AT_RECURSIVE as u32;
+        // SAFETY: root is a live absolute path and flags request a detached clone.
+        let descriptor =
+            unsafe { libc::syscall(libc::SYS_open_tree, libc::AT_FDCWD, root.as_ptr(), flags) };
+        if descriptor < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let descriptor = i32::try_from(descriptor)
+            .map_err(|_| io::Error::other("root mount descriptor is outside the fd range"))?;
+        // SAFETY: open_tree returned this newly owned descriptor.
+        Ok(unsafe { OwnedFd::from_raw_fd(descriptor) })
     }
 
     fn stage_folder_shares(new_root: &Path, shares: &[PreparedFolderShare]) -> io::Result<()> {
@@ -412,8 +470,8 @@ mod linux {
     }
 
     fn mount_private_writable_paths() -> io::Result<()> {
-        let uid = unsafe { libc::geteuid() };
-        let gid = unsafe { libc::getegid() };
+        let uid = unsafe { libc::getuid() };
+        let gid = unsafe { libc::getgid() };
         let home = env::var_os("HOME")
             .map(PathBuf::from)
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "HOME is not set"))?;
@@ -451,8 +509,8 @@ mod linux {
         let Some(display) = env::var_os("OUTPOST_WAYLAND_DISPLAY") else {
             return Ok(());
         };
-        let uid = unsafe { libc::geteuid() };
-        let gid = unsafe { libc::getegid() };
+        let uid = unsafe { libc::getuid() };
+        let gid = unsafe { libc::getgid() };
         let path = Path::new("/run/outpost");
         if !path.is_dir() {
             fs::create_dir_all(path)?;
@@ -475,7 +533,7 @@ mod linux {
     }
 
     fn link_private_wayland_socket() -> io::Result<()> {
-        let uid = unsafe { libc::geteuid() };
+        let uid = unsafe { libc::getuid() };
         let runtime = env::var_os("XDG_RUNTIME_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(format!("/run/user/{uid}")));
@@ -707,7 +765,7 @@ mod linux {
         inheritable: u32,
     }
 
-    fn drop_capabilities() -> io::Result<()> {
+    fn drop_capability_bounding_set() -> io::Result<()> {
         // Remove ambient and bounding capabilities before clearing effective sets.
         // SAFETY: PR_CAP_AMBIENT_CLEAR_ALL accepts only zero trailing arguments.
         if unsafe {
@@ -731,6 +789,10 @@ mod linux {
                 }
             }
         }
+        Ok(())
+    }
+
+    fn clear_capability_sets() -> io::Result<()> {
         let header = CapabilityHeader {
             version: 0x2008_0522,
             pid: 0,
@@ -750,6 +812,50 @@ mod linux {
         // SAFETY: capset receives the Linux v3 header and two initialized data records.
         if unsafe { libc::syscall(libc::SYS_capset, &header, data.as_ptr()) } < 0 {
             return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    fn drop_to_invoking_user() -> io::Result<()> {
+        let uid = unsafe { libc::getuid() };
+        let gid = unsafe { libc::getgid() };
+        if unsafe { libc::geteuid() } == uid && unsafe { libc::getegid() } == gid {
+            return Ok(());
+        }
+        // Keep the caller's supplementary groups, but remove every saved root ID.
+        // SAFETY: IDs came directly from the kernel for this process.
+        if unsafe { libc::setresgid(gid, gid, gid) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: same kernel-provided identity contract as setresgid.
+        if unsafe { libc::setresuid(uid, uid, uid) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    fn restrict_workspace_root_capabilities() -> io::Result<()> {
+        // Filesystem administration remains available through authenticated
+        // setuid root, while authority over host namespaces, devices, kernel,
+        // boot, tracing, and networking is permanently outside the Workspace.
+        for capability in [
+            libc::CAP_SYS_ADMIN,
+            libc::CAP_SYS_BOOT,
+            libc::CAP_SYS_MODULE,
+            libc::CAP_SYS_PTRACE,
+            libc::CAP_SYS_RAWIO,
+            libc::CAP_NET_ADMIN,
+            libc::CAP_NET_RAW,
+            libc::CAP_MKNOD,
+            libc::CAP_SYS_TIME,
+        ] {
+            // SAFETY: capability is a fixed Linux capability number.
+            if unsafe { libc::prctl(libc::PR_CAPBSET_DROP, capability, 0, 0, 0) } < 0 {
+                let error = io::Error::last_os_error();
+                if error.raw_os_error() != Some(libc::EINVAL) {
+                    return Err(error);
+                }
+            }
         }
         Ok(())
     }
@@ -863,20 +969,27 @@ mod tests {
                 NetworkAccess::Disabled,
             ))
             .unwrap();
-            assert!(plan.user_namespace);
+            assert!(!plan.user_namespace);
             assert!(plan.mount_namespace);
             assert!(plan.pid_namespace);
             assert!(plan.ipc_namespace);
             assert!(plan.uts_namespace);
             assert!(plan.network_namespace);
-            assert!(plan.host_filesystem_read_only);
+            assert_eq!(
+                plan.host_filesystem_read_only,
+                profile == WorkspaceProfile::Sandboxed
+            );
+            assert_eq!(
+                plan.full_root_overlay,
+                profile == WorkspaceProfile::Ephemeral
+            );
             assert!(plan.private_writable_paths);
             assert!(plan.no_new_privileges);
         }
     }
 
     #[test]
-    fn broker_and_namespace_root_network_combinations_are_explicit() {
+    fn broker_and_root_network_combinations_are_explicit() {
         let sandboxed = IsolationPlan::from_policy(&policy(
             WorkspaceProfile::Sandboxed,
             RootAccess::Blocked,
@@ -892,7 +1005,7 @@ mod tests {
         ))
         .unwrap();
         assert!(host_root_airgap.network_namespace);
-        assert!(host_root_airgap.user_namespace);
+        assert!(!host_root_airgap.user_namespace);
         assert!(!host_root_airgap.no_new_privileges);
     }
 }
