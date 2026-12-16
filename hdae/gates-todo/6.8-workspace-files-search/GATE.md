@@ -177,9 +177,11 @@ owning Workspace's isolation boundary.
   Rocky passes the exact regression plus all 44 Workspace tests and strict
   all-target Clippy. The installed release supervisor matches the tested build;
   the restarted session is active with `NRestarts=0`.
-- The isolation configuration page now exposes an explicit `Start Workspace`
-  action beside `Back`; starting directly from that page commits a pending
-  valid share before launch. Closing the final Editor tab now closes the
+- The isolation configuration page now exposes an explicit `Save configuration`
+  action beside `Back`; both actions commit a pending valid share and return to
+  the creation summary. The summary owns the single `Start Workspace` action.
+  Creation failures stay on-screen and produce a visible notification instead
+  of looking like an inert button. Closing the final Editor tab now closes the
   Editor instead of synthesizing a new Untitled tab.
 - Settings reserves non-overlay scrollbar space, removes its outer right and
   bottom padding, and restores that breathing room inside the scroll content,

@@ -72,8 +72,7 @@ Reload after context shift: required
 Active gate: Gate 6.8, approved follow-up implementation in progress
 Last evidence: the 2026-12-16 correction checkout was rebuilt and redeployed in
 the retained Rocky VM. Reopening a previously closed file uses a bounded
-gesture debounce; the isolation configuration provides a direct Start
-Workspace action; closing the final Editor tab closes the Editor; and the
+gesture debounce; closing the final Editor tab closes the Editor; and the
 Settings detail scrollbar reserves content space at the panel edge. Host
 suites pass 33 shell, 99 Editor, and 21 token tests plus strict Clippy. Rocky
 passes all 89 compositor tests and strict compositor Clippy;
@@ -85,6 +84,11 @@ Rocky passes the exact regression plus all 44 Workspace tests and strict
 all-target Clippy. The release supervisor was rebuilt, installed, and restarted
 in the retained VM; its installed checksum matches the tested release binary,
 and `outpost-session.service` is active with `NRestarts=0`.
+The Workspace creation correction makes isolation a configuration subpage:
+`Save configuration` returns to the summary, which owns the single `Start
+Workspace` action. Any creation failure now remains visible as a notification.
+The focused interaction contract and all 89 compositor tests pass with strict
+all-target Clippy in Rocky.
 Open decisions or limitations: Terminal file drops, content indexing, and full
 file mutations are excluded; the post-merge correction branch is ready for a
 separate review, but publication and merge remain project-owner decisions

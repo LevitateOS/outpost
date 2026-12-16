@@ -1838,6 +1838,7 @@ enum WorkspaceCreationAction {
     RemoveShare(usize),
     ToggleShareAccess,
     CloseIsolation,
+    SaveIsolation,
     Cancel,
     Create,
 }
@@ -2344,6 +2345,13 @@ fn commit_pending_workspace_share(creation: &mut WorkspaceCreationState) -> Resu
     creation.workspace_share_path_input.clear();
     creation.editing_share_path = None;
     Ok(true)
+}
+
+fn save_workspace_isolation(creation: &mut WorkspaceCreationState) -> Result<(), String> {
+    commit_pending_workspace_share(creation)?;
+    creation.page = WorkspaceCreationPage::Main;
+    creation.editing_share_path = None;
+    Ok(())
 }
 
 fn next_share_path_field(field: SharePathField, reverse: bool) -> Option<SharePathField> {
@@ -5976,9 +5984,10 @@ impl State {
                 creation.share_access = access;
             }
             WorkspaceCreationAction::CloseIsolation => {
-                commit_pending_workspace_share(&mut creation)?;
-                creation.page = WorkspaceCreationPage::Main;
-                creation.editing_share_path = None;
+                save_workspace_isolation(&mut creation)?;
+            }
+            WorkspaceCreationAction::SaveIsolation => {
+                save_workspace_isolation(&mut creation)?;
             }
             WorkspaceCreationAction::Cancel => {
                 self.workspace_creation = None;
@@ -6706,6 +6715,19 @@ impl State {
                             if let Some(action) = action
                                 && let Err(error) = self.apply_workspace_creation_action(action)
                             {
+                                let title = if action == WorkspaceCreationAction::Create {
+                                    "Workspace could not be started"
+                                } else {
+                                    "Workspace configuration needs attention"
+                                };
+                                if let Err(notification_error) =
+                                    self.add_notification(title, error.clone(), Instant::now())
+                                {
+                                    tracing::warn!(
+                                        ?notification_error,
+                                        "could not show Workspace creation failure"
+                                    );
+                                }
                                 tracing::warn!(?error, "could not create Workspace");
                             }
                             return;
@@ -8052,9 +8074,9 @@ fn workspace_add_share_rect(frame: CoreRect) -> CoreRect {
 }
 
 fn workspace_isolation_footer_rects(frame: CoreRect) -> (CoreRect, CoreRect) {
-    let start = CoreRect::new(frame.right() - 204, frame.y + 460, 180, 40);
-    let back = CoreRect::new(start.x - 122, frame.y + 460, 110, 40);
-    (back, start)
+    let save = CoreRect::new(frame.right() - 204, frame.y + 460, 180, 40);
+    let back = CoreRect::new(save.x - 122, frame.y + 460, 110, 40);
+    (back, save)
 }
 
 fn workspace_isolation_frame(size: Size<i32, Physical>) -> CoreRect {
@@ -8108,12 +8130,12 @@ fn workspace_isolation_action(
     if workspace_add_share_rect(frame).contains(point) {
         return Some(WorkspaceCreationAction::AddShare);
     }
-    let (back, start) = workspace_isolation_footer_rects(frame);
+    let (back, save) = workspace_isolation_footer_rects(frame);
     if back.contains(point) {
         return Some(WorkspaceCreationAction::CloseIsolation);
     }
-    if start.contains(point) {
-        return Some(WorkspaceCreationAction::Create);
+    if save.contains(point) {
+        return Some(WorkspaceCreationAction::SaveIsolation);
     }
     None
 }
@@ -9930,7 +9952,7 @@ fn create_workspace_creation(
         context.set_font_size(14.0);
         context.set_source_rgb(0.96, 0.94, 0.90);
         draw_centered_text(&context, cancel, "Cancel")?;
-        draw_centered_text(&context, create, "Create Workspace")?;
+        draw_centered_text(&context, create, "Start Workspace")?;
     }
     surface.flush();
     let data = surface.data()?;
@@ -10191,17 +10213,17 @@ fn create_workspace_isolation(
         context.show_text(add_label)?;
         context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
 
-        let (back, start) = workspace_isolation_footer_rects(frame);
+        let (back, save) = workspace_isolation_footer_rects(frame);
         rounded_rectangle(&context, back, 7.0);
         context.set_source_rgba(0.14, 0.18, 0.18, 0.98);
         context.fill()?;
-        rounded_rectangle(&context, start, 7.0);
+        rounded_rectangle(&context, save, 7.0);
         context.set_source_rgba(0.58, 0.35, 0.12, 0.98);
         context.fill()?;
         context.set_source_rgb(0.96, 0.94, 0.90);
         context.set_font_size(13.0);
         draw_centered_text(&context, back, "Back")?;
-        draw_centered_text(&context, start, "Start Workspace")?;
+        draw_centered_text(&context, save, "Save configuration")?;
     }
     surface.flush();
     let data = surface.data()?;
@@ -11858,7 +11880,7 @@ mod tests {
         );
         assert_eq!(
             workspace_isolation_action(size, (850.0, 620.0).into(), 0x110, 0),
-            Some(WorkspaceCreationAction::Create)
+            Some(WorkspaceCreationAction::SaveIsolation)
         );
         assert_eq!(
             workspace_isolation_action(size, (700.0, 620.0).into(), 0x110, 0),
@@ -11950,6 +11972,12 @@ mod tests {
         pending.host_share_path_input = "/tmp".to_owned();
         assert_eq!(commit_pending_workspace_share(&mut pending), Ok(true));
         assert_eq!(pending.shares[1].workspace_path(), Path::new("/tmp"));
+
+        pending.page = WorkspaceCreationPage::Isolation;
+        pending.editing_share_path = Some(SharePathField::Host);
+        assert_eq!(save_workspace_isolation(&mut pending), Ok(()));
+        assert_eq!(pending.page, WorkspaceCreationPage::Main);
+        assert_eq!(pending.editing_share_path, None);
 
         pending.workspace_share_path_input = "/tmp3".to_owned();
         assert_eq!(
