@@ -343,8 +343,8 @@ owning Workspace's isolation boundary.
 ## Delivery strategy
 - Working branch: `hdae/6.8-workspace-files-search`
 - Intended base: `hdae/6.7-shell-experience` (stacked; rebase after Gate 6.7)
-- Pull request: stacked pull request #9 is published for review; this correction
-  set updates that existing review without changing its base
+- Pull request: stacked pull request #9 is merged; the 2026-12-16 correction
+  commit is prepared on the recreated Gate 6.8 branch for separate review
 - Planned commits: gate and protocol; Workspace file engine and handoff; real
   Files surface; unified Search surface; Rocky verification and evidence
 - Actual commits include `3bbfe55`, `57bc85e`, `b3ebd2c`, `9c448b0`,

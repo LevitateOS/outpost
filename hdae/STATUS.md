@@ -2,8 +2,8 @@
 
 Gate 6.8 Workspace Files and Search was aligned and authorized on 2026-12-14.
 It uses the dedicated `hdae/6.8-workspace-files-search` branch stacked on
-`hdae/6.7-shell-experience` and is published as stacked pull request #9. The
-approved implementation replaces fixed Files and
+`hdae/6.7-shell-experience`; the original stack was merged through pull request
+#9. The approved implementation replaces fixed Files and
 Search demonstrations with a Workspace-supervisor-owned file service, a real
 quick browser, unified filename/metadata search, and exact target activation.
 Content indexing and full file mutations remain excluded. Work stops at a
@@ -79,8 +79,8 @@ suites pass 33 shell, 99 Editor, and 21 token tests plus strict Clippy. Rocky
 passes all 89 compositor tests and strict compositor Clippy;
 `outpost-session.service` is active with `NRestarts=0`.
 Open decisions or limitations: Terminal file drops, content indexing, and full
-file mutations are excluded; pull request #9 remains pending project-owner
-review and merge authorization
+file mutations are excluded; the post-merge correction branch is ready for a
+separate review, but publication and merge remain project-owner decisions
 The project owner expanded the open gate with truthful Type, Size, Modified,
 and Last Accessed columns; a compact grouped context menu; Get Info; full GIO
 Open With; an explicit Open in Terminal action; and Favorites as the first
