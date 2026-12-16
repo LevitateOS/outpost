@@ -76,7 +76,7 @@ def run_case(launcher: pathlib.Path, profile: str, root: str, network: str) -> d
             "sudo_write = subprocess.run(['sudo', '-n', 'sh', '-c', f'echo elevated > {sudo_marker}'], capture_output=True, text=True)\n"
             "sudo_system_write = int(os.path.exists(sudo_marker))\n"
             "if not disposable and sudo_system_write:\n"
-            "    os.unlink(sudo_marker)\n"
+            "    subprocess.run(['sudo', '-n', 'rm', '-f', '--', sudo_marker], check=True)\n"
             "libc = ctypes.CDLL(None, use_errno=True)\n"
             "try:\n"
             "    host_net_fd = os.open('/proc/1/ns/net', os.O_RDONLY)\n"
