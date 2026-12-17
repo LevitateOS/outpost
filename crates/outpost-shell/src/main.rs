@@ -808,6 +808,12 @@ fn applications_panel(
     grid_transition.set_vexpand(false);
     grid_transition.set_child(Some(&grid));
     panel.append(&grid_transition);
+    // The panel has a fixed height. Give any surplus height to a trailing
+    // spacer so application results stay anchored directly beneath the tabs.
+    let results_spacer = GtkBox::new(Orientation::Vertical, 0);
+    results_spacer.add_css_class("outpost-application-results-spacer");
+    results_spacer.set_vexpand(true);
+    panel.append(&results_spacer);
     let filter_generation = std::rc::Rc::new(std::cell::Cell::new(0_u64));
     panel.append(&status);
 
@@ -4290,6 +4296,21 @@ mod tests {
                 && icon.contains("data-icon-system=\"outpost-applications\"")
                 && icon.contains("x=\"5\" y=\"5\" width=\"54\" height=\"54\" rx=\"14\"")
         }));
+    }
+
+    #[test]
+    fn application_results_assign_surplus_height_after_the_grid() {
+        let source = include_str!("main.rs");
+        let grid = source
+            .find("panel.append(&grid_transition);")
+            .expect("application grid is attached");
+        let spacer = source
+            .find("results_spacer.set_vexpand(true);")
+            .expect("trailing application spacer expands");
+        let status = source
+            .find("panel.append(&status);")
+            .expect("workflow status is attached");
+        assert!(grid < spacer && spacer < status);
     }
 
     #[test]
