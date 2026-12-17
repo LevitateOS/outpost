@@ -97,6 +97,12 @@ can be completed through logic without guessing.
 - Rocky `make qemu-redeploy` -> optimized locked builds completed for the
   compositor, Shell, platform, Workspace, Editor, and Minesweeper; the binary,
   desktop entry, and original icon installed and the Outpost session restarted.
+- Final PR-state verification on 2026-12-17 -> current `origin/main` merged with
+  sign-off; `make minesweeper-check architecture-check` passed 14 Minesweeper
+  tests, strict Clippy and formatting, plus 6 architecture tests; Rocky
+  `make qemu-redeploy` installed the exact updated branch and restarted the
+  active Outpost session. The installed binary, desktop entry, icon, and running
+  Shell were verified in the guest.
 - Rocky focused validation -> Minesweeper 14/14 and strict all-target Clippy,
   compositor 93/93, Workspace library 27/27, and Shell 40/40 passed.
 - Rocky `make runtime-check` -> core 18/18, tokens 22/22, platform 18/18,
@@ -146,17 +152,21 @@ can be completed through logic without guessing.
 
 - Working branch: `hdae/5.3-minesweeper`
 - Intended base: `origin/main`
-- Pull request: intended after explicit authorization; not authorized now
+- Pull request: authorized by the project owner and opened as
+  <https://github.com/gmkurtzer/outpost/pull/14>
 - Planned commits: gate/model; native UI/persistence; Outpost integration;
   verification evidence and refinement
 - Actual commits: `8fce452` (foundation), `402134f` (interaction, tests, and
   responsive layout), `452537b` (compact controls and focused keyboard input),
   `8f66bf7` (verification evidence), and `3dfc170` (grid-fitting window and
-  compositor geometry refinement), plus the signed checkpoint update containing
-  this manifest.
+  compositor geometry refinement), `c471292` (resize evidence), and `ecdc8f1`
+  (signed merge of current `origin/main`), plus the signed PR-delivery checkpoint
+  update containing this manifest.
 
 ## Review policy and outcome
 
 Human checkpoint. The revised technical gate passed on 2026-12-16 after fresh
 host, Rocky, and live preset-transition verification. It remains in
-`gates-todo/` until the project owner accepts the revised runnable result.
+`gates-todo/` until the project owner accepts the revised runnable result. The
+project owner authorized delivery on 2026-12-17, and pull request #14 is open;
+opening the pull request did not accept or close the gate.

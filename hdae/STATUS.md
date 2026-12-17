@@ -14,13 +14,18 @@
   preset-specific UI, keyboard/mouse interaction, original assets, application
   discovery, Workspace launch, build, deployment, and regression integration.
 - Last evidence: host Minesweeper 14 tests, strict Clippy, architecture 6, and
-  QEMU checks passed. The optimized Rocky redeploy succeeded; compositor tests
-  passed 94/94, Minesweeper tests passed 14/14, and strict all-target Clippy
-  passed for both changed crates. Live Intermediate-to-Beginner and
+  QEMU checks passed. After merging current `origin/main`, the final
+  `make minesweeper-check architecture-check` rerun passed 14 Minesweeper tests,
+  formatting and strict Clippy, plus 6 architecture tests. The exact PR branch
+  was redeployed successfully to Rocky; its binary, desktop entry, icon, active
+  Shell, and session were verified. Earlier live Intermediate-to-Beginner and
   Beginner-to-Expert transitions resized the client and compositor focus border
   together, with a 6-pixel field surround and no retained empty field area.
 - Remaining: project-owner review and acceptance of the revised runnable result.
+- Delivery: pull request #14 is open at
+  <https://github.com/gmkurtzer/outpost/pull/14> after explicit project-owner
+  authorization.
 - Open decisions or limitations: none inside the approved refinement. Trademark
-  review remains a release concern; publication is not authorized.
-- Exact next action: present the revised passed Gate 5.3 checkpoint and wait for
-  project-owner acceptance or further concrete refinement feedback.
+  review remains a release concern; merge and release are not authorized.
+- Exact next action: project-owner review of the redeployed result and pull
+  request #14, followed by acceptance or concrete refinement feedback.
