@@ -465,6 +465,30 @@ enum NotificationDuration {
     Long,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum ClockFormat {
+    TwelveHour,
+    #[default]
+    TwentyFourHour,
+}
+
+impl ClockFormat {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "12-hour" => Some(Self::TwelveHour),
+            "24-hour" => Some(Self::TwentyFourHour),
+            _ => None,
+        }
+    }
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::TwelveHour => "12-hour",
+            Self::TwentyFourHour => "24-hour",
+        }
+    }
+}
+
 impl NotificationDuration {
     fn parse(value: &str) -> Option<Self> {
         match value {
@@ -575,6 +599,7 @@ struct Preferences {
     natural_scroll: bool,
     notification_location: NotificationLocation,
     notification_duration: NotificationDuration,
+    clock_format: ClockFormat,
     favorite_applications: Vec<String>,
     zoom_percent: u16,
     zoom_output: Option<(i32, i32)>,
@@ -600,6 +625,7 @@ impl Default for Preferences {
             natural_scroll: true,
             notification_location: NotificationLocation::TopRight,
             notification_duration: NotificationDuration::Standard,
+            clock_format: ClockFormat::TwentyFourHour,
             favorite_applications: vec![
                 "browser".to_owned(),
                 "terminal".to_owned(),
@@ -718,6 +744,11 @@ impl Preferences {
                         preferences.notification_duration = duration;
                     }
                 }
+                "clock-format" => {
+                    if let Some(format) = ClockFormat::parse(value.trim()) {
+                        preferences.clock_format = format;
+                    }
+                }
                 "favorite-applications" => {
                     preferences.favorite_applications = parse_favorite_applications(value.trim());
                 }
@@ -743,7 +774,7 @@ impl Preferences {
 
     fn serialize(&self) -> String {
         let mut contents = format!(
-            "version=1\nappearance={}\napplication-scale-percent={}\nreduced-motion={}\nhigh-contrast={}\nscroll-speed={}\nnatural-scroll={}\nnotification-location={}\nnotification-duration={}\nfavorite-applications={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace-count={}\n",
+            "version=1\nappearance={}\napplication-scale-percent={}\nreduced-motion={}\nhigh-contrast={}\nscroll-speed={}\nnatural-scroll={}\nnotification-location={}\nnotification-duration={}\nclock-format={}\nfavorite-applications={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace-count={}\n",
             self.appearance.label(),
             self.application_scale_percent,
             if self.reduced_motion {
@@ -764,6 +795,7 @@ impl Preferences {
             },
             self.notification_location.label(),
             self.notification_duration.label(),
+            self.clock_format.label(),
             self.favorite_applications.join(","),
             self.zoom_percent,
             self.zoom_output.unwrap_or((0, 0)).0,
@@ -1226,6 +1258,7 @@ fn spawn_workspace_shell(
             "OUTPOST_NOTIFICATION_DURATION",
             preferences.notification_duration.label(),
         )
+        .env("OUTPOST_CLOCK_FORMAT", preferences.clock_format.label())
         .env("OUTPOST_ZOOM_PERCENT", preferences.zoom_percent.to_string())
         .env(
             "OUTPOST_LAYOUT",
@@ -5069,6 +5102,14 @@ impl State {
                 self.preferences.notification_duration = duration;
                 self.persist_preferences();
                 tracing::info!(?duration, "shell changed notification duration");
+                Ok(())
+            }
+            ["v1", "clock-format", format] => {
+                let format = ClockFormat::parse(format)
+                    .ok_or_else(|| "The requested clock format is not available.".to_owned())?;
+                self.preferences.clock_format = format;
+                self.persist_preferences();
+                tracing::info!(?format, "shell changed clock format");
                 Ok(())
             }
             ["v1", "favorite-applications"] => {
@@ -12703,6 +12744,7 @@ mod tests {
             natural_scroll: false,
             notification_location: NotificationLocation::BottomLeft,
             notification_duration: NotificationDuration::Long,
+            clock_format: ClockFormat::TwelveHour,
             favorite_applications: vec!["browser".to_owned(), "text-editor".to_owned()],
             active_workspaces: vec![true, false, true],
             layouts: vec![
@@ -12779,6 +12821,30 @@ mod tests {
         );
         let preferences = Preferences::parse("favorite-applications=files,calendar\n");
         assert_eq!(preferences.favorite_applications, ["files", "calendar"]);
+    }
+
+    #[test]
+    fn clock_format_is_global_persisted_and_defaults_to_twenty_four_hour() {
+        assert_eq!(
+            Preferences::default().clock_format,
+            ClockFormat::TwentyFourHour
+        );
+        assert_eq!(
+            Preferences::parse("clock-format=12-hour\n").clock_format,
+            ClockFormat::TwelveHour
+        );
+        assert_eq!(
+            Preferences::parse("clock-format=unsupported\n").clock_format,
+            ClockFormat::TwentyFourHour
+        );
+        assert!(
+            Preferences {
+                clock_format: ClockFormat::TwelveHour,
+                ..Preferences::default()
+            }
+            .serialize()
+            .contains("clock-format=12-hour\n")
+        );
     }
 
     #[test]

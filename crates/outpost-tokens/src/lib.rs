@@ -144,6 +144,9 @@ pub fn shell_stylesheet() -> String {
          .outpost-rail button.outpost-date-button:hover {{ background: rgba(255, 255, 255, 0.055); }}\n\
          .outpost-date-day {{ color: {}; font-size: 11px; font-weight: 650; }}\n\
          .outpost-date-time {{ color: {}; font-size: 14px; font-weight: 650; font-feature-settings: 'tnum'; }}\n\
+         .outpost-date-phase {{ color: #f7af47; font-size: 8px; font-weight: 750; letter-spacing: 0.4px; }}\n\
+         .outpost-clock-format-row {{ margin: 1px 0 4px 0; }}\n\
+         .outpost-clock-format-row .outpost-segmented button {{ min-width: 62px; min-height: 26px; font-size: 11px; }}\n\
          .outpost-rail button:hover {{ background: rgba(255, 255, 255, 0.055); }}\n\
          .outpost-rail button.outpost-running-window.minimized {{ opacity: 0.46; }}\n\
          .outpost-rail button.outpost-running-window.minimized:hover {{ opacity: 0.72; }}\n\

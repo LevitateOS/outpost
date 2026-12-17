@@ -175,6 +175,7 @@ enum PreferenceCommand {
     NaturalScroll(bool),
     NotificationLocation(&'static str),
     NotificationDuration(&'static str),
+    ClockFormat(&'static str),
     Zoom(u16),
     Layout(usize, &'static str),
     Focus(usize, &'static str),
@@ -203,12 +204,30 @@ impl PreferenceCommand {
             Self::NotificationDuration(duration) => {
                 format!("v1 notification-duration {duration}\n")
             }
+            Self::ClockFormat(format) => format!("v1 clock-format {format}\n"),
             Self::Zoom(percent) => format!("v1 zoom {percent}\n"),
             Self::Layout(workspace, mode) => format!("v1 layout {workspace} {mode}\n"),
             Self::Focus(workspace, policy) => format!("v1 focus {workspace} {policy}\n"),
             Self::Placement(workspace, placement) => {
                 format!("v1 placement {workspace} {placement}\n")
             }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+enum ClockFormat {
+    TwelveHour,
+    #[default]
+    TwentyFourHour,
+}
+
+impl ClockFormat {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "12-hour" => Some(Self::TwelveHour),
+            "24-hour" => Some(Self::TwentyFourHour),
+            _ => None,
         }
     }
 }
@@ -536,6 +555,15 @@ fn scale_from_preferences(contents: &str, key: &str, steps: &[u16]) -> Option<u1
 
 fn zoom_from_preferences(contents: &str) -> Option<u16> {
     scale_from_preferences(contents, "zoom-percent", &ZOOM_STEPS)
+}
+
+fn clock_format_from_preferences(contents: &str) -> Option<ClockFormat> {
+    contents.lines().find_map(|line| {
+        let (key, value) = line.split_once('=')?;
+        (key.trim() == "clock-format")
+            .then(|| ClockFormat::parse(value.trim()))
+            .flatten()
+    })
 }
 
 fn nearest_step(steps: &[u16], value: f64) -> u16 {
@@ -4005,6 +4033,66 @@ fn power_panel() -> GtkBox {
 
 fn date_panel() -> GtkBox {
     let panel = ui::small_panel("Date and time", &long_date_label());
+    let format = fs::read_to_string(preferences_path())
+        .ok()
+        .and_then(|contents| clock_format_from_preferences(&contents))
+        .or_else(|| {
+            env::var("OUTPOST_CLOCK_FORMAT")
+                .ok()
+                .and_then(|value| ClockFormat::parse(&value))
+        })
+        .unwrap_or_default();
+    let format_row = GtkBox::new(Orientation::Horizontal, 8);
+    format_row.add_css_class("outpost-clock-format-row");
+    let format_label = Label::new(Some("Time format"));
+    format_label.add_css_class("outpost-card-detail");
+    format_label.set_halign(Align::Start);
+    format_label.set_hexpand(true);
+    format_row.append(&format_label);
+    let format_choices = GtkBox::new(Orientation::Horizontal, 0);
+    format_choices.add_css_class("outpost-segmented");
+    let twelve = ToggleButton::with_label("12 hour");
+    let twenty_four = ToggleButton::with_label("24 hour");
+    twenty_four.set_group(Some(&twelve));
+    twelve.set_active(format == ClockFormat::TwelveHour);
+    twenty_four.set_active(format == ClockFormat::TwentyFourHour);
+    let syncing = Rc::new(Cell::new(false));
+    for (button, command) in [
+        (
+            twelve.clone(),
+            PreferenceCommand::ClockFormat("12-hour").encode(),
+        ),
+        (
+            twenty_four.clone(),
+            PreferenceCommand::ClockFormat("24-hour").encode(),
+        ),
+    ] {
+        let syncing = Rc::clone(&syncing);
+        button.connect_toggled(move |button| {
+            if button.is_active() && !syncing.get() {
+                issue_command(&command);
+            }
+        });
+        format_choices.append(&button);
+    }
+    glib::timeout_add_seconds_local(2, {
+        let syncing = Rc::clone(&syncing);
+        let twelve = twelve.clone();
+        let twenty_four = twenty_four.clone();
+        move || {
+            let format = fs::read_to_string(preferences_path())
+                .ok()
+                .and_then(|contents| clock_format_from_preferences(&contents))
+                .unwrap_or_default();
+            syncing.set(true);
+            twelve.set_active(format == ClockFormat::TwelveHour);
+            twenty_four.set_active(format == ClockFormat::TwentyFourHour);
+            syncing.set(false);
+            glib::ControlFlow::Continue
+        }
+    });
+    format_row.append(&format_choices);
+    panel.append(&format_row);
     let calendar = gtk::Calendar::new();
     calendar.set_size_request(244, -1);
     panel.append(&calendar);
@@ -4035,17 +4123,41 @@ fn build_empty_state(application: &Application, workspace: usize) {
     window.present();
 }
 
-fn date_labels() -> (String, String) {
+fn format_rail_time(hour: i32, minute: i32, format: ClockFormat) -> (String, Option<String>) {
+    match format {
+        ClockFormat::TwentyFourHour => (format!("{hour:02}:{minute:02}"), None),
+        ClockFormat::TwelveHour => {
+            let displayed_hour = match hour % 12 {
+                0 => 12,
+                value => value,
+            };
+            let phase = if hour < 12 { "☀ AM" } else { "☾ PM" };
+            (
+                format!("{displayed_hour}:{minute:02}"),
+                Some(phase.to_owned()),
+            )
+        }
+    }
+}
+
+fn date_labels() -> (String, String, Option<String>) {
     let Ok(now) = glib::DateTime::now_local() else {
-        return ("Date".to_owned(), "Time".to_owned());
+        return ("Date".to_owned(), "Time".to_owned(), None);
     };
     let date = now
         .format("%b %-d")
         .map_or_else(|_| "Date".to_owned(), |value| value.to_string());
-    let time = now
-        .format("%H:%M")
-        .map_or_else(|_| "Time".to_owned(), |value| value.to_string());
-    (date, time)
+    let format = fs::read_to_string(preferences_path())
+        .ok()
+        .and_then(|contents| clock_format_from_preferences(&contents))
+        .or_else(|| {
+            env::var("OUTPOST_CLOCK_FORMAT")
+                .ok()
+                .and_then(|value| ClockFormat::parse(&value))
+        })
+        .unwrap_or_default();
+    let (time, phase) = format_rail_time(now.hour(), now.minute(), format);
+    (date, time, phase)
 }
 
 fn issue_command(command: &str) -> bool {
@@ -4121,15 +4233,15 @@ fn parse_command_response(response: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        APPEARANCE_CHOICES, APPLICATION_SCALE_LABELS, APPLICATION_SCALE_STEPS, FOCUS_CHOICES,
-        FileClipboardOperation, LAYOUT_CHOICES, PLACEMENT_CHOICES, PreferenceCommand,
-        RunningWindow, SETTINGS_NAVIGATION, SessionAction, appearance_from_label,
-        application_notification_command, begin_file_open, bounded_utf8, completion_directory,
-        decode_hex_bytes, decode_hex_preview, ellipsize_clipboard_preview, file_drag_uri_list,
-        file_operation_error_notification, finish_file_open, format_bytes, image_kind,
-        matching_path_suggestions, nearest_zoom_step, parse_command_response, parse_file_clipboard,
-        parse_running_windows, scale_from_preferences, ui, workspace_argument,
-        zoom_from_preferences,
+        APPEARANCE_CHOICES, APPLICATION_SCALE_LABELS, APPLICATION_SCALE_STEPS, ClockFormat,
+        FOCUS_CHOICES, FileClipboardOperation, LAYOUT_CHOICES, PLACEMENT_CHOICES,
+        PreferenceCommand, RunningWindow, SETTINGS_NAVIGATION, SessionAction,
+        appearance_from_label, application_notification_command, begin_file_open, bounded_utf8,
+        clock_format_from_preferences, completion_directory, decode_hex_bytes, decode_hex_preview,
+        ellipsize_clipboard_preview, file_drag_uri_list, file_operation_error_notification,
+        finish_file_open, format_bytes, format_rail_time, image_kind, matching_path_suggestions,
+        nearest_zoom_step, parse_command_response, parse_file_clipboard, parse_running_windows,
+        scale_from_preferences, ui, workspace_argument, zoom_from_preferences,
     };
 
     #[test]
@@ -4226,6 +4338,10 @@ mod tests {
             "v1 notification-duration long\n"
         );
         assert_eq!(
+            PreferenceCommand::ClockFormat("12-hour").encode(),
+            "v1 clock-format 12-hour\n"
+        );
+        assert_eq!(
             PreferenceCommand::Layout(2, "floating").encode(),
             "v1 layout 2 floating\n"
         );
@@ -4258,6 +4374,30 @@ mod tests {
         assert_eq!(LAYOUT_CHOICES[1], ("Floating", "floating"));
         assert_eq!(FOCUS_CHOICES[1], ("Pointer", "pointer"));
         assert_eq!(PLACEMENT_CHOICES[1], ("Efficient", "efficient"));
+    }
+
+    #[test]
+    fn clock_formats_distinguish_daylight_and_evening_without_leading_zeroes() {
+        assert_eq!(
+            format_rail_time(0, 5, ClockFormat::TwelveHour),
+            ("12:05".to_owned(), Some("☀ AM".to_owned()))
+        );
+        assert_eq!(
+            format_rail_time(9, 7, ClockFormat::TwelveHour),
+            ("9:07".to_owned(), Some("☀ AM".to_owned()))
+        );
+        assert_eq!(
+            format_rail_time(12, 0, ClockFormat::TwelveHour),
+            ("12:00".to_owned(), Some("☾ PM".to_owned()))
+        );
+        assert_eq!(
+            format_rail_time(23, 59, ClockFormat::TwentyFourHour),
+            ("23:59".to_owned(), None)
+        );
+        assert_eq!(
+            clock_format_from_preferences("version=1\nclock-format=12-hour\n"),
+            Some(ClockFormat::TwelveHour)
+        );
     }
 
     #[test]

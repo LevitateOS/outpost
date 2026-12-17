@@ -180,16 +180,21 @@ pub fn date_panel_button(tooltip: &str, content: &impl IsA<Widget>) -> PanelButt
     date.add_css_class("outpost-date-day");
     let time = Label::new(None);
     time.add_css_class("outpost-date-time");
+    let phase = Label::new(None);
+    phase.add_css_class("outpost-date-phase");
     clock.append(&date);
     clock.append(&time);
+    clock.append(&phase);
     let update_clock = move || {
-        let (date_text, time_text) = crate::date_labels();
+        let (date_text, time_text, phase_text) = crate::date_labels();
         date.set_text(&date_text);
         time.set_text(&time_text);
+        phase.set_text(phase_text.as_deref().unwrap_or_default());
+        phase.set_visible(phase_text.is_some());
         gtk::glib::ControlFlow::Continue
     };
     update_clock();
-    gtk::glib::timeout_add_seconds_local(30, update_clock);
+    gtk::glib::timeout_add_seconds_local(5, update_clock);
     button.set_child(Some(&clock));
 
     let popover = Popover::new();
