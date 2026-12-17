@@ -34,8 +34,8 @@ use outpost_editor::{
 const APP_ID: &str = "org.resf.Outpost.Editor";
 const TITLEBAR_FIXED_WIDTH: i32 = 244;
 const TITLEBAR_TAB_WIDTH: i32 = 132;
-const DOCUMENT_SIDE_MARGIN_PX: i32 = 48;
-const LIST_BASE_MARGIN_PX: i32 = 68;
+const DOCUMENT_SIDE_MARGIN_PX: i32 = 20;
+const LIST_BASE_MARGIN_PX: i32 = 40;
 const LIST_INDENT_COLUMN_PX: i32 = 6;
 const CARET_BOTTOM_SPACE_PX: i32 = 48;
 const LINE_NUMBER_GUTTER_WIDTH_PX: i32 = 42;
@@ -78,13 +78,9 @@ fn draw_line_numbers(
     let visible = view.visible_rect();
     let (mut iter, _) = view.line_at_y(visible.y());
     let last_y = visible.y() + visible.height();
-    let color = outpost_tokens::TEXT_MUTED.as_srgba_f32();
-    context.set_source_rgba(
-        f64::from(color[0]),
-        f64::from(color[1]),
-        f64::from(color[2]),
-        f64::from(color[3]),
-    );
+    let cursor_line = buffer
+        .iter_at_offset(buffer.cursor_position().max(0))
+        .line();
     context.select_font_face(
         "monospace",
         gtk::cairo::FontSlant::Normal,
@@ -96,6 +92,17 @@ fn draw_line_numbers(
         if location.y() > last_y {
             break;
         }
+        let color = if iter.line() == cursor_line {
+            outpost_tokens::TEXT.as_srgba_f32()
+        } else {
+            outpost_tokens::TEXT_MUTED.as_srgba_f32()
+        };
+        context.set_source_rgba(
+            f64::from(color[0]),
+            f64::from(color[1]),
+            f64::from(color[2]),
+            f64::from(color[3]),
+        );
         let number = (iter.line() + 1).to_string();
         let width = context
             .text_extents(&number)
@@ -107,9 +114,10 @@ fn draw_line_numbers(
             f64::from(window_y + location.height() - 4),
         );
         let _ = context.show_text(&number);
-        if !iter.forward_line() || iter.line() >= buffer.line_count() {
+        if iter.line() + 1 >= buffer.line_count() {
             break;
         }
+        let _ = iter.forward_line();
     }
 }
 
@@ -440,6 +448,13 @@ impl EditorTab {
             tab.scroller.vadjustment().connect_value_changed(move |_| {
                 gutter.queue_draw();
             });
+        }
+        {
+            let gutter = tab.line_numbers.clone();
+            tab.buffer
+                .connect_notify_local(Some("cursor-position"), move |_, _| {
+                    gutter.queue_draw();
+                });
         }
         tab.set_line_numbers_visible(show_line_numbers);
         tab.render();
@@ -3971,9 +3986,9 @@ mod titlebar_tests {
         assert_eq!(list_line_start(&source, 0), 0);
         assert_eq!(list_line_start(&source, 13), 9);
         assert_eq!(list_line_start(&source, 22), 21);
-        assert_eq!(list_left_margin(&source, 0, 4), 68);
-        assert_eq!(list_left_margin(&source, 13, 4), 92);
-        assert_eq!(list_left_margin(&source, 22, 4), 92);
+        assert_eq!(list_left_margin(&source, 0, 4), 40);
+        assert_eq!(list_left_margin(&source, 13, 4), 64);
+        assert_eq!(list_left_margin(&source, 22, 4), 64);
     }
 
     #[test]
