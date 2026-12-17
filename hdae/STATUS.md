@@ -3,25 +3,25 @@
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: Gate 5.3 Minesweeper — implementation in progress
+- Active gate: Gate 5.3 Minesweeper — technically passed, awaiting review
 - Branch: `hdae/5.3-minesweeper`, based on current `origin/main` (`e81fe6a`)
 - Outcome: a fully functioning, visually polished, native Minesweeper game built
   from scratch and integrated into Outpost.
 - Invariants: native GTK 4; dependency-light; original code and assets; classic
   presets; first-click safety; logic-solvable default; optional Classic Random;
   deterministic tests; no networking, daily board, copied identity, or release.
-- Completed: approved scope recorded; isolated worktree created; deterministic
-  game model, solver-gated generator, classic-random mode, persistence, best-time
-  model, initial GTK UI, desktop entry, icon, and launch/deployment wiring added.
-- Added direction: compact the application by roughly 25 percent and resize the
-  window for each preset; this is part of the active visual-refinement work.
-- Last evidence: `make minesweeper-check` passed eight tests, formatting, strict
-  Clippy, source audit, and diff audit; shell 40 tests and Workspace 22 library
-  tests pass on the host. Expert generator samples completed within the test run.
-- Remaining: compile all Linux-only integration paths in Rocky, resolve any
-  integration regressions, visually refine through live interaction, exercise
-  complete mouse/keyboard/game/restoration journeys, record final evidence.
+- Completed: native game/model/generators, persistence and best times, compact
+  preset-specific UI, keyboard/mouse interaction, original assets, application
+  discovery, Workspace launch, build, deployment, and regression integration.
+- Last evidence: host Minesweeper 14 tests, strict Clippy, Shell 40, Workspace
+  22, architecture 6, and QEMU checks passed. Rocky optimized builds plus
+  Minesweeper 14, compositor 93, Workspace 27, Shell 40, the wider runtime
+  suite, and the mode-4755 namespace probe passed. Live Beginner/Intermediate/
+  Expert resizing, mode toggle, reveal, navigation, flag, counter, timer, and
+  unfinished-game restoration passed in the retained 1280x800 VM.
+- Remaining: project-owner visual and product acceptance only. No technical
+  criterion remains incomplete.
 - Open decisions or limitations: none inside the approved gate. Trademark review
   remains a release concern; publication is not authorized.
-- Exact next action: run updated source checks, commit the first coherent slice,
-  then deploy the branch to Rocky QEMU for Linux build and interaction evidence.
+- Exact next action: present the passed Gate 5.3 checkpoint and wait for the
+  project owner to accept it or provide concrete refinement feedback.

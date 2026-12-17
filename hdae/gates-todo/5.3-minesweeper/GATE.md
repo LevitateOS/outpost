@@ -38,16 +38,19 @@ can be completed through logic without guessing.
 - [x] Product behavior, modes, presets, persistence, integration, and review
   boundary approved by the project owner.
 - [x] Dedicated branch and isolated worktree created from current `origin/main`.
+- [x] Deterministic game model, no-guess generator, classic-random generator,
+  persistence, best times, and regression tests implemented.
+- [x] Compact native GTK application implemented with preset-specific window
+  geometry, mouse and keyboard control, accessible cell descriptions, original
+  styling, and explicit generation-mode labeling.
+- [x] Shell catalog, Workspace protocol/supervisor, compositor protocol,
+  desktop-entry, icon, build, and QEMU deployment paths integrated.
+- [x] Host and Rocky checks, optimized ARM64 build, and complete live interaction
+  and restoration journeys passed.
 
 ## Remaining work
 
-- [ ] Implement and verify the deterministic game model and generators.
-- [ ] Implement and verify persistence and local best times.
-- [ ] Implement and visually refine the native GTK application.
-- [ ] Integrate the application with Outpost launch and Rocky deployment paths.
-- [ ] Run all automated checks and optimized builds.
-- [ ] Deploy and interactively verify the complete game in Rocky QEMU.
-- [ ] Present the passed gate for project-owner review.
+- [ ] Project-owner review and acceptance of the passed runnable checkpoint.
 
 ## Acceptance criteria
 
@@ -80,7 +83,34 @@ can be completed through logic without guessing.
 
 ## Evidence
 
-- Pending implementation.
+- `make minesweeper-check` -> passed source and dependency audits, formatting,
+  strict Clippy, 11 model/storage tests, and 3 UI tests. The deterministic
+  generation contract exercised 24 seeds for each of the three presets (72
+  logic-solvable fields); the Expert classic-random safety test exercised 32
+  additional seeds.
+- Host `cargo test` integration runs -> Shell 40/40 and Workspace library 22/22
+  passed. `make architecture-check qemu-check` -> 6/6 architecture-model tests
+  and the macOS ARM64 QEMU prerequisite contract passed.
+- Rocky `make qemu-redeploy` -> optimized locked builds completed for the
+  compositor, Shell, platform, Workspace, Editor, and Minesweeper; the binary,
+  desktop entry, and original icon installed and the Outpost session restarted.
+- Rocky focused validation -> Minesweeper 14/14 and strict all-target Clippy,
+  compositor 93/93, Workspace library 27/27, and Shell 40/40 passed.
+- Rocky `make runtime-check` -> core 18/18, tokens 22/22, platform 18/18,
+  Workspace 44/44 across library and binaries, and strict Clippy passed. The
+  namespace stage was rerun through the required temporary root-owned mode-4755
+  debug launcher and reported `Outpost Workspace namespace probe passed`; the
+  exact temporary binary was removed afterward.
+- Live Rocky 1280x800 journey -> Applications launched Minesweeper in Workspace
+  2; `1`, `2`, and `3` selected the three presets and changed the window/field
+  geometry; Beginner, Intermediate, and Expert remained complete and readable;
+  `L` changed between visibly named Logic-solvable and Classic random modes;
+  Tab/Enter revealed safely, arrow keys moved visible focus, and `F` flagged a
+  covered cell and changed the counter from 99 to 98.
+- Live restart journey -> terminating the active Expert process and launching it
+  again restored the revealed field, flag, 98-mine counter, mode, preset, and
+  running timer. Captured final review image:
+  `/private/tmp/minesweeper-restored.png`.
 
 ## Decisions and limitations
 
@@ -88,6 +118,9 @@ can be completed through logic without guessing.
   opening without guessing. This is the default mode.
 - Classic Random guarantees only first-click safety and may require guessing.
 - Best times are local and per preset; no daily board or network identity exists.
+- Window defaults are intentionally compact: Beginner 680x520 with 32-pixel
+  cells, Intermediate 680x600 with 24-pixel cells, and Expert 760x540 with
+  20-pixel cells. Preset changes update the window default immediately.
 - Formal trademark clearance remains a release concern; implementation is an
   original clone with original Outpost presentation.
 
@@ -98,10 +131,12 @@ can be completed through logic without guessing.
 - Pull request: intended after explicit authorization; not authorized now
 - Planned commits: gate/model; native UI/persistence; Outpost integration;
   verification evidence and refinement
-- Actual commits: pending
+- Actual commits: `8fce452` (foundation), `402134f` (interaction, tests, and
+  responsive layout), `452537b` (compact controls and focused keyboard input),
+  plus the signed verification-evidence commit containing this manifest.
 
 ## Review policy and outcome
 
-Human checkpoint. The project owner authorized autonomous implementation and
-iteration through a complete Rocky QEMU build, then reviews the runnable result.
-The gate remains open until that review.
+Human checkpoint. The technical gate passed on 2026-12-16 after complete host
+and Rocky verification. The project owner now reviews the runnable result. The
+gate remains in `gates-todo/` and is not accepted or closed until that review.
