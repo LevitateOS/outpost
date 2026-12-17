@@ -75,15 +75,15 @@ fn draw_line_numbers(
     context.line_to(f64::from(width) - 0.5, f64::from(height));
     let _ = context.stroke();
 
-        let visible = view.visible_rect();
+    let visible = view.visible_rect();
     let (mut iter, _) = view.line_at_y(visible.y());
     let last_y = visible.y() + visible.height();
-    let color = area.style_context().color();
+    let color = outpost_tokens::TEXT_MUTED.as_srgba_f32();
     context.set_source_rgba(
-        f64::from(color.red()),
-        f64::from(color.green()),
-        f64::from(color.blue()),
-        f64::from(color.alpha()),
+        f64::from(color[0]),
+        f64::from(color[1]),
+        f64::from(color[2]),
+        f64::from(color[3]),
     );
     context.select_font_face(
         "monospace",
@@ -319,7 +319,6 @@ impl EditorTab {
             .hexpand(false)
             .can_target(false)
             .build();
-        line_numbers.add_css_class("editor-line-numbers");
         view.set_gutter(gtk::TextWindowType::Left, Some(&line_numbers));
         let scroller = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Automatic)
@@ -3815,7 +3814,6 @@ fn install_css() {
          .editor-working-directory-icon {{ color: {shelf_muted}; -gtk-icon-size: 13px; }}
          .editor-working-directory-heading {{ margin-right: 8px; color: {shelf_muted}; font-size: 9px; font-weight: 700; letter-spacing: 0.4px; }}
          .editor-working-directory .editor-menu-path {{ margin: 0; color: {shelf_muted}; font-size: 11px; }}
-         .editor-line-numbers {{ color: {shelf_muted}; background: transparent; }}
          .editor-shelf-choice, .editor-shelf-stepper {{ min-height: 24px; font-size: 11px; }}
          .editor-shelf-choice button {{ min-height: 24px; padding: 0 8px; border: 1px solid {shelf_border}; border-radius: 6px; background: rgba(255, 255, 255, 0.025); box-shadow: none; }}
          .editor-shelf-choice button:hover {{ border-color: {switch_on}; background: {shelf_hover}; }}
@@ -3873,17 +3871,28 @@ fn install_css() {
         gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
     );
 
-    // The shared Outpost GTK stylesheet deliberately owns ordinary switch
-    // geometry at user priority. Override only the editor's compact shelf
-    // switches one level later so their size is not restored to 42x22.
-    let compact_switches = gtk::CssProvider::new();
-    compact_switches.load_from_data(
-        ".editor-command-shelf switch { min-width: 26px; min-height: 14px; padding: 1px; border-width: 1px; }\n\
-         .editor-command-shelf switch slider { min-width: 10px; min-height: 10px; padding: 0; margin: 0; border-width: 0; }",
-    );
+    // The shared Outpost GTK stylesheet deliberately owns ordinary control
+    // geometry at user priority. Reassert the Editor's integrated titlebar
+    // and compact shelf switches one level later so generic application
+    // controls cannot turn the tabs back into a row of framed buttons.
+    let editor_overrides = gtk::CssProvider::new();
+    editor_overrides.load_from_data(&format!(
+        "headerbar button.editor-menu-button {{ min-width: 74px; min-height: 34px; margin: 0 4px; padding: 0 12px; border: none; border-radius: 0; background: transparent; box-shadow: none; }}\n\
+         headerbar button.editor-new-tab {{ min-width: 24px; min-height: 30px; margin: 0 1px 0 0; padding: 0; border: none; border-radius: 0; background: transparent; box-shadow: none; }}\n\
+         headerbar .editor-header-tab-group {{ min-height: 36px; margin: 4px 2px 0 0; padding: 0 6px; border: 1px solid transparent; border-bottom: none; border-radius: 7px 7px 0 0; background: transparent; box-shadow: none; }}\n\
+         headerbar .editor-header-tab-group.active {{ background: {}; border-color: {}; border-top-color: {}; outline-color: {}; }}\n\
+         headerbar button.editor-header-tab {{ min-height: 34px; min-width: 80px; padding: 0 5px; border: none; border-radius: 0; background: transparent; box-shadow: none; }}\n\
+         headerbar button.editor-header-tab-close, headerbar button.editor-tab-overflow {{ min-width: 22px; min-height: 30px; padding: 0; border: none; border-radius: 0; background: transparent; box-shadow: none; }}\n\
+         .editor-command-shelf switch {{ min-width: 26px; min-height: 14px; padding: 1px; border-width: 1px; }}\n\
+         .editor-command-shelf switch slider {{ min-width: 10px; min-height: 10px; padding: 0; margin: 0; border-width: 0; }}",
+        outpost_tokens::SURFACE.css(),
+        outpost_tokens::BORDER.css(),
+        outpost_tokens::ACCENT.css(),
+        outpost_tokens::ACCENT.css(),
+    ));
     gtk::style_context_add_provider_for_display(
         &gdk::Display::default().expect("display available"),
-        &compact_switches,
+        &editor_overrides,
         gtk::STYLE_PROVIDER_PRIORITY_USER + 1,
     );
 }
