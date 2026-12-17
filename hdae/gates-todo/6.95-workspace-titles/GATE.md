@@ -29,13 +29,13 @@ Workspace is created and changed from its Overview summary.
 ## Completed work
 - [x] Confirm the requested creation and Overview-summary workflows.
 - [x] Inspect current Workspace naming, preferences, creation, and summary paths.
-- [ ] Implement persisted Workspace titles.
-- [ ] Implement creation-time title entry.
-- [ ] Implement Overview-summary rename.
-- [ ] Run portable and Rocky verification and deploy the exact tested build.
+- [x] Implement persisted Workspace titles.
+- [x] Implement creation-time title entry.
+- [x] Implement Overview-summary rename.
+- [x] Run portable and Rocky verification and deploy the exact tested build.
 
 ## Remaining work
-- Implement, verify, deploy, and stop for project-owner interaction review.
+- Project-owner interaction and visual review.
 
 ## Acceptance criteria
 - New Workspace shows an editable title initialized to the next numbered
@@ -61,7 +61,17 @@ Workspace is created and changed from its Overview summary.
   summary, restart the session, and observe the same title.
 
 ## Evidence
-- Pending.
+- macOS `cargo test --manifest-path crates/outpost-core/Cargo.toml --locked` ->
+  18 runtime-contract tests passed.
+- `sh tests/check-architecture.sh` -> six architecture-model tests and the
+  Gate 3 architecture contract passed.
+- `sh tests/check-qemu-harness.sh` -> passed.
+- Rocky `cargo test --manifest-path crates/outpost-compositor/Cargo.toml
+  --locked` -> 92 passed, including title normalization, legacy migration,
+  round-trip persistence, creation targeting, and existing regressions.
+- Rocky strict all-target compositor Clippy -> passed with no warnings.
+- The exact committed release build was deployed; `outpost-session.service` is
+  `active` with `NRestarts=0`.
 
 ## Decisions and limitations
 - Titles belong to the compositor's existing per-Workspace preferences because
@@ -75,9 +85,10 @@ Workspace is created and changed from its Overview summary.
 - Pull request: intended as a separate stacked review if later authorized
 - Planned commits: gate and contract; persisted title model; creation and
   Overview interactions; Rocky verification and checkpoint evidence
-- Actual commits: pending
+- Actual commits: `a0243ef`, `04985c9`, `1bdb27a`, plus the final evidence
+  commit.
 
 ## Review policy and outcome
-Human checkpoint. Stop after deterministic verification and Rocky deployment
-for project-owner interaction and visual review. Publication and merge remain
-separate decisions.
+Human checkpoint. Deterministic verification passes and the exact committed
+build is deployed. The gate remains open for project-owner interaction and
+visual review. Publication and merge remain separate decisions.
