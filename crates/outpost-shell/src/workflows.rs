@@ -11,14 +11,14 @@ pub const APPLICATIONS: [ApplicationSpec; 7] = [
     ApplicationSpec {
         id: "terminal",
         title: "Terminal",
-        icon: "utilities-terminal-symbolic",
+        icon: "outpost-terminal",
         categories: &["Work", "System"],
         keywords: &["shell", "command", "console"],
     },
     ApplicationSpec {
         id: "browser",
         title: "Browser",
-        icon: "web-browser-symbolic",
+        icon: "outpost-browser",
         categories: &["Work"],
         keywords: &["web", "internet", "browse"],
     },
@@ -190,6 +190,14 @@ mod tests {
             .expect("editor application");
         assert_eq!(editor.title, "Editor");
         assert_eq!(editor.icon, "outpost-editor");
+    }
+
+    #[test]
+    fn first_party_launchers_use_the_outpost_application_icon_family() {
+        for id in ["terminal", "browser", "text-editor"] {
+            let application = application(id).expect("first-party application");
+            assert!(application.icon.starts_with("outpost-"));
+        }
     }
 
     #[test]

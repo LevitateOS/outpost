@@ -701,10 +701,12 @@ fn applications_panel(
     tabs.append(&ui::divider());
     panel.append(&tabs);
     let favorites_transition = gtk::Revealer::new();
+    favorites_transition.add_css_class("outpost-application-results");
     favorites_transition.set_transition_type(gtk::RevealerTransitionType::Crossfade);
     favorites_transition.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
     favorites_transition.set_reveal_child(true);
     favorites_transition.set_valign(Align::Start);
+    favorites_transition.set_vexpand(false);
     favorites_transition.set_child(Some(&favorites_section));
     panel.append(&favorites_transition);
     let status = workflow_status();
@@ -798,10 +800,12 @@ fn applications_panel(
     grid.set_margin_bottom(18);
     grid.set_valign(Align::Start);
     let grid_transition = gtk::Revealer::new();
+    grid_transition.add_css_class("outpost-application-results");
     grid_transition.set_transition_type(gtk::RevealerTransitionType::Crossfade);
     grid_transition.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
     grid_transition.set_reveal_child(false);
     grid_transition.set_valign(Align::Start);
+    grid_transition.set_vexpand(false);
     grid_transition.set_child(Some(&grid));
     panel.append(&grid_transition);
     let filter_generation = std::rc::Rc::new(std::cell::Cell::new(0_u64));
@@ -4272,6 +4276,20 @@ mod tests {
                 .filter(|icon| icon.contains("stroke-width="))
                 .all(|icon| icon.contains("stroke-width=\"1.4\""))
         );
+    }
+
+    #[test]
+    fn first_party_application_icons_share_the_outpost_family_contract() {
+        let icons = [
+            include_str!("../resources/icons/scalable/apps/outpost-browser.svg"),
+            include_str!("../resources/icons/scalable/apps/outpost-terminal.svg"),
+            include_str!("../resources/icons/scalable/apps/outpost-editor.svg"),
+        ];
+        assert!(icons.iter().all(|icon| {
+            icon.contains("viewBox=\"0 0 64 64\"")
+                && icon.contains("data-icon-system=\"outpost-applications\"")
+                && icon.contains("x=\"5\" y=\"5\" width=\"54\" height=\"54\" rx=\"14\"")
+        }));
     }
 
     #[test]
