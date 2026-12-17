@@ -2,6 +2,8 @@
 <gresources>
   <gresource prefix="/org/resf/outpost">
     <file>icons/scalable/apps/outpost-editor.svg</file>
+    <file>icons/scalable/apps/outpost-browser.svg</file>
+    <file>icons/scalable/apps/outpost-terminal.svg</file>
     <file>icons/scalable/actions/outpost-applications-symbolic.svg</file>
     <file>icons/scalable/actions/outpost-audio-symbolic.svg</file>
     <file>icons/scalable/actions/outpost-battery-symbolic.svg</file>
@@ -12,5 +14,18 @@
     <file>icons/scalable/actions/outpost-search-symbolic.svg</file>
     <file>icons/scalable/actions/outpost-settings-symbolic.svg</file>
     <file>icons/scalable/actions/outpost-wifi-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-home-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-computer-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-trash-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-document-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-about-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-display-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-network-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-time-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-keyboard-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-workspace-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-notifications-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-accessibility-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-privacy-symbolic.svg</file>
   </gresource>
 </gresources>

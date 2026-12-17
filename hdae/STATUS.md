@@ -84,7 +84,8 @@ peer-popup visual checkpoint.
 Active skill: hdae-development
 Skill path: `.agents/skills/hdae-development/SKILL.md`
 Reload after context shift: required
-Active gate: none; Gate 6.9 accepted and ready for authorized stacked PR
+Active gate: Gate 6.95 Editable Workspace titles, approved implementation in
+progress on `hdae/6.95-workspace-titles`; deterministic verification complete
 Last evidence: the 2026-12-16 correction checkout was rebuilt and redeployed in
 the retained Rocky VM. Reopening a previously closed file uses a bounded
 gesture debounce; closing the final Editor tab closes the Editor; and the
@@ -123,9 +124,13 @@ The follow-up now passes 22 Workspace library tests, 28 shell tests, Clippy for
 both portable crates, the architecture and QEMU-harness contracts, and a Rocky
 release build/deploy. Live Rocky GIO checks enumerate GNOME Text Editor and the
 Outpost Editor for text/plain and text/markdown.
-Exact next action: publish the accepted Gate 6.9 branch as a stacked pull
-request, then establish the project-owner-requested Workspace-title follow-up
-on a new stacked branch
+Last evidence: macOS core runtime tests passed 18/18; architecture and QEMU
+harness checks passed; Rocky compositor tests passed 92/92 with strict
+all-target Clippy; the exact committed release build is deployed with
+`outpost-session.service` active and `NRestarts=0`
+Exact next action: project owner creates a named Workspace, renames it by
+selecting the title in the Overview summary, restarts the session to confirm
+persistence, and accepts or rejects the interaction checkpoint
 
 ## Pending base checkpoint
 

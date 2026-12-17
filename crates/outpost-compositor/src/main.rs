@@ -465,6 +465,30 @@ enum NotificationDuration {
     Long,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum ClockFormat {
+    TwelveHour,
+    #[default]
+    TwentyFourHour,
+}
+
+impl ClockFormat {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "12-hour" => Some(Self::TwelveHour),
+            "24-hour" => Some(Self::TwentyFourHour),
+            _ => None,
+        }
+    }
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::TwelveHour => "12-hour",
+            Self::TwentyFourHour => "24-hour",
+        }
+    }
+}
+
 impl NotificationDuration {
     fn parse(value: &str) -> Option<Self> {
         match value {
@@ -575,6 +599,7 @@ struct Preferences {
     natural_scroll: bool,
     notification_location: NotificationLocation,
     notification_duration: NotificationDuration,
+    clock_format: ClockFormat,
     favorite_applications: Vec<String>,
     zoom_percent: u16,
     zoom_output: Option<(i32, i32)>,
@@ -583,6 +608,7 @@ struct Preferences {
     focus: Vec<FocusPolicy>,
     placements: Vec<NewWindowPlacement>,
     workspace_profiles: Vec<WorkspaceProfile>,
+    workspace_names: Vec<String>,
     workspace_root_access: Vec<RootAccess>,
     workspace_network_access: Vec<NetworkAccess>,
     workspace_shares: Vec<Vec<FolderShare>>,
@@ -599,6 +625,7 @@ impl Default for Preferences {
             natural_scroll: true,
             notification_location: NotificationLocation::TopRight,
             notification_duration: NotificationDuration::Standard,
+            clock_format: ClockFormat::TwentyFourHour,
             favorite_applications: vec![
                 "browser".to_owned(),
                 "terminal".to_owned(),
@@ -611,6 +638,7 @@ impl Default for Preferences {
             focus: vec![FocusPolicy::Pointer],
             placements: vec![NewWindowPlacement::Efficient],
             workspace_profiles: vec![WorkspaceProfile::HostAccess],
+            workspace_names: vec![default_workspace_name(0)],
             workspace_root_access: vec![RootAccess::Blocked],
             workspace_network_access: vec![NetworkAccess::Enabled],
             workspace_shares: vec![Vec::new()],
@@ -627,6 +655,28 @@ const FAVORITE_APPLICATION_IDS: [&str; 7] = [
     "calendar",
     "software",
 ];
+
+const MAX_WORKSPACE_TITLE_CHARS: usize = 48;
+const MAX_WORKSPACE_TITLE_BYTES: usize = 192;
+
+fn default_workspace_name(index: usize) -> String {
+    format!("Workspace {}", index + 1)
+}
+
+fn normalize_workspace_title(value: &str, index: usize) -> String {
+    let title = value
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(MAX_WORKSPACE_TITLE_CHARS)
+        .collect::<String>();
+    if title.is_empty() {
+        default_workspace_name(index)
+    } else {
+        title
+    }
+}
 
 fn is_favorite_application_id(value: &str) -> bool {
     FAVORITE_APPLICATION_IDS.contains(&value)
@@ -694,6 +744,11 @@ impl Preferences {
                         preferences.notification_duration = duration;
                     }
                 }
+                "clock-format" => {
+                    if let Some(format) = ClockFormat::parse(value.trim()) {
+                        preferences.clock_format = format;
+                    }
+                }
                 "favorite-applications" => {
                     preferences.favorite_applications = parse_favorite_applications(value.trim());
                 }
@@ -719,7 +774,7 @@ impl Preferences {
 
     fn serialize(&self) -> String {
         let mut contents = format!(
-            "version=1\nappearance={}\napplication-scale-percent={}\nreduced-motion={}\nhigh-contrast={}\nscroll-speed={}\nnatural-scroll={}\nnotification-location={}\nnotification-duration={}\nfavorite-applications={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace-count={}\n",
+            "version=1\nappearance={}\napplication-scale-percent={}\nreduced-motion={}\nhigh-contrast={}\nscroll-speed={}\nnatural-scroll={}\nnotification-location={}\nnotification-duration={}\nclock-format={}\nfavorite-applications={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace-count={}\n",
             self.appearance.label(),
             self.application_scale_percent,
             if self.reduced_motion {
@@ -740,6 +795,7 @@ impl Preferences {
             },
             self.notification_location.label(),
             self.notification_duration.label(),
+            self.clock_format.label(),
             self.favorite_applications.join(","),
             self.zoom_percent,
             self.zoom_output.unwrap_or((0, 0)).0,
@@ -748,13 +804,15 @@ impl Preferences {
         );
         for index in 0..self.layouts.len() {
             contents.push_str(&format!(
-                "workspace.{}.active={}\nworkspace.{}.layout={}\nworkspace.{}.focus={}\nworkspace.{}.placement={}\nworkspace.{}.profile={}\nworkspace.{}.root={}\nworkspace.{}.network={}\n",
+                "workspace.{}.active={}\nworkspace.{}.name={}\nworkspace.{}.layout={}\nworkspace.{}.focus={}\nworkspace.{}.placement={}\nworkspace.{}.profile={}\nworkspace.{}.root={}\nworkspace.{}.network={}\n",
                 index + 1,
                 if self.active_workspaces[index] {
                     "enabled"
                 } else {
                     "disabled"
                 },
+                index + 1,
+                encode_hex_bytes(self.workspace_names[index].as_bytes()),
                 index + 1,
                 layout_mode_label(self.layouts[index]),
                 index + 1,
@@ -792,6 +850,10 @@ impl Preferences {
         self.placements.resize(count, NewWindowPlacement::Efficient);
         self.workspace_profiles
             .resize(count, WorkspaceProfile::HostAccess);
+        while self.workspace_names.len() < count {
+            self.workspace_names
+                .push(default_workspace_name(self.workspace_names.len()));
+        }
         self.workspace_root_access
             .resize(count, RootAccess::Blocked);
         self.workspace_network_access
@@ -807,6 +869,11 @@ impl Preferences {
         self.placements.resize(count, NewWindowPlacement::Efficient);
         self.workspace_profiles
             .resize(count, WorkspaceProfile::HostAccess);
+        self.workspace_names.truncate(count);
+        while self.workspace_names.len() < count {
+            self.workspace_names
+                .push(default_workspace_name(self.workspace_names.len()));
+        }
         self.workspace_root_access
             .resize(count, RootAccess::Blocked);
         self.workspace_network_access
@@ -841,6 +908,11 @@ impl Preferences {
                 "disabled" => self.active_workspaces[index] = false,
                 _ => {}
             },
+            "name" => {
+                if let Some(name) = decode_hex_text(value, MAX_WORKSPACE_TITLE_BYTES) {
+                    self.workspace_names[index] = normalize_workspace_title(&name, index);
+                }
+            }
             "layout" => {
                 if let Some(mode) = parse_layout_mode(value) {
                     self.layouts[index] = mode;
@@ -1186,6 +1258,7 @@ fn spawn_workspace_shell(
             "OUTPOST_NOTIFICATION_DURATION",
             preferences.notification_duration.label(),
         )
+        .env("OUTPOST_CLOCK_FORMAT", preferences.clock_format.label())
         .env("OUTPOST_ZOOM_PERCENT", preferences.zoom_percent.to_string())
         .env(
             "OUTPOST_LAYOUT",
@@ -1883,6 +1956,7 @@ enum OverviewSystemSettingAction {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum WorkspaceCreationAction {
+    FocusTitle,
     SelectProfile(WorkspaceProfile),
     ToggleRoot,
     OpenIsolation,
@@ -1906,9 +1980,11 @@ struct OverviewChromeState {
     hovered_action: Option<OverviewFooterAction>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 struct OverviewWorkspaceSummary {
     workspace: usize,
+    title: String,
+    editing_title: bool,
     profile: WorkspaceProfile,
     root_access: RootAccess,
     network_access: NetworkAccess,
@@ -1922,7 +1998,7 @@ struct OverviewWorkspaceStats {
     memory_kib: u64,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 struct OverviewHoverFrame {
     summary: OverviewWorkspaceSummary,
     stats: OverviewWorkspaceStats,
@@ -1930,12 +2006,12 @@ struct OverviewHoverFrame {
 }
 
 impl OverviewHoverFrame {
-    fn opacity(self) -> f64 {
+    fn opacity(&self) -> f64 {
         f64::from(self.opacity_percent) / 100.0
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct OverviewHoverAnimation {
     summary: OverviewWorkspaceSummary,
     started_at: Instant,
@@ -1973,20 +2049,20 @@ struct ProcessStat {
 }
 
 impl OverviewHoverAnimation {
-    fn opacity_at(self, now: Instant) -> f64 {
+    fn opacity_at(&self, now: Instant) -> f64 {
         let progress = now.saturating_duration_since(self.started_at).as_secs_f64()
             / OVERVIEW_HOVER_FADE_DURATION.as_secs_f64();
         self.from_opacity
             + (self.to_opacity - self.from_opacity) * smoothstep(progress.clamp(0.0, 1.0))
     }
 
-    fn is_finished(self, now: Instant) -> bool {
+    fn is_finished(&self, now: Instant) -> bool {
         now.saturating_duration_since(self.started_at) >= OVERVIEW_HOVER_FADE_DURATION
     }
 }
 
 impl OverviewWorkspaceSummary {
-    const fn profile_label(self) -> &'static str {
+    const fn profile_label(&self) -> &'static str {
         match self.profile {
             WorkspaceProfile::HostAccess => "Host Access",
             WorkspaceProfile::Ephemeral => "Ephemeral",
@@ -1994,14 +2070,14 @@ impl OverviewWorkspaceSummary {
         }
     }
 
-    const fn root_label(self) -> &'static str {
+    const fn root_label(&self) -> &'static str {
         match self.root_access {
             RootAccess::Blocked => "Root blocked",
             RootAccess::Allowed => "Root escalation allowed",
         }
     }
 
-    const fn network_label(self) -> &'static str {
+    const fn network_label(&self) -> &'static str {
         match self.network_access {
             NetworkAccess::Enabled => "Network on",
             NetworkAccess::Disabled => "Airgapped",
@@ -2211,6 +2287,12 @@ struct WorkspaceCloseConfirmation {
     workspace: usize,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct WorkspaceTitleEdit {
+    workspace: usize,
+    input: String,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum WorkspaceCreationPage {
     Main,
@@ -2225,6 +2307,9 @@ enum SharePathField {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct WorkspaceCreationState {
+    target_index: usize,
+    title_input: String,
+    editing_title: bool,
     profile: WorkspaceProfile,
     root_access: RootAccess,
     network_access: NetworkAccess,
@@ -2244,6 +2329,9 @@ struct WorkspaceCreationState {
 impl Default for WorkspaceCreationState {
     fn default() -> Self {
         Self {
+            target_index: 1,
+            title_input: String::new(),
+            editing_title: false,
             profile: WorkspaceProfile::HostAccess,
             root_access: RootAccess::Allowed,
             network_access: NetworkAccess::Enabled,
@@ -2265,6 +2353,9 @@ impl Default for WorkspaceCreationState {
 impl WorkspaceCreationState {
     fn constrained_by(policy: &MachinePolicy) -> Self {
         Self {
+            target_index: 1,
+            title_input: String::new(),
+            editing_title: false,
             profile: policy.first_allowed_profile(),
             root_access: if policy.root_access_allowed() {
                 RootAccess::Allowed
@@ -2304,6 +2395,13 @@ impl WorkspaceCreationState {
 
     fn isolated_profile(&self) -> bool {
         self.profile != WorkspaceProfile::HostAccess
+    }
+
+    fn for_workspace(policy: &MachinePolicy, target_index: usize) -> Self {
+        let mut creation = Self::constrained_by(policy);
+        creation.target_index = target_index;
+        creation.title_input = default_workspace_name(target_index);
+        creation
     }
 }
 
@@ -2532,7 +2630,7 @@ impl DirectOutput {
     ) -> Result<(), Box<dyn std::error::Error>> {
         let chrome_state = OverviewChromeState {
             active: workspace_active.to_vec(),
-            hovered: overview_hover.map(|frame| frame.summary.workspace),
+            hovered: overview_hover.as_ref().map(|frame| frame.summary.workspace),
             hovered_action: (view_mode == ViewMode::Overview
                 && overview_context_menu.is_none()
                 && workspace_close_confirmation.is_none()
@@ -2559,7 +2657,7 @@ impl DirectOutput {
             )?;
             self.overview_chrome_state = chrome_state;
         }
-        let hover_state = (workspace_active.to_vec(), overview_hover);
+        let hover_state = (workspace_active.to_vec(), overview_hover.clone());
         if self.overview_hover_state != hover_state {
             self.overview_hover_overlay = overview_hover
                 .map(|frame| {
@@ -2591,7 +2689,13 @@ impl DirectOutput {
         if self.overview_menu_state != menu_state {
             self.overview_menu_buffer = menu_state
                 .map(|menu| {
-                    create_overview_context_menu(self.physical_size, self.size, self.scale, menu)
+                    create_overview_context_menu(
+                        self.physical_size,
+                        self.size,
+                        self.scale,
+                        menu,
+                        workspace_models[menu.workspace].name(),
+                    )
                 })
                 .transpose()?;
             self.overview_menu_state = menu_state;
@@ -2954,6 +3058,7 @@ struct State {
     overview_context_menu: Option<OverviewContextMenu>,
     workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
     workspace_creation: Option<WorkspaceCreationState>,
+    workspace_title_edit: Option<WorkspaceTitleEdit>,
     overview_system_settings_open: bool,
     interactive_action: Option<InteractiveAction>,
     snap_preview: Option<SnapPreview>,
@@ -3243,10 +3348,46 @@ impl State {
     fn overview_workspace_summary(&self, workspace: usize) -> OverviewWorkspaceSummary {
         OverviewWorkspaceSummary {
             workspace,
+            title: self
+                .workspace_title_edit
+                .as_ref()
+                .filter(|edit| edit.workspace == workspace)
+                .map_or_else(
+                    || self.preferences.workspace_names[workspace].clone(),
+                    |edit| edit.input.clone(),
+                ),
+            editing_title: self
+                .workspace_title_edit
+                .as_ref()
+                .is_some_and(|edit| edit.workspace == workspace),
             profile: self.preferences.workspace_profiles[workspace],
             root_access: self.preferences.workspace_root_access[workspace],
             network_access: self.preferences.workspace_network_access[workspace],
         }
+    }
+
+    fn begin_workspace_title_edit(&mut self, workspace: usize) {
+        self.workspace_title_edit = Some(WorkspaceTitleEdit {
+            workspace,
+            input: self.preferences.workspace_names[workspace].clone(),
+        });
+        self.overview_hover_animation = None;
+        self.output_dirty = true;
+        self.full_output_damage = true;
+    }
+
+    fn finish_workspace_title_edit(&mut self, save: bool) {
+        let Some(edit) = self.workspace_title_edit.take() else {
+            return;
+        };
+        if save {
+            let title = normalize_workspace_title(&edit.input, edit.workspace);
+            self.preferences.workspace_names[edit.workspace] = title.clone();
+            self.workspace_models[edit.workspace].set_name(title);
+            self.persist_preferences();
+        }
+        self.output_dirty = true;
+        self.full_output_damage = true;
     }
 
     fn overview_workspace_stats(&self, workspace: usize) -> OverviewWorkspaceStats {
@@ -3318,7 +3459,7 @@ impl State {
                 opacity_percent: 100,
             });
         }
-        if let Some(animation) = self.overview_hover_animation {
+        if let Some(animation) = self.overview_hover_animation.clone() {
             let finished = animation.is_finished(now);
             let opacity = if finished {
                 animation.to_opacity
@@ -3332,7 +3473,7 @@ impl State {
                 return None;
             }
             return Some(OverviewHoverFrame {
-                summary: animation.summary,
+                summary: animation.summary.clone(),
                 stats: self.overview_workspace_stats(animation.summary.workspace),
                 opacity_percent: (opacity * 100.0).round().clamp(1.0, 100.0) as u8,
             });
@@ -3356,16 +3497,16 @@ impl State {
         } else if let Some(workspace) = hovered {
             let summary = self.overview_workspace_summary(workspace);
             Some(OverviewHoverAnimation {
-                summary,
+                summary: summary.clone(),
                 started_at: now,
                 from_opacity: current
                     .filter(|frame| frame.summary == summary)
-                    .map_or(0.0, OverviewHoverFrame::opacity),
+                    .map_or(0.0, |frame| frame.opacity()),
                 to_opacity: 1.0,
             })
         } else {
             current.map(|frame| OverviewHoverAnimation {
-                summary: frame.summary,
+                summary: frame.summary.clone(),
                 started_at: now,
                 from_opacity: frame.opacity(),
                 to_opacity: 0.0,
@@ -4963,6 +5104,14 @@ impl State {
                 tracing::info!(?duration, "shell changed notification duration");
                 Ok(())
             }
+            ["v1", "clock-format", format] => {
+                let format = ClockFormat::parse(format)
+                    .ok_or_else(|| "The requested clock format is not available.".to_owned())?;
+                self.preferences.clock_format = format;
+                self.persist_preferences();
+                tracing::info!(?format, "shell changed clock format");
+                Ok(())
+            }
             ["v1", "favorite-applications"] => {
                 let response = format!(
                     "ok\n{}\n",
@@ -5729,6 +5878,7 @@ impl State {
             self.overview_context_menu = None;
             self.workspace_close_confirmation = None;
             self.workspace_creation = None;
+            self.workspace_title_edit = None;
             self.overview_system_settings_open = false;
             self.view_mode = view_mode;
             let hovered = if view_mode == ViewMode::Overview {
@@ -5879,7 +6029,10 @@ impl State {
     }
 
     fn add_workspace(&mut self, creation: WorkspaceCreationState) -> Result<usize, String> {
+        let title = normalize_workspace_title(&creation.title_input, creation.target_index);
         if let Some(index) = self.workspace_active.iter().position(|active| !active) {
+            self.preferences.workspace_names[index] = title.clone();
+            self.workspace_models[index].set_name(title);
             self.preferences.workspace_profiles[index] = creation.profile;
             self.preferences.workspace_root_access[index] = creation.root_access;
             self.preferences.workspace_network_access[index] = creation.network_access;
@@ -5911,12 +6064,13 @@ impl State {
         self.preferences.ensure_workspace_count(index + 1);
         self.preferences.active_workspaces[index] = true;
         self.preferences.workspace_profiles[index] = creation.profile;
+        self.preferences.workspace_names[index] = title.clone();
         self.preferences.workspace_root_access[index] = creation.root_access;
         self.preferences.workspace_network_access[index] = creation.network_access;
         self.preferences.workspace_shares[index] = creation.shares.clone();
         let mut workspace = Workspace::new(
             WorkspaceId((index + 1) as u32),
-            format!("Workspace {}", index + 1),
+            title,
             core_rect(self.output.size),
             outpost_tokens::RAIL_WIDTH,
         );
@@ -5998,6 +6152,9 @@ impl State {
                     creation.selected_share = None;
                     creation.page = WorkspaceCreationPage::Main;
                 }
+            }
+            WorkspaceCreationAction::FocusTitle => {
+                creation.editing_title = true;
             }
             WorkspaceCreationAction::ToggleRoot => {
                 if !self.machine_policy.root_access_allowed() {
@@ -6083,6 +6240,7 @@ impl State {
                 return Ok(());
             }
             WorkspaceCreationAction::Create => {
+                creation.editing_title = false;
                 creation.launch_error = None;
                 if creation.profile == WorkspaceProfile::HostAccess {
                     creation.network_access = NetworkAccess::Enabled;
@@ -6618,6 +6776,50 @@ impl State {
                                 .raw_latin_sym_or_raw_current_sym()
                                 .map(|keysym| keysym.raw());
                             if key_state == smithay::backend::input::KeyState::Pressed
+                                && let Some(edit) = state.workspace_title_edit.as_mut()
+                            {
+                                let modified = key.modified_sym();
+                                if modified.raw() == keysyms::KEY_Escape {
+                                    state.finish_workspace_title_edit(false);
+                                } else if modified.raw() == keysyms::KEY_Return
+                                    || modified.raw() == keysyms::KEY_KP_Enter
+                                    || modified.raw() == keysyms::KEY_Tab
+                                {
+                                    state.finish_workspace_title_edit(true);
+                                } else if edit_workspace_title_input(
+                                    &mut edit.input,
+                                    modified.raw(),
+                                    modified.key_char(),
+                                ) {
+                                    state.output_dirty = true;
+                                    state.full_output_damage = true;
+                                }
+                                return smithay::input::keyboard::FilterResult::Intercept(());
+                            }
+                            if key_state == smithay::backend::input::KeyState::Pressed
+                                && let Some(creation) = state.workspace_creation.as_mut()
+                                && creation.page == WorkspaceCreationPage::Main
+                                && creation.editing_title
+                            {
+                                let modified = key.modified_sym();
+                                if modified.raw() == keysyms::KEY_Escape
+                                    || modified.raw() == keysyms::KEY_Tab
+                                    || modified.raw() == keysyms::KEY_ISO_Left_Tab
+                                    || modified.raw() == keysyms::KEY_Return
+                                    || modified.raw() == keysyms::KEY_KP_Enter
+                                {
+                                    creation.editing_title = false;
+                                } else if edit_workspace_title_input(
+                                    &mut creation.title_input,
+                                    modified.raw(),
+                                    modified.key_char(),
+                                ) {
+                                    state.output_dirty = true;
+                                    state.full_output_damage = true;
+                                }
+                                return smithay::input::keyboard::FilterResult::Intercept(());
+                            }
+                            if key_state == smithay::backend::input::KeyState::Pressed
                                 && let Some(creation) = state.workspace_creation.as_mut()
                                 && creation.page == WorkspaceCreationPage::Isolation
                                 && creation.editing_share_path.is_some()
@@ -6859,9 +7061,15 @@ impl State {
                             match action {
                                 OverviewFooterAction::NewWorkspace => {
                                     self.overview_click_intercepted = true;
+                                    let target_index = self
+                                        .workspace_active
+                                        .iter()
+                                        .position(|active| !active)
+                                        .unwrap_or(self.workspace_models.len());
                                     self.workspace_creation =
-                                        Some(WorkspaceCreationState::constrained_by(
+                                        Some(WorkspaceCreationState::for_workspace(
                                             &self.machine_policy,
+                                            target_index,
                                         ));
                                     self.overview_context_menu = None;
                                     self.workspace_close_confirmation = None;
@@ -6927,6 +7135,20 @@ impl State {
                         {
                             self.overview_click_intercepted = true;
                             self.request_close_workspace(workspace);
+                            return;
+                        }
+                        if self.view_mode == ViewMode::Overview
+                            && let Some(workspace) = overview_title_hit(
+                                &self.workspace_models,
+                                &self.workspace_active,
+                                self.output.size,
+                                self.pointer_location,
+                                event.button_code(),
+                            )
+                        {
+                            self.overview_click_intercepted = true;
+                            self.set_overview_hovered(Some(workspace));
+                            self.begin_workspace_title_edit(workspace);
                             return;
                         }
                         if self.view_mode == ViewMode::Overview && event.button_code() == 0x111 {
@@ -8021,6 +8243,37 @@ fn overview_context_target(
     view_hit(workspaces, active, size, view_mode, point).map(|(workspace, _)| workspace)
 }
 
+fn overview_title_hit(
+    workspaces: &[Workspace],
+    active: &[bool],
+    size: Size<i32, Physical>,
+    point: Point<f64, Logical>,
+    button: u32,
+) -> Option<usize> {
+    if button != 0x110 {
+        return None;
+    }
+    let point = CorePoint::new(point.x, point.y);
+    overview_layout(size, active)
+        .into_iter()
+        .find_map(|(viewport, workspace)| {
+            let title = overview_summary_title_rect(viewport);
+            title
+                .contains(point)
+                .then_some(workspace)
+                .filter(|workspace| *workspace < workspaces.len())
+        })
+}
+
+fn overview_summary_title_rect(viewport: CoreRect) -> CoreRect {
+    CoreRect::new(
+        viewport.x + viewport.width / 2 - 165,
+        viewport.y + viewport.height / 2 - 111,
+        330.min(viewport.width.saturating_sub(40)),
+        42,
+    )
+}
+
 const OVERVIEW_MENU_WIDTH: i32 = 208;
 const OVERVIEW_MENU_HEIGHT: i32 = 132;
 const OVERVIEW_MENU_TITLE_HEIGHT: i32 = 36;
@@ -8101,15 +8354,15 @@ fn workspace_creation_profile_rects(
     [
         (
             WorkspaceProfile::HostAccess,
-            CoreRect::new(frame.x + 24, frame.y + 112, width, 146),
+            CoreRect::new(frame.x + 24, frame.y + 160, width, 128),
         ),
         (
             WorkspaceProfile::Ephemeral,
-            CoreRect::new(frame.x + 24 + width + gap, frame.y + 112, width, 146),
+            CoreRect::new(frame.x + 24 + width + gap, frame.y + 160, width, 128),
         ),
         (
             WorkspaceProfile::Sandboxed,
-            CoreRect::new(frame.x + 24 + (width + gap) * 2, frame.y + 112, width, 146),
+            CoreRect::new(frame.x + 24 + (width + gap) * 2, frame.y + 160, width, 128),
         ),
     ]
 }
@@ -8127,16 +8380,19 @@ fn workspace_creation_action(
     if !frame.contains(point) {
         return Some(WorkspaceCreationAction::Cancel);
     }
+    if workspace_creation_title_rect(size).contains(point) {
+        return Some(WorkspaceCreationAction::FocusTitle);
+    }
     if let Some(profile) = workspace_creation_profile_rects(size)
         .into_iter()
         .find_map(|(profile, rect)| rect.contains(point).then_some(profile))
     {
         return Some(WorkspaceCreationAction::SelectProfile(profile));
     }
-    if CoreRect::new(frame.x + 24, frame.y + 278, frame.width - 48, 58).contains(point) {
+    if CoreRect::new(frame.x + 24, frame.y + 300, frame.width - 48, 58).contains(point) {
         return Some(WorkspaceCreationAction::ToggleRoot);
     }
-    if CoreRect::new(frame.x + 24, frame.y + 344, frame.width - 48, 52).contains(point) {
+    if CoreRect::new(frame.x + 24, frame.y + 366, frame.width - 48, 52).contains(point) {
         return Some(WorkspaceCreationAction::OpenIsolation);
     }
     let (cancel, create) = workspace_creation_footer_rects(size);
@@ -8147,6 +8403,11 @@ fn workspace_creation_action(
         return Some(WorkspaceCreationAction::Create);
     }
     None
+}
+
+fn workspace_creation_title_rect(size: Size<i32, Physical>) -> CoreRect {
+    let frame = workspace_creation_frame(size);
+    CoreRect::new(frame.x + 24, frame.y + 96, frame.width - 48, 46)
 }
 
 fn workspace_creation_footer_rects(size: Size<i32, Physical>) -> (CoreRect, CoreRect) {
@@ -8299,6 +8560,31 @@ fn edit_share_path_input(input: &mut String, keysym: u32, text: Option<char>) ->
                 return false;
             };
             if input.len() >= 4096 {
+                return true;
+            }
+            input.push(character);
+            true
+        }
+    }
+}
+
+fn edit_workspace_title_input(input: &mut String, keysym: u32, text: Option<char>) -> bool {
+    match keysym {
+        keysyms::KEY_BackSpace => {
+            input.pop();
+            true
+        }
+        keysyms::KEY_Delete => {
+            input.clear();
+            true
+        }
+        _ => {
+            let Some(character) = text.filter(|character| !character.is_control()) else {
+                return false;
+            };
+            if input.chars().count() >= MAX_WORKSPACE_TITLE_CHARS
+                || input.len() + character.len_utf8() > MAX_WORKSPACE_TITLE_BYTES
+            {
                 return true;
             }
             input.push(character);
@@ -8904,7 +9190,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(|index| {
             Workspace::new(
                 WorkspaceId((index + 1) as u32),
-                format!("Workspace {}", index + 1),
+                preferences.workspace_names[index].clone(),
                 output_geometry,
                 outpost_tokens::RAIL_WIDTH,
             )
@@ -9011,6 +9297,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         overview_context_menu: None,
         workspace_close_confirmation: None,
         workspace_creation: None,
+        workspace_title_edit: None,
         overview_system_settings_open: false,
         interactive_action: None,
         snap_preview: None,
@@ -9740,7 +10027,7 @@ fn create_overview_hover_overlay(
 
             let center_x = f64::from(viewport.x) + f64::from(viewport.width) / 2.0;
             let center_y = f64::from(viewport.y) + f64::from(viewport.height) / 2.0;
-            let title = format!("Workspace {}", frame.summary.workspace + 1);
+            let title = frame.summary.title.clone();
             let apps = match frame.stats.app_count {
                 1 => "1 running".to_owned(),
                 count => format!("{count} running"),
@@ -9774,6 +10061,35 @@ fn create_overview_hover_overlay(
                 center_y - 78.0,
             );
             context.show_text(&title)?;
+
+            if frame.summary.editing_title {
+                let edit = CoreRect::new(
+                    (center_x - panel_width / 2.0) as i32,
+                    (center_y - 103.0) as i32,
+                    panel_width as i32,
+                    38,
+                );
+                rounded_rectangle(&context, edit, 7.0);
+                context.set_source_rgba(0.05, 0.07, 0.07, opacity * 0.96);
+                context.fill()?;
+                rounded_rectangle(&context, edit, 7.0);
+                context.set_source_rgba(0.97, 0.69, 0.28, opacity * 0.92);
+                context.set_line_width(1.4);
+                context.stroke()?;
+                context.select_font_face(
+                    "Sans",
+                    cairo::FontSlant::Normal,
+                    cairo::FontWeight::Normal,
+                );
+                context.set_font_size(14.0);
+                context.set_source_rgba(0.98, 0.97, 0.94, opacity);
+                context.move_to(f64::from(edit.x + 12), f64::from(edit.y + 25));
+                context.show_text(&title)?;
+                context.set_font_size(11.0);
+                context.set_source_rgba(0.76, 0.76, 0.73, opacity);
+                context.move_to(f64::from(edit.x), f64::from(edit.bottom() + 16));
+                context.show_text("Enter to save · Esc to cancel")?;
+            }
 
             context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
             context.set_font_size(13.0);
@@ -9924,6 +10240,33 @@ fn create_workspace_creation(
         context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 76));
         context.show_text("Choose the boundary before this Workspace starts. These settings are sealed while it runs.")?;
 
+        let title_rect = workspace_creation_title_rect(size);
+        rounded_rectangle(&context, title_rect, 8.0);
+        context.set_source_rgba(0.12, 0.14, 0.14, 0.98);
+        context.fill()?;
+        rounded_rectangle(&context, title_rect, 8.0);
+        context.set_source_rgba(
+            0.97,
+            0.69,
+            0.28,
+            if creation.editing_title { 0.92 } else { 0.34 },
+        );
+        context.set_line_width(if creation.editing_title { 1.5 } else { 1.0 });
+        context.stroke()?;
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+        context.set_font_size(14.0);
+        context.set_source_rgb(0.95, 0.93, 0.88);
+        context.move_to(f64::from(title_rect.x + 14), f64::from(title_rect.y + 29));
+        context.show_text(&creation.title_input)?;
+        if creation.editing_title {
+            let extents = context.text_extents(&creation.title_input)?;
+            let cursor_x = f64::from(title_rect.x + 14) + extents.x_advance() + 1.0;
+            context.move_to(cursor_x, f64::from(title_rect.y + 12));
+            context.line_to(cursor_x, f64::from(title_rect.bottom() - 11));
+            context.set_line_width(1.2);
+            context.stroke()?;
+        }
+
         for (profile, rect) in workspace_creation_profile_rects(size) {
             let selected = profile == creation.profile;
             let allowed = creation.profile_allowed(profile);
@@ -9997,7 +10340,7 @@ fn create_workspace_creation(
             }
         }
 
-        let y = frame.y + 278;
+        let y = frame.y + 300;
         let title = "Allow root access";
         let detail = workspace_root_access_detail(creation.profile, creation.network_access);
         let enabled = creation.root_access == RootAccess::Allowed;
@@ -10050,7 +10393,7 @@ fn create_workspace_creation(
         }
 
         if creation.isolated_profile() {
-            let configure = CoreRect::new(frame.x + 24, frame.y + 344, frame.width - 48, 52);
+            let configure = CoreRect::new(frame.x + 24, frame.y + 366, frame.width - 48, 52);
             rounded_rectangle(&context, configure, 8.0);
             context.set_source_rgba(0.12, 0.16, 0.16, 0.98);
             context.fill()?;
@@ -10086,7 +10429,7 @@ fn create_workspace_creation(
         }
 
         if let Some(error) = creation.launch_error.as_deref() {
-            let error_frame = CoreRect::new(frame.x + 24, frame.y + 404, frame.width - 48, 54);
+            let error_frame = CoreRect::new(frame.x + 24, frame.y + 424, frame.width - 48, 54);
             rounded_rectangle(&context, error_frame, 7.0);
             context.set_source_rgba(0.32, 0.12, 0.08, 0.82);
             context.fill()?;
@@ -10582,6 +10925,7 @@ fn create_overview_context_menu(
     size: Size<i32, Physical>,
     scale: f64,
     menu: OverviewContextMenu,
+    title: &str,
 ) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
     let mut surface =
         cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
@@ -10614,7 +10958,7 @@ fn create_overview_context_menu(
         context.set_font_size(14.0);
         context.set_source_rgb(0.96, 0.94, 0.90);
         context.move_to(f64::from(frame.x + 14), f64::from(frame.y + 23));
-        context.show_text(&format!("Workspace {}", menu.workspace + 1))?;
+        context.show_text(title)?;
 
         context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
         context.set_font_size(13.0);
@@ -11685,6 +12029,8 @@ mod tests {
         assert_eq!(workspace, 1);
         let host = OverviewWorkspaceSummary {
             workspace,
+            title: "Workspace 2".to_owned(),
+            editing_title: false,
             profile: WorkspaceProfile::HostAccess,
             root_access: RootAccess::Allowed,
             network_access: NetworkAccess::Enabled,
@@ -11697,14 +12043,14 @@ mod tests {
         assert_eq!(format_memory_kib(1_572_864), "1.5 GiB");
         let airgapped = OverviewWorkspaceSummary {
             network_access: NetworkAccess::Disabled,
-            ..host
+            ..host.clone()
         };
         assert_eq!(airgapped.root_label(), "Root escalation allowed");
         assert_eq!(airgapped.network_label(), "Airgapped");
         let blocked = OverviewWorkspaceSummary {
             profile: WorkspaceProfile::Sandboxed,
             root_access: RootAccess::Blocked,
-            ..host
+            ..host.clone()
         };
         assert_eq!(blocked.profile_label(), "Sandboxed");
         assert_eq!(blocked.root_label(), "Root blocked");
@@ -11922,6 +12268,9 @@ mod tests {
         assert_eq!(
             WorkspaceCreationState::default(),
             WorkspaceCreationState {
+                target_index: 1,
+                title_input: String::new(),
+                editing_title: false,
                 profile: WorkspaceProfile::HostAccess,
                 root_access: RootAccess::Allowed,
                 network_access: NetworkAccess::Enabled,
@@ -11947,6 +12296,10 @@ mod tests {
         assert_eq!(profiles[1].0, WorkspaceProfile::Ephemeral);
         assert_eq!(profiles[2].0, WorkspaceProfile::Sandboxed);
         assert_eq!(
+            workspace_creation_action(size, (640.0, 265.0).into(), 0x110),
+            Some(WorkspaceCreationAction::FocusTitle)
+        );
+        assert_eq!(
             workspace_root_access_detail(WorkspaceProfile::HostAccess, NetworkAccess::Enabled),
             "Permits normal authenticated sudo on the host."
         );
@@ -11969,11 +12322,11 @@ mod tests {
             );
         }
         assert_eq!(
-            workspace_creation_action(size, (300.0, 460.0).into(), 0x110),
+            workspace_creation_action(size, (300.0, 470.0).into(), 0x110),
             Some(WorkspaceCreationAction::ToggleRoot)
         );
         assert_eq!(
-            workspace_creation_action(size, (300.0, 530.0).into(), 0x110),
+            workspace_creation_action(size, (300.0, 535.0).into(), 0x110),
             Some(WorkspaceCreationAction::OpenIsolation)
         );
         assert_eq!(
@@ -12087,6 +12440,9 @@ mod tests {
         assert_eq!(
             WorkspaceCreationState::constrained_by(&policy),
             WorkspaceCreationState {
+                target_index: 1,
+                title_input: String::new(),
+                editing_title: false,
                 profile: WorkspaceProfile::Sandboxed,
                 root_access: RootAccess::Blocked,
                 network_access: NetworkAccess::Disabled,
@@ -12388,6 +12744,7 @@ mod tests {
             natural_scroll: false,
             notification_location: NotificationLocation::BottomLeft,
             notification_duration: NotificationDuration::Long,
+            clock_format: ClockFormat::TwelveHour,
             favorite_applications: vec!["browser".to_owned(), "text-editor".to_owned()],
             active_workspaces: vec![true, false, true],
             layouts: vec![
@@ -12409,6 +12766,11 @@ mod tests {
                 WorkspaceProfile::HostAccess,
                 WorkspaceProfile::Ephemeral,
                 WorkspaceProfile::Sandboxed,
+            ],
+            workspace_names: vec![
+                "Research".to_owned(),
+                "Disposable update test".to_owned(),
+                "Workspace 3".to_owned(),
             ],
             workspace_root_access: vec![
                 RootAccess::Blocked,
@@ -12459,6 +12821,68 @@ mod tests {
         );
         let preferences = Preferences::parse("favorite-applications=files,calendar\n");
         assert_eq!(preferences.favorite_applications, ["files", "calendar"]);
+    }
+
+    #[test]
+    fn clock_format_is_global_persisted_and_defaults_to_twenty_four_hour() {
+        assert_eq!(
+            Preferences::default().clock_format,
+            ClockFormat::TwentyFourHour
+        );
+        assert_eq!(
+            Preferences::parse("clock-format=12-hour\n").clock_format,
+            ClockFormat::TwelveHour
+        );
+        assert_eq!(
+            Preferences::parse("clock-format=unsupported\n").clock_format,
+            ClockFormat::TwentyFourHour
+        );
+        assert!(
+            Preferences {
+                clock_format: ClockFormat::TwelveHour,
+                ..Preferences::default()
+            }
+            .serialize()
+            .contains("clock-format=12-hour\n")
+        );
+    }
+
+    #[test]
+    fn workspace_titles_are_bounded_persisted_and_migrate_from_legacy_preferences() {
+        assert_eq!(default_workspace_name(0), "Workspace 1");
+        assert_eq!(
+            normalize_workspace_title("   Project   Alpha  ", 1),
+            "Project Alpha"
+        );
+        assert_eq!(normalize_workspace_title(" \t ", 1), "Workspace 2");
+        assert_eq!(
+            normalize_workspace_title(&"x".repeat(MAX_WORKSPACE_TITLE_CHARS + 8), 0),
+            "x".repeat(MAX_WORKSPACE_TITLE_CHARS)
+        );
+
+        let legacy = Preferences::parse("workspace-count=2\n");
+        assert_eq!(legacy.workspace_names, ["Workspace 1", "Workspace 2"]);
+
+        let named = Preferences::parse(
+            "workspace-count=2\nworkspace.1.name=5265736561726368\nworkspace.2.name=202020\n",
+        );
+        assert_eq!(named.workspace_names, ["Research", "Workspace 2"]);
+        let restored = Preferences::parse(&named.serialize());
+        assert_eq!(restored.workspace_names, named.workspace_names);
+
+        let mut input = String::new();
+        assert!(edit_workspace_title_input(
+            &mut input,
+            keysyms::KEY_R,
+            Some('R')
+        ));
+        assert_eq!(input, "R");
+        assert!(edit_workspace_title_input(
+            &mut input,
+            keysyms::KEY_BackSpace,
+            None
+        ));
+        assert!(input.is_empty());
     }
 
     #[test]
