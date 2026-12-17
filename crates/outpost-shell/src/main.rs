@@ -15,8 +15,9 @@ use std::{
 
 use glib::variant::ToVariant;
 use gtk::{
-    Align, Application, ApplicationWindow, Box as GtkBox, Button, Entry, GestureClick, Image,
-    Label, Orientation, PositionType, Scale as GtkScale, ScrolledWindow, Separator, Switch,
+    Align, Application, ApplicationWindow, Box as GtkBox, Button, ColumnView, ColumnViewColumn,
+    Entry, GestureClick, Image, Label, Orientation, PositionType, Scale as GtkScale,
+    ScrolledWindow, Separator, SignalListItemFactory, SingleSelection, SortListModel, Switch,
     ToggleButton, gdk, gio, glib, pango, prelude::*,
 };
 use outpost_tokens::{Appearance, RAIL_WIDTH};
@@ -65,6 +66,17 @@ const SETTINGS_NAVIGATION: [(&str, &str, &str); 12] = [
     ("outpost-privacy-symbolic", "Privacy", "privacy"),
 ];
 type SettingsSelector = Rc<dyn Fn(&str)>;
+
+#[derive(Clone)]
+struct FileListItem {
+    entry: file_client::Entry,
+    name_cell: Button,
+    name: String,
+    kind: String,
+    size: String,
+    modified: String,
+    accessed: String,
+}
 
 fn begin_file_open(opening: &Cell<bool>) -> bool {
     !opening.replace(true)
@@ -980,6 +992,104 @@ fn add_application_file_drop(
     button.add_controller(drop);
 }
 
+#[derive(Clone, Copy)]
+enum FileColumnValue {
+    Name,
+    Kind,
+    Size,
+    Modified,
+    Accessed,
+}
+
+fn file_columns() -> Vec<ColumnViewColumn> {
+    [
+        ("Name", FileColumnValue::Name, 250, true),
+        ("Type", FileColumnValue::Kind, 120, false),
+        ("Size", FileColumnValue::Size, 86, false),
+        ("Modified", FileColumnValue::Modified, 136, false),
+        ("Last Accessed", FileColumnValue::Accessed, 136, false),
+    ]
+    .into_iter()
+    .map(|(title, value, width, expand)| {
+        let factory = SignalListItemFactory::new();
+        factory.connect_setup(move |_, item| {
+            let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
+                return;
+            };
+            if !matches!(value, FileColumnValue::Name) {
+                let label = Label::new(None);
+                label.set_halign(if matches!(value, FileColumnValue::Size) {
+                    Align::End
+                } else {
+                    Align::Start
+                });
+                label.set_ellipsize(pango::EllipsizeMode::End);
+                label.add_css_class("outpost-file-detail");
+                item.set_child(Some(&label));
+            }
+        });
+        factory.connect_bind(move |_, item| {
+            let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
+                return;
+            };
+            let Some(object) = item.item().and_downcast::<glib::BoxedAnyObject>() else {
+                return;
+            };
+            let listed = object.borrow::<FileListItem>();
+            if matches!(value, FileColumnValue::Name) {
+                item.set_child(Some(&listed.name_cell));
+            } else if let Some(label) = item.child().and_downcast::<Label>() {
+                let text = match value {
+                    FileColumnValue::Name => &listed.name,
+                    FileColumnValue::Kind => &listed.kind,
+                    FileColumnValue::Size => &listed.size,
+                    FileColumnValue::Modified => &listed.modified,
+                    FileColumnValue::Accessed => &listed.accessed,
+                };
+                label.set_text(text);
+            }
+        });
+        factory.connect_unbind(move |_, item| {
+            let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
+                return;
+            };
+            if matches!(value, FileColumnValue::Name) {
+                item.set_child(None::<&gtk::Widget>);
+            }
+        });
+        let sorter = gtk::CustomSorter::new(move |left, right| {
+            let left = left.downcast_ref::<glib::BoxedAnyObject>();
+            let right = right.downcast_ref::<glib::BoxedAnyObject>();
+            let (Some(left), Some(right)) = (left, right) else {
+                return gtk::Ordering::Equal;
+            };
+            let left = left.borrow::<FileListItem>();
+            let right = right.borrow::<FileListItem>();
+            match value {
+                FileColumnValue::Name => left.name.to_lowercase().cmp(&right.name.to_lowercase()),
+                FileColumnValue::Kind => left.kind.cmp(&right.kind),
+                FileColumnValue::Size => left.entry.size.cmp(&right.entry.size),
+                FileColumnValue::Modified => left
+                    .entry
+                    .modified_seconds
+                    .cmp(&right.entry.modified_seconds),
+                FileColumnValue::Accessed => left
+                    .entry
+                    .accessed_seconds
+                    .cmp(&right.entry.accessed_seconds),
+            }
+            .into()
+        });
+        let column = ColumnViewColumn::new(Some(title), Some(factory));
+        column.set_sorter(Some(&sorter));
+        column.set_resizable(true);
+        column.set_fixed_width(width);
+        column.set_expand(expand);
+        column
+    })
+    .collect()
+}
+
 fn install_applications_drag_hover(button: &ui::PanelButton) {
     let target = gtk::DropTarget::new(String::static_type(), gdk::DragAction::COPY);
     let pending = Rc::new(std::cell::RefCell::new(None::<glib::SourceId>));
@@ -1027,9 +1137,9 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) 
     let title = Label::new(Some("Files"));
     title.add_css_class("outpost-files-toolbar-title");
     let back = ui::icon_button("go-previous-symbolic", "Back");
-    back.set_size_request(26, 26);
+    back.add_css_class("outpost-files-navigation");
     let up = ui::icon_button("go-up-symbolic", "Parent folder");
-    up.set_size_request(26, 26);
+    up.add_css_class("outpost-files-navigation");
     let location = Entry::new();
     location.set_placeholder_text(Some("Enter a Workspace path"));
     location.add_css_class("outpost-path");
@@ -1037,7 +1147,7 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) 
     location.set_hexpand(true);
     let search = ui::search_field("Search files");
     search.add_css_class("outpost-files-search");
-    search.set_size_request(176, 24);
+    search.set_size_request(160, 24);
     search.set_hexpand(false);
     tools.append(&title);
     tools.append(&back);
@@ -1082,40 +1192,26 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) 
     let results = GtkBox::new(Orientation::Vertical, 0);
     results.add_css_class("outpost-files-list");
     results.set_hexpand(true);
-    let columns = GtkBox::new(Orientation::Horizontal, 9);
-    columns.add_css_class("outpost-files-columns");
-    let name_column = Label::new(Some("Name"));
-    name_column.add_css_class("outpost-file-detail");
-    name_column.set_halign(Align::Start);
-    name_column.set_hexpand(true);
-    let type_column = Label::new(Some("Type"));
-    type_column.add_css_class("outpost-file-detail");
-    type_column.set_width_chars(14);
-    type_column.set_halign(Align::Start);
-    let size_column = Label::new(Some("Size"));
-    size_column.add_css_class("outpost-file-detail");
-    size_column.set_width_chars(10);
-    size_column.set_halign(Align::End);
-    let modified_column = Label::new(Some("Modified"));
-    modified_column.add_css_class("outpost-file-detail");
-    modified_column.set_width_chars(16);
-    modified_column.set_halign(Align::Start);
-    let accessed_column = Label::new(Some("Last Accessed"));
-    accessed_column.add_css_class("outpost-file-detail");
-    accessed_column.set_width_chars(16);
-    accessed_column.set_halign(Align::Start);
-    columns.append(&name_column);
-    columns.append(&type_column);
-    columns.append(&size_column);
-    columns.append(&modified_column);
-    columns.append(&accessed_column);
-    results.append(&columns);
-    let result_rows = GtkBox::new(Orientation::Vertical, 0);
-    result_rows.set_vexpand(true);
+    let file_store = gio::ListStore::new::<glib::BoxedAnyObject>();
+    let file_sort_model = SortListModel::new(Some(file_store.clone()), None::<gtk::Sorter>);
+    let file_selection = SingleSelection::new(Some(file_sort_model.clone()));
+    file_selection.set_autoselect(false);
+    file_selection.set_can_unselect(true);
+    let file_view = ColumnView::new(Some(file_selection.clone()));
+    file_view.add_css_class("outpost-files-column-view");
+    file_view.set_reorderable(true);
+    file_view.set_show_row_separators(true);
+    file_view.set_single_click_activate(false);
+    file_view.set_hexpand(true);
+    file_view.set_vexpand(true);
+    for column in file_columns() {
+        file_view.append_column(&column);
+    }
+    file_sort_model.set_sorter(file_view.sorter().as_ref());
     let results_scroll = ScrolledWindow::new();
     results_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
     results_scroll.set_vexpand(true);
-    results_scroll.set_child(Some(&result_rows));
+    results_scroll.set_child(Some(&file_view));
     results.append(&results_scroll);
     body.append(&locations);
     body.append(&results);
@@ -1152,7 +1248,7 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) 
     let current = Rc::new(std::cell::RefCell::new(None::<PathBuf>));
     let history = Rc::new(std::cell::RefCell::new(Vec::<PathBuf>::new()));
     let place_rows = Rc::new(std::cell::RefCell::new(Vec::<(PathBuf, Button)>::new()));
-    let visible_rows = Rc::new(std::cell::RefCell::new(Vec::<(String, Button)>::new()));
+    let listed_entries = Rc::new(std::cell::RefCell::new(Vec::<FileListItem>::new()));
     let suggestion_values = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
     let location_focused = Rc::new(Cell::new(false));
     let (sender, receiver) = std::sync::mpsc::channel::<BrowserResult>();
@@ -1225,19 +1321,19 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) 
         let current = Rc::clone(&current);
         let history = Rc::clone(&history);
         let place_rows = Rc::clone(&place_rows);
-        let visible_rows = Rc::clone(&visible_rows);
-        let opening_file = Rc::clone(&opening_file);
+        let listed_entries = Rc::clone(&listed_entries);
+        let file_store = file_store.clone();
         let file_clipboard = Rc::clone(&file_clipboard);
         let start_query = Rc::clone(&start_query);
         let location_rows = location_rows.clone();
         let bookmark_rows = bookmark_rows.clone();
-        let result_rows = result_rows.clone();
         let location = location.clone();
         let suggestion_values = Rc::clone(&suggestion_values);
         let suggestions = suggestions.clone();
         let suggestions_popover = suggestions_popover.clone();
         let suggestion_generation = Rc::clone(&suggestion_generation);
         let location_focused = Rc::clone(&location_focused);
+        let opening_file = Rc::clone(&opening_file);
         let status = status.clone();
         move || {
             while let Ok(result) = receiver.try_recv() {
@@ -1373,13 +1469,11 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) 
                         suggestion_values
                             .borrow_mut()
                             .push(current_text.into_owned());
-                        remove_box_children(&result_rows);
-                        visible_rows.borrow_mut().clear();
+                        file_store.remove_all();
+                        listed_entries.borrow_mut().clear();
                         if items.is_empty() {
-                            let empty = Label::new(Some("This folder is empty."));
-                            empty.add_css_class("outpost-panel-subtitle");
-                            empty.set_margin_top(24);
-                            result_rows.append(&empty);
+                            status.set_text("This folder is empty.");
+                            status.set_visible(true);
                         } else {
                             for item in items {
                                 let completion_text = item.path.to_string_lossy();
@@ -1408,109 +1502,63 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) 
                                 };
                                 let modified = format_file_time(item.modified_seconds);
                                 let accessed = format_file_time(item.accessed_seconds);
-                                let row =
-                                    ui::file_row(icon, &name, &kind, &size, &modified, &accessed);
-                                let drag = gtk::DragSource::new();
-                                drag.set_actions(gdk::DragAction::COPY | gdk::DragAction::MOVE);
-                                drag.connect_prepare({
-                                    let path = item.path.clone();
-                                    move |_, _, _| Some(file_drag_content(&path))
-                                });
-                                drag.connect_drag_begin({
-                                    let row = row.clone();
-                                    let icon = icon.to_owned();
-                                    let name = name.clone();
-                                    move |_, drag| {
-                                        row.add_css_class("dragging");
-                                        let preview = file_drag_preview(&icon, &name);
-                                        gtk::DragIcon::for_drag(drag).set_child(Some(&preview));
-                                        drag.set_hotspot(12, 12);
-                                    }
-                                });
-                                drag.connect_drag_end({
-                                    let row = row.clone();
-                                    move |_, _, _| row.remove_css_class("dragging")
-                                });
-                                row.add_controller(drag);
-                                add_file_item_menu(
-                                    &row,
+                                let name_cell = ui::file_row(icon, &name, "", "", "", "");
+                                add_file_list_item_actions(
+                                    &name_cell,
                                     item.clone(),
+                                    &name,
                                     workspace,
                                     status.clone(),
-                                    (item.kind == file_client::EntryKind::Directory)
-                                        .then_some(item.path.clone()),
                                     Rc::clone(&file_clipboard),
                                     Rc::clone(&start_query),
                                 );
-                                if item.kind == file_client::EntryKind::Directory {
-                                    let drop = gtk::DropTarget::new(
-                                        String::static_type(),
-                                        gdk::DragAction::MOVE,
-                                    );
-                                    add_file_drop_feedback(
-                                        &drop,
-                                        row.clone().upcast(),
-                                        gdk::DragAction::MOVE,
-                                    );
-                                    drop.connect_drop({
-                                        let start_query = Rc::clone(&start_query);
-                                        let destination = item.path.clone();
-                                        move |_, value, _, _| {
-                                            let Ok(token) = value.get::<String>() else {
-                                                return false;
-                                            };
-                                            let Some(source) =
-                                                file_client::path_from_drag_token(&token)
-                                            else {
-                                                return false;
-                                            };
-                                            start_query(FileBrowserRequest::Move(
-                                                source,
-                                                destination.clone(),
-                                            ));
-                                            true
-                                        }
-                                    });
-                                    row.add_controller(drop);
-                                }
-                                row.connect_clicked({
+                                name_cell.connect_clicked({
                                     let current = Rc::clone(&current);
                                     let history = Rc::clone(&history);
                                     let start_query = Rc::clone(&start_query);
                                     let status = status.clone();
                                     let opening_file = Rc::clone(&opening_file);
-                                    let item = item.clone();
+                                    let entry = item.clone();
                                     move |row| {
-                                        if item.kind == file_client::EntryKind::Directory {
+                                        if entry.kind == file_client::EntryKind::Directory {
                                             if let Some(path) = current.borrow().clone() {
                                                 history.borrow_mut().push(path);
                                             }
                                             start_query(FileBrowserRequest::List(
-                                                item.path.clone(),
+                                                entry.path.clone(),
                                             ));
-                                        } else {
-                                            if !begin_file_open(&opening_file) {
-                                                return;
-                                            }
-                                            ui::dismiss_containing_panel_now(row);
-                                            let result =
-                                                file_client::open(workspace, item.path.as_os_str());
-                                            let opening_file = Rc::clone(&opening_file);
-                                            glib::timeout_add_local_once(
-                                                FILE_OPEN_DEBOUNCE,
-                                                move || finish_file_open(&opening_file),
-                                            );
-                                            if let Err(message) = result {
-                                                show_workflow_error(&status, &message);
-                                            }
+                                            return;
+                                        }
+                                        if !begin_file_open(&opening_file) {
+                                            return;
+                                        }
+                                        ui::dismiss_containing_panel_now(row);
+                                        let result =
+                                            file_client::open(workspace, entry.path.as_os_str());
+                                        let opening_file = Rc::clone(&opening_file);
+                                        glib::timeout_add_local_once(
+                                            FILE_OPEN_DEBOUNCE,
+                                            move || finish_file_open(&opening_file),
+                                        );
+                                        if let Err(message) = result {
+                                            show_workflow_error(&status, &message);
                                         }
                                     }
                                 });
-                                visible_rows.borrow_mut().push((name, row.clone()));
-                                result_rows.append(&row);
+                                let listed = FileListItem {
+                                    entry: item,
+                                    name_cell,
+                                    name,
+                                    kind,
+                                    size,
+                                    modified,
+                                    accessed,
+                                };
+                                file_store.append(&glib::BoxedAnyObject::new(listed.clone()));
+                                listed_entries.borrow_mut().push(listed);
                             }
+                            status.set_visible(false);
                         }
-                        status.set_visible(false);
                         if location_focused.get() {
                             render_path_suggestions(
                                 &suggestions,
@@ -1599,20 +1647,56 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) 
         }
     });
     bookmark_rows.add_controller(bookmark_drop);
+    file_view.connect_activate({
+        let current = Rc::clone(&current);
+        let history = Rc::clone(&history);
+        let start_query = Rc::clone(&start_query);
+        let status = status.clone();
+        let opening_file = Rc::clone(&opening_file);
+        let file_sort_model = file_sort_model.clone();
+        move |view, position| {
+            let Some(object) = file_sort_model.item(position) else {
+                return;
+            };
+            let Ok(object) = object.downcast::<glib::BoxedAnyObject>() else {
+                return;
+            };
+            let listed = object.borrow::<FileListItem>();
+            if listed.entry.kind == file_client::EntryKind::Directory {
+                if let Some(path) = current.borrow().clone() {
+                    history.borrow_mut().push(path);
+                }
+                start_query(FileBrowserRequest::List(listed.entry.path.clone()));
+            } else {
+                if !begin_file_open(&opening_file) {
+                    return;
+                }
+                ui::dismiss_containing_panel_now(view);
+                let result = file_client::open(workspace, listed.entry.path.as_os_str());
+                let opening_file = Rc::clone(&opening_file);
+                glib::timeout_add_local_once(FILE_OPEN_DEBOUNCE, move || {
+                    finish_file_open(&opening_file)
+                });
+                if let Err(message) = result {
+                    show_workflow_error(&status, &message);
+                }
+            }
+        }
+    });
     let result_menu = GestureClick::new();
     result_menu.set_button(3);
     result_menu.connect_pressed({
         let current = Rc::clone(&current);
         let file_clipboard = Rc::clone(&file_clipboard);
         let start_query = Rc::clone(&start_query);
-        let result_rows = result_rows.clone();
+        let file_view = file_view.clone();
         move |gesture, _, x, y| {
             let Some(destination) = current.borrow().clone() else {
                 return;
             };
             gesture.set_state(gtk::EventSequenceState::Claimed);
             show_file_paste_menu(
-                result_rows.clone().upcast(),
+                file_view.clone().upcast(),
                 x,
                 y,
                 destination,
@@ -1621,13 +1705,17 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) 
             );
         }
     });
-    result_rows.add_controller(result_menu);
+    file_view.add_controller(result_menu);
     search.connect_search_changed({
-        let visible_rows = Rc::clone(&visible_rows);
+        let listed_entries = Rc::clone(&listed_entries);
+        let file_store = file_store.clone();
         move |search| {
             let query = search.text().trim().to_ascii_lowercase();
-            for (title, row) in visible_rows.borrow().iter() {
-                row.set_visible(query.is_empty() || title.to_ascii_lowercase().contains(&query));
+            file_store.remove_all();
+            for listed in listed_entries.borrow().iter() {
+                if query.is_empty() || listed.name.to_ascii_lowercase().contains(&query) {
+                    file_store.append(&glib::BoxedAnyObject::new(listed.clone()));
+                }
             }
         }
     });
@@ -1892,6 +1980,69 @@ fn add_file_drop_feedback(target: &gtk::DropTarget, widget: gtk::Widget, action:
         }
     });
     target.connect_leave(move |_| widget.remove_css_class("drop-target"));
+}
+
+fn add_file_list_item_actions(
+    row: &Button,
+    entry: file_client::Entry,
+    name: &str,
+    workspace: usize,
+    status: Label,
+    clipboard: Rc<std::cell::RefCell<Option<(FileClipboardOperation, PathBuf)>>>,
+    start_query: Rc<dyn Fn(FileBrowserRequest)>,
+) {
+    let drag = gtk::DragSource::new();
+    drag.set_actions(gdk::DragAction::COPY | gdk::DragAction::MOVE);
+    drag.connect_prepare({
+        let path = entry.path.clone();
+        move |_, _, _| Some(file_drag_content(&path))
+    });
+    drag.connect_drag_begin({
+        let row = row.clone();
+        let icon = match entry.kind {
+            file_client::EntryKind::Directory => "outpost-files-symbolic",
+            _ => "outpost-document-symbolic",
+        };
+        let name = name.to_owned();
+        move |_, drag| {
+            row.add_css_class("dragging");
+            let preview = file_drag_preview(icon, &name);
+            gtk::DragIcon::for_drag(drag).set_child(Some(&preview));
+            drag.set_hotspot(12, 12);
+        }
+    });
+    drag.connect_drag_end({
+        let row = row.clone();
+        move |_, _, _| row.remove_css_class("dragging")
+    });
+    row.add_controller(drag);
+    add_file_item_menu(
+        row,
+        entry.clone(),
+        workspace,
+        status,
+        (entry.kind == file_client::EntryKind::Directory).then_some(entry.path.clone()),
+        clipboard,
+        Rc::clone(&start_query),
+    );
+    if entry.kind == file_client::EntryKind::Directory {
+        let drop = gtk::DropTarget::new(String::static_type(), gdk::DragAction::MOVE);
+        add_file_drop_feedback(&drop, row.clone().upcast(), gdk::DragAction::MOVE);
+        drop.connect_drop({
+            let destination = entry.path;
+            move |_, value, _, _| {
+                let Ok(token) = value.get::<String>() else {
+                    return false;
+                };
+                let Some(source) = file_client::path_from_drag_token(&token) else {
+                    return false;
+                };
+                start_query(FileBrowserRequest::Move(source, destination.clone()));
+                true
+            }
+        });
+        row.add_controller(drop);
+    }
 }
 
 fn add_file_item_menu(
@@ -4293,6 +4444,17 @@ mod tests {
     }
 
     #[test]
+    fn file_list_columns_are_sortable_resizable_and_reorderable() {
+        let source = include_str!("main.rs");
+        assert!(source.contains("file_view.set_reorderable(true);"));
+        assert!(source.contains("column.set_resizable(true);"));
+        assert!(source.contains("column.set_sorter(Some(&sorter));"));
+        for title in ["Name", "Type", "Size", "Modified", "Last Accessed"] {
+            assert!(source.contains(&format!("(\"{title}\", FileColumnValue::")));
+        }
+    }
+
+    #[test]
     fn files_and_settings_use_outpost_precision_outline_icons() {
         assert!(
             SETTINGS_NAVIGATION
@@ -4313,8 +4475,10 @@ mod tests {
 
     #[test]
     fn rail_panel_popovers_do_not_add_a_pointer_offset() {
-        assert_eq!(ui::PANEL_RAIL_OFFSET, 0);
-        assert!(!ui::PANEL_AUTOHIDE);
+        const {
+            assert!(ui::PANEL_RAIL_OFFSET == 0);
+            assert!(!ui::PANEL_AUTOHIDE);
+        }
     }
 
     #[test]

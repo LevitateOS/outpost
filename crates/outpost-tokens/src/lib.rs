@@ -183,9 +183,11 @@ pub fn shell_stylesheet() -> String {
          .outpost-panel-content.outpost-settings-panel {{ padding-right: 0; padding-bottom: 0; border-spacing: 14px; }}\n\
          scrolledwindow.outpost-settings-scroll undershoot, scrolledwindow.outpost-settings-scroll overshoot {{ background: none; box-shadow: none; }}\n\
          .outpost-panel-content.outpost-files-panel {{ padding: 0; border-spacing: 0; }}\n\
-         .outpost-files-toolbar {{ min-height: 32px; padding: 1px 5px; background: rgba(255, 255, 255, 0.025); border-bottom: 1px solid rgba(255, 255, 255, 0.12); }}\n\
+         .outpost-files-toolbar {{ min-height: 32px; padding: 2px 6px; background: rgba(255, 255, 255, 0.025); border-bottom: 1px solid rgba(255, 255, 255, 0.12); }}\n\
          .outpost-files-toolbar-title {{ font-size: 15px; font-weight: 700; margin-right: 2px; }}\n\
-         entry.outpost-path, entry.outpost-files-search, .outpost-files-search {{ min-height: 24px; padding: 0 6px; }}\n\
+         .outpost-files-toolbar button.outpost-files-navigation {{ min-width: 26px; min-height: 26px; padding: 0; background: transparent; border: none; box-shadow: none; }}\n\
+         .outpost-files-toolbar button.outpost-files-navigation image {{ -gtk-icon-size: 16px; }}\n\
+         entry.outpost-path, entry.outpost-files-search, .outpost-files-search {{ min-height: 24px; padding: 0 7px; border-radius: 0; font-size: 13px; }}\n\
          popover.outpost-path-suggestions-popover > contents {{ padding: 3px; background: #181f21; border: 1px solid rgba(255, 255, 255, 0.17); border-radius: 7px; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.34); }}\n\
          .outpost-path-suggestions {{ min-width: 420px; }}\n\
          button.outpost-path-suggestion {{ min-height: 26px; padding: 0 8px; background: transparent; border: none; border-radius: 4px; box-shadow: none; text-align: left; }}\n\
@@ -193,7 +195,11 @@ pub fn shell_stylesheet() -> String {
          .outpost-files-sidebar {{ min-width: 174px; padding: 7px 6px; background: rgba(7, 10, 11, 0.20); border-right: 1px solid rgba(255, 255, 255, 0.10); }}\n\
          .outpost-files-places-title {{ color: #a59f98; font-size: 10px; font-weight: 700; letter-spacing: 0.8px; padding: 2px 8px 5px 8px; }}\n\
          .outpost-files-list {{ background: rgba(7, 10, 11, 0.08); }}\n\
-         .outpost-files-columns {{ min-height: 28px; padding: 0 10px 0 37px; background: rgba(255, 255, 255, 0.025); border-bottom: 1px solid rgba(255, 255, 255, 0.10); }}\n\
+         columnview.outpost-files-column-view {{ background: rgba(7, 10, 11, 0.08); color: #f0e7dd; font-size: 13px; }}\n\
+         columnview.outpost-files-column-view header button {{ min-height: 28px; padding: 0 8px; color: #c5beb5; background: rgba(255, 255, 255, 0.025); border: none; border-right: 1px solid rgba(255, 255, 255, 0.08); border-radius: 0; box-shadow: none; font-size: 12px; }}\n\
+         columnview.outpost-files-column-view header button:hover {{ color: #fffaf4; background: rgba(247, 175, 71, 0.09); }}\n\
+         columnview.outpost-files-column-view row {{ min-height: 34px; }}\n\
+         columnview.outpost-files-column-view cell {{ padding: 0 8px; }}\n\
          .outpost-files-footer {{ min-height: 34px; padding: 2px 8px; background: rgba(255, 255, 255, 0.025); border-top: 1px solid rgba(255, 255, 255, 0.10); }}\n\
          .outpost-files-bookmark-separator {{ margin: 6px 7px 5px 7px; background: rgba(255, 255, 255, 0.13); }}\n\
          .outpost-file-drag-preview {{ min-height: 30px; padding: 3px 5px 3px 7px; color: #fffaf4; background: rgba(31, 39, 41, 0.94); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 10px; box-shadow: 0 7px 18px rgba(0, 0, 0, 0.36); opacity: 0.94; transform: scale(0.96); transition: 110ms ease-out; }}\n\
@@ -247,8 +253,8 @@ pub fn shell_stylesheet() -> String {
          button.outpost-application-star image {{ -gtk-icon-size: 14px; }}\n\
          button.outpost-application-star:hover {{ color: #f7af47; background: rgba(247, 175, 71, 0.16); }}\n\
          .outpost-file-row.selected {{ background: rgba(81, 55, 28, 0.72); box-shadow: inset 2px 0 #f7af47; }}\n\
-         .outpost-file-name {{ font-size: 12px; font-weight: 600; }}\n\
-         .outpost-file-detail {{ color: #a59f98; font-size: 10px; }}\n\
+         .outpost-file-name {{ font-size: 13px; font-weight: 600; }}\n\
+         .outpost-file-detail {{ color: #b9b2aa; font-size: 12px; }}\n\
          .outpost-segmented {{ border: 1px solid rgba(255, 255, 255, 0.17); border-radius: 9px; }}\n\
          .outpost-segmented button {{ min-width: 72px; min-height: 38px; background: transparent; border: none; box-shadow: none; }}\n\
          .outpost-segmented button.active, .outpost-segmented button:checked {{ background: rgba(225, 216, 206, 0.36); color: #fffaf4; }}\n\
@@ -764,6 +770,16 @@ mod tests {
         assert!(css.contains("button.file-drop-target"));
         assert!(css.contains("button.file-drop-unavailable"));
         assert!(css.contains(".outpost-application-favorites"));
+    }
+
+    #[test]
+    fn file_manager_controls_and_type_share_compact_readable_geometry() {
+        let css = shell_stylesheet_for(Appearance::Dark);
+        assert!(css.contains("button.outpost-files-navigation image { -gtk-icon-size: 16px; }"));
+        assert!(css.contains(".outpost-files-search { min-height: 24px; padding: 0 7px; border-radius: 0; font-size: 13px; }"));
+        assert!(css.contains("columnview.outpost-files-column-view"));
+        assert!(css.contains(".outpost-file-name { font-size: 13px;"));
+        assert!(css.contains(".outpost-file-detail { color: #b9b2aa; font-size: 12px; }"));
     }
 
     #[test]

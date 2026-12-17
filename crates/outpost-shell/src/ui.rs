@@ -486,8 +486,8 @@ pub fn file_row(
     accessed: &str,
 ) -> Button {
     let row = GtkBox::new(Orientation::Horizontal, 9);
-    row.set_margin_start(8);
-    row.set_margin_end(8);
+    row.set_margin_start(2);
+    row.set_margin_end(2);
     let image = Image::from_icon_name(icon);
     image.set_pixel_size(18);
     row.append(&image);
@@ -497,22 +497,24 @@ pub fn file_row(
     name.set_ellipsize(gtk::pango::EllipsizeMode::End);
     name.set_hexpand(true);
     row.append(&name);
-    let kind = Label::new(Some(kind));
-    kind.add_css_class("outpost-file-detail");
-    kind.set_width_chars(14);
-    kind.set_halign(Align::Start);
-    row.append(&kind);
-    let size = Label::new(Some(size));
-    size.add_css_class("outpost-file-detail");
-    size.set_width_chars(10);
-    size.set_halign(Align::End);
-    row.append(&size);
-    for value in [modified, accessed] {
-        let label = Label::new(Some(value));
-        label.add_css_class("outpost-file-detail");
-        label.set_width_chars(16);
-        label.set_halign(Align::Start);
-        row.append(&label);
+    if !kind.is_empty() || !size.is_empty() || !modified.is_empty() || !accessed.is_empty() {
+        let kind = Label::new(Some(kind));
+        kind.add_css_class("outpost-file-detail");
+        kind.set_width_chars(14);
+        kind.set_halign(Align::Start);
+        row.append(&kind);
+        let size = Label::new(Some(size));
+        size.add_css_class("outpost-file-detail");
+        size.set_width_chars(10);
+        size.set_halign(Align::End);
+        row.append(&size);
+        for value in [modified, accessed] {
+            let label = Label::new(Some(value));
+            label.add_css_class("outpost-file-detail");
+            label.set_width_chars(16);
+            label.set_halign(Align::Start);
+            row.append(&label);
+        }
     }
     let button = Button::new();
     button.add_css_class("outpost-file-row");
