@@ -5837,6 +5837,7 @@ impl State {
             self.overview_context_menu = None;
             self.workspace_close_confirmation = None;
             self.workspace_creation = None;
+            self.workspace_title_edit = None;
             self.overview_system_settings_open = false;
             self.view_mode = view_mode;
             let hovered = if view_mode == ViewMode::Overview {
