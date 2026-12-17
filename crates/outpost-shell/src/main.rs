@@ -4123,26 +4123,22 @@ fn build_empty_state(application: &Application, workspace: usize) {
     window.present();
 }
 
-fn format_rail_time(hour: i32, minute: i32, format: ClockFormat) -> (String, Option<String>) {
+fn format_rail_time(hour: i32, minute: i32, format: ClockFormat) -> String {
     match format {
-        ClockFormat::TwentyFourHour => (format!("{hour:02}:{minute:02}"), None),
+        ClockFormat::TwentyFourHour => format!("{hour:02}:{minute:02}"),
         ClockFormat::TwelveHour => {
             let displayed_hour = match hour % 12 {
                 0 => 12,
                 value => value,
             };
-            let phase = if hour < 12 { "☀ AM" } else { "☾ PM" };
-            (
-                format!("{displayed_hour}:{minute:02}"),
-                Some(phase.to_owned()),
-            )
+            format!("{displayed_hour}:{minute:02}")
         }
     }
 }
 
-fn date_labels() -> (String, String, Option<String>) {
+fn date_labels() -> (String, String) {
     let Ok(now) = glib::DateTime::now_local() else {
-        return ("Date".to_owned(), "Time".to_owned(), None);
+        return ("Date".to_owned(), "Time".to_owned());
     };
     let date = now
         .format("%b %-d")
@@ -4156,8 +4152,8 @@ fn date_labels() -> (String, String, Option<String>) {
                 .and_then(|value| ClockFormat::parse(&value))
         })
         .unwrap_or_default();
-    let (time, phase) = format_rail_time(now.hour(), now.minute(), format);
-    (date, time, phase)
+    let time = format_rail_time(now.hour(), now.minute(), format);
+    (date, time)
 }
 
 fn issue_command(command: &str) -> bool {
@@ -4377,22 +4373,13 @@ mod tests {
     }
 
     #[test]
-    fn clock_formats_distinguish_daylight_and_evening_without_leading_zeroes() {
-        assert_eq!(
-            format_rail_time(0, 5, ClockFormat::TwelveHour),
-            ("12:05".to_owned(), Some("☀ AM".to_owned()))
-        );
-        assert_eq!(
-            format_rail_time(9, 7, ClockFormat::TwelveHour),
-            ("9:07".to_owned(), Some("☀ AM".to_owned()))
-        );
-        assert_eq!(
-            format_rail_time(12, 0, ClockFormat::TwelveHour),
-            ("12:00".to_owned(), Some("☾ PM".to_owned()))
-        );
+    fn clock_formats_use_the_selected_hour_cycle_without_meridiem_labels() {
+        assert_eq!(format_rail_time(0, 5, ClockFormat::TwelveHour), "12:05");
+        assert_eq!(format_rail_time(9, 7, ClockFormat::TwelveHour), "9:07");
+        assert_eq!(format_rail_time(12, 0, ClockFormat::TwelveHour), "12:00");
         assert_eq!(
             format_rail_time(23, 59, ClockFormat::TwentyFourHour),
-            ("23:59".to_owned(), None)
+            "23:59"
         );
         assert_eq!(
             clock_format_from_preferences("version=1\nclock-format=12-hour\n"),
