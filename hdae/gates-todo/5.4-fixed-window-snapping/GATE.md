@@ -37,13 +37,14 @@ keep compositor rendering, hit testing, focus borders, and protocol state aligne
 
 - [x] Reproduced and identified the compositor-wide geometry/state mismatch.
 - [x] Project owner selected a separate corrective gate and pull request.
-- [ ] Implement exact-size snap geometry and protocol-state handling.
-- [ ] Add deterministic regression tests.
-- [ ] Build, deploy, and perform the live Rocky QEMU drag journey.
+- [x] Implemented exact-size position-only snap geometry and protocol-state handling.
+- [x] Added deterministic fixed-size and resizable-window regression tests.
+- [x] Built, deployed, and completed the live Rocky QEMU corner-drag journey.
 
 ## Remaining work
 
-- [ ] Implementation, verification, delivery, and project-owner review.
+- [x] Implementation and verification.
+- [ ] Pull-request delivery and project-owner review.
 
 ## Acceptance criteria
 
@@ -77,6 +78,17 @@ keep compositor rendering, hit testing, focus borders, and protocol state aligne
 - Initial reproduction image supplied by the project owner on 2026-12-17 shows
   Minesweeper content retaining its narrow width while the compositor focus
   border expands to a half-screen region and the bottom of the game is clipped.
+- Rocky compositor unit suite: 97 passed, 0 failed, including fixed-size snap,
+  unchanged resizable snap, and oversized exact-geometry regressions.
+- Rocky strict compositor Clippy completed with `-D warnings` and no findings.
+- `make architecture-check qemu-check` passed 6 architecture checks plus the
+  host QEMU contract.
+- `make qemu-redeploy` built and installed the exact branch in Rocky without
+  compiler warnings.
+- Live Rocky drag verification moved Minesweeper into the top-left snap zone;
+  its natural compact geometry, client content, and focus border remained
+  aligned with no half-screen blank region or clipping. Evidence image:
+  `/private/tmp/gate54-corner.png`.
 
 ## Decisions and limitations
 
@@ -91,7 +103,8 @@ keep compositor rendering, hit testing, focus borders, and protocol state aligne
 - Pull request: intended as a new dedicated corrective pull request
 - Planned commits: gate and geometry regression; compositor implementation and
   verification evidence
-- Actual commits: pending
+- Actual commits: `0e4a238` gate alignment; verified implementation recorded in
+  this branch history
 
 ## Review policy and outcome
 

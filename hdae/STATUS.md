@@ -3,7 +3,7 @@
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: Gate 5.4 Fixed-size window snapping — approved, implementation active
+- Active gate: Gate 5.4 Fixed-size window snapping — implemented, awaiting review
 - Branch: `hdae/5.4-fixed-window-snapping`, based on current `origin/main` (`239ee69`)
 - Outcome: fixed-size applications snap position at Workspace edges and corners
   without being expanded, clipped, or assigned false compositor geometry.
@@ -34,9 +34,15 @@
   temporary desktop entry kept the running Shell PID unchanged.
 - Gate 5.3 outcome: project owner accepted Minesweeper on 2026-12-17; pull request
   #14 merged into `main` as `239ee69`.
-- Remaining: implement, test, deploy, and deliver the separate compositor fix.
-- Delivery: a dedicated Gate 5.4 pull request is intended after verification.
+- Gate 5.4 evidence: exact-size windows now use position-only edge/corner snap
+  geometry and remain in normal XDG state; resizable snapping is unchanged.
+  Rocky compositor tests passed 97/97 and strict Clippy passed with `-D warnings`.
+  Architecture 6/6 and the host QEMU contract passed. The exact branch was
+  redeployed without warnings, and a live Minesweeper top-left drag retained its
+  compact client and focus-border geometry with no blank tile or clipping.
+- Remaining: deliver the dedicated Gate 5.4 pull request and obtain project-owner review.
+- Delivery: a dedicated Gate 5.4 pull request is ready after verification.
 - Open decisions or limitations: fixed-size snapping is position-only; resizable
   window snapping must remain unchanged. Merge and release are not authorized.
-- Exact next action: add deterministic geometry regressions, implement the narrow
-  compositor policy, and verify it with Minesweeper in Rocky QEMU.
+- Exact next action: commit the verified implementation and open the dedicated
+  Gate 5.4 pull request.
