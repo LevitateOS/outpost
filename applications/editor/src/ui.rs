@@ -34,11 +34,11 @@ use outpost_editor::{
 const APP_ID: &str = "org.resf.Outpost.Editor";
 const TITLEBAR_FIXED_WIDTH: i32 = 244;
 const TITLEBAR_TAB_WIDTH: i32 = 132;
-const DOCUMENT_SIDE_MARGIN_PX: i32 = 32;
-const LIST_BASE_MARGIN_PX: i32 = 52;
+const DOCUMENT_SIDE_MARGIN_PX: i32 = 20;
+const LIST_BASE_MARGIN_PX: i32 = 40;
 const LIST_INDENT_COLUMN_PX: i32 = 6;
 const CARET_BOTTOM_SPACE_PX: i32 = 48;
-const LINE_NUMBER_GUTTER_WIDTH_PX: i32 = 32;
+const LINE_NUMBER_GUTTER_WIDTH_PX: i32 = 42;
 
 fn visible_titlebar_tabs(window_width: i32, tab_count: usize) -> usize {
     let available = window_width.saturating_sub(TITLEBAR_FIXED_WIDTH);
@@ -3986,9 +3986,9 @@ mod titlebar_tests {
         assert_eq!(list_line_start(&source, 0), 0);
         assert_eq!(list_line_start(&source, 13), 9);
         assert_eq!(list_line_start(&source, 22), 21);
-        assert_eq!(list_left_margin(&source, 0, 4), 52);
-        assert_eq!(list_left_margin(&source, 13, 4), 76);
-        assert_eq!(list_left_margin(&source, 22, 4), 76);
+        assert_eq!(list_left_margin(&source, 0, 4), 40);
+        assert_eq!(list_left_margin(&source, 13, 4), 64);
+        assert_eq!(list_left_margin(&source, 22, 4), 64);
     }
 
     #[test]
