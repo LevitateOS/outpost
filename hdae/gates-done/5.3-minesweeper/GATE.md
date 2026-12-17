@@ -192,5 +192,7 @@ can be completed through logic without guessing.
 Human checkpoint. The revised technical gate passed on 2026-12-16 after fresh
 host, Rocky, and live preset-transition verification. It remains in
 `gates-todo/` until the project owner accepts the revised runnable result. The
-project owner authorized delivery on 2026-12-17, and pull request #14 is open;
-opening the pull request did not accept or close the gate.
+project owner authorized delivery on 2026-12-17, and pull request #14 was merged
+into `main` as `239ee69`. The project owner explicitly accepted the runnable
+result on 2026-12-17, closing Gate 5.3. The subsequently observed fixed-size
+window snapping defect is compositor-wide and belongs to corrective Gate 5.4.

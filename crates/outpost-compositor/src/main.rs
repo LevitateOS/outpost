@@ -1327,13 +1327,58 @@ fn exact_toplevel_size(surface: &WlSurface) -> Option<(i32, i32)> {
 }
 
 fn centered_fixed_geometry(current: CoreRect, size: (i32, i32), bounds: CoreRect) -> CoreRect {
-    CoreRect::new(
-        current.x + (current.width - size.0) / 2,
-        current.y + (current.height - size.1) / 2,
-        size.0,
-        size.1,
+    clamp_exact_geometry_within(
+        CoreRect::new(
+            current.x + (current.width - size.0) / 2,
+            current.y + (current.height - size.1) / 2,
+            size.0,
+            size.1,
+        ),
+        bounds,
     )
-    .clamp_within(bounds)
+}
+
+fn clamp_exact_geometry_within(geometry: CoreRect, bounds: CoreRect) -> CoreRect {
+    let max_x = bounds.right().saturating_sub(geometry.width).max(bounds.x);
+    let max_y = bounds
+        .bottom()
+        .saturating_sub(geometry.height)
+        .max(bounds.y);
+    CoreRect::new(
+        geometry.x.clamp(bounds.x, max_x),
+        geometry.y.clamp(bounds.y, max_y),
+        geometry.width,
+        geometry.height,
+    )
+}
+
+fn fixed_floating_placement_geometry(
+    work_area: CoreRect,
+    size: (i32, i32),
+    placement: FloatingPlacement,
+) -> CoreRect {
+    let x_centered = work_area.x + (work_area.width - size.0) / 2;
+    let x_right = work_area.right().saturating_sub(size.0);
+    let y_centered = work_area.y + (work_area.height - size.1) / 2;
+    let (x, y) = match placement {
+        FloatingPlacement::Normal | FloatingPlacement::Maximized => (x_centered, work_area.y),
+        FloatingPlacement::TopLeftQuarter => (work_area.x, work_area.y),
+        FloatingPlacement::TopRightQuarter => (x_right, work_area.y),
+        FloatingPlacement::LeftHalf => (work_area.x, y_centered),
+        FloatingPlacement::RightHalf => (x_right, y_centered),
+    };
+    clamp_exact_geometry_within(CoreRect::new(x, y, size.0, size.1), work_area)
+}
+
+fn snap_target_geometry(
+    work_area: CoreRect,
+    placement: FloatingPlacement,
+    fixed_size: Option<(i32, i32)>,
+) -> CoreRect {
+    fixed_size.map_or_else(
+        || floating_placement_geometry(work_area, placement),
+        |size| fixed_floating_placement_geometry(work_area, size, placement),
+    )
 }
 const OVERVIEW_HOVER_GLOW_SPREAD: i32 = 24;
 
@@ -1812,6 +1857,7 @@ enum InteractiveAction {
         window: WindowId,
         start: CorePoint,
         geometry: CoreRect,
+        fixed_size: Option<(i32, i32)>,
     },
     Resize {
         workspace: usize,
@@ -6524,6 +6570,7 @@ impl State {
                         window,
                         start,
                         geometry,
+                        fixed_size: exact_toplevel_size(surface.wl_surface()),
                     })
             }
             LayoutMode::Tiled => Some(InteractiveAction::TileSwap {
@@ -6549,6 +6596,10 @@ impl State {
         if self.workspace_models[workspace].layout_mode() != LayoutMode::Floating {
             return;
         }
+        if exact_toplevel_size(surface.wl_surface()).is_some() {
+            surface.send_configure();
+            return;
+        }
         self.clear_snap_preview();
         self.interactive_action =
             self.pointer_in_workspace(workspace)
@@ -6571,6 +6622,7 @@ impl State {
                 window,
                 start,
                 geometry,
+                fixed_size,
             } => {
                 let Some(pointer) = self.pointer_in_workspace(workspace) else {
                     self.clear_snap_preview();
@@ -6595,24 +6647,25 @@ impl State {
                     FLOATING_SIDE_SNAP_MARGIN,
                 );
                 match placement {
-                    Some(placement)
+                    Some(placement) => {
+                        let target = snap_target_geometry(work_area, placement, fixed_size);
                         if !self.snap_preview.is_some_and(|preview| {
                             preview.workspace == workspace
                                 && preview.window == window
                                 && preview.placement == placement
-                        }) =>
-                    {
-                        self.snap_preview = Some(SnapPreview {
-                            workspace,
-                            window,
-                            placement,
-                            from: preview_from,
-                            target: floating_placement_geometry(work_area, placement),
-                            started_at: Instant::now(),
-                        });
+                                && preview.target == target
+                        }) {
+                            self.snap_preview = Some(SnapPreview {
+                                workspace,
+                                window,
+                                placement,
+                                from: preview_from,
+                                target,
+                                started_at: Instant::now(),
+                            });
+                        }
                     }
                     None => self.clear_snap_preview(),
-                    _ => {}
                 }
             }
             InteractiveAction::Resize {
@@ -6664,7 +6717,10 @@ impl State {
 
     fn finish_interactive_action(&mut self) {
         let Some(InteractiveAction::Move {
-            workspace, window, ..
+            workspace,
+            window,
+            fixed_size,
+            ..
         }) = self.interactive_action
         else {
             return;
@@ -6675,10 +6731,12 @@ impl State {
         else {
             return;
         };
-        if self.workspace_models[workspace]
-            .set_floating_placement(window, preview.placement)
-            .is_ok()
-        {
+        let applied = if fixed_size.is_some() {
+            self.workspace_models[workspace].set_floating_geometry(window, preview.target)
+        } else {
+            self.workspace_models[workspace].set_floating_placement(window, preview.placement)
+        };
+        if applied.is_ok() {
             self.configure_workspace(workspace);
             self.damage_workspace(workspace, true);
         }
@@ -6703,10 +6761,14 @@ impl State {
             surface.send_configure();
             return;
         }
-        if self.workspace_models[workspace]
-            .set_floating_placement(window, placement)
-            .is_ok()
-        {
+        let applied = if let Some(size) = exact_toplevel_size(surface.wl_surface()) {
+            let work_area = self.workspace_models[workspace].work_area();
+            let geometry = fixed_floating_placement_geometry(work_area, size, placement);
+            self.workspace_models[workspace].set_floating_geometry(window, geometry)
+        } else {
+            self.workspace_models[workspace].set_floating_placement(window, placement)
+        };
+        if applied.is_ok() {
             self.configure_workspace(workspace);
             self.damage_workspace(workspace, true);
         }
@@ -13866,6 +13928,74 @@ mod tests {
         assert_eq!(
             floating_snap_placement(work_area, CorePoint::new(500.0, 300.0), 16, 24),
             None
+        );
+    }
+
+    #[test]
+    fn fixed_size_snap_targets_anchor_without_changing_shape() {
+        let work_area = CoreRect::new(64, 0, 1216, 800);
+        let fixed_size = (344, 524);
+        let expected = [
+            (
+                FloatingPlacement::Maximized,
+                CoreRect::new(500, 0, 344, 524),
+            ),
+            (
+                FloatingPlacement::TopLeftQuarter,
+                CoreRect::new(64, 0, 344, 524),
+            ),
+            (
+                FloatingPlacement::TopRightQuarter,
+                CoreRect::new(936, 0, 344, 524),
+            ),
+            (
+                FloatingPlacement::LeftHalf,
+                CoreRect::new(64, 138, 344, 524),
+            ),
+            (
+                FloatingPlacement::RightHalf,
+                CoreRect::new(936, 138, 344, 524),
+            ),
+        ];
+
+        for (placement, geometry) in expected {
+            assert_eq!(
+                snap_target_geometry(work_area, placement, Some(fixed_size)),
+                geometry
+            );
+            assert_eq!((geometry.width, geometry.height), fixed_size);
+            assert!(work_area.contains_i32(geometry.x, geometry.y));
+            assert!(work_area.contains_i32(geometry.right() - 1, geometry.bottom() - 1));
+        }
+    }
+
+    #[test]
+    fn resizable_snap_targets_keep_existing_tile_geometry() {
+        let work_area = CoreRect::new(64, 0, 1216, 800);
+        for placement in [
+            FloatingPlacement::Maximized,
+            FloatingPlacement::TopLeftQuarter,
+            FloatingPlacement::TopRightQuarter,
+            FloatingPlacement::LeftHalf,
+            FloatingPlacement::RightHalf,
+        ] {
+            assert_eq!(
+                snap_target_geometry(work_area, placement, None),
+                floating_placement_geometry(work_area, placement)
+            );
+        }
+    }
+
+    #[test]
+    fn exact_geometry_preserves_oversized_clients_instead_of_faking_a_resize() {
+        let work_area = CoreRect::new(64, 0, 1216, 800);
+        assert_eq!(
+            fixed_floating_placement_geometry(
+                work_area,
+                (1400, 900),
+                FloatingPlacement::TopRightQuarter
+            ),
+            CoreRect::new(64, 0, 1400, 900)
         );
     }
 
