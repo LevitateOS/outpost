@@ -699,16 +699,15 @@ fn applications_panel(
     let tabs = GtkBox::new(Orientation::Vertical, 0);
     tabs.append(&categories);
     tabs.append(&ui::divider());
-    panel.append(&tabs);
-    let favorites_transition = gtk::Revealer::new();
-    favorites_transition.add_css_class("outpost-application-results");
-    favorites_transition.set_transition_type(gtk::RevealerTransitionType::Crossfade);
-    favorites_transition.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
-    favorites_transition.set_reveal_child(true);
-    favorites_transition.set_valign(Align::Start);
-    favorites_transition.set_vexpand(false);
-    favorites_transition.set_child(Some(&favorites_section));
-    panel.append(&favorites_transition);
+    let results_region = GtkBox::new(Orientation::Vertical, 0);
+    results_region.add_css_class("outpost-application-results-region");
+    results_region.set_valign(Align::Start);
+    results_region.set_vexpand(false);
+    results_region.append(&tabs);
+    favorites_section.add_css_class("outpost-application-results");
+    favorites_section.set_valign(Align::Start);
+    favorites_section.set_vexpand(false);
+    results_region.append(&favorites_section);
     let status = workflow_status();
     let favorite_ids = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
     let favorite_buttons = Rc::new(std::cell::RefCell::new(Vec::<(&'static str, Button)>::new()));
@@ -799,31 +798,23 @@ fn applications_panel(
     grid.set_margin_top(9);
     grid.set_margin_bottom(18);
     grid.set_valign(Align::Start);
-    let grid_transition = gtk::Revealer::new();
-    grid_transition.add_css_class("outpost-application-results");
-    grid_transition.set_transition_type(gtk::RevealerTransitionType::Crossfade);
-    grid_transition.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
-    grid_transition.set_reveal_child(false);
-    grid_transition.set_valign(Align::Start);
-    grid_transition.set_vexpand(false);
-    grid_transition.set_child(Some(&grid));
-    panel.append(&grid_transition);
-    // The panel has a fixed height. Give any surplus height to a trailing
-    // spacer so application results stay anchored directly beneath the tabs.
+    grid.add_css_class("outpost-application-results");
+    grid.set_vexpand(false);
+    grid.set_visible(false);
+    results_region.append(&grid);
+    results_region.append(&status);
+    panel.append(&results_region);
     let results_spacer = GtkBox::new(Orientation::Vertical, 0);
-    results_spacer.add_css_class("outpost-application-results-spacer");
     results_spacer.set_vexpand(true);
     panel.append(&results_spacer);
-    let filter_generation = std::rc::Rc::new(std::cell::Cell::new(0_u64));
-    panel.append(&status);
 
     let filter_cards = std::rc::Rc::new(filter_cards);
     let apply_filter: std::rc::Rc<dyn Fn()> = {
         let filter_cards = std::rc::Rc::clone(&filter_cards);
         let active_category = std::rc::Rc::clone(&active_category);
         let search = search.clone();
-        let favorites_transition = favorites_transition.clone();
-        let grid_transition = grid_transition.clone();
+        let favorites_section = favorites_section.clone();
+        let grid = grid.clone();
         std::rc::Rc::new(move || {
             let category = active_category.borrow();
             let query = search.text();
@@ -831,8 +822,8 @@ fn applications_panel(
             for (spec, card) in filter_cards.iter() {
                 card.set_visible(workflows::matches_application(*spec, &category, &query));
             }
-            favorites_transition.set_reveal_child(favorites_selected);
-            grid_transition.set_reveal_child(!favorites_selected);
+            favorites_section.set_visible(favorites_selected);
+            grid.set_visible(!favorites_selected);
         })
     };
     search.connect_search_changed({
@@ -844,8 +835,6 @@ fn applications_panel(
             let category_buttons = std::rc::Rc::clone(&category_buttons);
             let active_category = std::rc::Rc::clone(&active_category);
             let apply_filter = std::rc::Rc::clone(&apply_filter);
-            let grid_transition = grid_transition.clone();
-            let filter_generation = std::rc::Rc::clone(&filter_generation);
             move |selected| {
                 for button in category_buttons.borrow().iter() {
                     button.remove_css_class("active");
@@ -854,20 +843,7 @@ fn applications_panel(
                 *active_category.borrow_mut() = selected
                     .label()
                     .map_or_else(|| "All".to_owned(), |label| label.to_string());
-                grid_transition.set_reveal_child(false);
-                let generation = filter_generation.get().wrapping_add(1);
-                filter_generation.set(generation);
-                let apply_filter = std::rc::Rc::clone(&apply_filter);
-                let filter_generation = std::rc::Rc::clone(&filter_generation);
-                gtk::glib::timeout_add_local_once(
-                    std::time::Duration::from_millis(u64::from(ui::PANEL_CONTRACT.transition_ms)),
-                    move || {
-                        if filter_generation.get() != generation {
-                            return;
-                        }
-                        apply_filter();
-                    },
-                );
+                apply_filter();
             }
         });
     }
@@ -4302,15 +4278,18 @@ mod tests {
     fn application_results_assign_surplus_height_after_the_grid() {
         let source = include_str!("main.rs");
         let grid = source
-            .find("panel.append(&grid_transition);")
-            .expect("application grid is attached");
+            .find("results_region.append(&grid);")
+            .expect("application grid is attached to the result region");
+        let region = source
+            .find("panel.append(&results_region);")
+            .expect("result region is attached to the panel");
         let spacer = source
             .find("results_spacer.set_vexpand(true);")
             .expect("trailing application spacer expands");
         let status = source
-            .find("panel.append(&status);")
-            .expect("workflow status is attached");
-        assert!(grid < spacer && spacer < status);
+            .find("results_region.append(&status);")
+            .expect("workflow status is attached to the result region");
+        assert!(grid < status && status < region && region < spacer);
     }
 
     #[test]
