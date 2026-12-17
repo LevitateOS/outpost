@@ -61,18 +61,17 @@ remain pristine and unpatched.
 
 ## Current gate
 
-Gate 6.9 is the active corrective checkpoint on
-`hdae/6.9-disposable-root-overlay`. Ephemeral and Sandboxed now start as the
-signed-in user. Root blocked applies `NO_NEW_PRIVS` and empty capability sets;
-root allowed preserves normal authenticated elevation to real UID 0 without a
-user-namespace fakeroot. Ephemeral uses a complete tmpfs OverlayFS upper/work
-layer over the host root, while Sandboxed retains its read-only private root;
-both retain private process/network views and a constrained device set. Rocky
-passes 91 compositor tests, 44 Workspace tests, strict all-target Clippy, the
-namespace/escalation/storage probe, and a bounded non-persistent DNF install.
-The exact committed build is deployed with the session active at zero restarts.
-The next action is the project-owner interaction, security, and persistence
-checkpoint; publication and merge remain separate decisions.
+Gate 6.9 passed and was accepted by the project owner on 2026-12-16 after the
+Rocky interaction, security, and persistence checkpoint. Ephemeral and
+Sandboxed start as the signed-in user; root blocked applies `NO_NEW_PRIVS` and
+empty capability sets, while root allowed preserves normal authenticated
+elevation to real UID 0 without a user-namespace fakeroot. Ephemeral uses a
+complete tmpfs OverlayFS upper/work layer over the host root, while Sandboxed
+retains its read-only private root. Rocky passes 91 compositor tests, 44
+Workspace tests, strict all-target Clippy, the namespace/escalation/storage
+probe, and a bounded non-persistent DNF install. The exact committed build is
+deployed with the session active at zero restarts. Pull-request publication is
+authorized; merge remains a separate project-owner decision.
 
 Gate 6.8 remains the stacked base beneath this correction. Its authoritative scope is
 `gates-todo/6.8-workspace-files-search/GATE.md`. Gate 6.7 remains technically
@@ -82,7 +81,7 @@ peer-popup visual checkpoint.
 Active skill: hdae-development
 Skill path: `.agents/skills/hdae-development/SKILL.md`
 Reload after context shift: required
-Active gate: Gate 6.8, approved follow-up implementation in progress
+Active gate: none; Gate 6.9 accepted and ready for authorized stacked PR
 Last evidence: the 2026-12-16 correction checkout was rebuilt and redeployed in
 the retained Rocky VM. Reopening a previously closed file uses a bounded
 gesture debounce; closing the final Editor tab closes the Editor; and the
@@ -121,9 +120,9 @@ The follow-up now passes 22 Workspace library tests, 28 shell tests, Clippy for
 both portable crates, the architecture and QEMU-harness contracts, and a Rocky
 release build/deploy. Live Rocky GIO checks enumerate GNOME Text Editor and the
 Outpost Editor for text/plain and text/markdown.
-Exact next action: stop at the project-owner Rocky interaction and visual
-checkpoint for metadata, context actions, Open With, terminal opening, and the
-Favorites tab
+Exact next action: publish the accepted Gate 6.9 branch as a stacked pull
+request, then establish the project-owner-requested Workspace-title follow-up
+on a new stacked branch
 
 ## Pending base checkpoint
 

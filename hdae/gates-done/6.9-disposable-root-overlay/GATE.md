@@ -47,7 +47,7 @@ Ephemeral a complete disposable writable root filesystem.
 - [x] Deploy the exact tested build for the project-owner checkpoint.
 
 ## Remaining work
-- [ ] Project-owner interaction, security, and persistence checkpoint.
+- None.
 
 ## Acceptance criteria
 - Ephemeral and Sandboxed supervisors and applications begin with the signed-in
@@ -123,10 +123,10 @@ Ephemeral a complete disposable writable root filesystem.
 - Planned commits: gate and contract; privileged launcher and overlay runtime;
   UI and documentation; Rocky verification and checkpoint evidence
 - Actual commits: `363bf58`, `6214d2d`, `2022e4b`, `7d483f9`, `7918d82`,
-  `a540817`, `b4f2eee`, plus the final evidence commit.
+  `a540817`, `b4f2eee`, and `04a5c5d`.
 
 ## Review policy and outcome
-Human checkpoint. Implementation and deterministic Rocky verification pass;
-the exact committed build is deployed. The gate remains open for project-owner
-interaction, security, and persistence review. Merge and publication remain
-separate.
+Accepted by the project owner on 2026-12-16 after Rocky interaction, security,
+and persistence review. Implementation and deterministic Rocky verification
+pass, and the exact committed build is deployed. Pull-request publication was
+authorized separately on 2026-12-16; merge remains a separate decision.
