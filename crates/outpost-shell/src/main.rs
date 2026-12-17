@@ -39,30 +39,30 @@ const PLACEMENT_CHOICES: [(&str, &str); 2] = [("Stacked", "stacked"), ("Efficien
 const OUTPOST_AUTHOR_MAINTAINER: &str = "Gregory Kurtzer";
 const FILE_OPEN_DEBOUNCE: Duration = Duration::from_millis(250);
 const SETTINGS_NAVIGATION: [(&str, &str, &str); 12] = [
-    ("help-about-symbolic", "About", "about"),
-    ("video-display-symbolic", "Appearance", "appearance"),
-    ("audio-speakers-symbolic", "Audio", "audio"),
-    ("network-wireless-symbolic", "Network", "network"),
+    ("outpost-about-symbolic", "About", "about"),
+    ("outpost-display-symbolic", "Appearance", "appearance"),
+    ("outpost-audio-symbolic", "Audio", "audio"),
+    ("outpost-network-symbolic", "Network", "network"),
+    ("outpost-time-symbolic", "Date & Time", "date-time"),
+    ("outpost-keyboard-symbolic", "Keyboard & Input", "input"),
+    ("outpost-battery-symbolic", "Power", "power"),
+    ("outpost-workspace-symbolic", "Workspace", "workspace"),
     (
-        "preferences-system-time-symbolic",
-        "Date & Time",
-        "date-time",
-    ),
-    ("input-keyboard-symbolic", "Keyboard & Input", "input"),
-    ("battery-symbolic", "Power", "power"),
-    ("view-grid-symbolic", "Workspace", "workspace"),
-    (
-        "preferences-system-notifications-symbolic",
+        "outpost-notifications-symbolic",
         "Notifications",
         "notifications",
     ),
     (
-        "preferences-desktop-accessibility-symbolic",
+        "outpost-accessibility-symbolic",
         "Accessibility",
         "accessibility",
     ),
-    ("view-app-grid-symbolic", "Applications", "applications"),
-    ("security-high-symbolic", "Privacy", "privacy"),
+    (
+        "outpost-applications-symbolic",
+        "Applications",
+        "applications",
+    ),
+    ("outpost-privacy-symbolic", "Privacy", "privacy"),
 ];
 type SettingsSelector = Rc<dyn Fn(&str)>;
 
@@ -1278,17 +1278,17 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) 
                         for item in items {
                             let is_trash = item.label == "Trash";
                             let icon = if is_trash {
-                                "user-trash-symbolic"
+                                "outpost-trash-symbolic"
                             } else if item.path == Path::new("/") {
-                                "drive-harddisk-symbolic"
+                                "outpost-computer-symbolic"
                             } else if item.label
                                 == std::env::var("USER").unwrap_or_else(|_| "Home".to_owned())
                             {
-                                "user-home-symbolic"
+                                "outpost-home-symbolic"
                             } else if item.directory {
-                                "folder-symbolic"
+                                "outpost-files-symbolic"
                             } else {
-                                "text-x-generic-symbolic"
+                                "outpost-document-symbolic"
                             };
                             let row = ui::place_row(icon, &item.label);
                             row.connect_clicked({
@@ -1401,8 +1401,8 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) 
                                     .borrow_mut()
                                     .push(completion_text.into_owned());
                                 let icon = match item.kind {
-                                    file_client::EntryKind::Directory => "folder-symbolic",
-                                    _ => "text-x-generic-symbolic",
+                                    file_client::EntryKind::Directory => "outpost-files-symbolic",
+                                    _ => "outpost-document-symbolic",
                                 };
                                 let name = item.name.to_string_lossy().into_owned();
                                 let (kind, size) = match item.kind {
@@ -2501,9 +2501,9 @@ fn search_panel(
                     Ok(file_client::Response::Entries(entries)) => {
                         for entry in entries {
                             let icon = if entry.kind == file_client::EntryKind::Directory {
-                                "folder-symbolic"
+                                "outpost-files-symbolic"
                             } else {
-                                "text-x-generic-symbolic"
+                                "outpost-document-symbolic"
                             };
                             let detail = entry.path.to_string_lossy().into_owned();
                             let row = ui::list_row(
@@ -4053,7 +4053,7 @@ mod tests {
     fn about_is_the_first_settings_destination() {
         assert_eq!(
             SETTINGS_NAVIGATION[0],
-            ("help-about-symbolic", "About", "about")
+            ("outpost-about-symbolic", "About", "about")
         );
     }
 
@@ -4228,8 +4228,69 @@ mod tests {
             icons
                 .iter()
                 .all(|icon| icon.contains("viewBox=\"0 0 24 24\"")
-                    && icon.contains("class=\"foreground\""))
+                    && icon.contains("class=\"foreground\"")
+                    && icon.contains("data-icon-system=\"precision-outline\""))
         );
+    }
+
+    #[test]
+    fn precision_outline_icons_share_the_embedded_geometry_contract() {
+        let icons = [
+            include_str!("../resources/icons/scalable/actions/outpost-overview-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-power-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-applications-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-files-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-search-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-settings-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-audio-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-wifi-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-battery-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-clipboard-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-home-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-computer-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-trash-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-document-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-about-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-display-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-network-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-time-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-keyboard-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-workspace-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-notifications-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-accessibility-symbolic.svg"),
+            include_str!("../resources/icons/scalable/actions/outpost-privacy-symbolic.svg"),
+        ];
+        assert_eq!(icons.len(), 23);
+        assert!(icons.iter().all(|icon| {
+            icon.contains("viewBox=\"0 0 24 24\"")
+                && icon.contains("class=\"foreground\"")
+                && icon.contains("data-icon-system=\"precision-outline\"")
+        }));
+        assert!(
+            icons
+                .iter()
+                .filter(|icon| icon.contains("stroke-width="))
+                .all(|icon| icon.contains("stroke-width=\"1.4\""))
+        );
+    }
+
+    #[test]
+    fn files_and_settings_use_outpost_precision_outline_icons() {
+        assert!(
+            SETTINGS_NAVIGATION
+                .iter()
+                .all(|(icon, _, _)| icon.starts_with("outpost-"))
+        );
+        let source = include_str!("main.rs");
+        for icon in [
+            "outpost-home-symbolic",
+            "outpost-computer-symbolic",
+            "outpost-trash-symbolic",
+            "outpost-files-symbolic",
+            "outpost-document-symbolic",
+        ] {
+            assert!(source.contains(icon));
+        }
     }
 
     #[test]

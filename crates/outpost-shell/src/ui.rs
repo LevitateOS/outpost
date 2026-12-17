@@ -449,7 +449,7 @@ pub fn list_row(icon: &str, title: &str, detail: &str, trailing: &str) -> Button
 pub fn nav_row(icon: &str, title: &str) -> Button {
     let row = GtkBox::new(Orientation::Horizontal, 12);
     let image = Image::from_icon_name(icon);
-    image.set_pixel_size(22);
+    image.set_pixel_size(18);
     let label = Label::new(Some(title));
     label.set_halign(Align::Start);
     label.set_hexpand(true);
@@ -464,7 +464,7 @@ pub fn nav_row(icon: &str, title: &str) -> Button {
 pub fn place_row(icon: &str, title: &str) -> Button {
     let row = GtkBox::new(Orientation::Horizontal, 9);
     let image = Image::from_icon_name(icon);
-    image.set_pixel_size(16);
+    image.set_pixel_size(18);
     let title = Label::new(Some(title));
     title.add_css_class("outpost-file-name");
     title.set_halign(Align::Start);
