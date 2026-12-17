@@ -34,8 +34,8 @@ use outpost_platform::{
     WorkspacePolicy, WorkspaceProfile, discover_selinux, load_machine_policy,
 };
 use outpost_workspace::{
-    ApplicationAppearance, ApplicationLaunch as SupervisorApplication, LaunchRequest,
-    OpenPathRequest, OpenPathUsingRequest, OpenPathWithRequest, WorkspaceSupervisor,
+    ApplicationAppearance, ApplicationLaunch as SupervisorApplication, DesktopLaunchRequest,
+    LaunchRequest, OpenPathRequest, OpenPathUsingRequest, OpenPathWithRequest, WorkspaceSupervisor,
     file_service::{FileQuery, FileQueryKind, decode_hex},
 };
 use smithay::{
@@ -646,16 +646,6 @@ impl Default for Preferences {
     }
 }
 
-const FAVORITE_APPLICATION_IDS: [&str; 7] = [
-    "terminal",
-    "browser",
-    "files",
-    "settings",
-    "text-editor",
-    "calendar",
-    "software",
-];
-
 const MAX_WORKSPACE_TITLE_CHARS: usize = 48;
 const MAX_WORKSPACE_TITLE_BYTES: usize = 192;
 
@@ -679,7 +669,11 @@ fn normalize_workspace_title(value: &str, index: usize) -> String {
 }
 
 fn is_favorite_application_id(value: &str) -> bool {
-    FAVORITE_APPLICATION_IDS.contains(&value)
+    !value.is_empty()
+        && value.len() <= 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
 }
 
 fn parse_favorite_applications(value: &str) -> Vec<String> {
@@ -1323,6 +1317,24 @@ fn default_floating_rect(work_area: CoreRect) -> CoreRect {
         height,
     )
 }
+
+fn exact_toplevel_size(surface: &WlSurface) -> Option<(i32, i32)> {
+    with_states(surface, |states| {
+        let cached = *states.cached_state.get::<SurfaceCachedState>().current();
+        (cached.min_size.w > 0 && cached.min_size.h > 0 && cached.min_size == cached.max_size)
+            .then_some((cached.min_size.w, cached.min_size.h))
+    })
+}
+
+fn centered_fixed_geometry(current: CoreRect, size: (i32, i32), bounds: CoreRect) -> CoreRect {
+    CoreRect::new(
+        current.x + (current.width - size.0) / 2,
+        current.y + (current.height - size.1) / 2,
+        size.0,
+        size.1,
+    )
+    .clamp_within(bounds)
+}
 const OVERVIEW_HOVER_GLOW_SPREAD: i32 = 24;
 
 fn overview_hover_glow_alpha(spread: i32) -> f64 {
@@ -1427,6 +1439,7 @@ enum LaunchApplication {
     Browser,
     Files,
     TextEditor,
+    Minesweeper,
     Software,
 }
 
@@ -1439,6 +1452,7 @@ impl LaunchApplication {
             "browser" => Some(Self::Browser),
             "files" => Some(Self::Files),
             "text-editor" => Some(Self::TextEditor),
+            "minesweeper" => Some(Self::Minesweeper),
             "software" => Some(Self::Software),
             _ => None,
         }
@@ -1450,6 +1464,7 @@ impl LaunchApplication {
             Self::Browser => "Browser",
             Self::Files => "Files",
             Self::TextEditor => "Text Editor",
+            Self::Minesweeper => "Minesweeper",
             Self::Software => "Software",
         }
     }
@@ -1460,6 +1475,7 @@ impl LaunchApplication {
             Self::Browser => SupervisorApplication::Browser,
             Self::Files => SupervisorApplication::Files,
             Self::TextEditor => SupervisorApplication::TextEditor,
+            Self::Minesweeper => SupervisorApplication::Minesweeper,
             Self::Software => SupervisorApplication::Software,
         }
     }
@@ -4621,7 +4637,10 @@ impl State {
         let window = WindowId(self.next_window_id);
         self.next_window_id += 1;
         let work_area = self.workspace_models[workspace].work_area();
-        let floating = default_floating_rect(work_area);
+        let default = default_floating_rect(work_area);
+        let floating = exact_toplevel_size(surface.wl_surface())
+            .map(|size| centered_fixed_geometry(default, size, work_area))
+            .unwrap_or(default);
         self.workspace_models[workspace]
             .map_window(window, floating)
             .expect("new Wayland window maps into its Workspace");
@@ -5269,6 +5288,15 @@ impl State {
                         format!("{} could not be opened: {error}", application.label())
                     })
             }
+            ["v1", "launch-desktop", workspace, application_id] => {
+                let Some(index) = parse_workspace(workspace, self.workspace_models.len())
+                    .filter(|index| self.workspace_active[*index])
+                else {
+                    return Err("That Workspace is not available.".to_owned());
+                };
+                self.launch_desktop_application(index, application_id)
+                    .map_err(|error| format!("That application could not be opened: {error}"))
+            }
             ["v1", "open-path", workspace, path] => {
                 let index = parse_workspace(workspace, self.workspace_models.len())
                     .filter(|index| self.workspace_active[*index])
@@ -5408,6 +5436,36 @@ impl State {
             "requested Workspace application launch"
         );
         Ok(())
+    }
+
+    fn launch_desktop_application(
+        &mut self,
+        workspace: usize,
+        application_id: &str,
+    ) -> io::Result<()> {
+        let (server_stream, client_stream) = UnixStream::pair()?;
+        fcntl_setfd(&client_stream, FdFlags::empty())?;
+        let client = self.display_handle.insert_client(
+            server_stream,
+            Arc::new(WaylandClientState {
+                compositor_state: CompositorClientState::default(),
+                disconnected_clients: self.disconnected_clients.clone(),
+            }),
+        )?;
+        self.client_workspaces.insert(client.id(), workspace);
+        let request = DesktopLaunchRequest::new(
+            application_id.to_owned(),
+            self.preferences.application_scale_percent,
+            match self.preferences.appearance {
+                AppearanceMode::Dark => ApplicationAppearance::Dark,
+                AppearanceMode::Light => ApplicationAppearance::Light,
+            },
+        )
+        .map_err(io::Error::other)?;
+        let supervisor = self.workspace_supervisors[workspace]
+            .as_ref()
+            .ok_or_else(|| io::Error::other("Workspace supervisor is not running"))?;
+        supervisor.launch_desktop(request, client_stream.as_raw_fd())
     }
 
     fn open_workspace_path(&mut self, workspace: usize, path: Vec<u8>) -> io::Result<()> {
@@ -8694,6 +8752,29 @@ impl CompositorHandler for State {
         {
             self.classify_toplevel(&toplevel);
         }
+        let fixed_resize = self.record_for_surface(surface).and_then(|record| {
+            let SurfaceRole::Client(window) = record.role else {
+                return None;
+            };
+            let workspace = record.workspace;
+            let geometry = self.workspace_models[workspace].window_geometry(window)?;
+            let size = exact_toplevel_size(record.toplevel.wl_surface())?;
+            let normal = self.workspace_models[workspace].floating_placement(window)
+                == Some(FloatingPlacement::Normal);
+            (normal && (geometry.width, geometry.height) != size)
+                .then_some((workspace, window, geometry, size))
+        });
+        if let Some((workspace, window, geometry, size)) = fixed_resize {
+            let work_area = self.workspace_models[workspace].work_area();
+            let resized = centered_fixed_geometry(geometry, size, work_area);
+            if self.workspace_models[workspace]
+                .set_floating_geometry(window, resized)
+                .is_ok()
+            {
+                self.configure_workspace(workspace);
+                self.damage_workspace(workspace, true);
+            }
+        }
         self.mark_surface_dirty(surface);
     }
 }
@@ -11749,6 +11830,10 @@ mod tests {
             Some(LaunchApplication::TextEditor)
         );
         assert_eq!(
+            LaunchApplication::parse("minesweeper"),
+            Some(LaunchApplication::Minesweeper)
+        );
+        assert_eq!(
             LaunchApplication::parse("software"),
             Some(LaunchApplication::Software)
         );
@@ -12816,8 +12901,8 @@ mod tests {
             ["browser", "terminal", "text-editor"]
         );
         assert_eq!(
-            parse_favorite_applications("text-editor,browser,text-editor,unknown"),
-            ["text-editor", "browser"]
+            parse_favorite_applications("text-editor,browser,text-editor,stacks,/bin/sh"),
+            ["text-editor", "browser", "stacks"]
         );
         let preferences = Preferences::parse("favorite-applications=files,calendar\n");
         assert_eq!(preferences.favorite_applications, ["files", "calendar"]);
@@ -13887,6 +13972,19 @@ mod tests {
         assert_eq!(
             surface_tree_origin(tile, client_window_geometry),
             (outpost_tokens::RAIL_WIDTH - 68, -76)
+        );
+    }
+
+    #[test]
+    fn fixed_client_resize_preserves_center_and_stays_in_work_area() {
+        let work_area = CoreRect::new(72, 0, 1208, 800);
+        assert_eq!(
+            centered_fixed_geometry(CoreRect::new(220, 100, 900, 600), (344, 500), work_area),
+            CoreRect::new(498, 150, 344, 500)
+        );
+        assert_eq!(
+            centered_fixed_geometry(CoreRect::new(1100, 650, 180, 150), (740, 560), work_area),
+            CoreRect::new(540, 240, 740, 560)
         );
     }
 

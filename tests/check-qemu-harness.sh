@@ -34,6 +34,11 @@ grep -Fq 'qemu-img create -q -f qcow2 -F qcow2 -b "$prepared_image"' \
     tools/qemu/qemu-test.sh || fail 'test disk is not a prepared-base overlay'
 grep -Fq 'rsync -a --delete' tools/qemu/qemu-test.sh ||
     fail 'current checkout is not copied into the guest'
+grep -Fq '/home/outpost/src/crates' tools/qemu/qemu-test.sh &&
+    grep -Fq '/home/outpost/src/applications' tools/qemu/qemu-test.sh &&
+    grep -Fq '/home/outpost/src/prototypes' tools/qemu/qemu-test.sh &&
+    grep -Fq -- '-exec touch {} +' tools/qemu/qemu-test.sh ||
+    fail 'copied project inputs are not refreshed before reusing guest Cargo artifacts'
 grep -Fq 'redeploy_running_vm' tools/qemu/qemu-test.sh ||
     fail 'QEMU harness lacks the running VM deployment path'
 grep -Fq 'restart outpost-network-broker.service outpost-session.service' \

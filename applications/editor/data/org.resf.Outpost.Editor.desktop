@@ -9,3 +9,5 @@ Categories=Utility;TextEditor;
 MimeType=text/plain;text/markdown;
 StartupNotify=true
 StartupWMClass=org.resf.Outpost.Editor
+X-Outpost-Application-ID=text-editor
+X-Outpost-Categories=Work;Create;

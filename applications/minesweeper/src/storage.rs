@@ -1,0 +1,203 @@
+use crate::model::{Cell, Game, Generation, PRESETS, Status};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct BestTimes(pub [Option<u64>; 3]);
+
+impl BestTimes {
+    pub fn record(&mut self, preset_index: usize, seconds: u64) -> bool {
+        let Some(slot) = self.0.get_mut(preset_index) else {
+            return false;
+        };
+        if slot.is_none_or(|best| seconds < best) {
+            *slot = Some(seconds);
+            true
+        } else {
+            false
+        }
+    }
+}
+
+pub fn state_dir() -> PathBuf {
+    std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("outpost/minesweeper")
+}
+
+pub fn save(path: &Path, game: &Game, preset_index: usize, best: &BestTimes) -> io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let generation = match game.generation() {
+        Generation::LogicSolvable => "logic",
+        Generation::ClassicRandom => "random",
+    };
+    let status = match game.status() {
+        Status::Ready => "ready",
+        Status::Playing => "playing",
+        Status::Won => "won",
+        Status::Lost => "lost",
+    };
+    let cells: String = game
+        .cells()
+        .iter()
+        .map(|cell| {
+            let mut value = if cell.mine { 1 } else { 0 };
+            if cell.revealed {
+                value |= 2;
+            }
+            if cell.flagged {
+                value |= 4;
+            }
+            char::from_digit(value, 10).unwrap()
+        })
+        .collect();
+    let best_values = best
+        .0
+        .iter()
+        .map(|value| value.map_or("-".to_owned(), |v| v.to_string()))
+        .collect::<Vec<_>>()
+        .join(",");
+    let body = format!(
+        "version=1\npreset={preset_index}\ngeneration={generation}\nseed={}\nstatus={status}\nelapsed={}\nbest={best_values}\ncells={cells}\n",
+        game.seed(),
+        game.elapsed_secs()
+    );
+    let temporary = path.with_extension("tmp");
+    fs::write(&temporary, body)?;
+    fs::rename(temporary, path)
+}
+
+pub fn load(path: &Path) -> Option<(Game, usize, BestTimes)> {
+    let source = fs::read_to_string(path).ok()?;
+    let value = |key: &str| {
+        source
+            .lines()
+            .find_map(|line| line.strip_prefix(&format!("{key}=")))
+    };
+    if value("version")? != "1" {
+        return None;
+    }
+    let preset_index: usize = value("preset")?.parse().ok()?;
+    let preset = *PRESETS.get(preset_index)?;
+    let generation = match value("generation")? {
+        "logic" => Generation::LogicSolvable,
+        "random" => Generation::ClassicRandom,
+        _ => return None,
+    };
+    let seed = value("seed")?.parse().ok()?;
+    let status = match value("status")? {
+        "ready" => Status::Ready,
+        "playing" => Status::Playing,
+        "won" => Status::Won,
+        "lost" => Status::Lost,
+        _ => return None,
+    };
+    let elapsed = value("elapsed")?.parse().ok()?;
+    let mut best = BestTimes::default();
+    for (index, item) in value("best")?.split(',').enumerate() {
+        if index >= best.0.len() {
+            return None;
+        }
+        best.0[index] = if item == "-" {
+            None
+        } else {
+            Some(item.parse().ok()?)
+        };
+    }
+    let encoded = value("cells")?;
+    if encoded.chars().count() != preset.width * preset.height {
+        return None;
+    }
+    let mut cells = Vec::with_capacity(encoded.len());
+    for (index, character) in encoded.chars().enumerate() {
+        let flags = character.to_digit(10)? as u8;
+        if flags > 7 {
+            return None;
+        }
+        let x = index % preset.width;
+        let y = index / preset.width;
+        cells.push(Cell {
+            mine: flags & 1 != 0,
+            revealed: flags & 2 != 0,
+            flagged: flags & 4 != 0,
+            adjacent: 0,
+        });
+        let _ = (x, y);
+    }
+    for index in 0..cells.len() {
+        let x = index % preset.width;
+        let y = index / preset.width;
+        let mut count = 0;
+        for dy in -1_i32..=1 {
+            for dx in -1_i32..=1 {
+                if dx == 0 && dy == 0 {
+                    continue;
+                }
+                let nx = x as i32 + dx;
+                let ny = y as i32 + dy;
+                if nx >= 0
+                    && ny >= 0
+                    && nx < preset.width as i32
+                    && ny < preset.height as i32
+                    && cells[ny as usize * preset.width + nx as usize].mine
+                {
+                    count += 1;
+                }
+            }
+        }
+        cells[index].adjacent = count;
+    }
+    let game = Game::from_parts(preset, generation, seed, status, elapsed, cells)?;
+    Some((game, preset_index, best))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{BEGINNER, Generation};
+
+    #[test]
+    fn state_round_trips_and_corruption_fails_closed() {
+        let root =
+            std::env::temp_dir().join(format!("outpost-minesweeper-test-{}", std::process::id()));
+        let path = root.join("state");
+        let mut game = Game::new(BEGINNER, Generation::LogicSolvable, 11);
+        game.reveal(4, 4);
+        game.toggle_flag(0, 0);
+        game.tick();
+        let mut best = BestTimes::default();
+        best.record(0, 73);
+        save(&path, &game, 0, &best).unwrap();
+        assert_eq!(load(&path), Some((game, 0, best)));
+        fs::write(&path, "broken").unwrap();
+        assert_eq!(load(&path), None);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn best_times_only_improve() {
+        let mut best = BestTimes::default();
+        assert!(best.record(1, 100));
+        assert!(!best.record(1, 110));
+        assert!(best.record(1, 90));
+        assert_eq!(best.0[1], Some(90));
+    }
+
+    #[test]
+    fn unstarted_game_preserves_best_times() {
+        let root =
+            std::env::temp_dir().join(format!("outpost-minesweeper-ready-{}", std::process::id()));
+        let path = root.join("state");
+        let game = Game::new(BEGINNER, Generation::LogicSolvable, 91);
+        let mut best = BestTimes::default();
+        best.record(0, 44);
+        save(&path, &game, 0, &best).unwrap();
+        assert_eq!(load(&path), Some((game, 0, best)));
+        let _ = fs::remove_dir_all(root);
+    }
+}

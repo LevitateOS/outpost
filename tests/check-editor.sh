@@ -11,6 +11,7 @@ test -s applications/editor/Cargo.lock
 test -s applications/editor/data/org.resf.Outpost.Editor.desktop
 grep -q '^Name=Editor$' applications/editor/data/org.resf.Outpost.Editor.desktop
 grep -q '^Icon=outpost-editor$' applications/editor/data/org.resf.Outpost.Editor.desktop
+grep -q '^X-Outpost-Application-ID=text-editor$' applications/editor/data/org.resf.Outpost.Editor.desktop
 test -s crates/outpost-shell/resources/icons/scalable/apps/outpost-editor.svg
 grep -Fq 'icons/scalable/apps/outpost-editor.svg' \
     crates/outpost-shell/resources/outpost-shell.gresource.xml

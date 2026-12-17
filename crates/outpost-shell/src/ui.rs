@@ -1,5 +1,5 @@
 use gtk::{
-    Align, Box as GtkBox, Button, Grid, Image, Label, Orientation, PolicyType, Popover, Revealer,
+    Align, Box as GtkBox, Button, Image, Label, Orientation, PolicyType, Popover, Revealer,
     RevealerTransitionType, ScrolledWindow, SearchEntry, Separator, Widget, prelude::*,
 };
 use outpost_tokens::{
@@ -386,18 +386,6 @@ pub fn card(icon: &str, title: &str, detail: &str) -> Button {
     button.set_child(Some(&content));
     button.set_size_request(153, 110);
     button
-}
-
-pub fn card_grid<W: IsA<Widget>>(columns: i32, cards: &[W]) -> Grid {
-    let grid = Grid::new();
-    grid.set_row_spacing(14);
-    grid.set_column_spacing(14);
-    grid.set_halign(Align::Start);
-    for (index, card) in cards.iter().enumerate() {
-        let index = i32::try_from(index).expect("Gate 5 panel card count fits i32");
-        grid.attach(card, index % columns, index / columns, 1, 1);
-    }
-    grid
 }
 
 pub fn section_title(text: &str) -> Label {
