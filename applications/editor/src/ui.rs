@@ -51,8 +51,31 @@ fn draw_line_numbers(
     buffer: &gtk::TextBuffer,
     area: &gtk::DrawingArea,
     context: &gtk::cairo::Context,
+    width: i32,
+    height: i32,
 ) {
-    let visible = view.visible_rect();
+    let canvas = outpost_tokens::CANVAS.as_srgba_f32();
+    context.set_source_rgba(
+        f64::from(canvas[0]),
+        f64::from(canvas[1]),
+        f64::from(canvas[2]),
+        f64::from(canvas[3]),
+    );
+    context.rectangle(0.0, 0.0, f64::from(width), f64::from(height));
+    let _ = context.fill();
+    let border = outpost_tokens::BORDER.as_srgba_f32();
+    context.set_source_rgba(
+        f64::from(border[0]),
+        f64::from(border[1]),
+        f64::from(border[2]),
+        f64::from(border[3]),
+    );
+    context.set_line_width(1.0);
+    context.move_to(f64::from(width) - 0.5, 0.0);
+    context.line_to(f64::from(width) - 0.5, f64::from(height));
+    let _ = context.stroke();
+
+        let visible = view.visible_rect();
     let (mut iter, _) = view.line_at_y(visible.y());
     let last_y = visible.y() + visible.height();
     let color = area.style_context().color();
@@ -78,7 +101,7 @@ fn draw_line_numbers(
             .text_extents(&number)
             .map_or(0.0, |extents| extents.width());
         let (_, window_y) =
-            view.buffer_to_window_coords(gtk::TextWindowType::Widget, location.x(), location.y());
+            view.buffer_to_window_coords(gtk::TextWindowType::Left, location.x(), location.y());
         context.move_to(
             f64::from(area.width()) - width - 9.0,
             f64::from(window_y + location.height() - 4),
@@ -405,12 +428,13 @@ impl EditorTab {
         tab.connect_model();
         {
             let weak_tab = Rc::downgrade(&tab);
-            tab.line_numbers.set_draw_func(move |area, context, _, _| {
-                let Some(tab) = weak_tab.upgrade() else {
-                    return;
-                };
-                draw_line_numbers(&tab.view, &tab.buffer, area, context);
-            });
+            tab.line_numbers
+                .set_draw_func(move |area, context, width, height| {
+                    let Some(tab) = weak_tab.upgrade() else {
+                        return;
+                    };
+                    draw_line_numbers(&tab.view, &tab.buffer, area, context, width, height);
+                });
         }
         {
             let gutter = tab.line_numbers.clone();
@@ -426,6 +450,7 @@ impl EditorTab {
     fn connect_model(self: &Rc<Self>) {
         let tab = Rc::clone(self);
         self.buffer.connect_changed(move |buffer| {
+            tab.line_numbers.queue_draw();
             if tab.rendering.get() {
                 return;
             }
@@ -3790,7 +3815,7 @@ fn install_css() {
          .editor-working-directory-icon {{ color: {shelf_muted}; -gtk-icon-size: 13px; }}
          .editor-working-directory-heading {{ margin-right: 8px; color: {shelf_muted}; font-size: 9px; font-weight: 700; letter-spacing: 0.4px; }}
          .editor-working-directory .editor-menu-path {{ margin: 0; color: {shelf_muted}; font-size: 11px; }}
-         .editor-line-numbers {{ color: {shelf_muted}; background: rgba(255, 255, 255, 0.018); border-right: 1px solid {shelf_border}; }}
+         .editor-line-numbers {{ color: {shelf_muted}; background: transparent; }}
          .editor-shelf-choice, .editor-shelf-stepper {{ min-height: 24px; font-size: 11px; }}
          .editor-shelf-choice button {{ min-height: 24px; padding: 0 8px; border: 1px solid {shelf_border}; border-radius: 6px; background: rgba(255, 255, 255, 0.025); box-shadow: none; }}
          .editor-shelf-choice button:hover {{ border-color: {switch_on}; background: {shelf_hover}; }}
