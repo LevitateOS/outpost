@@ -108,6 +108,15 @@ impl Workspace {
         &self.name
     }
 
+    pub fn set_name(&mut self, name: impl Into<String>) {
+        let name = name.into();
+        if self.name == name {
+            return;
+        }
+        self.name = name;
+        self.revision = self.revision.wrapping_add(1);
+    }
+
     pub const fn output(&self) -> Rect {
         self.output
     }
