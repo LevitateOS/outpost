@@ -11754,6 +11754,10 @@ mod tests {
             Some(LaunchApplication::TextEditor)
         );
         assert_eq!(
+            LaunchApplication::parse("minesweeper"),
+            Some(LaunchApplication::Minesweeper)
+        );
+        assert_eq!(
             LaunchApplication::parse("software"),
             Some(LaunchApplication::Software)
         );

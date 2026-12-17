@@ -13,6 +13,8 @@
 - Completed: approved scope recorded; isolated worktree created; deterministic
   game model, solver-gated generator, classic-random mode, persistence, best-time
   model, initial GTK UI, desktop entry, icon, and launch/deployment wiring added.
+- Added direction: compact the application by roughly 25 percent and resize the
+  window for each preset; this is part of the active visual-refinement work.
 - Last evidence: `make minesweeper-check` passed eight tests, formatting, strict
   Clippy, source audit, and diff audit; shell 40 tests and Workspace 22 library
   tests pass on the host. Expert generator samples completed within the test run.

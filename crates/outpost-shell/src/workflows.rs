@@ -201,7 +201,7 @@ mod tests {
 
     #[test]
     fn first_party_launchers_use_the_outpost_application_icon_family() {
-        for id in ["terminal", "browser", "text-editor"] {
+        for id in ["terminal", "browser", "text-editor", "minesweeper"] {
             let application = application(id).expect("first-party application");
             assert!(application.icon.starts_with("outpost-"));
         }

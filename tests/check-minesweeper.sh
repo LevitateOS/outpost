@@ -14,6 +14,8 @@ grep -Fq 'data-icon-system="outpost-applications"' crates/outpost-shell/resource
 grep -Fq 'id: "minesweeper"' crates/outpost-shell/src/workflows.rs
 grep -Fq '"minesweeper" => Some(Self::Minesweeper)' crates/outpost-compositor/src/main.rs
 grep -Fq 'ApplicationLaunch::Minesweeper => Command::new("outpost-minesweeper")' crates/outpost-workspace/src/bin/outpost-workspace-supervisor.rs
+grep -Fq '.game-toolbar switch:checked' applications/minesweeper/src/ui.rs
+grep -Fq 'gtk::STYLE_PROVIDER_PRIORITY_USER + 1' applications/minesweeper/src/ui.rs
 
 if grep -RniE --include='Cargo.toml' --include='*.rs' 'webkit|webview|html.*renderer|rand[[:space:]]*=' applications/minesweeper >/dev/null; then
     printf '%s\n' 'minesweeper check failed: non-native renderer or external RNG dependency found' >&2

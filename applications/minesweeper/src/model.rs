@@ -421,7 +421,7 @@ mod tests {
     #[test]
     fn first_reveal_is_safe_and_logic_boards_are_solved_by_contract() {
         for preset in PRESETS {
-            for seed in 0..8 {
+            for seed in 0..24 {
                 let mut game = Game::new(preset, Generation::LogicSolvable, seed);
                 let x = seed as usize % preset.width;
                 let y = seed as usize % preset.height;
@@ -463,5 +463,98 @@ mod tests {
         game.reveal(0, 0);
         game.tick();
         assert_eq!(game.elapsed_secs(), 1);
+    }
+
+    #[test]
+    fn classic_random_is_first_click_safe() {
+        for seed in 0..32 {
+            let mut game = Game::new(EXPERT, Generation::ClassicRandom, seed);
+            assert!(game.reveal(15, 8));
+            assert!(!game.cell(15, 8).unwrap().mine);
+        }
+    }
+
+    #[test]
+    fn revealing_a_mine_loses_and_reveals_all_mines() {
+        let preset = Preset {
+            name: "Test",
+            width: 2,
+            height: 2,
+            mines: 1,
+        };
+        let cells = vec![
+            Cell {
+                mine: true,
+                adjacent: 0,
+                ..Cell::default()
+            },
+            Cell {
+                adjacent: 1,
+                ..Cell::default()
+            },
+            Cell {
+                adjacent: 1,
+                ..Cell::default()
+            },
+            Cell {
+                adjacent: 1,
+                ..Cell::default()
+            },
+        ];
+        let mut game = Game::from_parts(
+            preset,
+            Generation::ClassicRandom,
+            1,
+            Status::Playing,
+            0,
+            cells,
+        )
+        .unwrap();
+        assert!(game.reveal(0, 0));
+        assert_eq!(game.status(), Status::Lost);
+        assert!(game.cell(0, 0).unwrap().revealed);
+    }
+
+    #[test]
+    fn chord_reveals_neighbors_and_completes_a_board() {
+        let preset = Preset {
+            name: "Test",
+            width: 2,
+            height: 2,
+            mines: 1,
+        };
+        let cells = vec![
+            Cell {
+                mine: true,
+                flagged: true,
+                adjacent: 0,
+                ..Cell::default()
+            },
+            Cell {
+                revealed: true,
+                adjacent: 1,
+                ..Cell::default()
+            },
+            Cell {
+                adjacent: 1,
+                ..Cell::default()
+            },
+            Cell {
+                adjacent: 1,
+                ..Cell::default()
+            },
+        ];
+        let mut game = Game::from_parts(
+            preset,
+            Generation::ClassicRandom,
+            1,
+            Status::Playing,
+            0,
+            cells,
+        )
+        .unwrap();
+        assert!(game.chord(1, 0));
+        assert_eq!(game.status(), Status::Won);
+        assert!(game.cells().iter().all(|cell| cell.mine || cell.revealed));
     }
 }

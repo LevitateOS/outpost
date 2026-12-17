@@ -864,6 +864,7 @@ mod tests {
             ApplicationLaunch::Browser,
             ApplicationLaunch::Files,
             ApplicationLaunch::TextEditor,
+            ApplicationLaunch::Minesweeper,
             ApplicationLaunch::Software,
         ] {
             let request =

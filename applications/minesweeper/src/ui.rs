@@ -16,6 +16,7 @@ struct View {
     remaining: gtk::Label,
     best: gtk::Label,
     mode: gtk::Switch,
+    mode_label: gtk::Label,
     difficulty: gtk::DropDown,
     cells: RefCell<Vec<gtk::Button>>,
     game: RefCell<Game>,
@@ -35,22 +36,30 @@ pub fn run() -> glib::ExitCode {
 
 fn build(application: &gtk::Application) {
     let state_path = storage::state_dir().join("session.conf");
-    let restored = storage::load(&state_path);
-    let (game, preset_index, best_times) = restored
-        .filter(|(game, _, _)| matches!(game.status(), Status::Ready | Status::Playing))
-        .unwrap_or_else(|| {
-            (
-                Game::new_random(PRESETS[0], Generation::LogicSolvable),
-                0,
-                BestTimes::default(),
-            )
-        });
+    let (game, preset_index, best_times) = match storage::load(&state_path) {
+        Some((game, preset_index, best_times))
+            if matches!(game.status(), Status::Ready | Status::Playing) =>
+        {
+            (game, preset_index, best_times)
+        }
+        Some((finished, preset_index, best_times)) => (
+            Game::new_random(PRESETS[preset_index], finished.generation()),
+            preset_index,
+            best_times,
+        ),
+        None => (
+            Game::new_random(PRESETS[0], Generation::LogicSolvable),
+            0,
+            BestTimes::default(),
+        ),
+    };
 
+    let initial_layout = layout_for(game.preset());
     let window = gtk::ApplicationWindow::builder()
         .application(application)
         .title("Minesweeper")
-        .default_width(900)
-        .default_height(700)
+        .default_width(initial_layout.window_width)
+        .default_height(initial_layout.window_height)
         .build();
     window.add_css_class("minesweeper-window");
 
@@ -77,12 +86,15 @@ fn build(application: &gtk::Application) {
     let difficulty =
         gtk::DropDown::from_strings(&["Beginner  9×9", "Intermediate  16×16", "Expert  30×16"]);
     difficulty.set_selected(preset_index as u32);
+    difficulty.set_valign(gtk::Align::Center);
     difficulty.add_css_class("difficulty-choice");
     toolbar.append(&difficulty);
     let mode_box = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    mode_box.set_valign(gtk::Align::Center);
     let mode_label = gtk::Label::new(Some("Logic-solvable"));
     mode_label.add_css_class("mode-label");
     let mode = gtk::Switch::new();
+    mode.set_valign(gtk::Align::Center);
     mode.set_active(game.generation() == Generation::LogicSolvable);
     mode.set_tooltip_text(Some(
         "On: every field can be solved without guessing. Off: classic random layout.",
@@ -98,6 +110,7 @@ fn build(application: &gtk::Application) {
     let timer = metric("TIME", &format_time(game.elapsed_secs()));
     toolbar.append(&timer.0);
     let restart = gtk::Button::with_label("New field");
+    restart.set_valign(gtk::Align::Center);
     restart.add_css_class("restart-button");
     toolbar.append(&restart);
     root.append(&toolbar);
@@ -148,6 +161,7 @@ fn build(application: &gtk::Application) {
         remaining: remaining.1,
         best,
         mode,
+        mode_label,
         difficulty,
         cells: RefCell::new(Vec::new()),
         game: RefCell::new(game),
@@ -196,6 +210,27 @@ fn build(application: &gtk::Application) {
             glib::Propagation::Proceed
         });
     }
+    let shortcuts = gtk::EventControllerKey::new();
+    {
+        let view = Rc::clone(&view);
+        shortcuts.connect_key_pressed(move |_, key, _, _| match key.to_unicode() {
+            Some(character @ ('1' | '2' | '3')) => {
+                let index = character.to_digit(10).unwrap() - 1;
+                view.difficulty.set_selected(index);
+                glib::Propagation::Stop
+            }
+            Some('n' | 'N') => {
+                view.new_game();
+                glib::Propagation::Stop
+            }
+            Some('l' | 'L') => {
+                view.mode.set_active(!view.mode.is_active());
+                glib::Propagation::Stop
+            }
+            _ => glib::Propagation::Proceed,
+        });
+    }
+    view.window.add_controller(shortcuts);
     view.window.present();
 }
 
@@ -218,18 +253,14 @@ impl View {
         }
         self.cells.borrow_mut().clear();
         let preset = self.game.borrow().preset();
-        let size = if preset.width >= 30 {
-            27
-        } else if preset.width >= 16 {
-            32
-        } else {
-            42
-        };
+        let layout = layout_for(preset);
+        self.window
+            .set_default_size(layout.window_width, layout.window_height);
         for y in 0..preset.height {
             for x in 0..preset.width {
                 let button = gtk::Button::new();
                 button.add_css_class("mine-cell");
-                button.set_size_request(size, size);
+                button.set_size_request(layout.cell_size, layout.cell_size);
                 button.set_focusable(true);
                 button.set_tooltip_text(Some(&format!("Row {}, column {}", y + 1, x + 1)));
                 {
@@ -254,6 +285,18 @@ impl View {
                     keys.connect_key_pressed(move |_, key, _, _| {
                         if key == gdk::Key::f || key == gdk::Key::F {
                             view.act_flag(x, y);
+                            glib::Propagation::Stop
+                        } else if let Some((next_x, next_y)) = keyboard_neighbor(
+                            key,
+                            x,
+                            y,
+                            view.game.borrow().preset().width,
+                            view.game.borrow().preset().height,
+                        ) {
+                            let index = next_y * view.game.borrow().preset().width + next_x;
+                            if let Some(button) = view.cells.borrow().get(index) {
+                                button.grab_focus();
+                            }
                             glib::Propagation::Stop
                         } else {
                             glib::Propagation::Proceed
@@ -289,6 +332,10 @@ impl View {
 
     fn refresh(&self) {
         let game = self.game.borrow();
+        self.mode_label.set_label(match game.generation() {
+            Generation::LogicSolvable => "Logic-solvable",
+            Generation::ClassicRandom => "Classic random",
+        });
         self.remaining
             .set_label(&game.mines_remaining().max(0).to_string());
         self.timer.set_label(&format_time(game.elapsed_secs()));
@@ -370,6 +417,35 @@ impl View {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct Layout {
+    cell_size: i32,
+    window_width: i32,
+    window_height: i32,
+}
+
+fn layout_for(preset: outpost_minesweeper::model::Preset) -> Layout {
+    if preset.width >= 30 {
+        Layout {
+            cell_size: 20,
+            window_width: 760,
+            window_height: 540,
+        }
+    } else if preset.width >= 16 {
+        Layout {
+            cell_size: 24,
+            window_width: 680,
+            window_height: 600,
+        }
+    } else {
+        Layout {
+            cell_size: 32,
+            window_width: 680,
+            window_height: 520,
+        }
+    }
+}
+
 fn metric(name: &str, value: &str) -> (gtk::Box, gtk::Label) {
     let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
     root.add_css_class("metric");
@@ -388,6 +464,22 @@ fn format_time(seconds: u64) -> String {
         seconds.min(5999) / 60,
         seconds.min(5999) % 60
     )
+}
+
+fn keyboard_neighbor(
+    key: gdk::Key,
+    x: usize,
+    y: usize,
+    width: usize,
+    height: usize,
+) -> Option<(usize, usize)> {
+    match key {
+        gdk::Key::Left if x > 0 => Some((x - 1, y)),
+        gdk::Key::Right if x + 1 < width => Some((x + 1, y)),
+        gdk::Key::Up if y > 0 => Some((x, y - 1)),
+        gdk::Key::Down if y + 1 < height => Some((x, y + 1)),
+        _ => None,
+    }
 }
 
 fn draw_mine(context: &gtk::cairo::Context, width: i32, height: i32, muted: bool) {
@@ -416,20 +508,23 @@ fn install_css() {
     let css = format!(
         r#"
         window.minesweeper-window {{ background: {canvas}; color: {text}; font-family: Inter, Cantarell, sans-serif; }}
-        headerbar {{ min-height: 42px; padding: 0 12px; background: {surface}; border-bottom: 1px solid {border}; }}
-        .application-title {{ font-size: 15px; font-weight: 700; letter-spacing: .2px; }}
-        .game-toolbar {{ min-height: 66px; padding: 0 28px; background: rgba(255,255,255,.025); border-bottom: 1px solid {border}; }}
-        .difficulty-choice {{ min-width: 186px; }} .mode-label {{ color: {muted}; font-size: 12px; }}
-        .metric {{ min-width: 62px; }} .metric-name {{ color: {muted}; font-size: 9px; font-weight: 800; letter-spacing: 1.4px; }} .metric-value {{ font-size: 18px; font-weight: 700; font-feature-settings: 'tnum'; }}
-        button.restart-button {{ min-height: 34px; padding: 0 15px; border-radius: 8px; background: {accent}; color: #17130e; font-weight: 750; }}
-        .game-body {{ padding: 22px 28px 20px; }} .game-status {{ color: {muted}; font-size: 10px; font-weight: 800; letter-spacing: 1.45px; }}
-        frame.minefield-frame {{ padding: 22px; border: 1px solid {border}; border-radius: 14px; background: rgba(255,255,255,.018); box-shadow: inset 0 1px rgba(255,255,255,.025); }}
-        grid.minefield {{ padding: 5px; border: 1px solid rgba(255,255,255,.14); border-radius: 9px; background: #111719; }}
-        button.mine-cell {{ min-width: 25px; min-height: 25px; margin: 1px; padding: 0; border: 1px solid rgba(255,255,255,.14); border-radius: 5px; background: #293235; color: {text}; box-shadow: inset 0 1px rgba(255,255,255,.055), 0 1px 2px rgba(0,0,0,.4); font-weight: 800; }}
+        headerbar {{ min-height: 36px; padding: 0 10px; background: {surface}; border-bottom: 1px solid {border}; }}
+        .application-title {{ font-size: 14px; font-weight: 700; letter-spacing: .2px; }}
+        .game-toolbar {{ min-height: 50px; padding: 0 18px; border-spacing: 12px; background: rgba(255,255,255,.025); border-bottom: 1px solid {border}; }}
+        .difficulty-choice {{ min-width: 160px; font-size: 11px; }} .mode-label {{ color: {muted}; font-size: 10px; }}
+        .game-toolbar switch {{ min-width: 28px; min-height: 16px; padding: 1px; border: 1px solid rgba(255,255,255,.18); border-radius: 10px; background: rgba(255,255,255,.11); box-shadow: none; }}
+        .game-toolbar switch slider {{ min-width: 12px; min-height: 12px; margin: 0; border: none; border-radius: 7px; background: #c5beb5; box-shadow: none; }}
+        .game-toolbar switch:checked {{ background: {accent}; border-color: {accent}; }} .game-toolbar switch:checked slider {{ background: #fff4e2; }}
+        .metric {{ min-width: 50px; }} .metric-name {{ color: {muted}; font-size: 8px; font-weight: 800; letter-spacing: 1.2px; }} .metric-value {{ font-size: 15px; font-weight: 700; font-feature-settings: 'tnum'; }}
+        button.restart-button {{ min-height: 28px; padding: 0 12px; border-radius: 7px; background: {accent}; color: #17130e; font-size: 11px; font-weight: 750; }}
+        .game-body {{ padding: 16px 18px 14px; border-spacing: 10px; }} .game-status {{ color: {muted}; font-size: 9px; font-weight: 800; letter-spacing: 1.25px; }}
+        frame.minefield-frame {{ padding: 14px; border: 1px solid {border}; border-radius: 12px; background: rgba(255,255,255,.018); box-shadow: inset 0 1px rgba(255,255,255,.025); }}
+        grid.minefield {{ padding: 4px; border: 1px solid rgba(255,255,255,.14); border-radius: 8px; background: #111719; }}
+        button.mine-cell {{ min-width: 18px; min-height: 18px; margin: 1px; padding: 0; border: 1px solid rgba(255,255,255,.14); border-radius: 4px; background: #293235; color: {text}; box-shadow: inset 0 1px rgba(255,255,255,.055), 0 1px 2px rgba(0,0,0,.4); font-size: 10px; font-weight: 800; }}
         button.mine-cell:hover {{ background: #354043; border-color: rgba(247,175,71,.65); }} button.mine-cell:focus-visible {{ outline: 2px solid {focus}; outline-offset: 1px; }}
         button.mine-cell.revealed {{ background: #182023; border-color: rgba(255,255,255,.075); box-shadow: none; }} button.mine-cell.flagged {{ color: {accent}; background: rgba(81,55,28,.72); }} button.mine-cell.mine {{ color: #17130e; background: #e06f5f; border-color: #ffad9f; }}
         button.mine-cell.n1 {{ color: #77b7df; }} button.mine-cell.n2 {{ color: #8fc38d; }} button.mine-cell.n3 {{ color: #f19a84; }} button.mine-cell.n4 {{ color: #b49be6; }} button.mine-cell.n5, button.mine-cell.n6, button.mine-cell.n7, button.mine-cell.n8 {{ color: #e8bd78; }}
-        .game-footer {{ min-height: 28px; }} .hint {{ color: {muted}; font-size: 10px; }} .best-time {{ color: {accent}; font-size: 10px; font-weight: 800; letter-spacing: .8px; }}
+        .game-footer {{ min-height: 22px; }} .hint {{ color: {muted}; font-size: 9px; }} .best-time {{ color: {accent}; font-size: 9px; font-weight: 800; letter-spacing: .7px; }}
     "#,
         canvas = outpost_tokens::CANVAS.css(),
         surface = outpost_tokens::SURFACE.css(),
@@ -444,7 +539,7 @@ fn install_css() {
     gtk::style_context_add_provider_for_display(
         &gdk::Display::default().expect("display"),
         &provider,
-        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        gtk::STYLE_PROVIDER_PRIORITY_USER + 1,
     );
 }
 
@@ -456,5 +551,41 @@ mod tests {
         assert_eq!(format_time(0), "00:00");
         assert_eq!(format_time(61), "01:01");
         assert_eq!(format_time(99999), "99:59");
+    }
+
+    #[test]
+    fn keyboard_neighbors_stay_inside_the_field() {
+        assert_eq!(keyboard_neighbor(gdk::Key::Right, 0, 0, 9, 9), Some((1, 0)));
+        assert_eq!(keyboard_neighbor(gdk::Key::Left, 0, 0, 9, 9), None);
+        assert_eq!(keyboard_neighbor(gdk::Key::Down, 8, 8, 9, 9), None);
+        assert_eq!(keyboard_neighbor(gdk::Key::Up, 8, 8, 9, 9), Some((8, 7)));
+    }
+
+    #[test]
+    fn layouts_compact_and_resize_for_each_preset() {
+        assert_eq!(
+            layout_for(PRESETS[0]),
+            Layout {
+                cell_size: 32,
+                window_width: 680,
+                window_height: 520
+            }
+        );
+        assert_eq!(
+            layout_for(PRESETS[1]),
+            Layout {
+                cell_size: 24,
+                window_width: 680,
+                window_height: 600
+            }
+        );
+        assert_eq!(
+            layout_for(PRESETS[2]),
+            Layout {
+                cell_size: 20,
+                window_width: 760,
+                window_height: 540
+            }
+        );
     }
 }

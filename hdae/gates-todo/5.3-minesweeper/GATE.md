@@ -18,7 +18,8 @@ can be completed through logic without guessing.
 - Default logic-solvable generation and an explicit Classic Random toggle.
 - Automatic unfinished-game restoration and local best times.
 - Original Outpost visual treatment, mine artwork, mouse and keyboard access,
-  responsive square cells, and reduced-motion compatibility.
+  responsive square cells, preset-specific window sizing, a compact visual scale,
+  and reduced-motion compatibility.
 - Outpost Applications, Workspace launch, desktop-entry, icon, build, deployment,
   and regression integration.
 - Deterministic model, generator, persistence, integration, Rocky build, and live
@@ -60,7 +61,8 @@ can be completed through logic without guessing.
 - Every cell is operable by mouse and keyboard with a visible focus position and
   meaningful accessible labels; reduced-motion settings do not hide state.
 - The UI is responsive, visually coherent with Outpost, and complete at all three
-  preset sizes in the target 1280x800 Rocky session.
+  preset sizes in the target 1280x800 Rocky session. Switching presets resizes
+  the window to fit the field without retaining unnecessary empty space.
 - Applications can discover and launch Minesweeper inside the current Workspace.
 - Host source checks, deterministic tests, formatting, strict Clippy, optimized
   ARM64 build, deployment, restart, and live interaction all pass.

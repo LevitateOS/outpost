@@ -187,4 +187,17 @@ mod tests {
         assert!(best.record(1, 90));
         assert_eq!(best.0[1], Some(90));
     }
+
+    #[test]
+    fn unstarted_game_preserves_best_times() {
+        let root =
+            std::env::temp_dir().join(format!("outpost-minesweeper-ready-{}", std::process::id()));
+        let path = root.join("state");
+        let game = Game::new(BEGINNER, Generation::LogicSolvable, 91);
+        let mut best = BestTimes::default();
+        best.record(0, 44);
+        save(&path, &game, 0, &best).unwrap();
+        assert_eq!(load(&path), Some((game, 0, best)));
+        let _ = fs::remove_dir_all(root);
+    }
 }
