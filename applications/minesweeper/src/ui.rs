@@ -61,6 +61,7 @@ fn build(application: &gtk::Application) {
         .title("Minesweeper")
         .default_width(initial_layout.window_width)
         .default_height(initial_layout.window_height)
+        .resizable(false)
         .build();
     window.add_css_class("minesweeper-window");
 
@@ -82,7 +83,7 @@ fn build(application: &gtk::Application) {
     window.set_titlebar(Some(&header));
 
     let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    let toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 9);
+    let toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 7);
     toolbar.add_css_class("game-toolbar");
     let difficulty =
         gtk::DropDown::from_strings(&["Beginner  9×9", "Intermediate  16×16", "Expert  30×16"]);
@@ -107,43 +108,41 @@ fn build(application: &gtk::Application) {
     let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     spacer.set_hexpand(true);
     toolbar.append(&spacer);
-    let remaining = metric("MINES", &game.mines_remaining().max(0).to_string());
-    toolbar.append(&remaining.0);
-    let timer = metric("TIME", &format_time(game.elapsed_secs()));
-    toolbar.append(&timer.0);
     let restart = gtk::Button::with_label("New field");
     restart.set_valign(gtk::Align::Center);
     restart.add_css_class("restart-button");
     toolbar.append(&restart);
     root.append(&toolbar);
 
-    let body = gtk::Box::new(gtk::Orientation::Vertical, 14);
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 8);
     body.add_css_class("game-body");
+    let status_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    status_row.add_css_class("status-row");
     let status = gtk::Label::new(None);
     status.set_halign(gtk::Align::Start);
+    status.set_hexpand(true);
     status.add_css_class("game-status");
-    body.append(&status);
+    status_row.append(&status);
+    let remaining = metric("MINES", &game.mines_remaining().max(0).to_string());
+    status_row.append(&remaining.0);
+    let timer = metric("TIME", &format_time(game.elapsed_secs()));
+    status_row.append(&timer.0);
+    body.append(&status_row);
     let frame = gtk::Frame::new(None);
     frame.add_css_class("minefield-frame");
-    frame.set_hexpand(true);
-    frame.set_vexpand(true);
-    let center = gtk::CenterBox::new();
-    center.set_hexpand(true);
-    center.set_vexpand(true);
+    frame.set_halign(gtk::Align::Center);
+    frame.set_valign(gtk::Align::Center);
     let grid = gtk::Grid::new();
     grid.add_css_class("minefield");
     grid.set_row_homogeneous(true);
     grid.set_column_homogeneous(true);
     grid.set_halign(gtk::Align::Center);
     grid.set_valign(gtk::Align::Center);
-    center.set_center_widget(Some(&grid));
-    frame.set_child(Some(&center));
+    frame.set_child(Some(&grid));
     body.append(&frame);
     let footer = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     footer.add_css_class("game-footer");
-    let hint = gtk::Label::new(Some(
-        "Reveal: click or Enter    Flag: right-click or F    Chord: click a revealed number",
-    ));
+    let hint = gtk::Label::new(Some("Enter reveal  ·  F flag  ·  Click a number to chord"));
     hint.set_xalign(0.0);
     hint.set_hexpand(true);
     hint.add_css_class("hint");
@@ -448,24 +447,20 @@ struct Layout {
 }
 
 fn layout_for(preset: outpost_minesweeper::model::Preset) -> Layout {
-    if preset.width >= 30 {
-        Layout {
-            cell_size: 20,
-            window_width: 760,
-            window_height: 540,
-        }
+    const FIELD_CHROME: i32 = 20;
+    const WINDOW_CHROME: i32 = 156;
+    let cell_size = if preset.width >= 30 {
+        22
     } else if preset.width >= 16 {
-        Layout {
-            cell_size: 24,
-            window_width: 680,
-            window_height: 600,
-        }
+        26
     } else {
-        Layout {
-            cell_size: 32,
-            window_width: 680,
-            window_height: 520,
-        }
+        34
+    };
+    let cell_pitch = cell_size + 2;
+    Layout {
+        cell_size,
+        window_width: preset.width as i32 * cell_pitch + FIELD_CHROME,
+        window_height: preset.height as i32 * cell_pitch + FIELD_CHROME + WINDOW_CHROME,
     }
 }
 
@@ -533,21 +528,21 @@ fn install_css() {
         window.minesweeper-window {{ background: {canvas}; color: {text}; font-family: Inter, Cantarell, sans-serif; }}
         headerbar {{ min-height: 36px; padding: 0 10px; background: {surface}; border-bottom: 1px solid {border}; }}
         .application-title {{ font-size: 14px; font-weight: 700; letter-spacing: .2px; }}
-        .game-toolbar {{ min-height: 50px; padding: 0 14px; background: rgba(255,255,255,.025); border-bottom: 1px solid {border}; }}
-        .difficulty-choice {{ min-width: 140px; font-size: 10px; }} .mode-control {{ min-width: 108px; }} .mode-label {{ color: {muted}; font-size: 9px; }}
+        .game-toolbar {{ min-height: 44px; padding: 0 8px; background: rgba(255,255,255,.025); border-bottom: 1px solid {border}; }}
+        .difficulty-choice {{ min-width: 115px; font-size: 9px; }} .mode-control {{ min-width: 92px; }} .mode-label {{ color: {muted}; font-size: 8px; }}
         .game-toolbar switch {{ min-width: 28px; min-height: 16px; padding: 1px; border: 1px solid rgba(255,255,255,.18); border-radius: 10px; background: rgba(255,255,255,.11); box-shadow: none; }}
         .game-toolbar switch slider {{ min-width: 12px; min-height: 12px; margin: 0; border: none; border-radius: 7px; background: #c5beb5; box-shadow: none; }}
         .game-toolbar switch:checked {{ background: {accent}; border-color: {accent}; }} .game-toolbar switch:checked slider {{ background: #fff4e2; }}
-        .metric {{ min-width: 50px; }} .metric-name {{ color: {muted}; font-size: 8px; font-weight: 800; letter-spacing: 1.2px; }} .metric-value {{ font-size: 15px; font-weight: 700; font-feature-settings: 'tnum'; }}
-        button.restart-button {{ min-height: 28px; padding: 0 12px; border-radius: 7px; background: {accent}; color: #17130e; font-size: 11px; font-weight: 750; }}
-        .game-body {{ padding: 16px 18px 14px; border-spacing: 10px; }} .game-status {{ color: {muted}; font-size: 9px; font-weight: 800; letter-spacing: 1.25px; }}
-        frame.minefield-frame {{ padding: 14px; border: 1px solid {border}; border-radius: 12px; background: rgba(255,255,255,.018); box-shadow: inset 0 1px rgba(255,255,255,.025); }}
-        grid.minefield {{ padding: 4px; border: 1px solid rgba(255,255,255,.14); border-radius: 8px; background: #111719; }}
+        .metric {{ min-width: 43px; }} .metric-name {{ color: {muted}; font-size: 7px; font-weight: 800; letter-spacing: 1.1px; }} .metric-value {{ font-size: 13px; font-weight: 700; font-feature-settings: 'tnum'; }}
+        button.restart-button {{ min-height: 28px; padding: 0 10px; border-radius: 7px; background: {accent}; color: #17130e; font-size: 10px; font-weight: 750; }}
+        .game-body {{ padding: 8px 0; border-spacing: 8px; }} .status-row {{ padding: 0 8px; }} .game-status {{ color: {muted}; font-size: 8px; font-weight: 800; letter-spacing: 1px; }}
+        frame.minefield-frame {{ padding: 6px; border: 1px solid {border}; border-radius: 9px; background: rgba(255,255,255,.018); box-shadow: inset 0 1px rgba(255,255,255,.025); }}
+        grid.minefield {{ padding: 2px; border: 1px solid rgba(255,255,255,.14); border-radius: 7px; background: #111719; }}
         button.mine-cell {{ min-width: 18px; min-height: 18px; margin: 1px; padding: 0; border: 1px solid rgba(255,255,255,.14); border-radius: 4px; background: #293235; color: {text}; box-shadow: inset 0 1px rgba(255,255,255,.055), 0 1px 2px rgba(0,0,0,.4); font-size: 10px; font-weight: 800; }}
         button.mine-cell:hover {{ background: #354043; border-color: rgba(247,175,71,.65); }} button.mine-cell:focus-visible {{ outline: 2px solid {focus}; outline-offset: 1px; }}
         button.mine-cell.revealed {{ background: #182023; border-color: rgba(255,255,255,.075); box-shadow: none; }} button.mine-cell.flagged {{ color: {accent}; background: rgba(81,55,28,.72); }} button.mine-cell.mine {{ color: #17130e; background: #e06f5f; border-color: #ffad9f; }}
         button.mine-cell.n1 {{ color: #77b7df; }} button.mine-cell.n2 {{ color: #8fc38d; }} button.mine-cell.n3 {{ color: #f19a84; }} button.mine-cell.n4 {{ color: #b49be6; }} button.mine-cell.n5, button.mine-cell.n6, button.mine-cell.n7, button.mine-cell.n8 {{ color: #e8bd78; }}
-        .game-footer {{ min-height: 22px; }} .hint {{ color: {muted}; font-size: 9px; }} .best-time {{ color: {accent}; font-size: 9px; font-weight: 800; letter-spacing: .7px; }}
+        .game-footer {{ min-height: 20px; padding: 0 8px; }} .hint {{ color: {muted}; font-size: 8px; }} .best-time {{ color: {accent}; font-size: 8px; font-weight: 800; letter-spacing: .7px; }}
     "#,
         canvas = outpost_tokens::CANVAS.css(),
         surface = outpost_tokens::SURFACE.css(),
@@ -589,25 +584,25 @@ mod tests {
         assert_eq!(
             layout_for(PRESETS[0]),
             Layout {
-                cell_size: 32,
-                window_width: 680,
-                window_height: 520
+                cell_size: 34,
+                window_width: 344,
+                window_height: 500
             }
         );
         assert_eq!(
             layout_for(PRESETS[1]),
             Layout {
-                cell_size: 24,
-                window_width: 680,
-                window_height: 600
+                cell_size: 26,
+                window_width: 468,
+                window_height: 624
             }
         );
         assert_eq!(
             layout_for(PRESETS[2]),
             Layout {
-                cell_size: 20,
-                window_width: 760,
-                window_height: 540
+                cell_size: 22,
+                window_width: 740,
+                window_height: 560
             }
         );
     }

@@ -1324,6 +1324,24 @@ fn default_floating_rect(work_area: CoreRect) -> CoreRect {
         height,
     )
 }
+
+fn exact_toplevel_size(surface: &WlSurface) -> Option<(i32, i32)> {
+    with_states(surface, |states| {
+        let cached = *states.cached_state.get::<SurfaceCachedState>().current();
+        (cached.min_size.w > 0 && cached.min_size.h > 0 && cached.min_size == cached.max_size)
+            .then_some((cached.min_size.w, cached.min_size.h))
+    })
+}
+
+fn centered_fixed_geometry(current: CoreRect, size: (i32, i32), bounds: CoreRect) -> CoreRect {
+    CoreRect::new(
+        current.x + (current.width - size.0) / 2,
+        current.y + (current.height - size.1) / 2,
+        size.0,
+        size.1,
+    )
+    .clamp_within(bounds)
+}
 const OVERVIEW_HOVER_GLOW_SPREAD: i32 = 24;
 
 fn overview_hover_glow_alpha(spread: i32) -> f64 {
@@ -4626,7 +4644,10 @@ impl State {
         let window = WindowId(self.next_window_id);
         self.next_window_id += 1;
         let work_area = self.workspace_models[workspace].work_area();
-        let floating = default_floating_rect(work_area);
+        let default = default_floating_rect(work_area);
+        let floating = exact_toplevel_size(surface.wl_surface())
+            .map(|size| centered_fixed_geometry(default, size, work_area))
+            .unwrap_or(default);
         self.workspace_models[workspace]
             .map_window(window, floating)
             .expect("new Wayland window maps into its Workspace");
@@ -8698,6 +8719,29 @@ impl CompositorHandler for State {
             .map(|record| record.toplevel.clone())
         {
             self.classify_toplevel(&toplevel);
+        }
+        let fixed_resize = self.record_for_surface(surface).and_then(|record| {
+            let SurfaceRole::Client(window) = record.role else {
+                return None;
+            };
+            let workspace = record.workspace;
+            let geometry = self.workspace_models[workspace].window_geometry(window)?;
+            let size = exact_toplevel_size(record.toplevel.wl_surface())?;
+            let normal = self.workspace_models[workspace].floating_placement(window)
+                == Some(FloatingPlacement::Normal);
+            (normal && (geometry.width, geometry.height) != size)
+                .then_some((workspace, window, geometry, size))
+        });
+        if let Some((workspace, window, geometry, size)) = fixed_resize {
+            let work_area = self.workspace_models[workspace].work_area();
+            let resized = centered_fixed_geometry(geometry, size, work_area);
+            if self.workspace_models[workspace]
+                .set_floating_geometry(window, resized)
+                .is_ok()
+            {
+                self.configure_workspace(workspace);
+                self.damage_workspace(workspace, true);
+            }
         }
         self.mark_surface_dirty(surface);
     }
@@ -13896,6 +13940,19 @@ mod tests {
         assert_eq!(
             surface_tree_origin(tile, client_window_geometry),
             (outpost_tokens::RAIL_WIDTH - 68, -76)
+        );
+    }
+
+    #[test]
+    fn fixed_client_resize_preserves_center_and_stays_in_work_area() {
+        let work_area = CoreRect::new(72, 0, 1208, 800);
+        assert_eq!(
+            centered_fixed_geometry(CoreRect::new(220, 100, 900, 600), (344, 500), work_area),
+            CoreRect::new(498, 150, 344, 500)
+        );
+        assert_eq!(
+            centered_fixed_geometry(CoreRect::new(1100, 650, 180, 150), (740, 560), work_area),
+            CoreRect::new(540, 240, 740, 560)
         );
     }
 

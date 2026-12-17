@@ -18,8 +18,8 @@ can be completed through logic without guessing.
 - Default logic-solvable generation and an explicit Classic Random toggle.
 - Automatic unfinished-game restoration and local best times.
 - Original Outpost visual treatment, mine artwork, mouse and keyboard access,
-  responsive square cells, preset-specific window sizing, a compact visual scale,
-  and reduced-motion compatibility.
+  responsive square cells, grid-derived preset-specific window sizing, a compact
+  visual scale, and reduced-motion compatibility.
 - Outpost Applications, Workspace launch, desktop-entry, icon, build, deployment,
   and regression integration.
 - Deterministic model, generator, persistence, integration, Rocky build, and live
@@ -47,6 +47,8 @@ can be completed through logic without guessing.
   desktop-entry, icon, build, and QEMU deployment paths integrated.
 - [x] Host and Rocky checks, optimized ARM64 build, and complete live interaction
   and restoration journeys passed.
+- [x] Final grid-fitting refinement implemented: larger cells, 6-pixel field
+  padding, grid-derived window sizes, and compositor-synchronized focus borders.
 
 ## Remaining work
 
@@ -65,7 +67,8 @@ can be completed through logic without guessing.
   meaningful accessible labels; reduced-motion settings do not hide state.
 - The UI is responsive, visually coherent with Outpost, and complete at all three
   preset sizes in the target 1280x800 Rocky session. Switching presets resizes
-  the window to fit the field without retaining unnecessary empty space.
+  the client surface and compositor-owned focus border together, with the field
+  frame following the grid and only 5–10 pixels of internal surround.
 - Applications can discover and launch Minesweeper inside the current Workspace.
 - Host source checks, deterministic tests, formatting, strict Clippy, optimized
   ARM64 build, deployment, restart, and live interaction all pass.
@@ -111,6 +114,18 @@ can be completed through logic without guessing.
   again restored the revealed field, flag, 98-mine counter, mode, preset, and
   running timer. Captured final review image:
   `/private/tmp/minesweeper-restored.png`.
+- Final sizing refinement -> host `make minesweeper-check` passed 14/14 tests and
+  strict Clippy; `make architecture-check qemu-check` passed 6/6 architecture
+  tests and the host QEMU contract. Rocky rebuilt the optimized compositor and
+  Minesweeper binaries, compositor tests passed 94/94, Minesweeper tests passed
+  14/14, and strict all-target Clippy passed for both changed crates.
+- Live Rocky preset transition journey -> Intermediate to Beginner shrank the
+  client and orange focus border together; Beginner to Expert expanded both
+  together. Every field frame followed its grid with 6-pixel internal padding
+  and no retained empty field area. Captures:
+  `/private/tmp/minesweeper-beginner-resized.png`,
+  `/private/tmp/minesweeper-intermediate-full.png`, and
+  `/private/tmp/minesweeper-expert-resized.png`.
 
 ## Decisions and limitations
 
@@ -118,9 +133,12 @@ can be completed through logic without guessing.
   opening without guessing. This is the default mode.
 - Classic Random guarantees only first-click safety and may require guessing.
 - Best times are local and per preset; no daily board or network identity exists.
-- Window defaults are intentionally compact: Beginner 680x520 with 32-pixel
-  cells, Intermediate 680x600 with 24-pixel cells, and Expert 760x540 with
-  20-pixel cells. Preset changes update the window default immediately.
+- Final cell sizes are 34 pixels for Beginner, 26 for Intermediate, and 22 for
+  Expert, increases of roughly 6–10 percent. Derived window sizes are 344x500,
+  468x624, and 740x560 respectively. Fixed-size GTK clients now communicate
+  exact size constraints through the standard XDG toplevel state; Outpost
+  updates authoritative floating geometry so rendering, hit testing, and the
+  compositor-owned focus border remain one geometry path.
 - Formal trademark clearance remains a release concern; implementation is an
   original clone with original Outpost presentation.
 
@@ -137,6 +155,6 @@ can be completed through logic without guessing.
 
 ## Review policy and outcome
 
-Human checkpoint. The technical gate passed on 2026-12-16 after complete host
-and Rocky verification. The project owner now reviews the runnable result. The
-gate remains in `gates-todo/` and is not accepted or closed until that review.
+Human checkpoint. The revised technical gate passed on 2026-12-16 after fresh
+host, Rocky, and live preset-transition verification. It remains in
+`gates-todo/` until the project owner accepts the revised runnable result.
