@@ -3,10 +3,10 @@
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: Gate 5.3 Minesweeper — revised technical pass, awaiting review
-- Branch: `hdae/5.3-minesweeper`, based on current `origin/main` (`e81fe6a`)
-- Outcome: a fully functioning, visually polished, native Minesweeper game built
-  from scratch and integrated into Outpost.
+- Active gate: Gate 5.4 Fixed-size window snapping — approved, implementation active
+- Branch: `hdae/5.4-fixed-window-snapping`, based on current `origin/main` (`239ee69`)
+- Outcome: fixed-size applications snap position at Workspace edges and corners
+  without being expanded, clipped, or assigned false compositor geometry.
 - Invariants: native GTK 4; dependency-light; original code and assets; classic
   presets; first-click safety; logic-solvable default; optional Classic Random;
   deterministic tests; no networking, daily board, copied identity, or release.
@@ -32,11 +32,11 @@
   Rocky. Dynamic catalog validation passed Shell 41/41, Workspace 28/28 plus
   binary suites, compositor 94/94, and strict Clippy; installing and removing a
   temporary desktop entry kept the running Shell PID unchanged.
-- Remaining: project-owner review and acceptance of the revised runnable result.
-- Delivery: pull request #14 is open at
-  <https://github.com/gmkurtzer/outpost/pull/14> after explicit project-owner
-  authorization.
-- Open decisions or limitations: none inside the approved refinement. Trademark
-  review remains a release concern; merge and release are not authorized.
-- Exact next action: project-owner review of the redeployed result and pull
-  request #14, followed by acceptance or concrete refinement feedback.
+- Gate 5.3 outcome: project owner accepted Minesweeper on 2026-12-17; pull request
+  #14 merged into `main` as `239ee69`.
+- Remaining: implement, test, deploy, and deliver the separate compositor fix.
+- Delivery: a dedicated Gate 5.4 pull request is intended after verification.
+- Open decisions or limitations: fixed-size snapping is position-only; resizable
+  window snapping must remain unchanged. Merge and release are not authorized.
+- Exact next action: add deterministic geometry regressions, implement the narrow
+  compositor policy, and verify it with Minesweeper in Rocky QEMU.
