@@ -646,12 +646,13 @@ impl Default for Preferences {
     }
 }
 
-const FAVORITE_APPLICATION_IDS: [&str; 7] = [
+const FAVORITE_APPLICATION_IDS: [&str; 8] = [
     "terminal",
     "browser",
     "files",
     "settings",
     "text-editor",
+    "minesweeper",
     "calendar",
     "software",
 ];
@@ -1427,6 +1428,7 @@ enum LaunchApplication {
     Browser,
     Files,
     TextEditor,
+    Minesweeper,
     Software,
 }
 
@@ -1439,6 +1441,7 @@ impl LaunchApplication {
             "browser" => Some(Self::Browser),
             "files" => Some(Self::Files),
             "text-editor" => Some(Self::TextEditor),
+            "minesweeper" => Some(Self::Minesweeper),
             "software" => Some(Self::Software),
             _ => None,
         }
@@ -1450,6 +1453,7 @@ impl LaunchApplication {
             Self::Browser => "Browser",
             Self::Files => "Files",
             Self::TextEditor => "Text Editor",
+            Self::Minesweeper => "Minesweeper",
             Self::Software => "Software",
         }
     }
@@ -1460,6 +1464,7 @@ impl LaunchApplication {
             Self::Browser => SupervisorApplication::Browser,
             Self::Files => SupervisorApplication::Files,
             Self::TextEditor => SupervisorApplication::TextEditor,
+            Self::Minesweeper => SupervisorApplication::Minesweeper,
             Self::Software => SupervisorApplication::Software,
         }
     }

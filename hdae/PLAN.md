@@ -24,6 +24,9 @@ recorded as follow-on gates without rewriting the locked foundation history.
      automatic or explicit Document, Code, Config, and DSL modes.
 5.2. **Local editor image previews (deferred)** — bounded local bitmap previews
      that preserve authoritative Markdown source and never fetch remote images.
+5.3. **Minesweeper** — an original native logic game with classic presets,
+     first-click safety, default no-guess generation, optional classic-random
+     boards, local restoration and best times, and complete Outpost integration.
 6. **Workspace isolation and policy foundation** — Host Access, Ephemeral, and
    Sandboxed isolation; sealed root and network controls; disposable storage;
    explicit folder shares; process cleanup; clipboard isolation; effective
@@ -69,6 +72,8 @@ recorded as follow-on gates without rewriting the locked foundation history.
 - Gate 4 precedes Gate 5.
 - Gate 5 precedes Gate 5.1. Gate 5.1 is an independent application workstream
   and does not block or authorize Gate 6.
+- Gate 5 precedes Gate 5.3. Gate 5.3 is an independent first-party application
+  workstream and does not block or authorize Gate 6 or Gate 7.
 - Gate 6.9 is a corrective checkpoint stacked after Gate 6.8 for signed-in-user
   startup, normal real-root escalation, and the disposable full-root overlay.
 - Gates 5 and 6 precede Gate 6.7; Gate 6.7 precedes Gate 6.8; Gate 6.8 precedes

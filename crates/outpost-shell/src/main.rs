@@ -4544,6 +4544,7 @@ mod tests {
             include_str!("../resources/icons/scalable/apps/outpost-browser.svg"),
             include_str!("../resources/icons/scalable/apps/outpost-terminal.svg"),
             include_str!("../resources/icons/scalable/apps/outpost-editor.svg"),
+            include_str!("../resources/icons/scalable/apps/outpost-minesweeper.svg"),
         ];
         assert!(icons.iter().all(|icon| {
             icon.contains("viewBox=\"0 0 64 64\"")

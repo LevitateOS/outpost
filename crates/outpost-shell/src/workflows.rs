@@ -7,7 +7,7 @@ pub struct ApplicationSpec {
     pub keywords: &'static [&'static str],
 }
 
-pub const APPLICATIONS: [ApplicationSpec; 7] = [
+pub const APPLICATIONS: [ApplicationSpec; 8] = [
     ApplicationSpec {
         id: "terminal",
         title: "Terminal",
@@ -42,6 +42,13 @@ pub const APPLICATIONS: [ApplicationSpec; 7] = [
         icon: "outpost-editor",
         categories: &["Work", "Create"],
         keywords: &["write", "notes", "document", "markdown", "vim"],
+    },
+    ApplicationSpec {
+        id: "minesweeper",
+        title: "Minesweeper",
+        icon: "outpost-minesweeper",
+        categories: &["Play"],
+        keywords: &["mines", "logic", "puzzle", "game"],
     },
     ApplicationSpec {
         id: "calendar",

@@ -27,6 +27,7 @@ pub enum ApplicationLaunch {
     Browser,
     Files,
     TextEditor,
+    Minesweeper,
     Software,
 }
 
@@ -37,6 +38,7 @@ impl ApplicationLaunch {
             Self::Browser => "browser",
             Self::Files => "files",
             Self::TextEditor => "text-editor",
+            Self::Minesweeper => "minesweeper",
             Self::Software => "software",
         }
     }
@@ -47,6 +49,7 @@ impl ApplicationLaunch {
             "browser" => Some(Self::Browser),
             "files" => Some(Self::Files),
             "text-editor" => Some(Self::TextEditor),
+            "minesweeper" => Some(Self::Minesweeper),
             "software" => Some(Self::Software),
             _ => None,
         }

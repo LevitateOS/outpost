@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Minesweeper
+Comment=Clear a logic-solvable minefield
+Exec=outpost-minesweeper
+Icon=outpost-minesweeper
+Terminal=false
+Categories=Game;LogicGame;
+Keywords=mines;logic;puzzle;
+StartupNotify=true
+StartupWMClass=org.resf.Outpost.Minesweeper
