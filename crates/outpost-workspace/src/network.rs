@@ -167,11 +167,11 @@ mod linux {
 
     fn handle_connection(
         mut stream: UnixStream,
-        expected_uid: u32,
+        _expected_uid: u32,
         active: &Mutex<BTreeSet<u32>>,
     ) -> io::Result<()> {
         let peer = peer_credentials(&stream)?;
-        if peer.uid != expected_uid || peer.gid == u32::MAX || peer.pid <= 0 {
+        if peer.uid != 0 || peer.gid == u32::MAX || peer.pid <= 0 {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "unauthorized network broker peer",

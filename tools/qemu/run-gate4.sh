@@ -23,7 +23,7 @@ sudo install -m 0755 \
 sudo install -m 0755 \
     crates/outpost-platform/target/release/outpost-example-extension \
     /usr/libexec/outpost-example-extension
-sudo install -m 0755 \
+sudo install -o root -g root -m 4755 \
     crates/outpost-workspace/target/release/outpost-workspace-launcher \
     /usr/local/bin/outpost-workspace-launcher
 sudo install -m 0755 \

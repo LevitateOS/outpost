@@ -1,4 +1,6 @@
-use std::{env, ffi::OsString, os::fd::AsRawFd, os::unix::process::CommandExt, process::Command};
+use std::{
+    env, ffi::OsString, fs, os::fd::AsRawFd, os::unix::process::CommandExt, process::Command,
+};
 
 use outpost_platform::WorkspacePolicy;
 use outpost_workspace::{
@@ -23,6 +25,7 @@ fn main() {
 }
 
 fn run() -> Result<Option<i32>, Box<dyn std::error::Error>> {
+    verify_session_parent()?;
     let control = env::var_os("OUTPOST_WORKSPACE_CONTROL_FD")
         .ok_or("missing Workspace control descriptor")?;
     let control = owned_fd_from_argument(&control)?;
@@ -49,6 +52,7 @@ fn run() -> Result<Option<i32>, Box<dyn std::error::Error>> {
         drop(network_lease);
         #[cfg(not(target_os = "linux"))]
         let _ = network_lease;
+        finalize_privileges(plan)?;
         let status = wait_for_namespace_child(child)?;
         return Ok(Some(wait_status_code(status)));
     }
@@ -74,6 +78,31 @@ fn run() -> Result<Option<i32>, Box<dyn std::error::Error>> {
     }
     let error = command.exec();
     Err(error.into())
+}
+
+fn verify_session_parent() -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(debug_assertions)]
+    if env::var_os("OUTPOST_TEST_WORKSPACE_SUPERVISOR").is_some() {
+        return Ok(());
+    }
+    let parent = unsafe { libc::getppid() };
+    let comm = fs::read_to_string(format!("/proc/{parent}/comm"))?;
+    if comm.trim() != "outpost-composi" {
+        return Err("Workspace launcher parent is not the Outpost compositor".into());
+    }
+    let output = Command::new("/usr/bin/systemctl")
+        .args([
+            "show",
+            "--property=MainPID",
+            "--value",
+            "outpost-session.service",
+        ])
+        .output()?;
+    let session = std::str::from_utf8(&output.stdout)?.trim().parse::<i32>()?;
+    if !output.status.success() || session != parent {
+        return Err("Workspace launcher is outside the active Outpost session".into());
+    }
+    Ok(())
 }
 
 fn supervisor_program() -> Result<OsString, Box<dyn std::error::Error>> {

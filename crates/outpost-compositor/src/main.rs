@@ -152,6 +152,8 @@ const APPLICATION_SCALE_STEPS: [u16; 3] = [85, 100, 115];
 const ZOOM_STEPS: [u16; 7] = [100, 125, 150, 175, 200, 225, 250];
 const NOTIFICATION_TOAST_WIDTH: i32 = 304;
 const NOTIFICATION_TOAST_HEIGHT: i32 = 68;
+const NOTIFICATION_EXPANDED_WIDTH: i32 = 420;
+const NOTIFICATION_EXPANDED_MIN_HEIGHT: i32 = 104;
 const NOTIFICATION_TOAST_MARGIN: i32 = 14;
 const NOTIFICATION_TOAST_GAP: i32 = 8;
 const NOTIFICATION_CLOSE_SIZE: i32 = 28;
@@ -1580,11 +1582,12 @@ struct NotificationToast {
     remaining: Duration,
     last_update: Instant,
     hovered: bool,
+    expanded: bool,
 }
 
 impl NotificationToast {
     fn update(&mut self, now: Instant) -> bool {
-        if !self.hovered {
+        if !self.hovered && !self.expanded {
             self.remaining = self
                 .remaining
                 .saturating_sub(now.saturating_duration_since(self.last_update));
@@ -1594,35 +1597,88 @@ impl NotificationToast {
     }
 }
 
+fn notification_wrapped_lines(value: &str, maximum: usize) -> Vec<String> {
+    let flattened = state_field(value);
+    if flattened.is_empty() {
+        return vec![String::new()];
+    }
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for word in flattened.split_whitespace() {
+        if word.chars().count() > maximum {
+            if !line.is_empty() {
+                lines.push(std::mem::take(&mut line));
+            }
+            let mut chunk = String::new();
+            for character in word.chars() {
+                chunk.push(character);
+                if chunk.chars().count() == maximum {
+                    lines.push(std::mem::take(&mut chunk));
+                }
+            }
+            line = chunk;
+        } else if line.is_empty() {
+            line.push_str(word);
+        } else if line.chars().count() + 1 + word.chars().count() <= maximum {
+            line.push(' ');
+            line.push_str(word);
+        } else {
+            lines.push(std::mem::take(&mut line));
+            line.push_str(word);
+        }
+    }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    lines
+}
+
+fn notification_toast_size(toast: &NotificationToast) -> (i32, i32) {
+    if !toast.expanded {
+        return (NOTIFICATION_TOAST_WIDTH, NOTIFICATION_TOAST_HEIGHT);
+    }
+    let title_lines = notification_wrapped_lines(&toast.title, 40).len() as i32;
+    let detail_lines = notification_wrapped_lines(&toast.detail, 54).len() as i32;
+    let height = 25 + title_lines * 19 + detail_lines * 17 + 18;
+    (
+        NOTIFICATION_EXPANDED_WIDTH,
+        height.max(NOTIFICATION_EXPANDED_MIN_HEIGHT),
+    )
+}
+
 fn notification_toast_rects(
     size: Size<i32, Physical>,
     location: NotificationLocation,
-    count: usize,
+    toasts: &[NotificationToast],
 ) -> Vec<CoreRect> {
     let usable_x = outpost_tokens::RAIL_WIDTH + NOTIFICATION_TOAST_MARGIN;
-    let right_x = size
-        .w
-        .saturating_sub(NOTIFICATION_TOAST_MARGIN + NOTIFICATION_TOAST_WIDTH);
-    let bottom_y = size
-        .h
-        .saturating_sub(NOTIFICATION_TOAST_MARGIN + NOTIFICATION_TOAST_HEIGHT);
-    (0..count)
-        .map(|index| {
-            let offset = i32::try_from(index).unwrap_or(i32::MAX)
-                * (NOTIFICATION_TOAST_HEIGHT + NOTIFICATION_TOAST_GAP);
+    let mut top_y = NOTIFICATION_TOAST_MARGIN;
+    let mut bottom_y = size.h.saturating_sub(NOTIFICATION_TOAST_MARGIN);
+    toasts
+        .iter()
+        .map(|toast| {
+            let (width, height) = notification_toast_size(toast);
             let x = match location {
                 NotificationLocation::TopLeft | NotificationLocation::BottomLeft => usable_x,
-                NotificationLocation::TopRight | NotificationLocation::BottomRight => right_x,
+                NotificationLocation::TopRight | NotificationLocation::BottomRight => {
+                    size.w.saturating_sub(NOTIFICATION_TOAST_MARGIN + width)
+                }
             };
             let y = match location {
-                NotificationLocation::TopLeft | NotificationLocation::TopRight => {
-                    NOTIFICATION_TOAST_MARGIN + offset
-                }
+                NotificationLocation::TopLeft | NotificationLocation::TopRight => top_y,
                 NotificationLocation::BottomLeft | NotificationLocation::BottomRight => {
-                    bottom_y.saturating_sub(offset)
+                    bottom_y.saturating_sub(height)
                 }
             };
-            CoreRect::new(x, y, NOTIFICATION_TOAST_WIDTH, NOTIFICATION_TOAST_HEIGHT)
+            match location {
+                NotificationLocation::TopLeft | NotificationLocation::TopRight => {
+                    top_y = top_y.saturating_add(height + NOTIFICATION_TOAST_GAP);
+                }
+                NotificationLocation::BottomLeft | NotificationLocation::BottomRight => {
+                    bottom_y = y.saturating_sub(NOTIFICATION_TOAST_GAP);
+                }
+            }
+            CoreRect::new(x, y, width, height)
         })
         .collect()
 }
@@ -1838,6 +1894,7 @@ enum WorkspaceCreationAction {
     RemoveShare(usize),
     ToggleShareAccess,
     CloseIsolation,
+    SaveIsolation,
     Cancel,
     Create,
 }
@@ -1938,12 +1995,9 @@ impl OverviewWorkspaceSummary {
     }
 
     const fn root_label(self) -> &'static str {
-        match (self.root_access, self.profile, self.network_access) {
-            (RootAccess::Blocked, _, _) => "Root blocked",
-            (RootAccess::Allowed, WorkspaceProfile::HostAccess, NetworkAccess::Enabled) => {
-                "Host root allowed"
-            }
-            (RootAccess::Allowed, _, _) => "Namespace root allowed",
+        match self.root_access {
+            RootAccess::Blocked => "Root blocked",
+            RootAccess::Allowed => "Root escalation allowed",
         }
     }
 
@@ -2184,6 +2238,7 @@ struct WorkspaceCreationState {
     allowed_profiles: [bool; 3],
     root_locked: bool,
     network_locked: bool,
+    launch_error: Option<String>,
 }
 
 impl Default for WorkspaceCreationState {
@@ -2202,6 +2257,7 @@ impl Default for WorkspaceCreationState {
             allowed_profiles: [true; 3],
             root_locked: false,
             network_locked: false,
+            launch_error: None,
         }
     }
 }
@@ -2234,6 +2290,7 @@ impl WorkspaceCreationState {
             ],
             root_locked: !policy.root_access_allowed(),
             network_locked: !policy.network_access_allowed(),
+            launch_error: None,
         }
     }
 
@@ -2275,14 +2332,15 @@ fn parse_workspace_share(value: &str) -> Option<FolderShare> {
 }
 
 fn workspace_root_access_detail(profile: WorkspaceProfile, network: NetworkAccess) -> &'static str {
-    match (profile, network) {
-        (WorkspaceProfile::HostAccess, NetworkAccess::Enabled) => {
-            "Host Access permits normal authenticated host sudo."
+    match profile {
+        WorkspaceProfile::HostAccess => "Permits normal authenticated sudo on the host.",
+        WorkspaceProfile::Ephemeral => {
+            "Permits authenticated sudo; every unshared filesystem change is discarded."
         }
-        (WorkspaceProfile::HostAccess, NetworkAccess::Disabled) => {
-            "Network off uses namespace root; host sudo is unavailable."
+        WorkspaceProfile::Sandboxed if network == NetworkAccess::Disabled => {
+            "Permits authenticated sudo inside the isolated, offline Workspace."
         }
-        _ => "Disposable profiles use namespace root; host root stays unavailable.",
+        WorkspaceProfile::Sandboxed => "Permits authenticated sudo inside the isolated Workspace.",
     }
 }
 
@@ -2344,6 +2402,13 @@ fn commit_pending_workspace_share(creation: &mut WorkspaceCreationState) -> Resu
     creation.workspace_share_path_input.clear();
     creation.editing_share_path = None;
     Ok(true)
+}
+
+fn save_workspace_isolation(creation: &mut WorkspaceCreationState) -> Result<(), String> {
+    commit_pending_workspace_share(creation)?;
+    creation.page = WorkspaceCreationPage::Main;
+    creation.editing_share_path = None;
+    Ok(())
 }
 
 fn next_share_path_field(field: SharePathField, reverse: bool) -> Option<SharePathField> {
@@ -3726,7 +3791,17 @@ impl State {
         now: Instant,
     ) -> Result<(), Box<dyn std::error::Error>> {
         if self.notification_toasts.len() >= MAX_VISIBLE_NOTIFICATIONS {
-            self.notification_toasts.remove(0);
+            let Some(index) = self
+                .notification_toasts
+                .iter()
+                .position(|toast| !toast.expanded)
+            else {
+                tracing::warn!(
+                    "all visible notifications are pinned; retaining them until dismissal"
+                );
+                return Ok(());
+            };
+            self.notification_toasts.remove(index);
         }
         self.notification_toasts.push(NotificationToast {
             id: self.next_notification_id,
@@ -3735,6 +3810,7 @@ impl State {
             remaining: self.preferences.notification_duration.value(),
             last_update: now,
             hovered: false,
+            expanded: false,
         });
         self.next_notification_id = self.next_notification_id.saturating_add(1);
         self.rebuild_notification_toasts()
@@ -3758,7 +3834,18 @@ impl State {
             toast.hovered = false;
         } else {
             if self.notification_toasts.len() >= MAX_VISIBLE_NOTIFICATIONS {
-                self.notification_toasts.remove(0);
+                let Some(index) = self
+                    .notification_toasts
+                    .iter()
+                    .position(|toast| !toast.expanded)
+                else {
+                    tracing::warn!(
+                        id,
+                        "all visible notifications are pinned; retaining them until dismissal"
+                    );
+                    return Ok(());
+                };
+                self.notification_toasts.remove(index);
             }
             self.notification_toasts.push(NotificationToast {
                 id,
@@ -3767,6 +3854,7 @@ impl State {
                 remaining: self.preferences.notification_duration.value(),
                 last_update: Instant::now(),
                 hovered: false,
+                expanded: false,
             });
         }
         self.next_notification_id = self.next_notification_id.max(id.saturating_add(1));
@@ -3777,7 +3865,7 @@ impl State {
         notification_toast_rects(
             self.output.size,
             self.preferences.notification_location,
-            self.notification_toasts.len(),
+            &self.notification_toasts,
         )
         .into_iter()
         .enumerate()
@@ -3810,20 +3898,23 @@ impl State {
         Ok(())
     }
 
-    fn dismiss_notification_at_pointer(&mut self, button: u32) -> bool {
+    fn activate_notification_at_pointer(&mut self, button: u32) -> bool {
         let Some((index, frame)) = self.notification_at_pointer() else {
             return false;
         };
-        if button == 0x110
-            && notification_close_rect(frame).contains(CorePoint::new(
-                self.pointer_location.x,
-                self.pointer_location.y,
-            ))
-        {
-            let id = self.notification_toasts[index].id;
-            self.notification_toasts.remove(index);
-            if let Err(error) = self.rebuild_notification_toasts() {
-                tracing::warn!(?error, id, "could not dismiss notification toast");
+        if button == 0x110 {
+            let pointer = CorePoint::new(self.pointer_location.x, self.pointer_location.y);
+            if notification_close_rect(frame).contains(pointer) {
+                let id = self.notification_toasts[index].id;
+                self.notification_toasts.remove(index);
+                if let Err(error) = self.rebuild_notification_toasts() {
+                    tracing::warn!(?error, id, "could not dismiss notification toast");
+                }
+            } else if !self.notification_toasts[index].expanded {
+                self.notification_toasts[index].expanded = true;
+                if let Err(error) = self.rebuild_notification_toasts() {
+                    tracing::warn!(?error, "could not expand notification toast");
+                }
             }
         }
         true
@@ -5892,6 +5983,9 @@ impl State {
         let Some(mut creation) = self.workspace_creation.clone() else {
             return Ok(());
         };
+        if action != WorkspaceCreationAction::Create {
+            creation.launch_error = None;
+        }
         match action {
             WorkspaceCreationAction::SelectProfile(profile) => {
                 if !self.machine_policy.allows_profile(profile) {
@@ -5976,9 +6070,10 @@ impl State {
                 creation.share_access = access;
             }
             WorkspaceCreationAction::CloseIsolation => {
-                commit_pending_workspace_share(&mut creation)?;
-                creation.page = WorkspaceCreationPage::Main;
-                creation.editing_share_path = None;
+                save_workspace_isolation(&mut creation)?;
+            }
+            WorkspaceCreationAction::SaveIsolation => {
+                save_workspace_isolation(&mut creation)?;
             }
             WorkspaceCreationAction::Cancel => {
                 self.workspace_creation = None;
@@ -5988,13 +6083,26 @@ impl State {
                 return Ok(());
             }
             WorkspaceCreationAction::Create => {
+                creation.launch_error = None;
                 if creation.profile == WorkspaceProfile::HostAccess {
                     creation.network_access = NetworkAccess::Enabled;
                     creation.shares.clear();
+                } else {
+                    commit_pending_workspace_share(&mut creation)?;
                 }
-                self.add_workspace(creation)?;
-                self.workspace_creation = None;
-                return Ok(());
+                match self.add_workspace(creation.clone()) {
+                    Ok(_) => {
+                        self.workspace_creation = None;
+                        return Ok(());
+                    }
+                    Err(error) => {
+                        creation.launch_error = Some(workspace_launch_error_detail(&error));
+                        self.workspace_creation = Some(creation);
+                        self.output_dirty = true;
+                        self.full_output_damage = true;
+                        return Err(error);
+                    }
+                }
             }
         }
         self.workspace_creation = Some(creation);
@@ -6681,7 +6789,7 @@ impl State {
                     ButtonState::Pressed => {
                         if self.notification_at_pointer().is_some() {
                             self.notification_click_intercepted = true;
-                            self.dismiss_notification_at_pointer(event.button_code());
+                            self.activate_notification_at_pointer(event.button_code());
                             return;
                         }
                         if self.view_mode == ViewMode::Overview && self.workspace_creation.is_some()
@@ -6704,6 +6812,25 @@ impl State {
                             if let Some(action) = action
                                 && let Err(error) = self.apply_workspace_creation_action(action)
                             {
+                                let title = if action == WorkspaceCreationAction::Create {
+                                    "Workspace could not be started"
+                                } else {
+                                    "Workspace configuration needs attention"
+                                };
+                                let detail = if action == WorkspaceCreationAction::Create {
+                                    "The complete error is shown in the Workspace dialog."
+                                        .to_owned()
+                                } else {
+                                    error.clone()
+                                };
+                                if let Err(notification_error) =
+                                    self.add_notification(title, detail, Instant::now())
+                                {
+                                    tracing::warn!(
+                                        ?notification_error,
+                                        "could not show Workspace creation failure"
+                                    );
+                                }
                                 tracing::warn!(?error, "could not create Workspace");
                             }
                             return;
@@ -7961,7 +8088,7 @@ fn workspace_close_confirmation_action(
 
 fn workspace_creation_frame(size: Size<i32, Physical>) -> CoreRect {
     let width = 760.min(size.w.saturating_sub(48)).max(1);
-    let height = 470.min(size.h.saturating_sub(48)).max(1);
+    let height = 510.min(size.h.saturating_sub(48)).max(1);
     CoreRect::new((size.w - width) / 2, (size.h - height) / 2, width, height)
 }
 
@@ -8030,6 +8157,47 @@ fn workspace_creation_footer_rects(size: Size<i32, Physical>) -> (CoreRect, Core
     (cancel, create)
 }
 
+fn workspace_launch_error_detail(error: &str) -> String {
+    let detail = error
+        .strip_prefix("The Workspace supervisor could not be started: ")
+        .unwrap_or(error);
+    let detail = detail
+        .strip_prefix("outpost-workspace-launcher: ")
+        .unwrap_or(detail)
+        .trim();
+    if detail.is_empty() {
+        "The Workspace supervisor exited before it reported why.".to_owned()
+    } else {
+        detail.to_owned()
+    }
+}
+
+fn wrap_text_lines(context: &cairo::Context, text: &str, max_width: f64) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut current = String::new();
+    for word in text.split_whitespace() {
+        let candidate = if current.is_empty() {
+            word.to_owned()
+        } else {
+            format!("{current} {word}")
+        };
+        if !current.is_empty()
+            && context
+                .text_extents(&candidate)
+                .is_ok_and(|extents| extents.width() > max_width)
+        {
+            lines.push(current);
+            current = word.to_owned();
+        } else {
+            current = candidate;
+        }
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    lines
+}
+
 fn draw_centered_text(
     context: &cairo::Context,
     rect: CoreRect,
@@ -8047,6 +8215,12 @@ const ISOLATION_SHARE_ROWS: usize = 3;
 
 fn workspace_add_share_rect(frame: CoreRect) -> CoreRect {
     CoreRect::new(frame.x + (frame.width - 210) / 2, frame.y + 408, 210, 40)
+}
+
+fn workspace_isolation_footer_rects(frame: CoreRect) -> (CoreRect, CoreRect) {
+    let save = CoreRect::new(frame.right() - 204, frame.y + 460, 180, 40);
+    let back = CoreRect::new(save.x - 122, frame.y + 460, 110, 40);
+    (back, save)
 }
 
 fn workspace_isolation_frame(size: Size<i32, Physical>) -> CoreRect {
@@ -8100,8 +8274,12 @@ fn workspace_isolation_action(
     if workspace_add_share_rect(frame).contains(point) {
         return Some(WorkspaceCreationAction::AddShare);
     }
-    if CoreRect::new(frame.x + frame.width - 154, frame.y + 460, 130, 40).contains(point) {
+    let (back, save) = workspace_isolation_footer_rects(frame);
+    if back.contains(point) {
         return Some(WorkspaceCreationAction::CloseIsolation);
+    }
+    if save.contains(point) {
+        return Some(WorkspaceCreationAction::SaveIsolation);
     }
     None
 }
@@ -9907,6 +10085,32 @@ fn create_workspace_creation(
             context.show_text("›")?;
         }
 
+        if let Some(error) = creation.launch_error.as_deref() {
+            let error_frame = CoreRect::new(frame.x + 24, frame.y + 404, frame.width - 48, 54);
+            rounded_rectangle(&context, error_frame, 7.0);
+            context.set_source_rgba(0.32, 0.12, 0.08, 0.82);
+            context.fill()?;
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+            context.set_font_size(12.0);
+            context.set_source_rgb(0.97, 0.69, 0.28);
+            context.move_to(f64::from(error_frame.x + 14), f64::from(error_frame.y + 20));
+            context.show_text("Workspace did not start")?;
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+            context.set_font_size(11.0);
+            context.set_source_rgb(0.91, 0.86, 0.80);
+            for (line, text) in wrap_text_lines(&context, error, f64::from(error_frame.width - 28))
+                .into_iter()
+                .take(2)
+                .enumerate()
+            {
+                context.move_to(
+                    f64::from(error_frame.x + 14),
+                    f64::from(error_frame.y + 38 + line as i32 * 14),
+                );
+                context.show_text(&text)?;
+            }
+        }
+
         let (cancel, create) = workspace_creation_footer_rects(size);
         rounded_rectangle(&context, cancel, 8.0);
         context.set_source_rgba(0.14, 0.18, 0.18, 0.98);
@@ -9918,7 +10122,7 @@ fn create_workspace_creation(
         context.set_font_size(14.0);
         context.set_source_rgb(0.96, 0.94, 0.90);
         draw_centered_text(&context, cancel, "Cancel")?;
-        draw_centered_text(&context, create, "Create Workspace")?;
+        draw_centered_text(&context, create, "Start Workspace")?;
     }
     surface.flush();
     let data = surface.data()?;
@@ -10179,14 +10383,17 @@ fn create_workspace_isolation(
         context.show_text(add_label)?;
         context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
 
-        let done = CoreRect::new(frame.x + frame.width - 154, frame.y + 460, 130, 40);
-        rounded_rectangle(&context, done, 7.0);
+        let (back, save) = workspace_isolation_footer_rects(frame);
+        rounded_rectangle(&context, back, 7.0);
+        context.set_source_rgba(0.14, 0.18, 0.18, 0.98);
+        context.fill()?;
+        rounded_rectangle(&context, save, 7.0);
         context.set_source_rgba(0.58, 0.35, 0.12, 0.98);
         context.fill()?;
         context.set_source_rgb(0.96, 0.94, 0.90);
         context.set_font_size(13.0);
-        context.move_to(f64::from(done.x + 45), f64::from(done.y + 25));
-        context.show_text("Done")?;
+        draw_centered_text(&context, back, "Back")?;
+        draw_centered_text(&context, save, "Save configuration")?;
     }
     surface.flush();
     let data = surface.data()?;
@@ -10540,7 +10747,7 @@ fn create_notification_toasts(
     {
         let context = cairo::Context::new(&surface)?;
         context.scale(scale, scale);
-        let rects = notification_toast_rects(size, location, toasts.len());
+        let rects = notification_toast_rects(size, location, toasts);
         for (toast, frame) in toasts.iter().zip(rects) {
             for spread in (2..=6).rev().step_by(2) {
                 rounded_rectangle(
@@ -10641,8 +10848,17 @@ fn create_notification_toasts(
                 f64::from(text[2]),
                 f64::from(text[3]),
             );
-            context.move_to(f64::from(frame.x + 44), f64::from(frame.y + 27));
-            context.show_text(&notification_text(&toast.title, 27))?;
+            let title_lines = if toast.expanded {
+                notification_wrapped_lines(&toast.title, 40)
+            } else {
+                vec![notification_text(&toast.title, 27)]
+            };
+            let mut baseline = frame.y + 27;
+            for line in title_lines {
+                context.move_to(f64::from(frame.x + 44), f64::from(baseline));
+                context.show_text(&line)?;
+                baseline += 19;
+            }
             context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
             context.set_font_size(11.5);
             let muted = outpost_tokens::TEXT_MUTED.as_srgba_f32();
@@ -10652,8 +10868,21 @@ fn create_notification_toasts(
                 f64::from(muted[2]),
                 0.84,
             );
-            context.move_to(f64::from(frame.x + 44), f64::from(frame.y + 49));
-            context.show_text(&notification_text(&toast.detail, 34))?;
+            let detail_lines = if toast.expanded {
+                notification_wrapped_lines(&toast.detail, 54)
+            } else {
+                vec![notification_text(&toast.detail, 34)]
+            };
+            baseline = if toast.expanded {
+                baseline + 3
+            } else {
+                frame.y + 49
+            };
+            for line in detail_lines {
+                context.move_to(f64::from(frame.x + 44), f64::from(baseline));
+                context.show_text(&line)?;
+                baseline += 17;
+            }
 
             let close = notification_close_rect(frame);
             context.set_source_rgba(0.88, 0.85, 0.81, if toast.hovered { 0.94 } else { 0.72 });
@@ -11461,7 +11690,7 @@ mod tests {
             network_access: NetworkAccess::Enabled,
         };
         assert_eq!(host.profile_label(), "Host Access");
-        assert_eq!(host.root_label(), "Host root allowed");
+        assert_eq!(host.root_label(), "Root escalation allowed");
         assert_eq!(host.network_label(), "Network on");
         assert_eq!(format_memory_kib(512), "512 KiB");
         assert_eq!(format_memory_kib(1536), "2 MiB");
@@ -11470,7 +11699,7 @@ mod tests {
             network_access: NetworkAccess::Disabled,
             ..host
         };
-        assert_eq!(airgapped.root_label(), "Namespace root allowed");
+        assert_eq!(airgapped.root_label(), "Root escalation allowed");
         assert_eq!(airgapped.network_label(), "Airgapped");
         let blocked = OverviewWorkspaceSummary {
             profile: WorkspaceProfile::Sandboxed,
@@ -11706,11 +11935,12 @@ mod tests {
                 allowed_profiles: [true; 3],
                 root_locked: false,
                 network_locked: false,
+                launch_error: None,
             }
         );
         assert_eq!(
             workspace_creation_frame(size),
-            CoreRect::new(260, 165, 760, 470)
+            CoreRect::new(260, 145, 760, 510)
         );
         let profiles = workspace_creation_profile_rects(size);
         assert_eq!(profiles[0].0, WorkspaceProfile::HostAccess);
@@ -11718,15 +11948,15 @@ mod tests {
         assert_eq!(profiles[2].0, WorkspaceProfile::Sandboxed);
         assert_eq!(
             workspace_root_access_detail(WorkspaceProfile::HostAccess, NetworkAccess::Enabled),
-            "Host Access permits normal authenticated host sudo."
+            "Permits normal authenticated sudo on the host."
         );
         assert_eq!(
             workspace_root_access_detail(WorkspaceProfile::HostAccess, NetworkAccess::Disabled),
-            "Network off uses namespace root; host sudo is unavailable."
+            "Permits normal authenticated sudo on the host."
         );
         assert_eq!(
             workspace_root_access_detail(WorkspaceProfile::Sandboxed, NetworkAccess::Enabled),
-            "Disposable profiles use namespace root; host root stays unavailable."
+            "Permits authenticated sudo inside the isolated Workspace."
         );
         for (profile, rect) in profiles {
             assert_eq!(
@@ -11749,8 +11979,8 @@ mod tests {
         assert_eq!(
             workspace_creation_footer_rects(size),
             (
-                CoreRect::new(640, 567, 150, 44),
-                CoreRect::new(806, 567, 190, 44),
+                CoreRect::new(640, 587, 150, 44),
+                CoreRect::new(806, 587, 190, 44),
             )
         );
         assert_eq!(
@@ -11768,6 +11998,13 @@ mod tests {
 
         let isolation = workspace_isolation_frame(size);
         assert_eq!(isolation, CoreRect::new(310, 140, 660, 520));
+        assert_eq!(
+            workspace_isolation_footer_rects(isolation),
+            (
+                CoreRect::new(644, 600, 110, 40),
+                CoreRect::new(766, 600, 180, 40)
+            )
+        );
         assert_eq!(
             workspace_isolation_action(
                 size,
@@ -11834,6 +12071,14 @@ mod tests {
             ),
             Some(WorkspaceCreationAction::RemoveShare(0))
         );
+        assert_eq!(
+            workspace_isolation_action(size, (850.0, 620.0).into(), 0x110, 0),
+            Some(WorkspaceCreationAction::SaveIsolation)
+        );
+        assert_eq!(
+            workspace_isolation_action(size, (700.0, 620.0).into(), 0x110, 0),
+            Some(WorkspaceCreationAction::CloseIsolation)
+        );
 
         let policy = MachinePolicy::parse(
             "version=1\nallowed-profiles=sandboxed\nallow-root=no\nallow-network=no\nallow-read-write-shares=no\nrequire-selinux-enforcing=yes\nrequired-selinux-policy=mls\n",
@@ -11855,6 +12100,7 @@ mod tests {
                 allowed_profiles: [false, false, true],
                 root_locked: true,
                 network_locked: true,
+                launch_error: None,
             }
         );
 
@@ -11920,6 +12166,19 @@ mod tests {
         pending.host_share_path_input = "/tmp".to_owned();
         assert_eq!(commit_pending_workspace_share(&mut pending), Ok(true));
         assert_eq!(pending.shares[1].workspace_path(), Path::new("/tmp"));
+
+        pending.page = WorkspaceCreationPage::Isolation;
+        pending.editing_share_path = Some(SharePathField::Host);
+        assert_eq!(save_workspace_isolation(&mut pending), Ok(()));
+        assert_eq!(pending.page, WorkspaceCreationPage::Main);
+        assert_eq!(pending.editing_share_path, None);
+
+        assert_eq!(
+            workspace_launch_error_detail(
+                "The Workspace supervisor could not be started: outpost-workspace-launcher: share mount: Permission denied"
+            ),
+            "share mount: Permission denied"
+        );
 
         pending.workspace_share_path_input = "/tmp3".to_owned();
         assert_eq!(
@@ -12238,10 +12497,35 @@ mod tests {
     #[test]
     fn notification_toasts_anchor_to_each_configured_corner() {
         let size = Size::<i32, Physical>::from((1280, 800));
-        let top_left = notification_toast_rects(size, NotificationLocation::TopLeft, 1)[0];
-        let top_right = notification_toast_rects(size, NotificationLocation::TopRight, 1)[0];
-        let bottom_left = notification_toast_rects(size, NotificationLocation::BottomLeft, 1)[0];
-        let bottom_right = notification_toast_rects(size, NotificationLocation::BottomRight, 1)[0];
+        let toast = NotificationToast {
+            id: 1,
+            title: "Title".to_owned(),
+            detail: "Detail".to_owned(),
+            remaining: Duration::from_secs(5),
+            last_update: Instant::now(),
+            hovered: false,
+            expanded: false,
+        };
+        let top_left = notification_toast_rects(
+            size,
+            NotificationLocation::TopLeft,
+            std::slice::from_ref(&toast),
+        )[0];
+        let top_right = notification_toast_rects(
+            size,
+            NotificationLocation::TopRight,
+            std::slice::from_ref(&toast),
+        )[0];
+        let bottom_left = notification_toast_rects(
+            size,
+            NotificationLocation::BottomLeft,
+            std::slice::from_ref(&toast),
+        )[0];
+        let bottom_right = notification_toast_rects(
+            size,
+            NotificationLocation::BottomRight,
+            std::slice::from_ref(&toast),
+        )[0];
 
         assert_eq!(
             top_left.x,
@@ -12266,7 +12550,11 @@ mod tests {
         assert_eq!((close.width, close.height), (28, 28));
         assert!(top_left.contains(CorePoint::new(f64::from(close.x), f64::from(close.y))));
 
-        let stacked = notification_toast_rects(size, NotificationLocation::TopRight, 2);
+        let stacked = notification_toast_rects(
+            size,
+            NotificationLocation::TopRight,
+            &[toast.clone(), toast.clone()],
+        );
         assert_eq!(stacked[1].y - stacked[0].y, 76);
     }
 
@@ -12280,6 +12568,7 @@ mod tests {
             remaining: Duration::from_secs(5),
             last_update: started,
             hovered: false,
+            expanded: false,
         };
         assert!(!toast.update(started + Duration::from_secs(2)));
         assert_eq!(toast.remaining, Duration::from_secs(3));
@@ -12288,6 +12577,59 @@ mod tests {
         assert_eq!(toast.remaining, Duration::from_secs(3));
         toast.hovered = false;
         assert!(toast.update(started + Duration::from_secs(15)));
+    }
+
+    #[test]
+    fn expanded_notification_is_pinned_and_uses_complete_wrapped_text() {
+        let started = Instant::now();
+        let mut toast = NotificationToast {
+            id: 1,
+            title: "Workspace could not be started because the supervisor failed".to_owned(),
+            detail: "The Workspace supervisor could not mount the requested shared folder at its configured destination.".to_owned(),
+            remaining: Duration::from_secs(3),
+            last_update: started,
+            hovered: false,
+            expanded: true,
+        };
+
+        assert!(!toast.update(started + Duration::from_secs(30)));
+        assert_eq!(toast.remaining, Duration::from_secs(3));
+        let title = notification_wrapped_lines(&toast.title, 40).join(" ");
+        let detail = notification_wrapped_lines(&toast.detail, 54).join(" ");
+        assert_eq!(title, toast.title);
+        assert_eq!(detail, toast.detail);
+        let rect = notification_toast_rects(
+            Size::<i32, Physical>::from((1280, 800)),
+            NotificationLocation::TopRight,
+            &[toast],
+        )[0];
+        assert_eq!(rect.width, NOTIFICATION_EXPANDED_WIDTH);
+        assert!(rect.height >= NOTIFICATION_EXPANDED_MIN_HEIGHT);
+    }
+
+    #[test]
+    fn pinned_notifications_are_not_selected_for_overflow_eviction() {
+        let now = Instant::now();
+        let mut toasts = [true, false, true, false]
+            .into_iter()
+            .enumerate()
+            .map(|(index, expanded)| NotificationToast {
+                id: index as u64 + 1,
+                title: "Title".to_owned(),
+                detail: "Detail".to_owned(),
+                remaining: Duration::from_secs(5),
+                last_update: now,
+                hovered: false,
+                expanded,
+            })
+            .collect::<Vec<_>>();
+
+        let removable = toasts.iter().position(|toast| !toast.expanded).unwrap();
+        assert_eq!(toasts.remove(removable).id, 2);
+        assert_eq!(
+            toasts.iter().map(|toast| toast.id).collect::<Vec<_>>(),
+            [1, 3, 4]
+        );
     }
 
     #[test]

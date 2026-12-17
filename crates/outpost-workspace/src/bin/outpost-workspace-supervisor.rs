@@ -550,6 +550,7 @@ fn path_application_for(path: &Path, content_type: &str, has_default: bool) -> P
     if editor_named_path(path)
         || content_type == "application/x-zerosize"
         || content_type == "inode/x-empty"
+        || fallback_application(content_type) == PathApplication::Editor
     {
         PathApplication::Editor
     } else if has_default {
@@ -1097,7 +1098,7 @@ Recommended applications:\n\
         assert_eq!(command.get_args().collect::<Vec<_>>(), ["--standalone"]);
         let path = command
             .get_envs()
-            .find_map(|(key, value)| (key == "PATH").then(|| value).flatten())
+            .find_map(|(key, value)| (key == "PATH").then_some(value).flatten())
             .expect("private terminal should receive a compatibility path");
         assert!(
             path.to_string_lossy()
@@ -1168,7 +1169,7 @@ Recommended applications:\n\
     }
 
     #[test]
-    fn empty_and_text_named_files_use_editor_before_system_defaults() {
+    fn empty_text_content_and_text_named_files_use_editor_before_system_defaults() {
         assert_eq!(
             path_application_for(
                 Path::new("/home/outpost/foobar.txt"),
@@ -1183,6 +1184,10 @@ Recommended applications:\n\
                 "application/octet-stream",
                 true,
             ),
+            PathApplication::Editor
+        );
+        assert_eq!(
+            path_application_for(Path::new("/home/outpost/foobar"), "text/plain", true),
             PathApplication::Editor
         );
         assert_eq!(

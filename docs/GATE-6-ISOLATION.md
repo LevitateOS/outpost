@@ -175,28 +175,26 @@ Outpost-controlled privileged broker requests from that tree and remove
 ambient, inheritable, and permitted capabilities. `NO_NEW_PRIVS` alone is not
 presented as complete privilege isolation.
 
-With root access on and networking on, Outpost adds no elevation restriction.
-Standard host authentication and operating-system policy govern `sudo`,
-Polkit, and equivalent paths.
+With root access on, applications still start as the signed-in UID/GID. Outpost
+does not apply `NO_NEW_PRIVS`, so standard authentication and operating-system
+policy govern `sudo`, Polkit, and equivalent paths. Successful elevation is
+real UID 0, not a user-namespace mapping. Disposable profiles retain separate
+mount, PID, IPC, UTS, network, and device views, and permanently remove
+capabilities for host namespace, kernel, boot, raw-device, tracing, and network
+administration before application exec.
 
-Network access off starts the complete tree in an unprivileged user namespace
-and a loopback-only network namespace. If root access is also on, UID 0 maps
-only to the invoking unprivileged host user. It may administer its private
-namespace but cannot read host-root files, use host `sudo`, or join the host
-network namespace. This preserves a real air-gap without a privileged daemon
-or file-capability helper.
+Network access off starts the complete tree in a loopback-only network
+namespace. Root elevation does not grant the removed network administration or
+namespace capabilities and cannot join the host network namespace.
 
 ### Ephemeral
 
-Ephemeral provides a disposable writable view while retaining explicitly
-approved host visibility. Its filesystem construction must make every writable
-path temporary, not merely the home directory. The host view exposed beneath
-the temporary layer is read-only unless a path is an explicit read-write share.
-
-Ephemeral uses an unprivileged user namespace so optional namespace root never
-maps to host root. Root off additionally applies the irreversible restrictions
-and broker denials described above. Closing the Workspace destroys its entire
-upper/writable state.
+Ephemeral provides a complete disposable writable root using the host root as
+a read-only OverlayFS lower layer and tmpfs upper/work layers. Applications
+start as the signed-in user. With root allowed, normal authenticated elevation
+can run package transactions and modify representative system paths inside the
+overlay. Closing the Workspace destroys its entire upper state; only explicit
+read-write shares persist.
 
 The exact minimal namespace set beyond user, mount, and optional network
 namespaces is part of the implementation checkpoint and must be justified by a
@@ -204,17 +202,17 @@ probe rather than copied from the Sandboxed profile.
 
 ### Sandboxed
 
-Sandboxed uses unprivileged user, mount, PID, IPC, and UTS namespaces, plus a
+Sandboxed uses mount, PID, IPC, and UTS namespaces, plus a
 network namespace according to the Network Access switch. It has a private
 process view, private IPC, private temporary home, private `/tmp` and
 `/var/tmp`, a constrained device view, a fresh `/proc`, and no undeclared host
 filesystem write path.
 
-Namespace root maps only to unprivileged host IDs. Root on removes restrictions
-inside that domain but does not grant host capabilities or access to the host
-root identity. Root off applies `NO_NEW_PRIVS`, removes capabilities, denies
-privileged broker operations, and prevents creation or joining of additional
-namespaces except through an explicitly approved capability.
+Root on permits normal authenticated elevation to real UID 0 inside that
+read-only private root and explicit shares. Root off applies `NO_NEW_PRIVS`,
+removes capabilities, denies privileged broker operations, and prevents
+creation or joining of additional namespaces except through an explicitly
+approved capability.
 
 With networking on, the sandbox receives outbound connectivity through an
 isolated kernel path configured by a narrow audited privileged networking
@@ -334,8 +332,7 @@ Linux 10 AArch64 before the gate can pass:
 | --- | --- |
 | Attribution | Fork, double-fork, exec, daemonization, and crash descendants remain owned, reaped, and killed on close. |
 | Root off | The complete descendant tree inherits `NO_NEW_PRIVS`, zero capability sets, denied namespace creation and sudo, and no authority to authenticate to an Outpost privileged broker. |
-| Host root on | With networking on, normal authenticated host elevation works; with networking off, only namespace root is available and the distinction is visibly stated. |
-| Namespace root | UID/GID maps never map namespace root to host root; host files and capabilities remain denied. |
+| Root on | Every profile starts as the signed-in user; normal authenticated elevation reaches real UID 0 while prohibited host-administration capabilities remain absent. |
 | Ephemeral storage | Writes across home, config, cache, temp, and representative system paths disappear after close and restart. |
 | Sandboxed storage | Undeclared host writes fail; private mounts and process/IPC views are exact; all private writes disappear. |
 | Shares | RO writes fail; RW changes persist only in the granted folder; path-swap and symlink races fail; revocation matches the approved UX. |

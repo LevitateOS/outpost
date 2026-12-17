@@ -54,7 +54,13 @@ The compositor, shell, session, and narrow privileged brokers remain outside
 application containers. Gate 6 selects the precise namespaces, cgroups, SELinux,
 filesystem, network, IPC, device, persistence, and sharing mechanisms from a
 human-approved threat model; the implementation may not weaken the one-domain-
-per-Workspace invariant.
+per-Workspace invariant. Ephemeral and Sandboxed domains begin as the signed-in
+UID/GID. Root blocked clears capabilities and applies `NO_NEW_PRIVS`; root
+allowed retains the operating system's normal authenticated path to real UID 0
+without a user-namespace fakeroot. Ephemeral places the complete host root under
+a disposable tmpfs OverlayFS upper layer, while Sandboxed retains a read-only
+private root. Both keep private process, IPC, hostname, mount, network, and
+constrained device views.
 
 ## Process boundaries
 

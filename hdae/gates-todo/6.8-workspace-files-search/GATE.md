@@ -166,15 +166,40 @@ owning Workspace's isolation boundary.
 - Files now presents only live locations and entries, with asynchronous
   loading, back/up navigation, current-folder filtering, selection, empty and
   error states, exact opening, and Nautilus handoff.
+- Follow-up regression correction on 2026-12-16 keeps the file-open guard only
+  for the duplicate click gesture, then releases it after 250 ms. A file can
+  therefore be opened again after its Editor window closes, or opened in an
+  additional Editor window, without restoring the earlier double-open race.
+- Extensionless text files now route to Outpost Editor from their detected
+  text MIME type before consulting a generic system default. This keeps files
+  such as `/home/outpost/foobar` inside the requesting Workspace instead of
+  handing them to a desktop-activated GNOME Text Editor process.
+  Rocky passes the exact regression plus all 44 Workspace tests and strict
+  all-target Clippy. The installed release supervisor matches the tested build;
+  the restarted session is active with `NRestarts=0`.
+- The isolation configuration page now exposes an explicit `Save configuration`
+  action beside `Back`; both actions commit a pending valid share and return to
+  the creation summary. The summary owns the single `Start Workspace` action.
+  Creation failures stay on-screen in full and produce a visible notification
+  instead of looking like an inert button. Folder shares are mounted from a
+  descriptor-cloned detached mount, so a source under a subsequently private
+  path remains the same pinned directory; the Rocky probe covers `/tmp` shared
+  at `/foobar`. Closing the final Editor tab now closes the
+  Editor instead of synthesizing a new Untitled tab.
+- Settings reserves non-overlay scrollbar space, removes its outer right and
+  bottom padding, and restores that breathing room inside the scroll content,
+  so the scrollbar sits on the panel edge without covering controls.
 - The Files surface now uses a conventional two-pane layout: Computer, the
   signed-in user's home, common folders, and approved shares appear as compact
   places on the left; a compact Name/Type/Size listing appears on the right.
 - Exact file activation now asks GIO for the detected MIME type and configured
-  default application inside the Workspace. Missing associations fall back
-  deterministically to Outpost Editor for text/source, Firefox for supported
+  default application inside the Workspace. Text/source types route
+  deterministically to Outpost Editor before generic defaults; missing
+  associations fall back to Firefox for supported
   viewable media, or Nautilus reveal for unknown types; directories open in
-  Nautilus. The Rocky fixture proves `text/plain` currently has no default and
-  therefore uses the Outpost Editor fallback instead of silently exiting.
+  Nautilus. The Rocky fixture proves that even when GNOME Text Editor is the
+  `text/plain` default, extensionless text still uses Outpost Editor instead of
+  silently escaping the requesting Workspace.
 - Search now uses the actual Outpost application catalog, implemented Settings
   destinations, and debounced Workspace filename results. Query generations
   prevent a superseded response from replacing newer results.
@@ -309,6 +334,14 @@ owning Workspace's isolation boundary.
   strict Clippy. Rocky verification passes 25 Workspace library, 1 Ptyxis
   compatibility, 15 supervisor, 28 shell, and 89 compositor tests plus strict
   compositor and shell Clippy.
+- Notification interaction correction on 2026-12-16: clicking a toast body now
+  expands it to show its complete wrapped title and detail, pins it beyond the
+  configured timeout and pointer hover, and retains it when newer notifications
+  arrive. The close control remains the explicit dismissal path. The exact
+  source passes 91 Rocky compositor tests and strict all-target Clippy; the
+  deployed session is active with `NRestarts=0`. A controlled live click and
+  framebuffer capture after the configured timeout verify the expanded toast
+  remains visible with its full failure text.
 
 ## Decisions and limitations
 - The supervisor is the only filesystem discovery authority because it already
@@ -332,8 +365,8 @@ owning Workspace's isolation boundary.
 ## Delivery strategy
 - Working branch: `hdae/6.8-workspace-files-search`
 - Intended base: `hdae/6.7-shell-experience` (stacked; rebase after Gate 6.7)
-- Pull request: intended as a separate stacked pull request; publication is not
-  authorized yet
+- Pull request: stacked pull request #9 is merged; the 2026-12-16 correction
+  commit is prepared on the recreated Gate 6.8 branch for separate review
 - Planned commits: gate and protocol; Workspace file engine and handoff; real
   Files surface; unified Search surface; Rocky verification and evidence
 - Actual commits include `3bbfe55`, `57bc85e`, `b3ebd2c`, `9c448b0`,

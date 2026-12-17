@@ -146,6 +146,10 @@ fn quit_tab_plan(dirty: &[bool]) -> (Vec<usize>, Vec<usize>) {
     (clean, modified)
 }
 
+fn closing_last_tab_closes_editor(remaining_tabs: usize) -> bool {
+    remaining_tabs == 0
+}
+
 pub fn run() -> glib::ExitCode {
     let application = gtk::Application::builder()
         .application_id(APP_ID)
@@ -1624,11 +1628,12 @@ impl Editor {
             return;
         };
         self.remove_tab_at(index);
-        if self.tabs.borrow().is_empty() {
-            self.add_tab(Document::default());
-        } else {
-            self.refresh_tab_visibility();
+        if closing_last_tab_closes_editor(self.tabs.borrow().len()) {
+            self.force_close.set(true);
+            self.window.close();
+            return;
         }
+        self.refresh_tab_visibility();
         self.sync_controls_from_active();
     }
 
@@ -3761,10 +3766,10 @@ fn install_css() {
 #[cfg(test)]
 mod titlebar_tests {
     use super::{
-        DOCUMENT_SIDE_MARGIN_PX, LIST_BASE_MARGIN_PX, caret_scroll_margin, detected_format_name,
-        forwarded_scroll_value, hard_wrap_for_mode, list_left_margin, list_line_start,
-        profile_kind, quit_tab_plan, should_refuse_overwrite, uses_code_font,
-        visible_titlebar_tabs,
+        DOCUMENT_SIDE_MARGIN_PX, LIST_BASE_MARGIN_PX, caret_scroll_margin,
+        closing_last_tab_closes_editor, detected_format_name, forwarded_scroll_value,
+        hard_wrap_for_mode, list_left_margin, list_line_start, profile_kind, quit_tab_plan,
+        should_refuse_overwrite, uses_code_font, visible_titlebar_tabs,
     };
     use outpost_editor::document::EditorMode;
     use outpost_editor::settings::ProfileKind;
@@ -3780,6 +3785,12 @@ mod titlebar_tests {
     fn titlebar_keeps_one_active_tab_at_narrow_widths() {
         assert_eq!(visible_titlebar_tabs(200, 20), 1);
         assert_eq!(visible_titlebar_tabs(1024, 0), 0);
+    }
+
+    #[test]
+    fn closing_the_last_tab_closes_the_editor() {
+        assert!(closing_last_tab_closes_editor(0));
+        assert!(!closing_last_tab_closes_editor(1));
     }
 
     #[test]

@@ -485,7 +485,7 @@ impl WorkspaceSupervisor {
             .env("OUTPOST_WAYLAND_DISPLAY", wayland_display)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()?;
         drop(child_channel);
         drop(child_readiness);
@@ -495,7 +495,16 @@ impl WorkspaceSupervisor {
         if let Err(error) = readiness.read_exact(&mut message) {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(error);
+            let detail = child
+                .stderr
+                .take()
+                .and_then(|mut stderr| {
+                    let mut detail = String::new();
+                    stderr.read_to_string(&mut detail).ok()?;
+                    (!detail.trim().is_empty()).then(|| detail.trim().to_owned())
+                })
+                .unwrap_or_else(|| error.to_string());
+            return Err(io::Error::new(error.kind(), detail));
         }
         if message != *b"ready\n" {
             let _ = child.kill();

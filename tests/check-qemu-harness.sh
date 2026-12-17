@@ -65,6 +65,8 @@ grep -Fq 'target/release/outpost-shell' tools/qemu/run-gate4.sh ||
     fail 'direct session does not install the release shell'
 grep -Fq 'target/release/outpost-workspace-launcher' tools/qemu/run-gate4.sh ||
     fail 'direct session does not install the Workspace launcher'
+grep -Fq 'install -o root -g root -m 4755' tools/qemu/run-gate4.sh ||
+    fail 'isolated Workspace setup does not use the authenticated privileged launcher'
 grep -Fq 'target/release/outpost-workspace-supervisor' tools/qemu/run-gate4.sh ||
     fail 'direct session does not install the Workspace supervisor'
 grep -Fq 'target/release/outpost-ptyxis-scope' tools/qemu/run-gate4.sh ||

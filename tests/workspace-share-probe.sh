@@ -86,10 +86,12 @@ try:
     assert not pathlib.Path("/tmp2").exists(), "host unexpectedly has /tmp2 before probe"
     read_only = root / "read-only"
     read_write = root / "read-write"
+    tmp_source = pathlib.Path(tempfile.mkdtemp(prefix="outpost-tmp-share.", dir="/tmp"))
     read_only.mkdir()
     read_write.mkdir()
     (read_only / "source.txt").write_text("read-only source\n")
     (read_write / "source.txt").write_text("read-write source\n")
+    (tmp_source / "source.txt").write_text("tmp-backed source\n")
 
     process, control, ready = start(
         policy(
@@ -128,6 +130,19 @@ try:
     process.wait(timeout=5)
     assert not pathlib.Path("/tmp2").exists(), "Workspace destination escaped onto host"
 
+    process, control, ready = start(policy((5, "read-write", tmp_source, "/foobar")))
+    response = ready.recv(32)
+    if response != b"ready\n":
+        process.wait(timeout=5)
+        raise AssertionError(process.stderr.read())
+    child = namespace_child(process)
+    nsenter(child, "test \"$(cat /foobar/source.txt)\" = 'tmp-backed source'")
+    nsenter(child, "printf persistent > /foobar/persisted")
+    assert (tmp_source / "persisted").read_text() == "persistent"
+    control.close()
+    ready.close()
+    process.wait(timeout=5)
+
     symlink = root / "symlink"
     symlink.symlink_to(read_only, target_is_directory=True)
     process, control, ready = start(policy((3, "read-only", symlink, "/tmp")))
@@ -154,6 +169,8 @@ try:
     process.wait(timeout=5)
 finally:
     shutil.rmtree(root)
+    if "tmp_source" in locals():
+        shutil.rmtree(tmp_source)
 
 print("Outpost Workspace folder-share probe passed")
 PY

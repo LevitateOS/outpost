@@ -2,13 +2,13 @@
 
 Gate 6.8 Workspace Files and Search was aligned and authorized on 2026-12-14.
 It uses the dedicated `hdae/6.8-workspace-files-search` branch stacked on
-`hdae/6.7-shell-experience` and is intended for its own pull request after the
-base gate is accepted. The approved implementation replaces fixed Files and
+`hdae/6.7-shell-experience`; the original stack was merged through pull request
+#9. The approved implementation replaces fixed Files and
 Search demonstrations with a Workspace-supervisor-owned file service, a real
 quick browser, unified filename/metadata search, and exact target activation.
 Content indexing and full file mutations remain excluded. Work stops at a
-Rocky QEMU project-owner interaction and visual checkpoint; push and pull
-request publication remain separately authorized.
+Rocky QEMU project-owner interaction and visual checkpoint; merge remains a
+separate project-owner decision.
 
 Gate 6.7 Shell controls, settings, and motion was aligned and authorized on
 2026-12-14. The project owner added individual clipboard-entry deletion and
@@ -64,7 +64,19 @@ remain pristine and unpatched.
 
 ## Current gate
 
-Gate 6.8 is the active implementation gate. Its authoritative scope is
+Gate 6.9 passed and was accepted by the project owner on 2026-12-16 after the
+Rocky interaction, security, and persistence checkpoint. Ephemeral and
+Sandboxed start as the signed-in user; root blocked applies `NO_NEW_PRIVS` and
+empty capability sets, while root allowed preserves normal authenticated
+elevation to real UID 0 without a user-namespace fakeroot. Ephemeral uses a
+complete tmpfs OverlayFS upper/work layer over the host root, while Sandboxed
+retains its read-only private root. Rocky passes 91 compositor tests, 44
+Workspace tests, strict all-target Clippy, the namespace/escalation/storage
+probe, and a bounded non-persistent DNF install. The exact committed build is
+deployed with the session active at zero restarts. Pull-request publication is
+authorized; merge remains a separate project-owner decision.
+
+Gate 6.8 remains the stacked base beneath this correction. Its authoritative scope is
 `gates-todo/6.8-workspace-files-search/GATE.md`. Gate 6.7 remains technically
 complete on the stacked base and still awaits the independent Clipboard and
 peer-popup visual checkpoint.
@@ -72,18 +84,37 @@ peer-popup visual checkpoint.
 Active skill: hdae-development
 Skill path: `.agents/skills/hdae-development/SKILL.md`
 Reload after context shift: required
-Active gate: Gate 6.8, approved follow-up implementation in progress
-Last evidence: exact implementation commit `61e3602` was built and deployed in
-Rocky before the evidence-only follow-up. A controlled
-file drag dwelled over Applications, then opened the same empty file in both
-the Workspace browser and Editor; the source was not moved and the session
-remained active with zero restarts. The deployed Applications page shows the
-global persisted Browser, Terminal, and Editor defaults. Portable tests pass
-for Workspace, shell, and tokens; Rocky passes 25 Workspace library, 1 Ptyxis,
-15 supervisor, 28 shell, and 89 compositor tests plus strict Clippy.
+Active gate: none; Gate 6.9 accepted and ready for authorized stacked PR
+Last evidence: the 2026-12-16 correction checkout was rebuilt and redeployed in
+the retained Rocky VM. Reopening a previously closed file uses a bounded
+gesture debounce; closing the final Editor tab closes the Editor; and the
+Settings detail scrollbar reserves content space at the panel edge. Host
+suites pass 33 shell, 99 Editor, and 21 token tests plus strict Clippy. Rocky
+passes all 89 compositor tests and strict compositor Clippy;
+`outpost-session.service` is active with `NRestarts=0`.
+The subsequent exact-path correction routes extensionless `text/plain` files
+such as `/home/outpost/foobar` to Outpost Editor before the GNOME system
+default, preserving Workspace attribution for the launched application.
+Rocky passes the exact regression plus all 44 Workspace tests and strict
+all-target Clippy. The release supervisor was rebuilt, installed, and restarted
+in the retained VM; its installed checksum matches the tested release binary,
+and `outpost-session.service` is active with `NRestarts=0`.
+The Workspace creation correction makes isolation a configuration subpage:
+`Save configuration` returns to the summary, which owns the single `Start
+Workspace` action. Any creation failure now remains visible in full inside the
+dialog while the notification points back to it. Folder shares are cloned from
+their pinned descriptors before private writable paths hide the host pathname;
+the Rocky probe now covers the exact `/tmp` to `/foobar` case. All 89 compositor
+tests and 44 Workspace tests pass with strict all-target Clippy in Rocky.
+The notification follow-up expands a clicked toast, shows its complete wrapped
+title and detail, and pins it until explicit close even after its configured
+timeout or newer notification arrival. The exact source passes 91 compositor
+tests and strict all-target Clippy in Rocky; the deployed session is active
+with `NRestarts=0`, and a controlled live click plus delayed framebuffer
+capture verifies the toast remains visible.
 Open decisions or limitations: Terminal file drops, content indexing, and full
-file mutations are excluded; pull-request publication remains separately
-authorized
+file mutations are excluded; the post-merge correction branch is ready for a
+separate review, but publication and merge remain project-owner decisions
 The project owner expanded the open gate with truthful Type, Size, Modified,
 and Last Accessed columns; a compact grouped context menu; Get Info; full GIO
 Open With; an explicit Open in Terminal action; and Favorites as the first
@@ -92,9 +123,9 @@ The follow-up now passes 22 Workspace library tests, 28 shell tests, Clippy for
 both portable crates, the architecture and QEMU-harness contracts, and a Rocky
 release build/deploy. Live Rocky GIO checks enumerate GNOME Text Editor and the
 Outpost Editor for text/plain and text/markdown.
-Exact next action: stop at the project-owner Rocky interaction and visual
-checkpoint for metadata, context actions, Open With, terminal opening, and the
-Favorites tab
+Exact next action: publish the accepted Gate 6.9 branch as a stacked pull
+request, then establish the project-owner-requested Workspace-title follow-up
+on a new stacked branch
 
 ## Pending base checkpoint
 
