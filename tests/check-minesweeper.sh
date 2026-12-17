@@ -9,6 +9,7 @@ test -s applications/minesweeper/Cargo.lock
 test -s applications/minesweeper/data/org.resf.Outpost.Minesweeper.desktop
 grep -q '^Name=Minesweeper$' applications/minesweeper/data/org.resf.Outpost.Minesweeper.desktop
 grep -q '^Icon=outpost-minesweeper$' applications/minesweeper/data/org.resf.Outpost.Minesweeper.desktop
+grep -q '^X-Outpost-Application-ID=minesweeper$' applications/minesweeper/data/org.resf.Outpost.Minesweeper.desktop
 test -s crates/outpost-shell/resources/icons/scalable/apps/outpost-minesweeper.svg
 grep -Fq 'data-icon-system="outpost-applications"' crates/outpost-shell/resources/icons/scalable/apps/outpost-minesweeper.svg
 grep -Fq 'id: "minesweeper"' crates/outpost-shell/src/workflows.rs

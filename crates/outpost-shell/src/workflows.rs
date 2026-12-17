@@ -1,3 +1,5 @@
+use std::{collections::BTreeMap, env, fs, path::PathBuf};
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ApplicationSpec {
     pub id: &'static str,
@@ -5,6 +7,22 @@ pub struct ApplicationSpec {
     pub icon: &'static str,
     pub categories: &'static [&'static str],
     pub keywords: &'static [&'static str],
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ApplicationLaunch {
+    BuiltIn(&'static str),
+    Desktop(String),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CatalogApplication {
+    pub id: String,
+    pub title: String,
+    pub icon: String,
+    pub categories: Vec<String>,
+    pub keywords: Vec<String>,
+    pub launch: ApplicationLaunch,
 }
 
 pub const APPLICATIONS: [ApplicationSpec; 8] = [
@@ -72,6 +90,173 @@ pub fn accepts_file_drop(application: ApplicationSpec) -> bool {
 
 pub fn application(id: &str) -> Option<ApplicationSpec> {
     APPLICATIONS.iter().copied().find(|spec| spec.id == id)
+}
+
+pub fn application_catalog() -> Vec<CatalogApplication> {
+    application_catalog_from_dirs(application_data_dirs())
+}
+
+fn application_data_dirs() -> Vec<PathBuf> {
+    let mut directories = Vec::new();
+    if let Some(data_home) = env::var_os("XDG_DATA_HOME") {
+        directories.push(PathBuf::from(data_home).join("applications"));
+    } else if let Some(home) = env::var_os("HOME") {
+        directories.push(PathBuf::from(home).join(".local/share/applications"));
+    }
+    let data_dirs =
+        env::var_os("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    directories
+        .extend(env::split_paths(&data_dirs).map(|directory| directory.join("applications")));
+    directories
+}
+
+fn application_catalog_from_dirs(directories: Vec<PathBuf>) -> Vec<CatalogApplication> {
+    let mut catalog = APPLICATIONS
+        .into_iter()
+        .map(|spec| (spec.id.to_owned(), catalog_from_static(spec)))
+        .collect::<BTreeMap<_, _>>();
+    let mut desktop_ids = Vec::new();
+    for directory in directories {
+        let Ok(entries) = fs::read_dir(directory) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Some(desktop_id) = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .map(str::to_owned)
+            else {
+                continue;
+            };
+            if !desktop_id.ends_with(".desktop")
+                || desktop_ids.iter().any(|known| known == &desktop_id)
+            {
+                continue;
+            }
+            desktop_ids.push(desktop_id.clone());
+            let Ok(contents) = fs::read_to_string(path) else {
+                continue;
+            };
+            let Some(application) = parse_outpost_desktop_entry(&desktop_id, &contents) else {
+                continue;
+            };
+            catalog.insert(application.id.clone(), application);
+        }
+    }
+    let order = APPLICATIONS.iter().map(|spec| spec.id).collect::<Vec<_>>();
+    let mut applications = catalog.into_values().collect::<Vec<_>>();
+    applications.sort_by(|left, right| {
+        let left_order = order
+            .iter()
+            .position(|id| *id == left.id)
+            .unwrap_or(usize::MAX);
+        let right_order = order
+            .iter()
+            .position(|id| *id == right.id)
+            .unwrap_or(usize::MAX);
+        left_order
+            .cmp(&right_order)
+            .then_with(|| left.title.to_lowercase().cmp(&right.title.to_lowercase()))
+    });
+    applications
+}
+
+fn catalog_from_static(spec: ApplicationSpec) -> CatalogApplication {
+    CatalogApplication {
+        id: spec.id.to_owned(),
+        title: spec.title.to_owned(),
+        icon: spec.icon.to_owned(),
+        categories: spec
+            .categories
+            .iter()
+            .map(|value| (*value).to_owned())
+            .collect(),
+        keywords: spec
+            .keywords
+            .iter()
+            .map(|value| (*value).to_owned())
+            .collect(),
+        launch: ApplicationLaunch::BuiltIn(spec.id),
+    }
+}
+
+fn parse_outpost_desktop_entry(desktop_id: &str, contents: &str) -> Option<CatalogApplication> {
+    let mut fields = BTreeMap::new();
+    let mut in_desktop_entry = false;
+    for line in contents.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_desktop_entry = line == "[Desktop Entry]";
+            continue;
+        }
+        if !in_desktop_entry || line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        fields.entry(key).or_insert(value);
+    }
+    if fields.get("Type") != Some(&"Application")
+        || fields.get("NoDisplay") == Some(&"true")
+        || fields.get("Hidden") == Some(&"true")
+    {
+        return None;
+    }
+    let id = *fields.get("X-Outpost-Application-ID")?;
+    if !valid_identifier(id) || !valid_desktop_id(desktop_id) {
+        return None;
+    }
+    let title = fields.get("Name")?.trim();
+    let icon = fields.get("Icon")?.trim();
+    if title.is_empty() || icon.is_empty() {
+        return None;
+    }
+    let categories = split_list(
+        fields
+            .get("X-Outpost-Categories")
+            .or_else(|| fields.get("Categories"))
+            .copied()
+            .unwrap_or(""),
+    );
+    let keywords = split_list(fields.get("Keywords").copied().unwrap_or(""));
+    let launch = application(id).map_or_else(
+        || ApplicationLaunch::Desktop(desktop_id.to_owned()),
+        |spec| ApplicationLaunch::BuiltIn(spec.id),
+    );
+    Some(CatalogApplication {
+        id: id.to_owned(),
+        title: title.to_owned(),
+        icon: icon.to_owned(),
+        categories,
+        keywords,
+        launch,
+    })
+}
+
+fn split_list(value: &str) -> Vec<String> {
+    value
+        .split(';')
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn valid_identifier(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
+
+fn valid_desktop_id(value: &str) -> bool {
+    value.len() <= 255
+        && value.ends_with(".desktop")
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -143,6 +328,11 @@ pub fn matches_application(spec: ApplicationSpec, category: &str, query: &str) -
         && matches_text(spec.title, spec.keywords, query)
 }
 
+pub fn matches_catalog_application(spec: &CatalogApplication, category: &str, query: &str) -> bool {
+    (category == "All" || spec.categories.iter().any(|value| value == category))
+        && matches_owned_text(&spec.title, &spec.keywords, query)
+}
+
 pub fn opens_files_panel(spec: ApplicationSpec) -> bool {
     spec.id == "files"
 }
@@ -155,14 +345,26 @@ fn matches_text(title: &str, keywords: &[&str], query: &str) -> bool {
     let query = query.trim().to_ascii_lowercase();
     query.is_empty()
         || title.to_ascii_lowercase().contains(&query)
+        || keywords
+            .iter()
+            .any(|keyword| keyword.to_ascii_lowercase().contains(&query))
+}
+
+fn matches_owned_text(title: &str, keywords: &[String], query: &str) -> bool {
+    let query = query.trim().to_ascii_lowercase();
+    query.is_empty()
+        || title.to_ascii_lowercase().contains(&query)
         || keywords.iter().any(|keyword| keyword.contains(&query))
 }
 
 #[cfg(test)]
 mod tests {
+    use std::{fs, time::SystemTime};
+
     use super::{
-        APPLICATIONS, SEARCH_RESULTS, SearchAction, accepts_file_drop, application,
-        matches_application, matches_search_result, opens_files_panel,
+        APPLICATIONS, ApplicationLaunch, SEARCH_RESULTS, SearchAction, accepts_file_drop,
+        application, application_catalog_from_dirs, matches_application, matches_search_result,
+        opens_files_panel,
     };
 
     #[test]
@@ -235,5 +437,50 @@ mod tests {
                 .filter(|application| !matches!(application.id, "browser" | "text-editor"))
                 .all(|application| !accepts_file_drop(application))
         );
+    }
+
+    #[test]
+    fn installed_outpost_catalog_is_reloaded_from_desktop_configuration() {
+        let nonce = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "outpost-application-catalog-{}-{nonce}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&directory).unwrap();
+        let desktop = directory.join("org.resf.Outpost.Stacks.desktop");
+        fs::write(
+            &desktop,
+            "[Desktop Entry]\nType=Application\nName=Stacks\nIcon=outpost-stacks\nKeywords=blocks;game;\nX-Outpost-Application-ID=stacks\nX-Outpost-Categories=Play;\n",
+        )
+        .unwrap();
+
+        let first = application_catalog_from_dirs(vec![directory.clone()]);
+        let stacks = first
+            .iter()
+            .find(|application| application.id == "stacks")
+            .expect("newly installed application");
+        assert_eq!(stacks.title, "Stacks");
+        assert_eq!(
+            stacks.launch,
+            ApplicationLaunch::Desktop("org.resf.Outpost.Stacks.desktop".to_owned())
+        );
+
+        fs::write(
+            &desktop,
+            "[Desktop Entry]\nType=Application\nName=Stacks Deluxe\nIcon=outpost-stacks\nKeywords=blocks;game;\nX-Outpost-Application-ID=stacks\nX-Outpost-Categories=Play;\n",
+        )
+        .unwrap();
+        let second = application_catalog_from_dirs(vec![directory.clone()]);
+        assert_eq!(
+            second
+                .iter()
+                .find(|application| application.id == "stacks")
+                .map(|application| application.title.as_str()),
+            Some("Stacks Deluxe")
+        );
+        fs::remove_dir_all(directory).unwrap();
     }
 }

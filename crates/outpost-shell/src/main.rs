@@ -750,10 +750,14 @@ fn applications_panel(
     results_region.append(&favorites_section);
     let status = workflow_status();
     let favorite_ids = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
-    let favorite_buttons = Rc::new(std::cell::RefCell::new(Vec::<(&'static str, Button)>::new()));
+    let favorite_buttons = Rc::new(std::cell::RefCell::new(Vec::<(String, Button)>::new()));
+    let catalog = Rc::new(std::cell::RefCell::new(
+        Vec::<workflows::CatalogApplication>::new(),
+    ));
     let render_favorites: Rc<dyn Fn()> = {
         let favorites = favorites.clone();
         let favorite_ids = Rc::clone(&favorite_ids);
+        let catalog = Rc::clone(&catalog);
         let status = status.clone();
         let files_button = files_button.clone();
         let settings_button = settings_button.clone();
@@ -761,80 +765,36 @@ fn applications_panel(
         Rc::new(move || {
             remove_box_children(&favorites);
             for id in favorite_ids.borrow().iter() {
-                let Some(spec) = workflows::application(id) else {
+                let Some(spec) = catalog
+                    .borrow()
+                    .iter()
+                    .find(|application| application.id == *id)
+                    .cloned()
+                else {
                     continue;
                 };
-                let button = ui::card(spec.icon, spec.title, "");
+                let button = ui::card(&spec.icon, &spec.title, "");
                 button.add_css_class("outpost-favorite-card");
                 button.add_css_class("outpost-application-card");
-                connect_application_action(
+                connect_catalog_application_action(
                     &button,
                     &status,
                     workspace,
-                    spec,
+                    &spec,
                     &files_button,
                     &settings_button,
                     &date_button,
                 );
-                add_application_file_drop(&button, &status, workspace, spec);
+                add_catalog_application_file_drop(&button, &status, workspace, &spec);
                 favorites.append(&button);
             }
             favorites.set_visible(favorites.first_child().is_some());
         })
     };
-    let mut cards = Vec::new();
-    let mut filter_cards = Vec::new();
-    for spec in workflows::APPLICATIONS {
-        let card = ui::card(spec.icon, spec.title, "");
-        card.add_css_class("outpost-application-card");
-        connect_application_action(
-            &card,
-            &status,
-            workspace,
-            spec,
-            files_button,
-            settings_button,
-            date_button,
-        );
-        add_application_file_drop(&card, &status, workspace, spec);
-        let overlay = gtk::Overlay::new();
-        overlay.set_child(Some(&card));
-        let star = Button::from_icon_name("non-starred-symbolic");
-        star.set_tooltip_text(Some(&format!("Star {}", spec.title)));
-        star.add_css_class("outpost-application-star");
-        star.set_halign(Align::End);
-        star.set_valign(Align::Start);
-        overlay.add_overlay(&star);
-        favorite_buttons.borrow_mut().push((spec.id, star.clone()));
-        star.connect_clicked({
-            let favorite_ids = Rc::clone(&favorite_ids);
-            let favorite_buttons = Rc::clone(&favorite_buttons);
-            let render_favorites = Rc::clone(&render_favorites);
-            let status = status.clone();
-            move |_| {
-                let enabled = !favorite_ids.borrow().iter().any(|id| id == spec.id);
-                let command = format!(
-                    "v1 favorite-application {} {}\n",
-                    spec.id,
-                    if enabled { "enabled" } else { "disabled" }
-                );
-                match send_command(&command) {
-                    Ok(()) => {
-                        favorite_ids.borrow_mut().retain(|id| id != spec.id);
-                        if enabled {
-                            favorite_ids.borrow_mut().push(spec.id.to_owned());
-                        }
-                        update_favorite_buttons(&favorite_buttons.borrow(), &favorite_ids.borrow());
-                        render_favorites();
-                    }
-                    Err(message) => show_workflow_error(&status, &message),
-                }
-            }
-        });
-        filter_cards.push((spec, overlay.clone()));
-        cards.push(overlay);
-    }
-    let grid = ui::card_grid(4, &cards);
+    let grid = gtk::Grid::new();
+    grid.set_row_spacing(14);
+    grid.set_column_spacing(14);
+    grid.set_halign(Align::Start);
     grid.set_margin_top(9);
     grid.set_margin_bottom(18);
     grid.set_valign(Align::Start);
@@ -848,7 +808,10 @@ fn applications_panel(
     results_spacer.set_vexpand(true);
     panel.append(&results_spacer);
 
-    let filter_cards = std::rc::Rc::new(filter_cards);
+    let filter_cards = Rc::new(std::cell::RefCell::new(Vec::<(
+        workflows::CatalogApplication,
+        gtk::Overlay,
+    )>::new()));
     let apply_filter: std::rc::Rc<dyn Fn()> = {
         let filter_cards = std::rc::Rc::clone(&filter_cards);
         let active_category = std::rc::Rc::clone(&active_category);
@@ -859,8 +822,10 @@ fn applications_panel(
             let category = active_category.borrow();
             let query = search.text();
             let favorites_selected = category.as_str() == "Favorites";
-            for (spec, card) in filter_cards.iter() {
-                card.set_visible(workflows::matches_application(*spec, &category, &query));
+            for (spec, card) in filter_cards.borrow().iter() {
+                card.set_visible(workflows::matches_catalog_application(
+                    spec, &category, &query,
+                ));
             }
             favorites_section.set_visible(favorites_selected);
             grid.set_visible(!favorites_selected);
@@ -890,16 +855,87 @@ fn applications_panel(
     let refresh: Rc<dyn Fn()> = {
         let favorite_ids = Rc::clone(&favorite_ids);
         let favorite_buttons = Rc::clone(&favorite_buttons);
+        let catalog = Rc::clone(&catalog);
+        let filter_cards = Rc::clone(&filter_cards);
         let render_favorites = Rc::clone(&render_favorites);
+        let apply_filter = Rc::clone(&apply_filter);
+        let grid = grid.clone();
         let status = status.clone();
-        Rc::new(move || match favorite_application_ids() {
-            Ok(ids) => {
-                *favorite_ids.borrow_mut() = ids;
-                update_favorite_buttons(&favorite_buttons.borrow(), &favorite_ids.borrow());
-                render_favorites();
-                status.set_visible(false);
+        let files_button = files_button.clone();
+        let settings_button = settings_button.clone();
+        let date_button = date_button.clone();
+        Rc::new(move || {
+            let refreshed_catalog = workflows::application_catalog();
+            remove_grid_children(&grid);
+            favorite_buttons.borrow_mut().clear();
+            filter_cards.borrow_mut().clear();
+            for (index, spec) in refreshed_catalog.iter().cloned().enumerate() {
+                let card = ui::card(&spec.icon, &spec.title, "");
+                card.add_css_class("outpost-application-card");
+                connect_catalog_application_action(
+                    &card,
+                    &status,
+                    workspace,
+                    &spec,
+                    &files_button,
+                    &settings_button,
+                    &date_button,
+                );
+                add_catalog_application_file_drop(&card, &status, workspace, &spec);
+                let overlay = gtk::Overlay::new();
+                overlay.set_child(Some(&card));
+                let star = Button::from_icon_name("non-starred-symbolic");
+                star.set_tooltip_text(Some(&format!("Star {}", spec.title)));
+                star.add_css_class("outpost-application-star");
+                star.set_halign(Align::End);
+                star.set_valign(Align::Start);
+                overlay.add_overlay(&star);
+                favorite_buttons
+                    .borrow_mut()
+                    .push((spec.id.clone(), star.clone()));
+                star.connect_clicked({
+                    let id = spec.id.clone();
+                    let favorite_ids = Rc::clone(&favorite_ids);
+                    let favorite_buttons = Rc::clone(&favorite_buttons);
+                    let render_favorites = Rc::clone(&render_favorites);
+                    let status = status.clone();
+                    move |_| {
+                        let enabled = !favorite_ids.borrow().iter().any(|known| known == &id);
+                        let command = format!(
+                            "v1 favorite-application {id} {}\n",
+                            if enabled { "enabled" } else { "disabled" }
+                        );
+                        match send_command(&command) {
+                            Ok(()) => {
+                                favorite_ids.borrow_mut().retain(|known| known != &id);
+                                if enabled {
+                                    favorite_ids.borrow_mut().push(id.clone());
+                                }
+                                update_favorite_buttons(
+                                    &favorite_buttons.borrow(),
+                                    &favorite_ids.borrow(),
+                                );
+                                render_favorites();
+                            }
+                            Err(message) => show_workflow_error(&status, &message),
+                        }
+                    }
+                });
+                let index = i32::try_from(index).expect("application count fits i32");
+                grid.attach(&overlay, index % 4, index / 4, 1, 1);
+                filter_cards.borrow_mut().push((spec, overlay));
             }
-            Err(message) => show_workflow_error(&status, &message),
+            *catalog.borrow_mut() = refreshed_catalog;
+            match favorite_application_ids() {
+                Ok(ids) => {
+                    *favorite_ids.borrow_mut() = ids;
+                    update_favorite_buttons(&favorite_buttons.borrow(), &favorite_ids.borrow());
+                    render_favorites();
+                    apply_filter();
+                    status.set_visible(false);
+                }
+                Err(message) => show_workflow_error(&status, &message),
+            }
         })
     };
     (panel, refresh)
@@ -908,16 +944,11 @@ fn applications_panel(
 fn favorite_application_ids() -> Result<Vec<String>, String> {
     Ok(request_command("v1 favorite-applications\n")?
         .first()
-        .map(|line| {
-            line.split('\t')
-                .filter(|id| workflows::application(id).is_some())
-                .map(str::to_owned)
-                .collect()
-        })
+        .map(|line| line.split('\t').map(str::to_owned).collect())
         .unwrap_or_default())
 }
 
-fn update_favorite_buttons(buttons: &[(&'static str, Button)], favorites: &[String]) {
+fn update_favorite_buttons(buttons: &[(String, Button)], favorites: &[String]) {
     for (id, button) in buttons {
         let starred = favorites.iter().any(|favorite| favorite == id);
         button.set_icon_name(if starred {
@@ -933,17 +964,17 @@ fn update_favorite_buttons(buttons: &[(&'static str, Button)], favorites: &[Stri
     }
 }
 
-fn connect_application_action(
+fn connect_catalog_application_action(
     button: &Button,
     status: &Label,
     workspace: usize,
-    spec: workflows::ApplicationSpec,
+    spec: &workflows::CatalogApplication,
     files_button: &ui::PanelButton,
     settings_button: &ui::PanelButton,
     date_button: &ui::PanelButton,
 ) {
-    match spec.id {
-        _ if workflows::opens_files_panel(spec) => {
+    match spec.id.as_str() {
+        "files" => {
             let files_button = files_button.clone();
             button.connect_clicked(move |button| {
                 ui::dismiss_containing_panel(button);
@@ -964,21 +995,29 @@ fn connect_application_action(
                 date_button.popup();
             });
         }
-        _ => connect_launch(button, status, workspace, spec.id),
+        _ => connect_catalog_launch(button, status, workspace, &spec.launch),
     }
 }
 
-fn add_application_file_drop(
+fn add_catalog_application_file_drop(
     button: &Button,
     status: &Label,
     workspace: usize,
-    spec: workflows::ApplicationSpec,
+    spec: &workflows::CatalogApplication,
 ) {
+    let accepts_file_drop = match spec.launch {
+        workflows::ApplicationLaunch::BuiltIn(id) => {
+            workflows::application(id).is_some_and(workflows::accepts_file_drop)
+        }
+        workflows::ApplicationLaunch::Desktop(_) => false,
+    };
+    let application_id = spec.id.clone();
+    let application_title = spec.title.clone();
     let drop = gtk::DropTarget::new(String::static_type(), gdk::DragAction::COPY);
     drop.connect_enter({
         let button = button.clone();
         move |_, _, _| {
-            button.add_css_class(if workflows::accepts_file_drop(spec) {
+            button.add_css_class(if accepts_file_drop {
                 "file-drop-target"
             } else {
                 "file-drop-unavailable"
@@ -1003,14 +1042,14 @@ fn add_application_file_drop(
             let Some(path) = file_client::path_from_drag_token(&token) else {
                 return false;
             };
-            if !workflows::accepts_file_drop(spec) {
+            if !accepts_file_drop {
                 show_workflow_error(
                     &status,
-                    &format!("{} does not accept files yet.", spec.title),
+                    &format!("{application_title} does not accept files yet."),
                 );
                 return true;
             }
-            match file_client::open_with(workspace, spec.id, path.as_os_str()) {
+            match file_client::open_with(workspace, &application_id, path.as_os_str()) {
                 Ok(()) => ui::dismiss_containing_panel_now(&button),
                 Err(message) => show_workflow_error(&status, &message),
             }
@@ -2500,6 +2539,12 @@ fn remove_box_children(container: &GtkBox) {
     }
 }
 
+fn remove_grid_children(container: &gtk::Grid) {
+    while let Some(child) = container.first_child() {
+        container.remove(&child);
+    }
+}
+
 fn format_file_size(bytes: u64) -> String {
     if bytes < 1024 {
         format!("{bytes} B")
@@ -2541,14 +2586,24 @@ fn format_file_time(seconds: u64) -> String {
         .unwrap_or_else(|| "Unavailable".to_owned())
 }
 
-fn connect_launch(button: &Button, status: &Label, workspace: usize, application: &'static str) {
-    let status = status.clone();
-    button.connect_clicked(move |button| {
-        let command = format!("v1 launch {workspace} {application}\n");
-        match send_command(&command) {
-            Ok(()) => ui::dismiss_containing_panel(button),
-            Err(message) => show_workflow_error(&status, &message),
+fn connect_catalog_launch(
+    button: &Button,
+    status: &Label,
+    workspace: usize,
+    launch: &workflows::ApplicationLaunch,
+) {
+    let command = match launch {
+        workflows::ApplicationLaunch::BuiltIn(application) => {
+            format!("v1 launch {workspace} {application}\n")
         }
+        workflows::ApplicationLaunch::Desktop(desktop_id) => {
+            format!("v1 launch-desktop {workspace} {desktop_id}\n")
+        }
+    };
+    let status = status.clone();
+    button.connect_clicked(move |button| match send_command(&command) {
+        Ok(()) => ui::dismiss_containing_panel(button),
+        Err(message) => show_workflow_error(&status, &message),
     });
 }
 

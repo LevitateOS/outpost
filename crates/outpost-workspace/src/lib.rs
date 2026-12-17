@@ -87,6 +87,13 @@ pub struct LaunchRequest {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DesktopLaunchRequest {
+    pub application_id: String,
+    pub application_scale_percent: u16,
+    pub appearance: ApplicationAppearance,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct OpenPathRequest {
     pub path: Vec<u8>,
     pub application_scale_percent: u16,
@@ -135,6 +142,35 @@ impl OpenPathUsingRequest {
             appearance,
         })
     }
+}
+
+impl DesktopLaunchRequest {
+    pub fn new(
+        application_id: String,
+        application_scale_percent: u16,
+        appearance: ApplicationAppearance,
+    ) -> Result<Self, ProtocolError> {
+        if !valid_desktop_application_id(&application_id) {
+            return Err(ProtocolError::UnknownApplication);
+        }
+        if !(85..=115).contains(&application_scale_percent) {
+            return Err(ProtocolError::InvalidScale);
+        }
+        Ok(Self {
+            application_id,
+            application_scale_percent,
+            appearance,
+        })
+    }
+}
+
+fn valid_desktop_application_id(application_id: &str) -> bool {
+    !application_id.is_empty()
+        && application_id.len() <= 255
+        && application_id.ends_with(".desktop")
+        && application_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
 }
 
 impl OpenPathWithRequest {
@@ -207,6 +243,7 @@ impl LaunchRequest {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SupervisorRequest {
     Launch(LaunchRequest),
+    LaunchDesktop(DesktopLaunchRequest),
     FileQuery(FileQuery),
     OpenPath(OpenPathRequest),
     OpenPathWith(OpenPathWithRequest),
@@ -220,6 +257,12 @@ impl SupervisorRequest {
             Self::Launch(request) => format!(
                 "v{WORKSPACE_RUNTIME_PROTOCOL_VERSION} launch {} {} {}",
                 request.application.label(),
+                request.application_scale_percent,
+                request.appearance.label(),
+            ),
+            Self::LaunchDesktop(request) => format!(
+                "v{WORKSPACE_RUNTIME_PROTOCOL_VERSION} launch-desktop {} {} {}",
+                request.application_id,
                 request.application_scale_percent,
                 request.appearance.label(),
             ),
@@ -267,6 +310,20 @@ impl SupervisorRequest {
                     .ok_or(ProtocolError::InvalidAppearance)?;
                 Ok(Self::Launch(LaunchRequest::new(
                     application,
+                    scale,
+                    appearance,
+                )?))
+            }
+            [version, "launch-desktop", application_id, scale, appearance]
+                if *version == format!("v{WORKSPACE_RUNTIME_PROTOCOL_VERSION}") =>
+            {
+                let scale = scale
+                    .parse::<u16>()
+                    .map_err(|_| ProtocolError::InvalidScale)?;
+                let appearance = ApplicationAppearance::parse(appearance)
+                    .ok_or(ProtocolError::InvalidAppearance)?;
+                Ok(Self::LaunchDesktop(DesktopLaunchRequest::new(
+                    (*application_id).to_owned(),
                     scale,
                     appearance,
                 )?))
@@ -405,6 +462,18 @@ impl SupervisorChannel {
         )
     }
 
+    pub fn send_launch_desktop(
+        &self,
+        request: DesktopLaunchRequest,
+        wayland_socket: RawFd,
+    ) -> io::Result<()> {
+        send_record(
+            self.socket.as_raw_fd(),
+            SupervisorRequest::LaunchDesktop(request),
+            Some(wayland_socket),
+        )
+    }
+
     pub fn send_shutdown(&self) -> io::Result<()> {
         send_record(self.socket.as_raw_fd(), SupervisorRequest::Shutdown, None)
     }
@@ -522,6 +591,14 @@ impl WorkspaceSupervisor {
 
     pub fn launch(&self, request: LaunchRequest, wayland_socket: RawFd) -> io::Result<()> {
         self.channel.send_launch(request, wayland_socket)
+    }
+
+    pub fn launch_desktop(
+        &self,
+        request: DesktopLaunchRequest,
+        wayland_socket: RawFd,
+    ) -> io::Result<()> {
+        self.channel.send_launch_desktop(request, wayland_socket)
     }
 
     pub fn file_query(&self, query: FileQuery, response_socket: RawFd) -> io::Result<()> {
@@ -713,6 +790,7 @@ fn receive_record(socket: RawFd) -> Result<ReceivedRequest, ReceiveError> {
     let (wayland_socket, response_socket) = match (&request, descriptors.as_slice()) {
         (
             SupervisorRequest::Launch(_)
+            | SupervisorRequest::LaunchDesktop(_)
             | SupervisorRequest::OpenPath(_)
             | SupervisorRequest::OpenPathWith(_)
             | SupervisorRequest::OpenPathUsing(_),
@@ -729,6 +807,7 @@ fn receive_record(socket: RawFd) -> Result<ReceivedRequest, ReceiveError> {
         }
         (
             SupervisorRequest::Launch(_)
+            | SupervisorRequest::LaunchDesktop(_)
             | SupervisorRequest::OpenPath(_)
             | SupervisorRequest::OpenPathWith(_)
             | SupervisorRequest::OpenPathUsing(_),
@@ -825,6 +904,32 @@ mod tests {
         assert_eq!(received.request, SupervisorRequest::Launch(request));
         assert!(received.wayland_socket.is_some());
         assert!(received.response_socket.is_none());
+    }
+
+    #[test]
+    fn desktop_launch_round_trip_accepts_only_bounded_desktop_ids() {
+        let (sender, receiver) = SupervisorChannel::pair().unwrap();
+        let file = File::open("/dev/null").unwrap();
+        let request = DesktopLaunchRequest::new(
+            "org.resf.Outpost.Stacks.desktop".to_owned(),
+            100,
+            ApplicationAppearance::Dark,
+        )
+        .unwrap();
+        sender
+            .send_launch_desktop(request.clone(), file.as_raw_fd())
+            .unwrap();
+        let received = receiver.receive().unwrap();
+        assert_eq!(received.request, SupervisorRequest::LaunchDesktop(request));
+        assert!(received.wayland_socket.is_some());
+        assert_eq!(
+            DesktopLaunchRequest::new(
+                "/bin/sh.desktop".to_owned(),
+                100,
+                ApplicationAppearance::Dark,
+            ),
+            Err(ProtocolError::UnknownApplication)
+        );
     }
 
     #[test]

@@ -22,6 +22,8 @@ can be completed through logic without guessing.
   visual scale, and reduced-motion compatibility.
 - Outpost Applications, Workspace launch, desktop-entry, icon, build, deployment,
   and regression integration.
+- Readable surrounding typography and controls without enlarging the compact game
+  cells, plus Applications-catalog refresh whenever its panel is opened.
 - Deterministic model, generator, persistence, integration, Rocky build, and live
   QEMU interaction evidence.
 
@@ -49,6 +51,9 @@ can be completed through logic without guessing.
   and restoration journeys passed.
 - [x] Final grid-fitting refinement implemented: larger cells, 6-pixel field
   padding, grid-derived window sizes, and compositor-synchronized focus borders.
+- [x] Enlarged title, toolbar, metrics, status, footer, and controls while keeping
+  preset cell sizes unchanged; Applications now reloads installed first-party
+  desktop entries on every panel opening without restarting the Shell.
 
 ## Remaining work
 
@@ -70,6 +75,8 @@ can be completed through logic without guessing.
   the client surface and compositor-owned focus border together, with the field
   frame following the grid and only 5–10 pixels of internal surround.
 - Applications can discover and launch Minesweeper inside the current Workspace.
+- Applications rereads installed Outpost desktop-entry metadata whenever the
+  panel opens, so newly installed applications appear without a Shell restart.
 - Host source checks, deterministic tests, formatting, strict Clippy, optimized
   ARM64 build, deployment, restart, and live interaction all pass.
 
@@ -140,6 +147,15 @@ can be completed through logic without guessing.
   `/private/tmp/minesweeper-beginner-resized.png`,
   `/private/tmp/minesweeper-intermediate-full.png`, and
   `/private/tmp/minesweeper-expert-resized.png`.
+- Readability and live-catalog refinement -> title, controls, metrics, status,
+  and footer typography were enlarged while 34/26/22-pixel game cells remained
+  unchanged. Host `make minesweeper-check` passed 14/14 tests, formatting, and
+  strict Clippy; the exact branch rebuilt and redeployed successfully in Rocky.
+  Shell catalog tests passed 41/41, Workspace library tests passed 23/23, and
+  Rocky validation passed Shell 41/41, Workspace library 28/28 plus binary
+  suites, compositor 94/94, and strict all-target Clippy. A temporary installed
+  desktop entry was discovered from live configuration; installing and removing
+  it left the same running Shell PID (`18790`), confirming no restart dependency.
 
 ## Decisions and limitations
 
@@ -148,8 +164,8 @@ can be completed through logic without guessing.
 - Classic Random guarantees only first-click safety and may require guessing.
 - Best times are local and per preset; no daily board or network identity exists.
 - Final cell sizes are 34 pixels for Beginner, 26 for Intermediate, and 22 for
-  Expert, increases of roughly 6–10 percent. Derived window sizes are 344x500,
-  468x624, and 740x560 respectively. Fixed-size GTK clients now communicate
+  Expert, increases of roughly 6–10 percent. Derived window sizes are 344x524,
+  468x648, and 740x584 respectively. Fixed-size GTK clients now communicate
   exact size constraints through the standard XDG toplevel state; Outpost
   updates authoritative floating geometry so rendering, hit testing, and the
   compositor-owned focus border remain one geometry path.

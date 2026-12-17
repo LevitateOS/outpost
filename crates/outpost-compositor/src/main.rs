@@ -34,8 +34,8 @@ use outpost_platform::{
     WorkspacePolicy, WorkspaceProfile, discover_selinux, load_machine_policy,
 };
 use outpost_workspace::{
-    ApplicationAppearance, ApplicationLaunch as SupervisorApplication, LaunchRequest,
-    OpenPathRequest, OpenPathUsingRequest, OpenPathWithRequest, WorkspaceSupervisor,
+    ApplicationAppearance, ApplicationLaunch as SupervisorApplication, DesktopLaunchRequest,
+    LaunchRequest, OpenPathRequest, OpenPathUsingRequest, OpenPathWithRequest, WorkspaceSupervisor,
     file_service::{FileQuery, FileQueryKind, decode_hex},
 };
 use smithay::{
@@ -646,17 +646,6 @@ impl Default for Preferences {
     }
 }
 
-const FAVORITE_APPLICATION_IDS: [&str; 8] = [
-    "terminal",
-    "browser",
-    "files",
-    "settings",
-    "text-editor",
-    "minesweeper",
-    "calendar",
-    "software",
-];
-
 const MAX_WORKSPACE_TITLE_CHARS: usize = 48;
 const MAX_WORKSPACE_TITLE_BYTES: usize = 192;
 
@@ -680,7 +669,11 @@ fn normalize_workspace_title(value: &str, index: usize) -> String {
 }
 
 fn is_favorite_application_id(value: &str) -> bool {
-    FAVORITE_APPLICATION_IDS.contains(&value)
+    !value.is_empty()
+        && value.len() <= 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
 }
 
 fn parse_favorite_applications(value: &str) -> Vec<String> {
@@ -5295,6 +5288,15 @@ impl State {
                         format!("{} could not be opened: {error}", application.label())
                     })
             }
+            ["v1", "launch-desktop", workspace, application_id] => {
+                let Some(index) = parse_workspace(workspace, self.workspace_models.len())
+                    .filter(|index| self.workspace_active[*index])
+                else {
+                    return Err("That Workspace is not available.".to_owned());
+                };
+                self.launch_desktop_application(index, application_id)
+                    .map_err(|error| format!("That application could not be opened: {error}"))
+            }
             ["v1", "open-path", workspace, path] => {
                 let index = parse_workspace(workspace, self.workspace_models.len())
                     .filter(|index| self.workspace_active[*index])
@@ -5434,6 +5436,36 @@ impl State {
             "requested Workspace application launch"
         );
         Ok(())
+    }
+
+    fn launch_desktop_application(
+        &mut self,
+        workspace: usize,
+        application_id: &str,
+    ) -> io::Result<()> {
+        let (server_stream, client_stream) = UnixStream::pair()?;
+        fcntl_setfd(&client_stream, FdFlags::empty())?;
+        let client = self.display_handle.insert_client(
+            server_stream,
+            Arc::new(WaylandClientState {
+                compositor_state: CompositorClientState::default(),
+                disconnected_clients: self.disconnected_clients.clone(),
+            }),
+        )?;
+        self.client_workspaces.insert(client.id(), workspace);
+        let request = DesktopLaunchRequest::new(
+            application_id.to_owned(),
+            self.preferences.application_scale_percent,
+            match self.preferences.appearance {
+                AppearanceMode::Dark => ApplicationAppearance::Dark,
+                AppearanceMode::Light => ApplicationAppearance::Light,
+            },
+        )
+        .map_err(io::Error::other)?;
+        let supervisor = self.workspace_supervisors[workspace]
+            .as_ref()
+            .ok_or_else(|| io::Error::other("Workspace supervisor is not running"))?;
+        supervisor.launch_desktop(request, client_stream.as_raw_fd())
     }
 
     fn open_workspace_path(&mut self, workspace: usize, path: Vec<u8>) -> io::Result<()> {
@@ -12869,8 +12901,8 @@ mod tests {
             ["browser", "terminal", "text-editor"]
         );
         assert_eq!(
-            parse_favorite_applications("text-editor,browser,text-editor,unknown"),
-            ["text-editor", "browser"]
+            parse_favorite_applications("text-editor,browser,text-editor,stacks,/bin/sh"),
+            ["text-editor", "browser", "stacks"]
         );
         let preferences = Preferences::parse("favorite-applications=files,calendar\n");
         assert_eq!(preferences.favorite_applications, ["files", "calendar"]);

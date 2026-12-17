@@ -9,3 +9,5 @@ Categories=Game;LogicGame;
 Keywords=mines;logic;puzzle;
 StartupNotify=true
 StartupWMClass=org.resf.Outpost.Minesweeper
+X-Outpost-Application-ID=minesweeper
+X-Outpost-Categories=Play;

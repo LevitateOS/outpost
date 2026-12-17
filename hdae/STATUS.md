@@ -13,6 +13,9 @@
 - Completed: native game/model/generators, persistence and best times, compact
   preset-specific UI, keyboard/mouse interaction, original assets, application
   discovery, Workspace launch, build, deployment, and regression integration.
+  Surrounding game typography and controls are now larger without changing the
+  compact cells, and Applications reloads installed Outpost desktop metadata on
+  every panel opening without requiring a Shell restart.
 - Last evidence: host Minesweeper 14 tests, strict Clippy, architecture 6, and
   QEMU checks passed. After merging current `origin/main`, the final
   `make minesweeper-check architecture-check` rerun passed 14 Minesweeper tests,
@@ -25,6 +28,10 @@
   Intermediate-to-Beginner and
   Beginner-to-Expert transitions resized the client and compositor focus border
   together, with a 6-pixel field surround and no retained empty field area.
+  The final readability build passed all 14 Minesweeper checks and redeployed to
+  Rocky. Dynamic catalog validation passed Shell 41/41, Workspace 28/28 plus
+  binary suites, compositor 94/94, and strict Clippy; installing and removing a
+  temporary desktop entry kept the running Shell PID unchanged.
 - Remaining: project-owner review and acceptance of the revised runnable result.
 - Delivery: pull request #14 is open at
   <https://github.com/gmkurtzer/outpost/pull/14> after explicit project-owner
