@@ -38,11 +38,79 @@ const DOCUMENT_SIDE_MARGIN_PX: i32 = 48;
 const LIST_BASE_MARGIN_PX: i32 = 68;
 const LIST_INDENT_COLUMN_PX: i32 = 6;
 const CARET_BOTTOM_SPACE_PX: i32 = 48;
+const LINE_NUMBER_GUTTER_WIDTH_PX: i32 = 42;
 
 fn visible_titlebar_tabs(window_width: i32, tab_count: usize) -> usize {
     let available = window_width.saturating_sub(TITLEBAR_FIXED_WIDTH);
     let capacity = (available / TITLEBAR_TAB_WIDTH).max(1) as usize;
     capacity.min(tab_count)
+}
+
+fn draw_line_numbers(
+    view: &gtk::TextView,
+    buffer: &gtk::TextBuffer,
+    area: &gtk::DrawingArea,
+    context: &gtk::cairo::Context,
+    width: i32,
+    height: i32,
+) {
+    let canvas = outpost_tokens::CANVAS.as_srgba_f32();
+    context.set_source_rgba(
+        f64::from(canvas[0]),
+        f64::from(canvas[1]),
+        f64::from(canvas[2]),
+        f64::from(canvas[3]),
+    );
+    context.rectangle(0.0, 0.0, f64::from(width), f64::from(height));
+    let _ = context.fill();
+    let border = outpost_tokens::BORDER.as_srgba_f32();
+    context.set_source_rgba(
+        f64::from(border[0]),
+        f64::from(border[1]),
+        f64::from(border[2]),
+        f64::from(border[3]),
+    );
+    context.set_line_width(1.0);
+    context.move_to(f64::from(width) - 0.5, 0.0);
+    context.line_to(f64::from(width) - 0.5, f64::from(height));
+    let _ = context.stroke();
+
+    let visible = view.visible_rect();
+    let (mut iter, _) = view.line_at_y(visible.y());
+    let last_y = visible.y() + visible.height();
+    let color = outpost_tokens::TEXT_MUTED.as_srgba_f32();
+    context.set_source_rgba(
+        f64::from(color[0]),
+        f64::from(color[1]),
+        f64::from(color[2]),
+        f64::from(color[3]),
+    );
+    context.select_font_face(
+        "monospace",
+        gtk::cairo::FontSlant::Normal,
+        gtk::cairo::FontWeight::Normal,
+    );
+    context.set_font_size(11.0);
+    loop {
+        let location = view.iter_location(&iter);
+        if location.y() > last_y {
+            break;
+        }
+        let number = (iter.line() + 1).to_string();
+        let width = context
+            .text_extents(&number)
+            .map_or(0.0, |extents| extents.width());
+        let (_, window_y) =
+            view.buffer_to_window_coords(gtk::TextWindowType::Left, location.x(), location.y());
+        context.move_to(
+            f64::from(area.width()) - width - 9.0,
+            f64::from(window_y + location.height() - 4),
+        );
+        let _ = context.show_text(&number);
+        if !iter.forward_line() || iter.line() >= buffer.line_count() {
+            break;
+        }
+    }
 }
 
 fn caret_scroll_margin(viewport_height: i32) -> f64 {
@@ -186,6 +254,7 @@ struct EditorTab {
     root: gtk::Overlay,
     scroller: gtk::ScrolledWindow,
     view: gtk::TextView,
+    line_numbers: gtk::DrawingArea,
     buffer: gtk::TextBuffer,
     format_toast: gtk::Revealer,
     format_toast_label: gtk::Label,
@@ -224,6 +293,7 @@ struct RenderedBullet {
 impl EditorTab {
     fn new(document: Document, profiles: Rc<Cell<EditorSettings>>) -> Rc<Self> {
         let effective_mode = document.effective_mode();
+        let show_line_numbers = profiles.get().show_line_numbers;
         let table = gtk::TextTagTable::new();
         install_tags(&table);
         let buffer = gtk::TextBuffer::builder()
@@ -244,6 +314,12 @@ impl EditorTab {
             .accepts_tab(false)
             .build();
         view.add_css_class("editor-document");
+        let line_numbers = gtk::DrawingArea::builder()
+            .width_request(LINE_NUMBER_GUTTER_WIDTH_PX)
+            .hexpand(false)
+            .can_target(false)
+            .build();
+        view.set_gutter(gtk::TextWindowType::Left, Some(&line_numbers));
         let scroller = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Automatic)
             .vscrollbar_policy(gtk::PolicyType::Automatic)
@@ -301,6 +377,7 @@ impl EditorTab {
             root,
             scroller,
             view,
+            line_numbers,
             buffer,
             format_toast,
             format_toast_label,
@@ -348,6 +425,23 @@ impl EditorTab {
             });
         }
         tab.connect_model();
+        {
+            let weak_tab = Rc::downgrade(&tab);
+            tab.line_numbers
+                .set_draw_func(move |area, context, width, height| {
+                    let Some(tab) = weak_tab.upgrade() else {
+                        return;
+                    };
+                    draw_line_numbers(&tab.view, &tab.buffer, area, context, width, height);
+                });
+        }
+        {
+            let gutter = tab.line_numbers.clone();
+            tab.scroller.vadjustment().connect_value_changed(move |_| {
+                gutter.queue_draw();
+            });
+        }
+        tab.set_line_numbers_visible(show_line_numbers);
         tab.render();
         tab
     }
@@ -355,6 +449,7 @@ impl EditorTab {
     fn connect_model(self: &Rc<Self>) {
         let tab = Rc::clone(self);
         self.buffer.connect_changed(move |buffer| {
+            tab.line_numbers.queue_draw();
             if tab.rendering.get() {
                 return;
             }
@@ -766,6 +861,11 @@ impl EditorTab {
         self.render();
     }
 
+    fn set_line_numbers_visible(&self, visible: bool) {
+        self.line_numbers.set_visible(visible);
+        self.line_numbers.queue_draw();
+    }
+
     fn update_title(&self) {
         let title = self.document.borrow().title();
         self.label.set_label(&title);
@@ -792,6 +892,7 @@ struct Editor {
     tab_overflow_list: gtk::Box,
     tabs: RefCell<Vec<Rc<EditorTab>>>,
     live_toggle: gtk::Switch,
+    line_numbers_toggle: gtk::Switch,
     wrap_mode: gtk::DropDown,
     auto_indent_toggle: gtk::Switch,
     indent_style: gtk::DropDown,
@@ -872,6 +973,9 @@ impl Editor {
             "Render completed Markdown after the caret leaves its source",
         ));
         let saved_settings = EditorSettings::load();
+        let line_numbers_toggle = gtk::Switch::new();
+        line_numbers_toggle.set_active(saved_settings.show_line_numbers);
+        line_numbers_toggle.set_tooltip_text(Some("Show line numbers beside the document"));
         let profiles = Rc::new(Cell::new(saved_settings));
         let defaults = saved_settings.document;
         let wrap_mode = gtk::DropDown::from_strings(&[
@@ -978,6 +1082,7 @@ impl Editor {
             tab_overflow_list,
             tabs: RefCell::new(Vec::new()),
             live_toggle,
+            line_numbers_toggle,
             wrap_mode,
             auto_indent_toggle,
             indent_style,
@@ -1087,6 +1192,10 @@ impl Editor {
 
         rendering_group.append(&mode_menu_button);
         rendering_group.append(&setting_switch_row("Live rendering", &self.live_toggle));
+        rendering_group.append(&setting_switch_row(
+            "Line numbers",
+            &self.line_numbers_toggle,
+        ));
         let wrap_mode_row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
         wrap_mode_row.add_css_class("editor-setting-row");
         let wrap_mode_label = gtk::Label::new(Some("Wrapping"));
@@ -1288,6 +1397,20 @@ impl Editor {
                     editor.refresh_status();
                 }
             });
+        }
+        {
+            let editor = Rc::clone(self);
+            self.line_numbers_toggle
+                .connect_active_notify(move |button| {
+                    let visible = button.is_active();
+                    for tab in editor.tabs.borrow().iter() {
+                        tab.set_line_numbers_visible(visible);
+                    }
+                    let mut settings = editor.profiles.get();
+                    settings.show_line_numbers = visible;
+                    editor.profiles.set(settings);
+                    editor.persist_settings();
+                });
         }
         {
             let editor = Rc::clone(self);
@@ -3748,17 +3871,31 @@ fn install_css() {
         gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
     );
 
-    // The shared Outpost GTK stylesheet deliberately owns ordinary switch
-    // geometry at user priority. Override only the editor's compact shelf
-    // switches one level later so their size is not restored to 42x22.
-    let compact_switches = gtk::CssProvider::new();
-    compact_switches.load_from_data(
-        ".editor-command-shelf switch { min-width: 26px; min-height: 14px; padding: 1px; border-width: 1px; }\n\
-         .editor-command-shelf switch slider { min-width: 10px; min-height: 10px; padding: 0; margin: 0; border-width: 0; }",
-    );
+    // The shared Outpost GTK stylesheet deliberately owns ordinary control
+    // geometry at user priority. Reassert the Editor's integrated titlebar
+    // and compact shelf switches one level later so generic application
+    // controls cannot turn the tabs back into a row of framed buttons.
+    let editor_overrides = gtk::CssProvider::new();
+    editor_overrides.load_from_data(&format!(
+        "headerbar button.editor-menu-button {{ min-width: 74px; min-height: 34px; margin: 0 4px; padding: 0 12px; border: none; border-radius: 0; background: transparent; box-shadow: none; }}\n\
+         headerbar button.editor-menu-button:checked {{ color: {}; background: {}; border: none; box-shadow: none; }}\n\
+         headerbar button.editor-new-tab {{ min-width: 24px; min-height: 30px; margin: 0 1px 0 0; padding: 0; border: none; border-radius: 0; background: transparent; box-shadow: none; }}\n\
+         headerbar .editor-header-tab-group {{ min-height: 36px; margin: 4px 2px 0 0; padding: 0 6px; border: 1px solid transparent; border-bottom: none; border-radius: 7px 7px 0 0; background: transparent; box-shadow: none; }}\n\
+         headerbar .editor-header-tab-group.active {{ background: {}; border-color: {}; border-top-color: {}; outline-color: {}; }}\n\
+         headerbar button.editor-header-tab {{ min-height: 34px; min-width: 80px; padding: 0 5px; border: none; border-radius: 0; background: transparent; box-shadow: none; }}\n\
+         headerbar button.editor-header-tab-close, headerbar button.editor-tab-overflow {{ min-width: 22px; min-height: 30px; padding: 0; border: none; border-radius: 0; background: transparent; box-shadow: none; }}\n\
+         .editor-command-shelf switch {{ min-width: 26px; min-height: 14px; padding: 1px; border-width: 1px; }}\n\
+         .editor-command-shelf switch slider {{ min-width: 10px; min-height: 10px; padding: 0; margin: 0; border-width: 0; }}",
+        outpost_tokens::TEXT.css(),
+        outpost_tokens::SURFACE.css(),
+        outpost_tokens::SURFACE.css(),
+        outpost_tokens::BORDER.css(),
+        outpost_tokens::ACCENT.css(),
+        outpost_tokens::ACCENT.css(),
+    ));
     gtk::style_context_add_provider_for_display(
         &gdk::Display::default().expect("display available"),
-        &compact_switches,
+        &editor_overrides,
         gtk::STYLE_PROVIDER_PRIORITY_USER + 1,
     );
 }
