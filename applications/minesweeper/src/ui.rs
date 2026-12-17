@@ -19,6 +19,7 @@ struct View {
     mode_label: gtk::Label,
     difficulty: gtk::DropDown,
     cells: RefCell<Vec<gtk::Button>>,
+    focused_index: Cell<Option<usize>>,
     game: RefCell<Game>,
     preset_index: Cell<usize>,
     best_times: RefCell<BestTimes>,
@@ -81,7 +82,7 @@ fn build(application: &gtk::Application) {
     window.set_titlebar(Some(&header));
 
     let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    let toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 18);
+    let toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 9);
     toolbar.add_css_class("game-toolbar");
     let difficulty =
         gtk::DropDown::from_strings(&["Beginner  9×9", "Intermediate  16×16", "Expert  30×16"]);
@@ -89,8 +90,9 @@ fn build(application: &gtk::Application) {
     difficulty.set_valign(gtk::Align::Center);
     difficulty.add_css_class("difficulty-choice");
     toolbar.append(&difficulty);
-    let mode_box = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let mode_box = gtk::Box::new(gtk::Orientation::Horizontal, 5);
     mode_box.set_valign(gtk::Align::Center);
+    mode_box.add_css_class("mode-control");
     let mode_label = gtk::Label::new(Some("Logic-solvable"));
     mode_label.add_css_class("mode-label");
     let mode = gtk::Switch::new();
@@ -164,6 +166,7 @@ fn build(application: &gtk::Application) {
         mode_label,
         difficulty,
         cells: RefCell::new(Vec::new()),
+        focused_index: Cell::new(None),
         game: RefCell::new(game),
         preset_index: Cell::new(preset_index),
         best_times: RefCell::new(best_times),
@@ -223,6 +226,7 @@ fn build(application: &gtk::Application) {
                 view.new_game();
                 glib::Propagation::Stop
             }
+            Some('f' | 'F') if view.flag_focused_cell() => glib::Propagation::Stop,
             Some('l' | 'L') => {
                 view.mode.set_active(!view.mode.is_active());
                 glib::Propagation::Stop
@@ -252,17 +256,27 @@ impl View {
             self.grid.remove(&child);
         }
         self.cells.borrow_mut().clear();
+        self.focused_index.set(None);
         let preset = self.game.borrow().preset();
         let layout = layout_for(preset);
         self.window
             .set_default_size(layout.window_width, layout.window_height);
         for y in 0..preset.height {
             for x in 0..preset.width {
+                let index = y * preset.width + x;
                 let button = gtk::Button::new();
                 button.add_css_class("mine-cell");
                 button.set_size_request(layout.cell_size, layout.cell_size);
                 button.set_focusable(true);
                 button.set_tooltip_text(Some(&format!("Row {}, column {}", y + 1, x + 1)));
+                {
+                    let view = Rc::clone(self);
+                    button.connect_has_focus_notify(move |button| {
+                        if button.has_focus() {
+                            view.focused_index.set(Some(index));
+                        }
+                    });
+                }
                 {
                     let view = Rc::clone(self);
                     button.connect_clicked(move |_| {
@@ -319,6 +333,15 @@ impl View {
         if self.game.borrow_mut().toggle_flag(x, y) {
             self.after_action();
         }
+    }
+
+    fn flag_focused_cell(&self) -> bool {
+        let Some(index) = self.focused_index.get() else {
+            return false;
+        };
+        let preset = self.game.borrow().preset();
+        self.act_flag(index % preset.width, index / preset.width);
+        true
     }
     fn after_action(&self) {
         if self.game.borrow().status() == Status::Won {
@@ -510,8 +533,8 @@ fn install_css() {
         window.minesweeper-window {{ background: {canvas}; color: {text}; font-family: Inter, Cantarell, sans-serif; }}
         headerbar {{ min-height: 36px; padding: 0 10px; background: {surface}; border-bottom: 1px solid {border}; }}
         .application-title {{ font-size: 14px; font-weight: 700; letter-spacing: .2px; }}
-        .game-toolbar {{ min-height: 50px; padding: 0 18px; border-spacing: 12px; background: rgba(255,255,255,.025); border-bottom: 1px solid {border}; }}
-        .difficulty-choice {{ min-width: 160px; font-size: 11px; }} .mode-label {{ color: {muted}; font-size: 10px; }}
+        .game-toolbar {{ min-height: 50px; padding: 0 14px; background: rgba(255,255,255,.025); border-bottom: 1px solid {border}; }}
+        .difficulty-choice {{ min-width: 140px; font-size: 10px; }} .mode-control {{ min-width: 108px; }} .mode-label {{ color: {muted}; font-size: 9px; }}
         .game-toolbar switch {{ min-width: 28px; min-height: 16px; padding: 1px; border: 1px solid rgba(255,255,255,.18); border-radius: 10px; background: rgba(255,255,255,.11); box-shadow: none; }}
         .game-toolbar switch slider {{ min-width: 12px; min-height: 12px; margin: 0; border: none; border-radius: 7px; background: #c5beb5; box-shadow: none; }}
         .game-toolbar switch:checked {{ background: {accent}; border-color: {accent}; }} .game-toolbar switch:checked slider {{ background: #fff4e2; }}
