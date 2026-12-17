@@ -151,7 +151,9 @@ can be completed through logic without guessing.
   verification evidence and refinement
 - Actual commits: `8fce452` (foundation), `402134f` (interaction, tests, and
   responsive layout), `452537b` (compact controls and focused keyboard input),
-  plus the signed verification-evidence commit containing this manifest.
+  `8f66bf7` (verification evidence), and `3dfc170` (grid-fitting window and
+  compositor geometry refinement), plus the signed checkpoint update containing
+  this manifest.
 
 ## Review policy and outcome
 
