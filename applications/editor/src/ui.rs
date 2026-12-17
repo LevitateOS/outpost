@@ -3878,6 +3878,7 @@ fn install_css() {
     let editor_overrides = gtk::CssProvider::new();
     editor_overrides.load_from_data(&format!(
         "headerbar button.editor-menu-button {{ min-width: 74px; min-height: 34px; margin: 0 4px; padding: 0 12px; border: none; border-radius: 0; background: transparent; box-shadow: none; }}\n\
+         headerbar button.editor-menu-button:checked {{ color: {}; background: {}; border: none; box-shadow: none; }}\n\
          headerbar button.editor-new-tab {{ min-width: 24px; min-height: 30px; margin: 0 1px 0 0; padding: 0; border: none; border-radius: 0; background: transparent; box-shadow: none; }}\n\
          headerbar .editor-header-tab-group {{ min-height: 36px; margin: 4px 2px 0 0; padding: 0 6px; border: 1px solid transparent; border-bottom: none; border-radius: 7px 7px 0 0; background: transparent; box-shadow: none; }}\n\
          headerbar .editor-header-tab-group.active {{ background: {}; border-color: {}; border-top-color: {}; outline-color: {}; }}\n\
@@ -3885,6 +3886,8 @@ fn install_css() {
          headerbar button.editor-header-tab-close, headerbar button.editor-tab-overflow {{ min-width: 22px; min-height: 30px; padding: 0; border: none; border-radius: 0; background: transparent; box-shadow: none; }}\n\
          .editor-command-shelf switch {{ min-width: 26px; min-height: 14px; padding: 1px; border-width: 1px; }}\n\
          .editor-command-shelf switch slider {{ min-width: 10px; min-height: 10px; padding: 0; margin: 0; border-width: 0; }}",
+        outpost_tokens::TEXT.css(),
+        outpost_tokens::SURFACE.css(),
         outpost_tokens::SURFACE.css(),
         outpost_tokens::BORDER.css(),
         outpost_tokens::ACCENT.css(),
