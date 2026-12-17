@@ -103,6 +103,14 @@ can be completed through logic without guessing.
   `make qemu-redeploy` installed the exact updated branch and restarted the
   active Outpost session. The installed binary, desktop entry, icon, and running
   Shell were verified in the guest.
+- Applications-catalog redeploy correction on 2026-12-17 -> the guest source
+  contained Minesweeper while Cargo had reused an older Shell release artifact
+  whose preserved timestamp was newer than the copied branch source. The QEMU
+  harness now refreshes project-owned crate, application, and prototype inputs
+  after rsync while retaining dependency caches. A fresh redeploy visibly
+  recompiled every Outpost-owned crate; the running Shell executable matches the
+  installed executable and contains the Minesweeper catalog entry, and the
+  restored game is running in the live Workspace.
 - Rocky focused validation -> Minesweeper 14/14 and strict all-target Clippy,
   compositor 93/93, Workspace library 27/27, and Shell 40/40 passed.
 - Rocky `make runtime-check` -> core 18/18, tokens 22/22, platform 18/18,

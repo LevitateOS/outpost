@@ -720,6 +720,18 @@ copy_and_build() {
         -e "$ssh_transport" \
         "$project_root/" outpost@127.0.0.1:/home/outpost/src/
 
+    # The guest reuses Cargo target directories across branch redeploys.  Rsync
+    # preserves source mtimes, so a different checkout can otherwise look older
+    # than an incompatible cached artifact and Cargo can leave a stale binary in
+    # place.  Refresh only project-owned inputs; dependency artifacts remain
+    # cached and do not need a full clean rebuild.
+    ssh_guest '
+        find /home/outpost/src/crates \
+             /home/outpost/src/applications \
+             /home/outpost/src/prototypes \
+             -path "*/target" -prune -o -type f -exec touch {} +
+    '
+
     if [ "$run_mode" = verify ]; then
         say 'building and verifying Gate 4 inside Rocky Linux'
         ssh_guest 'sh -s' <"$project_root/tools/qemu/run-gate4-verify.sh"

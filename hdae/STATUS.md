@@ -17,8 +17,12 @@
   QEMU checks passed. After merging current `origin/main`, the final
   `make minesweeper-check architecture-check` rerun passed 14 Minesweeper tests,
   formatting and strict Clippy, plus 6 architecture tests. The exact PR branch
-  was redeployed successfully to Rocky; its binary, desktop entry, icon, active
-  Shell, and session were verified. Earlier live Intermediate-to-Beginner and
+  was redeployed successfully to Rocky. A stale cross-branch Cargo artifact was
+  then found to omit Minesweeper from the running Applications catalog despite
+  correct installed data. The QEMU copy path now refreshes project-owned inputs;
+  the corrective redeploy recompiled the Shell, and the running executable now
+  contains Minesweeper and matches the installed binary. Earlier live
+  Intermediate-to-Beginner and
   Beginner-to-Expert transitions resized the client and compositor focus border
   together, with a 6-pixel field surround and no retained empty field area.
 - Remaining: project-owner review and acceptance of the revised runnable result.
