@@ -193,15 +193,15 @@ fn blade(i: usize, a: f32) -> Isometry<f32> {
     let sign = if i == 0 { 1. } else { -1. };
     Isometry::new(
         vector![
-            PIVOTS[i] + sign * BAT * 0.5 * a.cos(),
+            PIVOTS[i] + sign * BAT * 0.5 * libm::cosf(a),
             12.,
-            HINGE + BAT * 0.5 * a.sin()
+            HINGE + BAT * 0.5 * libm::sinf(a)
         ],
         vector![0., -sign * a, 0.],
     )
 }
 fn horizontal(p: Vector<f32>, xz: (f32, f32)) -> f32 {
-    (p.x - xz.0).hypot(p.z - xz.1)
+    libm::hypotf(p.x - xz.0, p.z - xz.1)
 }
 impl Rig {
     fn spawn(&mut self, pos: Vector<f32>, v: Vector<f32>, state: Hold) {
@@ -441,7 +441,11 @@ impl Rig {
                 } else {
                     pair.collider1
                 };
-                match part(&self.shapes[h]) {
+                // Rapier retains contacts until the next step, even if a second ball just drained.
+                let Some(other) = self.shapes.get(h) else {
+                    continue;
+                };
+                match part(other) {
                     Part::Star(j) => self.rules.star(j),
                     Part::Jet(j) if self.rules.flash[j] == 0 => {
                         let (x, _, z) = JETS[j];

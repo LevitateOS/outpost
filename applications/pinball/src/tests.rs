@@ -230,23 +230,7 @@ fn repeated_flips_release_without_a_reset() {
                 }
                 panic!("stall {pull} {j} {p:?} {v:?}");
             }
-            if p.z > 565. + (pull % 11) as f32 * 5.
-                && p.z < 635.
-                && p.x > 85.
-                && p.x < 315.
-                && v.z > 0.
-            {
-                let k = usize::from(p.x > 200.);
-                if flip[k] == 0 {
-                    flip[k] = 55;
-                }
-            }
-            for (i, t) in flip.iter_mut().enumerate() {
-                g.pressed[i] = *t > 28;
-                if *t > 0 {
-                    *t -= 1;
-                }
-            }
+            press_on_feed(&mut g, &mut flip, 565. + (pull % 11) as f32 * 5.);
             g.step();
             if g.ready() {
                 break;
@@ -262,4 +246,64 @@ fn nudge_has_a_cooldown() {
     g.nudge();
     let v = g.bodies[g.balls[0].id].linvel();
     assert_eq!((v.x, v.z), (240., -290.));
+}
+// The replay controller observes the lead ball and presses one key. It
+// cannot reposition a ball, change velocities or award points.
+fn press_on_feed(g: &mut Rig, flip: &mut [u32; 2], threshold: f32) {
+    let p = g.positions().next().unwrap();
+    let v = g.bodies[g.balls[0].id].linvel();
+    if p.z > threshold && p.z < 635. && p.x > 85. && p.x < 315. && v.z > 0. {
+        let k = usize::from(p.x > 200.);
+        if flip[k] == 0 {
+            flip[k] = 55;
+        }
+    }
+    for (i, t) in flip.iter_mut().enumerate() {
+        g.pressed[i] = *t > 28;
+        if *t > 0 {
+            *t -= 1;
+        }
+    }
+}
+#[test]
+fn full_game_routes_from_the_plunger() {
+    // Fixed launch times and flip thresholds in ticks and millimetres.
+    for (pull, threshold) in [(116, 603.), (115, 601.)] {
+        let mut g = Rig::default();
+        g.charge();
+        for _ in 0..pull {
+            g.step();
+        }
+        g.release();
+        let mut flip = [0; 2];
+        let mut jackpot = false;
+        let mut multi = false;
+        let mut shield = false;
+        for _ in 0..7200 {
+            press_on_feed(&mut g, &mut flip, threshold);
+            g.step();
+            jackpot |= g.rules.message == "MINE JACKPOT";
+            multi |= g.balls.len() == 3;
+            shield |= g.rules.shield > 0;
+            if g.ready() {
+                break;
+            }
+        }
+        assert!(
+            multi && shield,
+            "pull {pull} multiball {multi} shield {shield}"
+        );
+        if pull == 116 {
+            assert!(jackpot);
+        }
+    }
+}
+#[test]
+fn contact_with_draining_ball() {
+    let mut g = shot(false, 200., 679., 0., 80.);
+    g.spawn(vector![200., RADIUS, 704.], Vector::zeros(), Hold::Free);
+    g.step();
+    assert_eq!(g.balls.len(), 1);
+    assert!(!g.ready());
+    assert_eq!(g.turn, 1);
 }

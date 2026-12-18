@@ -174,7 +174,7 @@ impl View {
         let eye = if side {
             point![1010., 760., 1100.]
         } else {
-            point![222., 1100., 975.]
+            point![222., 960., 1100.]
         };
         let forward = (focus - eye).normalize();
         let right = forward.cross(&Vector::y()).normalize();
@@ -188,7 +188,7 @@ impl View {
             forward,
             right,
             up: right.cross(&forward),
-            lens: if side { 706. } else { 1170. },
+            lens: if side { 706. } else { 1125. },
             depth: vec![],
             base: vec![],
         };
@@ -372,7 +372,7 @@ impl View {
         let mut img = surface(pixels);
         {
             let c = Context::new(&img).unwrap();
-            self.crop(&c, [0., 0., 837., 152.], [0., 0., 520., 99.]);
+            self.crop(&c, [0., 0., 837., 154.], [0., 0., 520., 99.]);
             for i in 0..2 {
                 self.crop(
                     &c,
@@ -408,8 +408,8 @@ impl View {
                         }
                     }
                     if q.y.abs() < 0.03 {
-                        let u = 400. + (q.x - 200.) * 2.42;
-                        let v = 880. + (q.z - 464.) * 2.22;
+                        let u = 400. + (q.x - 200.) * 2.76;
+                        let v = 880. + (q.z - 464.) * 2.42;
                         if (116.0..675.).contains(&u)
                             && (770.0..1020.).contains(&v)
                             && (v < 980. || (230.0..576.).contains(&u))
@@ -622,7 +622,7 @@ impl View {
         c.save().unwrap();
         c.translate(a, b);
         c.rotate((a - end_x).atan2(end - b));
-        let width = 24. * self.lens as f64 / 1170.;
+        let width = 24. * self.lens as f64 / 1125.;
         self.crop(
             c,
             [786., 1073., 43., 305.],

@@ -36,3 +36,28 @@ physical surfaces. Only the launcher and capture devices hold a ball.
 The camera raycasts the colliders. The illustration supplies cabinet art,
 never collision edges. Test both flippers, the two elevated exits, returns,
 center protection and the third capture before approving the playfield.
+
+## Reading the cabinet
+
+The white radar dot tracks the ball. The gold star marks the next suggested
+shot. Follow teal arrows up the left incline, amber lamps around the right
+bend and red lamps into the two outlanes. The lanes immediately inside those
+outlanes return the ball to the bats. The three lamps above New Game show
+which sheriff targets have dropped. Use the New Game button or R to restart.
+
+## Reproducing a playtest
+
+Run `cargo test --locked --release --lib` in this directory. The release
+suite exercises 81 launch strengths and 37 repeated-flip trials. The shorter
+debug suite samples those sweeps. Both include the full-game replays.
+The input controller in `src/tests.rs` reads ball position and velocity and
+presses the corresponding blade for 27 physics ticks. It never moves the ball.
+The smaller shot tests start with a rolling feed 32 mm above the hinge line.
+Their launch conditions are in millimetres, millimetres per second and
+240 Hz ticks. Recheck the shots if tuning geometry, spin or coil strength.
+
+The static cabinet artwork comes from `data/frontier.png`. The two views
+sample the same Rapier surfaces. Static surfaces are supersampled at startup,
+then moving parts are depth tested against that cache. The lamp inserts and
+plunger are projected details. The mine and coil use timed captures, and
+multiball serves the two reserve balls from above the elevated deck.

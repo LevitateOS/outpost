@@ -77,11 +77,11 @@ pub fn part(c: &Collider) -> Part {
 fn fence(s: &mut ColliderSet, points: &[(f32, f32)], base: f32, h: f32, kind: Part) {
     for pair in points.windows(2) {
         let [(x, z), (u, v)] = [pair[0], pair[1]];
-        let d = (u - x).hypot(v - z);
+        let d = libm::hypotf(u - x, v - z);
         s.insert(shape(
             ColliderBuilder::cuboid(2.5, h / 2., d / 2. + 0.65)
                 .translation(vector![(x + u) / 2., base + h / 2., (z + v) / 2.])
-                .rotation(vector![0., (u - x).atan2(v - z), 0.])
+                .rotation(vector![0., libm::atan2f(u - x, v - z), 0.])
                 .friction(0.09)
                 .restitution(if kind == Part::Sling { 0.88 } else { 0.43 }),
             kind,
@@ -137,9 +137,13 @@ pub fn build(s: &mut ColliderSet) {
             .friction(0.28),
         Teal,
     ));
-    let lift = (320_f32 - 158.).hypot(MESA);
-    let pitch = MESA.atan2(162.);
-    let center = vector![37., MESA / 2. - 4. * pitch.cos(), 239. - 4. * pitch.sin()];
+    let lift = libm::hypotf(320. - 158., MESA);
+    let pitch = libm::atan2f(MESA, 162.);
+    let center = vector![
+        37.,
+        MESA / 2. - 4. * libm::cosf(pitch),
+        239. - 4. * libm::sinf(pitch)
+    ];
     s.insert(shape(
         ColliderBuilder::cuboid(37., 4., lift / 2.)
             .rotation(vector![pitch, 0., 0.])
