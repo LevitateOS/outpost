@@ -11,6 +11,7 @@ cargo build --release --manifest-path crates/outpost-platform/Cargo.toml --locke
 cargo build --release --manifest-path crates/outpost-workspace/Cargo.toml --locked
 cargo build --release --manifest-path applications/editor/Cargo.toml --locked
 cargo build --release --manifest-path applications/minesweeper/Cargo.toml --locked
+cargo build --release --manifest-path applications/pinball/Cargo.toml --locked
 
 sudo install -m 0755 \
     crates/outpost-compositor/target/release/outpost-compositor \
@@ -43,6 +44,9 @@ sudo install -m 0755 \
 sudo install -m 0755 \
     applications/minesweeper/target/release/outpost-minesweeper \
     /usr/local/bin/outpost-minesweeper
+sudo install -m 0755 \
+    applications/pinball/target/release/outpost-pinball \
+    /usr/local/bin/outpost-pinball
 sudo install -d /usr/share/applications
 sudo install -m 0644 \
     applications/editor/data/org.resf.Outpost.Editor.desktop \
@@ -50,6 +54,9 @@ sudo install -m 0644 \
 sudo install -m 0644 \
     applications/minesweeper/data/org.resf.Outpost.Minesweeper.desktop \
     /usr/share/applications/org.resf.Outpost.Minesweeper.desktop
+sudo install -m 0644 \
+    applications/pinball/data/org.resf.Outpost.Pinball.desktop \
+    /usr/share/applications/org.resf.Outpost.Pinball.desktop
 sudo update-desktop-database /usr/share/applications
 sudo install -d /usr/share/icons/hicolor/scalable/apps
 sudo install -m 0644 \
@@ -58,6 +65,9 @@ sudo install -m 0644 \
 sudo install -m 0644 \
     crates/outpost-shell/resources/icons/scalable/apps/outpost-minesweeper.svg \
     /usr/share/icons/hicolor/scalable/apps/outpost-minesweeper.svg
+sudo install -m 0644 \
+    crates/outpost-shell/resources/icons/scalable/apps/outpost-pinball.svg \
+    /usr/share/icons/hicolor/scalable/apps/outpost-pinball.svg
 sudo install -d /usr/share/outpost/extensions
 sudo install -m 0644 \
     platform/extensions/org.resf.outpost.Example.toml \

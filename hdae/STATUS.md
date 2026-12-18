@@ -3,8 +3,12 @@
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: Gate 5.4 Fixed-size window snapping — implemented, awaiting review
-- Branch: `hdae/5.4-fixed-window-snapping`, based on current `origin/main` (`239ee69`)
+- Active gate: 5.6 Pinball 3D feasibility
+- Branch: hdae/5.6-pinball-3d from origin/main 754e11c
+- Scope: prove native rendering, rigid-body motion and audio in Rocky.
+- Previous checkpoint: Gate 5.4 was accepted and merged in PR #15.
+
+## Previous evidence
 - Outcome: fixed-size applications snap position at Workspace edges and corners
   without being expanded, clipped, or assigned false compositor geometry.
 - Invariants: native GTK 4; dependency-light; original code and assets; classic
@@ -40,9 +44,10 @@
   Architecture 6/6 and the host QEMU contract passed. The exact branch was
   redeployed without warnings, and a live Minesweeper top-left drag retained its
   compact client and focus-border geometry with no blank tile or clipping.
-- Remaining: deliver the dedicated Gate 5.4 pull request and obtain project-owner review.
-- Delivery: a dedicated Gate 5.4 pull request is ready after verification.
-- Open decisions or limitations: fixed-size snapping is position-only; resizable
-  window snapping must remain unchanged. Merge and release are not authorized.
-- Exact next action: commit the verified implementation and open the dedicated
-  Gate 5.4 pull request.
+
+## Current evidence
+
+- Preserved the QEMU audio and linked checkout fixes separately in e06e0de.
+- Native GTK and Rapier ramp demo deployed to Rocky Workspace 1.
+  Six Pinball tests passed on host and guest. Audio reached guest playback.
+- Exact next action: owner reviews the ramp demo before actuator work.

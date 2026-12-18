@@ -44,7 +44,7 @@ keep compositor rendering, hit testing, focus borders, and protocol state aligne
 ## Remaining work
 
 - [x] Implementation and verification.
-- [ ] Pull-request delivery and project-owner review.
+- [x] Pull-request delivery and project-owner review.
 
 ## Acceptance criteria
 
@@ -108,5 +108,5 @@ keep compositor rendering, hit testing, focus borders, and protocol state aligne
 
 ## Review policy and outcome
 
-Human checkpoint. The gate remains in `gates-todo/` until the runnable Rocky
-result is reviewed and explicitly accepted by the project owner.
+The project owner accepted the runnable result. Pull request #15 was merged into
+`main` as `754e11c` on 2026-12-17.
