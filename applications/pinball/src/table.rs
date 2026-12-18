@@ -3,7 +3,7 @@ use super::*;
 pub const HEIGHT: f32 = 32.;
 pub const START: f32 = 278.;
 pub const FOOT: f32 = 526.;
-pub const APRON: f32 = 1120.;
+pub const APRON: f32 = 1054.;
 pub const WALL: f32 = 560.;
 pub const SHOOTER: f32 = 584.;
 pub const HINGE: f32 = 985.;
@@ -21,7 +21,7 @@ pub const JETS: [(f32, f32); 5] = [
 ];
 pub const BANK: [(f32, f32); 3] = [(237., 530.), (280., 530.), (323., 530.)];
 pub const OUTER: &[(f32, f32)] = &[
-    (0., 1120.),
+    (0., APRON),
     (0., 190.),
     (3., 156.),
     (12., 123.),
@@ -42,7 +42,7 @@ pub const OUTER: &[(f32, f32)] = &[
     (596., 146.),
     (605., 182.),
     (608., 220.),
-    (608., 1120.),
+    (608., APRON),
 ];
 pub const BOWL: &[(f32, f32)] = &[
     (104., 510.),
@@ -89,8 +89,7 @@ pub const EXIT: &[(f32, f32)] = &[
     (15., 955.),
     (32., 992.),
     (56., 1024.),
-    (90., 1054.),
-    (140., 1092.),
+    (90., APRON),
 ];
 pub fn mirror(x: f32, side: usize) -> f32 {
     if side == 0 { x } else { WALL - x }
@@ -135,8 +134,9 @@ pub fn part(c: &Collider) -> Part {
 
 pub fn rails(mut line: impl FnMut(&[(f32, f32)], Part)) {
     line(OUTER, Part::Wall);
-    line(&[(560., 1120.), (560., GATE)], Part::Wall);
-    line(BOWL, Part::Wall);
+    line(&[(560., APRON), (560., GATE)], Part::Wall);
+    line(&BOWL[..=7], Part::Wall);
+    line(&BOWL[8..], Part::Wall);
     line(POCKET, Part::Wall);
     for side in 0..2 {
         for rail in [RETURN, EXIT, &SLING[..3]] {
@@ -174,15 +174,7 @@ pub fn build(s: &mut ColliderSet) {
     floor_piece(-5., 612., FOOT, APRON + 40., 0., 0.);
     rails(|pts, t| {
         for pair in pts.windows(2) {
-            let [(x, z), (a, b)] = [pair[0], pair[1]];
-            s.insert(shape(
-                ColliderBuilder::cuboid(3., 53., (x - a).hypot(z - b) * 0.5 + 0.5)
-                    .translation(vector![(x + a) * 0.5, 48., (z + b) * 0.5])
-                    .rotation(vector![0., (a - x).atan2(b - z), 0.])
-                    .friction(0.06)
-                    .restitution(if z < 220. { 0.09 } else { 0.41 }),
-                t,
-            ));
+            s.insert(rail([pair[0], pair[1]], t));
         }
     });
     for (i, (x, z)) in JETS.into_iter().enumerate() {
@@ -201,4 +193,23 @@ pub fn build(s: &mut ColliderSet) {
 
 pub fn jet_radius(i: usize) -> f32 {
     [23., 19., 21., 23., 16.][i]
+}
+
+// Hinged rail forms the inner wall of the orbit when closed.
+pub fn diverter(from: Option<usize>) -> [(f32, f32); 2] {
+    match from {
+        Some(0) => [(260., 0.), BOWL[8]],
+        Some(_) => [BOWL[7], (310., 0.)],
+        None => [BOWL[7], BOWL[8]],
+    }
+}
+pub fn rail([(x, z), (a, b)]: [(f32, f32); 2], part: Part) -> Collider {
+    shape(
+        ColliderBuilder::cuboid(3., 53., (x - a).hypot(z - b) * 0.5 + 0.5)
+            .translation(vector![(x + a) * 0.5, 48., (z + b) * 0.5])
+            .rotation(vector![0., (a - x).atan2(b - z), 0.])
+            .friction(0.06)
+            .restitution(if z < 220. { 0.09 } else { 0.41 }),
+        part,
+    )
 }

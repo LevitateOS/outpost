@@ -5,6 +5,7 @@ use audio::AudioCue;
 use rapier3d::prelude::*;
 use table::*;
 
+const BOWL_PULL: f32 = 0.65;
 pub const DT: f32 = 1. / 240.;
 pub const RADIUS: f32 = 12.;
 
@@ -71,6 +72,10 @@ pub struct Rules {
     bank: u8,
     boost: u32,
     combo: u32,
+    last_loop: Option<usize>,
+    divert: Option<usize>,
+    diversions: u32,
+    combos: u32,
     notice: u32,
     message: &'static str,
     routes: [u32; 2],
@@ -91,6 +96,14 @@ impl Rules {
         if !message.is_empty() {
             self.notice = 250;
             self.message = message;
+        }
+    }
+    fn link(&mut self) {
+        self.last_loop = None;
+        if self.combo > 0 {
+            self.combo = 0;
+            self.combos += 1;
+            self.award(15000, AudioCue::Shield, "COMBO +15K");
         }
     }
     fn raise(&mut self) {
@@ -125,6 +138,7 @@ pub struct Rig {
     multi: MultibodyJointSet,
     ccd: CCDSolver,
     bats: [RigidBodyHandle; 2],
+    gate: [ColliderHandle; 3],
     door: ColliderHandle,
     targets: [ColliderHandle; BANK.len()],
 
@@ -172,7 +186,13 @@ impl Default for Rig {
                 .restitution(0.7),
             Part::Wall,
         ));
+        let gate = [None, Some(0), Some(1)].map(|side| {
+            let mut c = rail(diverter(side), Part::Wall);
+            c.set_enabled(side.is_none());
+            shapes.insert(c)
+        });
         let mut g = Self {
+            gate,
             pipeline: PhysicsPipeline::new(),
             islands: IslandManager::new(),
             broad: BroadPhaseMultiSap::new(),
@@ -286,6 +306,7 @@ impl Rig {
             b.state = Hold::Free;
             let body = &mut self.bodies[b.id];
             body.set_enabled(true);
+            self.rules.divert = (power < BOWL_PULL).then_some(1);
             body.set_linvel(vector![0., 0., -900. - 2700. * power.powf(0.38)], true);
             if !self.rules.saved {
                 self.rules.launch_save = 240 * 7;
@@ -327,6 +348,9 @@ impl Rig {
         if self.rules.reset && self.positions().all(|p| p.z > 590.) {
             self.rules.bank = 0;
             self.rules.reset = false;
+        }
+        for (h, side) in self.gate.into_iter().zip([None, Some(0), Some(1)]) {
+            self.shapes[h].set_enabled(self.rules.divert == side);
         }
         self.shapes[self.door].set_enabled(self.rules.bank != 7);
         for (i, h) in self.targets.iter().enumerate() {
@@ -421,6 +445,7 @@ impl Rig {
                 body.set_enabled(false);
                 body.set_angvel(Vector::zeros(), true);
                 b.state = Hold::Ready;
+                r.divert = None;
                 continue;
             }
 
@@ -430,37 +455,61 @@ impl Rig {
                 let side = usize::from(pos.x > 280.);
                 let edge = mirror(pos.x, side);
                 // Powered rollers at the crown keep a slow ball moving through the bend.
-                if pos.z < 70. && body.linvel().x.abs() < 650. {
+                if r.divert.is_none() && pos.z < 70. && body.linvel().x.abs() < 650. {
                     let sign = if b.orbit == Some(0) { 1. } else { -1. };
                     body.set_linvel(vector![sign * 1150., 0., 0.], true);
                 }
                 // Accelerator at the orbit entrance, after the divider.
                 if up(420.) && edge < 90. {
                     b.orbit = Some(side);
+                    if r.last_loop == Some(side) {
+                        r.divert = Some(side);
+                        r.last_loop = None;
+                        r.combo = 0;
+                        r.sounds.push((AudioCue::Servo, 0.));
+                    }
+                    // Retain the shot's angle and speed through the accelerator.
+                    let v = *body.linvel();
                     body.set_linvel(
-                        vector![(mirror(24., side) - pos.x) * 6., 300., -2320.],
+                        vector![
+                            v.x * 0.35 + (mirror(24., side) - pos.x) * 3.,
+                            v.y,
+                            -(v.z.abs() + 720.).clamp(1710., 2380.)
+                        ],
                         true,
                     );
                 }
+                if r.divert.is_some() && pos.z < 140. && pos.z > 100. && edge > 180. {
+                    r.divert = None;
+                    b.orbit = None;
+                    r.diversions += 1;
+                    r.award(500, AudioCue::Switch, "BUMPERS");
+                }
                 if down(425.) && edge < 90. {
-                    if b.orbit.take() == Some(1 - side) {
+                    let entry = b.orbit.take();
+                    r.divert = None;
+                    if entry == Some(1 - side) {
                         r.routes[1 - side] += 1;
                         r.raise();
-                        let chain = r.combo > 0;
-                        r.award(
-                            if chain { 15000 } else { 5000 },
-                            AudioCue::Skylink,
-                            if chain { "LOOP COMBO" } else { "ORBIT" },
-                        );
+                        r.award(5000, AudioCue::Skylink, "ORBIT");
+                        r.link();
+                        r.last_loop = entry;
                         r.combo = 240 * 8;
                     }
-                    // A powered guide at each exit rolls the ball into the inlane.
+                    let v = *body.linvel();
+                    let speed = if entry.is_some() {
+                        (v.z * 0.6).clamp(440., 930.)
+                    } else {
+                        605.
+                    };
                     let dx = (mirror(75., side) - pos.x) * 2.45;
-                    body.set_angvel(Vector::zeros(), true);
-                    body.set_linvel(vector![dx, 0., 605.], true);
+                    let spin = if entry.is_some() { 0.22 } else { 0. };
+                    body.set_angvel(*body.angvel() * spin, true);
+                    body.set_linvel(vector![dx + v.x * spin * 0.22, 0., speed], true);
                 }
                 if up(SPINNER.1) && (pos.x - SPINNER.0).abs() < 51. {
                     r.rotor.strike(body.linvel().z);
+                    r.link();
                 }
                 if self.ticks > b.cooldown && body.linvel().z < 0. {
                     let vault = r.bank == 7 && !r.reset && horizontal(pos, VAULT) < 34.;
@@ -475,6 +524,7 @@ impl Rig {
                             r.raise();
                             r.award(3500, AudioCue::Servo, "KICKOUT");
                         }
+                        r.link();
                         body.set_enabled(false);
                         b.state = Hold::Vault(100);
                         continue;
@@ -607,6 +657,7 @@ impl Rig {
                             AudioCue::Switch,
                             if r.bank == 7 { "VAULT OPEN" } else { "DROP" },
                         );
+                        r.link();
                     }
                     Part::Sling(side)
                         if self.ticks >= b.sling_ready && pair.total_impulse_magnitude() > 10. =>
@@ -629,6 +680,8 @@ impl Rig {
         if self.balls.is_empty() {
             let r = &mut self.rules;
             r.combo = 0;
+            r.last_loop = None;
+            r.divert = None;
             if r.launch_save > 0 {
                 r.launch_save = 0;
                 r.saved = true;

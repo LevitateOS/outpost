@@ -1,6 +1,8 @@
 # Outpost Pinball · two-flipper playtest
 
-Hold Space about a second and release. Hold Left as the ball comes
+Hold Space for about half a second and release to enter the upper
+bumper bowl. At 65% power the gate switches to the full perimeter loop.
+For a catch, hold Space about a second and release. Hold Left as the ball comes
 around the back. Catch it near the hinge, release the flipper, then
 flip again as it rolls out. Try hitting the center drop first. Wait
 longer for the right loop. The ball should come back to the left inlane
@@ -20,10 +22,12 @@ drain gives one replay per ball. Pull Space again to launch it.
 | Kickout | The upper right scoop holds briefly, pays 3,500, doubles the vault and ejects downhill. |
 | Right loop | A late left flip returns through the left inlane. |
 
-Either loop doubles the vault and pays 5,000. Complete another loop
-within eight seconds for 15,000 instead. Both directions use the same
-perimeter track. Powered entry and return guides regulate speed.
-The launch uses part of the circuit and does not score a loop.
+A full loop doubles the vault and pays 5,000. Within eight seconds
+hit a standing drop, shoot the spinner, kickout or open vault, or
+complete the opposite loop for an additional 15,000. Repeating the
+same loop before changing shots sends the ball through the gate
+into the bumper bowl instead. That diversion pays 500 and clears the
+chain. The launch does not count as a loop.
 
 ## Take the payout or build it
 
@@ -40,7 +44,7 @@ Run `make pinball-check` from the repository root. In this directory use
 The audit runs 169 idle and 169 timed launches, stopping at the next
 serve or 30 seconds. It checks recovery, device activity and collections.
 The regular suite tests shooting from the inlanes, catching and aiming
-from launch, both loop combinations, the door, payouts and the two cameras.
+from launch, both repeat diversions, the door, payouts and the two cameras.
 
 This is the core playtest. Art, additional flippers and multiball are
 outside this build. Judge whether you can call a shot before flipping,

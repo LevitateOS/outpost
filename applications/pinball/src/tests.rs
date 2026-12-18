@@ -83,7 +83,7 @@ fn vault_pays_once_then_closes() {
     assert!(g.shapes[g.door].is_enabled());
 }
 #[test]
-fn loop_to_loop() {
+fn repeated_loop_feeds_bowl() {
     for side in 0..2 {
         let mut g = feed(side, 206, false);
         for _ in 0..1000 {
@@ -92,13 +92,15 @@ fn loop_to_loop() {
                 g.flip(side);
             }
             g.step();
-            if g.ready() || g.rules.routes[1 - side] == 2 {
+            if g.ready() || g.rules.diversions > 0 {
                 break;
             }
         }
-        assert_eq!(g.rules.routes[1 - side], 2);
-        assert_eq!(g.rules.prize(), 100000);
-        assert_eq!(g.rules.message, "LOOP COMBO");
+        assert_eq!(g.rules.routes[1 - side], 1);
+        assert_eq!(g.rules.diversions, 1);
+        assert_eq!(g.rules.searches, 0);
+        assert_eq!(g.rules.prize(), 50000);
+        assert_eq!(g.rules.message, "BUMPERS");
     }
 }
 #[test]
@@ -190,7 +192,7 @@ fn play(pull: usize, auto: bool) -> Rig {
 #[ignore]
 fn audit() {
     for auto in [false, true] {
-        let mut totals = [0; 8];
+        let mut totals = [0; 10];
         for pull in 72..=240 {
             let g = play(pull, auto);
             if !auto {
@@ -209,6 +211,8 @@ fn audit() {
                 r.turns,
                 r.bank.count_ones(),
                 r.collections,
+                r.diversions,
+                r.combos,
             ]) {
                 *n += k
             }
@@ -253,4 +257,29 @@ fn first_launch_can_be_caught_and_aimed() {
         g.step();
     }
     assert_eq!(g.rules.bank, 2);
+}
+#[test]
+fn plunge_selects_bowl_or_full_orbit() {
+    for (pull, diversions) in [(118, 1), (200, 0)] {
+        let g = play(pull, false);
+        assert_eq!(g.rules.diversions, diversions);
+        assert_eq!(g.rules.routes, [0; 2]);
+        assert_eq!(g.rules.divert, None);
+    }
+}
+#[test]
+fn combo_is_one_shot_and_expires() {
+    let mut r = Rules {
+        combo: 1,
+        last_loop: Some(0),
+        ..Rules::default()
+    };
+    r.link();
+    r.link();
+    assert_eq!(r.score, 15000);
+    assert_eq!(r.last_loop, None);
+    r.combo = 1;
+    r.tick();
+    r.link();
+    assert_eq!(r.score, 15000);
 }
