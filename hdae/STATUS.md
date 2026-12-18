@@ -6,7 +6,7 @@
 - Active gate: 5.6 Outpost Pinball gameplay rebuild
 - Branch: hdae/5.6-pinball-3d from origin/main 754e11c
 - Scope: Fresh gameplay-first machine. Earlier art direction superseded.
-- Resume at the top of [the gate](gates-todo/5.6-pinball-3d/GATE.md). Gameplay build de953a1 deployed to Rocky. Host and guest tests and sweeps passed. Owner approved revision 6 for implementation and Rocky testing.
+- Resume at the top of [the gate](gates-todo/5.6-pinball-3d/GATE.md). Revision 6 build 761d30e running in Rocky Workspace 1. Host and Rocky suites and sweeps passed after the outlane fix. Await owner playtest and acceptance.
 - Previous checkpoint: Gate 5.4 was accepted and merged in PR #15.
 
 ## Previous evidence

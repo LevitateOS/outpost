@@ -10,6 +10,37 @@ five spinners, active rails, rounded lower slings and drains. Verify
 host and guest suites, shot and launch sweeps, live frame and sound.
 Review stays with the owner. Minor tuning may follow.
 
+### Revision 6 deployed for owner playtest
+
+[Running Rocky frame](evidence/revision-6.jpg) · [Controls and shot card](../../../applications/pinball/README.md)
+
+Approval checkpoint fe59ef6. Native implementation and replay tests 761d30e.
+The live table uses the approved layout with staggered upper jets and a
+higher bullseye to clear the shot from the raised flipper. The single
+right deflector supports the cross-table shot. Five spinners, active rails,
+rounded slings, one-way shooter gate and three physical descents are live.
+
+- Host architecture and pinball checks passed including formatting and
+  Clippy. The shot card release suite passed 18 tests on both host and
+  Rocky, including the specialty flippers, all three drops, gate, spinners,
+  vault, charge, multiball, jackpots and drains.
+- The separate release audit ran 169 strengths twice per platform, idle
+  and timed, up to 45 seconds each. Rocky timed pull 132 originally wedged
+  two balls at the right outlane. Added a short spring pulse for stalled
+  multiball pairs there and mirrored the regression test. Final sweeps
+  recorded zero ball searches. Timed Rocky trials recorded 36/105/26
+  waterfall passages, 123 multiballs and 747 jackpots. Host counts were
+  36/105/27, 133 and 715. Long trajectories vary by platform.
+- Installed and relaunched in Rocky Workspace 1. Running process SHA-256
+  `0dc3b1eabfe1dd6442a146d50ce93a3c6aa448610cf9704e744e7fe012ebe226`
+  matched the release binary. QEMU Space launch and left/right inputs
+  moved both pairs and scoring advanced from 625 to 1225. Captured 131584
+  stereo frames at 44100 Hz with 34887 differing left/right samples.
+  Reset to a fresh game.
+
+Technical checks passed. Next step is owner playtest of shot timing,
+difficulty and sound balance. Gate stays open. Earlier records follow.
+
 ## Previous gameplay rebuild
 
 Owner explicitly replaced the artwork and mockup requirement. Start the
