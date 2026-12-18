@@ -1,5 +1,27 @@
 # Gate 5.6 — Outpost Pinball
 
+## Revision 10 • shots first • owner playtest required
+
+Revision 9 rejected for layout and feel. Retire that table. Keep the native
+runtime, Rapier, audio and player projection. Bound this review to a new
+two-flipper whitebox, before adding art or further mechanisms.
+
+1. Sweep repeatable feeds for seven distinct shots. From left to right
+   these are the left orbit, spinner climb, three independent drops,
+   kickout climb and reverse orbit. Verify the exposed vault separately.
+2. Trace full loop exits and subsequent playable returns. Test consecutive
+   shots under normal gravity without teleporting between opportunities.
+3. Separate a fast perimeter circuit from an asymmetric raised interior
+   with bumper rebounds on one side and a controlled kickout on the other.
+4. Drop the physical bank to open the vault. Offer a guaranteed base award
+   and optional increases for risky shots. Reset hardware only when clear.
+5. Share the cabinet, rail and elevation dimensions with physics and
+   perspective projection. Inspect the alternate camera and ball clearance.
+6. Deploy an unthemed playable build to Rocky. Check host and guest tests,
+   launch sweeps, live controls and sound. Record misses and limitations.
+   Stop for owner judgment of aim, return rhythm and risk versus reward.
+   Passing simulations alone cannot establish that the table is fun.
+
 ## Revision 9 • direct ramp shots and player perspective
 
 Keep the five flippers, missions and open upper exit. Align two ramp
