@@ -48,7 +48,7 @@ fn finish(
             return 0xff980e;
         }
         if part == Part::Teal && h > 37. && h < 42. {
-            return 0x28cfc1;
+            return 0xd7b484;
         }
         return brass(h);
     }
@@ -98,13 +98,19 @@ fn finish(
             }
         }
         Part::Star(_) => 0xffae26,
+        Part::Contact(_) => 0xb97842,
+        Part::Housing => 0x733611,
         Part::Sling => 0xde3826,
         Part::Jet(i) => {
             let rad = if i < 3 { 15. } else { 21. };
             if n.y > 0.9 {
                 let d = r / rad;
                 if d < 0.53 {
-                    return color(0xff9220, 1., 200. * (1. - d * 1.75));
+                    return color(
+                        if i < 3 { 0x00d6c1 } else { 0xff5110 },
+                        1.,
+                        200. * (1. - d * 1.75),
+                    );
                 }
                 if (local.x.atan2(local.z) * 12.).cos() > 0.91 {
                     return 0xffd37b;
@@ -130,12 +136,12 @@ fn finish(
                     let k =
                         (edge / 19.).min(1.) * (0.83 + 0.23 * (pos.z * 0.038).cos() + grain * 0.07);
                     return color(
-                        0x00988d,
+                        0xaca99e,
                         k,
                         6. + 45. * (pos.z * 0.038).cos().max(0.).powi(8),
                     );
                 } else {
-                    0x0f3940
+                    0x183444
                 }
             } else {
                 0x9b542c
@@ -178,9 +184,7 @@ impl View {
         };
         let forward = (focus - eye).normalize();
         let right = forward.cross(&Vector::y()).normalize();
-        let art =
-            cairo::ImageSurface::create_from_png(&mut &include_bytes!("../data/frontier.png")[..])
-                .unwrap();
+        let art = cairo::ImageSurface::create_from_png(&mut &ART[..]).unwrap();
         let mut v = Self {
             art,
             offset: (0., 0.),
@@ -280,6 +284,14 @@ impl View {
         let mut depth = self.depth.clone();
         for (_, c) in rig.shapes.iter().filter(|(_, c)| dynamic(c)) {
             if part(c) == Part::Ball {
+                let id = c.parent().unwrap();
+                if rig
+                    .balls
+                    .iter()
+                    .any(|b| b.id == id && matches!(b.state, Hold::Turret(_)))
+                {
+                    continue;
+                }
                 let mut ball = c.clone();
                 ball.set_translation(*rig.bodies[c.parent().unwrap()].translation());
                 self.paint(&ball, &mut pixels, &mut depth);
@@ -376,12 +388,13 @@ impl View {
         let mut img = surface(pixels);
         {
             let c = Context::new(&img).unwrap();
-            self.crop(&c, [0., 0., 837., 154.], [0., 0., 520., 99.]);
+            self.crop(&c, [0., 0., 508., 126.], [0., 0., 340., 86.]);
+            self.crop(&c, [508., 0., 329., 126.], [340., 0., 180., 86.]);
             for i in 0..2 {
                 self.crop(
                     &c,
                     [if i == 0 { 0. } else { 816. }, 280., 20., 740.],
-                    [i as f64 * 500., 99., 20., 613.],
+                    [i as f64 * 500., 86., 20., 626.],
                 );
             }
         }
@@ -412,28 +425,29 @@ impl View {
                         }
                     }
                     if q.y.abs() < 0.03 {
-                        let u = 400. + (q.x - 200.) * 2.76;
-                        let v = 880. + (q.z - 464.) * 2.42;
-                        if (116.0..675.).contains(&u)
-                            && (770.0..1020.).contains(&v)
-                            && (v < 980. || (230.0..576.).contains(&u))
-                        {
-                            let tex = sample(u as usize, v as usize);
-                            if tex >> 16 > 47 {
-                                *p = tex;
+                        // Sparse enamel flecks leave the central aiming lane uncluttered.
+                        if q.z < 399. && q.x < 400. {
+                            let grain = (q.x * 0.831 + q.z * 0.476).sin()
+                                * (q.z * 0.625 - q.x * 0.217).cos();
+                            if grain > 0.994 {
+                                *p = 0xb29065;
                             }
                         }
-                        if (334.0..419.).contains(&q.z) && (q.x < 95. || q.x > 340. && q.x < 398.) {
-                            let tex = sample(
-                                if q.x < 95. {
-                                    (45. + q.x * 1.55) as usize
-                                } else {
-                                    (753. - (400. - q.x) * 1.55) as usize
-                                },
-                                (622. + (q.z - 325.) * 1.43) as usize,
-                            );
-                            if tex >> 16 > 80 && (tex >> 8) & 255 < 105 && tex & 255 < 95 {
-                                *p = tex;
+                        // Sample the printed enamel only. Keep the real bats, lanes and slings.
+                        if (51.0..349.).contains(&q.x) && (399.0..631.).contains(&q.z) {
+                            let u = 403. + (q.x - 200.) * 1.91;
+                            let v = 932. + (q.z - 399.) * 1.24;
+                            let half = if v < 1010. {
+                                285.
+                            } else {
+                                270. - (v - 1010.) * 0.68
+                            };
+                            if (u - 403.).abs() < half {
+                                let tex = sample(u as usize, v as usize);
+                                let weight =
+                                    ((half - (u - 403.).abs()).min(v - 932.).min(1219. - v) / 19.)
+                                        .clamp(0., 1.);
+                                *p = color(tex, weight, 0.) + color(*p, 1. - weight, 0.);
                             }
                         }
                     }
@@ -476,32 +490,213 @@ impl View {
                     disc(&c, a - 1., b - 1., 2., GOLD);
                 }
             }
-            for (x, z, angle, k) in [
-                (75., 354., -0.47, ICE),
-                (96., 386., -0.47, ICE),
-                (328., 348., 0.46, GOLD),
-                (307., 382., 0.46, GOLD),
-                (201., 330., 0., ICE),
-                (201., 365., 0., ICE),
-                (201., 295., 0., ICE),
-                (60., 492., std::f64::consts::PI, ICE),
-                (340., 492., std::f64::consts::PI, ICE),
-            ] {
-                self.plane(&c, x, 0., z);
-                c.rotate(angle);
-                glow(&c, 0., 0., 15., k);
-                ink(&c, k);
-                c.move_to(0., -9.);
-                c.line_to(8., 7.);
-                c.line_to(0., 3.);
-                c.line_to(-8., 7.);
-                c.fill().unwrap();
+            for (i, (x, h, z)) in JETS.into_iter().enumerate() {
+                let (u, v) = self.project(vector![x, h + 30., z]);
+                let (a, b) = self.project(vector![x, h, z]);
+                let d = (self
+                    .project(vector![x + if i < 3 { 15. } else { 21. }, h + 30., z])
+                    .0
+                    - u)
+                    .abs();
+                c.save().unwrap();
+                c.translate(u, v);
+                c.scale(d, d);
+                c.arc(0., 0., 1., std::f64::consts::PI, TAU);
+                let base = (b - v) / d;
+                c.arc((a - u) / d, base, 1., 0., std::f64::consts::PI);
+                c.close_path();
+                c.clip();
+                self.crop(
+                    &c,
+                    if i < 3 {
+                        [153., 124., 53., 55.]
+                    } else {
+                        [157., 421., 119., 106.]
+                    },
+                    [-1., -1., 2., 2. + base],
+                );
                 c.restore().unwrap();
             }
+            self.plane(&c, MINE.0, 0., MINE.1);
+            c.arc(0., 0., 38., 0., TAU);
+            c.clip();
+            self.crop(&c, [556., 680., 207., 208.], [-39., -39., 78., 78.]);
+            c.restore().unwrap();
+            self.plane(&c, 37., 6., 298.);
+            self.crop(&c, [159., 673., 64., 56.], [-17., -16., 34., 32.]);
+            c.restore().unwrap();
         }
         for (b, p) in img.data().unwrap().as_chunks::<4>().0.iter().zip(pixels) {
             *p = u32::from_ne_bytes(*b);
         }
+    }
+    fn devices(&self, c: &Context, g: &Rig) {
+        let r = &g.rules;
+        let xy = |x, y, z| self.project(vector![x, y, z]);
+        let jewel = |x, y, on| {
+            disc(c, x, y, 7., 0x652a10);
+            disc(c, x, y, 6., GOLD);
+            disc(c, x, y, 5., if on { 0xff4110 } else { 0x551610 });
+            if on {
+                glow(c, x, y, 14., 0xff5614);
+            }
+            disc(c, x - 1., y - 1., 1.8, if on { 0xfffcca } else { 0xcb745a });
+        };
+        for (i, (x, z)) in CONTACTS.into_iter().enumerate() {
+            let (u, v) = xy(x, 17., z + 4.);
+            jewel(u, v, r.contacts & (1 << i) != 0);
+        }
+        for (i, (x, z)) in ROLLS.into_iter().enumerate() {
+            self.plane(c, x, 0., z);
+            for (w, col) in [(12., 0xae6033), (10., 0x100e12)] {
+                c.set_line_width(w);
+                c.set_line_cap(cairo::LineCap::Round);
+                c.move_to(0., -10.);
+                c.line_to(0., 10.);
+                ink(c, col);
+                c.stroke().unwrap();
+            }
+            jewel(0., 8., r.rolls & (1 << i) != 0);
+            c.restore().unwrap();
+        }
+        for i in -2i32..=2 {
+            let (x, y) = xy(200. + i as f32 * 32., 0., 383. + (i * i) as f32 * 4.);
+            jewel(
+                x,
+                y,
+                i + 2 < (r.pads.count_ones() + r.stars.count_ones()) as i32,
+            );
+        }
+        self.plane(c, SPINNER.0, 24., SPINNER.1);
+        let dt = g.ticks - r.spinner;
+        let spin = if r.spinner > 0 && dt < 144 {
+            (dt as f64 * 0.22).cos().abs()
+        } else {
+            1.
+        };
+        c.scale(1., 0.2 + spin);
+        self.crop(c, [656., 277., 77., 43.], [-21., -12., 42., 24.]);
+        c.restore().unwrap();
+        let (u, v) = xy(UPPER.0, 22., UPPER.1);
+        disc(c, u, v, 8., 0x703113);
+        disc(c, u, v, 5., GOLD);
+        // Derrick framing and glass. The ball itself is painted from the rigid body.
+        let (x, y) = xy(LIFT.0, 0., LIFT.1);
+        let (_, ty) = xy(LIFT.0, 244., LIFT.1);
+        c.save().unwrap();
+        c.translate(x, y);
+        c.scale((y - ty) / 420., (y - ty) / 420.);
+        c.move_to(-145., 0.);
+        c.line_to(-42., -376.);
+        c.line_to(-26., -438.);
+        c.line_to(27., -438.);
+        c.line_to(43., -376.);
+        c.line_to(145., 0.);
+        c.close_path();
+        c.clip();
+        self.crop(c, [361., 0., 293., 445.], [-146., -445., 293., 445.]);
+        c.restore().unwrap();
+        // A short outlet links the bottom of the lift to the upper bat feed.
+        let (ex, ey) = xy(OIL_EXIT.0, RADIUS, OIL_EXIT.1);
+        c.save().unwrap();
+        for (w, col) in [
+            (26., 0x3a1b09),
+            (23., 0xecac5e),
+            (20., 0x55361e),
+            (15., 0xa78367),
+            (11., 0x342a26),
+        ] {
+            ink(c, col);
+            c.set_line_width(w);
+            c.move_to(x, y - 8.);
+            c.curve_to(x, y + 4., ex - 6., ey - 14., ex, ey);
+            c.stroke().unwrap();
+        }
+        c.restore().unwrap();
+        let active = g.balls.iter().any(|b| matches!(b.state, Hold::Mine(_)));
+        glow(c, x, ty, if active { 30. } else { 12. }, 0xff1905);
+        let (u, v) = xy(LIFT.0, 92., LIFT.1);
+        let v = v.min(y - (y - ty) * 0.64);
+        let glass = cairo::LinearGradient::new(x - 13., y, x + 13., y);
+        for (k, l) in [
+            (0., 0.19),
+            (0.13, 1.),
+            (0.25, 0.55),
+            (0.8, 0.36),
+            (1., 0.95),
+        ] {
+            glass.add_color_stop_rgb(k, l, l * if active { 0.76 } else { 0.51 }, 0.08);
+        }
+        c.rectangle(u - 13., v, 26., y - v - 6.);
+        c.set_source(&glass).unwrap();
+        c.fill().unwrap();
+        for yy in [v, y - 8.] {
+            for (dy, col) in [(0., 0x5f3012), (2., GOLD), (3., 0xa55317)] {
+                ink(c, col);
+                c.rectangle(u - 16., yy + dy, 32., 2.);
+                c.fill().unwrap();
+            }
+        }
+        if active {
+            for j in 0..10 {
+                let d = ((g.ticks * 2 + j * 41) % 140) as f64 / 140.;
+                disc(
+                    c,
+                    x + 8. * (j as f64 * 4.).sin(),
+                    y - 6. - d * (y - v - 6.),
+                    1.6,
+                    0x491907,
+                );
+            }
+        }
+        // Low brass muzzle with the same bearing and length as the shot.
+        let (x, y) = xy(TURRET.0, 34., TURRET.1);
+        ink(c, 0x36190d);
+        c.rectangle(x - 34., y - 12., 68., 14.);
+        c.fill().unwrap();
+        label(c, x, y - 1., 10., "HIGH MESA", GOLD);
+        self.plane(c, TURRET.0, RADIUS, TURRET.1);
+        let dir = aim(g.ticks);
+        c.rotate(-(dir.x as f64).atan2(dir.z as f64));
+        for (rad, k) in [
+            (23., 0x431c10),
+            (21., GOLD),
+            (19., 0x8c4321),
+            (16., 0xe9973c),
+        ] {
+            disc(c, 0., 0., rad, k);
+        }
+        let barrel = cairo::LinearGradient::new(-15., 0., 15., 0.);
+        for (k, l) in [
+            (0., 0.16),
+            (0.13, 0.8),
+            (0.26, 1.),
+            (0.4, 0.6),
+            (0.74, 0.2),
+            (1., 0.85),
+        ] {
+            barrel.add_color_stop_rgb(k, l, l * l * 0.82, 0.33 * l);
+        }
+        let end = BARREL as f64;
+        c.rectangle(-15., -5., 30., end + 5.);
+        c.set_source(&barrel).unwrap();
+        c.fill().unwrap();
+        for d in [0., 8., end - 6.] {
+            c.rectangle(-17., d, 34., 4.);
+            c.set_source(&barrel).unwrap();
+            c.fill().unwrap();
+            c.rectangle(-17., d, 34., 1.);
+            ink(c, GOLD);
+            c.fill().unwrap();
+        }
+        c.translate(0., end);
+        c.scale(1., 0.55);
+        disc(c, 0., 0., 16., GOLD);
+        disc(c, 0., 0., 13., 0x140a08);
+        if g.aiming() {
+            glow(c, 0., 0., 16., ICE);
+        }
+        c.restore().unwrap();
     }
     pub fn draw(&self, c: &Context, rig: &Rig, paused: bool, audio: bool) {
         let r = &rig.rules;
@@ -517,7 +712,13 @@ impl View {
                 u,
                 v,
                 if lit { 38. } else { 12. },
-                if lit { 0xffeb85 } else { 0xff7c03 },
+                if lit {
+                    0xffeb85
+                } else if i < 3 {
+                    ICE
+                } else {
+                    0xff7c03
+                },
             );
             disc(c, u, v, if lit { 7. } else { 3. }, 0xfffbd7);
         }
@@ -557,58 +758,7 @@ impl View {
             );
             c.restore().unwrap();
         }
-        for ((x, z), k) in [
-            (COIL, GOLD),
-            (MINE, if r.overdrive > 0 { ICE } else { GOLD }),
-        ] {
-            self.plane(c, x, 0., z);
-            let (a, b) = (0., 0.);
-            for (d, col) in [
-                (18., 0x622f16),
-                (16., k),
-                (14., 0xaa4d14),
-                (12., 0x29100a),
-                (9., 0x090b0d),
-            ] {
-                disc(c, a, b, d, col);
-            }
-            glow(c, a, b + 6., 10., k);
-            c.restore().unwrap();
-        }
-        for j in 0..3 {
-            let z = 282. - j as f32 * 25.;
-            self.plane(c, 37., MESA * (320. - z) / 162., z);
-            ink(
-                c,
-                if j == (rig.ticks / 30) % 3 {
-                    0xffea99
-                } else {
-                    0x90f3dd
-                },
-            );
-            c.set_line_width(4.);
-            c.move_to(-10., 3.);
-            c.line_to(0., -5.);
-            c.line_to(10., 3.);
-            c.stroke().unwrap();
-            c.restore().unwrap();
-        }
-        for j in 0..10 {
-            let (a, b) = xy(
-                369. + 8. * (j as f32 * 0.35).sin(),
-                0.,
-                303. - 18. * j as f32,
-            );
-            let on = if rig.countdown().is_some() {
-                (rig.ticks / 6 + j) % 5 < 3
-            } else {
-                (rig.ticks / 16) % 10 == j
-            };
-            disc(c, a, b, 3., if on { 0xfff7bc } else { 0xe5872c });
-            if on {
-                glow(c, a, b, 14., GOLD);
-            }
-        }
+        self.devices(c, rig);
         for side in [0., 1.] {
             for j in 0..5 {
                 let (a, b) = xy(20. + 360. * side, 0., 477. + j as f32 * 21.);
@@ -629,7 +779,7 @@ impl View {
         let width = 24. * self.lens as f64 / 1125.;
         self.crop(
             c,
-            [786., 1073., 43., 305.],
+            [789., 1046., 43., 330.],
             [-width / 2., 0., width, (end - b).hypot(end_x - a)],
         );
         c.restore().unwrap();
@@ -650,7 +800,11 @@ impl View {
             );
         }
         // Repaint visible chrome after the emissive inserts.
-        for pos in rig.positions() {
+        for b in &rig.balls {
+            let pos = *rig.bodies[b.id].translation();
+            if pos.y < 0. || matches!(b.state, Hold::Turret(_)) {
+                continue;
+            }
             let (x, y) = self.project(pos);
             let radius = (self.project(pos + self.right * RADIUS).0 - x).abs();
             c.save().unwrap();
@@ -712,6 +866,10 @@ impl View {
             "GAME OVER"
         } else if rig.ready() {
             "HOLD SPACE"
+        } else if rig.aiming() {
+            "LEFT TO FIRE"
+        } else if rig.balls.iter().any(|b| matches!(b.state, Hold::Mine(_))) {
+            "OIL STRIKE"
         } else if rig.countdown().is_some() {
             "ACCELERATOR"
         } else if r.overdrive > 0 {
@@ -724,7 +882,7 @@ impl View {
             "ACCELERATOR"
         };
         ink(c, 0x42150e);
-        c.rectangle(548., 462., 136., 47.);
+        c.rectangle(543., 459., 145., 52.);
         c.fill().unwrap();
         label(
             c,
@@ -734,7 +892,11 @@ impl View {
             status,
             0xffdc9a,
         );
-        let sub = if let Some(n) = rig.countdown() {
+        let sub = if rig.aiming() {
+            "HIGH MESA".into()
+        } else if rig.balls.iter().any(|b| matches!(b.state, Hold::Mine(_))) {
+            format!("STRIKE {}", r.oil)
+        } else if let Some(n) = rig.countdown() {
             format!("FIRING IN {n}")
         } else if rig.over() {
             "R TO RESTART".into()
@@ -754,7 +916,7 @@ impl View {
             if r.stars & (1 << i) != 0 {
                 glow(c, x, 539., 21., GOLD);
             }
-            star(
+            disc(
                 c,
                 x,
                 539.,
@@ -785,8 +947,17 @@ impl View {
 }
 #[test]
 fn render_table() {
-    let g = Rig::default();
-    let view = View::new(&g, false);
+    let mut g = Rig::default();
+    if std::env::var_os("OUTPOST_LIFT_FRAME").is_some() {
+        g.balls[0].state = Hold::Free;
+        let b = &mut g.bodies[g.balls[0].id];
+        b.set_translation(vector![MINE.0, RADIUS, MINE.1], true);
+        b.set_enabled(true);
+        for _ in 0..TRANSFER + LIFT_TICKS / 2 + 2 {
+            g.step();
+        }
+    }
+    let view = View::new(&g, std::env::var_os("OUTPOST_SIDE_FRAME").is_some());
     let img = ImageSurface::create(Format::Rgb24, 710, 712).unwrap();
     view.draw(&Context::new(&img).unwrap(), &g, false, true);
     if let Ok(path) = std::env::var("OUTPOST_FRAME") {

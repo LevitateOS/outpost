@@ -59,3 +59,10 @@
   physical routes, cabinet comparison, controls and remaining limits.
 - Next action is owner playtesting of visual fidelity, ball control,
   difficulty and audio. Gate 5.6 remains open.
+
+### Oil Strike revision
+
+Gate 5.6 remains open for owner review. The silver ramp, low sweeping
+turret, mine lift, right blade, relays and updated cabinet are deployed in
+the running Rocky guest. Host and guest passed 25 tests. Current fixtures
+and limitations are at the end of the Gate 5.6 record.

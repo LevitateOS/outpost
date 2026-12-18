@@ -192,3 +192,42 @@ The scoops use timed sensors, and reserve balls enter above the deck. There
 is no modeled underground ball transport. The hardware has simpler shading
 and less ornament than the reference. No claim of an exact visual match
 or stall-free play for every possible input.
+
+## Owner revision • Oil Strike
+
+The approved derrick concept supersedes open Mesa falls, the sheriff print
+and arrow treatments above. Keep both Mesa feeds but catch them inside a
+low sweeping launcher. Release tangent to the lower surface with rolling
+spin and no drop or vertical kick. Test the sweep, timed button and fallback.
+The mine feeds a single illuminated lift cycle then a shot at the upper
+right blade. Keep the skill ramp, drops, post, multiball and jackpot.
+Verify new fixtures, both cameras and the Rocky build before owner review.
+
+### Oil Strike review build
+
+Supersedes the earlier shot fixtures and reference. The approved art is
+now the Frontier atlas. The silver ramp stays straight to match its
+physical incline. The derrick shares the rear right capture station to
+keep the plunger orbit clear. Both Mesa mouths feed a single sweeping
+cannon. The transfer through the housing and the mine tunnel use timed
+holds. Surface travel is simulated. Cabinet trim and mechanisms include
+projected artwork. The theme settings are compile-time data.
+
+Host debug, host release and Rocky release each passed 25 tests. Strict
+Clippy, formatting and six architecture tests passed. The release tests
+cover all 360 sweep ticks with zero vertical launch speed, rolling spin
+and 12 follow-up steps, delayed firing behind another ball, a held button
+and timeout. The mine test checks one rise and fall, returns to the upper
+blade and flips back across the table. The rear lane stalled with a
+separate tower base. The shared station passed 81 launch strengths and
+37 repeated-flip cases. The longer historical soak was not repeated.
+
+Rolling feeds (side, speed, delay) are right 240/51 and 440/41 for both
+Mesa mouths, left 450/31 for the accelerator, left 150/5 for the mine
+and right 210/5 for protection. Plunger replays use 150/605 for multiball
+and 123/604 for the jackpot. Both raise the post.
+
+Rocky Workspace 1 launched the installed release via Outpost Shell. The
+running binary matched the guest build. Observed live launch and reset.
+Device cycle verification used automated physics tests. Owner review
+remains open for feel, artwork and sound. See the updated shot card.

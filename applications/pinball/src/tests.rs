@@ -38,14 +38,14 @@ fn replay(right: bool, speed: f32, delay: u32) -> Trace {
         t.coil |= g.countdown().is_some();
         t.mine |= matches!(g.balls[0].state, Hold::Mine(_));
         t.post |= g.shapes[g.post].is_enabled();
-        if p.y > MESA && (158.0..166.).contains(&p.z) && p.x > 74. {
+        if matches!(g.balls[0].state, Hold::Turret(0)) {
             t.exits |= if p.x < 145. { 1 } else { 2 };
         }
     }
     t
 }
 #[test]
-fn high_mesa_has_two_physical_returns() {
+fn both_mesa_mouths_feed_the_turret() {
     let left = replay(true, 240., 51);
     let right = replay(true, 440., 41);
     assert!(
@@ -56,9 +56,9 @@ fn high_mesa_has_two_physical_returns() {
 }
 #[test]
 fn cross_shots() {
-    assert!(replay(false, 300., 50).coil);
-    assert!(replay(false, 500., 23).mine);
-    let bank = replay(true, 180., 6);
+    assert!(replay(false, 450., 31).coil);
+    assert!(replay(false, 150., 5).mine);
+    let bank = replay(true, 210., 5);
     assert!(bank.post && bank.stars == 7, "{bank:?}");
 }
 #[test]
@@ -270,7 +270,7 @@ fn press_on_feed(g: &mut Rig, flip: &mut [u32; 2], threshold: f32) {
 #[test]
 fn full_game_routes_from_the_plunger() {
     // Fixed launch times and flip thresholds in ticks and millimetres.
-    for (pull, threshold) in [(219, 604.), (115, 601.)] {
+    for (pull, threshold) in [(150, 605.), (123, 604.)] {
         let mut g = Rig::default();
         g.charge();
         for _ in 0..pull {
@@ -292,12 +292,9 @@ fn full_game_routes_from_the_plunger() {
             }
         }
         assert!(
-            multi && shield,
+            shield && if pull == 150 { multi } else { jackpot },
             "pull {pull} multiball {multi} shield {shield}"
         );
-        if pull == 219 {
-            assert!(jackpot);
-        }
     }
 }
 #[test]
@@ -345,4 +342,135 @@ fn search_unseats_a_balanced_ball_without_resetting() {
     assert!(!g.ready());
     assert_eq!(g.turn, 1);
     assert!(g.positions().next().unwrap().x < 200.);
+}
+#[test]
+fn turret_rolling() {
+    for tick in 0..SWEEP_PERIOD {
+        let mut g = shot(false, 125., 151., 0., 0.);
+        g.balls[0].state = Hold::Turret(LOAD_TICKS);
+        g.bodies[g.balls[0].id].set_enabled(false);
+        g.ticks = tick;
+        g.pressed[0] = true;
+        g.step();
+        assert_eq!(g.balls[0].state, Hold::Free);
+        let b = &g.bodies[g.balls[0].id];
+        assert!((b.linvel() - aim(g.ticks) * SHOT_SPEED).norm() < 0.01);
+        assert!((b.linvel() + b.angvel().cross(&vector![0., -RADIUS, 0.])).norm() < 0.01);
+        for _ in 0..12 {
+            g.step();
+            let b = &g.bodies[g.balls[0].id];
+            assert!(
+                b.translation().y <= RADIUS + 0.1 && b.linvel().y < 3.,
+                "{tick} {:?} {:?}",
+                b.translation(),
+                b.linvel()
+            );
+        }
+    }
+}
+
+#[test]
+fn mine_cycles_once_then_feeds_upper_blade() {
+    let mut g = shot(false, MINE.0, MINE.1, 0., 0.);
+    g.step();
+    assert_eq!(g.rules.oil, 1);
+    let mut prev = 0.;
+    for tick in 0..TRANSFER + LIFT_TICKS {
+        g.step();
+        let p = g.positions().next().unwrap();
+        if tick < TRANSFER {
+            assert!(p.y < 0.);
+            continue;
+        }
+        assert_eq!((p.x, p.z), LIFT);
+        if tick <= TRANSFER + LIFT_TICKS / 2 {
+            assert!(p.y >= prev);
+        } else {
+            assert!(p.y < prev);
+        }
+        prev = p.y;
+    }
+    g.step();
+    assert_eq!(g.balls[0].state, Hold::Free);
+    for _ in 0..60 {
+        g.step();
+    }
+    let ball = g.balls[0].id;
+    assert!(g.bodies[ball].translation().x > UPPER.0 - UPPER_LENGTH);
+    g.pressed[1] = true;
+    for _ in 0..3 {
+        g.step();
+    }
+    assert!(g.bodies[ball].linvel().z < -900.);
+    assert!(g.bodies[ball].linvel().x < -300.);
+}
+
+#[test]
+fn held_button_does_not_skip_aim_and_timeout_returns_to_deck() {
+    let mut g = shot(false, 101., 150., 0., 440.);
+    let id = g.balls[0].id;
+    g.bodies[id].set_translation(vector![101., MESA + RADIUS, 150.], true);
+    g.pressed[0] = true;
+    for _ in 0..10 {
+        g.step();
+    }
+    assert!(matches!(g.balls[0].state, Hold::Turret(_)));
+    for _ in 0..AIM_TICKS - 10 {
+        g.step();
+    }
+    assert!(g.aiming());
+    for _ in 0..10 {
+        g.step();
+    }
+    assert_eq!(g.balls[0].state, Hold::Free);
+    assert!(g.bodies[id].translation().y <= RADIUS + 0.1);
+}
+
+#[test]
+fn rollovers_score_once_per_crossing() {
+    let mut g = shot(false, ROLLS[0].0, ROLLS[0].1, 0., 0.);
+    for (x, z) in ROLLS {
+        g.bodies[g.balls[0].id].set_translation(vector![x, RADIUS, z], true);
+        for _ in 0..4 {
+            g.step();
+        }
+    }
+    assert_eq!(g.rules.score, 5750);
+    assert_eq!(g.rules.rolls, 0);
+}
+
+#[test]
+fn occupied_turret_exit_delays_the_release() {
+    let mut g = shot(false, 140., 160., 0., 0.);
+    let id = g.balls[0].id;
+    g.balls[0].state = Hold::Turret(AIM_TICKS);
+    g.bodies[id].set_enabled(false);
+    g.spawn(
+        vector![TURRET.0, RADIUS, TURRET.1] + aim(1) * BARREL,
+        Vector::zeros(),
+        Hold::Free,
+    );
+    g.step();
+    assert!(g.aiming());
+    g.bodies[g.balls[1].id].set_translation(vector![201., RADIUS, 450.], true);
+    g.step();
+    assert_eq!(g.balls[0].state, Hold::Free);
+}
+
+#[test]
+fn relay_bank_and_spinner() {
+    let mut g = shot(false, SPINNER.0, SPINNER.1, 0., 0.);
+    for _ in 0..10 {
+        g.step();
+    }
+    assert_eq!(g.rules.score, 750);
+    for (x, z) in CONTACTS {
+        let b = &mut g.bodies[g.balls[0].id];
+        b.set_translation(vector![x, RADIUS, z + 20.], true);
+        b.set_linvel(vector![0., 0., -400.], true);
+        for _ in 0..5 {
+            g.step();
+        }
+    }
+    assert_eq!(g.rules.message, "RELAY COMPLETE");
 }

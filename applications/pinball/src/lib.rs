@@ -13,6 +13,7 @@ enum Hold {
     Ready,
     Free,
     Mine(u32),
+    Turret(u32),
     Coil(u32, bool),
 }
 struct Ball {
@@ -23,10 +24,17 @@ struct Ball {
     anchor: Vector<f32>,
     dwell: u32,
     launch: bool,
+    on_mesa: bool,
+    switches: u8,
 }
 #[derive(Default)]
 pub struct Rules {
     pub score: u64,
+    pub rolls: u8,
+    pub contacts: u8,
+    relay_reset: u32,
+    pub spinner: u32,
+    pub oil: u32,
     pub stars: u8,
     pub pads: u8,
     pub captures: u32,
@@ -66,6 +74,12 @@ impl Rules {
         {
             *n = n.saturating_sub(1);
         }
+        if self.relay_reset > 0 {
+            self.relay_reset -= 1;
+            if self.relay_reset == 0 {
+                self.contacts = 0;
+            }
+        }
         if self.shield > 0 {
             self.shield -= 1;
             if self.shield == 0 {
@@ -78,7 +92,7 @@ impl Rules {
             return;
         }
         self.stars |= 1 << i;
-        self.award(750, AudioCue::Switch, "SHERIFF STAR");
+        self.award(750, AudioCue::Switch, "BEACON");
         if self.stars == 7 {
             self.shield = 8 * 240;
             self.award(5000, AudioCue::Shield, "CENTER POST UP");
@@ -102,11 +116,13 @@ impl Rules {
         self.link();
     }
     fn mine(&mut self) {
+        self.oil += 1;
+        self.sounds.push(AudioCue::Servo);
         if self.overdrive > 0 {
             self.award(50000, AudioCue::Multiball, "MINE JACKPOT");
             self.overdrive = 0;
         } else {
-            self.award(2500, AudioCue::Kicker, "MINE KICKOUT");
+            self.award(2500, AudioCue::Kicker, "OIL STRIKE");
         }
     }
 }
@@ -120,7 +136,8 @@ pub struct Rig {
     joints: ImpulseJointSet,
     multi: MultibodyJointSet,
     ccd: CCDSolver,
-    bats: [RigidBodyHandle; 2],
+    bats: [RigidBodyHandle; 3],
+    left_down: bool,
     targets: [ColliderHandle; 3],
     post: ColliderHandle,
     balls: Vec<Ball>,
@@ -141,7 +158,7 @@ impl Default for Rig {
                 .insert(RigidBodyBuilder::kinematic_position_based().position(blade(i, REST)));
             shapes.insert_with_parent(
                 shape(
-                    ColliderBuilder::capsule_x(BAT / 2., 10.)
+                    ColliderBuilder::capsule_x(length(i) / 2., 10.)
                         .friction(0.62)
                         .restitution(0.52),
                     Part::Blade,
@@ -177,6 +194,7 @@ impl Default for Rig {
             multi: MultibodyJointSet::new(),
             ccd: CCDSolver::new(),
             bats,
+            left_down: false,
             targets,
             post,
             balls: vec![],
@@ -191,13 +209,17 @@ impl Default for Rig {
         g
     }
 }
+fn length(i: usize) -> f32 {
+    if i == 2 { UPPER_LENGTH } else { BAT }
+}
 fn blade(i: usize, a: f32) -> Isometry<f32> {
     let sign = if i == 0 { 1. } else { -1. };
+    let (x, z) = if i == 2 { UPPER } else { (PIVOTS[i], HINGE) };
     Isometry::new(
         vector![
-            PIVOTS[i] + sign * BAT * 0.5 * libm::cosf(a),
+            x + sign * length(i) * 0.5 * libm::cosf(a),
             12.,
-            HINGE + BAT * 0.5 * libm::sinf(a)
+            z + length(i) * 0.5 * libm::sinf(a)
         ],
         vector![0., -sign * a, 0.],
     )
@@ -205,7 +227,29 @@ fn blade(i: usize, a: f32) -> Isometry<f32> {
 fn horizontal(p: Vector<f32>, xz: (f32, f32)) -> f32 {
     libm::hypotf(p.x - xz.0, p.z - xz.1)
 }
+// The sweep used by the barrel and the actual release is the same fixed-tick function.
+fn aim(tick: u32) -> Vector<f32> {
+    let t = 0.5
+        - 0.5
+            * libm::cosf(
+                (tick % SWEEP_PERIOD) as f32 * std::f32::consts::TAU / SWEEP_PERIOD as f32,
+            );
+    let a = SWEEP.0 + (SWEEP.1 - SWEEP.0) * t;
+    vector![libm::sinf(a), 0., libm::cosf(a)]
+}
+fn roll_out(body: &mut RigidBody, origin: Vector<f32>, v: Vector<f32>) {
+    body.set_translation(origin, true);
+    body.set_linvel(v, true);
+    body.set_angvel(Vector::y().cross(&v) / RADIUS, true);
+    body.set_enabled(true);
+}
 impl Rig {
+    fn aiming(&self) -> bool {
+        self.balls
+            .iter()
+            .any(|b| matches!(b.state,Hold::Turret(t) if t>=LOAD_TICKS))
+    }
+
     fn spawn(&mut self, pos: Vector<f32>, v: Vector<f32>, state: Hold) {
         let id = self.bodies.insert(
             RigidBodyBuilder::dynamic()
@@ -236,6 +280,8 @@ impl Rig {
             anchor: pos,
             dwell: 0,
             launch: state == Hold::Ready,
+            on_mesa: pos.y > MESA,
+            switches: 0,
         });
     }
     fn serve(&mut self) {
@@ -297,12 +343,12 @@ impl Rig {
         for (i, &id) in self.bats.iter().enumerate() {
             let body = &mut self.bodies[id];
             let a = body.rotation().scaled_axis().y * if i == 0 { -1. } else { 1. };
-            let next = if self.pressed[i] {
+            let next = if self.pressed[i.min(1)] {
                 (a - 0.098).max(RAISED)
             } else {
                 (a + 0.044).min(REST)
             };
-            if a > REST - 0.001 && self.pressed[i] {
+            if i < 2 && a > REST - 0.001 && self.pressed[i.min(1)] {
                 self.rules.sounds.push(AudioCue::Flipper);
             }
             body.set_next_kinematic_position(blade(i, next));
@@ -342,45 +388,89 @@ impl Rig {
             &(),
             &(),
         );
+        let fire = self.pressed[0] && !self.left_down;
+        self.left_down = self.pressed[0];
         let mut bonus = false;
+        let mut ports = 0;
+        for b in &self.balls {
+            if b.state == Hold::Free {
+                let p = *self.bodies[b.id].translation();
+                if p.y < 40. {
+                    if horizontal(p, OIL_EXIT) < 2. * RADIUS + 2. {
+                        ports |= 1;
+                    }
+                    if (p - (vector![TURRET.0, RADIUS, TURRET.1] + aim(self.ticks) * BARREL)).norm()
+                        < 2. * RADIUS + 2.
+                    {
+                        ports |= 2;
+                    }
+                }
+            }
+        }
         for i in (0..self.balls.len()).rev() {
             let b = &mut self.balls[i];
             let body = &mut self.bodies[b.id];
             let pos = *body.translation();
             match b.state {
                 Hold::Ready => continue,
-                Hold::Coil(n, _) | Hold::Mine(n) => {
-                    let coil = matches!(b.state, Hold::Coil(..));
-                    if n > 1 {
-                        if coil {
-                            match n {
-                                420 => self.rules.sounds.push(AudioCue::Three),
-                                276 => self.rules.sounds.push(AudioCue::Two),
-                                132 => self.rules.sounds.push(AudioCue::One),
-                                _ => (),
-                            }
-                        }
-                        b.state = if coil {
-                            Hold::Coil(n - 1, matches!(b.state, Hold::Coil(_, true)))
-                        } else {
-                            Hold::Mine(n - 1)
-                        };
+                Hold::Turret(t) => {
+                    let pivot = vector![TURRET.0, RADIUS, TURRET.1];
+                    let dir = aim(self.ticks);
+                    if t < LOAD_TICKS {
+                        body.set_translation(
+                            pivot + Vector::y() * MESA * (1. - t as f32 / LOAD_TICKS as f32),
+                            false,
+                        );
+                    } else if (fire || t >= AIM_TICKS) && ports & 2 == 0 {
+                        ports |= 2;
+                        roll_out(body, pivot + dir * BARREL, dir * SHOT_SPEED);
+                        b.state = Hold::Free;
+                        b.dwell = 0;
+                        self.rules.sounds.push(AudioCue::Kicker);
                         continue;
                     }
-                    bonus |= matches!(b.state, Hold::Coil(_, true));
+                    b.state = Hold::Turret(t + 1);
+                    continue;
+                }
+                Hold::Mine(t) => {
+                    if t < TRANSFER {
+                        body.set_translation(vector![MINE.0, -35., MINE.1], false);
+                    } else if t < TRANSFER + LIFT_TICKS {
+                        let phase = (t - TRANSFER) as f32 / LIFT_TICKS as f32;
+                        let height = RADIUS + 60. * libm::sinf(phase * std::f32::consts::PI);
+                        body.set_translation(vector![LIFT.0, height, LIFT.1], false);
+                    } else if ports & 1 == 0 {
+                        ports |= 1;
+                        roll_out(
+                            body,
+                            vector![OIL_EXIT.0, RADIUS, OIL_EXIT.1],
+                            vector![OIL_SPEED.0, 0., OIL_SPEED.1],
+                        );
+                        b.state = Hold::Free;
+                        b.dwell = 0;
+                        self.rules.sounds.push(AudioCue::Kicker);
+                        continue;
+                    }
+                    b.state = Hold::Mine(t + 1);
+                    continue;
+                }
+                Hold::Coil(n, extra) => {
+                    if n > 1 {
+                        match n {
+                            420 => self.rules.sounds.push(AudioCue::Three),
+                            276 => self.rules.sounds.push(AudioCue::Two),
+                            132 => self.rules.sounds.push(AudioCue::One),
+                            _ => (),
+                        }
+                        b.state = Hold::Coil(n - 1, extra);
+                        continue;
+                    }
+                    bonus |= extra;
                     b.state = Hold::Free;
                     b.cooldown = 96;
                     body.set_enabled(true);
-                    body.set_linvel(
-                        if coil {
-                            vector![-500., 150., 1050.]
-                        } else {
-                            vector![-560., 180., -1260.]
-                        },
-                        true,
-                    );
+                    body.set_linvel(vector![-1040., 0., 930.], true);
                     self.rules.sounds.push(AudioCue::Kicker);
-
                     continue;
                 }
                 Hold::Free => (),
@@ -409,6 +499,40 @@ impl Rig {
                 continue;
             }
             b.cooldown = b.cooldown.saturating_sub(1);
+            if pos.y > MESA && pos.x < 236. && pos.z < 154. {
+                b.on_mesa = true;
+            }
+            if b.on_mesa && pos.z >= 154. {
+                b.on_mesa = false;
+                if pos.x > 74. && pos.x < 236. {
+                    body.set_enabled(false);
+                    body.set_linvel(Vector::zeros(), false);
+                    body.set_angvel(Vector::zeros(), false);
+                    b.state = Hold::Turret(0);
+                    self.rules.award(1000, AudioCue::Servo, "MESA CANNON");
+                    continue;
+                }
+            }
+            let mut switches = 0;
+            for (i, pad) in ROLLS.into_iter().chain([SPINNER]).enumerate() {
+                if pos.y < 28. && horizontal(pos, pad) < if i == 3 { 23. } else { 14. } {
+                    switches |= 1 << i;
+                    if b.switches & (1 << i) == 0 {
+                        if i == 3 {
+                            self.rules.spinner = self.ticks;
+                            self.rules.award(750, AudioCue::Switch, "SPINNER");
+                        } else {
+                            self.rules.rolls |= 1 << i;
+                            self.rules.award(250, AudioCue::Switch, "");
+                            if self.rules.rolls == 7 {
+                                self.rules.rolls = 0;
+                                self.rules.award(5000, AudioCue::PowerUp, "LANE SWEEP");
+                            }
+                        }
+                    }
+                }
+            }
+            b.switches = switches;
             if pos.y > MESA - 2. {
                 for (j, pad) in PADS.into_iter().enumerate() {
                     if horizontal(pos, pad) < 23. {
@@ -424,7 +548,7 @@ impl Rig {
                         b.state = Hold::Coil(COUNT, self.rules.captures.is_multiple_of(3));
                     } else {
                         self.rules.mine();
-                        b.state = Hold::Mine(86);
+                        b.state = Hold::Mine(0);
                     }
                     let (x, z) = if coil { COIL } else { MINE };
                     body.set_translation(vector![x, RADIUS, z], true);
@@ -467,6 +591,17 @@ impl Rig {
                     continue;
                 };
                 match part(other) {
+                    Part::Contact(j)
+                        if pair.total_impulse_magnitude() > 1.
+                            && self.rules.contacts & (1 << j) == 0 =>
+                    {
+                        self.rules.contacts |= 1 << j;
+                        self.rules.award(1000, AudioCue::Switch, "RELAY");
+                        if self.rules.contacts == 7 {
+                            self.rules.relay_reset = 120;
+                            self.rules.award(7500, AudioCue::PowerUp, "RELAY COMPLETE");
+                        }
+                    }
                     Part::Star(j) => self.rules.star(j),
                     Part::Jet(j) if self.rules.flash[j] == 0 => {
                         let (x, _, z) = JETS[j];

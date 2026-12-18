@@ -13,13 +13,13 @@ pub const JETS: [(f32, f32, f32); 6] = [
     (89., MESA, 34.),
     (154., MESA, 46.),
     (209., MESA, 72.),
-    (194., 0., 211.),
-    (293., 0., 151.),
-    (291., 0., 218.),
+    (103., 0., 210.),
+    (204., 0., 196.),
+    (227., 0., 260.),
 ];
 pub const PADS: [(f32, f32); 2] = [(81., 90.), (177., 122.)];
-pub const MINE: (f32, f32) = (284., 281.);
-pub const COIL: (f32, f32) = (320., 100.);
+include!("../data/frontier.rs");
+pub const COIL: (f32, f32) = LIFT;
 pub const STARS: [f32; 3] = [111., 141., 171.];
 pub const BAT: f32 = 95.;
 pub const PIVOTS: [f32; 2] = [86., 314.];
@@ -41,6 +41,8 @@ pub enum Part {
     Post,
     Ball,
     Glass,
+    Contact(usize),
+    Housing,
 }
 pub fn shape(builder: ColliderBuilder, part: Part) -> Collider {
     let tag = match part {
@@ -55,6 +57,8 @@ pub fn shape(builder: ColliderBuilder, part: Part) -> Collider {
         Part::Post => 6,
         Part::Ball => 7,
         Part::Glass => 8,
+        Part::Housing => 9,
+        Part::Contact(i) => 30 + i,
     };
     builder.user_data(tag as u128).build()
 }
@@ -69,6 +73,8 @@ pub fn part(c: &Collider) -> Part {
         6 => Part::Post,
         7 => Part::Ball,
         8 => Part::Glass,
+        9 => Part::Housing,
+        i @ 30..=32 => Part::Contact(i - 30),
         i @ 10..=15 => Part::Jet(i - 10),
         i @ 20..=22 => Part::Star(i - 20),
         _ => unreachable!(),
@@ -159,7 +165,7 @@ pub fn build(s: &mut ColliderSet) {
         34.,
         Teal,
     );
-    // Two separate open falls, divided by the nose of the deck.
+    // Both mouths drain into the same low launcher.
     fence(
         s,
         &[(121., 158.), (146., 139.), (165., 158.)],
@@ -173,7 +179,7 @@ pub fn build(s: &mut ColliderSet) {
     fence(
         s,
         &[
-            (325., 315.),
+            (344., 252.),
             (351., 240.),
             (354., 183.),
             (346., 151.),
@@ -202,6 +208,23 @@ pub fn build(s: &mut ColliderSet) {
                 .translation(vector![x, y + 15., z])
                 .restitution(0.65),
             Jet(i),
+        ));
+    }
+    for (i, (x, z)) in CONTACTS.into_iter().enumerate() {
+        s.insert(shape(
+            ColliderBuilder::cuboid(9., 12., 4.)
+                .translation(vector![x, 12., z])
+                .restitution(0.76),
+            Contact(i),
+        ));
+    }
+    {
+        let (x, z) = TURRET;
+        s.insert(shape(
+            ColliderBuilder::cylinder(17., 18.)
+                .translation(vector![x, 17., z])
+                .restitution(0.52),
+            Housing,
         ));
     }
     for sign in [1., -1.] {

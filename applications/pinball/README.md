@@ -7,19 +7,35 @@ ball during multiball does not cost a turn until the last ball drains.
 
 ## Shot card
 
-- **High Mesa** — aim the right flipper at the teal ramp. Climb onto the
+- **High Mesa** — aim the right flipper at the silver ramp. Climb onto the
   elevated deck, play three jets and light both rollover switches for a
-  2× multiplier. Either front opening drops the ball back to the main deck.
+  2× multiplier. Both front openings feed the same low cannon. When LEFT TO FIRE
+  appears, tap Z or Left to fire. Holding the key before loading does
+  not fire. It releases automatically after 2.5 seconds if clear.
 - **Accelerator** — aim the left flipper at the amber lane. A capture starts
   a light chase and voiced countdown. The coil fires back toward the main
   jets. Every third capture releases two more balls, up to three in play.
-- **Beacon** — knock down all three sheriff stars to raise a temporary center
+- **Beacon** — knock down all three brass targets to raise a temporary center
   post. The bank resets when the post retracts.
 - **Beacon Overdrive** — complete both Mesa rollovers and capture the
   Accelerator in either order. Follow the lit mine to collect the timed
   jackpot. Overdrive doubles scoring on top of the Mesa multiplier.
-- **Mine** — a recessed scoop captures the ball briefly and fires it back
-  toward the jets. It works even when the jackpot is dark.
+- **Oil Strike** — the mine feeds the derrick from below. The lift makes
+  one illuminated round trip and kicks to the upper right blade. Use Right
+  or / to take a cross shot. This also works when the jackpot is dark.
+- **Relay** — hit all three red contacts for 7,500 bonus points. Complete
+  the three center rollovers for 5,000. The spinner pays 750 per crossing.
+
+## Theme and handoffs
+
+Frontier uses compile-time device settings in `data/frontier.rs`. The
+simulation and renderer share the muzzle bearing, device locations and
+playfield units. The engine handles deck contact. The two capture devices
+own transport while the ball is disabled. The turret lowers it inside the
+housing and releases at one radius above the deck with zero vertical
+velocity and matching rolling spin. An occupied outlet delays ejection.
+The art atlas includes cabinet and hardware details. Wall geometry, rules
+and atlas coordinates still require Rust changes for a different table.
 
 ## First playtest values
 
@@ -40,10 +56,9 @@ center protection and the third capture before approving the playfield.
 ## Reading the cabinet
 
 The white radar dot tracks the ball. The gold star marks the next suggested
-shot. Follow teal arrows up the left incline, amber lamps around the right
-bend and red lamps into the two outlanes. The lanes immediately inside those
+shot. Look for the silver 2× ramp and checkered spinner and red lamps into the two outlanes. The lanes immediately inside those
 outlanes return the ball to the bats. The three lamps above New Game show
-which sheriff targets have dropped. Use the New Game button or R to restart.
+which brass targets have dropped. Use the New Game button or R to restart.
 
 ## Reproducing a playtest
 
