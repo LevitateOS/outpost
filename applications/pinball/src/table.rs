@@ -40,7 +40,7 @@ pub enum Part {
     Blade,
     Post,
     Ball,
-    Spring,
+    Glass,
 }
 pub fn shape(builder: ColliderBuilder, part: Part) -> Collider {
     let tag = match part {
@@ -54,7 +54,7 @@ pub fn shape(builder: ColliderBuilder, part: Part) -> Collider {
         Part::Blade => 5,
         Part::Post => 6,
         Part::Ball => 7,
-        Part::Spring => 8,
+        Part::Glass => 8,
     };
     builder.user_data(tag as u128).build()
 }
@@ -68,7 +68,7 @@ pub fn part(c: &Collider) -> Part {
         5 => Part::Blade,
         6 => Part::Post,
         7 => Part::Ball,
-        8 => Part::Spring,
+        8 => Part::Glass,
         i @ 10..=15 => Part::Jet(i - 10),
         i @ 20..=22 => Part::Star(i - 20),
         _ => unreachable!(),
@@ -214,8 +214,8 @@ pub fn build(s: &mut ColliderSet) {
                 (41., 468.),
                 (41., 535.),
                 (45., 559.),
-                (57., 580.),
-                (86., 610.),
+                (62., 589.),
+                (86., 601.),
             ]),
             0.,
             29.,
@@ -231,4 +231,11 @@ pub fn build(s: &mut ColliderSet) {
             Wall,
         );
     }
+    // The cabinet glass contains airborne ramp shots above the banked corner.
+    s.insert(shape(
+        ColliderBuilder::cuboid(227., 3., 356.)
+            .translation(vector![222., 98., 350.])
+            .restitution(0.15),
+        Glass,
+    ));
 }

@@ -20,6 +20,8 @@ struct Ball {
     state: Hold,
     cooldown: u32,
     sling_ready: u32,
+    anchor: Vector<f32>,
+    dwell: u32,
     launch: bool,
 }
 #[derive(Default)]
@@ -231,6 +233,8 @@ impl Rig {
             state,
             cooldown: 0,
             sling_ready: 0,
+            anchor: pos,
+            dwell: 0,
             launch: state == Hold::Ready,
         });
     }
@@ -430,6 +434,23 @@ impl Rig {
                     continue;
                 }
             }
+            // Ball search only nudges unclaimed balls. Leave a held catch,
+            // timed save or device lock entirely under its normal rules.
+            let cradle = pos.z > 525. && self.pressed[usize::from(pos.x > 200.)];
+            let protected = self.rules.shield > 0 && pos.z > 600.;
+            if cradle || protected || (pos - b.anchor).norm_squared() > 32. * 32. {
+                b.anchor = pos;
+                b.dwell = 0;
+            } else {
+                b.dwell += 1;
+                if b.dwell >= 600 {
+                    b.dwell = 0;
+                    let dx = if pos.x < 200. { 215. } else { -215. };
+                    let dz = if pos.z < 100. { 135. } else { -190. };
+                    body.set_linvel(*body.linvel() + vector![dx, 0., dz], true);
+                    self.rules.award(0, AudioCue::Switch, "BALL SEARCH");
+                }
+            }
             let ball = body.colliders()[0];
             for pair in self
                 .narrow
@@ -477,7 +498,7 @@ impl Rig {
         if bonus {
             for (x, dx) in [(125., 420.), (182., -210.)] {
                 if self.balls.len() < 3 {
-                    self.spawn(vector![x, 105., 104.], vector![dx, 0., 430.], Hold::Free);
+                    self.spawn(vector![x, 80., 104.], vector![dx, 0., 430.], Hold::Free);
                 }
             }
             self.rules.award(10000, AudioCue::Multiball, "MULTIBALL");

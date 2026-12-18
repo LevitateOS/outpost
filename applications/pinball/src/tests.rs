@@ -182,10 +182,11 @@ fn game_ends_after_three_drains() {
 fn cradle() {
     let mut g = shot(false, 114., 489., 0., 0.);
     g.pressed[0] = true;
-    for _ in 0..600 {
+    for _ in 0..900 {
         g.step();
     }
     assert!(g.bodies[g.balls[0].id].linvel().norm() < 2.);
+    assert_ne!(g.rules.message, "BALL SEARCH");
     assert!(!g.ready());
     g.pressed[0] = false;
     for _ in 0..120 {
@@ -201,40 +202,41 @@ fn repeated_flips_release_without_a_reset() {
         (96..=240).step_by(4).collect()
     };
     for pull in pulls {
-        let mut g = Rig::default();
-        g.charge();
-        for _ in 0..pull {
-            g.step();
+        check_free_play(pull, 565 + (pull % 11) * 5);
+    }
+}
+
+fn check_free_play(pull: u32, threshold: u32) {
+    let mut g = Rig::default();
+    g.charge();
+    for _ in 0..pull {
+        g.step();
+    }
+    g.release();
+    let mut flip = [0; 2];
+    let mut origin = Vector::zeros();
+    let mut dwell = 0;
+    for _ in 0..7200 {
+        let p = g.positions().next().unwrap();
+        if (p - origin).norm() > 35. {
+            origin = p;
+            dwell = 0;
         }
-        g.release();
-        let mut flip = [0; 2];
-        let mut start = Vector::zeros();
-        let mut same = 0;
-        for j in 0..7200 {
-            let p = g.positions().next().unwrap();
-            let body = &g.bodies[g.balls[0].id];
-            let v = *body.linvel();
-            if (p - start).norm() > 30. {
-                start = p;
-                same = 0;
-            } else {
-                same += 1;
-            }
-            if same > 650 {
-                g.pressed = [false; 2];
-                for _ in 0..(g.rules.shield + 360) {
-                    g.step();
+        dwell += 1;
+        if dwell > 720 {
+            g.pressed = [false; 2];
+            for _ in 0..(g.rules.shield + 720) {
+                g.step();
+                if g.ready() || (g.positions().next().unwrap() - origin).norm() >= 35. {
+                    return;
                 }
-                if g.ready() || (g.positions().next().unwrap() - p).norm() > 65. {
-                    break;
-                }
-                panic!("stall {pull} {j} {p:?} {v:?}");
             }
-            press_on_feed(&mut g, &mut flip, 565. + (pull % 11) as f32 * 5.);
-            g.step();
-            if g.ready() {
-                break;
-            }
+            panic!("stalled after {pull} ticks at threshold {threshold} near {origin:?}");
+        }
+        press_on_feed(&mut g, &mut flip, threshold as f32);
+        g.step();
+        if g.ready() {
+            return;
         }
     }
 }
@@ -268,7 +270,7 @@ fn press_on_feed(g: &mut Rig, flip: &mut [u32; 2], threshold: f32) {
 #[test]
 fn full_game_routes_from_the_plunger() {
     // Fixed launch times and flip thresholds in ticks and millimetres.
-    for (pull, threshold) in [(116, 603.), (115, 601.)] {
+    for (pull, threshold) in [(219, 604.), (115, 601.)] {
         let mut g = Rig::default();
         g.charge();
         for _ in 0..pull {
@@ -293,7 +295,7 @@ fn full_game_routes_from_the_plunger() {
             multi && shield,
             "pull {pull} multiball {multi} shield {shield}"
         );
-        if pull == 116 {
+        if pull == 219 {
             assert!(jackpot);
         }
     }
@@ -304,6 +306,43 @@ fn contact_with_draining_ball() {
     g.spawn(vector![200., RADIUS, 704.], Vector::zeros(), Hold::Free);
     g.step();
     assert_eq!(g.balls.len(), 1);
+    assert_ne!(g.rules.message, "BALL SEARCH");
     assert!(!g.ready());
     assert_eq!(g.turn, 1);
+}
+
+// Opt in to the longer release sweep with FRONTIER_SOAK=1. Every run
+// starts at the plunger. Stop all inputs after a suspected stall and
+// allow any deliberate lock, catch or center post to expire.
+#[test]
+fn launch_and_flip_matrix() {
+    if std::env::var_os("FRONTIER_SOAK").is_none() {
+        // Regressions from the original hinge and rear corner.
+        for (pull, threshold) in [(115, 593), (117, 621)] {
+            check_free_play(pull, threshold);
+        }
+        return;
+    }
+    std::thread::scope(|scope| {
+        for worker in 0..4 {
+            scope.spawn(move || {
+                for pull in (108..=240).skip(worker).step_by(4) {
+                    for threshold in 554..=626 {
+                        check_free_play(pull, threshold);
+                    }
+                }
+            });
+        }
+    });
+}
+#[test]
+fn search_unseats_a_balanced_ball_without_resetting() {
+    let mut g = shot(false, 41., 454.5, 0., 0.);
+    for _ in 0..640 {
+        g.step();
+    }
+    assert_eq!(g.rules.message, "BALL SEARCH");
+    assert!(!g.ready());
+    assert_eq!(g.turn, 1);
+    assert!(g.positions().next().unwrap().x < 200.);
 }

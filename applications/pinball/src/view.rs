@@ -144,7 +144,7 @@ fn finish(
         Part::Amber => 0xf58c26,
         Part::Post => 0xff4422,
         Part::Wall => 0x934724,
-        Part::Spring => 0xadb0a6,
+        Part::Glass => unreachable!(),
     };
     if rim {
         return color(0xffbe69, 0.45 + 0.65 * l, 8.);
@@ -204,7 +204,11 @@ impl View {
             v.offset = offset;
             let mut base = vec![0x110f12; W * H];
             let mut depth = vec![4000.; W * H];
-            for (_, shape) in rig.shapes.iter().filter(|(_, s)| !dynamic(s)) {
+            for (_, shape) in rig
+                .shapes
+                .iter()
+                .filter(|(_, s)| !dynamic(s) && part(s) != Part::Glass)
+            {
                 v.paint(shape, &mut base, &mut depth);
             }
             v.decorate(&mut base, &depth);

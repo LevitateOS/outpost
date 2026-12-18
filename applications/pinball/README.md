@@ -61,3 +61,15 @@ sample the same Rapier surfaces. Static surfaces are supersampled at startup,
 then moving parts are depth tested against that cache. The lamp inserts and
 plunger are projected details. The mine and coil use timed captures, and
 multiball serves the two reserve balls from above the elevated deck.
+
+For the longer stress test run
+`FRONTIER_SOAK=1 cargo test --locked --release --lib launch_and_flip_matrix -- --nocapture`.
+It tries 133 pull durations against 73 flipper trigger positions. This tests
+the lead ball for up to 30 simulated seconds per trial. If it stays within
+35 mm for three seconds the controller stops flipping and gives the ball
+three more seconds plus the remaining post time to travel clear.
+
+In play, a ball confined to a 32 mm radius for 2.5 seconds gets a small
+physical nudge and the panel reports BALL SEARCH. This preserves its position
+and momentum. A held flipper catch, the center post and device holds suspend
+that search. N is always available for a manual nudge during free play.
