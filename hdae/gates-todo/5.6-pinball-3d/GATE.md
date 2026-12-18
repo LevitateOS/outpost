@@ -311,3 +311,10 @@ Host debug and release and Rocky release passed 31 tests. Formatting,
 strict Clippy and six architecture checks passed. Verified the visible
 Workspace 1 process against the installed guest build and inspected its
 1280 × 800 frame. Review remains open for human timing and visual density.
+
+### Mechanical study evidence
+
+Brief committed in ba255f4. [Shot study and reproduction](evidence/reachability.md)
+records the open and closed fixtures, six individual target faces, passive
+and active wall feeds, rejected layouts, reserved rear volumes and remaining
+risks. The study supports placement only. No gate passage or approval.
