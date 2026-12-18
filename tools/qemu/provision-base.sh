@@ -4,12 +4,13 @@ set -eux
 dnf -y install epel-release
 crb enable
 dnf -y install \
-    curl desktop-file-utils firefox gcc git gnome-software gnome-text-editor \
+    alsa-utils curl desktop-file-utils firefox gcc git gnome-software gnome-text-editor \
     gtk4-devel libdrm-devel \
     libinput-devel libseat-devel libxkbcommon-devel mesa-libGLES pixman-devel \
     nautilus NetworkManager nftables pkgconf-pkg-config \
     ptyxis ripgrep rsync systemd-devel wayland-devel wireplumber \
     xdg-desktop-portal xdg-desktop-portal-gtk at-spi2-core
+dnf -y install "kernel-modules-$(uname -r)"
 
 for application in firefox gnome-text-editor nautilus ptyxis; do
     command -v "$application" >/dev/null
@@ -17,8 +18,9 @@ done
 command -v nmcli >/dev/null
 command -v wpctl >/dev/null
 command -v update-desktop-database >/dev/null
+test -f "/lib/modules/$(uname -r)/kernel/sound/virtio/virtio_snd.ko.xz"
 
-rpm -q NetworkManager desktop-file-utils nftables wireplumber xdg-desktop-portal xdg-desktop-portal-gtk at-spi2-core
+rpm -q alsa-utils NetworkManager desktop-file-utils nftables wireplumber xdg-desktop-portal xdg-desktop-portal-gtk at-spi2-core
 
 install -d -o outpost -g outpost /home/outpost/.config
 touch /home/outpost/.config/gnome-initial-setup-done

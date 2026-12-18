@@ -119,6 +119,22 @@ select_display() {
     esac
 }
 
+select_audio_backend() {
+    mode=$1
+    if [ "$mode" = verify ]; then
+        printf '%s\n' none
+        return
+    fi
+    if [ -n "${OUTPOST_QEMU_AUDIO:-}" ]; then
+        printf '%s\n' "$OUTPOST_QEMU_AUDIO"
+        return
+    fi
+    case "$(uname -s)" in
+        Darwin) printf '%s\n' coreaudio ;;
+        *) printf '%s\n' dbus ;;
+    esac
+}
+
 check_host() {
     require_command qemu-system-aarch64
     require_command qemu-img
@@ -265,6 +281,7 @@ start_qemu() {
         else
             display=none
         fi
+        audio_backend=$(select_audio_backend "$mode")
         qemu-system-aarch64 \
             -name 'Outpost Gate 4' \
             -machine "virt,accel=$acceleration,gic-version=3" \
@@ -278,6 +295,8 @@ start_qemu() {
             -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:$ssh_port-:22" \
             -device virtio-rng-pci \
             -device virtio-gpu-pci \
+            -audiodev "$audio_backend,id=audio0" \
+            -device virtio-sound-pci,audiodev=audio0 \
             -device qemu-xhci \
             -device usb-kbd \
             -device usb-tablet \
@@ -303,6 +322,28 @@ start_qemu() {
             -monitor none -no-reboot >"$run_dir/qemu.log" 2>&1 &
     fi
     qemu_pid=$!
+}
+
+verify_guest_audio() {
+    mode=$1
+    ssh_guest '
+        set -eu
+        grep -qi virtio /proc/asound/cards
+        wpctl get-volume @DEFAULT_AUDIO_SINK@ >/dev/null
+        aplay -L | grep -qx default
+    ' || fail 'Rocky did not expose the virtio-sound device through PipeWire/ALSA'
+    say 'Rocky exposes the QEMU virtio-sound device and default audio path'
+    if [ "$mode" = gui ]; then
+        ssh_guest '
+            set +e
+            wpctl set-mute @DEFAULT_AUDIO_SINK@ 0
+            wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.70
+            timeout 2 speaker-test -D default -t sine -f 523 -c 2 >/dev/null 2>&1
+            status=$?
+            test "$status" -eq 0 || test "$status" -eq 124
+        ' || fail 'Rocky could not play the bounded QEMU CoreAudio test tone'
+        say 'bounded Rocky playback reached the QEMU CoreAudio backend'
+    fi
 }
 
 wait_for_ssh() {
@@ -720,6 +761,18 @@ copy_and_build() {
         -e "$ssh_transport" \
         "$project_root/" outpost@127.0.0.1:/home/outpost/src/
 
+    # A linked Git worktree stores an absolute host-side gitdir pointer in its
+    # .git file. That pointer cannot resolve inside the guest. The verification
+    # checks need repository-root semantics, not host history, so establish
+    # bounded ephemeral metadata for the copied checkout when necessary.
+    ssh_guest '
+        cd /home/outpost/src
+        if ! git rev-parse --show-toplevel >/dev/null 2>&1; then
+            rm -f .git
+            git init -q
+        fi
+    '
+
     # The guest reuses Cargo target directories across branch redeploys.  Rsync
     # preserves source mtimes, so a different checkout can otherwise look older
     # than an incompatible cached artifact and Cargo can leave a stale binary in
@@ -817,6 +870,7 @@ run_test() {
     # the unit here so the compositor reads the final guest configuration.
     ssh_guest 'sudo systemctl restart outpost-session.service'
     wait_for_outpost
+    verify_guest_audio "$qemu_mode"
     if [ "$run_mode" = verify ]; then
         verify_shell_controls
         verify_view_switching
