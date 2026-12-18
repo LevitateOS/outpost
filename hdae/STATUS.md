@@ -5,8 +5,8 @@
 - Reload after context shift: required
 - Active gate: 5.6 Outpost Frontier 3D playtest
 - Branch: hdae/5.6-pinball-3d from origin/main 754e11c
-- Scope: Gate 5.6 mechanical layout study, then concept and owner review.
-- Resume at the top of [the gate](gates-todo/5.6-pinball-3d/GATE.md). Preserve 824bd13 pending design approval.
+- Scope: approved Gate 5.6 mechanical implementation. Follow the active goal at the top of the gate.
+- Resume at the top of [the gate](gates-todo/5.6-pinball-3d/GATE.md). Reference build 824bd13.
 - Previous checkpoint: Gate 5.4 was accepted and merged in PR #15.
 
 ## Previous evidence
@@ -80,6 +80,6 @@ The gate records the 390-shot comparison and current replay timings.
 
 ### Mechanical concept checkpoint
 The [study](gates-todo/5.6-pinball-3d/evidence/reachability.md) and
-[concept](gates-todo/5.6-pinball-3d/mockups/mechanical.jpg) await owner
-review. No gameplay change. After approval prove new rear routes, returns
+[concept](gates-todo/5.6-pinball-3d/mockups/mechanical.jpg) received owner
+review and approval. Next prove new rear routes, returns
 and unlocks in the native rig before artwork integration and Rocky playtest.

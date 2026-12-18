@@ -1,6 +1,20 @@
 # Gate 5.6 — Outpost Frontier 3D playtest
+## Active implementation • approved mechanical concept
 
-## Current review boundary — mechanical layout and discovery
+Owner approved [the mechanical reference](mockups/mechanical.jpg) and
+[placement study](evidence/reachability.md). Preserve lighting. Remove
+the entire side console and its hit region. Use a narrow score and stats
+header above the playable table. R restarts. This supersedes earlier
+concept holds and sidebar requirements. Goal is visual and functional
+equivalence on Rocky, with final owner review.
+
+Commit sequence: approval record, native table geometry and rules with
+shot tests, cabinet rendering and header, playtest adjustments and evidence.
+Compare the real frame to the art, verify each station and failure path,
+run host and guest checks, redeploy to Workspace 1. Do not close the gate
+without owner acceptance. Baseline 824bd13 remains available in Git.
+
+## Previous review boundary — mechanical layout and discovery
 
 Preserve playable baseline 824bd13 on this gate's branch. Owner feedback
 supersedes the previous density target. First study actual shot envelopes,
