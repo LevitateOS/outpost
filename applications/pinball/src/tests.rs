@@ -58,7 +58,7 @@ fn high_mesa_has_two_physical_returns() {
 fn cross_shots() {
     assert!(replay(false, 300., 50).coil);
     assert!(replay(false, 500., 23).mine);
-    let bank = replay(true, 180., 3);
+    let bank = replay(true, 180., 6);
     assert!(bank.post && bank.stars == 7, "{bank:?}");
 }
 #[test]
@@ -192,4 +192,74 @@ fn cradle() {
         g.step();
     }
     assert!(g.ready() || g.positions().next().unwrap().z > 590.);
+}
+#[test]
+fn repeated_flips_release_without_a_reset() {
+    let pulls = if cfg!(debug_assertions) {
+        vec![168]
+    } else {
+        (96..=240).step_by(4).collect()
+    };
+    for pull in pulls {
+        let mut g = Rig::default();
+        g.charge();
+        for _ in 0..pull {
+            g.step();
+        }
+        g.release();
+        let mut flip = [0; 2];
+        let mut start = Vector::zeros();
+        let mut same = 0;
+        for j in 0..7200 {
+            let p = g.positions().next().unwrap();
+            let body = &g.bodies[g.balls[0].id];
+            let v = *body.linvel();
+            if (p - start).norm() > 30. {
+                start = p;
+                same = 0;
+            } else {
+                same += 1;
+            }
+            if same > 650 {
+                g.pressed = [false; 2];
+                for _ in 0..(g.rules.shield + 360) {
+                    g.step();
+                }
+                if g.ready() || (g.positions().next().unwrap() - p).norm() > 65. {
+                    break;
+                }
+                panic!("stall {pull} {j} {p:?} {v:?}");
+            }
+            if p.z > 565. + (pull % 11) as f32 * 5.
+                && p.z < 635.
+                && p.x > 85.
+                && p.x < 315.
+                && v.z > 0.
+            {
+                let k = usize::from(p.x > 200.);
+                if flip[k] == 0 {
+                    flip[k] = 55;
+                }
+            }
+            for (i, t) in flip.iter_mut().enumerate() {
+                g.pressed[i] = *t > 28;
+                if *t > 0 {
+                    *t -= 1;
+                }
+            }
+            g.step();
+            if g.ready() {
+                break;
+            }
+        }
+    }
+}
+#[test]
+fn nudge_has_a_cooldown() {
+    let mut g = shot(false, 130., 380., 0., 0.);
+    g.ticks = 240;
+    g.nudge();
+    g.nudge();
+    let v = g.bodies[g.balls[0].id].linvel();
+    assert_eq!((v.x, v.z), (240., -290.));
 }

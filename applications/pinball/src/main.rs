@@ -67,7 +67,9 @@ fn build(app: &gtk::Application) {
     let state = run.clone();
     canvas.add_tick_callback(move |area, _| {
         let mut r = state.borrow_mut();
-        if !r.paused && !r.rig.over() {
+        if r.rig.ready() && r.rig.pull.is_none() && r.rig.pressed == [false; 2] && r.rig.at_rest() {
+            r.last = Instant::now();
+        } else if !r.paused && !r.rig.over() {
             r.advance();
             area.queue_draw();
         }

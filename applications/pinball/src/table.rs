@@ -1,6 +1,13 @@
 //! Physical layout in millimetres. X runs across the cabinet, Z towards the player.
 use super::*;
 
+pub const SLING: [(f32, f32); 5] = [
+    (80., 465.),
+    (75., 502.),
+    (79., 519.),
+    (91., 531.),
+    (115., 538.),
+];
 pub const MESA: f32 = 41.;
 pub const JETS: [(f32, f32, f32); 6] = [
     (89., MESA, 34.),
@@ -210,20 +217,8 @@ pub fn build(s: &mut ColliderSet) {
             29.,
             Wall,
         );
-        fence(
-            s,
-            &path(&[
-                (80., 465.),
-                (75., 525.),
-                (79., 542.),
-                (91., 554.),
-                (115., 561.),
-            ]),
-            0.,
-            27.,
-            Wall,
-        );
-        fence(s, &path(&[(80., 465.), (115., 561.)]), 0., 28., Sling);
+        fence(s, &path(&SLING), 0., 27., Wall);
+        fence(s, &path(&[SLING[0], SLING[4]]), 0., 28., Sling);
         fence(
             s,
             &path(&[(0., 554.), (9., 596.), (77., 673.)]),

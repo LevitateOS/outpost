@@ -5,6 +5,7 @@ pub const W: usize = 520;
 pub const H: usize = 712;
 pub struct View {
     art: cairo::ImageSurface,
+    offset: (f32, f32),
     eye: Point<f32>,
     forward: Vector<f32>,
     right: Vector<f32>,
@@ -58,7 +59,7 @@ fn finish(
             if pos.x > 401. {
                 return 0x211619;
             }
-            if pos.z > 654. && pos.x > 97. && pos.x < 303. {
+            if pos.z > 654. && (pos.x - 200.).abs() < 28. + (pos.z - 654.) * 0.34 {
                 return 0x080d10;
             }
             if vein > 0.999 && pos.z > 350. {
@@ -72,7 +73,7 @@ fn finish(
         Part::Ball => {
             let band = reflect.y;
             let steel = if band > 0.45 {
-                0xe9fbff
+                0xbcd8ea
             } else if band > 0.1 {
                 0x6a9bb3
             } else if band > -0.13 {
@@ -82,7 +83,12 @@ fn finish(
             } else {
                 0xacc5d5
             };
-            return color(steel, 1., 240. * shine.powi(15));
+            let d = local.y / RADIUS;
+            return color(
+                steel,
+                0.74 + 0.24 * d,
+                255. * shine.powi(8) + 75. * reflect.x.max(0.).powi(12),
+            );
         }
         Part::Blade => {
             if n.y < 0.65 {
@@ -116,7 +122,21 @@ fn finish(
         }
         Part::Teal => {
             if n.y > 0.86 {
-                if pos.z > 158. { 0x0a9289 } else { 0x145263 }
+                let edge = pos.x.min(74. - pos.x);
+                if pos.z > 158. && pos.x < 74. {
+                    if edge < 3. {
+                        return 0xb87936;
+                    }
+                    let k =
+                        (edge / 19.).min(1.) * (0.83 + 0.23 * (pos.z * 0.038).cos() + grain * 0.07);
+                    return color(
+                        0x00988d,
+                        k,
+                        6. + 45. * (pos.z * 0.038).cos().max(0.).powi(8),
+                    );
+                } else {
+                    0x0f3940
+                }
             } else {
                 0x9b542c
             }
@@ -144,7 +164,9 @@ impl View {
         Ray::new(
             self.eye,
             self.forward
-                + (self.right * (x as f32 - 260.) + self.up * (392. - y as f32)) / self.lens,
+                + (self.right * (x as f32 + self.offset.0 - 260.)
+                    + self.up * (392. - y as f32 - self.offset.1))
+                    / self.lens,
         )
     }
     pub fn new(rig: &Rig, side: bool) -> Self {
@@ -161,6 +183,7 @@ impl View {
                 .unwrap();
         let mut v = Self {
             art,
+            offset: (0., 0.),
             eye,
             forward,
             right,
@@ -169,14 +192,42 @@ impl View {
             depth: vec![],
             base: vec![],
         };
-        let mut base = vec![0x110f12; W * H];
-        let mut depth = vec![4000.; W * H];
-        for (_, shape) in rig.shapes.iter().filter(|(_, s)| !dynamic(s)) {
-            v.paint(shape, &mut base, &mut depth);
+        // Supersample static geometry once. Live objects keep the centre depth.
+        let mut sums = vec![[0u16; 3]; W * H];
+        for offset in [
+            (-0.37, -0.12),
+            (0.12, -0.37),
+            (0.37, 0.12),
+            (-0.12, 0.37),
+            (0., 0.),
+        ] {
+            v.offset = offset;
+            let mut base = vec![0x110f12; W * H];
+            let mut depth = vec![4000.; W * H];
+            for (_, shape) in rig.shapes.iter().filter(|(_, s)| !dynamic(s)) {
+                v.paint(shape, &mut base, &mut depth);
+            }
+            v.decorate(&mut base, &depth);
+            for (sum, p) in sums.iter_mut().zip(&base) {
+                for (channel, b) in sum.iter_mut().zip(p.to_le_bytes()) {
+                    *channel += u16::from(b);
+                }
+            }
+            if offset == (0., 0.) {
+                v.base = sums
+                    .iter()
+                    .map(|s| {
+                        u32::from_le_bytes([
+                            (s[0] / 5) as u8,
+                            (s[1] / 5) as u8,
+                            (s[2] / 5) as u8,
+                            0,
+                        ])
+                    })
+                    .collect();
+                v.depth = depth;
+            }
         }
-        v.decorate(&mut base, &depth);
-        v.base = base;
-        v.depth = depth;
         v
     }
     fn paint(&self, c: &Collider, pixels: &mut [u32], depth: &mut [f32]) {
@@ -309,6 +360,14 @@ impl View {
         c.paint().unwrap();
         c.restore().unwrap();
     }
+    // Map small decals to the local tangent plane of the physical surface.
+    fn plane(&self, c: &Context, x: f32, y: f32, z: f32) {
+        let (a, b) = self.project(vector![x, y, z]);
+        let (u, v) = self.project(vector![x + 1., y, z]);
+        let (i, j) = self.project(vector![x, y, z + 1.]);
+        c.save().unwrap();
+        c.transform(cairo::Matrix::new(u - a, v - b, i - a, j - b, a, b));
+    }
     fn decorate(&self, pixels: &mut [u32], depth: &[f32]) {
         let mut img = surface(pixels);
         {
@@ -360,7 +419,7 @@ impl View {
                                 *p = tex;
                             }
                         }
-                        if (334.0..419.).contains(&q.z) && (q.x < 95. || q.x > 310. && q.x < 398.) {
+                        if (334.0..419.).contains(&q.z) && (q.x < 95. || q.x > 340. && q.x < 398.) {
                             let tex = sample(
                                 if q.x < 95. {
                                     (45. + q.x * 1.55) as usize
@@ -383,18 +442,27 @@ impl View {
             for sign in [1., -1.] {
                 let project =
                     |x: f32, z: f32| self.project(vector![200. + sign * (x - 200.), 28., z]);
-                let corners = [
-                    project(80., 465.),
-                    project(75., 525.),
-                    project(79., 542.),
-                    project(91., 554.),
-                    project(115., 561.),
-                ];
+                let corners = SLING.map(|(x, z)| project(x, z));
                 for (a, b) in corners {
                     c.line_to(a, b);
                 }
                 c.close_path();
-                ink(&c, 0xac2217);
+                let stripe = cairo::LinearGradient::new(
+                    corners[0].0,
+                    corners[0].1,
+                    corners[4].0,
+                    corners[4].1,
+                );
+                for (d, v) in [
+                    (0., 0.28),
+                    (0.35, 0.94),
+                    (0.51, 0.57),
+                    (0.66, 0.88),
+                    (1., 0.18),
+                ] {
+                    stripe.add_color_stop_rgb(d, v, 0.11, 0.07);
+                }
+                c.set_source(&stripe).unwrap();
                 c.fill_preserve().unwrap();
                 c.set_line_width(3.);
                 ink(&c, GOLD);
@@ -415,9 +483,7 @@ impl View {
                 (60., 492., std::f64::consts::PI, ICE),
                 (340., 492., std::f64::consts::PI, ICE),
             ] {
-                let (a, b) = self.project(vector![x, 0., z]);
-                c.save().unwrap();
-                c.translate(a, b);
+                self.plane(&c, x, 0., z);
                 c.rotate(angle);
                 glow(&c, 0., 0., 15., k);
                 ink(&c, k);
@@ -470,7 +536,8 @@ impl View {
             );
         }
         for (i, (x, z)) in PADS.into_iter().enumerate() {
-            let (a, b) = xy(x, MESA, z);
+            self.plane(c, x, MESA, z);
+            let (a, b) = (0., 0.);
             disc(c, a, b, 9., GOLD);
             disc(c, a, b, 8., 0x123338);
             disc(
@@ -484,12 +551,14 @@ impl View {
                     0x0d9288
                 },
             );
+            c.restore().unwrap();
         }
         for ((x, z), k) in [
             (COIL, GOLD),
             (MINE, if r.overdrive > 0 { ICE } else { GOLD }),
         ] {
-            let (a, b) = xy(x, 0., z);
+            self.plane(c, x, 0., z);
+            let (a, b) = (0., 0.);
             for (d, col) in [
                 (18., 0x622f16),
                 (16., k),
@@ -500,6 +569,25 @@ impl View {
                 disc(c, a, b, d, col);
             }
             glow(c, a, b + 6., 10., k);
+            c.restore().unwrap();
+        }
+        for j in 0..3 {
+            let z = 282. - j as f32 * 25.;
+            self.plane(c, 37., MESA * (320. - z) / 162., z);
+            ink(
+                c,
+                if j == (rig.ticks / 30) % 3 {
+                    0xffea99
+                } else {
+                    0x90f3dd
+                },
+            );
+            c.set_line_width(4.);
+            c.move_to(-10., 3.);
+            c.line_to(0., -5.);
+            c.line_to(10., 3.);
+            c.stroke().unwrap();
+            c.restore().unwrap();
         }
         for j in 0..10 {
             let (a, b) = xy(
@@ -507,7 +595,11 @@ impl View {
                 0.,
                 303. - 18. * j as f32,
             );
-            let on = rig.countdown().is_some() || (rig.ticks / 16) % 10 == j;
+            let on = if rig.countdown().is_some() {
+                (rig.ticks / 6 + j) % 5 < 3
+            } else {
+                (rig.ticks / 16) % 10 == j
+            };
             disc(c, a, b, 3., if on { 0xfff7bc } else { 0xe5872c });
             if on {
                 glow(c, a, b, 14., GOLD);
@@ -526,12 +618,33 @@ impl View {
         }
         let pull = rig.pull.unwrap_or_default();
         let (a, b) = xy(SHOOTER, 12., 580. + pull * 37.);
-        let (_, end) = xy(SHOOTER, 12., 682.);
+        let (end_x, end) = xy(SHOOTER, 12., 682.);
+        c.save().unwrap();
+        c.translate(a, b);
+        c.rotate((a - end_x).atan2(end - b));
+        let width = 24. * self.lens as f64 / 1170.;
         self.crop(
             c,
             [786., 1073., 43., 305.],
-            [a - 12., b, 24., (end - b).max(1.)],
+            [-width / 2., 0., width, (end - b).hypot(end_x - a)],
         );
+        c.restore().unwrap();
+        if r.shield > 0 {
+            let (x, y) = xy(200., 32., 665.);
+            glow(c, x, y, 21., 0xff5113);
+            star(c, x, y, 8., 0xffed98);
+        }
+        if r.overdrive > 0 || rig.countdown().is_some() {
+            let (x, z) = if r.overdrive > 0 { MINE } else { COIL };
+            let (x, y) = xy(x, 0., z);
+            glow(
+                c,
+                x,
+                y,
+                32. + 12. * (rig.ticks as f64 * 0.06).sin(),
+                if r.overdrive > 0 { ICE } else { GOLD },
+            );
+        }
         // Repaint visible chrome after the emissive inserts.
         for pos in rig.positions() {
             let (x, y) = self.project(pos);
@@ -544,6 +657,39 @@ impl View {
             c.restore().unwrap();
         }
         self.crop(c, [840., 0., 282., 1402.], [520., 0., 190., 712.]);
+        // Instrument display shows every live ball and a pulsing destination.
+        c.save().unwrap();
+        c.translate(617., 377.);
+        c.scale(1., 0.75);
+        disc(c, 0., 0., 69., 0x032123);
+        ink(c, 0x116561);
+        c.set_line_width(1.);
+        for j in 1..=4 {
+            c.arc(0., 0., 16. * j as f64, 0., TAU);
+            c.stroke().unwrap();
+        }
+        c.move_to(-67., 0.);
+        c.line_to(67., 0.);
+        c.move_to(0., -67.);
+        c.line_to(0., 67.);
+        c.stroke().unwrap();
+        let radar = |x: f32, z: f32| ((x as f64 - 222.) * 0.15, (z as f64 - 352.) * 0.15);
+        let target = if r.overdrive > 0 {
+            MINE
+        } else if r.pads != 3 {
+            (36., 320.)
+        } else {
+            (366., 305.)
+        };
+        let (u, v) = radar(target.0, target.1);
+        glow(c, u, v, 16., GOLD);
+        star(c, u, v, 7., GOLD);
+        for pos in rig.positions() {
+            let (u, v) = radar(pos.x, pos.z);
+            glow(c, u, v, 14., ICE);
+            disc(c, u, v, 3.5, 0xffffff);
+        }
+        c.restore().unwrap();
         ink(c, 0x110905);
         c.rectangle(532., 233., 166., 69.);
         c.fill().unwrap();

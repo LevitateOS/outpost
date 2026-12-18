@@ -26,6 +26,9 @@ pub enum AudioCue {
     One,
 }
 
+const THREE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/three.wav"));
+const TWO: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/two.wav"));
+const ONE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/one.wav"));
 const SKYLINK: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/skylink.wav"));
 const POWER_UP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/power-up.wav"));
 const SERVO: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/servo.wav"));
@@ -89,9 +92,9 @@ impl Audio {
             AudioCue::Skylink => SKYLINK,
             AudioCue::PowerUp => POWER_UP,
             AudioCue::Servo => SERVO,
-            AudioCue::Three => include_bytes!(concat!(env!("OUT_DIR"), "/three.wav")),
-            AudioCue::Two => include_bytes!(concat!(env!("OUT_DIR"), "/two.wav")),
-            AudioCue::One => include_bytes!(concat!(env!("OUT_DIR"), "/one.wav")),
+            AudioCue::Three => THREE,
+            AudioCue::Two => TWO,
+            AudioCue::One => ONE,
             AudioCue::Shield => SHIELD,
             AudioCue::Multiball => MULTIBALL,
         };
@@ -147,7 +150,7 @@ mod tests {
 
     #[test]
     fn callouts_and_servo_have_audible_pcm() {
-        for wav in [SKYLINK, POWER_UP, SERVO] {
+        for wav in [SKYLINK, POWER_UP, SERVO, THREE, TWO, ONE] {
             assert_eq!(&wav[..4], b"RIFF");
             let loud = wav[44..]
                 .as_chunks::<2>()

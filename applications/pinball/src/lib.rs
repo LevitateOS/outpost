@@ -13,12 +13,13 @@ enum Hold {
     Ready,
     Free,
     Mine(u32),
-    Coil(u32),
+    Coil(u32, bool),
 }
 struct Ball {
     id: RigidBodyHandle,
     state: Hold,
     cooldown: u32,
+    sling_ready: u32,
     launch: bool,
 }
 #[derive(Default)]
@@ -229,6 +230,7 @@ impl Rig {
             id,
             state,
             cooldown: 0,
+            sling_ready: 0,
             launch: state == Hold::Ready,
         });
     }
@@ -238,12 +240,17 @@ impl Rig {
     pub fn positions(&self) -> impl Iterator<Item = Vector<f32>> + '_ {
         self.balls.iter().map(|b| *self.bodies[b.id].translation())
     }
+    pub fn at_rest(&self) -> bool {
+        self.bats
+            .iter()
+            .all(|&id| (self.bodies[id].rotation().angle() - REST).abs() < 0.001)
+    }
     pub fn ready(&self) -> bool {
         self.balls.iter().any(|b| b.state == Hold::Ready)
     }
     pub fn countdown(&self) -> Option<u32> {
         self.balls.iter().find_map(|b| {
-            if let Hold::Coil(n) = b.state {
+            if let Hold::Coil(n, _) = b.state {
                 Some(n.div_ceil(144))
             } else {
                 None
@@ -338,8 +345,8 @@ impl Rig {
             let pos = *body.translation();
             match b.state {
                 Hold::Ready => continue,
-                Hold::Coil(n) | Hold::Mine(n) => {
-                    let coil = matches!(b.state, Hold::Coil(_));
+                Hold::Coil(n, _) | Hold::Mine(n) => {
+                    let coil = matches!(b.state, Hold::Coil(..));
                     if n > 1 {
                         if coil {
                             match n {
@@ -350,12 +357,13 @@ impl Rig {
                             }
                         }
                         b.state = if coil {
-                            Hold::Coil(n - 1)
+                            Hold::Coil(n - 1, matches!(b.state, Hold::Coil(_, true)))
                         } else {
                             Hold::Mine(n - 1)
                         };
                         continue;
                     }
+                    bonus |= matches!(b.state, Hold::Coil(_, true));
                     b.state = Hold::Free;
                     b.cooldown = 96;
                     body.set_enabled(true);
@@ -368,7 +376,7 @@ impl Rig {
                         true,
                     );
                     self.rules.sounds.push(AudioCue::Kicker);
-                    bonus |= coil && self.rules.captures.is_multiple_of(3);
+
                     continue;
                 }
                 Hold::Free => (),
@@ -409,7 +417,7 @@ impl Rig {
                 if coil || horizontal(pos, MINE) < 21. {
                     if coil {
                         self.rules.capture();
-                        b.state = Hold::Coil(COUNT);
+                        b.state = Hold::Coil(COUNT, self.rules.captures.is_multiple_of(3));
                     } else {
                         self.rules.mine();
                         b.state = Hold::Mine(86);
@@ -440,13 +448,20 @@ impl Rig {
                         let dir = vector![pos.x - x, 0., pos.z - z]
                             .try_normalize(0.001)
                             .unwrap_or(Vector::z());
-                        let power = if j < 3 { 545. } else { 860. };
+                        // Deterministic coil spread keeps input replays reproducible.
+                        let spread = (self.ticks.wrapping_mul(2654435761) >> 24) as f32 / 255.;
+                        let power = (if j < 3 { 545. } else { 860. }) * (0.94 + 0.12 * spread);
                         let v = *body.linvel();
                         body.set_linvel(v + dir * (power - v.dot(&dir)).max(0.), true);
                         self.rules.flash[j] = 48;
                         self.rules.award(1000, AudioCue::Bumper, "");
                     }
-                    Part::Sling if pair.total_impulse_magnitude() > 12. => {
+                    Part::Sling
+                        if self.ticks >= b.sling_ready
+                            && pos.z < 537.
+                            && pair.total_impulse_magnitude() > 12. =>
+                    {
+                        b.sling_ready = self.ticks + 48;
                         let dx = if pos.x < 200. { 380. } else { -380. };
                         body.set_linvel(*body.linvel() + vector![dx, 0., -270.], true);
                         self.rules.award(250, AudioCue::Switch, "");
