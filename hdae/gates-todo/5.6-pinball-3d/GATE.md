@@ -1,6 +1,16 @@
 # Gate 5.6 — Outpost Pinball
 
-## Active goal • gameplay rebuild
+## Approved revision 6 • build and test
+
+Owner approved [this table](mockups/revision-6.jpg) for implementation.
+Stay on the same native branch. Commit layout, mechanisms and replay
+tests together, then record Rocky deployment evidence. Check upper-left
+and mid-right shots, side targets, one-way entry, three-way waterfall,
+five spinners, active rails, rounded lower slings and drains. Verify
+host and guest suites, shot and launch sweeps, live frame and sound.
+Review stays with the owner. Minor tuning may follow.
+
+## Previous gameplay rebuild
 
 Owner explicitly replaced the artwork and mockup requirement. Start the
 board, rules and visual presentation over. Preserve the native GTK host,
