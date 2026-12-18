@@ -8,7 +8,7 @@ pub const SLING: [(f32, f32); 5] = [
     (91., 531.),
     (115., 538.),
 ];
-pub const MESA: f32 = 41.;
+
 pub const JETS: [(f32, f32, f32); 6] = [
     (107., MESA, 23.),
     (154., MESA, 46.),
@@ -159,12 +159,12 @@ pub fn build(s: &mut ColliderSet) {
     ));
     for pair in CHUTE.windows(2) {
         let [(z, l, r), (z2, l2, r2)] = [pair[0], pair[1]];
-        let h = (320. - z).min(162.) * MESA / 162.;
+        let h = (320. - z).clamp(0., 162.) * MESA / 162.;
         for (x, x2) in [(l, l2), (r, r2)] {
-            fence(s, &[(x, z), (x2, z2)], 0., h + 11., Teal);
+            fence(s, &[(x, z), (x2, z2)], 0., h + 17., Teal);
         }
     }
-    fence(s, &[(74., 151.), (74., 298.), (87., 325.)], 0., 38., Teal);
+    fence(s, &[(74., 151.), (74., 298.), (74., 320.)], 0., 38., Teal);
     fence(
         s,
         &[(0., 124.), (18., 92.), (51., 65.), (86., 54.), (86., 0.)],
@@ -211,16 +211,16 @@ pub fn build(s: &mut ColliderSet) {
     );
     for (i, (x, y, z)) in JETS.into_iter().enumerate() {
         s.insert(shape(
-            ColliderBuilder::cylinder(15., if i < 3 { 15. } else { 21. })
-                .translation(vector![x, y + 15., z])
+            ColliderBuilder::cylinder(JET_HEIGHT / 2., jet_radius(i))
+                .translation(vector![x, y + JET_HEIGHT / 2., z])
                 .restitution(0.65),
             Jet(i),
         ));
     }
     for (i, (x, z)) in CONTACTS.into_iter().enumerate() {
         s.insert(shape(
-            ColliderBuilder::cuboid(9., 12., 4.)
-                .translation(vector![x, 12., z])
+            ColliderBuilder::cuboid(8., 10., 4.)
+                .translation(vector![x, 10., z])
                 .restitution(0.76),
             Contact(i),
         ));
@@ -228,7 +228,7 @@ pub fn build(s: &mut ColliderSet) {
     {
         let (x, z) = TURRET;
         s.insert(shape(
-            ColliderBuilder::cylinder(17., 18.)
+            ColliderBuilder::cylinder(15., 15.)
                 .translation(vector![x, 17., z])
                 .restitution(0.52),
             Housing,

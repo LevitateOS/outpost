@@ -72,3 +72,7 @@ and limitations are at the end of the Gate 5.6 record.
 The previous presentation was rejected. The new curved ramp, full enamel
 print, detailed hardware and Dead Center sequence are installed in Rocky
 Workspace 1. Host and Rocky passed 27 tests. Gate 5.6 awaits owner review.
+
+Gate 5.6 remains in owner review after the smaller hardware and High Mesa
+revision. Rocky runs the new build. All 31 tests passed on host and guest.
+The gate records the 390-shot comparison and current replay timings.

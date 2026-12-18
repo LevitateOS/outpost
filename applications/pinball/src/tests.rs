@@ -6,7 +6,7 @@ fn shot(right: bool, x: f32, z: f32, dx: f32, dz: f32) -> Rig {
     b.launch = false;
     let body = &mut g.bodies[b.id];
     body.set_enabled(true);
-    body.set_translation(vector![if right { 400. - x } else { x }, 13.5, z], true);
+    body.set_translation(vector![if right { 400. - x } else { x }, RADIUS, z], true);
     body.set_linvel(vector![if right { -dx } else { dx }, 0., dz], true);
     g
 }
@@ -46,8 +46,8 @@ fn replay(right: bool, speed: f32, delay: u32) -> Trace {
 }
 #[test]
 fn both_mesa_mouths_feed_the_turret() {
-    let left = replay(true, 240., 51);
-    let right = replay(true, 460., 40);
+    let left = replay(true, 240., 48);
+    let right = replay(true, 260., 62);
     assert!(
         left.exits & 1 != 0 && right.exits & 2 != 0,
         "{left:?} {right:?}"
@@ -56,9 +56,9 @@ fn both_mesa_mouths_feed_the_turret() {
 }
 #[test]
 fn cross_shots() {
-    assert!(replay(false, 450., 31).coil);
-    assert!(replay(false, 150., 5).mine);
-    let bank = replay(true, 210., 5);
+    assert!(replay(false, 280., 33).coil);
+    assert!(replay(false, 200., 37).mine);
+    let bank = replay(true, 240., 24);
     assert!(bank.post && bank.stars == 7, "{bank:?}");
 }
 #[test]
@@ -67,7 +67,7 @@ fn timed_post_and_reset() {
     for i in 0..3 {
         g.rules.star(i);
     }
-    for _ in 0..30 {
+    for _ in 0..34 {
         g.step();
     }
     assert!(g.bodies[g.balls[0].id].linvel().z < 0.);
@@ -270,7 +270,7 @@ fn press_on_feed(g: &mut Rig, flip: &mut [u32; 2], threshold: f32) {
 #[test]
 fn full_game_routes_from_the_plunger() {
     // Fixed launch times and flip thresholds in ticks and millimetres.
-    for (pull, threshold) in [(150, 605.), (123, 604.)] {
+    for (pull, threshold) in [(110, 583.), (123, 605.)] {
         let mut g = Rig::default();
         g.charge();
         for _ in 0..pull {
@@ -294,7 +294,7 @@ fn full_game_routes_from_the_plunger() {
             }
         }
         assert!(
-            shield && if pull == 150 { multi } else { jackpot && bull },
+            shield && if pull == 110 { multi } else { jackpot && bull },
             "pull {pull} multiball {multi} shield {shield}"
         );
     }
@@ -336,7 +336,7 @@ fn launch_and_flip_matrix() {
 }
 #[test]
 fn search_unseats_a_balanced_ball_without_resetting() {
-    let mut g = shot(false, 41., 454.5, 0., 0.);
+    let mut g = shot(false, 41., 456., 0., 0.);
     for _ in 0..640 {
         g.step();
     }
@@ -461,7 +461,7 @@ fn occupied_turret_exit_delays_the_release() {
 
 #[test]
 fn relay_bank_and_spinner() {
-    let mut g = shot(false, SPINNER.0, SPINNER.1, 0., 0.);
+    let mut g = shot(false, SPINNERS[0].0, SPINNERS[0].1, 0., 0.);
     for _ in 0..10 {
         g.step();
     }
@@ -503,4 +503,89 @@ fn ramp_has_ball_clearance_and_open_ends() {
         assert!(a < b);
         assert!(r.min(rr) - l.max(ll) > 2. * RADIUS + 5.);
     }
+}
+#[test]
+fn ramp_window() {
+    // Release sweeps six feeds x 65 timing offsets. Debug covers a fast subset.
+    let speeds = if cfg!(debug_assertions) {
+        &[240][..]
+    } else {
+        &[180, 240, 300, 360, 420, 480][..]
+    };
+    let mut total = 0;
+    let mut longest = 0;
+    for &speed in speeds {
+        let mut run = 0;
+        let mut hits = 0;
+        for delay in 1..=65 {
+            let mut g = shot(true, 128., 578., speed as f32, 210.);
+            let mut engaged = false;
+            for t in 0..500 {
+                g.pressed[1] = (delay..delay + 30).contains(&t);
+                g.step();
+                engaged |= g.rules.drive > 0;
+                if g.ready() || g.balls[0].on_mesa {
+                    break;
+                }
+            }
+            if engaged && g.balls[0].on_mesa {
+                hits += 1;
+                run += 1;
+                longest = longest.max(run);
+            } else {
+                run = 0;
+            }
+        }
+        assert!(hits > 0, "no ramp shots for speed {speed}");
+        total += hits;
+    }
+    println!("Mesa climbs {total}, longest window {longest} ticks");
+    assert!(longest >= 12);
+    if !cfg!(debug_assertions) {
+        assert!(total >= 42);
+    }
+}
+#[test]
+fn right_cradle_to_mesa() {
+    for delay in [206, 210, 216, 222] {
+        let mut g = shot(true, 114., 489., 0., 0.);
+        g.pressed[1] = true;
+        for _ in 0..900 {
+            g.step();
+        }
+        assert!(g.bodies[g.balls[0].id].linvel().norm() < 2.);
+        for t in 0..500 {
+            g.pressed[1] = (delay..delay + 30).contains(&t);
+            g.step();
+            if g.balls[0].on_mesa {
+                break;
+            }
+        }
+        assert!(g.balls[0].on_mesa, "delay {delay}");
+    }
+}
+#[test]
+fn weak_return_is_not_relaunched() {
+    let mut g = shot(false, 38., DRIVE_Z - 4., 0., 250.);
+    for _ in 0..18 {
+        g.step();
+    }
+    assert_eq!(g.rules.drive, 0);
+    assert!(g.positions().next().unwrap().z > DRIVE_Z);
+}
+#[test]
+fn both_inlanes_and_second_spinner_award_once() {
+    let mut g = shot(false, SPINNERS[1].0, SPINNERS[1].1, 0., 0.);
+    for _ in 0..4 {
+        g.step();
+    }
+    assert_eq!(g.rules.score, 750);
+    for (x, z) in RETURNS {
+        g.bodies[g.balls[0].id].set_translation(vector![x, RADIUS, z], true);
+        for _ in 0..4 {
+            g.step();
+        }
+    }
+    assert_eq!(g.rules.score, 4750);
+    assert_eq!(g.rules.returns, 0);
 }

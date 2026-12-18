@@ -6,7 +6,7 @@ use rapier3d::prelude::*;
 use table::*;
 
 pub const DT: f32 = 1. / 240.;
-pub const RADIUS: f32 = 13.5;
+pub const RADIUS: f32 = 12.;
 const COUNT: u32 = 432;
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Hold {
@@ -15,6 +15,13 @@ enum Hold {
     Mine(u32),
     Turret(u32),
     Coil(u32, bool),
+}
+enum Switch {
+    Roll(usize),
+    Signal(usize),
+    Bull,
+    Return(usize),
+    Spinner(usize),
 }
 struct Ball {
     id: RigidBodyHandle,
@@ -25,7 +32,8 @@ struct Ball {
     dwell: u32,
     launch: bool,
     on_mesa: bool,
-    switches: u8,
+    switches: u16,
+    previous_z: f32,
 }
 #[derive(Default)]
 pub struct Rules {
@@ -35,7 +43,9 @@ pub struct Rules {
     pub bull_flash: u32,
     pub contacts: u8,
     relay_reset: u32,
-    pub spinner: u32,
+    pub drive: u32,
+    pub returns: u8,
+    pub spinner: [u32; 2],
     pub oil: u32,
     pub stars: u8,
     pub pads: u8,
@@ -73,6 +83,7 @@ impl Rules {
             &mut self.notice,
             &mut self.overdrive,
             &mut self.bull_flash,
+            &mut self.drive,
         ]) {
             *n = n.saturating_sub(1);
         }
@@ -160,7 +171,7 @@ impl Default for Rig {
                 .insert(RigidBodyBuilder::kinematic_position_based().position(blade(i, REST)));
             shapes.insert_with_parent(
                 shape(
-                    ColliderBuilder::capsule_x(length(i) / 2., 10.)
+                    ColliderBuilder::capsule_x(length(i) / 2., 8.5)
                         .friction(0.62)
                         .restitution(0.52),
                     Part::Blade,
@@ -172,8 +183,8 @@ impl Default for Rig {
         });
         let targets = std::array::from_fn(|i| {
             shapes.insert(shape(
-                ColliderBuilder::cuboid(13., 16., 4.)
-                    .translation(vector![STARS[i], 16., 268.])
+                ColliderBuilder::cuboid(11., 13., 4.)
+                    .translation(vector![STARS[i], 13., 268.])
                     .restitution(0.65),
                 Part::Star(i),
             ))
@@ -284,6 +295,7 @@ impl Rig {
             launch: state == Hold::Ready,
             on_mesa: pos.y > MESA,
             switches: 0,
+            previous_z: pos.z,
         });
     }
     fn serve(&mut self) {
@@ -370,6 +382,9 @@ impl Rig {
         }
         self.rules.tick();
         self.actuate();
+        for b in &mut self.balls {
+            b.previous_z = self.bodies[b.id].translation().z;
+        }
         self.pipeline.step(
             &vector![0., -9740., 1170.],
             &IntegrationParameters {
@@ -501,6 +516,23 @@ impl Rig {
                 continue;
             }
             b.cooldown = b.cooldown.saturating_sub(1);
+            // A driven roller only grips a ball crossing into the incline.
+            // Damp sideways slip and let the guides steer the shot.
+            let velocity = *body.linvel();
+            if pos.x < 74.
+                && pos.z <= DRIVE_Z
+                && b.previous_z > DRIVE_Z
+                && velocity.z < -90.
+                && pos.y < 27.
+            {
+                let speed = (-velocity.z).max(DRIVE_SPEED);
+                body.set_linvel(
+                    vector![velocity.x * 0.45, speed * MESA / 162., -speed],
+                    true,
+                );
+                self.rules.drive = 72;
+                self.rules.award(250, AudioCue::Servo, "MESA EXPRESS");
+            }
             if pos.y > MESA && pos.x < 236. && pos.z < 154. {
                 b.on_mesa = true;
             }
@@ -516,55 +548,91 @@ impl Rig {
                 }
             }
             let mut switches = 0;
-            for (i, pad) in ROLLS
+            let sensors = ROLLS
                 .into_iter()
-                .chain([SPINNER])
-                .chain(SIGNALS)
-                .chain([BULL])
                 .enumerate()
-            {
-                if pos.y < 28. && horizontal(pos, pad) < if i == 3 { 23. } else { 14. } {
-                    switches |= 1 << i;
-                    if b.switches & (1 << i) == 0 {
-                        if i == 7 {
-                            let lit = self.rules.signals == 7;
-                            self.rules.bull_flash = 84;
+                .map(|(j, p)| (Switch::Roll(j), p))
+                .chain(
+                    SIGNALS
+                        .into_iter()
+                        .enumerate()
+                        .map(|(j, p)| (Switch::Signal(j), p)),
+                )
+                .chain([(Switch::Bull, BULL)])
+                .chain(
+                    RETURNS
+                        .into_iter()
+                        .enumerate()
+                        .map(|(j, p)| (Switch::Return(j), p)),
+                )
+                .chain(
+                    SPINNERS
+                        .into_iter()
+                        .enumerate()
+                        .map(|(j, p)| (Switch::Spinner(j), p)),
+                );
+            for (i, (device, pad)) in sensors.enumerate() {
+                let reach = if matches!(device, Switch::Spinner(_)) {
+                    23.
+                } else {
+                    14.
+                };
+                if pos.y >= 28. || horizontal(pos, pad) >= reach {
+                    continue;
+                }
+                switches |= 1 << i;
+                if b.switches & (1 << i) != 0 {
+                    continue;
+                }
+                match device {
+                    Switch::Spinner(j) => {
+                        self.rules.spinner[j] = self.ticks;
+                        self.rules.award(750, AudioCue::Switch, "SPINNER");
+                    }
+                    Switch::Return(j) => {
+                        self.rules.returns |= 1 << j;
+                        if self.rules.returns == 3 {
+                            self.rules.returns = 0;
+                            self.rules.award(4000, AudioCue::PowerUp, "ROUND TRIP");
+                        }
+                    }
+                    Switch::Bull => {
+                        let lit = self.rules.signals == 7;
+                        self.rules.bull_flash = 84;
+                        if lit {
+                            self.rules.signals = 0;
+                        }
+                        self.rules.award(
+                            if lit { 15000 } else { 500 },
                             if lit {
-                                self.rules.signals = 0;
-                            }
+                                AudioCue::PowerUp
+                            } else {
+                                AudioCue::Switch
+                            },
+                            if lit { "DEAD CENTER" } else { "BULLSEYE" },
+                        );
+                    }
+                    Switch::Signal(j) => {
+                        let bit = 1 << j;
+                        if self.rules.signals & bit == 0 {
+                            self.rules.signals |= bit;
                             self.rules.award(
-                                if lit { 15000 } else { 500 },
-                                if lit {
-                                    AudioCue::PowerUp
+                                500,
+                                AudioCue::Switch,
+                                if self.rules.signals == 7 {
+                                    "BULLSEYE LIT"
                                 } else {
-                                    AudioCue::Switch
+                                    ""
                                 },
-                                if lit { "DEAD CENTER" } else { "BULLSEYE" },
                             );
-                        } else if i >= 4 {
-                            let bit = 1 << (i - 4);
-                            if self.rules.signals & bit == 0 {
-                                self.rules.signals |= bit;
-                                self.rules.award(
-                                    500,
-                                    AudioCue::Switch,
-                                    if self.rules.signals == 7 {
-                                        "BULLSEYE LIT"
-                                    } else {
-                                        ""
-                                    },
-                                );
-                            }
-                        } else if i == 3 {
-                            self.rules.spinner = self.ticks;
-                            self.rules.award(750, AudioCue::Switch, "SPINNER");
-                        } else {
-                            self.rules.rolls |= 1 << i;
-                            self.rules.award(250, AudioCue::Switch, "");
-                            if self.rules.rolls == 7 {
-                                self.rules.rolls = 0;
-                                self.rules.award(5000, AudioCue::PowerUp, "LANE SWEEP");
-                            }
+                        }
+                    }
+                    Switch::Roll(j) => {
+                        self.rules.rolls |= 1 << j;
+                        self.rules.award(250, AudioCue::Switch, "");
+                        if self.rules.rolls == 7 {
+                            self.rules.rolls = 0;
+                            self.rules.award(5000, AudioCue::PowerUp, "LANE SWEEP");
                         }
                     }
                 }

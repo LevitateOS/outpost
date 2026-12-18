@@ -20,6 +20,15 @@ fn color(rgb: u32, k: f32, shine: f32) -> u32 {
     let ch = |s: u32| ((((rgb >> s) & 255) as f32 * k + shine).clamp(0., 255.) as u32) << s;
     ch(16) | ch(8) | ch(0)
 }
+fn channel_edge(x: f32, z: f32) -> Option<f32> {
+    CHUTE.windows(2).find_map(|pair| {
+        let [(a, l, r), (b, l2, r2)] = [pair[0], pair[1]];
+        let t = (z - a) / (b - a);
+        (0.0..=1.)
+            .contains(&t)
+            .then_some((x - l - (l2 - l) * t).min(r + (r2 - r) * t - x))
+    })
+}
 fn finish(
     part: Part,
     local: Vector<f32>,
@@ -118,7 +127,7 @@ fn finish(
         Part::Housing => 0x733611,
         Part::Sling => 0xde3826,
         Part::Jet(i) => {
-            let rad = if i < 3 { 15. } else { 21. };
+            let rad = jet_radius(i);
             if n.y > 0.9 {
                 let d = r / rad;
                 if d < 0.53 {
@@ -144,16 +153,7 @@ fn finish(
         }
         Part::Teal => {
             if n.y > 0.86 {
-                let edge = CHUTE
-                    .windows(2)
-                    .find_map(|pair| {
-                        let [(z, l, r), (z2, l2, r2)] = [pair[0], pair[1]];
-                        let t = (pos.z - z) / (z2 - z);
-                        (0.0..=1.)
-                            .contains(&t)
-                            .then_some((pos.x - l - (l2 - l) * t).min(r + (r2 - r) * t - pos.x))
-                    })
-                    .unwrap_or(0.);
+                let edge = channel_edge(pos.x, pos.z).unwrap_or(0.);
                 if pos.z > 158. && pos.x < 74. {
                     if edge < 0. {
                         return brass(pos.x);
@@ -460,6 +460,14 @@ impl View {
                             u32::from_ne_bytes(print[j..j + 4].try_into().unwrap()) & 0xffffff;
                         if q.z < 654. || (q.x - 200.).abs() > 27. {
                             *p = tex;
+                            if q.z >= 320.
+                                && let Some(edge) = channel_edge(q.x, q.z)
+                                && edge > 0.
+                            {
+                                let k = (edge / 17.).min(1.)
+                                    * (0.54 + 0.26 * (q.z * 0.09 + q.x * 0.03).cos());
+                                *p = color(0xb9a18b, k, 12.);
+                            }
                             if q.y < 1. && q.x > 346. && q.z < 260. {
                                 let edge = ((q.x - 375.) / 26.).abs().min(1.);
                                 *p = color(
@@ -525,10 +533,10 @@ impl View {
                 }
             }
             for (i, (x, h, z)) in JETS.into_iter().enumerate() {
-                let (u, v) = self.project(vector![x, h + 30., z]);
+                let (u, v) = self.project(vector![x, h + JET_HEIGHT, z]);
                 let (a, b) = self.project(vector![x, h, z]);
                 let d = (self
-                    .project(vector![x + if i < 3 { 15. } else { 21. }, h + 30., z])
+                    .project(vector![x + jet_radius(i), h + JET_HEIGHT, z])
                     .0
                     - u)
                     .abs();
@@ -552,12 +560,12 @@ impl View {
                 c.restore().unwrap();
             }
             self.plane(&c, MINE.0, 0., MINE.1);
-            c.arc(0., 0., 51., 0., TAU);
+            c.arc(0., 0., 41., 0., TAU);
             c.clip();
-            self.crop(&c, [556., 680., 207., 208.], [-52., -52., 104., 104.]);
+            self.crop(&c, [556., 680., 207., 208.], [-42., -42., 84., 84.]);
             c.restore().unwrap();
-            self.plane(&c, 33., 6., 298.);
-            self.crop(&c, [159., 673., 64., 56.], [-16., -15., 32., 30.]);
+            self.plane(&c, 40., 0., 345.);
+            self.crop(&c, [159., 673., 64., 56.], [-18., -16., 36., 32.]);
             c.restore().unwrap();
         }
         if self.eye.x == 222. {
@@ -583,7 +591,7 @@ impl View {
             } else {
                 [479., 535., 37., 29.]
             },
-            [-11., -10., 22., 20.],
+            [-9., -8., 18., 16.],
         );
         if lit {
             glow(c, 0., 0., 17., GOLD);
@@ -656,7 +664,7 @@ impl View {
                 for &(z, l, r) in &CHUTE {
                     let (a, b) = self.project(vector![
                         if edge == 0 { l } else { r },
-                        (320. - z).min(162.) * MESA / 162. + 12.,
+                        (320. - z).clamp(0., 162.) * MESA / 162. + 17.,
                         z
                     ]);
                     c.line_to(a, b);
@@ -717,7 +725,7 @@ impl View {
         }
         for (x, z) in ROLLS {
             self.plane(c, x, 0., z);
-            self.crop(c, [357., 608., 49., 94.], [-16., -36., 32., 58.]);
+            self.crop(c, [357., 608., 49., 94.], [-13., -29., 26., 48.]);
             c.restore().unwrap();
         }
     }
@@ -735,7 +743,7 @@ impl View {
         };
         for (i, (x, z)) in CONTACTS.into_iter().enumerate() {
             let (u, v) = xy(x, 17., z + 4.);
-            self.crop(c, [653., 570., 42., 98.], [u - 11., v - 18., 22., 42.]);
+            self.crop(c, [653., 570., 42., 98.], [u - 9., v - 15., 18., 35.]);
             jewel(u, v, r.contacts & (1 << i) != 0);
         }
         for (i, (x, z)) in ROLLS.into_iter().enumerate() {
@@ -759,33 +767,74 @@ impl View {
             );
             c.restore().unwrap();
         }
-        self.plane(c, SPINNER.0, 24., SPINNER.1);
-        let dt = g.ticks - r.spinner;
-        let spin = if r.spinner > 0 && dt < 144 {
-            (dt as f64 * 0.22).cos().abs()
-        } else {
-            1.
-        };
-        c.scale(1., 0.2 + spin);
-        self.crop(c, [656., 277., 77., 43.], [-21., -12., 42., 24.]);
-        c.restore().unwrap();
+        for ((sx, sz), last) in SPINNERS.into_iter().zip(r.spinner) {
+            self.plane(c, sx, 18., sz);
+            let dt = g.ticks - last;
+            let spin = if last > 0 && dt < 144 {
+                (dt as f64 * 0.22).cos().abs()
+            } else {
+                1.
+            };
+            c.scale(1., 0.2 + spin);
+            self.crop(c, [656., 277., 77., 43.], [-18., -10., 36., 20.]);
+            c.restore().unwrap();
+        }
         for (i, (x, z)) in SIGNALS.into_iter().enumerate() {
             self.plane(c, x, 0., z);
             self.insert(c, r.signals & (1 << i) != 0);
             c.restore().unwrap();
         }
         self.plane(c, BULL.0, 0., BULL.1);
-        self.crop(c, [560., 627., 75., 60.], [-22., -18., 44., 36.]);
+        self.crop(c, [560., 627., 75., 60.], [-18., -15., 36., 30.]);
         if r.signals == 7 || r.bull_flash > 0 {
             glow(c, 0., 0., 23. + 6. * (g.ticks as f64 * 0.07).sin(), GOLD);
         }
         c.restore().unwrap();
         // Ramp approach lights track the actual two Mesa rollover switches.
-        for (i, (x, z)) in [(70., 350.), (98., 375.)].into_iter().enumerate() {
+        for (i, (x, z)) in [(39., 390.), (71., 390.)].into_iter().enumerate() {
             self.plane(c, x, 0., z);
             self.insert(c, r.pads & (1 << i) != 0);
             c.restore().unwrap();
         }
+        for (i, (x, z)) in RETURNS.into_iter().enumerate() {
+            self.plane(c, x, 0., z);
+            self.insert(c, r.returns & (1 << i) != 0);
+            c.restore().unwrap();
+        }
+        for j in 0..5 {
+            let z = 294. - j as f32 * 28.;
+            for x in [19., 54.] {
+                self.plane(c, x, (320. - z) * MESA / 162. + 1., z);
+                let hot = r.drive > 0 || (g.ticks / 21) % 5 == j;
+                disc(c, 0., 0., 4., 0x5c310f);
+                disc(c, 0., 0., 2.8, if hot { ICE } else { GOLD });
+                if hot {
+                    glow(c, 0., 0., 9., ICE);
+                }
+                c.restore().unwrap();
+            }
+        }
+        self.plane(c, 37., 2., DRIVE_Z);
+        let roller = cairo::LinearGradient::new(0., -6., 0., 6.);
+        for (k, b) in [(0., 0.2), (0.35, 1.), (0.8, 0.25), (1., 0.6)] {
+            roller.add_color_stop_rgb(k, b * 0.86, b * 0.8, b * 0.74);
+        }
+        c.rectangle(-31., -6., 62., 12.);
+        c.set_source(&roller).unwrap();
+        c.fill().unwrap();
+        for i in -3..=3 {
+            ink(c, 0x381909);
+            c.rectangle(8. * i as f64, -6., 3., 12.);
+            c.fill().unwrap();
+        }
+        for x in [-32., 32.] {
+            disc(c, x, 0., 6., 0x8d4819);
+            disc(c, x, 0., 4., if r.drive > 0 { ICE } else { GOLD });
+        }
+        if r.drive > 0 {
+            glow(c, 0., 0., 31., ICE);
+        }
+        c.restore().unwrap();
         let (u, v) = xy(UPPER.0, 22., UPPER.1);
         c.save().unwrap();
         c.arc(u, v, 11., 0., TAU);
@@ -797,7 +846,7 @@ impl View {
         let (_, ty) = xy(LIFT.0, 271., LIFT.1);
         c.save().unwrap();
         c.translate(x, y);
-        c.scale((y - ty) / 420., (y - ty) / 420.);
+        c.scale((y - ty) / 510., (y - ty) / 420.);
         c.move_to(-145., 0.);
         c.line_to(-42., -376.);
         c.line_to(-26., -438.);
@@ -862,10 +911,11 @@ impl View {
             }
         }
         // Low brass muzzle with the same bearing and length as the shot.
-        let (x, y) = xy(TURRET.0, 47., TURRET.1);
-        self.crop(c, [176., 263., 138., 33.], [x - 41., y - 17., 82., 20.]);
+        let (x, y) = xy(TURRET.0, 41., TURRET.1);
+        self.crop(c, [176., 263., 138., 33.], [x - 34., y - 14., 68., 17.]);
         self.plane(c, TURRET.0, RADIUS, TURRET.1);
         let dir = aim(g.ticks);
+        c.scale(0.86, 0.86);
         c.rotate(-(dir.x as f64).atan2(dir.z as f64));
         for (rad, k) in [
             (23., 0x431c10),
@@ -890,7 +940,7 @@ impl View {
         ] {
             barrel.add_color_stop_rgb(k, l, l * l * 0.82, 0.33 * l);
         }
-        let end = BARREL as f64;
+        let end = BARREL as f64 / 0.86;
         c.rectangle(-15., -5., 30., end + 5.);
         c.set_source(&barrel).unwrap();
         c.fill().unwrap();
@@ -922,7 +972,7 @@ impl View {
         c.paint().unwrap();
         let xy = |x, y, z| self.project(vector![x, y, z]);
         for (i, (x, y, z)) in JETS.into_iter().enumerate() {
-            let (u, v) = xy(x, y + 30., z);
+            let (u, v) = xy(x, y + JET_HEIGHT, z);
             let lit = r.flash[i] > 0;
             glow(
                 c,
@@ -940,9 +990,9 @@ impl View {
             disc(c, u, v, if lit { 7. } else { 3. }, 0xfffbd7);
         }
         for (i, x) in STARS.into_iter().enumerate() {
-            let (u, v) = xy(x, 16., 272.);
+            let (u, v) = xy(x, 13., 272.);
             if r.stars & (1 << i) == 0 {
-                self.crop(c, [177., 542., 39., 60.], [u - 12., v - 15., 24., 30.]);
+                self.crop(c, [177., 542., 39., 60.], [u - 10., v - 12., 20., 24.]);
             }
             let (a, b) = xy(x, 0., 294.);
             disc(c, a, b, 6., 0xc18232);
@@ -977,6 +1027,11 @@ impl View {
             c.restore().unwrap();
         }
         self.devices(c, rig);
+        // Mark the contact zone on the live blade, including while raised.
+        let tip = rig.bodies[rig.bats[1]].position() * point![-BAT * 0.5 + 4., 8., 0.];
+        let (a, b) = self.project(tip.coords);
+        disc(c, a, b, 4.5, 0x71351a);
+        disc(c, a, b, 3., ICE);
         for side in [0., 1.] {
             for j in 0..5 {
                 let (a, b) = xy(20. + 360. * side, 0., 477. + j as f32 * 21.);
@@ -1061,7 +1116,7 @@ impl View {
         } else if r.signals == 7 {
             BULL
         } else if r.pads != 3 {
-            (36., 320.)
+            (53., 358.)
         } else {
             (366., 305.)
         };

@@ -7,7 +7,9 @@ ball during multiball does not cost a turn until the last ball drains.
 
 ## Shot card
 
-- **High Mesa** — aim the right flipper at the curved silver ramp. Climb onto the
+- **High Mesa** — catch on the right flipper and release. Flip again as the ball
+  reaches the turquoise dot near the tip. The flared silver entrance feeds a
+  powered roller that helps uphill crossings. Climb onto the
   elevated deck, play three jets and light both rollover switches for a
   2× multiplier. Both front openings feed the same low cannon. When LEFT TO FIRE
   appears, tap Z or Left to fire. Holding the key before loading does
@@ -24,7 +26,9 @@ ball during multiball does not cost a turn until the last ball drains.
   one illuminated round trip and kicks to the upper right blade. Use Right
   or / to take a cross shot. This also works when the jackpot is dark.
 - **Relay** — hit all three red contacts for 7,500 bonus points. Complete
-  the three center rollovers for 5,000. The spinner pays 750 per crossing.
+  the three center rollovers for 5,000. Each spinner pays 750 per crossing.
+- **Round Trip** — collect both inner return lamps in one turn for 4,000
+  points before multipliers. The pair resets on completion.
 
 - **Dead Center** — roll over the three red inserts beside the jet bank
   in any order. Each pays 500 and lights amber. Hit the lit bullseye
@@ -72,6 +76,8 @@ which brass targets have dropped. Use the New Game button or R to restart.
 Run `cargo test --locked --release --lib` in this directory. The release
 suite exercises 81 launch strengths and 37 repeated-flip trials. The shorter
 debug suite samples those sweeps. Both include the full-game replays.
+The release ramp sweep samples 65 flip delays at six feed speeds. The
+right-cradle test also checks a settled catch and four release timings.
 The input controller in `src/tests.rs` reads ball position and velocity and
 presses the corresponding blade for 27 physics ticks. It never moves the ball.
 The smaller shot tests start with a rolling feed 32 mm above the hinge line.

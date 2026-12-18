@@ -253,3 +253,25 @@ Keep the original review boundary.
   and reset. The mockup has a longer left sweep and a more centered derrick.
   The live version retains space for the bank and rear orbit. Owner visual
   and play review remains pending.
+
+### Smaller hardware and accessible High Mesa
+
+Owner requested a denser table and a reachable 2× entrance. The mouth
+now flares to 142 mm, the raised deck is 32 mm high, and a driven roller
+helps uphill crossings. A turquoise tip mark cues the shot. The ball
+diameter is 24 mm, jet radii are 12 and 17 mm and the main blades retain
+their reach. A second spinner and paired return switches add scoring.
+
+Across six feed speeds and 65 right blade delays each, successful climbs
+increased from 16 to 48. The longest run increased from 4 to 14 ticks
+at 240 Hz. These are simulated timings, not human odds. The release
+regression checks roller engagement and Mesa arrival. A settled right
+catch followed by release and a flip after 206, 210, 216 or 222 ticks
+also reached the deck. Current feed fixtures are right 240/48 and 260/62,
+left 280/33 and 200/37, right 240/24 for protection. Plunger replays
+110/583 and 123/605 demonstrate multiball and jackpot respectively.
+
+Host debug and release and Rocky release passed 31 tests. Formatting,
+strict Clippy and six architecture checks passed. Verified the visible
+Workspace 1 process against the installed guest build and inspected its
+1280 × 800 frame. Review remains open for human timing and visual density.
