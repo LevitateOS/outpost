@@ -7,12 +7,17 @@ V changes perspective and R restarts.
 
 ## Shot card
 
-- Aim up the green left ramp from the lower right blade. Work the upper
-  jets with the left flipper. The gold bullseye pays 4,000, adds three
-  charge lamps and restores the right outlane kickback.
-- The three waterfall paths share a mouth. Entry position and speed
-  determine which channel the ball takes. Complete all three to gain
-  a multiplier step and a ten-second center save post.
+- Flip late with the right blade to shoot the green left ramp. The
+  rollers guide a shot through the open mouth. Flip left on the upper
+  deck to break the seven blocks. One narrow chute returns to the right
+  through the spinner area and into the jets.
+- Break three blocks to light the right vault for 25,000. Collect with
+  the left blade or return up the ramp to build the award. Four through
+  seven blocks pay 50,000, 80,000, 120,000 and 200,000 before multipliers.
+  Block progress carries across balls. Collecting raises the multiplier,
+  activates a ten-second save post and resets the blocks once clear.
+- The gold bullseye pays 4,000, adds three charge lamps and restores
+  the right outlane kickback.
 - Flip across the field from the right side flipper to the three amber
   drop targets against the left rail. Each drop adds two charge lamps.
   Complete the bank for a multiplier step, center save and left kickback.
@@ -23,7 +28,7 @@ V changes perspective and R restarts.
 - Each full turn of any of the five spinners pays 150 before multipliers.
   Eight turns activate or renew 12 seconds of double scoring, stacking
   with the base multiplier up to 10×.
-- Light six charge lamps. The ramp or vault gives three, a waterfall
+- Light six charge lamps. The ramp or vault gives three, a chute descent
   gives one and every second jet hit gives one. Shoot the lit center
   lock to release two more balls. During multiball the ramp, vault and
   lock each pay 25,000 before multipliers.

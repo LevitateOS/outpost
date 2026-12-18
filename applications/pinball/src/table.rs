@@ -14,25 +14,30 @@ pub const VAULT: (f32, f32) = (504., 510.);
 pub const MOUTH: f32 = 580.;
 pub const SPINNERS: [(f32, f32); 5] = [
     (24., 561.),
-    (280., 474.),
+    (341., 469.),
     (500., 553.),
     (179., 712.),
     (381., 712.),
 ];
 pub const ROLLOVERS: [(f32, f32); 3] = [(134., 469.), (155., 486.), (176., 501.)];
 pub const LOCK: (f32, f32) = (280., 556.);
-pub const JETS: [(f32, f32); 11] = [
+pub const JETS: [(f32, f32); 16] = [
     (175., 94.),
-    (394., 109.),
-    (255., 163.),
-    (342., 157.),
-    (132., 343.),
-    (92., 410.),
+    (505., 168.),
+    (231., 107.),
+    (403., 204.),
+    (122., 342.),
+    (109., 410.),
     (422., 338.),
     (481., 378.),
     (382., 514.),
     (416., 502.),
     (445., 484.),
+    (178., 422.),
+    (260., 438.),
+    (189., 356.),
+    (446., 429.),
+    (103., 139.),
 ];
 pub const BANK: [(f32, f32); 3] = [(73., 515.), (96., 535.), (119., 555.)];
 pub const EYE: (f32, f32) = (485., 67.);
@@ -50,27 +55,34 @@ pub const RETURN: &[(f32, f32)] = &[
 ];
 pub const GATE: f32 = 140.;
 pub const WEDGE: [(f32, f32); 3] = [(238., 0.), (300., 58.), (362., 0.)];
-pub const FALL_END: f32 = 449.;
-// The lip narrows before the two noses divide the slope into three channels.
-pub const LIP: &[(f32, f32)] = &[
-    (218., 300.),
-    (222., 328.),
-    (213., 351.),
-    (190., 369.),
-    (163., 385.),
-    (144., 411.),
-    (135., 441.),
+pub const FALL_END: f32 = 422.;
+pub const CHUTE_LEFT: &[(f32, f32)] = &[
+    (235., START),
+    (240., 330.),
+    (257., 361.),
+    (285., 392.),
+    (305., FALL_END),
 ];
-pub const FIN: &[(f32, f32)] = &[
-    (259., 337.),
-    (253., 365.),
-    (233., 388.),
-    (207., 408.),
-    (190., 430.),
-    (184., 450.),
+pub const CHUTE_RIGHT: &[(f32, f32)] = &[
+    (305., START),
+    (311., 323.),
+    (328., 349.),
+    (356., 382.),
+    (375., FALL_END),
 ];
-pub const CENTER: &[(f32, f32)] = &[(259., 337.), (260., 394.), (259., 450.)];
-pub const DEFLECTOR: [(f32, f32); 3] = [(0., 650.), (78., 695.), (0., 752.)];
+pub const BRICKS: [(f32, f32); 7] = [
+    (291., 95.),
+    (333., 95.),
+    (375., 95.),
+    (417., 95.),
+    (312., 138.),
+    (354., 138.),
+    (396., 138.),
+];
+pub const DEFLECTOR: [[(f32, f32); 3]; 2] = [
+    [(0., 680.), (54., 711.), (0., 752.)],
+    [(0., 650.), (78., 695.), (0., 752.)],
+];
 pub const EXIT: &[(f32, f32)] = &[
     (0., 874.),
     (4., 915.),
@@ -85,8 +97,8 @@ pub const GUIDE: &[(f32, f32)] = &[
     (48., 535.),
     (51., 569.),
     (64., 599.),
-    (88., 622.),
-    (130., 641.),
+    (88., 613.),
+    (130., 623.),
 ];
 pub const OUTER: [(f32, f32); 12] = [
     (0., 1120.),
@@ -152,7 +164,7 @@ pub fn part(c: &Collider) -> Part {
         3 => Part::Ball,
         4 => Part::Glass,
         5 => Part::Save,
-        10..=22 => Part::Jet(c.user_data as usize - 10),
+        10..=29 => Part::Jet(c.user_data as usize - 10),
         30..=31 => Part::Sling(c.user_data as usize - 30),
         i => Part::Target(i - 40),
     }
@@ -161,6 +173,8 @@ pub fn part(c: &Collider) -> Part {
 pub fn rails(mut line: impl FnMut(&[(f32, f32)], Part)) {
     line(&OUTER, Part::Wall);
     line(&WEDGE, Part::Wall);
+    line(CHUTE_LEFT, Part::Wall);
+    line(CHUTE_RIGHT, Part::Wall);
     line(&[(560., 1110.), (560., GATE)], Part::Wall);
     line(GUIDE, Part::Active);
     line(
@@ -174,11 +188,11 @@ pub fn rails(mut line: impl FnMut(&[(f32, f32)], Part)) {
             (514., 246.),
             (441., 262.),
             (378., 280.),
-            (342., 300.),
+            CHUTE_RIGHT[0],
         ],
         Part::Active,
     );
-    line(&[(89., 240.), (122., 285.), (218., 300.)], Part::Wall);
+    line(&[(89., 240.), (122., 285.), CHUTE_LEFT[0]], Part::Wall);
     line(
         &[
             (494., 503.),
@@ -190,15 +204,15 @@ pub fn rails(mut line: impl FnMut(&[(f32, f32)], Part)) {
         Part::Wall,
     );
     line(&[(48., 484.), (51., 517.), (134., 589.)], Part::Active);
-    for side in 0..2 {
-        for rail in [RETURN, EXIT, LIP, FIN, CENTER, &SLING[..3]] {
+    for (side, rubber) in DEFLECTOR.into_iter().enumerate() {
+        for rail in [RETURN, EXIT, &SLING[..3]] {
             let path = rail
                 .iter()
                 .map(|&(x, z)| (mirror(x, side), z))
                 .collect::<Vec<_>>();
             line(&path, Part::Wall);
         }
-        line(&DEFLECTOR.map(|(x, z)| (mirror(x, side), z)), Part::Active);
+        line(&rubber.map(|(x, z)| (mirror(x, side), z)), Part::Active);
         line(
             &[SLING[0], SLING[2]].map(|(x, z)| (mirror(x, side), z)),
             Part::Sling(side),
@@ -264,7 +278,8 @@ pub fn jet_radius(i: usize) -> f32 {
     match i {
         0 | 1 => 22.,
         2 | 3 => 14.,
-        4..=7 => 18.,
+        4..=7 | 11..=14 => 18.,
+        15 => 16.,
         _ => 10.,
     }
 }

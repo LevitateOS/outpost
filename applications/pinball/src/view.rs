@@ -234,7 +234,7 @@ impl View {
                 disc(c, p, 0.58, 0.44, 0x354854);
             }
         }
-        for side in 0..2 {
+        for (side, rubber) in DEFLECTOR.into_iter().enumerate() {
             let f = |x, z| self.at(mirror(x, side), z, 0.);
             let k = if side == 0 { ICE } else { GOLD };
             if side == 0 {
@@ -244,8 +244,8 @@ impl View {
                         f(0., 152.),
                         f(48., 152.),
                         f(48., MOUTH),
-                        f(130., 641.),
-                        f(0., 641.),
+                        f(130., 623.),
+                        f(0., 667.),
                     ],
                     tint(k, 0.18),
                 );
@@ -261,9 +261,9 @@ impl View {
                     line(c, &[f(9., z as f32), f(39., z as f32)], 0.7, tint(k, 0.31));
                 }
                 let p = f(35., 611.);
-                label(c, p.0, p.1, 10., "+3", k);
+                label(c, p.0, p.1, 10., "UP", k);
             }
-            let deflector = DEFLECTOR.map(|(x, z)| f(x, z));
+            let deflector = rubber.map(|(x, z)| f(x, z));
             poly(c, &deflector, 0x243640);
             let ring = SLING.map(|(x, z)| f(x, z));
             poly(c, &ring, 0x143545);
@@ -292,23 +292,17 @@ impl View {
             wedge[2],
             &[(0., 0x334150), (0.48, WHITE), (1., 0x40556a)],
         );
-        // Polished waterfall troughs use the same edges as the colliders.
-        for side in 0..2 {
-            for (x, z) in LIP
-                .iter()
-                .chain(FIN.iter().rev())
-                .chain(CENTER)
-                .copied()
-                .chain([(280., 450.), (280., 300.)])
-            {
-                let (u, v) = deck(mirror(x, side), z);
+        // The metal chute follows the two physical edges.
+        {
+            for &(x, z) in CHUTE_LEFT.iter().chain(CHUTE_RIGHT.iter().rev()) {
+                let (u, v) = deck(x, z);
                 c.line_to(u, v);
             }
             c.close_path();
             finish(
                 c,
                 deck(280., 300.),
-                deck(280., 450.),
+                deck(340., FALL_END),
                 &[
                     (0., 0x192a38),
                     (0.23, 0x91adbf),
@@ -345,10 +339,7 @@ impl View {
             );
         }
         rails(|path, kind| {
-            if path
-                .first()
-                .is_some_and(|p| p.1 == START || p.1 == FIN[0].1)
-            {
+            if path.first().is_some_and(|p| p.1 == START) {
                 let edge = path
                     .iter()
                     .map(|&(x, z)| self.at(x, z, 4.))
@@ -401,7 +392,7 @@ impl View {
         let (x, z) = JETS[i];
         let r = self.radius(x, z, jet_radius(i));
         let (a, b) = self.at(x, z, 0.);
-        let t = g.rules.flash[i] as f64 / if i < 4 { 78. } else { 42. };
+        let t = g.rules.flash[i] as f64 / if z < START { 78. } else { 42. };
         let top = self.at(x, z, 29. - (t * PI).sin() as f32 * 4.);
         let k = if i < 5 || i == 7 { ICE } else { GOLD };
         disc(c, (a + 2., b + 3.), r * 1.24, r * 0.87, 0x060b10);
@@ -489,8 +480,23 @@ impl View {
                 }
             }
         }
-        for (i, x) in [157., 280., 403.].into_iter().enumerate() {
-            lamp(c, self.at(x, 453., 1.), 4., ICE, r.lanes & (1 << i) != 0);
+        for (i, &(x, z)) in BRICKS.iter().enumerate() {
+            let p = |dx, h| self.at(x + dx, z, h);
+            line(c, &[p(-18., 0.), p(18., 0.)], 4., DARK);
+            if r.bricks & (1 << i) == 0 {
+                let k = if i < 4 { GOLD } else { ICE };
+                let face = [
+                    p(-18., 1.),
+                    p(-18., 27.),
+                    p(18., 27.),
+                    p(18., 1.),
+                    p(-18., 1.),
+                ];
+                poly(c, &face, tint(k, 0.4));
+                line(c, &face, 1.6, k);
+                line(c, &[p(-16., 24.), p(16., 24.)], 2., WHITE);
+                lamp(c, p(0., 12.), 3., k, true);
+            }
         }
         for (i, (x, z)) in ROLLOVERS.into_iter().enumerate() {
             let p = self.at(x, z, 1.);
@@ -554,8 +560,10 @@ impl View {
             if side == 0 {
                 for j in 0..8 {
                     let z = 508. - j as f32 * 34.;
-                    let on =
-                        r.route_lamps[side] > 0 || multi || r.combo > 0 && r.last_route != side;
+                    let on = r.route_lamps[side] > 0
+                        || multi
+                        || r.prize() == 0
+                        || r.combo > 0 && r.last_route != side;
                     let bright = (t / 14) % 8 == j;
                     line(
                         c,
@@ -643,7 +651,7 @@ impl View {
         let vault = self.at(VAULT.0, VAULT.1, 1.);
         disc(c, vault, 21., 15., 0x536374);
         disc(c, vault, 19., 13., DARK);
-        if multi || r.route_lamps[1] > 0 || r.combo > 0 && r.last_route == 0 {
+        if r.prize() > 0 || multi || r.route_lamps[1] > 0 || r.combo > 0 && r.last_route == 0 {
             glow(c, vault, 36., GOLD, 0.86);
         }
         label(c, vault.0, vault.1 + 3., 9., "VAULT", GOLD);
@@ -700,6 +708,31 @@ impl View {
             if charged { GOLD } else { STEEL },
         );
         let (u, v) = self.at(280., 705., 0.);
+        let (a, b) = self.at(280., 641., 1.);
+        let mission = if r.prize() > 0 {
+            format!(
+                "VAULT {}K  ·  {}/7",
+                r.prize() * r.multiplier() / 1000,
+                r.bricks.count_ones()
+            )
+        } else {
+            format!("BLOCKS {}/3  ·  LIGHT VAULT", r.bricks.count_ones())
+        };
+        label(
+            c,
+            a,
+            b,
+            11.,
+            &mission,
+            if r.prize() > 0 { GOLD } else { ICE },
+        );
+        let (a, b) = self.at(280., 670., 1.);
+        let hint = match r.bricks.count_ones() {
+            0..=2 => "LEFT RAMP TO BLOCKS",
+            3..=6 => "COLLECT OR BREAK MORE",
+            _ => "SHOOT RIGHT VAULT",
+        };
+        label(c, a, b, 10., hint, STEEL);
         let progress = if r.rush > 0 {
             format!("RUSH  {}s", r.rush.div_ceil(240))
         } else {
@@ -826,6 +859,10 @@ impl View {
             }
         } else if r.notice > 100 {
             r.message.to_string()
+        } else if r.prize() > 0 {
+            format!("VAULT {}K", r.prize() * r.multiplier() / 1000)
+        } else if g.positions().any(|p| p.z < START) {
+            format!("BREAK BLOCKS  {}/3", r.bricks.count_ones())
         } else if multi {
             "RAMP · LOCK · VAULT".into()
         } else if charged {
@@ -837,7 +874,7 @@ impl View {
                 r.combo.div_ceil(240)
             )
         } else {
-            format!("HIT TARGETS   {}/6", r.charge)
+            "LATE RIGHT > RAMP".into()
         };
         label(c, 389., 23., 14., &status, ICE);
         if !audio {

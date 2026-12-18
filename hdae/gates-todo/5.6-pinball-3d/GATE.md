@@ -1,5 +1,16 @@
 # Gate 5.6 — Outpost Pinball
 
+## Revision 7 • owner playtest changes
+
+Replace the fork with one slim rightward return, add a raised breakable
+bank, more round jets and a repeatable left ramp shot. Build a visible
+choice between vault collection and further upper shots. Preserve the
+specialty shots, side bank and multiball. Commit gameplay and tests on
+the current branch, then record deployment. Verify consecutive right
+flipper timings, target reach, payout progression, chute direction and
+the existing host and Rocky suites, audits, live frame and audio.
+Owner reviews playability. Revision 6 evidence below is the baseline.
+
 ## Approved revision 6 • build and test
 
 Owner approved [this table](mockups/revision-6.jpg) for implementation.

@@ -85,21 +85,33 @@ fn shots() {
         let mut routes = 0;
         let mut locks = 0;
         let mut jets = 0;
+        let mut run = 0;
+        let mut best = 0;
         for delay in 100..220 {
             if cfg!(debug_assertions)
                 && ![
-                    158, 160, 162, 171, 172, 173, 180, 181, 183, 184, 187, 188, 189, 190,
+                    158, 160, 162, 171, 172, 173, 174, 175, 180, 181, 183, 184, 185, 186, 187, 188,
+                    189, 190, 191, 192, 193, 194, 195, 196,
                 ]
                 .contains(&delay)
             {
                 continue;
             }
             let r = feed(side, delay, 400.).rules;
+            if r.routes[1 - side] > 0 {
+                run += 1;
+                best = best.max(run);
+            } else {
+                run = 0;
+            }
             routes += r.routes[1 - side];
             locks += r.locks;
             jets += r.hits;
         }
-        println!("side {side}: routes {routes}, locks {locks}, jets {jets}");
+        println!("side {side}: routes {routes}, locks {locks}, jets {jets}, consecutive {best}");
+        if side == 1 {
+            assert!(best >= 10, "ramp shot too narrow");
+        }
         assert!(routes >= 3 && locks >= 2 && jets > 0);
     }
 }
@@ -107,7 +119,9 @@ fn shots() {
 #[ignore]
 fn audit() {
     for auto in [false, true] {
-        let mut falls = [0; 3];
+        let mut falls = 0;
+        let mut blocks = 0;
+        let mut collect = 0;
         let mut eyes = 0;
         let mut totals = [0u32; 9];
         let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
@@ -119,9 +133,9 @@ fn audit() {
             for trial in trials {
                 let (p, g) = trial.join().unwrap();
                 let r = &g.rules;
-                for (n, v) in falls.iter_mut().zip(r.falls) {
-                    *n += v;
-                }
+                falls += r.falls;
+                blocks |= r.bricks;
+                collect += r.collections;
                 eyes += r.eye_hits;
                 if r.searches > 0 || !g.ready() || r.multis > 0 || r.score == 0 {
                     println!(
@@ -148,10 +162,13 @@ fn audit() {
                 }
             }
         }
-        println!("auto={auto} eyes={eyes} falls={falls:?} totals {totals:?}");
-        assert!(falls.iter().all(|n| *n > 0));
+        println!(
+            "auto={auto} eyes={eyes} falls={falls} blocks={blocks} collect={collect} totals {totals:?}"
+        );
+        assert!(falls > 0);
         assert_eq!(totals[1], 0, "unexpected ball search");
         if auto {
+            assert!(collect > 20);
             assert!(totals[2] > 20 && totals[3] > 20 && totals[5] > 80);
         } else {
             assert!(totals[8] < 169 * 12);
@@ -189,10 +206,13 @@ fn spinner_speed_scoring_and_expiry() {
 fn specialty_flippers_reach_bullseye_and_all_three_drops() {
     for i in [2, 3] {
         let mut mask = 0;
+        let mut broken = 0;
         let mut eye = 0;
         let mut hits = 0;
         for dx in 18..=91 {
-            if cfg!(debug_assertions) && ![46, 48, 54, 60, 85, 86, 87, 88].contains(&dx) {
+            if cfg!(debug_assertions)
+                && ![38, 46, 48, 54, 56, 57, 60, 85, 86, 87, 88, 90].contains(&dx)
+            {
                 continue;
             }
             let mut g = Rig::default();
@@ -210,11 +230,13 @@ fn specialty_flippers_reach_bullseye_and_all_three_drops() {
             }
             hits += g.rules.upper_hits[i % 2];
             mask |= g.rules.bank;
+            broken |= g.rules.bricks;
             eye += g.rules.eye_hits;
         }
         assert!(hits > 0);
         if i == 2 {
             assert!(eye > 0);
+            assert_eq!(broken, 127);
         } else {
             assert_eq!(mask, 7);
         }
@@ -222,18 +244,22 @@ fn specialty_flippers_reach_bullseye_and_all_three_drops() {
     }
 }
 #[test]
-fn shared_mouth_routes_to_each_waterfall() {
-    for (i, x) in [240., 280., 320.].into_iter().enumerate() {
+fn single_right_return() {
+    for x in [256., 270., 282.] {
         let mut g = Rig::default();
         g.spawn(
             vector![x, HEIGHT + RADIUS, 270.],
             vector![0., 0., 600.],
             Hold::Free,
         );
-        for _ in 0..100 {
+        for _ in 0..140 {
             g.step();
+            if g.rules.falls > 0 {
+                break;
+            }
         }
-        assert_eq!(g.rules.falls[i], 1);
+        assert_eq!(g.rules.falls, 1);
+        assert!(g.positions().last().unwrap().x > 305.);
     }
 }
 
@@ -329,8 +355,8 @@ fn all_five_spinner_switches_respond_to_real_crossings() {
     }
 }
 #[test]
-fn slow_ball_leaves_posts_and_divider() {
-    for (x, z) in [(45.6, 793.7), (67., 671.8), (260., 324.8)] {
+fn slow_ball_leaves_posts_and_rubber() {
+    for (x, z) in [(45.6, 793.7), (38., 684.8), (545.06, 616.)] {
         let mut g = Rig::default();
         let start = vector![x, floor(x, z) + RADIUS, z];
         g.spawn(start, Vector::zeros(), Hold::Free);
@@ -364,5 +390,31 @@ fn multiball_clears_outlane_mouth() {
             assert!(mirror(p.x, side) > 55. || (p.z - 795.).abs() > 35., "{p:?}");
         }
         assert_eq!(g.rules.searches, 0);
+    }
+}
+#[test]
+fn break_bank_prices_and_vault_rearm() {
+    for (count, prize) in [0, 0, 0, 25000, 50000, 80000, 120000, 200000]
+        .into_iter()
+        .enumerate()
+    {
+        let mut g = Rig::default();
+        g.rules.bricks = (1 << count) - 1;
+        assert_eq!(g.rules.prize(), prize);
+        g.rules.route(1, false);
+        assert_eq!(g.rules.score, 2500 + prize);
+        assert_eq!(g.rules.shield > 0, count >= 3);
+        if count >= 3 {
+            g.rules.route(1, false);
+            assert_eq!(g.rules.collections, 1);
+            let (x, z) = BRICKS[0];
+            g.spawn(vector![x, HEIGHT + RADIUS, z], Vector::zeros(), Hold::Free);
+            g.step();
+            assert!(g.rules.rebuild);
+            g.bodies[g.balls[1].id].set_translation(vector![280., 12., 700.], true);
+            g.step();
+            assert!(!g.rules.rebuild);
+            assert_eq!(g.rules.bricks, 0);
+        }
     }
 }
