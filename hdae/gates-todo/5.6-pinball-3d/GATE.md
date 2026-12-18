@@ -1,5 +1,25 @@
 # Gate 5.6 — Outpost Pinball
 
+## Revision 11 • foundation and orbit variation • pending playtest
+
+Build 5fe8498 is installed and running in Rocky Workspace 1. The release
+and process hashes matched. [Live gate](evidence/revision-11.jpg) and
+[shot card](../../../applications/pinball/README.md).
+
+- Removed floor graphics and labels. Raised the drain by 66 mm, shortened
+  the plunger spring and reframed to 560 × 680 with unchanged flipper and
+  inlane geometry. Inspected the deployed window for lower clearance.
+- The old accelerator erased entry speed and the exit discarded spin.
+  Retain part of both while still guiding the return. Repeating the same
+  loop diverts the ball into the jets. Switching shots earns a timed bonus.
+  Verified both gate positions and the bumper award on live plunges.
+- Architecture, format, Clippy, debug and host and Rocky release checks
+  passed. Each release suite passed 16 tests. Separate 338-trial audits
+  on each platform triggered zero searches. Active play recorded 67 host
+  and 57 Rocky combos. Trials are bounded and cannot judge enjoyment.
+- Await owner feedback on framing, catch timing and whether the route
+  changes reward deliberate shots. Keep artwork on hold.
+
 ## Revision 10 • shots first • owner playtest required
 
 Revision 9 rejected for layout and feel. Retire that table. Keep the native
