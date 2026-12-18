@@ -1,5 +1,14 @@
 # Gate 5.6 — Outpost Pinball
 
+## Revision 8 • upper game and shot strategy
+
+Remove silver return chute, keep green left lane, add upper right flipper
+while retaining mid-right and lower pair. Use visible shot sequences and
+distinct rewards to guide play. Verify five blades, upper shots, mission
+progress, payouts and live controls on the current branch using the same
+host and Rocky checks. Commit game and tests then deployment evidence.
+Owner reviews difficulty and feel.
+
 ## Revision 7 • owner playtest changes
 
 Replace the fork with one slim rightward return, add a raised breakable
@@ -10,6 +19,12 @@ the current branch, then record deployment. Verify consecutive right
 flipper timings, target reach, payout progression, chute direction and
 the existing host and Rocky suites, audits, live frame and audio.
 Owner reviews playability. Revision 6 evidence below is the baseline.
+
+Build 784c1a6 ran in Rocky. [Live frame](evidence/revision-7.jpg).
+Both suites passed 19 tests and 338 replays each without searches after
+clearing the jet gaps and feeding stalled balls off the right pivot.
+Host right blade reached the ramp on 13 consecutive timings. QEMU launch,
+stereo and both pairs verified. Owner superseded chute and strategy.
 
 ## Approved revision 6 • build and test
 
