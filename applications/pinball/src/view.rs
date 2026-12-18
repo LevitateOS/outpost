@@ -485,7 +485,7 @@ impl View {
                         let j = v as usize * stride + u * 4;
                         let tex =
                             u32::from_ne_bytes(print[j..j + 4].try_into().unwrap()) & 0xffffff;
-                        if q.z < 654. || (q.x - 200.).abs() > 27. {
+                        if q.z < 654. || (q.x - 200.).abs() > 21. {
                             *p = tex;
                             if q.z >= 320.
                                 && let Some(edge) = channel_edge(q.x, q.z)
@@ -645,7 +645,12 @@ impl View {
         }
         if self.eye.x == 222. {
             let c = Context::new(&img).unwrap();
-            self.crop(&c, [0., 1377., 837., 24.], [0., 688., 520., 24.]);
+            Self::detail(
+                &c,
+                &self.mechanical,
+                [0., 1196., 860., 49.],
+                [0., 683., 520., 29.],
+            );
             for x in [16., 90., 430., 504.] {
                 c.save().unwrap();
                 c.arc(x, 698., 5., 0., TAU);
@@ -747,15 +752,42 @@ impl View {
         };
         let scale = if self.eye.x > 500. { 0.5 } else { 1. };
         self.plane(c, 200., 0., 669.);
-        c.arc(0., 0., 30., 0., TAU);
+        c.arc(0., 0., 26., std::f64::consts::PI, TAU);
+        c.line_to(26., 48.);
+        c.line_to(-26., 48.);
+        c.close_path();
         c.clip();
-        self.crop(c, [355., 1288., 94., 101.], [-32., -32., 64., 70.]);
+        Self::detail(
+            c,
+            &self.mechanical,
+            [376., 1133., 86., 76.],
+            [-26., -26., 52., 74.],
+        );
         c.restore().unwrap();
         // Rock fascia on the physical lip of the raised Mesa.
         self.plane(c, 154., 24., 158.);
         self.crop(c, [180., 299., 120., 30.], [-78., -13., 157., 31.]);
         c.restore().unwrap();
+        // Raised trim runs along the two banks of the shooter bend.
         line(&ORBIT, 49., 6. * scale);
+        for (x, z) in ORBIT.into_iter().skip(2).step_by(2) {
+            stud(x, 49., z);
+        }
+        for (x, z) in [(0., -130.), (236., -130.), (347., -130.)] {
+            stud(x, 68., z);
+        }
+        line(
+            &[
+                (0., -140.),
+                (348., -140.),
+                (381., -134.),
+                (412., -117.),
+                (434., -88.),
+                (444., -48.),
+            ],
+            40.,
+            6. * scale,
+        );
         line(&MESA_SPLIT, MESA + 29., 6. * scale);
         line(
             &[
@@ -900,6 +932,11 @@ impl View {
             ],
         );
         let (u, v) = self.project(vector![REACTOR.0, 12., REACTOR.1]);
+        // Brass collars surround the two rear rollover lenses.
+        for (x, z) in [(116., -29.), (174., -29.)] {
+            let (a, b) = self.project(vector![x, MESA, z]);
+            glow(c, a, b, 12., 0xff9714);
+        }
         for (idx, x) in [116., 174.].into_iter().enumerate() {
             let (a, b) = self.project(vector![x, MESA, -29.]);
             disc(c, a, b, 5., 0xc78b35);
@@ -953,6 +990,15 @@ impl View {
             disc(c, u, v - 12., 16., 0xffb456);
             disc(c, u, v - 12., 14., 0x03121e);
             glow(c, u, v - 12., 30., ICE);
+        }
+        for (x, z, on) in [
+            (80., MESA_GATE, r.stars == 7),
+            (274., 440., r.contacts == 7),
+        ] {
+            if on {
+                let (a, b) = self.project(vector![x, 0., z]);
+                glow(c, a, b, 24. + 5. * (g.ticks as f64 * 0.04).sin(), ICE);
+            }
         }
         for (i, (x, z)) in STARS
             .map(|x| (x, MESA_GATE))
@@ -1308,6 +1354,17 @@ impl View {
             }
             let (x, y) = self.project(pos);
             let radius = (self.project(pos + self.right * RADIUS).0 - x).abs();
+            // Soft contact shadow and reflected light follow camera scale.
+            c.save().unwrap();
+            c.translate(x + 0.22 * radius, y + 0.83 * radius);
+            c.scale(radius * 1.42, radius * 0.65);
+            let shadow = cairo::RadialGradient::new(0., 0., 0., 0., 0., 1.);
+            shadow.add_color_stop_rgba(0., 0., 0., 0., 0.84);
+            shadow.add_color_stop_rgba(1., 0., 0., 0., 0.);
+            c.set_source(&shadow).unwrap();
+            c.arc(0., 0., 1., 0., TAU);
+            c.fill().unwrap();
+            c.restore().unwrap();
             c.save().unwrap();
             c.arc(x, y, radius, 0., TAU);
             c.clip();
@@ -1406,4 +1463,34 @@ fn render_table() {
         img.write_to_png(&mut std::fs::File::create(path).unwrap())
             .unwrap();
     }
+}
+
+#[test]
+fn header_and_depth_follow_the_live_game() {
+    let mut rig = Rig::default();
+    let view = View::new(&rig, false);
+    let diameter = |z| {
+        view.project(vector![222. + RADIUS, RADIUS, z]).0
+            - view.project(vector![222. - RADIUS, RADIUS, z]).0
+    };
+    assert!(diameter(600.) > 1.2 * diameter(-80.));
+    for pos in [
+        vector![SHOOTER, RADIUS, 565.],
+        vector![348., RADIUS, -120.],
+        vector![200., RADIUS, 670.],
+    ] {
+        let (x, y) = view.project(pos);
+        assert!((12.0..W as f64 - 12.).contains(&x) && (47.0..H as f64 - 12.).contains(&y));
+    }
+    let draw = |g: &Rig| {
+        let mut img = ImageSurface::create(Format::Rgb24, W as i32, H as i32).unwrap();
+        view.draw(&Context::new(&img).unwrap(), g, false, true);
+        img.data().unwrap().to_vec()
+    };
+    let first = draw(&rig);
+    rig.rules.score = 123456;
+    let scored = draw(&rig);
+    let edge = 35 * W * 4;
+    assert_ne!(first[..edge], scored[..edge]);
+    assert_eq!(first[edge..], scored[edge..]);
 }
