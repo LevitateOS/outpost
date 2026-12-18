@@ -44,3 +44,13 @@ to physical flippers and plunger.
   already included the Pinball launcher. No clean VM reprovision was done.
 
 Awaiting owner review.
+
+## Owner-directed Frontier iteration
+
+The owner requested implementation of the High Mesa, Accelerator and Beacon
+proposal after the ramp demonstration. Continue on this branch and keep
+human review open. The playable shot card and proposed timing values live
+in applications/pinball/README.md. Use the approved western space frontier
+art for the cabinet. Retain the native 3D simulation and both camera views.
+Verify flipper routes, the raised deck and both exits, capture and ejection,
+timed protection, multiball and jackpot logic. Redeploy to Rocky for review.
