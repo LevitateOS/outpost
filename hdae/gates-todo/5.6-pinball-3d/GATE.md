@@ -318,3 +318,14 @@ Brief committed in ba255f4. [Shot study and reproduction](evidence/reachability.
 records the open and closed fixtures, six individual target faces, passive
 and active wall feeds, rejected layouts, reserved rear volumes and remaining
 risks. The study supports placement only. No gate passage or approval.
+
+### Concept review following study 41a0fc2
+
+[Mechanical layout concept](mockups/mechanical.jpg) keeps the rear shoulders
+active, the HUD alongside, the six drop faces visible and the center open.
+Rejected the first illustration's transverse fence and posts in the Mesa shot.
+Use the study for dimensions. The art understates the inlane dividers and
+omits the guided derrick discharge. Keep the physical guides, fit the mine
+roof below the cross shot and prove the spinner and Reactor connections in
+the rig. Next action is owner review of placement and progression. Do not
+implement from pixels or replace the currently installed game before review.

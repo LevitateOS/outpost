@@ -77,3 +77,9 @@ Workspace 1. Host and Rocky passed 27 tests. Gate 5.6 awaits owner review.
 Gate 5.6 remains in owner review after the smaller hardware and High Mesa
 revision. Rocky runs the new build. All 31 tests passed on host and guest.
 The gate records the 390-shot comparison and current replay timings.
+
+### Mechanical concept checkpoint
+The [study](gates-todo/5.6-pinball-3d/evidence/reachability.md) and
+[concept](gates-todo/5.6-pinball-3d/mockups/mechanical.jpg) await owner
+review. No gameplay change. After approval prove new rear routes, returns
+and unlocks in the native rig before artwork integration and Rocky playtest.
