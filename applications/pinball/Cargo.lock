@@ -701,6 +701,7 @@ dependencies = [
 name = "outpost-pinball"
 version = "0.1.0"
 dependencies = [
+ "cairo-rs",
  "gtk4",
  "rapier3d",
 ]

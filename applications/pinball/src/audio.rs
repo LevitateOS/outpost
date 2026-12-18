@@ -21,6 +21,9 @@ pub enum AudioCue {
     Skylink,
     PowerUp,
     Servo,
+    Three,
+    Two,
+    One,
 }
 
 const SKYLINK: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/skylink.wav"));
@@ -86,6 +89,9 @@ impl Audio {
             AudioCue::Skylink => SKYLINK,
             AudioCue::PowerUp => POWER_UP,
             AudioCue::Servo => SERVO,
+            AudioCue::Three => include_bytes!(concat!(env!("OUT_DIR"), "/three.wav")),
+            AudioCue::Two => include_bytes!(concat!(env!("OUT_DIR"), "/two.wav")),
+            AudioCue::One => include_bytes!(concat!(env!("OUT_DIR"), "/one.wav")),
             AudioCue::Shield => SHIELD,
             AudioCue::Multiball => MULTIBALL,
         };
