@@ -2,7 +2,31 @@
 
 ## Current objective
 
-Deliver a playable native space-western pinball machine for review in Rocky Workspace 1. The rendered hardware and physical contacts must agree. See the Frontier acceptance checklist below for the current scope.
+Deliver an Outpost machine that matches the approved Frontier mockup in
+look and feel and plays like a physical pinball table. Review the actual
+Rocky Workspace 1 build at normal window size, at rest and in motion.
+A rules demo, a gray test rig or a painted board with mismatched contacts
+does not meet this goal.
+
+### Quality criteria
+
+1. Compare the live frame with the approved Frontier reference in
+   applications/pinball/data/frontier.png. Preserve the player perspective,
+   physical depth and occlusion, western radio station and space skyline,
+   dark enamel, copper trim, teal and amber routes, lit targets, ivory bats,
+   legible steel ball and separate cowboy instrument panel. Explain layout
+   differences needed for real clearance and the extra upper deck.
+2. Check control in motion. Short pulls roll back, harder shots climb,
+   the blades respond promptly and repeatably, the ball can be caught,
+   and lanes deliver to the blade instead of burying it in a hinge. No
+   cosmetic rails, automatic relaunches or scripted paths through obstacles.
+3. Demonstrate shots from actual flipper contacts. Include both decks,
+   both return paths, every target, the kickout and all timed rewards.
+   Check for stalls and immediate drains across launch strengths. Verify
+   that light and sound feedback corresponds to real scoring events.
+4. Iterate on observed defects before handoff. Record live evidence, test
+   coverage and remaining subjective questions separately. Leave final
+   visual and gameplay approval with the owner.
 
 ### Earlier feasibility checkpoint
 
