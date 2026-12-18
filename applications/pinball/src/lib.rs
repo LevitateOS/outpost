@@ -56,6 +56,15 @@ impl Spinner {
         }
     }
 }
+#[derive(Default, Clone, Copy, Debug, PartialEq)]
+enum Mission {
+    #[default]
+    Breach,
+    Rescue,
+    FinishBreach,
+    FinishRescue,
+    Super,
+}
 #[derive(Default)]
 pub struct Rules {
     rotors: [Spinner; SPINNERS.len()],
@@ -68,6 +77,11 @@ pub struct Rules {
     kick_flash: [u32; 2],
     slings: [u32; 2],
     bank: u8,
+    mission: Mission,
+    rescue_hits: u8,
+    extra: bool,
+    extra_earned: bool,
+    finals: u32,
     bricks: u8,
     rebuild: bool,
     collections: u32,
@@ -125,7 +139,17 @@ impl Rules {
         self.award(3000, AudioCue::Shield, "BOOST + SAVE");
         self.shield = 240 * 10;
     }
+    fn breach(&self) -> bool {
+        matches!(self.mission, Mission::Breach | Mission::FinishBreach)
+    }
+    fn rescue_lit(&self) -> bool {
+        matches!(self.mission, Mission::Rescue | Mission::FinishRescue)
+            && self.rescue_hits.count_ones() >= 2
+    }
     fn prize(&self) -> u64 {
+        if !self.breach() || self.rebuild {
+            return 0;
+        }
         match self.bricks.count_ones() {
             0..=2 => 0,
             3 => 25000,
@@ -156,11 +180,49 @@ impl Rules {
         self.energy(3);
         if side == 1 && self.prize() > 0 && !self.rebuild {
             self.award(self.prize(), AudioCue::Skylink, "VAULT COLLECTED");
+            self.mission = if self.mission == Mission::Breach {
+                Mission::FinishRescue
+            } else {
+                Mission::Super
+            };
             self.collections += 1;
             self.rebuild = true;
             self.party = 240;
             self.shield = 2400;
             self.level = (self.level + 1).min(4);
+        } else if side == 0 && self.rescue_lit() {
+            self.rescue_hits = 0;
+            self.mission = if self.mission == Mission::Rescue {
+                Mission::FinishBreach
+            } else {
+                Mission::Super
+            };
+            if self.extra_earned {
+                self.award(100000, AudioCue::PowerUp, "RESCUE BONUS");
+            } else {
+                self.extra = true;
+                self.extra_earned = true;
+                self.award(25000, AudioCue::PowerUp, "EXTRA BALL");
+            }
+            self.party = 240;
+        }
+    }
+    fn side_drop(&mut self, j: usize) {
+        if matches!(self.mission, Mission::Rescue | Mission::FinishRescue) && !self.rescue_lit() {
+            self.rescue_hits |= 1 << j;
+            if self.rescue_lit() {
+                self.award(0, AudioCue::PowerUp, "LEFT RAMP LIT");
+            }
+        }
+    }
+    fn super_shot(&mut self) {
+        if self.mission == Mission::Super {
+            self.award(500000, AudioCue::Skylink, "SUPER JACKPOT");
+            self.finals += 1;
+            self.party = 480;
+            self.shield = 2400;
+            self.mission = Mission::Breach;
+            self.rebuild = true;
         }
     }
     fn tick(&mut self) {
@@ -209,7 +271,7 @@ pub struct Rig {
     joints: ImpulseJointSet,
     multi: MultibodyJointSet,
     ccd: CCDSolver,
-    bats: [RigidBodyHandle; 4],
+    bats: [RigidBodyHandle; 5],
     targets: [ColliderHandle; BANK.len() + BRICKS.len()],
     post: ColliderHandle,
     balls: Vec<Ball>,
@@ -232,7 +294,7 @@ impl Default for Rig {
                 shape(
                     ColliderBuilder::capsule_x(length(i) / 2., 8.5)
                         .friction(if i >= 2 { 0.09 } else { 0.62 })
-                        .restitution(if i == 2 { 0.05 } else { 0.52 }),
+                        .restitution(if upper(i) { 0.05 } else { 0.52 }),
                     Part::Blade,
                 ),
                 id,
@@ -292,21 +354,32 @@ impl Default for Rig {
     }
 }
 
+// Bottom pair, raised left, mid-right, raised right.
+const CONTROLS: [usize; 5] = [0, 1, 0, 1, 1];
+fn upper(i: usize) -> bool {
+    matches!(i, 2 | 4)
+}
 fn length(i: usize) -> f32 {
     if i >= 2 { 91. } else { BAT }
 }
 fn rest(i: usize) -> f32 {
     match i {
-        2 => 0.31,
+        2 | 4 => 0.31,
         3 => 0.57,
         _ => 0.48,
     }
 }
 fn pivot(i: usize) -> (f32, f32) {
-    [(160., HINGE), (400., HINGE), (89., UPPER), (548., SIDE)][i]
+    [
+        (160., HINGE),
+        (400., HINGE),
+        (135., UPPER),
+        (548., SIDE),
+        (425., UPPER),
+    ][i]
 }
 fn blade(i: usize, a: f32) -> Isometry<f32> {
-    let sign = if i.is_multiple_of(2) { 1. } else { -1. };
+    let sign = if CONTROLS[i] == 0 { 1. } else { -1. };
     let (x, z) = pivot(i);
     Isometry::new(
         vector![
@@ -374,6 +447,16 @@ impl Rig {
     pub fn over(&self) -> bool {
         self.balls.is_empty() && self.rules.queued == 0
     }
+    pub fn flip(&mut self, side: usize) {
+        if self.ready() && matches!(self.rules.mission, Mission::Breach | Mission::Rescue) {
+            self.rules.mission = if side == 0 {
+                Mission::Breach
+            } else {
+                Mission::Rescue
+            };
+        }
+        self.pressed[side] = true;
+    }
     pub fn charge(&mut self) {
         if self.ready() {
             self.pull.get_or_insert(0.);
@@ -409,19 +492,18 @@ impl Rig {
     fn actuate(&mut self) {
         for (i, &id) in self.bats.iter().enumerate() {
             let body = &mut self.bodies[id];
-            let a = body.rotation().scaled_axis().y * if i.is_multiple_of(2) { -1. } else { 1. };
+            let a = body.rotation().scaled_axis().y * if CONTROLS[i] == 0 { -1. } else { 1. };
             // The raised and side bats have a backing wall. Let their
             // return springs yield if a ball rolls underneath an open bat.
-            let mut next = if self.pressed[i % 2] {
-                (a - if i == 2 { 0.068 } else { 0.125 }).max(if i >= 2 { -0.22 } else { -0.55 })
+            let mut next = if self.pressed[CONTROLS[i]] {
+                (a - if upper(i) { 0.068 } else { 0.125 }).max(if i >= 2 { -0.22 } else { -0.55 })
             } else {
                 (a + 0.044).min(rest(i))
             };
-            if i < 2 && a > rest(i) - 0.001 && self.pressed[i % 2] {
-                self.rules.sounds.push((
-                    AudioCue::Flipper,
-                    if i.is_multiple_of(2) { -1. } else { 1. },
-                ));
+            if i < 2 && a > rest(i) - 0.001 && self.pressed[CONTROLS[i]] {
+                self.rules
+                    .sounds
+                    .push((AudioCue::Flipper, if CONTROLS[i] == 0 { -1. } else { 1. }));
             }
             if i >= 2 && next > a {
                 let (x, z) = pivot(i);
@@ -689,7 +771,7 @@ impl Rig {
                     }
                 }
                 if pos.z >= START && b.previous_z < START {
-                    b.descending = (CHUTE_LEFT[0].0..CHUTE_RIGHT[0].0).contains(&pos.x);
+                    b.descending = (GAP.0..GAP.1).contains(&pos.x);
                 }
                 if b.descending && pos.z >= FALL_END && b.previous_z < FALL_END {
                     b.descending = false;
@@ -708,6 +790,10 @@ impl Rig {
                     body.set_enabled(false);
                     r.locks += 1;
                     b.state = Hold::Locked(104);
+                    if r.mission == Mission::Super {
+                        r.super_shot();
+                        continue;
+                    }
                     if multi {
                         r.jackpots += 1;
                         r.award(25000, AudioCue::Shield, "JACKPOT");
@@ -725,8 +811,8 @@ impl Rig {
                     continue;
                 }
             }
-            let cradle =
-                (0..4).any(|i| self.pressed[i % 2] && horizontal(pos, pivot(i)) < length(i) + 20.);
+            let cradle = (0..self.bats.len())
+                .any(|i| self.pressed[CONTROLS[i]] && horizontal(pos, pivot(i)) < length(i) + 20.);
             if cradle || (pos - b.anchor).norm_squared() > 35. * 35. {
                 b.dwell = 0;
                 b.anchor = pos;
@@ -770,7 +856,7 @@ impl Rig {
                             .iter()
                             .position(|id| Some(*id) == hit.parent())
                             .unwrap();
-                        let side = i % 2;
+                        let side = CONTROLS[i];
                         let angle_now = hit.position().rotation.scaled_axis().y;
                         if self.pressed[side]
                             && (if side == 0 { -angle_now } else { angle_now })
@@ -859,7 +945,7 @@ impl Rig {
                         if r.bricks & bit == 0 && !r.rebuild {
                             r.bricks |= bit;
                             r.award(1500, AudioCue::Switch, "");
-                            if r.bricks.count_ones() == 3 {
+                            if r.breach() && r.bricks.count_ones() == 3 {
                                 r.award(0, AudioCue::PowerUp, "VAULT LIT");
                                 r.party = 150;
                             }
@@ -867,6 +953,7 @@ impl Rig {
                     }
                     Part::Target(j) if r.bank & (1 << j) == 0 => {
                         r.bank |= 1 << j;
+                        r.side_drop(j);
                         r.award(1000, AudioCue::Switch, "TARGET");
                         r.sounds.last_mut().unwrap().1 = pos.x / 280. - 1.;
                         r.energy(2);
@@ -919,8 +1006,13 @@ impl Rig {
                 r.saved = true;
                 r.award(0, AudioCue::Shield, "SHOOT AGAIN");
                 self.serve();
-            } else if self.turn < 3 {
-                self.turn += 1;
+            } else if r.extra || self.turn < 3 {
+                if r.extra {
+                    r.extra = false;
+                    r.award(0, AudioCue::PowerUp, "EXTRA BALL");
+                } else {
+                    self.turn += 1;
+                }
                 r.kick_spent = [false; 2];
                 r.saved = false;
                 r.launch_save = 0;

@@ -99,8 +99,8 @@ fn build(app: &gtk::Application) {
                 }
                 r.rig.charge();
             }
-            gdk::Key::Left | gdk::Key::z | gdk::Key::Z => r.rig.pressed[0] = true,
-            gdk::Key::Right | gdk::Key::slash | gdk::Key::question => r.rig.pressed[1] = true,
+            gdk::Key::Left | gdk::Key::z | gdk::Key::Z => r.rig.flip(0),
+            gdk::Key::Right | gdk::Key::slash | gdk::Key::question => r.rig.flip(1),
             gdk::Key::n | gdk::Key::N => r.rig.nudge(),
             _ => return glib::Propagation::Proceed,
         }

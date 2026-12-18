@@ -13,12 +13,12 @@ fn play(pull: u32, auto: bool) -> Rig {
                 if *t == 0
                     && g.positions().any(|p| {
                         (200.0..280.).contains(&mirror(p.x, i)) && (970.0..1015.).contains(&p.z)
-                            || g.rules.upper_hits[i] < 3
-                                && if i == 0 {
-                                    (110.0..180.).contains(&p.x) && (204.0..245.).contains(&p.z)
-                                } else {
-                                    (455.0..521.).contains(&p.x) && (596.0..675.).contains(&p.z)
-                                }
+                            || g.rules.upper_hits[i] < 4
+                                && ((148.0..220.).contains(&mirror(p.x, i))
+                                    && (199.0..245.).contains(&p.z)
+                                    || i == 1
+                                        && (455.0..521.).contains(&p.x)
+                                        && (596.0..675.).contains(&p.z))
                     })
                 {
                     *t = 52;
@@ -122,6 +122,8 @@ fn audit() {
         let mut falls = 0;
         let mut blocks = 0;
         let mut collect = 0;
+        let mut finals = 0;
+        let mut extras = 0;
         let mut eyes = 0;
         let mut totals = [0u32; 9];
         let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
@@ -136,6 +138,8 @@ fn audit() {
                 falls += r.falls;
                 blocks |= r.bricks;
                 collect += r.collections;
+                finals += r.finals;
+                extras += r.extra_earned as u32;
                 eyes += r.eye_hits;
                 if r.searches > 0 || !g.ready() || r.multis > 0 || r.score == 0 {
                     println!(
@@ -163,16 +167,17 @@ fn audit() {
             }
         }
         println!(
-            "auto={auto} eyes={eyes} falls={falls} blocks={blocks} collect={collect} totals {totals:?}"
+            "auto={auto} eyes={eyes} falls={falls} blocks={blocks} collect={collect} finals={finals} extras={extras} totals {totals:?}"
         );
         assert!(falls > 0);
         assert_eq!(totals[1], 0, "unexpected ball search");
         if auto {
-            assert!(collect > 20);
+            assert!(collect > 20 && extras > 10 && finals > 0);
             assert!(totals[2] > 20 && totals[3] > 20 && totals[5] > 80);
         } else {
             assert!(totals[8] < 169 * 12);
             assert_eq!(totals[2], 0);
+            assert_eq!((extras, finals), (0, 0));
         }
     }
 }
@@ -204,7 +209,7 @@ fn spinner_speed_scoring_and_expiry() {
 
 #[test]
 fn specialty_flippers_reach_bullseye_and_all_three_drops() {
-    for i in [2, 3] {
+    for i in [2, 3, 4] {
         let mut mask = 0;
         let mut broken = 0;
         let mut eye = 0;
@@ -224,11 +229,11 @@ fn specialty_flippers_reach_bullseye_and_all_three_drops() {
                 vector![0., 0., 370.],
                 Hold::Free,
             );
-            g.pressed[i % 2] = true;
+            g.pressed[CONTROLS[i]] = true;
             for _ in 0..125 {
                 g.step();
             }
-            hits += g.rules.upper_hits[i % 2];
+            hits += g.rules.upper_hits[CONTROLS[i]];
             mask |= g.rules.bank;
             broken |= g.rules.bricks;
             eye += g.rules.eye_hits;
@@ -237,14 +242,16 @@ fn specialty_flippers_reach_bullseye_and_all_three_drops() {
         if i == 2 {
             assert!(eye > 0);
             assert_eq!(broken, 127);
-        } else {
+        } else if i == 3 {
             assert_eq!(mask, 7);
+        } else {
+            assert_ne!(broken, 0);
         }
         println!("aim {i} {hits} eye {eye} bank {mask}");
     }
 }
 #[test]
-fn single_right_return() {
+fn open_deck_exit() {
     for x in [256., 270., 282.] {
         let mut g = Rig::default();
         g.spawn(
@@ -252,14 +259,14 @@ fn single_right_return() {
             vector![0., 0., 600.],
             Hold::Free,
         );
-        for _ in 0..140 {
+        for _ in 0..720 {
             g.step();
             if g.rules.falls > 0 {
                 break;
             }
         }
-        assert_eq!(g.rules.falls, 1);
-        assert!(g.positions().last().unwrap().x > 305.);
+        assert_eq!(g.rules.falls, 1, "x={} {:?}", x, g.positions().last());
+        assert!(g.positions().last().unwrap().z >= FALL_END);
     }
 }
 
@@ -356,7 +363,7 @@ fn all_five_spinner_switches_respond_to_real_crossings() {
 }
 #[test]
 fn slow_ball_leaves_posts_and_rubber() {
-    for (x, z) in [(45.6, 793.7), (38., 684.8), (545.06, 616.)] {
+    for (x, z) in [(45.6, 793.7), (38., 684.8), (545.06, 616.), (153., 605.)] {
         let mut g = Rig::default();
         let start = vector![x, floor(x, z) + RADIUS, z];
         g.spawn(start, Vector::zeros(), Hold::Free);
@@ -416,5 +423,77 @@ fn break_bank_prices_and_vault_rearm() {
             assert!(!g.rules.rebuild);
             assert_eq!(g.rules.bricks, 0);
         }
+    }
+}
+
+#[test]
+fn flippers_choose_mission_and_move_two_or_three_blades() {
+    for side in 0..2 {
+        let mut g = Rig::default();
+        g.flip(side);
+        assert_eq!(g.rules.breach(), side == 0);
+        for _ in 0..6 {
+            g.step();
+        }
+        for (i, id) in g.bats.iter().enumerate() {
+            assert_eq!(
+                (g.bodies[*id].rotation().angle() - rest(i)).abs() > 0.02,
+                [0, 1, 0, 1, 1][i] == side
+            );
+        }
+        g.charge();
+        g.step();
+        g.release();
+        g.flip(1 - side);
+        assert_eq!(g.rules.breach(), side == 0);
+    }
+}
+#[test]
+fn both_orders_light_one_super_and_one_extra_ball() {
+    for first in [Mission::Breach, Mission::Rescue] {
+        let mut r = Rules {
+            mission: first,
+            ..Rules::default()
+        };
+        for _ in 0..2 {
+            if r.breach() {
+                r.bricks = 7;
+                r.route(1, false);
+            } else {
+                r.side_drop(0);
+                r.side_drop(0);
+                assert!(!r.rescue_lit());
+                r.side_drop(2);
+                assert!(r.rescue_lit());
+                r.route(0, false);
+            }
+        }
+        assert_eq!(r.mission, Mission::Super);
+        assert!(r.extra);
+        let expected = r.score + 500000 * r.multiplier();
+        r.super_shot();
+        r.super_shot();
+        assert_eq!(r.score, expected);
+        assert_eq!(r.mission, Mission::Breach);
+        let mut g = Rig {
+            rules: r,
+            turn: 3,
+            ..Rig::default()
+        };
+        for replay in [true, false] {
+            g.charge();
+            g.step();
+            g.release();
+            g.rules.launch_save = 0;
+            g.balls[0].launch = false;
+            let body = &mut g.bodies[g.balls[0].id];
+            body.set_translation(vector![280., 12., APRON + 5.], true);
+            body.set_linvel(Vector::zeros(), true);
+            g.step();
+            assert_eq!(g.turn, 3);
+            assert_eq!(g.ready(), replay);
+            assert!(!g.rules.extra);
+        }
+        assert!(g.over());
     }
 }

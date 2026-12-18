@@ -213,8 +213,8 @@ impl View {
             let outer = if side == 0 { 48. } else { 0. };
             let lip = [
                 f(outer, START),
-                f(218., START),
-                f(222., 330.),
+                f(GAP.0, START),
+                f(GAP.0, 330.),
                 f(outer, 330.),
             ];
             for (x, y) in lip {
@@ -292,27 +292,6 @@ impl View {
             wedge[2],
             &[(0., 0x334150), (0.48, WHITE), (1., 0x40556a)],
         );
-        // The metal chute follows the two physical edges.
-        {
-            for &(x, z) in CHUTE_LEFT.iter().chain(CHUTE_RIGHT.iter().rev()) {
-                let (u, v) = deck(x, z);
-                c.line_to(u, v);
-            }
-            c.close_path();
-            finish(
-                c,
-                deck(280., 300.),
-                deck(340., FALL_END),
-                &[
-                    (0., 0x192a38),
-                    (0.23, 0x91adbf),
-                    (0.32, 0xe3edf2),
-                    (0.49, 0x394d5c),
-                    (0.74, STEEL),
-                    (1., 0x263948),
-                ],
-            );
-        }
         for side in 0..2 {
             let f = |x, z| self.at(mirror(x, side), z, 0.);
             for j in 0..16 {
@@ -339,15 +318,6 @@ impl View {
             );
         }
         rails(|path, kind| {
-            if path.first().is_some_and(|p| p.1 == START) {
-                let edge = path
-                    .iter()
-                    .map(|&(x, z)| self.at(x, z, 4.))
-                    .collect::<Vec<_>>();
-                line(c, &edge, 2.3, STEEL);
-                line(c, &edge, 0.9, WHITE);
-                return;
-            }
             self.rail(
                 c,
                 path,
@@ -562,7 +532,8 @@ impl View {
                     let z = 508. - j as f32 * 34.;
                     let on = r.route_lamps[side] > 0
                         || multi
-                        || r.prize() == 0
+                        || r.rescue_lit()
+                        || r.breach() && r.prize() == 0
                         || r.combo > 0 && r.last_route != side;
                     let bright = (t / 14) % 8 == j;
                     line(
@@ -604,6 +575,12 @@ impl View {
             let face = |d: f32, h| self.at(x + d * 0.755, z + d * 0.656, h);
             line(c, &[face(-14., 0.), face(14., 0.)], 4., DARK);
             if r.bank & (1 << i) == 0 {
+                if matches!(r.mission, Mission::Rescue | Mission::FinishRescue)
+                    && r.rescue_hits & (1 << i) == 0
+                    && !r.rescue_lit()
+                {
+                    glow(c, face(0., 12.), 25., GOLD, 0.65);
+                }
                 let shape = [
                     face(-13., 0.),
                     face(-13., 29.),
@@ -656,7 +633,7 @@ impl View {
         }
         label(c, vault.0, vault.1 + 3., 9., "VAULT", GOLD);
 
-        let charged = r.charge >= 6 || multi;
+        let charged = r.charge >= 6 || multi || r.mission == Mission::Super;
         let p = self.at(LOCK.0, LOCK.1, 0.);
         if charged {
             glow(c, p, 41., GOLD, 0.45 + 0.24 * (t as f64 / 12.).sin());
@@ -676,7 +653,13 @@ impl View {
             p.0,
             p.1 + 3.,
             9.,
-            if multi { "POT" } else { "LOCK" },
+            if r.mission == Mission::Super {
+                "SUPER"
+            } else if multi {
+                "POT"
+            } else {
+                "LOCK"
+            },
             if charged { WHITE } else { STEEL },
         );
         for j in 0..6 {
@@ -698,7 +681,9 @@ impl View {
             x,
             y,
             13.,
-            if multi {
+            if r.mission == Mission::Super {
+                "SUPER 500K"
+            } else if multi {
                 "JACKPOT"
             } else if charged {
                 "SHOOT LOCK"
@@ -709,30 +694,55 @@ impl View {
         );
         let (u, v) = self.at(280., 705., 0.);
         let (a, b) = self.at(280., 641., 1.);
-        let mission = if r.prize() > 0 {
-            format!(
-                "VAULT {}K  ·  {}/7",
-                r.prize() * r.multiplier() / 1000,
-                r.bricks.count_ones()
-            )
+        let select = g.ready() && matches!(r.mission, Mission::Breach | Mission::Rescue);
+        let (mission, hint) = match r.mission {
+            Mission::Super => ("SUPER JACKPOT".into(), "CENTER LOCK  500K"),
+            Mission::Breach | Mission::FinishBreach if r.prize() > 0 => (
+                format!("BREACH  ·  {}K", r.prize() * r.multiplier() / 1000),
+                "SHOOT RIGHT VAULT",
+            ),
+            Mission::Breach | Mission::FinishBreach => (
+                format!("BREACH  ·  {}/3", r.bricks.count_ones()),
+                "BREAK UPPER BLOCKS",
+            ),
+            _ if r.rescue_lit() => (
+                "RESCUE  ·  RAMP LIT".into(),
+                if r.extra_earned {
+                    "LEFT RAMP  100K"
+                } else {
+                    "LEFT RAMP  EXTRA BALL"
+                },
+            ),
+            _ => (
+                format!("RESCUE  ·  {}/2", r.rescue_hits.count_ones()),
+                "HIT LEFT DROPS",
+            ),
+        };
+        label(c, a, b, 13., &mission, GOLD);
+        let (a, b) = self.at(280., 672., 1.);
+        label(c, a, b, 11., hint, WHITE);
+        let (a, b) = self.at(280., 839., 1.);
+        if select {
+            label(c, a, b, 12., "< BREACH    RESCUE >", ICE);
+            label(c, a, b + 16., 10., "FLIP TO CHOOSE", WHITE);
         } else {
-            format!("BLOCKS {}/3  ·  LIGHT VAULT", r.bricks.count_ones())
-        };
-        label(
-            c,
-            a,
-            b,
-            11.,
-            &mission,
-            if r.prize() > 0 { GOLD } else { ICE },
-        );
-        let (a, b) = self.at(280., 670., 1.);
-        let hint = match r.bricks.count_ones() {
-            0..=2 => "LEFT RAMP TO BLOCKS",
-            3..=6 => "COLLECT OR BREAK MORE",
-            _ => "SHOOT RIGHT VAULT",
-        };
-        label(c, a, b, 10., hint, STEEL);
+            for (x, name, done) in [
+                (
+                    213.,
+                    "BREACH",
+                    matches!(r.mission, Mission::FinishRescue | Mission::Super),
+                ),
+                (
+                    347.,
+                    "RESCUE",
+                    matches!(r.mission, Mission::FinishBreach | Mission::Super),
+                ),
+            ] {
+                let (a, b) = self.at(x, 839., 1.);
+                label(c, a, b, 11., name, if done { ICE } else { STEEL });
+                lamp(c, (a - 32., b - 4.), 4., ICE, done);
+            }
+        }
         let progress = if r.rush > 0 {
             format!("RUSH  {}s", r.rush.div_ceil(240))
         } else {
@@ -783,7 +793,7 @@ impl View {
                 self.project(
                     (pose
                         * point![
-                            if i.is_multiple_of(2) { k } else { -k } * length(i) * 0.5,
+                            if CONTROLS[i] == 0 { k } else { -k } * length(i) * 0.5,
                             h,
                             0.
                         ])
@@ -827,7 +837,10 @@ impl View {
             }
             self.ball(c, p);
         }
-        if r.launch_save > 0 && !g.ready() && !multi {
+        if r.extra {
+            let (x, y) = self.at(280., 1090., 0.);
+            label(c, x, y, 11., "EXTRA BALL BANKED", GOLD);
+        } else if r.launch_save > 0 && !g.ready() && !multi {
             let (x, y) = self.at(280., 1090., 0.);
             label(
                 c,
@@ -854,27 +867,29 @@ impl View {
         } else if g.ready() {
             if r.saved && r.message == "SHOOT AGAIN" {
                 "SAVED · SPACE".into()
+            } else if r.message == "EXTRA BALL" {
+                "EXTRA · SPACE".into()
             } else {
                 "HOLD SPACE".into()
             }
         } else if r.notice > 100 {
             r.message.to_string()
-        } else if r.prize() > 0 {
-            format!("VAULT {}K", r.prize() * r.multiplier() / 1000)
-        } else if g.positions().any(|p| p.z < START) {
-            format!("BREAK BLOCKS  {}/3", r.bricks.count_ones())
+        } else if r.mission == Mission::Super {
+            "SHOOT LOCK  500K".into()
+        } else if r.rescue_lit() || r.prize() > 0 {
+            hint.into()
         } else if multi {
             "RAMP · LOCK · VAULT".into()
-        } else if charged {
-            "LOCK FOR MULTIBALL".into()
         } else if r.combo > 0 {
             format!(
-                "{}  {}s",
+                "{} COMBO  {}s",
                 if r.last_route == 0 { "VAULT" } else { "RAMP" },
                 r.combo.div_ceil(240)
             )
+        } else if r.breach() && !g.positions().any(|p| p.z < START) {
+            "RIGHT FLIP > RAMP".into()
         } else {
-            "LATE RIGHT > RAMP".into()
+            hint.into()
         };
         label(c, 389., 23., 14., &status, ICE);
         if !audio {

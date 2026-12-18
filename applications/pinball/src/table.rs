@@ -23,9 +23,9 @@ pub const ROLLOVERS: [(f32, f32); 3] = [(134., 469.), (155., 486.), (176., 501.)
 pub const LOCK: (f32, f32) = (280., 556.);
 pub const JETS: [(f32, f32); 16] = [
     (175., 94.),
-    (505., 168.),
+    (466., 146.),
     (231., 107.),
-    (403., 204.),
+    (324., 348.),
     (122., 342.),
     (109., 410.),
     (422., 338.),
@@ -33,7 +33,7 @@ pub const JETS: [(f32, f32); 16] = [
     (382., 514.),
     (416., 502.),
     (445., 484.),
-    (178., 422.),
+    (194., 429.),
     (260., 438.),
     (189., 356.),
     (446., 429.),
@@ -56,20 +56,7 @@ pub const RETURN: &[(f32, f32)] = &[
 pub const GATE: f32 = 140.;
 pub const WEDGE: [(f32, f32); 3] = [(238., 0.), (300., 58.), (362., 0.)];
 pub const FALL_END: f32 = 422.;
-pub const CHUTE_LEFT: &[(f32, f32)] = &[
-    (235., START),
-    (240., 330.),
-    (257., 361.),
-    (285., 392.),
-    (305., FALL_END),
-];
-pub const CHUTE_RIGHT: &[(f32, f32)] = &[
-    (305., START),
-    (311., 323.),
-    (328., 349.),
-    (356., 382.),
-    (375., FALL_END),
-];
+pub const GAP: (f32, f32) = (232., 328.);
 pub const BRICKS: [(f32, f32); 7] = [
     (291., 95.),
     (333., 95.),
@@ -173,26 +160,25 @@ pub fn part(c: &Collider) -> Part {
 pub fn rails(mut line: impl FnMut(&[(f32, f32)], Part)) {
     line(&OUTER, Part::Wall);
     line(&WEDGE, Part::Wall);
-    line(CHUTE_LEFT, Part::Wall);
-    line(CHUTE_RIGHT, Part::Wall);
+
     line(&[(560., 1110.), (560., GATE)], Part::Wall);
     line(GUIDE, Part::Active);
-    line(
-        &[(48., GATE), (55., 186.), (75., 214.), (110., 240.)],
-        Part::Active,
-    );
-    line(
-        &[
-            (560., GATE),
-            (548., 215.),
-            (514., 246.),
-            (441., 262.),
-            (378., 280.),
-            CHUTE_RIGHT[0],
-        ],
-        Part::Active,
-    );
-    line(&[(89., 240.), (122., 285.), CHUTE_LEFT[0]], Part::Wall);
+    for side in 0..2 {
+        line(
+            &[
+                (if side == 0 { 48. } else { 0. }, GATE),
+                (if side == 0 { 55. } else { 21. }, 175.),
+                (78., 203.),
+                (142., UPPER - 9.),
+            ]
+            .map(|(x, z)| (mirror(x, side), z)),
+            Part::Active,
+        );
+        line(
+            &[(135., UPPER), (160., 273.), (GAP.0, START)].map(|(x, z)| (mirror(x, side), z)),
+            Part::Wall,
+        );
+    }
     line(
         &[
             (494., 503.),
@@ -203,7 +189,16 @@ pub fn rails(mut line: impl FnMut(&[(f32, f32)], Part)) {
         ],
         Part::Wall,
     );
-    line(&[(48., 484.), (51., 517.), (134., 589.)], Part::Active);
+    line(
+        &[
+            (48., 484.),
+            (51., 517.),
+            (134., 589.),
+            (138., 605.),
+            GUIDE[GUIDE.len() - 1],
+        ],
+        Part::Active,
+    );
     for (side, rubber) in DEFLECTOR.into_iter().enumerate() {
         for rail in [RETURN, EXIT, &SLING[..3]] {
             let path = rail
