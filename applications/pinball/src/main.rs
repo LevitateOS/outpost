@@ -44,7 +44,7 @@ fn build(app: &gtk::Application) {
         .build();
     window.set_titlebar(Some(&gtk::HeaderBar::new()));
     let canvas = gtk::DrawingArea::builder()
-        .content_width((W + 190) as i32)
+        .content_width(W as i32)
         .content_height(H as i32)
         .build();
     window.set_child(Some(&canvas));
@@ -138,18 +138,6 @@ fn build(app: &gtk::Application) {
             }
         }
     });
-    let click = gtk::GestureClick::new();
-    let state = run.clone();
-    click.connect_pressed(move |_, _, x, y| {
-        if (x - 620.).hypot((y - 631.) * 1.25) < 53. {
-            let mut r = state.borrow_mut();
-            r.rig = Rig::default();
-            r.paused = false;
-            r.remaining = 0.;
-            r.last = Instant::now();
-        }
-    });
-    window.child().unwrap().add_controller(click);
     window.add_controller(keys);
     window.present();
 }

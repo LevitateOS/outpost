@@ -353,7 +353,7 @@ fn contact_with_draining_ball() {
 fn launch_and_flip_matrix() {
     if std::env::var_os("FRONTIER_SOAK").is_none() {
         // Regressions from the original hinge and rear corner.
-        for (pull, threshold) in [(115, 593), (117, 621), (124, 623), (141, 612)] {
+        for (pull, threshold) in [(115, 593), (117, 621), (124, 623), (141, 612), (177, 611)] {
             check_free_play(pull, threshold);
         }
         return;
@@ -728,4 +728,15 @@ fn accelerator_requires_all_station_keys() {
         assert_eq!(g.balls[0].state, Hold::Coil(COUNT, false));
         assert!(!g.rules.reactor);
     }
+}
+
+#[test]
+fn mesa_return_can_exit_a_locked_bank() {
+    let mut g = shot(false, 52., 334., 0., 170.);
+    for _ in 0..100 {
+        g.step();
+    }
+    assert!(g.positions().next().unwrap().z > 396.);
+    assert_eq!(g.rules.stars, 0);
+    assert!(!g.rollback && g.shapes[g.locks[0]].is_enabled());
 }

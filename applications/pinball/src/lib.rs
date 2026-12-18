@@ -148,6 +148,7 @@ pub struct Rig {
     ccd: CCDSolver,
     bats: [RigidBodyHandle; 3],
     left_down: bool,
+    rollback: bool,
     targets: [ColliderHandle; 6],
     locks: [ColliderHandle; 2],
     post: ColliderHandle,
@@ -219,6 +220,7 @@ impl Default for Rig {
             ccd: CCDSolver::new(),
             bats,
             left_down: false,
+            rollback: false,
             targets,
             locks,
             post,
@@ -383,15 +385,30 @@ impl Rig {
             }
             body.set_next_kinematic_position(blade(i, next));
         }
+        // The Satellite return can send a ball downhill behind the still
+        // locked Mesa bank. Retract it until the whole ball has cleared.
+        let returning = self.balls.iter().any(|ball| {
+            let body = &self.bodies[ball.id];
+            let p = body.translation();
+            ball.state == Hold::Free
+                && p.x > 20.
+                && p.x < 82.
+                && (320.0..354.0).contains(&p.z)
+                && body.linvel().z > 0.
+        });
+        let occupied = self
+            .positions()
+            .any(|p| p.x < 146. && (318.0..396.).contains(&p.z));
+        self.rollback = self.rules.stars != 7 && (returning || self.rollback && occupied);
         for (i, &h) in self.targets.iter().enumerate() {
             let bits = if i < 3 {
                 self.rules.stars
             } else {
                 self.rules.contacts
             };
-            self.shapes[h].set_enabled(bits & (1 << (i % 3)) == 0);
+            self.shapes[h].set_enabled(!(i < 3 && self.rollback) && bits & (1 << (i % 3)) == 0);
         }
-        self.shapes[self.locks[0]].set_enabled(self.rules.stars != 7);
+        self.shapes[self.locks[0]].set_enabled(self.rules.stars != 7 && !self.rollback);
         self.shapes[self.locks[1]].set_enabled(self.rules.contacts != 7);
         self.shapes[self.post].set_enabled(self.rules.shield > 0);
     }
