@@ -47,6 +47,7 @@ pub struct Rules {
     pub reactor: bool,
     reserves: u32,
     pub drive: u32,
+    pub turbine: u32,
     pub returns: u8,
     pub spinner: [u32; 2],
     pub oil: u32,
@@ -90,6 +91,7 @@ impl Rules {
             &mut self.overdrive,
             &mut self.bull_flash,
             &mut self.drive,
+            &mut self.turbine,
         ]) {
             *n = n.saturating_sub(1);
         }
@@ -719,6 +721,13 @@ impl Rig {
                 }
             }
             if b.cooldown == 0 && pos.y < 28. {
+                // The downhill side of the orbit curls into a blind pocket.
+                // A tangential kicker sends the ball back over the curved lip.
+                if horizontal(pos, TURBINE) < 34. && self.rules.turbine == 0 {
+                    body.set_linvel(vector![-840., 0., -445.], true);
+                    self.rules.turbine = 54;
+                    self.rules.award(1250, AudioCue::Kicker, "TURBINE");
+                }
                 if (SATELLITE.0 - 12.0..=SATELLITE.0).contains(&pos.x)
                     && (pos.z - SATELLITE.1).abs() <= 13.
                     && velocity.x < -410.

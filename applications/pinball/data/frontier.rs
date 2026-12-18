@@ -45,27 +45,45 @@ pub const DRIVE_SPEED: f32 = 1390.;
 pub const MESA: f32 = 32.;
 pub const JET_HEIGHT: f32 = 24.;
 pub fn jet_radius(i: usize) -> f32 {
-    if i < 3 {
-        12.
-    } else {
-        17.
-    }
+    if i < 3 { 12. } else { 17. }
 }
 pub const RETURNS: [(f32, f32); 2] = [(59., 502.), (341., 502.)];
 
 pub const MESA_GATE: f32 = 374.;
 pub const UPPER_REST: f32 = std::f32::consts::FRAC_PI_2;
 pub const UPPER_FIRE: f32 = 0.56;
-pub const SATELLITE: (f32,f32) = (144.,334.);
-pub const DISH_EXIT: (f32,f32) = (179.,-64.);
-pub const REACTOR: (f32,f32) = (269.,-29.);
-pub const MESA_TURN: [(f32,f32);7]=[(0.,112.),(16.,76.),(24.,15.),(32.,-40.),(57.,-76.),(94.,-96.),(152.,-103.)];
-pub const MESA_SPLIT: [(f32,f32);3]=[(74.,139.),(74.,14.),(102.,-31.)];
-pub const ORBIT: [(f32,f32);8]=[(400.,690.),(400.,-49.),(393.,-78.),(373.,-94.),(345.,-100.),(317.,-96.),(290.,-75.),(300.,-63.)];
-pub const MINE_WALLS: [(f32,f32,f32,f32);3]=[(325.,410.,3.,32.),(277.,378.,49.,3.),(229.,409.,3.,31.)];
+pub const SATELLITE: (f32, f32) = (144., 334.);
+pub const DISH_EXIT: (f32, f32) = (179., -64.);
+pub const REACTOR: (f32, f32) = (269., -29.);
+pub const MESA_TURN: [(f32, f32); 7] = [
+    (0., 112.),
+    (16., 76.),
+    (24., 15.),
+    (32., -40.),
+    (57., -76.),
+    (94., -96.),
+    (152., -103.),
+];
+pub const MESA_SPLIT: [(f32, f32); 3] = [(74., 139.), (74., 14.), (102., -31.)];
+pub const ORBIT: [(f32, f32); 8] = [
+    (400., 690.),
+    (400., -49.),
+    (393., -78.),
+    (373., -94.),
+    (345., -100.),
+    (317., -96.),
+    (290., -75.),
+    (300., -63.),
+];
+pub const MINE_WALLS: [(f32, f32, f32, f32); 2] = [(325., 410., 3., 32.), (229., 409., 3., 31.)];
 
-pub const GUIDE_TICKS:u32=76;
-pub fn oil_guide(t:f32)->(f32,f32){
- let k=t*t*(3.-2.*t);
- (LIFT.0+(OIL_EXIT.0-LIFT.0)*k,LIFT.1+(OIL_EXIT.1-LIFT.1)*t)
+pub const GUIDE_TICKS: u32 = 76;
+pub fn oil_guide(t: f32) -> (f32, f32) {
+    let k = t * t * (3. - 2. * t);
+    (
+        LIFT.0 + (OIL_EXIT.0 - LIFT.0) * k,
+        LIFT.1 + (OIL_EXIT.1 - LIFT.1) * t,
+    )
 }
+pub const MINE_RIDGE: [(f32, f32); 3] = [(229., 378.), (287., 355.), (325., 378.)];
+pub const TURBINE: (f32,f32)=(371.,69.);

@@ -2,7 +2,7 @@
 use super::*;
 
 pub const SLING: [(f32, f32); 5] = [
-    (80., 465.),
+    (80., 480.),
     (75., 502.),
     (79., 519.),
     (91., 531.),
@@ -204,9 +204,10 @@ pub fn build(s: &mut ColliderSet) {
     }
     fence(s, &MESA_SPLIT, MESA, 29., Teal);
     fence(s, &[(142., -59.), (142., -30.)], MESA, 21., Teal);
+    fence(s, &MINE_RIDGE, 0., 28., Wall);
     for (x, z, w, d) in MINE_WALLS {
         s.insert(shape(
-            ColliderBuilder::cuboid(w, 35., d).translation(vector![x, 35., z]),
+            ColliderBuilder::cuboid(w, 14., d).translation(vector![x, 14., z]),
             Wall,
         ));
     }

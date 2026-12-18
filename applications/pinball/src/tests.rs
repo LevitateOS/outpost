@@ -309,7 +309,7 @@ fn press_on_feed(g: &mut Rig, flip: &mut [u32; 2], threshold: f32) {
 }
 #[test]
 fn full_game_routes_from_the_plunger() {
-    for (pull, threshold) in [(118, 605.), (132, 598.)] {
+    for (pull, threshold) in [(130, 605.), (117, 584.), (143, 598.)] {
         let mut g = Rig::default();
         g.charge();
         for _ in 0..pull {
@@ -326,12 +326,12 @@ fn full_game_routes_from_the_plunger() {
                 break;
             }
         }
-        if pull == 118 {
+        if pull == 130 {
             assert!(shield && g.rules.stars == 7);
+        } else if pull == 117 {
+            assert!(g.rules.contacts == 7 && g.rules.oil > 0);
         } else {
-            assert!(
-                g.rules.contacts == 7 && g.rules.oil > 0 && g.rules.satellite && g.rules.pads != 0
-            );
+            assert!(g.rules.satellite && g.rules.pads != 0);
         }
     }
 }
@@ -353,7 +353,7 @@ fn contact_with_draining_ball() {
 fn launch_and_flip_matrix() {
     if std::env::var_os("FRONTIER_SOAK").is_none() {
         // Regressions from the original hinge and rear corner.
-        for (pull, threshold) in [(115, 593), (117, 621)] {
+        for (pull, threshold) in [(115, 593), (117, 621), (124, 623), (141, 612)] {
             check_free_play(pull, threshold);
         }
         return;
@@ -679,5 +679,53 @@ fn passive_wall_return_and_timed_satellite() {
             }
             assert!(g.balls[0].on_mesa);
         }
+    }
+}
+#[test]
+fn reactor_routes_and_jackpot() {
+    // Begin the turn with all three keys from previous balls. Only
+    // plunger and button inputs are allowed after serving.
+    for (pull, threshold) in [(171, 598.), (211, 605.)] {
+        let mut g = Rig::default();
+        g.rules.pads = 3;
+        g.rules.stars = 7;
+        g.rules.contacts = 7;
+        g.rules.oil = 1;
+        g.rules.satellite = true;
+        assert!(g.rules.armed());
+        g.charge();
+        for _ in 0..pull {
+            g.step();
+        }
+        g.release();
+        let mut flip = [0; 2];
+        let mut three = false;
+        let mut jackpot = false;
+        for _ in 0..4000 {
+            press_on_feed(&mut g, &mut flip, threshold);
+            g.step();
+            three |= g.balls.len() == 3;
+            jackpot |= three && g.rules.message == "MINE JACKPOT";
+            if g.ready() || jackpot {
+                break;
+            }
+        }
+        assert!(g.rules.reactor && !g.rules.armed() && three);
+        if pull == 211 {
+            assert!(jackpot);
+        }
+    }
+}
+#[test]
+fn accelerator_requires_all_station_keys() {
+    for mask in 0..7 {
+        let mut g = shot(false, COIL.0, COIL.1, 0., 0.);
+        g.rules.captures = 2;
+        g.rules.pads = if mask & 1 == 1 { 3 } else { 0 };
+        g.rules.oil = (mask >> 1) & 1;
+        g.rules.satellite = mask & 4 != 0;
+        g.step();
+        assert_eq!(g.balls[0].state, Hold::Coil(COUNT, false));
+        assert!(!g.rules.reactor);
     }
 }
