@@ -1,5 +1,13 @@
 # Gate 5.6 — Outpost Pinball
 
+## Revision 9 • direct ramp shots and player perspective
+
+Keep the five flippers, missions and open upper exit. Align two ramp
+entrances with the opposite main flippers, verify direct feeds without
+relying on deflections, and deepen the default player view. Commit the
+geometry and tests on the current branch, then record host and Rocky
+suites, sweeps and deployed frame. Owner reviews shot feel and depth.
+
 ## Revision 8 • upper game and shot strategy
 
 Remove silver return chute, keep green left lane, add upper right flipper

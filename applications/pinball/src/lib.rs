@@ -26,6 +26,8 @@ struct Ball {
     cooldown: u32,
     sling_ready: u32,
     stroke: u32,
+    // Keep one impulse through a multi-step tip contact.
+    follow: Option<(usize, Vector<f32>)>,
 }
 
 // Half-width 30 mm. Rates are revolutions per second. Keep fractional
@@ -422,6 +424,7 @@ impl Rig {
             cooldown: 0,
             sling_ready: 0,
             stroke: 0,
+            follow: None,
             anchor: pos,
             dwell: 0,
             launch: state == Hold::Ready,
@@ -692,8 +695,8 @@ impl Rig {
                 }
                 // Powered entrance rollers turn a shot inside the funnel
                 // onto the left incline. Balls below the rubber stay in play.
-                if pos.x < 140. && crossing(667.) && body.linvel().z < -270. {
-                    let dx = (22. - pos.x) * 12.;
+                if pos.x < ENTRY.0 && crossing(ENTRY.1) && body.linvel().z < -270. {
+                    let dx = (24. - pos.x) * 11.7;
                     body.set_linvel(vector![dx, 0., -960.], true);
                     body.set_angvel(vector![-80., 0., -dx / RADIUS], true);
                 }
@@ -712,7 +715,10 @@ impl Rig {
                 // the arch fires the ball back towards the center jets.
                 if self.ticks > b.cooldown && horizontal(pos, VAULT) < 26. && body.linvel().z < 0. {
                     b.state = Hold::Vault(48);
-                    body.set_translation(vector![VAULT.0, RADIUS, VAULT.1], true);
+                    body.set_translation(
+                        vector![VAULT.0, RADIUS + vault_floor(VAULT.1), VAULT.1],
+                        true,
+                    );
                     body.set_enabled(false);
                     r.route(1, multi);
                     r.route_lamps[1] = 156;
@@ -835,6 +841,7 @@ impl Rig {
                 }
             }
             let h = body.colliders()[0];
+            let mut follow = None;
             for pair in self
                 .narrow
                 .contact_pairs_with(h)
@@ -850,12 +857,22 @@ impl Rig {
                 };
                 let kind = part(hit);
                 match kind {
-                    Part::Blade if self.ticks >= b.stroke => {
+                    Part::Blade => {
                         let i = self
                             .bats
                             .iter()
                             .position(|id| Some(*id) == hit.parent())
                             .unwrap();
+                        if self.ticks < b.stroke {
+                            if let Some((index, v)) = b.follow
+                                && index == i
+                                && self.pressed[CONTROLS[i]]
+                            {
+                                body.set_linvel(v, true);
+                                follow = b.follow;
+                            }
+                            continue;
+                        }
                         let side = CONTROLS[i];
                         let angle_now = hit.position().rotation.scaled_axis().y;
                         if self.pressed[side]
@@ -876,8 +893,10 @@ impl Rig {
                                 // A progressive rubber face gives the middle
                                 // third a fine aim range and keeps the tip hot.
                                 let linear = 1.36 * reach - 0.66;
-                                if side == 1 && linear > 0.26 {
-                                    0.405 + (linear - 0.47) * 0.14
+                                if side == 0 && linear > 0.26 {
+                                    0.362 + (linear - 0.47) * 0.04
+                                } else if side == 1 && linear > 0.26 {
+                                    0.365 + (linear - 0.47) * 0.09
                                 } else {
                                     let d = linear - 0.095;
                                     linear - 0.68 * d * (-(d / 0.115).powi(2)).exp()
@@ -896,6 +915,9 @@ impl Rig {
                                 ],
                                 true,
                             );
+                            if i < 2 && reach > 0.955 {
+                                follow = Some((i, *body.linvel()));
+                            }
                             b.stroke = self.ticks + 26;
                         }
                     }
@@ -912,7 +934,17 @@ impl Rig {
                             || pos.z < 95. && !(224.0..382.).contains(&pos.x) =>
                     {
                         let side = usize::from(pos.x > 280.);
-                        if r.rails[side] == 0 && pair.total_impulse_magnitude() > 5. {
+                        // The active divider's square end can balance a slow ball.
+                        // Its live rubber sends that contact onto the upper deck.
+                        if kind == Part::Active
+                            && pos.z < GATE
+                            && horizontal(pos, GUIDE[0]) < RADIUS + 5.
+                            && body.linvel().norm_squared() < 90. * 90.
+                        {
+                            body.set_linvel(vector![335., 0., -465.], true);
+                            r.rails[side] = 64;
+                            r.sounds.push((AudioCue::Switch, -0.8));
+                        } else if r.rails[side] == 0 && pair.total_impulse_magnitude() > 5. {
                             r.rails[side] = 64;
                             let dx = if side == 0 { 110. } else { -110. };
                             let mut v = *body.linvel();
@@ -981,6 +1013,7 @@ impl Rig {
                     _ => (),
                 }
             }
+            b.follow = follow;
             if !b.launch && body.linvel().norm() > 2050. {
                 body.set_linvel(body.linvel().normalize() * 2050., true);
             }

@@ -61,7 +61,7 @@ fn launch() {
         );
     }
 }
-fn feed(side: usize, delay: u32, speed: f32) -> Rig {
+fn feed(side: usize, delay: u32, speed: f32) -> (Rig, bool) {
     let mut g = Rig::default();
     let b = &mut g.balls[0];
     b.state = Hold::Free;
@@ -70,14 +70,48 @@ fn feed(side: usize, delay: u32, speed: f32) -> Rig {
     body.set_enabled(true);
     body.set_translation(vector![mirror(72., side), 12., 878.], true);
     body.set_linvel(vector![0., 0., speed], true);
+    let mut clean = true;
+    let mut entered = false;
     for i in 0..530 {
         g.pressed[side] = i >= delay && i < delay + 24;
         g.step();
+        if !entered && g.balls.first().is_some_and(|b| b.stroke > 0) {
+            let ball = &g.bodies[g.balls[0].id];
+            let h = ball.colliders()[0];
+            for pair in g
+                .narrow
+                .contact_pairs_with(h)
+                .filter(|p| p.has_any_active_contact)
+            {
+                let other = if pair.collider1 == h {
+                    pair.collider2
+                } else {
+                    pair.collider1
+                };
+                if part(&g.shapes[other]) != Part::Deck
+                    && g.shapes[other].parent() != Some(g.bats[side])
+                {
+                    clean = false;
+                }
+            }
+            let p = ball.translation();
+            let (x, z) = if side == 0 {
+                (vault_edge(FOOT), FOOT)
+            } else {
+                ENTRY
+            };
+            if p.z <= z {
+                entered = if side == 0 { p.x > x + RADIUS } else { p.x < x };
+                if !entered {
+                    clean = false;
+                }
+            }
+        }
         if g.ready() {
             break;
         }
     }
-    g
+    (g, clean && entered)
 }
 #[test]
 fn shots() {
@@ -88,17 +122,12 @@ fn shots() {
         let mut run = 0;
         let mut best = 0;
         for delay in 100..220 {
-            if cfg!(debug_assertions)
-                && ![
-                    158, 160, 162, 171, 172, 173, 174, 175, 180, 181, 183, 184, 185, 186, 187, 188,
-                    189, 190, 191, 192, 193, 194, 195, 196,
-                ]
-                .contains(&delay)
-            {
+            if cfg!(debug_assertions) && !(168..=196).contains(&delay) {
                 continue;
             }
-            let r = feed(side, delay, 400.).rules;
-            if r.routes[1 - side] > 0 {
+            let (g, clean) = feed(side, delay, 400.);
+            let r = g.rules;
+            if clean && r.routes[1 - side] > 0 {
                 run += 1;
                 best = best.max(run);
             } else {
@@ -109,9 +138,7 @@ fn shots() {
             jets += r.hits;
         }
         println!("side {side}: routes {routes}, locks {locks}, jets {jets}, consecutive {best}");
-        if side == 1 {
-            assert!(best >= 10, "ramp shot too narrow");
-        }
+        assert!(best >= 10, "direct ramp shot too narrow");
         assert!(routes >= 3 && locks >= 2 && jets > 0);
     }
 }
@@ -301,7 +328,7 @@ fn charged_lock_serves_three_then_vault_pays_jackpot() {
 fn vault_pauses_then_fires_through_spinner() {
     let mut g = Rig::default();
     g.spawn(vector![505., 12., 630.], vector![0., 0., -960.], Hold::Free);
-    for _ in 0..32 {
+    for _ in 0..40 {
         g.step();
     }
     assert!(matches!(g.balls[1].state, Hold::Vault(_)));
@@ -363,7 +390,14 @@ fn all_five_spinner_switches_respond_to_real_crossings() {
 }
 #[test]
 fn slow_ball_leaves_posts_and_rubber() {
-    for (x, z) in [(45.6, 793.7), (38., 684.8), (545.06, 616.), (153., 605.)] {
+    for (x, z) in [
+        (45.29, 127.78),
+        (48., 127.78),
+        (45.6, 793.7),
+        (38., 684.8),
+        (545.06, 616.),
+        (153., 605.),
+    ] {
         let mut g = Rig::default();
         let start = vector![x, floor(x, z) + RADIUS, z];
         g.spawn(start, Vector::zeros(), Hold::Free);
@@ -496,4 +530,24 @@ fn both_orders_light_one_super_and_one_extra_ball() {
         }
         assert!(g.over());
     }
+}
+
+#[test]
+fn vault_ramp_lifts_ball_before_capture() {
+    let mut g = Rig::default();
+    g.spawn(
+        vector![475., RADIUS, 600.],
+        vector![420., 0., -930.],
+        Hold::Free,
+    );
+    let mut rise = 0f32;
+    for _ in 0..50 {
+        g.step();
+        if matches!(g.balls[1].state, Hold::Vault(_)) {
+            break;
+        }
+        let p = g.bodies[g.balls[1].id].translation();
+        rise = rise.max(p.y - RADIUS);
+    }
+    assert!(rise > 3. && g.rules.routes[1] == 1, "rise {rise}");
 }

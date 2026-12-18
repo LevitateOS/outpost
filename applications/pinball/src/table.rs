@@ -10,12 +10,30 @@ pub const HINGE: f32 = 985.;
 pub const BAT: f32 = 105.;
 pub const UPPER: f32 = 240.;
 pub const SIDE: f32 = 636.;
-pub const VAULT: (f32, f32) = (504., 510.);
+pub const VAULT: (f32, f32) = (510., 508.);
+pub const FOOT: f32 = 565.;
+pub const CREST: f32 = 440.;
+pub const RISE: f32 = 24.;
+pub fn vault_edge(z: f32) -> f32 {
+    422. + (FOOT - z) * 0.48
+}
+pub fn vault_floor(z: f32) -> f32 {
+    RISE * (FOOT - z) / (FOOT - CREST)
+}
+pub fn vault_outline() -> [(f32, f32); 4] {
+    [
+        (vault_edge(FOOT), FOOT),
+        (vault_edge(CREST), CREST),
+        (WALL, CREST),
+        (WALL, FOOT),
+    ]
+}
+pub const ENTRY: (f32, f32) = (164., 667.);
 pub const MOUTH: f32 = 580.;
 pub const SPINNERS: [(f32, f32); 5] = [
     (24., 561.),
-    (341., 469.),
-    (500., 553.),
+    (308., 472.),
+    (485., 544.),
     (179., 712.),
     (381., 712.),
 ];
@@ -29,14 +47,14 @@ pub const JETS: [(f32, f32); 16] = [
     (122., 342.),
     (109., 410.),
     (422., 338.),
-    (481., 378.),
-    (382., 514.),
-    (416., 502.),
-    (445., 484.),
+    (497., 323.),
+    (342., 522.),
+    (370., 499.),
+    (396., 475.),
     (194., 429.),
     (260., 438.),
     (189., 356.),
-    (446., 429.),
+    (393., 408.),
     (103., 139.),
 ];
 pub const BANK: [(f32, f32); 3] = [(73., 515.), (96., 535.), (119., 555.)];
@@ -82,10 +100,10 @@ pub const EXIT: &[(f32, f32)] = &[
 pub const GUIDE: &[(f32, f32)] = &[
     (48., GATE),
     (48., 535.),
-    (51., 569.),
-    (64., 599.),
-    (88., 613.),
-    (130., 623.),
+    (54., 553.),
+    (75., 575.),
+    (105., 592.),
+    (148., 611.),
 ];
 pub const OUTER: [(f32, f32); 12] = [
     (0., 1120.),
@@ -104,6 +122,9 @@ pub const OUTER: [(f32, f32); 12] = [
 pub fn floor(x: f32, z: f32) -> f32 {
     if x > WALL {
         return HEIGHT * ((980. - z) / (980. - START)).clamp(0., 1.);
+    }
+    if (CREST..=FOOT).contains(&z) && x >= vault_edge(z) - 0.01 {
+        return vault_floor(z);
     }
     let end = if x < 48. { MOUTH } else { FALL_END };
     HEIGHT * ((end - z) / (end - START)).clamp(0., 1.)
@@ -179,22 +200,14 @@ pub fn rails(mut line: impl FnMut(&[(f32, f32)], Part)) {
             Part::Wall,
         );
     }
-    line(
-        &[
-            (494., 503.),
-            (496., 475.),
-            (496., 453.),
-            (532., 435.),
-            (560., 419.),
-        ],
-        Part::Wall,
-    );
+    line(&vault_outline()[..3], Part::Wall);
+    line(&[vault_outline()[1], (WALL, 380.)], Part::Active);
     line(
         &[
             (48., 484.),
             (51., 517.),
             (134., 589.),
-            (138., 605.),
+            (148., 599.),
             GUIDE[GUIDE.len() - 1],
         ],
         Part::Active,
@@ -237,6 +250,17 @@ pub fn build(s: &mut ColliderSet) {
     }
     floor_piece(560., 612., START, 980., HEIGHT, 0.);
     floor_piece(560., 612., 980., APRON + 40., 0., 0.);
+    // A tapered wedge sits on the main deck and rises into the vault.
+    let vertices: Vec<_> = vault_outline()
+        .into_iter()
+        .flat_map(|(x, z)| [point![x, vault_floor(z), z], point![x, -4., z]])
+        .collect();
+    s.insert(shape(
+        ColliderBuilder::convex_hull(&vertices)
+            .unwrap()
+            .friction(0.22),
+        Part::Deck,
+    ));
     rails(|pts, t| {
         for pair in pts.windows(2) {
             let [(x, z), (a, b)] = [pair[0], pair[1]];

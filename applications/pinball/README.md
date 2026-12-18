@@ -5,6 +5,14 @@ Left or Z drives both left flippers. Right or / drives all three right
 flippers on the upper, middle and lower playfields. N nudges, P pauses,
 V changes perspective and R restarts.
 
+## Aim from the lower flippers
+
+Let the ball roll toward the tip. A late left flip shoots the amber
+incline into the vault, which kicks back down through the spinner.
+A late right flip shoots the green lane back to the raised deck.
+The lit chevrons show which climb advances the mission. Flip earlier
+for the center lock. V switches to the side view to see the slopes.
+
 ## Choose a mission
 
 Tap a flipper before launching to choose the first mission. Progress
@@ -50,5 +58,8 @@ carries across balls. Completing one automatically starts the other.
 Run `make pinball-check` at the repository root. From this directory run
 `cargo test --release --locked --lib` for the full flipper timing scan and
 `cargo test --release --locked --lib audit -- --ignored --nocapture` for
-169 launch strengths with and without timed play. The audit stops each
+169 launch strengths with and without timed play. The shot scan checks
+120 offsets per lower flipper with a 400 mm/s return feed. Each ramp
+must score on at least ten consecutive timings without another contact
+between the striking blade and the entrance except the playing surface. The audit stops each
 trial at the next serve or 45 seconds. Long rallies vary across platforms.

@@ -100,6 +100,7 @@ pub struct View {
     ahead: Vector<f32>,
     right: Vector<f32>,
     up: Vector<f32>,
+    center_y: f32,
     lens: f32,
     base: ImageSurface,
 }
@@ -108,16 +109,17 @@ impl View {
         let eye = if side {
             vector![1570., 1610., 1830.]
         } else {
-            vector![304., 1820., 1880.]
+            vector![304., 935., 1280.]
         };
-        let ahead = (vector![304., 0., 560.] - eye).normalize();
+        let ahead = (vector![304., 0., if side { 560. } else { 680. }] - eye).normalize();
         let right = ahead.cross(&Vector::y()).normalize();
         let v = Self {
             eye,
             ahead,
             right,
             up: right.cross(&ahead),
-            lens: if side { 1020. } else { 1525. },
+            center_y: if side { 351. } else { 375. },
+            lens: if side { 1020. } else { 706. },
             base: ImageSurface::create(Format::Rgb24, W as i32, H as i32).unwrap(),
         };
         let c = Context::new(&v.base).unwrap();
@@ -129,7 +131,7 @@ impl View {
         let s = self.lens / d.dot(&self.ahead);
         (
             (256. + s * d.dot(&self.right)) as f64,
-            (351. - s * d.dot(&self.up)) as f64,
+            (self.center_y - s * d.dot(&self.up)) as f64,
         )
     }
     fn at(&self, x: f32, z: f32, h: f32) -> Pt {
@@ -182,7 +184,8 @@ impl View {
         // Brushed cabinet surround. Its light troughs are outside the
         // steel wall and follow the same vanishing point.
         for w in (0..24).rev() {
-            let path = OUTER.map(|(x, z)| self.at(x, z, 0.));
+            let mut path = OUTER.map(|(x, z)| self.at(x, z, 0.)).to_vec();
+            path.push(path[0]);
             let col = match w {
                 22 => 0x80929a,
                 18 => 0x425260,
@@ -234,33 +237,68 @@ impl View {
                 disc(c, p, 0.58, 0.44, 0x354854);
             }
         }
+        let ramp = vault_outline().map(|(x, z)| deck(x, z));
+        for (x, y) in ramp {
+            c.line_to(x, y);
+        }
+        c.close_path();
+        finish(
+            c,
+            ramp[0],
+            ramp[3],
+            &[
+                (0., 0x995520),
+                (0.15, 0x442914),
+                (0.5, 0x211b17),
+                (0.88, 0x593515),
+                (1., 0x98501c),
+            ],
+        );
+        let cap = [
+            deck(vault_edge(CREST), CREST),
+            deck(WALL, 380.),
+            deck(WALL, CREST),
+        ];
+        poly(c, &cap, 0x394553);
+        for z in (450..FOOT as i32).step_by(10) {
+            let z = z as f32;
+            line(
+                c,
+                &[deck(vault_edge(z) + 6., z), deck(WALL - 6., z)],
+                0.75,
+                0x694327,
+            );
+        }
         for (side, rubber) in DEFLECTOR.into_iter().enumerate() {
             let f = |x, z| self.at(mirror(x, side), z, 0.);
             let k = if side == 0 { ICE } else { GOLD };
             if side == 0 {
-                poly(
+                let mut lane = vec![f(0., GATE)];
+                lane.extend(GUIDE.iter().map(|&(x, z)| f(x, z)));
+                lane.extend([f(ENTRY.0, ENTRY.1), f(0., 680.)]);
+                for (x, y) in lane {
+                    c.line_to(x, y);
+                }
+                c.close_path();
+                finish(
                     c,
+                    f(0., 500.),
+                    f(55., 500.),
                     &[
-                        f(0., 152.),
-                        f(48., 152.),
-                        f(48., MOUTH),
-                        f(130., 623.),
-                        f(0., 667.),
+                        (0., 0x16716d),
+                        (0.15, 0x0a3838),
+                        (0.5, 0x0a2129),
+                        (0.88, 0x0c4747),
+                        (1., 0x0b3335),
                     ],
-                    tint(k, 0.18),
                 );
                 for x in [7., 41.] {
-                    line(
-                        c,
-                        &[f(x, 270.), f(x, 302.), f(x, MOUTH), f(x + 18., 625.)],
-                        1.,
-                        tint(k, 0.65),
-                    );
+                    line(c, &[f(x, 270.), f(x, 302.), f(x, 535.)], 1., tint(k, 0.65));
                 }
                 for z in (298..578).step_by(16) {
                     line(c, &[f(9., z as f32), f(39., z as f32)], 0.7, tint(k, 0.31));
                 }
-                let p = f(35., 611.);
+                let p = f(38., 598.);
                 label(c, p.0, p.1, 10., "UP", k);
             }
             let deflector = rubber.map(|(x, z)| f(x, z));
@@ -308,7 +346,7 @@ impl View {
             disc(c, p, r - 1., r * 0.71 - 1., 0x111d2a);
         }
         for j in (0..4).rev() {
-            let r = 25. + j as f64 * 3.;
+            let r = 21. + j as f64 * 2.5;
             disc(
                 c,
                 self.at(LOCK.0, LOCK.1, 0.),
@@ -355,6 +393,7 @@ impl View {
                 disc(c, (x - 0.6, y - 0.8), 1.8, 1.1, WHITE);
             }
         }
+        line(c, &[deck(0., APRON), deck(608., APRON)], 3., STEEL);
         let (a, b) = self.at(280., 1112., 0.);
         label(c, a, b, 10., "O U T P O S T", STEEL);
     }
@@ -544,6 +583,42 @@ impl View {
                     );
                 }
             }
+            // The inserts sit on the approach from the opposite bat.
+            let lit = multi
+                || r.route_lamps[side] > 0
+                || (r.combo > 0 && r.last_route != side)
+                || if side == 0 {
+                    r.rescue_lit() || r.breach() && r.prize() == 0
+                } else {
+                    r.prize() > 0
+                };
+            for j in 0..3 {
+                let d = j as f32;
+                let (x, z) = if side == 0 {
+                    (80. + d * 26., 618. + d * 20.)
+                } else {
+                    (89. + d * 13., 584. + d * 24.)
+                };
+                let peak = p(x - 6., z - 8.);
+                let hot = lit && (t / 18 + j).is_multiple_of(3);
+                if hot {
+                    glow(c, peak, 18., k, 0.52);
+                }
+                let arrow = [p(x - 11., z + 4.), peak, p(x + 9., z - 6.)];
+                line(c, &arrow, 6., DARK);
+                line(
+                    c,
+                    &arrow,
+                    3.,
+                    if hot {
+                        WHITE
+                    } else if lit {
+                        k
+                    } else {
+                        tint(k, 0.60)
+                    },
+                );
+            }
             if !r.kick_spent[side] || r.kick_flash[side] > 0 {
                 let lift = r.kick_flash[side] as f32 * 0.35;
                 line(c, &[p(11., 878. - lift), p(35., 878. - lift)], 5., k);
@@ -626,8 +701,8 @@ impl View {
             }
         }
         let vault = self.at(VAULT.0, VAULT.1, 1.);
-        disc(c, vault, 21., 15., 0x536374);
-        disc(c, vault, 19., 13., DARK);
+        disc(c, vault, 18., 12., 0x536374);
+        disc(c, vault, 16., 10., DARK);
         if r.prize() > 0 || multi || r.route_lamps[1] > 0 || r.combo > 0 && r.last_route == 0 {
             glow(c, vault, 36., GOLD, 0.86);
         }
@@ -642,7 +717,7 @@ impl View {
             let a = i as f64 * TAU / 12.;
             lamp(
                 c,
-                (p.0 + 21. * a.cos(), p.1 + 15. * a.sin()),
+                (p.0 + 17. * a.cos(), p.1 + 13. * a.sin()),
                 2.8,
                 if multi { GOLD } else { ICE },
                 charged || i < r.charge * 2,
@@ -907,5 +982,9 @@ fn render_table() {
         img.write_to_png(&mut std::fs::File::create(path).unwrap())
             .unwrap();
     }
-    assert!(v.radius(200., 950., RADIUS) > 1.2 * v.radius(200., 90., RADIUS));
+    for (x, z) in OUTER {
+        let (px, py) = v.at(x, z, 0.);
+        assert!((0.0..W as f64).contains(&px) && (36.0..H as f64).contains(&py));
+    }
+    assert!(v.radius(200., 950., RADIUS) > 1.35 * v.radius(200., 90., RADIUS));
 }
