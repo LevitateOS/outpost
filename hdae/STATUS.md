@@ -3,9 +3,9 @@
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: 5.6 Pinball 3D feasibility
+- Active gate: 5.6 Outpost Frontier 3D playtest
 - Branch: hdae/5.6-pinball-3d from origin/main 754e11c
-- Scope: prove native rendering, rigid-body motion and audio in Rocky.
+- Scope: implement and verify the approved Frontier shot card on the 3D rig.
 - Previous checkpoint: Gate 5.4 was accepted and merged in PR #15.
 
 ## Previous evidence
@@ -50,4 +50,4 @@
 - Preserved the QEMU audio and linked checkout fixes separately in e06e0de.
 - Native GTK and Rapier ramp demo deployed to Rocky Workspace 1.
   Six Pinball tests passed on host and guest. Audio reached guest playback.
-- Exact next action: owner reviews the ramp demo before actuator work.
+- Exact next action: test the physical Frontier routes and deploy for owner review.

@@ -1,4 +1,10 @@
-# Gate 5.6 — Native 3D Pinball feasibility
+# Gate 5.6 — Outpost Frontier 3D playtest
+
+## Current objective
+
+Deliver a playable native space-western pinball machine for review in Rocky Workspace 1. The rendered hardware and physical contacts must agree. See the Frontier acceptance checklist below for the current scope.
+
+### Earlier feasibility checkpoint
 
 ## Source and scope
 The owner requested a fresh branch, preserving audio and desktop fixes, and
@@ -43,7 +49,7 @@ to physical flippers and plunger.
   Full table frame rate and Bevy remain unevaluated. The existing session
   already included the Pinball launcher. No clean VM reprovision was done.
 
-Awaiting owner review.
+The owner subsequently directed development of the Frontier table.
 
 ## Owner-directed Frontier iteration
 
@@ -54,3 +60,26 @@ in applications/pinball/README.md. Use the approved western space frontier
 art for the cabinet. Retain the native 3D simulation and both camera views.
 Verify flipper routes, the raised deck and both exits, capture and ejection,
 timed protection, multiball and jackpot logic. Redeploy to Rocky for review.
+
+## Frontier acceptance checklist
+
+| Area | Required evidence |
+| --- | --- |
+| Controls | Variable launch, responsive flippers, pause, restart and nudge in the native app |
+| Geometry | Camera reads Rapier shapes, no guided ball splines, real elevated surfaces and open returns |
+| Shot access | Replay shots off both flippers and identify taps that reach each bonus and star |
+| High Mesa | Right flipper feeds the left ramp, three jets, two rollovers for 2×, two distinct exits |
+| Accelerator | Left flipper feeds the right lane, visible charge sequence, rising sound, spoken countdown, ejection toward jets and third capture multiball |
+| Beacon | Three drop targets raise physical timed protection, then retract and reset |
+| Overdrive | Both objectives in either order light the mine, double points and expire or award the jackpot |
+| Presentation | Western space frontier cabinet, readable score and progress, visible ball, audible effects |
+| Delivery | Host tests, Rocky release tests, application launch and live controls. Record what remains for human review |
+
+## Owner review procedure
+
+Open Applications → Play → Outpost Pinball in Rocky Workspace 1. Hold Space
+and release. Aim across the field from each blade. Use V to inspect the
+deck heights, P to pause and R to restart. Compare both exits and the
+Accelerator return with the shot card. Report any visually impossible
+contacts, unplayable shots or unwanted stalls. Only the owner accepts this
+gate. This work does not authorize a push, PR, merge or release.
