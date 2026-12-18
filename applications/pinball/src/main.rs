@@ -27,8 +27,8 @@ impl Run {
             self.rig.step();
             self.remaining -= DT;
         }
-        for cue in self.rig.rules.sounds.drain(..) {
-            self.audio.play(cue);
+        for (cue, pan) in self.rig.rules.sounds.drain(..) {
+            self.audio.play(cue, pan);
         }
     }
 }

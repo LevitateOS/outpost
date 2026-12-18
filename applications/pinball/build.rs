@@ -6,9 +6,6 @@ use std::path::Path;
 fn main() {
     let output = env::var_os("OUT_DIR").expect("Cargo did not provide OUT_DIR");
     let output = Path::new(&output);
-    for (name, word) in [("three", "sRii"), ("two", "kuu"), ("one", "uAn")] {
-        write_voice(&output.join(format!("{name}.wav")), word);
-    }
     write_bumper(&output.join("bumper.wav"));
     write_voice(&output.join("skylink.wav"), "skailink");
     write_voice(&output.join("power-up.wav"), "pauR Ap");
@@ -19,12 +16,13 @@ fn main() {
         &[0, 3, 7, 10, 12, 10, 15, 19, 24],
         0.125,
     );
-    write_tone(&output.join("flipper.wav"), 180.0, 0.055, 0.30);
-    write_tone(&output.join("launch.wav"), 420.0, 0.55, 0.28);
-    write_tone(&output.join("drain.wav"), 110.0, 0.34, 0.30);
-    write_tone(&output.join("switch.wav"), 510.0, 0.07, 0.25);
-    write_tone(&output.join("kicker.wav"), 285.0, 0.13, 0.34);
-    write_tone(&output.join("signal.wav"), 880.0, 0.42, 0.24);
+    write_strike(&output.join("flipper.wav"), 180.0, 0.055, 0.30);
+    write_strike(&output.join("launch.wav"), 420.0, 0.55, 0.28);
+    write_strike(&output.join("drain.wav"), 110.0, 0.34, 0.30);
+    write_strike(&output.join("ratchet.wav"), 1380., 0.029, 0.17);
+    write_strike(&output.join("switch.wav"), 510.0, 0.07, 0.25);
+    write_strike(&output.join("kicker.wav"), 285.0, 0.13, 0.34);
+    write_strike(&output.join("signal.wav"), 880.0, 0.42, 0.24);
     println!("cargo:rerun-if-changed=build.rs");
 }
 
@@ -151,16 +149,21 @@ fn write_bumper(path: &Path) {
     });
 }
 
-fn write_tone(path: &Path, frequency: f32, duration: f32, gain: f32) {
+fn write_strike(path: &Path, frequency: f32, duration: f32, gain: f32) {
     const RATE: u32 = 44_100;
-    let samples = (RATE as f32 * duration) as u32;
-    write_samples(path, RATE, samples, |index| {
-        let time = index as f32 / RATE as f32;
-        let progress = index as f32 / samples as f32;
-        let envelope = (1.0 - progress).powi(2) * (progress * 30.0).min(1.0);
-        let harmonic =
-            (TAU * frequency * time).sin() + 0.28 * (TAU * frequency * 2.01 * time).sin();
-        harmonic * envelope * gain
+    let mut seed = frequency as u32;
+    write_samples(path, RATE, (RATE as f32 * duration) as u32, |i| {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let t = i as f32 / RATE as f32;
+        let noise = seed as f32 / u32::MAX as f32 * 2. - 1.;
+        let envelope = (1. - t / duration).powi(2) * (t * 1250.).min(1.);
+        let spring = TAU * frequency * t;
+        let clack = noise * (-95. * t).exp();
+        let steel = (spring * 2.71).sin() * 0.34 + (spring * 1.63).sin() * 0.41;
+        let body = (spring * (1. - 0.22 * t / duration)).sin();
+        let after = (t - 0.034).max(0.);
+        let stop = (after * TAU * 119.).sin() * (-after * 84.).exp();
+        gain * envelope * (0.9 * body + steel + 1.4 * clack + 0.74 * stop)
     });
 }
 

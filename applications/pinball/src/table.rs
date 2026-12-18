@@ -1,242 +1,233 @@
-//! Physical layout in millimetres. X runs across the cabinet, Z towards the player.
+//! Cabinet dimensions in millimetres. The inclines share a level rear deck.
 use super::*;
 
-pub const SLING: [(f32, f32); 5] = [
-    (80., 480.),
-    (75., 502.),
-    (79., 519.),
-    (91., 531.),
-    (115., 538.),
+pub const HEIGHT: f32 = 42.;
+pub const START: f32 = 300.;
+pub const APRON: f32 = 1120.;
+pub const WALL: f32 = 560.;
+pub const SHOOTER: f32 = 584.;
+pub const HINGE: f32 = 985.;
+pub const BAT: f32 = 105.;
+pub const PIVOTS: [f32; 2] = [160., 400.];
+pub const UPPER: f32 = 270.;
+pub const VAULT: (f32, f32) = (504., 510.);
+pub const MOUTH: f32 = 580.;
+pub const SPINNERS: [(f32, f32); 3] = [(43., 561.), (280., 473.), (505., 589.)];
+pub const LOCK: (f32, f32) = (280., 556.);
+pub const JETS: [(f32, f32); 13] = [
+    (139., 132.),
+    (215., 145.),
+    (185., 179.),
+    (435., 128.),
+    (351., 145.),
+    (375., 179.),
+    (153., 530.),
+    (391., 529.),
+    (201., 423.),
+    (361., 421.),
+    (147., 352.),
+    (477., 361.),
+    (266., 384.),
 ];
-
-pub const JETS: [(f32, f32, f32); 6] = [
-    (107., MESA, 23.),
-    (154., MESA, 46.),
-    (209., MESA, 72.),
-    (111., 0., 250.),
-    (184., 0., 225.),
-    (231., 0., 278.),
+pub const BANK: [f32; 6] = [153., 189., 225., 335., 371., 407.];
+pub const LINE: f32 = 648.;
+pub const SLING: [(f32, f32); 4] = [(106., 812.), (99., 891.), (179., 926.), (106., 812.)];
+pub const RETURN: [(f32, f32); 5] = [
+    (47., 806.),
+    (44., 892.),
+    (58., 932.),
+    (100., 956.),
+    (160., 977.),
 ];
-pub const PADS: [(f32, f32); 2] = [(81., 90.), (177., 122.)];
-include!("../data/frontier.rs");
-pub const COIL: (f32, f32) = LIFT;
-pub const STARS: [f32; 3] = [50., 80., 110.];
-pub const BAT: f32 = 95.;
-pub const PIVOTS: [f32; 2] = [86., 314.];
-pub const HINGE: f32 = 610.;
-pub const SHOOTER: f32 = 422.;
-pub const REST: f32 = 0.48;
-pub const RAISED: f32 = -0.54;
-
-#[derive(Clone, Copy, Debug, PartialEq)]
+pub const CHUTE: [(f32, f32); 8] = [
+    (560., 1110.),
+    (560., 159.),
+    (554., 121.),
+    (535., 86.),
+    (504., 62.),
+    (466., 50.),
+    (364., 50.),
+    (320., 73.),
+];
+pub const OUTER: [(f32, f32); 12] = [
+    (0., 1120.),
+    (0., 138.),
+    (9., 91.),
+    (34., 49.),
+    (79., 16.),
+    (134., 0.),
+    (462., 0.),
+    (510., 8.),
+    (556., 31.),
+    (589., 69.),
+    (608., 120.),
+    (608., 1120.),
+];
+pub const LANES: [f32; 3] = [245., 280., 315.];
+pub const SPLIT: [(f32, f32); 6] = [
+    (88., 580.),
+    (88., 302.),
+    (80., 254.),
+    (67., 202.),
+    (74., 157.),
+    (94., 116.),
+];
+pub const DEFLECTOR: [(f32, f32); 3] = [(0., 650.), (53., 737.), (0., 785.)];
+pub const EXIT: [(f32, f32); 4] = [(0., 874.), (10., 933.), (46., 1000.), (140., 1092.)];
+pub const GUIDE: [(f32, f32); 4] = [(88., 580.), (108., 608.), (133., 628.), (133., 648.)];
+pub fn floor(x: f32, z: f32) -> f32 {
+    if x > WALL {
+        return HEIGHT * ((980. - z) / (980. - START)).clamp(0., 1.);
+    }
+    let end = if x < 88. { MOUTH } else { 470. };
+    HEIGHT * ((end - z) / (end - START)).clamp(0., 1.)
+}
+pub fn mirror(x: f32, side: usize) -> f32 {
+    if side == 0 { x } else { WALL - x }
+}
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Part {
     Deck,
     Wall,
-    Teal,
-    Amber,
     Jet(usize),
-    Star(usize),
-    Sling,
-    Blade,
-    Post,
+    Sling(usize),
+    Target(usize),
     Ball,
+    Blade,
     Glass,
-    Contact(usize),
-    Housing,
+    Save,
 }
-pub fn shape(builder: ColliderBuilder, part: Part) -> Collider {
-    let tag = match part {
+pub fn shape(b: ColliderBuilder, t: Part) -> Collider {
+    let id = match t {
         Part::Deck => 0,
         Part::Wall => 1,
-        Part::Teal => 2,
-        Part::Amber => 3,
+        Part::Blade => 2,
+        Part::Ball => 3,
+        Part::Glass => 4,
+        Part::Save => 5,
         Part::Jet(i) => 10 + i,
-        Part::Star(i) => 20 + i,
-        Part::Sling => 4,
-        Part::Blade => 5,
-        Part::Post => 6,
-        Part::Ball => 7,
-        Part::Glass => 8,
-        Part::Housing => 9,
-        Part::Contact(i) => 30 + i,
+        Part::Sling(i) => 30 + i,
+        Part::Target(i) => 40 + i,
     };
-    builder.user_data(tag as u128).build()
+    b.user_data(id as u128).build()
 }
 pub fn part(c: &Collider) -> Part {
     match c.user_data as usize {
         0 => Part::Deck,
         1 => Part::Wall,
-        2 => Part::Teal,
-        3 => Part::Amber,
-        4 => Part::Sling,
-        5 => Part::Blade,
-        6 => Part::Post,
-        7 => Part::Ball,
-        8 => Part::Glass,
-        9 => Part::Housing,
-        i @ 30..=32 => Part::Contact(i - 30),
-        i @ 10..=15 => Part::Jet(i - 10),
-        i @ 20..=22 => Part::Star(i - 20),
-        _ => unreachable!(),
+        2 => Part::Blade,
+        3 => Part::Ball,
+        4 => Part::Glass,
+        5 => Part::Save,
+        10..=22 => Part::Jet(c.user_data as usize - 10),
+        30..=31 => Part::Sling(c.user_data as usize - 30),
+        i => Part::Target(i - 40),
     }
 }
-fn fence(s: &mut ColliderSet, points: &[(f32, f32)], base: f32, h: f32, kind: Part) {
-    for pair in points.windows(2) {
-        let [(x, z), (u, v)] = [pair[0], pair[1]];
-        let d = libm::hypotf(u - x, v - z);
-        s.insert(shape(
-            ColliderBuilder::cuboid(2.5, h / 2., d / 2. + 0.65)
-                .translation(vector![(x + u) / 2., base + h / 2., (z + v) / 2.])
-                .rotation(vector![0., libm::atan2f(u - x, v - z), 0.])
-                .friction(0.09)
-                .restitution(if kind == Part::Sling { 0.88 } else { 0.43 }),
-            kind,
-        ));
+// Both the rail tooling and the physical walls consume this list.
+pub fn rails(mut line: impl FnMut(&[(f32, f32)], Part)) {
+    line(&OUTER, Part::Wall);
+    line(&CHUTE, Part::Wall);
+    line(&SPLIT, Part::Wall);
+    line(&GUIDE, Part::Wall);
+    line(&[(68., 202.), (107., 239.), (160., 262.)], Part::Wall);
+    line(
+        &[(560., 161.), (515., 205.), (453., 243.), (400., 262.)],
+        Part::Wall,
+    );
+    line(
+        &[
+            (478., 508.),
+            (481., 475.),
+            (496., 453.),
+            (532., 435.),
+            (560., 410.),
+        ],
+        Part::Wall,
+    );
+    for side in 0..2 {
+        for rail in [
+            &RETURN[..],
+            &DEFLECTOR,
+            &EXIT,
+            &SLING[1..3],
+            &[(226., 82.), (226., 109.)],
+            &[(265., 86.), (265., 113.)],
+        ] {
+            let path = rail
+                .iter()
+                .map(|&(x, z)| (mirror(x, side), z))
+                .collect::<Vec<_>>();
+            line(&path, Part::Wall);
+        }
+        line(
+            &SLING[..2]
+                .iter()
+                .map(|&(x, z)| (mirror(x, side), z))
+                .collect::<Vec<_>>(),
+            Part::Wall,
+        );
+        line(
+            &[(mirror(106., side), 812.), (mirror(179., side), 926.)],
+            Part::Sling(side),
+        );
     }
 }
 pub fn build(s: &mut ColliderSet) {
-    use Part::*;
-    s.insert(shape(
-        ColliderBuilder::cuboid(225., 6., 426.)
-            .translation(vector![220., -6., 280.])
-            .friction(0.22),
-        Deck,
-    ));
-    fence(s, &CABINET_WALL, 0., 85., Wall);
-    fence(s, &ORBIT, 0., 49., Wall);
-    // Top of the shooter sweeps around to the rear of the main jets.
-    fence(
-        s,
-        &[(236., -140.), (236., 95.), (225., 127.)],
-        0.,
-        95.,
-        Wall,
-    );
-    // The raised floor rests on a solid plinth with a sloped front edge.
-    s.insert(shape(
-        ColliderBuilder::cuboid(118., MESA / 2., 149.)
-            .translation(vector![118., MESA / 2., 9.])
-            .friction(0.28),
-        Teal,
-    ));
-    let lift = libm::hypotf(320. - 158., MESA);
-    let pitch = libm::atan2f(MESA, 162.);
-    let center = vector![
-        37.,
-        MESA / 2. - 4. * libm::cosf(pitch),
-        239. - 4. * libm::sinf(pitch)
-    ];
-    s.insert(shape(
-        ColliderBuilder::cuboid(37., 4., lift / 2.)
-            .rotation(vector![pitch, 0., 0.])
-            .translation(center)
-            .friction(0.22),
-        Teal,
-    ));
-    for pair in CHUTE.windows(2) {
-        let [(z, l, r), (z2, l2, r2)] = [pair[0], pair[1]];
-        let h = (320. - z).clamp(0., 162.) * MESA / 162.;
-        for (x, x2) in [(l, l2), (r, r2)] {
-            fence(s, &[(x, z), (x2, z2)], 0., h + 17., Teal);
+    let mut floor_piece = |lo: f32, hi: f32, z: f32, end: f32, y: f32, h: f32| {
+        let angle = (y - h).atan2(end - z);
+        let d = (y - h).hypot(end - z);
+        s.insert(shape(
+            ColliderBuilder::cuboid((hi - lo) * 0.5, 5., d * 0.5)
+                .translation(vector![
+                    (lo + hi) * 0.5,
+                    (y + h) * 0.5 - 5. * angle.cos(),
+                    (z + end) * 0.5 - 5. * angle.sin()
+                ])
+                .rotation(vector![angle, 0., 0.])
+                .friction(0.22),
+            Part::Deck,
+        ));
+    };
+    floor_piece(-5., 612., -5., START, HEIGHT, HEIGHT);
+    for (lo, hi, end) in [(-5., 88., MOUTH), (88., 560., 470.)] {
+        floor_piece(lo, hi, START, end, HEIGHT, 0.);
+        floor_piece(lo, hi, end, APRON + 40., 0., 0.);
+    }
+    floor_piece(560., 612., START, 980., HEIGHT, 0.);
+    floor_piece(560., 612., 980., APRON + 40., 0., 0.);
+    rails(|pts, t| {
+        for pair in pts.windows(2) {
+            let [(x, z), (a, b)] = [pair[0], pair[1]];
+            s.insert(shape(
+                ColliderBuilder::cuboid(3., 53., (x - a).hypot(z - b) * 0.5 + 0.5)
+                    .translation(vector![(x + a) * 0.5, 48., (z + b) * 0.5])
+                    .rotation(vector![0., (a - x).atan2(b - z), 0.])
+                    .friction(0.06)
+                    .restitution(0.45),
+                t,
+            ));
         }
-    }
-    fence(s, &[(74., 151.), (74., 298.), (74., 320.)], 0., 38., Teal);
-    fence(s, &MESA_TURN, MESA, 34., Teal);
-    // Both mouths drain into the same low launcher.
-    fence(
-        s,
-        &[(121., 158.), (146., 139.), (165., 158.)],
-        MESA,
-        28.,
-        Teal,
-    );
-    fence(s, &[(215., 158.), (236., 118.)], MESA, 31., Teal);
-    // Accelerator entrance and outside bank. The capture is at the end
-    // of the bend, with a clear diagonal shot back towards the main jets.
-    fence(
-        s,
-        &[
-            (344., 252.),
-            (351., 240.),
-            (354., 183.),
-            (346., 151.),
-            (319., 131.),
-        ],
-        0.,
-        34.,
-        Amber,
-    );
-    fence(
-        s,
-        &[
-            (400., 174.),
-            (393., 138.),
-            (366., 103.),
-            (332., 83.),
-            (303., 79.),
-        ],
-        0.,
-        38.,
-        Amber,
-    );
-    for (i, (x, y, z)) in JETS.into_iter().enumerate() {
+    });
+    for (i, (x, z)) in JETS.into_iter().enumerate() {
         s.insert(shape(
-            ColliderBuilder::cylinder(JET_HEIGHT / 2., jet_radius(i))
-                .translation(vector![x, y + JET_HEIGHT / 2., z])
-                .restitution(0.65),
-            Jet(i),
+            ColliderBuilder::cylinder(22., jet_radius(i))
+                .translation(vector![x, floor(x, z) + 16., z])
+                .restitution(0.55),
+            Part::Jet(i),
         ));
     }
-    fence(s, &MESA_SPLIT, MESA, 29., Teal);
-    fence(s, &[(142., -59.), (142., -30.)], MESA, 21., Teal);
-    fence(s, &MINE_RIDGE, 0., 28., Wall);
-    for (x, z, w, d) in MINE_WALLS {
-        s.insert(shape(
-            ColliderBuilder::cuboid(w, 14., d).translation(vector![x, 14., z]),
-            Wall,
-        ));
-    }
-    {
-        let (x, z) = TURRET;
-        s.insert(shape(
-            ColliderBuilder::cylinder(15., 15.)
-                .translation(vector![x, 17., z])
-                .restitution(0.52),
-            Housing,
-        ));
-    }
-    for sign in [1., -1.] {
-        let mirror = |x| 200. + sign * (x - 200.);
-        let path =
-            |pts: &[(f32, f32)]| pts.iter().map(|&(x, z)| (mirror(x), z)).collect::<Vec<_>>();
-        fence(
-            s,
-            &path(&[
-                (41., 468.),
-                (41., 535.),
-                (45., 559.),
-                (62., 589.),
-                (86., 601.),
-            ]),
-            0.,
-            29.,
-            Wall,
-        );
-        fence(s, &path(&SLING), 0., 27., Wall);
-        fence(s, &path(&[SLING[0], SLING[4]]), 0., 28., Sling);
-        fence(
-            s,
-            &path(&[(0., 554.), (9., 596.), (77., 673.)]),
-            0.,
-            32.,
-            Wall,
-        );
-    }
-    // The cabinet glass contains airborne ramp shots above the banked corner.
     s.insert(shape(
-        ColliderBuilder::cuboid(227., 3., 356.)
-            .translation(vector![222., 98., 350.])
-            .restitution(0.15),
-        Glass,
+        ColliderBuilder::cuboid(308., 3., 570.).translation(vector![304., 82., 560.]),
+        Part::Glass,
     ));
+}
+pub fn jet_radius(i: usize) -> f32 {
+    if i < 6 {
+        15.
+    } else if i >= 10 {
+        17.
+    } else {
+        21.
+    }
 }
