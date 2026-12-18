@@ -3,10 +3,10 @@
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: 5.6 Outpost Frontier 3D playtest
+- Active gate: 5.6 Outpost Pinball gameplay rebuild
 - Branch: hdae/5.6-pinball-3d from origin/main 754e11c
-- Scope: Gate 5.6 mechanical build deployed for owner playtest.
-- Resume at the top of [the gate](gates-todo/5.6-pinball-3d/GATE.md). Current build 236ba2d.
+- Scope: Fresh gameplay-first machine. Earlier art direction superseded.
+- Resume at the top of [the gate](gates-todo/5.6-pinball-3d/GATE.md). Implement and test the new board.
 - Previous checkpoint: Gate 5.4 was accepted and merged in PR #15.
 
 ## Previous evidence

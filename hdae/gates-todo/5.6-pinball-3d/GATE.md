@@ -1,6 +1,26 @@
-# Gate 5.6 — Outpost Frontier 3D playtest
+# Gate 5.6 — Outpost Pinball
 
-## Active implementation • approved mechanical concept
+## Active goal • gameplay rebuild
+
+Owner explicitly replaced the artwork and mockup requirement. Start the
+board, rules and visual presentation over. Preserve the native GTK host,
+Rapier runtime and Rocky audio integration. Previous edition at c1031ab.
+Stay on the current gate branch. No artwork or mockup round in this pass.
+
+- Check player perspective, raised surfaces, smaller relative ball and
+  hardware dimensions and clean readable action in a running guest.
+- Build dense connected zones. Test climbing and descending, live jets,
+  rail feeds, flippers, banks and drains with fixed input replays.
+- Demonstrate attainable multipliers, multiball and jackpot with a clear
+  next shot. Assess idle survival, control and recovery.
+- Couple moving parts, lamps and impact audio to device events. Verify
+  PCM, host and guest suites and inspect deployed play at normal size.
+
+Plan commits for the playable rebuild, tuning and guest evidence. Iterate
+until the objectives are demonstrated. Owner reviews feel and retains gate
+acceptance. All design instructions below are historical.
+
+## Historical implementation • approved mechanical concept
 
 Owner approved [the mechanical reference](mockups/mechanical.jpg) and
 [placement study](evidence/reachability.md). Preserve lighting. Remove
