@@ -22,6 +22,39 @@ two-flipper whitebox, before adding art or further mechanisms.
    Stop for owner judgment of aim, return rhythm and risk versus reward.
    Passing simulations alone cannot establish that the table is fun.
 
+### Revision 10 • ready for owner playtest
+
+Rocky Workspace 1 runs 1e6fa0e. The installed process and release build
+matched SHA-256 `3f8d9875c0d364c883333bf146c0afa7ee0a7d086343ffb303e48ad336d6c34e`.
+[Shot card](../../../applications/pinball/README.md) · [Catch](evidence/caught10.jpg) ·
+[Drop 3](evidence/feed1.jpg) · [Inspection camera](evidence/side10.jpg).
+
+1. The repeatable 400 mm/s inlane test checks seven scores and the
+   unlocked eighth shot. Contacts before the shot line are restricted
+   to the deck and striking flipper. Both loops pass offsets 202–210.
+2. Both directions returned the same ball to a second scoring flip.
+   Reduced blade overrun and damped rolling on raised rubber. Both
+   caught and released. Powered orbit rollers aid entry and exit.
+3. Spinner and raised jets on the left, timed kickout on the right.
+   Two Rocky recovery events led to widening the upper-left passage
+   and shortening bumper cooldown. Both slow starts have regression tests.
+4. Individual drops open a separate physical door. The vault test paid
+   100,000 once and reclosed. A drain risks boosts up to 200,000.
+5. Shared floor climbs 32 mm. Both views fit the rails. Adjusted the
+   inspection camera after seeing clipping and overlapping labels.
+6. Host architecture, format, Clippy and debug checks passed. Host and
+   guest release suites passed 14 tests plus the separate audit each.
+   Over 169 idle and 169 timed trials per platform there were zero
+   searches after the correction and 20 host / 19 guest vault collections.
+   Captured distinct stereo channels at 44.1 kHz before the final
+   label-only correction. Verified live launch, left catch, drop 3 and
+   restart. Scripted release and re-flip missed in QEMU despite passing
+   the deterministic catch-to-center test. The live drop used the moving
+   feed. Check timing by hand before accepting this table.
+
+Await owner judgment of called shots, return control and vault strategy.
+Keep expansion, multiball and artwork on hold.
+
 ## Revision 9 • direct ramp shots and player perspective
 
 Keep the five flippers, missions and open upper exit. Align two ramp
