@@ -20,6 +20,47 @@ Plan commits for the playable rebuild, tuning and guest evidence. Iterate
 until the objectives are demonstrated. Owner reviews feel and retains gate
 acceptance. All design instructions below are historical.
 
+## Gameplay checkpoint for owner review
+
+Gameplay implementation de953a1 follows the approved reset in 056a015.
+The owner refined this pass to remove red side paths and bumpers, compress
+the upper field, give it a matching pair of flippers, remove the second
+ascent and use the middle for active devices. The rightmost tube is the
+launcher. The left ramp returns to six raised jets. Seven middle jets,
+three speed-sensitive spinners, two banks, a vault and a lock feed scoring.
+The playfield and dynamic elements share the physical coordinates. Final
+artwork remains deferred. See the [shot card](../../../applications/pinball/README.md)
+and [live guest frame](evidence/playfield.jpg).
+
+### Verification plan and results
+
+- Host `make architecture-check` and `make pinball-check` passed including
+  formatting and Clippy. Host and Rocky release suites each passed 13 tests.
+  Run the shot card commands to repeat. Both lower blades reached every
+  target and the lock in a sweep of 120 delays per blade. The upper pair
+  returned feeds into jets. Tests cover the vault hold and ejection, spinner
+  scoring and expiry, multiball, jackpot, saves, weak pulls and game end.
+- The separate audit passed on both platforms. In 169 idle and 169 timed
+  launches per platform no ball search fired. Idle play started no multiball.
+  Timed play started 55 multiballs with 317 jackpots on the host and 69
+  with 403 jackpots on Rocky. These count events, not distinct games.
+  Tests use controlled feeds for individual rewards because identical
+  pulls diverged in long rallies across builds. The sweep verifies
+  attainability without promising identical rallies or human difficulty.
+- The sweep exposed a vault roof trap, a deck seam and repeated sling
+  rebounds. Reprofiled the roof, reduced contact tolerance and changed
+  sling power and rearm time. A local ball search remains as a fallback.
+- Installed the tested binary and verified the running process SHA-256
+  `e5d8614569bb85060abada38e0435570426e09627f8de7f51cb892118316c4a9`.
+  QEMU input and frames confirmed launch, scoring and both paired controls.
+  Capture recorded 108032 stereo frames at 44100 Hz with peak 7372 and
+  28108 frames differing between channels. This verifies signal, while
+  mix quality and play feel remain for live review.
+
+Next action is owner play review in Rocky. Gate stays open for acceptance.
+Reload .agents/skills/hdae-development/SKILL.md and the project checkpoint
+after a context shift.
+
 ## Historical implementation • approved mechanical concept
 
 Owner approved [the mechanical reference](mockups/mechanical.jpg) and
