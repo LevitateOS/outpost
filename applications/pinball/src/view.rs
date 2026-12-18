@@ -858,8 +858,25 @@ impl View {
         for (x, z) in [(16., 76.), (32., -40.), (215., 158.), (236., 118.)] {
             stud(x, MESA + 31., z);
         }
-        // Brass sockets below the drop bank and roulette inserts.
-
+        // A short outlet links the bottom of the lift to the upper bat feed. Keep it beneath moving hardware.
+        c.save().unwrap();
+        for (w, col) in [
+            (20., 0x3a1b09),
+            (18., 0xecac5e),
+            (16., 0x55361e),
+            (13., 0xa78367),
+            (9., 0x342a26),
+        ] {
+            ink(c, col);
+            c.set_line_width(w);
+            for i in 0..=32 {
+                let (gx, gz) = oil_guide(i as f32 / 32.);
+                let (a, b) = self.project(vector![gx, 0., gz]);
+                c.line_to(a, b);
+            }
+            c.stroke().unwrap();
+        }
+        c.restore().unwrap();
         for (x, z) in ROLLS {
             self.plane(c, x, 0., z);
             self.insert(c, false);
@@ -1132,26 +1149,6 @@ impl View {
         c.close_path();
         c.clip();
         self.crop(c, [361., 0., 293., 445.], [-146., -445., 293., 445.]);
-        c.restore().unwrap();
-        // A short outlet links the bottom of the lift to the upper bat feed.
-
-        c.save().unwrap();
-        for (w, col) in [
-            (20., 0x3a1b09),
-            (18., 0xecac5e),
-            (16., 0x55361e),
-            (13., 0xa78367),
-            (9., 0x342a26),
-        ] {
-            ink(c, col);
-            c.set_line_width(w);
-            for i in 0..=32 {
-                let (gx, gz) = oil_guide(i as f32 / 32.);
-                let (a, b) = xy(gx, 0., gz);
-                c.line_to(a, b);
-            }
-            c.stroke().unwrap();
-        }
         c.restore().unwrap();
         let active = g.balls.iter().any(|b| matches!(b.state, Hold::Mine(_)));
         glow(c, x, ty, if active { 30. } else { 12. }, 0xff1905);
@@ -1493,4 +1490,16 @@ fn header_and_depth_follow_the_live_game() {
     let edge = 35 * W * 4;
     assert_ne!(first[..edge], scored[..edge]);
     assert_eq!(first[edge..], scored[edge..]);
+    rig.pressed[1] = true;
+    for _ in 0..15 {
+        rig.step();
+    }
+    let raised = draw(&rig);
+    let raw = view.frame(&rig);
+    // At full stroke the blade crosses the guide. Its lit top must
+    // survive the final compositing pass.
+    let (x, y) = view.project((rig.bodies[rig.bats[2]].position() * point![0., 8., 0.]).coords);
+    let i = y as usize * W + x as usize;
+    assert_ne!(first[4 * i..4 * i + 3], raised[4 * i..4 * i + 3]);
+    assert_eq!(raised[4 * i..4 * i + 3], raw[i].to_ne_bytes()[..3]);
 }
