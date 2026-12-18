@@ -47,10 +47,12 @@ playfield units. The engine handles deck contact. Capture devices
 own transport while the ball is disabled. The turret lowers it inside the
 housing and releases at one radius above the deck with zero vertical
 velocity and matching rolling spin. An occupied outlet delays ejection.
-The art atlas includes cabinet and hardware details. The camera samples
-`data/enamel.png` in table coordinates. The ramp walls and copper trim
-share the channel limits in `CHUTE`. Wall geometry, rules
-and atlas coordinates still require Rust changes for a different table.
+The player camera registers the cabinet finish from `data/mechanical.png`
+with the `CABINET` rows in `data/frontier.rs`. Rows map display coordinates
+to the artwork. Only the material is resampled. The depth buffer, blade
+contacts and ball positions use the physical camera. V shows the geometry
+with the cabinet finish removed for inspection. Changes to the camera,
+table or channel require checking the registration and shot tests again.
 
 ## First playtest values
 

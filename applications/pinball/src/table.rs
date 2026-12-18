@@ -102,22 +102,7 @@ pub fn build(s: &mut ColliderSet) {
             .friction(0.22),
         Deck,
     ));
-    fence(
-        s,
-        &[
-            (0., 705.),
-            (0., -140.),
-            (348., -140.),
-            (381., -134.),
-            (412., -117.),
-            (434., -88.),
-            (444., -48.),
-            (444., 690.),
-        ],
-        0.,
-        85.,
-        Wall,
-    );
+    fence(s, &CABINET_WALL, 0., 85., Wall);
     fence(s, &ORBIT, 0., 49., Wall);
     // Top of the shooter sweeps around to the rear of the main jets.
     fence(
