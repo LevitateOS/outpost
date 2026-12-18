@@ -164,6 +164,9 @@ impl View {
                 .collect::<Vec<_>>();
             line(c, &path, w, k);
         }
+        if points.len() > 3 && points != OUTER {
+            return;
+        }
         for &(x, z) in points {
             let p = self.at(x, z, height + 2.);
             disc(c, p, width * 0.68, width * 0.51, 0x1a2731);
@@ -204,25 +207,27 @@ impl View {
                 (1., 0x0a111a),
             ],
         );
-        // Light the descending center apron independently of the
-        // higher, shallower outer routes.
         let deck = |x, z| self.at(x, z, 0.);
-        for (x, z) in [(89., 300.), (560., 300.), (560., 470.), (89., 470.)] {
-            let p = deck(x, z);
-            c.line_to(p.0, p.1);
+        for side in 0..2 {
+            let f = |x, z| deck(mirror(x, side), z);
+            let outer = if side == 0 { 48. } else { 0. };
+            let lip = [
+                f(outer, START),
+                f(218., START),
+                f(222., 330.),
+                f(outer, 330.),
+            ];
+            for (x, y) in lip {
+                c.line_to(x, y);
+            }
+            c.close_path();
+            finish(
+                c,
+                lip[0],
+                lip[3],
+                &[(0., STEEL), (0.09, 0x3b5066), (0.88, 0x101c29), (1., DARK)],
+            );
         }
-        c.close_path();
-        finish(
-            c,
-            deck(280., 300.),
-            deck(280., 470.),
-            &[
-                (0., 0x395467),
-                (0.04, 0x253c4e),
-                (0.37, 0x182936),
-                (1., 0x0b1721),
-            ],
-        );
         for x in (12..560).step_by(14) {
             for z in (10..1100).step_by(14) {
                 let p = self.at(x as f32, z as f32, 0.);
@@ -237,14 +242,14 @@ impl View {
                     c,
                     &[
                         f(0., 152.),
-                        f(87., 152.),
-                        f(87., MOUTH),
-                        f(133., LINE),
-                        f(0., LINE),
+                        f(48., 152.),
+                        f(48., MOUTH),
+                        f(130., 641.),
+                        f(0., 641.),
                     ],
                     tint(k, 0.18),
                 );
-                for x in [15., 69.] {
+                for x in [7., 41.] {
                     line(
                         c,
                         &[f(x, 270.), f(x, 302.), f(x, MOUTH), f(x + 18., 625.)],
@@ -253,9 +258,9 @@ impl View {
                     );
                 }
                 for z in (298..578).step_by(16) {
-                    line(c, &[f(17., z as f32), f(67., z as f32)], 0.7, tint(k, 0.31));
+                    line(c, &[f(9., z as f32), f(39., z as f32)], 0.7, tint(k, 0.31));
                 }
-                let p = f(51., 611.);
+                let p = f(35., 611.);
                 label(c, p.0, p.1, 10., "+3", k);
             }
             let deflector = DEFLECTOR.map(|(x, z)| f(x, z));
@@ -276,9 +281,56 @@ impl View {
                 );
             }
         }
-        for &(x, z) in &JETS {
+        let wedge = WEDGE.map(|(x, z)| self.at(x, z, 16.));
+        for (x, y) in wedge {
+            c.line_to(x, y);
+        }
+        c.close_path();
+        finish(
+            c,
+            wedge[0],
+            wedge[2],
+            &[(0., 0x334150), (0.48, WHITE), (1., 0x40556a)],
+        );
+        // Polished waterfall troughs use the same edges as the colliders.
+        for side in 0..2 {
+            for (x, z) in LIP
+                .iter()
+                .chain(FIN.iter().rev())
+                .chain(CENTER)
+                .copied()
+                .chain([(280., 450.), (280., 300.)])
+            {
+                let (u, v) = deck(mirror(x, side), z);
+                c.line_to(u, v);
+            }
+            c.close_path();
+            finish(
+                c,
+                deck(280., 300.),
+                deck(280., 450.),
+                &[
+                    (0., 0x192a38),
+                    (0.23, 0x91adbf),
+                    (0.32, 0xe3edf2),
+                    (0.49, 0x394d5c),
+                    (0.74, STEEL),
+                    (1., 0x263948),
+                ],
+            );
+        }
+        for side in 0..2 {
+            let f = |x, z| self.at(mirror(x, side), z, 0.);
+            for j in 0..16 {
+                let z = 820. + j as f32 * 9.;
+                let v = (z - 820.) / 145.;
+                let x = 18. + v.powi(3) * 30.;
+                line(c, &[f(x - 10., z), f(x + 10., z)], 1., 0x213241);
+            }
+        }
+        for (i, &(x, z)) in JETS.iter().enumerate() {
             let p = self.at(x, z, 0.);
-            let r = self.radius(x, z, jet_radius(0) + 14.);
+            let r = self.radius(x, z, jet_radius(i) + 5.);
             disc(c, p, r, r * 0.71, 0x476373);
             disc(c, p, r - 1., r * 0.71 - 1., 0x111d2a);
         }
@@ -293,21 +345,53 @@ impl View {
             );
         }
         rails(|path, kind| {
+            if path
+                .first()
+                .is_some_and(|p| p.1 == START || p.1 == FIN[0].1)
+            {
+                let edge = path
+                    .iter()
+                    .map(|&(x, z)| self.at(x, z, 4.))
+                    .collect::<Vec<_>>();
+                line(c, &edge, 2.3, STEEL);
+                line(c, &edge, 0.9, WHITE);
+                return;
+            }
             self.rail(
                 c,
                 path,
                 if kind == Part::Wall { 19. } else { 16. },
                 if path == OUTER { 9. } else { 4.4 },
-                if kind == Part::Wall { STEEL } else { GOLD },
+                if matches!(kind, Part::Sling(_)) {
+                    GOLD
+                } else {
+                    STEEL
+                },
             )
         });
         for side in 0..2 {
             let path = SLING.map(|(x, z)| self.at(mirror(x, side), z, 19.));
-            poly(c, &path, 0x213747);
-            line(c, &path, 2., STEEL);
+            for h in (0..14).rev() {
+                let rim = path.map(|(x, y)| (x, y + h as f64 * 0.55));
+                line(c, &rim, 14., if h == 6 { STEEL } else { DARK });
+            }
+            for (x, y) in path {
+                c.line_to(x, y);
+            }
+            c.close_path();
+            finish(
+                c,
+                path[0],
+                path[2],
+                &[(0., 0x2a1b10), (0.65, 0x866038), (1., 0x161c24)],
+            );
+            line(c, &path, 10., 0x874012);
+            line(c, &path, 6., GOLD);
+            line(c, &path, 2., 0xfff1b9);
             for &(x, y) in &path[..3] {
                 disc(c, (x, y), 4.5, 3.5, 0x0b1015);
                 disc(c, (x, y), 3., 2.2, STEEL);
+                disc(c, (x - 0.6, y - 0.8), 1.8, 1.1, WHITE);
             }
         }
         let (a, b) = self.at(280., 1112., 0.);
@@ -317,15 +401,9 @@ impl View {
         let (x, z) = JETS[i];
         let r = self.radius(x, z, jet_radius(i));
         let (a, b) = self.at(x, z, 0.);
-        let t = g.rules.flash[i] as f64 / if i < 6 { 78. } else { 42. };
+        let t = g.rules.flash[i] as f64 / if i < 4 { 78. } else { 42. };
         let top = self.at(x, z, 29. - (t * PI).sin() as f32 * 4.);
-        let k = if i < 6 {
-            ICE
-        } else if i >= 10 {
-            0xa796ff
-        } else {
-            GOLD
-        };
+        let k = if i < 5 || i == 7 { ICE } else { GOLD };
         disc(c, (a + 2., b + 3.), r * 1.24, r * 0.87, 0x060b10);
         for (h, sz, col) in [
             (3., 1.12, STEEL),
@@ -411,9 +489,65 @@ impl View {
                 }
             }
         }
-        for (i, x) in LANES.into_iter().enumerate() {
-            lamp(c, self.at(x, 99., 1.), 6., GOLD, r.lanes & (1 << i) != 0);
+        for (i, x) in [157., 280., 403.].into_iter().enumerate() {
+            lamp(c, self.at(x, 453., 1.), 4., ICE, r.lanes & (1 << i) != 0);
         }
+        for (i, (x, z)) in ROLLOVERS.into_iter().enumerate() {
+            let p = self.at(x, z, 1.);
+            disc(c, p, 8., 6., ICE);
+            disc(c, p, 7., 5., DARK);
+            lamp(c, p, 4., ICE, true);
+            if r.rollover[i] > 0 {
+                glow(c, p, 24., ICE, 0.85);
+            }
+        }
+        let eye = self.at(EYE.0, EYE.1, 21.);
+        for (size, col) in [
+            (12., STEEL),
+            (10., DARK),
+            (8., GOLD),
+            (6., DARK),
+            (4., WHITE),
+        ] {
+            disc(c, eye, size, size, col);
+        }
+        if r.eye > 0 {
+            glow(c, eye, 40., GOLD, r.eye as f64 / 108.);
+        }
+        let a = (r.gate as f32 / 40.) * 1.3;
+        line(
+            c,
+            &[
+                self.at(607., GATE, 16.),
+                self.at(607. - 46. * a.cos(), GATE - 46. * a.sin(), 16.),
+            ],
+            3.,
+            GOLD,
+        );
+        lamp(c, self.at(607., GATE, 16.), 5., GOLD, true);
+        rails(|path, kind| {
+            if kind != Part::Active && path != OUTER {
+                return;
+            }
+            for edge in path.windows(2) {
+                let [(x, z), (u, v)] = [edge[0], edge[1]];
+                if path == OUTER && (z.max(v) > 140. || (x - u).abs() > 200.) {
+                    continue;
+                }
+                let count = ((x - u).hypot(z - v) / 36.).ceil() as usize;
+                for j in 0..count {
+                    let pt = |offset| {
+                        let f = (j as f32 + offset) / count as f32;
+                        self.at(x + (u - x) * f, z + (v - z) * f, 19.)
+                    };
+                    let hot = r.rails[usize::from(x > 280.)] > 0;
+                    line(c, &[pt(0.16), pt(0.84)], 3., if hot { WHITE } else { ICE });
+                    if hot {
+                        glow(c, pt(0.5), 15., ICE, 0.45);
+                    }
+                }
+            }
+        });
         for side in 0..2 {
             let k = if side == 0 { ICE } else { GOLD };
             let p = |x, z| self.at(mirror(x, side), z, 1.);
@@ -425,7 +559,7 @@ impl View {
                     let bright = (t / 14) % 8 == j;
                     line(
                         c,
-                        &[p(30., z + 6.), p(43., z - 5.), p(56., z + 6.)],
+                        &[p(14., z + 6.), p(24., z - 5.), p(34., z + 6.)],
                         if bright { 3. } else { 2. },
                         if bright || on { k } else { tint(k, 0.43) },
                     );
@@ -447,7 +581,9 @@ impl View {
                     disc(c, a, 3., 2., WHITE);
                 }
             }
-            let a = self.at(mirror(119., side), 884., 20.);
+            let a = self.at(mirror(134., side), 882., 20.);
+            disc(c, a, 14., 10., DARK);
+            disc(c, a, 12., 8., GOLD);
             lamp(c, a, 9., GOLD, true);
             if r.slings[side] > 0 {
                 glow(c, a, 47., GOLD, r.slings[side] as f64 / 48.);
@@ -456,58 +592,47 @@ impl View {
         for i in 0..JETS.len() {
             self.jet(c, i, g);
         }
-        for (i, x) in BANK.into_iter().enumerate() {
-            let up = r.bank & (1 << i) == 0;
-            let (u, v) = self.at(x, LINE, 0.);
-            let w = self.radius(x, LINE, 16.);
-            line(c, &[(u - w, v), (u + w, v)], 6., DARK);
-            if up {
-                let (a, b) = self.at(x, LINE, 29.);
-                let k = if i < 3 { ICE } else { GOLD };
-                let path = [
-                    (u - w, v + 1.),
-                    (a - w, b),
-                    (a + w, b),
-                    (u + w, v + 1.),
-                    (u - w, v + 1.),
+        for (i, (x, z)) in BANK.into_iter().enumerate() {
+            let face = |d: f32, h| self.at(x + d * 0.755, z + d * 0.656, h);
+            line(c, &[face(-14., 0.), face(14., 0.)], 4., DARK);
+            if r.bank & (1 << i) == 0 {
+                let shape = [
+                    face(-13., 0.),
+                    face(-13., 29.),
+                    face(13., 29.),
+                    face(13., 0.),
+                    face(-13., 0.),
                 ];
-                poly(c, &path, tint(k, 0.37));
-                line(c, &path, 1.6, k);
-                line(c, &[(a - w + 1., b - 1.), (a + w - 1., b - 1.)], 2., WHITE);
-                disc(c, (u, v - 4.), 2., 2., k);
+                poly(c, &shape, 0x794322);
+                line(c, &shape, 1.8, GOLD);
+                lamp(c, face(0., 15.), 3., GOLD, true);
             }
-            lamp(
-                c,
-                self.at(x, 671., 0.),
-                5.,
-                if i < 3 { ICE } else { GOLD },
-                !up,
-            );
         }
         for (i, (x, z)) in SPINNERS.into_iter().enumerate() {
             let rotor = r.rotors[i];
             let a = rotor.phase * std::f32::consts::TAU;
-            let k = [ICE, WHITE, GOLD][i];
+            let k = [ICE, WHITE, GOLD, ICE, GOLD][i];
+            let w = spinner_width(i);
             let end = |dx, h| self.at(x + dx, z, h);
             if rotor.rate.abs() > 0. {
                 glow(c, end(0., 15.), 36., k, 0.75);
             }
-            for dx in [-31., 31.] {
+            for dx in [-w, w] {
                 line(c, &[end(dx, 0.), end(dx, 19.)], 4., STEEL);
                 disc(c, end(dx, 19.), 3., 2., k);
             }
-            line(c, &[end(-31., 18.), end(31., 18.)], 2., WHITE);
+            line(c, &[end(-w, 18.), end(w, 18.)], 2., WHITE);
             let edge = |dx: f32, dy: f32| self.at(x + dx, z + dy * a.sin(), 18. + dy * a.cos());
             for j in 0..8 {
-                let d = j as f32 * 7. - 28.;
+                let d = j as f32 * w / 4. - w;
                 for row in 0..2 {
                     let h = (row as f32 - 1.) * 10.;
                     poly(
                         c,
                         &[
                             edge(d, h),
-                            edge(d + 7., h),
-                            edge(d + 7., h + 10.),
+                            edge(d + w / 4., h),
+                            edge(d + w / 4., h + 10.),
                             edge(d, h + 10.),
                         ],
                         if (j + row) % 2 == 0 { k } else { DARK },
@@ -522,15 +647,7 @@ impl View {
             glow(c, vault, 36., GOLD, 0.86);
         }
         label(c, vault.0, vault.1 + 3., 9., "VAULT", GOLD);
-        for i in 0..3 {
-            lamp(
-                c,
-                self.at(482. + i as f32 * 21., 548., 0.),
-                4.,
-                GOLD,
-                r.route_lamps[1] > 0 || multi,
-            );
-        }
+
         let charged = r.charge >= 6 || multi;
         let p = self.at(LOCK.0, LOCK.1, 0.);
         if charged {

@@ -22,6 +22,7 @@ struct Ball {
     anchor: Vector<f32>,
     dwell: u32,
     previous_z: f32,
+    descending: bool,
     cooldown: u32,
     sling_ready: u32,
     stroke: u32,
@@ -57,17 +58,23 @@ impl Spinner {
 }
 #[derive(Default)]
 pub struct Rules {
-    rotors: [Spinner; 3],
+    rotors: [Spinner; SPINNERS.len()],
     turns: u32,
     rush: u32,
     pub score: u64,
     pub sounds: Vec<(AudioCue, f32)>,
-    flash: [u32; 13],
+    flash: [u32; JETS.len()],
     kick_spent: [bool; 2],
     kick_flash: [u32; 2],
     slings: [u32; 2],
     bank: u8,
     lanes: u8,
+    rails: [u32; 2],
+    rollover: [u32; 3],
+    gate: u32,
+    eye: u32,
+    eye_hits: u32,
+    falls: [u32; 3],
     charge: u8,
     level: u8,
     combo: u32,
@@ -154,6 +161,9 @@ impl Rules {
             .flash
             .iter_mut()
             .chain(&mut self.kick_flash)
+            .chain(&mut self.rails)
+            .chain(&mut self.rollover)
+            .chain([&mut self.eye, &mut self.gate])
             .chain(&mut self.slings)
             .chain(&mut self.returns)
             .chain(&mut self.route_lamps)
@@ -180,7 +190,7 @@ pub struct Rig {
     multi: MultibodyJointSet,
     ccd: CCDSolver,
     bats: [RigidBodyHandle; 4],
-    targets: [ColliderHandle; 6],
+    targets: [ColliderHandle; BANK.len()],
     post: ColliderHandle,
     balls: Vec<Ball>,
     pub rules: Rules,
@@ -189,7 +199,6 @@ pub struct Rig {
     pub pressed: [bool; 2],
     pub pull: Option<f32>,
     last_nudge: u32,
-    held: [bool; 2],
 }
 impl Default for Rig {
     fn default() -> Self {
@@ -203,7 +212,7 @@ impl Default for Rig {
                 shape(
                     ColliderBuilder::capsule_x(length(i) / 2., 8.5)
                         .friction(if i >= 2 { 0.09 } else { 0.62 })
-                        .restitution(0.52),
+                        .restitution(if i == 2 { 0.05 } else { 0.52 }),
                     Part::Blade,
                 ),
                 id,
@@ -214,8 +223,9 @@ impl Default for Rig {
 
         let targets = std::array::from_fn(|i| {
             shapes.insert(shape(
-                ColliderBuilder::cuboid(17.9, 15., 4.)
-                    .translation(vector![BANK[i], 15., LINE])
+                ColliderBuilder::cuboid(14.5, 15., 4.)
+                    .translation(vector![BANK[i].0, 15., BANK[i].1])
+                    .rotation(vector![0., -0.715, 0.])
                     .restitution(0.65),
                 Part::Target(i),
             ))
@@ -247,7 +257,6 @@ impl Default for Rig {
             pressed: [false; 2],
             pull: None,
             last_nudge: 0,
-            held: [false; 2],
         };
         g.serve();
         g
@@ -257,11 +266,15 @@ impl Default for Rig {
 fn length(i: usize) -> f32 {
     if i >= 2 { 91. } else { BAT }
 }
-fn rest(_i: usize) -> f32 {
-    0.48
+fn rest(i: usize) -> f32 {
+    match i {
+        2 => 0.31,
+        3 => 0.57,
+        _ => 0.48,
+    }
 }
 fn pivot(i: usize) -> (f32, f32) {
-    (PIVOTS[i % 2], if i >= 2 { UPPER } else { HINGE })
+    [(160., HINGE), (400., HINGE), (89., UPPER), (548., SIDE)][i]
 }
 fn blade(i: usize, a: f32) -> Isometry<f32> {
     let sign = if i.is_multiple_of(2) { 1. } else { -1. };
@@ -311,6 +324,7 @@ impl Rig {
             dwell: 0,
             launch: state == Hold::Ready,
             previous_z: pos.z,
+            descending: false,
         });
     }
     fn serve(&mut self) {
@@ -364,23 +378,13 @@ impl Rig {
         }
     }
     fn actuate(&mut self) {
-        // Lane change. Rotate the lit rear lanes on the rising edge only.
-        for i in 0..2 {
-            if self.pressed[i] && !self.held[i] {
-                let n = self.rules.lanes;
-                self.rules.lanes = if i == 0 {
-                    (n >> 1) | ((n & 1) << 2)
-                } else {
-                    ((n << 1) & 7) | (n >> 2)
-                };
-            }
-        }
-        self.held = self.pressed;
         for (i, &id) in self.bats.iter().enumerate() {
             let body = &mut self.bodies[id];
             let a = body.rotation().scaled_axis().y * if i.is_multiple_of(2) { -1. } else { 1. };
-            let next = if self.pressed[i % 2] {
-                (a - 0.125).max(-0.55)
+            // The raised and side bats have a backing wall. Let their
+            // return springs yield if a ball rolls underneath an open bat.
+            let mut next = if self.pressed[i % 2] {
+                (a - if i == 2 { 0.068 } else { 0.125 }).max(if i >= 2 { -0.22 } else { -0.55 })
             } else {
                 (a + 0.044).min(rest(i))
             };
@@ -390,7 +394,23 @@ impl Rig {
                     if i.is_multiple_of(2) { -1. } else { 1. },
                 ));
             }
-            body.set_next_kinematic_position(blade(i, next));
+            if i >= 2 && next > a {
+                let (x, z) = pivot(i);
+                let sign = if i == 2 { 1. } else { -1. };
+                for ball in &self.balls {
+                    let p = self.bodies[ball.id].translation();
+                    let dx = (p.x - x) * sign;
+                    let dz = p.z - z;
+                    if dx > 0.
+                        && dx.hypot(dz) < length(i) + 18.
+                        && dz > a.tan() * dx
+                        && dz * next.cos() - dx * next.sin() < 21.
+                    {
+                        next = a;
+                    }
+                }
+            }
+            self.bodies[id].set_next_kinematic_position(blade(i, next));
         }
 
         for (i, h) in self.targets.iter().enumerate() {
@@ -443,10 +463,10 @@ impl Rig {
         let r = &mut self.rules;
         if r.reset > 0
             && (r.reset > 1
-                || self
-                    .balls
-                    .iter()
-                    .all(|b| (self.bodies[b.id].translation().z - LINE).abs() > 26.))
+                || self.balls.iter().all(|b| {
+                    BANK.iter()
+                        .all(|&center| horizontal(*self.bodies[b.id].translation(), center) > 34.)
+                }))
         {
             r.reset -= 1;
             if r.reset == 0 {
@@ -503,12 +523,16 @@ impl Rig {
                 r.sounds.push((AudioCue::Drain, 0.));
                 continue;
             }
-            if b.launch && pos.x < 530. {
+            // One-way shooter flap. Each ball crossing from below is
+            // admitted independently, including during multiball.
+            if b.launch && pos.z < GATE {
                 b.launch = false;
+                r.gate = 40;
                 r.award(500, AudioCue::Switch, "ORBIT");
             }
-            if !b.launch && pos.x > 350. && pos.z < 50. && body.linvel().x > -280. {
-                body.set_linvel(vector![-body.linvel().x.abs() * 0.55 - 380., 0., 0.], true);
+            if !b.launch && pos.x > WALL && pos.z >= GATE - RADIUS && body.linvel().z > 0. {
+                body.set_linvel(vector![-260., 0., -500.], true);
+                r.sounds.push((AudioCue::Switch, 1.));
             }
             if b.launch && pos.z > 980. && body.linvel().z > 0. {
                 body.set_translation(vector![SHOOTER, RADIUS, 980.], true);
@@ -522,7 +546,7 @@ impl Rig {
                 let edge = mirror(pos.x, side);
                 let crossing = |z: f32| pos.z < z && b.previous_z >= z;
                 for (i, (x, z)) in SPINNERS.into_iter().enumerate() {
-                    if (pos.x - x).abs() <= 30. && (pos.z < z) != (b.previous_z < z) {
+                    if (pos.x - x).abs() <= spinner_width(i) && (pos.z < z) != (b.previous_z < z) {
                         r.rotors[i].strike(body.linvel().z);
                     }
                 }
@@ -546,7 +570,7 @@ impl Rig {
                     body.set_angvel(vector![14., 0., -x * 23.2], true);
                     r.returns[side] = 60;
                 }
-                if pos.x < 88. && crossing(561.) {
+                if pos.x < 48. && crossing(561.) {
                     let mut v = *body.linvel();
                     v.z = v.z.min(-1460.);
                     v.x *= 0.22;
@@ -554,7 +578,7 @@ impl Rig {
                     r.sounds.push((AudioCue::Servo, pos.x / 280. - 1.));
                     r.route_lamps[side] = 156;
                 }
-                if pos.x < 88. && crossing(290.) {
+                if pos.x < 48. && crossing(290.) {
                     r.route(side, multi);
                 }
                 // Recessed saucer opposite the ramp. A switch inside
@@ -572,17 +596,80 @@ impl Rig {
                     r.award(300, AudioCue::Switch, "");
                     r.energy(1);
                 }
-                if pos.z >= 99. && b.previous_z < 99. {
-                    for (j, x) in LANES.iter().enumerate() {
-                        if (pos.x - x).abs() < 19. {
-                            r.lanes |= 1 << j;
-                            r.award(1000, AudioCue::Signal, "SKILL LANE");
-                            r.energy(1);
-                            if r.lanes == 7 {
-                                r.boost();
-                                r.lanes = 0;
-                            }
+                // Two balls can arch across the outlane entrance. Pulse the
+                // outside ball uphill to let the one against the post through.
+                if multi
+                    && b.dwell >= 60
+                    && edge < 22.
+                    && (RETURN[0].1 - 36.0..RETURN[0].1).contains(&pos.z)
+                    && body.linvel().norm() < 120.
+                {
+                    let dx = if side == 0 { 135. } else { -135. };
+                    body.set_linvel(vector![dx, 0., -465.], true);
+                    body.set_angvel(vector![-39., 0., -dx / RADIUS], true);
+                    r.kick_flash[side] = 48;
+                    r.sounds.push((AudioCue::Kicker, pos.x / 280. - 1.));
+                }
+                // Powered side rubbers and rounded post caps shed slow
+                // balls into the neighboring lane before they can balance.
+                if body.linvel().norm() < 90. && !self.pressed[side] {
+                    let sign = if side == 0 { 1. } else { -1. };
+                    if edge < 89.
+                        && (634.0..693.).contains(&pos.z)
+                        && (pos.z - 0.577 * edge - 633.).abs() < 5.
+                    {
+                        body.set_linvel(vector![sign * 280., 0., 105.], true);
+                        r.rails[side] = 64;
+                    }
+                    for (x, z) in [RETURN[0], SLING[0]] {
+                        if (edge - x).abs() < 7. && (z - pos.z - 14.).abs() < 4. {
+                            body.set_linvel(vector![sign * 160., 0., -60.], true);
                         }
+                    }
+                }
+                // A sprung tip keeps a slow ball from balancing on a fork.
+                let nose = FIN[0];
+                if (edge - nose.0).abs() < 6.
+                    && (nose.1 - 17.0..nose.1).contains(&pos.z)
+                    && body.linvel().norm() < 150.
+                {
+                    let dx = if (edge < nose.0) == (side == 0) {
+                        -225.
+                    } else {
+                        225.
+                    };
+                    body.set_linvel(vector![dx, 0., -70.], true);
+                    r.sounds.push((AudioCue::Switch, dx / 300.));
+                }
+                for (i, pad) in ROLLOVERS.into_iter().enumerate() {
+                    if horizontal(pos, pad) < 15. && r.rollover[i] == 0 {
+                        r.rollover[i] = 180;
+                        r.award(400, AudioCue::Switch, "");
+                    }
+                }
+                if pos.z >= START && b.previous_z < START {
+                    b.descending = edge > LIP[0].0;
+                }
+                if b.descending && pos.z >= FALL_END && b.previous_z < FALL_END {
+                    b.descending = false;
+                    let lane = if pos.x < 200. {
+                        0
+                    } else if pos.x > 360. {
+                        2
+                    } else {
+                        1
+                    };
+                    r.falls[lane] += 1;
+                    r.lanes |= 1 << lane;
+                    r.award(
+                        1000,
+                        AudioCue::Signal,
+                        ["LEFT FALL", "CENTER FALL", "RIGHT FALL"][lane],
+                    );
+                    r.energy(1);
+                    if r.lanes == 7 {
+                        r.boost();
+                        r.lanes = 0;
                     }
                 }
                 if self.ticks > b.cooldown
@@ -613,8 +700,8 @@ impl Rig {
                     continue;
                 }
             }
-            let cradle = [HINGE, UPPER].iter().any(|z| (pos.z - z).abs() < 54.)
-                && self.pressed[usize::from(pos.x > 280.)];
+            let cradle =
+                (0..4).any(|i| self.pressed[i % 2] && horizontal(pos, pivot(i)) < length(i) + 20.);
             if cradle || (pos - b.anchor).norm_squared() > 35. * 35. {
                 b.dwell = 0;
                 b.anchor = pos;
@@ -648,7 +735,8 @@ impl Rig {
                 let Some(hit) = self.shapes.get(collider) else {
                     continue;
                 };
-                match part(hit) {
+                let kind = part(hit);
+                match kind {
                     Part::Blade if self.ticks >= b.stroke => {
                         let i = self
                             .bats
@@ -658,14 +746,19 @@ impl Rig {
                         let side = i % 2;
                         let angle_now = hit.position().rotation.scaled_axis().y;
                         if self.pressed[side]
-                            && (if side == 0 { -angle_now } else { angle_now }) > -0.549
+                            && (if side == 0 { -angle_now } else { angle_now })
+                                > if i >= 2 { -0.219 } else { -0.549 }
                         {
                             let sign = if side == 0 { 1. } else { -1. };
                             let reach = (horizontal(pos, pivot(i)) / length(i)).clamp(0., 1.);
                             let angle = if i >= 2 {
                                 r.upper_hits[side] += 1;
                                 r.award(250, AudioCue::Switch, "");
-                                reach * 0.94 - 0.48
+                                if i == 3 {
+                                    0.69 + 0.55 * reach
+                                } else {
+                                    1.08 + reach * 0.49
+                                }
                             } else {
                                 // A progressive rubber face gives the middle
                                 // third a fine aim range and keeps the tip hot.
@@ -674,7 +767,7 @@ impl Rig {
                                 linear - 0.68 * d * (-(d / 0.115).powi(2)).exp()
                             };
                             let power = if i >= 2 {
-                                730. + 240. * reach
+                                1510. + 220. * reach
                             } else {
                                 1420. + 520. * reach
                             };
@@ -690,17 +783,40 @@ impl Rig {
                         }
                     }
 
+                    Part::Eye if r.eye == 0 => {
+                        r.eye = 108;
+                        r.eye_hits += 1;
+                        r.award(4000, AudioCue::PowerUp, "BULLSEYE");
+                        r.kick_spent[1] = false;
+                        r.energy(3);
+                    }
+                    Part::Active | Part::Wall
+                        if kind == Part::Active
+                            || pos.z < 95. && !(224.0..382.).contains(&pos.x) =>
+                    {
+                        let side = usize::from(pos.x > 280.);
+                        if r.rails[side] == 0 && pair.total_impulse_magnitude() > 5. {
+                            r.rails[side] = 64;
+                            let dx = if side == 0 { 110. } else { -110. };
+                            let mut v = *body.linvel();
+                            if (60.0..535.).contains(&pos.x) {
+                                v.x += dx;
+                            }
+                            body.set_linvel(v, true);
+                            r.award(125, AudioCue::Switch, "");
+                        }
+                    }
                     Part::Jet(j) if r.flash[j] == 0 => {
                         let (x, z) = JETS[j];
                         let dir = vector![pos.x - x, 0., pos.z - z]
                             .try_normalize(0.01)
                             .unwrap_or(Vector::z());
                         let v = *body.linvel();
-                        let kick = if j < 6 { 540. } else { 750. }
+                        let kick = if j < 4 { 540. } else { 750. }
                             + (self.ticks.wrapping_mul(2654435761) >> 25) as f32;
                         body.set_linvel(v + dir * (kick - v.dot(&dir)).max(0.), true);
                         r.hits += 1;
-                        r.flash[j] = if j < 6 { 78 } else { 42 };
+                        r.flash[j] = if j < 4 { 78 } else { 42 };
                         r.award(350, AudioCue::Bumper, "");
                         r.sounds.last_mut().unwrap().1 = x / 280. - 1.;
                         if r.hits.is_multiple_of(2) {
@@ -712,13 +828,10 @@ impl Rig {
                         r.award(1000, AudioCue::Switch, "TARGET");
                         r.sounds.last_mut().unwrap().1 = pos.x / 280. - 1.;
                         r.energy(2);
-                        let mask = 7 << (3 * (j / 3));
-                        if r.bank & mask == mask {
-                            r.kick_spent[j / 3] = false;
+                        if r.bank == 7 {
+                            r.kick_spent[0] = false;
                             r.boost();
-                        }
-                        if r.bank == 63 {
-                            r.reset = 300;
+                            r.reset = 480;
                             r.award(5000, AudioCue::PowerUp, "SWEEP");
                         }
                     }
@@ -745,7 +858,7 @@ impl Rig {
         }
         if self.rules.queued > 0 {
             if matches!(self.rules.queued, 68 | 1) {
-                let x = if self.rules.queued == 68 { 43. } else { 420. };
+                let x = if self.rules.queued == 68 { 24. } else { 388. };
                 if self.positions().any(|p| horizontal(p, (x, 318.)) < 29.) {
                     return;
                 }

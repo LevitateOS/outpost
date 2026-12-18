@@ -12,11 +12,13 @@ fn play(pull: u32, auto: bool) -> Rig {
             for (i, t) in timers.iter_mut().enumerate() {
                 if *t == 0
                     && g.positions().any(|p| {
-                        (160.0..280.).contains(&mirror(p.x, i))
-                            && ((mirror(p.x, i) > 200. && p.z > 970. && p.z < 1015.)
-                                || (g.rules.upper_hits.iter().sum::<u32>() < 3
-                                    && p.z > 246.
-                                    && p.z < 273.))
+                        (200.0..280.).contains(&mirror(p.x, i)) && (970.0..1015.).contains(&p.z)
+                            || g.rules.upper_hits[i] < 3
+                                && if i == 0 {
+                                    (110.0..180.).contains(&p.x) && (204.0..245.).contains(&p.z)
+                                } else {
+                                    (455.0..521.).contains(&p.x) && (596.0..675.).contains(&p.z)
+                                }
                     })
                 {
                     *t = 52;
@@ -80,71 +82,74 @@ fn feed(side: usize, delay: u32, speed: f32) -> Rig {
 #[test]
 fn shots() {
     for side in 0..2 {
-        let mut results = [0; 10];
-        let mut example = [0; 10];
-        // The debug physics build is expensive. Replay known lock and
-        // cross-table timings there and scan every timing in release.
-        let samples = [
-            163, 164, 165, 166, 171, 172, 174, 175, 176, 177, 179, 180, 181, 184, 187, 188, 189,
-        ];
+        let mut routes = 0;
+        let mut locks = 0;
+        let mut jets = 0;
         for delay in 100..220 {
-            if cfg!(debug_assertions) && !samples.contains(&delay) {
+            if cfg!(debug_assertions)
+                && ![
+                    158, 160, 162, 171, 172, 173, 180, 181, 183, 184, 187, 188, 189, 190,
+                ]
+                .contains(&delay)
+            {
                 continue;
             }
-            let g = feed(side, delay, 400.);
-            let r = &g.rules;
-            for i in 0..10 {
-                if match i {
-                    0..=5 => r.bank & (1 << i) != 0,
-                    6 | 7 => r.routes[i - 6] > 0,
-                    8 => r.locks > 0,
-                    _ => r.hits > 0,
-                } {
-                    results[i] += 1;
-                    example[i] = delay;
-                }
-            }
+            let r = feed(side, delay, 400.).rules;
+            routes += r.routes[1 - side];
+            locks += r.locks;
+            jets += r.hits;
         }
-        println!("side {side} {results:?} {example:?}");
-        if !cfg!(debug_assertions) {
-            assert!(results[..6].iter().all(|n| *n > 0));
-        }
-        assert!(results[7 - side] >= 5 && results[8] >= 3 && results[9] > 0);
+        println!("side {side}: routes {routes}, locks {locks}, jets {jets}");
+        assert!(routes >= 3 && locks >= 2 && jets > 0);
     }
 }
 #[test]
 #[ignore]
 fn audit() {
     for auto in [false, true] {
+        let mut falls = [0; 3];
+        let mut eyes = 0;
         let mut totals = [0u32; 9];
-        for p in 72..=240 {
-            let g = play(p, auto);
-            let r = &g.rules;
-            if r.searches > 0 || !g.ready() || r.multis > 0 || r.score == 0 {
-                println!(
-                    "p={p} score={} s={} m={} j={} pos={:?}",
-                    r.score,
+        let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
+        for first in (72..=240).step_by(workers) {
+            let trials: Vec<_> = (first..=240)
+                .take(workers)
+                .map(|p| std::thread::spawn(move || (p, play(p, auto))))
+                .collect();
+            for trial in trials {
+                let (p, g) = trial.join().unwrap();
+                let r = &g.rules;
+                for (n, v) in falls.iter_mut().zip(r.falls) {
+                    *n += v;
+                }
+                eyes += r.eye_hits;
+                if r.searches > 0 || !g.ready() || r.multis > 0 || r.score == 0 {
+                    println!(
+                        "p={p} score={} s={} m={} j={} pos={:?}",
+                        r.score,
+                        r.searches,
+                        r.multis,
+                        r.jackpots,
+                        g.positions().next()
+                    );
+                }
+                for (v, n) in totals.iter_mut().zip([
+                    r.hits,
                     r.searches,
                     r.multis,
                     r.jackpots,
-                    g.positions().next()
-                );
-            }
-            for (v, n) in totals.iter_mut().zip([
-                r.hits,
-                r.searches,
-                r.multis,
-                r.jackpots,
-                r.locks,
-                r.routes.iter().sum(),
-                r.bank.count_ones(),
-                r.level as u32,
-                g.ticks / 240,
-            ]) {
-                *v += n;
+                    r.locks,
+                    r.routes.iter().sum(),
+                    r.bank.count_ones(),
+                    r.level as u32,
+                    g.ticks / 240,
+                ]) {
+                    *v += n;
+                }
             }
         }
-        println!("auto={auto} totals {totals:?}");
+        println!("auto={auto} eyes={eyes} falls={falls:?} totals {totals:?}");
+        assert!(falls.iter().all(|n| *n > 0));
         assert_eq!(totals[1], 0, "unexpected ball search");
         if auto {
             assert!(totals[2] > 20 && totals[3] > 20 && totals[5] > 80);
@@ -181,20 +186,54 @@ fn spinner_speed_scoring_and_expiry() {
 }
 
 #[test]
-fn upper_pair_returns_ball_to_jets() {
-    for side in 0..2 {
+fn specialty_flippers_reach_bullseye_and_all_three_drops() {
+    for i in [2, 3] {
+        let mut mask = 0;
+        let mut eye = 0;
+        let mut hits = 0;
+        for dx in 18..=91 {
+            if cfg!(debug_assertions) && ![46, 48, 54, 60, 85, 86, 87, 88].contains(&dx) {
+                continue;
+            }
+            let mut g = Rig::default();
+            let (x, z) = pivot(i);
+            let x = x + if i == 2 { dx as f32 } else { -(dx as f32) };
+            let z = z + rest(i).tan() * dx as f32 - 33.;
+            g.spawn(
+                vector![x, floor(x, z) + RADIUS, z],
+                vector![0., 0., 370.],
+                Hold::Free,
+            );
+            g.pressed[i % 2] = true;
+            for _ in 0..125 {
+                g.step();
+            }
+            hits += g.rules.upper_hits[i % 2];
+            mask |= g.rules.bank;
+            eye += g.rules.eye_hits;
+        }
+        assert!(hits > 0);
+        if i == 2 {
+            assert!(eye > 0);
+        } else {
+            assert_eq!(mask, 7);
+        }
+        println!("aim {i} {hits} eye {eye} bank {mask}");
+    }
+}
+#[test]
+fn shared_mouth_routes_to_each_waterfall() {
+    for (i, x) in [240., 280., 320.].into_iter().enumerate() {
         let mut g = Rig::default();
         g.spawn(
-            vector![mirror(221., side), HEIGHT + RADIUS, 262.],
-            vector![0., 0., 335.],
+            vector![x, HEIGHT + RADIUS, 270.],
+            vector![0., 0., 600.],
             Hold::Free,
         );
-        g.pressed[side] = true;
         for _ in 0..100 {
             g.step();
         }
-        assert!(g.rules.upper_hits[side] > 0, "side {side}");
-        assert!(g.rules.hits > 0, "side {side}");
+        assert_eq!(g.rules.falls[i], 1);
     }
 }
 
@@ -258,4 +297,72 @@ fn one_save_per_turn_and_three_turns() {
         }
     }
     assert!(g.over());
+}
+
+#[test]
+fn plunger_gate_rejects_returning_ball() {
+    let mut g = Rig::default();
+    g.spawn(
+        vector![SHOOTER, HEIGHT + RADIUS, GATE - 25.],
+        vector![0., 0., 530.],
+        Hold::Free,
+    );
+    for _ in 0..16 {
+        g.step();
+    }
+    let b = &g.bodies[g.balls[1].id];
+    assert!(b.translation().z < GATE && b.linvel().z < 0.);
+}
+#[test]
+fn all_five_spinner_switches_respond_to_real_crossings() {
+    for (i, (x, z)) in SPINNERS.into_iter().enumerate() {
+        let mut g = Rig::default();
+        g.spawn(
+            vector![x, floor(x, z + 10.) + RADIUS, z + 10.],
+            vector![0., 0., -970.],
+            Hold::Free,
+        );
+        for _ in 0..6 {
+            g.step();
+        }
+        assert!(g.rules.rotors[i].rate > 0., "spinner {i}");
+    }
+}
+#[test]
+fn slow_ball_leaves_posts_and_divider() {
+    for (x, z) in [(45.6, 793.7), (67., 671.8), (260., 324.8)] {
+        let mut g = Rig::default();
+        let start = vector![x, floor(x, z) + RADIUS, z];
+        g.spawn(start, Vector::zeros(), Hold::Free);
+        for _ in 0..150 {
+            g.step();
+        }
+        assert!(
+            (g.positions().last().unwrap() - start).norm() > 35.,
+            "{start:?}"
+        );
+        assert_eq!(g.rules.searches, 0);
+    }
+}
+
+#[test]
+fn multiball_clears_outlane_mouth() {
+    for side in 0..2 {
+        let mut g = Rig::default();
+
+        for (x, z) in [(14.68, 786.58), (33.525, 800.07)] {
+            g.spawn(
+                vector![mirror(x, side), RADIUS, z],
+                Vector::zeros(),
+                Hold::Free,
+            );
+        }
+        for _ in 0..480 {
+            g.step();
+        }
+        for p in g.positions() {
+            assert!(mirror(p.x, side) > 55. || (p.z - 795.).abs() > 35., "{p:?}");
+        }
+        assert_eq!(g.rules.searches, 0);
+    }
 }

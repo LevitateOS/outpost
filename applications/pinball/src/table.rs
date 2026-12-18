@@ -8,46 +8,85 @@ pub const WALL: f32 = 560.;
 pub const SHOOTER: f32 = 584.;
 pub const HINGE: f32 = 985.;
 pub const BAT: f32 = 105.;
-pub const PIVOTS: [f32; 2] = [160., 400.];
-pub const UPPER: f32 = 270.;
+pub const UPPER: f32 = 240.;
+pub const SIDE: f32 = 636.;
 pub const VAULT: (f32, f32) = (504., 510.);
 pub const MOUTH: f32 = 580.;
-pub const SPINNERS: [(f32, f32); 3] = [(43., 561.), (280., 473.), (505., 589.)];
-pub const LOCK: (f32, f32) = (280., 556.);
-pub const JETS: [(f32, f32); 13] = [
-    (139., 132.),
-    (215., 145.),
-    (185., 179.),
-    (435., 128.),
-    (351., 145.),
-    (375., 179.),
-    (153., 530.),
-    (391., 529.),
-    (201., 423.),
-    (361., 421.),
-    (147., 352.),
-    (477., 361.),
-    (266., 384.),
+pub const SPINNERS: [(f32, f32); 5] = [
+    (24., 561.),
+    (280., 474.),
+    (500., 553.),
+    (179., 712.),
+    (381., 712.),
 ];
-pub const BANK: [f32; 6] = [153., 189., 225., 335., 371., 407.];
-pub const LINE: f32 = 648.;
-pub const SLING: [(f32, f32); 4] = [(106., 812.), (99., 891.), (179., 926.), (106., 812.)];
-pub const RETURN: [(f32, f32); 5] = [
+pub const ROLLOVERS: [(f32, f32); 3] = [(134., 469.), (155., 486.), (176., 501.)];
+pub const LOCK: (f32, f32) = (280., 556.);
+pub const JETS: [(f32, f32); 11] = [
+    (175., 94.),
+    (394., 109.),
+    (255., 163.),
+    (342., 157.),
+    (132., 343.),
+    (92., 410.),
+    (422., 338.),
+    (481., 378.),
+    (382., 514.),
+    (416., 502.),
+    (445., 484.),
+];
+pub const BANK: [(f32, f32); 3] = [(73., 515.), (96., 535.), (119., 555.)];
+pub const EYE: (f32, f32) = (485., 67.);
+pub const SLING: [(f32, f32); 4] = [(120., 820.), (99., 891.), (183., 920.), (120., 820.)];
+pub const RETURN: &[(f32, f32)] = &[
     (47., 806.),
-    (44., 892.),
-    (58., 932.),
-    (100., 956.),
+    (44., 868.),
+    (46., 894.),
+    (52., 916.),
+    (62., 933.),
+    (78., 947.),
+    (99., 958.),
+    (129., 969.),
     (160., 977.),
 ];
-pub const CHUTE: [(f32, f32); 8] = [
-    (560., 1110.),
-    (560., 159.),
-    (554., 121.),
-    (535., 86.),
-    (504., 62.),
-    (466., 50.),
-    (364., 50.),
-    (320., 73.),
+pub const GATE: f32 = 140.;
+pub const WEDGE: [(f32, f32); 3] = [(238., 0.), (300., 58.), (362., 0.)];
+pub const FALL_END: f32 = 449.;
+// The lip narrows before the two noses divide the slope into three channels.
+pub const LIP: &[(f32, f32)] = &[
+    (218., 300.),
+    (222., 328.),
+    (213., 351.),
+    (190., 369.),
+    (163., 385.),
+    (144., 411.),
+    (135., 441.),
+];
+pub const FIN: &[(f32, f32)] = &[
+    (259., 337.),
+    (253., 365.),
+    (233., 388.),
+    (207., 408.),
+    (190., 430.),
+    (184., 450.),
+];
+pub const CENTER: &[(f32, f32)] = &[(259., 337.), (260., 394.), (259., 450.)];
+pub const DEFLECTOR: [(f32, f32); 3] = [(0., 650.), (78., 695.), (0., 752.)];
+pub const EXIT: &[(f32, f32)] = &[
+    (0., 874.),
+    (4., 915.),
+    (15., 955.),
+    (32., 992.),
+    (56., 1024.),
+    (90., 1054.),
+    (140., 1092.),
+];
+pub const GUIDE: &[(f32, f32)] = &[
+    (48., GATE),
+    (48., 535.),
+    (51., 569.),
+    (64., 599.),
+    (88., 622.),
+    (130., 641.),
 ];
 pub const OUTER: [(f32, f32); 12] = [
     (0., 1120.),
@@ -63,23 +102,11 @@ pub const OUTER: [(f32, f32); 12] = [
     (608., 120.),
     (608., 1120.),
 ];
-pub const LANES: [f32; 3] = [245., 280., 315.];
-pub const SPLIT: [(f32, f32); 6] = [
-    (88., 580.),
-    (88., 302.),
-    (80., 254.),
-    (67., 202.),
-    (74., 157.),
-    (94., 116.),
-];
-pub const DEFLECTOR: [(f32, f32); 3] = [(0., 650.), (53., 737.), (0., 785.)];
-pub const EXIT: [(f32, f32); 4] = [(0., 874.), (10., 933.), (46., 1000.), (140., 1092.)];
-pub const GUIDE: [(f32, f32); 4] = [(88., 580.), (108., 608.), (133., 628.), (133., 648.)];
 pub fn floor(x: f32, z: f32) -> f32 {
     if x > WALL {
         return HEIGHT * ((980. - z) / (980. - START)).clamp(0., 1.);
     }
-    let end = if x < 88. { MOUTH } else { 470. };
+    let end = if x < 48. { MOUTH } else { FALL_END };
     HEIGHT * ((end - z) / (end - START)).clamp(0., 1.)
 }
 pub fn mirror(x: f32, side: usize) -> f32 {
@@ -88,6 +115,8 @@ pub fn mirror(x: f32, side: usize) -> f32 {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Part {
     Deck,
+    Active,
+    Eye,
     Wall,
     Jet(usize),
     Sling(usize),
@@ -100,6 +129,8 @@ pub enum Part {
 pub fn shape(b: ColliderBuilder, t: Part) -> Collider {
     let id = match t {
         Part::Deck => 0,
+        Part::Active => 6,
+        Part::Eye => 7,
         Part::Wall => 1,
         Part::Blade => 2,
         Part::Ball => 3,
@@ -114,6 +145,8 @@ pub fn shape(b: ColliderBuilder, t: Part) -> Collider {
 pub fn part(c: &Collider) -> Part {
     match c.user_data as usize {
         0 => Part::Deck,
+        6 => Part::Active,
+        7 => Part::Eye,
         1 => Part::Wall,
         2 => Part::Blade,
         3 => Part::Ball,
@@ -127,48 +160,47 @@ pub fn part(c: &Collider) -> Part {
 // Both the rail tooling and the physical walls consume this list.
 pub fn rails(mut line: impl FnMut(&[(f32, f32)], Part)) {
     line(&OUTER, Part::Wall);
-    line(&CHUTE, Part::Wall);
-    line(&SPLIT, Part::Wall);
-    line(&GUIDE, Part::Wall);
-    line(&[(68., 202.), (107., 239.), (160., 262.)], Part::Wall);
+    line(&WEDGE, Part::Wall);
+    line(&[(560., 1110.), (560., GATE)], Part::Wall);
+    line(GUIDE, Part::Active);
     line(
-        &[(560., 161.), (515., 205.), (453., 243.), (400., 262.)],
-        Part::Wall,
+        &[(48., GATE), (55., 186.), (75., 214.), (110., 240.)],
+        Part::Active,
     );
     line(
         &[
-            (478., 508.),
-            (481., 475.),
+            (560., GATE),
+            (548., 215.),
+            (514., 246.),
+            (441., 262.),
+            (378., 280.),
+            (342., 300.),
+        ],
+        Part::Active,
+    );
+    line(&[(89., 240.), (122., 285.), (218., 300.)], Part::Wall);
+    line(
+        &[
+            (494., 503.),
+            (496., 475.),
             (496., 453.),
             (532., 435.),
-            (560., 410.),
+            (560., 419.),
         ],
         Part::Wall,
     );
+    line(&[(48., 484.), (51., 517.), (134., 589.)], Part::Active);
     for side in 0..2 {
-        for rail in [
-            &RETURN[..],
-            &DEFLECTOR,
-            &EXIT,
-            &SLING[1..3],
-            &[(226., 82.), (226., 109.)],
-            &[(265., 86.), (265., 113.)],
-        ] {
+        for rail in [RETURN, EXIT, LIP, FIN, CENTER, &SLING[..3]] {
             let path = rail
                 .iter()
                 .map(|&(x, z)| (mirror(x, side), z))
                 .collect::<Vec<_>>();
             line(&path, Part::Wall);
         }
+        line(&DEFLECTOR.map(|(x, z)| (mirror(x, side), z)), Part::Active);
         line(
-            &SLING[..2]
-                .iter()
-                .map(|&(x, z)| (mirror(x, side), z))
-                .collect::<Vec<_>>(),
-            Part::Wall,
-        );
-        line(
-            &[(mirror(106., side), 812.), (mirror(179., side), 926.)],
+            &[SLING[0], SLING[2]].map(|(x, z)| (mirror(x, side), z)),
             Part::Sling(side),
         );
     }
@@ -190,7 +222,7 @@ pub fn build(s: &mut ColliderSet) {
         ));
     };
     floor_piece(-5., 612., -5., START, HEIGHT, HEIGHT);
-    for (lo, hi, end) in [(-5., 88., MOUTH), (88., 560., 470.)] {
+    for (lo, hi, end) in [(-5., 48., MOUTH), (48., 560., FALL_END)] {
         floor_piece(lo, hi, START, end, HEIGHT, 0.);
         floor_piece(lo, hi, end, APRON + 40., 0., 0.);
     }
@@ -209,6 +241,12 @@ pub fn build(s: &mut ColliderSet) {
             ));
         }
     });
+    s.insert(shape(
+        ColliderBuilder::cylinder(17., 13.)
+            .translation(vector![EYE.0, HEIGHT + 14., EYE.1])
+            .restitution(0.85),
+        Part::Eye,
+    ));
     for (i, (x, z)) in JETS.into_iter().enumerate() {
         s.insert(shape(
             ColliderBuilder::cylinder(22., jet_radius(i))
@@ -223,11 +261,13 @@ pub fn build(s: &mut ColliderSet) {
     ));
 }
 pub fn jet_radius(i: usize) -> f32 {
-    if i < 6 {
-        15.
-    } else if i >= 10 {
-        17.
-    } else {
-        21.
+    match i {
+        0 | 1 => 22.,
+        2 | 3 => 14.,
+        4..=7 => 18.,
+        _ => 10.,
     }
+}
+pub fn spinner_width(i: usize) -> f32 {
+    if i == 0 { 18. } else { 26. }
 }
