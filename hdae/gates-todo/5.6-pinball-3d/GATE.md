@@ -8,6 +8,31 @@ relying on deflections, and deepen the default player view. Commit the
 geometry and tests on the current branch, then record host and Rocky
 suites, sweeps and deployed frame. Owner reviews shot feel and depth.
 
+### Revision 9 ready for owner review
+
+[Rocky Workspace 1](evidence/revision-9.jpg) runs 9856336.
+The installed process matched the release SHA-256
+`0aba6c8088fe0c96d538898da986c0e8d4308d16ebe936bb3640a292d8877797`.
+
+- Applied [straight shot planning](https://missionpinball.org/latest/physical_building/layout_considerations/)
+  and studied [opposite flipper feeds](https://www.pinballnews.com/games/spiderman/index5.html).
+  The late right flip feeds the green lane. The late left flip climbs the
+  new vault incline. The silver chute stays removed.
+- Host architecture, formatting, Clippy and debug checks passed.
+  Both release suites passed 22 tests. Each side has at least ten
+  consecutive successful input ticks at 240 Hz with a 400 mm/s feed,
+  excluding bank shots before the mouth. Entry speed changes timing.
+  The camera test requires over 35% near-to-far ball enlargement.
+- A Rocky replay found a stall on the green divider. Reproduced at
+  (45.29, 127.78) mm and added a slow contact kick and regression.
+  The final separate release audit passed 169 idle and 169 automated
+  launches per platform without ball search. Host and Rocky completed
+  19 and 23 final shots respectively. These are bounded trials.
+- Confirmed two left and three right blades in live frames, launch,
+  restart and stereo output in QEMU (44.1 kHz, peak 5941).
+  Next step is owner playtesting both late shots and judging depth
+  and control. Acceptance remains open.
+
 ## Revision 8 • upper game and shot strategy
 
 Remove silver return chute, keep green left lane, add upper right flipper
