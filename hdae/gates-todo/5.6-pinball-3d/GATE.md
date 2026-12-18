@@ -15,7 +15,33 @@ Compare the real frame to the art, verify each station and failure path,
 run host and guest checks, redeploy to Workspace 1. Do not close the gate
 without owner acceptance. Baseline 824bd13 remains available in Git.
 
-### Implementation and Rocky review
+### Revised cabinet • owner review pending
+
+Owner rejected the earlier visual match. Compare the [approved reference](mockups/mechanical.jpg)
+to the Rocky [idle cabinet](evidence/registered-cabinet.jpg) and
+[raised flippers](evidence/registered-flippers.jpg). The owner requested
+the 35 px stats strip in place of the illustrated console.
+
+Local build 236ba2d fits the reference enamel, rider, silver ramp, mine,
+Mesa, red slings and apron to the player camera. The printed finish is
+view-specific. V exposes the physical rig without that finish. Live balls,
+blades and targets retain collider depth. The rear deck tapers more, the
+launch bend and return have physical guides, and the derrick is left of
+the turbine to retain the proven wall feed. The turret sits at the exit.
+These are deliberate differences. Check alignment in play, particularly
+around the ramp and the two rear returns. No visual acceptance yet.
+
+Host make pinball-check and release library tests passed (38 each).
+Six architecture tests passed. Rocky release passed 38 tests. The running
+Workspace 1 binary matched the guest build SHA-256
+425a2f3fc4b19c993c249378759aff022dd5acb94204802e4cc57d068c54b606.
+Observed right blade pair, launch and 750 orbit points, then restarted.
+The new regression checks six target faces, six jet flashes, plunger
+travel, registration bounds and stable rider artwork. Audio and the
+long soak were not repeated for this finish revision. Next step is owner
+comparison and playtest. Keep the gate open.
+
+### Earlier implementation and Rocky review
 
 [Live 1280 × 800 frame](evidence/rocky-mechanical.jpg) · [Shot card](../../../applications/pinball/README.md)
 
