@@ -9,6 +9,33 @@ progress, payouts and live controls on the current branch using the same
 host and Rocky checks. Commit game and tests then deployment evidence.
 Owner reviews difficulty and feel.
 
+### Revision 8 ready for owner review
+
+Build 83118fc installed in Rocky Workspace 1. [Right button held](evidence/revision-8.jpg)
+and [shot card](../../../applications/pinball/README.md). Before launch
+choose Breach for a growing vault award or Rescue for an extra ball.
+Complete both in either order to light the 500,000 base center shot.
+The two upper blades drain through an open gap. The green lane remains.
+
+- Host architecture and pinball checks passed, including formatting and
+  Clippy. Host and Rocky release suites passed 21 tests each including
+  control mapping, mission orders, extra ball on turn three, jackpot,
+  open exit, specialty shots, ramp timing and previous checks.
+- Adjusted upper feeds and jet spacing after stalls. Closed a gap at the
+  green lane where the first Rocky sweep triggered recovery. Added a
+  slow-ball test at the new tip. All 338 final launch trials per platform
+  completed without searches. Host timed play recorded 43 super jackpots
+  and 108 trials earning an extra ball. Rocky recorded 49 and 114.
+  Idle play earned neither. Results cover scripted play up to 45 seconds
+  or next serve, with 13 consecutive ramp timings in the host shot scan.
+- Live executable SHA-256
+  `84e8e6d892aa31f04c0982d9a59f3c587559da36969e1b452952e455cf927dec`
+  matched the Rocky build. Verified two left and three right flippers,
+  both mission prompts, launch and scoring. QEMU capture had 167936
+  stereo frames at 44100 Hz with 28087 differing channel pairs.
+
+Owner playtest remains pending for mission clarity, challenge and balance.
+
 ## Revision 7 • owner playtest changes
 
 Replace the fork with one slim rightward return, add a raised breakable
