@@ -1,4 +1,5 @@
 # Gate 5.6 — Outpost Frontier 3D playtest
+
 ## Active implementation • approved mechanical concept
 
 Owner approved [the mechanical reference](mockups/mechanical.jpg) and
@@ -13,6 +14,48 @@ shot tests, cabinet rendering and header, playtest adjustments and evidence.
 Compare the real frame to the art, verify each station and failure path,
 run host and guest checks, redeploy to Workspace 1. Do not close the gate
 without owner acceptance. Baseline 824bd13 remains available in Git.
+
+### Implementation and Rocky review
+
+[Live 1280 × 800 frame](evidence/rocky-mechanical.jpg) · [Shot card](../../../applications/pinball/README.md)
+
+- Local signed-off history includes 2769f04 (approval), f6b26d7 (geometry
+  and rules), 915a54b (turbine and mine clearance), e760476 (cabinet,
+  score strip and return interlock), 75b2acd and 1a87a2e (finish and
+  upper blade occlusion). No push. The playable build is installed and
+  open in the running Rocky Workspace 1. Running process and guest build
+  SHA-256 matched 961e76ad3e9b059a1eaf272fa79b2ef3ca80b5fe5c07e1392cbe4ed417b00b96.
+- Real depth increased by 140 mm. The approved artwork supplies mounted
+  details and enamel. Live controls, contacts and chrome use projected
+  Rapier geometry. The 520 × 712 canvas includes a 35 px header. The
+  silver approach is straighter than the illustration to retain the
+  measured shot window. The right wall feed needs a clear opening below
+  the lift. The two upper decks have different spacing from the painting.
+- The mine and Satellite use timed underground transfers. The exposed
+  derrick guide follows the same curve used to move the ball. The Satellite
+  return feeds the Mesa split. Reactor accepts a rear skill shot or the
+  Accelerator after all three keys. Keys and dropped banks carry across
+  turns, timed awards expire. A game restart resets progress.
+- Host and Rocky release suites passed 37 tests. Host make pinball-check
+  passed, then the final guide change passed the expanded debug render
+  test, release suites, formatting and strict Clippy. Architecture and
+  QEMU host checks passed. Guest launch used the shell launch command
+  after a direct SSH display launch failed. Observed launch, orbit score,
+  both lower blades, upper blade and restart. Rechecked the upper blade
+  above the outlet on the final build. Audio cues were not auditioned.
+- Open ramp 60/390, longest 14 consecutive ticks. Separate fixtures cover
+  six faces, all bank masks, both deck exits, catches and timed wall shots.
+  Plunger replays 130/605, 117/584 and 143/598 cover the shield, mine and
+  Satellite. With keys pre-earned, 171/598 and 211/605 reach multiball
+  and the latter collects jackpot. These are separate replays, not a
+  demonstrated single human game.
+- The opt-in release stress matrix passed all 9,709 trials on the final
+  physics after trapping above the Accelerator (124/623 and 141/612)
+  and behind the closed Mesa bank (177/611). Regressions retained.
+  Only presentation changed afterward. The sweep samples lead-ball
+  motion and does not guarantee all possible multiball encounters.
+- Next action is owner review in Workspace 1 for feel, difficulty, sound
+  and visual agreement. Keep Gate 5.6 open until explicit acceptance.
 
 ## Previous review boundary — mechanical layout and discovery
 
@@ -61,10 +104,10 @@ does not meet this goal.
 ### Quality criteria
 
 1. Compare the live frame with the approved Frontier reference in
-   applications/pinball/data/frontier.png. Preserve the player perspective,
+   applications/pinball/data/mechanical.png. Preserve the player perspective,
    physical depth and occlusion, western radio station and space skyline,
    dark enamel, copper trim, teal and amber routes, lit targets, ivory bats,
-   legible steel ball and separate cowboy instrument panel. Explain layout
+   legible steel ball and narrow score header per owner revision. Explain layout
    differences needed for real clearance and the extra upper deck.
 2. Check control in motion. Short pulls roll back, harder shots climb,
    the blades respond promptly and repeatably, the ball can be caught,
