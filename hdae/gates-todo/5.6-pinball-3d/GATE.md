@@ -1,5 +1,41 @@
 # Gate 5.6 — Outpost Frontier 3D playtest
 
+## Current review boundary — mechanical layout and discovery
+
+Preserve playable baseline 824bd13 on this gate's branch. Owner feedback
+supersedes the previous density target. First study actual shot envelopes,
+clearances, misses and returns. Then produce a concept for review. Stop
+before changing the playable machine. Commit brief, evidence and artwork
+separately with sign-off. No new engine, alternate renderer or deployment
+in this design step.
+
+- Make the entire mechanism family and ball roughly 15–20% smaller in
+  apparent scale. Add real playing depth and use both rear shoulders for
+  activities. Perspective alone adds no capacity. Keep readable lamps,
+  instrument panel and full lower flipper coverage. Slim triangular
+  slingshots must leave working inlanes and separate visible drains.
+- Give the narrower 2× High Mesa entrance a natural shot from the right
+  blade. A bank of three physical drop targets blocks it until cleared.
+  Right bank opens the mine. Keep the derrick lift and low rolling turret.
+- Recess the upper right blade along the wall. A passive feed continues
+  down, a timed stroke shoots across to Satellite Station. Completing
+  all three destinations reveals Reactor multiball and a jackpot.
+  Telegraph secrets with moving hardware, localized lamps and panel cues.
+- Keep the native shared physics/render geometry, theme data, audio,
+  Space pull, cradles, nudge, low returns and original frontier art direction.
+  Earlier results below describe prior builds, not proof of new geometry.
+
+### Verification plan for this revision
+
+Measure loaded and open approaches from actual blade feeds. Require each
+target individually, repeatable timing windows, weak rollbacks, clean
+bypasses, gate resets safe under multiball and documented exits. Replay
+full launches and test every unlock and award once. Recheck host and Rocky
+suites, then redeploy the approved implementation and review it in motion
+at 1280 × 800. A concept image cannot pass gameplay or visual acceptance.
+Only the owner accepts this open gate.
+
+
 ## Current objective
 
 Deliver an Outpost machine that matches the approved Frontier mockup in

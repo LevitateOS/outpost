@@ -5,7 +5,8 @@
 - Reload after context shift: required
 - Active gate: 5.6 Outpost Frontier 3D playtest
 - Branch: hdae/5.6-pinball-3d from origin/main 754e11c
-- Scope: implement and verify the approved Frontier shot card on the 3D rig.
+- Scope: Gate 5.6 mechanical layout study, then concept and owner review.
+- Resume at the top of [the gate](gates-todo/5.6-pinball-3d/GATE.md). Preserve 824bd13 pending design approval.
 - Previous checkpoint: Gate 5.4 was accepted and merged in PR #15.
 
 ## Previous evidence
