@@ -1,65 +1,47 @@
-# Outpost Pinball
+# Outpost Pinball · two-flipper playtest
 
-Hold Space to pull the plunger, then release. A tap can roll back.
-Left or Z drives both left flippers. Right or / drives all three right
-flippers on the upper, middle and lower playfields. N nudges, P pauses,
-V changes perspective and R restarts.
+Hold Space about a second and release. Hold Left as the ball comes
+around the back. Catch it near the hinge, release the flipper, then
+flip again as it rolls out. Try hitting the center drop first. Wait
+longer for the right loop. The ball should come back to the left inlane
+for another shot. A short plunge can roll back for another try.
 
-## Aim from the lower flippers
+Use Left and Right or Z and / to flip, N to nudge, P to pause, V to
+inspect the slope and R to restart. Each game has three balls. An early
+drain gives one replay per ball. Pull Space again to launch it.
 
-Let the ball roll toward the tip. A late left flip shoots the amber
-incline into the vault, which kicks back down through the spinner.
-A late right flip shoots the green lane back to the raised deck.
-The lit chevrons show which climb advances the mission. Flip earlier
-for the center lock. V switches to the side view to see the slopes.
+## Seven opening shots
 
-## Choose a mission
+| From left to right | Result |
+| --- | --- |
+| Left loop | A late right flip climbs around the back to the right inlane. |
+| Spinner | Shoot into the raised bumper bowl. Each turn pays 250. Six turns pay 2,500 and double the vault. |
+| Drops 1, 2 and 3 | Each pays 2,500 and stays down. Clear all three in any order to retract the door. |
+| Kickout | The upper right scoop holds briefly, pays 3,500, doubles the vault and ejects downhill. |
+| Right loop | A late left flip returns through the left inlane. |
 
-Tap a flipper before launching to choose the first mission. Progress
-carries across balls. Completing one automatically starts the other.
+Either loop doubles the vault and pays 5,000. Complete another loop
+within eight seconds for 15,000 instead. Both directions use the same
+perimeter track. Powered entry and return guides regulate speed.
+The launch uses part of the circuit and does not score a loop.
 
-- **Left · Breach.** Use both upper flippers to break three blocks.
-  Shoot the right vault from the lower left flipper for 25,000 or
-  keep breaking blocks for 50,000, 80,000, 120,000 or 200,000 before
-  multipliers. Collecting raises the multiplier and activates a
-  ten-second center save. Use a late right flip to re-enter via the
-  green left lane. Balls leave through the gap between the upper bats.
-- **Right · Rescue.** Aim the mid-right flipper at two distinct amber
-  drops on the left. Then shoot the green lane for 25,000 and an
-  extra ball. Subsequent rescues award 100,000 instead.
-- **Final shot.** Finish both missions to light the center lock for
-  500,000 times the current multiplier and a ten-second save. This
-  shot takes priority over normal lock awards. A new cycle follows.
+## Take the payout or build it
 
-## Shot card
-
-- The gold bullseye pays 4,000, adds three charge lamps and restores
-  the right outlane kickback.
-- Flip across the field from the right side flipper to the three amber
-  drop targets against the left rail. Each drop adds two charge lamps.
-  Complete the bank for a multiplier step, center save and left kickback.
-  The targets reset after two seconds once the ball clears them.
-- The vault on the right holds the ball briefly and kicks it across the
-  field. Alternate the ramp and vault within 12 seconds for 10,000 and
-  a multiplier step.
-- Each full turn of any of the five spinners pays 150 before multipliers.
-  Eight turns activate or renew 12 seconds of double scoring, stacking
-  with the base multiplier up to 10×.
-- Light six charge lamps. The ramp or vault gives three, an upper-deck descent
-  gives one and every second jet hit gives one. Shoot the lit center
-  lock to release two more balls. During multiball the ramp, vault and
-  lock each pay 25,000 before multipliers.
-- A game has three turns. Only the last drain ends a turn. Each outlane
-  starts with one kickback. An early drain can earn one replay per turn.
-  Pull Space again to launch it.
+An open center is an eighth shot. Take 25,000 immediately or build it to
+50,000, 100,000 or 200,000 before collecting. An unsaved drain costs the
+increases. Downed targets carry across balls. A collection resets the
+value and raises the targets once the ball is clear.
 
 ## Verification
 
-Run `make pinball-check` at the repository root. From this directory run
-`cargo test --release --locked --lib` for the full flipper timing scan and
-`cargo test --release --locked --lib audit -- --ignored --nocapture` for
-169 launch strengths with and without timed play. The shot scan checks
-120 offsets per lower flipper with a 400 mm/s return feed. Each ramp
-must score on at least ten consecutive timings without another contact
-between the striking blade and the entrance except the playing surface. The audit stops each
-trial at the next serve or 45 seconds. Long rallies vary across platforms.
+Run `make pinball-check` from the repository root. In this directory use
+`cargo test --locked --release --lib` and
+`cargo test --locked --release --lib audit -- --ignored --nocapture`.
+The audit runs 169 idle and 169 timed launches, stopping at the next
+serve or 30 seconds. It checks recovery, device activity and collections.
+The regular suite tests shooting from the inlanes, catching and aiming
+from launch, both loop combinations, the door, payouts and the two cameras.
+
+This is the core playtest. Art, additional flippers and multiball are
+outside this build. Judge whether you can call a shot before flipping,
+control the return and choose when to risk the vault.
