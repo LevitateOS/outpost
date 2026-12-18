@@ -50,4 +50,12 @@
 - Preserved the QEMU audio and linked checkout fixes separately in e06e0de.
 - Native GTK and Rapier ramp demo deployed to Rocky Workspace 1.
   Six Pinball tests passed on host and guest. Audio reached guest playback.
-- Exact next action: test the physical Frontier routes and deploy for owner review.
+- Frontier review build `6fc5686` supersedes the ramp experiment. Native
+  Rocky deployment and process comparison succeeded on Workspace 1.
+  The host and guest passed the 19-test Pinball suite. Architecture,
+  Clippy, formatting and QEMU harness checks passed. The extended host
+  sweep exercised 9,709 launch and flip timings.
+- [Gate 5.6 evidence](gates-todo/5.6-pinball-3d/GATE.md) records the
+  physical routes, cabinet comparison, controls and remaining limits.
+- Next action is owner playtesting of visual fidelity, ball control,
+  difficulty and audio. Gate 5.6 remains open.

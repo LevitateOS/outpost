@@ -107,3 +107,88 @@ deck heights, P to pause and R to restart. Compare both exits and the
 Accelerator return with the shot card. Report any visually impossible
 contacts, unplayable shots or unwanted stalls. Only the owner accepts this
 gate. This work does not authorize a push, PR, merge or release.
+
+## Frontier review build • 2026-12-18
+
+**Open for owner review.** Gameplay revision `6fc5686` on
+`hdae/5.6-pinball-3d` is installed in the running Rocky guest. The
+launcher in Workspace 1 opened the native GTK application. The process
+executable compared byte for byte with the new guest release build.
+The guest overlay is ephemeral. For another clean session use
+`make qemu-test` from this worktree.
+
+### What to try
+
+Hold Space for about ¾ second and release. A quick tap returns to the
+same plunger without spending a turn. Catch the ball with a raised blade,
+release it and time the next flip. Follow the teal arrows from the right
+bat and amber lamps from the left. The bright radar dot follows each ball
+and the star marks a suggested shot. Try the three sheriff targets, watch
+the physical post rise, then shoot the mine during Overdrive. Press P and
+then V to inspect the height and position of the same paused ball.
+
+### Evidence
+
+- Host debug and release and Rocky release each passed 19 Pinball tests.
+  Formatting, Clippy with warnings denied, six architecture tests,
+  `make qemu-check` and `tests/check-qemu-harness.sh` passed.
+- The release sweep sampled 81 plunger strengths and 37 repeated-flip
+  cases. The extended host test passed all 9,709 timing combinations
+  on the revised build and again with the committed test harness.
+  The earlier diagnostic flagged 46 candidate stalls. It compared the
+  final position after release, which could count a ball that moved
+  away and came back. The final test monitors travel throughout the
+  release period. This is a bounded check of the lead ball.
+  See the [shot card](../../../applications/pinball/README.md) for commands.
+- The first sweep exposed balances over the hinges and a fast ball clearing
+  the rear bank. The revised returns slope onto the bats and the transparent
+  glass bounds the jump. A physical ball-search pulse handles prolonged
+  confinement. Tests cover a held catch, its release, an intentional
+  temporary post, and a balanced ball. A stale contact after a multiball
+  drain previously crashed the simulation. The regression drains one of
+  two touching balls and verifies the other keeps playing.
+- QEMU exposed virtio sound and the harness confirmed CoreAudio playback.
+  In the game the guest reported active ALSA playback and aplay processes.
+  The tests inspect generated audio levels, including the three countdown
+  words. Human judgment of clarity, mix and latency is still pending.
+- Live checks included both blades, launch, scoring, bumper illumination,
+  radar motion, pause, camera change and restart. In the two paused views
+  the ball was beside the upper-right jet and the display read 2,000.
+  The most complex bonuses were exercised through automated physics
+  replays. Human playability and visual sign-off remain open.
+
+### Reproducible shots
+
+These are test fixtures in `applications/pinball/src/tests.rs`. The first
+five start with a rolling feed at Z 578, X 128 or its mirror, and downhill
+velocity 210 mm/s. Delay is in 240 Hz ticks before pressing the blade.
+The simulation handles every subsequent contact.
+
+| Blade | Inward speed (mm/s) | Delay | Observed |
+| --- | ---: | ---: | --- |
+| Right | 240 | 51 | Mesa left exit |
+| Right | 440 | 41 | Mesa jets, both rollovers and right exit |
+| Left | 300 | 50 | Accelerator capture |
+| Left | 500 | 23 | Mine kickout |
+| Right | 180 | 6 | All three targets and raised post |
+
+The full-game tests begin with a served ball. A 219-tick pull and a flip
+threshold of Z 604 produce multiball, protection and a mine jackpot.
+A 115-tick pull and Z 601 exercise multiball and protection. The controller
+only presses the flippers after launch. Rapier enhanced determinism and a
+common math implementation keep the fixtures reproducible on both systems.
+
+### Visual comparison and limits
+
+Compared the running 1280 × 800 guest against the supplied Frontier art.
+The live cabinet uses its space-western skyline, enamel lettering, mesas,
+cowboy panel and brass trim. The player camera looks down the tapered
+field. A second oblique view is for inspecting contacts. The teal climb
+is straighter and the upper deck wider to fit three extra jets and two open
+drops. The amber lane terminates in a capture and kickback beside the jets.
+The glass, rounded bats, walls, raised floor and drops are simulated in 3D.
+The panel, lane lights and painted inserts are decorative or informational.
+The scoops use timed sensors, and reserve balls enter above the deck. There
+is no modeled underground ball transport. The hardware has simpler shading
+and less ornament than the reference. No claim of an exact visual match
+or stall-free play for every possible input.
