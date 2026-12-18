@@ -7,7 +7,7 @@ ball during multiball does not cost a turn until the last ball drains.
 
 ## Shot card
 
-- **High Mesa** — aim the right flipper at the silver ramp. Climb onto the
+- **High Mesa** — aim the right flipper at the curved silver ramp. Climb onto the
   elevated deck, play three jets and light both rollover switches for a
   2× multiplier. Both front openings feed the same low cannon. When LEFT TO FIRE
   appears, tap Z or Left to fire. Holding the key before loading does
@@ -26,6 +26,11 @@ ball during multiball does not cost a turn until the last ball drains.
 - **Relay** — hit all three red contacts for 7,500 bonus points. Complete
   the three center rollovers for 5,000. The spinner pays 750 per crossing.
 
+- **Dead Center** — roll over the three red inserts beside the jet bank
+  in any order. Each pays 500 and lights amber. Hit the lit bullseye
+  below the upper blade for 15,000 before multipliers. An unlit hit pays
+  500. A lit hit clears the three inserts for another run.
+
 ## Theme and handoffs
 
 Frontier uses compile-time device settings in `data/frontier.rs`. The
@@ -34,7 +39,9 @@ playfield units. The engine handles deck contact. The two capture devices
 own transport while the ball is disabled. The turret lowers it inside the
 housing and releases at one radius above the deck with zero vertical
 velocity and matching rolling spin. An occupied outlet delays ejection.
-The art atlas includes cabinet and hardware details. Wall geometry, rules
+The art atlas includes cabinet and hardware details. The camera samples
+`data/enamel.png` in table coordinates. The ramp walls and copper trim
+share the channel limits in `CHUTE`. Wall geometry, rules
 and atlas coordinates still require Rust changes for a different table.
 
 ## First playtest values

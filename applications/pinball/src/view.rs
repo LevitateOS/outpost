@@ -3,8 +3,10 @@
 use super::*;
 pub const W: usize = 520;
 pub const H: usize = 712;
+const CENTER_Y: f32 = 426.;
 pub struct View {
     art: cairo::ImageSurface,
+    enamel: ImageSurface,
     offset: (f32, f32),
     eye: Point<f32>,
     forward: Vector<f32>,
@@ -57,7 +59,15 @@ fn finish(
             let vein =
                 (pos.x * 0.12 + pos.z * 0.031 + 2. * (pos.z * 0.05 + pos.x * 0.027).sin()).sin();
             if pos.x > 401. {
-                return 0x211619;
+                let edge = (pos.x - 422.).abs();
+                if edge > 15. && edge < 17. {
+                    return 0xe19749;
+                }
+                return color(
+                    0x834524,
+                    0.12 + 0.6 * (edge / 22.).powi(3) + grain * 0.04,
+                    48. * (pos.z * 0.033).cos().powi(18),
+                );
             }
             if pos.z > 654. && (pos.x - 200.).abs() < 28. + (pos.z - 654.) * 0.34 {
                 return 0x080d10;
@@ -91,11 +101,17 @@ fn finish(
             );
         }
         Part::Blade => {
-            if n.y < 0.65 {
-                0xb45a24
-            } else {
-                0xffedc2
+            if n.y < 0.52 {
+                return brass(local.y);
             }
+            if n.y < 0.66 {
+                return 0xffbf66;
+            }
+            return color(
+                0xffdfa2,
+                0.85 + 0.16 * n.y + grain * 0.022,
+                42. * n.y.powi(8),
+            );
         }
         Part::Star(_) => 0xffae26,
         Part::Contact(_) => 0xb97842,
@@ -128,17 +144,29 @@ fn finish(
         }
         Part::Teal => {
             if n.y > 0.86 {
-                let edge = pos.x.min(74. - pos.x);
+                let edge = CHUTE
+                    .windows(2)
+                    .find_map(|pair| {
+                        let [(z, l, r), (z2, l2, r2)] = [pair[0], pair[1]];
+                        let t = (pos.z - z) / (z2 - z);
+                        (0.0..=1.)
+                            .contains(&t)
+                            .then_some((pos.x - l - (l2 - l) * t).min(r + (r2 - r) * t - pos.x))
+                    })
+                    .unwrap_or(0.);
                 if pos.z > 158. && pos.x < 74. {
+                    if edge < 0. {
+                        return brass(pos.x);
+                    }
                     if edge < 3. {
                         return 0xb87936;
                     }
-                    let k =
-                        (edge / 19.).min(1.) * (0.83 + 0.23 * (pos.z * 0.038).cos() + grain * 0.07);
+                    let k = (edge / 14.).min(1.)
+                        * (0.56 + 0.24 * (pos.z * 0.057 + pos.x * 0.03).cos() + grain * 0.09);
                     return color(
-                        0xaca99e,
+                        0xd2b89d,
                         k,
-                        6. + 45. * (pos.z * 0.038).cos().max(0.).powi(8),
+                        14. + 112. * (pos.z * 0.057 + pos.x * 0.03).cos().max(0.).powi(8),
                     );
                 } else {
                     0x183444
@@ -163,7 +191,7 @@ impl View {
         let scale = self.lens / d.dot(&self.forward);
         (
             (260. + d.dot(&self.right) * scale) as f64,
-            (392. - d.dot(&self.up) * scale) as f64,
+            (CENTER_Y - d.dot(&self.up) * scale) as f64,
         )
     }
     fn ray(&self, x: usize, y: usize) -> Ray {
@@ -171,7 +199,7 @@ impl View {
             self.eye,
             self.forward
                 + (self.right * (x as f32 + self.offset.0 - 260.)
-                    + self.up * (392. - y as f32 - self.offset.1))
+                    + self.up * (CENTER_Y - y as f32 - self.offset.1))
                     / self.lens,
         )
     }
@@ -180,19 +208,20 @@ impl View {
         let eye = if side {
             point![1010., 760., 1100.]
         } else {
-            point![222., 960., 1100.]
+            point![222., 3000., 2860.]
         };
         let forward = (focus - eye).normalize();
         let right = forward.cross(&Vector::y()).normalize();
         let art = cairo::ImageSurface::create_from_png(&mut &ART[..]).unwrap();
         let mut v = Self {
             art,
+            enamel: ImageSurface::create_from_png(&mut &ENAMEL[..]).unwrap(),
             offset: (0., 0.),
             eye,
             forward,
             right,
             up: right.cross(&forward),
-            lens: if side { 706. } else { 1125. },
+            lens: if side { 706. } else { 3890. },
             depth: vec![],
             base: vec![],
         };
@@ -207,7 +236,7 @@ impl View {
         ] {
             v.offset = offset;
             let mut base = vec![0x110f12; W * H];
-            let mut depth = vec![4000.; W * H];
+            let mut depth = vec![f32::INFINITY; W * H];
             for (_, shape) in rig
                 .shapes
                 .iter()
@@ -388,75 +417,77 @@ impl View {
         let mut img = surface(pixels);
         {
             let c = Context::new(&img).unwrap();
-            self.crop(&c, [0., 0., 508., 126.], [0., 0., 340., 86.]);
-            self.crop(&c, [508., 0., 329., 126.], [340., 0., 180., 86.]);
+            ink(&c, 0x22150c);
+            c.paint().unwrap();
+            for x in [0., 472.] {
+                for i in 0..6 {
+                    self.crop(
+                        &c,
+                        [843., 1080., 38., 118.],
+                        [x, 86. + i as f64 * 102., 48., 102.],
+                    );
+                }
+            }
+            self.crop(&c, [0., 1377., 837., 24.], [0., 665., 520., 25.]);
+            self.crop(&c, [0., 0., 508., 126.], [0., 0., 360., 86.]);
+            self.crop(&c, [508., 0., 329., 126.], [360., 0., 160., 86.]);
             for i in 0..2 {
                 self.crop(
                     &c,
-                    [if i == 0 { 0. } else { 816. }, 280., 20., 740.],
-                    [i as f64 * 500., 86., 20., 626.],
+                    [if i == 0 { 0. } else { 819. }, 63., 17., 717.],
+                    [i as f64 * 487., 86., 33., 626.],
                 );
             }
         }
-        let stride = self.art.stride() as usize;
-        self.art
-            .with_data(|art| {
-                let sample = |x: usize, y: usize| {
-                    let j = y * stride + x * 4;
-                    u32::from_ne_bytes(art[j..j + 4].try_into().unwrap()) & 0xffffff
-                };
+        let stride = self.enamel.stride() as usize;
+        self.enamel
+            .with_data(|print| {
                 let mut data = img.data().unwrap();
                 for (i, p) in pixels.iter_mut().enumerate() {
-                    if depth[i] >= 4000. {
-                        *p = u32::from_ne_bytes(data[i * 4..i * 4 + 4].try_into().unwrap());
+                    let out = &mut data[i * 4..i * 4 + 4];
+                    if !depth[i].is_finite() {
+                        *p = u32::from_ne_bytes(out.try_into().unwrap());
                         continue;
                     }
                     let q = self.ray(i % W, i / W).point_at(depth[i]);
-                    if q.y.abs() < 0.03 || (q.y - MESA).abs() < 0.03 {
+                    if (q.y.abs() < 0.03 || (q.y - MESA).abs() < 0.03) && (0.0..400.).contains(&q.x)
+                    {
+                        let u = (q.x / 400. * self.enamel.width() as f32) as usize;
+                        let v =
+                            (q.z / 705.).clamp(0., 1.) as f64 * (self.enamel.height() - 1) as f64;
+                        let j = v as usize * stride + u * 4;
+                        let tex =
+                            u32::from_ne_bytes(print[j..j + 4].try_into().unwrap()) & 0xffffff;
+                        if q.z < 654. || (q.x - 200.).abs() > 27. {
+                            *p = tex;
+                            if q.y < 1. && q.x > 346. && q.z < 260. {
+                                let edge = ((q.x - 375.) / 26.).abs().min(1.);
+                                *p = color(
+                                    0xa57548,
+                                    0.42 - 0.25 * edge,
+                                    60. * (q.z * 0.047 + q.x * 0.02).sin().powi(12),
+                                );
+                            }
+                            if q.z > 448. && q.z < 600. && (q.x - 200.).abs() > 159. {
+                                let edge = ((q.x - 200.).abs() - 180.).abs();
+                                *p = color(0x8e2d13, 0.2 + 0.47 * (edge / 20.).powi(3), 0.);
+                            }
+                        }
                         for &(x, h, z) in &JETS {
-                            if (h - q.y).abs() > 1. {
-                                continue;
-                            }
-                            let dist = (q.x - x).hypot(q.z - z);
-                            if dist < 54. {
-                                let strength = (1. - dist / 54.).max(0.).powi(2);
-                                *p = color(*p, 1. - strength, 0.) + color(0xff7009, strength, 0.);
+                            if (h - q.y).abs() < 1. {
+                                let light = (1. - (q.x - x).hypot(q.z - z) / 51.).max(0.).powi(2);
+                                *p = color(*p, 1. - light, 0.)
+                                    + color(if h > 0. { 0x21ffe2 } else { 0xff760a }, light, 0.);
                             }
                         }
                     }
-                    if q.y.abs() < 0.03 {
-                        // Sparse enamel flecks leave the central aiming lane uncluttered.
-                        if q.z < 399. && q.x < 400. {
-                            let grain = (q.x * 0.831 + q.z * 0.476).sin()
-                                * (q.z * 0.625 - q.x * 0.217).cos();
-                            if grain > 0.994 {
-                                *p = 0xb29065;
-                            }
-                        }
-                        // Sample the printed enamel only. Keep the real bats, lanes and slings.
-                        if (51.0..349.).contains(&q.x) && (399.0..631.).contains(&q.z) {
-                            let u = 403. + (q.x - 200.) * 1.91;
-                            let v = 932. + (q.z - 399.) * 1.24;
-                            let half = if v < 1010. {
-                                285.
-                            } else {
-                                270. - (v - 1010.) * 0.68
-                            };
-                            if (u - 403.).abs() < half {
-                                let tex = sample(u as usize, v as usize);
-                                let weight =
-                                    ((half - (u - 403.).abs()).min(v - 932.).min(1219. - v) / 19.)
-                                        .clamp(0., 1.);
-                                *p = color(tex, weight, 0.) + color(*p, 1. - weight, 0.);
-                            }
-                        }
-                    }
-                    data[i * 4..i * 4 + 4].copy_from_slice(&p.to_ne_bytes());
+                    out.copy_from_slice(&p.to_ne_bytes());
                 }
             })
             .unwrap();
         {
             let c = Context::new(&img).unwrap();
+            self.trim(&c);
             for sign in [1., -1.] {
                 let project =
                     |x: f32, z: f32| self.project(vector![200. + sign * (x - 200.), 28., z]);
@@ -482,6 +513,9 @@ impl View {
                 }
                 c.set_source(&stripe).unwrap();
                 c.fill_preserve().unwrap();
+                c.set_line_width(7.);
+                ink(&c, 0x6c250d);
+                c.stroke_preserve().unwrap();
                 c.set_line_width(3.);
                 ink(&c, GOLD);
                 c.stroke().unwrap();
@@ -513,21 +547,178 @@ impl View {
                     } else {
                         [157., 421., 119., 106.]
                     },
-                    [-1., -1., 2., 2. + base],
+                    [-1.26, -0.85, 2.52, 1.54 + base],
                 );
                 c.restore().unwrap();
             }
             self.plane(&c, MINE.0, 0., MINE.1);
-            c.arc(0., 0., 38., 0., TAU);
+            c.arc(0., 0., 51., 0., TAU);
             c.clip();
-            self.crop(&c, [556., 680., 207., 208.], [-39., -39., 78., 78.]);
+            self.crop(&c, [556., 680., 207., 208.], [-52., -52., 104., 104.]);
             c.restore().unwrap();
-            self.plane(&c, 37., 6., 298.);
-            self.crop(&c, [159., 673., 64., 56.], [-17., -16., 34., 32.]);
+            self.plane(&c, 33., 6., 298.);
+            self.crop(&c, [159., 673., 64., 56.], [-16., -15., 32., 30.]);
             c.restore().unwrap();
+        }
+        if self.eye.x == 222. {
+            let c = Context::new(&img).unwrap();
+            self.crop(&c, [0., 1377., 837., 24.], [0., 669., 520., 20.]);
+            for x in [16., 90., 430., 504.] {
+                c.save().unwrap();
+                c.arc(x, 679., 5., 0., TAU);
+                c.clip();
+                self.crop(&c, [859., 382., 26., 25.], [x - 6., 673., 12., 12.]);
+                c.restore().unwrap();
+            }
         }
         for (b, p) in img.data().unwrap().as_chunks::<4>().0.iter().zip(pixels) {
             *p = u32::from_ne_bytes(*b);
+        }
+    }
+    fn insert(&self, c: &Context, lit: bool) {
+        self.crop(
+            c,
+            if lit {
+                [478., 489., 38., 31.]
+            } else {
+                [479., 535., 37., 29.]
+            },
+            [-11., -10., 22., 20.],
+        );
+        if lit {
+            glow(c, 0., 0., 17., GOLD);
+        }
+    }
+    fn trim(&self, c: &Context) {
+        // Rolled copper edges and fixing posts follow the collision fences.
+        let line = |points: &[(f32, f32)], h: f32, w: f64| {
+            c.save().unwrap();
+            c.set_line_cap(cairo::LineCap::Round);
+            c.set_line_join(cairo::LineJoin::Round);
+            for (dy, k, col) in [
+                (4., 1.2, 0x1d0b04),
+                (2., 1., 0x803212),
+                (0., 0.92, 0xcc6d28),
+                (-1., 0.56, 0x67230b),
+                (-2., 0.22, 0xffdb8c),
+            ] {
+                c.set_line_width(w * k);
+                ink(c, col);
+                for &(x, z) in points {
+                    let (a, b) = self.project(vector![x, h, z]);
+                    c.line_to(a, b + dy);
+                }
+                c.stroke().unwrap();
+            }
+            c.restore().unwrap();
+        };
+        let stud = |x, h, z| {
+            let (a, b) = self.project(vector![x, h, z]);
+            self.crop(c, [353., 303., 23., 41.], [a - 7., b - 5., 14., 25.]);
+        };
+        let scale = if self.eye.x > 500. { 0.5 } else { 1. };
+        self.plane(c, 200., 0., 669.);
+        c.arc(0., 0., 30., 0., TAU);
+        c.clip();
+        self.crop(c, [355., 1288., 94., 101.], [-32., -32., 64., 70.]);
+        c.restore().unwrap();
+        // Rock fascia on the physical lip of the raised Mesa.
+        self.plane(c, 154., 24., 158.);
+        self.crop(c, [180., 299., 120., 30.], [-78., -13., 157., 31.]);
+        c.restore().unwrap();
+        // Curved backing strip for the five progress jewels.
+        let progress = [
+            (133., 399.),
+            (163., 387.),
+            (193., 383.),
+            (223., 387.),
+            (253., 399.),
+        ];
+        line(&progress, 0., 4. * scale);
+        line(
+            &[
+                (344., 252.),
+                (351., 240.),
+                (354., 183.),
+                (346., 151.),
+                (319., 131.),
+            ],
+            34.,
+            6. * scale,
+        );
+        for (x, z) in [(344., 252.), (354., 183.), (346., 151.)] {
+            stud(x, 34., z);
+        }
+        for edge in [0, 1] {
+            for (w, color) in [(6., 0x5b260b), (3., 0xe28637), (1., 0xffedbf)] {
+                c.set_line_width(w * scale);
+                ink(c, color);
+                for &(z, l, r) in &CHUTE {
+                    let (a, b) = self.project(vector![
+                        if edge == 0 { l } else { r },
+                        (320. - z).min(162.) * MESA / 162. + 12.,
+                        z
+                    ]);
+                    c.line_to(a, b);
+                }
+                c.stroke().unwrap();
+            }
+        }
+        line(&[(0., 0.), (0., 690.)], 28., 11. * scale);
+        line(&[(444., 98.), (444., 690.)], 28., 11. * scale);
+        line(&[(400., 91.), (400., 690.)], 28., 8. * scale);
+        for (x, z) in [
+            (0., 150.),
+            (0., 242.),
+            (0., 340.),
+            (0., 438.),
+            (400., 270.),
+            (400., 463.),
+            (400., 573.),
+        ] {
+            stud(x, 27., z);
+        }
+        for side in [1., -1.] {
+            let mx = |x: f32| 200. + side * (x - 200.);
+            let path = [
+                (41., 468.),
+                (41., 535.),
+                (45., 559.),
+                (62., 589.),
+                (86., 601.),
+            ]
+            .map(|(x, z)| (mx(x), z));
+            line(&path, 27., 8. * scale);
+            stud(mx(41.), 29., 468.);
+            line(
+                &[(mx(0.), 554.), (mx(9.), 596.), (mx(77.), 673.)],
+                30.,
+                7. * scale,
+            );
+        }
+        line(
+            &[(0., 124.), (18., 92.), (51., 65.), (86., 54.), (86., 0.)],
+            MESA + 33.,
+            7. * scale,
+        );
+        for (x, z) in [(18., 92.), (51., 65.), (215., 158.), (236., 118.)] {
+            stud(x, MESA + 31., z);
+        }
+        // Brass sockets below the drop bank and roulette inserts.
+        for (x, z) in [
+            (91., 273.),
+            (190., 273.),
+            (145., 346.),
+            (269., 346.),
+            (346., 325.),
+            (389., 404.),
+        ] {
+            stud(x, 17., z);
+        }
+        for (x, z) in ROLLS {
+            self.plane(c, x, 0., z);
+            self.crop(c, [357., 608., 49., 94.], [-16., -36., 32., 58.]);
+            c.restore().unwrap();
         }
     }
     fn devices(&self, c: &Context, g: &Rig) {
@@ -544,28 +735,29 @@ impl View {
         };
         for (i, (x, z)) in CONTACTS.into_iter().enumerate() {
             let (u, v) = xy(x, 17., z + 4.);
+            self.crop(c, [653., 570., 42., 98.], [u - 11., v - 18., 22., 42.]);
             jewel(u, v, r.contacts & (1 << i) != 0);
         }
         for (i, (x, z)) in ROLLS.into_iter().enumerate() {
             self.plane(c, x, 0., z);
-            for (w, col) in [(12., 0xae6033), (10., 0x100e12)] {
-                c.set_line_width(w);
-                c.set_line_cap(cairo::LineCap::Round);
-                c.move_to(0., -10.);
-                c.line_to(0., 10.);
-                ink(c, col);
-                c.stroke().unwrap();
-            }
-            jewel(0., 8., r.rolls & (1 << i) != 0);
+            let on = r.rolls & (1 << i) != 0;
+            glow(
+                c,
+                0.,
+                9.,
+                if on { 19. } else { 9. },
+                if on { ICE } else { GOLD },
+            );
+            disc(c, 0., 9., 4., if on { 0xccffff } else { 0xffc459 });
             c.restore().unwrap();
         }
         for i in -2i32..=2 {
-            let (x, y) = xy(200. + i as f32 * 32., 0., 383. + (i * i) as f32 * 4.);
-            jewel(
-                x,
-                y,
+            self.plane(c, 193. + i as f32 * 30., 0., 383. + (i * i) as f32 * 4.);
+            self.insert(
+                c,
                 i + 2 < (r.pads.count_ones() + r.stars.count_ones()) as i32,
             );
+            c.restore().unwrap();
         }
         self.plane(c, SPINNER.0, 24., SPINNER.1);
         let dt = g.ticks - r.spinner;
@@ -577,12 +769,32 @@ impl View {
         c.scale(1., 0.2 + spin);
         self.crop(c, [656., 277., 77., 43.], [-21., -12., 42., 24.]);
         c.restore().unwrap();
+        for (i, (x, z)) in SIGNALS.into_iter().enumerate() {
+            self.plane(c, x, 0., z);
+            self.insert(c, r.signals & (1 << i) != 0);
+            c.restore().unwrap();
+        }
+        self.plane(c, BULL.0, 0., BULL.1);
+        self.crop(c, [560., 627., 75., 60.], [-22., -18., 44., 36.]);
+        if r.signals == 7 || r.bull_flash > 0 {
+            glow(c, 0., 0., 23. + 6. * (g.ticks as f64 * 0.07).sin(), GOLD);
+        }
+        c.restore().unwrap();
+        // Ramp approach lights track the actual two Mesa rollover switches.
+        for (i, (x, z)) in [(70., 350.), (98., 375.)].into_iter().enumerate() {
+            self.plane(c, x, 0., z);
+            self.insert(c, r.pads & (1 << i) != 0);
+            c.restore().unwrap();
+        }
         let (u, v) = xy(UPPER.0, 22., UPPER.1);
-        disc(c, u, v, 8., 0x703113);
-        disc(c, u, v, 5., GOLD);
+        c.save().unwrap();
+        c.arc(u, v, 11., 0., TAU);
+        c.clip();
+        self.crop(c, [724., 468., 45., 44.], [u - 11., v - 11., 22., 22.]);
+        c.restore().unwrap();
         // Derrick framing and glass. The ball itself is painted from the rigid body.
         let (x, y) = xy(LIFT.0, 0., LIFT.1);
-        let (_, ty) = xy(LIFT.0, 244., LIFT.1);
+        let (_, ty) = xy(LIFT.0, 271., LIFT.1);
         c.save().unwrap();
         c.translate(x, y);
         c.scale((y - ty) / 420., (y - ty) / 420.);
@@ -650,11 +862,8 @@ impl View {
             }
         }
         // Low brass muzzle with the same bearing and length as the shot.
-        let (x, y) = xy(TURRET.0, 34., TURRET.1);
-        ink(c, 0x36190d);
-        c.rectangle(x - 34., y - 12., 68., 14.);
-        c.fill().unwrap();
-        label(c, x, y - 1., 10., "HIGH MESA", GOLD);
+        let (x, y) = xy(TURRET.0, 47., TURRET.1);
+        self.crop(c, [176., 263., 138., 33.], [x - 41., y - 17., 82., 20.]);
         self.plane(c, TURRET.0, RADIUS, TURRET.1);
         let dir = aim(g.ticks);
         c.rotate(-(dir.x as f64).atan2(dir.z as f64));
@@ -665,6 +874,10 @@ impl View {
             (16., 0xe9973c),
         ] {
             disc(c, 0., 0., rad, k);
+        }
+        for j in 0..16 {
+            let a = j as f64 * TAU / 16.;
+            disc(c, 19. * a.cos(), 19. * a.sin(), 1.4, 0x52210a);
         }
         let barrel = cairo::LinearGradient::new(-15., 0., 15., 0.);
         for (k, l) in [
@@ -688,6 +901,10 @@ impl View {
             c.rectangle(-17., d, 34., 1.);
             ink(c, GOLD);
             c.fill().unwrap();
+        }
+        for side in [-1., 1.] {
+            disc(c, side * 15., 4., 4., 0x702a0c);
+            disc(c, side * 15., 3., 3., GOLD);
         }
         c.translate(0., end);
         c.scale(1., 0.55);
@@ -725,9 +942,10 @@ impl View {
         for (i, x) in STARS.into_iter().enumerate() {
             let (u, v) = xy(x, 16., 272.);
             if r.stars & (1 << i) == 0 {
-                star(c, u, v, 7., 0x331510);
+                self.crop(c, [177., 542., 39., 60.], [u - 12., v - 15., 24., 30.]);
             }
             let (a, b) = xy(x, 0., 294.);
+            disc(c, a, b, 6., 0xc18232);
             disc(
                 c,
                 a,
@@ -762,13 +980,19 @@ impl View {
         for side in [0., 1.] {
             for j in 0..5 {
                 let (a, b) = xy(20. + 360. * side, 0., 477. + j as f32 * 21.);
-                glow(c, a, b, 11., 0xff1000);
+                disc(c, a, b, 7., 0x3e0b05);
+                disc(c, a, b, 5., 0xa23115);
+                glow(c, a, b, 14., 0xff1000);
                 disc(c, a, b, 3., 0xff5032);
             }
+            let (sx, sy) = xy(41. + 318. * side, 29., 468.);
+            self.crop(c, [93., 770., 26., 64.], [sx - 7., sy - 5., 14., 32.]);
             let (a, b) = xy(86. + 228. * side, 22., 610.);
-            disc(c, a, b, 9., 0x632612);
-            disc(c, a, b, 7., GOLD);
-            disc(c, a, b, 5., 0xb15324);
+            c.save().unwrap();
+            c.arc(a, b, 13., 0., TAU);
+            c.clip();
+            self.crop(c, [123., 1166., 54., 57.], [a - 14., b - 14., 28., 29.]);
+            c.restore().unwrap();
         }
         let pull = rig.pull.unwrap_or_default();
         let (a, b) = xy(SHOOTER, 12., 580. + pull * 37.);
@@ -776,7 +1000,7 @@ impl View {
         c.save().unwrap();
         c.translate(a, b);
         c.rotate((a - end_x).atan2(end - b));
-        let width = 24. * self.lens as f64 / 1125.;
+        let width = (xy(SHOOTER + 24., 12., 580.).0 - a).abs();
         self.crop(
             c,
             [789., 1046., 43., 330.],
@@ -834,6 +1058,8 @@ impl View {
         let radar = |x: f32, z: f32| ((x as f64 - 222.) * 0.15, (z as f64 - 352.) * 0.15);
         let target = if r.overdrive > 0 {
             MINE
+        } else if r.signals == 7 {
+            BULL
         } else if r.pads != 3 {
             (36., 320.)
         } else {
@@ -876,6 +1102,8 @@ impl View {
             "HIT THE MINE"
         } else if r.notice > 0 {
             r.message
+        } else if r.signals == 7 {
+            "HIT BULLSEYE"
         } else if r.pads != 3 {
             "HIGH MESA"
         } else {

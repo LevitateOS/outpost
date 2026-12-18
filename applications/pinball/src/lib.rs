@@ -31,6 +31,8 @@ struct Ball {
 pub struct Rules {
     pub score: u64,
     pub rolls: u8,
+    pub signals: u8,
+    pub bull_flash: u32,
     pub contacts: u8,
     relay_reset: u32,
     pub spinner: u32,
@@ -67,11 +69,11 @@ impl Rules {
         }
     }
     fn tick(&mut self) {
-        for n in self
-            .flash
-            .iter_mut()
-            .chain([&mut self.notice, &mut self.overdrive])
-        {
+        for n in self.flash.iter_mut().chain([
+            &mut self.notice,
+            &mut self.overdrive,
+            &mut self.bull_flash,
+        ]) {
             *n = n.saturating_sub(1);
         }
         if self.relay_reset > 0 {
@@ -514,11 +516,46 @@ impl Rig {
                 }
             }
             let mut switches = 0;
-            for (i, pad) in ROLLS.into_iter().chain([SPINNER]).enumerate() {
+            for (i, pad) in ROLLS
+                .into_iter()
+                .chain([SPINNER])
+                .chain(SIGNALS)
+                .chain([BULL])
+                .enumerate()
+            {
                 if pos.y < 28. && horizontal(pos, pad) < if i == 3 { 23. } else { 14. } {
                     switches |= 1 << i;
                     if b.switches & (1 << i) == 0 {
-                        if i == 3 {
+                        if i == 7 {
+                            let lit = self.rules.signals == 7;
+                            self.rules.bull_flash = 84;
+                            if lit {
+                                self.rules.signals = 0;
+                            }
+                            self.rules.award(
+                                if lit { 15000 } else { 500 },
+                                if lit {
+                                    AudioCue::PowerUp
+                                } else {
+                                    AudioCue::Switch
+                                },
+                                if lit { "DEAD CENTER" } else { "BULLSEYE" },
+                            );
+                        } else if i >= 4 {
+                            let bit = 1 << (i - 4);
+                            if self.rules.signals & bit == 0 {
+                                self.rules.signals |= bit;
+                                self.rules.award(
+                                    500,
+                                    AudioCue::Switch,
+                                    if self.rules.signals == 7 {
+                                        "BULLSEYE LIT"
+                                    } else {
+                                        ""
+                                    },
+                                );
+                            }
+                        } else if i == 3 {
                             self.rules.spinner = self.ticks;
                             self.rules.award(750, AudioCue::Switch, "SPINNER");
                         } else {

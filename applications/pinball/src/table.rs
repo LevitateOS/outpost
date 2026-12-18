@@ -10,7 +10,7 @@ pub const SLING: [(f32, f32); 5] = [
 ];
 pub const MESA: f32 = 41.;
 pub const JETS: [(f32, f32, f32); 6] = [
-    (89., MESA, 34.),
+    (107., MESA, 23.),
     (154., MESA, 46.),
     (209., MESA, 72.),
     (103., 0., 210.),
@@ -157,10 +157,17 @@ pub fn build(s: &mut ColliderSet) {
             .friction(0.22),
         Teal,
     ));
-    fence(s, &[(74., 151.), (74., 298.), (87., 325.)], 0., 95., Teal);
+    for pair in CHUTE.windows(2) {
+        let [(z, l, r), (z2, l2, r2)] = [pair[0], pair[1]];
+        let h = (320. - z).min(162.) * MESA / 162.;
+        for (x, x2) in [(l, l2), (r, r2)] {
+            fence(s, &[(x, z), (x2, z2)], 0., h + 11., Teal);
+        }
+    }
+    fence(s, &[(74., 151.), (74., 298.), (87., 325.)], 0., 38., Teal);
     fence(
         s,
-        &[(0., 124.), (13., 91.), (48., 51.), (68., 0.)],
+        &[(0., 124.), (18., 92.), (51., 65.), (86., 54.), (86., 0.)],
         MESA,
         34.,
         Teal,

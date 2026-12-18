@@ -66,3 +66,9 @@ Gate 5.6 remains open for owner review. The silver ramp, low sweeping
 turret, mine lift, right blade, relays and updated cabinet are deployed in
 the running Rocky guest. Host and guest passed 25 tests. Current fixtures
 and limitations are at the end of the Gate 5.6 record.
+
+### Frontier density revision
+
+The previous presentation was rejected. The new curved ramp, full enamel
+print, detailed hardware and Dead Center sequence are installed in Rocky
+Workspace 1. Host and Rocky passed 27 tests. Gate 5.6 awaits owner review.

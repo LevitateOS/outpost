@@ -231,3 +231,25 @@ Rocky Workspace 1 launched the installed release via Outpost Shell. The
 running binary matched the guest build. Observed live launch and reset.
 Device cycle verification used automated physics tests. Owner review
 remains open for feel, artwork and sound. See the updated shot card.
+
+### Cabinet density revision following owner review
+
+Owner rejected the sparse Oil Strike presentation. Supersede the straight
+incline and small clipped illustration with a curved physical ramp, a
+full playfield print, closer framing, detailed switches and lamp banks.
+The ramp must leave room for the steel ball and preserve both turret feeds.
+Keep the original review boundary.
+
+- Shared channel limits drive the silver surface, edge trim and physics.
+  The first curve sent incoming balls back down the ramp. Reshaping the
+  rear guide and shifting the first jet restored both feeds. Right blade
+  fixtures are now 240/51 and 460/40. The latter lights both pads.
+- The three approach switches and bullseye add a playable scoring sequence.
+  Plunger fixture 123/604 collects Dead Center and the mine jackpot.
+- Host debug and release and Rocky release passed 27 tests. Formatting,
+  strict Clippy and six architecture tests passed. No extended soak this pass.
+- Verified the running Workspace 1 executable against the guest release,
+  inspected the 1280 × 800 cabinet, launched, operated the right blades
+  and reset. The mockup has a longer left sweep and a more centered derrick.
+  The live version retains space for the bank and rear orbit. Owner visual
+  and play review remains pending.

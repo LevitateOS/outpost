@@ -47,7 +47,7 @@ fn replay(right: bool, speed: f32, delay: u32) -> Trace {
 #[test]
 fn both_mesa_mouths_feed_the_turret() {
     let left = replay(true, 240., 51);
-    let right = replay(true, 440., 41);
+    let right = replay(true, 460., 40);
     assert!(
         left.exits & 1 != 0 && right.exits & 2 != 0,
         "{left:?} {right:?}"
@@ -279,11 +279,13 @@ fn full_game_routes_from_the_plunger() {
         g.release();
         let mut flip = [0; 2];
         let mut jackpot = false;
+        let mut bull = false;
         let mut multi = false;
         let mut shield = false;
         for _ in 0..7200 {
             press_on_feed(&mut g, &mut flip, threshold);
             g.step();
+            bull |= g.rules.message == "DEAD CENTER";
             jackpot |= g.rules.message == "MINE JACKPOT";
             multi |= g.balls.len() == 3;
             shield |= g.rules.shield > 0;
@@ -292,7 +294,7 @@ fn full_game_routes_from_the_plunger() {
             }
         }
         assert!(
-            shield && if pull == 150 { multi } else { jackpot },
+            shield && if pull == 150 { multi } else { jackpot && bull },
             "pull {pull} multiball {multi} shield {shield}"
         );
     }
@@ -473,4 +475,32 @@ fn relay_bank_and_spinner() {
         }
     }
     assert_eq!(g.rules.message, "RELAY COMPLETE");
+}
+
+#[test]
+fn three_approaches_light_one_bullseye() {
+    let mut g = shot(false, SIGNALS[0].0, SIGNALS[0].1, 0., 0.);
+    let id = g.balls[0].id;
+    for (x, z) in SIGNALS {
+        g.bodies[id].set_translation(vector![x, RADIUS, z], true);
+        for _ in 0..4 {
+            g.step();
+        }
+    }
+    assert_eq!(g.rules.signals, 7);
+    assert_eq!(g.rules.score, 1500);
+    g.bodies[id].set_translation(vector![BULL.0, RADIUS, BULL.1], true);
+    for _ in 0..4 {
+        g.step();
+    }
+    assert_eq!(g.rules.signals, 0);
+    assert_eq!(g.rules.score, 16500);
+}
+#[test]
+fn ramp_has_ball_clearance_and_open_ends() {
+    for pair in CHUTE.windows(2) {
+        let [(a, l, r), (b, ll, rr)] = [pair[0], pair[1]];
+        assert!(a < b);
+        assert!(r.min(rr) - l.max(ll) > 2. * RADIUS + 5.);
+    }
 }
