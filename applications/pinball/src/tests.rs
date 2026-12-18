@@ -25,6 +25,8 @@ struct Trace {
 fn replay(right: bool, speed: f32, delay: u32) -> Trace {
     let mut t = Trace::default();
     let mut g = shot(right, 128., 578., speed, 210.);
+    g.rules.stars = 7;
+    g.rules.contacts = 7;
     for tick in 0..1000 {
         g.pressed[usize::from(right)] = (delay..delay + 30).contains(&tick);
         g.step();
@@ -46,8 +48,8 @@ fn replay(right: bool, speed: f32, delay: u32) -> Trace {
 }
 #[test]
 fn both_mesa_mouths_feed_the_turret() {
-    let left = replay(true, 240., 48);
-    let right = replay(true, 260., 62);
+    let left = replay(true, 300., 56);
+    let right = replay(true, 360., 48);
     assert!(
         left.exits & 1 != 0 && right.exits & 2 != 0,
         "{left:?} {right:?}"
@@ -56,10 +58,33 @@ fn both_mesa_mouths_feed_the_turret() {
 }
 #[test]
 fn cross_shots() {
-    assert!(replay(false, 280., 33).coil);
-    assert!(replay(false, 200., 37).mine);
-    let bank = replay(true, 240., 24);
-    assert!(bank.post && bank.stars == 7, "{bank:?}");
+    assert!(replay(true, 480., 34).coil);
+    assert!(replay(false, 180., 45).mine);
+    // All six faces can be struck individually from a rolling opposite feed.
+    for (right, shots) in [
+        (true, [(300, 56), (180, 55), (180, 45)]),
+        (false, [(180, 48), (180, 55), (240, 3)]),
+    ] {
+        for (j, (speed, delay)) in shots.into_iter().enumerate() {
+            let mut g = shot(right, 128., 578., speed as f32, 210.);
+            for t in 0..500 {
+                g.pressed[usize::from(right)] = (delay..delay + 30).contains(&t);
+                g.step();
+                if g.rules.stars | g.rules.contacts != 0 || g.ready() {
+                    break;
+                }
+            }
+            assert_eq!(
+                if right {
+                    g.rules.stars
+                } else {
+                    g.rules.contacts
+                },
+                1 << j,
+                "{right} {speed}/{delay}"
+            );
+        }
+    }
 }
 #[test]
 fn timed_post_and_reset() {
@@ -74,13 +99,18 @@ fn timed_post_and_reset() {
     g.rules.shield = 1;
     g.step();
     assert!(!g.shapes[g.post].is_enabled());
-    assert_eq!(g.rules.stars, 0);
+    assert_eq!(g.rules.stars, 7);
 }
 #[test]
 fn capture_countdown_and_bonus() {
     for count in 0..3 {
         let mut g = shot(false, COIL.0, COIL.1, 0., 0.);
         g.rules.captures = count;
+        if count == 2 {
+            g.rules.pads = 3;
+            g.rules.oil = 1;
+            g.rules.satellite = true;
+        }
         g.step();
         for n in [3, 2, 1] {
             assert_eq!(g.countdown(), Some(n));
@@ -89,11 +119,18 @@ fn capture_countdown_and_bonus() {
             }
         }
         assert_eq!(g.countdown(), None);
+        if count == 2 {
+            for _ in 0..72 {
+                g.step();
+            }
+        }
         assert_eq!(g.balls.len(), if count == 2 { 3 } else { 1 });
         for _ in 0..40 {
             g.step();
         }
-        assert!(g.rules.flash[3..].iter().any(|&t| t > 0));
+        if count != 2 {
+            assert!(g.rules.flash[3..].iter().any(|&t| t > 0));
+        }
         if count == 2 {
             let id = g.balls[1].id;
             g.bodies[id].set_translation(vector![200., 14., 704.], true);
@@ -106,7 +143,10 @@ fn capture_countdown_and_bonus() {
 #[test]
 fn overdrive_orders_and_expiry() {
     for first in [true, false] {
-        let mut r = Rules::default();
+        let mut r = Rules {
+            reactor: true,
+            ..Rules::default()
+        };
         if first {
             r.capture();
         }
@@ -269,8 +309,7 @@ fn press_on_feed(g: &mut Rig, flip: &mut [u32; 2], threshold: f32) {
 }
 #[test]
 fn full_game_routes_from_the_plunger() {
-    // Fixed launch times and flip thresholds in ticks and millimetres.
-    for (pull, threshold) in [(110, 583.), (123, 605.)] {
+    for (pull, threshold) in [(118, 605.), (132, 598.)] {
         let mut g = Rig::default();
         g.charge();
         for _ in 0..pull {
@@ -278,25 +317,22 @@ fn full_game_routes_from_the_plunger() {
         }
         g.release();
         let mut flip = [0; 2];
-        let mut jackpot = false;
-        let mut bull = false;
-        let mut multi = false;
         let mut shield = false;
         for _ in 0..7200 {
             press_on_feed(&mut g, &mut flip, threshold);
             g.step();
-            bull |= g.rules.message == "DEAD CENTER";
-            jackpot |= g.rules.message == "MINE JACKPOT";
-            multi |= g.balls.len() == 3;
             shield |= g.rules.shield > 0;
             if g.ready() {
                 break;
             }
         }
-        assert!(
-            shield && if pull == 110 { multi } else { jackpot && bull },
-            "pull {pull} multiball {multi} shield {shield}"
-        );
+        if pull == 118 {
+            assert!(shield && g.rules.stars == 7);
+        } else {
+            assert!(
+                g.rules.contacts == 7 && g.rules.oil > 0 && g.rules.satellite && g.rules.pads != 0
+            );
+        }
     }
 }
 #[test]
@@ -374,6 +410,7 @@ fn turret_rolling() {
 #[test]
 fn mine_cycles_once_then_feeds_upper_blade() {
     let mut g = shot(false, MINE.0, MINE.1, 0., 0.);
+    g.rules.contacts = 7;
     g.step();
     assert_eq!(g.rules.oil, 1);
     let mut prev = 0.;
@@ -392,19 +429,22 @@ fn mine_cycles_once_then_feeds_upper_blade() {
         }
         prev = p.y;
     }
-    g.step();
+    for _ in 0..=GUIDE_TICKS {
+        g.step();
+    }
     assert_eq!(g.balls[0].state, Hold::Free);
-    for _ in 0..60 {
+    for _ in 0..16 {
         g.step();
     }
-    let ball = g.balls[0].id;
-    assert!(g.bodies[ball].translation().x > UPPER.0 - UPPER_LENGTH);
     g.pressed[1] = true;
-    for _ in 0..3 {
+    for _ in 0..18 {
         g.step();
     }
-    assert!(g.bodies[ball].linvel().z < -900.);
-    assert!(g.bodies[ball].linvel().x < -300.);
+    g.pressed[1] = false;
+    for _ in 0..35 {
+        g.step();
+    }
+    assert!(g.rules.satellite);
 }
 
 #[test]
@@ -474,7 +514,7 @@ fn relay_bank_and_spinner() {
             g.step();
         }
     }
-    assert_eq!(g.rules.message, "RELAY COMPLETE");
+    assert_eq!(g.rules.message, "MINE OPEN");
 }
 
 #[test]
@@ -519,6 +559,7 @@ fn ramp_window() {
         let mut hits = 0;
         for delay in 1..=65 {
             let mut g = shot(true, 128., 578., speed as f32, 210.);
+            g.rules.stars = 7;
             let mut engaged = false;
             for t in 0..500 {
                 g.pressed[1] = (delay..delay + 30).contains(&t);
@@ -550,6 +591,7 @@ fn right_cradle_to_mesa() {
     for delay in [206, 210, 216, 222] {
         let mut g = shot(true, 114., 489., 0., 0.);
         g.pressed[1] = true;
+        g.rules.stars = 7;
         for _ in 0..900 {
             g.step();
         }
@@ -588,4 +630,54 @@ fn both_inlanes_and_second_spinner_award_once() {
     }
     assert_eq!(g.rules.score, 4750);
     assert_eq!(g.rules.returns, 0);
+}
+#[test]
+fn partial_banks_hold_and_complete_banks_retract() {
+    for mask in 0..=7 {
+        for (x, z, mine) in [(80., MESA_GATE, false), (275., 440., true)] {
+            let mut g = shot(false, x, z + 29., 0., -670.);
+            g.rules.contacts = mask;
+            g.rules.stars = mask;
+            for _ in 0..30 {
+                g.step();
+            }
+            if mask == 7 {
+                assert!(if mine {
+                    g.rules.oil == 1
+                } else {
+                    g.positions().next().unwrap().z < z
+                });
+            } else {
+                assert_eq!(g.rules.oil, 0);
+                assert!(
+                    g.positions().next().unwrap().z > z,
+                    "{mask} {mine} {:?}",
+                    g.positions().next()
+                );
+            }
+        }
+    }
+}
+#[test]
+fn passive_wall_return_and_timed_satellite() {
+    for delay in [13, 16, 20, 100] {
+        let mut g = shot(false, MINE.0, MINE.1, 0., 0.);
+        g.rules.contacts = 7;
+        for _ in 0..TRANSFER + LIFT_TICKS + GUIDE_TICKS + 2 {
+            g.step();
+        }
+        for t in 0..60 {
+            g.pressed[1] = (delay..delay + 18).contains(&t);
+            g.step();
+        }
+        if delay == 100 {
+            assert!(g.positions().next().unwrap().z > 380. && !g.rules.satellite);
+        } else {
+            assert!(g.rules.satellite, "delay {delay}");
+            for _ in 0..150 {
+                g.step();
+            }
+            assert!(g.balls[0].on_mesa);
+        }
+    }
 }

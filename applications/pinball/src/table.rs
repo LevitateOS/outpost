@@ -13,14 +13,14 @@ pub const JETS: [(f32, f32, f32); 6] = [
     (107., MESA, 23.),
     (154., MESA, 46.),
     (209., MESA, 72.),
-    (103., 0., 210.),
-    (204., 0., 196.),
-    (227., 0., 260.),
+    (111., 0., 250.),
+    (184., 0., 225.),
+    (231., 0., 278.),
 ];
 pub const PADS: [(f32, f32); 2] = [(81., 90.), (177., 122.)];
 include!("../data/frontier.rs");
 pub const COIL: (f32, f32) = LIFT;
-pub const STARS: [f32; 3] = [111., 141., 171.];
+pub const STARS: [f32; 3] = [50., 80., 110.];
 pub const BAT: f32 = 95.;
 pub const PIVOTS: [f32; 2] = [86., 314.];
 pub const HINGE: f32 = 610.;
@@ -97,8 +97,8 @@ fn fence(s: &mut ColliderSet, points: &[(f32, f32)], base: f32, h: f32, kind: Pa
 pub fn build(s: &mut ColliderSet) {
     use Part::*;
     s.insert(shape(
-        ColliderBuilder::cuboid(225., 6., 356.)
-            .translation(vector![220., -6., 350.])
+        ColliderBuilder::cuboid(225., 6., 426.)
+            .translation(vector![220., -6., 280.])
             .friction(0.22),
         Deck,
     ));
@@ -106,40 +106,31 @@ pub fn build(s: &mut ColliderSet) {
         s,
         &[
             (0., 705.),
-            (0., 0.),
-            (348., 0.),
-            (381., 6.),
-            (412., 23.),
-            (434., 52.),
-            (444., 92.),
+            (0., -140.),
+            (348., -140.),
+            (381., -134.),
+            (412., -117.),
+            (434., -88.),
+            (444., -48.),
             (444., 690.),
         ],
         0.,
         85.,
         Wall,
     );
+    fence(s, &ORBIT, 0., 49., Wall);
+    // Top of the shooter sweeps around to the rear of the main jets.
     fence(
         s,
-        &[
-            (400., 690.),
-            (400., 91.),
-            (393., 62.),
-            (373., 46.),
-            (345., 40.),
-            (317., 44.),
-            (290., 65.),
-            (300., 77.),
-        ],
+        &[(236., -140.), (236., 95.), (225., 127.)],
         0.,
-        49.,
+        95.,
         Wall,
     );
-    // Top of the shooter sweeps around to the rear of the main jets.
-    fence(s, &[(236., 0.), (236., 95.), (225., 127.)], 0., 95., Wall);
     // The raised floor rests on a solid plinth with a sloped front edge.
     s.insert(shape(
-        ColliderBuilder::cuboid(118., MESA / 2., 79.)
-            .translation(vector![118., MESA / 2., 79.])
+        ColliderBuilder::cuboid(118., MESA / 2., 149.)
+            .translation(vector![118., MESA / 2., 9.])
             .friction(0.28),
         Teal,
     ));
@@ -165,13 +156,7 @@ pub fn build(s: &mut ColliderSet) {
         }
     }
     fence(s, &[(74., 151.), (74., 298.), (74., 320.)], 0., 38., Teal);
-    fence(
-        s,
-        &[(0., 124.), (18., 92.), (51., 65.), (86., 54.), (86., 0.)],
-        MESA,
-        34.,
-        Teal,
-    );
+    fence(s, &MESA_TURN, MESA, 34., Teal);
     // Both mouths drain into the same low launcher.
     fence(
         s,
@@ -217,12 +202,12 @@ pub fn build(s: &mut ColliderSet) {
             Jet(i),
         ));
     }
-    for (i, (x, z)) in CONTACTS.into_iter().enumerate() {
+    fence(s, &MESA_SPLIT, MESA, 29., Teal);
+    fence(s, &[(142., -59.), (142., -30.)], MESA, 21., Teal);
+    for (x, z, w, d) in MINE_WALLS {
         s.insert(shape(
-            ColliderBuilder::cuboid(8., 10., 4.)
-                .translation(vector![x, 10., z])
-                .restitution(0.76),
-            Contact(i),
+            ColliderBuilder::cuboid(w, 35., d).translation(vector![x, 35., z]),
+            Wall,
         ));
     }
     {

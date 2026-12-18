@@ -13,6 +13,7 @@ enum Hold {
     Ready,
     Free,
     Mine(u32),
+    Satellite(u32),
     Turret(u32),
     Coil(u32, bool),
 }
@@ -42,7 +43,9 @@ pub struct Rules {
     pub signals: u8,
     pub bull_flash: u32,
     pub contacts: u8,
-    relay_reset: u32,
+    pub satellite: bool,
+    pub reactor: bool,
+    reserves: u32,
     pub drive: u32,
     pub returns: u8,
     pub spinner: [u32; 2],
@@ -71,6 +74,9 @@ impl Rules {
             self.notice = 360;
         }
     }
+    pub fn armed(&self) -> bool {
+        self.satellite && self.pads == 3 && self.oil > 0 && !self.reactor
+    }
     fn link(&mut self) {
         if self.linked && self.pads == 3 && !self.jackpot {
             self.overdrive = 20 * 240;
@@ -87,18 +93,7 @@ impl Rules {
         ]) {
             *n = n.saturating_sub(1);
         }
-        if self.relay_reset > 0 {
-            self.relay_reset -= 1;
-            if self.relay_reset == 0 {
-                self.contacts = 0;
-            }
-        }
-        if self.shield > 0 {
-            self.shield -= 1;
-            if self.shield == 0 {
-                self.stars = 0;
-            }
-        }
+        self.shield = self.shield.saturating_sub(1);
     }
     fn star(&mut self, i: usize) {
         if self.stars & (1 << i) != 0 {
@@ -108,7 +103,7 @@ impl Rules {
         self.award(750, AudioCue::Switch, "BEACON");
         if self.stars == 7 {
             self.shield = 8 * 240;
-            self.award(5000, AudioCue::Shield, "CENTER POST UP");
+            self.award(5000, AudioCue::Shield, "MESA OPEN + SAVE");
         }
     }
     fn pad(&mut self, i: usize) {
@@ -131,7 +126,7 @@ impl Rules {
     fn mine(&mut self) {
         self.oil += 1;
         self.sounds.push(AudioCue::Servo);
-        if self.overdrive > 0 {
+        if self.overdrive > 0 && self.reactor {
             self.award(50000, AudioCue::Multiball, "MINE JACKPOT");
             self.overdrive = 0;
         } else {
@@ -151,7 +146,8 @@ pub struct Rig {
     ccd: CCDSolver,
     bats: [RigidBodyHandle; 3],
     left_down: bool,
-    targets: [ColliderHandle; 3],
+    targets: [ColliderHandle; 6],
+    locks: [ColliderHandle; 2],
     post: ColliderHandle,
     balls: Vec<Ball>,
     pub rules: Rules,
@@ -168,7 +164,7 @@ impl Default for Rig {
         let mut bodies = RigidBodySet::new();
         let bats = std::array::from_fn(|i| {
             let id = bodies
-                .insert(RigidBodyBuilder::kinematic_position_based().position(blade(i, REST)));
+                .insert(RigidBodyBuilder::kinematic_position_based().position(blade(i, rest(i))));
             shapes.insert_with_parent(
                 shape(
                     ColliderBuilder::capsule_x(length(i) / 2., 8.5)
@@ -182,11 +178,24 @@ impl Default for Rig {
             id
         });
         let targets = std::array::from_fn(|i| {
+            let (x, z, tag) = if i < 3 {
+                (STARS[i], MESA_GATE, Part::Star(i))
+            } else {
+                let (x, z) = CONTACTS[i - 3];
+                (x, z, Part::Contact(i - 3))
+            };
             shapes.insert(shape(
-                ColliderBuilder::cuboid(11., 13., 4.)
-                    .translation(vector![STARS[i], 13., 268.])
+                ColliderBuilder::cuboid(14.9, 12., 3.)
+                    .translation(vector![x, 12., z])
                     .restitution(0.65),
-                Part::Star(i),
+                tag,
+            ))
+        });
+        // A backing shutter keeps a partial bank from admitting the ball.
+        let locks = [(80., MESA_GATE), (274., CONTACTS[0].1)].map(|(x, z)| {
+            shapes.insert(shape(
+                ColliderBuilder::cuboid(45., 10., 2.).translation(vector![x, 10., z - 6.]),
+                Part::Post,
             ))
         });
         let post = shapes.insert(shape(
@@ -209,6 +218,7 @@ impl Default for Rig {
             bats,
             left_down: false,
             targets,
+            locks,
             post,
             balls: vec![],
             rules: Rules::default(),
@@ -224,6 +234,9 @@ impl Default for Rig {
 }
 fn length(i: usize) -> f32 {
     if i == 2 { UPPER_LENGTH } else { BAT }
+}
+fn rest(i: usize) -> f32 {
+    if i == 2 { UPPER_REST } else { REST }
 }
 fn blade(i: usize, a: f32) -> Isometry<f32> {
     let sign = if i == 0 { 1. } else { -1. };
@@ -307,7 +320,8 @@ impl Rig {
     pub fn at_rest(&self) -> bool {
         self.bats
             .iter()
-            .all(|&id| (self.bodies[id].rotation().angle() - REST).abs() < 0.001)
+            .enumerate()
+            .all(|(i, &id)| (self.bodies[id].rotation().angle() - rest(i)).abs() < 0.001)
     }
     pub fn ready(&self) -> bool {
         self.balls.iter().any(|b| b.state == Hold::Ready)
@@ -322,7 +336,7 @@ impl Rig {
         })
     }
     pub fn over(&self) -> bool {
-        self.balls.is_empty()
+        self.balls.is_empty() && self.rules.reserves == 0
     }
     pub fn charge(&mut self) {
         if self.ready() {
@@ -336,7 +350,7 @@ impl Rig {
             b.state = Hold::Free;
             let body = &mut self.bodies[b.id];
             body.set_enabled(true);
-            body.set_linvel(vector![0., 0., -720. - 1700. * power], true);
+            body.set_linvel(vector![0., 0., -720. - 1940. * power], true);
             self.rules.sounds.push(AudioCue::Launch);
         }
     }
@@ -358,9 +372,9 @@ impl Rig {
             let body = &mut self.bodies[id];
             let a = body.rotation().scaled_axis().y * if i == 0 { -1. } else { 1. };
             let next = if self.pressed[i.min(1)] {
-                (a - 0.098).max(RAISED)
+                (a - 0.098).max(if i == 2 { UPPER_FIRE } else { RAISED })
             } else {
-                (a + 0.044).min(REST)
+                (a + 0.044).min(rest(i))
             };
             if i < 2 && a > REST - 0.001 && self.pressed[i.min(1)] {
                 self.rules.sounds.push(AudioCue::Flipper);
@@ -368,8 +382,15 @@ impl Rig {
             body.set_next_kinematic_position(blade(i, next));
         }
         for (i, &h) in self.targets.iter().enumerate() {
-            self.shapes[h].set_enabled(self.rules.stars & (1 << i) == 0);
+            let bits = if i < 3 {
+                self.rules.stars
+            } else {
+                self.rules.contacts
+            };
+            self.shapes[h].set_enabled(bits & (1 << (i % 3)) == 0);
         }
+        self.shapes[self.locks[0]].set_enabled(self.rules.stars != 7);
+        self.shapes[self.locks[1]].set_enabled(self.rules.contacts != 7);
         self.shapes[self.post].set_enabled(self.rules.shield > 0);
     }
     pub fn step(&mut self) {
@@ -412,6 +433,9 @@ impl Rig {
         for b in &self.balls {
             if b.state == Hold::Free {
                 let p = *self.bodies[b.id].translation();
+                if horizontal(p, DISH_EXIT) < 26. {
+                    ports |= 4;
+                }
                 if p.y < 40. {
                     if horizontal(p, OIL_EXIT) < 2. * RADIUS + 2. {
                         ports |= 1;
@@ -449,6 +473,32 @@ impl Rig {
                     b.state = Hold::Turret(t + 1);
                     continue;
                 }
+                Hold::Satellite(t) => {
+                    if t < 144 || ports & 4 != 0 {
+                        let k = (t as f32 / 144.).min(1.);
+                        body.set_translation(
+                            vector![
+                                SATELLITE.0 + (DISH_EXIT.0 - SATELLITE.0) * k,
+                                -35.,
+                                SATELLITE.1 + (DISH_EXIT.1 - SATELLITE.1) * k
+                            ],
+                            false,
+                        );
+                        b.state = Hold::Satellite(t + 1);
+                    } else {
+                        ports |= 4;
+                        roll_out(
+                            body,
+                            vector![DISH_EXIT.0, MESA + RADIUS, DISH_EXIT.1],
+                            vector![120., 0., 420.],
+                        );
+                        b.state = Hold::Free;
+                        b.on_mesa = true;
+                        b.dwell = 0;
+                        self.rules.sounds.push(AudioCue::Skylink);
+                    }
+                    continue;
+                }
                 Hold::Mine(t) => {
                     if t < TRANSFER {
                         body.set_translation(vector![MINE.0, -35., MINE.1], false);
@@ -456,6 +506,10 @@ impl Rig {
                         let phase = (t - TRANSFER) as f32 / LIFT_TICKS as f32;
                         let height = RADIUS + 60. * libm::sinf(phase * std::f32::consts::PI);
                         body.set_translation(vector![LIFT.0, height, LIFT.1], false);
+                    } else if t < TRANSFER + LIFT_TICKS + GUIDE_TICKS {
+                        let (x, z) =
+                            oil_guide((t - TRANSFER - LIFT_TICKS) as f32 / GUIDE_TICKS as f32);
+                        body.set_translation(vector![x, RADIUS, z], false);
                     } else if ports & 1 == 0 {
                         ports |= 1;
                         roll_out(
@@ -473,6 +527,17 @@ impl Rig {
                 }
                 Hold::Coil(n, extra) => {
                     if n > 1 {
+                        if extra && pos.z > REACTOR.1 {
+                            let k = ((COUNT - n) as f32 / 90.).min(1.);
+                            body.set_translation(
+                                vector![
+                                    COIL.0 + (REACTOR.0 - COIL.0) * k,
+                                    RADIUS,
+                                    COIL.1 + (REACTOR.1 - COIL.1) * k
+                                ],
+                                false,
+                            );
+                        }
                         match n {
                             420 => self.rules.sounds.push(AudioCue::Three),
                             276 => self.rules.sounds.push(AudioCue::Two),
@@ -486,13 +551,21 @@ impl Rig {
                     b.state = Hold::Free;
                     b.cooldown = 96;
                     body.set_enabled(true);
-                    body.set_linvel(vector![-1040., 0., 930.], true);
+                    if extra {
+                        body.set_linvel(vector![0., 0., 860.], true);
+                        self.rules.overdrive = 4800;
+                    } else {
+                        body.set_linvel(vector![-1040., 0., 930.], true);
+                    }
                     self.rules.sounds.push(AudioCue::Kicker);
                     continue;
                 }
                 Hold::Free => (),
             }
             if b.launch && pos.x < 398. {
+                if pos.z < -100. {
+                    self.rules.award(750, AudioCue::Switch, "ORBIT");
+                }
                 b.launch = false;
             }
             if b.launch && pos.z > 565. && body.linvel().z > 0. {
@@ -646,16 +719,42 @@ impl Rig {
                 }
             }
             if b.cooldown == 0 && pos.y < 28. {
-                let coil = horizontal(pos, COIL) < 26.;
-                if coil || horizontal(pos, MINE) < 21. {
+                if (SATELLITE.0 - 12.0..=SATELLITE.0).contains(&pos.x)
+                    && (pos.z - SATELLITE.1).abs() <= 13.
+                    && velocity.x < -410.
+                    && velocity.x.abs() > velocity.z.abs() * 2.
+                {
+                    self.rules.satellite = true;
+                    self.rules.award(12500, AudioCue::Skylink, "SATELLITE LINK");
+                    b.state = Hold::Satellite(0);
+                    body.set_enabled(false);
+                    continue;
+                }
+                let reactor_shot = self.rules.armed()
+                    && (249.0..=289.0).contains(&pos.x)
+                    && pos.z < 0.
+                    && velocity.z < 0.;
+                let coil = horizontal(pos, COIL) < 26. || reactor_shot;
+                if coil || (self.rules.contacts == 7 && horizontal(pos, MINE) < 21.) {
                     if coil {
                         self.rules.capture();
-                        b.state = Hold::Coil(COUNT, self.rules.captures.is_multiple_of(3));
+                        let extra = self.rules.armed();
+                        if extra {
+                            self.rules.reactor = true;
+                            self.rules.award(10000, AudioCue::PowerUp, "REACTOR ONLINE");
+                        }
+                        b.state = Hold::Coil(COUNT, extra);
                     } else {
                         self.rules.mine();
                         b.state = Hold::Mine(0);
                     }
-                    let (x, z) = if coil { COIL } else { MINE };
+                    let (x, z) = if reactor_shot {
+                        REACTOR
+                    } else if coil {
+                        COIL
+                    } else {
+                        MINE
+                    };
                     body.set_translation(vector![x, RADIUS, z], true);
                     body.set_angvel(Vector::zeros(), true);
                     body.set_linvel(Vector::zeros(), true);
@@ -703,11 +802,10 @@ impl Rig {
                         self.rules.contacts |= 1 << j;
                         self.rules.award(1000, AudioCue::Switch, "RELAY");
                         if self.rules.contacts == 7 {
-                            self.rules.relay_reset = 120;
-                            self.rules.award(7500, AudioCue::PowerUp, "RELAY COMPLETE");
+                            self.rules.award(7500, AudioCue::PowerUp, "MINE OPEN");
                         }
                     }
-                    Part::Star(j) => self.rules.star(j),
+                    Part::Star(j) if pair.total_impulse_magnitude() > 1. => self.rules.star(j),
                     Part::Jet(j) if self.rules.flash[j] == 0 => {
                         let (x, _, z) = JETS[j];
                         let dir = vector![pos.x - x, 0., pos.z - z]
@@ -736,18 +834,41 @@ impl Rig {
             }
         }
         if bonus {
-            for (x, dx) in [(125., 420.), (182., -210.)] {
-                if self.balls.len() < 3 {
-                    self.spawn(vector![x, 80., 104.], vector![dx, 0., 430.], Hold::Free);
-                }
-            }
+            self.rules.reserves = 73;
             self.rules.award(10000, AudioCue::Multiball, "MULTIBALL");
         }
-        if self.balls.is_empty() {
+        if self.rules.reserves > 0 {
+            if matches!(self.rules.reserves, 73 | 1) && self.balls.len() < 3 {
+                let x = if self.rules.reserves == 73 {
+                    115.
+                } else {
+                    183.
+                };
+                if self.positions().any(|p| horizontal(p, (x, -62.)) < 27.) {
+                    return;
+                }
+                self.spawn(
+                    vector![x, MESA + RADIUS, -62.],
+                    vector![0., 0., 430.],
+                    Hold::Free,
+                );
+            }
+            self.rules.reserves -= 1;
+        }
+        if self.balls.is_empty() && self.rules.reserves == 0 {
             let r = &mut self.rules;
             *r = Rules {
                 score: r.score,
+                // Station keys belong to the game. A drain only clears timed awards.
                 captures: r.captures,
+                contacts: r.contacts,
+                stars: r.stars,
+                pads: r.pads,
+                satellite: r.satellite,
+                oil: r.oil,
+                reactor: r.reactor,
+                linked: r.linked,
+                jackpot: r.jackpot,
                 ..Default::default()
             };
             r.sounds.push(AudioCue::Drain);

@@ -1,9 +1,9 @@
 // Frontier device data. Positions are (x,z) in mm, angles in radians from downhill.
 pub const ART: &[u8] = include_bytes!("frontier.png");
-pub const MINE: (f32, f32) = (312., 403.);
+pub const MINE: (f32, f32) = (282., 403.);
 pub const LIFT: (f32, f32) = (320., 100.);
-pub const OIL_EXIT: (f32, f32) = (294., 159.);
-pub const OIL_SPEED: (f32, f32) = (187., 525.);
+pub const OIL_EXIT: (f32, f32) = (368., 258.);
+pub const OIL_SPEED: (f32, f32) = (0., 525.);
 pub const LIFT_TICKS: u32 = 360;
 pub const TRANSFER: u32 = 60;
 pub const TURRET: (f32, f32) = (140., 159.);
@@ -12,11 +12,11 @@ pub const SWEEP: (f32, f32) = (0.04, 0.53);
 pub const AIM_TICKS: u32 = 600;
 pub const LOAD_TICKS: u32 = 72;
 pub const SHOT_SPEED: f32 = 730.;
-pub const UPPER: (f32, f32) = (380., 282.);
+pub const UPPER: (f32, f32) = (392., 247.);
 pub const UPPER_LENGTH: f32 = 61.;
 pub const ROLLS: [(f32, f32); 3] = [(169., 347.), (208., 347.), (247., 347.)];
-pub const CONTACTS: [(f32, f32); 3] = [(351., 342.), (370., 365.), (389., 388.)];
-pub const SPINNERS: [(f32, f32); 2] = [(372., 185.), (156., 226.)];
+pub const CONTACTS: [(f32, f32); 3] = [(244., 440.), (274., 440.), (304., 440.)];
+pub const SPINNERS: [(f32, f32); 2] = [(372., 185.), (153., 283.)];
 pub const SWEEP_PERIOD: u32 = 360;
 
 pub const ENAMEL: &[u8] = include_bytes!("enamel.png");
@@ -37,8 +37,8 @@ pub const CHUTE: [(f32, f32, f32); 13] = [
     (283., 0., 67.),
     (301., 0., 70.),
     (320., 0., 74.),
-    (346., 0., 96.),
-    (374., 0., 142.),
+    (346., 14., 96.),
+    (374., 32., 128.),
 ];
 pub const DRIVE_Z: f32 = 310.;
 pub const DRIVE_SPEED: f32 = 1390.;
@@ -52,3 +52,20 @@ pub fn jet_radius(i: usize) -> f32 {
     }
 }
 pub const RETURNS: [(f32, f32); 2] = [(59., 502.), (341., 502.)];
+
+pub const MESA_GATE: f32 = 374.;
+pub const UPPER_REST: f32 = std::f32::consts::FRAC_PI_2;
+pub const UPPER_FIRE: f32 = 0.56;
+pub const SATELLITE: (f32,f32) = (144.,334.);
+pub const DISH_EXIT: (f32,f32) = (179.,-64.);
+pub const REACTOR: (f32,f32) = (269.,-29.);
+pub const MESA_TURN: [(f32,f32);7]=[(0.,112.),(16.,76.),(24.,15.),(32.,-40.),(57.,-76.),(94.,-96.),(152.,-103.)];
+pub const MESA_SPLIT: [(f32,f32);3]=[(74.,139.),(74.,14.),(102.,-31.)];
+pub const ORBIT: [(f32,f32);8]=[(400.,690.),(400.,-49.),(393.,-78.),(373.,-94.),(345.,-100.),(317.,-96.),(290.,-75.),(300.,-63.)];
+pub const MINE_WALLS: [(f32,f32,f32,f32);3]=[(325.,410.,3.,32.),(277.,378.,49.,3.),(229.,409.,3.,31.)];
+
+pub const GUIDE_TICKS:u32=76;
+pub fn oil_guide(t:f32)->(f32,f32){
+ let k=t*t*(3.-2.*t);
+ (LIFT.0+(OIL_EXIT.0-LIFT.0)*k,LIFT.1+(OIL_EXIT.1-LIFT.1)*t)
+}
