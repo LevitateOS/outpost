@@ -830,7 +830,7 @@ fn open_bank_feeds_the_side_bat_and_returns_to_the_inlane() {
                 break;
             }
             let p = body.translation();
-            assert_eq!(p.y, RADIUS);
+            assert_eq!(p.y, floor(p.x, p.z) + RADIUS);
             if (loft::PIVOT.1 - 36.0..loft::PIVOT.1).contains(&p.z)
                 && p.x <= loft::PIVOT.0 + loft::LENGTH
             {
@@ -852,7 +852,7 @@ fn loft_targets() {
     let mut strikes = 0;
     for timing in 199..=204 {
         let entry = side_shot(timing);
-        for delay in (36..=402).step_by(6) {
+        for delay in (32..=402).step_by(2) {
             let mut ride = entry;
             let mut rules = Rules::default();
             let mut body = RigidBodyBuilder::dynamic().build();
@@ -885,7 +885,7 @@ fn loft_targets() {
 
 #[test]
 fn slow_multiball_feed_does_not_trigger_recovery() {
-    for pull in [142, 183] {
+    for pull in [142, 183, 219] {
         assert_eq!(play(pull, true).rules.searches, 0);
     }
 }
@@ -960,4 +960,25 @@ fn reverse_inlane_shot_meets_the_side_game() {
         }
     }
     panic!("failed to return from the side game");
+}
+
+#[test]
+fn spinner_rim_runs_continuously_into_the_catch() {
+    for (a, b) in [
+        (REBOUND[1], REBOUND[0]),
+        (SPINNER_WALL[SPINNER_WALL.len() - 2], NOSE[0]),
+    ] {
+        let next = if b == REBOUND[0] {
+            SPINNER_WALL[1]
+        } else {
+            NOSE[1]
+        };
+        let tangent = vector![b.0 - a.0, b.1 - a.1].normalize();
+        let following = vector![next.0 - b.0, next.1 - b.1].normalize();
+        assert!(tangent.dot(&following) > 0.93);
+    }
+    assert_eq!(REBOUND[0], SPINNER_WALL[0]);
+    assert_eq!(SPINNER_WALL.last(), NOSE.first());
+    assert_eq!(NOSE.last(), BANK_WALL.last());
+    assert_eq!(BANK_WALL[0].0, 0.);
 }

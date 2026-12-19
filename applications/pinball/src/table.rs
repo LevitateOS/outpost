@@ -147,33 +147,61 @@ pub const PADS: [&[(f32, f32)]; 6] = [
     &[(355., 4.), (314., 3.), (273., 4.)],
     SPINNER_WALL,
     &[(560., 568.), (538., 612.), (560., 677.)],
-    &[(100., 635.), (114., 704.)],
+    CHEEK,
     &[(560., 687.), (534., 733.), (560., 773.)],
 ];
-// Tangent continuation of the turbine rim. Both faces share the same tooling.
+// The turbine rim flows into a solid crescent. The underside is the target face.
 pub const SPINNER_WALL: &[(f32, f32)] = &[
     REBOUND[0],
-    (35., 412.),
-    (38., 417.),
-    (39., 423.),
-    (38., 430.),
-    (34., 439.),
-    (27., 450.),
-    (21., 462.),
-    (19., 473.),
-    (20., 482.),
-    (24., 490.),
-    (31., 496.),
-    (41., 501.),
+    (36., 413.),
+    (39., 420.),
+    (40., 429.),
+    (41., 440.),
+    (43., 451.),
+    (47., 462.),
+    (53., 472.),
+    (61., 481.),
+    (71., 489.),
+];
+pub const NOSE: &[(f32, f32)] = &[
+    SPINNER_WALL[SPINNER_WALL.len() - 1],
+    (82., 496.),
+    (94., 503.),
+    (106., 511.),
+    (117., 521.),
+    (126., 532.),
+    (133., 544.),
+    (137., 554.),
 ];
 pub const BANK_WALL: &[(f32, f32)] = &[
-    SPINNER_WALL[SPINNER_WALL.len() - 1],
-    (56., 507.),
-    (72., 514.),
-    (88., 523.),
-    (104., 533.),
-    (121., 544.),
-    (137., 554.),
+    (0., 459.),
+    (5., 470.),
+    (12., 481.),
+    (21., 490.),
+    (31., 498.),
+    (42., 505.),
+    (54., 511.),
+    (67., 516.),
+    (80., 521.),
+    (94., 527.),
+    (109., 535.),
+    (124., 545.),
+    NOSE[NOSE.len() - 1],
+];
+pub const CHEEK: &[(f32, f32)] = &[
+    (100., 635.),
+    (106., 648.),
+    (110., 665.),
+    (113., 684.),
+    (114., 704.),
+];
+pub const EXIT_WALL: &[(f32, f32)] = &[CHEEK[CHEEK.len() - 1], (115., 748.), (116., 763.)];
+pub const SILL: &[(f32, f32)] = &[
+    (0., 738.),
+    (16., 743.),
+    (32., 749.),
+    (50., 757.),
+    (66., 763.),
 ];
 pub const VORTEX: (f32, f32) = (500., 520.);
 pub fn floor(_x: f32, z: f32) -> f32 {
@@ -255,9 +283,10 @@ pub fn rails(mut line: impl FnMut(&[(f32, f32)], Part)) {
     for (i, pad) in PADS.iter().enumerate() {
         line(pad, Part::Pad(i));
     }
+    line(NOSE, Part::Wall);
     line(BANK_WALL, Part::Wall);
-    line(&[PADS[4][1], (115., 748.), (116., 763.)], Part::Wall);
-    line(&[(0., 738.), (32., 749.), (66., 763.)], Part::Wall);
+    line(EXIT_WALL, Part::Wall);
+    line(SILL, Part::Wall);
     line(OUTER, Part::Wall);
     line(&[(560., APRON), (560., GATE)], Part::Wall);
     line(&KICKER, Part::Sling(2));
@@ -312,6 +341,7 @@ pub fn build(s: &mut ColliderSet) {
     for (x, z) in [LEFT_DIVIDER, (mirror(x, 1), z), (WALL, GATE)] {
         s.insert(shape(
             ColliderBuilder::cylinder(20., 4.)
+                .friction(if z == GATE { 0.5 } else { 0.04 })
                 .translation(vector![x, floor(x, z) + 12., z])
                 .restitution(0.41),
             Part::Wall,

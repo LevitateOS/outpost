@@ -491,16 +491,19 @@ impl View {
         poly(c, &[f(558., 253.), f(520., 314.), f(557., 325.)], 0x473327);
         let basin = REBOUND.iter().map(|&(x, z)| f(x, z)).collect::<Vec<_>>();
         poly(c, &basin, 0x153841);
-        let rim = REBOUND
-            .iter()
-            .rev()
-            .chain(SPINNER_WALL.iter().skip(1))
-            .chain(BANK_WALL.iter().skip(1))
-            .copied()
-            .collect::<Vec<_>>();
-        self.rail(c, &rim, 17., 5., self.theme.steel);
+        self.loft_housing(c);
         rails(|pts, t| {
-            if pts == SPINNER_WALL || pts == BANK_WALL || pts == REBOUND {
+            if [
+                SPINNER_WALL,
+                NOSE,
+                BANK_WALL,
+                REBOUND,
+                CHEEK,
+                EXIT_WALL,
+                SILL,
+            ]
+            .contains(&pts)
+            {
                 return;
             }
             self.rail(
@@ -522,6 +525,83 @@ impl View {
             )
         });
     }
+    // One recessed bed and three solid castings. Leave the shot and inlane open.
+    fn loft_housing(&self, c: &Context) {
+        use loft::*;
+        let t = &self.theme;
+        let bed = BANK_WALL
+            .iter()
+            .chain(CHEEK)
+            .chain(EXIT_WALL)
+            .chain(SILL.iter().rev())
+            .map(|&(x, z)| self.at(x, z, 0.))
+            .collect::<Vec<_>>();
+        poly(c, &bed, t.bed);
+        let casting = |outline: Vec<(f32, f32)>| {
+            for (h, w, color, edge) in [
+                (0., 8., DARK, DARK),
+                (5., 6., 0x273946, DARK),
+                (10., 4., tint(t.steel, 0.45), t.steel),
+                (15., 2.5, tint(t.bed, 1.5), t.steel),
+                (16., 1., tint(t.bed, 1.2), WHITE),
+            ] {
+                let pts = outline
+                    .iter()
+                    .map(|&(x, z)| self.at(x, z, h))
+                    .collect::<Vec<_>>();
+                poly(c, &pts, color);
+                line(c, &pts, w, edge);
+            }
+        };
+        casting(
+            SPINNER_WALL
+                .iter()
+                .chain(&NOSE[1..])
+                .chain(BANK_WALL.iter().rev())
+                .copied()
+                .chain([(0., 392.)])
+                .collect(),
+        );
+        let rim = REBOUND
+            .iter()
+            .rev()
+            .chain(&SPINNER_WALL[1..])
+            .chain(&NOSE[1..])
+            .copied()
+            .collect::<Vec<_>>();
+        self.rail(c, &rim, 17., 6., t.steel);
+        casting(
+            CHEEK
+                .iter()
+                .chain(EXIT_WALL)
+                .copied()
+                .chain([
+                    (108., 712.),
+                    (105., 701.),
+                    (100., 692.),
+                    (93., 686.),
+                    (86., 682.),
+                    (83., 678.),
+                    FEED[1],
+                    (90., 666.),
+                    (96., 653.),
+                    (99., 640.),
+                    CHEEK[0],
+                ])
+                .collect(),
+        );
+        casting(
+            HEEL.iter()
+                .copied()
+                .chain([(33., 731.), (52., 743.), (64., 754.), (66., 763.)])
+                .chain(SILL.iter().rev().copied())
+                .collect(),
+        );
+        for &(x, z) in &[(101., 676.), (26., 737.)] {
+            disc(c, self.at(x, z, 17.), 3., 2.4, DARK);
+            disc(c, self.at(x, z, 18.), 2., 1.5, t.steel);
+        }
+    }
     fn loft(&self, c: &Context, g: &Rig) {
         use loft::*;
         let t = &self.theme;
@@ -529,26 +609,29 @@ impl View {
         let at = |x, z, h| self.at(x, z, h);
         // Carry the turbine's brushed trim around the pocket and its bank.
         let k = if g.rules.lanes == 3 { t.power } else { t.idle };
-        self.rail(c, &HEEL, 12., 4., t.steel);
-        self.rail(c, &FEED, 12., 4., t.steel);
-        let lip = SPINNER_WALL
-            .iter()
-            .chain(BANK_WALL.iter().skip(1))
-            .map(|&(x, z)| at(x, z, 19.))
-            .collect::<Vec<_>>();
-        let lit = g.rules.pads[2] > 0;
-        line(c, &lip, 1.6, if lit { WHITE } else { tint(k, 0.64) });
-        for j in 0..t.segments {
-            let p = lip[j as usize * (lip.len() - 1) / t.segments as usize];
-            disc(c, p, 1.1, 0.9, if lit { k } else { t.bed });
+        if g.rules.pads[2] > 0 {
+            let lip = SPINNER_WALL
+                .iter()
+                .map(|&(x, z)| at(x, z, 19.))
+                .collect::<Vec<_>>();
+            line(c, &lip, 2., k);
         }
-        let end = *lip.last().unwrap();
-        disc(c, end, 3., 2.5, t.rim);
-        disc(c, end, 1.6, 1.3, tint(k, 0.8 + t.highlight as f64 / 100.));
+        let edge = CHEEK
+            .iter()
+            .chain(EXIT_WALL.iter().skip(1))
+            .map(|&(x, z)| at(x, z, 17.))
+            .collect::<Vec<_>>();
+        line(c, &edge, 5., DARK);
+        line(c, &edge, 2.5, if g.rules.pads[4] > 0 { WHITE } else { k });
+        let heel = HEEL.iter().map(|&(x, z)| at(x, z, 17.)).collect::<Vec<_>>();
+        line(c, &heel, 2., k);
         for (i, (x, z, radius)) in POPS.into_iter().enumerate() {
             let lit = s.pops[i] > 0;
             let color = if lit { t.power } else { t.idle };
             let radius = self.radius(x, z, radius);
+            let foot = at(x, z, 1.);
+            disc(c, foot, radius * 1.3, radius * 0.98, tint(color, 0.55));
+            glow(c, foot, radius * 2., color, 0.24);
             for (h, scale, k) in [
                 (0., 1.24, DARK),
                 (4., 1., t.steel),
@@ -567,11 +650,12 @@ impl View {
         for (i, (x, z)) in TARGETS.into_iter().enumerate() {
             let on = s.charge & (1 << i) != 0 || s.flash[i] > 0;
             let color = if on { t.power } else { t.idle };
-            let p = at(x, z + 7., 14.);
-            for (w, k) in [(15., DARK), (12., t.steel), (10., tint(color, 0.55))] {
-                line(c, &[at(x - 4., z + 5., 14.), at(x + 4., z + 9., 14.)], w, k);
-            }
-            lamp(c, p, 3.5, color, true);
+            let p = at(x, z, 16.);
+            glow(c, p, 16., color, 0.36);
+            disc(c, p, 9.5, 7.5, DARK);
+            disc(c, p, 8., 6., t.steel);
+            disc(c, p, 7., 5., tint(color, 0.35));
+            lamp(c, p, 4.5, color, true);
             if s.flash[i] > 0 {
                 glow(c, p, 22., color, s.flash[i] as f64 / 42.);
             }
@@ -594,7 +678,7 @@ impl View {
         c.set_line_join(cairo::LineJoin::Round);
         let r = &g.rules;
         for (i, pad) in PADS.iter().enumerate() {
-            if *pad == SPINNER_WALL {
+            if *pad == SPINNER_WALL || *pad == CHEEK {
                 continue;
             }
             let pts = pad

@@ -3,7 +3,7 @@ use super::*;
 use rapier3d::na::Vector2;
 type V = Vector2<f32>;
 // Center positions and physical radii on the main floor.
-pub const POPS: [(f32, f32, f32); 3] = [(17., 636., 12.), (59., 579., 17.), (101., 636., 12.)];
+pub const POPS: [(f32, f32, f32); 3] = [(17., 635.8, 12.), (56., 576., 17.), (101., 635.8, 12.)];
 pub const FEED: [(f32, f32); 2] = [(RIGHT, 647.), (84., 676.)];
 pub const EXIT_X: f32 = 89.;
 pub const OPEN_END: f32 = 625.;
@@ -16,7 +16,7 @@ pub const PIVOT: (f32, f32) = (17., 726.);
 pub const LENGTH: f32 = 58.;
 pub const REST_ANGLE: f32 = 0.17;
 pub const BONUS: u32 = 15 * 240;
-pub const TARGETS: [(f32, f32); 3] = [(22., 496.), BANK_WALL[1], BANK_WALL[3]];
+pub const TARGETS: [(f32, f32); 3] = [BANK_WALL[3], BANK_WALL[6], BANK_WALL[9]];
 
 pub struct State {
     pub charge: u8,
@@ -94,7 +94,7 @@ impl Ride {
         // Preserve the incoming direction off the bank. Limit speed at the small rubbers.
         Some(Self {
             p: V::new(p.x, p.z),
-            v: V::new(v.x, v.z).cap_magnitude(490.),
+            v: V::new(v.x, v.z).cap_magnitude(430.),
             cool: 0,
             rebounds: 0,
         })
@@ -114,7 +114,7 @@ impl Ride {
             v.x = v.x.abs() * 0.72;
         }
         if p.y < OPEN_END - RADIUS && p.y > BACK + RADIUS && p.x > RIGHT && v.x > 0. {
-            body.set_translation(vector![p.x, RADIUS, p.y], true);
+            body.set_translation(vector![p.x, floor(p.x, p.y) + RADIUS, p.y], true);
             body.set_linvel(vector![v.x, 0., v.y], true);
             body.set_enabled(true);
             return true;
@@ -125,7 +125,7 @@ impl Ride {
         }
         // Nearest point on the bank determines both restitution and which lamp is struck.
         if p.y < 560. {
-            for edge in SPINNER_WALL[9..].windows(2).chain(BANK_WALL.windows(2)) {
+            for edge in BANK_WALL.windows(2) {
                 let a = V::new(edge[0].0, edge[0].1);
                 let d = V::new(edge[1].0, edge[1].1) - a;
                 let contact = a + d * (((*p - a).dot(&d) / d.norm_squared()).clamp(0., 1.));
@@ -197,9 +197,9 @@ impl Ride {
             let n = delta.try_normalize(0.001).unwrap_or(-V::y());
             *p = nearest + n * radius;
             if r.loft.rising && *cool == 0 && n.y < 0. {
-                // Aim back toward the bank, with less cut near the tip.
-                let angle = reach * 0.3 - 0.6;
-                *v = V::new(angle.sin(), -angle.cos()) * 1100.;
+                // Tip shots cut further across the right pop toward the bank.
+                let angle = reach * 0.3 + 0.2;
+                *v = V::new(angle.sin(), -angle.cos()) * 1200.;
                 *cool = 30;
                 *rebounds = 0;
             } else if v.dot(&n) < 0. {
@@ -214,7 +214,7 @@ impl Ride {
             }
         }
 
-        body.set_translation(vector![p.x, RADIUS, p.y], true);
+        body.set_translation(vector![p.x, floor(p.x, p.y) + RADIUS, p.y], true);
         if p.y >= DRAIN {
             body.set_linvel(
                 vector![(EXIT_X - p.x) * 4. - 60., 0., v.y.clamp(240., 480.)],
