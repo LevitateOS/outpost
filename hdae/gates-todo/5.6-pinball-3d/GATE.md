@@ -1,5 +1,24 @@
 # Gate 5.6 — Outpost Pinball
 
+## Revision 29 • open bank • pending owner playtest
+
+[Rendered table](evidence/revision-29.png) · [Controls](../../../applications/pinball/README.md)
+
+- Build e0330ba joins the spinner rim and three lamps on one curved
+  wall. The open side replaces the scripted entrance. The pocket still
+  simulates each ball independently and caps entry speed at 490 mm/s.
+- Try banking a shot under the spinner from the lower right flipper.
+  Use Left to play the three targets, or let the ball roll to the inlane.
+  Check the wall transition and timing of the repositioned side bat.
+- All 43 release tests passed on host and Rocky, including both audits.
+  Six consecutive right bat timings entered and returned to the inlane
+  without input. The host sweep recorded 4, 5 and 5 post-flip lamp hits.
+  Clippy, architecture-check and qemu-check passed.
+- Verified the visible game in Rocky Workspace 1 and matching build,
+  installed and running SHA-256
+  `dfed61e2d07f3dac88575d6bc50a194d8a7d3123e0d51179aa5c640c0794d9aa`.
+  Audio was not manually checked this revision.
+
 ## Revision 28 • ground-level side game • pending owner playtest
 
 [Simulated in-play frame](evidence/revision-28.png) · [Controls](../../../applications/pinball/README.md)
