@@ -698,3 +698,79 @@ fn second_ball_can_collect_while_first_is_in_play() {
     assert_eq!(g.balls[0].state, Hold::Free);
     assert_eq!(g.balls.len(), 3);
 }
+
+#[test]
+fn play_under_bridge() {
+    let mut g = ball_at(51., 512.);
+    g.bodies[g.balls[0].id].set_linvel(vector![1250., 0., 0.], true);
+    for _ in 0..30 {
+        g.step();
+        let p = g.positions().next().unwrap();
+        assert!(p.y < floor(p.x, p.z) + RADIUS + 3.);
+    }
+    assert!(g.positions().next().unwrap().x > 160.);
+    assert_eq!(g.rules.crossings, 0);
+    assert!(!g.balls[0].bridge);
+}
+
+#[test]
+fn direct_flipper_shots() {
+    for side in 0..2 {
+        let mut targets = [0; 3];
+        let mut rides = 0;
+        for delay in [
+            159, 160, 164, 165, 166, 167, 171, 177, 179, 181, 183, 185, 187, 189, 190, 191, 204,
+            207, 208, 210, 214, 220,
+        ] {
+            let mut g = ball_at(mirror(72., side), 878.);
+            g.bodies[g.balls[0].id].set_linvel(vector![0., 0., 400.], true);
+            let mut clear = true;
+            let mut elevated = false;
+            for tick in 0..410 {
+                g.pressed[side] = (delay..delay + 24).contains(&tick);
+                g.step();
+                let b = &g.balls[0];
+                if b.stroke == 0 {
+                    continue;
+                }
+                let p = *g.bodies[b.id].translation();
+                if b.bridge && (480.0..540.).contains(&p.z) && p.y > 60. {
+                    elevated = true;
+                }
+                if g.rules.crossings > 0 {
+                    assert!(elevated && p.y > 60.);
+                    rides += 1;
+                    break;
+                }
+                if g.rules.down != 0 {
+                    if clear {
+                        for (j, count) in targets.iter_mut().enumerate() {
+                            if g.rules.down & (1 << j) != 0 {
+                                *count += 1;
+                            }
+                        }
+                    }
+                    break;
+                }
+                let h = g.bodies[b.id].colliders()[0];
+                for pair in g
+                    .narrow
+                    .contact_pairs_with(h)
+                    .filter(|p| p.has_any_active_contact)
+                {
+                    let other = if pair.collider1 == h {
+                        pair.collider2
+                    } else {
+                        pair.collider1
+                    };
+                    let c = &g.shapes[other];
+                    if part(c) != Part::Deck && c.parent() != Some(g.bats[side]) {
+                        clear = false;
+                    }
+                }
+            }
+        }
+        println!("side {side} direct {targets:?}, bridge {rides}");
+        assert!(targets.iter().all(|&n| n >= 2) && rides >= 2);
+    }
+}
