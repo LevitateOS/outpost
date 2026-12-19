@@ -232,16 +232,8 @@ pub fn rails(mut line: impl FnMut(&[(f32, f32)], Part)) {
     for (i, pad) in PADS.iter().enumerate() {
         line(pad, Part::Pad(i));
     }
-    line(
-        &[
-            PADS[4][1],
-            (116., 723.),
-            (107., 731.),
-            (92., 735.),
-            (0., 740.),
-        ],
-        Part::Wall,
-    );
+    line(&[PADS[4][1], (115., 748.), (116., 763.)], Part::Wall);
+    line(&[(0., 738.), (32., 749.), (66., 763.)], Part::Wall);
     line(OUTER, Part::Wall);
     line(&[(560., APRON), (560., GATE)], Part::Wall);
     line(&KICKER, Part::Sling(2));

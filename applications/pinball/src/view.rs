@@ -515,42 +515,15 @@ impl View {
         use loft::*;
         let t = &self.theme;
         let s = &g.rules.loft;
-        let at = |x, z, h| self.project(vector![x, bed(z) + h, z]);
-        let corners = [(LEFT, BACK), (RIGHT, BACK), (RIGHT, DRAIN), (LEFT, DRAIN)];
-        for i in [1, 2] {
-            let (x, z) = corners[i];
-            let (a, b) = corners[i + 1];
-            poly(
-                c,
-                &[
-                    at(x, z, 0.),
-                    at(a, b, 0.),
-                    self.at(a, b, 0.),
-                    self.at(x, z, 0.),
-                ],
-                tint(t.steel, 0.32),
-            );
-            line(c, &[at(x, z, -6.), at(a, b, -6.)], 2., t.rim);
-        }
-        c.new_path();
-        for (x, z) in corners {
-            let p = at(x, z, 0.);
-            c.line_to(p.0, p.1);
-        }
-        finish(
-            c,
-            at(59., BACK, 0.),
-            at(59., DRAIN, 0.),
-            &[(0., t.bed), (0.52, tint(t.bed, 1.8)), (1., t.bed)],
-        );
+        let at = |x, z, h| self.at(x, z, h);
         for j in 0..t.segments {
             let z = 600. + 64. * j as f32 / t.segments as f32;
             line(c, &[at(53., z, 0.), at(65., z, 0.)], 1., tint(t.idle, 0.36));
         }
         for wall in [
-            &[(LEFT, DRAIN), (LEFT, BACK), (RIGHT, BACK), (RIGHT, 553.)][..],
-            &[(RIGHT, 604.), (RIGHT, DRAIN)],
-            &[(LEFT, DRAIN), (RIGHT, DRAIN)],
+            &[(0., 738.), (0., BACK), (RIGHT, BACK), (RIGHT, 556.)][..],
+            &[(RIGHT, 600.), (RIGHT, 712.)],
+            &FEED,
         ] {
             for (h, w, k) in [(0., 6., DARK), (6., 4., t.steel), (8., 1.4, WHITE)] {
                 line(
@@ -560,16 +533,6 @@ impl View {
                     k,
                 );
             }
-        }
-        let hole = at(HOLE.0, HOLE.1, 0.);
-        let hr = self.radius(HOLE.0, HOLE.1, HOLE_RADIUS);
-        for (size, k) in [
-            (1.22, DARK),
-            (1.13, t.steel),
-            (1.04, t.rim),
-            (0.95, 0x020609),
-        ] {
-            disc(c, hole, hr * size, hr * size * 0.73, k);
         }
         {
             let edge = |sign: f32, h: f32| -> [Pt; 33] {
@@ -592,12 +555,7 @@ impl View {
                 c,
                 l[1],
                 r[1],
-                &[
-                    (0., t.bed),
-                    (0.4, tint(t.steel, 0.6)),
-                    (0.75, tint(t.steel, 0.4)),
-                    (1., t.bed),
-                ],
+                &[(0., t.bed), (0.4, 0x23303c), (0.75, 0x23303c), (1., t.bed)],
             );
             for dx in [-1., 1.] {
                 line(c, &edge(dx, 0.), 5., DARK);
@@ -780,9 +738,7 @@ impl View {
                 continue;
             }
             let p = *g.bodies[b.id].translation();
-            let scale = if let Hold::Loft(loft::Ride::Fall { tick, .. }) = b.state {
-                (1. - (tick as f32 / loft::FALL_TICKS as f32).powi(2) * 2.).max(0.)
-            } else if let Hold::Spiral(n) = b.state {
+            let scale = if let Hold::Spiral(n) = b.state {
                 let t = n as f32 / SPIN_TICKS as f32;
                 glow(c, self.at(VORTEX.0, VORTEX.1, 0.), 39., ICE, 0.32);
                 1. - t * t

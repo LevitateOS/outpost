@@ -828,7 +828,8 @@ fn loft_shots() {
 fn loft_targets() {
     let mut hits = [0; 3];
     let mut pops = [false; loft::POPS.len()];
-    for delay in 324..451 {
+    let mut strikes = 0;
+    for delay in (324..640).step_by(2) {
         let mut g = ball_at(488., 878.);
         let id = g.balls[0].id;
         g.bodies[id].set_linvel(vector![0., 0., 400.], true);
@@ -836,6 +837,12 @@ fn loft_targets() {
             g.pressed[1] = (200..224).contains(&t);
             g.pressed[0] = (delay..delay + 24).contains(&t);
             g.step();
+            if matches!(
+                g.balls[0].state,
+                Hold::Loft(loft::Ride::Play { cool: 30, .. })
+            ) {
+                strikes += 1;
+            }
             for (hit, flash) in pops.iter_mut().zip(g.rules.loft.pops) {
                 *hit |= flash > 0;
             }
@@ -848,7 +855,8 @@ fn loft_targets() {
         }
     }
     assert!(hits.iter().all(|&n| n >= 3), "{hits:?}");
-    println!("Loft timing sweep {hits:?} pops {pops:?}");
+    println!("Loft timing sweep {hits:?} pops {pops:?} strikes {strikes}");
+    assert!(strikes >= 60);
     assert_eq!(pops, [true; loft::POPS.len()]);
 }
 
@@ -916,4 +924,25 @@ fn loose_cross_table_shot_can_drain_left() {
     }
     println!("left outlane {drains}/15");
     assert!(drains >= 3, "{drains}");
+}
+
+#[test]
+fn reverse_inlane_shot_meets_the_side_game() {
+    let mut g = ball_at(94., 786.);
+    let id = g.balls[0].id;
+    g.bodies[id].set_linvel(vector![0., 0., -720.], true);
+    let mut entered = false;
+    for _ in 0..1500 {
+        g.step();
+        if matches!(g.balls[0].state, Hold::Loft(loft::Ride::Play { .. })) {
+            entered = true;
+        }
+        if entered && g.balls[0].state == Hold::Free {
+            assert!(g.bodies[id].translation().z >= loft::DRAIN);
+            assert!(g.bodies[id].linvel().z > 0.);
+            assert_eq!(g.rules.searches, 0);
+            return;
+        }
+    }
+    panic!("failed to return from the side game");
 }

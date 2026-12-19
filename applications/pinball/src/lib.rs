@@ -580,10 +580,7 @@ impl Rig {
                 continue;
             }
 
-            if b.previous_z >= loft::MOUTH
-                && pos.z < loft::MOUTH
-                && let Some(ride) = loft::Ride::enter(pos, *body.linvel())
-            {
+            if let Some(ride) = loft::Ride::crossing(b.previous_z, pos, *body.linvel()) {
                 b.state = Hold::Loft(ride);
                 b.follow = None;
                 body.set_enabled(false);
