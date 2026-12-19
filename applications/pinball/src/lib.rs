@@ -1,5 +1,6 @@
 pub mod audio;
-mod deck;
+mod reactor;
+mod reactor_theme;
 pub mod table;
 pub mod view;
 use audio::AudioCue;
@@ -14,7 +15,7 @@ enum Hold {
     Ready,
     Free,
     Spiral(u32),
-    Deck(deck::Ride),
+    Reactor(reactor::Ride),
     Queued(u32),
 }
 struct Ball {
@@ -54,8 +55,7 @@ impl Spinner {
 pub struct Rules {
     rotor: Spinner,
     reverse: bool,
-    deck_light: usize,
-    deck_flash: [u32; 3],
+    reactor: reactor::State,
     lanes: u8,
     wheels: [Spinner; 2],
     spun: u8,
@@ -77,8 +77,11 @@ pub struct Rules {
     searches: u32,
 }
 impl Rules {
+    fn points(&mut self, n: u64) {
+        self.score += if self.reactor.remaining > 0 { 2 * n } else { n };
+    }
     fn award(&mut self, n: u64, cue: AudioCue, message: &'static str) {
-        self.score += n;
+        self.points(n);
         self.sounds.push((cue, 0.));
         if !message.is_empty() {
             self.notice = 250;
@@ -122,16 +125,14 @@ impl Rules {
         }
     }
     fn tick(&mut self) {
-        for f in &mut self.deck_flash {
-            *f = f.saturating_sub(1);
-        }
+        self.reactor.tick();
         if self.rotor.advance() {
-            self.score += 500;
+            self.points(500);
             self.sounds.push((AudioCue::Ratchet, -0.8));
         }
         for j in 0..2 {
             if self.wheels[j].advance() {
-                self.score += 250;
+                self.points(250);
                 self.sounds
                     .push((AudioCue::Ratchet, if j == 0 { -0.7 } else { 0.7 }));
                 if self.wheels[j].credited {
@@ -314,6 +315,7 @@ impl Rig {
     }
     fn serve(&mut self) {
         self.outlet = 0;
+        self.rules.reactor = Default::default();
         self.rules.rotor = Default::default();
         self.rules.lanes = 0;
         self.rules.hits = 0;
@@ -344,9 +346,6 @@ impl Rig {
         self.balls.is_empty()
     }
     pub fn flip(&mut self, side: usize) {
-        if !self.pressed[side] && self.balls.iter().any(|b| matches!(b.state, Hold::Deck(_))) {
-            self.rules.deck_light = (self.rules.deck_light + if side == 0 { 2 } else { 1 }) % 3;
-        }
         self.pressed[side] = true;
     }
     pub fn charge(&mut self) {
@@ -529,8 +528,8 @@ impl Rig {
                     b.state = Hold::Queued(n - 1);
                     continue;
                 }
-                Hold::Deck(ref mut ride) => {
-                    if ride.advance(body, r) {
+                Hold::Reactor(ref mut ride) => {
+                    if ride.advance(body, r, self.pressed[1]) {
                         b.state = Hold::Free;
                         b.anchor = *body.translation();
                         b.dwell = 0;
@@ -573,12 +572,12 @@ impl Rig {
                 continue;
             }
 
-            if b.previous_z >= deck::MOUTH
-                && pos.z < deck::MOUTH
-                && let Some(ride) = deck::Ride::enter(pos, *body.linvel())
+            if b.previous_z >= reactor::MOUTH
+                && pos.z < reactor::MOUTH
+                && let Some(ride) = reactor::Ride::enter(pos, *body.linvel())
             {
                 b.follow = None;
-                b.state = Hold::Deck(ride);
+                b.state = Hold::Reactor(ride);
                 body.set_enabled(false);
                 r.sounds.push((AudioCue::Servo, -0.7));
                 continue;

@@ -96,6 +96,7 @@ fn finish(c: &Context, top: Pt, bottom: Pt, colors: &[(f64, u32)]) {
     c.fill().unwrap();
 }
 pub struct View {
+    theme: reactor_theme::Theme,
     eye: Vector<f32>,
     ahead: Vector<f32>,
     right: Vector<f32>,
@@ -115,6 +116,7 @@ impl View {
         let ahead = (vector![304., 0., if side { 560. } else { 680. }] - eye).normalize();
         let right = ahead.cross(&Vector::y()).normalize();
         let v = Self {
+            theme: reactor_theme::Theme::load(),
             eye,
             ahead,
             right,
@@ -490,62 +492,169 @@ impl View {
             )
         });
     }
-    fn bumper_deck(&self, c: &Context, r: &Rules) {
-        let local = |x, z, h| self.project(vector![x, deck::bed(z) + h, z]);
-        let rim = |h| deck::WALLS.map(|(x, z)| local(x, z, h));
-        let outline = rim(0.);
-        let base = rim(-11.);
-        for i in [0, 1, 3, 4] {
+    fn reactor(&self, c: &Context, g: &Rig) {
+        use reactor::*;
+        let r = &g.rules.reactor;
+        let t = &self.theme;
+        let local = |x, z, h| self.project(vector![x, bed(z) + h, z]);
+        let polar = |a: f32, d: f32, h| local(CENTER.x + d * a.cos(), CENTER.y + d * a.sin(), h);
+        let ring = |d, h| {
+            (0..=96)
+                .map(|i| polar(i as f32 * std::f32::consts::TAU / 96., d, h))
+                .collect::<Vec<_>>()
+        };
+        let open = g.pressed[1] || r.gate > 0;
+        c.save().unwrap();
+        c.set_line_cap(cairo::LineCap::Butt);
+        c.push_group();
+        let track = |pts: &[Vector<f32>], accent| {
+            let p = pts.iter().map(|v| self.project(*v)).collect::<Vec<_>>();
+            let w = self.radius(90., 600., 37.);
+            for (scale, col) in [
+                (1.22, DARK),
+                (1.09, t.steel),
+                (0.95, t.bed),
+                (0.67, tint(t.bed, 1.45)),
+                (0.12, accent),
+            ] {
+                line(c, &p, w * scale, col);
+            }
+        };
+        track(&LOWER, if open { DARK } else { t.idle });
+        track(&UPPER[1..], if open { t.power } else { DARK });
+        let lip = |side: f32| {
+            std::array::from_fn::<_, 4, _>(|n| {
+                self.project(
+                    RAMP[n] + vector![side * 18.5, if side > 0. { BANK_HEIGHT[n] } else { 0. }, 0.],
+                )
+            })
+        };
+        let left = lip(-1.);
+        let right = lip(1.);
+        for n in 0..3 {
             poly(
                 c,
-                &[base[i], base[i + 1], outline[i + 1], outline[i]],
-                0x392517,
+                &[left[n], left[n + 1], right[n + 1], right[n]],
+                tint(t.bed, 1.45),
             );
-            line(c, &[base[i], base[i + 1]], 1.6, 0xb4763d);
         }
-        for (i, &(x, y)) in outline.iter().enumerate() {
-            if i == 0 {
-                c.move_to(x, y);
-            } else {
-                c.line_to(x, y);
-            }
+        for edge in [left, right] {
+            line(c, &edge, 4., DARK);
+            line(c, &edge, 2.5, t.steel);
+            lamp(c, edge[0], 2.7, t.idle, true);
+        }
+        let tip = self.project(RAMP[0]);
+        for n in 0..2 {
+            let (x, y) = (tip.0 - 3. - n as f64 * 4., tip.1 - 7. - n as f64 * 11.);
+            line(
+                c,
+                &[(x - 6., y + 4.), (x - 1., y - 3.), (x + 8., y + 1.)],
+                2.5,
+                t.idle,
+            );
+        }
+        // Raised drum sidewall and recessed metal floor.
+        for (h, col) in [
+            (-20., DARK),
+            (-15., t.rim),
+            (-12., DARK),
+            (-8., t.steel),
+            (-6., DARK),
+        ] {
+            poly(c, &ring(BOWL + 3., h), col);
+        }
+        let face = ring(BOWL, 0.);
+        for &(x, y) in &face {
+            c.line_to(x, y);
         }
         c.close_path();
         finish(
             c,
-            outline[2],
-            outline[5],
+            face[62],
+            face[12],
             &[
-                (0., 0x14333e),
-                (0.39, 0x285662),
-                (0.77, 0x15313b),
-                (1., 0x0f2029),
+                (0., t.bed),
+                (0.42, tint(t.bed, 1.8)),
+                (0.76, t.bed),
+                (1., DARK),
             ],
         );
-        for side in [0, 3] {
-            for (h, w, k) in [(1., 5., 0x291b15), (5., 3.8, 0xaa693b), (7., 1.3, 0xffdaa0)] {
-                line(c, &rim(h)[side..side + 3], w, k);
+        for d in [32., 37., 76., 80.] {
+            line(c, &ring(d, 0.), 1., tint(t.steel, 0.6));
+        }
+        for n in 0..48 {
+            let a = n as f32 * std::f32::consts::TAU / 48.;
+            line(
+                c,
+                &[
+                    polar(a, 76., 0.),
+                    polar(a, if n % 4 == 0 { 84. } else { 79. }, 0.),
+                ],
+                1.3,
+                t.steel,
+            );
+        }
+        // Break the raised rim at the inlet and both exits.
+        for (start, end) in [(0, 10), (18, 20), (28, 78), (87, 96)] {
+            for (h, width, col) in [(1., 6., DARK), (4., 4., t.rim), (7., 1.2, WHITE)] {
+                line(c, &ring(BOWL, h)[start..=end], width, col);
             }
         }
-        for lane in 0..3 {
-            let x = deck::lane_x(lane);
-            let flap = [
-                local(x - 14., deck::SWITCH, 0.),
-                local(x + 14., deck::SWITCH, 0.),
-            ];
-            line(c, &flap, 3., DARK);
-            line(c, &flap, 1., STEEL);
+        for (i, &(x, y)) in face.iter().take(96).enumerate().step_by(8) {
+            if [16, 24, 80].contains(&i) {
+                continue;
+            }
+            disc(c, (x, y), 2.2, 2., DARK);
+            disc(c, (x, y - 0.5), 1.3, 1., t.steel);
         }
-        for (j, (x, z)) in deck::POPS.into_iter().enumerate() {
-            let flash = r.deck_flash[j] as f64 / 42.;
+        // A hinged deflector indicates which outlet is armed.
+        let lever = if open { 0.42 } else { -0.43 };
+        line(
+            c,
+            &[
+                polar(-0.72, 87., 6.),
+                polar(-0.95 + lever * 0.25, if open { 89. } else { 66. }, 6.),
+            ],
+            4.,
+            t.rim,
+        );
+        lamp(c, polar(-0.72, 87., 7.), 3., t.power, open);
+        poly(c, &ring(HUB + 5., 1.), DARK);
+        line(c, &ring(HUB + 4., 2.), 2., t.rim);
+        let hot = r.remaining > 0;
+        let k = if hot { t.power } else { t.idle };
+        for n in 0..t.blades {
+            let a = r.angle + n as f32 * std::f32::consts::TAU / t.blades as f32;
+            poly(
+                c,
+                &[
+                    polar(a, 6., 3.),
+                    polar(a + 0.28, HUB, 3.),
+                    polar(a + 0.53, HUB - 3., 3.),
+                    polar(a + 0.31, 7., 3.),
+                ],
+                k,
+            );
+            line(c, &[polar(a, 6., 3.), polar(a + 0.28, HUB, 3.)], 0.8, WHITE);
+        }
+        lamp(
+            c,
+            local(CENTER.x, CENTER.y, 4.),
+            5.,
+            t.power,
+            hot || r.spin > 6.,
+        );
+        for (j, (x, z)) in POPS.into_iter().enumerate() {
+            let flash = r.flash[j] as f64 / 42.;
             let at = |h| local(x, z, h);
             let center = at(0.);
-            let radius = self.project(vector![x + deck::SKIRT, deck::bed(z), z]).0 - center.0;
+            let radius = self.project(vector![x + SKIRT, bed(z), z]).0 - center.0;
             let cap = at(16. - (flash * PI).sin() as f32 * 4.);
-            let accent = if j == 2 { GOLD } else { ICE };
+            let charged = hot || r.charge & (1 << j) != 0;
+            let accent = if charged { t.power } else { t.idle };
             disc(c, at(-5.), radius * 1.12, radius * 0.93, 0x08141a);
             for (h, size, k) in [
-                (0., 1.04, 0xb07d44),
+                (0., 1.04, t.rim),
                 (2., 0.96, 0x251e1c),
                 (5., 0.84, accent),
                 (9., 0.84, DARK),
@@ -558,15 +667,15 @@ impl View {
                 (cap.0 - radius, cap.1 - radius * 0.38),
                 (cap.0 + radius, cap.1 + radius * 0.38),
                 &[
-                    (0., 0x733817),
+                    (0., tint(t.rim, 0.52)),
                     (0.26, 0xffe5ad),
-                    (0.45, 0xb0743a),
-                    (0.65, 0x603316),
-                    (0.88, 0xf1ad63),
-                    (1., 0x7e461c),
+                    (0.45, t.rim),
+                    (0.65, tint(t.rim, 0.45)),
+                    (0.88, tint(t.rim, 1.2)),
+                    (1., tint(t.rim, 0.65)),
                 ],
             );
-            disc(c, cap, radius * 0.77, radius * 0.56, 0x12252f);
+            disc(c, cap, radius * 0.77, radius * 0.56, t.bed);
             for i in 0..6 {
                 let a = i as f64 * TAU / 6.;
                 disc(
@@ -586,161 +695,18 @@ impl View {
                 disc(c, cap, radius * 0.72 * flash, radius * 0.53 * flash, WHITE);
             }
         }
-    }
-    fn switchback(&self, c: &Context, g: &Rig) {
-        use deck::{ARC, LIP};
-        let end = LIP + ARC;
-        let projected = |lane, dy| {
-            deck::path(lane)
-                .iter()
-                .map(|p| self.project(*p + Vector::y() * dy))
-                .collect::<Vec<_>>()
-        };
-        let tracks = [0, 1, 2].map(|i| projected(i, 0.));
-        let chute = &tracks[1][end + 2..];
-        let w = self.radius(90., 600., deck::PITCH);
-        c.save().unwrap();
-        c.set_line_cap(cairo::LineCap::Butt);
-        for lane in [0, 2] {
-            let shadow = deck::path(lane)
-                .iter()
-                .map(|p| self.at(p.x + 5., p.z + 4., 1.))
-                .collect::<Vec<_>>();
-            line(c, &shadow[..=end + 1], w, 0x0c141a);
+        let glass = ring(BOWL - 4., 19.);
+        c.set_source_rgba(0.82, 0.95, 1., t.glass as f64 / 100.);
+        for &(x, y) in &glass[48..=74] {
+            c.line_to(x, y);
         }
-        for (x, z) in [(19., 550.), (139., 535.), (16., 683.), (99., 686.)] {
-            let foot = self.at(x, z, 0.);
-            let top = self.project(vector![x, 59., z]);
-            line(c, &[foot, top], 8., DARK);
-            line(c, &[foot, top], 5., 0x987349);
-            line(c, &[foot, top], 1., WHITE);
-            disc(c, foot, 5., 3., STEEL);
-        }
-        // Smoked glass keeps the lower shot visible through the elevated fan.
-        c.push_group();
-        for (size, k) in [
-            (1.12, DARK),
-            (1.04, STEEL),
-            (0.94, 0x124554),
-            (0.71, 0x092936),
-        ] {
-            for tr in &tracks {
-                line(c, &tr[..=end + 1], w * size, k);
-            }
-        }
-        // Keep the approach and collector free of transverse seams.
-        for tr in &tracks {
-            line(c, &tr[LIP..=end + 1], w * 0.83, 0x103745);
-        }
-        let edge = |pts: &[Pt], side: f64| {
-            let border = pts
-                .iter()
-                .enumerate()
-                .map(|(i, &(x, y))| {
-                    let (a, b) = pts[i.saturating_sub(1)];
-                    let (u, v) = pts[(i + 1).min(pts.len() - 1)];
-                    let d = w * side / (u - a).hypot(v - b);
-                    (x + (v - b) * d, y - (u - a) * d)
-                })
-                .collect::<Vec<_>>();
-            line(c, &border, 4.4, 0x1f1410);
-            line(c, &border, 2.8, 0xac6f3e);
-            line(c, &border, 0.9, 0xffdb9d);
-        };
-        edge(&tracks[0][..=end + 1], -0.5);
-        edge(&tracks[2][..=end + 1], 0.5);
-        line(c, chute, w, 0x111b22);
-        edge(chute, 0.5);
-        edge(chute, -0.5);
-        self.bumper_deck(c, &g.rules);
-        for pair in tracks.windows(2) {
-            let divider = (end..=end + 1)
-                .map(|n| ((pair[0][n].0 + pair[1][n].0) / 2., pair[0][n].1))
-                .collect::<Vec<_>>();
-            line(c, &divider, 3., STEEL);
-            disc(c, divider[0], 2.5, 2., WHITE);
-        }
-        let tip = tracks[0][0];
-        let funnel = [
-            self.at(deck::ENTRY - 28., deck::MOUTH, 0.),
-            self.at(deck::ENTRY + 28., deck::MOUTH, 0.),
-            (tracks[0][2].0 + w * 0.43, tracks[0][2].1),
-            (tracks[0][2].0 - w * 0.43, tracks[0][2].1),
-        ];
-        poly(c, &funnel, 0x103745);
-        for (i, j) in [(0, 3), (1, 2)] {
-            line(c, &[funnel[i], funnel[j]], 3., STEEL);
-            lamp(c, funnel[i], 3., ICE, true);
-        }
-        c.set_line_cap(cairo::LineCap::Round);
-        for i in 0..3 {
-            let x = deck::lane_x(i);
-            let lit = i == g.rules.deck_light;
-            let k = if lit { GOLD } else { ICE };
-            let at = |dx, z| {
-                self.project(vector![
-                    x + dx,
-                    deck::HEIGHT - 10. * (z - deck::SPLIT) / (deck::SWITCH - deck::SPLIT),
-                    z
-                ])
-            };
-            line(
-                c,
-                &[at(0., 555.), at(0., 598.)],
-                w * 0.56,
-                if lit { 0x764211 } else { 0x071e2a },
-            );
-            line(c, &[at(-8., 553.), at(0., 562.), at(8., 553.)], 2., k);
-            let p = at(0., deck::SWITCH - 21.);
-            disc(c, p, w * 0.29, w * 0.21, STEEL);
-            lamp(c, p, w * 0.27, k, lit);
-            if lit {
-                glow(c, p, w * 0.92, GOLD, 0.4);
-            }
-        }
-        let mouth = tip;
-        for &(x, y) in &tracks[0][..3] {
-            line(
-                c,
-                &[
-                    (x - w * 0.31, y - 1.),
-                    (x - 2., y - w * 0.27),
-                    (x + w * 0.29, y - 4.),
-                ],
-                2.6,
-                ICE,
-            );
-        }
-        line(
-            c,
-            &[
-                (mouth.0 - w * 0.48, mouth.1 + 3.),
-                (mouth.0 + w * 0.46, mouth.1 - 3.),
-            ],
-            2.,
-            GOLD,
-        );
-        for n in (2..ARC).step_by(3) {
-            lamp(
-                c,
-                tracks[1][LIP + n],
-                2.1,
-                ICE,
-                (g.ticks / 24 + (ARC - n) as u32 / 3).is_multiple_of(4),
-            );
-        }
+        c.fill().unwrap();
         c.pop_group_to_source().unwrap();
-        c.paint_with_alpha(
-            if g.balls.iter().any(|b| {
-                let p = g.bodies[b.id].translation();
-                b.state == Hold::Free && p.x < 190. && (440.0..800.).contains(&p.z)
-            }) {
-                0.36
-            } else {
-                0.94
-            },
-        )
-        .unwrap();
+        let below = g.balls.iter().any(|b| {
+            let p = g.bodies[b.id].translation();
+            b.state == Hold::Free && p.x < 193. && (360.0..812.).contains(&p.z)
+        });
+        c.paint_with_alpha(if below { 0.37 } else { 1. }).unwrap();
         c.restore().unwrap();
     }
     pub fn draw(&self, c: &Context, g: &Rig, paused: bool, audio: bool) {
@@ -851,7 +817,8 @@ impl View {
             disc(c, end(-1., 9.), width * 0.36, width * 0.29, 0x414857);
             disc(c, end(-1., 10.), width * 0.23, width * 0.19, STEEL);
         }
-        self.switchback(c, g);
+
+        self.reactor(c, g);
         for b in &g.balls {
             if matches!(b.state, Hold::Queued(_)) {
                 continue;
@@ -877,6 +844,10 @@ impl View {
         line(c, &[(0., 36.), (W as f64, 36.)], 1., 0x394755);
         label(c, 76., 25., 22., &format!("{:08}", r.score), WHITE);
         label(c, 180., 23., 13., &format!("BALL {}/3", g.turn), STEEL);
+        if r.reactor.remaining > 0 {
+            let end = 245. + 70. * r.reactor.remaining as f64 / reactor::BONUS as f64;
+            line(c, &[(245., 29.), (end, 29.)], 2., self.theme.power);
+        }
         let status = if paused {
             "PAUSED".into()
         } else if g.over() {
@@ -891,6 +862,14 @@ impl View {
             }
         } else if g.balls.iter().any(|b| matches!(b.state, Hold::Spiral(_))) {
             "VORTEX".into()
+        } else if r.reactor.remaining > 0 {
+            format!("REACTOR 2X  {}s", r.reactor.remaining.div_ceil(240))
+        } else if g.balls.iter().any(|b| matches!(b.state, Hold::Reactor(_))) {
+            format!(
+                "REACTOR {}/3  {}",
+                r.reactor.charge.count_ones(),
+                if g.pressed[1] { "UPPER" } else { "LEFT" }
+            )
         } else if r.notice > 0 {
             r.message.into()
         } else if g.balls.len() > 1 {

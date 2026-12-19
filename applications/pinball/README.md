@@ -8,15 +8,17 @@ seven seconds gives one replay per turn. Launch again with Space.
 
 ## Shots to try
 
-- Switchback is the raised three-lane deck on the left. Shoot the teal
-  chevrons with the lower right flipper, slightly later than a turbine
-  shot. A firm diagonal shot climbs the ramp. A weak or glancing shot
-  stays on the lower playfield. Entry angle and position select the bend.
-  While the ball is on the track, tap either flipper to shift the amber
-  light left or right before the ball crosses the lane switch. A match
-  pays 25,000 and a miss pays 2,500. All three lanes feed a sloping
-  chamber with three pop bumpers. Each powered hit earns 750 before
-  the ball rolls into the left inlane. The flipper buttons still operate the bats during multiball.
+- Aim the lower right flipper at the two teal arrows on the left.
+  A firm diagonal shot climbs the banked ramp into the Reactor. A weak
+  or glancing shot stays below. Entry pays 1,500. Each powered pop earns
+  750 and lights that bumper amber. Charge all three for 15 seconds of
+  double scoring across the table. Charge carries between visits until
+  the next serve. The multiplier starts after the third distinct hit.
+- The central impeller spins and deflects a crossing ball for 500.
+  After a pop, hold right as the ball crosses the impeller to divert it
+  up the short chute toward the left spinner for 2,500 base points.
+  Balls that miss the impeller or leave through the bottom roll to the
+  left flipper. The right button still moves both right flippers.
 
 - Keep the ball up top with the upper right bat. The two orange power
   bumpers kick harder and pay 750 each. Three teal pops and the center
@@ -43,6 +45,22 @@ seven seconds gives one replay per turn. Launch again with Space.
   ball 0.3 seconds apart. Overlapping captures take turns at the outlet.
   With four balls in play the vortex scores and returns the captured
   ball alone. Only the last drain ends a turn.
+
+## Reactor theme
+
+The packaged defaults live in [data/reactor.theme](data/reactor.theme).
+Copy it or supply just the keys to change. Launch with
+`OUTPOST_PINBALL_REACTOR_THEME=/absolute/path/to/custom.theme outpost-pinball`.
+Restart the game process after editing. Invalid or unreadable files
+fall back to the bundled defaults.
+
+- `rim`, `steel`, `bed`, `idle` and `power` take six RGB hex digits.
+- `blades` sets the visible blade count from 3 to 16. `glass` controls
+  reflected light from 0 to 60 percent.
+- The renderer owns these settings. Geometry, contacts, scores and timing
+  live in `src/reactor.rs`. The guided ramps and sloped bowl share positions
+  with the renderer. Balls in the Reactor simulate independently during
+  multiball.
 
 ## Verification
 
