@@ -183,7 +183,13 @@ impl View {
         let (a, b) = self.at(x, z, 0.);
         let t = g.rules.flash[i] as f64 / 42.;
         let top = self.at(x, z, 29. - (t * PI).sin() as f32 * 4.);
-        let k = if i.is_multiple_of(2) { ICE } else { GOLD };
+        let k = if i < 2 {
+            0xff7341
+        } else if i < 5 || i == REBOUND_JET {
+            ICE
+        } else {
+            GOLD
+        };
         disc(c, (a + 2., b + 3.), r * 1.24, r * 0.87, 0x060b10);
         for (h, sz, col) in [
             (3., 1.12, STEEL),
@@ -212,6 +218,19 @@ impl View {
         disc(c, top, r * 0.91, r * 0.61, DARK);
         disc(c, top, r * 0.78, r * 0.52, tint(k, 0.65 + t));
         disc(c, top, r * 0.65, r * 0.44, 0x1e303d);
+        if i < 2 {
+            for n in 0..12 {
+                let a = n as f64 * TAU / 12.;
+                let point = |d: f64| (top.0 + r * d * a.cos(), top.1 + r * d * a.sin() * 0.67);
+                line(
+                    c,
+                    &[point(0.6), point(0.86)],
+                    3.,
+                    if n % 3 == 0 { WHITE } else { GOLD },
+                );
+            }
+            disc(c, top, r * 0.52, r * 0.35, 0x773016);
+        }
         lamp(c, top, r * 0.44, k, true);
         if t > 0. {
             glow(c, top, r * 3.7, k, t);
@@ -245,6 +264,92 @@ impl View {
         c.set_source(&g).unwrap();
         ellipse(c, (x, y), r, r);
         c.fill().unwrap();
+    }
+    fn mechanisms(&self, c: &Context, g: &Rig) {
+        let r = &g.rules;
+        for (i, (x, z)) in SPINNERS.into_iter().enumerate() {
+            let phase = r.wheels[i].turns as f64 * TAU;
+            let lit = r.spun & (1 << i) != 0 || r.guard > 0;
+            let k = if lit { ICE } else { 0xb49aff };
+            let axis = [x - HALF_GATE, x + HALF_GATE].map(|a| self.at(a, z, 18.));
+            line(c, &axis, 5., DARK);
+            line(c, &axis, 2., STEEL);
+            for pt in axis {
+                lamp(c, pt, 3., k, lit);
+            }
+            let at = |u: f32, v: f32| {
+                self.at(
+                    x + u,
+                    z + v * phase.sin() as f32,
+                    18. + v * phase.cos() as f32,
+                )
+            };
+            poly(
+                c,
+                &[at(-28., -12.), at(28., -12.), at(28., 12.), at(-28., 12.)],
+                DARK,
+            );
+            for n in -2..=2 {
+                let u = n as f32 * 10.;
+                poly(
+                    c,
+                    &[
+                        at(u - 5., -9.),
+                        at(u + 1., -9.),
+                        at(u + 5., 9.),
+                        at(u - 1., 9.),
+                    ],
+                    if phase.cos() > 0. { k } else { GOLD },
+                );
+            }
+            line(c, &[at(-26., 0.), at(26., 0.)], 1., WHITE);
+        }
+        for (i, w) in BANK.windows(2).enumerate() {
+            let [(x, z), (a, b)] = [w[0], w[1]];
+            let point = |t: f32, h: f32| self.at(x + (a - x) * t, z + (b - z) * t, h);
+            line(c, &[point(0.06, 0.), point(0.94, 0.)], 6., DARK);
+            if r.down & (1 << i) != 0 {
+                line(c, &[point(0.14, 1.), point(0.86, 1.)], 2., ICE);
+                continue;
+            }
+            let lit = r.lit_target(g.ticks) == i;
+            let k = if lit { GOLD } else { STEEL };
+            for (inset, h, col) in [(0.01, 33., DARK), (0.07, 30., k), (0.13, 26., 0x39261c)] {
+                poly(
+                    c,
+                    &[
+                        point(inset, 1.),
+                        point(1. - inset, 1.),
+                        point(1. - inset, h),
+                        point(inset, h),
+                    ],
+                    col,
+                );
+            }
+            line(c, &[point(0.12, 30.), point(0.88, 30.)], 1.6, WHITE);
+            lamp(c, point(0.5, 15.), 6., k, lit);
+        }
+        if r.jackpot {
+            for n in 0..10 {
+                let a = n as f32 * std::f32::consts::TAU / 10.;
+                lamp(
+                    c,
+                    self.at(VORTEX.0 + 55. * a.cos(), VORTEX.1 + 55. * a.sin(), 2.),
+                    3.,
+                    GOLD,
+                    !(g.ticks / 18 + n).is_multiple_of(3),
+                );
+            }
+        }
+        if g.shapes[g.post].is_enabled() {
+            line(
+                c,
+                &[self.at(POST.0, POST.1, 0.), self.at(POST.0, POST.1, 21.)],
+                16.,
+                STEEL,
+            );
+            lamp(c, self.at(POST.0, POST.1, 23.), 8., ICE, true);
+        }
     }
     fn machine(&self, c: &Context) {
         ink(c, DARK);
@@ -319,7 +424,18 @@ impl View {
                 .collect::<Vec<_>>();
             let lit = r.pads[i] > 0;
             line(c, &pts, 7., DARK);
-            line(c, &pts, 4., if lit { WHITE } else { GOLD });
+            line(
+                c,
+                &pts,
+                4.,
+                if lit {
+                    WHITE
+                } else if i == 1 && r.jackpot {
+                    ICE
+                } else {
+                    GOLD
+                },
+            );
             for &p in &pts {
                 lamp(c, p, 3., GOLD, lit || r.burst > 0);
                 if lit {
@@ -344,6 +460,7 @@ impl View {
             disc(c, p, 2.5, 2., STEEL);
         }
         lamp(c, self.at(545., 303., 13.), 5., GOLD, hot);
+        self.mechanisms(c, g);
         for i in 0..JETS.len() {
             self.jet(c, i, g);
         }
@@ -445,7 +562,15 @@ impl View {
         } else if g.balls.len() > 1 {
             "MULTIBALL".into()
         } else {
-            "VORTEX 25K".into()
+            if r.jackpot {
+                "VORTEX 100K".into()
+            } else if r.guard > 0 {
+                format!("POST {}s", r.guard.div_ceil(240))
+            } else if r.down != 7 {
+                format!("DROP TARGETS {}/3", r.down.count_ones())
+            } else {
+                "VORTEX 25K".into()
+            }
         };
         label(c, 408., 24., 14., &status, ICE);
         if !audio {

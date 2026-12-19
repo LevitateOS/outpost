@@ -130,6 +130,7 @@ fn play(pull: usize, auto: bool) -> Rig {
 fn audit() {
     for auto in [false, true] {
         let mut searches = 0;
+        let mut reached = [0; 6];
         for pull in 72..=240 {
             let g = play(pull, auto);
             if !auto {
@@ -139,8 +140,22 @@ fn audit() {
             if r.searches > 0 || (!auto && !g.ready()) {
                 println!("bad {pull} {:?}", g.positions().next());
             }
+            for (i, v) in reached.iter_mut().enumerate() {
+                let cue = match i {
+                    0 => AudioCue::Ratchet,
+                    1 => AudioCue::PowerUp,
+                    2 => AudioCue::PowerBumper,
+                    3 => AudioCue::Multiball,
+                    4 => AudioCue::Signal,
+                    _ => AudioCue::Shield,
+                };
+                if r.sounds.iter().any(|(a, _)| *a == cue) {
+                    *v += 1;
+                }
+            }
             searches += r.searches;
         }
+        println!("auto={auto} spin bank power multi combo shield {reached:?}");
         assert_eq!(searches, 0);
     }
 }
@@ -494,4 +509,109 @@ fn pocket_shot() {
     }
     println!("pocket {wins:?}");
     assert!(wins.windows(6).any(|w| w[5] - w[0] == 5));
+}
+
+#[test]
+fn three_physical_drops_light_one_vortex_jackpot() {
+    let mut g = ball_at(240., 380.);
+    for (j, &(x, z)) in BANK.iter().take(3).enumerate() {
+        let b = &mut g.bodies[g.balls[0].id];
+        b.set_translation(
+            vector![x + 20., floor(x + 20., z + 38.) + RADIUS, z + 38.],
+            true,
+        );
+        b.set_linvel(vector![0., 0., -800.], true);
+        for _ in 0..12 {
+            g.step();
+        }
+        assert!(!g.shapes[g.drops[j]].is_enabled());
+    }
+    assert_eq!(g.rules.score, 29000);
+    assert!(g.rules.jackpot);
+    g.bodies[g.balls[0].id].set_translation(vortex_center(), true);
+    for _ in 0..SPIN_TICKS + 2 {
+        g.step();
+    }
+    assert_eq!(g.rules.score, 129000);
+    assert!(!g.rules.jackpot);
+    assert_eq!(g.balls.len(), 2);
+}
+
+#[test]
+fn rotating_light_and_combo_expiry() {
+    let mut r = Rules::default();
+    assert_eq!(r.lit_target(360), 1);
+    r.drop_target(0, 360);
+    assert_eq!(r.score, 1000);
+    for _ in 0..1440 {
+        r.tick();
+    }
+    r.drop_target(2, 1800);
+    assert_eq!(r.score, 4000);
+}
+
+#[test]
+fn two_spinners_raise_a_single_use_post() {
+    let mut g = ball_at(177., 250.);
+    for (x, z) in SPINNERS {
+        let b = &mut g.bodies[g.balls[0].id];
+        b.set_translation(vector![x, HEIGHT + RADIUS, z - 6.], true);
+        b.set_linvel(vector![0., 0., 1050.], true);
+        for _ in 0..64 {
+            g.step();
+        }
+    }
+    assert!(g.shapes[g.post].is_enabled());
+    let b = &mut g.bodies[g.balls[0].id];
+    b.set_translation(vector![280., RADIUS, 962.], true);
+    b.set_linvel(vector![0., 0., 850.], true);
+    for _ in 0..18 {
+        g.step();
+    }
+    assert!(g.bodies[g.balls[0].id].linvel().z < 0.);
+    assert_eq!(g.rules.guard, 0);
+    for _ in 0..360 {
+        g.rules.tick();
+    }
+    assert_eq!(g.rules.guard, 0);
+    assert_eq!(g.rules.spun, 0);
+}
+
+#[test]
+fn bank_and_spinner_shots() {
+    let mut drops = [0; 3];
+    let mut gates = [0; 2];
+    for side in 0..2 {
+        for delay in [160, 161, 165, 166, 167, 170, 171, 172, 189, 190, 191] {
+            let mut g = ball_at(mirror(72., side), 878.);
+            g.bodies[g.balls[0].id].set_linvel(vector![0., 0., 400.], true);
+            for tick in 0..530 {
+                g.pressed[side] = (delay..delay + 24).contains(&tick);
+                g.step();
+                if g.ready() {
+                    break;
+                }
+            }
+            for (i, n) in drops.iter_mut().enumerate() {
+                *n += usize::from(g.rules.down & (1 << i) != 0);
+            }
+            for (n, w) in gates.iter_mut().zip(g.rules.wheels) {
+                *n += usize::from(w.credited);
+            }
+        }
+    }
+    println!("bank {drops:?} gates {gates:?}");
+    assert!(drops.iter().chain(&gates).all(|&n| n > 0));
+}
+
+#[test]
+fn slow_returns_clear_rail_ends() {
+    for (x, z) in [(552., GATE), (51., RETURN[0].1), (509., RETURN[0].1)] {
+        let mut g = ball_at(x, z - 20.);
+        for _ in 0..300 {
+            g.step();
+        }
+        assert!(g.ready() || g.positions().next().unwrap().z > z + 35.);
+        assert_eq!(g.rules.searches, 0);
+    }
 }

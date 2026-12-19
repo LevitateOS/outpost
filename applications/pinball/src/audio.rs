@@ -8,8 +8,9 @@ use std::sync::{
 };
 use std::thread;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum AudioCue {
+    PowerBumper,
     Bumper,
     Flipper,
     Launch,
@@ -48,6 +49,9 @@ struct Voice {
 impl Voice {
     fn new(cue: AudioCue, pan: f32) -> Self {
         let wave = match cue {
+            AudioCue::PowerBumper => {
+                include_bytes!(concat!(env!("OUT_DIR"), "/power-pop.wav")).as_slice()
+            }
             AudioCue::Bumper => BUMPER,
             AudioCue::Flipper => FLIPPER,
             AudioCue::Launch => LAUNCH,

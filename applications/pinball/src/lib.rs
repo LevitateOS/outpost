@@ -20,6 +20,7 @@ struct Ball {
     state: Hold,
     launch: bool,
     exiting_vortex: bool,
+    previous_z: f32,
     anchor: Vector<f32>,
     dwell: u32,
     sling_ready: u32,
@@ -28,8 +29,32 @@ struct Ball {
     follow: Option<(usize, Vector<f32>)>,
 }
 
+#[derive(Default, Clone, Copy)]
+struct Spinner {
+    turns: f32,
+    speed: f32,
+    credited: bool,
+}
+impl Spinner {
+    fn advance(&mut self) -> bool {
+        self.turns += self.speed * DT;
+        self.speed = (self.speed - 4. * DT).max(0.);
+        if self.turns >= 1. {
+            self.turns -= 1.;
+            true
+        } else {
+            false
+        }
+    }
+}
 #[derive(Default)]
 pub struct Rules {
+    wheels: [Spinner; 2],
+    spun: u8,
+    guard: u32,
+    down: u8,
+    combo: u32,
+    jackpot: bool,
     pub score: u64,
     pub sounds: Vec<(AudioCue, f32)>,
     flash: [u32; JETS.len()],
@@ -52,13 +77,62 @@ impl Rules {
             self.message = message;
         }
     }
+    fn lit_target(&self, tick: u32) -> usize {
+        let start = (tick / 360) as usize;
+        (start..start + 3)
+            .map(|n| n % 3)
+            .find(|i| self.down & (1 << i) == 0)
+            .unwrap_or(3)
+    }
+    fn drop_target(&mut self, j: usize, tick: u32) {
+        let lit = j == self.lit_target(tick);
+        self.down |= 1 << j;
+        let combo = self.combo > 0;
+        self.combo = 6 * 240;
+        self.award(
+            if lit { 3000 } else { 1000 },
+            AudioCue::Switch,
+            if lit { "LIT +3K" } else { "DROP +1K" },
+        );
+        if combo {
+            self.award(5000, AudioCue::Signal, "COMBO +5K");
+        }
+        if self.down == 7 {
+            self.jackpot = true;
+            self.burst = 240;
+            self.award(10000, AudioCue::PowerUp, "VORTEX LIT");
+        }
+    }
     fn tick(&mut self) {
+        for j in 0..2 {
+            if self.wheels[j].advance() {
+                self.score += 250;
+                self.sounds
+                    .push((AudioCue::Ratchet, if j == 0 { -0.7 } else { 0.7 }));
+                if self.wheels[j].credited {
+                    continue;
+                }
+                self.wheels[j].credited = true;
+                self.spun |= 1 << j;
+                if self.spun == 3 {
+                    self.spun = 0;
+                    self.guard = 10 * 240;
+                    self.award(2500, AudioCue::Shield, "POST 10s");
+                }
+            }
+        }
         for n in self
             .flash
             .iter_mut()
             .chain(&mut self.slings)
             .chain(&mut self.pads)
-            .chain([&mut self.notice, &mut self.launch_save, &mut self.burst])
+            .chain([
+                &mut self.combo,
+                &mut self.guard,
+                &mut self.notice,
+                &mut self.launch_save,
+                &mut self.burst,
+            ])
         {
             *n = n.saturating_sub(1);
         }
@@ -75,6 +149,8 @@ pub struct Rig {
     multi: MultibodyJointSet,
     ccd: CCDSolver,
 
+    drops: [ColliderHandle; 3],
+    post: ColliderHandle,
     bats: [RigidBodyHandle; 3],
     balls: Vec<Ball>,
     pub rules: Rules,
@@ -88,6 +164,14 @@ impl Default for Rig {
     fn default() -> Self {
         let mut shapes = ColliderSet::new();
         table::build(&mut shapes);
+        let drops =
+            std::array::from_fn(|i| shapes.insert(rail([BANK[i], BANK[i + 1]], Part::Drop(i))));
+        let post = shapes.insert(shape(
+            ColliderBuilder::cylinder(20., 9.)
+                .translation(vector![POST.0, 12., POST.1])
+                .enabled(false),
+            Part::Post,
+        ));
         let mut bodies = RigidBodySet::new();
         let bats = std::array::from_fn(|i| {
             let id = bodies
@@ -116,6 +200,8 @@ impl Default for Rig {
             multi: MultibodyJointSet::new(),
             ccd: CCDSolver::new(),
             bats,
+            drops,
+            post,
             balls: vec![],
             rules: Rules::default(),
             ticks: 0,
@@ -194,10 +280,21 @@ impl Rig {
             dwell: 0,
             launch: state == Hold::Ready,
             exiting_vortex: false,
+            previous_z: pos.z,
         });
     }
     fn serve(&mut self) {
         self.rules.hits = 0;
+        self.rules.down = 0;
+        self.rules.combo = 0;
+        self.rules.jackpot = false;
+        self.rules.spun = 0;
+        self.rules.wheels = Default::default();
+        self.rules.guard = 0;
+        for id in self.drops {
+            self.shapes[id].set_enabled(true);
+        }
+        self.shapes[self.post].set_enabled(false);
         self.spawn(vector![SHOOTER, RADIUS, 980.], Vector::zeros(), Hold::Ready);
     }
     pub fn positions(&self) -> impl Iterator<Item = Vector<f32>> + '_ {
@@ -313,7 +410,14 @@ impl Rig {
                     Vector::zeros(),
                     Hold::Queued(RELEASE_DELAY),
                 );
-                self.rules.award(25000, AudioCue::Multiball, "MULTIBALL");
+                if self.rules.jackpot {
+                    self.rules.jackpot = false;
+                    self.rules.burst = 360;
+                    self.rules
+                        .award(100000, AudioCue::Multiball, "JACKPOT 100K");
+                } else {
+                    self.rules.award(25000, AudioCue::Multiball, "MULTIBALL");
+                }
             }
             _ => (),
         }
@@ -328,7 +432,14 @@ impl Rig {
             *p = (*p + DT).min(1.);
         }
         self.rules.tick();
+        let raise = self.rules.guard > 0
+            && (self.shapes[self.post].is_enabled()
+                || self.positions().all(|p| horizontal(p, POST) > RADIUS + 10.));
+        self.shapes[self.post].set_enabled(raise);
         self.actuate();
+        for b in &mut self.balls {
+            b.previous_z = self.bodies[b.id].translation().z;
+        }
         self.pipeline.step(
             &vector![0., -9740., 1030.],
             &IntegrationParameters {
@@ -408,6 +519,15 @@ impl Rig {
                 continue;
             }
 
+            // Free-swinging vanes count crossings in either direction.
+            for (j, (x, z)) in SPINNERS.into_iter().enumerate() {
+                if (b.previous_z < z) != (pos.z < z) && (pos.x - x).abs() < HALF_GATE {
+                    r.wheels[j].credited = false;
+                    r.wheels[j].speed =
+                        (r.wheels[j].speed + (body.linvel().z.abs() / 155.).max(3.1)).min(9.);
+                    r.sounds.push((AudioCue::Switch, x / 280. - 1.));
+                }
+            }
             let cradle = (0..self.bats.len())
                 .any(|i| self.pressed[control(i)] && horizontal(pos, pivot(i)) < BAT + 20.);
             if cradle || (pos - b.anchor).norm_squared() > 35. * 35. {
@@ -448,11 +568,24 @@ impl Rig {
                 };
                 let kind = part(hit);
                 match kind {
+                    Part::Drop(j) if r.down & (1 << j) == 0 => {
+                        r.drop_target(j, self.ticks);
+                        self.shapes[collider].set_enabled(false);
+                    }
+                    Part::Post if r.guard > 0 => {
+                        r.guard = 0;
+                        body.set_linvel(
+                            vector![if pos.x < POST.0 { -350. } else { 350. }, 0., -1250.],
+                            true,
+                        );
+                        r.award(1000, AudioCue::Kicker, "POST SAVE");
+                    }
                     Part::Pad(j) if r.pads[j] == 0 && !b.launch => {
                         let phase =
                             libm::sinf((self.ticks % 197) as f32 * std::f32::consts::TAU / 197.);
                         let (vx, vz) = match j {
                             0 => (1030., 70. + phase * 580.),
+                            1 if r.jackpot => (phase * 720., 1330.),
                             1 => (-780. + phase * 480., 920.),
                             2 => (740., -950.),
                             3 => (-720., -880.),
@@ -461,7 +594,11 @@ impl Rig {
                         };
                         body.set_linvel(vector![vx, 0., vz], true);
                         r.pads[j] = 65;
-                        r.award(200, AudioCue::Kicker, "");
+                        r.award(
+                            if j == 1 && r.jackpot { 2500 } else { 200 },
+                            AudioCue::Kicker,
+                            "",
+                        );
                     }
                     Part::Blade => {
                         let i = self
@@ -530,6 +667,8 @@ impl Rig {
                         let v = *body.linvel();
                         let kick = if j == REBOUND_JET {
                             1050.
+                        } else if j < 2 {
+                            940.
                         } else if z < START {
                             540.
                         } else {
@@ -544,7 +683,11 @@ impl Rig {
                         body.set_linvel(outgoing, true);
                         r.hits += 1;
                         r.flash[j] = 42;
-                        r.award(350, AudioCue::Bumper, "");
+                        if j < 2 {
+                            r.award(750, AudioCue::PowerBumper, "");
+                        } else {
+                            r.award(350, AudioCue::Bumper, "");
+                        }
                         r.sounds.last_mut().unwrap().1 = x / 280. - 1.;
                         if r.hits.is_multiple_of(5) {
                             r.burst = 144;

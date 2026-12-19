@@ -9,22 +9,20 @@ pub const SHOOTER: f32 = 584.;
 pub const HINGE: f32 = 985.;
 pub const BAT: f32 = 105.;
 pub const GATE: f32 = 220.;
-pub const REBOUND_JET: usize = 12;
-pub const JETS: [(f32, f32); 13] = [
-    (104., 172.),
-    (184., 247.),
-    (232., 100.),
-    (313., 194.),
-    (400., 114.),
-    (442., 256.),
-    (126., 89.),
-    (324., 67.),
-    (503., 165.),
-    (248., 342.),
-    (361., 306.),
+pub const REBOUND_JET: usize = 6;
+pub const JETS: [(f32, f32); 7] = [
+    (112., 160.),
+    (453., 157.),
+    (224., 113.),
+    (337., 105.),
+    (285., 222.),
     (280., 660.),
     (58., 359.),
 ];
+pub const SPINNERS: [(f32, f32); 2] = [(177., 263.), (405., 263.)];
+pub const HALF_GATE: f32 = 34.;
+pub const POST: (f32, f32) = (280., 1021.);
+pub const BANK: [(f32, f32); 4] = [(300., 328.), (340., 339.), (380., 350.), (420., 361.)];
 pub const OUTER: &[(f32, f32)] = &[
     (0.00, 1054.00),
     (0.00, 166.00),
@@ -189,6 +187,8 @@ pub fn mirror(x: f32, side: usize) -> f32 {
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Part {
+    Drop(usize),
+    Post,
     Deck,
     Wall,
     Rebound,
@@ -201,6 +201,8 @@ pub enum Part {
 }
 pub fn shape(b: ColliderBuilder, t: Part) -> Collider {
     let id = match t {
+        Part::Drop(i) => 50 + i,
+        Part::Post => 6,
         Part::Deck => 0,
         Part::Wall => 1,
         Part::Blade => 2,
@@ -215,6 +217,8 @@ pub fn shape(b: ColliderBuilder, t: Part) -> Collider {
 }
 pub fn part(c: &Collider) -> Part {
     match c.user_data as usize {
+        50..=52 => Part::Drop(c.user_data as usize - 50),
+        6 => Part::Post,
         0 => Part::Deck,
         1 => Part::Wall,
         2 => Part::Blade,
@@ -278,6 +282,16 @@ pub fn build(s: &mut ColliderSet) {
             s.insert(rail([pair[0], pair[1]], t));
         }
     });
+    // Round the exposed ends so a slow ball cannot balance on the flat cut.
+    let (x, z) = RETURN[0];
+    for (x, z) in [(x, z), (mirror(x, 1), z), (WALL, GATE)] {
+        s.insert(shape(
+            ColliderBuilder::cylinder(20., 4.)
+                .translation(vector![x, floor(x, z) + 12., z])
+                .restitution(0.41),
+            Part::Wall,
+        ));
+    }
     for (i, (x, z)) in JETS.into_iter().enumerate() {
         s.insert(shape(
             ColliderBuilder::cylinder(22., jet_radius(i))
@@ -293,9 +307,7 @@ pub fn build(s: &mut ColliderSet) {
 }
 
 pub fn jet_radius(i: usize) -> f32 {
-    [
-        33., 20., 28., 36., 21., 24., 13., 16., 19., 22., 17., 25., 19.,
-    ][i]
+    [46., 46., 21., 20., 24., 25., 19.][i]
 }
 
 pub fn rail([(x, z), (a, b)]: [(f32, f32); 2], part: Part) -> Collider {

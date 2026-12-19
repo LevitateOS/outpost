@@ -6,6 +6,7 @@ use std::path::Path;
 fn main() {
     let output = env::var_os("OUT_DIR").expect("Cargo did not provide OUT_DIR");
     let output = Path::new(&output);
+    write_strike(&output.join("power-pop.wav"), 110., 0.24, 0.46);
     write_bumper(&output.join("bumper.wav"));
     write_voice(&output.join("skylink.wav"), "skailink");
     write_voice(&output.join("power-up.wav"), "pauR Ap");
