@@ -1,6 +1,35 @@
 # Gate 5.6 — Outpost Pinball
 
-## Revision 14 • fixed C and vortex release • pending owner playtest
+## Revision 15 • upper shot variety • pending owner playtest
+
+Build 669f543 runs in Rocky Workspace 1. [Live plunge](evidence/revision-15.jpg)
+and [shot guide](../../../applications/pinball/README.md).
+
+- Replaced eleven upper pops with two stronger orange bumpers and
+  three small teal pops. Two striped spinners score per turn and
+  together raise a ten-second, single-save center post.
+- A traveling light selects a higher-value drop target. Successive
+  drops within six seconds earn a combo. Clearing all three powers
+  the top wall and lights a 100,000-point vortex multiball jackpot.
+  The vortex remains the capture mechanism. No separate lock lane.
+- Tested six bank placements. The offset bank leaves clearance at
+  the upper flipper. Lower inlane timing sweeps reached all three
+  drops and both gates. These include rebounds. Rounded the return
+  rail tips and shooter divider after slow balls balanced there.
+- Of 145 launches, 137 hit a bumper before leaving the upper field
+  on both machines. At least three hits occurred on 89 host and 86
+  Rocky launches, down from 107 on both in revision 14. Host timed
+  flipper trials cleared the bank 33 times in 169 trials of up to
+  30 seconds. Idle launches cleared it zero times.
+- Rocky timed trials cleared the bank 26 times in 169 attempts.
+  Both platforms passed 25 regular tests and two extended checks,
+  including 338 simulations each without automatic recovery. Verified
+  live plunge, scoring and reset. Guest build, installed binary and
+  running process matched SHA-256
+  2977d4f69e479d0e144dd1c2a63efdeb0cc916fab99ca12cab82592e18c0f460.
+- Pending owner review of shot difficulty, post timing and audio.
+
+## Revision 14 • fixed C and vortex release • superseded
 
 Build 5a9e246 runs in Rocky Workspace 1. [Live plunge](evidence/revision-14.jpg)
 and [shots](../../../applications/pinball/README.md).

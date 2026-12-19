@@ -6,7 +6,7 @@
 - Active gate: 5.6 Outpost Pinball gameplay rebuild
 - Branch: hdae/5.6-pinball-3d from origin/main 754e11c
 - Scope: Fresh gameplay-first machine. Earlier art direction superseded.
-- Resume at the top of [the gate](gates-todo/5.6-pinball-3d/GATE.md). Revision 14 fixed C and vortex release 5a9e246 running in Rocky Workspace 1. Await owner playtest of center approaches and multiball timing.
+- Resume at the top of [the gate](gates-todo/5.6-pinball-3d/GATE.md). Revision 15 upper shot variety 669f543 running in Rocky Workspace 1. Await owner playtest of shot difficulty, post timing and audio.
 - Previous checkpoint: Gate 5.4 was accepted and merged in PR #15.
 
 ## Previous evidence
