@@ -1,5 +1,22 @@
 # Gate 5.6 — Outpost Pinball
 
+## Revision 33 • twin amber bumpers • pending owner playtest
+
+[Rendered table](evidence/revision-33.png) · [Controls](../../../applications/pinball/README.md)
+
+- Build 5177efc raises the Loft wall 58 mm. Try shooting beneath the
+  spinner from the right flipper. Both lit walls rebound for 250 points.
+  The lower bend stays passive to feed the inlane.
+- Aim for the shoulders of the two amber bumpers. After three powered
+  returns per ball, glancing hits let play return downhill until a new
+  flipper strike or a visit to the lower field.
+- All 46 release tests passed locally and on Rocky, including 145 launches,
+  108 divider trials, all three Loft targets and the gameplay audit.
+  Clippy, architecture and QEMU checks passed. Independent Loft physics
+  remain. Kicker cues were tested programmatically only.
+- Visible in Rocky Workspace 1. Built, installed and running SHA-256 matched
+  `43e7c83f10fc06670170680738fb53925dd9f64b5cb7b1597761d2f5b4e8da5a`.
+
 ## Revision 32 • curved side return • pending owner playtest
 
 [Rendered table](evidence/revision-32.png) · [Controls](../../../applications/pinball/README.md)
