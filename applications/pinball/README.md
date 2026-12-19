@@ -14,8 +14,9 @@ seven seconds gives one replay per turn. Launch again with Space.
   stays on the lower playfield. Entry angle and position select the bend.
   While the ball is on the track, tap either flipper to shift the amber
   light left or right before the ball crosses the lane switch. A match
-  pays 25,000 and a miss pays 2,500. All three lanes merge into the
-  left inlane. The flipper buttons still operate the bats during multiball.
+  pays 25,000 and a miss pays 2,500. All three lanes feed a sloping
+  chamber with three pop bumpers. Each powered hit earns 750 before
+  the ball rolls into the left inlane. The flipper buttons still operate the bats during multiball.
 
 - Keep the ball up top with the upper right bat. The two orange power
   bumpers kick harder and pay 750 each. Three teal pops and the center

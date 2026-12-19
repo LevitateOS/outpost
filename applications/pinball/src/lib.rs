@@ -55,6 +55,7 @@ pub struct Rules {
     rotor: Spinner,
     reverse: bool,
     deck_light: usize,
+    deck_flash: [u32; 3],
     lanes: u8,
     wheels: [Spinner; 2],
     spun: u8,
@@ -121,6 +122,9 @@ impl Rules {
         }
     }
     fn tick(&mut self) {
+        for f in &mut self.deck_flash {
+            *f = f.saturating_sub(1);
+        }
         if self.rotor.advance() {
             self.score += 500;
             self.sounds.push((AudioCue::Ratchet, -0.8));

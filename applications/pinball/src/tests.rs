@@ -811,7 +811,7 @@ fn deck_shots() {
         let mut entered = false;
         let mut lane = None;
         let mut released = false;
-        for tick in 0..900 {
+        for tick in 0..2100 {
             g.pressed[1] = (delay..delay + 24).contains(&tick);
             g.step();
             let p = *g.bodies[id].translation();
@@ -832,7 +832,13 @@ fn deck_shots() {
                 }
             } else if entered {
                 if !released {
-                    assert!(g.rules.score >= 25000);
+                    assert!(g.rules.score >= 25750);
+                    assert!(
+                        g.rules
+                            .sounds
+                            .iter()
+                            .any(|(cue, _)| *cue == AudioCue::PowerBumper)
+                    );
                     assert!(p.z >= deck::EXIT && (p.x - 72.).abs() < 1.);
                     released = true;
                 }
@@ -847,7 +853,7 @@ fn deck_shots() {
             }
         }
         if entered {
-            assert!(released);
+            assert!(released && g.positions().next().unwrap().z > 948.);
         }
     }
     assert!(lanes.iter().all(|&n| n > 0), "{lanes:?}");
@@ -861,13 +867,20 @@ fn unlit_deck_scores_once_and_soft_shots_stay_below() {
         g.bodies[id].set_linvel(vector![-speed * 0.42, 0., -speed], true);
         g.step();
         assert_eq!(matches!(g.balls[0].state, Hold::Deck(_)), expected > 0);
-        for _ in 0..600 {
+        for _ in 0..1900 {
             if g.balls[0].state == Hold::Free {
                 break;
             }
             g.step();
         }
         assert_eq!(g.balls[0].state, Hold::Free);
-        assert_eq!(g.rules.score, expected);
+        let pops = g
+            .rules
+            .sounds
+            .iter()
+            .filter(|(cue, _)| *cue == AudioCue::PowerBumper)
+            .count() as u64;
+        assert_eq!(pops > 0, expected > 0);
+        assert_eq!(g.rules.score, expected + pops * 750);
     }
 }
