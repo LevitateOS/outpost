@@ -1,6 +1,31 @@
 # Gate 5.6 — Outpost Pinball
 
-## Revision 15 • upper shot variety • pending owner playtest
+## Revision 16 • turbine and repeat vortex • pending owner playtest
+
+Build 0ef5c55 runs in Rocky Workspace 1. [Live plunge](evidence/revision-16.jpg)
+and [shot guide](../../../applications/pinball/README.md).
+
+- Opened the right side of the former rebound pocket. Crossing the
+  flush rotor spins it according to impact speed and steers the ball
+  toward the other opening. Rotation is visual and score-bearing,
+  with a powered impulse for the feed. No physical blade collisions.
+- Cross both middle rollover lanes and collect 15,000 at the turbine.
+  Floor switches leave the existing flipper shots open.
+- Vortex capture now runs independently for every ball. Shared outlet
+  timing separates overlapping captures. Four balls is the playtest
+  limit. Further captures still spin, score and return the ball.
+- Host tests found 17 right flipper timings for the turbine. Of 75
+  approach shots, 51 emerged through the right exit and none stalled.
+  Verified reverse feed, charged scoring, repeat capture, simultaneous
+  entries and the four-ball limit.
+- Host and Rocky passed 29 regular tests and two extended checks,
+  including 338 simulations each without automatic recovery. Verified
+  live plunge, scoring and reset. Guest build, installed binary and
+  running process matched SHA-256
+  13058bca5449d864203817f7ed4090f8934225023a83f56a75d45b68b1733688.
+- Pending owner feedback on turbine feed, lane visibility and multiball pace.
+
+## Revision 15 • upper shot variety • superseded
 
 Build 669f543 runs in Rocky Workspace 1. [Live plunge](evidence/revision-15.jpg)
 and [shot guide](../../../applications/pinball/README.md).
