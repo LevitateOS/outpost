@@ -283,37 +283,6 @@ impl View {
                 .collect::<Vec<_>>();
             line(c, &arm, 1.4, 0x39c9cc);
         }
-        for (i, (x, z)) in PORTS.into_iter().enumerate() {
-            let dir = if i == 0 { 1. } else { -1. };
-            for (h, r, k) in [
-                (1., 28., DARK),
-                (4., 25., STEEL),
-                (7., 22., 0x213240),
-                (10., 19., ICE),
-                (11., 16., DARK),
-                (12., 11., 0x020407),
-            ] {
-                disc(
-                    c,
-                    self.at(x, z, h),
-                    self.radius(x, z, r),
-                    self.radius(x, z, r) * 0.77,
-                    k,
-                );
-            }
-            for t in [32., 45.] {
-                line(
-                    c,
-                    &[
-                        f(x + dir * t, z - 21.),
-                        f(x + dir * (t + 13.), z - 16.),
-                        f(x + dir * (t + 7.), z - 3.),
-                    ],
-                    2.,
-                    ICE,
-                );
-            }
-        }
         poly(c, &[f(558., 253.), f(520., 314.), f(557., 325.)], 0x473327);
         let basin = REBOUND.iter().map(|&(x, z)| f(x, z)).collect::<Vec<_>>();
         poly(c, &basin, 0x153841);
@@ -358,14 +327,7 @@ impl View {
                 }
             }
         }
-        // The lip endpoints follow the same moving body as the collision shape.
-        let lip = g.bodies[g.lip].position();
-        let ends = [-LIP_HALF, LIP_HALF].map(|x| self.project((lip * point![x, 14., 0.]).coords));
-        line(c, &ends, 10., DARK);
-        line(c, &ends, 6., STEEL);
-        line(c, &ends, 3., ICE);
-        lamp(c, ends[0], 4., ICE, true);
-        for (n, &(x, z)) in DIVIDER[5..15].iter().step_by(2).enumerate() {
+        for (n, &(x, z)) in DIVIDER[2..12].iter().step_by(2).enumerate() {
             let on = if r.burst > 0 {
                 (r.burst / 18 + n as u32).is_multiple_of(2)
             } else {
@@ -440,6 +402,9 @@ impl View {
             disc(c, end(-1., 10.), width * 0.23, width * 0.19, STEEL);
         }
         for b in &g.balls {
+            if matches!(b.state, Hold::Queued(_)) {
+                continue;
+            }
             let p = *g.bodies[b.id].translation();
             let scale = if let Hold::Spiral(n) = b.state {
                 let t = n as f32 / SPIN_TICKS as f32;
@@ -453,9 +418,7 @@ impl View {
             }
         }
         if g.balls.len() == 2 {
-            for (x, z) in PORTS {
-                glow(c, self.at(x, z, 14.), 23., ICE, 0.5);
-            }
+            glow(c, self.at(VORTEX.0, VORTEX.1, 14.), 35., ICE, 0.35);
         }
         ink(c, DARK);
         c.rectangle(0., 0., W as f64, 36.);

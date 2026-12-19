@@ -9,8 +9,8 @@ pub const SHOOTER: f32 = 584.;
 pub const HINGE: f32 = 985.;
 pub const BAT: f32 = 105.;
 pub const GATE: f32 = 220.;
-pub const REBOUND_JET: usize = 9;
-pub const JETS: [(f32, f32); 10] = [
+pub const REBOUND_JET: usize = 12;
+pub const JETS: [(f32, f32); 13] = [
     (104., 172.),
     (184., 247.),
     (232., 100.),
@@ -20,6 +20,9 @@ pub const JETS: [(f32, f32); 10] = [
     (126., 89.),
     (324., 67.),
     (503., 165.),
+    (248., 342.),
+    (361., 306.),
+    (280., 660.),
     (58., 359.),
 ];
 pub const OUTER: &[(f32, f32)] = &[
@@ -98,9 +101,6 @@ pub const DIVIDER: &[(f32, f32)] = &[
     (80.20, 293.00),
     (95.04, 300.75),
     (110.73, 307.86),
-    (127.16, 314.41),
-    (144.24, 320.47),
-    (161.87, 326.10),
 ];
 pub const KICKER: [(f32, f32); 2] = [(558., 253.), (520., 314.)];
 pub const REBOUND: &[(f32, f32)] = &[
@@ -152,13 +152,14 @@ pub const REBOUND: &[(f32, f32)] = &[
     (156., 386.),
 ];
 // Powered faces follow the curved launch rail and guard the outside lanes.
-pub const PADS: [&[(f32, f32)]; 4] = [
+pub const PADS: [&[(f32, f32)]; 6] = [
     &[(41., 70.), (21., 94.), (8., 123.), (3., 153.)],
     &[(355., 4.), (314., 3.), (273., 4.)],
     &[(0., 473.), (22., 525.), (0., 631.)],
     &[(560., 568.), (538., 612.), (560., 677.)],
+    &[(0., 662.), (26., 716.), (0., 764.)],
+    &[(560., 687.), (534., 733.), (560., 773.)],
 ];
-pub const PORTS: [(f32, f32); 2] = [(31., 698.), (529., 720.)];
 pub const VORTEX: (f32, f32) = (500., 520.);
 pub fn floor(_x: f32, z: f32) -> f32 {
     HEIGHT * ((FOOT - z) / (FOOT - START)).clamp(0., 1.)
@@ -220,7 +221,7 @@ pub fn part(c: &Collider) -> Part {
         3 => Part::Ball,
         4 => Part::Glass,
         5 => Part::Rebound,
-        40..=43 => Part::Pad(c.user_data as usize - 40),
+        40..=45 => Part::Pad(c.user_data as usize - 40),
         10..=29 => Part::Jet(c.user_data as usize - 10),
         30..=32 => Part::Sling(c.user_data as usize - 30),
         _ => unreachable!("unknown collider"),
@@ -292,7 +293,9 @@ pub fn build(s: &mut ColliderSet) {
 }
 
 pub fn jet_radius(i: usize) -> f32 {
-    [33., 20., 28., 36., 21., 24., 13., 16., 19., 19.][i]
+    [
+        33., 20., 28., 36., 21., 24., 13., 16., 19., 22., 17., 25., 19.,
+    ][i]
 }
 
 pub fn rail([(x, z), (a, b)]: [(f32, f32); 2], part: Part) -> Collider {

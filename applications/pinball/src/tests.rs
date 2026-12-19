@@ -20,6 +20,12 @@ fn multiball_drains_only_cost_a_turn_when_both_are_gone() {
     assert_eq!(g.balls.len(), 2);
     assert_eq!(g.rules.score, 25000);
     for left in [1, 0] {
+        if left == 0 {
+            for _ in 0..RELEASE_DELAY + 4 {
+                g.step();
+            }
+            assert_eq!(g.balls[0].state, Hold::Free);
+        }
         let id = g.balls[0].id;
         g.bodies[id].set_translation(vector![280., 12., APRON + 20.], true);
         g.step();
@@ -213,7 +219,7 @@ fn upper_exit() {
     }
 }
 #[test]
-fn left_flipper_to_vortex_and_both_ports() {
+fn left_flipper_to_vortex_and_double_release() {
     let mut wins = vec![];
     for delay in 140..230 {
         let mut g = ball_at(72., 878.);
@@ -256,12 +262,14 @@ fn left_flipper_to_vortex_and_both_ports() {
             }
             if entered && g.balls.len() == 2 {
                 let p: Vec<_> = g.positions().collect();
-                assert!(horizontal(p[0], PORTS[0]) < 6. && horizontal(p[1], PORTS[1]) < 6.);
-                for _ in 0..40 {
+                assert!(horizontal(p[0], VORTEX) < 6.);
+                assert!(matches!(g.balls[1].state, Hold::Queued(_)));
+                for _ in 1..RELEASE_DELAY {
                     g.step();
                 }
+                assert_eq!(g.balls[1].state, Hold::Free);
                 let p: Vec<_> = g.positions().collect();
-                assert!(p[0].x > 85. && p[1].x < 475.);
+                assert!(horizontal(p[1], VORTEX) < 1. && horizontal(p[0], VORTEX) > 2. * RADIUS);
                 wins.push(delay);
                 break;
             }
@@ -438,6 +446,9 @@ fn vortex_spins_then_feeds_both_flippers() {
             break;
         }
         for (i, b) in g.balls.iter().enumerate() {
+            if b.state != Hold::Free {
+                continue;
+            }
             let h = g.bodies[b.id].colliders()[0];
             for pair in g
                 .narrow
@@ -449,7 +460,10 @@ fn vortex_spins_then_feeds_both_flippers() {
                 } else {
                     pair.collider1
                 };
-                if matches!(part(&g.shapes[other]), Part::Blade) {
+                if g.shapes[other].parent() == Some(g.bats[1 - i]) {
+                    if !contact[i] {
+                        println!("ball {i} contact {:?}", g.positions().nth(i));
+                    }
                     contact[i] = true;
                 }
             }

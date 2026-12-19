@@ -13,11 +13,13 @@ enum Hold {
     Ready,
     Free,
     Spiral(u32),
+    Queued(u32),
 }
 struct Ball {
     id: RigidBodyHandle,
     state: Hold,
     launch: bool,
+    exiting_vortex: bool,
     anchor: Vector<f32>,
     dwell: u32,
     sling_ready: u32,
@@ -72,7 +74,7 @@ pub struct Rig {
     joints: ImpulseJointSet,
     multi: MultibodyJointSet,
     ccd: CCDSolver,
-    lip: RigidBodyHandle,
+
     bats: [RigidBodyHandle; 3],
     balls: Vec<Ball>,
     pub rules: Rules,
@@ -103,17 +105,7 @@ impl Default for Rig {
             id
         });
 
-        let lip = bodies.insert(RigidBodyBuilder::kinematic_position_based().position(lip_pose(0)));
-        shapes.insert_with_parent(
-            shape(
-                ColliderBuilder::capsule_x(LIP_HALF, 4.).restitution(0.8),
-                Part::Wall,
-            ),
-            lip,
-            &mut bodies,
-        );
         let mut g = Self {
-            lip,
             pipeline: PhysicsPipeline::new(),
             islands: IslandManager::new(),
             broad: BroadPhaseMultiSap::new(),
@@ -138,18 +130,10 @@ impl Default for Rig {
 }
 
 const SPIN_TICKS: u32 = 180;
-const LIP_HALF: f32 = 24.;
-fn lip_pose(tick: u32) -> Isometry<f32> {
-    let (x, z) = *DIVIDER.last().unwrap();
-    let a = 0.37 + 0.32 * libm::sinf((tick % 317) as f32 * std::f32::consts::TAU / 317.);
-    Isometry::new(
-        vector![
-            x + LIP_HALF * libm::cosf(a),
-            floor(x, z) + 12.,
-            z + LIP_HALF * libm::sinf(a)
-        ],
-        vector![0., -a, 0.],
-    )
+const RELEASE_DELAY: u32 = 72;
+fn vortex_center() -> Vector<f32> {
+    let (x, z) = VORTEX;
+    vector![x, floor(x, z) + RADIUS, z]
 }
 const REST: f32 = 0.48;
 // Both right-hand bats share one button.
@@ -209,6 +193,7 @@ impl Rig {
             anchor: pos,
             dwell: 0,
             launch: state == Hold::Ready,
+            exiting_vortex: false,
         });
     }
     fn serve(&mut self) {
@@ -265,7 +250,6 @@ impl Rig {
         }
     }
     fn actuate(&mut self) {
-        self.bodies[self.lip].set_next_kinematic_position(lip_pose(self.ticks));
         for (i, &id) in self.bats.iter().enumerate() {
             let body = &mut self.bodies[id];
             let a = body.rotation().scaled_axis().y * if i == 0 { -1. } else { 1. };
@@ -292,7 +276,11 @@ impl Rig {
         let b = &mut self.balls[0];
         let body = &mut self.bodies[b.id];
         match b.state {
-            Hold::Free if !b.launch && horizontal(*body.translation(), VORTEX) < 43. => {
+            Hold::Free
+                if !b.launch
+                    && !b.exiting_vortex
+                    && horizontal(*body.translation(), VORTEX) < 43. =>
+            {
                 b.anchor = *body.translation();
                 b.state = Hold::Spiral(0);
                 body.set_enabled(false);
@@ -310,19 +298,21 @@ impl Rig {
                 b.state = Hold::Spiral(n + 1);
             }
             Hold::Spiral(_) => {
-                let (x, z) = PORTS[0];
                 b.state = Hold::Free;
                 body.set_enabled(true);
-                body.set_translation(vector![x, RADIUS, z], true);
-                body.set_linvel(vector![500., 0., -650.], true);
+                body.set_translation(vortex_center(), true);
+                body.set_linvel(vector![-525., 0., -270.], true);
                 body.set_angvel(Vector::zeros(), true);
                 b.follow = None;
                 b.stroke = 0;
                 b.dwell = 0;
                 b.sling_ready = 0;
                 b.anchor = *body.translation();
-                let (x, z) = PORTS[1];
-                self.spawn(vector![x, RADIUS, z], vector![-500., 0., -650.], Hold::Free);
+                self.spawn(
+                    vortex_center(),
+                    Vector::zeros(),
+                    Hold::Queued(RELEASE_DELAY),
+                );
                 self.rules.award(25000, AudioCue::Multiball, "MULTIBALL");
             }
             _ => (),
@@ -370,8 +360,23 @@ impl Rig {
             let body = &mut self.bodies[b.id];
             let pos = *body.translation();
             match b.state {
+                Hold::Queued(0..=1) => {
+                    b.state = Hold::Free;
+                    b.exiting_vortex = true;
+                    body.set_enabled(true);
+                    body.set_linvel(vector![-180., 0., 0.], true);
+                    r.sounds.push((AudioCue::Kicker, 0.8));
+                    continue;
+                }
+                Hold::Queued(n) => {
+                    b.state = Hold::Queued(n - 1);
+                    continue;
+                }
                 Hold::Ready | Hold::Spiral(_) => continue,
                 Hold::Free => (),
+            }
+            if b.exiting_vortex && horizontal(pos, VORTEX) > 43. {
+                b.exiting_vortex = false;
             }
             if pos.z > APRON || pos.y < -30. {
                 self.bodies.remove(
@@ -450,7 +455,9 @@ impl Rig {
                             0 => (1030., 70. + phase * 580.),
                             1 => (-780. + phase * 480., 920.),
                             2 => (740., -950.),
-                            _ => (-720., -880.),
+                            3 => (-720., -880.),
+                            4 => (610., -970.),
+                            _ => (-610., -970.),
                         };
                         body.set_linvel(vector![vx, 0., vz], true);
                         r.pads[j] = 65;
