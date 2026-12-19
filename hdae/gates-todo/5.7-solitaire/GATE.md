@@ -66,3 +66,9 @@ Use the existing desktop catalog and workspace launcher. Store progress locally.
   `f0e2613c95da974bb9c2c3466060e378f1441eec75bed9f50f7a8a25ef0065de`.
 - The guest ALSA player accepted the generated deal, one-card and
   three-card samples. Host audibility, mix and animation feel need owner review.
+- Draw 1 now reveals the preceding waste face during pickup. Pile offsets
+  and angles stay stable through redraws. Pixel tests cover eight successive
+  pickups and hit tests cover the adjusted positions. All 24 tests passed
+  locally and in QEMU. Guest drag redraw median was 636 µs and p95 was
+  1380 µs. Verified the restored Draw 1 window and running binary SHA-256
+  `0b704d6c4b7bb6b1243f83d9ec654a962593049ef130fda86c58fddc4faa6b6b`.

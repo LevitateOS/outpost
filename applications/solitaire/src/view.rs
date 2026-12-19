@@ -22,6 +22,29 @@ pub struct Layout {
     pitch: f64,
     height: f64,
 }
+fn placement(Pick(p, i): Pick) -> (f64, f64, f64) {
+    let mut rng = fastrand::Rng::with_seed((p * 64 + i) as u64);
+    let mut vary = || rng.f64() * 2. - 1.;
+    if p < 7 {
+        (vary() * 0.016, vary() * 0.005, vary() * 0.014)
+    } else {
+        (vary() * 0.022, vary() * 0.016, vary() * 0.022)
+    }
+}
+
+// Determine the exposed pile first, then select its visible cards.
+// A lifted top card must not consume the only visible slot in Draw 1.
+fn visible(p: usize, n: usize, three: bool) -> std::ops::Range<usize> {
+    let depth = if p < 7 {
+        n
+    } else if p == WASTE && three {
+        3
+    } else {
+        4
+    };
+    n.saturating_sub(depth)..n
+}
+
 impl Layout {
     pub fn new(width: f64, height: f64) -> Self {
         let w = (width / 8.65).min(height / 4.95);
@@ -34,7 +57,17 @@ impl Layout {
             height,
         }
     }
-    pub fn pos(&self, b: &Board, Pick(p, i): Pick) -> (f64, f64) {
+    // Anchor the empty slots to the grid. Offsets belong to a pile position,
+    // independent of frame timing and the identity of any hidden card.
+    pub fn pos(&self, b: &Board, s @ Pick(p, _): Pick) -> (f64, f64) {
+        let (x, y) = self.anchor(b, s);
+        if b.piles[p].is_empty() {
+            return (x, y);
+        }
+        let (dx, dy, _) = placement(s);
+        (x + self.w * dx, y + self.w * dy)
+    }
+    fn anchor(&self, b: &Board, Pick(p, i): Pick) -> (f64, f64) {
         let x = |col: usize| self.edge + self.pitch * col as f64;
         let y = self.w * 0.14;
         match p {
@@ -79,9 +112,19 @@ impl Layout {
     }
     pub fn hit(&self, b: &Board, x: f64, y: f64) -> Option<Pick> {
         for p in 0..13 {
-            for i in (0..b.piles[p].len().max(1)).rev() {
+            let n = b.piles[p].len();
+            for i in visible(p, n.max(1), b.mode.three).rev() {
                 let (u, v) = self.pos(b, Pick(p, i));
-                if (u..=u + self.w).contains(&x) && (v..=v + self.h).contains(&y) {
+                let (sin, cos) = if n == 0 {
+                    (0., 1.)
+                } else {
+                    placement(Pick(p, i)).2.sin_cos()
+                };
+                let dx = x - u - self.w / 2.;
+                let dy = y - v - self.h / 2.;
+                if (dx * cos + dy * sin).abs() <= self.w / 2.
+                    && (dy * cos - dx * sin).abs() <= self.h / 2.
+                {
                     return Some(Pick(p, i));
                 }
             }
@@ -430,8 +473,10 @@ impl Art {
             frame.is_none() && f.selected.is_none() && t < DEAL_TIME && !b.won() && g.moves() == 0;
         let draw = |c: &Context, p: usize, i: usize, x: f64, y: f64, side: Option<bool>| {
             c.save().unwrap();
-            c.translate(x, y);
+            c.translate(x + l.w / 2., y + l.h / 2.);
+            c.rotate(placement(Pick(p, i)).2);
             c.scale(l.w / 100., l.w / 100.);
+            c.translate(-50., -70.);
             let back = side.unwrap_or_else(|| face_down(b, Pick(p, i)));
             // Rasterize each design once at double resolution, including its shadow.
             let card = (!back).then_some(b.piles[p][i]);
@@ -446,6 +491,13 @@ impl Art {
             });
             c.scale(0.5, 0.5);
             c.set_source_surface(face, -4., -4.).unwrap();
+            // Avoid expensive resampling of rotated high-resolution faces in motion.
+            if (f.drag.is_some() && skip.is_some_and(|s| s.0 == p && i >= s.1))
+                || frame.is_some()
+                || dealing
+            {
+                c.source().set_filter(cairo::Filter::Bilinear);
+            }
             c.paint().unwrap();
             // Long runs need horizontal indices so no suit disappears under the next card.
             if let Some(n) = card
@@ -507,7 +559,7 @@ impl Art {
                 }
             }
             for p in 0..13 {
-                let (x, y) = l.pos(b, Pick(p, 0));
+                let (x, y) = l.anchor(b, Pick(p, 0));
                 if p != WASTE {
                     color(c, 0x001613, 0.34);
                     rect(c, x, y, l.w, l.h, 8.);
@@ -540,17 +592,11 @@ impl Art {
                 } else {
                     b.piles[p].len()
                 };
-                let start = if p < 7 {
-                    0
-                } else if p == WASTE {
-                    n.saturating_sub(b.mode.count())
-                } else {
-                    n.saturating_sub(1)
+                let exposed = match skip {
+                    Some(Pick(q, i)) if q == p => i,
+                    _ => n,
                 };
-                for i in start..n {
-                    if skip.is_some_and(|Pick(q, j)| p == q && i >= j) {
-                        break;
-                    }
+                for i in visible(p, exposed, b.mode.three) {
                     let (x, y) = l.pos(b, Pick(p, i));
                     if dealing && p < 7 {
                         continue;
@@ -921,4 +967,58 @@ fn deal_draw_recycle_and_reverse_frames() {
         }
     }
     assert!(surface.status().is_ok())
+}
+
+#[test]
+fn lifting_draw_one_reveals_the_exact_previous_face() {
+    let art = Art::new();
+    let l = Layout::new(960., 560.);
+    let mut game = Game::new(Mode::default());
+    game.board = Board::deal(&(0..52).collect::<Vec<_>>(), Mode::default());
+    let crop = |g: &Game, f: &Focus| {
+        let mut image = ImageSurface::create(cairo::Format::ARgb32, 960, 560).unwrap();
+        art.paint(&Context::new(&image).unwrap(), g, l, f, 2.);
+        let (x, y) = l.anchor(&g.board, Pick(WASTE, 0));
+        let mut pixels = Vec::new();
+        for line in image
+            .data()
+            .unwrap()
+            .chunks(960 * 4)
+            .skip(y as usize)
+            .take(l.h as usize)
+        {
+            pixels.extend_from_slice(&line[x as usize * 4..(x + l.w) as usize * 4]);
+        }
+        pixels
+    };
+    let mut previous = crop(&game, &Focus::default());
+    for _ in 0..8 {
+        assert!(game.play(Action::Draw));
+        let top = game.board.top(WASTE);
+        let normal = crop(&game, &Focus::default());
+        assert!(normal != previous);
+        let lifted = Focus {
+            selected: top,
+            drag: Some((250., 75.)),
+            ..Default::default()
+        };
+        assert!(crop(&game, &lifted) == previous);
+        assert!(crop(&game, &Focus::default()) == normal);
+        previous = normal;
+    }
+}
+#[test]
+fn pile_offsets_are_repeatable_and_match_hit_testing() {
+    let mut b = Board::deal(&(0..52).collect::<Vec<_>>(), Mode::default());
+    for _ in 0..6 {
+        b.apply(Action::Draw);
+    }
+    let top = b.top(WASTE).unwrap();
+    let l = Layout::new(960., 560.);
+    let (x, y) = l.pos(&b, top);
+    assert_ne!((x, y), l.pos(&b, Pick(WASTE, 4)));
+    assert_eq!(l.hit(&b, x + l.w / 2., y + l.h / 2.), Some(top));
+    assert_eq!(l.pos(&b, top), (x, y));
+    assert_eq!(visible(WASTE, 6, true), 3..6);
+    assert!(!b.selectable(Pick(WASTE, 4)));
 }
