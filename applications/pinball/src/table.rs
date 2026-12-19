@@ -9,14 +9,17 @@ pub const SHOOTER: f32 = 584.;
 pub const HINGE: f32 = 985.;
 pub const BAT: f32 = 105.;
 pub const GATE: f32 = 220.;
-pub const REBOUND_JET: usize = 6;
-pub const JETS: [(f32, f32); 7] = [
-    (108., 158.),
+pub const REBOUND_JET: usize = 9;
+pub const JETS: [(f32, f32); 10] = [
+    (104., 172.),
     (184., 247.),
     (232., 100.),
     (313., 194.),
     (400., 114.),
     (442., 256.),
+    (126., 89.),
+    (324., 67.),
+    (503., 165.),
     (58., 359.),
 ];
 pub const OUTER: &[(f32, f32)] = &[
@@ -101,10 +104,8 @@ pub const DIVIDER: &[(f32, f32)] = &[
 ];
 pub const KICKER: [(f32, f32); 2] = [(558., 253.), (520., 314.)];
 pub const REBOUND: &[(f32, f32)] = &[
-    (51.18, 414.58),
-    (45.59, 413.61),
-    (40.14, 412.08),
-    (34.87, 410.00),
+    (26., 443.),
+    (29., 410.),
     (29.83, 407.40),
     (25.08, 404.30),
     (20.67, 400.75),
@@ -147,11 +148,15 @@ pub const REBOUND: &[(f32, f32)] = &[
     (112.43, 345.83),
     (113.48, 351.40),
     (113.97, 357.05),
-    (113.88, 362.71),
-    (113.22, 368.34),
-    (111.99, 373.87),
-    (110.21, 379.25),
-    (107.90, 384.42),
+    (129., 378.),
+    (156., 386.),
+];
+// Powered faces follow the curved launch rail and guard the outside lanes.
+pub const PADS: [&[(f32, f32)]; 4] = [
+    &[(41., 70.), (21., 94.), (8., 123.), (3., 153.)],
+    &[(355., 4.), (314., 3.), (273., 4.)],
+    &[(0., 473.), (22., 525.), (0., 631.)],
+    &[(560., 568.), (538., 612.), (560., 677.)],
 ];
 pub const PORTS: [(f32, f32); 2] = [(31., 698.), (529., 720.)];
 pub const VORTEX: (f32, f32) = (500., 520.);
@@ -186,6 +191,7 @@ pub enum Part {
     Deck,
     Wall,
     Rebound,
+    Pad(usize),
     Jet(usize),
     Sling(usize),
     Ball,
@@ -200,6 +206,7 @@ pub fn shape(b: ColliderBuilder, t: Part) -> Collider {
         Part::Ball => 3,
         Part::Glass => 4,
         Part::Rebound => 5,
+        Part::Pad(i) => 40 + i,
         Part::Jet(i) => 10 + i,
         Part::Sling(i) => 30 + i,
     };
@@ -213,6 +220,7 @@ pub fn part(c: &Collider) -> Part {
         3 => Part::Ball,
         4 => Part::Glass,
         5 => Part::Rebound,
+        40..=43 => Part::Pad(c.user_data as usize - 40),
         10..=29 => Part::Jet(c.user_data as usize - 10),
         30..=32 => Part::Sling(c.user_data as usize - 30),
         _ => unreachable!("unknown collider"),
@@ -221,6 +229,9 @@ pub fn part(c: &Collider) -> Part {
 // Both the rail tooling and the physical walls consume this list.
 
 pub fn rails(mut line: impl FnMut(&[(f32, f32)], Part)) {
+    for (i, pad) in PADS.iter().enumerate() {
+        line(pad, Part::Pad(i));
+    }
     line(OUTER, Part::Wall);
     line(&[(560., APRON), (560., GATE)], Part::Wall);
     line(&KICKER, Part::Sling(2));
@@ -281,7 +292,7 @@ pub fn build(s: &mut ColliderSet) {
 }
 
 pub fn jet_radius(i: usize) -> f32 {
-    [23., 19., 21., 23., 16., 17., 19.][i]
+    [33., 20., 28., 36., 21., 24., 13., 16., 19., 19.][i]
 }
 
 pub fn rail([(x, z), (a, b)]: [(f32, f32); 2], part: Part) -> Collider {

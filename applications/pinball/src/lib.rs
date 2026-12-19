@@ -12,6 +12,7 @@ pub const RADIUS: f32 = 12.;
 enum Hold {
     Ready,
     Free,
+    Spiral(u32),
 }
 struct Ball {
     id: RigidBodyHandle,
@@ -30,8 +31,10 @@ pub struct Rules {
     pub score: u64,
     pub sounds: Vec<(AudioCue, f32)>,
     flash: [u32; JETS.len()],
+    pads: [u32; PADS.len()],
     slings: [u32; 3],
     hits: u32,
+    burst: u32,
     notice: u32,
     message: &'static str,
     launch_save: u32,
@@ -52,7 +55,8 @@ impl Rules {
             .flash
             .iter_mut()
             .chain(&mut self.slings)
-            .chain([&mut self.notice, &mut self.launch_save])
+            .chain(&mut self.pads)
+            .chain([&mut self.notice, &mut self.launch_save, &mut self.burst])
         {
             *n = n.saturating_sub(1);
         }
@@ -68,6 +72,7 @@ pub struct Rig {
     joints: ImpulseJointSet,
     multi: MultibodyJointSet,
     ccd: CCDSolver,
+    lip: RigidBodyHandle,
     bats: [RigidBodyHandle; 3],
     balls: Vec<Ball>,
     pub rules: Rules,
@@ -98,7 +103,17 @@ impl Default for Rig {
             id
         });
 
+        let lip = bodies.insert(RigidBodyBuilder::kinematic_position_based().position(lip_pose(0)));
+        shapes.insert_with_parent(
+            shape(
+                ColliderBuilder::capsule_x(LIP_HALF, 4.).restitution(0.8),
+                Part::Wall,
+            ),
+            lip,
+            &mut bodies,
+        );
         let mut g = Self {
+            lip,
             pipeline: PhysicsPipeline::new(),
             islands: IslandManager::new(),
             broad: BroadPhaseMultiSap::new(),
@@ -122,6 +137,20 @@ impl Default for Rig {
     }
 }
 
+const SPIN_TICKS: u32 = 180;
+const LIP_HALF: f32 = 24.;
+fn lip_pose(tick: u32) -> Isometry<f32> {
+    let (x, z) = *DIVIDER.last().unwrap();
+    let a = 0.37 + 0.32 * libm::sinf((tick % 317) as f32 * std::f32::consts::TAU / 317.);
+    Isometry::new(
+        vector![
+            x + LIP_HALF * libm::cosf(a),
+            floor(x, z) + 12.,
+            z + LIP_HALF * libm::sinf(a)
+        ],
+        vector![0., -a, 0.],
+    )
+}
 const REST: f32 = 0.48;
 // Both right-hand bats share one button.
 fn control(i: usize) -> usize {
@@ -183,6 +212,7 @@ impl Rig {
         });
     }
     fn serve(&mut self) {
+        self.rules.hits = 0;
         self.spawn(vector![SHOOTER, RADIUS, 980.], Vector::zeros(), Hold::Ready);
     }
     pub fn positions(&self) -> impl Iterator<Item = Vector<f32>> + '_ {
@@ -235,6 +265,7 @@ impl Rig {
         }
     }
     fn actuate(&mut self) {
+        self.bodies[self.lip].set_next_kinematic_position(lip_pose(self.ticks));
         for (i, &id) in self.bats.iter().enumerate() {
             let body = &mut self.bodies[id];
             let a = body.rotation().scaled_axis().y * if i == 0 { -1. } else { 1. };
@@ -255,15 +286,35 @@ impl Rig {
     }
     // A capture replaces the single ball with two. Disarm until one drains.
     fn vortex(&mut self) {
-        if self.balls.len() == 1 && self.balls[0].state == Hold::Free {
-            let b = &mut self.balls[0];
-            let body = &mut self.bodies[b.id];
-            let pos = *body.translation();
-            let d = horizontal(pos, VORTEX);
-            if d < 15. {
+        if self.balls.len() != 1 {
+            return;
+        }
+        let b = &mut self.balls[0];
+        let body = &mut self.bodies[b.id];
+        match b.state {
+            Hold::Free if !b.launch && horizontal(*body.translation(), VORTEX) < 43. => {
+                b.anchor = *body.translation();
+                b.state = Hold::Spiral(0);
+                body.set_enabled(false);
+                self.rules.sounds.push((AudioCue::Servo, 0.8));
+            }
+            Hold::Spiral(n) if n < SPIN_TICKS => {
+                let t = (n + 1) as f32 / SPIN_TICKS as f32;
+                let dx = b.anchor.x - VORTEX.0;
+                let dz = b.anchor.z - VORTEX.1;
+                let a = libm::atan2f(dz, dx) + std::f32::consts::TAU * (t + t * t);
+                let radius = libm::hypotf(dx, dz) * (1. - t);
+                let x = VORTEX.0 + radius * libm::cosf(a);
+                let z = VORTEX.1 + radius * libm::sinf(a);
+                body.set_translation(vector![x, floor(x, z) + RADIUS * (1. - t * t), z], true);
+                b.state = Hold::Spiral(n + 1);
+            }
+            Hold::Spiral(_) => {
                 let (x, z) = PORTS[0];
-                body.set_translation(vector![x, 12., z], true);
-                body.set_linvel(vector![980., 0., -420.], true);
+                b.state = Hold::Free;
+                body.set_enabled(true);
+                body.set_translation(vector![x, RADIUS, z], true);
+                body.set_linvel(vector![500., 0., -650.], true);
                 body.set_angvel(Vector::zeros(), true);
                 b.follow = None;
                 b.stroke = 0;
@@ -271,14 +322,10 @@ impl Rig {
                 b.sling_ready = 0;
                 b.anchor = *body.translation();
                 let (x, z) = PORTS[1];
-                self.spawn(vector![x, 12., z], vector![-980., 0., -420.], Hold::Free);
+                self.spawn(vector![x, RADIUS, z], vector![-500., 0., -650.], Hold::Free);
                 self.rules.award(25000, AudioCue::Multiball, "MULTIBALL");
-            } else if d < 43. {
-                let pull = vector![VORTEX.0 - pos.x, 0., VORTEX.1 - pos.z] / d;
-                let tangent = vector![-pull.z, 0., pull.x];
-                let v = *body.linvel();
-                body.set_linvel(v * 0.84 + pull * 44. + tangent * 24., true);
             }
+            _ => (),
         }
     }
     pub fn step(&mut self) {
@@ -323,7 +370,7 @@ impl Rig {
             let body = &mut self.bodies[b.id];
             let pos = *body.translation();
             match b.state {
-                Hold::Ready => continue,
+                Hold::Ready | Hold::Spiral(_) => continue,
                 Hold::Free => (),
             }
             if pos.z > APRON || pos.y < -30. {
@@ -345,7 +392,7 @@ impl Rig {
                 r.award(500, AudioCue::Switch, "IN PLAY");
             }
             if !b.launch && pos.x > WALL && pos.z >= GATE - RADIUS && body.linvel().z > 0. {
-                body.set_linvel(vector![-260., 0., -500.], true);
+                body.set_linvel(vector![-850., 0., -140.], true);
                 r.sounds.push((AudioCue::Switch, 1.));
             }
             if b.launch && pos.z > 980. && body.linvel().z > 0. {
@@ -396,6 +443,19 @@ impl Rig {
                 };
                 let kind = part(hit);
                 match kind {
+                    Part::Pad(j) if r.pads[j] == 0 && !b.launch => {
+                        let phase =
+                            libm::sinf((self.ticks % 197) as f32 * std::f32::consts::TAU / 197.);
+                        let (vx, vz) = match j {
+                            0 => (1030., 70. + phase * 580.),
+                            1 => (-780. + phase * 480., 920.),
+                            2 => (740., -950.),
+                            _ => (-720., -880.),
+                        };
+                        body.set_linvel(vector![vx, 0., vz], true);
+                        r.pads[j] = 65;
+                        r.award(200, AudioCue::Kicker, "");
+                    }
                     Part::Blade => {
                         let i = self
                             .bats
@@ -479,6 +539,10 @@ impl Rig {
                         r.flash[j] = 42;
                         r.award(350, AudioCue::Bumper, "");
                         r.sounds.last_mut().unwrap().1 = x / 280. - 1.;
+                        if r.hits.is_multiple_of(5) {
+                            r.burst = 144;
+                            r.award(5000, AudioCue::Shield, "5 POPS +5K");
+                        }
                     }
                     Part::Sling(2)
                         if self.ticks >= b.sling_ready && pair.total_impulse_magnitude() > 1. =>

@@ -218,9 +218,9 @@ impl View {
             disc(c, top, r * t * 0.85, r * t * 0.62, WHITE);
         }
     }
-    fn ball(&self, c: &Context, v: Vector<f32>) {
+    fn ball(&self, c: &Context, v: Vector<f32>, scale: f32) {
         let (x, y) = self.project(v);
-        let r = self.project(v + self.right * RADIUS).0 - x;
+        let r = self.project(v + self.right * RADIUS * scale).0 - x;
         let shadow = self.at(v.x, v.z, 1.);
         disc(
             c,
@@ -343,6 +343,36 @@ impl View {
         c.set_line_cap(cairo::LineCap::Round);
         c.set_line_join(cairo::LineJoin::Round);
         let r = &g.rules;
+        for (i, pad) in PADS.iter().enumerate() {
+            let pts = pad
+                .iter()
+                .map(|&(x, z)| self.at(x, z, 19.))
+                .collect::<Vec<_>>();
+            let lit = r.pads[i] > 0;
+            line(c, &pts, 7., DARK);
+            line(c, &pts, 4., if lit { WHITE } else { GOLD });
+            for &p in &pts {
+                lamp(c, p, 3., GOLD, lit || r.burst > 0);
+                if lit {
+                    glow(c, p, 20., GOLD, r.pads[i] as f64 / 80.);
+                }
+            }
+        }
+        // The lip endpoints follow the same moving body as the collision shape.
+        let lip = g.bodies[g.lip].position();
+        let ends = [-LIP_HALF, LIP_HALF].map(|x| self.project((lip * point![x, 14., 0.]).coords));
+        line(c, &ends, 10., DARK);
+        line(c, &ends, 6., STEEL);
+        line(c, &ends, 3., ICE);
+        lamp(c, ends[0], 4., ICE, true);
+        for (n, &(x, z)) in DIVIDER[5..15].iter().step_by(2).enumerate() {
+            let on = if r.burst > 0 {
+                (r.burst / 18 + n as u32).is_multiple_of(2)
+            } else {
+                (n as u32) < r.hits % 5
+            };
+            lamp(c, self.at(x, z, 30.), 3., ICE, on);
+        }
         let hot = r.slings[2] > 0;
         let face = KICKER.map(|(x, z)| self.at(x, z, 18.));
         line(c, &face, 7., 0x713311);
@@ -409,8 +439,23 @@ impl View {
             disc(c, end(-1., 9.), width * 0.36, width * 0.29, 0x414857);
             disc(c, end(-1., 10.), width * 0.23, width * 0.19, STEEL);
         }
-        for p in g.positions() {
-            self.ball(c, p);
+        for b in &g.balls {
+            let p = *g.bodies[b.id].translation();
+            let scale = if let Hold::Spiral(n) = b.state {
+                let t = n as f32 / SPIN_TICKS as f32;
+                glow(c, self.at(VORTEX.0, VORTEX.1, 0.), 39., ICE, 0.32);
+                1. - t * t
+            } else {
+                1.
+            };
+            if scale > 0.04 {
+                self.ball(c, p, scale);
+            }
+        }
+        if g.balls.len() == 2 {
+            for (x, z) in PORTS {
+                glow(c, self.at(x, z, 14.), 23., ICE, 0.5);
+            }
         }
         ink(c, DARK);
         c.rectangle(0., 0., W as f64, 36.);
@@ -430,6 +475,8 @@ impl View {
             } else {
                 "HOLD SPACE".into()
             }
+        } else if matches!(g.balls[0].state, Hold::Spiral(_)) {
+            "VORTEX".into()
         } else if r.notice > 0 {
             r.message.into()
         } else if g.balls.len() > 1 {

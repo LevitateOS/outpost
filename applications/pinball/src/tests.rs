@@ -14,7 +14,9 @@ fn ball_at(x: f32, z: f32) -> Rig {
 #[test]
 fn multiball_drains_only_cost_a_turn_when_both_are_gone() {
     let mut g = ball_at(VORTEX.0, VORTEX.1);
-    g.step();
+    for _ in 0..SPIN_TICKS + 2 {
+        g.step();
+    }
     assert_eq!(g.balls.len(), 2);
     assert_eq!(g.rules.score, 25000);
     for left in [1, 0] {
@@ -58,7 +60,11 @@ fn ball_save_and_game_over() {
                 g.step();
             }
             g.release();
-            for _ in 0..2200 {
+            // Isolate save timing from the length of the bumper rally.
+            let b = &mut g.balls[0];
+            b.launch = false;
+            g.bodies[b.id].set_translation(vector![280., 12., APRON + 24.], true);
+            for _ in 0..10 {
                 g.step();
                 if g.ready() || g.over() {
                     break;
@@ -214,7 +220,7 @@ fn left_flipper_to_vortex_and_both_ports() {
         g.bodies[g.balls[0].id].set_linvel(vector![0., 0., 400.], true);
         let mut entered = false;
         let mut clean = true;
-        for tick in 0..550 {
+        for tick in 0..800 {
             g.pressed[0] = (delay..delay + 24).contains(&tick);
             g.step();
             if g.ready() || g.over() {
@@ -255,7 +261,7 @@ fn left_flipper_to_vortex_and_both_ports() {
                     g.step();
                 }
                 let p: Vec<_> = g.positions().collect();
-                assert!(p[0].x > 150. && p[1].x < 410.);
+                assert!(p[0].x > 85. && p[1].x < 475.);
                 wins.push(delay);
                 break;
             }
@@ -282,7 +288,7 @@ fn launch_curve() {
             }
         }
         println!("launch {strength} min x {x}");
-        assert!(x < 300.);
+        assert!(!g.balls[0].launch && x < WALL && g.rules.hits > 0);
     }
 }
 #[test]
@@ -356,7 +362,7 @@ fn vortex_angles() {
 
         let mut g = ball_at(x, z);
         g.bodies[g.balls[0].id].set_linvel(vector![-500. * a.cos(), 0., -500. * a.sin()], true);
-        for _ in 0..120 {
+        for _ in 0..SPIN_TICKS + 120 {
             g.step();
             if g.balls.len() == 2 {
                 caught += 1;
@@ -366,4 +372,112 @@ fn vortex_angles() {
     }
     println!("vortex {caught}/24");
     assert_eq!(caught, 24);
+}
+#[test]
+#[ignore]
+fn launch_distribution() {
+    let mut totals = [0; 5];
+    let mut hits = 0;
+    for pull in 96..=240 {
+        let mut g = Rig {
+            pull: Some(pull as f32 / 240.),
+            ticks: pull,
+            ..Rig::default()
+        };
+        g.release();
+        for _ in 0..4800 {
+            g.step();
+            let p = g.positions().next().unwrap();
+            if p.z > 590. && !g.balls[0].launch {
+                totals[0] += 1;
+                hits += g.rules.hits;
+                if g.rules.hits == 0 {
+                    totals[1] += 1;
+                }
+                if g.rules.hits >= 3 {
+                    totals[2] += 1;
+                }
+                break;
+            }
+        }
+        for _ in 0..3600 {
+            g.step();
+            let p = g.positions().next().unwrap();
+            if p.z > 930. || g.ready() {
+                if p.x < 60. || p.x > 500. {
+                    totals[3] += 1;
+                } else if (230.0..330.).contains(&p.x) {
+                    totals[4] += 1;
+                }
+                break;
+            }
+        }
+    }
+    let [feeds, missed, rallies, outside, center] = totals;
+    println!(
+        "{feeds} feeds, {missed} missed all jets, {rallies} with three or more hits, {outside} outside, {center} center, {hits} hits"
+    );
+    assert_eq!(feeds, 145);
+    assert!(missed < 15 && rallies > 72 && outside < 35);
+}
+#[test]
+fn vortex_spins_then_feeds_both_flippers() {
+    let mut g = ball_at(VORTEX.0 - 40., VORTEX.1);
+    g.step();
+    for i in 1..=SPIN_TICKS {
+        g.step();
+        let p = g.positions().next().unwrap();
+        let expected = 40. * (1. - i as f32 / SPIN_TICKS as f32);
+        assert!((horizontal(p, VORTEX) - expected).abs() < 0.1);
+        assert_eq!(g.balls.len(), 1);
+    }
+    let mut contact = [false; 2];
+    for _ in 0..900 {
+        g.step();
+        if g.balls.len() < 2 {
+            break;
+        }
+        for (i, b) in g.balls.iter().enumerate() {
+            let h = g.bodies[b.id].colliders()[0];
+            for pair in g
+                .narrow
+                .contact_pairs_with(h)
+                .filter(|p| p.has_any_active_contact)
+            {
+                let other = if pair.collider1 == h {
+                    pair.collider2
+                } else {
+                    pair.collider1
+                };
+                if matches!(part(&g.shapes[other]), Part::Blade) {
+                    contact[i] = true;
+                }
+            }
+        }
+    }
+    assert_eq!(contact, [true, true]);
+}
+#[test]
+fn pocket_shot() {
+    let mut wins = vec![];
+    for delay in 145..225 {
+        let mut g = ball_at(488., 878.);
+        g.bodies[g.balls[0].id].set_linvel(vector![0., 0., 400.], true);
+        for tick in 0..420 {
+            g.pressed[1] = (delay..delay + 24).contains(&tick);
+            g.step();
+            if g.ready() {
+                break;
+            }
+            if g.rules.flash[REBOUND_JET] > 0 {
+                wins.push(delay);
+                break;
+            }
+            if g.balls[0].stroke > 0 && g.positions().next().unwrap().z < 300. {
+                break;
+            }
+        }
+    }
+    println!("pocket {wins:?}");
+    assert!(wins.windows(6).any(|w| w[5] - w[0] == 5));
 }
