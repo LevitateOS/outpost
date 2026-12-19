@@ -1,6 +1,20 @@
 # Gate 5.6 — Outpost Pinball
 
-## Revision 20 • Switchback • pending owner playtest
+## Revision 21 • arcade styling • pending owner playtest
+
+Build 4c3fbb1 runs in Rocky Workspace 1. [Rendered lane shot](evidence/revision-21.png).
+
+- Violet Switchback, bright rollover caps, red sling trim and a starfield.
+  The Outpost beacon now displays the existing five-hit progress lights.
+  No changes to geometry, scoring or input.
+- Host passed all 36 release tests, formatting and Clippy. Rocky passed
+  34 standard tests. Extended simulations ran on the host only. A renderer
+  replay verified the lit lane and 25,000 payout. Verified the live window
+  and matching installed and running release hash
+  9d554a9216117680dbab205e8b7b784b1a7589edb4645b76d18f479ba50dcfe5.
+  Await owner review of deck readability and style.
+
+## Revision 20 • Switchback • superseded
 
 Build 09ba4ee runs in Rocky Workspace 1. [Live launch](evidence/revision-20.jpg)
 and [simulated lit shot](evidence/switchback.png).
