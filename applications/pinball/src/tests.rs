@@ -964,21 +964,11 @@ fn reverse_inlane_shot_meets_the_side_game() {
 
 #[test]
 fn spinner_rim_runs_continuously_into_the_catch() {
-    for (a, b) in [
-        (REBOUND[1], REBOUND[0]),
-        (SPINNER_WALL[SPINNER_WALL.len() - 2], NOSE[0]),
-    ] {
-        let next = if b == REBOUND[0] {
-            SPINNER_WALL[1]
-        } else {
-            NOSE[1]
-        };
-        let tangent = vector![b.0 - a.0, b.1 - a.1].normalize();
-        let following = vector![next.0 - b.0, next.1 - b.1].normalize();
-        assert!(tangent.dot(&following) > 0.93);
-    }
-    assert_eq!(REBOUND[0], SPINNER_WALL[0]);
-    assert_eq!(SPINNER_WALL.last(), NOSE.first());
-    assert_eq!(NOSE.last(), BANK_WALL.last());
     assert_eq!(BANK_WALL[0].0, 0.);
+    assert_eq!(BANK_WALL[1], REBOUND[0]);
+    let (x, z) = REBOUND[0];
+    let (dx, dz) = (x - REBOUND[1].0, z - REBOUND[1].1);
+    for &(a, b) in BANK_WALL.iter().chain(&loft::TARGETS) {
+        assert!(((a - x) * dz - (b - z) * dx).abs() < 0.001);
+    }
 }

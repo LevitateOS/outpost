@@ -610,7 +610,11 @@ impl Rig {
                     r.rotor.turns = (1. - r.rotor.turns) % 1.;
                 }
                 r.reverse = reverse;
-                let exit = if r.reverse { (70., 451.) } else { (156., 312.) };
+                let exit = if r.reverse {
+                    (177., 492.)
+                } else {
+                    (156., 312.)
+                };
                 let direction = vector![exit.0 - pos.x, 0., exit.1 - pos.z].normalize();
                 body.set_linvel(direction * power, true);
                 b.follow = None;
@@ -695,7 +699,10 @@ impl Rig {
                             0 => (1030., 70. + phase * 580.),
                             1 if r.jackpot => (phase * 720., 1330.),
                             1 => (-780. + phase * 480., 920.),
-                            2 => (970., 420.),
+                            // The top rubber banks shots into the turbine. The
+                            // underside stays passive for shots into the pocket.
+                            2 if pos.z >= bank_z(pos.x) => continue,
+                            2 => (-630., -1220.),
                             3 => (-720., -880.),
                             4 => (610., -970.),
                             _ => (-610., -970.),

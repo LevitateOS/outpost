@@ -3,20 +3,20 @@ use super::*;
 use rapier3d::na::Vector2;
 type V = Vector2<f32>;
 // Center positions and physical radii on the main floor.
-pub const POPS: [(f32, f32, f32); 3] = [(17., 635.8, 12.), (56., 576., 17.), (101., 635.8, 12.)];
+pub const POPS: [(f32, f32, f32); 3] = [(17., 636., 12.), (46., 501., 17.), (101., 636., 12.)];
 pub const FEED: [(f32, f32); 2] = [(RIGHT, 647.), (84., 676.)];
 pub const EXIT_X: f32 = 89.;
 pub const OPEN_END: f32 = 625.;
 pub const LEFT: f32 = 5.;
 pub const RIGHT: f32 = 106.;
-pub const BACK: f32 = 529.;
+pub const BACK: f32 = bank_z(RIGHT);
 pub const HEEL: [(f32, f32); 4] = [(0., 650.), (3., 666.), (12., 705.), PIVOT];
 pub const DRAIN: f32 = 770.;
 pub const PIVOT: (f32, f32) = (17., 726.);
 pub const LENGTH: f32 = 58.;
 pub const REST_ANGLE: f32 = 0.17;
 pub const BONUS: u32 = 15 * 240;
-pub const TARGETS: [(f32, f32); 3] = [BANK_WALL[3], BANK_WALL[6], BANK_WALL[9]];
+pub const TARGETS: [(f32, f32); 3] = [(21., bank_z(21.)), (55., bank_z(55.)), (89., bank_z(89.))];
 
 pub struct State {
     pub charge: u8,
@@ -94,7 +94,7 @@ impl Ride {
         // Preserve the incoming direction off the bank. Limit speed at the small rubbers.
         Some(Self {
             p: V::new(p.x, p.z),
-            v: V::new(v.x, v.z).cap_magnitude(430.),
+            v: V::new(v.x, v.z).cap_magnitude(if reverse { 430. } else { 230. }),
             cool: 0,
             rebounds: 0,
         })
@@ -124,7 +124,7 @@ impl Ride {
             v.x = -v.x.abs() * 0.72;
         }
         // Nearest point on the bank determines both restitution and which lamp is struck.
-        if p.y < 560. {
+        if p.y < bank_z(p.x) + 24. {
             for edge in BANK_WALL.windows(2) {
                 let a = V::new(edge[0].0, edge[0].1);
                 let d = V::new(edge[1].0, edge[1].1) - a;
@@ -197,9 +197,9 @@ impl Ride {
             let n = delta.try_normalize(0.001).unwrap_or(-V::y());
             *p = nearest + n * radius;
             if r.loft.rising && *cool == 0 && n.y < 0. {
-                // Tip shots cut further across the right pop toward the bank.
-                let angle = reach * 0.3 + 0.2;
-                *v = V::new(angle.sin(), -angle.cos()) * 1200.;
+                // A heel strike cuts left, a tip strike travels almost straight up.
+                let angle = reach * 0.6 - 0.7;
+                *v = V::new(angle.sin(), -angle.cos()) * 1100.;
                 *cool = 30;
                 *rebounds = 0;
             } else if v.dot(&n) < 0. {

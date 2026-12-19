@@ -493,17 +493,7 @@ impl View {
         poly(c, &basin, 0x153841);
         self.loft_housing(c);
         rails(|pts, t| {
-            if [
-                SPINNER_WALL,
-                NOSE,
-                BANK_WALL,
-                REBOUND,
-                CHEEK,
-                EXIT_WALL,
-                SILL,
-            ]
-            .contains(&pts)
-            {
+            if [BANK_WALL, REBOUND, CHEEK, EXIT_WALL, SILL].contains(&pts) {
                 return;
             }
             self.rail(
@@ -553,22 +543,13 @@ impl View {
                 line(c, &pts, w, edge);
             }
         };
-        casting(
-            SPINNER_WALL
-                .iter()
-                .chain(&NOSE[1..])
-                .chain(BANK_WALL.iter().rev())
-                .copied()
-                .chain([(0., 392.)])
-                .collect(),
-        );
         let rim = REBOUND
             .iter()
             .rev()
-            .chain(&SPINNER_WALL[1..])
-            .chain(&NOSE[1..])
+            .chain(&BANK_WALL[2..])
             .copied()
             .collect::<Vec<_>>();
+        self.rail(c, &BANK_WALL[..2], 17., 6., t.steel);
         self.rail(c, &rim, 17., 6., t.steel);
         casting(
             CHEEK
@@ -610,7 +591,7 @@ impl View {
         // Carry the turbine's brushed trim around the pocket and its bank.
         let k = if g.rules.lanes == 3 { t.power } else { t.idle };
         if g.rules.pads[2] > 0 {
-            let lip = SPINNER_WALL
+            let lip = BANK_WALL
                 .iter()
                 .map(|&(x, z)| at(x, z, 19.))
                 .collect::<Vec<_>>();
@@ -650,7 +631,7 @@ impl View {
         for (i, (x, z)) in TARGETS.into_iter().enumerate() {
             let on = s.charge & (1 << i) != 0 || s.flash[i] > 0;
             let color = if on { t.power } else { t.idle };
-            let p = at(x, z, 16.);
+            let p = at(x, z + 10., 14.);
             glow(c, p, 16., color, 0.36);
             disc(c, p, 9.5, 7.5, DARK);
             disc(c, p, 8., 6., t.steel);
@@ -678,7 +659,7 @@ impl View {
         c.set_line_join(cairo::LineJoin::Round);
         let r = &g.rules;
         for (i, pad) in PADS.iter().enumerate() {
-            if *pad == SPINNER_WALL || *pad == CHEEK {
+            if *pad == BANK_WALL || *pad == CHEEK {
                 continue;
             }
             let pts = pad

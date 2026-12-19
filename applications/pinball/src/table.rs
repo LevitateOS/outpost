@@ -145,49 +145,19 @@ pub const REBOUND: &[(f32, f32)] = &[
 pub const PADS: [&[(f32, f32)]; 6] = [
     &[(41., 70.), (21., 94.), (8., 123.), (3., 153.)],
     &[(355., 4.), (314., 3.), (273., 4.)],
-    SPINNER_WALL,
+    BANK_WALL,
     &[(560., 568.), (538., 612.), (560., 677.)],
     CHEEK,
     &[(560., 687.), (534., 733.), (560., 773.)],
 ];
-// The turbine rim flows into a solid crescent. The underside is the target face.
-pub const SPINNER_WALL: &[(f32, f32)] = &[
-    REBOUND[0],
-    (36., 413.),
-    (39., 420.),
-    (40., 429.),
-    (41., 440.),
-    (43., 451.),
-    (47., 462.),
-    (53., 472.),
-    (61., 481.),
-    (71., 489.),
-];
-pub const NOSE: &[(f32, f32)] = &[
-    SPINNER_WALL[SPINNER_WALL.len() - 1],
-    (82., 496.),
-    (94., 503.),
-    (106., 511.),
-    (117., 521.),
-    (126., 532.),
-    (133., 544.),
-    (137., 554.),
-];
-pub const BANK_WALL: &[(f32, f32)] = &[
-    (0., 459.),
-    (5., 470.),
-    (12., 481.),
-    (21., 490.),
-    (31., 498.),
-    (42., 505.),
-    (54., 511.),
-    (67., 516.),
-    (80., 521.),
-    (94., 527.),
-    (109., 535.),
-    (124., 545.),
-    NOSE[NOSE.len() - 1],
-];
+// Continue the turbine's last chord without changing slope. One rail serves
+// both the turbine and the lamps on the inside of the pocket.
+pub const fn bank_z(x: f32) -> f32 {
+    let (a, b) = REBOUND[0];
+    let (c, d) = REBOUND[1];
+    b + (x - a) * (b - d) / (a - c)
+}
+pub const BANK_WALL: &[(f32, f32)] = &[(0., bank_z(0.)), REBOUND[0], (137., bank_z(137.))];
 pub const CHEEK: &[(f32, f32)] = &[
     (100., 635.),
     (106., 648.),
@@ -283,8 +253,7 @@ pub fn rails(mut line: impl FnMut(&[(f32, f32)], Part)) {
     for (i, pad) in PADS.iter().enumerate() {
         line(pad, Part::Pad(i));
     }
-    line(NOSE, Part::Wall);
-    line(BANK_WALL, Part::Wall);
+
     line(EXIT_WALL, Part::Wall);
     line(SILL, Part::Wall);
     line(OUTER, Part::Wall);
