@@ -1,5 +1,17 @@
 # Gate 5.6 — Outpost Pinball
 
+## Revision 34 • Loft hardware • pending owner playtest
+
+[Idle](evidence/revision-34.png) · [Simulated simultaneous hits](evidence/revision-34-hit.png)
+
+- Build 79b0e07 shares the main pop assembly with the three smaller Loft
+  bumpers. Check the continuous lit side rubbers, moving caps and shared
+  lamp housing. Entry, exit, scoring and physics are unchanged.
+- All 47 release tests passed locally and in Rocky, including both wall
+  flashes and all three pop responses. Clippy, architecture and QEMU checks
+  passed. Visible in Workspace 1. Built, installed and running SHA-256 matched
+  `39670d18f71794cc9b9bebcc138b6b4acc5de043846c9da7811992de82392b7a`.
+
 ## Revision 33 • twin amber bumpers • pending owner playtest
 
 [Rendered table](evidence/revision-33.png) · [Controls](../../../applications/pinball/README.md)
