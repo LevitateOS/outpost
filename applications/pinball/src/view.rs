@@ -170,7 +170,7 @@ impl View {
         if points.len() > 3 && points != OUTER {
             return;
         }
-        for &(x, z) in points {
+        for &(x, z) in points.iter().step_by(if points == OUTER { 5 } else { 1 }) {
             let p = self.at(x, z, height + 2.);
             disc(c, p, width * 0.68, width * 0.51, 0x1a2731);
             disc(c, p, width * 0.43, width * 0.33, STEEL);
@@ -257,12 +257,78 @@ impl View {
         line(c, &hull, 18., 0x425363);
         line(c, &hull, 12., DARK);
         line(c, &[f(559., GATE), f(608., GATE)], 4., GOLD);
+        let (x, z) = VORTEX;
+        let pt = |r: f32, a: f32| f(x + 0.53 * r * a.cos(), z + 0.53 * r * a.sin());
+        for (r, k) in [
+            (94., DARK),
+            (90., STEEL),
+            (86., 0x243f50),
+            (81., ICE),
+            (78., 0x09212a),
+            (68., 0x113844),
+            (53., 0x135261),
+            (37., 0x09717c),
+            (31., ICE),
+            (27., DARK),
+            (22., 0x010406),
+        ] {
+            let ring = (0..96)
+                .map(|j| pt(r, j as f32 * 0.06545))
+                .collect::<Vec<_>>();
+            poly(c, &ring, k);
+        }
+        for n in 0..3 {
+            let arm = (0..64)
+                .map(|j| pt(76. - 0.82 * j as f32, n as f32 * 2.094 + 0.059 * j as f32))
+                .collect::<Vec<_>>();
+            line(c, &arm, 1.4, 0x39c9cc);
+        }
+        for (i, (x, z)) in PORTS.into_iter().enumerate() {
+            let dir = if i == 0 { 1. } else { -1. };
+            for (h, r, k) in [
+                (1., 28., DARK),
+                (4., 25., STEEL),
+                (7., 22., 0x213240),
+                (10., 19., ICE),
+                (11., 16., DARK),
+                (12., 11., 0x020407),
+            ] {
+                disc(
+                    c,
+                    self.at(x, z, h),
+                    self.radius(x, z, r),
+                    self.radius(x, z, r) * 0.77,
+                    k,
+                );
+            }
+            for t in [32., 45.] {
+                line(
+                    c,
+                    &[
+                        f(x + dir * t, z - 21.),
+                        f(x + dir * (t + 13.), z - 16.),
+                        f(x + dir * (t + 7.), z - 3.),
+                    ],
+                    2.,
+                    ICE,
+                );
+            }
+        }
+        poly(c, &[f(558., 253.), f(520., 314.), f(557., 325.)], 0x473327);
+        let basin = REBOUND.iter().map(|&(x, z)| f(x, z)).collect::<Vec<_>>();
+        poly(c, &basin, 0x153841);
         rails(|pts, t| {
             self.rail(
                 c,
                 pts,
-                17.,
-                if pts == OUTER { 7. } else { 5. },
+                if pts == DIVIDER { 26. } else { 17. },
+                if pts == DIVIDER {
+                    10.
+                } else if pts == OUTER {
+                    7.
+                } else {
+                    5.
+                },
                 if matches!(t, Part::Sling(_)) {
                     GOLD
                 } else {
@@ -270,13 +336,6 @@ impl View {
                 },
             )
         });
-        for ((x, z), r, k) in [(WELL, 35., ICE), (VAULT, 34., GOLD)] {
-            let p = f(x, z);
-            let w = self.radius(x, z, r);
-            disc(c, p, w, w * 0.74, k);
-            disc(c, p, w - 2., w * 0.74 - 2., DARK);
-            disc(c, (p.0, p.1 + 2.), w * 0.64, w * 0.38, tint(k, 0.35));
-        }
     }
     pub fn draw(&self, c: &Context, g: &Rig, paused: bool, audio: bool) {
         c.set_source_surface(&self.base, 0., 0.).unwrap();
@@ -284,44 +343,17 @@ impl View {
         c.set_line_cap(cairo::LineCap::Round);
         c.set_line_join(cairo::LineJoin::Round);
         let r = &g.rules;
+        let hot = r.slings[2] > 0;
+        let face = KICKER.map(|(x, z)| self.at(x, z, 18.));
+        line(c, &face, 7., 0x713311);
+        line(c, &face, 4., if hot { WHITE } else { GOLD });
+        for p in face {
+            disc(c, p, 4., 3., DARK);
+            disc(c, p, 2.5, 2., STEEL);
+        }
+        lamp(c, self.at(545., 303., 13.), 5., GOLD, hot);
         for i in 0..JETS.len() {
             self.jet(c, i, g);
-        }
-        let (sx, sz) = SPINNER;
-        let flap = (r.rotor.phase * std::f32::consts::TAU).cos() * 14.;
-        self.rail(
-            c,
-            &diverter(r.divert),
-            18.,
-            5.,
-            if r.divert.is_some() { GOLD } else { STEEL },
-        );
-        poly(
-            c,
-            &[(-47., -flap), (47., -flap), (47., flap), (-47., flap)]
-                .map(|(x, h)| self.at(sx + x, sz, 17. + h)),
-            if flap > 0. { STEEL } else { ICE },
-        );
-        line(
-            c,
-            &[self.at(sx - 50., sz, 17.), self.at(sx + 50., sz, 17.)],
-            1.5,
-            STEEL,
-        );
-        if r.bank != 7 {
-            self.rail(c, &[(214., 500.), (346., 500.)], 16., 6., STEEL);
-        }
-        for (i, (x, z)) in BANK.into_iter().enumerate() {
-            let down = r.bank & (1 << i) != 0;
-            let p = |d, h| self.at(x + d, z, h);
-            line(c, &[p(-18., 0.), p(18., 0.)], 5., DARK);
-            if !down {
-                poly(
-                    c,
-                    &[p(-19., 1.), p(-19., 31.), p(19., 31.), p(19., 1.)],
-                    GOLD,
-                );
-            }
         }
         for side in 0..2 {
             lamp(
@@ -391,11 +423,7 @@ impl View {
         } else if g.over() {
             "R  NEW GAME".into()
         } else if g.pull.is_some() {
-            format!(
-                "{} {:3}%",
-                if power < BOWL_PULL { "BOWL" } else { "LOOP" },
-                (power * 100.) as u32
-            )
+            format!("{} {:3}%", "POWER", (power * 100.) as u32)
         } else if g.ready() {
             if r.saved && r.message == "SHOOT AGAIN" {
                 "SAVED · SPACE".into()
@@ -404,21 +432,11 @@ impl View {
             }
         } else if r.notice > 0 {
             r.message.into()
-        } else if r.combo > 0 {
-            format!("CHANGE SHOT {}s", r.combo.div_ceil(240))
-        } else if r.bank == 7 {
-            "VAULT OPEN".into()
+        } else if g.balls.len() > 1 {
+            "MULTIBALL".into()
         } else {
-            format!("DROPS  {}/3", r.bank.count_ones())
+            "VORTEX 25K".into()
         };
-        label(
-            c,
-            274.,
-            23.,
-            12.,
-            &format!("VAULT {}K", r.prize() / 1000),
-            GOLD,
-        );
         label(c, 408., 24., 14., &status, ICE);
         if !audio {
             label(c, 532., 24., 10., "MUTE", RED);

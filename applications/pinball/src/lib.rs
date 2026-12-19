@@ -5,7 +5,6 @@ use audio::AudioCue;
 use rapier3d::prelude::*;
 use table::*;
 
-const BOWL_PULL: f32 = 0.65;
 pub const DT: f32 = 1. / 240.;
 pub const RADIUS: f32 = 12.;
 
@@ -13,8 +12,6 @@ pub const RADIUS: f32 = 12.;
 enum Hold {
     Ready,
     Free,
-
-    Vault(u32),
 }
 struct Ball {
     id: RigidBodyHandle,
@@ -22,42 +19,10 @@ struct Ball {
     launch: bool,
     anchor: Vector<f32>,
     dwell: u32,
-    previous_z: f32,
-    orbit: Option<usize>,
-    cooldown: u32,
     sling_ready: u32,
     stroke: u32,
     // Keep one impulse through a multi-step tip contact.
     follow: Option<(usize, Vector<f32>)>,
-}
-
-// Half-width 30 mm. Rates are revolutions per second. Keep fractional
-// travel across impacts so the rendered vane and its switch stay in sync.
-#[derive(Default, Clone, Copy)]
-struct Spinner {
-    phase: f32,
-    rate: f32,
-    travel: f32,
-}
-impl Spinner {
-    fn strike(&mut self, speed: f32) {
-        self.rate = (self.rate - speed * 0.007).clamp(-15., 15.);
-    }
-    fn step(&mut self) -> bool {
-        let delta = self.rate * DT;
-        self.phase = (self.phase + delta).rem_euclid(1.);
-        self.rate *= 0.993;
-        if self.rate.abs() < 0.12 {
-            self.rate = 0.;
-        }
-        self.travel += delta.abs();
-        if self.travel >= 1. {
-            self.travel -= 1.;
-            true
-        } else {
-            false
-        }
-    }
 }
 
 #[derive(Default)]
@@ -65,31 +30,15 @@ pub struct Rules {
     pub score: u64,
     pub sounds: Vec<(AudioCue, f32)>,
     flash: [u32; JETS.len()],
-    slings: [u32; 2],
-    rotor: Spinner,
-    turns: u32,
+    slings: [u32; 3],
     hits: u32,
-    bank: u8,
-    boost: u32,
-    combo: u32,
-    last_loop: Option<usize>,
-    divert: Option<usize>,
-    diversions: u32,
-    combos: u32,
     notice: u32,
     message: &'static str,
-    routes: [u32; 2],
-    wells: u32,
-    collections: u32,
     launch_save: u32,
     saved: bool,
     searches: u32,
-    reset: bool,
 }
 impl Rules {
-    fn prize(&self) -> u64 {
-        25000 << self.boost
-    }
     fn award(&mut self, n: u64, cue: AudioCue, message: &'static str) {
         self.score += n;
         self.sounds.push((cue, 0.));
@@ -98,32 +47,14 @@ impl Rules {
             self.message = message;
         }
     }
-    fn link(&mut self) {
-        self.last_loop = None;
-        if self.combo > 0 {
-            self.combo = 0;
-            self.combos += 1;
-            self.award(15000, AudioCue::Shield, "COMBO +15K");
-        }
-    }
-    fn raise(&mut self) {
-        self.boost = (self.boost + 1).min(3);
-    }
     fn tick(&mut self) {
-        for n in self.flash.iter_mut().chain(&mut self.slings).chain([
-            &mut self.combo,
-            &mut self.notice,
-            &mut self.launch_save,
-        ]) {
+        for n in self
+            .flash
+            .iter_mut()
+            .chain(&mut self.slings)
+            .chain([&mut self.notice, &mut self.launch_save])
+        {
             *n = n.saturating_sub(1);
-        }
-        if self.rotor.step() {
-            self.turns += 1;
-            self.award(250, AudioCue::Ratchet, "");
-            if self.turns.is_multiple_of(6) {
-                self.raise();
-                self.award(2500, AudioCue::PowerUp, "SPIN BONUS");
-            }
         }
     }
 }
@@ -137,11 +68,7 @@ pub struct Rig {
     joints: ImpulseJointSet,
     multi: MultibodyJointSet,
     ccd: CCDSolver,
-    bats: [RigidBodyHandle; 2],
-    gate: [ColliderHandle; 3],
-    door: ColliderHandle,
-    targets: [ColliderHandle; BANK.len()],
-
+    bats: [RigidBodyHandle; 3],
     balls: Vec<Ball>,
     pub rules: Rules,
     pub turn: u8,
@@ -171,28 +98,7 @@ impl Default for Rig {
             id
         });
 
-        let targets = std::array::from_fn(|i| {
-            let (x, z) = BANK[i];
-            shapes.insert(shape(
-                ColliderBuilder::cuboid(20., 16., 5.)
-                    .translation(vector![x, 16., z])
-                    .restitution(0.6),
-                Part::Target(i),
-            ))
-        });
-        let door = shapes.insert(shape(
-            ColliderBuilder::cuboid(66., 22., 4.)
-                .translation(vector![280., 18., 500.])
-                .restitution(0.7),
-            Part::Wall,
-        ));
-        let gate = [None, Some(0), Some(1)].map(|side| {
-            let mut c = rail(diverter(side), Part::Wall);
-            c.set_enabled(side.is_none());
-            shapes.insert(c)
-        });
         let mut g = Self {
-            gate,
             pipeline: PhysicsPipeline::new(),
             islands: IslandManager::new(),
             broad: BroadPhaseMultiSap::new(),
@@ -203,8 +109,6 @@ impl Default for Rig {
             multi: MultibodyJointSet::new(),
             ccd: CCDSolver::new(),
             bats,
-            door,
-            targets,
             balls: vec![],
             rules: Rules::default(),
             ticks: 0,
@@ -219,7 +123,14 @@ impl Default for Rig {
 }
 
 const REST: f32 = 0.48;
+// Both right-hand bats share one button.
+fn control(i: usize) -> usize {
+    usize::from(i != 0)
+}
 fn pivot(i: usize) -> (f32, f32) {
+    if i == 2 {
+        return (551., 424.5);
+    }
     (mirror(160., i), HINGE)
 }
 fn blade(i: usize, a: f32) -> Isometry<f32> {
@@ -263,15 +174,12 @@ impl Rig {
         self.balls.push(Ball {
             id,
             state,
-            cooldown: 0,
             sling_ready: 0,
             stroke: 0,
             follow: None,
             anchor: pos,
             dwell: 0,
             launch: state == Hold::Ready,
-            previous_z: pos.z,
-            orbit: None,
         });
     }
     fn serve(&mut self) {
@@ -306,7 +214,6 @@ impl Rig {
             b.state = Hold::Free;
             let body = &mut self.bodies[b.id];
             body.set_enabled(true);
-            self.rules.divert = (power < BOWL_PULL).then_some(1);
             body.set_linvel(vector![0., 0., -900. - 2700. * power.powf(0.38)], true);
             if !self.rules.saved {
                 self.rules.launch_save = 240 * 7;
@@ -332,12 +239,12 @@ impl Rig {
             let body = &mut self.bodies[id];
             let a = body.rotation().scaled_axis().y * if i == 0 { -1. } else { 1. };
 
-            let next = if self.pressed[i] {
+            let next = if self.pressed[control(i)] {
                 (a - 0.072).max(-0.55)
             } else {
                 (a + 0.044).min(REST)
             };
-            if a > REST - 0.001 && self.pressed[i] {
+            if i < 2 && a > REST - 0.001 && self.pressed[control(i)] {
                 self.rules
                     .sounds
                     .push((AudioCue::Flipper, if i == 0 { -1. } else { 1. }));
@@ -345,31 +252,46 @@ impl Rig {
 
             body.set_next_kinematic_position(blade(i, next));
         }
-        if self.rules.reset && self.positions().all(|p| p.z > 590.) {
-            self.rules.bank = 0;
-            self.rules.reset = false;
-        }
-        for (h, side) in self.gate.into_iter().zip([None, Some(0), Some(1)]) {
-            self.shapes[h].set_enabled(self.rules.divert == side);
-        }
-        self.shapes[self.door].set_enabled(self.rules.bank != 7);
-        for (i, h) in self.targets.iter().enumerate() {
-            self.shapes[*h].set_enabled(self.rules.bank & (1 << i) == 0);
+    }
+    // A capture replaces the single ball with two. Disarm until one drains.
+    fn vortex(&mut self) {
+        if self.balls.len() == 1 && self.balls[0].state == Hold::Free {
+            let b = &mut self.balls[0];
+            let body = &mut self.bodies[b.id];
+            let pos = *body.translation();
+            let d = horizontal(pos, VORTEX);
+            if d < 15. {
+                let (x, z) = PORTS[0];
+                body.set_translation(vector![x, 12., z], true);
+                body.set_linvel(vector![980., 0., -420.], true);
+                body.set_angvel(Vector::zeros(), true);
+                b.follow = None;
+                b.stroke = 0;
+                b.dwell = 0;
+                b.sling_ready = 0;
+                b.anchor = *body.translation();
+                let (x, z) = PORTS[1];
+                self.spawn(vector![x, 12., z], vector![-980., 0., -420.], Hold::Free);
+                self.rules.award(25000, AudioCue::Multiball, "MULTIBALL");
+            } else if d < 43. {
+                let pull = vector![VORTEX.0 - pos.x, 0., VORTEX.1 - pos.z] / d;
+                let tangent = vector![-pull.z, 0., pull.x];
+                let v = *body.linvel();
+                body.set_linvel(v * 0.84 + pull * 44. + tangent * 24., true);
+            }
         }
     }
     pub fn step(&mut self) {
         if self.over() {
             return;
         }
+        self.vortex();
         self.ticks += 1;
         if let Some(p) = self.pull.as_mut() {
             *p = (*p + DT).min(1.);
         }
         self.rules.tick();
         self.actuate();
-        for b in &mut self.balls {
-            b.previous_z = self.bodies[b.id].translation().z;
-        }
         self.pipeline.step(
             &vector![0., -9740., 1030.],
             &IntegrationParameters {
@@ -402,20 +324,6 @@ impl Rig {
             let pos = *body.translation();
             match b.state {
                 Hold::Ready => continue,
-                Hold::Vault(n) => {
-                    if n > 1 {
-                        b.state = Hold::Vault(n - 1);
-                        continue;
-                    }
-                    b.state = Hold::Free;
-                    body.set_enabled(true);
-                    let dx = if pos.x > 350. { -102. } else { -196. };
-                    body.set_angvel(Vector::zeros(), true);
-                    body.set_linvel(vector![dx, 0., 820.], true);
-                    b.cooldown = self.ticks + 100;
-                    r.sounds.push((AudioCue::Kicker, 0.));
-                    continue;
-                }
                 Hold::Free => (),
             }
             if pos.z > APRON || pos.y < -30. {
@@ -445,94 +353,11 @@ impl Rig {
                 body.set_enabled(false);
                 body.set_angvel(Vector::zeros(), true);
                 b.state = Hold::Ready;
-                r.divert = None;
                 continue;
             }
 
-            if !b.launch && pos.x < WALL {
-                let up = |z| pos.z < z && b.previous_z >= z;
-                let down = |z| pos.z >= z && b.previous_z < z;
-                let side = usize::from(pos.x > 280.);
-                let edge = mirror(pos.x, side);
-                // Powered rollers at the crown keep a slow ball moving through the bend.
-                if r.divert.is_none() && pos.z < 70. && body.linvel().x.abs() < 650. {
-                    let sign = if b.orbit == Some(0) { 1. } else { -1. };
-                    body.set_linvel(vector![sign * 1150., 0., 0.], true);
-                }
-                // Accelerator at the orbit entrance, after the divider.
-                if up(420.) && edge < 90. {
-                    b.orbit = Some(side);
-                    if r.last_loop == Some(side) {
-                        r.divert = Some(side);
-                        r.last_loop = None;
-                        r.combo = 0;
-                        r.sounds.push((AudioCue::Servo, 0.));
-                    }
-                    // Retain the shot's angle and speed through the accelerator.
-                    let v = *body.linvel();
-                    body.set_linvel(
-                        vector![
-                            v.x * 0.35 + (mirror(24., side) - pos.x) * 3.,
-                            v.y,
-                            -(v.z.abs() + 720.).clamp(1710., 2380.)
-                        ],
-                        true,
-                    );
-                }
-                if r.divert.is_some() && pos.z < 140. && pos.z > 100. && edge > 180. {
-                    r.divert = None;
-                    b.orbit = None;
-                    r.diversions += 1;
-                    r.award(500, AudioCue::Switch, "BUMPERS");
-                }
-                if down(425.) && edge < 90. {
-                    let entry = b.orbit.take();
-                    r.divert = None;
-                    if entry == Some(1 - side) {
-                        r.routes[1 - side] += 1;
-                        r.raise();
-                        r.award(5000, AudioCue::Skylink, "ORBIT");
-                        r.link();
-                        r.last_loop = entry;
-                        r.combo = 240 * 8;
-                    }
-                    let v = *body.linvel();
-                    let speed = if entry.is_some() {
-                        (v.z * 0.6).clamp(440., 930.)
-                    } else {
-                        605.
-                    };
-                    let dx = (mirror(75., side) - pos.x) * 2.45;
-                    let spin = if entry.is_some() { 0.22 } else { 0. };
-                    body.set_angvel(*body.angvel() * spin, true);
-                    body.set_linvel(vector![dx + v.x * spin * 0.22, 0., speed], true);
-                }
-                if up(SPINNER.1) && (pos.x - SPINNER.0).abs() < 51. {
-                    r.rotor.strike(body.linvel().z);
-                    r.link();
-                }
-                if self.ticks > b.cooldown && body.linvel().z < 0. {
-                    let vault = r.bank == 7 && !r.reset && horizontal(pos, VAULT) < 34.;
-                    if vault || horizontal(pos, WELL) < 35. {
-                        if vault {
-                            r.collections += 1;
-                            r.award(r.prize(), AudioCue::Multiball, "VAULT PAID");
-                            r.boost = 0;
-                            r.reset = true;
-                        } else {
-                            r.wells += 1;
-                            r.raise();
-                            r.award(3500, AudioCue::Servo, "KICKOUT");
-                        }
-                        r.link();
-                        body.set_enabled(false);
-                        b.state = Hold::Vault(100);
-                        continue;
-                    }
-                }
-            }
             let cradle = (0..self.bats.len())
-                .any(|i| self.pressed[i] && horizontal(pos, pivot(i)) < BAT + 20.);
+                .any(|i| self.pressed[control(i)] && horizontal(pos, pivot(i)) < BAT + 20.);
             if cradle || (pos - b.anchor).norm_squared() > 35. * 35. {
                 b.dwell = 0;
                 b.anchor = pos;
@@ -578,14 +403,14 @@ impl Rig {
                             .position(|id| Some(*id) == hit.parent())
                             .unwrap();
                         // A stationary raised rubber absorbs rolling energy during a catch.
-                        if self.pressed[i]
+                        if self.pressed[control(i)]
                             && hit.position().rotation.angle() > 0.549
-                            && pos.z < HINGE
+                            && pos.z < pivot(i).1
                             && horizontal(pos, pivot(i)) < BAT
                         {
                             let v = *body.linvel();
                             if horizontal(pos, pivot(i)) < 30.
-                                || mirror(pos.x, i) > 160.
+                                || mirror(pos.x, control(i)) > mirror(pivot(i).0, control(i))
                                     && v.x * (if i == 0 { 1. } else { -1. }) > 0.
                             {
                                 body.set_linvel(v * 0.86, true);
@@ -595,7 +420,7 @@ impl Rig {
                         if self.ticks < b.stroke {
                             if let Some((index, v)) = b.follow
                                 && index == i
-                                && self.pressed[i]
+                                && self.pressed[control(i)]
                             {
                                 body.set_linvel(v, true);
                                 body.set_angvel(Vector::zeros(), true);
@@ -604,14 +429,18 @@ impl Rig {
                             continue;
                         }
 
-                        if self.pressed[i]
+                        if self.pressed[control(i)]
                             && -hit.position().rotation.scaled_axis().y
                                 * (if i == 0 { 1. } else { -1. })
                                 > -0.54
                         {
                             let sign = if i == 0 { 1. } else { -1. };
                             let reach = (horizontal(pos, pivot(i)) / BAT).clamp(0., 1.);
-                            let angle = 1.13 * reach - 0.70;
+                            let angle = if i == 2 {
+                                0.12 + 0.33 * reach
+                            } else {
+                                1.13 * reach - 0.70
+                            };
                             body.set_angvel(Vector::zeros(), true);
                             let power = 1970. + 280. * reach;
                             body.set_linvel(
@@ -626,40 +455,43 @@ impl Rig {
                             b.stroke = self.ticks + 26;
                         }
                     }
-                    Part::Jet(j) if r.flash[j] == 0 => {
+                    Part::Jet(j) if r.flash[j] == 0 || (j == REBOUND_JET && r.flash[j] < 30) => {
                         let (x, z) = JETS[j];
                         let dir = vector![pos.x - x, 0., pos.z - z]
                             .try_normalize(0.01)
                             .unwrap_or(Vector::z());
                         let v = *body.linvel();
-                        let kick = if z < START { 540. } else { 750. }
-                            + (self.ticks.wrapping_mul(2654435761) >> 25) as f32;
-                        body.set_linvel(v + dir * (kick - v.dot(&dir)).max(0.), true);
+                        let kick = if j == REBOUND_JET {
+                            1050.
+                        } else if z < START {
+                            540.
+                        } else {
+                            750.
+                        } + (self.ticks.wrapping_mul(2654435761) >> 25) as f32;
+                        // Break radial ping-pong against the concentric pocket wall.
+                        let mut outgoing = v + dir * (kick - v.dot(&dir)).max(0.);
+                        if j == REBOUND_JET {
+                            let tangent = vector![-dir.z, 0., dir.x];
+                            outgoing += tangent * (210. - outgoing.dot(&tangent)).max(0.);
+                        }
+                        body.set_linvel(outgoing, true);
                         r.hits += 1;
                         r.flash[j] = 42;
                         r.award(350, AudioCue::Bumper, "");
                         r.sounds.last_mut().unwrap().1 = x / 280. - 1.;
                     }
-                    Part::Target(j)
-                        if r.bank & (1 << j) == 0 && pos.z > 530. && self.ticks >= b.cooldown =>
+                    Part::Sling(2)
+                        if self.ticks >= b.sling_ready && pair.total_impulse_magnitude() > 1. =>
                     {
-                        b.cooldown = self.ticks + 24;
-                        let dx = if j == 0 || (j == 1 && pos.x < 280.) {
-                            -155.
-                        } else {
-                            155.
-                        };
-                        body.set_linvel(vector![dx, 0., 705.], true);
-                        body.set_angvel(Vector::zeros(), true);
-                        r.bank |= 1 << j;
-                        r.award(
-                            2500,
-                            AudioCue::Switch,
-                            if r.bank == 7 { "VAULT OPEN" } else { "DROP" },
-                        );
-                        r.link();
+                        b.sling_ready = self.ticks + 60;
+                        r.slings[2] = 48;
+                        let v = body.linvel();
+                        let speed = (v.norm() * 0.28 + 1100.).min(1650.);
+                        let dir = vector![-0.80 + v.x * 0.00012, 0., -1.].normalize();
+                        body.set_linvel(dir * speed, true);
+                        r.award(200, AudioCue::Kicker, "");
                     }
-                    Part::Sling(side)
+                    Part::Sling(side @ 0..=1)
                         if self.ticks >= b.sling_ready && pair.total_impulse_magnitude() > 10. =>
                     {
                         b.sling_ready = self.ticks + 104;
@@ -679,9 +511,6 @@ impl Rig {
 
         if self.balls.is_empty() {
             let r = &mut self.rules;
-            r.combo = 0;
-            r.last_loop = None;
-            r.divert = None;
             if r.launch_save > 0 {
                 r.launch_save = 0;
                 r.saved = true;
@@ -690,7 +519,6 @@ impl Rig {
             } else if self.turn < 3 {
                 self.turn += 1;
                 r.saved = false;
-                r.boost = 0;
                 self.serve();
             }
         }
