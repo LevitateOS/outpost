@@ -1,5 +1,28 @@
 # Gate 5.6 — Outpost Pinball
 
+## Revision 26 • Loft entrance and midfield • pending owner playtest
+
+[Simulated bank clear](evidence/revision-26.png) · [Controls and scoring](../../../applications/pinball/README.md)
+
+- The 88 mm mouth narrows to the original 44 mm track over the opening
+  portion of a smooth bend. Both guides and the ball follow the same curves.
+  A shorter left divider allows loose shots below the return to drain.
+- Two small Loft pops award 500 each. The larger right-of-center pop
+  awards 750. The vortex feeds were retuned to clear it and reach both bats.
+  The search timer recognizes slow downhill rolls off the lane dividers.
+- Clearing the bank pays 25,000 or 50,000 with Loft 2×. Three lamps flash
+  and a chase leads to the 100,000 vortex jackpot.
+- Playtest the entrance, miss risk, and timing of the three Loft shots.
+  The guided tracks and independent Loft balls retain revision 25 limits.
+  No live audio check this revision.
+- Host and Rocky passed 43 tests each including 338 launches without
+  recovery. All 14 adjacent Loft timings returned to the left bat.
+  Both miniature pops and all targets were hit. Of 15 loose shots aimed
+  across the opening, 13 drained left. The left Loft target is hardest
+  with five first hits in 127 timing samples.
+- Verified build 1063337 running in Rocky Workspace 1 with SHA256
+  f18e67dec015b9dd5814bdf512e9ab560d43492ca391b6944abcdfd469d5ea4a.
+
 ## Revision 25 • Loft • pending owner playtest
 
 Build f4ead0e is running in Rocky Workspace 1.
