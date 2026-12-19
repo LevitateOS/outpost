@@ -14,6 +14,7 @@ seven seconds gives one replay per turn. Launch again with Space.
   small flipper at the three lamps. Each new target pays 3,000 and stays
   amber until the set is complete or the next serve. Repeats pay 750.
   Entry pays 1,500. The large center pop and two side pops each pay 500.
+  Hard hits on the illuminated side rubbers kick back and award 250.
   After four powered hits, the kicks soften until the next bat strike.
   The spinner and lamp bank share a diagonal wall. Loose balls can cross
   below the exit and drain outside the left divider.
@@ -22,9 +23,11 @@ seven seconds gives one replay per turn. Launch again with Space.
   the left inlane. A reverse shot can reenter through this gap.
 
 - Keep the ball up top with the upper right bat. The two orange power
-  bumpers kick harder and pay 750 each. Three teal pops and the center
-  bumper pay 350. The large off-center midfield pop pays 750. Catch the shoulder of the big amber bumper to
-  kick the ball back uphill. Every fifth hit adds 5,000.
+  bumpers kick harder and pay 750 each. Three teal pops and the twin amber
+  bumpers pay 350 each. The off-center midfield pop pays 750. Catch the
+  shoulder of either amber bumper to kick the ball back uphill. After
+  three kicks the pair deflects the ball downhill until it returns to
+  the lower field or you strike it with a flipper. Every fifth hit adds 5,000.
 - Aim straight at the three drop targets below the middle bumper.
   A hit earns 1,000 or 3,000 on the traveling gold light. Hit another within six seconds for 5,000 more.
   Clearing the bank earns 25,000 (50,000 during Loft 2×). Gold lamps

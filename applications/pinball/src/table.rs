@@ -13,9 +13,9 @@ pub const TURBINE: (f32, f32) = (62., 362.);
 pub const ROTOR_RADIUS: f32 = 43.;
 pub const LANES: [(f32, f32); 2] = [(211., 501.), (386., 501.)];
 pub const LANE_HALF: f32 = 29.;
-pub const UPKICK: usize = 5;
+pub const UPKICKS: [usize; 2] = [5, 7];
 pub const MID: usize = 6;
-pub const JETS: [(f32, f32); 7] = [
+pub const JETS: [(f32, f32); 8] = [
     (112., 160.),
     (453., 157.),
     (224., 113.),
@@ -23,6 +23,7 @@ pub const JETS: [(f32, f32); 7] = [
     (285., 222.),
     (245., 414.),
     (353., 705.),
+    (365., 414.),
 ];
 pub const SPINNERS: [(f32, f32); 2] = [(177., 263.), (405., 263.)];
 pub const HALF_GATE: f32 = 34.;
@@ -158,8 +159,9 @@ pub const fn bank_z(x: f32) -> f32 {
     b + (x - a) * (b - d) / (a - c)
 }
 pub const BANK_WALL: &[(f32, f32)] = &[(0., bank_z(0.)), REBOUND[0], (137., bank_z(137.))];
-// Sweep around the flipper tip, then turn into the inlane.
+// A straight rubber face above the pop, then a curved feed into the inlane.
 pub const SIDE_WALL: &[(f32, f32)] = &[
+    (101., 578.),
     (101., 636.),
     (106., 648.),
     (110., 665.),
@@ -331,7 +333,7 @@ pub fn build(s: &mut ColliderSet) {
 }
 
 pub fn jet_radius(i: usize) -> f32 {
-    [46., 46., 21., 20., 24., 42., 33.][i]
+    [46., 46., 21., 20., 24., 42., 33., 42.][i]
 }
 
 pub fn rail([(x, z), (a, b)]: [(f32, f32); 2], part: Part) -> Collider {

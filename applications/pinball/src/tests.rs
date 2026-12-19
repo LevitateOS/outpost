@@ -770,40 +770,44 @@ fn direct_flipper_shots() {
 
 #[test]
 fn amber_jet_returns_crossing_balls_uphill() {
-    let (x, z) = JETS[UPKICK];
-    for (dx, dz) in [
-        (-1., 0.),
-        (1., 0.),
-        (0., -1.),
-        (0., 1.),
-        (-0.8, 0.6),
-        (0.8, 0.6),
-    ] {
-        let d = jet_radius(UPKICK) + RADIUS + 2.;
-        let mut g = ball_at(x + d * dx, z + d * dz);
-        let id = g.balls[0].id;
-        g.bodies[id].set_linvel(vector![-dx * 460., 0., -dz * 460.], true);
-        for _ in 0..10 {
-            g.step();
-            if g.rules.flash[UPKICK] > 0 {
-                break;
+    let [left, right] = UPKICKS;
+    assert!(JETS[right].0 - JETS[left].0 - jet_radius(left) - jet_radius(right) > 2. * RADIUS);
+    for jet in UPKICKS {
+        let (x, z) = JETS[jet];
+        for (dx, dz) in [
+            (-1., 0.),
+            (1., 0.),
+            (0., -1.),
+            (0., 1.),
+            (-0.8, 0.6),
+            (0.8, 0.6),
+        ] {
+            let d = jet_radius(jet) + RADIUS + 2.;
+            let mut g = ball_at(x + d * dx, z + d * dz);
+            let id = g.balls[0].id;
+            g.bodies[id].set_linvel(vector![-dx * 460., 0., -dz * 460.], true);
+            for _ in 0..10 {
+                g.step();
+                if g.rules.flash[jet] > 0 {
+                    break;
+                }
             }
-        }
-        assert!(g.rules.flash[UPKICK] > 0);
-        let v = g.bodies[id].linvel();
-        assert!(dx * v.x + dz * v.z > 200.);
-        if dz < 1. {
-            assert!(v.z < -350., "{dx} {dz} {v:?}");
-        } else {
-            assert!(v.x.abs() > 600.);
+            assert!(g.rules.flash[jet] > 0);
+            let v = g.bodies[id].linvel();
+            assert!(dx * v.x + dz * v.z > 200.);
+            if dz < 1. {
+                assert!(v.z < -350., "{dx} {dz} {v:?}");
+            } else {
+                assert!(v.x.abs() > 600.);
+            }
         }
     }
 }
 
-fn side_shot(delay: usize) -> loft::Ride {
+fn side_shot(speed: f32, delay: usize) -> loft::Ride {
     let mut g = ball_at(488., 878.);
     let id = g.balls[0].id;
-    g.bodies[id].set_linvel(vector![0., 0., 400.], true);
+    g.bodies[id].set_linvel(vector![0., 0., speed], true);
     for tick in 0..320 {
         g.pressed[1] = (delay..delay + 24).contains(&tick);
         g.step();
@@ -819,30 +823,34 @@ fn side_shot(delay: usize) -> loft::Ride {
 #[test]
 fn open_bank_feeds_the_side_bat_and_returns_to_the_inlane() {
     let mut playable = 0;
-    for delay in 199..=204 {
-        let mut ride = side_shot(delay);
-        let mut body = RigidBodyBuilder::dynamic().build();
-        let mut rules = Rules::default();
-        let mut window = 0;
-        for _ in 0..1200 {
-            rules.loft.tick(false);
-            if ride.advance(&mut body, &mut rules) {
-                break;
+    // The higher wall narrows the clean timing window. Verify three
+    // adjacent timings at each of four incoming speeds.
+    for (speed, start) in [(350., 211), (375., 208), (400., 199), (425., 194)] {
+        for delay in start..start + 3 {
+            let mut ride = side_shot(speed, delay);
+            let mut body = RigidBodyBuilder::dynamic().build();
+            let mut rules = Rules::default();
+            let mut window = 0;
+            for _ in 0..1200 {
+                rules.loft.tick(false);
+                if ride.advance(&mut body, &mut rules) {
+                    break;
+                }
+                let p = body.translation();
+                assert_eq!(p.y, floor(p.x, p.z) + RADIUS);
+                if (loft::PIVOT.1 - 36.0..loft::PIVOT.1).contains(&p.z)
+                    && p.x <= loft::PIVOT.0 + loft::LENGTH
+                {
+                    window += 1;
+                }
             }
-            let p = body.translation();
-            assert_eq!(p.y, floor(p.x, p.z) + RADIUS);
-            if (loft::PIVOT.1 - 36.0..loft::PIVOT.1).contains(&p.z)
-                && p.x <= loft::PIVOT.0 + loft::LENGTH
-            {
-                window += 1;
+            assert!(body.translation().z >= loft::DRAIN && body.linvel().z > 0.);
+            if window >= 85 {
+                playable += 1;
             }
-        }
-        assert!(body.translation().z >= loft::DRAIN && body.linvel().z > 0.);
-        if window >= 85 {
-            playable += 1;
         }
     }
-    assert!(playable >= 5, "{playable} playable feeds");
+    assert!(playable >= 10, "{playable} playable feeds");
 }
 
 #[test]
@@ -850,8 +858,8 @@ fn loft_targets() {
     let mut hits = [0; 3];
     let mut pops = [false; loft::POPS.len()];
     let mut strikes = 0;
-    for timing in 199..=204 {
-        let entry = side_shot(timing);
+    for timing in 196..=201 {
+        let entry = side_shot(400., timing);
         for delay in (32..=402).step_by(2) {
             let mut ride = entry;
             let mut rules = Rules::default();

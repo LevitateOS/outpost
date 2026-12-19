@@ -233,7 +233,7 @@ impl View {
             }
             disc(c, top, r * 0.52, r * 0.35, 0x773016);
         }
-        if i == UPKICK {
+        if UPKICKS.contains(&i) {
             for offset in [-0.12, 0.17] {
                 let (u, v) = (top.0, top.1 + offset * r);
                 line(
@@ -557,12 +557,40 @@ impl View {
                 .collect::<Vec<_>>();
             line(c, &lip, 2., k);
         }
-        if g.rules.pads[4] > 0 {
-            let edge = SIDE_WALL
-                .iter()
-                .map(|&(x, z)| at(x, z, 19.))
-                .collect::<Vec<_>>();
-            line(c, &edge, 2., k);
+        // Inset rubber strips follow the side faces, stopping before the return.
+        for (side, (start, end)) in [
+            (bank_z(LEFT) + 32., RUBBER_END),
+            (SIDE_WALL[0].1, RUBBER_END),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let point = |z: f32| {
+                let wall = if side == 0 { &HEEL[..] } else { SIDE_WALL };
+                let x = wall
+                    .windows(2)
+                    .find(|w| z <= w[1].1)
+                    .map(|w| {
+                        let [(x0, z0), (x1, z1)] = [w[0], w[1]];
+                        x0 + (x1 - x0) * ((z - z0) / (z1 - z0)).clamp(0., 1.)
+                    })
+                    .unwrap_or(0.);
+                at(if side == 0 { x.max(LEFT) } else { x }, z, 17.)
+            };
+            let hot = s.rubber[side] > 0 || (side == 1 && g.rules.pads[4] > 0);
+            let color = if hot { t.power } else { k };
+            let count = ((end - start) / 24.).round() as usize;
+            let pitch = (end - start) / count as f32;
+            for j in 0..count {
+                let z = start + j as f32 * pitch;
+                let strip = [point(z + 3.), point(z + pitch - 3.)];
+                line(c, &strip, 9., DARK);
+                line(c, &strip, 6., tint(color, 0.46));
+                line(c, &strip, 3., if hot { WHITE } else { color });
+                if hot {
+                    glow(c, point(z + pitch / 2.), 19., color, 0.56);
+                }
+            }
         }
         for (i, (x, z, radius)) in POPS.into_iter().enumerate() {
             let lit = s.pops[i] > 0;

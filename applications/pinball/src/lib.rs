@@ -28,6 +28,7 @@ struct Ball {
     anchor: Vector<f32>,
     dwell: u32,
     sling_ready: u32,
+    upkicks: u8,
     stroke: u32,
     // Keep one impulse through a multi-step tip contact.
     follow: Option<(usize, Vector<f32>)>,
@@ -308,6 +309,7 @@ impl Rig {
             id,
             state,
             sling_ready: 0,
+            upkicks: 0,
             stroke: 0,
             follow: None,
             anchor: pos,
@@ -580,6 +582,9 @@ impl Rig {
                 continue;
             }
 
+            if pos.z > 590. {
+                b.upkicks = 0;
+            }
             if let Some(ride) = loft::Ride::crossing(b.previous_z, pos, *body.linvel()) {
                 b.state = Hold::Loft(ride);
                 b.follow = None;
@@ -771,6 +776,7 @@ impl Rig {
                                 true,
                             );
                             follow = Some((i, *body.linvel()));
+                            b.upkicks = 0;
                             b.stroke = self.ticks + 26;
                         }
                     }
@@ -787,9 +793,18 @@ impl Rig {
                         } else {
                             750.
                         } + (self.ticks.wrapping_mul(2654435761) >> 25) as f32;
-                        let outgoing = if j == UPKICK {
+                        // Three powered returns are enough per visit. Further
+                        // hits glance off the rubber until the next flipper shot.
+                        let outgoing = if UPKICKS.contains(&j) && b.upkicks >= 3 {
+                            let side = if dir.x < 0. { -1. } else { 1. };
+                            let tangent = vector![side * (-dir.z), 0., side * dir.x];
+                            tangent * 650. + dir * 180. + vector![0., v.y, 0.]
+                        } else if UPKICKS.contains(&j) {
+                            b.upkicks += 1;
                             // Drive uphill along the face, retaining enough normal
                             // speed to clear the rubber even on the underside.
+                            // Let descending feeds break out of the pair.
+                            let kick = if dir.z < -0.5 { kick * 0.56 } else { kick };
                             let mut aim = vector![0.28 * v.x + 480. * dir.x, v.y, -1.22 * kick];
                             if dir.z > 0.85 {
                                 let side = if dir.x.abs() < 0.05 {

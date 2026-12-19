@@ -6,7 +6,8 @@ type V = Vector2<f32>;
 pub const POPS: [(f32, f32, f32); 3] = [(17., 636., 12.), (46., 501., 17.), (101., 636., 12.)];
 
 pub const EXIT_X: f32 = 89.;
-pub const OPEN_END: f32 = 625.;
+pub const OPEN_END: f32 = SIDE_WALL[0].1 - RAIL_RADIUS;
+pub const RUBBER_END: f32 = 704.;
 pub const LEFT: f32 = 5.;
 pub const RIGHT: f32 = 106.;
 pub const BACK: f32 = bank_z(RIGHT);
@@ -26,6 +27,7 @@ pub struct State {
     pub angle: f32,
     rising: bool,
     pub pops: [u32; POPS.len()],
+    pub rubber: [u32; 2],
     pub flash: [u32; 3],
 }
 impl Default for State {
@@ -35,6 +37,7 @@ impl Default for State {
             remaining: 0,
             angle: REST_ANGLE,
             rising: false,
+            rubber: [0; 2],
             flash: [0; 3],
             pops: [0; POPS.len()],
         }
@@ -43,7 +46,12 @@ impl Default for State {
 impl State {
     pub fn tick(&mut self, left: bool) {
         self.remaining = self.remaining.saturating_sub(1);
-        for f in self.flash.iter_mut().chain(&mut self.pops) {
+        for f in self
+            .flash
+            .iter_mut()
+            .chain(&mut self.pops)
+            .chain(&mut self.rubber)
+        {
             *f = f.saturating_sub(1);
         }
         let last = self.angle;
@@ -91,6 +99,18 @@ fn closest(p: V, edge: &[(f32, f32)]) -> V {
     a + d * ((p - a).dot(&d) / d.norm_squared()).clamp(0., 1.)
 }
 
+// Fast contacts fire the solenoid. Leave rolling balls and the return bend alone.
+fn kick(r: &mut Rules, side: usize, impact: f32, z: f32, rebounds: &mut u32) -> f32 {
+    if impact < 410. || z > RUBBER_END || r.loft.rubber[side] > 0 || *rebounds >= 4 {
+        return 0.;
+    }
+    *rebounds += 1;
+    r.loft.rubber[side] = 48;
+    r.award(250, AudioCue::Kicker, "");
+    r.sounds.last_mut().unwrap().1 = -0.8;
+    460.
+}
+
 impl Ride {
     pub fn crossing(previous_z: f32, p: Vector<f32>, v: Vector<f32>) -> Option<Self> {
         let reverse =
@@ -119,7 +139,7 @@ impl Ride {
         *p += *v * DT;
         if p.x < LEFT + RADIUS {
             p.x = LEFT + RADIUS;
-            v.x = v.x.abs() * 0.72;
+            v.x = (v.x.abs() * 0.72).max(kick(r, 0, -v.x, p.y, rebounds));
         }
         if p.y < OPEN_END - RADIUS && p.y > BACK + RADIUS && p.x > RIGHT && v.x > 0. {
             body.set_translation(vector![p.x, floor(p.x, p.y) + RADIUS, p.y], true);
@@ -173,12 +193,16 @@ impl Ride {
             }
         }
         // Both guides use the same endpoints and thickness as the visible rails.
-        for wall in SIDE_WALL.windows(2).chain(HEEL.windows(2)) {
+        for (side, wall) in SIDE_WALL.windows(2).map(|w| (1, w)).chain([(0, &HEEL[..])]) {
             let delta = *p - closest(*p, wall);
             if delta.norm_squared() < (RADIUS + RAIL_RADIUS).powi(2) {
                 let n = delta.try_normalize(0.001).unwrap_or(-V::x());
                 *p += n * (RADIUS + RAIL_RADIUS - delta.norm());
-                *v -= n * (1.35 * v.dot(&n).min(0.));
+                let impact = -v.dot(&n);
+                if impact > 0. {
+                    let impulse = kick(r, side, impact, p.y, rebounds);
+                    *v += n * (impact + (impact * 0.35).max(impulse));
+                }
             }
         }
         let base = V::new(PIVOT.0, PIVOT.1);
@@ -193,8 +217,8 @@ impl Ride {
             *p = nearest + n * radius;
             if r.loft.rising && *cool == 0 && n.y < 0. {
                 // Heel strikes cut farther left than tip strikes.
-                let angle = reach * 0.4 - 0.6;
-                *v = V::new(angle.sin(), -angle.cos()) * 1200.;
+                let angle = reach * 0.3 - 0.4;
+                *v = V::new(angle.sin(), -angle.cos()) * 1225.;
                 *cool = 30;
                 *rebounds = 0;
             } else if v.dot(&n) < 0. {
@@ -246,7 +270,7 @@ fn loft_multiplier() {
 #[test]
 fn curved_return_clears_the_bat_throughout_its_sweep() {
     let mut bat = State::default();
-    assert_eq!(SIDE_WALL[0], (POPS[2].0, POPS[2].1));
+    assert!(SIDE_WALL.contains(&(POPS[2].0, POPS[2].1)));
     assert!(SIDE_WALL.last().unwrap().0 < SIDE_WALL[SIDE_WALL.len() - 2].0);
     for tick in 0..28 {
         let (x, z) = bat.tip();
@@ -259,5 +283,26 @@ fn curved_return_clears_the_bat_throughout_its_sweep() {
             );
         }
         bat.tick(tick < 12);
+    }
+}
+
+#[test]
+fn both_rubbers_kick_flash_and_score_once() {
+    for (side, x, z, dx) in [(0, 18., 552., -450.), (1, 85., 599., 450.)] {
+        let mut rules = Rules::default();
+        let mut body = RigidBodyBuilder::dynamic().build();
+        let mut ride = Ride {
+            p: V::new(x, z),
+            v: V::new(dx, 0.),
+            cool: 0,
+            rebounds: 0,
+        };
+        assert!(!ride.advance(&mut body, &mut rules));
+        assert!(ride.v.x * dx < 0. && ride.v.x.abs() > 400.);
+        assert!(rules.loft.rubber[side] > 0);
+        assert_eq!(rules.score, 250);
+        assert!(rules.sounds[0].0 == AudioCue::Kicker);
+        assert_eq!(kick(&mut rules, side, 450., z, &mut ride.rebounds), 0.);
+        assert_eq!(rules.score, 250);
     }
 }
