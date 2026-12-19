@@ -1,5 +1,26 @@
 # Gate 5.6 — Outpost Pinball
 
+## Revision 25 • Loft • pending owner playtest
+
+Build f4ead0e is running in Rocky Workspace 1.
+[Simulated target hit](evidence/revision-25.png) · [Controls and theme](../../../applications/pinball/README.md)
+
+- Shoot the teal ramp from the right main flipper. Tap Left or Z to play
+  the raised left flipper. Light all three targets for 15 seconds of 2×
+  scoring. A miss rolls down to the left inlane. Check whether entry,
+  shot timing and return are clear and satisfying before accepting.
+- The guides constrain ascent and descent. On deck, a local simulation
+  handles rolling, wall rebounds and bat contacts. Balls on deck are
+  independent. The main playfield still uses Rapier. No opacity changes.
+- Host and Rocky each passed 40 release tests. Five adjacent right-flip
+  timings entered and returned. Of 64 left-flip timings, first hits were
+  35 left, 15 center and 10 right. Four missed. All 338 launch trials
+  per system completed without recovery after correcting a false alarm
+  during a slow multiball roll along a lower bat.
+- Verified the visible game and matching release, installed and live
+  SHA256 2d2e46fbd52fbbda2d55914c24f88ad29200e00b4846ba058bfc4921a7bd2fca.
+  Sound cues tested in code. Live audio and play feel await owner review.
+
 ## Revision 24 • open pop bank • interim baseline
 
 Build 262c8d9 runs in Rocky Workspace 1. [Simulated charge](evidence/revision-24.png)
