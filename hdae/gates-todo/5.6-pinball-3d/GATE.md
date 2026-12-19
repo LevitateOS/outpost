@@ -1,5 +1,21 @@
 # Gate 5.6 — Outpost Pinball
 
+## Revision 32 • curved side return • pending owner playtest
+
+[Rendered table](evidence/revision-32.png) · [Controls](../../../applications/pinball/README.md)
+
+- Build 4d80478 keeps the top diagonal. The right wall runs from the pop
+  into a rounded exit beside the lowered flipper. The simulation uses the
+  same curve. Try a timed Left shot, then let a miss roll to the inlane.
+- Tight bends blocked reverse feeds. The final bend passes that test and
+  leaves at least a ball diameter plus 2 mm throughout the flipper sweep.
+  All 45 release tests passed locally and on Rocky, including all three
+  lamp shots and the full audit. Clippy, architecture and QEMU checks passed.
+- Independent pocket physics and entry speed limits remain. Audio was
+  not retested. Verified the visible game in Rocky Workspace 1. Built,
+  installed and running SHA-256 matched
+  `a75e0de40dfb2cc6919ba2379055cde737644910a3fb14ef8fd11b945f21f0f0`.
+
 ## Revision 31 • shared diagonal wall • pending owner playtest
 
 [Rendered table](evidence/revision-31.png) · [Controls](../../../applications/pinball/README.md)
