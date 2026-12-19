@@ -12,11 +12,13 @@ seven seconds gives one replay per turn. Launch again with Space.
   As the ball rolls across the raised deck, tap Left or Z to aim its
   small flipper at the three lamps. Each new target pays 3,000 and stays
   amber until the set is complete or the next serve. Repeats pay 750.
-  Entry pays 1,500. Two small pops on the deck pay 500 apiece.
+  Entry pays 1,500. The large center pop and two side pops each pay 500.
+  After four powered hits, the kicks soften until the next bat strike.
   The curved entrance flares at the bottom. Loose balls can cross
-  below the return and drain outside the left divider.
+  below the deck and drain outside the left divider.
   Complete the set for 15 seconds of double scoring.
-  Let the ball pass the tip to return through the left inlane.
+  Misses drop through the round hole beside the flipper and emerge
+  under the deck into the left inlane.
 
 - Keep the ball up top with the upper right bat. The two orange power
   bumpers kick harder and pay 750 each. Three teal pops and the center
@@ -57,7 +59,7 @@ fall back to the bundled defaults.
 - `segments` sets the number of deck markings from 3 to 16.
   `highlight` controls the brightness added to the ramp trim from 0 to 60 percent.
   Older themes can still use `blades` and `glass` for these settings.
-- These settings affect only the renderer. The ramp, return and flipper
+- These settings affect only the renderer. The ramp, hole and flipper
   share their geometry with the simulation in [src/loft.rs](src/loft.rs).
 
 ## Verification

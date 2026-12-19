@@ -550,7 +550,7 @@ impl View {
         for wall in [
             &[(LEFT, DRAIN), (LEFT, BACK), (RIGHT, BACK), (RIGHT, 553.)][..],
             &[(RIGHT, 604.), (RIGHT, DRAIN)],
-            &[(LEFT, DRAIN), (65., DRAIN)],
+            &[(LEFT, DRAIN), (RIGHT, DRAIN)],
         ] {
             for (h, w, k) in [(0., 6., DARK), (6., 4., t.steel), (8., 1.4, WHITE)] {
                 line(
@@ -561,19 +561,24 @@ impl View {
                 );
             }
         }
-        // Both tracks use the guide's centerline and rise.
-        for out in [true, false] {
+        let hole = at(HOLE.0, HOLE.1, 0.);
+        let hr = self.radius(HOLE.0, HOLE.1, HOLE_RADIUS);
+        for (size, k) in [
+            (1.22, DARK),
+            (1.13, t.steel),
+            (1.04, t.rim),
+            (0.95, 0x020609),
+        ] {
+            disc(c, hole, hr * size, hr * size * 0.73, k);
+        }
+        {
             let edge = |sign: f32, h: f32| -> [Pt; 33] {
                 std::array::from_fn(|i| {
                     let t = i as f32 / 32.;
-                    let p = track(out, t);
-                    let d = track(out, t + 0.001) - p;
-                    let side = vector![d.z.abs(), 0., if out { -d.x } else { d.x }].normalize();
-                    let half = if out {
-                        17.
-                    } else {
-                        22. + (HALF_MOUTH - 22.) * flare(t)
-                    };
+                    let p = track(t);
+                    let d = track(t + 0.001) - p;
+                    let side = vector![d.z.abs(), 0., d.x].normalize();
+                    let half = 22. + (HALF_MOUTH - 22.) * flare(t);
                     self.project(p + side * (sign * half) + Vector::y() * h)
                 })
             };
@@ -606,7 +611,7 @@ impl View {
             }
         }
         for i in 0..3 {
-            let p = track(false, 0.04 + i as f32 * 0.08);
+            let p = track(0.04 + i as f32 * 0.08);
             line(
                 c,
                 &[
@@ -618,10 +623,10 @@ impl View {
                 t.idle,
             );
         }
-        for (i, (x, z)) in POPS.into_iter().enumerate() {
+        for (i, (x, z, radius)) in POPS.into_iter().enumerate() {
             let lit = s.pops[i] > 0;
             let color = if lit { t.power } else { t.idle };
-            let radius = self.radius(x, z, POP_RADIUS);
+            let radius = self.radius(x, z, radius);
             for (h, scale, k) in [
                 (0., 1.24, DARK),
                 (4., 1., t.steel),
@@ -775,7 +780,9 @@ impl View {
                 continue;
             }
             let p = *g.bodies[b.id].translation();
-            let scale = if let Hold::Spiral(n) = b.state {
+            let scale = if let Hold::Loft(loft::Ride::Fall { tick, .. }) = b.state {
+                (1. - (tick as f32 / loft::FALL_TICKS as f32).powi(2) * 2.).max(0.)
+            } else if let Hold::Spiral(n) = b.state {
                 let t = n as f32 / SPIN_TICKS as f32;
                 glow(c, self.at(VORTEX.0, VORTEX.1, 0.), 39., ICE, 0.32);
                 1. - t * t

@@ -827,7 +827,7 @@ fn loft_shots() {
 #[test]
 fn loft_targets() {
     let mut hits = [0; 3];
-    let mut pops = [false; 2];
+    let mut pops = [false; loft::POPS.len()];
     for delay in 324..451 {
         let mut g = ball_at(488., 878.);
         let id = g.balls[0].id;
@@ -849,7 +849,7 @@ fn loft_targets() {
     }
     assert!(hits.iter().all(|&n| n >= 3), "{hits:?}");
     println!("Loft timing sweep {hits:?} pops {pops:?}");
-    assert_eq!(pops, [true, true]);
+    assert_eq!(pops, [true; loft::POPS.len()]);
 }
 
 #[test]

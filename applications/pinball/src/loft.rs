@@ -4,8 +4,11 @@ use rapier3d::na::Vector2;
 type V = Vector2<f32>;
 pub const MOUTH: f32 = 700.;
 pub const HALF_MOUTH: f32 = 44.;
-pub const POP_RADIUS: f32 = 10.;
-pub const POPS: [(f32, f32); 2] = [(15., 575.), (103., 625.)];
+// Center positions and physical radii in deck coordinates.
+pub const POPS: [(f32, f32, f32); 3] = [(17., 630., 12.), (59., 575., 17.), (101., 630., 12.)];
+pub const HOLE: (f32, f32) = (93., 711.);
+pub const HOLE_RADIUS: f32 = 16.;
+pub const FALL_TICKS: u32 = 24;
 pub const X: f32 = 170.;
 pub const LEFT: f32 = 5.;
 pub const RIGHT: f32 = 113.;
@@ -19,22 +22,13 @@ pub const fn bed(z: f32) -> f32 {
     64. - 0.105 * (z - BACK)
 }
 // Both the guide and its two rails follow this cubic curve.
-pub fn track(out: bool, t: f32) -> Vector<f32> {
-    let [a, b, c, d] = if out {
-        [
-            vector![95., bed(DRAIN), DRAIN],
-            vector![95., 35., 751.],
-            vector![76., 10., 772.],
-            vector![76., 2., 790.],
-        ]
-    } else {
-        [
-            vector![X, 0., MOUTH],
-            vector![X, 8., 629.],
-            vector![169., bed(578.), 578.],
-            vector![101., bed(578.), 578.],
-        ]
-    };
+pub fn track(t: f32) -> Vector<f32> {
+    let [a, b, c, d] = [
+        vector![X, 0., MOUTH],
+        vector![X, 8., 629.],
+        vector![169., bed(578.), 578.],
+        vector![101., bed(578.), 578.],
+    ];
     let u = 1. - t;
     a * u.powi(3) + b * (3. * u * u * t) + c * (3. * u * t * t) + d * t.powi(3)
 }
@@ -48,7 +42,7 @@ pub struct State {
     pub remaining: u32,
     pub angle: f32,
     rising: bool,
-    pub pops: [u32; 2],
+    pub pops: [u32; POPS.len()],
     pub flash: [u32; 3],
 }
 impl Default for State {
@@ -59,7 +53,7 @@ impl Default for State {
             angle: REST_ANGLE,
             rising: false,
             flash: [0; 3],
-            pops: [0; 2],
+            pops: [0; POPS.len()],
         }
     }
 }
@@ -104,15 +98,19 @@ impl Rules {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Ride {
     Guide {
-        out: bool,
         progress: f32,
         speed: f32,
         offset: f32,
+    },
+    Fall {
+        tick: u32,
+        start: V,
     },
     Play {
         p: V,
         v: V,
         cool: u32,
+        rebounds: u32,
     },
 }
 impl Ride {
@@ -125,7 +123,6 @@ impl Ride {
             && v.z < 0.
             && (0.18..0.84).contains(&(v.x / v.z)))
         .then_some(Self::Guide {
-            out: false,
             progress: 0.,
             speed: speed.min(1720.),
             offset,
@@ -134,41 +131,50 @@ impl Ride {
     pub fn advance(&mut self, body: &mut RigidBody, r: &mut Rules) -> bool {
         match self {
             Self::Guide {
-                out,
                 progress,
                 speed,
                 offset,
             } => {
-                let d = (track(*out, *progress + 0.001) - track(*out, *progress)) * 1000.;
+                let d = (track(*progress + 0.001) - track(*progress)) * 1000.;
                 let t = d.normalize();
-                *speed = (*speed + (1030. * t.z - 9740. * t.y) * DT)
-                    .clamp(320., if *out { 600. } else { 1720. });
+                *speed = (*speed + (1030. * t.z - 9740. * t.y) * DT).clamp(320., 1720.);
                 *progress = (*progress + *speed * DT / d.norm()).min(1.);
-                let mut pos = track(*out, *progress);
-                pos.x += *offset
-                    * if *out {
-                        (1. - *progress).powi(2)
-                    } else {
-                        flare(*progress)
-                    };
+                let mut pos = track(*progress);
+                pos.x += *offset * flare(*progress);
                 body.set_translation(pos + Vector::y() * RADIUS, true);
                 if *progress >= 1. {
-                    if *out {
-                        body.set_enabled(true);
-                        body.set_linvel(t * *speed, true);
-                        body.set_angvel(Vector::zeros(), true);
-                        return true;
-                    }
                     // The curved end of the guide feeds across the bat.
                     *self = Self::Play {
                         p: V::new(pos.x, pos.z),
-                        v: V::new(-260. + *offset * 1.5, 65.),
+                        v: V::new(-260. + *offset * 1.5, 240.),
                         cool: 0,
+                        rebounds: 0,
                     };
                     r.award(1500, AudioCue::Servo, "LOFT");
                 }
             }
-            Self::Play { p, v, cool } => {
+            Self::Fall { tick, start } => {
+                *tick += 1;
+                let t = *tick as f32 / FALL_TICKS as f32;
+                let p = start.lerp(&V::new(HOLE.0, HOLE.1), (t * 3.).min(1.));
+                let h = bed(p.y) * (1. - t * t);
+                body.set_translation(vector![p.x, h + RADIUS, p.y], true);
+                if *tick >= FALL_TICKS {
+                    // The concealed outlet clears the front skirt and feeds the inlane.
+                    body.set_translation(vector![HOLE.0, RADIUS, DRAIN + 26.], true);
+                    body.set_linvel(vector![-72., 0., 410.], true);
+                    body.set_angvel(Vector::zeros(), true);
+                    body.set_enabled(true);
+                    r.sounds.push((AudioCue::Switch, -0.8));
+                    return true;
+                }
+            }
+            Self::Play {
+                p,
+                v,
+                cool,
+                rebounds,
+            } => {
                 *cool = cool.saturating_sub(1);
                 v.y += 1470. * DT;
                 *p += *v * DT;
@@ -186,18 +192,20 @@ impl Ride {
                     let j = (((p.x - LEFT) / 36.) as usize).min(2);
                     r.strike(j);
                 }
-                for (i, (x, z)) in POPS.into_iter().enumerate() {
+                for (i, (x, z, radius)) in POPS.into_iter().enumerate() {
                     let center = V::new(x, z);
                     let delta = *p - center;
-                    if delta.norm_squared() < (RADIUS + POP_RADIUS).powi(2) {
+                    if delta.norm_squared() < (RADIUS + radius).powi(2) {
                         let n = delta.try_normalize(0.001).unwrap_or(V::y());
-                        *p = center + n * (RADIUS + POP_RADIUS);
+                        *p = center + n * (RADIUS + radius);
                         let speed = v.dot(&n);
                         if speed < 0. {
                             let kick = if r.loft.pops[i] == 0 {
                                 r.loft.pops[i] = 42;
                                 r.award(500, AudioCue::Bumper, "");
-                                400.
+                                // Reduce repeated kicks until the next bat stroke to break orbits.
+                                *rebounds += 1;
+                                if *rebounds <= 4 { 350. } else { 135. }
                             } else {
                                 0.
                             };
@@ -212,14 +220,17 @@ impl Ride {
                 let nearest = base + axis * reach;
                 let delta = *p - nearest;
                 let radius = RADIUS + 6.;
-                if delta.norm() < radius {
+                // The recessed trough runs below the blade once a miss passes behind it.
+                let in_trough = p.y >= DRAIN - RADIUS && delta.y > 0.;
+                if !in_trough && delta.norm() < radius {
                     let n = delta.try_normalize(0.001).unwrap_or(-V::y());
                     *p = nearest + n * radius;
                     if r.loft.rising && *cool == 0 && n.y < 0. {
                         // Earlier contact drives left, later contact crosses right.
-                        let angle = reach * 0.40 - 0.105;
+                        let angle = reach * 0.9 - 0.46;
                         *v = V::new(angle.sin(), -angle.cos()) * 900.;
                         *cool = 30;
+                        *rebounds = 0;
                     } else if v.dot(&n) < 0. {
                         *v -= n * (1.13 * v.dot(&n));
                         if r.loft.angle < 0. && p.x < LEFT + RADIUS + 2. {
@@ -227,14 +238,15 @@ impl Ride {
                         }
                     }
                 }
+                // A shallow cross-slope behind the bat feeds misses into the cup.
+                if p.y >= DRAIN - RADIUS {
+                    p.y = DRAIN - RADIUS;
+                    v.y = 0.;
+                    v.x = v.x.max(110.);
+                }
                 body.set_translation(vector![p.x, bed(p.y) + RADIUS, p.y], true);
-                if p.y >= DRAIN {
-                    *self = Self::Guide {
-                        out: true,
-                        progress: 0.,
-                        speed: 430.,
-                        offset: p.x - 95.,
-                    };
+                if (*p - V::new(HOLE.0, HOLE.1)).norm_squared() <= HOLE_RADIUS.powi(2) {
+                    *self = Self::Fall { tick: 0, start: *p };
                 }
             }
         }
@@ -260,4 +272,33 @@ fn loft_multiplier() {
     r.award(1000, AudioCue::Switch, "");
     assert_eq!(r.score, 12750);
     assert_eq!(r.loft.charge, 0);
+}
+
+#[test]
+fn misses_fall_through_the_cup_and_clear_the_skirt() {
+    let mut body = RigidBodyBuilder::dynamic().build();
+    for offset in -32..=32 {
+        for flip in [0, 65, 92, 118, 156, 212] {
+            let mut r = Rules::default();
+            let mut ride = Ride::enter(
+                vector![X + offset as f32, RADIUS, MOUTH],
+                vector![-750., 0., -1450.],
+            )
+            .unwrap();
+            let mut falling = 0;
+            for tick in 0..1500 {
+                r.loft.tick(flip != 0 && (flip..flip + 24).contains(&tick));
+                if let Ride::Fall { start, .. } = ride {
+                    assert!((start - V::new(HOLE.0, HOLE.1)).norm() <= HOLE_RADIUS);
+                    falling += 1;
+                }
+                if ride.advance(&mut body, &mut r) {
+                    assert_eq!(falling, FALL_TICKS);
+                    assert!(body.translation().z > DRAIN + RADIUS && body.linvel().z > 0.);
+                    break;
+                }
+                assert!(tick < 1499, "offset {offset}, flip {flip}, {ride:?}");
+            }
+        }
+    }
 }
