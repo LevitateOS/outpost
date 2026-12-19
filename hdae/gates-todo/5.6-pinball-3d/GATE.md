@@ -1,6 +1,23 @@
 # Gate 5.6 — Outpost Pinball
 
-## Revision 18 • open left lane • pending owner playtest
+## Revision 19 • directional amber bumper • pending owner playtest
+
+Build 8a6499f runs in Rocky Workspace 1. [Live plunge](evidence/revision-19.jpg)
+
+- Increased the shared amber radius from 25 to 42 mm. Twin chevrons
+  indicate uphill rebounds. Underside hits peel sideways to clear the face.
+- The initial stronger kick failed exit checks. After tuning, a 46 mm
+  prototype sent 80 of 145 host launches toward center. The selected
+  42 mm version at (245,414) reduced that to 58 on host and 63 on Rocky.
+  Revision 18 measured 52 and 59. These are approaches, not drains.
+- All 34 release tests passed on both systems including six contact
+  angles, direct target shots, 108 divider trials and 338 simulated runs.
+  Formatting, Clippy, pinball, architecture and QEMU checks passed.
+  Installed and running SHA256 matched the Rocky build
+  cc853422387b351fddd5360177ca17f4350c221d6cbca751bc4672de3a81809a.
+  Verified launch and reset. Await owner assessment of kick and shot access.
+
+## Revision 18 • open left lane • superseded
 
 Build bb0f830 runs in Rocky Workspace 1. [Live plunge](evidence/revision-18.jpg)
 and [shot guide](../../../applications/pinball/README.md).
