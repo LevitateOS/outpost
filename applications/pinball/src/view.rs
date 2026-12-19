@@ -179,19 +179,11 @@ impl View {
             disc(c, p, width * 0.2, width * 0.15, DARK);
         }
     }
-    fn jet(&self, c: &Context, i: usize, g: &Rig) {
-        let (x, z) = JETS[i];
-        let r = self.radius(x, z, jet_radius(i));
+    // The Loft uses a lower profile version of the same sprung assembly.
+    fn jet_body(&self, c: &Context, (x, z): (f32, f32), r: f64, k: u32, t: f64, height: f32) -> Pt {
         let (a, b) = self.at(x, z, 0.);
-        let t = g.rules.flash[i] as f64 / 42.;
-        let top = self.at(x, z, 29. - (t * PI).sin() as f32 * 4.);
-        let k = if i < 2 {
-            0xff7341
-        } else if i < 5 {
-            ICE
-        } else {
-            GOLD
-        };
+        let travel = (t * PI).sin() as f32 * 4.;
+        let top = self.at(x, z, 29. * height - travel);
         disc(c, (a + 2., b + 3.), r * 1.24, r * 0.87, 0x060b10);
         for (h, sz, col) in [
             (3., 1.12, STEEL),
@@ -201,7 +193,7 @@ impl View {
             (20., 0.84, DARK),
             (23., 1.03, 0x415269),
         ] {
-            disc(c, self.at(x, z, h), r * sz, r * sz * 0.67, col);
+            disc(c, self.at(x, z, h * height), r * sz, r * sz * 0.67, col);
         }
         ellipse(c, top, r * 1.09, r * 0.76);
         finish(
@@ -220,6 +212,20 @@ impl View {
         disc(c, top, r * 0.91, r * 0.61, DARK);
         disc(c, top, r * 0.78, r * 0.52, tint(k, 0.65 + t));
         disc(c, top, r * 0.65, r * 0.44, 0x1e303d);
+        top
+    }
+    fn jet(&self, c: &Context, i: usize, g: &Rig) {
+        let (x, z) = JETS[i];
+        let r = self.radius(x, z, jet_radius(i));
+        let t = g.rules.flash[i] as f64 / 42.;
+        let k = if i < 2 {
+            0xff7341
+        } else if i < 5 {
+            ICE
+        } else {
+            GOLD
+        };
+        let top = self.jet_body(c, (x, z), r, k, t, 1.);
         if i < 2 {
             for n in 0..12 {
                 let a = n as f64 * TAU / 12.;
@@ -519,13 +525,16 @@ impl View {
     fn loft_housing(&self, c: &Context) {
         use loft::*;
         let t = &self.theme;
-        let bed = BANK_WALL
-            .iter()
-            .chain(SIDE_WALL)
-            .chain(SILL.iter().rev())
-            .map(|&(x, z)| self.at(x, z, 0.))
-            .collect::<Vec<_>>();
-        poly(c, &bed, t.bed);
+        // Feather the pocket floor into the open entrance and inlane.
+        for z in [480., 565., 650.] {
+            glow(
+                c,
+                self.at(52., z, 0.),
+                self.radius(52., z, 100.),
+                t.bed,
+                0.85,
+            );
+        }
         let rim = REBOUND
             .iter()
             .rev()
@@ -557,67 +566,82 @@ impl View {
                 .collect::<Vec<_>>();
             line(c, &lip, 2., k);
         }
-        // Inset rubber strips follow the side faces, stopping before the return.
-        for (side, (start, end)) in [
-            (bank_z(LEFT) + 32., RUBBER_END),
-            (SIDE_WALL[0].1, RUBBER_END),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let point = |z: f32| {
-                let wall = if side == 0 { &HEEL[..] } else { SIDE_WALL };
-                let x = wall
-                    .windows(2)
-                    .find(|w| z <= w[1].1)
-                    .map(|w| {
-                        let [(x0, z0), (x1, z1)] = [w[0], w[1]];
-                        x0 + (x1 - x0) * ((z - z0) / (z1 - z0)).clamp(0., 1.)
-                    })
-                    .unwrap_or(0.);
-                at(if side == 0 { x.max(LEFT) } else { x }, z, 17.)
-            };
+        // Continuous rubber faces, with the bottom bend left bare.
+        let left = [
+            (LEFT, bank_z(LEFT) + 32.),
+            (LEFT, HEEL[0].1 + LEFT * (PIVOT.1 - HEEL[0].1) / PIVOT.0),
+            (
+                PIVOT.0 * (RUBBER_END - HEEL[0].1) / (PIVOT.1 - HEEL[0].1),
+                RUBBER_END,
+            ),
+        ];
+        for (side, wall) in [left.as_slice(), SIDE_WALL].into_iter().enumerate() {
+            let path = wall
+                .iter()
+                .take_while(|p| p.1 <= RUBBER_END)
+                .map(|&(x, z)| at(x, z, 17.))
+                .collect::<Vec<_>>();
             let hot = s.rubber[side] > 0 || (side == 1 && g.rules.pads[4] > 0);
             let color = if hot { t.power } else { k };
-            let count = ((end - start) / 24.).round() as usize;
-            let pitch = (end - start) / count as f32;
-            for j in 0..count {
-                let z = start + j as f32 * pitch;
-                let strip = [point(z + 3.), point(z + pitch - 3.)];
-                line(c, &strip, 9., DARK);
-                line(c, &strip, 6., tint(color, 0.46));
-                line(c, &strip, 3., if hot { WHITE } else { color });
-                if hot {
-                    glow(c, point(z + pitch / 2.), 19., color, 0.56);
+            for (width, shade) in [
+                (9., DARK),
+                (7., t.steel),
+                (5.5, tint(color, 0.33)),
+                (2.5, if hot { WHITE } else { color }),
+            ] {
+                line(c, &path, width, shade);
+            }
+            for &p in [path.first().unwrap(), path.last().unwrap()] {
+                disc(c, p, 4.5, 3.6, DARK);
+                disc(c, p, 3.4, 2.6, t.rim);
+                disc(c, p, 1.6, 1.3, WHITE);
+            }
+            if hot {
+                for pair in path.windows(2) {
+                    let [(x, y), (u, v)] = [pair[0], pair[1]];
+                    let steps = ((u - x).hypot(v - y) / 12.).ceil() as usize;
+                    for j in 0..steps {
+                        let f = (j as f64 + 0.5) / steps as f64;
+                        glow(c, (x + f * (u - x), y + f * (v - y)), 16., color, 0.55);
+                    }
                 }
             }
         }
         for (i, (x, z, radius)) in POPS.into_iter().enumerate() {
-            let lit = s.pops[i] > 0;
-            let color = if lit { t.power } else { t.idle };
-            let radius = self.radius(x, z, radius);
-            let foot = at(x, z, 1.);
-            disc(c, foot, radius * 1.3, radius * 0.98, tint(color, 0.55));
-            glow(c, foot, radius * 2., color, 0.24);
-            for (h, scale, k) in [
-                (0., 1.24, DARK),
-                (4., 1., t.steel),
-                (7., 0.94, color),
-                (10., 1., DARK),
-                (13., 0.86, t.steel),
-                (14., 0.65, color),
-                (15., 0.31, WHITE),
-            ] {
-                disc(c, at(x, z, h), radius * scale, radius * scale * 0.74, k);
+            let pulse = s.pops[i] as f64 / 42.;
+            let color = if pulse > 0. { t.power } else { t.idle };
+            let r = self.radius(x, z, radius);
+            let base = at(x, z, 2.);
+            glow(c, base, r * 2.3, color, 0.3);
+            disc(c, base, r * 1.47, r * 1.06, DARK);
+            disc(c, base, r * 1.36, r * 0.96, t.rim);
+            disc(c, base, r * 1.24, r * 0.87, t.bed);
+            let top = self.jet_body(c, (x, z), r, color, pulse, 0.62);
+            if i == 1 {
+                for j in 0..t.segments {
+                    let angle = TAU * j as f64 / t.segments as f64;
+                    let spoke = |d: f64| {
+                        (
+                            top.0 + r * d * angle.cos(),
+                            top.1 + 0.67 * r * d * angle.sin(),
+                        )
+                    };
+                    line(c, &[spoke(0.55), spoke(0.83)], 1.6, t.rim);
+                }
             }
-            if lit {
-                glow(c, at(x, z, 14.), radius * 3., color, s.pops[i] as f64 / 50.);
+            lamp(c, top, r * 0.48, color, true);
+            if pulse > 0. {
+                glow(c, top, r * 3., color, pulse);
             }
         }
-        for (i, (x, z)) in TARGETS.into_iter().enumerate() {
+        let sockets = TARGETS.map(|(x, z)| at(x, z + 10., 14.));
+        line(c, &sockets, 16., DARK);
+        line(c, &sockets, 13., t.steel);
+        line(c, &sockets, 11., t.bed);
+        for (i, p) in sockets.into_iter().enumerate() {
             let on = s.charge & (1 << i) != 0 || s.flash[i] > 0;
             let color = if on { t.power } else { t.idle };
-            let p = at(x, z + 10., 14.);
+
             glow(c, p, 16., color, 0.36);
             disc(c, p, 9.5, 7.5, DARK);
             disc(c, p, 8., 6., t.steel);
@@ -842,4 +866,38 @@ fn render_table() {
         assert!((0.0..W as f64).contains(&px) && (36.0..H as f64).contains(&py));
     }
     assert!(v.radius(200., 950., RADIUS) > 1.35 * v.radius(200., 90., RADIUS));
+}
+
+#[test]
+fn loft_hit_feedback() {
+    let mut g = Rig::default();
+    let v = View::new(&g, false);
+    let render = |g: &Rig| {
+        let img = ImageSurface::create(Format::Rgb24, W as i32, H as i32).unwrap();
+        v.draw(&Context::new(&img).unwrap(), g, false, true);
+        img
+    };
+    let mut idle = render(&g);
+    g.rules.loft.pops.fill(21);
+    g.rules.loft.rubber.fill(24);
+    let mut hit = render(&g);
+    if let Ok(path) = std::env::var("OUTPOST_LOFT_FRAME") {
+        hit.write_to_png(&mut std::fs::File::create(path).unwrap())
+            .unwrap();
+    }
+    let stride = hit.stride() as usize;
+    let before = idle.data().unwrap();
+    let after = hit.data().unwrap();
+    for (x, z) in loft::POPS
+        .map(|(x, z, _)| (x, z))
+        .into_iter()
+        .chain([(loft::LEFT, 540.), (SIDE_WALL[0].0, 600.)])
+    {
+        let (u, v) = v.at(x, z, 17.);
+        let offset = v.round() as usize * stride + u.round() as usize * 4;
+        assert_ne!(
+            before[offset - 12..offset + 12],
+            after[offset - 12..offset + 12]
+        );
+    }
 }
