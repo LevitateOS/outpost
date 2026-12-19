@@ -12,6 +12,7 @@ cargo build --release --manifest-path crates/outpost-workspace/Cargo.toml --lock
 cargo build --release --manifest-path applications/editor/Cargo.toml --locked
 cargo build --release --manifest-path applications/minesweeper/Cargo.toml --locked
 cargo build --release --manifest-path applications/pinball/Cargo.toml --locked
+cargo build --release --manifest-path applications/solitaire/Cargo.toml --locked
 
 sudo install -m 0755 \
     crates/outpost-compositor/target/release/outpost-compositor \
@@ -47,6 +48,9 @@ sudo install -m 0755 \
 sudo install -m 0755 \
     applications/pinball/target/release/outpost-pinball \
     /usr/local/bin/outpost-pinball
+sudo install -m 0755 \
+    applications/solitaire/target/release/outpost-solitaire \
+    /usr/local/bin/outpost-solitaire
 sudo install -d /usr/share/applications
 sudo install -m 0644 \
     applications/editor/data/org.resf.Outpost.Editor.desktop \
@@ -57,6 +61,9 @@ sudo install -m 0644 \
 sudo install -m 0644 \
     applications/pinball/data/org.resf.Outpost.Pinball.desktop \
     /usr/share/applications/org.resf.Outpost.Pinball.desktop
+sudo install -m 0644 \
+    applications/solitaire/data/org.resf.Outpost.Solitaire.desktop \
+    /usr/share/applications/org.resf.Outpost.Solitaire.desktop
 sudo update-desktop-database /usr/share/applications
 sudo install -d /usr/share/icons/hicolor/scalable/apps
 sudo install -m 0644 \
@@ -68,6 +75,9 @@ sudo install -m 0644 \
 sudo install -m 0644 \
     crates/outpost-shell/resources/icons/scalable/apps/outpost-pinball.svg \
     /usr/share/icons/hicolor/scalable/apps/outpost-pinball.svg
+sudo install -m 0644 \
+    applications/solitaire/data/outpost-solitaire.svg \
+    /usr/share/icons/hicolor/scalable/apps/outpost-solitaire.svg
 sudo install -d /usr/share/outpost/extensions
 sudo install -m 0644 \
     platform/extensions/org.resf.outpost.Example.toml \

@@ -3,11 +3,10 @@
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: 5.6 Outpost Pinball gameplay rebuild
-- Branch: hdae/5.6-pinball-3d from origin/main 754e11c
-- Scope: Fresh gameplay-first machine. Earlier art direction superseded.
-- Resume at the top of [the gate](gates-todo/5.6-pinball-3d/GATE.md). Revision 39 Timber default (T cycles through Frontier and Flux) running in Rocky Workspace 1. Owner approved the Timber finish for PR review.
-- Previous checkpoint: Gate 5.4 was accepted and merged in PR #15.
+- Active gate: [5.7 Outpost Solitaire](gates-todo/5.7-solitaire/GATE.md)
+- Branch: hdae/5.7-solitaire from origin/main 9d4713e
+- Approved for implementation. Owner playtest pending.
+- Previous checkpoint: Gate 5.6 Pinball merged in PR #16.
 
 ## Previous evidence
 - Outcome: fixed-size applications snap position at Workspace edges and corners

@@ -1,0 +1,532 @@
+use crate::game::*;
+use cairo::{Context, FontSlant, FontWeight, ImageSurface};
+use std::f64::consts::{PI, TAU};
+pub struct Art {
+    atlas: ImageSurface,
+    felt: ImageSurface,
+    faces: [std::cell::OnceCell<ImageSurface>; 54],
+}
+#[derive(Clone, Copy, Default)]
+pub struct Layout {
+    pub w: f64,
+    pub h: f64,
+    edge: f64,
+    pitch: f64,
+    height: f64,
+}
+impl Layout {
+    pub fn new(width: f64, height: f64) -> Self {
+        let w = (width / 8.65).min(height / 4.95);
+        let pitch = (width / 7.).min(w * 1.45);
+        Self {
+            w,
+            h: w * 1.4,
+            edge: (width - 6. * pitch - w) / 2.,
+            pitch,
+            height,
+        }
+    }
+    pub fn pos(&self, b: &Board, Pick(p, i): Pick) -> (f64, f64) {
+        let x = |col: usize| self.edge + self.pitch * col as f64;
+        let y = self.w * 0.14;
+        match p {
+            STOCK => (x(0), y),
+            WASTE => {
+                let n = b.piles[p].len().saturating_sub(b.mode.count());
+                (x(1) + i.saturating_sub(n) as f64 * self.w * 0.275, y)
+            }
+            7..11 => (x(p - 4), y),
+            _ => {
+                let top = y + self.h + self.w * 0.23;
+                let down = b.hidden[p];
+                let up = b.piles[p].len().saturating_sub(down + 1);
+                let space = self.height - top - self.h - y;
+                let closed = (self.w * 0.235).min(space / (down + up * 2).max(1) as f64);
+                let open = (self.w * 0.44).min((space - closed * down as f64) / up.max(1) as f64);
+                (
+                    x(p),
+                    top + closed * down.min(i) as f64 + open * i.saturating_sub(down) as f64,
+                )
+            }
+        }
+    }
+    pub fn hit(&self, b: &Board, x: f64, y: f64) -> Option<Pick> {
+        for p in 0..13 {
+            for i in (0..b.piles[p].len().max(1)).rev() {
+                let (u, v) = self.pos(b, Pick(p, i));
+                if (u..=u + self.w).contains(&x) && (v..=v + self.h).contains(&y) {
+                    return Some(Pick(p, i));
+                }
+            }
+        }
+        None
+    }
+}
+pub fn color(c: &Context, rgb: u32, a: f64) {
+    c.set_source_rgba(
+        (rgb >> 16) as f64 / 255.,
+        ((rgb >> 8) & 255) as f64 / 255.,
+        (rgb & 255) as f64 / 255.,
+        a,
+    )
+}
+fn rect(c: &Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
+    c.new_sub_path();
+    for (i, (a, b)) in [
+        (x + w - r, y + r),
+        (x + w - r, y + h - r),
+        (x + r, y + h - r),
+        (x + r, y + r),
+    ]
+    .iter()
+    .enumerate()
+    {
+        c.arc(*a, *b, r, (i as f64 - 1.) * PI / 2., i as f64 * PI / 2.)
+    }
+    c.close_path()
+}
+fn fill(c: &Context) {
+    c.fill().unwrap()
+}
+fn line(c: &Context, w: f64) {
+    c.set_line_width(w);
+    c.stroke().unwrap()
+}
+fn text(c: &Context, s: &str, x: f64, y: f64, size: f64) {
+    c.select_font_face("DejaVu Sans", FontSlant::Normal, FontWeight::Bold);
+    c.set_font_size(size);
+    let e = c.text_extents(s).unwrap();
+    c.move_to(
+        x - e.width() / 2. - e.x_bearing(),
+        y - e.height() / 2. - e.y_bearing(),
+    );
+    c.show_text(s).unwrap()
+}
+fn rank_label(r: u8) -> &'static str {
+    [
+        "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K",
+    ][(r - 1) as usize]
+}
+fn pip(c: &Context, s: usize, x: f64, y: f64, size: f64) {
+    c.save().unwrap();
+    c.translate(x, y);
+    c.scale(size / 100., size / 100.);
+    match s {
+        3 => {
+            c.move_to(0., -53.);
+            c.line_to(40., 0.);
+            c.line_to(0., 53.);
+            c.line_to(-40., 0.);
+            fill(c)
+        }
+        2 => {
+            for (a, b) in [(0., -22.), (-23., 12.), (23., 12.)] {
+                c.arc(a, b, 25., 0., TAU);
+                fill(c)
+            }
+        }
+        _ => {
+            if s == 0 {
+                c.scale(1., -0.87);
+                c.translate(0., 9.)
+            }
+            c.move_to(0., 48.);
+            c.curve_to(-100., -25., -21., -79., 0., -28.);
+            c.curve_to(21., -79., 100., -25., 0., 48.);
+            fill(c)
+        }
+    }
+    c.restore().unwrap();
+    if s == 0 || s == 2 {
+        c.move_to(x, y);
+        c.line_to(x - size * 0.145, y + size * 0.49);
+        c.line_to(x + size * 0.145, y + size * 0.49);
+        fill(c)
+    }
+}
+fn sprite(c: &Context, s: &ImageSurface, source: [f64; 4], dest: [f64; 4]) {
+    let [u, v, a, b] = source;
+    let [x, y, w, h] = dest;
+    c.save().unwrap();
+    c.rectangle(x, y, w, h);
+    c.clip();
+    c.translate(x, y);
+    c.scale(w / a, h / b);
+    c.set_source_surface(s, -u, -v).unwrap();
+    c.source().set_filter(cairo::Filter::Best);
+    c.paint().unwrap();
+    c.restore().unwrap()
+}
+impl Art {
+    pub fn new() -> Self {
+        let atlas =
+            ImageSurface::create_from_png(&mut &include_bytes!("../data/deck.png")[..]).unwrap();
+        let mut felt = ImageSurface::create(cairo::Format::Rgb24, 256, 256).unwrap();
+        let mut rng = fastrand::Rng::with_seed(35);
+        for px in felt.data().unwrap().as_chunks_mut::<4>().0 {
+            let v = rng.u8(0..16);
+            px.copy_from_slice(&[38 + v, 57 + v, v / 2, 255])
+        }
+        Self {
+            atlas,
+            felt,
+            faces: std::array::from_fn(|_| Default::default()),
+        }
+    }
+    fn card(&self, c: &Context, card: Option<u8>, alt: bool) {
+        color(c, 0x000909, 0.32);
+        rect(c, -0.4, 1.8, 101., 141., 7.);
+        fill(c);
+        color(c, 0xfcf5e6, 1.);
+        rect(c, 0., 0., 100., 140., 7.);
+        fill(c);
+        color(c, 0x312312, 0.5);
+        rect(c, 0., 0., 100., 140., 7.);
+        line(c, 0.8);
+        let Some(n) = card else {
+            c.save().unwrap();
+            rect(c, 3., 3., 94., 134., 5.);
+            c.clip();
+            if alt {
+                color(c, 0x722220, 1.);
+                c.paint().unwrap();
+                color(c, 0xffcf70, 1.);
+                for k in 0..2 {
+                    let m = 6. + k as f64 * 3.;
+                    rect(c, m, m, 100. - 2. * m, 140. - 2. * m, 3.);
+                    line(c, 0.75)
+                }
+                for j in 0..12 {
+                    for i in 0..7 {
+                        pip(c, 3, 14. + 12. * i as f64, 15. + 10. * j as f64, 5.)
+                    }
+                }
+            } else {
+                sprite(c, &self.atlas, [147., 13., 335., 595.], [3., 3., 94., 134.])
+            }
+            c.restore().unwrap();
+            return;
+        };
+        let r = rank(n);
+        let s = suit(n);
+        let ink = if red(n) { 0xbc211b } else { 0x171613 };
+        if r > 10 {
+            let (u, v) = match r {
+                13 => (628., 1.),
+                12 => (1., 628.),
+                _ => (628., 628.),
+            };
+            for _ in 0..2 {
+                sprite(c, &self.atlas, [u, v, 624., 624.], [22., 4., 72., 66.]);
+                c.translate(100., 140.);
+                c.rotate(PI)
+            }
+        }
+        color(c, ink, 1.);
+        for _ in 0..2 {
+            let label = rank_label(r);
+            text(c, label, 12.5, 14., if r == 10 { 16. } else { 22. });
+            pip(c, s, 12.5, 33., 16.);
+            c.translate(100., 140.);
+            c.rotate(PI)
+        }
+        let mark = |x: f64, y: f64| {
+            c.save().unwrap();
+            c.translate(x, y);
+            if y > 70. {
+                c.rotate(PI)
+            }
+            pip(
+                c,
+                s,
+                0.,
+                0.,
+                if r == 1 {
+                    42.
+                } else if r >= 8 {
+                    17.
+                } else {
+                    19.
+                },
+            );
+            c.restore().unwrap()
+        };
+        match r {
+            1 => mark(50., 70.),
+            2 | 3 => {
+                mark(50., 26.);
+                mark(50., 114.);
+                if r == 3 {
+                    mark(50., 70.)
+                }
+            }
+            4..=10 => {
+                for x in [33., 67.] {
+                    for &y in if r < 6 {
+                        &[25., 115.][..]
+                    } else if r < 9 {
+                        &[25., 70., 115.][..]
+                    } else {
+                        &[22., 54., 86., 118.][..]
+                    } {
+                        mark(x, y)
+                    }
+                }
+                if r == 5 || r == 9 {
+                    mark(50., 70.)
+                }
+                if matches!(r, 7 | 8 | 10) {
+                    mark(50., if r == 10 { 38. } else { 47. })
+                }
+                if r == 8 || r == 10 {
+                    mark(50., if r == 10 { 102. } else { 93. })
+                }
+            }
+            _ => {}
+        }
+    }
+}
+#[derive(Default)]
+pub struct Focus {
+    pub selected: Option<Pick>,
+    pub drag: Option<(f64, f64)>,
+    pub hint: Option<Action>,
+}
+impl Art {
+    pub fn paint(&self, c: &Context, g: &Game, l: Layout, f: &Focus, t: f64) {
+        let b = &g.board;
+        let pattern = cairo::SurfacePattern::create(&self.felt);
+        pattern.set_extend(cairo::Extend::Repeat);
+        c.set_source(&pattern).unwrap();
+        c.paint().unwrap();
+        if g.alternate {
+            color(c, 0x172848, 0.72);
+            c.paint().unwrap();
+        }
+        let width = l.edge * 2. + 6. * l.pitch + l.w;
+        let shade = cairo::RadialGradient::new(width / 2., 0., 0., width / 2., 0., width * 0.8);
+        shade.add_color_stop_rgba(0., 0., 0.6, 0.4, 0.12);
+        shade.add_color_stop_rgba(1., 0., 0.04, 0.04, 0.48);
+        c.set_source(&shade).unwrap();
+        c.paint().unwrap();
+        // Low, engraved mesa silhouettes along the felt edge.
+        color(c, 0x83bba0, 0.14);
+        for i in 0..6 {
+            let x = width * (i as f64 + 0.45) / 6.;
+            let y = l.height - 5.;
+            let h = l.w * [0.27, 0.46, 0.32, 0.17, 0.25, 0.39][i];
+            for shift in [0., 5., 11.] {
+                for (a, b) in [
+                    (-0.83, 0.),
+                    (-0.42, 0.23),
+                    (-0.34, 0.39),
+                    (-0.27, 0.41),
+                    (-0.23, 0.93),
+                    (-0.17, 1.),
+                    (0.22, 0.97),
+                    (0.26, 0.38),
+                    (0.39, 0.27),
+                    (0.51, 0.09),
+                    (0.92, 0.),
+                ] {
+                    c.line_to(x + a * l.w, y - b * h + shift)
+                }
+                line(c, 0.9)
+            }
+        }
+        let draw = |p: usize, i: usize, x: f64, y: f64| {
+            c.save().unwrap();
+            c.translate(x, y);
+            c.scale(l.w / 100., l.w / 100.);
+            let back = p == STOCK || p < 7 && i < b.hidden[p];
+            // Rasterize each design once at double resolution, including its shadow.
+            let card = (!back).then_some(b.piles[p][i]);
+            let index = card.map_or(52 + g.alternate as usize, usize::from);
+            let face = self.faces[index].get_or_init(|| {
+                let image = ImageSurface::create(cairo::Format::ARgb32, 208, 292).unwrap();
+                let brush = Context::new(&image).unwrap();
+                brush.scale(2., 2.);
+                brush.translate(2., 2.);
+                self.card(&brush, card, g.alternate);
+                image
+            });
+            c.scale(0.5, 0.5);
+            c.set_source_surface(face, -4., -4.).unwrap();
+            c.paint().unwrap();
+            // Long runs need horizontal indices so no suit disappears under the next card.
+            if let Some(n) = card
+                && p < 7
+                && i + 1 < b.piles[p].len()
+            {
+                let step = (l.pos(b, Pick(p, i + 1)).1 - l.pos(b, Pick(p, i)).1) * 200. / l.w;
+                if step < 82. {
+                    color(c, 0xfcf5e6, 1.);
+                    rect(c, 3., 2., 194., step + 8., 10.);
+                    fill(c);
+                    color(c, if red(n) { 0xbc211b } else { 0x171613 }, 1.);
+                    let size = (step * 0.82).min(38.);
+                    text(c, rank_label(rank(n)), size, step / 2., size);
+                    pip(c, suit(n), size * 2.45, step / 2., size * 0.80);
+                }
+            }
+            c.restore().unwrap()
+        };
+        let glow = |x: f64, y: f64| {
+            color(c, 0xffb82c, 1.);
+            rect(c, x - 2., y - 2., l.w + 4., l.h + 4., 9.);
+            line(c, 3.)
+        };
+        for p in 0..13 {
+            let (x, y) = l.pos(b, Pick(p, 0));
+            if p != WASTE {
+                color(c, 0x001613, 0.34);
+                rect(c, x, y, l.w, l.h, 8.);
+                fill(c);
+                color(c, 0x9ee9c1, 0.26);
+                rect(c, x, y, l.w, l.h, 8.);
+                line(c, 2.);
+                if HOME.contains(&p) {
+                    pip(c, p - 7, x + l.w / 2., y + l.h / 2., l.w * 0.37)
+                }
+                if p == STOCK && b.piles[p].is_empty() {
+                    color(c, 0xb5e1ce, 0.9);
+                    text(
+                        c,
+                        if b.legal(Action::Draw) {
+                            "Redeal"
+                        } else {
+                            "End"
+                        },
+                        x + l.w / 2.,
+                        y + l.h / 2.,
+                        l.w * 0.20,
+                    )
+                }
+            }
+            let n = b.piles[p].len();
+            let start = if p < 7 {
+                0
+            } else if p == WASTE {
+                n.saturating_sub(b.mode.count())
+            } else {
+                n.saturating_sub(1)
+            };
+            for i in start..n {
+                if f.drag.is_some() && f.selected.is_some_and(|Pick(q, j)| p == q && i >= j) {
+                    break;
+                }
+                let (mut a, mut v) = l.pos(b, Pick(p, i));
+                if p < 7 && t < 0.65 {
+                    let k = ((t - 0.045 * p as f64 - 0.018 * i as f64) / 0.23).clamp(0., 1.);
+                    let (sx, sy) = l.pos(b, Pick(STOCK, 0));
+                    a += (sx - a) * (1. - k).powi(2);
+                    v += (sy - v) * (1. - k).powi(2)
+                }
+                draw(p, i, a, v);
+            }
+            if let Some(s @ Pick(q, _)) = f.selected
+                && p == q
+                && f.drag.is_none()
+            {
+                let (u, v) = l.pos(b, s);
+                glow(u, v)
+            }
+            if let Some(Action::Move(s, d)) = f.hint
+                && (d == p || s.0 == p)
+            {
+                let (u, v) = l.pos(
+                    b,
+                    if d == p {
+                        b.top(p).unwrap_or(Pick(p, 0))
+                    } else {
+                        s
+                    },
+                );
+                glow(u, v)
+            }
+            if f.hint == Some(Action::Draw) && p == STOCK {
+                glow(x, y)
+            }
+        }
+        if let (Some(Pick(p, j)), Some((dx, dy))) = (f.selected, f.drag) {
+            for i in j..b.piles[p].len() {
+                let (x, y) = l.pos(b, Pick(p, i));
+                draw(p, i, x + dx, y + dy)
+            }
+        }
+        if b.won() {
+            for i in 0..90 {
+                let k = i as f64;
+                let y = (t * 240. + k * 89.) % (l.height + 100.) - 50.;
+                if t < 5. {
+                    color(c, [0xffbd42, 0x50cba4, 0xff7950][i % 3], 1.);
+                    c.rectangle(
+                        (k * 127. + 30. * (t + k).sin()).rem_euclid(width),
+                        y,
+                        5.,
+                        8.,
+                    );
+                    fill(c)
+                }
+            }
+            color(c, 0xffce77, 1.);
+            text(c, "Deal won!", width / 2., l.height * 0.55, l.w * 0.52);
+            text(
+                c,
+                &format!(
+                    "{} moves   ·   {}:{:02}",
+                    g.moves(),
+                    g.seconds / 60,
+                    g.seconds % 60
+                ),
+                width / 2.,
+                l.height * 0.67,
+                l.w * 0.23,
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn hit_test_tracks_resize_and_waste() {
+        let mut b = Board::deal(
+            &(0..52).collect::<Vec<_>>(),
+            Mode {
+                three: true,
+                vegas: false,
+            },
+        );
+        b.apply(Action::Draw);
+        for (w, h) in [(810., 420.), (1000., 600.), (1500., 900.)] {
+            let l = Layout::new(w, h);
+            for p in 0..13 {
+                let s = b.top(p).unwrap_or(Pick(p, 0));
+                let (x, y) = l.pos(&b, s);
+                assert!(x >= 0. && x + l.w <= w && y + l.h <= h);
+                assert_eq!(l.hit(&b, x + l.w / 2., y + l.h / 2.), Some(s))
+            }
+        }
+    }
+    #[test]
+    fn render_full_deck_and_both_finishes() {
+        let art = Art::new();
+        let canvas = ImageSurface::create(cairo::Format::ARgb32, 1000, 600).unwrap();
+        let c = Context::new(&canvas).unwrap();
+        for card in 0..52 {
+            art.card(&c, Some(card), false)
+        }
+        let mut g = Game::new(Mode {
+            three: true,
+            vegas: true,
+        });
+        g.play(Action::Draw);
+        for alt in [true, false] {
+            g.alternate = alt;
+            art.paint(&c, &g, Layout::new(1000., 600.), &Focus::default(), 1.)
+        }
+        assert!(canvas.status().is_ok())
+    }
+}

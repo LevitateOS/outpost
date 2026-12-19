@@ -33,6 +33,7 @@ recorded as follow-on gates without rewriting the locked foundation history.
      Then evaluate ball control and actuators, a complete untextured table,
      gameplay and shot verification, the approved Outpost theme, and final
      integration in that order. The earlier 5.5 experiment stays archived.
+5.7. **Outpost Solitaire** — native Draw 1 and Draw 3 Klondike with optional Vegas scoring.
 6. **Workspace isolation and policy foundation** — Host Access, Ephemeral, and
    Sandboxed isolation; sealed root and network controls; disposable storage;
    explicit folder shares; process cleanup; clipboard isolation; effective

@@ -1,4 +1,4 @@
-.PHONY: pinball-check architecture-check editor-check minesweeper-check qemu-check qemu-redeploy qemu-test qemu-verify runtime-check
+.PHONY: solitaire-check pinball-check architecture-check editor-check minesweeper-check qemu-check qemu-redeploy qemu-test qemu-verify runtime-check
 
 architecture-check:
 	./tests/check-architecture.sh
@@ -16,6 +16,11 @@ pinball-check:
 	cargo fmt --manifest-path applications/pinball/Cargo.toml --check
 	cargo test --manifest-path applications/pinball/Cargo.toml --locked
 	cargo clippy --manifest-path applications/pinball/Cargo.toml --locked --all-targets -- -D warnings
+
+solitaire-check:
+	cargo fmt --manifest-path applications/solitaire/Cargo.toml --check
+	cargo test --manifest-path applications/solitaire/Cargo.toml --locked
+	cargo clippy --manifest-path applications/solitaire/Cargo.toml --locked --all-targets -- -D warnings
 
 qemu-check:
 	./tools/qemu/qemu-test.sh check

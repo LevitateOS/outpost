@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Outpost Solitaire
+Comment=Play Klondike with one or three card draws and optional Vegas scoring
+Exec=outpost-solitaire
+Icon=outpost-solitaire
+Terminal=false
+Categories=Game;CardGame;
+Keywords=solitaire;klondike;patience;cards;vegas;
+StartupNotify=true
+StartupWMClass=org.resf.Outpost.Solitaire
+X-Outpost-Application-ID=solitaire
+X-Outpost-Categories=Play;
