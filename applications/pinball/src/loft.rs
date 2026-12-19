@@ -4,17 +4,19 @@ use rapier3d::na::Vector2;
 type V = Vector2<f32>;
 // Center positions and physical radii on the main floor.
 pub const POPS: [(f32, f32, f32); 3] = [(17., 636., 12.), (46., 501., 17.), (101., 636., 12.)];
-pub const FEED: [(f32, f32); 2] = [(RIGHT, 647.), (84., 676.)];
+
 pub const EXIT_X: f32 = 89.;
 pub const OPEN_END: f32 = 625.;
 pub const LEFT: f32 = 5.;
 pub const RIGHT: f32 = 106.;
 pub const BACK: f32 = bank_z(RIGHT);
-pub const HEEL: [(f32, f32); 4] = [(0., 650.), (3., 666.), (12., 705.), PIVOT];
+pub const HEEL: [(f32, f32); 2] = [(0., 660.), PIVOT];
 pub const DRAIN: f32 = 770.;
-pub const PIVOT: (f32, f32) = (17., 726.);
-pub const LENGTH: f32 = 58.;
-pub const REST_ANGLE: f32 = 0.17;
+pub const PIVOT: (f32, f32) = (15., 738.);
+pub const LENGTH: f32 = 60.;
+const BAT_RADIUS: f32 = 6.;
+const RAIL_RADIUS: f32 = 3.;
+pub const REST_ANGLE: f32 = 0.205;
 pub const BONUS: u32 = 15 * 240;
 pub const TARGETS: [(f32, f32); 3] = [(21., bank_z(21.)), (55., bank_z(55.)), (89., bank_z(89.))];
 
@@ -83,6 +85,12 @@ pub struct Ride {
     pub(super) cool: u32,
     rebounds: u32,
 }
+fn closest(p: V, edge: &[(f32, f32)]) -> V {
+    let a = V::new(edge[0].0, edge[0].1);
+    let d = V::new(edge[1].0, edge[1].1) - a;
+    a + d * ((p - a).dot(&d) / d.norm_squared()).clamp(0., 1.)
+}
+
 impl Ride {
     pub fn crossing(previous_z: f32, p: Vector<f32>, v: Vector<f32>) -> Option<Self> {
         let reverse =
@@ -119,20 +127,14 @@ impl Ride {
             body.set_enabled(true);
             return true;
         }
-        if p.y >= OPEN_END - RADIUS && p.x > 113. - RADIUS {
-            p.x = 113. - RADIUS;
-            v.x = -v.x.abs() * 0.72;
-        }
         // Nearest point on the bank determines both restitution and which lamp is struck.
         if p.y < bank_z(p.x) + 24. {
             for edge in BANK_WALL.windows(2) {
-                let a = V::new(edge[0].0, edge[0].1);
-                let d = V::new(edge[1].0, edge[1].1) - a;
-                let contact = a + d * (((*p - a).dot(&d) / d.norm_squared()).clamp(0., 1.));
+                let contact = closest(*p, edge);
                 let delta = *p - contact;
-                if delta.norm_squared() < (RADIUS + 3.).powi(2) {
+                if delta.norm_squared() < (RADIUS + RAIL_RADIUS).powi(2) {
                     let n = delta.try_normalize(0.001).unwrap_or(V::y());
-                    *p = contact + n * (RADIUS + 3.);
+                    *p = contact + n * (RADIUS + RAIL_RADIUS);
                     if v.dot(&n) < 0. {
                         *v -= n * (1.45 * v.dot(&n));
                         let j = if contact.x < 39. {
@@ -170,20 +172,13 @@ impl Ride {
                 }
             }
         }
-        // The rubber guide directs descending balls onto the heel and middle of the bat.
-        let [a, b] = FEED.map(|(x, z)| V::new(x, z));
-        let d = b - a;
-        let delta = *p - (a + d * (((*p - a).dot(&d) / d.norm_squared()).clamp(0., 1.)));
-        if delta.norm_squared() < (RADIUS + 3.).powi(2) {
-            let n = delta.try_normalize(0.001).unwrap_or(-V::x());
-            *p += n * (RADIUS + 3. - delta.norm());
-            *v -= n * (1.18 * v.dot(&n).min(0.));
-        }
-        if p.y > 660. && p.y < 720. {
-            let edge = LEFT + RADIUS + 0.23 * (p.y - 660.);
-            if p.x < edge {
-                p.x = edge;
-                v.x = v.x.abs() * 0.5 + v.y.max(0.) * 0.18;
+        // Both guides use the same endpoints and thickness as the visible rails.
+        for wall in SIDE_WALL.windows(2).chain(HEEL.windows(2)) {
+            let delta = *p - closest(*p, wall);
+            if delta.norm_squared() < (RADIUS + RAIL_RADIUS).powi(2) {
+                let n = delta.try_normalize(0.001).unwrap_or(-V::x());
+                *p += n * (RADIUS + RAIL_RADIUS - delta.norm());
+                *v -= n * (1.35 * v.dot(&n).min(0.));
             }
         }
         let base = V::new(PIVOT.0, PIVOT.1);
@@ -192,14 +187,14 @@ impl Ride {
         let reach = (((*p - base).dot(&axis)) / axis.norm_squared()).clamp(0., 1.);
         let nearest = base + axis * reach;
         let delta = *p - nearest;
-        let radius = RADIUS + 6.;
+        let radius = RADIUS + BAT_RADIUS;
         if delta.norm() < radius {
             let n = delta.try_normalize(0.001).unwrap_or(-V::y());
             *p = nearest + n * radius;
             if r.loft.rising && *cool == 0 && n.y < 0. {
-                // A heel strike cuts left, a tip strike travels almost straight up.
-                let angle = reach * 0.6 - 0.7;
-                *v = V::new(angle.sin(), -angle.cos()) * 1100.;
+                // Heel strikes cut farther left than tip strikes.
+                let angle = reach * 0.4 - 0.6;
+                *v = V::new(angle.sin(), -angle.cos()) * 1200.;
                 *cool = 30;
                 *rebounds = 0;
             } else if v.dot(&n) < 0. {
@@ -246,4 +241,23 @@ fn loft_multiplier() {
     r.award(1000, AudioCue::Switch, "");
     assert_eq!(r.score, 12750);
     assert_eq!(r.loft.charge, 0);
+}
+
+#[test]
+fn curved_return_clears_the_bat_throughout_its_sweep() {
+    let mut bat = State::default();
+    assert_eq!(SIDE_WALL[0], (POPS[2].0, POPS[2].1));
+    assert!(SIDE_WALL.last().unwrap().0 < SIDE_WALL[SIDE_WALL.len() - 2].0);
+    for tick in 0..28 {
+        let (x, z) = bat.tip();
+        let tip = V::new(x, z);
+        for segment in SIDE_WALL.windows(2) {
+            let opening = (closest(tip, segment) - tip).norm() - BAT_RADIUS - RAIL_RADIUS;
+            assert!(
+                opening >= 2. * RADIUS + 2.,
+                "opening {opening} at tick {tick}"
+            );
+        }
+        bat.tick(tick < 12);
+    }
 }

@@ -15,11 +15,11 @@ seven seconds gives one replay per turn. Launch again with Space.
   amber until the set is complete or the next serve. Repeats pay 750.
   Entry pays 1,500. The large center pop and two side pops each pay 500.
   After four powered hits, the kicks soften until the next bat strike.
-  The spinner wall curves into the lamp bank. Loose balls can cross
+  The spinner and lamp bank share a diagonal wall. Loose balls can cross
   below the exit and drain outside the left divider.
   Complete the set for 15 seconds of double scoring.
-  The angled guide feeds the lowered flipper. Misses roll past its tip
-  straight into the left inlane. A reverse shot can reenter through this gap.
+  The right wall curves around the flipper tip and guides misses into
+  the left inlane. A reverse shot can reenter through this gap.
 
 - Keep the ball up top with the upper right bat. The two orange power
   bumpers kick harder and pay 750 each. Three teal pops and the center

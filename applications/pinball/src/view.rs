@@ -493,7 +493,7 @@ impl View {
         poly(c, &basin, 0x153841);
         self.loft_housing(c);
         rails(|pts, t| {
-            if [BANK_WALL, REBOUND, CHEEK, EXIT_WALL, SILL].contains(&pts) {
+            if [BANK_WALL, REBOUND, SIDE_WALL, SILL].contains(&pts) {
                 return;
             }
             self.rail(
@@ -515,34 +515,17 @@ impl View {
             )
         });
     }
-    // One recessed bed and three solid castings. Leave the shot and inlane open.
+    // Leave the side shot and return to the inlane open.
     fn loft_housing(&self, c: &Context) {
         use loft::*;
         let t = &self.theme;
         let bed = BANK_WALL
             .iter()
-            .chain(CHEEK)
-            .chain(EXIT_WALL)
+            .chain(SIDE_WALL)
             .chain(SILL.iter().rev())
             .map(|&(x, z)| self.at(x, z, 0.))
             .collect::<Vec<_>>();
         poly(c, &bed, t.bed);
-        let casting = |outline: Vec<(f32, f32)>| {
-            for (h, w, color, edge) in [
-                (0., 8., DARK, DARK),
-                (5., 6., 0x273946, DARK),
-                (10., 4., tint(t.steel, 0.45), t.steel),
-                (15., 2.5, tint(t.bed, 1.5), t.steel),
-                (16., 1., tint(t.bed, 1.2), WHITE),
-            ] {
-                let pts = outline
-                    .iter()
-                    .map(|&(x, z)| self.at(x, z, h))
-                    .collect::<Vec<_>>();
-                poly(c, &pts, color);
-                line(c, &pts, w, edge);
-            }
-        };
         let rim = REBOUND
             .iter()
             .rev()
@@ -551,37 +534,14 @@ impl View {
             .collect::<Vec<_>>();
         self.rail(c, &BANK_WALL[..2], 17., 6., t.steel);
         self.rail(c, &rim, 17., 6., t.steel);
-        casting(
-            CHEEK
-                .iter()
-                .chain(EXIT_WALL)
-                .copied()
-                .chain([
-                    (108., 712.),
-                    (105., 701.),
-                    (100., 692.),
-                    (93., 686.),
-                    (86., 682.),
-                    (83., 678.),
-                    FEED[1],
-                    (90., 666.),
-                    (96., 653.),
-                    (99., 640.),
-                    CHEEK[0],
-                ])
-                .collect(),
-        );
-        casting(
-            HEEL.iter()
-                .copied()
-                .chain([(33., 731.), (52., 743.), (64., 754.), (66., 763.)])
-                .chain(SILL.iter().rev().copied())
-                .collect(),
-        );
-        for &(x, z) in &[(101., 676.), (26., 737.)] {
-            disc(c, self.at(x, z, 17.), 3., 2.4, DARK);
-            disc(c, self.at(x, z, 18.), 2., 1.5, t.steel);
-        }
+        self.rail(c, SIDE_WALL, 17., 6., t.steel);
+        self.rail(c, &HEEL, 12., 5., t.steel);
+        let sill = SILL
+            .iter()
+            .map(|&(x, z)| self.at(x, z, 3.))
+            .collect::<Vec<_>>();
+        line(c, &sill, 5., DARK);
+        line(c, &sill, 1.5, tint(t.steel, 0.6));
     }
     fn loft(&self, c: &Context, g: &Rig) {
         use loft::*;
@@ -597,15 +557,13 @@ impl View {
                 .collect::<Vec<_>>();
             line(c, &lip, 2., k);
         }
-        let edge = CHEEK
-            .iter()
-            .chain(EXIT_WALL.iter().skip(1))
-            .map(|&(x, z)| at(x, z, 17.))
-            .collect::<Vec<_>>();
-        line(c, &edge, 5., DARK);
-        line(c, &edge, 2.5, if g.rules.pads[4] > 0 { WHITE } else { k });
-        let heel = HEEL.iter().map(|&(x, z)| at(x, z, 17.)).collect::<Vec<_>>();
-        line(c, &heel, 2., k);
+        if g.rules.pads[4] > 0 {
+            let edge = SIDE_WALL
+                .iter()
+                .map(|&(x, z)| at(x, z, 19.))
+                .collect::<Vec<_>>();
+            line(c, &edge, 2., k);
+        }
         for (i, (x, z, radius)) in POPS.into_iter().enumerate() {
             let lit = s.pops[i] > 0;
             let color = if lit { t.power } else { t.idle };
@@ -659,7 +617,7 @@ impl View {
         c.set_line_join(cairo::LineJoin::Round);
         let r = &g.rules;
         for (i, pad) in PADS.iter().enumerate() {
-            if *pad == BANK_WALL || *pad == CHEEK {
+            if *pad == BANK_WALL || *pad == SIDE_WALL {
                 continue;
             }
             let pts = pad

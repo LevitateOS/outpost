@@ -147,7 +147,7 @@ pub const PADS: [&[(f32, f32)]; 6] = [
     &[(355., 4.), (314., 3.), (273., 4.)],
     BANK_WALL,
     &[(560., 568.), (538., 612.), (560., 677.)],
-    CHEEK,
+    SIDE_WALL,
     &[(560., 687.), (534., 733.), (560., 773.)],
 ];
 // Continue the turbine's last chord without changing slope. One rail serves
@@ -158,21 +158,22 @@ pub const fn bank_z(x: f32) -> f32 {
     b + (x - a) * (b - d) / (a - c)
 }
 pub const BANK_WALL: &[(f32, f32)] = &[(0., bank_z(0.)), REBOUND[0], (137., bank_z(137.))];
-pub const CHEEK: &[(f32, f32)] = &[
-    (100., 635.),
+// Sweep around the flipper tip, then turn into the inlane.
+pub const SIDE_WALL: &[(f32, f32)] = &[
+    (101., 636.),
     (106., 648.),
     (110., 665.),
     (113., 684.),
-    (114., 704.),
+    (117., 704.),
+    (121., 720.),
+    (123., 730.),
+    (123., 739.),
+    (122., 747.),
+    (119., 754.),
+    (115., 760.),
+    (110., 765.),
 ];
-pub const EXIT_WALL: &[(f32, f32)] = &[CHEEK[CHEEK.len() - 1], (115., 748.), (116., 763.)];
-pub const SILL: &[(f32, f32)] = &[
-    (0., 738.),
-    (16., 743.),
-    (32., 749.),
-    (50., 757.),
-    (66., 763.),
-];
+pub const SILL: &[(f32, f32)] = &[(0., 738.), (66., 755.)];
 pub const VORTEX: (f32, f32) = (500., 520.);
 pub fn floor(_x: f32, z: f32) -> f32 {
     HEIGHT * ((FOOT - z) / (FOOT - START)).clamp(0., 1.)
@@ -254,7 +255,6 @@ pub fn rails(mut line: impl FnMut(&[(f32, f32)], Part)) {
         line(pad, Part::Pad(i));
     }
 
-    line(EXIT_WALL, Part::Wall);
     line(SILL, Part::Wall);
     line(OUTER, Part::Wall);
     line(&[(560., APRON), (560., GATE)], Part::Wall);
