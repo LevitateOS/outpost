@@ -1,6 +1,25 @@
 # Gate 5.6 — Outpost Pinball
 
-## Revision 21 • arcade styling • pending owner playtest
+## Revision 22 • Switchback pop chamber • pending owner playtest
+
+Build c22de86 runs in Rocky Workspace 1. [Rendered hit](evidence/revision-22.png).
+
+- Owner rejected the cartoon styling and missing play after the lanes.
+  Restored the dark finish and added two side pops and one lower pop.
+  Guided entry gives way to local rolling and rebound physics, followed
+  by a guided exit to the left inlane. Separate deck balls still do not
+  collide with each other. Each powered contact flashes, triggers the
+  power bumper sound and awards 750. Audio output awaits owner review.
+- The first placement trapped balls against the wall. With wall-mounted
+  pops and inward kicks, all 297 sampled entries exited within 2.62 s.
+  The three pops fired 276, 272 and 278 times. Five timed right bat
+  shots covered all lanes and reached the left bat. All 37 release tests
+  passed on host and Rocky. Formatting and Clippy passed. Verified live
+  window and matching release, installed and running binary SHA256
+  4b14647d90e22836855ee56a9cd10b637b32c293be9418ecf346898f1d4e1a5e.
+  Await owner review of rally feel and visibility.
+
+## Revision 21 • arcade styling • superseded
 
 Build 4c3fbb1 runs in Rocky Workspace 1. [Rendered lane shot](evidence/revision-21.png).
 

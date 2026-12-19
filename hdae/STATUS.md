@@ -6,7 +6,7 @@
 - Active gate: 5.6 Outpost Pinball gameplay rebuild
 - Branch: hdae/5.6-pinball-3d from origin/main 754e11c
 - Scope: Fresh gameplay-first machine. Earlier art direction superseded.
-- Resume at the top of [the gate](gates-todo/5.6-pinball-3d/GATE.md). Revision 21 arcade styling 4c3fbb1 running in Rocky Workspace 1. Await owner playtest of Switchback visibility and style.
+- Resume at the top of [the gate](gates-todo/5.6-pinball-3d/GATE.md). Revision 22 Switchback pop chamber c22de86 running in Rocky Workspace 1. Await owner playtest of Switchback rebounds, sound and visibility.
 - Previous checkpoint: Gate 5.4 was accepted and merged in PR #15.
 
 ## Previous evidence
