@@ -491,7 +491,18 @@ impl View {
         poly(c, &[f(558., 253.), f(520., 314.), f(557., 325.)], 0x473327);
         let basin = REBOUND.iter().map(|&(x, z)| f(x, z)).collect::<Vec<_>>();
         poly(c, &basin, 0x153841);
+        let rim = REBOUND
+            .iter()
+            .rev()
+            .chain(SPINNER_WALL.iter().skip(1))
+            .chain(BANK_WALL.iter().skip(1))
+            .copied()
+            .collect::<Vec<_>>();
+        self.rail(c, &rim, 17., 5., self.theme.steel);
         rails(|pts, t| {
+            if pts == SPINNER_WALL || pts == BANK_WALL || pts == REBOUND {
+                return;
+            }
             self.rail(
                 c,
                 pts,
@@ -516,71 +527,24 @@ impl View {
         let t = &self.theme;
         let s = &g.rules.loft;
         let at = |x, z, h| self.at(x, z, h);
+        // Carry the turbine's brushed trim around the pocket and its bank.
+        let k = if g.rules.lanes == 3 { t.power } else { t.idle };
+        self.rail(c, &HEEL, 12., 4., t.steel);
+        self.rail(c, &FEED, 12., 4., t.steel);
+        let lip = SPINNER_WALL
+            .iter()
+            .chain(BANK_WALL.iter().skip(1))
+            .map(|&(x, z)| at(x, z, 19.))
+            .collect::<Vec<_>>();
+        let lit = g.rules.pads[2] > 0;
+        line(c, &lip, 1.6, if lit { WHITE } else { tint(k, 0.64) });
         for j in 0..t.segments {
-            let z = 600. + 64. * j as f32 / t.segments as f32;
-            line(c, &[at(53., z, 0.), at(65., z, 0.)], 1., tint(t.idle, 0.36));
+            let p = lip[j as usize * (lip.len() - 1) / t.segments as usize];
+            disc(c, p, 1.1, 0.9, if lit { k } else { t.bed });
         }
-        for wall in [
-            &[(0., 738.), (0., BACK), (RIGHT, BACK), (RIGHT, 556.)][..],
-            &[(RIGHT, 600.), (RIGHT, 712.)],
-            &FEED,
-        ] {
-            for (h, w, k) in [(0., 6., DARK), (6., 4., t.steel), (8., 1.4, WHITE)] {
-                line(
-                    c,
-                    &wall.iter().map(|&(x, z)| at(x, z, h)).collect::<Vec<_>>(),
-                    w,
-                    k,
-                );
-            }
-        }
-        {
-            let edge = |sign: f32, h: f32| -> [Pt; 33] {
-                std::array::from_fn(|i| {
-                    let t = i as f32 / 32.;
-                    let p = track(t);
-                    let d = track(t + 0.001) - p;
-                    let side = vector![d.z.abs(), 0., d.x].normalize();
-                    let half = 22. + (HALF_MOUTH - 22.) * flare(t);
-                    self.project(p + side * (sign * half) + Vector::y() * h)
-                })
-            };
-            let l = edge(-1., 0.);
-            let r = edge(1., 0.);
-            c.new_path();
-            for &(x, y) in l.iter().chain(r.iter().rev()) {
-                c.line_to(x, y);
-            }
-            finish(
-                c,
-                l[1],
-                r[1],
-                &[(0., t.bed), (0.4, 0x23303c), (0.75, 0x23303c), (1., t.bed)],
-            );
-            for dx in [-1., 1.] {
-                line(c, &edge(dx, 0.), 5., DARK);
-                line(c, &edge(dx, 4.), 3., t.rim);
-                line(
-                    c,
-                    &edge(dx, 6.),
-                    1.,
-                    tint(t.rim, 1. + t.highlight as f64 / 100.),
-                );
-            }
-        }
-        for i in 0..3 {
-            let p = track(0.04 + i as f32 * 0.08);
-            line(
-                c,
-                &[
-                    self.project(p + vector![-11., 0., 2.]),
-                    self.project(p + vector![-2., 2., -6.]),
-                    self.project(p + vector![11., 0., 2.]),
-                ],
-                2.,
-                t.idle,
-            );
-        }
+        let end = *lip.last().unwrap();
+        disc(c, end, 3., 2.5, t.rim);
+        disc(c, end, 1.6, 1.3, tint(k, 0.8 + t.highlight as f64 / 100.));
         for (i, (x, z, radius)) in POPS.into_iter().enumerate() {
             let lit = s.pops[i] > 0;
             let color = if lit { t.power } else { t.idle };
@@ -600,12 +564,12 @@ impl View {
                 glow(c, at(x, z, 14.), radius * 3., color, s.pops[i] as f64 / 50.);
             }
         }
-        for (i, x) in TARGETS.into_iter().enumerate() {
+        for (i, (x, z)) in TARGETS.into_iter().enumerate() {
             let on = s.charge & (1 << i) != 0 || s.flash[i] > 0;
             let color = if on { t.power } else { t.idle };
-            let p = at(x, BACK, 14.);
-            for (w, k) in [(16., DARK), (13., t.steel), (11., tint(color, 0.55))] {
-                line(c, &[at(x - 5., BACK, 14.), at(x + 5., BACK, 14.)], w, k);
+            let p = at(x, z + 7., 14.);
+            for (w, k) in [(15., DARK), (12., t.steel), (10., tint(color, 0.55))] {
+                line(c, &[at(x - 4., z + 5., 14.), at(x + 4., z + 9., 14.)], w, k);
             }
             lamp(c, p, 3.5, color, true);
             if s.flash[i] > 0 {
@@ -630,6 +594,9 @@ impl View {
         c.set_line_join(cairo::LineJoin::Round);
         let r = &g.rules;
         for (i, pad) in PADS.iter().enumerate() {
+            if *pad == SPINNER_WALL {
+                continue;
+            }
             let pts = pad
                 .iter()
                 .map(|&(x, z)| self.at(x, z, 19.))

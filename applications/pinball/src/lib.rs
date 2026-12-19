@@ -584,7 +584,9 @@ impl Rig {
                 b.state = Hold::Loft(ride);
                 b.follow = None;
                 body.set_enabled(false);
-                r.sounds.push((AudioCue::Switch, -0.6));
+                if pos.z < loft::OPEN_END {
+                    r.award(1500, AudioCue::Switch, "LOFT");
+                }
                 continue;
             }
             // Free-swinging vanes count crossings in either direction.

@@ -800,72 +800,87 @@ fn amber_jet_returns_crossing_balls_uphill() {
     }
 }
 
-#[test]
-fn loft_shots() {
-    for delay in 197..=210 {
-        let mut g = ball_at(488., 878.);
-        let id = g.balls[0].id;
-        g.bodies[id].set_linvel(vector![0., 0., 400.], true);
-        let mut entered = false;
-        for tick in 0..1250 {
-            g.pressed[1] = (delay..delay + 24).contains(&tick);
-            g.step();
-            let p = *g.bodies[id].translation();
-            if matches!(g.balls[0].state, Hold::Loft(_)) {
-                entered = true;
-            } else if entered && p.z > 948. {
-                assert!((75.0..210.).contains(&p.x));
-                assert_eq!(g.rules.searches, 0);
-                break;
-            }
-            if tick == 1249 {
-                panic!("{:?}", g.balls[0].state);
-            }
+fn side_shot(delay: usize) -> loft::Ride {
+    let mut g = ball_at(488., 878.);
+    let id = g.balls[0].id;
+    g.bodies[id].set_linvel(vector![0., 0., 400.], true);
+    for tick in 0..320 {
+        g.pressed[1] = (delay..delay + 24).contains(&tick);
+        g.step();
+        if let Hold::Loft(ride) = g.balls[0].state {
+            let p = g.bodies[id].translation();
+            assert!(p.x <= loft::RIGHT && p.z < loft::OPEN_END);
+            return ride;
         }
     }
+    panic!("missed pocket at delay {delay}");
 }
+
+#[test]
+fn open_bank_feeds_the_side_bat_and_returns_to_the_inlane() {
+    let mut playable = 0;
+    for delay in 199..=204 {
+        let mut ride = side_shot(delay);
+        let mut body = RigidBodyBuilder::dynamic().build();
+        let mut rules = Rules::default();
+        let mut window = 0;
+        for _ in 0..1200 {
+            rules.loft.tick(false);
+            if ride.advance(&mut body, &mut rules) {
+                break;
+            }
+            let p = body.translation();
+            assert_eq!(p.y, RADIUS);
+            if (loft::PIVOT.1 - 36.0..loft::PIVOT.1).contains(&p.z)
+                && p.x <= loft::PIVOT.0 + loft::LENGTH
+            {
+                window += 1;
+            }
+        }
+        assert!(body.translation().z >= loft::DRAIN && body.linvel().z > 0.);
+        if window >= 85 {
+            playable += 1;
+        }
+    }
+    assert!(playable >= 5, "{playable} playable feeds");
+}
+
 #[test]
 fn loft_targets() {
     let mut hits = [0; 3];
     let mut pops = [false; loft::POPS.len()];
     let mut strikes = 0;
-    for delay in (324..640).step_by(2) {
-        let mut g = ball_at(488., 878.);
-        let id = g.balls[0].id;
-        g.bodies[id].set_linvel(vector![0., 0., 400.], true);
-        for t in 0..900 {
-            g.pressed[1] = (200..224).contains(&t);
-            g.pressed[0] = (delay..delay + 24).contains(&t);
-            g.step();
-            if matches!(
-                g.balls[0].state,
-                Hold::Loft(loft::Ride::Play { cool: 30, .. })
-            ) {
-                strikes += 1;
-            }
-            for (hit, flash) in pops.iter_mut().zip(g.rules.loft.pops) {
-                *hit |= flash > 0;
-            }
-            let mask = g.rules.loft.charge;
-            if mask > 0 {
-                hits[mask.trailing_zeros() as usize] += 1;
-
-                break;
+    for timing in 199..=204 {
+        let entry = side_shot(timing);
+        for delay in (36..=402).step_by(6) {
+            let mut ride = entry;
+            let mut rules = Rules::default();
+            let mut body = RigidBodyBuilder::dynamic().build();
+            let mut struck = false;
+            for n in 0..1200 {
+                rules.loft.tick((delay..delay + 24).contains(&n));
+                if ride.advance(&mut body, &mut rules) {
+                    break;
+                }
+                assert!(n < 1199, "stalled feed {timing} flip {delay}");
+                if ride.cool == 30 {
+                    struck = true;
+                    strikes += 1;
+                }
+                for (hit, flash) in pops.iter_mut().zip(rules.loft.pops) {
+                    *hit |= flash > 0;
+                }
+                if let Some(i) = rules.loft.flash.iter().position(|&f| struck && f == 42) {
+                    hits[i] += 1;
+                    struck = false;
+                }
             }
         }
     }
-    assert!(hits.iter().all(|&n| n >= 3), "{hits:?}");
     println!("Loft timing sweep {hits:?} pops {pops:?} strikes {strikes}");
+    assert!(hits.iter().all(|&n| n >= 3), "{hits:?}");
     assert!(strikes >= 60);
     assert_eq!(pops, [true; loft::POPS.len()]);
-}
-
-#[test]
-fn loft_requires_an_uphill_shot() {
-    let p = vector![loft::X, RADIUS, loft::MOUTH];
-    assert!(loft::Ride::enter(p, vector![-250., 0., -500.]).is_none());
-    assert!(loft::Ride::enter(p, vector![900., 0., 1600.]).is_none());
-    assert!(loft::Ride::enter(p, vector![-900., 0., -1600.]).is_some());
 }
 
 #[test]
@@ -934,7 +949,7 @@ fn reverse_inlane_shot_meets_the_side_game() {
     let mut entered = false;
     for _ in 0..1500 {
         g.step();
-        if matches!(g.balls[0].state, Hold::Loft(loft::Ride::Play { .. })) {
+        if matches!(g.balls[0].state, Hold::Loft(loft::Ride { .. })) {
             entered = true;
         }
         if entered && g.balls[0].state == Hold::Free {

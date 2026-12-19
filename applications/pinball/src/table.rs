@@ -107,8 +107,6 @@ pub const DIVIDER: &[(f32, f32)] = &[
 ];
 pub const KICKER: [(f32, f32); 2] = [(558., 253.), (520., 314.)];
 pub const REBOUND: &[(f32, f32)] = &[
-    (26., 443.),
-    (29., 410.),
     (29.83, 407.40),
     (25.08, 404.30),
     (20.67, 400.75),
@@ -147,10 +145,35 @@ pub const REBOUND: &[(f32, f32)] = &[
 pub const PADS: [&[(f32, f32)]; 6] = [
     &[(41., 70.), (21., 94.), (8., 123.), (3., 153.)],
     &[(355., 4.), (314., 3.), (273., 4.)],
-    &[(0., 472.), (52., 493.), (111., 522.)],
+    SPINNER_WALL,
     &[(560., 568.), (538., 612.), (560., 677.)],
-    &[(111., 522.), (119., 712.)],
+    &[(100., 635.), (114., 704.)],
     &[(560., 687.), (534., 733.), (560., 773.)],
+];
+// Tangent continuation of the turbine rim. Both faces share the same tooling.
+pub const SPINNER_WALL: &[(f32, f32)] = &[
+    REBOUND[0],
+    (35., 412.),
+    (38., 417.),
+    (39., 423.),
+    (38., 430.),
+    (34., 439.),
+    (27., 450.),
+    (21., 462.),
+    (19., 473.),
+    (20., 482.),
+    (24., 490.),
+    (31., 496.),
+    (41., 501.),
+];
+pub const BANK_WALL: &[(f32, f32)] = &[
+    SPINNER_WALL[SPINNER_WALL.len() - 1],
+    (56., 507.),
+    (72., 514.),
+    (88., 523.),
+    (104., 533.),
+    (121., 544.),
+    (137., 554.),
 ];
 pub const VORTEX: (f32, f32) = (500., 520.);
 pub fn floor(_x: f32, z: f32) -> f32 {
@@ -232,6 +255,7 @@ pub fn rails(mut line: impl FnMut(&[(f32, f32)], Part)) {
     for (i, pad) in PADS.iter().enumerate() {
         line(pad, Part::Pad(i));
     }
+    line(BANK_WALL, Part::Wall);
     line(&[PADS[4][1], (115., 748.), (116., 763.)], Part::Wall);
     line(&[(0., 738.), (32., 749.), (66., 763.)], Part::Wall);
     line(OUTER, Part::Wall);

@@ -8,13 +8,14 @@ seven seconds gives one replay per turn. Launch again with Space.
 
 ## Shots to try
 
-- From the lower right flipper, shoot up the teal chevrons to the Loft.
+- From the lower right flipper, shoot just under the sloping wall
+  beneath the spinner to reach the Loft.
   The side game sits flush with the table. Tap Left or Z to aim its
   small flipper at the three lamps. Each new target pays 3,000 and stays
   amber until the set is complete or the next serve. Repeats pay 750.
   Entry pays 1,500. The large center pop and two side pops each pay 500.
   After four powered hits, the kicks soften until the next bat strike.
-  The curved entrance flares at the bottom. Loose balls can cross
+  The spinner wall curves into the lamp bank. Loose balls can cross
   below the exit and drain outside the left divider.
   Complete the set for 15 seconds of double scoring.
   The angled guide feeds the lowered flipper. Misses roll past its tip
