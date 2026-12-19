@@ -774,3 +774,16 @@ fn direct_flipper_shots() {
         assert!(targets.iter().all(|&n| n >= 2) && rides >= 2);
     }
 }
+
+#[test]
+fn slow_crest_exit() {
+    let mut g = ball_at(175., 375.);
+    g.balls[0].bridge = true;
+    g.bodies[g.balls[0].id].set_translation(vector![175., 76., 375.], true);
+    for _ in 0..36 {
+        g.step();
+    }
+    assert_eq!(g.rules.crossings, 1);
+    assert!(!g.balls[0].bridge);
+    assert_eq!(g.rules.searches, 0);
+}

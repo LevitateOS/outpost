@@ -469,6 +469,20 @@ impl View {
                 line(c, &[p(i, -1., 1.), p(i, 1., 1.)], 0.8, STEEL);
             }
         }
+        for i in [12, 14, 16] {
+            let roller = [p(i, -0.87, 1.), p(i, 0.87, 1.)];
+            line(c, &roller, 4., DARK);
+            line(
+                c,
+                &roller,
+                2.,
+                if g.balls.iter().any(|b| b.bridge) {
+                    ICE
+                } else {
+                    STEEL
+                },
+            );
+        }
         for side in [-1., 1.] {
             let low = path(side, 0.);
             let top = path(side, 35.);

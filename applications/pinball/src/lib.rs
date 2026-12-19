@@ -577,6 +577,20 @@ impl Rig {
                 b.bridge = false;
             }
             let (end_x, end_z, end_h, end_w) = *BRIDGE.last().unwrap();
+            // A feed roller carries slow balls over the shallow crest.
+            // Leave fast shots and balls on the lower deck alone.
+            if b.bridge
+                && (end_z..=BRIDGE[11].1).contains(&pos.z)
+                && pos.y > BRIDGE[11].2
+                && body.linvel().z.abs() < 300.
+            {
+                let dx = (end_x - pos.x) / (pos.z - end_z).max(24.);
+                body.set_linvel(
+                    vector![dx.clamp(-0.45, 0.65) * 620., body.linvel().y, -620.],
+                    true,
+                );
+                r.sounds.push((AudioCue::Ratchet, -0.5));
+            }
             if b.bridge && pos.z < end_z {
                 b.bridge = false;
                 if pos.y > end_h && (pos.x - end_x).abs() < end_w + 6. {
