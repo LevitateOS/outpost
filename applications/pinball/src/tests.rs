@@ -700,24 +700,27 @@ fn second_ball_can_collect_while_first_is_in_play() {
 }
 
 #[test]
-fn play_under_bridge() {
-    let mut g = ball_at(51., 512.);
-    g.bodies[g.balls[0].id].set_linvel(vector![1250., 0., 0.], true);
-    for _ in 0..30 {
+fn left_lane_stays_open() {
+    let mut g = ball_at(191., 840.);
+    g.bodies[g.balls[0].id].set_linvel(vector![-280., 0., -1750.], true);
+    for _ in 0..100 {
         g.step();
         let p = g.positions().next().unwrap();
         assert!(p.y < floor(p.x, p.z) + RADIUS + 3.);
+        assert!(g.bodies[g.balls[0].id].linvel().z < 0.);
+        if p.z < 540. {
+            break;
+        }
     }
-    assert!(g.positions().next().unwrap().x > 160.);
-    assert_eq!(g.rules.crossings, 0);
-    assert!(!g.balls[0].bridge);
+    assert!(g.positions().next().unwrap().z < 540.);
+    assert_eq!(g.rules.score, 0);
 }
 
 #[test]
 fn direct_flipper_shots() {
     for side in 0..2 {
         let mut targets = [0; 3];
-        let mut rides = 0;
+
         for delay in [
             159, 160, 164, 165, 166, 167, 171, 177, 179, 181, 183, 185, 187, 189, 190, 191, 204,
             207, 208, 210, 214, 220,
@@ -725,22 +728,13 @@ fn direct_flipper_shots() {
             let mut g = ball_at(mirror(72., side), 878.);
             g.bodies[g.balls[0].id].set_linvel(vector![0., 0., 400.], true);
             let mut clear = true;
-            let mut elevated = false;
+
             for tick in 0..410 {
                 g.pressed[side] = (delay..delay + 24).contains(&tick);
                 g.step();
                 let b = &g.balls[0];
                 if b.stroke == 0 {
                     continue;
-                }
-                let p = *g.bodies[b.id].translation();
-                if b.bridge && (480.0..540.).contains(&p.z) && p.y > 60. {
-                    elevated = true;
-                }
-                if g.rules.crossings > 0 {
-                    assert!(elevated && p.y > 60.);
-                    rides += 1;
-                    break;
                 }
                 if g.rules.down != 0 {
                     if clear {
@@ -770,20 +764,7 @@ fn direct_flipper_shots() {
                 }
             }
         }
-        println!("side {side} direct {targets:?}, bridge {rides}");
-        assert!(targets.iter().all(|&n| n >= 2) && rides >= 2);
+        println!("side {side} direct {targets:?}");
+        assert!(targets.iter().all(|&n| n >= 2));
     }
-}
-
-#[test]
-fn slow_crest_exit() {
-    let mut g = ball_at(175., 375.);
-    g.balls[0].bridge = true;
-    g.bodies[g.balls[0].id].set_translation(vector![175., 76., 375.], true);
-    for _ in 0..36 {
-        g.step();
-    }
-    assert_eq!(g.rules.crossings, 1);
-    assert!(!g.balls[0].bridge);
-    assert_eq!(g.rules.searches, 0);
 }

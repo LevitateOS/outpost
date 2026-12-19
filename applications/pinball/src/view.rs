@@ -237,24 +237,17 @@ impl View {
             disc(c, top, r * t * 0.85, r * t * 0.62, WHITE);
         }
     }
-    fn ball(&self, c: &Context, v: Vector<f32>, scale: f32, above: bool) {
+    fn ball(&self, c: &Context, v: Vector<f32>, scale: f32) {
         let (x, y) = self.project(v);
         let r = self.project(v + self.right * RADIUS * scale).0 - x;
-        let mut surface = floor(v.x, v.z);
-        if above {
-            for edge in BRIDGE.windows(2) {
-                let [(_, z, h, _), (_, end, y, _)] = [edge[0], edge[1]];
-                if (end..=z).contains(&v.z) {
-                    surface = h + (y - h) * (z - v.z) / (z - end);
-                    break;
-                }
-            }
-        }
-        let shadow = self.project(vector![v.x, surface + 1., v.z]);
-        let gap = (v.y - surface - RADIUS).max(0.) as f64;
-        ellipse(c, (shadow.0 + 1., shadow.1 + 2.), r * 1.12, r * 0.74);
-        c.set_source_rgba(0.01, 0.02, 0.03, 0.86 / (1. + gap / 12.));
-        c.fill().unwrap();
+        let shadow = self.at(v.x, v.z, 1.);
+        disc(
+            c,
+            (shadow.0 + 1., shadow.1 + 2.),
+            r * 1.12,
+            r * 0.74,
+            0x020506,
+        );
         let g = cairo::RadialGradient::new(x - r * 0.28, y - r * 0.52, 0., x, y, r);
         for (pos, k) in [
             (0., WHITE),
@@ -419,98 +412,6 @@ impl View {
                 STEEL,
             );
             lamp(c, self.at(POST.0, POST.1, 23.), 8., ICE, true);
-        }
-    }
-    fn bridge(&self, c: &Context, g: &Rig) {
-        // The glass deck, rails and their shadow share the solver's cross sections.
-        let p = |i: usize, side: f32, h: f32| {
-            let (x, z, y, w) = BRIDGE[i];
-            self.project(vector![x + side * w, y + h, z])
-        };
-        let path = |side, h| std::array::from_fn::<_, { BRIDGE.len() }, _>(|i| p(i, side, h));
-        let (x, z, h, w) = BRIDGE[4];
-        let post = self.at(x, z, 0.);
-        let r = self.radius(x, z, w + 5.);
-        for (dy, col) in [(0., DARK), (h * 0.35, STEEL), (h * 0.5, DARK)] {
-            disc(c, (post.0, post.1 - dy as f64 * 0.5), r, r * 0.64, col);
-        }
-        let fill = |points: &[Pt], k, alpha| {
-            let (r, g, b) = rgb(k);
-            c.set_source_rgba(r, g, b, alpha);
-            c.move_to(points[0].0, points[0].1);
-            for q in &points[1..] {
-                c.line_to(q.0, q.1);
-            }
-            c.close_path();
-            c.fill().unwrap();
-        };
-        let shadow = BRIDGE
-            .iter()
-            .map(|&(x, z, y, _)| self.at(x + (y - floor(x, z)) * 0.26, z + 8., 0.))
-            .collect::<Vec<_>>();
-        for (width, a) in [(41., 0.13), (33., 0.22)] {
-            c.set_source_rgba(0., 0., 0., a);
-            c.set_line_width(width);
-            for &(x, y) in &shadow {
-                c.line_to(x, y);
-            }
-            c.stroke().unwrap();
-        }
-        for i in 0..BRIDGE.len() - 1 {
-            let tile = |l, r, h| [p(i, l, h), p(i, r, h), p(i + 1, r, h), p(i + 1, l, h)];
-            fill(
-                &tile(-1., 1., 0.),
-                0x0b7894,
-                if i < 4 { 0.88 } else { 0.43 },
-            );
-            fill(&tile(-0.88, -0.63, 0.), 0xb0faff, 0.2);
-            if i % 3 == 0 {
-                line(c, &[p(i, -1., 0.), p(i, 1., 0.)], 2., 0x172531);
-                line(c, &[p(i, -1., 1.), p(i, 1., 1.)], 0.8, STEEL);
-            }
-        }
-        for i in [12, 14, 16] {
-            let roller = [p(i, -0.87, 1.), p(i, 0.87, 1.)];
-            line(c, &roller, 4., DARK);
-            line(
-                c,
-                &roller,
-                2.,
-                if g.balls.iter().any(|b| b.bridge) {
-                    ICE
-                } else {
-                    STEEL
-                },
-            );
-        }
-        for side in [-1., 1.] {
-            let low = path(side, 0.);
-            let top = path(side, 35.);
-            line(c, &low, 4., DARK);
-            line(c, &low, 1.6, 0x62bfcd);
-            for i in (0..BRIDGE.len()).step_by(2) {
-                let segment = [low[i], top[i]];
-                line(c, &segment, 4., DARK);
-                line(c, &segment, 2., STEEL);
-            }
-            line(c, &top, 5., DARK);
-            line(c, &top, 3., 0x8cabbf);
-            line(c, &path(side, 37.), 1., WHITE);
-            for i in (0..BRIDGE.len()).step_by(2) {
-                let lit = i == 0
-                    || g.balls.iter().any(|b| b.bridge)
-                    || (g.ticks / 14) % 9 == i as u32 / 2;
-                lamp(c, top[i], 2.4, if i == 0 { GOLD } else { ICE }, lit);
-            }
-        }
-        line(c, &[p(0, -1., 0.), p(0, 1., 0.)], 2., STEEL);
-        for i in [1, 2] {
-            line(
-                c,
-                &[p(i, -0.52, 2.), p(i + 1, 0., -8.), p(i, 0.52, 2.)],
-                2.4,
-                GOLD,
-            );
         }
     }
     fn machine(&self, c: &Context) {
@@ -681,25 +582,20 @@ impl View {
             disc(c, end(-1., 9.), width * 0.36, width * 0.29, 0x414857);
             disc(c, end(-1., 10.), width * 0.23, width * 0.19, STEEL);
         }
-        for above in [false, true] {
-            if above {
-                self.bridge(c, g);
+        for b in &g.balls {
+            if matches!(b.state, Hold::Queued(_)) {
+                continue;
             }
-            for b in &g.balls {
-                if b.bridge != above || matches!(b.state, Hold::Queued(_)) {
-                    continue;
-                }
-                let p = *g.bodies[b.id].translation();
-                let scale = if let Hold::Spiral(n) = b.state {
-                    let t = n as f32 / SPIN_TICKS as f32;
-                    glow(c, self.at(VORTEX.0, VORTEX.1, 0.), 39., ICE, 0.32);
-                    1. - t * t
-                } else {
-                    1.
-                };
-                if scale > 0.04 {
-                    self.ball(c, p, scale, above);
-                }
+            let p = *g.bodies[b.id].translation();
+            let scale = if let Hold::Spiral(n) = b.state {
+                let t = n as f32 / SPIN_TICKS as f32;
+                glow(c, self.at(VORTEX.0, VORTEX.1, 0.), 39., ICE, 0.32);
+                1. - t * t
+            } else {
+                1.
+            };
+            if scale > 0.04 {
+                self.ball(c, p, scale);
             }
         }
         if g.balls.len() >= 2 {

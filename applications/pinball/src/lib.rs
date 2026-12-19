@@ -21,7 +21,6 @@ struct Ball {
     launch: bool,
     exiting_vortex: bool,
     previous_z: f32,
-    bridge: bool,
     in_rotor: bool,
     anchor: Vector<f32>,
     dwell: u32,
@@ -51,7 +50,6 @@ impl Spinner {
 }
 #[derive(Default)]
 pub struct Rules {
-    crossings: u32,
     rotor: Spinner,
     reverse: bool,
     lanes: u8,
@@ -304,7 +302,6 @@ impl Rig {
             launch: state == Hold::Ready,
             exiting_vortex: false,
             previous_z: pos.z,
-            bridge: false,
             in_rotor: false,
         });
     }
@@ -558,46 +555,6 @@ impl Rig {
                 continue;
             }
 
-            let (x, z, _, w) = BRIDGE[0];
-            if b.previous_z >= z && pos.z < z && (pos.x - x).abs() < w {
-                b.bridge = true;
-            }
-            // The powered throat only assists uphill shots. Slow rolls
-            // coast back out under gravity, and the deck handles the climb.
-            if b.bridge
-                && (pos.x - BRIDGE[1].0).abs() < BRIDGE[1].3
-                && b.previous_z >= BRIDGE[1].1
-                && pos.z < BRIDGE[1].1
-                && body.linvel().z < -580.
-            {
-                body.set_linvel(vector![-740., 680., -1890.], true);
-                r.sounds.push((AudioCue::Launch, -0.5));
-            }
-            if pos.z >= z || pos.y < floor(pos.x, pos.z) + RADIUS - 3. {
-                b.bridge = false;
-            }
-            let (end_x, end_z, end_h, end_w) = *BRIDGE.last().unwrap();
-            // A feed roller carries slow balls over the shallow crest.
-            // Leave fast shots and balls on the lower deck alone.
-            if b.bridge
-                && (end_z..=BRIDGE[11].1).contains(&pos.z)
-                && pos.y > BRIDGE[11].2
-                && body.linvel().z.abs() < 300.
-            {
-                let dx = (end_x - pos.x) / (pos.z - end_z).max(24.);
-                body.set_linvel(
-                    vector![dx.clamp(-0.45, 0.65) * 620., body.linvel().y, -620.],
-                    true,
-                );
-                r.sounds.push((AudioCue::Ratchet, -0.5));
-            }
-            if b.bridge && pos.z < end_z {
-                b.bridge = false;
-                if pos.y > end_h && (pos.x - end_x).abs() < end_w + 6. {
-                    r.crossings += 1;
-                    r.award(7500, AudioCue::Skylink, "BRIDGE +7500");
-                }
-            }
             // Free-swinging vanes count crossings in either direction.
             for (j, (x, z)) in SPINNERS.into_iter().enumerate() {
                 if (b.previous_z < z) != (pos.z < z) && (pos.x - x).abs() < HALF_GATE {

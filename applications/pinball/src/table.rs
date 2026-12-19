@@ -25,27 +25,6 @@ pub const SPINNERS: [(f32, f32); 2] = [(177., 263.), (405., 263.)];
 pub const HALF_GATE: f32 = 34.;
 pub const POST: (f32, f32) = (280., 1021.);
 pub const BANK: [(f32, f32); 4] = [(220., 598.), (260., 607.), (300., 616.), (340., 625.)];
-// Cross sections from the flared mouth to the drop over the spinner lane.
-// x, z, absolute elevation, clear half-width (millimetres).
-pub const BRIDGE: [(f32, f32, f32, f32); 17] = [
-    (191., 810., -1., 31.),
-    (185., 785., 6., 27.),
-    (176., 760., 16., 24.),
-    (165., 735., 27., 23.),
-    (153., 710., 37., 23.),
-    (141., 680., 44., 23.),
-    (130., 650., 48., 23.),
-    (119., 620., 51., 23.),
-    (111., 580., 54., 23.),
-    (107., 544., 56., 23.),
-    (109., 508., 55., 24.),
-    (112., 482., 59., 24.),
-    (121., 456., 62., 24.),
-    (135., 430., 64., 24.),
-    (151., 404., 65., 24.),
-    (164., 378., 64., 24.),
-    (173., 352., 62., 24.),
-];
 pub const OUTER: &[(f32, f32)] = &[
     (0.00, 1054.00),
     (0.00, 166.00),
@@ -289,41 +268,6 @@ pub fn build(s: &mut ColliderSet) {
 
     floor_piece(-5., 612., START, FOOT, HEIGHT, 0.);
     floor_piece(-5., 612., FOOT, APRON + 40., 0., 0.);
-    // Keep the underside open once the ball has headroom. The low
-    // approach is solid so a returning ball cannot wedge under the ramp.
-    for pair in BRIDGE.windows(2) {
-        let solid = pair[0].1 > BRIDGE[4].1;
-        for side in [-1, 0, 1] {
-            let mut points = Vec::new();
-            for &(x, z, h, w) in pair {
-                let (u, v, top) = match side {
-                    -1 => (-w - 4., -w, h + 36.),
-                    1 => (w, w + 4., h + 36.),
-                    _ => (-w, w, h),
-                };
-                let bottom = if solid { -6. } else { h - 4. };
-                for a in [u, v] {
-                    for y in [bottom, top] {
-                        points.push(point![x + a, y, z]);
-                    }
-                }
-            }
-            s.insert(shape(
-                ColliderBuilder::convex_hull(&points)
-                    .unwrap()
-                    .friction(0.06)
-                    .restitution(0.16),
-                Part::Wall,
-            ));
-        }
-    }
-    let (x, z, h, w) = BRIDGE[4];
-    s.insert(shape(
-        ColliderBuilder::cylinder(h / 4., w + 5.)
-            .translation(vector![x, h / 4., z])
-            .restitution(0.46),
-        Part::Wall,
-    ));
     rails(|pts, t| {
         for pair in pts.windows(2) {
             s.insert(rail([pair[0], pair[1]], t));
@@ -348,7 +292,7 @@ pub fn build(s: &mut ColliderSet) {
         ));
     }
     s.insert(shape(
-        ColliderBuilder::cuboid(308., 3., 570.).translation(vector![304., 105., 560.]),
+        ColliderBuilder::cuboid(308., 3., 570.).translation(vector![304., 82., 560.]),
         Part::Glass,
     ));
 }

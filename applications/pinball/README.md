@@ -11,10 +11,6 @@ seven seconds gives one replay per turn. Launch again with Space.
 - Keep the ball up top with the upper right bat. The two orange power
   bumpers kick harder and pay 750 each. Three teal pops and the center
   bumper pay 350. Every fifth hit adds 5,000.
-- Aim either lower flipper at the gold chevrons above the left sling.
-  The powered entrance helps a firm shot climb the glass bridge.
-  Clear the far lip for 7,500 and a return toward the left spinner.
-  The lower route remains open under the span for turbine shots.
 - Aim straight at the three drop targets below the middle bumper.
   A hit earns 1,000 or 3,000 on the traveling gold light. Hit another within six seconds for 5,000 more.
   Clearing the bank earns 10,000 and lights the vortex. Until collection,
@@ -44,7 +40,7 @@ Run `make pinball-check` from the repository root. From this directory run
 `cargo test --locked --release --lib -- --ignored --nocapture`.
 The launch distribution test samples 145 pulls. The audit runs 169 idle and
 169 timed launches for up to 30 seconds each, checking for automatic
-recovery. The regular tests include flipper catches, bridge clearance,
+recovery. The regular tests include flipper catches, left lane clearance,
 direct shots from both flippers, post saves, target combos, exits, vortex
 capture from 24 angles, turbine feeds, concurrent captures, multiball
 drains, audio samples and both camera views.
