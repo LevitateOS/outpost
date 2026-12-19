@@ -768,3 +768,35 @@ fn direct_flipper_shots() {
         assert!(targets.iter().all(|&n| n >= 2));
     }
 }
+
+#[test]
+fn amber_jet_returns_crossing_balls_uphill() {
+    let (x, z) = JETS[UPKICK];
+    for (dx, dz) in [
+        (-1., 0.),
+        (1., 0.),
+        (0., -1.),
+        (0., 1.),
+        (-0.8, 0.6),
+        (0.8, 0.6),
+    ] {
+        let d = jet_radius(UPKICK) + RADIUS + 2.;
+        let mut g = ball_at(x + d * dx, z + d * dz);
+        let id = g.balls[0].id;
+        g.bodies[id].set_linvel(vector![-dx * 460., 0., -dz * 460.], true);
+        for _ in 0..10 {
+            g.step();
+            if g.rules.flash[UPKICK] > 0 {
+                break;
+            }
+        }
+        assert!(g.rules.flash[UPKICK] > 0);
+        let v = g.bodies[id].linvel();
+        assert!(dx * v.x + dz * v.z > 200.);
+        if dz < 1. {
+            assert!(v.z < -350., "{dx} {dz} {v:?}");
+        } else {
+            assert!(v.x.abs() > 600.);
+        }
+    }
+}

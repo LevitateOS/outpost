@@ -743,7 +743,22 @@ impl Rig {
                         } else {
                             750.
                         } + (self.ticks.wrapping_mul(2654435761) >> 25) as f32;
-                        let outgoing = v + dir * (kick - v.dot(&dir)).max(0.);
+                        let outgoing = if j == UPKICK {
+                            // Drive uphill along the face, retaining enough normal
+                            // speed to clear the rubber even on the underside.
+                            let mut aim = vector![0.28 * v.x + 480. * dir.x, v.y, -1.22 * kick];
+                            if dir.z > 0.85 {
+                                let side = if dir.x.abs() < 0.05 {
+                                    v.x.signum()
+                                } else {
+                                    dir.x.signum()
+                                };
+                                aim.x = side * kick;
+                            }
+                            aim + dir * (300. - aim.dot(&dir)).max(0.)
+                        } else {
+                            v + dir * (kick - v.dot(&dir)).max(0.)
+                        };
                         body.set_linvel(outgoing, true);
                         r.hits += 1;
                         r.flash[j] = 42;

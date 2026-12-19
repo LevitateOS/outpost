@@ -10,7 +10,8 @@ seven seconds gives one replay per turn. Launch again with Space.
 
 - Keep the ball up top with the upper right bat. The two orange power
   bumpers kick harder and pay 750 each. Three teal pops and the center
-  bumper pay 350. Every fifth hit adds 5,000.
+  bumper pay 350. Catch the shoulder of the big amber bumper to
+  kick the ball back uphill. Every fifth hit adds 5,000.
 - Aim straight at the three drop targets below the middle bumper.
   A hit earns 1,000 or 3,000 on the traveling gold light. Hit another within six seconds for 5,000 more.
   Clearing the bank earns 10,000 and lights the vortex. Until collection,

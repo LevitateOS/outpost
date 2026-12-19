@@ -231,7 +231,23 @@ impl View {
             }
             disc(c, top, r * 0.52, r * 0.35, 0x773016);
         }
-        lamp(c, top, r * 0.44, k, true);
+        if i == UPKICK {
+            for offset in [-0.12, 0.17] {
+                let (u, v) = (top.0, top.1 + offset * r);
+                line(
+                    c,
+                    &[
+                        (u - 0.35 * r, v + 0.11 * r),
+                        (u, v - 0.12 * r),
+                        (u + 0.35 * r, v + 0.11 * r),
+                    ],
+                    r * 0.12,
+                    if t > 0. { WHITE } else { GOLD },
+                );
+            }
+        } else {
+            lamp(c, top, r * 0.44, k, true);
+        }
         if t > 0. {
             glow(c, top, r * 3.7, k, t);
             disc(c, top, r * t * 0.85, r * t * 0.62, WHITE);
