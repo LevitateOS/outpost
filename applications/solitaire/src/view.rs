@@ -3,10 +3,18 @@ use cairo::{Context, FontSlant, FontWeight, ImageSurface};
 use std::f64::consts::{PI, TAU};
 pub struct Art {
     atlas: ImageSurface,
+    stationary: std::cell::RefCell<Option<Layer>>,
     felt: ImageSurface,
     faces: [std::cell::OnceCell<ImageSurface>; 54],
 }
-#[derive(Clone, Copy, Default)]
+struct Layer {
+    layout: Layout,
+    board: Board,
+    alternate: bool,
+    skip: Option<Pick>,
+    image: ImageSurface,
+}
+#[derive(Clone, Copy, Default, PartialEq)]
 pub struct Layout {
     pub w: f64,
     pub h: f64,
@@ -49,6 +57,25 @@ impl Layout {
                 )
             }
         }
+    }
+    // Measure the leading card, even when dragging a long run by its corner.
+    pub fn target(&self, b: &Board, from: Pick, dx: f64, dy: f64) -> Option<usize> {
+        let (x, y) = self.pos(b, from);
+        let mut best = None;
+        let mut most = 0.16 * self.w * self.h;
+        for d in 0..WASTE {
+            if !b.legal(Action::Move(from, d)) {
+                continue;
+            }
+            let (u, v) = self.pos(b, b.top(d).unwrap_or(Pick(d, 0)));
+            let overlap =
+                (self.w - (x + dx - u).abs()).max(0.) * (self.h - (y + dy - v).abs()).max(0.);
+            if overlap > most {
+                most = overlap;
+                best = Some(d)
+            }
+        }
+        best
     }
     pub fn hit(&self, b: &Board, x: f64, y: f64) -> Option<Pick> {
         for p in 0..13 {
@@ -169,6 +196,7 @@ impl Art {
         }
         Self {
             atlas,
+            stationary: Default::default(),
             felt,
             faces: std::array::from_fn(|_| Default::default()),
         }
@@ -288,6 +316,9 @@ impl Art {
 }
 #[derive(Default)]
 pub struct Focus {
+    pub hover: Option<Pick>,
+    pub bounce: Option<std::time::Instant>,
+    pub flip: Option<(Pick, std::time::Instant)>,
     pub selected: Option<Pick>,
     pub drag: Option<(f64, f64)>,
     pub hint: Option<Action>,
@@ -295,50 +326,21 @@ pub struct Focus {
 impl Art {
     pub fn paint(&self, c: &Context, g: &Game, l: Layout, f: &Focus, t: f64) {
         let b = &g.board;
-        let pattern = cairo::SurfacePattern::create(&self.felt);
-        pattern.set_extend(cairo::Extend::Repeat);
-        c.set_source(&pattern).unwrap();
-        c.paint().unwrap();
-        if g.alternate {
-            color(c, 0x172848, 0.72);
-            c.paint().unwrap();
-        }
         let width = l.edge * 2. + 6. * l.pitch + l.w;
-        let shade = cairo::RadialGradient::new(width / 2., 0., 0., width / 2., 0., width * 0.8);
-        shade.add_color_stop_rgba(0., 0., 0.6, 0.4, 0.12);
-        shade.add_color_stop_rgba(1., 0., 0.04, 0.04, 0.48);
-        c.set_source(&shade).unwrap();
-        c.paint().unwrap();
-        // Low, engraved mesa silhouettes along the felt edge.
-        color(c, 0x83bba0, 0.14);
-        for i in 0..6 {
-            let x = width * (i as f64 + 0.45) / 6.;
-            let y = l.height - 5.;
-            let h = l.w * [0.27, 0.46, 0.32, 0.17, 0.25, 0.39][i];
-            for shift in [0., 5., 11.] {
-                for (a, b) in [
-                    (-0.83, 0.),
-                    (-0.42, 0.23),
-                    (-0.34, 0.39),
-                    (-0.27, 0.41),
-                    (-0.23, 0.93),
-                    (-0.17, 1.),
-                    (0.22, 0.97),
-                    (0.26, 0.38),
-                    (0.39, 0.27),
-                    (0.51, 0.09),
-                    (0.92, 0.),
-                ] {
-                    c.line_to(x + a * l.w, y - b * h + shift)
-                }
-                line(c, 0.9)
-            }
-        }
-        let draw = |p: usize, i: usize, x: f64, y: f64| {
+        let flip = f
+            .flip
+            .map(|(s, start)| (s, start.elapsed().as_secs_f64() / 0.20))
+            .filter(|(_, t)| *t < 1.);
+        let skip = if f.drag.is_some() {
+            f.selected
+        } else {
+            flip.map(|(s, _)| s)
+        };
+        let draw = |c: &Context, p: usize, i: usize, x: f64, y: f64, back_only: bool| {
             c.save().unwrap();
             c.translate(x, y);
             c.scale(l.w / 100., l.w / 100.);
-            let back = p == STOCK || p < 7 && i < b.hidden[p];
+            let back = back_only || p == STOCK || p < 7 && i < b.hidden[p];
             // Rasterize each design once at double resolution, including its shadow.
             let card = (!back).then_some(b.piles[p][i]);
             let index = card.map_or(52 + g.alternate as usize, usize::from);
@@ -371,59 +373,151 @@ impl Art {
             }
             c.restore().unwrap()
         };
+
+        let base = |c: &Context| {
+            let pattern = cairo::SurfacePattern::create(&self.felt);
+            pattern.set_extend(cairo::Extend::Repeat);
+            c.set_source(&pattern).unwrap();
+            c.paint().unwrap();
+            if g.alternate {
+                color(c, 0x172848, 0.72);
+                c.paint().unwrap();
+            }
+
+            let shade = cairo::RadialGradient::new(width / 2., 0., 0., width / 2., 0., width * 0.8);
+            shade.add_color_stop_rgba(0., 0., 0.6, 0.4, 0.12);
+            shade.add_color_stop_rgba(1., 0., 0.04, 0.04, 0.48);
+            c.set_source(&shade).unwrap();
+            c.paint().unwrap();
+            // Low, engraved mesa silhouettes along the felt edge.
+            color(c, 0x83bba0, 0.14);
+            for i in 0..6 {
+                let x = width * (i as f64 + 0.45) / 6.;
+                let y = l.height - 5.;
+                let h = l.w * [0.27, 0.46, 0.32, 0.17, 0.25, 0.39][i];
+                for shift in [0., 5., 11.] {
+                    for (a, b) in [
+                        (-0.83, 0.),
+                        (-0.42, 0.23),
+                        (-0.34, 0.39),
+                        (-0.27, 0.41),
+                        (-0.23, 0.93),
+                        (-0.17, 1.),
+                        (0.22, 0.97),
+                        (0.26, 0.38),
+                        (0.39, 0.27),
+                        (0.51, 0.09),
+                        (0.92, 0.),
+                    ] {
+                        c.line_to(x + a * l.w, y - b * h + shift)
+                    }
+                    line(c, 0.9)
+                }
+            }
+            for p in 0..13 {
+                let (x, y) = l.pos(b, Pick(p, 0));
+                if p != WASTE {
+                    color(c, 0x001613, 0.34);
+                    rect(c, x, y, l.w, l.h, 8.);
+                    fill(c);
+                    color(c, 0x9ee9c1, 0.26);
+                    rect(c, x, y, l.w, l.h, 8.);
+                    line(c, 2.);
+                    if HOME.contains(&p) {
+                        pip(c, p - 7, x + l.w / 2., y + l.h / 2., l.w * 0.37)
+                    }
+                    if p == STOCK && b.piles[p].is_empty() {
+                        color(c, 0xb5e1ce, 0.9);
+                        text(
+                            c,
+                            if b.legal(Action::Draw) {
+                                "Redeal"
+                            } else {
+                                "End"
+                            },
+                            x + l.w / 2.,
+                            y + l.h / 2.,
+                            l.w * 0.20,
+                        )
+                    }
+                }
+                let n = b.piles[p].len();
+                let start = if p < 7 {
+                    0
+                } else if p == WASTE {
+                    n.saturating_sub(b.mode.count())
+                } else {
+                    n.saturating_sub(1)
+                };
+                for i in start..n {
+                    if skip.is_some_and(|Pick(q, j)| p == q && i >= j) {
+                        break;
+                    }
+                    let (mut a, mut v) = l.pos(b, Pick(p, i));
+                    if p < 7 && t < 0.65 {
+                        let k = ((t - 0.045 * p as f64 - 0.018 * i as f64) / 0.23).clamp(0., 1.);
+                        let (sx, sy) = l.pos(b, Pick(STOCK, 0));
+                        a += (sx - a) * (1. - k).powi(2);
+                        v += (sy - v) * (1. - k).powi(2)
+                    }
+                    draw(c, p, i, a, v, false);
+                }
+            }
+        };
+        // GTK can request a complete repaint. Reuse all stationary pixels until
+        // the deal, layout, finish or lifted run changes.
+        if t < 0.65 && !b.won() {
+            base(c)
+        } else {
+            let mut cache = self.stationary.borrow_mut();
+            if !cache.as_ref().is_some_and(|v| {
+                v.layout == l && v.alternate == g.alternate && v.skip == skip && &v.board == b
+            }) {
+                let image = ImageSurface::create(
+                    cairo::Format::Rgb24,
+                    width.ceil() as i32,
+                    l.height.ceil() as i32,
+                )
+                .unwrap();
+                base(&Context::new(&image).unwrap());
+                *cache = Some(Layer {
+                    layout: l,
+                    board: b.clone(),
+                    alternate: g.alternate,
+                    skip,
+                    image,
+                })
+            }
+            c.set_source_surface(&cache.as_ref().unwrap().image, 0., 0.)
+                .unwrap();
+            c.paint().unwrap()
+        }
+        if let Some((Pick(p, i), progress)) = flip {
+            let (x, y) = l.pos(b, Pick(p, i));
+            c.save().unwrap();
+            c.translate(x + l.w / 2., y);
+            c.scale((progress * PI).cos().abs().max(0.02), 1.);
+            draw(c, p, i, -l.w / 2., 0., progress < 0.5);
+            c.restore().unwrap();
+        }
         let glow = |x: f64, y: f64| {
             color(c, 0xffb82c, 1.);
             rect(c, x - 2., y - 2., l.w + 4., l.h + 4., 9.);
             line(c, 3.)
         };
+
+        if let Some(s @ Pick(p, _)) = f.hover
+            && f.drag.is_none()
+            && b.selectable(s)
+        {
+            let (x, y) = l.pos(b, s);
+            let (_, bottom) = l.pos(b, b.top(p).unwrap());
+            color(c, 0xffdb80, 0.15);
+            rect(c, x, y, l.w, bottom - y + l.h, 8.);
+            fill(c)
+        }
         for p in 0..13 {
             let (x, y) = l.pos(b, Pick(p, 0));
-            if p != WASTE {
-                color(c, 0x001613, 0.34);
-                rect(c, x, y, l.w, l.h, 8.);
-                fill(c);
-                color(c, 0x9ee9c1, 0.26);
-                rect(c, x, y, l.w, l.h, 8.);
-                line(c, 2.);
-                if HOME.contains(&p) {
-                    pip(c, p - 7, x + l.w / 2., y + l.h / 2., l.w * 0.37)
-                }
-                if p == STOCK && b.piles[p].is_empty() {
-                    color(c, 0xb5e1ce, 0.9);
-                    text(
-                        c,
-                        if b.legal(Action::Draw) {
-                            "Redeal"
-                        } else {
-                            "End"
-                        },
-                        x + l.w / 2.,
-                        y + l.h / 2.,
-                        l.w * 0.20,
-                    )
-                }
-            }
-            let n = b.piles[p].len();
-            let start = if p < 7 {
-                0
-            } else if p == WASTE {
-                n.saturating_sub(b.mode.count())
-            } else {
-                n.saturating_sub(1)
-            };
-            for i in start..n {
-                if f.drag.is_some() && f.selected.is_some_and(|Pick(q, j)| p == q && i >= j) {
-                    break;
-                }
-                let (mut a, mut v) = l.pos(b, Pick(p, i));
-                if p < 7 && t < 0.65 {
-                    let k = ((t - 0.045 * p as f64 - 0.018 * i as f64) / 0.23).clamp(0., 1.);
-                    let (sx, sy) = l.pos(b, Pick(STOCK, 0));
-                    a += (sx - a) * (1. - k).powi(2);
-                    v += (sy - v) * (1. - k).powi(2)
-                }
-                draw(p, i, a, v);
-            }
             if let Some(s @ Pick(q, _)) = f.selected
                 && p == q
                 && f.drag.is_none()
@@ -448,13 +542,52 @@ impl Art {
                 glow(x, y)
             }
         }
-        if let (Some(Pick(p, j)), Some((dx, dy))) = (f.selected, f.drag) {
+
+        if let (Some(s @ Pick(p, j)), Some((dx, dy))) = (f.selected, f.drag) {
+            let a = f.bounce.map_or(1., |start| {
+                (1. - start.elapsed().as_secs_f64() / 0.15).max(0.).powi(3)
+            });
+            let (x, y) = l.pos(b, s);
+            let (_, bottom) = l.pos(b, b.top(p).unwrap());
+            if let Some(d) = l.target(b, s, dx, dy) {
+                let (u, v) = l.pos(b, b.top(d).unwrap_or(Pick(d, 0)));
+                glow(u, v)
+            }
+            for pad in [8., 4., 1.] {
+                color(c, 0x000708, 0.14);
+                rect(
+                    c,
+                    x + dx * a - pad + 4.,
+                    y + dy * a - pad + 8.,
+                    l.w + pad * 2.,
+                    bottom - y + l.h + pad * 2.,
+                    10.,
+                );
+                fill(c);
+            }
             for i in j..b.piles[p].len() {
                 let (x, y) = l.pos(b, Pick(p, i));
-                draw(p, i, x + dx, y + dy)
+                draw(c, p, i, x + dx * a, y + dy * a, false)
             }
         }
         if b.won() {
+            // Stagger the four suits so the finish stays readable.
+            for i in 0..52 {
+                let age = t - i as f64 * 0.055;
+                if !(0.0..1.8).contains(&age) {
+                    continue;
+                }
+                let p = 7 + i % 4;
+                let (x, y) = l.pos(b, Pick(p, 0));
+                let vx = if i % 2 == 0 { -1. } else { 1. } * (0.35 + (i % 7) as f64 * 0.09);
+                let x = (x + age * width * vx).rem_euclid(width + l.w) - l.w * age / 1.8;
+                let y = y + l.height * (0.85 * age - 0.30 * (age * 6.).sin().abs());
+                c.save().unwrap();
+                c.translate(x, y);
+                c.rotate(vx * age);
+                draw(c, p, 12 - i / 4, 0., 0., false);
+                c.restore().unwrap()
+            }
             for i in 0..90 {
                 let k = i as f64;
                 let y = (t * 240. + k * 89.) % (l.height + 100.) - 50.;
@@ -529,4 +662,44 @@ mod tests {
         }
         assert!(canvas.status().is_ok())
     }
+}
+
+#[test]
+#[ignore = "timing probe for release builds"]
+fn drag_cost() {
+    let mut g = Game::new(Mode::default());
+    g.board = Board::deal(&(0..52).collect::<Vec<_>>(), Mode::default());
+    let art = Art::new();
+    let surface = ImageSurface::create(cairo::Format::ARgb32, 960, 540).unwrap();
+    let c = Context::new(&surface).unwrap();
+    let l = Layout::new(960., 540.);
+    let mut f = Focus {
+        selected: Some(Pick(0, 0)),
+        ..Default::default()
+    };
+    let mut times = Vec::new();
+    for i in 0..210 {
+        f.drag = Some(((i * 3) as f64, 77.));
+        let now = std::time::Instant::now();
+        art.paint(&c, &g, l, &f, 1.);
+        if i >= 10 {
+            times.push(now.elapsed().as_micros());
+        }
+    }
+    times.sort();
+    println!("drag draw median {} us, p95 {} us", times[100], times[189]);
+}
+
+#[test]
+fn overlap_respects_legality_even_with_pointer_outside() {
+    let mut b = Board::deal(&(0..52).collect::<Vec<_>>(), Mode::default());
+    b.piles[0] = vec![7];
+    b.piles[1] = vec![21];
+    b.hidden[1] = 0;
+    let l = Layout::new(960., 560.);
+    let s = Pick(0, 0);
+    assert_eq!(l.target(&b, s, l.pitch + 0.55 * l.w, 0.), Some(1));
+    b.piles[1] = vec![8];
+    assert_eq!(l.target(&b, s, l.pitch, 0.), None);
+    assert_eq!(l.target(&b, s, 0., 570.), None);
 }

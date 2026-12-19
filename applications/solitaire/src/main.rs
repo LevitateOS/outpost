@@ -15,18 +15,61 @@ use view::*;
 fn save_path() -> PathBuf {
     glib::user_data_dir().join("outpost-solitaire/game-v1")
 }
-fn save(g: &Game, p: &std::path::Path) -> std::io::Result<()> {
+fn save(data: &str, p: &std::path::Path) -> std::io::Result<()> {
     fs::create_dir_all(p.parent().unwrap())?;
     let tmp = p.with_extension("tmp");
-    fs::write(&tmp, g.encode())?;
+    fs::write(&tmp, data)?;
     fs::rename(tmp, p)
 }
-fn sound(win: bool) {
+// One ordered writer keeps filesystem latency out of gestures. Drain on close.
+struct Writer {
+    tx: std::sync::mpsc::Sender<String>,
+    thread: std::thread::JoinHandle<()>,
+    failed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+impl Writer {
+    fn new(path: PathBuf) -> Self {
+        let (tx, rx) = std::sync::mpsc::channel::<String>();
+        let failed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = failed.clone();
+        let thread = std::thread::spawn(move || {
+            while let Ok(data) = rx.recv() {
+                let result = save(&data, &path);
+                flag.store(result.is_err(), std::sync::atomic::Ordering::Relaxed);
+                if let Err(e) = result {
+                    eprintln!("Solitaire save: {e}")
+                }
+            }
+        });
+        Self { tx, thread, failed }
+    }
+    fn finish(self) {
+        drop(self.tx);
+        let _ = self.thread.join();
+    }
+}
+#[derive(Clone, Copy)]
+enum Cue {
+    Draw,
+    Place,
+    Flip,
+    Home,
+    Win,
+}
+fn sound(cue: Cue) {
     if !cfg!(target_os = "linux") {
         return;
     }
     std::thread::spawn(move || {
         use std::process::{Command, Stdio};
+        let win = matches!(cue, Cue::Win);
+        let (tone, decay) = match cue {
+            Cue::Draw => (840., 43.),
+            Cue::Place => (640., 80.),
+            Cue::Flip => (1290., 31.),
+            Cue::Home => (2750., 22.),
+            Cue::Win => (0., 0.),
+        };
         let mut bytes = Vec::new();
         let mut prev = 0.;
         for i in 0..if win { 26000 } else { 3700 } {
@@ -37,7 +80,7 @@ fn sound(win: bool) {
                 (t * pitch * std::f64::consts::TAU).sin()
                     * (-12. * (i % 6500) as f64 / 44100.).exp()
             } else {
-                (noise - prev) * (-43. * t).exp() + 0.45 * (t * 840.).sin() * (-80. * t).exp()
+                (noise - prev) * (-decay * t).exp() + 0.45 * (t * tone).sin() * (-decay * t).exp()
             };
             prev = noise;
             bytes.extend_from_slice(&((value * 6800.) as i16).to_le_bytes());
@@ -56,8 +99,16 @@ fn sound(win: bool) {
         }
     });
 }
+#[derive(Clone, Copy, PartialEq)]
+enum Command {
+    Undo,
+    Redo,
+    Hint,
+    Home,
+    Finish,
+}
 struct Ui {
-    path: PathBuf,
+    writer: Option<Writer>,
     game: Game,
     focus: Focus,
     press: Option<(f64, f64, Pick)>,
@@ -66,25 +117,77 @@ struct Ui {
     notice: String,
 }
 impl Ui {
+    fn animating(&self) -> bool {
+        self.focus.flip.is_some()
+            || self.focus.bounce.is_some()
+            || self.start.elapsed().as_secs_f64() < if self.game.board.won() { 5.1 } else { 0.7 }
+    }
     fn clear(&mut self) {
         self.press = None;
         self.focus = Focus::default();
         self.notice.clear()
     }
+    fn command(&mut self, cmd: Command) {
+        self.clear();
+        match cmd {
+            Command::Hint => {
+                self.focus.hint = self.game.board.advice();
+                return;
+            }
+            Command::Undo => {
+                self.game.undo();
+                self.start = Instant::now() - Duration::from_secs(6);
+            }
+            Command::Redo => {
+                self.game.redo();
+                if self.game.board.won() {
+                    self.start = Instant::now()
+                }
+            }
+            Command::Home | Command::Finish => {
+                let plan = self.game.board.home_plan(cmd == Command::Finish);
+                if !self.game.batch(plan) {
+                    return;
+                }
+                if self.game.board.won() {
+                    self.start = Instant::now()
+                }
+            }
+        }
+        if !self.game.muted {
+            sound(if self.game.board.won() {
+                Cue::Win
+            } else {
+                Cue::Home
+            })
+        }
+        self.persist()
+    }
     fn persist(&mut self) {
-        if let Err(e) = save(&self.game, &self.path) {
-            eprintln!("Solitaire save: {e}");
+        if let Some(writer) = &self.writer
+            && writer.tx.send(self.game.encode()).is_err()
+        {
             self.notice = "Save failed".into()
         }
     }
     fn play(&mut self, a: Action) {
         self.clear();
+        let hidden = self.game.board.hidden;
         if self.game.play(a) {
+            let mut cue = match a {
+                Action::Draw => Cue::Draw,
+                Action::Move(_, d) if d >= 7 => Cue::Home,
+                _ => Cue::Place,
+            };
+            if let Some(p) = (0..7).find(|&p| hidden[p] != self.game.board.hidden[p]) {
+                self.focus.flip = Some((self.game.board.top(p).unwrap(), Instant::now()));
+                cue = Cue::Flip;
+            }
             if self.game.board.won() {
                 self.start = Instant::now()
             }
             if !self.game.muted {
-                sound(self.game.board.won())
+                sound(if self.game.board.won() { Cue::Win } else { cue })
             }
             self.persist()
         } else if a == Action::Draw {
@@ -124,19 +227,13 @@ impl Ui {
         if let Some((a, b, s)) = self.press.take()
             && (self.focus.drag.take().is_some() || (x - a).hypot(y - b) > 4.)
         {
-            if let Some(Pick(d, _)) = self.layout.hit(&self.game.board, x, y) {
+            if let Some(d) = self.layout.target(&self.game.board, s, x - a, y - b) {
                 self.play(Action::Move(s, d))
             } else {
-                self.clear()
+                self.focus.drag = Some((x - a, y - b));
+                self.focus.bounce = Some(Instant::now())
             }
         }
-    }
-}
-fn status_if_needed(u: &Ui) -> String {
-    if u.notice.is_empty() {
-        status(&u.game)
-    } else {
-        u.notice.clone()
     }
 }
 fn status(g: &Game) -> String {
@@ -150,7 +247,7 @@ fn status(g: &Game) -> String {
             b.mode.count()
         )
     } else {
-        String::new()
+        format!("Score {}    ", b.home() * 10)
     };
     format!(
         "{extra}Moves {}    {:02}:{:02}",
@@ -202,17 +299,36 @@ fn build(app: &gtk::Application) {
     vegas.set_tooltip_text(Some(
         "Virtual $52 stake • $5 per foundation card • Draw 1 allows one pass, Draw 3 allows three",
     ));
+    let replay = button("Replay");
+    bar.append(&vegas);
+    bar.append(&replay);
+    let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    spacer.set_hexpand(true);
+    bar.append(&spacer);
+    let bottom = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    bottom.set_margin_start(12);
+    bottom.set_margin_end(12);
+    bottom.set_margin_top(7);
+    bottom.set_margin_bottom(7);
     let undo = button("Undo");
+    let redo = button("Redo");
+    let home = button("Send all home");
+    home.set_tooltip_text(Some(
+        "Move all available cards home without drawing • Right-click the table",
+    ));
+    let finish = button("Finish");
+    finish.add_css_class("on");
+    finish.set_tooltip_text(Some("Complete this deal using the remaining passes"));
     let hint = button("Hint");
-    for b in [&vegas, &undo, &hint] {
-        bar.append(b)
+    for b in [&undo, &redo, &hint, &home, &finish] {
+        bottom.append(b)
     }
     let info = gtk::Label::new(None);
     info.set_hexpand(true);
     info.set_xalign(1.);
     info.add_css_class("stats");
     info.set_margin_end(6);
-    bar.append(&info);
+    bottom.append(&info);
     let menu = gtk::MenuButton::builder()
         .icon_name("open-menu-symbolic")
         .build();
@@ -227,7 +343,7 @@ fn build(app: &gtk::Application) {
     options.append(&alt);
     options.append(&mute);
     let rules = gtk::Label::new(Some(
-        "Space draws • Ctrl+Z undoes • H hints\nDouble-click to send a card home.\n\nVegas uses a virtual $52 stake.\nEach card home earns $5.\nDraw 1 gets one pass, Draw 3 gets three.",
+        "Space draws • H hints • Ctrl+Z undoes\nCtrl+Y redoes • Right-click sends all home\nClassic scores 10 per card home.\nDouble-click to send a card home.\n\nVegas uses a virtual $52 stake.\nEach card home earns $5.\nDraw 1 gets one pass, Draw 3 gets three.",
     ));
     rules.set_xalign(0.);
     options.append(&rules);
@@ -240,6 +356,7 @@ fn build(app: &gtk::Application) {
         .build();
     root.append(&bar);
     root.append(&area);
+    root.append(&bottom);
     win.set_child(Some(&root));
     let saved = fs::read_to_string(save_path())
         .ok()
@@ -249,7 +366,7 @@ fn build(app: &gtk::Application) {
     alt.set_active(game.alternate);
     mute.set_active(game.muted);
     let state = Rc::new(RefCell::new(Ui {
-        path: save_path(),
+        writer: Some(Writer::new(save_path())),
         game,
         focus: Focus::default(),
         layout: Layout::default(),
@@ -258,6 +375,10 @@ fn build(app: &gtk::Application) {
         notice: String::new(),
     }));
     let clock = info.clone();
+    let feedback = gtk::Label::new(None);
+    feedback.add_css_class("stats");
+    bar.insert_child_after(&feedback, Some(&spacer));
+    let ticking = Rc::new(std::cell::Cell::new(false));
     let refresh = {
         let state = state.clone();
         let area = area.clone();
@@ -265,6 +386,9 @@ fn build(app: &gtk::Application) {
         let three = three.clone();
         let vegas = vegas.clone();
         let undo = undo.clone();
+        let redo = redo.clone();
+        let finish = finish.clone();
+        let home = home.clone();
         let hint = hint.clone();
         Rc::new(move || {
             let u = state.borrow();
@@ -281,9 +405,17 @@ fn build(app: &gtk::Application) {
                     w.remove_css_class("on")
                 }
             }
-            undo.set_sensitive(g.moves() > 0 && !b.won());
+            undo.set_sensitive(g.moves() > 0);
+            redo.set_sensitive(g.can_redo());
+            home.set_sensitive(!b.home_plan(false).is_empty());
+            finish.set_visible(!b.won() && !b.home_plan(true).is_empty());
             hint.set_sensitive(!b.won());
-            info.set_text(&status_if_needed(&u));
+            info.set_text(&status(g));
+            feedback.set_text(if !b.won() && b.advice().is_none() {
+                "No moves left · Undo or replay"
+            } else {
+                &u.notice
+            });
             let mut stats = String::from("Records\n");
             for (i, r) in g.records.iter().enumerate() {
                 stats += &format!(
@@ -303,11 +435,37 @@ fn build(app: &gtk::Application) {
                 }
             }
             records.set_text(&stats);
+            if u.animating() && !ticking.replace(true) {
+                let active = ticking.clone();
+                let st = state.clone();
+                area.add_tick_callback(move |area, _| {
+                    let mut u = st.borrow_mut();
+                    if u.focus
+                        .bounce
+                        .is_some_and(|t| t.elapsed().as_millis() >= 150)
+                    {
+                        u.clear()
+                    }
+                    if u.focus
+                        .flip
+                        .is_some_and(|(_, t)| t.elapsed().as_millis() >= 200)
+                    {
+                        u.focus.flip = None
+                    }
+                    area.queue_draw();
+                    if u.animating() {
+                        glib::ControlFlow::Continue
+                    } else {
+                        active.set(false);
+                        glib::ControlFlow::Break
+                    }
+                });
+            }
             area.queue_draw()
         })
     };
     refresh();
-    for (b, k) in [(new, 0), (one, 1), (three, 3), (vegas, 4)] {
+    for (b, k) in [(replay, 5), (new, 0), (one, 1), (three, 3), (vegas, 4)] {
         let state = state.clone();
         let refresh = refresh.clone();
         let weak = win.downgrade();
@@ -315,7 +473,7 @@ fn build(app: &gtk::Application) {
             let mut mode = state.borrow().game.board.mode;
             if k == 4 {
                 mode.vegas = !mode.vegas
-            } else if k != 0 {
+            } else if k == 1 || k == 3 {
                 if mode.three == (k == 3) {
                     return;
                 }
@@ -329,7 +487,11 @@ fn build(app: &gtk::Application) {
             };
             let deal = move || {
                 let mut u = state.borrow_mut();
-                u.game.reset(mode);
+                if k == 5 {
+                    u.game.replay()
+                } else {
+                    u.game.reset(mode)
+                }
                 u.start = Instant::now();
                 u.clear();
                 u.persist();
@@ -341,11 +503,18 @@ fn build(app: &gtk::Application) {
                 let dialog = gtk::MessageDialog::builder()
                     .transient_for(&w)
                     .modal(true)
-                    .text("Start a new deal?")
+                    .text(if k == 5 {
+                        "Replay this deal?"
+                    } else {
+                        "Start a new deal?"
+                    })
                     .secondary_text("This ends the current game.")
                     .build();
                 dialog.add_button("Cancel", gtk::ResponseType::Cancel);
-                dialog.add_button("New deal", gtk::ResponseType::Accept);
+                dialog.add_button(
+                    if k == 5 { "Replay" } else { "New deal" },
+                    gtk::ResponseType::Accept,
+                );
                 dialog.connect_response(move |d, r| {
                     d.close();
                     if r == gtk::ResponseType::Accept {
@@ -373,25 +542,29 @@ fn build(app: &gtk::Application) {
             refresh()
         });
     }
-    for (b, is_hint) in [(undo, false), (hint, true)] {
+    for (b, cmd) in [
+        (undo, Command::Undo),
+        (redo, Command::Redo),
+        (home, Command::Home),
+        (finish, Command::Finish),
+        (hint, Command::Hint),
+    ] {
         let state = state.clone();
-        let refresh = refresh.clone();
+        let update = refresh.clone();
         b.connect_clicked(move |_| {
-            let mut u = state.borrow_mut();
-            u.clear();
-            if is_hint {
-                u.focus.hint = u.game.board.hint();
-                if u.focus.hint.is_none() {
-                    u.notice = "No forward move".into()
-                }
-            } else {
-                u.game.undo();
-                u.persist()
-            }
-            drop(u);
-            refresh()
+            state.borrow_mut().command(cmd);
+            update()
         });
     }
+    let right = gtk::GestureClick::new();
+    right.set_button(3);
+    let st = state.clone();
+    let update = refresh.clone();
+    right.connect_pressed(move |_, _, _, _| {
+        st.borrow_mut().command(Command::Home);
+        update()
+    });
+    area.add_controller(right);
     let art = Art::new();
     let st = state.clone();
     area.set_draw_func(move |_, c, w, h| {
@@ -406,6 +579,7 @@ fn build(app: &gtk::Application) {
         )
     });
     let clicks = gtk::GestureClick::new();
+    clicks.set_button(1);
     let st = state.clone();
     let update = refresh.clone();
     clicks.connect_pressed(move |_, n, x, y| {
@@ -424,19 +598,39 @@ fn build(app: &gtk::Application) {
     let weak = area.downgrade();
     motion.connect_motion(move |event, x, y| {
         let mut u = st.borrow_mut();
+        if u.focus.bounce.is_some() {
+            return;
+        }
         if let Some((a, b, _)) = u.press {
             if !event
                 .current_event_state()
                 .contains(gdk::ModifierType::BUTTON1_MASK)
             {
-                u.press = None;
-                u.focus.drag = None
-            } else if (x - a).hypot(y - b) > 4. {
+                u.clear()
+            } else if (x - a).hypot(y - b) > 4. || u.focus.drag.is_some() {
                 u.focus.drag = Some((x - a, y - b))
             }
-            if let Some(w) = weak.upgrade() {
-                w.queue_draw()
+        } else {
+            let hit = u
+                .layout
+                .hit(&u.game.board, x, y)
+                .filter(|&s| u.game.board.selectable(s));
+            if hit == u.focus.hover {
+                return;
             }
+            u.focus.hover = hit;
+        }
+        // GTK coalesces motion invalidations on its frame clock.
+        if let Some(w) = weak.upgrade() {
+            w.queue_draw()
+        }
+    });
+    let st = state.clone();
+    let weak = area.downgrade();
+    motion.connect_leave(move |_| {
+        st.borrow_mut().focus.hover = None;
+        if let Some(w) = weak.upgrade() {
+            w.queue_draw()
         }
     });
     area.add_controller(motion);
@@ -446,15 +640,19 @@ fn build(app: &gtk::Application) {
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);
     keys.connect_key_pressed(move |_, key, _, mods| {
         let mut u = st.borrow_mut();
-        u.clear();
         match key {
             gdk::Key::space => u.play(Action::Draw),
-            gdk::Key::z if mods.contains(gdk::ModifierType::CONTROL_MASK) => {
-                u.game.undo();
-                u.persist()
+            gdk::Key::z | gdk::Key::Z if mods.contains(gdk::ModifierType::CONTROL_MASK) => u
+                .command(if mods.contains(gdk::ModifierType::SHIFT_MASK) {
+                    Command::Redo
+                } else {
+                    Command::Undo
+                }),
+            gdk::Key::y if mods.contains(gdk::ModifierType::CONTROL_MASK) => {
+                u.command(Command::Redo)
             }
-            gdk::Key::h => u.focus.hint = u.game.board.hint(),
-            gdk::Key::Escape => {}
+            gdk::Key::h => u.command(Command::Hint),
+            gdk::Key::Escape => u.clear(),
             _ => return glib::Propagation::Proceed,
         }
         drop(u);
@@ -465,8 +663,7 @@ fn build(app: &gtk::Application) {
     let weak = win.downgrade();
     let st = state.clone();
     let mut last = Instant::now();
-    let mut animating = true;
-    glib::timeout_add_local(Duration::from_millis(50), move || {
+    glib::timeout_add_local(Duration::from_millis(250), move || {
         let Some(w) = weak.upgrade() else {
             return glib::ControlFlow::Break;
         };
@@ -479,19 +676,24 @@ fn build(app: &gtk::Application) {
                 u.game.seconds = u.game.seconds.saturating_add(1)
             }
         }
-        let animate = u.start.elapsed().as_secs_f64() < if won { 5.1 } else { 0.7 };
-        if second && u.notice.is_empty() && w.is_active() && u.game.moves() > 0 && !won {
+        if u.writer
+            .as_ref()
+            .is_some_and(|w| w.failed.load(std::sync::atomic::Ordering::Relaxed))
+        {
+            clock.set_text("Save failed");
+            return glib::ControlFlow::Continue;
+        }
+        if second && w.is_active() && u.game.moves() > 0 && !won {
             clock.set_text(&status(&u.game))
         }
-        drop(u);
-        if animate || animating {
-            area.queue_draw()
-        }
-        animating = animate;
+
         glib::ControlFlow::Continue
     });
     win.connect_close_request(move |_| {
         state.borrow_mut().persist();
+        if let Some(w) = state.borrow_mut().writer.take() {
+            w.finish()
+        }
         glib::Propagation::Proceed
     });
     win.present();
@@ -514,7 +716,7 @@ mod tests {
             fastrand::u64(..)
         ));
         let mut u = Ui {
-            path: path.clone(),
+            writer: Some(Writer::new(path.clone())),
             game: Game::new(Mode::default()),
             focus: Focus::default(),
             press: None,
@@ -532,6 +734,7 @@ mod tests {
         let (x, y) = pos(&u, STOCK);
         u.down(1, x, y);
         u.up(x, y);
+        u.writer.take().unwrap().finish();
         let saved = Game::decode(&fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(saved.board, u.game.board);
         u.game.board.piles[0] = vec![0];

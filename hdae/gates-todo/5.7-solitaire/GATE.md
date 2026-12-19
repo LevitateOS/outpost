@@ -26,3 +26,26 @@ Use the existing desktop catalog and workspace launcher. Store progress locally.
   build SHA-256 `7b6d9dd80f22fb3c2b16df4c3da2a36c00aa019fa194bd0d59a3cc729c8ef12d`.
 - Owner review remains for pointer feel, live Draw 3 and Vegas interaction,
   card and victory sounds and end-of-game animation. No publication requested.
+
+## Interaction revision · owner playtest pending
+
+- Keep deal configuration above the game and play controls below. Require
+  explicit moves and hints. Replay uses the same deck. Bulk actions, including
+  a verified Finish plan, undo and redo as one turn. The S2 reader imports S1.
+- Cache the stationary board during drags. Use the leading card's overlap
+  for legal target feedback and drops. Animate returns, reveals and wins.
+  Queue writes to one background writer and flush on window close.
+- Local make solitaire-check architecture-check qemu-check passed. Rocky
+  release passed 18 tests including all four finish/undo sequences, migration,
+  blocked stock cycles, replay, overlapping drops and chained collection.
+- In applications/solitaire run
+  `cargo test --release --locked drag_cost -- --ignored --nocapture`.
+  On the same Rocky guest the same 960 × 540 Cairo probe with 10 warmups and
+  200 measured redraws took 9574 / 9946 µs median / p95 before and 341 / 357 µs
+  after. This excludes GTK presentation, compositing, display and input latency.
+- Launched via launch-desktop in Workspace 1. Running SHA-256 matched
+  `54aa6506f5e66bb478992427e3a1b4859dc23e7f84d666cbb0d03b5ce7b2feb9`.
+  The live guest's shell catalog reader found entry 10 in All and matched
+  solitaire, solitare and klondike. The default Favorites view is filtered.
+  A new guest built from main still needs this branch until integration.
+- Review pointer feel, sounds, visual feedback and both toolbars in Rocky.

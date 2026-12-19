@@ -126,27 +126,92 @@ impl Board {
     pub fn foundation(&self, s: Pick) -> Option<Action> {
         HOME.map(|d| Action::Move(s, d)).find(|&a| self.legal(a))
     }
-    pub fn hint(&self) -> Option<Action> {
-        let mut fallback = None;
-        for p in (0..7).chain([WASTE]) {
-            let Some(top) = self.top(p) else { continue };
-            if let Some(a) = self.foundation(top) {
-                return Some(a);
-            }
-            let start = if p == WASTE { top.1 } else { self.hidden[p] };
-            for i in start..=top.1 {
-                for d in 0..7 {
-                    let a = Action::Move(Pick(p, i), d);
-                    if self.legal(a) && !(i == 0 && p < 7 && self.piles[d].is_empty()) {
-                        if p == WASTE || i == start {
-                            return Some(a);
+    fn home_move(&self) -> Option<Action> {
+        (0..7)
+            .chain([WASTE])
+            .find_map(|p| self.foundation(self.top(p)?))
+    }
+
+    // Only turn the stock in a Finish plan. Send home never spends a pass.
+    pub fn home_plan(&self, finish: bool) -> Vec<Action> {
+        let mut b = self.clone();
+        let mut plan = Vec::new();
+        let mut recycled = false;
+        loop {
+            let action = if let Some(a) = b.home_move() {
+                recycled = false;
+                a
+            } else if finish && b.legal(Action::Draw) {
+                if b.piles[STOCK].is_empty() {
+                    if recycled {
+                        break;
+                    }
+                    recycled = true;
+                }
+                Action::Draw
+            } else {
+                break;
+            };
+            b.apply(action);
+            plan.push(action);
+        }
+        if finish && !b.won() {
+            plan.clear()
+        }
+        plan
+    }
+
+    // Scan the remaining stock plus at most one full recycle. Without a
+    // play from waste, further passes expose exactly the same cards.
+    pub fn advice(&self) -> Option<Action> {
+        let mut b = self.clone();
+        let mut recycled = false;
+        let mut drew = false;
+        let mut best = None;
+        let mut priority = 0;
+        loop {
+            for p in (0..=WASTE).filter(|&p| !drew || p == WASTE) {
+                let Some(top) = b.top(p) else { continue };
+                let start = if p < 7 { b.hidden[p] } else { top.1 };
+                for i in start..=top.1 {
+                    let from = Pick(p, i);
+                    for d in 0..WASTE {
+                        let a = Action::Move(from, d);
+                        if !b.legal(a) || (p < 7 && i == 0 && d < 7 && b.piles[d].is_empty()) {
+                            continue;
                         }
-                        fallback = Some(a);
+                        let weight = if p < 7 && i == start && i > 0 {
+                            7
+                        } else if d >= 7 && rank(b.piles[p][i]) <= 2 {
+                            6
+                        } else if p == WASTE {
+                            5
+                        } else if d >= 7 {
+                            4
+                        } else if p < 7 {
+                            3
+                        } else {
+                            1
+                        };
+                        if weight > priority {
+                            best = Some(if drew { Action::Draw } else { a });
+                            priority = weight;
+                        }
                     }
                 }
             }
+            if b.piles[STOCK].is_empty() {
+                if recycled {
+                    break;
+                }
+                recycled = true;
+            }
+            if !b.apply(Action::Draw) {
+                break;
+            }
+            drew = true;
         }
-        fallback.or_else(|| self.legal(Action::Draw).then_some(Action::Draw))
+        best
     }
 }
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
@@ -156,6 +221,11 @@ pub struct Record {
     pub best: u64,
     pub fewest: u64,
 }
+struct Turn {
+    before: Board,
+    records: Record,
+    steps: Vec<Action>,
+}
 pub struct Game {
     pub board: Board,
     pub seconds: u64,
@@ -163,7 +233,8 @@ pub struct Game {
     pub alternate: bool,
     pub muted: bool,
     deck: Vec<u8>,
-    history: Vec<(Board, Action)>,
+    history: Vec<Turn>,
+    future: Vec<Vec<Action>>,
 }
 impl Game {
     pub fn new(mode: Mode) -> Self {
@@ -173,6 +244,7 @@ impl Game {
             board: Board::deal(&deck, mode),
             deck,
             history: vec![],
+            future: vec![],
             seconds: 0,
             records: Default::default(),
             alternate: false,
@@ -187,20 +259,47 @@ impl Game {
             ..Self::new(mode)
         }
     }
+    pub fn replay(&mut self) {
+        self.board = Board::deal(&self.deck, self.board.mode);
+        self.seconds = 0;
+        self.history.clear();
+        self.future.clear();
+    }
     pub fn moves(&self) -> usize {
-        self.history.len()
+        self.history.iter().map(|t| t.steps.len()).sum()
+    }
+    pub fn can_redo(&self) -> bool {
+        !self.future.is_empty()
     }
     pub fn play(&mut self, a: Action) -> bool {
-        if self.board.won() || !self.board.legal(a) {
+        self.batch(vec![a])
+    }
+    pub fn batch(&mut self, steps: Vec<Action>) -> bool {
+        if !self.perform(steps) {
             return false;
         }
+        self.future.clear();
+        true
+    }
+    fn perform(&mut self, steps: Vec<Action>) -> bool {
         let mut next = self.board.clone();
-        next.apply(a);
-        self.history
-            .push((std::mem::replace(&mut self.board, next), a));
-        let moves = self.moves() as u64;
+        if steps.is_empty() || !steps.iter().all(|&a| !next.won() && next.apply(a)) {
+            return false;
+        }
+        let records = self.records[self.board.mode.index()];
+        let before = std::mem::replace(&mut self.board, next);
+        self.history.push(Turn {
+            before,
+            records,
+            steps,
+        });
+        let moves = if self.board.won() {
+            self.moves() as u64
+        } else {
+            0
+        };
         let r = &mut self.records[self.board.mode.index()];
-        if moves == 1 {
+        if self.history.len() == 1 {
             r.played = r.played.saturating_add(1)
         }
         if self.board.won() {
@@ -216,45 +315,64 @@ impl Game {
         true
     }
     pub fn undo(&mut self) {
-        if !self.board.won()
-            && let Some((b, _)) = self.history.pop()
-        {
-            self.board = b;
-            if self.history.is_empty() {
-                let r = &mut self.records[self.board.mode.index()];
-                r.played = r.played.saturating_sub(1)
-            }
+        if let Some(turn) = self.history.pop() {
+            self.board = turn.before;
+            self.records[self.board.mode.index()] = turn.records;
+            self.future.push(turn.steps);
+        }
+    }
+    pub fn redo(&mut self) {
+        if let Some(actions) = self.future.pop() {
+            self.perform(actions);
         }
     }
     // Replay only validated actions so malformed saves cannot create illegal stacks.
     pub fn encode(&self) -> String {
         use std::fmt::Write;
         let mut s = format!(
-            "S1 {} {} {} {}\n",
+            "S2 {} {} {} {}\n",
             self.board.mode.index(),
             self.seconds,
             self.alternate as u8,
             self.muted as u8
         );
-        for r in self.records {
+        // Store pre-deal records so undo after reopening also restores statistics.
+        let mut records = self.records;
+        if let Some(first) = self.history.first() {
+            records[self.board.mode.index()] = first.records;
+        }
+        for r in records {
             writeln!(s, "{} {} {} {}", r.played, r.wins, r.best, r.fewest).unwrap()
         }
         for c in &self.deck {
             write!(s, "{c} ").unwrap()
         }
-        for (_, a) in &self.history {
-            match a {
-                Action::Draw => s.push_str("D "),
-                Action::Move(Pick(p, i), d) => write!(s, "{p} {i} {d} ").unwrap(),
+        write!(s, "{} ", self.history.len()).unwrap();
+        for steps in self
+            .history
+            .iter()
+            .map(|t| &t.steps)
+            .chain(self.future.iter().rev())
+        {
+            write!(s, "{} ", steps.len()).unwrap();
+            for a in steps {
+                match a {
+                    Action::Draw => s.push_str("D "),
+                    Action::Move(Pick(p, i), d) => write!(s, "{p} {i} {d} ").unwrap(),
+                }
             }
         }
         s
     }
     pub fn decode(s: &str) -> Option<Self> {
         let mut t = s.split_whitespace();
-        if t.next()? != "S1" {
-            return None;
-        }
+        let legacy = match t.next()? {
+            "S1" => true,
+            "S2" => false,
+            _ => {
+                return None;
+            }
+        };
         let mode = t.next()?.parse::<u8>().ok()?;
         if mode > 3 {
             return None;
@@ -281,24 +399,61 @@ impl Game {
             }
         }
         g.board = Board::deal(&g.deck, g.board.mode);
-        for _ in 0..=20000 {
-            let Some(p) = t.next() else {
-                g.records = records;
-                return Some(g);
-            };
-            let a = if p == "D" {
-                Action::Draw
-            } else {
-                Action::Move(
-                    Pick(p.parse().ok()?, t.next()?.parse().ok()?),
-                    t.next()?.parse().ok()?,
-                )
-            };
-            if !g.play(a) {
+        let mut t = t.peekable();
+        let cursor = if legacy {
+            0
+        } else {
+            t.next()?.parse::<usize>().ok()?
+        };
+        let mut turns = vec![];
+        let mut total = 0usize;
+        while t.peek().is_some() {
+            let len = if legacy { 1 } else { t.next()?.parse().ok()? };
+            total = total.checked_add(len)?;
+            if len == 0 || total > 20000 {
+                return None;
+            }
+            let mut steps = Vec::new();
+            for _ in 0..len {
+                let p = t.next()?;
+                steps.push(if p == "D" {
+                    Action::Draw
+                } else {
+                    Action::Move(
+                        Pick(p.parse().ok()?, t.next()?.parse().ok()?),
+                        t.next()?.parse().ok()?,
+                    )
+                });
+            }
+            turns.push(steps)
+        }
+        if cursor > turns.len() {
+            return None;
+        }
+        let old_records = records;
+        if legacy && !turns.is_empty() {
+            let r = &mut records[g.board.mode.index()];
+            r.played = r.played.saturating_sub(1);
+        }
+        g.records = records;
+        for steps in turns {
+            if !g.perform(steps) {
                 return None;
             }
         }
-        None
+        if legacy {
+            g.records = old_records;
+            if g.board.won() {
+                for turn in &mut g.history {
+                    turn.records.wins = turn.records.wins.saturating_sub(1);
+                }
+            }
+        } else {
+            while g.history.len() > cursor {
+                g.undo()
+            }
+        }
+        Some(g)
     }
 }
 
@@ -400,7 +555,10 @@ mod tests {
         let mut restored = Game::decode(&g.encode()).unwrap();
         assert_eq!(restored.board, g.board);
         restored.undo();
-        assert_eq!(restored.encode(), before);
+        assert_eq!(restored.board, Game::decode(&before).unwrap().board);
+        assert!(restored.can_redo());
+        restored.redo();
+        assert_eq!(restored.encode(), g.encode());
         assert!(Game::decode(&(before.clone() + " 999 0 0")).is_none());
         assert!(Game::decode(&before[..16]).is_none());
         g.deck[0] = g.deck[1];
@@ -427,6 +585,18 @@ mod tests {
                 }
                 g.deck = stock;
                 g.board = Board::deal(&g.deck, mode);
+                let deal = g.board.clone();
+                let plan = g.board.home_plan(true);
+                assert_eq!(g.board, deal);
+                assert!(g.batch(plan));
+                assert!(g.board.won());
+                g.undo();
+                assert_eq!(g.board, deal);
+                let mut restored = Game::decode(&g.encode()).unwrap();
+                restored.redo();
+                assert!(restored.board.won());
+                restored.undo();
+                assert_eq!(restored.board, deal);
                 for p in 0..7 {
                     for i in (0..=p).rev() {
                         let a = g.board.foundation(Pick(p, i)).unwrap();
@@ -444,6 +614,8 @@ mod tests {
                 assert_eq!(g.records[mode.index()].wins, 1);
                 assert!(!g.play(Draw));
                 g.undo();
+                assert!(!g.board.won());
+                g.redo();
                 assert!(g.board.won());
                 let r = Game::decode(&g.encode()).unwrap();
                 assert_eq!(r.records, g.records);
@@ -467,7 +639,7 @@ mod tests {
                 },
             );
             for _ in 0..150 {
-                let Some(a) = b.hint() else { break };
+                let Some(a) = b.advice() else { break };
                 assert!(b.apply(a));
                 let mut all: Vec<u8> = b.piles.iter().flatten().copied().collect();
                 all.sort();
@@ -480,5 +652,94 @@ mod tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod controls {
+    use super::*;
+    fn empty() -> Board {
+        Board {
+            piles: Default::default(),
+            hidden: [0; 7],
+            pass: 1,
+            mode: Mode::default(),
+        }
+    }
+    #[test]
+    fn send_home_chains_reveals_and_waste_but_never_draws() {
+        let mut g = Game::new(Mode::default());
+        g.board = empty();
+        g.board.piles[0] = vec![1, 0];
+        g.board.hidden[0] = 1;
+        g.board.piles[WASTE] = vec![2];
+        g.board.piles[STOCK] = vec![3];
+        let before = g.board.clone();
+        assert!(g.batch(g.board.home_plan(false)));
+        assert_eq!(g.board.home(), 3);
+        assert_eq!(g.board.piles[STOCK], [3]);
+        assert_eq!(g.board.hidden[0], 0);
+        g.undo();
+        assert_eq!(g.board, before);
+        g.redo();
+        assert_eq!(g.board.home(), 3)
+    }
+    #[test]
+    fn replay_preserves_the_deck_and_resets_progress() {
+        let mut g = Game::new(Mode {
+            three: true,
+            vegas: true,
+        });
+        let first = g.board.clone();
+        g.play(Action::Draw);
+        g.play(Action::Draw);
+        g.undo();
+        assert!(g.can_redo());
+        g.play(Action::Draw);
+        assert!(!g.can_redo());
+        g.seconds = 107;
+        g.replay();
+        assert_eq!(first, g.board);
+        assert_eq!(g.moves(), 0);
+        assert_eq!(g.seconds, 0);
+        assert_eq!(g.board.balance(), -52)
+    }
+    #[test]
+    fn stock_loops_are_not_moves_and_vegas_pass_limit_is_respected() {
+        let mut b = empty();
+        b.piles[STOCK] = vec![3, 5, 8];
+        assert_eq!(b.advice(), None);
+        b.piles[WASTE] = vec![0, 4];
+        assert_eq!(b.advice(), Some(Action::Draw));
+        b.mode.vegas = true;
+        assert_eq!(b.advice(), None);
+        b.piles[0] = vec![1];
+        b.piles[8] = vec![13];
+        assert_eq!(b.advice(), Some(Action::Move(Pick(8, 0), 0)));
+    }
+    #[test]
+    fn finish_never_spends_an_unavailable_pass() {
+        let mut b = empty();
+        b.mode.vegas = true;
+        for s in 0..4 {
+            b.piles[7 + s] = (13 * s as u8..13 * s as u8 + 13).collect()
+        }
+        b.piles[7].truncate(11);
+        b.piles[WASTE] = vec![11, 12];
+        assert!(b.home_plan(true).is_empty());
+        b.mode.vegas = false;
+        assert!(!b.home_plan(true).is_empty())
+    }
+    #[test]
+    fn legacy_draw_is_undoable_after_migration() {
+        let deck = (0..52).map(|i| i.to_string()).collect::<Vec<_>>().join(" ");
+        let old = format!("S1 0 15 0 0 1 0 0 0 {} {deck} D", "0 ".repeat(12));
+        let mut g = Game::decode(&old).unwrap();
+        assert_eq!(g.records[0].played, 1);
+        assert_eq!(g.moves(), 1);
+        g.undo();
+        assert_eq!(g.records[0].played, 0);
+        g.redo();
+        assert_eq!(g.records[0].played, 1);
     }
 }
