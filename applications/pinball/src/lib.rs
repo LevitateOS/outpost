@@ -21,6 +21,7 @@ struct Ball {
     launch: bool,
     exiting_vortex: bool,
     previous_z: f32,
+    in_rotor: bool,
     anchor: Vector<f32>,
     dwell: u32,
     sling_ready: u32,
@@ -49,6 +50,9 @@ impl Spinner {
 }
 #[derive(Default)]
 pub struct Rules {
+    rotor: Spinner,
+    reverse: bool,
+    lanes: u8,
     wheels: [Spinner; 2],
     spun: u8,
     guard: u32,
@@ -103,7 +107,21 @@ impl Rules {
             self.award(10000, AudioCue::PowerUp, "VORTEX LIT");
         }
     }
+    fn turbine(&mut self, speed: f32) {
+        self.rotor.speed = (self.rotor.speed + speed / 300.).clamp(3.5, 7.);
+        if self.lanes == 3 {
+            self.lanes = 0;
+            self.burst = 240;
+            self.award(15000, AudioCue::PowerUp, "TURBINE +15K");
+        } else {
+            self.award(1500, AudioCue::Servo, "TURBINE");
+        }
+    }
     fn tick(&mut self) {
+        if self.rotor.advance() {
+            self.score += 500;
+            self.sounds.push((AudioCue::Ratchet, -0.8));
+        }
         for j in 0..2 {
             if self.wheels[j].advance() {
                 self.score += 250;
@@ -159,6 +177,7 @@ pub struct Rig {
     pub pressed: [bool; 2],
     pub pull: Option<f32>,
     last_nudge: u32,
+    outlet: u32,
 }
 impl Default for Rig {
     fn default() -> Self {
@@ -209,12 +228,14 @@ impl Default for Rig {
             pressed: [false; 2],
             pull: None,
             last_nudge: 0,
+            outlet: 0,
         };
         g.serve();
         g
     }
 }
 
+const BALL_LIMIT: usize = 4;
 const SPIN_TICKS: u32 = 180;
 const RELEASE_DELAY: u32 = 72;
 fn vortex_center() -> Vector<f32> {
@@ -281,9 +302,13 @@ impl Rig {
             launch: state == Hold::Ready,
             exiting_vortex: false,
             previous_z: pos.z,
+            in_rotor: false,
         });
     }
     fn serve(&mut self) {
+        self.outlet = 0;
+        self.rules.rotor = Default::default();
+        self.rules.lanes = 0;
         self.rules.hits = 0;
         self.rules.down = 0;
         self.rules.combo = 0;
@@ -365,61 +390,72 @@ impl Rig {
             body.set_next_kinematic_position(blade(i, next));
         }
     }
-    // A capture replaces the single ball with two. Disarm until one drains.
+    // All balls may enter together. Reserve the common outlet for a full pair.
     fn vortex(&mut self) {
-        if self.balls.len() != 1 {
-            return;
-        }
-        let b = &mut self.balls[0];
-        let body = &mut self.bodies[b.id];
-        match b.state {
-            Hold::Free
-                if !b.launch
-                    && !b.exiting_vortex
-                    && horizontal(*body.translation(), VORTEX) < 43. =>
-            {
-                b.anchor = *body.translation();
-                b.state = Hold::Spiral(0);
-                body.set_enabled(false);
-                self.rules.sounds.push((AudioCue::Servo, 0.8));
-            }
-            Hold::Spiral(n) if n < SPIN_TICKS => {
-                let t = (n + 1) as f32 / SPIN_TICKS as f32;
-                let dx = b.anchor.x - VORTEX.0;
-                let dz = b.anchor.z - VORTEX.1;
-                let a = libm::atan2f(dz, dx) + std::f32::consts::TAU * (t + t * t);
-                let radius = libm::hypotf(dx, dz) * (1. - t);
-                let x = VORTEX.0 + radius * libm::cosf(a);
-                let z = VORTEX.1 + radius * libm::sinf(a);
-                body.set_translation(vector![x, floor(x, z) + RADIUS * (1. - t * t), z], true);
-                b.state = Hold::Spiral(n + 1);
-            }
-            Hold::Spiral(_) => {
-                b.state = Hold::Free;
-                body.set_enabled(true);
-                body.set_translation(vortex_center(), true);
-                body.set_linvel(vector![-525., 0., -270.], true);
-                body.set_angvel(Vector::zeros(), true);
-                b.follow = None;
-                b.stroke = 0;
-                b.dwell = 0;
-                b.sling_ready = 0;
-                b.anchor = *body.translation();
-                self.spawn(
-                    vortex_center(),
-                    Vector::zeros(),
-                    Hold::Queued(RELEASE_DELAY),
-                );
-                if self.rules.jackpot {
-                    self.rules.jackpot = false;
-                    self.rules.burst = 360;
-                    self.rules
-                        .award(100000, AudioCue::Multiball, "JACKPOT 100K");
-                } else {
-                    self.rules.award(25000, AudioCue::Multiball, "MULTIBALL");
+        self.outlet = self.outlet.saturating_sub(1);
+        for i in 0..self.balls.len() {
+            let grow = self.balls.len() < BALL_LIMIT;
+            let b = &mut self.balls[i];
+            let body = &mut self.bodies[b.id];
+            match b.state {
+                Hold::Free
+                    if !b.launch
+                        && !b.exiting_vortex
+                        && horizontal(*body.translation(), VORTEX) < 43. =>
+                {
+                    b.anchor = *body.translation();
+                    b.state = Hold::Spiral(0);
+                    body.set_enabled(false);
+                    self.rules.sounds.push((AudioCue::Servo, 0.8));
                 }
+                Hold::Spiral(n) if n < SPIN_TICKS => {
+                    let t = (n + 1) as f32 / SPIN_TICKS as f32;
+                    let dx = b.anchor.x - VORTEX.0;
+                    let dz = b.anchor.z - VORTEX.1;
+                    let a = libm::atan2f(dz, dx) + std::f32::consts::TAU * (t + t * t);
+                    let radius = libm::hypotf(dx, dz) * (1. - t);
+                    let x = VORTEX.0 + radius * libm::cosf(a);
+                    let z = VORTEX.1 + radius * libm::sinf(a);
+                    body.set_translation(vector![x, floor(x, z) + RADIUS * (1. - t * t), z], true);
+                    b.state = Hold::Spiral(n + 1);
+                }
+                Hold::Spiral(_) if self.outlet == 0 => {
+                    self.outlet = if grow {
+                        2 * RELEASE_DELAY
+                    } else {
+                        RELEASE_DELAY
+                    };
+                    b.exiting_vortex = true;
+                    b.state = Hold::Free;
+                    body.set_enabled(true);
+                    body.set_translation(vortex_center(), true);
+                    body.set_linvel(vector![-525., 0., -270.], true);
+                    body.set_angvel(Vector::zeros(), true);
+                    b.follow = None;
+                    b.stroke = 0;
+                    b.dwell = 0;
+                    b.sling_ready = 0;
+                    b.anchor = *body.translation();
+                    if grow {
+                        self.spawn(
+                            vortex_center(),
+                            Vector::zeros(),
+                            Hold::Queued(RELEASE_DELAY),
+                        );
+                    }
+                    if self.rules.jackpot {
+                        self.rules.jackpot = false;
+                        self.rules.burst = 360;
+                        self.rules
+                            .award(100000, AudioCue::Multiball, "JACKPOT 100K");
+                    } else if !grow {
+                        self.rules.award(25000, AudioCue::Signal, "VORTEX +25K");
+                    } else {
+                        self.rules.award(25000, AudioCue::Multiball, "MULTIBALL");
+                    }
+                }
+                _ => (),
             }
-            _ => (),
         }
     }
     pub fn step(&mut self) {
@@ -526,6 +562,41 @@ impl Rig {
                     r.wheels[j].speed =
                         (r.wheels[j].speed + (body.linvel().z.abs() / 155.).max(3.1)).min(9.);
                     r.sounds.push((AudioCue::Switch, x / 280. - 1.));
+                }
+            }
+            // The wheel is flush with the deck. A crossing spins the blades
+            // and the powered wheel sends the ball out the opposite opening.
+            let inside = horizontal(pos, TURBINE) < ROTOR_RADIUS;
+            if inside && !b.in_rotor {
+                let speed = body.linvel().norm();
+                r.turbine(speed);
+                let power = (speed * 0.85).clamp(800., 1400.);
+                let reverse = body.linvel().x < -body.linvel().z.abs() && pos.x > TURBINE.0;
+                if r.reverse != reverse {
+                    r.rotor.turns = (1. - r.rotor.turns) % 1.;
+                }
+                r.reverse = reverse;
+                let exit = if r.reverse { (70., 451.) } else { (156., 312.) };
+                let direction = vector![exit.0 - pos.x, 0., exit.1 - pos.z].normalize();
+                body.set_linvel(direction * power, true);
+                b.follow = None;
+            }
+            b.in_rotor = inside;
+            for (j, (x, z)) in LANES.into_iter().enumerate() {
+                if (b.previous_z < z) != (pos.z < z)
+                    && (pos.x - x).abs() < LANE_HALF
+                    && r.lanes & (1 << j) == 0
+                {
+                    r.lanes |= 1 << j;
+                    r.award(
+                        1000,
+                        AudioCue::Signal,
+                        if r.lanes == 3 {
+                            "SHOOT TURBINE"
+                        } else {
+                            "LANES 1/2"
+                        },
+                    );
                 }
             }
             let cradle = (0..self.bats.len())
@@ -659,27 +730,20 @@ impl Rig {
                             b.stroke = self.ticks + 26;
                         }
                     }
-                    Part::Jet(j) if r.flash[j] == 0 || (j == REBOUND_JET && r.flash[j] < 30) => {
+                    Part::Jet(j) if r.flash[j] == 0 => {
                         let (x, z) = JETS[j];
                         let dir = vector![pos.x - x, 0., pos.z - z]
                             .try_normalize(0.01)
                             .unwrap_or(Vector::z());
                         let v = *body.linvel();
-                        let kick = if j == REBOUND_JET {
-                            1050.
-                        } else if j < 2 {
+                        let kick = if j < 2 {
                             940.
                         } else if z < START {
                             540.
                         } else {
                             750.
                         } + (self.ticks.wrapping_mul(2654435761) >> 25) as f32;
-                        // Break radial ping-pong against the concentric pocket wall.
-                        let mut outgoing = v + dir * (kick - v.dot(&dir)).max(0.);
-                        if j == REBOUND_JET {
-                            let tangent = vector![-dir.z, 0., dir.x];
-                            outgoing += tangent * (210. - outgoing.dot(&tangent)).max(0.);
-                        }
+                        let outgoing = v + dir * (kick - v.dot(&dir)).max(0.);
                         body.set_linvel(outgoing, true);
                         r.hits += 1;
                         r.flash[j] = 42;

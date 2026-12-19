@@ -185,7 +185,7 @@ impl View {
         let top = self.at(x, z, 29. - (t * PI).sin() as f32 * 4.);
         let k = if i < 2 {
             0xff7341
-        } else if i < 5 || i == REBOUND_JET {
+        } else if i < 5 {
             ICE
         } else {
             GOLD
@@ -264,6 +264,69 @@ impl View {
         c.set_source(&g).unwrap();
         ellipse(c, (x, y), r, r);
         c.fill().unwrap();
+    }
+    fn turbine(&self, c: &Context, r: &Rules) {
+        let (x, z) = TURBINE;
+        let charged = r.lanes == 3;
+        let k = if charged { GOLD } else { ICE };
+        let point = |angle: f32, radius: f32, h: f32| {
+            self.at(x + radius * angle.cos(), z + radius * angle.sin(), h)
+        };
+        let ring = |radius: f32, h: f32, col| {
+            let pts = (0..48)
+                .map(|j| point(j as f32 * std::f32::consts::TAU / 48., radius, h))
+                .collect::<Vec<_>>();
+            poly(c, &pts, col);
+        };
+        ring(ROTOR_RADIUS + 3., 0., DARK);
+        ring(ROTOR_RADIUS, 1., STEEL);
+        ring(ROTOR_RADIUS - 3., 1., 0x091724);
+        let phase = r.rotor.turns * std::f32::consts::TAU * if r.reverse { 1. } else { -1. };
+        for j in 0..7 {
+            let a = phase + j as f32 * std::f32::consts::TAU / 7.;
+            let blade = [
+                point(a, 8., 2.),
+                point(a + 0.12, 25., 3.),
+                point(a + 0.48, 37., 3.),
+                point(a + 0.8, 35., 3.),
+                point(a + 0.64, 22., 3.),
+                point(a + 0.2, 8., 3.),
+            ];
+            poly(c, &blade, tint(k, 0.6));
+            line(c, &blade[..3], 1.5, k);
+            line(c, &blade[2..4], 1.4, WHITE);
+        }
+        let hub = self.at(x, z, 5.);
+        disc(c, hub, 7., 5., STEEL);
+        lamp(c, hub, 4., k, charged || r.rotor.speed > 0.);
+        if r.rotor.speed > 0. {
+            glow(c, hub, 44., k, 0.1 * r.rotor.speed as f64);
+        }
+        for (i, (a, b)) in LANES.into_iter().enumerate() {
+            let on = r.lanes & (1 << i) != 0;
+            let track = |u: f32, v: f32| {
+                self.at(a + u + if i == 0 { v * 0.27 } else { -v * 0.27 }, b + v, 2.)
+            };
+            for sign in [-1., 1.] {
+                let edge = [
+                    track(sign * (LANE_HALF + 5.), -46.),
+                    track(sign * LANE_HALF, -24.),
+                    track(sign * LANE_HALF, 24.),
+                    track(sign * (LANE_HALF + 5.), 46.),
+                ];
+                line(c, &edge, 4., DARK);
+                line(c, &edge, 1.4, if on { GOLD } else { STEEL });
+            }
+            for j in -1..=1 {
+                let v = j as f32 * 21.;
+                let bar = [track(-14., v), track(14., v)];
+                line(c, &bar, 10., DARK);
+                line(c, &bar, 5., if on { GOLD } else { 0x348889 });
+                if on {
+                    glow(c, track(0., v), 21., GOLD, 0.38);
+                }
+            }
+        }
     }
     fn mechanisms(&self, c: &Context, g: &Rig) {
         let r = &g.rules;
@@ -460,6 +523,7 @@ impl View {
             disc(c, p, 2.5, 2., STEEL);
         }
         lamp(c, self.at(545., 303., 13.), 5., GOLD, hot);
+        self.turbine(c, r);
         self.mechanisms(c, g);
         for i in 0..JETS.len() {
             self.jet(c, i, g);
@@ -534,7 +598,7 @@ impl View {
                 self.ball(c, p, scale);
             }
         }
-        if g.balls.len() == 2 {
+        if g.balls.len() >= 2 {
             glow(c, self.at(VORTEX.0, VORTEX.1, 14.), 35., ICE, 0.35);
         }
         ink(c, DARK);
@@ -555,12 +619,14 @@ impl View {
             } else {
                 "HOLD SPACE".into()
             }
-        } else if matches!(g.balls[0].state, Hold::Spiral(_)) {
+        } else if g.balls.iter().any(|b| matches!(b.state, Hold::Spiral(_))) {
             "VORTEX".into()
         } else if r.notice > 0 {
             r.message.into()
         } else if g.balls.len() > 1 {
-            "MULTIBALL".into()
+            format!("MULTIBALL ×{}", g.balls.len())
+        } else if r.lanes == 3 && !r.jackpot {
+            "TURBINE 15K".into()
         } else {
             if r.jackpot {
                 "VORTEX 100K".into()

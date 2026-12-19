@@ -9,15 +9,17 @@ pub const SHOOTER: f32 = 584.;
 pub const HINGE: f32 = 985.;
 pub const BAT: f32 = 105.;
 pub const GATE: f32 = 220.;
-pub const REBOUND_JET: usize = 6;
-pub const JETS: [(f32, f32); 7] = [
+pub const TURBINE: (f32, f32) = (62., 362.);
+pub const ROTOR_RADIUS: f32 = 43.;
+pub const LANES: [(f32, f32); 2] = [(163., 570.), (397., 570.)];
+pub const LANE_HALF: f32 = 29.;
+pub const JETS: [(f32, f32); 6] = [
     (112., 160.),
     (453., 157.),
     (224., 113.),
     (337., 105.),
     (285., 222.),
     (280., 660.),
-    (58., 359.),
 ];
 pub const SPINNERS: [(f32, f32); 2] = [(177., 263.), (405., 263.)];
 pub const HALF_GATE: f32 = 34.;
@@ -137,17 +139,6 @@ pub const REBOUND: &[(f32, f32)] = &[
     (80.96, 307.92),
     (86.00, 310.50),
     (90.76, 313.58),
-    (95.18, 317.12),
-    (99.22, 321.09),
-    (102.84, 325.45),
-    (106.00, 330.16),
-    (108.67, 335.16),
-    (110.82, 340.40),
-    (112.43, 345.83),
-    (113.48, 351.40),
-    (113.97, 357.05),
-    (129., 378.),
-    (156., 386.),
 ];
 // Powered faces follow the curved launch rail and guard the outside lanes.
 pub const PADS: [&[(f32, f32)]; 6] = [
@@ -307,7 +298,7 @@ pub fn build(s: &mut ColliderSet) {
 }
 
 pub fn jet_radius(i: usize) -> f32 {
-    [46., 46., 21., 20., 24., 25., 19.][i]
+    [46., 46., 21., 20., 24., 25.][i]
 }
 
 pub fn rail([(x, z), (a, b)]: [(f32, f32); 2], part: Part) -> Collider {

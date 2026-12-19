@@ -155,7 +155,7 @@ fn audit() {
             }
             searches += r.searches;
         }
-        println!("auto={auto} spin bank power multi combo shield {reached:?}");
+        println!("auto={auto} ratchet powerup power-pop multi signal shield {reached:?}");
         assert_eq!(searches, 0);
     }
 }
@@ -315,9 +315,9 @@ fn launch_curve() {
     }
 }
 #[test]
-fn rebound_pocket() {
-    let mut repeats = 0;
-    let mut max = 0;
+fn turbine_feeds_the_right_exit() {
+    let mut exits = 0;
+
     let mut stalls = 0;
     for a in -12..=12 {
         for speed in [550., 900., 1400.] {
@@ -325,13 +325,15 @@ fn rebound_pocket() {
             let z = 441. + a as f32 * 2.;
             let mut g = ball_at(x, z);
             g.bodies[g.balls[0].id].set_linvel(vector![-speed * 0.55, 0., -speed], true);
-            let mut hits = 0;
+            let mut entered = false;
             for i in 0..1920 {
                 g.step();
-                if g.rules.flash[REBOUND_JET] == 42 {
-                    hits += 1;
-                }
+                entered |= g.rules.rotor.speed > 0.;
                 let p = g.positions().next().unwrap();
+                if entered && p.x > 116. && p.z < 395. {
+                    exits += 1;
+                    break;
+                }
                 if p.z > 642. || p.x > 330. || p.z < 260. {
                     break;
                 }
@@ -339,14 +341,10 @@ fn rebound_pocket() {
                     stalls += 1;
                 }
             }
-            if hits >= 2 {
-                repeats += 1;
-            }
-            max = max.max(hits);
         }
     }
-    println!("repeat {repeats} max {max} stalls {stalls}");
-    assert!(repeats > 0 && stalls == 0);
+    println!("turbine exits {exits}/75 stalls {stalls}");
+    assert!(exits >= 45 && stalls == 0);
 }
 #[test]
 fn wall_kicker() {
@@ -364,7 +362,7 @@ fn wall_kicker() {
                     kicks += 1;
                     assert!(g.bodies[g.balls[0].id].linvel().z < 0.);
                 }
-                if fired && g.rules.flash[..REBOUND_JET].iter().any(|v| *v > 0) {
+                if fired && g.rules.flash[..5].iter().any(|v| *v > 0) {
                     hits += 1;
                     break;
                 }
@@ -487,7 +485,7 @@ fn vortex_spins_then_feeds_both_flippers() {
     assert_eq!(contact, [true, true]);
 }
 #[test]
-fn pocket_shot() {
+fn turbine_shot() {
     let mut wins = vec![];
     for delay in 145..225 {
         let mut g = ball_at(488., 878.);
@@ -498,7 +496,7 @@ fn pocket_shot() {
             if g.ready() {
                 break;
             }
-            if g.rules.flash[REBOUND_JET] > 0 {
+            if g.rules.rotor.speed > 0. {
                 wins.push(delay);
                 break;
             }
@@ -507,7 +505,7 @@ fn pocket_shot() {
             }
         }
     }
-    println!("pocket {wins:?}");
+    println!("turbine {wins:?}");
     assert!(wins.windows(6).any(|w| w[5] - w[0] == 5));
 }
 
@@ -614,4 +612,89 @@ fn slow_returns_clear_rail_ends() {
         assert!(g.ready() || g.positions().next().unwrap().z > z + 35.);
         assert_eq!(g.rules.searches, 0);
     }
+}
+
+#[test]
+fn reverse_turbine_and_charge() {
+    let mut g = ball_at(163., 580.);
+    for (i, (x, z)) in LANES.into_iter().enumerate() {
+        let b = &mut g.bodies[g.balls[0].id];
+        b.set_translation(vector![x, RADIUS, z + 5.], true);
+        b.set_linvel(vector![0., 0., -900.], true);
+        for _ in 0..4 {
+            g.step();
+        }
+        assert_eq!(g.rules.score, 1000 * (i as u64 + 1));
+    }
+    assert_eq!(g.rules.lanes, 3);
+    let b = &mut g.bodies[g.balls[0].id];
+    b.set_translation(vector![133., floor(133., 360.) + RADIUS, 360.], true);
+    b.set_linvel(vector![-1000., 0., 0.], true);
+    for _ in 0..70 {
+        g.step();
+    }
+    assert!(g.rules.reverse);
+    assert!(g.rules.rotor.speed > 0.);
+    assert_eq!(g.rules.lanes, 0);
+    assert!(g.rules.score >= 17000);
+    assert!(g.positions().next().unwrap().z > 450.);
+}
+
+#[test]
+fn concurrent_vortex_entries_share_the_outlet() {
+    let mut g = ball_at(VORTEX.0 - 30., VORTEX.1);
+    g.spawn(
+        vortex_center() + vector![30., 0., 0.],
+        Vector::zeros(),
+        Hold::Free,
+    );
+    g.step();
+    assert!(g.balls.iter().all(|b| b.state == Hold::Spiral(0)));
+    for _ in 0..SPIN_TICKS + 3 * RELEASE_DELAY + 1 {
+        g.step();
+        assert!(g.balls.len() <= BALL_LIMIT);
+        assert!(
+            g.balls
+                .iter()
+                .filter(|b| b.state == Hold::Free
+                    && horizontal(*g.bodies[b.id].translation(), VORTEX) < RADIUS)
+                .count()
+                <= 1
+        );
+    }
+    assert_eq!(g.balls.len(), 4);
+    assert!(g.balls.iter().all(|b| b.state == Hold::Free));
+    assert_eq!(g.turn, 1);
+}
+#[test]
+fn full_vortex_returns_each_ball_without_growth() {
+    let mut g = ball_at(VORTEX.0, VORTEX.1);
+    for i in 1..BALL_LIMIT {
+        g.spawn(
+            vortex_center() + vector![0., 0., i as f32],
+            Vector::zeros(),
+            Hold::Free,
+        );
+    }
+    for _ in 0..SPIN_TICKS + 2 + 3 * RELEASE_DELAY {
+        g.step();
+    }
+    assert_eq!(g.balls.len(), BALL_LIMIT);
+    assert!(g.balls.iter().all(|b| b.state == Hold::Free));
+    assert!(g.rules.score >= 100000);
+}
+
+#[test]
+fn second_ball_can_collect_while_first_is_in_play() {
+    let mut g = ball_at(215., 520.);
+    let first = g.balls[0].id;
+    g.spawn(vortex_center(), Vector::zeros(), Hold::Free);
+    g.step();
+    assert_eq!(g.balls[1].state, Hold::Spiral(0));
+    for _ in 0..SPIN_TICKS + 1 {
+        g.step();
+    }
+    assert_eq!(g.balls[0].id, first);
+    assert_eq!(g.balls[0].state, Hold::Free);
+    assert_eq!(g.balls.len(), 3);
 }

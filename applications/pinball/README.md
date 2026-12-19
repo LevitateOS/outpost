@@ -9,8 +9,8 @@ seven seconds gives one replay per turn. Launch again with Space.
 ## Shots to try
 
 - Keep the ball up top with the upper right bat. The two orange power
-  bumpers kick harder and pay 750 each. Three teal pops, the center
-  bumper and the pocket bumper pay 350. Every fifth hit adds 5,000.
+  bumpers kick harder and pay 750 each. Three teal pops and the center
+  bumper pay 350. Every fifth hit adds 5,000.
 - Aim for the three drop targets. A hit earns 1,000 or 3,000 on the
   traveling gold light. Hit another within six seconds for 5,000 more.
   Clearing the bank earns 10,000 and lights the vortex. Until collection,
@@ -20,16 +20,18 @@ seven seconds gives one replay per turn. Launch again with Space.
 - Shoot through the striped gates from either direction. Each complete
   turn pays 250. Spin both to raise the center post for ten seconds or
   one save, whichever comes first. Both gates must spin again to renew it.
-- Shoot from the lower right toward the opening below the left arc. The
-  pocket bumper adds a sideways kick so the ball can work around the ring
-  and return through the same opening.
+- Cross both striped floor lanes beside the center bumper. Each pays
+  1,000 and turns gold until collected. Shoot the turbine under the
+  left curve for 15,000 when both lanes are lit, or 1,500 otherwise.
+  The floor rotor pays 500 per revolution. Shoot from the right bat
+  through the lower mouth to feed the upper field. A side entry
+  from the right sends the ball down through the lower opening.
 - From the lower left, aim at the turquoise vortex beneath the right
-  flipper. The entire rim is open. The ball spirals down twice in 0.75
-  seconds. Capture fires two balls from the vortex
-  0.3 seconds apart. The first heads across the table and up toward
-  the jets. The second takes a shorter route to the left flipper.
-  The vortex rearms when one ball remains clear of the rim.
-  Losing one of two balls does not spend a turn.
+  flipper. Every ball can spiral in, even during multiball. The spiral
+  takes 0.75 seconds. The outlet releases the captured ball and a second
+  ball 0.3 seconds apart. Overlapping captures take turns at the outlet.
+  With four balls in play the vortex scores and returns the captured
+  ball alone. Only the last drain ends a turn.
 
 ## Verification
 
@@ -38,5 +40,5 @@ Run `make pinball-check` from the repository root. From this directory run
 `cargo test --locked --release --lib -- --ignored --nocapture`.
 The launch distribution test samples 145 pulls. The audit runs 169 idle and 169 timed launches for up to 30 seconds
 each, checking for automatic recovery. The regular tests include flipper
-catches, post saves, target combos, direct shots, exits, vortex capture from 24 angles, multiball
+catches, post saves, target combos, direct shots, exits, vortex capture from 24 angles, turbine feeds, concurrent captures, multiball
 drains, audio samples and both camera views.
