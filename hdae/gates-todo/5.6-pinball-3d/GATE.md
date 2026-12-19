@@ -1,6 +1,27 @@
 # Gate 5.6 — Outpost Pinball
 
-## Revision 19 • directional amber bumper • pending owner playtest
+## Revision 20 • Switchback • pending owner playtest
+
+Build 09ba4ee runs in Rocky Workspace 1. [Live launch](evidence/revision-20.jpg)
+and [simulated lit shot](evidence/switchback.png).
+
+- A firm diagonal shot enters the left deck. Offset and angle select
+  a guided bend at entry. Shared track coordinates drive drawing and
+  ball travel. Speed accounts for slope and a crown brake. Free collisions
+  resume at the left inlane. Balls on the guide do not collide with each
+  other. Soft or off-angle shots continue on the lower field.
+- Tap the flippers during the ride to shift the lamp. A match earns 25,000,
+  otherwise 2,500. The right flipper sweep at ticks 198–202 reached right,
+  right, center, left, left on both platforms. All returned near x=116 at
+  z=948. The turbine still accepts ticks 191–197 but lost some later timings.
+- All 36 release tests passed on host and Rocky. Formatting, Clippy,
+  pinball, architecture and QEMU checks passed. The live launch and reset
+  were verified separately from simulated deck shots. Installed and
+  running SHA256 matched the guest release build
+  8db9a33281391c0fd9b6f01cb5dea3baedf4cc87dfa7bbac7dd60a1d76d8fa89.
+  Await owner playtest of shot timing, visibility and return control.
+
+## Revision 19 • directional amber bumper • superseded
 
 Build 8a6499f runs in Rocky Workspace 1. [Live plunge](evidence/revision-19.jpg)
 
