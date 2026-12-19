@@ -314,33 +314,125 @@ impl Art {
         }
     }
 }
+pub const DEAL_TIME: f64 = 28. * crate::audio::DEAL_INTERVAL + 0.20;
+
+// Reconstruct the exact legal sequence once, including intermediate waste and
+// foundation piles. Undo runs the same frames in reverse. Input may interrupt.
+pub struct Flight {
+    states: Vec<Board>,
+    start: std::time::Instant,
+    step: f64,
+    drag: Option<(f64, f64)>,
+}
+impl Flight {
+    pub fn new(g: &Game, reverse: bool, drag: Option<(f64, f64)>) -> Option<Self> {
+        let (before, steps) = g.last_turn()?;
+        let mut states = vec![before.clone()];
+        for &a in steps {
+            let mut next = states.last()?.clone();
+            next.apply(a);
+            states.push(next)
+        }
+        if reverse {
+            states.reverse()
+        }
+        let count = states[0].piles[STOCK]
+            .len()
+            .abs_diff(states[1].piles[STOCK].len());
+        let step = if steps.len() > 1 {
+            (1.8 / steps.len() as f64).clamp(0.034, 0.135)
+        } else if drag.is_some() {
+            0.105
+        } else {
+            0.19 + count.clamp(1, 3).saturating_sub(1) as f64 * crate::audio::DRAW_INTERVAL
+        };
+        Some(Self {
+            states,
+            start: std::time::Instant::now(),
+            step,
+            drag,
+        })
+    }
+    pub fn duration(&self) -> f64 {
+        self.step * (self.states.len() - 1) as f64
+    }
+    pub fn done(&self) -> bool {
+        self.start.elapsed().as_secs_f64() >= self.duration()
+    }
+    pub fn cue(&self) -> crate::audio::Cue {
+        use crate::audio::Cue;
+        if self.states.len() > 2 {
+            return Cue::Home;
+        }
+        let a = &self.states[0];
+        let b = &self.states[1];
+        let n = b.piles[STOCK].len().abs_diff(a.piles[STOCK].len());
+        if a.pass != b.pass {
+            Cue::Recycle
+        } else if n > 0 {
+            Cue::Draw(n)
+        } else if a.hidden != b.hidden {
+            Cue::Flip
+        } else if a.home() != b.home() {
+            Cue::Home
+        } else {
+            Cue::Place
+        }
+    }
+    fn frame(&self) -> Option<Frame<'_>> {
+        let t = self.start.elapsed().as_secs_f64() / self.step;
+        let i = t as usize;
+        let from = self.states.get(i)?;
+        let to = self.states.get(i + 1)?;
+        let dest = (0..13).find(|&p| to.piles[p].len() > from.piles[p].len())?;
+        let src = (0..13).find(|&p| to.piles[p].len() < from.piles[p].len())?;
+        Some(Frame {
+            from,
+            to,
+            dest,
+            src,
+            progress: t.fract(),
+            offset: self.drag.unwrap_or_default(),
+        })
+    }
+}
+struct Frame<'a> {
+    from: &'a Board,
+    to: &'a Board,
+    dest: usize,
+    src: usize,
+    progress: f64,
+    offset: (f64, f64),
+}
+fn face_down(b: &Board, Pick(p, i): Pick) -> bool {
+    p == STOCK || p < 7 && i < b.hidden[p]
+}
+fn deal_order(p: usize, i: usize) -> usize {
+    (0..i).map(|row| 7 - row).sum::<usize>() + p - i
+}
+
 #[derive(Default)]
 pub struct Focus {
     pub hover: Option<Pick>,
     pub bounce: Option<std::time::Instant>,
-    pub flip: Option<(Pick, std::time::Instant)>,
+    pub flight: Option<Flight>,
     pub selected: Option<Pick>,
     pub drag: Option<(f64, f64)>,
     pub hint: Option<Action>,
 }
 impl Art {
     pub fn paint(&self, c: &Context, g: &Game, l: Layout, f: &Focus, t: f64) {
-        let b = &g.board;
+        let frame = f.flight.as_ref().and_then(Flight::frame);
+        let b = frame.as_ref().map_or(&g.board, |m| m.to);
         let width = l.edge * 2. + 6. * l.pitch + l.w;
-        let flip = f
-            .flip
-            .map(|(s, start)| (s, start.elapsed().as_secs_f64() / 0.20))
-            .filter(|(_, t)| *t < 1.);
-        let skip = if f.drag.is_some() {
-            f.selected
-        } else {
-            flip.map(|(s, _)| s)
-        };
-        let draw = |c: &Context, p: usize, i: usize, x: f64, y: f64, back_only: bool| {
+        let skip = if f.drag.is_some() { f.selected } else { None };
+        let dealing =
+            frame.is_none() && f.selected.is_none() && t < DEAL_TIME && !b.won() && g.moves() == 0;
+        let draw = |c: &Context, p: usize, i: usize, x: f64, y: f64, side: Option<bool>| {
             c.save().unwrap();
             c.translate(x, y);
             c.scale(l.w / 100., l.w / 100.);
-            let back = back_only || p == STOCK || p < 7 && i < b.hidden[p];
+            let back = side.unwrap_or_else(|| face_down(b, Pick(p, i)));
             // Rasterize each design once at double resolution, including its shadow.
             let card = (!back).then_some(b.piles[p][i]);
             let index = card.map_or(52 + g.alternate as usize, usize::from);
@@ -441,7 +533,13 @@ impl Art {
                         )
                     }
                 }
-                let n = b.piles[p].len();
+                let n = if let Some(m) = &frame
+                    && p == m.dest
+                {
+                    m.from.piles[p].len()
+                } else {
+                    b.piles[p].len()
+                };
                 let start = if p < 7 {
                     0
                 } else if p == WASTE {
@@ -453,20 +551,40 @@ impl Art {
                     if skip.is_some_and(|Pick(q, j)| p == q && i >= j) {
                         break;
                     }
-                    let (mut a, mut v) = l.pos(b, Pick(p, i));
-                    if p < 7 && t < 0.65 {
-                        let k = ((t - 0.045 * p as f64 - 0.018 * i as f64) / 0.23).clamp(0., 1.);
-                        let (sx, sy) = l.pos(b, Pick(STOCK, 0));
-                        a += (sx - a) * (1. - k).powi(2);
-                        v += (sy - v) * (1. - k).powi(2)
+                    let (x, y) = l.pos(b, Pick(p, i));
+                    if dealing && p < 7 {
+                        continue;
                     }
-                    draw(c, p, i, a, v, false);
+                    if let Some(m) = &frame
+                        && p < 7
+                        && (i < m.from.hidden[p]) != (i < m.to.hidden[p])
+                    {
+                        let k = ((m.progress - 0.3) / 0.7).clamp(0., 1.);
+                        c.save().unwrap();
+                        c.translate(x + l.w / 2., y);
+                        c.scale((k * PI).cos().abs().max(0.015), 1.);
+                        draw(
+                            c,
+                            p,
+                            i,
+                            -l.w / 2.,
+                            0.,
+                            Some(if k < 0.5 {
+                                i < m.from.hidden[p]
+                            } else {
+                                i < m.to.hidden[p]
+                            }),
+                        );
+                        c.restore().unwrap()
+                    } else {
+                        draw(c, p, i, x, y, None);
+                    }
                 }
             }
         };
         // GTK can request a complete repaint. Reuse all stationary pixels until
         // the deal, layout, finish or lifted run changes.
-        if t < 0.65 && !b.won() {
+        if frame.is_some() || dealing {
             base(c)
         } else {
             let mut cache = self.stationary.borrow_mut();
@@ -492,13 +610,71 @@ impl Art {
                 .unwrap();
             c.paint().unwrap()
         }
-        if let Some((Pick(p, i), progress)) = flip {
-            let (x, y) = l.pos(b, Pick(p, i));
+        let fly = |src: (f64, f64), dst: Pick, progress: f64, back: bool| {
+            let (x, y) = l.pos(b, dst);
+            let k = progress.clamp(0., 1.);
+            let smooth = k * k * (3. - 2. * k);
+            let lift = (PI * k).sin();
+            let (u, v) = (
+                src.0 + (x - src.0) * smooth,
+                src.1 + (y - src.1) * smooth - l.w * 0.14 * lift,
+            );
+            let flip = back != face_down(b, dst);
             c.save().unwrap();
-            c.translate(x + l.w / 2., y);
-            c.scale((progress * PI).cos().abs().max(0.02), 1.);
-            draw(c, p, i, -l.w / 2., 0., progress < 0.5);
-            c.restore().unwrap();
+            c.translate(u + l.w / 2., v + l.h / 2.);
+            c.rotate(0.045 * lift);
+            if flip {
+                c.scale((PI * k).cos().abs().max(0.01), 1.)
+            }
+            draw(
+                c,
+                dst.0,
+                dst.1,
+                -l.w / 2.,
+                -l.h / 2.,
+                if k < 0.5 { Some(back) } else { None },
+            );
+            c.restore().unwrap()
+        };
+        if dealing {
+            for i in 0..7 {
+                for p in i..7 {
+                    let k = (t - deal_order(p, i) as f64 * crate::audio::DEAL_INTERVAL) / 0.20;
+                    if k >= 0. && i < b.piles[p].len() {
+                        fly(l.pos(b, Pick(STOCK, 0)), Pick(p, i), k, true)
+                    }
+                }
+            }
+        }
+        if let Some(m) = &frame {
+            let p = m.dest;
+            let first = m.from.piles[p].len();
+            let count = b.piles[p].len() - first;
+            for i in first..b.piles[p].len() {
+                let n = b.piles[p][i];
+                let Some(j) = m.from.piles[m.src].iter().position(|&card| card == n) else {
+                    continue;
+                };
+                let src = Pick(m.src, j);
+                let (x, y) = l.pos(m.from, src);
+                let delay = if p >= WASTE && count > 1 {
+                    0.42 * (i - first) as f64 / (count - 1) as f64
+                } else {
+                    0.
+                };
+                let k = if p >= WASTE && count > 1 {
+                    (m.progress - delay) / 0.58
+                } else {
+                    m.progress
+                };
+                fly(
+                    (x + m.offset.0, y + m.offset.1),
+                    Pick(p, i),
+                    k,
+                    face_down(m.from, src),
+                )
+            }
+            return;
         }
         let glow = |x: f64, y: f64| {
             color(c, 0xffb82c, 1.);
@@ -567,7 +743,7 @@ impl Art {
             }
             for i in j..b.piles[p].len() {
                 let (x, y) = l.pos(b, Pick(p, i));
-                draw(c, p, i, x + dx * a, y + dy * a, false)
+                draw(c, p, i, x + dx * a, y + dy * a, None)
             }
         }
         if b.won() {
@@ -585,7 +761,7 @@ impl Art {
                 c.save().unwrap();
                 c.translate(x, y);
                 c.rotate(vx * age);
-                draw(c, p, 12 - i / 4, 0., 0., false);
+                draw(c, p, 12 - i / 4, 0., 0., None);
                 c.restore().unwrap()
             }
             for i in 0..90 {
@@ -702,4 +878,47 @@ fn overlap_respects_legality_even_with_pointer_outside() {
     b.piles[1] = vec![8];
     assert_eq!(l.target(&b, s, l.pitch, 0.), None);
     assert_eq!(l.target(&b, s, 0., 570.), None);
+}
+
+#[test]
+fn deal_draw_recycle_and_reverse_frames() {
+    use crate::audio::Cue;
+    let indices: Vec<_> = (0..7)
+        .flat_map(|i| (i..7).map(move |p| deal_order(p, i)))
+        .collect();
+    assert_eq!(indices, (0..28).collect::<Vec<_>>());
+    let art = Art::new();
+    let surface = ImageSurface::create(cairo::Format::ARgb32, 900, 520).unwrap();
+    let c = Context::new(&surface).unwrap();
+    let l = Layout::new(900., 520.);
+    for three in [false, true] {
+        let mut g = Game::new(Mode {
+            three,
+            vegas: false,
+        });
+        art.paint(&c, &g, l, &Focus::default(), 0.53);
+        for cycle in 0..2 {
+            if cycle == 1 {
+                while !g.board.piles[STOCK].is_empty() {
+                    g.play(Action::Draw);
+                }
+            }
+            g.play(Action::Draw);
+            for reverse in [false, true] {
+                let mut flight = Flight::new(&g, reverse, None).unwrap();
+                if cycle == 1 {
+                    assert!(matches!(flight.cue(), Cue::Recycle))
+                } else {
+                    assert!(matches!(flight.cue(),Cue::Draw(n) if n==g.board.mode.count()))
+                }
+                flight.start -= std::time::Duration::from_secs_f64(flight.duration() * 0.5);
+                let focus = Focus {
+                    flight: Some(flight),
+                    ..Default::default()
+                };
+                art.paint(&c, &g, l, &focus, 5.);
+            }
+        }
+    }
+    assert!(surface.status().is_ok())
 }

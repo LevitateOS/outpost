@@ -49,3 +49,20 @@ Use the existing desktop catalog and workspace launcher. Store progress locally.
   solitaire, solitare and klondike. The default Favorites view is filtered.
   A new guest built from main still needs this branch until integration.
 - Review pointer feel, sounds, visual feedback and both toolbars in Rocky.
+
+## Statistics, animation and sound · pending owner review
+
+- Stats (S) pauses the game clock. Check all four mode rows and summary
+  totals. Reset is confirmed, excludes the current unfinished deal from
+  completed records and preserves existing moves and preferences.
+- S3 loads S1 and S2. Tests cover reset across undo, redo and reload,
+  including a completed deal. No live records were reset for verification.
+- Ordered opening deal, partial draws, transfers, flips, recycling and
+  undo/redo use the legal action sequence. The original drag cache remains.
+- Local and Rocky suites passed 22 functional tests. The separate Rocky
+  redraw probe measured 339 µs median and 344 µs p95. Verified Stats and
+  return to the restored Draw 3 game in Workspace 1. The installed running
+  binary matched SHA-256
+  `f0e2613c95da974bb9c2c3466060e378f1441eec75bed9f50f7a8a25ef0065de`.
+- The guest ALSA player accepted the generated deal, one-card and
+  three-card samples. Host audibility, mix and animation feel need owner review.

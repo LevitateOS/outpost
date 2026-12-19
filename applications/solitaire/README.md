@@ -33,7 +33,18 @@ credits and adds $5 per card currently home. A win nets $208. Draw 1 allows
 one pass and Draw 3 allows three, including the first pass. Reaching the
 limit leaves the board playable.
 
-The menu shows wins, games played, fastest win and fewest moves by mode.
-It also switches the deck and felt together and controls sound. Card sounds
+Open Stats with S or the top toolbar. Escape returns to the deal.
+The clock pauses while you review statistics. Games, wins, win rate,
+fastest win and fewest moves are tracked across four modes. A started
+game counts when won or abandoned, including when replaced by Replay.
+Reset statistics asks for confirmation before clearing all four modes.
+It preserves the current cards, preferences and undo history.
+
+The options menu switches the deck and felt together and controls sound.
+A fresh deal plays a staggered series of card sounds. Drawing plays one
+swipe per card, even for a short final packet. Moves, stock flips, bulk
+transfers and their reversals animate from the same game history.
+New input can interrupt the animation without interrupting the move.
+ Card sounds
 use aplay on Linux. Progress, undo and redo history, records and preferences live in
 the user's XDG data directory under `outpost-solitaire/game-v1`.

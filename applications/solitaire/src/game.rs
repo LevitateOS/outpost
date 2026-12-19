@@ -233,6 +233,7 @@ pub struct Game {
     pub alternate: bool,
     pub muted: bool,
     deck: Vec<u8>,
+    exclude_deal: bool,
     history: Vec<Turn>,
     future: Vec<Vec<Action>>,
 }
@@ -243,6 +244,7 @@ impl Game {
         Self {
             board: Board::deal(&deck, mode),
             deck,
+            exclude_deal: false,
             history: vec![],
             future: vec![],
             seconds: 0,
@@ -262,8 +264,32 @@ impl Game {
     pub fn replay(&mut self) {
         self.board = Board::deal(&self.deck, self.board.mode);
         self.seconds = 0;
+        self.exclude_deal = false;
         self.history.clear();
         self.future.clear();
+    }
+    pub fn last_turn(&self) -> Option<(&Board, &[Action])> {
+        self.history.last().map(|t| (&t.before, t.steps.as_slice()))
+    }
+    // Do not count the active hand as a loss while the player is still playing.
+    pub fn completed(&self) -> [Record; 4] {
+        let mut all = self.records;
+        if !self.board.won()
+            && let Some(first) = self.history.first()
+        {
+            all[self.board.mode.index()] = first.records;
+        }
+        all
+    }
+    pub fn reset_stats(&mut self) {
+        self.records = Default::default();
+        self.exclude_deal = self.board.won();
+        for (i, t) in self.history.iter_mut().enumerate() {
+            t.records = Record::default();
+            t.records.played = u64::from(i > 0 && !self.exclude_deal);
+        }
+        self.records[self.board.mode.index()].played =
+            u64::from(!self.exclude_deal && !self.history.is_empty());
     }
     pub fn moves(&self) -> usize {
         self.history.iter().map(|t| t.steps.len()).sum()
@@ -293,6 +319,9 @@ impl Game {
             records,
             steps,
         });
+        if self.exclude_deal {
+            return true;
+        }
         let moves = if self.board.won() {
             self.moves() as u64
         } else {
@@ -330,11 +359,12 @@ impl Game {
     pub fn encode(&self) -> String {
         use std::fmt::Write;
         let mut s = format!(
-            "S2 {} {} {} {}\n",
+            "S3 {} {} {} {} {}\n",
             self.board.mode.index(),
             self.seconds,
             self.alternate as u8,
-            self.muted as u8
+            self.muted as u8,
+            self.exclude_deal as u8
         );
         // Store pre-deal records so undo after reopening also restores statistics.
         let mut records = self.records;
@@ -366,9 +396,10 @@ impl Game {
     }
     pub fn decode(s: &str) -> Option<Self> {
         let mut t = s.split_whitespace();
-        let legacy = match t.next()? {
+        let version = t.next()?;
+        let legacy = match version {
             "S1" => true,
-            "S2" => false,
+            "S2" | "S3" => false,
             _ => {
                 return None;
             }
@@ -384,6 +415,9 @@ impl Game {
         g.seconds = t.next()?.parse().ok()?;
         g.alternate = t.next()? == "1";
         g.muted = t.next()? == "1";
+        if version == "S3" {
+            g.exclude_deal = t.next()? == "1"
+        }
         let mut records = [Record::default(); 4];
         for r in &mut records {
             r.played = t.next()?.parse().ok()?;
@@ -620,8 +654,14 @@ mod tests {
                 let r = Game::decode(&g.encode()).unwrap();
                 assert_eq!(r.records, g.records);
                 assert!(r.board.won());
+                let mut cleared = r;
+                cleared.reset_stats();
+                let mut cleared = Game::decode(&cleared.encode()).unwrap();
+                cleared.undo();
+                cleared.redo();
+                assert_eq!(cleared.completed(), [Record::default(); 4]);
                 g.reset(mode);
-                assert_eq!(g.records, r.records);
+                assert_eq!(g.records[mode.index()].wins, 1);
                 assert_eq!(g.moves(), 0)
             }
         }
@@ -742,4 +782,28 @@ mod controls {
         g.redo();
         assert_eq!(g.records[0].played, 1);
     }
+}
+
+#[test]
+fn reset_preserves_active_deal_and_clears_saved_history_stats() {
+    let mut g = Game::new(Mode::default());
+    g.records[0] = Record {
+        played: 10,
+        wins: 5,
+        best: 60,
+        fewest: 90,
+    };
+    g.records[3] = g.records[0];
+    g.play(Action::Draw);
+    g.play(Action::Draw);
+    g.undo();
+    assert_eq!(g.completed()[0].played, 10);
+    let old = g.board.clone();
+    g.reset_stats();
+    let mut resumed = Game::decode(&g.encode()).unwrap();
+    assert_eq!(resumed.board, old);
+    assert_eq!(resumed.moves(), 1);
+    resumed.redo();
+    resumed.undo();
+    assert_eq!(resumed.completed(), [Record::default(); 4]);
 }

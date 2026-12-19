@@ -1,3 +1,6 @@
+mod audio;
+mod stats;
+use audio::{Cue, sound};
 mod game;
 mod view;
 use game::*;
@@ -5,7 +8,6 @@ use gtk::{gdk, glib, prelude::*};
 use std::{
     cell::RefCell,
     fs,
-    io::Write,
     path::PathBuf,
     rc::Rc,
     time::{Duration, Instant},
@@ -48,57 +50,6 @@ impl Writer {
         let _ = self.thread.join();
     }
 }
-#[derive(Clone, Copy)]
-enum Cue {
-    Draw,
-    Place,
-    Flip,
-    Home,
-    Win,
-}
-fn sound(cue: Cue) {
-    if !cfg!(target_os = "linux") {
-        return;
-    }
-    std::thread::spawn(move || {
-        use std::process::{Command, Stdio};
-        let win = matches!(cue, Cue::Win);
-        let (tone, decay) = match cue {
-            Cue::Draw => (840., 43.),
-            Cue::Place => (640., 80.),
-            Cue::Flip => (1290., 31.),
-            Cue::Home => (2750., 22.),
-            Cue::Win => (0., 0.),
-        };
-        let mut bytes = Vec::new();
-        let mut prev = 0.;
-        for i in 0..if win { 26000 } else { 3700 } {
-            let t = i as f64 / 44100.;
-            let noise = fastrand::f64() - 0.5;
-            let value = if win {
-                let pitch = [523., 659., 784., 1046.][i / 6500];
-                (t * pitch * std::f64::consts::TAU).sin()
-                    * (-12. * (i % 6500) as f64 / 44100.).exp()
-            } else {
-                (noise - prev) * (-decay * t).exp() + 0.45 * (t * tone).sin() * (-decay * t).exp()
-            };
-            prev = noise;
-            bytes.extend_from_slice(&((value * 6800.) as i16).to_le_bytes());
-        }
-        if let Ok(mut proc) = Command::new("aplay")
-            .args([
-                "-q", "-t", "raw", "-f", "S16_LE", "-r", "44100", "-c", "1", "-",
-            ])
-            .stdin(Stdio::piped())
-            .spawn()
-        {
-            if let Some(mut input) = proc.stdin.take() {
-                let _ = input.write_all(&bytes);
-            }
-            let _ = proc.wait();
-        }
-    });
-}
 #[derive(Clone, Copy, PartialEq)]
 enum Command {
     Undo,
@@ -118,49 +69,63 @@ struct Ui {
 }
 impl Ui {
     fn animating(&self) -> bool {
-        self.focus.flip.is_some()
+        self.focus.flight.is_some()
             || self.focus.bounce.is_some()
-            || self.start.elapsed().as_secs_f64() < if self.game.board.won() { 5.1 } else { 0.7 }
+            || self.start.elapsed().as_secs_f64()
+                < if self.game.board.won() {
+                    5.1
+                } else {
+                    DEAL_TIME
+                }
     }
     fn clear(&mut self) {
         self.press = None;
         self.focus = Focus::default();
         self.notice.clear()
     }
+    fn animate_turn(&mut self, flight: Flight) {
+        let won = self.game.board.won();
+        let duration = flight.duration();
+        self.start = if won {
+            Instant::now() + Duration::from_secs_f64(duration)
+        } else {
+            Instant::now() - Duration::from_secs(6)
+        };
+        if !self.game.muted {
+            sound(flight.cue());
+        }
+        self.focus.flight = Some(flight);
+    }
     fn command(&mut self, cmd: Command) {
         self.clear();
-        match cmd {
+        let flight = match cmd {
             Command::Hint => {
                 self.focus.hint = self.game.board.advice();
                 return;
             }
             Command::Undo => {
+                let Some(flight) = Flight::new(&self.game, true, None) else {
+                    return;
+                };
                 self.game.undo();
-                self.start = Instant::now() - Duration::from_secs(6);
+                flight
             }
             Command::Redo => {
-                self.game.redo();
-                if self.game.board.won() {
-                    self.start = Instant::now()
+                if !self.game.can_redo() {
+                    return;
                 }
+                self.game.redo();
+                Flight::new(&self.game, false, None).unwrap()
             }
             Command::Home | Command::Finish => {
                 let plan = self.game.board.home_plan(cmd == Command::Finish);
                 if !self.game.batch(plan) {
                     return;
                 }
-                if self.game.board.won() {
-                    self.start = Instant::now()
-                }
+                Flight::new(&self.game, false, None).unwrap()
             }
-        }
-        if !self.game.muted {
-            sound(if self.game.board.won() {
-                Cue::Win
-            } else {
-                Cue::Home
-            })
-        }
+        };
+        self.animate_turn(flight);
         self.persist()
     }
     fn persist(&mut self) {
@@ -171,30 +136,19 @@ impl Ui {
         }
     }
     fn play(&mut self, a: Action) {
+        let drag = self.focus.drag;
         self.clear();
-        let hidden = self.game.board.hidden;
         if self.game.play(a) {
-            let mut cue = match a {
-                Action::Draw => Cue::Draw,
-                Action::Move(_, d) if d >= 7 => Cue::Home,
-                _ => Cue::Place,
-            };
-            if let Some(p) = (0..7).find(|&p| hidden[p] != self.game.board.hidden[p]) {
-                self.focus.flip = Some((self.game.board.top(p).unwrap(), Instant::now()));
-                cue = Cue::Flip;
-            }
-            if self.game.board.won() {
-                self.start = Instant::now()
-            }
-            if !self.game.muted {
-                sound(if self.game.board.won() { Cue::Win } else { cue })
-            }
+            self.animate_turn(Flight::new(&self.game, false, drag).unwrap());
             self.persist()
         } else if a == Action::Draw {
             self.notice = "Stock exhausted".into()
         }
     }
     fn down(&mut self, count: i32, x: f64, y: f64) {
+        if !self.game.board.won() && self.game.moves() == 0 {
+            self.start = Instant::now() - Duration::from_secs(6);
+        }
         let old = self.focus.selected;
         self.clear();
         let b = &self.game.board;
@@ -228,6 +182,7 @@ impl Ui {
             && (self.focus.drag.take().is_some() || (x - a).hypot(y - b) > 4.)
         {
             if let Some(d) = self.layout.target(&self.game.board, s, x - a, y - b) {
+                self.focus.drag = Some((x - a, y - b));
                 self.play(Action::Move(s, d))
             } else {
                 self.focus.drag = Some((x - a, y - b));
@@ -272,7 +227,7 @@ fn build(app: &gtk::Application) {
         .build();
     win.set_titlebar(Some(&gtk::HeaderBar::new()));
     let style = gtk::CssProvider::new();
-    style.load_from_data(".sol {background:#1d2223;color:#faf2de;font-size:15px;} .sol button {color:#faf2de;background:#303435;border:1px solid #525556;box-shadow:none;padding:4px 12px;min-height:25px;border-radius:7px;font-weight:600;} .sol button:hover {background:#494c4d;} .sol button.on {color:#231909;background:#ffb13b;border-color:#ffbf58;} .sol button:disabled {opacity:0.55;} .sol .linked button:first-child {border-radius:7px 0 0 7px;} .sol .linked button:last-child {border-radius:0 7px 7px 0;} .sol .stats {font-weight:600;color:#ffcf86;}");
+    style.load_from_data(&format!("{}{}",stats::CSS,".sol {background:#1d2223;color:#faf2de;font-size:15px;} .sol button {color:#faf2de;background:#303435;border:1px solid #525556;box-shadow:none;padding:4px 12px;min-height:25px;border-radius:7px;font-weight:600;} .sol button:hover {background:#494c4d;} .sol button.on {color:#231909;background:#ffb13b;border-color:#ffbf58;} .sol button:disabled {opacity:0.55;} .sol .linked button:first-child {border-radius:7px 0 0 7px;} .sol .linked button:last-child {border-radius:0 7px 7px 0;} .sol .stats {font-weight:600;color:#ffcf86;}"));
     gtk::style_context_add_provider_for_display(
         &gtk::prelude::WidgetExt::display(&win),
         &style,
@@ -332,12 +287,13 @@ fn build(app: &gtk::Application) {
     let menu = gtk::MenuButton::builder()
         .icon_name("open-menu-symbolic")
         .build();
+    let stats_button = button("Stats");
+    bar.append(&stats_button);
     bar.append(&menu);
     let pop = gtk::Popover::new();
     menu.set_popover(Some(&pop));
     let options = gtk::Box::new(gtk::Orientation::Vertical, 10);
-    let records = gtk::Label::new(None);
-    options.append(&records);
+
     let alt = gtk::CheckButton::with_label("Garnet backs and midnight felt");
     let mute = gtk::CheckButton::with_label("Mute sounds");
     options.append(&alt);
@@ -357,7 +313,13 @@ fn build(app: &gtk::Application) {
     root.append(&bar);
     root.append(&area);
     root.append(&bottom);
-    win.set_child(Some(&root));
+    let pages = gtk::Stack::builder()
+        .transition_type(gtk::StackTransitionType::SlideLeftRight)
+        .transition_duration(240)
+        .build();
+    pages.add_css_class("sol");
+    pages.add_named(&root, Some("game"));
+    win.set_child(Some(&pages));
     let saved = fs::read_to_string(save_path())
         .ok()
         .and_then(|s| Game::decode(&s));
@@ -374,6 +336,10 @@ fn build(app: &gtk::Application) {
         start: Instant::now() - Duration::from_secs(if restored { 6 } else { 0 }),
         notice: String::new(),
     }));
+    stats::install(&win, &pages, &stats_button, state.clone());
+    if !restored && !state.borrow().game.muted {
+        sound(Cue::Deal)
+    }
     let clock = info.clone();
     let feedback = gtk::Label::new(None);
     feedback.add_css_class("stats");
@@ -416,25 +382,6 @@ fn build(app: &gtk::Application) {
             } else {
                 &u.notice
             });
-            let mut stats = String::from("Records\n");
-            for (i, r) in g.records.iter().enumerate() {
-                stats += &format!(
-                    "\n{} · Draw {}    {} / {} wins",
-                    if i < 2 { "Classic" } else { "Vegas" },
-                    if i % 2 == 0 { 1 } else { 3 },
-                    r.wins,
-                    r.played
-                );
-                if r.wins > 0 {
-                    stats += &format!(
-                        "\nBest {}:{:02}  •  {} moves",
-                        r.best / 60,
-                        r.best % 60,
-                        r.fewest
-                    )
-                }
-            }
-            records.set_text(&stats);
             if u.animating() && !ticking.replace(true) {
                 let active = ticking.clone();
                 let st = state.clone();
@@ -446,11 +393,11 @@ fn build(app: &gtk::Application) {
                     {
                         u.clear()
                     }
-                    if u.focus
-                        .flip
-                        .is_some_and(|(_, t)| t.elapsed().as_millis() >= 200)
-                    {
-                        u.focus.flip = None
+                    if u.focus.flight.as_ref().is_some_and(|f| f.done()) {
+                        if u.game.board.won() && !u.game.muted {
+                            sound(Cue::Win)
+                        }
+                        u.focus.flight = None
                     }
                     area.queue_draw();
                     if u.animating() {
@@ -493,6 +440,9 @@ fn build(app: &gtk::Application) {
                     u.game.reset(mode)
                 }
                 u.start = Instant::now();
+                if !u.game.muted {
+                    sound(Cue::Deal)
+                }
                 u.clear();
                 u.persist();
                 drop(u);
@@ -638,7 +588,25 @@ fn build(app: &gtk::Application) {
     let st = state.clone();
     let update = refresh;
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let panel = pages.downgrade();
     keys.connect_key_pressed(move |_, key, _, mods| {
+        if let Some(p) = panel.upgrade() {
+            if key == gdk::Key::s && mods.is_empty() {
+                if p.visible_child_name().as_deref() == Some("stats") {
+                    p.set_visible_child_name("game")
+                } else {
+                    stats_button.emit_clicked()
+                }
+                return glib::Propagation::Stop;
+            }
+            if p.visible_child_name().as_deref() == Some("stats") {
+                if key == gdk::Key::Escape {
+                    p.set_visible_child_name("game");
+                    return glib::Propagation::Stop;
+                }
+                return glib::Propagation::Proceed;
+            }
+        }
         let mut u = st.borrow_mut();
         match key {
             gdk::Key::space => u.play(Action::Draw),
@@ -662,6 +630,7 @@ fn build(app: &gtk::Application) {
     win.add_controller(keys);
     let weak = win.downgrade();
     let st = state.clone();
+    let panel = pages.downgrade();
     let mut last = Instant::now();
     glib::timeout_add_local(Duration::from_millis(250), move || {
         let Some(w) = weak.upgrade() else {
@@ -672,7 +641,13 @@ fn build(app: &gtk::Application) {
         let second = last.elapsed() >= Duration::from_secs(1);
         if second {
             last = Instant::now();
-            if w.is_active() && u.game.moves() > 0 && !won {
+            if panel
+                .upgrade()
+                .is_some_and(|p| p.visible_child_name().as_deref() == Some("game"))
+                && w.is_active()
+                && u.game.moves() > 0
+                && !won
+            {
                 u.game.seconds = u.game.seconds.saturating_add(1)
             }
         }
