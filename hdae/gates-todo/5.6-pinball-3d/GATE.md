@@ -1,6 +1,33 @@
 # Gate 5.6 — Outpost Pinball
 
-## Revision 12 • open vortex • pending owner playtest
+## Revision 13 • upper rallies and multiball feeds • pending owner playtest
+
+Owner playtesting found repeated empty launch circuits, a difficult
+rebound shot and immediate outlanes on multiball. Build 1a9a1de is
+running in Rocky Workspace 1. [Live plunge](evidence/revision-13.jpg)
+and [shots](../../../applications/pinball/README.md).
+
+- Added three pop bumpers, varied cap sizes, added four powered wall
+  faces, a moving divider tip and a five-hit lamp and sound bonus.
+  The wall angles vary with time, keeping the simulation reproducible.
+- Widened the left mouth. The right inlane sweep found 14 timings
+  that scored on the pocket bumper, including ten consecutive ticks.
+- The open vortex spirals down for 180 physics ticks. The release test
+  follows both balls into flipper contact. The port speeds were chosen
+  from a sweep of 30 candidate velocity pairs.
+- In 145 host launches, zero-hit upper passes fell from 118 to 3.
+  First crossings of z=930 in the outer 60 mm fell from 98 to 20.
+  Rocky measured 5 zero-hit passes and 20 outside crossings. These
+  counts measure first approaches, not full-game drain rates.
+- Host and Rocky release builds passed 20 regular tests and two extended
+  checks including 338 trials without automatic recovery per platform.
+  Verified launch and scoring in QEMU and reset the game. Build, installed
+  file and running process SHA-256 matched
+  530c160ff6c4c1ec3c2aa6ccff09cc849f6735fa6de0da084e31890eadb1b8e2.
+- Pending owner review of rally length, pocket aiming, sound balance
+  and whether the two feeds give enough time to react.
+
+## Revision 12 • open vortex • superseded
 
 The owner approved the Open-vortex layout for implementation. Build
 2548fd4 replaces the orbit and vault layout. Keep the middle open for
