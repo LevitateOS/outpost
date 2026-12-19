@@ -1,6 +1,25 @@
 # Gate 5.6 — Outpost Pinball
 
-## Revision 22 • Switchback pop chamber • pending owner playtest
+## Revision 23 • Reactor prototype • pending owner direction
+
+Build d3f5c45 runs in Rocky Workspace 1. [Simulated multiplier shot](evidence/revision-23.png)
+and [controls and theme](../../../applications/pinball/README.md).
+
+- Replaced Switchback with a round raised chamber, three charging pops,
+  impeller, upper diverter and left return. A complete set gives 15s of
+  double points. Guided sections and independent ball simulation inside
+  the bowl remain limitations. The owner questioned the result. The
+  stacked turbines and obscured ramp connection make it difficult to read
+  at playing size. Pause visual iteration pending direction.
+- Both platforms passed 39 release tests. The 1,386 simulated entries
+  had zero stalls, 369 upper exits and 249 full charges. Both routes were
+  reached from timed right flipper shots. Two palette and blade settings
+  rendered differently with identical positions and scores for 605 ticks.
+  Formatting, Clippy, pinball, architecture and QEMU checks passed.
+  Verified live launch and reset. Running and installed SHA256 matched
+  811fc39e71d576d5268f5663d818cdc1fe40f9b694b74cf69398fa30505cbbc2.
+
+## Revision 22 • Switchback pop chamber • superseded
 
 Build c22de86 runs in Rocky Workspace 1. [Rendered hit](evidence/revision-22.png).
 
