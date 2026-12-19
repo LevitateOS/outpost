@@ -1,6 +1,26 @@
 # Gate 5.6 — Outpost Pinball
 
-## Revision 11 • foundation and orbit variation • pending playtest
+## Revision 12 • open vortex • pending owner playtest
+
+The owner approved the Open-vortex layout for implementation. Build
+2548fd4 replaces the orbit and vault layout. Keep the middle open for
+review. See [Rocky in play](evidence/revision-12.jpg) and the
+[controls and shots](../../../applications/pinball/README.md).
+
+- The native ready frame matched the approved PNG byte for byte on the host.
+  The running Workspace 1 process, installed game and Rocky release had
+  SHA-256 451c1b4b8a0f7eaafa3657a735ecc4f6323d63be66f279e4a1beb78574fd6367.
+  Verified launch, score, save, left and paired right bats, and restart in QEMU.
+- Host format, Clippy, architecture and QEMU checks passed. Host debug,
+  host release and Rocky release passed 18 tests each. Both release
+  builds passed the separate 338-launch audit with zero automatic searches.
+  A sideways impulse fixed repeated radial contacts in the left pocket.
+- Simulation covered 135 divider feeds, 75 rebound entries, 24 vortex
+  directions and 17 direct left-flipper timings that released both balls.
+  These are bounded checks. Review the shot difficulty, pocket exits,
+  two-ball pacing and audio in person before accepting or changing the table.
+
+## Revision 11 • foundation and orbit variation • superseded
 
 Build 5fe8498 is installed and running in Rocky Workspace 1. The release
 and process hashes matched. [Live gate](evidence/revision-11.jpg) and
