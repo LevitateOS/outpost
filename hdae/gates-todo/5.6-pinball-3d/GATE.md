@@ -1,6 +1,28 @@
 # Gate 5.6 — Outpost Pinball
 
-## Revision 13 • upper rallies and multiball feeds • pending owner playtest
+## Revision 14 • fixed C and vortex release • pending owner playtest
+
+Build 5a9e246 runs in Rocky Workspace 1. [Live plunge](evidence/revision-14.jpg)
+and [shots](../../../applications/pinball/README.md).
+
+- Removed the moving lip and shortened the fixed arc. Two more pops
+  interrupt the exit, one guards the middle and two more powered
+  faces kick balls back from the sides.
+- Removed both side ports. After the spiral the vortex fires twice,
+  300 ms apart. In the hands-off release test the first ball reaches
+  the right lower bat and the second reaches the left.
+- Both machines measured 143 of 145 launches hitting a pop and 107
+  hitting at least three before leaving the upper field. First approaches
+  near the center increased from 44 to 56 on the host. Outside approaches
+  fell from 20 to 14 on the host and from 20 to 19 in Rocky. These are
+  approach positions, not drain counts.
+- Host and Rocky passed 20 regular tests and both extended checks,
+  including 338 trials each without automatic recovery. Installed and
+  running SHA-256 matched the tested guest build
+  623b5cbf83d965752c0a389916bff9c57a97bdd8fb32d317eb0d08e823eb51ab.
+- Pending owner review of the center approaches and multiball timing.
+
+## Revision 13 • upper rallies and multiball feeds • superseded
 
 Owner playtesting found repeated empty launch circuits, a difficult
 rebound shot and immediate outlanes on multiball. Build 1a9a1de is
