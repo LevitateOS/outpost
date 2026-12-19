@@ -1,5 +1,27 @@
 # Gate 5.6 — Outpost Pinball
 
+## Revision 28 • ground-level side game • pending owner playtest
+
+[Simulated in-play frame](evidence/revision-28.png) · [Controls](../../../applications/pinball/README.md)
+
+- Revision 27 (951b6a3) briefly tested a hole in place of the exit ramp
+  and added three pops. Owner requested a flush field instead. Build
+  be11d47 retains the pops and removes the hole, raised bed and drop.
+- The walled side game feeds a lower left bat via an angled guide.
+  The curved entrance remains guided. The side simulation still handles
+  balls independently. Positions stay at main floor height through the
+  open exit to the left inlane. Reverse shots retain velocity on entry.
+- Try a right-flipper shot up the teal lane, wait for the ball to roll
+  onto the left bat and tap Left or Z. Check the available reaction time,
+  the exit to the lower left flipper and the separate gutter risk.
+- 390 side-game runs tested across 65 entry offsets. With no button input
+  each offset spent at least half a second in the bat area. In the host
+  sweep, 142 of 158 button timings struck the same incoming shot. All
+  three targets and all three bumpers registered. Live audio unverified.
+- Host and Rocky passed 45 tests each including 338 launches without
+  recovery. Verified the visible game in Workspace 1. Built, installed
+  and running SHA256 091c76d97a8aadf7903ac2e82f63b98b86f67d34db68841ad5e6d973f4d608ab.
+
 ## Revision 26 • Loft entrance and midfield • pending owner playtest
 
 [Simulated bank clear](evidence/revision-26.png) · [Controls and scoring](../../../applications/pinball/README.md)
