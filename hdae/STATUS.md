@@ -3,8 +3,13 @@
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: Gate 5.4 Fixed-size window snapping — implemented, awaiting review
-- Branch: `hdae/5.4-fixed-window-snapping`, based on current `origin/main` (`239ee69`)
+- Active gate: 5.6 Outpost Pinball gameplay rebuild
+- Branch: hdae/5.6-pinball-3d from origin/main 754e11c
+- Scope: Fresh gameplay-first machine. Earlier art direction superseded.
+- Resume at the top of [the gate](gates-todo/5.6-pinball-3d/GATE.md). Revision 39 Timber default (T cycles through Frontier and Flux) running in Rocky Workspace 1. Owner approved the Timber finish for PR review.
+- Previous checkpoint: Gate 5.4 was accepted and merged in PR #15.
+
+## Previous evidence
 - Outcome: fixed-size applications snap position at Workspace edges and corners
   without being expanded, clipped, or assigned false compositor geometry.
 - Invariants: native GTK 4; dependency-light; original code and assets; classic
@@ -40,9 +45,50 @@
   Architecture 6/6 and the host QEMU contract passed. The exact branch was
   redeployed without warnings, and a live Minesweeper top-left drag retained its
   compact client and focus-border geometry with no blank tile or clipping.
-- Remaining: deliver the dedicated Gate 5.4 pull request and obtain project-owner review.
-- Delivery: a dedicated Gate 5.4 pull request is ready after verification.
-- Open decisions or limitations: fixed-size snapping is position-only; resizable
-  window snapping must remain unchanged. Merge and release are not authorized.
-- Exact next action: commit the verified implementation and open the dedicated
-  Gate 5.4 pull request.
+
+## Current evidence
+
+- Preserved the QEMU audio and linked checkout fixes separately in e06e0de.
+- Native GTK and Rapier ramp demo deployed to Rocky Workspace 1.
+  Six Pinball tests passed on host and guest. Audio reached guest playback.
+- Frontier review build `6fc5686` supersedes the ramp experiment. Native
+  Rocky deployment and process comparison succeeded on Workspace 1.
+  The host and guest passed the 19-test Pinball suite. Architecture,
+  Clippy, formatting and QEMU harness checks passed. The extended host
+  sweep exercised 9,709 launch and flip timings.
+- [Gate 5.6 evidence](gates-todo/5.6-pinball-3d/GATE.md) records the
+  physical routes, cabinet comparison, controls and remaining limits.
+- Next action is owner playtesting of visual fidelity, ball control,
+  difficulty and audio. Gate 5.6 remains open.
+
+### Oil Strike revision
+
+Gate 5.6 remains open for owner review. The silver ramp, low sweeping
+turret, mine lift, right blade, relays and updated cabinet are deployed in
+the running Rocky guest. Host and guest passed 25 tests. Current fixtures
+and limitations are at the end of the Gate 5.6 record.
+
+### Frontier density revision
+
+The previous presentation was rejected. The new curved ramp, full enamel
+print, detailed hardware and Dead Center sequence are installed in Rocky
+Workspace 1. Host and Rocky passed 27 tests. Gate 5.6 awaits owner review.
+
+Gate 5.6 remains in owner review after the smaller hardware and High Mesa
+revision. Rocky runs the new build. All 31 tests passed on host and guest.
+The gate records the 390-shot comparison and current replay timings.
+
+### Previous mechanical build
+The owner approved the concept with a narrow score header. The current
+[gate evidence](gates-todo/5.6-pinball-3d/GATE.md) supersedes older timings
+and the console. Build 1a87a2e is running in Rocky Workspace 1. The 37
+release tests passed on host and guest. The lead-ball stress matrix passed.
+Next action is owner playtest and feedback. No gate closure or push.
+
+
+### Revised mechanical cabinet
+
+The owner rejected the prior visual match. Build 236ba2d now runs in
+Rocky Workspace 1. The [gate record](gates-todo/5.6-pinball-3d/GATE.md)
+includes the updated frames, tests and remaining visual differences.
+Next step is owner comparison and playtest. Gate 5.6 remains open.

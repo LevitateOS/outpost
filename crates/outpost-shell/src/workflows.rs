@@ -25,7 +25,7 @@ pub struct CatalogApplication {
     pub launch: ApplicationLaunch,
 }
 
-pub const APPLICATIONS: [ApplicationSpec; 8] = [
+pub const APPLICATIONS: [ApplicationSpec; 9] = [
     ApplicationSpec {
         id: "terminal",
         title: "Terminal",
@@ -67,6 +67,13 @@ pub const APPLICATIONS: [ApplicationSpec; 8] = [
         icon: "outpost-minesweeper",
         categories: &["Play"],
         keywords: &["mines", "logic", "puzzle", "game"],
+    },
+    ApplicationSpec {
+        id: "pinball",
+        title: "Outpost Pinball",
+        icon: "outpost-pinball",
+        categories: &["Play"],
+        keywords: &["pinball", "arcade", "ramp", "game"],
     },
     ApplicationSpec {
         id: "calendar",
@@ -403,7 +410,13 @@ mod tests {
 
     #[test]
     fn first_party_launchers_use_the_outpost_application_icon_family() {
-        for id in ["terminal", "browser", "text-editor", "minesweeper"] {
+        for id in [
+            "terminal",
+            "browser",
+            "text-editor",
+            "minesweeper",
+            "pinball",
+        ] {
             let application = application(id).expect("first-party application");
             assert!(application.icon.starts_with("outpost-"));
         }

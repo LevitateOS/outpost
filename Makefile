@@ -1,4 +1,4 @@
-.PHONY: architecture-check editor-check minesweeper-check qemu-check qemu-redeploy qemu-test qemu-verify runtime-check
+.PHONY: pinball-check architecture-check editor-check minesweeper-check qemu-check qemu-redeploy qemu-test qemu-verify runtime-check
 
 architecture-check:
 	./tests/check-architecture.sh
@@ -11,6 +11,11 @@ editor-check:
 
 minesweeper-check:
 	./tests/check-minesweeper.sh
+
+pinball-check:
+	cargo fmt --manifest-path applications/pinball/Cargo.toml --check
+	cargo test --manifest-path applications/pinball/Cargo.toml --locked
+	cargo clippy --manifest-path applications/pinball/Cargo.toml --locked --all-targets -- -D warnings
 
 qemu-check:
 	./tools/qemu/qemu-test.sh check

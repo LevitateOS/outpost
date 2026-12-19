@@ -28,6 +28,7 @@ pub enum ApplicationLaunch {
     Files,
     TextEditor,
     Minesweeper,
+    Pinball,
     Software,
 }
 
@@ -39,6 +40,7 @@ impl ApplicationLaunch {
             Self::Files => "files",
             Self::TextEditor => "text-editor",
             Self::Minesweeper => "minesweeper",
+            Self::Pinball => "pinball",
             Self::Software => "software",
         }
     }
@@ -50,6 +52,7 @@ impl ApplicationLaunch {
             "files" => Some(Self::Files),
             "text-editor" => Some(Self::TextEditor),
             "minesweeper" => Some(Self::Minesweeper),
+            "pinball" => Some(Self::Pinball),
             "software" => Some(Self::Software),
             _ => None,
         }
@@ -970,6 +973,7 @@ mod tests {
             ApplicationLaunch::Files,
             ApplicationLaunch::TextEditor,
             ApplicationLaunch::Minesweeper,
+            ApplicationLaunch::Pinball,
             ApplicationLaunch::Software,
         ] {
             let request =

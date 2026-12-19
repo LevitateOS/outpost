@@ -1,0 +1,8 @@
+# RGB hex colors, cap segment count, and highlight size in percent
+steel=d1995c
+rim=ffc072
+bed=012733
+power=ffb51c
+idle=38ffe2
+segments=8
+highlight=14

@@ -28,12 +28,33 @@ grep -Fq './tools/qemu/qemu-test.sh verify' Makefile ||
     fail 'qemu-verify does not call the verification harness'
 grep -Fq 'display=none' tools/qemu/qemu-test.sh ||
     fail 'automated verification does not isolate performance from host display stalls'
+grep -Fq 'Darwin) printf '\''%s\n'\'' coreaudio' tools/qemu/qemu-test.sh ||
+    fail 'macOS review mode does not select CoreAudio'
+grep -Fq 'if [ "$mode" = verify ]' tools/qemu/qemu-test.sh &&
+    grep -Fq "printf '%s\\n' none" tools/qemu/qemu-test.sh ||
+    fail 'automated verification does not select the silent audio backend'
+grep -Fq -- '-device virtio-sound-pci,audiodev=audio0' tools/qemu/qemu-test.sh ||
+    fail 'QEMU does not expose virtio-sound to Rocky Linux'
+grep -Fq 'verify_guest_audio' tools/qemu/qemu-test.sh ||
+    fail 'QEMU review does not verify the Rocky audio path'
+grep -Fq 'grep -qi virtio /proc/asound/cards' tools/qemu/qemu-test.sh ||
+    fail 'guest audio verification does not require the virtio ALSA device'
+grep -Fq 'wpctl get-volume @DEFAULT_AUDIO_SINK@' tools/qemu/qemu-test.sh ||
+    fail 'guest audio verification does not require a PipeWire default sink'
+grep -Fq 'aplay -L | grep -qx default' tools/qemu/qemu-test.sh ||
+    fail 'guest audio verification does not require a default ALSA path'
+grep -Fq 'timeout 2 speaker-test -D default -t sine -f 523 -c 2' \
+    tools/qemu/qemu-test.sh ||
+    fail 'audible review does not exercise bounded stereo playback'
 grep -Fq 'qemu_mode=verify' tools/qemu/qemu-test.sh ||
     fail 'automated verification does not select the headless QEMU path'
 grep -Fq 'qemu-img create -q -f qcow2 -F qcow2 -b "$prepared_image"' \
     tools/qemu/qemu-test.sh || fail 'test disk is not a prepared-base overlay'
 grep -Fq 'rsync -a --delete' tools/qemu/qemu-test.sh ||
     fail 'current checkout is not copied into the guest'
+grep -Fq 'git rev-parse --show-toplevel' tools/qemu/qemu-test.sh &&
+    grep -Fq 'git init -q' tools/qemu/qemu-test.sh ||
+    fail 'linked worktree copies do not receive usable guest Git metadata'
 grep -Fq '/home/outpost/src/crates' tools/qemu/qemu-test.sh &&
     grep -Fq '/home/outpost/src/applications' tools/qemu/qemu-test.sh &&
     grep -Fq '/home/outpost/src/prototypes' tools/qemu/qemu-test.sh &&
@@ -113,6 +134,12 @@ grep -Fq 'libseat-devel' tools/qemu/provision-base.sh ||
     fail 'prepared base lacks the direct-session development dependencies'
 grep -Fq 'desktop-file-utils' tools/qemu/provision-base.sh ||
     fail 'prepared base lacks the MIME application cache utility'
+grep -Fq 'alsa-utils' tools/qemu/provision-base.sh ||
+    fail 'prepared base lacks the ALSA diagnostics used by the audio probe'
+grep -Fq 'kernel-modules-$(uname -r)' tools/qemu/provision-base.sh ||
+    fail 'prepared base lacks the running kernel virtio-sound module package'
+grep -Fq 'sound/virtio/virtio_snd.ko.xz' tools/qemu/provision-base.sh ||
+    fail 'prepared base does not verify the virtio-sound kernel module'
 grep -Fq 'systemctl set-default multi-user.target' \
     tools/qemu/provision-base.sh ||
     fail 'prepared base would enter the desktop before the Linux build'

@@ -27,6 +27,12 @@ recorded as follow-on gates without rewriting the locked foundation history.
 5.3. **Minesweeper** — an original native logic game with classic presets,
      first-click safety, default no-guess generation, optional classic-random
      boards, local restoration and best times, and complete Outpost integration.
+5.4. **Fixed-size window snapping** — accepted in PR #15.
+5.6. **Outpost Pinball 3D and mechanical playfield** — native Rocky rendering, gravity and audio.
+     Review reachability and the denser concept before revising the playable build.
+     Then evaluate ball control and actuators, a complete untextured table,
+     gameplay and shot verification, the approved Outpost theme, and final
+     integration in that order. The earlier 5.5 experiment stays archived.
 6. **Workspace isolation and policy foundation** — Host Access, Ephemeral, and
    Sandboxed isolation; sealed root and network controls; disposable storage;
    explicit folder shares; process cleanup; clipboard isolation; effective

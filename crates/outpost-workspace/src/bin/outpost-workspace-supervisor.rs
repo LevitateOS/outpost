@@ -924,6 +924,7 @@ fn application_command(
             command
         }
         ApplicationLaunch::Minesweeper => Command::new("outpost-minesweeper"),
+        ApplicationLaunch::Pinball => Command::new("outpost-pinball"),
         ApplicationLaunch::Software => Command::new("gnome-software"),
     };
     if let Some(display) = wayland_display {

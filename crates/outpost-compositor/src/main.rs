@@ -1485,6 +1485,7 @@ enum LaunchApplication {
     Files,
     TextEditor,
     Minesweeper,
+    Pinball,
     Software,
 }
 
@@ -1498,6 +1499,7 @@ impl LaunchApplication {
             "files" => Some(Self::Files),
             "text-editor" => Some(Self::TextEditor),
             "minesweeper" => Some(Self::Minesweeper),
+            "pinball" => Some(Self::Pinball),
             "software" => Some(Self::Software),
             _ => None,
         }
@@ -1510,6 +1512,7 @@ impl LaunchApplication {
             Self::Files => "Files",
             Self::TextEditor => "Text Editor",
             Self::Minesweeper => "Minesweeper",
+            Self::Pinball => "Outpost Pinball",
             Self::Software => "Software",
         }
     }
@@ -1521,6 +1524,7 @@ impl LaunchApplication {
             Self::Files => SupervisorApplication::Files,
             Self::TextEditor => SupervisorApplication::TextEditor,
             Self::Minesweeper => SupervisorApplication::Minesweeper,
+            Self::Pinball => SupervisorApplication::Pinball,
             Self::Software => SupervisorApplication::Software,
         }
     }
@@ -11894,6 +11898,10 @@ mod tests {
         assert_eq!(
             LaunchApplication::parse("minesweeper"),
             Some(LaunchApplication::Minesweeper)
+        );
+        assert_eq!(
+            LaunchApplication::parse("pinball"),
+            Some(LaunchApplication::Pinball)
         );
         assert_eq!(
             LaunchApplication::parse("software"),

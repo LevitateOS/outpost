@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Outpost Pinball
+Comment=Explore High Mesa and power the Frontier beacon
+Exec=outpost-pinball
+Icon=outpost-pinball
+Terminal=false
+Categories=Game;
+Keywords=pinball;arcade;game;
+StartupNotify=true
+StartupWMClass=org.resf.Outpost.Pinball
+X-Outpost-Application-ID=pinball
+X-Outpost-Categories=Play;
