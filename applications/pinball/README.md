@@ -8,17 +8,12 @@ seven seconds gives one replay per turn. Launch again with Space.
 
 ## Shots to try
 
-- Aim the lower right flipper at the two teal arrows on the left.
-  A firm diagonal shot climbs the banked ramp into the Reactor. A weak
-  or glancing shot stays below. Entry pays 1,500. Each powered pop earns
-  750 and lights that bumper amber. Charge all three for 15 seconds of
-  double scoring across the table. Charge carries between visits until
+- Aim across the table with the lower right flipper at the three
+  cream-colored pop bumpers on the left. The ball stays on the main
+  playfield and can pass between them. Each powered hit pays 750 and
+  turns the center light amber. Light all three for 15 seconds of
+  double scoring across the table. Progress carries between shots until
   the next serve. The multiplier starts after the third distinct hit.
-- The central impeller spins and deflects a crossing ball for 500.
-  After a pop, hold right as the ball crosses the impeller to divert it
-  up the short chute toward the left spinner for 2,500 base points.
-  Balls that miss the impeller or leave through the bottom roll to the
-  left flipper. The right button still moves both right flippers.
 
 - Keep the ball up top with the upper right bat. The two orange power
   bumpers kick harder and pay 750 each. Three teal pops and the center
@@ -46,21 +41,20 @@ seven seconds gives one replay per turn. Launch again with Space.
   With four balls in play the vortex scores and returns the captured
   ball alone. Only the last drain ends a turn.
 
-## Reactor theme
+## Left pop bumper theme
 
-The packaged defaults live in [data/reactor.theme](data/reactor.theme).
+The previous theme path still works. The packaged defaults live in [data/reactor.theme](data/reactor.theme).
 Copy it or supply just the keys to change. Launch with
 `OUTPOST_PINBALL_REACTOR_THEME=/absolute/path/to/custom.theme outpost-pinball`.
 Restart the game process after editing. Invalid or unreadable files
 fall back to the bundled defaults.
 
 - `rim`, `steel`, `bed`, `idle` and `power` take six RGB hex digits.
-- `blades` sets the visible blade count from 3 to 16. `glass` controls
-  reflected light from 0 to 60 percent.
-- The renderer owns these settings. Geometry, contacts, scores and timing
-  live in `src/reactor.rs`. The guided ramps and sloped bowl share positions
-  with the renderer. Balls in the Reactor simulate independently during
-  multiball.
+- `segments` sets the number of enamel cap markings from 3 to 16.
+  `highlight` controls the size of the reflection from 0 to 60 percent.
+  Older themes can still use `blades` and `glass` for these settings.
+- These settings affect only the renderer. The three bumpers use the
+  same collision and rendering coordinates as the other playfield jets.
 
 ## Verification
 

@@ -802,54 +802,62 @@ fn amber_jet_returns_crossing_balls_uphill() {
 }
 
 #[test]
-fn reactor_shots() {
-    let mut upper = 0;
-    let mut lower = 0;
-    let mut powered = 0;
-    for right in [false, true] {
-        for delay in 198..=202 {
-            let mut g = ball_at(488., 878.);
-            let id = g.balls[0].id;
-            g.bodies[id].set_linvel(vector![0., 0., 400.], true);
-            let mut entered = false;
-            let mut returned = false;
-            for tick in 0..2400 {
-                g.pressed[1] = (delay..delay + 24).contains(&tick) || (entered && right);
-                g.step();
-                let p = *g.bodies[id].translation();
-                if matches!(g.balls[0].state, Hold::Reactor(_)) {
-                    entered = true;
-                } else if entered {
-                    if p.z < 280. {
-                        assert!(right);
-                        assert!(g.rules.reactor.spin > 0.);
-                        upper += 1;
-                    } else if p.z > 948. {
-                        assert!((75.0..210.).contains(&p.x));
-                        lower += 1;
-                    } else {
-                        continue;
-                    }
-                    if g.rules.reactor.remaining > 0 {
-                        powered += 1;
-                    }
-                    returned = true;
-                    break;
-                }
+fn pop_shots() {
+    let mut first_hits = [vec![], vec![], vec![]];
+    let mut charged = 0;
+    for delay in 145..225 {
+        let mut g = ball_at(488., 878.);
+        let id = g.balls[0].id;
+        g.bodies[id].set_linvel(vector![0., 0., 400.], true);
+        let mut first = true;
+        for tick in 0..960 {
+            g.pressed[1] = (delay..delay + 24).contains(&tick);
+            g.step();
+            if g.ready() {
+                break;
             }
-            assert!(returned, "delay {delay} right {right}");
+            if first && g.rules.reactor.charge != 0 {
+                first_hits[g.rules.reactor.charge.trailing_zeros() as usize].push(delay);
+                first = false;
+            }
+            if g.rules.reactor.remaining > 0 {
+                charged += 1;
+                break;
+            }
         }
     }
-    println!("upper {upper} lower {lower} powered {powered}");
-    assert!(upper > 0 && lower >= 5 && powered > 0);
+    println!("first {first_hits:?} powered {charged}");
+    assert!(first_hits.iter().all(|hits| !hits.is_empty()));
+    assert!(charged > 0);
 }
 
 #[test]
-fn weak_shot_stays_below_reactor() {
-    let mut g = ball_at(reactor::ENTRY + 2., reactor::MOUTH + 2.);
-    let id = g.balls[0].id;
-    g.bodies[id].set_linvel(vector![-320., 0., -800.], true);
-    g.step();
-    assert_eq!(g.balls[0].state, Hold::Free);
-    assert_eq!(g.rules.score, 0);
+fn left_pops_clear_on_slow_feeds() {
+    let mut lift = 0f32;
+    let mut through = 0;
+    for x in (40..=156).step_by(8) {
+        for dx in [-60., 0., 60.] {
+            let mut g = ball_at(x as f32, 475.);
+            let id = g.balls[0].id;
+            g.bodies[id].set_linvel(vector![dx, 0., 100.], true);
+            for tick in 0..2880 {
+                g.step();
+                let p = *g.bodies[id].translation();
+                assert_eq!(g.balls[0].state, Hold::Free);
+                lift = lift.max(p.y - floor(p.x, p.z) - RADIUS);
+                if p.z > 730. || p.x > 195. || p.z < 430. {
+                    if p.z > 730. {
+                        through += 1;
+                    }
+                    break;
+                }
+                assert!(tick < 2879, "stuck from {x} {dx} at {p:?}");
+            }
+            assert_eq!(g.rules.searches, 0);
+        }
+    }
+    println!("through {through} lift {lift}");
+    assert!(through > 0);
+    // Rebounds can hop slightly over the slope seam.
+    assert!(lift < RADIUS);
 }

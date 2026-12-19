@@ -6,8 +6,8 @@ pub(super) struct Theme {
     pub bed: u32,
     pub power: u32,
     pub idle: u32,
-    pub blades: u32,
-    pub glass: u32,
+    pub segments: u32,
+    pub highlight: u32,
 }
 impl Theme {
     pub fn load() -> Self {
@@ -17,8 +17,8 @@ impl Theme {
             bed: 0,
             power: 0,
             idle: 0,
-            blades: 8,
-            glass: 14,
+            segments: 8,
+            highlight: 14,
         };
         base.apply(include_str!("../data/reactor.theme"))
             .expect("invalid bundled reactor theme");
@@ -29,7 +29,7 @@ impl Theme {
             {
                 return custom;
             }
-            eprintln!("Cannot read Reactor theme or invalid setting, using defaults");
+            eprintln!("Cannot read bumper theme or invalid setting, using defaults");
         }
         base
     }
@@ -54,8 +54,10 @@ impl Theme {
                 "bed" => self.bed = rgb()?,
                 "power" => self.power = rgb()?,
                 "idle" => self.idle = rgb()?,
-                "blades" => self.blades = v.parse().ok().filter(|n| (3..=16).contains(n))?,
-                "glass" => self.glass = v.parse().ok().filter(|n| *n <= 60)?,
+                "segments" | "blades" => {
+                    self.segments = v.parse().ok().filter(|n| (3..=16).contains(n))?
+                }
+                "highlight" | "glass" => self.highlight = v.parse().ok().filter(|n| *n <= 60)?,
                 _ => return None,
             }
         }
@@ -65,9 +67,9 @@ impl Theme {
 #[test]
 fn reactor_palette_overrides() {
     let mut t = Theme::load();
-    t.apply("rim=ff33aa\nblades=6\nglass=20").unwrap();
-    assert_eq!((t.rim, t.blades, t.glass), (0xff33aa, 6, 20));
-    for bad in ["blades=0", "glass=98", "bed=zzzzzz", "radius=40"] {
+    t.apply("rim=ff33aa\nsegments=6\nhighlight=20").unwrap();
+    assert_eq!((t.rim, t.segments, t.highlight), (0xff33aa, 6, 20));
+    for bad in ["segments=0", "highlight=98", "bed=zzzzzz", "radius=40"] {
         assert!(t.apply(bad).is_none());
     }
 }

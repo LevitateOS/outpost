@@ -1,8 +1,8 @@
-# RGB hex colors, blade count, and glass opacity in percent
+# RGB hex colors, cap segment count, and highlight size in percent
 steel=8798a8
 rim=d79049
 bed=122734
 power=ffad38
 idle=48d4c4
-blades=8
-glass=14
+segments=8
+highlight=14

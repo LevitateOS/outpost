@@ -15,7 +15,6 @@ enum Hold {
     Ready,
     Free,
     Spiral(u32),
-    Reactor(reactor::Ride),
     Queued(u32),
 }
 struct Ball {
@@ -528,14 +527,6 @@ impl Rig {
                     b.state = Hold::Queued(n - 1);
                     continue;
                 }
-                Hold::Reactor(ref mut ride) => {
-                    if ride.advance(body, r, self.pressed[1]) {
-                        b.state = Hold::Free;
-                        b.anchor = *body.translation();
-                        b.dwell = 0;
-                    }
-                    continue;
-                }
                 Hold::Ready | Hold::Spiral(_) => continue,
                 Hold::Free => (),
             }
@@ -569,17 +560,6 @@ impl Rig {
                 body.set_enabled(false);
                 body.set_angvel(Vector::zeros(), true);
                 b.state = Hold::Ready;
-                continue;
-            }
-
-            if b.previous_z >= reactor::MOUTH
-                && pos.z < reactor::MOUTH
-                && let Some(ride) = reactor::Ride::enter(pos, *body.linvel())
-            {
-                b.follow = None;
-                b.state = Hold::Reactor(ride);
-                body.set_enabled(false);
-                r.sounds.push((AudioCue::Servo, -0.7));
                 continue;
             }
 
@@ -790,7 +770,9 @@ impl Rig {
                         body.set_linvel(outgoing, true);
                         r.hits += 1;
                         r.flash[j] = 42;
-                        if j < 2 {
+                        if j >= POP_START {
+                            r.strike(j - POP_START);
+                        } else if j < 2 {
                             r.award(750, AudioCue::PowerBumper, "");
                         } else {
                             r.award(350, AudioCue::Bumper, "");

@@ -185,7 +185,16 @@ impl View {
         let (a, b) = self.at(x, z, 0.);
         let t = g.rules.flash[i] as f64 / 42.;
         let top = self.at(x, z, 29. - (t * PI).sin() as f32 * 4.);
-        let k = if i < 2 {
+        let charged = i >= POP_START
+            && (g.rules.reactor.remaining > 0
+                || g.rules.reactor.charge & (1 << (i - POP_START)) != 0);
+        let k = if i >= POP_START {
+            if charged {
+                self.theme.power
+            } else {
+                self.theme.idle
+            }
+        } else if i < 2 {
             0xff7341
         } else if i < 5 {
             ICE
@@ -220,7 +229,40 @@ impl View {
         disc(c, top, r * 0.91, r * 0.61, DARK);
         disc(c, top, r * 0.78, r * 0.52, tint(k, 0.65 + t));
         disc(c, top, r * 0.65, r * 0.44, 0x1e303d);
-        if i < 2 {
+        if i >= POP_START {
+            // An enamel cap over the rubber skirt, with a separate charge lamp.
+            let style = &self.theme;
+            let spot = |d: f64, a: f64| (top.0 + r * d * a.cos(), top.1 + r * d * a.sin() * 0.68);
+            disc(c, top, r * 0.97, r * 0.67, style.bed);
+            ellipse(c, top, r * 0.91, r * 0.62);
+            finish(
+                c,
+                spot(0.95, -2.2),
+                spot(0.95, 0.94),
+                &[
+                    (0., style.steel),
+                    (0.32, WHITE),
+                    (0.7, 0xffedce),
+                    (1., style.rim),
+                ],
+            );
+            for j in 0..style.segments {
+                let a = TAU * j as f64 / style.segments as f64;
+                line(c, &[spot(0.63, a), spot(0.84, a)], 2.3, style.rim);
+            }
+            disc(c, top, r * 0.56, r * 0.39, style.bed);
+            disc(c, top, r * 0.48, r * 0.34, k);
+            disc(
+                c,
+                spot(0.18, -2.2),
+                r * style.highlight as f64 / 100.,
+                r * 0.08,
+                WHITE,
+            );
+            if charged {
+                glow(c, top, r * 1.9, style.power, 0.45);
+            }
+        } else if i < 2 {
             for n in 0..12 {
                 let a = n as f64 * TAU / 12.;
                 let point = |d: f64| (top.0 + r * d * a.cos(), top.1 + r * d * a.sin() * 0.67);
@@ -247,7 +289,7 @@ impl View {
                     if t > 0. { WHITE } else { GOLD },
                 );
             }
-        } else {
+        } else if i < POP_START {
             lamp(c, top, r * 0.44, k, true);
         }
         if t > 0. {
@@ -492,223 +534,6 @@ impl View {
             )
         });
     }
-    fn reactor(&self, c: &Context, g: &Rig) {
-        use reactor::*;
-        let r = &g.rules.reactor;
-        let t = &self.theme;
-        let local = |x, z, h| self.project(vector![x, bed(z) + h, z]);
-        let polar = |a: f32, d: f32, h| local(CENTER.x + d * a.cos(), CENTER.y + d * a.sin(), h);
-        let ring = |d, h| {
-            (0..=96)
-                .map(|i| polar(i as f32 * std::f32::consts::TAU / 96., d, h))
-                .collect::<Vec<_>>()
-        };
-        let open = g.pressed[1] || r.gate > 0;
-        c.save().unwrap();
-        c.set_line_cap(cairo::LineCap::Butt);
-        c.push_group();
-        let track = |pts: &[Vector<f32>], accent| {
-            let p = pts.iter().map(|v| self.project(*v)).collect::<Vec<_>>();
-            let w = self.radius(90., 600., 37.);
-            for (scale, col) in [
-                (1.22, DARK),
-                (1.09, t.steel),
-                (0.95, t.bed),
-                (0.67, tint(t.bed, 1.45)),
-                (0.12, accent),
-            ] {
-                line(c, &p, w * scale, col);
-            }
-        };
-        track(&LOWER, if open { DARK } else { t.idle });
-        track(&UPPER[1..], if open { t.power } else { DARK });
-        let lip = |side: f32| {
-            std::array::from_fn::<_, 4, _>(|n| {
-                self.project(
-                    RAMP[n] + vector![side * 18.5, if side > 0. { BANK_HEIGHT[n] } else { 0. }, 0.],
-                )
-            })
-        };
-        let left = lip(-1.);
-        let right = lip(1.);
-        for n in 0..3 {
-            poly(
-                c,
-                &[left[n], left[n + 1], right[n + 1], right[n]],
-                tint(t.bed, 1.45),
-            );
-        }
-        for edge in [left, right] {
-            line(c, &edge, 4., DARK);
-            line(c, &edge, 2.5, t.steel);
-            lamp(c, edge[0], 2.7, t.idle, true);
-        }
-        let tip = self.project(RAMP[0]);
-        for n in 0..2 {
-            let (x, y) = (tip.0 - 3. - n as f64 * 4., tip.1 - 7. - n as f64 * 11.);
-            line(
-                c,
-                &[(x - 6., y + 4.), (x - 1., y - 3.), (x + 8., y + 1.)],
-                2.5,
-                t.idle,
-            );
-        }
-        // Raised drum sidewall and recessed metal floor.
-        for (h, col) in [
-            (-20., DARK),
-            (-15., t.rim),
-            (-12., DARK),
-            (-8., t.steel),
-            (-6., DARK),
-        ] {
-            poly(c, &ring(BOWL + 3., h), col);
-        }
-        let face = ring(BOWL, 0.);
-        for &(x, y) in &face {
-            c.line_to(x, y);
-        }
-        c.close_path();
-        finish(
-            c,
-            face[62],
-            face[12],
-            &[
-                (0., t.bed),
-                (0.42, tint(t.bed, 1.8)),
-                (0.76, t.bed),
-                (1., DARK),
-            ],
-        );
-        for d in [32., 37., 76., 80.] {
-            line(c, &ring(d, 0.), 1., tint(t.steel, 0.6));
-        }
-        for n in 0..48 {
-            let a = n as f32 * std::f32::consts::TAU / 48.;
-            line(
-                c,
-                &[
-                    polar(a, 76., 0.),
-                    polar(a, if n % 4 == 0 { 84. } else { 79. }, 0.),
-                ],
-                1.3,
-                t.steel,
-            );
-        }
-        // Break the raised rim at the inlet and both exits.
-        for (start, end) in [(0, 10), (18, 20), (28, 78), (87, 96)] {
-            for (h, width, col) in [(1., 6., DARK), (4., 4., t.rim), (7., 1.2, WHITE)] {
-                line(c, &ring(BOWL, h)[start..=end], width, col);
-            }
-        }
-        for (i, &(x, y)) in face.iter().take(96).enumerate().step_by(8) {
-            if [16, 24, 80].contains(&i) {
-                continue;
-            }
-            disc(c, (x, y), 2.2, 2., DARK);
-            disc(c, (x, y - 0.5), 1.3, 1., t.steel);
-        }
-        // A hinged deflector indicates which outlet is armed.
-        let lever = if open { 0.42 } else { -0.43 };
-        line(
-            c,
-            &[
-                polar(-0.72, 87., 6.),
-                polar(-0.95 + lever * 0.25, if open { 89. } else { 66. }, 6.),
-            ],
-            4.,
-            t.rim,
-        );
-        lamp(c, polar(-0.72, 87., 7.), 3., t.power, open);
-        poly(c, &ring(HUB + 5., 1.), DARK);
-        line(c, &ring(HUB + 4., 2.), 2., t.rim);
-        let hot = r.remaining > 0;
-        let k = if hot { t.power } else { t.idle };
-        for n in 0..t.blades {
-            let a = r.angle + n as f32 * std::f32::consts::TAU / t.blades as f32;
-            poly(
-                c,
-                &[
-                    polar(a, 6., 3.),
-                    polar(a + 0.28, HUB, 3.),
-                    polar(a + 0.53, HUB - 3., 3.),
-                    polar(a + 0.31, 7., 3.),
-                ],
-                k,
-            );
-            line(c, &[polar(a, 6., 3.), polar(a + 0.28, HUB, 3.)], 0.8, WHITE);
-        }
-        lamp(
-            c,
-            local(CENTER.x, CENTER.y, 4.),
-            5.,
-            t.power,
-            hot || r.spin > 6.,
-        );
-        for (j, (x, z)) in POPS.into_iter().enumerate() {
-            let flash = r.flash[j] as f64 / 42.;
-            let at = |h| local(x, z, h);
-            let center = at(0.);
-            let radius = self.project(vector![x + SKIRT, bed(z), z]).0 - center.0;
-            let cap = at(16. - (flash * PI).sin() as f32 * 4.);
-            let charged = hot || r.charge & (1 << j) != 0;
-            let accent = if charged { t.power } else { t.idle };
-            disc(c, at(-5.), radius * 1.12, radius * 0.93, 0x08141a);
-            for (h, size, k) in [
-                (0., 1.04, t.rim),
-                (2., 0.96, 0x251e1c),
-                (5., 0.84, accent),
-                (9., 0.84, DARK),
-            ] {
-                disc(c, at(h), radius * size, radius * size * 0.78, k);
-            }
-            ellipse(c, cap, radius, radius * 0.76);
-            finish(
-                c,
-                (cap.0 - radius, cap.1 - radius * 0.38),
-                (cap.0 + radius, cap.1 + radius * 0.38),
-                &[
-                    (0., tint(t.rim, 0.52)),
-                    (0.26, 0xffe5ad),
-                    (0.45, t.rim),
-                    (0.65, tint(t.rim, 0.45)),
-                    (0.88, tint(t.rim, 1.2)),
-                    (1., tint(t.rim, 0.65)),
-                ],
-            );
-            disc(c, cap, radius * 0.77, radius * 0.56, t.bed);
-            for i in 0..6 {
-                let a = i as f64 * TAU / 6.;
-                disc(
-                    c,
-                    (
-                        cap.0 + radius * 0.63 * a.cos(),
-                        cap.1 + radius * 0.45 * a.sin(),
-                    ),
-                    1.,
-                    0.8,
-                    0xffdfad,
-                );
-            }
-            lamp(c, cap, radius * 0.43, accent, true);
-            if flash > 0. {
-                glow(c, cap, radius * 2.4, accent, flash);
-                disc(c, cap, radius * 0.72 * flash, radius * 0.53 * flash, WHITE);
-            }
-        }
-        let glass = ring(BOWL - 4., 19.);
-        c.set_source_rgba(0.82, 0.95, 1., t.glass as f64 / 100.);
-        for &(x, y) in &glass[48..=74] {
-            c.line_to(x, y);
-        }
-        c.fill().unwrap();
-        c.pop_group_to_source().unwrap();
-        let below = g.balls.iter().any(|b| {
-            let p = g.bodies[b.id].translation();
-            b.state == Hold::Free && p.x < 193. && (360.0..812.).contains(&p.z)
-        });
-        c.paint_with_alpha(if below { 0.37 } else { 1. }).unwrap();
-        c.restore().unwrap();
-    }
     pub fn draw(&self, c: &Context, g: &Rig, paused: bool, audio: bool) {
         c.set_source_surface(&self.base, 0., 0.).unwrap();
         c.paint().unwrap();
@@ -818,7 +643,6 @@ impl View {
             disc(c, end(-1., 10.), width * 0.23, width * 0.19, STEEL);
         }
 
-        self.reactor(c, g);
         for b in &g.balls {
             if matches!(b.state, Hold::Queued(_)) {
                 continue;
@@ -863,13 +687,7 @@ impl View {
         } else if g.balls.iter().any(|b| matches!(b.state, Hold::Spiral(_))) {
             "VORTEX".into()
         } else if r.reactor.remaining > 0 {
-            format!("REACTOR 2X  {}s", r.reactor.remaining.div_ceil(240))
-        } else if g.balls.iter().any(|b| matches!(b.state, Hold::Reactor(_))) {
-            format!(
-                "REACTOR {}/3  {}",
-                r.reactor.charge.count_ones(),
-                if g.pressed[1] { "UPPER" } else { "LEFT" }
-            )
+            format!("POPS 2X  {}s", r.reactor.remaining.div_ceil(240))
         } else if r.notice > 0 {
             r.message.into()
         } else if g.balls.len() > 1 {
@@ -881,6 +699,8 @@ impl View {
                 "VORTEX 100K".into()
             } else if r.guard > 0 {
                 format!("POST {}s", r.guard.div_ceil(240))
+            } else if r.reactor.charge != 0 {
+                format!("POPS {}/3 FOR 2X", r.reactor.charge.count_ones())
             } else if r.down != 7 {
                 format!("DROP TARGETS {}/3", r.down.count_ones())
             } else {

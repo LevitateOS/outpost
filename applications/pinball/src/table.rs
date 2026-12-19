@@ -14,13 +14,17 @@ pub const ROTOR_RADIUS: f32 = 43.;
 pub const LANES: [(f32, f32); 2] = [(211., 501.), (386., 501.)];
 pub const LANE_HALF: f32 = 29.;
 pub const UPKICK: usize = 5;
-pub const JETS: [(f32, f32); 6] = [
+pub const POP_START: usize = 6;
+pub const JETS: [(f32, f32); POP_START + 3] = [
     (112., 160.),
     (453., 157.),
     (224., 113.),
     (337., 105.),
     (285., 222.),
     (245., 414.),
+    (81., 535.),
+    (113., 610.),
+    (71., 675.),
 ];
 pub const SPINNERS: [(f32, f32); 2] = [(177., 263.), (405., 263.)];
 pub const HALF_GATE: f32 = 34.;
@@ -299,7 +303,7 @@ pub fn build(s: &mut ColliderSet) {
 }
 
 pub fn jet_radius(i: usize) -> f32 {
-    [46., 46., 21., 20., 24., 42.][i]
+    [46., 46., 21., 20., 24., 42., 22., 22., 22.][i]
 }
 
 pub fn rail([(x, z), (a, b)]: [(f32, f32); 2], part: Part) -> Collider {
