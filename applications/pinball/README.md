@@ -1,19 +1,19 @@
 # Outpost Pinball · upper playfield playtest
 
 Hold Space to pull the plunger and release to launch. A weak shot can roll
-back for another try. Left or Z operates the lower left flipper. Right or /
+back for another try. Left or Z operates both left flippers. Right or /
 operates both right flippers. N nudges, P pauses, V changes the camera and
 R restarts the game. Each game has three turns. A drain within the first
 seven seconds gives one replay per turn. Launch again with Space.
 
 ## Shots to try
 
-- Aim across the table with the lower right flipper at the three
-  cream-colored pop bumpers on the left. The ball stays on the main
-  playfield and can pass between them. Each powered hit pays 750 and
-  turns the center light amber. Light all three for 15 seconds of
-  double scoring across the table. Progress carries between shots until
-  the next serve. The multiplier starts after the third distinct hit.
+- From the lower right flipper, shoot up the teal chevrons to the Loft.
+  As the ball rolls across the raised deck, tap Left or Z to aim its
+  small flipper at the three lamps. Each new target pays 3,000 and stays
+  amber until the set is complete or the next serve. Repeats pay 750.
+  Entry pays 1,500. Complete the set for 15 seconds of double scoring.
+  Let the ball pass the tip to return through the left inlane.
 
 - Keep the ball up top with the upper right bat. The two orange power
   bumpers kick harder and pay 750 each. Three teal pops and the center
@@ -41,7 +41,7 @@ seven seconds gives one replay per turn. Launch again with Space.
   With four balls in play the vortex scores and returns the captured
   ball alone. Only the last drain ends a turn.
 
-## Left pop bumper theme
+## Loft theme
 
 The previous theme path still works. The packaged defaults live in [data/reactor.theme](data/reactor.theme).
 Copy it or supply just the keys to change. Launch with
@@ -50,11 +50,11 @@ Restart the game process after editing. Invalid or unreadable files
 fall back to the bundled defaults.
 
 - `rim`, `steel`, `bed`, `idle` and `power` take six RGB hex digits.
-- `segments` sets the number of enamel cap markings from 3 to 16.
-  `highlight` controls the size of the reflection from 0 to 60 percent.
+- `segments` sets the number of deck markings from 3 to 16.
+  `highlight` controls the brightness added to the ramp trim from 0 to 60 percent.
   Older themes can still use `blades` and `glass` for these settings.
-- These settings affect only the renderer. The three bumpers use the
-  same collision and rendering coordinates as the other playfield jets.
+- These settings affect only the renderer. The ramp, return and flipper
+  share their geometry with the simulation in [src/loft.rs](src/loft.rs).
 
 ## Verification
 

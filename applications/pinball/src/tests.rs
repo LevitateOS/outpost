@@ -802,62 +802,61 @@ fn amber_jet_returns_crossing_balls_uphill() {
 }
 
 #[test]
-fn pop_shots() {
-    let mut first_hits = [vec![], vec![], vec![]];
-    let mut charged = 0;
-    for delay in 145..225 {
+fn loft_shots() {
+    for delay in 198..=202 {
         let mut g = ball_at(488., 878.);
         let id = g.balls[0].id;
         g.bodies[id].set_linvel(vector![0., 0., 400.], true);
-        let mut first = true;
-        for tick in 0..960 {
+        let mut entered = false;
+        for tick in 0..1250 {
             g.pressed[1] = (delay..delay + 24).contains(&tick);
             g.step();
-            if g.ready() {
+            let p = *g.bodies[id].translation();
+            if matches!(g.balls[0].state, Hold::Loft(_)) {
+                entered = true;
+            } else if entered && p.z > 948. {
+                assert!((75.0..210.).contains(&p.x));
+                assert_eq!(g.rules.searches, 0);
                 break;
             }
-            if first && g.rules.reactor.charge != 0 {
-                first_hits[g.rules.reactor.charge.trailing_zeros() as usize].push(delay);
-                first = false;
+            if tick == 1249 {
+                panic!("{:?}", g.balls[0].state);
             }
-            if g.rules.reactor.remaining > 0 {
-                charged += 1;
+        }
+    }
+}
+#[test]
+fn loft_targets() {
+    let mut hits = [0; 3];
+    for delay in (324..451).step_by(2) {
+        let mut g = ball_at(488., 878.);
+        let id = g.balls[0].id;
+        g.bodies[id].set_linvel(vector![0., 0., 400.], true);
+        for t in 0..900 {
+            g.pressed[1] = (200..224).contains(&t);
+            g.pressed[0] = (delay..delay + 24).contains(&t);
+            g.step();
+            let mask = g.rules.loft.charge;
+            if mask > 0 {
+                hits[mask.trailing_zeros() as usize] += 1;
+
                 break;
             }
         }
     }
-    println!("first {first_hits:?} powered {charged}");
-    assert!(first_hits.iter().all(|hits| !hits.is_empty()));
-    assert!(charged > 0);
+    assert!(hits.iter().all(|&n| n >= 3), "{hits:?}");
+    println!("Loft timing sweep {hits:?}");
 }
 
 #[test]
-fn left_pops_clear_on_slow_feeds() {
-    let mut lift = 0f32;
-    let mut through = 0;
-    for x in (40..=156).step_by(8) {
-        for dx in [-60., 0., 60.] {
-            let mut g = ball_at(x as f32, 475.);
-            let id = g.balls[0].id;
-            g.bodies[id].set_linvel(vector![dx, 0., 100.], true);
-            for tick in 0..2880 {
-                g.step();
-                let p = *g.bodies[id].translation();
-                assert_eq!(g.balls[0].state, Hold::Free);
-                lift = lift.max(p.y - floor(p.x, p.z) - RADIUS);
-                if p.z > 730. || p.x > 195. || p.z < 430. {
-                    if p.z > 730. {
-                        through += 1;
-                    }
-                    break;
-                }
-                assert!(tick < 2879, "stuck from {x} {dx} at {p:?}");
-            }
-            assert_eq!(g.rules.searches, 0);
-        }
-    }
-    println!("through {through} lift {lift}");
-    assert!(through > 0);
-    // Rebounds can hop slightly over the slope seam.
-    assert!(lift < RADIUS);
+fn loft_requires_an_uphill_shot() {
+    let p = vector![loft::X, RADIUS, loft::MOUTH];
+    assert!(loft::Ride::enter(p, vector![-250., 0., -500.]).is_none());
+    assert!(loft::Ride::enter(p, vector![900., 0., 1600.]).is_none());
+    assert!(loft::Ride::enter(p, vector![-900., 0., -1600.]).is_some());
+}
+
+#[test]
+fn slow_multiball_feed_does_not_trigger_recovery() {
+    assert_eq!(play(142, true).rules.searches, 0);
 }

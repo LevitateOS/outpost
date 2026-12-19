@@ -1,5 +1,5 @@
 pub mod audio;
-mod reactor;
+mod loft;
 mod reactor_theme;
 pub mod table;
 pub mod view;
@@ -15,6 +15,7 @@ enum Hold {
     Ready,
     Free,
     Spiral(u32),
+    Loft(loft::Ride),
     Queued(u32),
 }
 struct Ball {
@@ -54,7 +55,7 @@ impl Spinner {
 pub struct Rules {
     rotor: Spinner,
     reverse: bool,
-    reactor: reactor::State,
+    loft: loft::State,
     lanes: u8,
     wheels: [Spinner; 2],
     spun: u8,
@@ -77,7 +78,7 @@ pub struct Rules {
 }
 impl Rules {
     fn points(&mut self, n: u64) {
-        self.score += if self.reactor.remaining > 0 { 2 * n } else { n };
+        self.score += if self.loft.remaining > 0 { 2 * n } else { n };
     }
     fn award(&mut self, n: u64, cue: AudioCue, message: &'static str) {
         self.points(n);
@@ -124,7 +125,6 @@ impl Rules {
         }
     }
     fn tick(&mut self) {
-        self.reactor.tick();
         if self.rotor.advance() {
             self.points(500);
             self.sounds.push((AudioCue::Ratchet, -0.8));
@@ -314,7 +314,7 @@ impl Rig {
     }
     fn serve(&mut self) {
         self.outlet = 0;
-        self.rules.reactor = Default::default();
+        self.rules.loft = Default::default();
         self.rules.rotor = Default::default();
         self.rules.lanes = 0;
         self.rules.hits = 0;
@@ -476,6 +476,7 @@ impl Rig {
             *p = (*p + DT).min(1.);
         }
         self.rules.tick();
+        self.rules.loft.tick(self.pressed[0]);
         let raise = self.rules.guard > 0
             && (self.shapes[self.post].is_enabled()
                 || self.positions().all(|p| horizontal(p, POST) > RADIUS + 10.));
@@ -527,6 +528,14 @@ impl Rig {
                     b.state = Hold::Queued(n - 1);
                     continue;
                 }
+                Hold::Loft(ref mut ride) => {
+                    if ride.advance(body, r) {
+                        b.state = Hold::Free;
+                        b.anchor = *body.translation();
+                        b.dwell = 0;
+                    }
+                    continue;
+                }
                 Hold::Ready | Hold::Spiral(_) => continue,
                 Hold::Free => (),
             }
@@ -563,6 +572,16 @@ impl Rig {
                 continue;
             }
 
+            if b.previous_z >= loft::MOUTH
+                && pos.z < loft::MOUTH
+                && let Some(ride) = loft::Ride::enter(pos, *body.linvel())
+            {
+                b.state = Hold::Loft(ride);
+                b.follow = None;
+                body.set_enabled(false);
+                r.sounds.push((AudioCue::Switch, -0.6));
+                continue;
+            }
             // Free-swinging vanes count crossings in either direction.
             for (j, (x, z)) in SPINNERS.into_iter().enumerate() {
                 if (b.previous_z < z) != (pos.z < z) && (pos.x - x).abs() < HALF_GATE {
@@ -609,7 +628,10 @@ impl Rig {
             }
             let cradle = (0..self.bats.len())
                 .any(|i| self.pressed[control(i)] && horizontal(pos, pivot(i)) < BAT + 20.);
-            if cradle || (pos - b.anchor).norm_squared() > 35. * 35. {
+            // A queue of balls can roll slowly along a resting lower bat.
+            // Count downhill progress even while still inside the search radius.
+            let rolling = pos.z > 940. && pos.z > b.anchor.z + RADIUS;
+            if cradle || rolling || (pos - b.anchor).norm_squared() > 35. * 35. {
                 b.dwell = 0;
                 b.anchor = pos;
             } else {
@@ -666,7 +688,7 @@ impl Rig {
                             0 => (1030., 70. + phase * 580.),
                             1 if r.jackpot => (phase * 720., 1330.),
                             1 => (-780. + phase * 480., 920.),
-                            2 => (740., -950.),
+                            2 => (970., 420.),
                             3 => (-720., -880.),
                             4 => (610., -970.),
                             _ => (-610., -970.),
@@ -770,9 +792,7 @@ impl Rig {
                         body.set_linvel(outgoing, true);
                         r.hits += 1;
                         r.flash[j] = 42;
-                        if j >= POP_START {
-                            r.strike(j - POP_START);
-                        } else if j < 2 {
+                        if j < 2 {
                             r.award(750, AudioCue::PowerBumper, "");
                         } else {
                             r.award(350, AudioCue::Bumper, "");

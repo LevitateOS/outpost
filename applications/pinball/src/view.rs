@@ -185,16 +185,7 @@ impl View {
         let (a, b) = self.at(x, z, 0.);
         let t = g.rules.flash[i] as f64 / 42.;
         let top = self.at(x, z, 29. - (t * PI).sin() as f32 * 4.);
-        let charged = i >= POP_START
-            && (g.rules.reactor.remaining > 0
-                || g.rules.reactor.charge & (1 << (i - POP_START)) != 0);
-        let k = if i >= POP_START {
-            if charged {
-                self.theme.power
-            } else {
-                self.theme.idle
-            }
-        } else if i < 2 {
+        let k = if i < 2 {
             0xff7341
         } else if i < 5 {
             ICE
@@ -229,40 +220,7 @@ impl View {
         disc(c, top, r * 0.91, r * 0.61, DARK);
         disc(c, top, r * 0.78, r * 0.52, tint(k, 0.65 + t));
         disc(c, top, r * 0.65, r * 0.44, 0x1e303d);
-        if i >= POP_START {
-            // An enamel cap over the rubber skirt, with a separate charge lamp.
-            let style = &self.theme;
-            let spot = |d: f64, a: f64| (top.0 + r * d * a.cos(), top.1 + r * d * a.sin() * 0.68);
-            disc(c, top, r * 0.97, r * 0.67, style.bed);
-            ellipse(c, top, r * 0.91, r * 0.62);
-            finish(
-                c,
-                spot(0.95, -2.2),
-                spot(0.95, 0.94),
-                &[
-                    (0., style.steel),
-                    (0.32, WHITE),
-                    (0.7, 0xffedce),
-                    (1., style.rim),
-                ],
-            );
-            for j in 0..style.segments {
-                let a = TAU * j as f64 / style.segments as f64;
-                line(c, &[spot(0.63, a), spot(0.84, a)], 2.3, style.rim);
-            }
-            disc(c, top, r * 0.56, r * 0.39, style.bed);
-            disc(c, top, r * 0.48, r * 0.34, k);
-            disc(
-                c,
-                spot(0.18, -2.2),
-                r * style.highlight as f64 / 100.,
-                r * 0.08,
-                WHITE,
-            );
-            if charged {
-                glow(c, top, r * 1.9, style.power, 0.45);
-            }
-        } else if i < 2 {
+        if i < 2 {
             for n in 0..12 {
                 let a = n as f64 * TAU / 12.;
                 let point = |d: f64| (top.0 + r * d * a.cos(), top.1 + r * d * a.sin() * 0.67);
@@ -289,7 +247,7 @@ impl View {
                     if t > 0. { WHITE } else { GOLD },
                 );
             }
-        } else if i < POP_START {
+        } else {
             lamp(c, top, r * 0.44, k, true);
         }
         if t > 0. {
@@ -534,6 +492,134 @@ impl View {
             )
         });
     }
+    fn loft(&self, c: &Context, g: &Rig) {
+        use loft::*;
+        let t = &self.theme;
+        let s = &g.rules.loft;
+        let at = |x, z, h| self.project(vector![x, bed(z) + h, z]);
+        let corners = [(LEFT, BACK), (RIGHT, BACK), (RIGHT, DRAIN), (LEFT, DRAIN)];
+        for i in [1, 2] {
+            let (x, z) = corners[i];
+            let (a, b) = corners[i + 1];
+            poly(
+                c,
+                &[
+                    at(x, z, 0.),
+                    at(a, b, 0.),
+                    self.at(a, b, 0.),
+                    self.at(x, z, 0.),
+                ],
+                tint(t.steel, 0.32),
+            );
+            line(c, &[at(x, z, -6.), at(a, b, -6.)], 2., t.rim);
+        }
+        c.new_path();
+        for (x, z) in corners {
+            let p = at(x, z, 0.);
+            c.line_to(p.0, p.1);
+        }
+        finish(
+            c,
+            at(59., BACK, 0.),
+            at(59., DRAIN, 0.),
+            &[(0., t.bed), (0.52, tint(t.bed, 1.8)), (1., t.bed)],
+        );
+        for j in 0..t.segments {
+            let z = 600. + 64. * j as f32 / t.segments as f32;
+            line(c, &[at(53., z, 0.), at(65., z, 0.)], 1., tint(t.idle, 0.36));
+        }
+        for wall in [
+            &[(LEFT, DRAIN), (LEFT, BACK), (RIGHT, BACK), (RIGHT, 553.)][..],
+            &[(RIGHT, 604.), (RIGHT, DRAIN)],
+            &[(LEFT, DRAIN), (65., DRAIN)],
+        ] {
+            for (h, w, k) in [(0., 6., DARK), (6., 4., t.steel), (8., 1.4, WHITE)] {
+                line(
+                    c,
+                    &wall.iter().map(|&(x, z)| at(x, z, h)).collect::<Vec<_>>(),
+                    w,
+                    k,
+                );
+            }
+        }
+        // Both tracks use the guide's centerline and rise.
+        for (path, half) in [(RETURN_LANE, 17.), (RAMP, 22.)] {
+            let edge = |dx: f32, h: f32| {
+                path.map(|v| {
+                    let side = if v == RAMP[3] {
+                        vector![12., 0., -dx]
+                    } else if v == RAMP[2] {
+                        vector![dx * 0.84, 0., -dx * 0.54]
+                    } else {
+                        vector![dx, 0., 0.]
+                    };
+                    self.project(v + side + Vector::y() * h)
+                })
+            };
+            let l = edge(-half, 0.);
+            let r = edge(half, 0.);
+            c.new_path();
+            for (x, y) in [l[0], l[1], l[2], l[3], r[3], r[2], r[1], r[0]] {
+                c.line_to(x, y);
+            }
+            finish(
+                c,
+                l[1],
+                r[1],
+                &[
+                    (0., t.bed),
+                    (0.4, tint(t.steel, 0.6)),
+                    (0.75, tint(t.steel, 0.4)),
+                    (1., t.bed),
+                ],
+            );
+            for dx in [-half, half] {
+                line(c, &edge(dx, 0.), 5., DARK);
+                line(c, &edge(dx, 4.), 3., t.rim);
+                line(
+                    c,
+                    &edge(dx, 6.),
+                    1.,
+                    tint(t.rim, 1. + t.highlight as f64 / 100.),
+                );
+            }
+        }
+        for i in 0..3 {
+            let p = RAMP[0].lerp(&RAMP[1], 0.16 + i as f32 * 0.32);
+            line(
+                c,
+                &[
+                    self.project(p + vector![-11., 0., 2.]),
+                    self.project(p + vector![-2., 2., -6.]),
+                    self.project(p + vector![11., 0., 2.]),
+                ],
+                2.,
+                t.idle,
+            );
+        }
+        for (i, x) in TARGETS.into_iter().enumerate() {
+            let on = s.charge & (1 << i) != 0 || s.flash[i] > 0;
+            let color = if on { t.power } else { t.idle };
+            let p = at(x, BACK, 14.);
+            for (w, k) in [(16., DARK), (13., t.steel), (11., tint(color, 0.55))] {
+                line(c, &[at(x - 5., BACK, 14.), at(x + 5., BACK, 14.)], w, k);
+            }
+            lamp(c, p, 3.5, color, true);
+            if s.flash[i] > 0 {
+                glow(c, p, 22., color, s.flash[i] as f64 / 42.);
+            }
+        }
+        let (x, z) = s.tip();
+        for (h, w, k) in [
+            (1., 11., DARK),
+            (5., 9., 0xd95933),
+            (9., 7., 0xff8855),
+            (12., 5., WHITE),
+        ] {
+            line(c, &[at(PIVOT.0, PIVOT.1, h), at(x, z, h)], w, k);
+        }
+        disc(c, at(PIVOT.0, PIVOT.1, 13.), 2.5, 2., t.steel);
+    }
     pub fn draw(&self, c: &Context, g: &Rig, paused: bool, audio: bool) {
         c.set_source_surface(&self.base, 0., 0.).unwrap();
         c.paint().unwrap();
@@ -643,6 +729,7 @@ impl View {
             disc(c, end(-1., 10.), width * 0.23, width * 0.19, STEEL);
         }
 
+        self.loft(c, g);
         for b in &g.balls {
             if matches!(b.state, Hold::Queued(_)) {
                 continue;
@@ -668,10 +755,6 @@ impl View {
         line(c, &[(0., 36.), (W as f64, 36.)], 1., 0x394755);
         label(c, 76., 25., 22., &format!("{:08}", r.score), WHITE);
         label(c, 180., 23., 13., &format!("BALL {}/3", g.turn), STEEL);
-        if r.reactor.remaining > 0 {
-            let end = 245. + 70. * r.reactor.remaining as f64 / reactor::BONUS as f64;
-            line(c, &[(245., 29.), (end, 29.)], 2., self.theme.power);
-        }
         let status = if paused {
             "PAUSED".into()
         } else if g.over() {
@@ -686,8 +769,10 @@ impl View {
             }
         } else if g.balls.iter().any(|b| matches!(b.state, Hold::Spiral(_))) {
             "VORTEX".into()
-        } else if r.reactor.remaining > 0 {
-            format!("POPS 2X  {}s", r.reactor.remaining.div_ceil(240))
+        } else if r.loft.remaining > 0 {
+            format!("LOFT 2X  {}s", r.loft.remaining.div_ceil(240))
+        } else if g.balls.iter().any(|b| matches!(b.state, Hold::Loft(_))) {
+            format!("LEFT FLIP  {}/3", r.loft.charge.count_ones())
         } else if r.notice > 0 {
             r.message.into()
         } else if g.balls.len() > 1 {
@@ -699,8 +784,6 @@ impl View {
                 "VORTEX 100K".into()
             } else if r.guard > 0 {
                 format!("POST {}s", r.guard.div_ceil(240))
-            } else if r.reactor.charge != 0 {
-                format!("POPS {}/3 FOR 2X", r.reactor.charge.count_ones())
             } else if r.down != 7 {
                 format!("DROP TARGETS {}/3", r.down.count_ones())
             } else {
