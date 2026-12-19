@@ -1,6 +1,32 @@
 # Gate 5.6 — Outpost Pinball
 
-## Revision 16 • turbine and repeat vortex • pending owner playtest
+## Revision 17 • two levels and direct target shots • pending owner playtest
+
+Build c414d5d runs in Rocky Workspace 1. [Live plunge](evidence/revision-17.jpg)
+and [shot guide](../../../applications/pinball/README.md).
+
+- The left bridge uses 17 shared cross sections for the deck, walls,
+  drawing and shadow. A powered entry boosts firm shots. The ball
+  rolls up under physics and earns 7,500 at the high exit. A separate
+  test crosses beneath the span without triggering the bridge award.
+- Moved the bank down and the center bumper behind it. Compared five
+  bank angles and five bumper positions. In 22 sampled timings per bat,
+  both bats reached every target directly without a prior rebound.
+  Six timings on each side completed the bridge. These are selected
+  timings, not probabilities. Rechecked the vortex feeds and turbine.
+- The host recorded 104 upper rallies of three or more hits in 145 pulls
+  and Rocky recorded 103. Center approaches measured 60 and 63, up
+  from 56 and 58 in revision 16. These measure position, not drains.
+- Rocky pull 126 stalled near the exit in the first audit. Added
+  powered crest rollers and a slow-ball regression test. Host and
+  Rocky passed 32 regular tests and two extended checks including
+  338 simulations each without automatic recovery on the final build.
+  Verified live plunge, scoring and reset. Guest build, installation
+  and running process matched SHA-256
+  cfd595cbc3cc85e9c2c55c85b26a0adc7989e3ed7cb4bfc9a0d9b5220260fc67.
+- Pending owner review of shot difficulty, depth and center returns.
+
+## Revision 16 • turbine and repeat vortex • superseded
 
 Build 0ef5c55 runs in Rocky Workspace 1. [Live plunge](evidence/revision-16.jpg)
 and [shot guide](../../../applications/pinball/README.md).
