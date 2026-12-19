@@ -1,5 +1,23 @@
 # Gate 5.6 — Outpost Pinball
 
+## Revision 31 • shared diagonal wall • pending owner playtest
+
+[Rendered table](evidence/revision-31.png) · [Controls](../../../applications/pinball/README.md)
+
+- Build 35d9d7e removes the curved wedge. The last turbine segment now
+  sets the slope of one shared wall. The three targets and center pop
+  moved uphill. Try the upper rebound into the rotor and the underside
+  shot into the side game from the lower right flipper.
+- The old rebound sent shots away from the rotor with the new geometry.
+  Retuned that face, reverse exit and side bat. The separate pocket
+  simulation caps entry at 230 mm/s and reverse feeds at 430 mm/s.
+- All 44 release tests passed locally and on Rocky, including the
+  shared slope, six inlane returns, three lamp shots and full audit.
+  Clippy, architecture and QEMU checks passed. Audio was not retested.
+  Verified the visible game in Rocky Workspace 1. Built, installed and
+  running SHA-256 matched
+  `6ad94a27617fb5a5adf092277015ad5c936d11f2c9ba942e791c841860a3f958`.
+
 ## Revision 30 • continuous spinner wall • pending owner playtest
 
 [Rendered table](evidence/revision-30.png) · [Controls](../../../applications/pinball/README.md)
