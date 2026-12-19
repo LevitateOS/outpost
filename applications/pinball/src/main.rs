@@ -2,12 +2,13 @@ use gtk::{gdk, glib, prelude::*};
 use outpost_pinball::{
     DT, Rig,
     audio::Audio,
-    view::{H, View, W},
+    view::{Finish, H, View, W},
 };
 use std::{cell::RefCell, collections::HashSet, rc::Rc, time::Instant};
 struct Run {
     rig: Rig,
     side: bool,
+    finish: Finish,
     paused: bool,
     last: Instant,
     remaining: f32,
@@ -49,10 +50,11 @@ fn build(app: &gtk::Application) {
         .build();
     window.set_child(Some(&canvas));
     let rig = Rig::default();
-    let views = [View::new(&rig, false), View::new(&rig, true)];
+    let views = Finish::ALL.map(|finish| [false, true].map(|side| View::themed(side, finish)));
     let run = Rc::new(RefCell::new(Run {
         rig,
         side: false,
+        finish: Finish::default(),
         paused: false,
         last: Instant::now(),
         remaining: 0.,
@@ -62,7 +64,12 @@ fn build(app: &gtk::Application) {
     let state = run.clone();
     canvas.set_draw_func(move |_, c, _, _| {
         let r = state.borrow();
-        views[usize::from(r.side)].draw(c, &r.rig, r.paused, r.audio.is_available());
+        views[r.finish as usize][usize::from(r.side)].draw(
+            c,
+            &r.rig,
+            r.paused,
+            r.audio.is_available(),
+        );
     });
     let state = run.clone();
     canvas.add_tick_callback(move |area, _| {
@@ -86,6 +93,7 @@ fn build(app: &gtk::Application) {
         r.advance();
         match key {
             gdk::Key::p | gdk::Key::P => r.paused = !r.paused,
+            gdk::Key::t | gdk::Key::T => r.finish = r.finish.next(),
             gdk::Key::v | gdk::Key::V => r.side = !r.side,
             gdk::Key::r | gdk::Key::R => {
                 r.rig = Rig::default();

@@ -1,4 +1,4 @@
-# Outpost Pinball · upper playfield playtest
+# Outpost Pinball · Timber, Frontier and Flux
 
 Hold Space to pull the plunger and release to launch. A weak shot can roll
 back for another try. Left or Z operates both left flippers. Right or /
@@ -51,6 +51,19 @@ seven seconds gives one replay per turn. Launch again with Space.
   With four balls in play the vortex scores and returns the captured
   ball alone. Only the last drain ends a turn.
 
+## Cabinet and themes
+
+Press **T** to cycle through Timber, Frontier and Flux during play. All three use
+the same playfield and score. Restarting the game with R retains the
+selection. Relaunching the application restores Timber. The V inspection
+view cuts away the near wall to keep the shooter visible.
+
+The game embeds [Timber](data/timber.png), [Frontier](data/sunset.png) and [Flux](data/flux.png) at build time. The artwork
+uses the player camera framing, including the area under the status bar.
+The inspection camera maps the artwork onto the floor at startup. Keep
+moving parts, lights and obstacles out of the image. The renderer draws
+those from the live game state in both views.
+
 ## Loft theme
 
 The previous theme path still works. The packaged defaults live in [data/reactor.theme](data/reactor.theme).
@@ -60,8 +73,8 @@ Restart the game process after editing. Invalid or unreadable files
 fall back to the bundled defaults.
 
 - `rim`, `steel`, `bed`, `idle` and `power` take six RGB hex digits.
-- `segments` sets the number of floor markings from 3 to 16.
-  `highlight` controls the brightness added to the entrance trim from 0 to 60 percent.
+- `segments` sets the number of spokes on the central Loft bumper from 3 to 16.
+  `highlight` is reserved for compatibility with older themes.
   Older themes can still use `blades` and `glass` for these settings.
 - These settings affect only the renderer. The entry, feed guide and flipper
   share their geometry with the simulation in [src/loft.rs](src/loft.rs).

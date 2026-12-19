@@ -1,5 +1,60 @@
 # Gate 5.6 — Outpost Pinball
 
+## Revision 39 • Timber default • owner approved the finish for PR review
+
+- Timber opens on launch. T cycles Timber → Frontier → Flux → Timber.
+  R keeps the current finish. The generated desert radio station print
+  sits beneath live brass rosettes, leather slings and ivory flippers.
+- From applications/pinball run
+  `OUTPOST_FRAME=/tmp/Timber.png OUTPOST_FRONTIER_FRAME=/tmp/Frontier.png OUTPOST_FLUX_FRAME=/tmp/Flux.png cargo test --release --locked --lib view::`.
+  Frontier and Flux matched the previous player renders byte for byte.
+- All 51 release tests passed locally and in Rocky. Verified startup and the complete T
+  cycle in Rocky Workspace 1. Built, installed and running SHA-256 matched
+  `f0c60406765fa8d5aa5a07f0d58d733aebc75c4651378e38850191d7bf48926d`.
+
+## Revision 38 • Flux • uncommitted, pending owner playtest
+
+- Flux replaces Aurora. Press T to switch between Frontier and Flux.
+  Relaunching defaults to Frontier. The graphite print comes from the
+  approved mockup. The game renders the fluted glass caps, fan lenses
+  and ivory flippers separately from the artwork.
+- From applications/pinball run
+  `OUTPOST_FRAME=/tmp/Frontier.png OUTPOST_FLUX_FRAME=/tmp/Flux.png OUTPOST_FLUX_SIDE_FRAME=/tmp/FluxSide.png cargo test --release --locked --lib view::`.
+  The Frontier player render matched revision 37 byte for byte.
+- All 50 release tests passed locally and in Rocky, including the full audit.
+- Verified the T switch, flipper motion, launch, scoring and reset in
+  Rocky Workspace 1. Built, installed and running SHA-256 matched
+  `40b6a97f28b3d90dfff1a76f075654a4ff2cb785b670b5e8f0918c54f3ff21a8`.
+
+## Revision 37 • raised cabinet and Aurora • uncommitted, pending owner playtest
+
+- Press T to switch between Frontier and Aurora in the running game.
+  The default remains Frontier. The new artwork adapts the Outpost
+  summary wallpaper into a mountain lookout scene. The two finishes
+  share the same camera and simulation. The inspection view cuts away
+  the near panel to expose the launch lane.
+- Compare the 125 mm side panels with lit recesses, top trim and back
+  panel. From applications/pinball run
+  `OUTPOST_FRAME=/tmp/Frontier.png OUTPOST_AURORA_FRAME=/tmp/Aurora.png cargo test --release --locked --lib view::`.
+- All 49 release tests passed locally and on Rocky, including the full audit.
+- Verified the default and T switch visually in Rocky Workspace 1.
+  Built, installed and running SHA-256 matched
+  `dddfaaa9fa4c492585b1fac3abf992367d58d557ac4535031ff987cf500a54c3`.
+
+## Revision 36 • Frontier Outpost • uncommitted, pending owner playtest
+
+- The selected concept is the golden desert sunset with a relay tower and
+  two dishes. It supersedes the lunar preview. Check the copper flippers,
+  illuminated radio tower slingshots, bronze rails and turquoise vortex.
+  Press V for the inspection view. Gameplay geometry and scoring are unchanged.
+- The sunset artwork was generated from the selected mockup. The native
+  renderer draws the hardware separately. Reproduce both views from
+  applications/pinball with
+  `OUTPOST_FRAME=/tmp/player.png OUTPOST_SIDE_FRAME=/tmp/side.png cargo test --release --locked --lib render_table`.
+- All 48 release tests passed locally and in Rocky. Verified the sunset
+  build in Workspace 1. Built, installed and running SHA-256 matched
+  `2c8d623494dd5bf83f791e6bafc41954757888f79d7ea9f355740811d4bfc436`.
+
 ## Revision 34 • Loft hardware • pending owner playtest
 
 [Idle](evidence/revision-34.png) · [Simulated simultaneous hits](evidence/revision-34-hit.png)
