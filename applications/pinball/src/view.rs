@@ -390,7 +390,17 @@ impl View {
             let point = |t: f32, h: f32| self.at(x + (a - x) * t, z + (b - z) * t, h);
             line(c, &[point(0.06, 0.), point(0.94, 0.)], 6., DARK);
             if r.down & (1 << i) != 0 {
-                line(c, &[point(0.14, 1.), point(0.86, 1.)], 2., ICE);
+                let p = point(0.5, 2.);
+                let on = r.bank_show > 0 && (r.bank_show / 28 + i as u32).is_multiple_of(3);
+                let k = if r.jackpot { GOLD } else { ICE };
+                glow(
+                    c,
+                    p,
+                    if on { 34. } else { 19. },
+                    k,
+                    if on { 0.95 } else { 0.42 },
+                );
+                lamp(c, p, if on { 10. } else { 8. }, k, true);
                 continue;
             }
             let lit = r.lit_target(g.ticks) == i;
@@ -411,12 +421,21 @@ impl View {
             lamp(c, point(0.5, 15.), 6., k, lit);
         }
         if r.jackpot {
+            // Chase from the completed bank to the live jackpot.
+            for n in 0..5 {
+                let p = self.at(354. + 20. * n as f32, 604. - 11. * n as f32, 1.);
+                let on = (g.ticks / 22) % 5 == n;
+                lamp(c, p, 4., GOLD, on);
+                if on {
+                    glow(c, p, 14., GOLD, 0.68);
+                }
+            }
             for n in 0..10 {
                 let a = n as f32 * std::f32::consts::TAU / 10.;
                 lamp(
                     c,
                     self.at(VORTEX.0 + 55. * a.cos(), VORTEX.1 + 55. * a.sin(), 2.),
-                    3.,
+                    5.,
                     GOLD,
                     !(g.ticks / 18 + n).is_multiple_of(3),
                 );
@@ -543,23 +562,25 @@ impl View {
             }
         }
         // Both tracks use the guide's centerline and rise.
-        for (path, half) in [(RETURN_LANE, 17.), (RAMP, 22.)] {
-            let edge = |dx: f32, h: f32| {
-                path.map(|v| {
-                    let side = if v == RAMP[3] {
-                        vector![12., 0., -dx]
-                    } else if v == RAMP[2] {
-                        vector![dx * 0.84, 0., -dx * 0.54]
+        for out in [true, false] {
+            let edge = |sign: f32, h: f32| -> [Pt; 33] {
+                std::array::from_fn(|i| {
+                    let t = i as f32 / 32.;
+                    let p = track(out, t);
+                    let d = track(out, t + 0.001) - p;
+                    let side = vector![d.z.abs(), 0., if out { -d.x } else { d.x }].normalize();
+                    let half = if out {
+                        17.
                     } else {
-                        vector![dx, 0., 0.]
+                        22. + (HALF_MOUTH - 22.) * flare(t)
                     };
-                    self.project(v + side + Vector::y() * h)
+                    self.project(p + side * (sign * half) + Vector::y() * h)
                 })
             };
-            let l = edge(-half, 0.);
-            let r = edge(half, 0.);
+            let l = edge(-1., 0.);
+            let r = edge(1., 0.);
             c.new_path();
-            for (x, y) in [l[0], l[1], l[2], l[3], r[3], r[2], r[1], r[0]] {
+            for &(x, y) in l.iter().chain(r.iter().rev()) {
                 c.line_to(x, y);
             }
             finish(
@@ -573,7 +594,7 @@ impl View {
                     (1., t.bed),
                 ],
             );
-            for dx in [-half, half] {
+            for dx in [-1., 1.] {
                 line(c, &edge(dx, 0.), 5., DARK);
                 line(c, &edge(dx, 4.), 3., t.rim);
                 line(
@@ -585,7 +606,7 @@ impl View {
             }
         }
         for i in 0..3 {
-            let p = RAMP[0].lerp(&RAMP[1], 0.16 + i as f32 * 0.32);
+            let p = track(false, 0.04 + i as f32 * 0.08);
             line(
                 c,
                 &[
@@ -596,6 +617,25 @@ impl View {
                 2.,
                 t.idle,
             );
+        }
+        for (i, (x, z)) in POPS.into_iter().enumerate() {
+            let lit = s.pops[i] > 0;
+            let color = if lit { t.power } else { t.idle };
+            let radius = self.radius(x, z, POP_RADIUS);
+            for (h, scale, k) in [
+                (0., 1.24, DARK),
+                (4., 1., t.steel),
+                (7., 0.94, color),
+                (10., 1., DARK),
+                (13., 0.86, t.steel),
+                (14., 0.65, color),
+                (15., 0.31, WHITE),
+            ] {
+                disc(c, at(x, z, h), radius * scale, radius * scale * 0.74, k);
+            }
+            if lit {
+                glow(c, at(x, z, 14.), radius * 3., color, s.pops[i] as f64 / 50.);
+            }
         }
         for (i, x) in TARGETS.into_iter().enumerate() {
             let on = s.charge & (1 << i) != 0 || s.flash[i] > 0;
@@ -767,6 +807,8 @@ impl View {
             } else {
                 "HOLD SPACE".into()
             }
+        } else if r.bank_show > 0 {
+            format!("+{}K  VORTEX LIT", r.bank_award / 1000)
         } else if g.balls.iter().any(|b| matches!(b.state, Hold::Spiral(_))) {
             "VORTEX".into()
         } else if r.loft.remaining > 0 {

@@ -12,16 +12,20 @@ seven seconds gives one replay per turn. Launch again with Space.
   As the ball rolls across the raised deck, tap Left or Z to aim its
   small flipper at the three lamps. Each new target pays 3,000 and stays
   amber until the set is complete or the next serve. Repeats pay 750.
-  Entry pays 1,500. Complete the set for 15 seconds of double scoring.
+  Entry pays 1,500. Two small pops on the deck pay 500 apiece.
+  The curved entrance flares at the bottom. Loose balls can cross
+  below the return and drain outside the left divider.
+  Complete the set for 15 seconds of double scoring.
   Let the ball pass the tip to return through the left inlane.
 
 - Keep the ball up top with the upper right bat. The two orange power
   bumpers kick harder and pay 750 each. Three teal pops and the center
-  bumper pay 350. Catch the shoulder of the big amber bumper to
+  bumper pay 350. The large off-center midfield pop pays 750. Catch the shoulder of the big amber bumper to
   kick the ball back uphill. Every fifth hit adds 5,000.
 - Aim straight at the three drop targets below the middle bumper.
   A hit earns 1,000 or 3,000 on the traveling gold light. Hit another within six seconds for 5,000 more.
-  Clearing the bank earns 10,000 and lights the vortex. Until collection,
+  Clearing the bank earns 25,000 (50,000 during Loft 2×). Gold lamps
+  lead to the lit vortex. Until collection,
   the top wall changes its kick and pays 2,500 instead of 200.
 - Collect the lit vortex for 100,000 and multiball. The bank resets
   on the next serve. An unlit vortex still awards 25,000 and multiball.

@@ -14,13 +14,15 @@ pub const ROTOR_RADIUS: f32 = 43.;
 pub const LANES: [(f32, f32); 2] = [(211., 501.), (386., 501.)];
 pub const LANE_HALF: f32 = 29.;
 pub const UPKICK: usize = 5;
-pub const JETS: [(f32, f32); 6] = [
+pub const MID: usize = 6;
+pub const JETS: [(f32, f32); 7] = [
     (112., 160.),
     (453., 157.),
     (224., 113.),
     (337., 105.),
     (285., 222.),
     (245., 414.),
+    (353., 705.),
 ];
 pub const SPINNERS: [(f32, f32); 2] = [(177., 263.), (405., 263.)];
 pub const HALF_GATE: f32 = 34.;
@@ -147,7 +149,7 @@ pub const PADS: [&[(f32, f32)]; 6] = [
     &[(355., 4.), (314., 3.), (273., 4.)],
     &[(0., 472.), (52., 493.), (111., 522.)],
     &[(560., 568.), (538., 612.), (560., 677.)],
-    &[(111., 522.), (119., 731.), (0., 770.)],
+    &[(111., 522.), (119., 712.)],
     &[(560., 687.), (534., 733.), (560., 773.)],
 ];
 pub const VORTEX: (f32, f32) = (500., 520.);
@@ -155,6 +157,7 @@ pub fn floor(_x: f32, z: f32) -> f32 {
     HEIGHT * ((FOOT - z) / (FOOT - START)).clamp(0., 1.)
 }
 pub const SLING: [(f32, f32); 4] = [(120., 820.), (99., 891.), (183., 920.), (120., 820.)];
+pub const LEFT_DIVIDER: (f32, f32) = (49., 851.);
 pub const RETURN: &[(f32, f32)] = &[
     (47., 806.),
     (44., 868.),
@@ -229,6 +232,16 @@ pub fn rails(mut line: impl FnMut(&[(f32, f32)], Part)) {
     for (i, pad) in PADS.iter().enumerate() {
         line(pad, Part::Pad(i));
     }
+    line(
+        &[
+            PADS[4][1],
+            (116., 723.),
+            (107., 731.),
+            (92., 735.),
+            (0., 740.),
+        ],
+        Part::Wall,
+    );
     line(OUTER, Part::Wall);
     line(&[(560., APRON), (560., GATE)], Part::Wall);
     line(&KICKER, Part::Sling(2));
@@ -236,7 +249,11 @@ pub fn rails(mut line: impl FnMut(&[(f32, f32)], Part)) {
     line(DIVIDER, Part::Wall);
     line(REBOUND, Part::Rebound);
     for side in 0..2 {
-        for rail in [RETURN, EXIT, &SLING[..3]] {
+        let divider = if side == 0 { &RETURN[1..] } else { RETURN };
+        if side == 0 {
+            line(&[LEFT_DIVIDER, RETURN[1]], Part::Wall);
+        }
+        for rail in [divider, EXIT, &SLING[..3]] {
             let path = rail
                 .iter()
                 .map(|&(x, z)| (mirror(x, side), z))
@@ -276,7 +293,7 @@ pub fn build(s: &mut ColliderSet) {
     });
     // Round the exposed ends so a slow ball cannot balance on the flat cut.
     let (x, z) = RETURN[0];
-    for (x, z) in [(x, z), (mirror(x, 1), z), (WALL, GATE)] {
+    for (x, z) in [LEFT_DIVIDER, (mirror(x, 1), z), (WALL, GATE)] {
         s.insert(shape(
             ColliderBuilder::cylinder(20., 4.)
                 .translation(vector![x, floor(x, z) + 12., z])
@@ -299,7 +316,7 @@ pub fn build(s: &mut ColliderSet) {
 }
 
 pub fn jet_radius(i: usize) -> f32 {
-    [46., 46., 21., 20., 24., 42.][i]
+    [46., 46., 21., 20., 24., 42., 33.][i]
 }
 
 pub fn rail([(x, z), (a, b)]: [(f32, f32); 2], part: Part) -> Collider {

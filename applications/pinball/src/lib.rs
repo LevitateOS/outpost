@@ -63,6 +63,8 @@ pub struct Rules {
     down: u8,
     combo: u32,
     jackpot: bool,
+    bank_show: u32,
+    bank_award: u64,
     pub score: u64,
     pub sounds: Vec<(AudioCue, f32)>,
     flash: [u32; JETS.len()],
@@ -111,7 +113,10 @@ impl Rules {
         if self.down == 7 {
             self.jackpot = true;
             self.burst = 240;
-            self.award(10000, AudioCue::PowerUp, "VORTEX LIT");
+            self.bank_show = 480;
+            let before = self.score;
+            self.award(25000, AudioCue::PowerUp, "VORTEX LIT");
+            self.bank_award = self.score - before;
         }
     }
     fn turbine(&mut self, speed: f32) {
@@ -157,6 +162,7 @@ impl Rules {
                 &mut self.notice,
                 &mut self.launch_save,
                 &mut self.burst,
+                &mut self.bank_show,
             ])
         {
             *n = n.saturating_sub(1);
@@ -320,6 +326,7 @@ impl Rig {
         self.rules.hits = 0;
         self.rules.down = 0;
         self.rules.combo = 0;
+        self.rules.bank_show = 0;
         self.rules.jackpot = false;
         self.rules.spun = 0;
         self.rules.wheels = Default::default();
@@ -437,7 +444,7 @@ impl Rig {
                     b.state = Hold::Free;
                     body.set_enabled(true);
                     body.set_translation(vortex_center(), true);
-                    body.set_linvel(vector![-215., 0., -270.], true);
+                    body.set_linvel(vector![-210., 0., -270.], true);
                     body.set_angvel(Vector::zeros(), true);
                     b.follow = None;
                     b.stroke = 0;
@@ -452,6 +459,7 @@ impl Rig {
                         );
                     }
                     if self.rules.jackpot {
+                        self.rules.bank_show = 0;
                         self.rules.jackpot = false;
                         self.rules.burst = 360;
                         self.rules
@@ -520,7 +528,7 @@ impl Rig {
                     b.state = Hold::Free;
                     b.exiting_vortex = true;
                     body.set_enabled(true);
-                    body.set_linvel(vector![-420., 0., 0.], true);
+                    body.set_linvel(vector![-165., 0., 0.], true);
                     r.sounds.push((AudioCue::Kicker, 0.8));
                     continue;
                 }
@@ -628,9 +636,9 @@ impl Rig {
             }
             let cradle = (0..self.bats.len())
                 .any(|i| self.pressed[control(i)] && horizontal(pos, pivot(i)) < BAT + 20.);
-            // A queue of balls can roll slowly along a resting lower bat.
+            // A ball can roll slowly off an inlane divider or along a resting bat.
             // Count downhill progress even while still inside the search radius.
-            let rolling = pos.z > 940. && pos.z > b.anchor.z + RADIUS;
+            let rolling = pos.z > RETURN[0].1 - 2. * RADIUS && pos.z > b.anchor.z + RADIUS;
             if cradle || rolling || (pos - b.anchor).norm_squared() > 35. * 35. {
                 b.dwell = 0;
                 b.anchor = pos;
@@ -792,7 +800,7 @@ impl Rig {
                         body.set_linvel(outgoing, true);
                         r.hits += 1;
                         r.flash[j] = 42;
-                        if j < 2 {
+                        if j < 2 || j == MID {
                             r.award(750, AudioCue::PowerBumper, "");
                         } else {
                             r.award(350, AudioCue::Bumper, "");

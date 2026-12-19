@@ -3,7 +3,10 @@ use super::*;
 use rapier3d::na::Vector2;
 type V = Vector2<f32>;
 pub const MOUTH: f32 = 700.;
-pub const X: f32 = 181.;
+pub const HALF_MOUTH: f32 = 44.;
+pub const POP_RADIUS: f32 = 10.;
+pub const POPS: [(f32, f32); 2] = [(15., 575.), (103., 625.)];
+pub const X: f32 = 170.;
 pub const LEFT: f32 = 5.;
 pub const RIGHT: f32 = 113.;
 pub const BACK: f32 = 529.;
@@ -15,18 +18,29 @@ pub const BONUS: u32 = 15 * 240;
 pub const fn bed(z: f32) -> f32 {
     64. - 0.105 * (z - BACK)
 }
-pub const RAMP: [Vector<f32>; 4] = [
-    vector![X, 0., MOUTH],
-    vector![166., 12., 649.],
-    vector![145., 36., 599.],
-    vector![101., bed(578.), 578.],
-];
-pub const RETURN_LANE: [Vector<f32>; 4] = [
-    vector![95., bed(DRAIN), DRAIN],
-    vector![92., 32., 755.],
-    vector![74., 16., 790.],
-    vector![74., 3., 818.],
-];
+// Both the guide and its two rails follow this cubic curve.
+pub fn track(out: bool, t: f32) -> Vector<f32> {
+    let [a, b, c, d] = if out {
+        [
+            vector![95., bed(DRAIN), DRAIN],
+            vector![95., 35., 751.],
+            vector![76., 10., 772.],
+            vector![76., 2., 790.],
+        ]
+    } else {
+        [
+            vector![X, 0., MOUTH],
+            vector![X, 8., 629.],
+            vector![169., bed(578.), 578.],
+            vector![101., bed(578.), 578.],
+        ]
+    };
+    let u = 1. - t;
+    a * u.powi(3) + b * (3. * u * u * t) + c * (3. * u * t * t) + d * t.powi(3)
+}
+pub fn flare(t: f32) -> f32 {
+    (1. - t / 0.28).max(0.).powi(2)
+}
 pub const TARGETS: [f32; 3] = [23., 59., 95.];
 
 pub struct State {
@@ -34,6 +48,7 @@ pub struct State {
     pub remaining: u32,
     pub angle: f32,
     rising: bool,
+    pub pops: [u32; 2],
     pub flash: [u32; 3],
 }
 impl Default for State {
@@ -44,13 +59,14 @@ impl Default for State {
             angle: REST_ANGLE,
             rising: false,
             flash: [0; 3],
+            pops: [0; 2],
         }
     }
 }
 impl State {
     pub fn tick(&mut self, left: bool) {
         self.remaining = self.remaining.saturating_sub(1);
-        for f in &mut self.flash {
+        for f in self.flash.iter_mut().chain(&mut self.pops) {
             *f = f.saturating_sub(1);
         }
         let last = self.angle;
@@ -89,8 +105,7 @@ impl Rules {
 pub enum Ride {
     Guide {
         out: bool,
-        segment: usize,
-        distance: f32,
+        progress: f32,
         speed: f32,
         offset: f32,
     },
@@ -104,15 +119,14 @@ impl Ride {
     pub fn enter(p: Vector<f32>, v: Vector<f32>) -> Option<Self> {
         let offset = p.x - X;
         let speed = -v.z * 0.91 - v.x * 0.41;
-        (offset.abs() <= 16.
+        (offset.abs() <= HALF_MOUTH - RADIUS
             && p.y <= RADIUS + 4.
             && speed >= 1320.
             && v.z < 0.
-            && (0.21..0.72).contains(&(v.x / v.z)))
+            && (0.18..0.84).contains(&(v.x / v.z)))
         .then_some(Self::Guide {
             out: false,
-            segment: 0,
-            distance: 0.,
+            progress: 0.,
             speed: speed.min(1720.),
             offset,
         })
@@ -121,38 +135,37 @@ impl Ride {
         match self {
             Self::Guide {
                 out,
-                segment,
-                distance,
+                progress,
                 speed,
                 offset,
             } => {
-                let path = if *out { RETURN_LANE } else { RAMP };
-                let d = path[*segment + 1] - path[*segment];
+                let d = (track(*out, *progress + 0.001) - track(*out, *progress)) * 1000.;
                 let t = d.normalize();
                 *speed = (*speed + (1030. * t.z - 9740. * t.y) * DT)
                     .clamp(320., if *out { 600. } else { 1720. });
-                *distance += *speed * DT;
-                let mut pos = path[*segment] + t * distance.min(d.norm());
-                pos.x += *offset * (1. - (*segment as f32 + *distance / d.norm()) / 3.).max(0.);
+                *progress = (*progress + *speed * DT / d.norm()).min(1.);
+                let mut pos = track(*out, *progress);
+                pos.x += *offset
+                    * if *out {
+                        (1. - *progress).powi(2)
+                    } else {
+                        flare(*progress)
+                    };
                 body.set_translation(pos + Vector::y() * RADIUS, true);
-                if *distance >= d.norm() {
-                    *segment += 1;
-                    *distance -= d.norm();
-                    if *segment == 3 {
-                        if *out {
-                            body.set_enabled(true);
-                            body.set_linvel(t * *speed, true);
-                            body.set_angvel(Vector::zeros(), true);
-                            return true;
-                        }
-                        // The curved end of the guide feeds across the bat.
-                        *self = Self::Play {
-                            p: V::new(pos.x, pos.z),
-                            v: V::new(-260. + *offset * 3., 65.),
-                            cool: 0,
-                        };
-                        r.award(1500, AudioCue::Servo, "LOFT");
+                if *progress >= 1. {
+                    if *out {
+                        body.set_enabled(true);
+                        body.set_linvel(t * *speed, true);
+                        body.set_angvel(Vector::zeros(), true);
+                        return true;
                     }
+                    // The curved end of the guide feeds across the bat.
+                    *self = Self::Play {
+                        p: V::new(pos.x, pos.z),
+                        v: V::new(-260. + *offset * 1.5, 65.),
+                        cool: 0,
+                    };
+                    r.award(1500, AudioCue::Servo, "LOFT");
                 }
             }
             Self::Play { p, v, cool } => {
@@ -172,6 +185,25 @@ impl Ride {
                     v.y = v.y.abs() * 0.45;
                     let j = (((p.x - LEFT) / 36.) as usize).min(2);
                     r.strike(j);
+                }
+                for (i, (x, z)) in POPS.into_iter().enumerate() {
+                    let center = V::new(x, z);
+                    let delta = *p - center;
+                    if delta.norm_squared() < (RADIUS + POP_RADIUS).powi(2) {
+                        let n = delta.try_normalize(0.001).unwrap_or(V::y());
+                        *p = center + n * (RADIUS + POP_RADIUS);
+                        let speed = v.dot(&n);
+                        if speed < 0. {
+                            let kick = if r.loft.pops[i] == 0 {
+                                r.loft.pops[i] = 42;
+                                r.award(500, AudioCue::Bumper, "");
+                                400.
+                            } else {
+                                0.
+                            };
+                            *v += n * ((-speed * 0.78).max(kick) - speed);
+                        }
+                    }
                 }
                 let base = V::new(PIVOT.0, PIVOT.1);
                 let tip = r.loft.tip();
@@ -199,8 +231,7 @@ impl Ride {
                 if p.y >= DRAIN {
                     *self = Self::Guide {
                         out: true,
-                        segment: 0,
-                        distance: 0.,
+                        progress: 0.,
                         speed: 430.,
                         offset: p.x - 95.,
                     };

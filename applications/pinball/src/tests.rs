@@ -524,13 +524,15 @@ fn three_physical_drops_light_one_vortex_jackpot() {
         }
         assert!(!g.shapes[g.drops[j]].is_enabled());
     }
-    assert_eq!(g.rules.score, 29000);
+    assert_eq!(g.rules.score, 44000);
+    assert_eq!(g.rules.bank_award, 25000);
+    assert!(g.rules.bank_show > 0);
     assert!(g.rules.jackpot);
     g.bodies[g.balls[0].id].set_translation(vortex_center(), true);
     for _ in 0..SPIN_TICKS + 2 {
         g.step();
     }
-    assert_eq!(g.rules.score, 129000);
+    assert_eq!(g.rules.score, 144000);
     assert!(!g.rules.jackpot);
     assert_eq!(g.balls.len(), 2);
 }
@@ -580,7 +582,7 @@ fn bank_and_spinner_shots() {
     let mut drops = [0; 3];
     let mut gates = [0; 2];
     for side in 0..2 {
-        for delay in [160, 161, 165, 166, 167, 170, 171, 172, 189, 190, 191] {
+        for delay in 160..=215 {
             let mut g = ball_at(mirror(72., side), 878.);
             g.bodies[g.balls[0].id].set_linvel(vector![0., 0., 400.], true);
             for tick in 0..530 {
@@ -604,7 +606,7 @@ fn bank_and_spinner_shots() {
 
 #[test]
 fn slow_returns_clear_rail_ends() {
-    for (x, z) in [(552., GATE), (51., RETURN[0].1), (509., RETURN[0].1)] {
+    for (x, z) in [(552., GATE), (51., LEFT_DIVIDER.1), (509., RETURN[0].1)] {
         let mut g = ball_at(x, z - 20.);
         for _ in 0..300 {
             g.step();
@@ -721,10 +723,7 @@ fn direct_flipper_shots() {
     for side in 0..2 {
         let mut targets = [0; 3];
 
-        for delay in [
-            159, 160, 164, 165, 166, 167, 171, 177, 179, 181, 183, 185, 187, 189, 190, 191, 204,
-            207, 208, 210, 214, 220,
-        ] {
+        for delay in 159..=220 {
             let mut g = ball_at(mirror(72., side), 878.);
             g.bodies[g.balls[0].id].set_linvel(vector![0., 0., 400.], true);
             let mut clear = true;
@@ -803,7 +802,7 @@ fn amber_jet_returns_crossing_balls_uphill() {
 
 #[test]
 fn loft_shots() {
-    for delay in 198..=202 {
+    for delay in 197..=210 {
         let mut g = ball_at(488., 878.);
         let id = g.balls[0].id;
         g.bodies[id].set_linvel(vector![0., 0., 400.], true);
@@ -828,7 +827,8 @@ fn loft_shots() {
 #[test]
 fn loft_targets() {
     let mut hits = [0; 3];
-    for delay in (324..451).step_by(2) {
+    let mut pops = [false; 2];
+    for delay in 324..451 {
         let mut g = ball_at(488., 878.);
         let id = g.balls[0].id;
         g.bodies[id].set_linvel(vector![0., 0., 400.], true);
@@ -836,6 +836,9 @@ fn loft_targets() {
             g.pressed[1] = (200..224).contains(&t);
             g.pressed[0] = (delay..delay + 24).contains(&t);
             g.step();
+            for (hit, flash) in pops.iter_mut().zip(g.rules.loft.pops) {
+                *hit |= flash > 0;
+            }
             let mask = g.rules.loft.charge;
             if mask > 0 {
                 hits[mask.trailing_zeros() as usize] += 1;
@@ -845,7 +848,8 @@ fn loft_targets() {
         }
     }
     assert!(hits.iter().all(|&n| n >= 3), "{hits:?}");
-    println!("Loft timing sweep {hits:?}");
+    println!("Loft timing sweep {hits:?} pops {pops:?}");
+    assert_eq!(pops, [true, true]);
 }
 
 #[test]
@@ -858,5 +862,58 @@ fn loft_requires_an_uphill_shot() {
 
 #[test]
 fn slow_multiball_feed_does_not_trigger_recovery() {
-    assert_eq!(play(142, true).rules.searches, 0);
+    for pull in [142, 183] {
+        assert_eq!(play(pull, true).rules.searches, 0);
+    }
+}
+
+#[test]
+fn bank_bonus_shows_the_multiplied_award() {
+    let mut r = Rules::default();
+    r.loft.remaining = 50;
+    for i in 0..3 {
+        r.drop_target(i, 0);
+    }
+    assert_eq!(r.bank_award, 50000);
+    for _ in 0..480 {
+        r.tick();
+    }
+    assert_eq!(r.bank_show, 0);
+    assert!(r.jackpot);
+}
+#[test]
+fn midfield_pop_scores_and_kicks() {
+    let (x, z) = JETS[MID];
+    let mut g = ball_at(x - jet_radius(MID) - RADIUS - 2., z);
+    let id = g.balls[0].id;
+    g.bodies[id].set_linvel(vector![420., 0., 0.], true);
+    for _ in 0..6 {
+        g.step();
+    }
+    assert!(g.rules.flash[MID] > 0);
+    assert_eq!(g.rules.score, 750);
+    assert!(g.bodies[id].linvel().x < -600.);
+}
+#[test]
+fn loose_cross_table_shot_can_drain_left() {
+    let mut drains = 0;
+    for speed in (50..=400).step_by(25) {
+        let mut g = ball_at(248., 748.);
+        let id = g.balls[0].id;
+        g.bodies[id].set_linvel(vector![-920., 0., speed as f32], true);
+        let mut outside = false;
+        for _ in 0..450 {
+            g.step();
+            if g.ready() {
+                if outside {
+                    drains += 1;
+                }
+                break;
+            }
+            let p = g.bodies[id].translation();
+            outside |= p.x < 35. && p.z > 864.;
+        }
+    }
+    println!("left outlane {drains}/15");
+    assert!(drains >= 3, "{drains}");
 }
