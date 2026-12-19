@@ -1,6 +1,23 @@
 # Gate 5.6 — Outpost Pinball
 
-## Revision 23 • Reactor prototype • pending owner direction
+## Revision 24 • open pop bank • interim baseline
+
+Build 262c8d9 runs in Rocky Workspace 1. [Simulated charge](evidence/revision-24.png)
+and [controls and theme](../../../applications/pinball/README.md).
+
+- Removed the opaque raised chamber, fade, guided paths and special
+  simulation. Three physical pops now use the shared playfield. Lighting
+  the full bank doubles scoring for 15 seconds.
+- Owner wants a distinctive shot that changes play. Open pops alone do
+  not meet this goal. Keep the approach visible and avoid fading parts.
+  The next design decision is what mechanism opens or redirects a shot.
+- Host and Rocky passed 38 release tests including 48 slow feeds without
+  recovery and an 80-timing right bat sweep. Six host and seven Rocky
+  timings lit all three. Turbine and direct target shots still pass.
+  Verified live window and matching installed and running release SHA256
+  6b80f51e6d828a243df4c4e7e615ac3a8bf11bcf34bc7f0a8d0c1d2ff2da1a72.
+
+## Revision 23 • Reactor prototype • superseded
 
 Build d3f5c45 runs in Rocky Workspace 1. [Simulated multiplier shot](evidence/revision-23.png)
 and [controls and theme](../../../applications/pinball/README.md).
