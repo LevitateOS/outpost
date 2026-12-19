@@ -1,4 +1,5 @@
 pub mod audio;
+mod deck;
 pub mod table;
 pub mod view;
 use audio::AudioCue;
@@ -13,6 +14,7 @@ enum Hold {
     Ready,
     Free,
     Spiral(u32),
+    Deck(deck::Ride),
     Queued(u32),
 }
 struct Ball {
@@ -52,6 +54,7 @@ impl Spinner {
 pub struct Rules {
     rotor: Spinner,
     reverse: bool,
+    deck_light: usize,
     lanes: u8,
     wheels: [Spinner; 2],
     spun: u8,
@@ -337,6 +340,9 @@ impl Rig {
         self.balls.is_empty()
     }
     pub fn flip(&mut self, side: usize) {
+        if !self.pressed[side] && self.balls.iter().any(|b| matches!(b.state, Hold::Deck(_))) {
+            self.rules.deck_light = (self.rules.deck_light + if side == 0 { 2 } else { 1 }) % 3;
+        }
         self.pressed[side] = true;
     }
     pub fn charge(&mut self) {
@@ -519,6 +525,14 @@ impl Rig {
                     b.state = Hold::Queued(n - 1);
                     continue;
                 }
+                Hold::Deck(ref mut ride) => {
+                    if ride.advance(body, r) {
+                        b.state = Hold::Free;
+                        b.anchor = *body.translation();
+                        b.dwell = 0;
+                    }
+                    continue;
+                }
                 Hold::Ready | Hold::Spiral(_) => continue,
                 Hold::Free => (),
             }
@@ -552,6 +566,17 @@ impl Rig {
                 body.set_enabled(false);
                 body.set_angvel(Vector::zeros(), true);
                 b.state = Hold::Ready;
+                continue;
+            }
+
+            if b.previous_z >= deck::MOUTH
+                && pos.z < deck::MOUTH
+                && let Some(ride) = deck::Ride::enter(pos, *body.linvel())
+            {
+                b.follow = None;
+                b.state = Hold::Deck(ride);
+                body.set_enabled(false);
+                r.sounds.push((AudioCue::Servo, -0.7));
                 continue;
             }
 

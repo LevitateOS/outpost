@@ -256,7 +256,7 @@ impl View {
     fn ball(&self, c: &Context, v: Vector<f32>, scale: f32) {
         let (x, y) = self.project(v);
         let r = self.project(v + self.right * RADIUS * scale).0 - x;
-        let shadow = self.at(v.x, v.z, 1.);
+        let shadow = self.project(v - Vector::y() * (RADIUS - 1.));
         disc(
             c,
             (shadow.0 + 1., shadow.1 + 2.),
@@ -490,6 +490,152 @@ impl View {
             )
         });
     }
+    fn switchback(&self, c: &Context, g: &Rig) {
+        use deck::{ARC, LIP};
+        let end = LIP + ARC;
+        let projected = |lane, dy| {
+            deck::path(lane)
+                .iter()
+                .map(|p| self.project(*p + Vector::y() * dy))
+                .collect::<Vec<_>>()
+        };
+        let tracks = [0, 1, 2].map(|i| projected(i, 0.));
+        let w = self.radius(90., 600., deck::PITCH);
+        c.save().unwrap();
+        c.set_line_cap(cairo::LineCap::Butt);
+        for lane in [0, 2] {
+            let shadow = deck::path(lane)
+                .iter()
+                .map(|p| self.at(p.x + 5., p.z + 4., 1.))
+                .collect::<Vec<_>>();
+            line(c, &shadow, w, 0x101b27);
+        }
+        for (x, z) in [(19., 550.), (139., 535.), (16., 683.), (99., 686.)] {
+            let foot = self.at(x, z, 0.);
+            let top = self.project(vector![x, 59., z]);
+            line(c, &[foot, top], 8., DARK);
+            line(c, &[foot, top], 5., 0x987349);
+            line(c, &[foot, top], 1., WHITE);
+            disc(c, foot, 5., 3., STEEL);
+        }
+        // Smoked glass keeps the lower shot visible through the elevated fan.
+        c.push_group();
+        for (size, k) in [
+            (1.12, DARK),
+            (1.04, STEEL),
+            (0.94, 0x124554),
+            (0.71, 0x092936),
+        ] {
+            for tr in &tracks {
+                line(c, tr, w * size, k);
+            }
+        }
+        // Keep the approach and collector free of transverse seams.
+        for tr in &tracks {
+            line(c, &tr[LIP..=end + 2], w * 0.83, 0x103745);
+        }
+        let edge = |pts: &[Pt], side: f64| {
+            let border = pts
+                .iter()
+                .enumerate()
+                .map(|(i, &(x, y))| {
+                    let (a, b) = pts[i.saturating_sub(1)];
+                    let (u, v) = pts[(i + 1).min(pts.len() - 1)];
+                    let d = w * side / (u - a).hypot(v - b);
+                    (x + (v - b) * d, y - (u - a) * d)
+                })
+                .collect::<Vec<_>>();
+            line(c, &border, 4., 0x14202c);
+            line(c, &border, 2.6, STEEL);
+            line(c, &border, 0.9, WHITE);
+        };
+        edge(&tracks[0], -0.5);
+        edge(&tracks[2], 0.5);
+        for pair in tracks.windows(2) {
+            let divider = (end..=end + 2)
+                .map(|n| ((pair[0][n].0 + pair[1][n].0) / 2., pair[0][n].1))
+                .collect::<Vec<_>>();
+            line(c, &divider, 3., STEEL);
+            disc(c, divider[0], 2.5, 2., WHITE);
+        }
+        let tip = tracks[0][0];
+        let funnel = [
+            self.at(deck::ENTRY - 28., deck::MOUTH, 0.),
+            self.at(deck::ENTRY + 28., deck::MOUTH, 0.),
+            (tracks[0][2].0 + w * 0.43, tracks[0][2].1),
+            (tracks[0][2].0 - w * 0.43, tracks[0][2].1),
+        ];
+        poly(c, &funnel, 0x103745);
+        for (i, j) in [(0, 3), (1, 2)] {
+            line(c, &[funnel[i], funnel[j]], 3., STEEL);
+            lamp(c, funnel[i], 3., ICE, true);
+        }
+        c.set_line_cap(cairo::LineCap::Round);
+        for i in 0..3 {
+            let x = deck::lane_x(i);
+            let lit = i == g.rules.deck_light;
+            let k = if lit { GOLD } else { ICE };
+            let at =
+                |dx, z| self.project(vector![x + dx, deck::HEIGHT - (z - deck::SPLIT) / 11., z]);
+            line(
+                c,
+                &[at(0., 555.), at(0., 678.)],
+                w * 0.56,
+                if lit { 0x764211 } else { 0x071e2a },
+            );
+            line(c, &[at(-9., 580.), at(0., 591.), at(9., 580.)], 2., k);
+            let p = at(0., deck::SWITCH - 18.);
+            disc(c, p, w * 0.31, w * 0.23, STEEL);
+            lamp(c, p, w * 0.27, k, lit);
+            if lit {
+                glow(c, p, w * 0.92, GOLD, 0.4);
+            }
+        }
+        let mouth = tip;
+        for &(x, y) in &tracks[0][..3] {
+            line(
+                c,
+                &[
+                    (x - w * 0.31, y - 1.),
+                    (x - 2., y - w * 0.27),
+                    (x + w * 0.29, y - 4.),
+                ],
+                2.6,
+                ICE,
+            );
+        }
+        line(
+            c,
+            &[
+                (mouth.0 - w * 0.48, mouth.1 + 3.),
+                (mouth.0 + w * 0.46, mouth.1 - 3.),
+            ],
+            2.,
+            GOLD,
+        );
+        for n in (2..ARC).step_by(3) {
+            lamp(
+                c,
+                tracks[1][LIP + n],
+                2.1,
+                ICE,
+                (g.ticks / 24 + (ARC - n) as u32 / 3).is_multiple_of(4),
+            );
+        }
+        c.pop_group_to_source().unwrap();
+        c.paint_with_alpha(
+            if g.balls.iter().any(|b| {
+                let p = g.bodies[b.id].translation();
+                b.state == Hold::Free && p.x < 190. && (440.0..800.).contains(&p.z)
+            }) {
+                0.36
+            } else {
+                0.94
+            },
+        )
+        .unwrap();
+        c.restore().unwrap();
+    }
     pub fn draw(&self, c: &Context, g: &Rig, paused: bool, audio: bool) {
         c.set_source_surface(&self.base, 0., 0.).unwrap();
         c.paint().unwrap();
@@ -598,6 +744,7 @@ impl View {
             disc(c, end(-1., 9.), width * 0.36, width * 0.29, 0x414857);
             disc(c, end(-1., 10.), width * 0.23, width * 0.19, STEEL);
         }
+        self.switchback(c, g);
         for b in &g.balls {
             if matches!(b.state, Hold::Queued(_)) {
                 continue;

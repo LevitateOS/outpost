@@ -8,6 +8,15 @@ seven seconds gives one replay per turn. Launch again with Space.
 
 ## Shots to try
 
+- Switchback is the raised three-lane deck on the left. Shoot the teal
+  chevrons with the lower right flipper, slightly later than a turbine
+  shot. A firm diagonal shot climbs the ramp. A weak or glancing shot
+  stays on the lower playfield. Entry angle and position select the bend.
+  While the ball is on the track, tap either flipper to shift the amber
+  light left or right before the ball crosses the lane switch. A match
+  pays 25,000 and a miss pays 2,500. All three lanes merge into the
+  left inlane. The flipper buttons still operate the bats during multiball.
+
 - Keep the ball up top with the upper right bat. The two orange power
   bumpers kick harder and pay 750 each. Three teal pops and the center
   bumper pay 350. Catch the shoulder of the big amber bumper to

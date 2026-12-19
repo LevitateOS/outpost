@@ -800,3 +800,74 @@ fn amber_jet_returns_crossing_balls_uphill() {
         }
     }
 }
+
+#[test]
+fn deck_shots() {
+    let mut lanes = [0; 3];
+    for delay in 197..205 {
+        let mut g = ball_at(488., 878.);
+        let id = g.balls[0].id;
+        g.bodies[id].set_linvel(vector![0., 0., 400.], true);
+        let mut entered = false;
+        let mut lane = None;
+        let mut released = false;
+        for tick in 0..900 {
+            g.pressed[1] = (delay..delay + 24).contains(&tick);
+            g.step();
+            let p = *g.bodies[id].translation();
+            if matches!(g.balls[0].state, Hold::Deck(_)) {
+                entered = true;
+                if p.z > 555. && p.z < 610. && p.x < 120. && lane.is_none() {
+                    let j = (0..3)
+                        .find(|&j| (deck::lane_x(j) - p.x).abs() < 1.)
+                        .unwrap();
+                    lane = Some(j);
+                    if j != 0 {
+                        let key = if j == 1 { 1 } else { 0 };
+                        g.flip(key);
+                        g.flip(key);
+                        assert_eq!(g.rules.deck_light, j);
+                        g.pressed[key] = false;
+                    }
+                }
+            } else if entered {
+                if !released {
+                    assert!(g.rules.score >= 25000);
+                    assert!(p.z >= deck::EXIT && (p.x - 72.).abs() < 1.);
+                    released = true;
+                }
+                if p.z > 948. {
+                    println!("delay {delay} lane {lane:?} return {p:?}");
+                    assert!((75.0..210.).contains(&p.x));
+                    lanes[lane.unwrap()] += 1;
+                    break;
+                }
+            } else if p.z < 680. {
+                break;
+            }
+        }
+        if entered {
+            assert!(released);
+        }
+    }
+    assert!(lanes.iter().all(|&n| n > 0), "{lanes:?}");
+}
+
+#[test]
+fn unlit_deck_scores_once_and_soft_shots_stay_below() {
+    for (speed, expected) in [(800., 0), (1550., 2500)] {
+        let mut g = ball_at(deck::ENTRY + 2., deck::MOUTH + 2.);
+        let id = g.balls[0].id;
+        g.bodies[id].set_linvel(vector![-speed * 0.42, 0., -speed], true);
+        g.step();
+        assert_eq!(matches!(g.balls[0].state, Hold::Deck(_)), expected > 0);
+        for _ in 0..600 {
+            if g.balls[0].state == Hold::Free {
+                break;
+            }
+            g.step();
+        }
+        assert_eq!(g.balls[0].state, Hold::Free);
+        assert_eq!(g.rules.score, expected);
+    }
+}
