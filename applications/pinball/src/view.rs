@@ -7,7 +7,9 @@ pub const W: usize = 560;
 pub const H: usize = 680;
 type Pt = (f64, f64);
 const ICE: u32 = 0x54f6e3;
-const GOLD: u32 = 0xffb552;
+const GOLD: u32 = 0xffce40;
+const RUBY: u32 = 0xff304b;
+const VIOLET: u32 = 0x9778e5;
 const RED: u32 = 0xff624c;
 const STEEL: u32 = 0xa8bbc3;
 const DARK: u32 = 0x080e15;
@@ -184,7 +186,7 @@ impl View {
         let t = g.rules.flash[i] as f64 / 42.;
         let top = self.at(x, z, 29. - (t * PI).sin() as f32 * 4.);
         let k = if i < 2 {
-            0xff7341
+            0xff3349
         } else if i < 5 {
             ICE
         } else {
@@ -230,6 +232,18 @@ impl View {
                 );
             }
             disc(c, top, r * 0.52, r * 0.35, 0x773016);
+        }
+        if i < 2 {
+            for n in 0..8 {
+                let a = TAU * n as f64 / 8.;
+                disc(
+                    c,
+                    (top.0 + r * 0.68 * a.cos(), top.1 + r * 0.44 * a.sin()),
+                    r * 0.175,
+                    r * 0.12,
+                    0xffefd4,
+                );
+            }
         }
         if i == UPKICK {
             for offset in [-0.12, 0.17] {
@@ -337,7 +351,7 @@ impl View {
                 let v = j as f32 * 21.;
                 let bar = [track(-14., v), track(14., v)];
                 line(c, &bar, 10., DARK);
-                line(c, &bar, 5., if on { GOLD } else { 0x348889 });
+                line(c, &bar, 5., if on { GOLD } else { 0x4462aa });
                 if on {
                     glow(c, track(0., v), 21., GOLD, 0.38);
                 }
@@ -437,7 +451,73 @@ impl View {
         c.set_line_join(cairo::LineJoin::Round);
         let f = |x, z| self.at(x, z, 0.);
         let hull = OUTER.iter().map(|&(x, z)| f(x, z)).collect::<Vec<_>>();
-        poly(c, &hull, 0x23303c);
+        poly(c, &hull, 0x152452);
+        // Fixed speckle print on the lacquer, stable across frames and cameras.
+        for n in 0..290u32 {
+            let hash = n.wrapping_mul(2654435761);
+            let bits = (hash ^ (hash >> 16)).wrapping_mul(0x85ebca6b);
+            let x = 14. + (bits % 532) as f32;
+            let z = 14. + ((bits >> 12) % 1010) as f32;
+            if z < 158. && !(148.0..420.).contains(&x) {
+                continue;
+            }
+            let (u, v) = f(x, z);
+            disc(c, (u, v), 0.75, 0.64, 0x627bb0);
+            if n % 27 == 0 {
+                line(c, &[(u - 2., v), (u + 2., v)], 0.7, 0xadcdfd);
+                line(c, &[(u, v - 2.8), (u, v + 2.8)], 0.7, 0xadcdfd);
+            }
+        }
+        // A radio beacon under the five-pop progress lamps.
+        let orbit = |r: f32| {
+            (0..=64)
+                .map(|n| {
+                    let a = n as f32 * std::f32::consts::TAU / 64.;
+                    f(290. + a.cos() * r, 786. + a.sin() * r)
+                })
+                .collect::<Vec<_>>()
+        };
+        poly(c, &orbit(81.), 0x0d1942);
+        for (r, width, k) in [
+            (83., 1., 0x536fbb),
+            (73., 2., 0x354d94),
+            (57., 1., 0x6282c1),
+        ] {
+            line(c, &orbit(r), width, k);
+        }
+        for side in [-1., 1.] {
+            let at = |x, z| f(290. + side * x, 786. + z);
+            for radius in [22., 34.] {
+                let arc = (0..=16)
+                    .map(|n| {
+                        let a = n as f32 * 0.105 - 0.84;
+                        at(radius * a.cos(), -19. + radius * a.sin())
+                    })
+                    .collect::<Vec<_>>();
+                line(c, &arc, 2., 0x78c4fe);
+            }
+            line(c, &[at(0., -19.), at(17., 34.)], 3., 0xf09c54);
+            line(c, &[at(11., 16.), at(-17., 34.)], 1.5, 0xf09c54);
+        }
+        disc(c, f(290., 767.), 5., 4., RUBY);
+        for side in 0..2 {
+            let at = |x, z| self.at(mirror(x, side), z, 17.);
+            let face = SLING.map(|(x, z)| at(x, z));
+            poly(c, &face, 0x3f205a);
+            line(c, &face, 11., 0x981537);
+            line(c, &face, 8., RUBY);
+            poly(
+                c,
+                &[at(118., 838.), at(113., 885.), at(166., 905.)],
+                0x182354,
+            );
+            line(
+                c,
+                &[at(121., 853.), at(119., 883.), at(153., 897.)],
+                2.,
+                0x5298fa,
+            );
+        }
         line(c, &hull, 18., 0x425363);
         line(c, &hull, 12., DARK);
         line(c, &[f(559., GATE), f(608., GATE)], 4., GOLD);
@@ -483,7 +563,7 @@ impl View {
                     5.
                 },
                 if matches!(t, Part::Sling(_)) {
-                    GOLD
+                    RUBY
                 } else {
                     STEEL
                 },
@@ -508,7 +588,7 @@ impl View {
                 .iter()
                 .map(|p| self.at(p.x + 5., p.z + 4., 1.))
                 .collect::<Vec<_>>();
-            line(c, &shadow, w, 0x101b27);
+            line(c, &shadow, w, 0x090e2d);
         }
         for (x, z) in [(19., 550.), (139., 535.), (16., 683.), (99., 686.)] {
             let foot = self.at(x, z, 0.);
@@ -522,9 +602,9 @@ impl View {
         c.push_group();
         for (size, k) in [
             (1.12, DARK),
-            (1.04, STEEL),
-            (0.94, 0x124554),
-            (0.71, 0x092936),
+            (1.04, 0x563779),
+            (0.94, 0x604997),
+            (0.71, 0x8167c5),
         ] {
             for tr in &tracks {
                 line(c, tr, w * size, k);
@@ -532,8 +612,11 @@ impl View {
         }
         // Keep the approach and collector free of transverse seams.
         for tr in &tracks {
-            line(c, &tr[LIP..=end + 2], w * 0.83, 0x103745);
+            line(c, &tr[LIP..=end + 2], w * 0.83, VIOLET);
         }
+        // The raised shell catches light along the outer shoulder.
+        let crown = tracks[1][LIP + ARC / 2];
+        glow(c, crown, w * 1.55, 0xe7caff, 0.28);
         let edge = |pts: &[Pt], side: f64| {
             let border = pts
                 .iter()
@@ -545,9 +628,13 @@ impl View {
                     (x + (v - b) * d, y - (u - a) * d)
                 })
                 .collect::<Vec<_>>();
-            line(c, &border, 4., 0x14202c);
-            line(c, &border, 2.6, STEEL);
-            line(c, &border, 0.9, WHITE);
+            c.save().unwrap();
+            c.translate(0., 3.);
+            line(c, &border, 5., 0x1b103a);
+            c.restore().unwrap();
+            line(c, &border, 5., 0x271944);
+            line(c, &border, 2.6, 0x694a9f);
+            line(c, &border, 1., 0xe6ceff);
         };
         edge(&tracks[0], -0.5);
         edge(&tracks[2], 0.5);
@@ -555,17 +642,30 @@ impl View {
             let divider = (end..=end + 2)
                 .map(|n| ((pair[0][n].0 + pair[1][n].0) / 2., pair[0][n].1))
                 .collect::<Vec<_>>();
-            line(c, &divider, 3., STEEL);
+            line(c, &divider, 4., 0x4f377c);
+            line(c, &divider, 1.5, WHITE);
             disc(c, divider[0], 2.5, 2., WHITE);
         }
         let tip = tracks[0][0];
+        let tail = tracks[0].last().unwrap();
+        for (dy, k) in [(3., 0x2b1e48), (1., 0xceb5ff)] {
+            line(
+                c,
+                &[
+                    (tail.0 - w * 0.5, tail.1 + dy),
+                    (tail.0 + w * 0.5, tail.1 + dy),
+                ],
+                2.,
+                k,
+            );
+        }
         let funnel = [
             self.at(deck::ENTRY - 28., deck::MOUTH, 0.),
             self.at(deck::ENTRY + 28., deck::MOUTH, 0.),
             (tracks[0][2].0 + w * 0.43, tracks[0][2].1),
             (tracks[0][2].0 - w * 0.43, tracks[0][2].1),
         ];
-        poly(c, &funnel, 0x103745);
+        poly(c, &funnel, VIOLET);
         for (i, j) in [(0, 3), (1, 2)] {
             line(c, &[funnel[i], funnel[j]], 3., STEEL);
             lamp(c, funnel[i], 3., ICE, true);
@@ -574,54 +674,77 @@ impl View {
         for i in 0..3 {
             let x = deck::lane_x(i);
             let lit = i == g.rules.deck_light;
-            let k = if lit { GOLD } else { ICE };
             let at =
                 |dx, z| self.project(vector![x + dx, deck::HEIGHT - (z - deck::SPLIT) / 11., z]);
-            line(
-                c,
-                &[at(0., 555.), at(0., 678.)],
-                w * 0.56,
-                if lit { 0x764211 } else { 0x071e2a },
-            );
-            line(c, &[at(-9., 580.), at(0., 591.), at(9., 580.)], 2., k);
-            let p = at(0., deck::SWITCH - 18.);
-            disc(c, p, w * 0.31, w * 0.23, STEEL);
-            lamp(c, p, w * 0.27, k, lit);
+            let slot = [at(0., 572.), at(0., 610.)];
+            line(c, &slot, w * 0.42, 0xd5beff);
+            line(c, &slot, w * 0.31, 0x30204e);
+            line(c, &slot, w * 0.17, if lit { 0xffed71 } else { 0xd53858 });
+            lamp(c, at(0., 562.), 4.4, if lit { GOLD } else { RUBY }, lit);
+            // Recessed rollover caps mark the actual switches.
+            let p = at(0., deck::SWITCH);
+            let k = if lit { GOLD } else { 0x425bf9 };
+            disc(c, (p.0, p.1 + 2.), w * 0.44, w * 0.33, 0x281947);
+            disc(c, p, w * 0.43, w * 0.31, 0xfff1d9);
+            for j in 0..6 {
+                let a = j as f64 * TAU / 6.;
+                disc(
+                    c,
+                    (p.0 + w * 0.34 * a.cos(), p.1 + w * 0.24 * a.sin()),
+                    1.5,
+                    1.2,
+                    k,
+                );
+            }
+            lamp(c, p, w * 0.24, k, lit);
+            if !lit {
+                disc(c, p, w * 0.19, w * 0.14, k);
+                disc(c, (p.0 - 1., p.1 - 1.), 1.7, 1., 0xbadfff);
+                disc(c, at(0., 562.), 2.8, 2., RUBY);
+            }
             if lit {
-                glow(c, p, w * 0.92, GOLD, 0.4);
+                glow(c, p, w * 0.9, GOLD, 0.55);
             }
         }
-        let mouth = tip;
-        for &(x, y) in &tracks[0][..3] {
+        // Use the tangent of the middle route as the fan opens.
+        for n in (5..ARC - 1).step_by(5) {
+            let i = LIP + n;
+            let (x, y) = tracks[1][i];
+            let (a, b) = tracks[1][i - 1];
+            let (u, v) = tracks[1][i + 1];
+            let d = (u - a).hypot(v - b);
+            let (dx, dy) = ((u - a) / d, (v - b) / d);
+            let wing = |side: f64| (x - 3. * dx + side * dy * 8., y - 3. * dy - side * dx * 8.);
             line(
                 c,
-                &[
-                    (x - w * 0.31, y - 1.),
-                    (x - 2., y - w * 0.27),
-                    (x + w * 0.29, y - 4.),
-                ],
-                2.6,
-                ICE,
+                &[wing(-1.), (x + 3. * dx, y + 3. * dy), wing(1.)],
+                4.4,
+                0xdccfff,
             );
+        }
+        for &(x, y) in &tracks[0][1..5] {
+            line(c, &[(x - 7., y + 2.), (x + 7., y - 2.)], 3., 0xe0caff);
         }
         line(
             c,
-            &[
-                (mouth.0 - w * 0.48, mouth.1 + 3.),
-                (mouth.0 + w * 0.46, mouth.1 - 3.),
-            ],
-            2.,
+            &[(tip.0 - 11., tip.1 + 3.), (tip.0 + 11., tip.1 - 3.)],
+            3.,
             GOLD,
         );
-        for n in (2..ARC).step_by(3) {
-            lamp(
-                c,
-                tracks[1][LIP + n],
-                2.1,
-                ICE,
-                (g.ticks / 24 + (ARC - n) as u32 / 3).is_multiple_of(4),
-            );
-        }
+        let at = |x, z| self.at(deck::ENTRY + x, deck::MOUTH + z, 1.);
+        poly(
+            c,
+            &[
+                at(3., 10.),
+                at(33., 34.),
+                at(21., 34.),
+                at(32., 56.),
+                at(15., 61.),
+                at(7., 38.),
+                at(-5., 43.),
+            ],
+            0xff4981,
+        );
         c.pop_group_to_source().unwrap();
         c.paint_with_alpha(
             if g.balls.iter().any(|b| {
@@ -668,13 +791,19 @@ impl View {
                 }
             }
         }
-        for (n, &(x, z)) in DIVIDER[2..12].iter().step_by(2).enumerate() {
-            let on = if r.burst > 0 {
-                (r.burst / 18 + n as u32).is_multiple_of(2)
-            } else {
-                (n as u32) < r.hits % 5
-            };
-            lamp(c, self.at(x, z, 30.), 3., ICE, on);
+        for n in 0..5 {
+            let a = (n as f32 - 2.) * 0.55;
+            let on = r.hits % 5 > n || (r.burst > 0 && (r.burst / 18 + n).is_multiple_of(2));
+            lamp(
+                c,
+                self.at(290. + 65. * a.sin(), 786. - 65. * a.cos(), 1.),
+                4.8,
+                GOLD,
+                on,
+            );
+        }
+        if r.burst > 0 {
+            glow(c, self.at(290., 767., 1.), 35., RUBY, 0.65);
         }
         let hot = r.slings[2] > 0;
         let face = KICKER.map(|(x, z)| self.at(x, z, 18.));
@@ -694,8 +823,8 @@ impl View {
             lamp(
                 c,
                 self.at(mirror(132., side), 879., 8.),
-                10.,
-                GOLD,
+                7.,
+                ICE,
                 r.slings[side] > 0,
             );
         }
@@ -734,9 +863,9 @@ impl View {
             for (h, w, col) in [
                 (-11., width + 4., 0x05090d),
                 (-5., width + 1., 0x506575),
-                (0., width, 0xbe5532),
-                (4., width, 0xff8050),
-                (8., width - 2., 0xffecc2),
+                (0., width, 0x99163c),
+                (4., width, 0xf52c48),
+                (8., width - 2., 0xfff2d4),
                 (10., width * 0.4, WHITE),
             ] {
                 line(c, &[end(-1., h), end(1., h)], w, col);
