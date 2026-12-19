@@ -6,7 +6,7 @@
 - Active gate: 5.6 Outpost Pinball gameplay rebuild
 - Branch: hdae/5.6-pinball-3d from origin/main 754e11c
 - Scope: Fresh gameplay-first machine. Earlier art direction superseded.
-- Resume at the top of [the gate](gates-todo/5.6-pinball-3d/GATE.md). Revision 17 bridge and direct targets c414d5d running in Rocky Workspace 1. Await owner playtest of bridge depth, target shots and center returns.
+- Resume at the top of [the gate](gates-todo/5.6-pinball-3d/GATE.md). Revision 18 open left lane bb0f830 running in Rocky Workspace 1. Await owner playtest of left lane and direct target shots.
 - Previous checkpoint: Gate 5.4 was accepted and merged in PR #15.
 
 ## Previous evidence

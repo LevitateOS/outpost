@@ -1,6 +1,22 @@
 # Gate 5.6 — Outpost Pinball
 
-## Revision 17 • two levels and direct target shots • pending owner playtest
+## Revision 18 • open left lane • pending owner playtest
+
+Build bb0f830 runs in Rocky Workspace 1. [Live plunge](evidence/revision-18.jpg)
+and [shot guide](../../../applications/pinball/README.md).
+
+- The owner found the bridge obstructive. Removed its deck, walls, rollers,
+  support and award. Kept the relocated target bank.
+- Both lower flippers hit each target directly in timing sweeps. The turbine
+  was reachable at 17 sampled timings, up from 10. A new regression checks
+  the old approach stays open at playfield height up to the slope.
+- Host and Rocky passed 31 tests and both extended checks, including 338
+  simulated runs per platform. Pinball, architecture and QEMU checks passed.
+  The running binary matched the Rocky release build and installed file
+  (SHA256 2c13a28a653192fab02f5114598cac506769ab36938165dbf5d7ade72c861ae8).
+  A live launch scored 1,400. Reset for owner review of lane and target feel.
+
+## Revision 17 • two levels and direct target shots • superseded
 
 Build c414d5d runs in Rocky Workspace 1. [Live plunge](evidence/revision-17.jpg)
 and [shot guide](../../../applications/pinball/README.md).
