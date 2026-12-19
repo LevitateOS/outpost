@@ -1,5 +1,25 @@
 # Gate 5.6 — Outpost Pinball
 
+## Revision 30 • continuous spinner wall • pending owner playtest
+
+[Rendered table](evidence/revision-30.png) · [Controls](../../../applications/pinball/README.md)
+
+- Build 41fcac3 extends the spinner rim in one stroke to the catch tip.
+  The three lamps sit on the underside of the solid curved wall.
+  Lower castings frame the side bat and leave the inlane exit clear.
+  Try the lower right shot and check the curve, entry and return.
+- Early shapes blocked turbine shots. A passive tip restored the lane.
+  A Rocky return failure prompted a bumper placement sweep on both
+  platforms. A host stall on pull 219 prompted lower divider cap friction.
+  All 44 release tests passed on host and Rocky, including both audits,
+  the rim continuity check, six inlane returns and all three lamp shots.
+  Clippy, architecture-check and qemu-check passed.
+- The pocket still simulates each ball independently and limits entry
+  speed to 430 mm/s. Audio was not manually checked.
+  Verified the visible game on Rocky Workspace 1. Built, installed and
+  running SHA-256 matched
+  `0feb279f57ea51fa2aa0b544a8c3d6fdcdc643eb2306c22173f80b1cf6791cd0`.
+
 ## Revision 29 • open bank • pending owner playtest
 
 [Rendered table](evidence/revision-29.png) · [Controls](../../../applications/pinball/README.md)
