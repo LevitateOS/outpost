@@ -207,6 +207,10 @@ grep -Fq 'ssh_key="$cache_dir/outpost-qemu-rsa"' tools/qemu/qemu-test.sh ||
     fail 'security matrix does not select its hardened-policy-compatible SSH key'
 grep -Fq 'ssh-keygen -q -t rsa -b 3072' tools/qemu/qemu-test.sh ||
     fail 'security matrix RSA key is not generated deterministically'
+grep -Fq 'ssh_user=outpost-qemu-harness' tools/qemu/qemu-test.sh ||
+    fail 'STIG matrix does not isolate privileged automation from the desktop account'
+grep -Fq 'outpost-qemu-harness ALL=(ALL) NOPASSWD: ALL' tools/qemu/qemu-test.sh ||
+    fail 'STIG matrix lacks its explicit disposable automation exception'
 grep -Fq 'selinux-policy-mls' tools/qemu/qemu-test.sh ||
     fail 'security matrix does not install the full MLS policy'
 grep -Fq 'semodule -N -s mls -i' tools/qemu/qemu-test.sh ||

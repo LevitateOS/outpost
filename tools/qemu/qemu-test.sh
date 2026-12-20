@@ -12,6 +12,7 @@ checksum_file="$cache_dir/$rocky_image.CHECKSUM"
 prepared_image="$cache_dir/outpost-rocky-${rocky_build}-prepared.qcow2"
 prepared_stamp="$cache_dir/outpost-rocky-${rocky_build}-prepared.sha256"
 ssh_key="$cache_dir/outpost-qemu-ed25519"
+ssh_user=outpost
 ssh_port=${OUTPOST_QEMU_SSH_PORT:-2222}
 guest_cpus=${OUTPOST_QEMU_CPUS:-4}
 guest_memory=${OUTPOST_QEMU_MEMORY:-8192}
@@ -270,7 +271,7 @@ ssh_guest() {
         -o StrictHostKeyChecking=no \
         -o UserKnownHostsFile=/dev/null \
         -o LogLevel=ERROR \
-        outpost@127.0.0.1 "$@"
+        "$ssh_user@127.0.0.1" "$@"
 }
 
 start_qemu() {
@@ -969,9 +970,24 @@ configure_security_profile() {
                     chage -E -1 -I -1 -M 60 -m 1 -W 7 \
                         -d \"\$(date +%F)\" outpost
                     faillock --user outpost --reset 2>/dev/null || true
+                    useradd --create-home --shell /bin/bash \
+                        outpost-qemu-harness 2>/dev/null || true
+                    usermod -p \"\$(openssl passwd -6 \"\$(openssl rand -hex 24)\")\" \
+                        outpost-qemu-harness
+                    install -d -o outpost-qemu-harness -g outpost-qemu-harness \
+                        -m 0700 /home/outpost-qemu-harness/.ssh
+                    install -o outpost-qemu-harness -g outpost-qemu-harness \
+                        -m 0600 /home/outpost/.ssh/authorized_keys \
+                        /home/outpost-qemu-harness/.ssh/authorized_keys
+                    restorecon -RF /home/outpost-qemu-harness
+                    printf \"%s\n\" \
+                        \"outpost-qemu-harness ALL=(ALL) NOPASSWD: ALL\" \
+                        > /etc/sudoers.d/outpost-qemu-harness
+                    chmod 0440 /etc/sudoers.d/outpost-qemu-harness
                     test \"\$status\" -eq 0 || test \"\$status\" -eq 2
                 '
             "
+            ssh_user=outpost-qemu-harness
             previous_boot_id=$(ssh_guest 'cat /proc/sys/kernel/random/boot_id')
             ssh_guest 'sudo reboot' >/dev/null 2>&1 || true
             wait_for_guest_reboot "$previous_boot_id"
@@ -1244,7 +1260,7 @@ copy_and_build() {
         --exclude target \
         --exclude '*/target' \
         -e "$ssh_transport" \
-        "$project_root/" outpost@127.0.0.1:/home/outpost/src/
+        "$project_root/" "$ssh_user@127.0.0.1:/home/outpost/src/"
 
     # A linked Git worktree stores an absolute host-side gitdir pointer in its
     # .git file. That pointer cannot resolve inside the guest. The verification
