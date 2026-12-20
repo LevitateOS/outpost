@@ -29,5 +29,7 @@ apply_context xdm_exec_t /usr/local/sbin/outpost-login-manager
 apply_context xdm_var_run_t '/run/outpost(/.*)?'
 apply_context xdm_var_lib_t '/var/lib/outpost-greeter(/.*)?'
 
-restorecon -RF /usr/local/sbin/outpost-login-manager /run/outpost \
-    /var/lib/outpost-greeter
+restorecon -RF /usr/local/sbin/outpost-login-manager /var/lib/outpost-greeter
+if [ -e /run/outpost ]; then
+    restorecon -RF /run/outpost
+fi

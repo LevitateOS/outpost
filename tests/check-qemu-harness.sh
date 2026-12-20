@@ -129,6 +129,9 @@ grep -Fq 'xdm_var_run_t' platform/login-manager/selinux/outpost-login-manager.fc
     fail 'OLM runtime state is not assigned the display-manager runtime type'
 grep -Fq 'xdm_var_lib_t' platform/login-manager/selinux/outpost-login-manager.fc ||
     fail 'greeter state is not assigned the display-manager state type'
+grep -Fq 'if [ -e /run/outpost ]' \
+    platform/login-manager/selinux/install-contexts.sh ||
+    fail 'SELinux installation requires the transient runtime directory to preexist'
 grep -Fq 'session    required     pam_systemd.so' \
     platform/login-manager/outpost.service ||
     fail 'OLM authenticated sessions are not registered with logind'
@@ -178,6 +181,23 @@ grep -Fq "printf '%s:%s\\n' outpost outpost | chpasswd" \
     fail 'prepared test VM does not set the documented outpost/outpost login'
 grep -Fq 'test_password=outpost' tools/qemu/qemu-test.sh ||
     fail 'OLM authentication probe does not use the documented test login'
+for mode in security-targeted security-mls security-stig security-stig-gui; do
+    grep -Fq "$mode)" tools/qemu/qemu-test.sh ||
+        fail "QEMU harness lacks $mode"
+done
+grep -Fq 'selinux-policy-mls' tools/qemu/qemu-test.sh ||
+    fail 'security matrix does not install the full MLS policy'
+grep -Fq 'SELINUXTYPE=mls' tools/qemu/qemu-test.sh ||
+    fail 'security matrix does not select the full MLS policy'
+grep -Fq 'xccdf_org.ssgproject.content_profile_' tools/qemu/qemu-test.sh ||
+    fail 'security matrix does not select exact SCAP profile identifiers'
+grep -Fq 'post-remediation.arf.xml' tools/qemu/qemu-test.sh ||
+    fail 'security matrix does not retain a post-remediation ARF'
+grep -Fq 'security-evidence' tools/qemu/qemu-test.sh ||
+    fail 'security matrix does not retain host evidence'
+grep -Fq 'ausearch -m AVC,USER_AVC,USER_LOGIN,USER_START,USER_END -ts today' \
+    tools/qemu/qemu-test.sh ||
+    fail 'security matrix does not retain SELinux and login audit evidence'
 grep -Fq 'systemctl set-default multi-user.target' \
     tools/qemu/provision-base.sh ||
     fail 'prepared base would enter the desktop before the Linux build'

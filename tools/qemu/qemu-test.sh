@@ -34,6 +34,9 @@ run_dir=
 test_passed=false
 diagnostic_report=
 qemu_exit_status=
+security_profile=
+security_evidence_dir=
+security_evidence_collected=false
 
 say() {
     printf 'outpost-qemu: %s\n' "$*"
@@ -362,6 +365,19 @@ wait_for_ssh() {
     done
     tail -n 80 "$run_dir/serial.log" >&2 || true
     fail 'timed out waiting for Rocky Linux SSH'
+}
+
+wait_for_guest_reboot() {
+    attempts=60
+    while [ "$attempts" -gt 0 ]; do
+        if ! ssh_guest true >/dev/null 2>&1; then
+            break
+        fi
+        attempts=$((attempts - 1))
+        sleep 1
+    done
+    test "$attempts" -gt 0 || fail 'guest did not disconnect for reboot'
+    wait_for_ssh
 }
 
 wait_for_qemu_exit() {
@@ -772,6 +788,186 @@ verify_restart_recovery() {
     say "OLM recovered from forced manager failure: pid $old_manager -> $new_manager"
 }
 
+configure_security_profile() {
+    profile=$1
+    case "$profile" in
+        targeted)
+            ssh_guest 'getenforce; sestatus'
+            ;;
+        mls)
+            say 'installing and selecting the Rocky full MLS policy'
+            ssh_guest '
+                set -eu
+                sudo dnf install -y selinux-policy-mls policycoreutils-python-utils
+                sudo semanage login -m -s staff_u -r s0-s0:c0.c1023 outpost
+                sudo sed -i "s/^SELINUXTYPE=.*/SELINUXTYPE=mls/" /etc/selinux/config
+                sudo fixfiles -F onboot
+                sudo reboot
+            ' >/dev/null 2>&1 || true
+            wait_for_guest_reboot
+            ssh_guest '
+                set -eu
+                test "$(getenforce)" = Enforcing
+                test "$(sestatus | sed -n "s/^Loaded policy name:[[:space:]]*//p")" = mls
+                semanage login -l | grep -Eq "^outpost[[:space:]]+staff_u[[:space:]]+s0-s0:c0.c1023([[:space:]]|$)"
+            '
+            ;;
+        stig|stig_gui)
+            say "installing and applying the RHEL 10 $profile SCAP profile"
+            profile_id="xccdf_org.ssgproject.content_profile_$profile"
+            ssh_guest "
+                set -eu
+                sudo dnf install -y openscap-scanner scap-security-guide
+                sudo install -d -m 0700 /var/tmp/outpost-security
+                rpm -q openscap-scanner scap-security-guide selinux-policy \
+                    | sudo tee /var/tmp/outpost-security/package-versions.txt >/dev/null
+                sudo oscap info /usr/share/xml/scap/ssg/content/ssg-rhel10-ds.xml \
+                    > /var/tmp/outpost-security/content-info.txt
+                set +e
+                sudo oscap xccdf eval --profile '$profile_id' \
+                    --results-arf /var/tmp/outpost-security/pre-remediation.arf.xml \
+                    --report /var/tmp/outpost-security/pre-remediation.html \
+                    /usr/share/xml/scap/ssg/content/ssg-rhel10-ds.xml \
+                    > /var/tmp/outpost-security/pre-remediation.log 2>&1
+                status=\$?
+                printf '%s\n' \"\$status\" | sudo tee \
+                    /var/tmp/outpost-security/pre-remediation.status >/dev/null
+                test \"\$status\" -eq 0 || test \"\$status\" -eq 2 || exit \"\$status\"
+                sudo oscap xccdf eval --remediate --profile '$profile_id' \
+                    --results-arf /var/tmp/outpost-security/remediation.arf.xml \
+                    --report /var/tmp/outpost-security/remediation.html \
+                    /usr/share/xml/scap/ssg/content/ssg-rhel10-ds.xml \
+                    > /var/tmp/outpost-security/remediation.log 2>&1
+                status=\$?
+                printf '%s\n' \"\$status\" | sudo tee \
+                    /var/tmp/outpost-security/remediation.status >/dev/null
+                test \"\$status\" -eq 0 || test \"\$status\" -eq 2 || exit \"\$status\"
+                sudo reboot
+            " >/dev/null 2>&1 || true
+            wait_for_guest_reboot
+            ssh_guest "
+                set -eu
+                set +e
+                sudo oscap xccdf eval --profile '$profile_id' \
+                    --results-arf /var/tmp/outpost-security/post-remediation.arf.xml \
+                    --report /var/tmp/outpost-security/post-remediation.html \
+                    /usr/share/xml/scap/ssg/content/ssg-rhel10-ds.xml \
+                    > /var/tmp/outpost-security/post-remediation.log 2>&1
+                status=\$?
+                printf '%s\n' \"\$status\" | sudo tee \
+                    /var/tmp/outpost-security/post-remediation.status >/dev/null
+                test \"\$status\" -eq 0 || test \"\$status\" -eq 2
+            "
+            ;;
+        *) fail "unknown security profile: $profile" ;;
+    esac
+}
+
+verify_security_contexts() {
+    profile=$1
+    expected_policy=targeted
+    if [ "$profile" = mls ]; then
+        expected_policy=mls
+    fi
+    ssh_guest "
+        set -eu
+        test \"\$(getenforce)\" = Enforcing
+        test \"\$(sestatus | sed -n 's/^Loaded policy name:[[:space:]]*//p')\" = '$expected_policy'
+        systemctl is-active --quiet outpost-login-manager.service
+        test \"\$(ps -eZ | awk '/outpost-login-m/ { print \$1; exit }')\" != \
+            system_u:system_r:unconfined_service_t:s0
+        ps -eZ | awk '/outpost-greeter/ && /:xdm_t:/ { found=1 } END { exit !found }'
+        test \"\$(stat -c %C /run/outpost/login-manager-v1.sock)\" = \
+            system_u:object_r:xdm_var_run_t:s0
+    "
+}
+
+verify_security_lifecycle() {
+    profile=$1
+    prepare_verification_workspaces
+    ssh_guest 'sudo faillock --user outpost --reset 2>/dev/null || true'
+    wait_for_login_manager
+    verify_security_contexts "$profile"
+    authenticate_test_user
+    wait_for_authenticated_outpost
+    wait_for_outpost
+    verify_shell_controls
+    ssh_guest '
+        set -eu
+        ps -eZ | awk "/outpost-shell/ && !/:xdm_t:/ && !/:unconfined_service_t:/ { found=1 } END { exit !found }"
+        pgrep -u outpost -f "^/usr/local/bin/outpost-workspace-supervisor" >/dev/null
+    '
+    session_pid=$(ssh_guest "sed -n 's/^pid=//p' /run/outpost/active-session-v1")
+    ssh_guest "sudo kill -TERM -- -$session_pid"
+    wait_for_login_manager
+    ssh_guest 'test ! -e /run/outpost/active-session-v1'
+    verify_security_contexts "$profile"
+    ssh_guest '
+        records=$(sudo ausearch -m AVC,USER_AVC -ts today --raw 2>/dev/null || true)
+        if printf "%s\n" "$records" | grep -Eq \
+            "comm=\"outpost|scontext=[^ ]*:xdm_t:|path=\"/run/outpost"; then
+            printf "%s\n" "$records" >&2
+            exit 1
+        fi
+    '
+    say "$profile security login, Workspace, logout, and greeter recovery passed"
+}
+
+verify_mls_denial() {
+    ssh_guest '
+        set -eu
+        printf "%s\n" "[SELinux]" "Level=s99" | \
+            sudo tee /etc/outpost/login-manager.conf >/dev/null
+        sudo systemctl restart outpost-login-manager.service
+    '
+    wait_for_login_manager
+    authenticate_test_user
+    sleep 3
+    ssh_guest '
+        set -eu
+        test ! -e /run/outpost/active-session-v1
+        ! pgrep -u outpost -f "^/usr/local/bin/outpost-compositor$" >/dev/null
+        sudo install -m 0644 /home/outpost/src/platform/login-manager/login-manager.conf \
+            /etc/outpost/login-manager.conf
+        sudo systemctl restart outpost-login-manager.service
+    '
+    wait_for_login_manager
+    say 'MLS unavailable level failed closed before graphical session creation'
+}
+
+collect_security_evidence() {
+    test -n "$security_evidence_dir" || return 0
+    mkdir -p "$security_evidence_dir"
+    cp "$run_dir/qemu.log" "$run_dir/serial.log" "$security_evidence_dir/" \
+        2>/dev/null || true
+    if ssh_guest true >/dev/null 2>&1; then
+        ssh_guest '
+            printf "%s\n" "--- release ---"
+            cat /etc/os-release
+            printf "%s\n" "--- selinux ---"
+            sestatus
+            printf "%s\n" "--- mappings ---"
+            sudo semanage login -l 2>/dev/null || true
+            printf "%s\n" "--- contexts ---"
+            ps -eZ | grep -E "outpost|COMMAND" || true
+            printf "%s\n" "--- service ---"
+            systemctl status outpost-login-manager.service --no-pager -l || true
+        ' >"$security_evidence_dir/environment.txt" 2>&1 || true
+        ssh_guest 'sudo journalctl -b --no-pager' \
+            >"$security_evidence_dir/guest-journal.log" 2>&1 || true
+        ssh_guest 'sudo ausearch -m AVC,USER_AVC,USER_LOGIN,USER_START,USER_END -ts today --raw 2>/dev/null || true' \
+            >"$security_evidence_dir/audit.log" 2>&1 || true
+        ssh_guest 'sudo cat /var/log/audit/audit.log 2>/dev/null || true' \
+            >"$security_evidence_dir/audit-raw.log" 2>&1 || true
+        ssh_guest 'if sudo test -d /var/tmp/outpost-security; then sudo tar -C /var/tmp/outpost-security -cf - .; fi' \
+            >"$security_evidence_dir/scap-artifacts.tar" 2>/dev/null || true
+    fi
+    printf '%s\n' "${qemu_exit_status:-running}" \
+        >"$security_evidence_dir/qemu-exit-status"
+    security_evidence_collected=true
+    say "retained $security_profile evidence: $security_evidence_dir"
+}
+
 verify_final_close() {
     send_shell_command 'v1 close-clients'
     attempts=40
@@ -884,6 +1080,10 @@ cleanup() {
         qemu_pid=
     fi
     if [ -n "$run_dir" ] && [ -d "$run_dir" ]; then
+        if [ -n "$security_profile" ] && \
+           [ "$security_evidence_collected" != true ]; then
+            collect_security_evidence
+        fi
         if [ "$test_passed" != true ]; then
             evidence_dir=$(mktemp -d "$cache_dir/qemu-failure.XXXXXX") || evidence_dir=
         fi
@@ -984,10 +1184,55 @@ run_test() {
     qemu_pid=
 }
 
+run_security_test() {
+    security_profile=$1
+    check_host
+    mkdir -p "$cache_dir"
+    if nc -z 127.0.0.1 "$ssh_port" >/dev/null 2>&1; then
+        fail "SSH port $ssh_port is already in use; choose a fresh OUTPOST_QEMU_SSH_PORT"
+    fi
+    run_dir=$(mktemp -d "${TMPDIR:-/tmp}/outpost-qemu.XXXXXX") ||
+        fail 'could not create temporary VM directory'
+    security_evidence_dir=${OUTPOST_QEMU_SECURITY_EVIDENCE_DIR:-"$cache_dir/security-evidence/$(date -u +%Y%m%dT%H%M%SZ)-$security_profile"}
+    trap cleanup 0
+    trap handle_interrupt HUP INT TERM
+    ensure_ssh_key
+    download_cloud_image
+    prepare_base
+
+    say "creating a fresh $security_profile security overlay"
+    qemu-img create -q -f qcow2 -F qcow2 -b "$prepared_image" \
+        "$run_dir/test.qcow2"
+    qemu-img resize -q "$run_dir/test.qcow2" "$guest_disk_size"
+    make_cloud_init "outpost-security-$security_profile-$(date +%s)" \
+        "$run_dir/test-seed" "$run_dir/test-seed.iso"
+    start_qemu verify "$run_dir/test.qcow2" "$run_dir/test-seed.iso" \
+        "$run_dir/serial.log"
+    wait_for_ssh
+    copy_and_build review
+    configure_security_profile "$security_profile"
+    ssh_guest 'sudo systemctl start graphical.target; sudo systemctl restart outpost-login-manager.service'
+    wait_for_login_manager
+    verify_security_lifecycle "$security_profile"
+    if [ "$security_profile" = mls ]; then
+        verify_mls_denial
+    fi
+    collect_security_evidence
+    ssh_guest 'sudo poweroff' >/dev/null 2>&1 || true
+    wait_for_qemu_exit
+    printf '%s\n' "$qemu_exit_status" >"$security_evidence_dir/qemu-exit-status"
+    test_passed=true
+    say "$security_profile security matrix passed"
+}
+
 case "${1:-test}" in
     check) check_host ;;
     redeploy) redeploy_running_vm ;;
     test) run_test review ;;
     verify) run_test verify ;;
-    *) fail "usage: $0 [check|redeploy|test|verify]" ;;
+    security-targeted) run_security_test targeted ;;
+    security-mls) run_security_test mls ;;
+    security-stig) run_security_test stig ;;
+    security-stig-gui) run_security_test stig_gui ;;
+    *) fail "usage: $0 [check|redeploy|test|verify|security-targeted|security-mls|security-stig|security-stig-gui]" ;;
 esac
