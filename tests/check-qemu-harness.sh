@@ -84,6 +84,10 @@ grep -Fq 'crates/outpost-login-manager/Cargo.toml' tools/qemu/run-gate4.sh ||
     fail 'guest does not build OLM'
 grep -Fq 'crates/outpost-greeter/Cargo.toml' tools/qemu/run-gate4.sh ||
     fail 'guest does not build the native greeter'
+grep -Fq 'design/backgrounds/summary-wallpaper.png' tools/qemu/run-gate4.sh ||
+    fail 'guest does not install the approved Horizon wallpaper'
+grep -Fq '/usr/share/outpost/summary-wallpaper.png' tools/qemu/run-gate4.sh ||
+    fail 'greeter wallpaper is not installed at its runtime path'
 grep -Fq 'applications/editor/Cargo.toml' tools/qemu/run-gate4.sh ||
     fail 'guest does not build the native editor'
 grep -Fq 'cargo build --release --manifest-path crates/outpost-compositor/Cargo.toml --locked' \

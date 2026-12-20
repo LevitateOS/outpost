@@ -46,6 +46,10 @@ sudo install -m 0755 \
 sudo install -m 0755 \
     crates/outpost-greeter/target/release/outpost-greeter \
     /usr/local/bin/outpost-greeter
+sudo install -d /usr/share/outpost
+sudo install -m 0644 \
+    design/backgrounds/summary-wallpaper.png \
+    /usr/share/outpost/summary-wallpaper.png
 sudo install -m 0755 \
     applications/editor/target/release/outpost-editor \
     /usr/local/bin/outpost-editor
