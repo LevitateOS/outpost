@@ -217,12 +217,9 @@ mod linux {
         // The manager closes or writes this pipe only after accepted auth.
         let mut stop = std::fs::File::from(stop);
         let _ = stop.read(&mut byte);
-        let status = terminate_session(&mut child)?;
+        let _status = terminate_session(&mut child)?;
         login.close().map_err(io::Error::other)?;
-        status
-            .success()
-            .then_some(())
-            .ok_or_else(|| io::Error::other(format!("greeter exited: {status}")))
+        Ok(())
     }
 
     fn worker_try_wait(pid: i32) -> io::Result<Option<std::process::ExitStatus>> {
