@@ -156,6 +156,13 @@ fn application_catalog_from_dirs(directories: Vec<PathBuf>) -> Vec<CatalogApplic
     applications
 }
 
+pub fn favorites_in_catalog_order<'a>(
+    catalog: &'a [CatalogApplication],
+    ids: &'a [String],
+) -> impl Iterator<Item = &'a CatalogApplication> {
+    catalog.iter().filter(|app| ids.contains(&app.id))
+}
+
 fn catalog_from_static(spec: ApplicationSpec) -> CatalogApplication {
     CatalogApplication {
         id: spec.id.to_owned(),
@@ -468,6 +475,22 @@ mod tests {
                 .filter(|application| !matches!(application.id, "browser" | "text-editor"))
                 .all(|application| !accepts_file_drop(application))
         );
+    }
+
+    #[test]
+    fn favorites_follow_display_order_after_starring_and_unstarring() {
+        let catalog = application_catalog_from_dirs(vec![]);
+        let titles = |ids: &[String]| {
+            super::favorites_in_catalog_order(&catalog, ids)
+                .map(|app| app.title.clone())
+                .collect::<Vec<_>>()
+        };
+        let mut ids = vec!["terminal".to_owned(), "browser".to_owned()];
+        assert_eq!(titles(&ids), ["Browser", "Terminal"]);
+        ids.push("files".to_owned());
+        assert_eq!(titles(&ids), ["Browser", "Files", "Terminal"]);
+        ids.remove(1);
+        assert_eq!(titles(&ids), ["Files", "Terminal"]);
     }
 
     #[test]

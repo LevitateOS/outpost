@@ -764,15 +764,9 @@ fn applications_panel(
         let date_button = date_button.clone();
         Rc::new(move || {
             remove_box_children(&favorites);
-            for id in favorite_ids.borrow().iter() {
-                let Some(spec) = catalog
-                    .borrow()
-                    .iter()
-                    .find(|application| application.id == *id)
-                    .cloned()
-                else {
-                    continue;
-                };
+            for spec in
+                workflows::favorites_in_catalog_order(&catalog.borrow(), &favorite_ids.borrow())
+            {
                 let button = ui::card(&spec.icon, &spec.title, "");
                 button.add_css_class("outpost-favorite-card");
                 button.add_css_class("outpost-application-card");
@@ -780,12 +774,12 @@ fn applications_panel(
                     &button,
                     &status,
                     workspace,
-                    &spec,
+                    spec,
                     &files_button,
                     &settings_button,
                     &date_button,
                 );
-                add_catalog_application_file_drop(&button, &status, workspace, &spec);
+                add_catalog_application_file_drop(&button, &status, workspace, spec);
                 favorites.append(&button);
             }
             favorites.set_visible(favorites.first_child().is_some());
