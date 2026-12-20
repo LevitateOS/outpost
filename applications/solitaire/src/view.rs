@@ -210,16 +210,29 @@ fn text(c: &Context, s: &str, x: f64, y: f64, size: f64) {
 fn recycle_arrow(c: &Context, x: f64, y: f64, width: f64) {
     c.save().unwrap();
     c.translate(x, y);
-    c.scale(width, width);
-    c.set_line_cap(cairo::LineCap::Round);
-    c.set_line_join(cairo::LineJoin::Round);
-    color(c, 0x9ee9c1, 0.76);
-    c.arc(0., 0., 0.18, 0.04 * PI, 1.80 * PI);
-    line(c, 0.035);
-    c.move_to(0.145, -0.20);
-    c.line_to(0.145, -0.105);
-    c.line_to(0.05, -0.105);
-    line(c, 0.035);
+    c.scale(width / 100., width / 100.);
+
+    // A single continuous silhouette keeps the tip clean at small card sizes.
+    let gold = cairo::LinearGradient::new(0., -20., 0., 20.);
+    gold.add_color_stop_rgba(0., 1., 0.86, 0.55, 0.96);
+    gold.add_color_stop_rgba(1., 1., 0.69, 0.23, 0.68);
+    c.set_source(&gold).unwrap();
+    c.move_to(18., 5.);
+    c.curve_to(15., 25., -17., 23., -19., 2.);
+    c.curve_to(-21., -17., 2., -27., 15., -13.);
+    c.line_to(19., -17.);
+    c.line_to(19., -4.);
+    c.line_to(6., -4.);
+    c.line_to(12., -10.);
+    c.curve_to(1., -22., -18., -13., -16., 2.);
+    c.curve_to(-14., 20., 11., 23., 18., 5.);
+    fill(c);
+
+    c.move_to(0., -5.);
+    c.line_to(3.5, 0.);
+    c.line_to(0., 5.);
+    c.line_to(-3.5, 0.);
+    fill(c);
     c.restore().unwrap();
 }
 fn rank_label(r: u8) -> &'static str {
