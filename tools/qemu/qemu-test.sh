@@ -1012,7 +1012,7 @@ verify_security_lifecycle() {
     if [ "$profile" = mls ]; then
         ssh_guest '
             ps -eZ | awk "/outpost-shell/ && /^sysadm_u:sysadm_r:sysadm_t:/ { found=1 } END { exit !found }"
-            ps -eZ | awk "/outpost-composit/ && /^sysadm_u:sysadm_r:sysadm_t:/ { found=1 } END { exit !found }"
+            ps -eZ | awk "/outpost-composi/ && /^sysadm_u:sysadm_r:sysadm_t:/ { found=1 } END { exit !found }"
         ' || fail 'MLS graphical processes did not enter the mapped administrator context'
     else
         ssh_guest '
