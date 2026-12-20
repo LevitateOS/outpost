@@ -76,7 +76,7 @@ sudo install -m 0644 \
     crates/outpost-shell/resources/icons/scalable/apps/outpost-pinball.svg \
     /usr/share/icons/hicolor/scalable/apps/outpost-pinball.svg
 sudo install -m 0644 \
-    applications/solitaire/data/outpost-solitaire.svg \
+    crates/outpost-shell/resources/icons/scalable/apps/outpost-solitaire.svg \
     /usr/share/icons/hicolor/scalable/apps/outpost-solitaire.svg
 sudo install -d /usr/share/outpost/extensions
 sudo install -m 0644 \

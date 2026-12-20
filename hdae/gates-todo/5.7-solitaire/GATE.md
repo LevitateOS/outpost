@@ -108,3 +108,8 @@ Use the existing desktop catalog and workspace launcher. Store progress locally.
   not initialize the guest display. Run the optional hover_glow test
   in a graphical Linux session. Verified the installed executable and
   restored game in QEMU.
+- Applications now groups Solitaire, Minesweeper and Pinball under Games.
+  The launcher and running sidebar share each game's icon. Verified the
+  Solitaire resource, running sidebar and deployed executable hashes in
+  Rocky. All 42 shell and 98 compositor tests passed, including Games
+  filtering. Visual review of the open Games tab remains pending.

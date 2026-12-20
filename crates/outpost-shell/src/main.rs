@@ -727,7 +727,7 @@ fn applications_panel(
     let categories = GtkBox::new(Orientation::Horizontal, 28);
     let active_category = std::rc::Rc::new(std::cell::RefCell::new("Favorites".to_owned()));
     let category_buttons = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Button>::new()));
-    for category in ["Favorites", "All", "Work", "Create", "System"] {
+    for category in ["Favorites", "All", "Work", "Create", "Games", "System"] {
         let button = Button::with_label(category);
         button.add_css_class("outpost-tab");
         if category == "Favorites" {
@@ -4600,6 +4600,7 @@ mod tests {
             include_str!("../resources/icons/scalable/apps/outpost-terminal.svg"),
             include_str!("../resources/icons/scalable/apps/outpost-editor.svg"),
             include_str!("../resources/icons/scalable/apps/outpost-minesweeper.svg"),
+            include_str!("../resources/icons/scalable/apps/outpost-solitaire.svg"),
         ];
         assert!(icons.iter().all(|icon| {
             icon.contains("viewBox=\"0 0 64 64\"")

@@ -330,13 +330,25 @@ pub const SEARCH_RESULTS: [SearchResult; 5] = [
     },
 ];
 
+fn matches_category(category: &str, tag: &str) -> bool {
+    category == tag || (category == "Games" && matches!(tag, "Play" | "Game"))
+}
+
 pub fn matches_application(spec: ApplicationSpec, category: &str, query: &str) -> bool {
-    (category == "All" || spec.categories.contains(&category))
+    (category == "All"
+        || spec
+            .categories
+            .iter()
+            .any(|tag| matches_category(category, tag)))
         && matches_text(spec.title, spec.keywords, query)
 }
 
 pub fn matches_catalog_application(spec: &CatalogApplication, category: &str, query: &str) -> bool {
-    (category == "All" || spec.categories.iter().any(|value| value == category))
+    (category == "All"
+        || spec
+            .categories
+            .iter()
+            .any(|tag| matches_category(category, tag)))
         && matches_owned_text(&spec.title, &spec.keywords, query)
 }
 
@@ -380,6 +392,25 @@ mod tests {
         assert!(matches_application(terminal, "All", "shell"));
         assert!(matches_application(terminal, "System", "term"));
         assert!(!matches_application(terminal, "Create", "term"));
+    }
+
+    #[test]
+    fn games_filter_includes_builtin_and_installed_games() {
+        for id in ["minesweeper", "pinball"] {
+            assert!(matches_application(application(id).unwrap(), "Games", ""));
+        }
+        assert!(!matches_application(APPLICATIONS[0], "Games", ""));
+        let game = super::parse_outpost_desktop_entry(
+            "org.resf.Outpost.Solitaire.desktop",
+            include_str!("../../../applications/solitaire/data/org.resf.Outpost.Solitaire.desktop"),
+        )
+        .unwrap();
+        assert_eq!(game.icon, "outpost-solitaire");
+        assert!(super::matches_catalog_application(&game, "Games", "sol"));
+        assert!(!super::matches_catalog_application(
+            &game, "Games", "editor"
+        ));
+        assert!(!super::matches_catalog_application(&game, "Work", ""));
     }
 
     #[test]
