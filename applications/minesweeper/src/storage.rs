@@ -4,11 +4,28 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct BestTimes(pub [Option<u64>; 3]);
+pub struct Records {
+    pub times: [Option<u64>; 3],
+    pub wins: [u64; 3],
+    pub losses: [u64; 3],
+}
 
-impl BestTimes {
+impl Records {
+    // Called only by a successful action, never on refresh or resume.
+    pub fn finish(&mut self, index: usize, status: Status, seconds: u64) -> bool {
+        match status {
+            Status::Won => {
+                self.wins[index] = self.wins[index].saturating_add(1);
+                return self.record(index, seconds);
+            }
+            Status::Lost => self.losses[index] = self.losses[index].saturating_add(1),
+            _ => {}
+        }
+        false
+    }
+
     pub fn record(&mut self, preset_index: usize, seconds: u64) -> bool {
-        let Some(slot) = self.0.get_mut(preset_index) else {
+        let Some(slot) = self.times.get_mut(preset_index) else {
             return false;
         };
         if slot.is_none_or(|best| seconds < best) {
@@ -20,20 +37,32 @@ impl BestTimes {
     }
 }
 
-fn parse_best(value: &str) -> Option<BestTimes> {
-    let mut items = value.trim().split(',');
-    let mut best = BestTimes::default();
-    for slot in &mut best.0 {
+fn parse_best(value: &str) -> Option<Records> {
+    let mut parts = value.trim().split(';');
+    let mut items = parts.next()?.split(',');
+    let mut best = Records::default();
+    for slot in &mut best.times {
         let item = items.next()?;
         if item != "-" {
             *slot = Some(item.parse().ok()?);
         }
     }
+    // The original file contains only three times.
+    for counts in [&mut best.wins, &mut best.losses] {
+        if let Some(values) = parts.next() {
+            let mut values = values.split(',');
+            for slot in counts {
+                *slot = values.next()?.parse().ok()?;
+            }
+        }
+    }
     items.next().is_none().then_some(best)
 }
 
-fn merge_best(best: &mut BestTimes, other: BestTimes) {
-    for (index, time) in other.0.into_iter().enumerate() {
+fn merge_best(best: &mut Records, other: Records) {
+    for (index, time) in other.times.into_iter().enumerate() {
+        best.wins[index] = best.wins[index].max(other.wins[index]);
+        best.losses[index] = best.losses[index].max(other.losses[index]);
         if let Some(seconds) = time {
             best.record(index, seconds);
         }
@@ -41,7 +70,7 @@ fn merge_best(best: &mut BestTimes, other: BestTimes) {
 }
 
 // Recover the legacy best line even if its board cannot be resumed.
-pub fn load_best(path: &Path) -> BestTimes {
+pub fn load_best(path: &Path) -> Records {
     let mut best = fs::read_to_string(path.with_extension("best"))
         .ok()
         .and_then(|s| parse_best(&s))
@@ -63,7 +92,7 @@ pub fn state_dir() -> PathBuf {
         .join("outpost/minesweeper")
 }
 
-pub fn save(path: &Path, game: &Game, preset_index: usize, best: &BestTimes) -> io::Result<()> {
+pub fn save(path: &Path, game: &Game, preset_index: usize, best: &Records) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -94,11 +123,17 @@ pub fn save(path: &Path, game: &Game, preset_index: usize, best: &BestTimes) -> 
     let mut records = load_best(path);
     merge_best(&mut records, best.clone());
     let best_values = records
-        .0
+        .times
         .iter()
         .map(|value| value.map_or("-".to_owned(), |v| v.to_string()))
         .collect::<Vec<_>>()
         .join(",");
+    let counts = |values: [u64; 3]| values.map(|n| n.to_string()).join(",");
+    let best_values = format!(
+        "{best_values};{};{}",
+        counts(records.wins),
+        counts(records.losses)
+    );
     let scores = path.with_extension("best");
     if fs::read_to_string(&scores).as_deref().ok() != Some(best_values.as_str()) {
         let tmp = path.with_extension("best.tmp");
@@ -115,7 +150,7 @@ pub fn save(path: &Path, game: &Game, preset_index: usize, best: &BestTimes) -> 
     fs::rename(temporary, path)
 }
 
-pub fn load(path: &Path) -> Option<(Game, usize, BestTimes)> {
+pub fn load(path: &Path) -> Option<(Game, usize, Records)> {
     let source = fs::read_to_string(path).ok()?;
     let value = |key: &str| {
         source
@@ -203,7 +238,7 @@ mod tests {
         game.reveal(4, 4);
         game.toggle_flag(0, 0);
         game.tick();
-        let mut best = BestTimes::default();
+        let mut best = Records::default();
         best.record(0, 73);
         save(&path, &game, 0, &best).unwrap();
         assert_eq!(load(&path), Some((game, 0, best)));
@@ -219,9 +254,21 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         fs::write(&path, "best=44,-,500\ncells=broken").unwrap();
         let game = Game::new(BEGINNER, Generation::LogicSolvable, 91);
-        let expected = BestTimes([Some(44), Some(120), Some(500)]);
-        save(&path, &game, 0, &BestTimes([Some(90), Some(120), None])).unwrap();
-        save(&path, &game, 0, &BestTimes::default()).unwrap();
+        let expected = Records {
+            times: [Some(44), Some(120), Some(500)],
+            ..Default::default()
+        };
+        save(
+            &path,
+            &game,
+            0,
+            &Records {
+                times: [Some(90), Some(120), None],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        save(&path, &game, 0, &Records::default()).unwrap();
         assert_eq!(load(&path).unwrap().2, expected);
         fs::write(&path, "broken").unwrap();
         assert_eq!(load_best(&path), expected);
@@ -229,12 +276,32 @@ mod tests {
     }
 
     #[test]
+    fn results_survive_repeated_saves_and_a_new_board() {
+        let root = std::env::temp_dir().join(format!("mine-results-{}", std::process::id()));
+        let path = root.join("session.conf");
+        let mut records = Records::default();
+        assert!(records.finish(0, Status::Won, 50));
+        assert!(!records.finish(0, Status::Won, 75));
+        records.finish(1, Status::Lost, 10);
+        let game = Game::new(BEGINNER, Generation::ClassicRandom, 123);
+        save(&path, &game, 0, &records).unwrap();
+        save(&path, &game, 0, &Records::default()).unwrap();
+        let restored = load(&path).unwrap().2;
+        assert_eq!(restored.wins, [2, 0, 0]);
+        assert_eq!(restored.losses, [0, 1, 0]);
+        assert_eq!(restored.times[0], Some(50));
+        fs::remove_file(&path).unwrap();
+        assert_eq!(load_best(&path), restored);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn best_times_only_improve() {
-        let mut best = BestTimes::default();
+        let mut best = Records::default();
         assert!(best.record(1, 100));
         assert!(!best.record(1, 110));
         assert!(best.record(1, 90));
-        assert_eq!(best.0[1], Some(90));
+        assert_eq!(best.times[1], Some(90));
     }
 
     #[test]
@@ -243,7 +310,7 @@ mod tests {
             std::env::temp_dir().join(format!("outpost-minesweeper-ready-{}", std::process::id()));
         let path = root.join("state");
         let game = Game::new(BEGINNER, Generation::LogicSolvable, 91);
-        let mut best = BestTimes::default();
+        let mut best = Records::default();
         best.record(0, 44);
         save(&path, &game, 0, &best).unwrap();
         assert_eq!(load(&path), Some((game, 0, best)));
