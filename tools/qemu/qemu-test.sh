@@ -960,6 +960,9 @@ configure_security_profile() {
                 printf '%s\n' \"\$status\" | sudo tee \
                     /var/tmp/outpost-security/remediation.status >/dev/null
                 test \"\$status\" -eq 0 || test \"\$status\" -eq 2 || exit \"\$status\"
+                printf '%s:%s\n' outpost outpost | sudo chpasswd
+                sudo chage -d \"\$(date +%F)\" outpost
+                sudo faillock --user outpost --reset 2>/dev/null || true
             "
             previous_boot_id=$(ssh_guest 'cat /proc/sys/kernel/random/boot_id')
             ssh_guest 'sudo reboot' >/dev/null 2>&1 || true
