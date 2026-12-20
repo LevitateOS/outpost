@@ -83,7 +83,7 @@ impl Ui {
             || self.focus.bounce.is_some()
             || self.start.elapsed().as_secs_f64()
                 < if self.game.board.won() {
-                    5.1
+                    WIN_TIME
                 } else {
                     DEAL_TIME
                 }

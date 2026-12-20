@@ -26,15 +26,7 @@ fn samples(cue: Cue) -> Vec<i16> {
         Cue::Place => (1, 0., 0.52, 155.),
         Cue::Flip => (1, 0., 0.62, 330.),
         Cue::Home => (1, 0., 0.55, 405.),
-        Cue::Win => {
-            return (0..26000)
-                .map(|i| {
-                    let t = (i % 6500) as f64 / RATE as f64;
-                    let hz = [523., 659., 784., 1046.][i / 6500];
-                    (6800. * (t * hz * std::f64::consts::TAU).sin() * (-12. * t).exp()) as i16
-                })
-                .collect();
-        }
+        Cue::Win => return fanfare(),
     };
     let mut mix = vec![0.; ((spacing * (count - 1) as f64 + 0.117) * RATE as f64) as usize];
     let mut rng = fastrand::Rng::with_seed(857);
@@ -59,6 +51,60 @@ fn samples(cue: Cue) -> Vec<i16> {
         }
     }
     mix.into_iter().map(|v| (v * 27500.) as i16).collect()
+}
+
+// Four rising plucks lead into a wider IV - V - I cadence as the aces open.
+fn fanfare() -> Vec<i16> {
+    use std::f64::consts::TAU;
+    let mut mix = vec![0.; RATE * 11 / 2];
+    let chords: &[(f64, &[i32])] = &[
+        (0., &[48, 60]),
+        (0.14, &[64]),
+        (0.28, &[67]),
+        (0.42, &[72]),
+        (0.85, &[41, 57, 65, 72]),
+        (1.35, &[43, 59, 67, 74]),
+        (1.9, &[45, 60, 69, 76]),
+        (2.38, &[43, 62, 67, 71]),
+        (2.9, &[41, 57, 65, 72]),
+        (3.25, &[43, 59, 67, 74]),
+        (3.92, &[36, 55, 64, 67, 72, 76]),
+        (4.45, &[79, 84]),
+    ];
+    let mut rng = fastrand::Rng::with_seed(45);
+    for &(start, notes) in chords {
+        let offset = (start * RATE as f64) as usize;
+        for &note in notes {
+            let hz = 440. * 2f64.powf((note - 69) as f64 / 12.);
+            for (i, v) in mix[offset..].iter_mut().take(RATE).enumerate() {
+                let t = i as f64 / RATE as f64;
+                let phase = TAU * hz * t;
+                let env = (t * 140.).min(1.) * (-4.2 * t).exp() * ((1. - t) * 10.).min(1.);
+                *v += env
+                    * (phase.sin()
+                        + 0.38 * (phase * 2.003).sin()
+                        + 0.22 * (phase * 3.).sin() * (-9. * t).exp());
+            }
+        }
+        if notes.len() > 1 {
+            let mut rumble = 0.;
+            for (i, v) in mix[offset..].iter_mut().take(RATE / 3).enumerate() {
+                let t = i as f64 / RATE as f64;
+                rumble += 0.045 * (rng.f64() * 2. - 1. - rumble);
+                *v += (1.6 * (TAU * (89. - 90. * t) * t).sin() + rumble * 5.) * (-14. * t).exp();
+            }
+        }
+    }
+    mix.into_iter()
+        .map(|v| (19500. * (v * 0.29).tanh()) as i16)
+        .collect()
+}
+
+#[test]
+fn victory_cue_has_a_final_chord_and_fades_out() {
+    let wave = samples(Cue::Win);
+    assert!(wave[4 * RATE..].iter().any(|s| s.abs() > 4000));
+    assert_eq!(wave.last(), Some(&0));
 }
 
 pub fn sound(cue: Cue) {

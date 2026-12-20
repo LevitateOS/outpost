@@ -1,6 +1,8 @@
+mod victory;
 use crate::game::*;
 use cairo::{Context, FontSlant, FontWeight, ImageSurface};
 use std::f64::consts::{PI, TAU};
+pub use victory::WIN_TIME;
 pub struct Art {
     atlas: ImageSurface,
     stargazer: ImageSurface,
@@ -791,52 +793,8 @@ impl Art {
                 draw(c, p, i, x + dx * a, y + dy * a, None)
             }
         }
-        if b.won() {
-            // Stagger the four suits so the finish stays readable.
-            for i in 0..52 {
-                let age = t - i as f64 * 0.055;
-                if !(0.0..1.8).contains(&age) {
-                    continue;
-                }
-                let p = 7 + i % 4;
-                let (x, y) = l.pos(b, Pick(p, 0));
-                let vx = if i % 2 == 0 { -1. } else { 1. } * (0.35 + (i % 7) as f64 * 0.09);
-                let x = (x + age * width * vx).rem_euclid(width + l.w) - l.w * age / 1.8;
-                let y = y + l.height * (0.85 * age - 0.30 * (age * 6.).sin().abs());
-                c.save().unwrap();
-                c.translate(x, y);
-                c.rotate(vx * age);
-                draw(c, p, 12 - i / 4, 0., 0., None);
-                c.restore().unwrap()
-            }
-            for i in 0..90 {
-                let k = i as f64;
-                let y = (t * 240. + k * 89.) % (l.height + 100.) - 50.;
-                if t < 5. {
-                    color(c, [0xffbd42, 0x50cba4, 0xff7950][i % 3], 1.);
-                    c.rectangle(
-                        (k * 127. + 30. * (t + k).sin()).rem_euclid(width),
-                        y,
-                        5.,
-                        8.,
-                    );
-                    fill(c)
-                }
-            }
-            color(c, 0xffce77, 1.);
-            text(c, "Deal won!", width / 2., l.height * 0.55, l.w * 0.52);
-            text(
-                c,
-                &format!(
-                    "{} moves   ·   {}:{:02}",
-                    g.moves(),
-                    g.seconds / 60,
-                    g.seconds % 60
-                ),
-                width / 2.,
-                l.height * 0.67,
-                l.w * 0.23,
-            );
+        if b.won() && frame.is_none() {
+            victory::paint(c, g, l, t, |p, i| draw(c, p, i, -l.w / 2., -l.h / 2., None));
         }
     }
 }
