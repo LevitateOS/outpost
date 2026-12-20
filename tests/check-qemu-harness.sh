@@ -181,6 +181,10 @@ grep -Fq 'libseat-devel' tools/qemu/provision-base.sh ||
     fail 'prepared base lacks the direct-session development dependencies'
 grep -Fq 'desktop-file-utils' tools/qemu/provision-base.sh ||
     fail 'prepared base lacks the MIME application cache utility'
+grep -Fq 'selinux-policy-devel' tools/qemu/provision-base.sh ||
+    fail 'prepared base lacks the SELinux policy build dependency'
+grep -Fq 'policycoreutils-python-utils' tools/qemu/provision-base.sh ||
+    fail 'prepared base lacks the SELinux policy administration tools'
 grep -Fq 'alsa-utils' tools/qemu/provision-base.sh ||
     fail 'prepared base lacks the ALSA diagnostics used by the audio probe'
 grep -Fq 'kernel-modules-$(uname -r)' tools/qemu/provision-base.sh ||

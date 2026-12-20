@@ -367,17 +367,46 @@ wait_for_ssh() {
     fail 'timed out waiting for Rocky Linux SSH'
 }
 
-wait_for_guest_reboot() {
-    attempts=60
+wait_for_guest_condition() {
+    guest_condition=$1
+    attempts=90
+    stable_checks=0
     while [ "$attempts" -gt 0 ]; do
-        if ! ssh_guest true >/dev/null 2>&1; then
-            break
+        if ssh_guest "$guest_condition" >/dev/null 2>&1; then
+            stable_checks=$((stable_checks + 1))
+            if [ "$stable_checks" -ge 5 ]; then
+                return
+            fi
+        else
+            stable_checks=0
+        fi
+        if ! kill -0 "$qemu_pid" 2>/dev/null; then
+            tail -n 80 "$run_dir/qemu.log" "$run_dir/serial.log" >&2 || true
+            fail 'QEMU exited before the guest condition became true'
         fi
         attempts=$((attempts - 1))
-        sleep 1
+        sleep 2
     done
-    test "$attempts" -gt 0 || fail 'guest did not disconnect for reboot'
-    wait_for_ssh
+    fail "guest condition did not become true: $guest_condition"
+}
+
+wait_for_guest_reboot() {
+    previous_boot_id=$1
+    attempts=180
+    while [ "$attempts" -gt 0 ]; do
+        current_boot_id=$(ssh_guest 'cat /proc/sys/kernel/random/boot_id' 2>/dev/null || true)
+        if [ -n "$current_boot_id" ] && \
+           [ "$current_boot_id" != "$previous_boot_id" ]; then
+            return
+        fi
+        if ! kill -0 "$qemu_pid" 2>/dev/null; then
+            tail -n 80 "$run_dir/qemu.log" "$run_dir/serial.log" >&2 || true
+            fail 'QEMU exited before the guest completed its reboot'
+        fi
+        attempts=$((attempts - 1))
+        sleep 5
+    done
+    fail 'guest boot ID did not change after reboot'
 }
 
 wait_for_qemu_exit() {
@@ -411,6 +440,9 @@ report_outpost_readiness() {
         cat /run/user/1000/outpost-overview-ready 2>/dev/null || true
         printf "%s\n" "--- session journal ---"
         sudo journalctl -u outpost-login-manager.service -b --no-pager -n 120 || true
+        printf "%s\n" "--- SELinux audit ---"
+        sudo ausearch -m AVC,USER_AVC,USER_ROLE_CHANGE,USER_START,USER_END \
+            -ts today --raw 2>/dev/null | tail -n 160 || true
     ' >&2 || true
 }
 
@@ -796,20 +828,94 @@ configure_security_profile() {
             ;;
         mls)
             say 'installing and selecting the Rocky full MLS policy'
+            previous_boot_id=$(ssh_guest 'cat /proc/sys/kernel/random/boot_id')
+            # Schedule the generic full relabel before installing the
+            # alternate policy. Once selinux-policy-mls is present, fixfiles
+            # reloads policy and makes the current targeted SSH domain
+            # unusable. The marker is consumed only on the next boot, after
+            # SELINUXTYPE=mls has been selected.
+            ssh_guest 'sudo fixfiles -F onboot; sync'
+            wait_for_guest_condition 'test -e /.autorelabel'
+            say 'full relabel is scheduled for the MLS boot'
+            # Installing an additional SELinux policy can reload policy and
+            # terminate the SSH domain that performed the transaction. Treat
+            # that transport loss as expected, reconnect, and verify the RPMs
+            # before changing the inactive MLS store.
             ssh_guest '
                 set -eu
                 sudo dnf install -y selinux-policy-mls policycoreutils-python-utils
-                sudo semanage login -m -s staff_u -r s0-s0:c0.c1023 outpost
+            ' || true
+            wait_for_guest_condition \
+                'rpm -q selinux-policy-mls policycoreutils-python-utils'
+            say 'MLS policy packages are installed and SSH is stable'
+            ssh_guest 'sudo semodule -N -S mls -i \
+                /usr/share/outpost/selinux/outpost_login_manager.pp' || true
+            wait_for_guest_condition \
+                'sudo semodule -N -S mls -l | grep -q "^outpost_login_manager[[:space:]]"'
+            say 'MLS network-broker policy is installed in the inactive store'
+            ssh_guest 'sudo semanage login -N -S mls -a -s sysadm_u \
+                -r s0-s15:c0.c1023 outpost' || true
+            wait_for_guest_condition \
+                'sudo grep -qx "outpost:sysadm_u:s0-s15:c0.c1023" /var/lib/selinux/mls/active/seusers.local'
+            say 'MLS administrator login mapping is persisted and SSH is stable'
+            # Keep the disposable harness control channel available after the
+            # account transitions to sysadm_r:sysadm_t. This is the stock MLS
+            # policy switch for administrator SSH logins, not an Outpost allow
+            # rule, and is scoped to the throwaway matrix guest.
+            ssh_guest 'sudo semanage boolean -N -S mls -m --on \
+                ssh_sysadm_login' || true
+            wait_for_guest_condition \
+                'sudo grep -qx "ssh_sysadm_login=1" /var/lib/selinux/mls/active/booleans.local'
+            say 'MLS administrator SSH control channel is persisted'
+            ssh_guest 'sudo semanage fcontext -N -S mls -a -t xdm_exec_t \
+                /usr/local/sbin/outpost-login-manager' || true
+            wait_for_guest_condition \
+                'sudo grep -Fqx "/usr/local/sbin/outpost-login-manager    system_u:object_r:xdm_exec_t:s0" /var/lib/selinux/mls/active/file_contexts.local'
+            say 'MLS login-manager executable context is persisted'
+            ssh_guest 'sudo semanage fcontext -N -S mls -a \
+                -t outpost_network_broker_exec_t \
+                /usr/local/sbin/outpost-network-broker' || true
+            wait_for_guest_condition \
+                'sudo grep -Fqx "/usr/local/sbin/outpost-network-broker    system_u:object_r:outpost_network_broker_exec_t:s0" /var/lib/selinux/mls/active/file_contexts.local'
+            say 'MLS network-broker executable context is persisted'
+            ssh_guest 'sudo semanage fcontext -N -S mls -a -t xdm_var_run_t \
+                "/run/outpost(/.*)?"' || true
+            wait_for_guest_condition \
+                'sudo grep -Fqx "/run/outpost(/.*)?    system_u:object_r:xdm_var_run_t:s0" /var/lib/selinux/mls/active/file_contexts.local'
+            say 'MLS login-manager runtime context is persisted'
+            ssh_guest 'sudo semanage fcontext -N -S mls -a -t xdm_var_lib_t \
+                "/var/lib/outpost-greeter(/.*)?"' || true
+            wait_for_guest_condition \
+                'sudo grep -Fqx "/var/lib/outpost-greeter(/.*)?    system_u:object_r:xdm_var_lib_t:s0" /var/lib/selinux/mls/active/file_contexts.local'
+            say 'MLS greeter state context is persisted'
+            ssh_guest '
+                set -eu
+                sudo sed -i "s/^SELINUX=.*/SELINUX=permissive/" /etc/selinux/config
                 sudo sed -i "s/^SELINUXTYPE=.*/SELINUXTYPE=mls/" /etc/selinux/config
-                sudo fixfiles -F onboot
-                sudo reboot
-            ' >/dev/null 2>&1 || true
-            wait_for_guest_reboot
+                sync
+            '
+            say 'MLS permissive first boot is configured'
+            monitor_command system_reset
+            wait_for_guest_reboot "$previous_boot_id"
+            ssh_guest '
+                set -eu
+                test "$(getenforce)" = Permissive
+                test "$(sestatus | sed -n "s/^Loaded policy name:[[:space:]]*//p")" = mls
+                test ! -e /.autorelabel
+                sudo grep -qx "outpost:sysadm_u:s0-s15:c0.c1023" \
+                    /var/lib/selinux/mls/active/seusers.local
+                sudo sed -i "s/^SELINUX=.*/SELINUX=enforcing/" /etc/selinux/config
+                sync
+            '
+            previous_boot_id=$(ssh_guest 'cat /proc/sys/kernel/random/boot_id')
+            monitor_command system_reset
+            wait_for_guest_reboot "$previous_boot_id"
             ssh_guest '
                 set -eu
                 test "$(getenforce)" = Enforcing
                 test "$(sestatus | sed -n "s/^Loaded policy name:[[:space:]]*//p")" = mls
-                semanage login -l | grep -Eq "^outpost[[:space:]]+staff_u[[:space:]]+s0-s0:c0.c1023([[:space:]]|$)"
+                sudo grep -qx "outpost:sysadm_u:s0-s15:c0.c1023" \
+                    /var/lib/selinux/mls/active/seusers.local
             '
             ;;
         stig|stig_gui)
@@ -842,9 +948,10 @@ configure_security_profile() {
                 printf '%s\n' \"\$status\" | sudo tee \
                     /var/tmp/outpost-security/remediation.status >/dev/null
                 test \"\$status\" -eq 0 || test \"\$status\" -eq 2 || exit \"\$status\"
-                sudo reboot
-            " >/dev/null 2>&1 || true
-            wait_for_guest_reboot
+            "
+            previous_boot_id=$(ssh_guest 'cat /proc/sys/kernel/random/boot_id')
+            ssh_guest 'sudo reboot' >/dev/null 2>&1 || true
+            wait_for_guest_reboot "$previous_boot_id"
             ssh_guest "
                 set -eu
                 set +e
@@ -894,9 +1001,19 @@ verify_security_lifecycle() {
     verify_shell_controls
     ssh_guest '
         set -eu
-        ps -eZ | awk "/outpost-shell/ && !/:xdm_t:/ && !/:unconfined_service_t:/ { found=1 } END { exit !found }"
+        ps -eZ | awk "/outpost-network/ && /:outpost_network_broker_t:/ { found=1 } END { exit !found }"
         pgrep -u outpost -f "^/usr/local/bin/outpost-workspace-supervisor" >/dev/null
     '
+    if [ "$profile" = mls ]; then
+        ssh_guest '
+            ps -eZ | awk "/outpost-shell/ && /^sysadm_u:sysadm_r:sysadm_t:/ { found=1 } END { exit !found }"
+            ps -eZ | awk "/outpost-composit/ && /^sysadm_u:sysadm_r:sysadm_t:/ { found=1 } END { exit !found }"
+        '
+    else
+        ssh_guest '
+            ps -eZ | awk "/outpost-shell/ && !/:xdm_t:/ && !/:unconfined_service_t:/ { found=1 } END { exit !found }"
+        '
+    fi
     session_pid=$(ssh_guest "sed -n 's/^pid=//p' /run/outpost/active-session-v1")
     ssh_guest "sudo kill -TERM -- -$session_pid"
     wait_for_login_manager
@@ -905,7 +1022,7 @@ verify_security_lifecycle() {
     ssh_guest '
         records=$(sudo ausearch -m AVC,USER_AVC -ts today --raw 2>/dev/null || true)
         if printf "%s\n" "$records" | grep -Eq \
-            "comm=\"outpost|scontext=[^ ]*:xdm_t:|path=\"/run/outpost"; then
+            "comm=\"outpost|scontext=[^ ]*:(xdm_t|outpost_network_broker_t):|path=\"/run/outpost"; then
             printf "%s\n" "$records" >&2
             exit 1
         fi
@@ -1074,16 +1191,20 @@ redeploy_running_vm() {
 }
 
 cleanup() {
+    if [ -n "$run_dir" ] && [ -d "$run_dir" ] && \
+       [ -n "$security_profile" ] && \
+       [ "$security_evidence_collected" != true ]; then
+        # Collect while the guest is still reachable. Stopping QEMU first
+        # discards the journal and audit evidence needed to diagnose a failed
+        # hardened login transition.
+        collect_security_evidence
+    fi
     if [ -n "$qemu_pid" ] && kill -0 "$qemu_pid" 2>/dev/null; then
         kill "$qemu_pid" 2>/dev/null || true
         wait "$qemu_pid" 2>/dev/null || true
         qemu_pid=
     fi
     if [ -n "$run_dir" ] && [ -d "$run_dir" ]; then
-        if [ -n "$security_profile" ] && \
-           [ "$security_evidence_collected" != true ]; then
-            collect_security_evidence
-        fi
         if [ "$test_passed" != true ]; then
             evidence_dir=$(mktemp -d "$cache_dir/qemu-failure.XXXXXX") || evidence_dir=
         fi
