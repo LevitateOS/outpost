@@ -28,7 +28,7 @@ mod linux {
         ManagedLogin, SecretBytes, Session, SystemAction,
         configuration::{LoginManagerConfiguration, load_trusted_configuration},
         load_system_sessions,
-        pam::PamBackend,
+        pam::{PamBackend, capture_exec_context, clear_exec_context, restore_exec_context},
         read_login_manager_request,
         supervisor::{
             ACTIVE_SESSION_PATH, ActiveSession, cleanup_recorded_session,
@@ -333,8 +333,27 @@ mod linux {
 
     fn session_worker(session: &Session, login: &mut impl ManagedLogin) -> io::Result<()> {
         login.open().map_err(io::Error::other)?;
+        let exec_context = capture_exec_context()?;
+        clear_exec_context()?;
         let mut broker = spawn_network_broker(login.identity().uid)?;
-        let mut child = spawn_session(session, login.identity())?;
+        if let Some(context) = &exec_context
+            && let Err(error) = restore_exec_context(context)
+        {
+            terminate_child(&mut broker);
+            return Err(error);
+        }
+        let mut child = match spawn_session(session, login.identity()) {
+            Ok(child) => child,
+            Err(error) => {
+                terminate_child(&mut broker);
+                return Err(error);
+            }
+        };
+        if let Err(error) = clear_exec_context() {
+            let _ = terminate_session(&mut child);
+            terminate_child(&mut broker);
+            return Err(error);
+        }
         let record = ActiveSession {
             pid: child.id(),
             uid: login.identity().uid,

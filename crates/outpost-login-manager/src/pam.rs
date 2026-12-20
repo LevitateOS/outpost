@@ -4,7 +4,7 @@
 use std::{
     collections::BTreeMap,
     ffi::{CStr, CString, c_char, c_int, c_void},
-    mem, ptr,
+    io, mem, ptr,
 };
 
 use crate::{
@@ -84,6 +84,55 @@ unsafe extern "C" {
     fn pam_set_item(pamh: *mut PamHandle, item_type: c_int, item: *const c_void) -> c_int;
     fn pam_putenv(pamh: *mut PamHandle, name_value: *const c_char) -> c_int;
     fn pam_getenvlist(pamh: *mut PamHandle) -> *mut *mut c_char;
+}
+
+#[link(name = "selinux")]
+unsafe extern "C" {
+    fn freecon(context: *mut c_char);
+    fn getexeccon(context: *mut *mut c_char) -> c_int;
+    fn setexeccon(context: *const c_char) -> c_int;
+}
+
+/// Administrator-selected execution context installed by `pam_selinux`.
+pub struct ExecContext(CString);
+
+/// Capture the pending context without interpreting or logging it.
+pub fn capture_exec_context() -> io::Result<Option<ExecContext>> {
+    let mut context = ptr::null_mut();
+    // SAFETY: libselinux initializes `context` and transfers ownership of any
+    // returned allocation to the caller.
+    if unsafe { getexeccon(&mut context) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if context.is_null() {
+        return Ok(None);
+    }
+    // SAFETY: a successful non-null result is a libselinux-owned C string.
+    let value = unsafe { CStr::from_ptr(context) }.to_owned();
+    // SAFETY: `context` is the allocation returned by `getexeccon` above.
+    unsafe { freecon(context) };
+    Ok(Some(ExecContext(value)))
+}
+
+/// Restore the captured administrator-selected context for the next exec.
+pub fn restore_exec_context(context: &ExecContext) -> io::Result<()> {
+    // SAFETY: libselinux reads but does not retain the valid C string.
+    if unsafe { setexeccon(context.0.as_ptr()) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+/// Clear the one-shot execution context installed by `pam_selinux`.
+pub fn clear_exec_context() -> io::Result<()> {
+    // SAFETY: libselinux defines a null context as clearing the pending exec
+    // context for the calling process and does not retain the pointer.
+    if unsafe { setexeccon(ptr::null()) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
 }
 
 struct Credentials {

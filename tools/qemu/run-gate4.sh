@@ -108,6 +108,9 @@ sudo install -m 0644 platform/login-manager/journald-outpost.conf \
 sudo install -d -m 0755 /usr/share/outpost/selinux
 sudo install -m 0644 platform/login-manager/selinux/outpost-login-manager.fc \
     /usr/share/outpost/selinux/outpost-login-manager.fc
+sudo install -m 0644 platform/login-manager/selinux/outpost_login_manager.te \
+    platform/login-manager/selinux/outpost_login_manager.if \
+    /usr/share/outpost/selinux/
 sudo sh platform/login-manager/selinux/install-contexts.sh
 
 sudo systemctl disable --now outpost-session.service outpost-network-broker.service 2>/dev/null || true

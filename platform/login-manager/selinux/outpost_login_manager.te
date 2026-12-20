@@ -1,0 +1,43 @@
+policy_module(outpost_login_manager, 1.0.0)
+
+gen_require(`
+	type xdm_var_run_t;
+	type xdm_t;
+')
+
+########################################
+# Dedicated privileged network broker
+
+type outpost_network_broker_t;
+type outpost_network_broker_exec_t;
+domain_type(outpost_network_broker_t)
+domain_entry_file(outpost_network_broker_t, outpost_network_broker_exec_t)
+role system_r types outpost_network_broker_t;
+
+domtrans_pattern(xdm_t, outpost_network_broker_exec_t, outpost_network_broker_t)
+
+allow outpost_network_broker_t self:capability { chown net_admin sys_admin };
+allow outpost_network_broker_t self:process fork;
+allow outpost_network_broker_t self:unix_stream_socket create_stream_socket_perms;
+allow outpost_network_broker_t self:netlink_netfilter_socket create_socket_perms;
+
+allow outpost_network_broker_t xdm_var_run_t:dir {
+	add_name
+	getattr
+	remove_name
+	search
+	write
+};
+allow outpost_network_broker_t xdm_var_run_t:sock_file {
+	create
+	setattr
+	unlink
+};
+
+dev_list_sysfs(outpost_network_broker_t)
+files_read_etc_files(outpost_network_broker_t)
+iptables_exec(outpost_network_broker_t)
+iptables_run(outpost_network_broker_t, system_r)
+miscfiles_read_localization(outpost_network_broker_t)
+userdom_use_inherited_user_ttys(outpost_network_broker_t)
+

@@ -129,6 +129,17 @@ grep -Fq 'xdm_var_run_t' platform/login-manager/selinux/outpost-login-manager.fc
     fail 'OLM runtime state is not assigned the display-manager runtime type'
 grep -Fq 'xdm_var_lib_t' platform/login-manager/selinux/outpost-login-manager.fc ||
     fail 'greeter state is not assigned the display-manager state type'
+grep -Fq 'outpost_network_broker_exec_t' \
+    platform/login-manager/selinux/outpost-login-manager.fc ||
+    fail 'network broker executable is not assigned its dedicated type'
+grep -Fq 'type outpost_network_broker_t;' \
+    platform/login-manager/selinux/outpost_login_manager.te ||
+    fail 'network broker does not have a dedicated SELinux domain'
+! grep -Eq '^[[:space:]]*permissive[[:space:]]' \
+    platform/login-manager/selinux/outpost_login_manager.te ||
+    fail 'shipped Outpost SELinux policy contains a permissive domain'
+grep -Fq 'semodule -i' platform/login-manager/selinux/install-contexts.sh ||
+    fail 'administrator SELinux install does not load the broker module'
 grep -Fq 'if [ -e /run/outpost ]' \
     platform/login-manager/selinux/install-contexts.sh ||
     fail 'SELinux installation requires the transient runtime directory to preexist'
