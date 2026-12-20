@@ -984,6 +984,15 @@ configure_security_profile() {
                         \"outpost-qemu-harness ALL=(ALL) NOPASSWD: ALL\" \
                         > /etc/sudoers.d/outpost-qemu-harness
                     chmod 0440 /etc/sudoers.d/outpost-qemu-harness
+                    if command -v fapolicyd-cli >/dev/null 2>&1; then
+                        find /usr/local/bin /usr/local/sbin /usr/libexec \
+                            -maxdepth 2 -type f -name "outpost-*" -print | \
+                            while IFS= read -r path; do
+                                fapolicyd-cli --file add "\$path" \
+                                    --trust-file outpost
+                            done
+                        fapolicyd-cli --update
+                    fi
                     test \"\$status\" -eq 0 || test \"\$status\" -eq 2
                 '
             "

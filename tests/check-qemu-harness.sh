@@ -211,6 +211,10 @@ grep -Fq 'ssh_user=outpost-qemu-harness' tools/qemu/qemu-test.sh ||
     fail 'STIG matrix does not isolate privileged automation from the desktop account'
 grep -Fq 'outpost-qemu-harness ALL=(ALL) NOPASSWD: ALL' tools/qemu/qemu-test.sh ||
     fail 'STIG matrix lacks its explicit disposable automation exception'
+grep -Fq 'fapolicyd-cli --file add' tools/qemu/qemu-test.sh ||
+    fail 'STIG matrix does not trust its unpackaged disposable Outpost build'
+grep -Fq 'fapolicyd-cli --update' tools/qemu/qemu-test.sh ||
+    fail 'STIG matrix does not publish its disposable Outpost trust data'
 grep -Fq 'selinux-policy-mls' tools/qemu/qemu-test.sh ||
     fail 'security matrix does not install the full MLS policy'
 grep -Fq 'semodule -N -s mls -i' tools/qemu/qemu-test.sh ||
