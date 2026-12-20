@@ -136,7 +136,7 @@ pub fn settings(
     options.append(&preferences);
     page.append(&options);
     let help = gtk::Label::new(Some(
-        "Space draws   ·   H hints   ·   Ctrl+Z undoes   ·   Ctrl+Y redoes   ·   S opens statistics\nDouble-click a card to send it home. Right-click the table to send all eligible cards.\n\nClassic awards 10 points per card sent home. Vegas starts at −$52 and pays $5 per card.\nVegas allows one pass in Draw 1 and three passes in Draw 3.",
+        "Space draws   ·   H hints   ·   Ctrl+Z undoes   ·   Ctrl+Y redoes   ·   S opens statistics\nDouble-click a card to send it home. Right-click the table to send all eligible cards.\n\nClassic awards 10 points per card sent home. Vegas starts at −$52 and pays $5 per card.\nIn both scoring modes, Draw 1 allows three passes and Draw 3 allows unlimited passes.",
     ));
     help.set_xalign(0.);
     help.set_wrap(true);

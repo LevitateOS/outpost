@@ -8,7 +8,8 @@ Use the existing desktop catalog and workspace launcher. Store progress locally.
 
 - Check legal moves, draw order, undo, hint validity, wins and recovery with deterministic tests.
 - Check Vegas accounting with a virtual $52 stake and $5 per foundation card.
-  Allow one stock pass for Draw 1 and three for Draw 3. Keep records by mode.
+  In both scoring modes allow three stock passes for Draw 1 and unlimited
+  passes for Draw 3. Keep records by mode.
 - Verify a Rocky launch, try both draws, check card readability, click and drag,
   hints, sounds, restart and the win sequence. Review feel with the owner.
 - Run make solitaire-check architecture-check qemu-check before handoff.

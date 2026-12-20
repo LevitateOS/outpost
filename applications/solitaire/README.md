@@ -28,10 +28,10 @@ Click the empty stock to recycle when permitted. Only the top waste card
 can move. Changing the draw count or toggling Vegas starts a new deal
 after confirmation if a game is underway.
 
-Classic allows unlimited passes and scores 10 per card currently home. Vegas starts each deal at −$52 in virtual
-credits and adds $5 per card currently home. A win nets $208. Draw 1 allows
-one pass and Draw 3 allows three, including the first pass. Reaching the
-limit leaves the board playable.
+Classic scores 10 per card currently home. Vegas starts each deal at −$52 in virtual
+credits and adds $5 per card currently home. A win nets $208. In both scoring modes, Draw 1 allows three
+passes through the stock, including the first pass. Draw 3 allows unlimited
+passes. Reaching the limit leaves the board playable.
 
 Open Stats with S or the top toolbar. Escape returns to the deal.
 The clock pauses while you review statistics. Games, wins, win rate,

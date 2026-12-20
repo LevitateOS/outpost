@@ -196,17 +196,19 @@ fn status(g: &Game) -> String {
     let b = &g.board;
     let extra = if b.mode.vegas {
         format!(
-            "{}${}   Pass {}/{}    ",
+            "{}${}",
             if b.balance() < 0 { "−" } else { "+" },
-            b.balance().abs(),
-            b.pass,
-            b.mode.count()
+            b.balance().abs()
         )
     } else {
-        format!("Score {}    ", b.home() * 10)
+        format!("Score {}", b.home() * 10)
+    };
+    let pass = match b.mode.pass_limit() {
+        Some(limit) => format!("{}/{}", b.pass.min(limit), limit),
+        None => format!("{}/∞", b.pass),
     };
     format!(
-        "{extra}Moves {}    {:02}:{:02}",
+        "{extra}   Pass {pass}    Moves {}    {:02}:{:02}",
         g.moves(),
         g.seconds / 60,
         g.seconds % 60
@@ -778,7 +780,8 @@ mod tests {
         for _ in 0..9 {
             g.play(Action::Draw);
         }
-        assert!(status(&g).contains("Pass 2/3"));
+        assert!(status(&g).contains("Pass 2/∞"));
+        assert!(status(&Game::new(Mode::default())).contains("Pass 1/3"));
         assert!(status(&g).contains("Moves 9"));
     }
 }

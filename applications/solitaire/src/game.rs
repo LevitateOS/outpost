@@ -11,6 +11,9 @@ impl Mode {
     pub fn index(self) -> usize {
         self.three as usize + 2 * self.vegas as usize
     }
+    pub fn pass_limit(self) -> Option<usize> {
+        (!self.three).then_some(3)
+    }
     pub fn count(self) -> usize {
         if self.three { 3 } else { 1 }
     }
@@ -81,7 +84,7 @@ impl Board {
         let Action::Move(s @ Pick(p, i), d) = a else {
             return !self.piles[STOCK].is_empty()
                 || (!self.piles[WASTE].is_empty()
-                    && (!self.mode.vegas || self.pass < self.mode.count()));
+                    && self.mode.pass_limit().is_none_or(|limit| self.pass < limit));
         };
         if !self.selectable(s) || p == d || d >= WASTE {
             return false;
@@ -97,7 +100,21 @@ impl Board {
         })
     }
     pub fn apply(&mut self, a: Action) -> bool {
-        if !self.legal(a) {
+        self.apply_step(a, false)
+    }
+    // Old Classic saves may contain a fourth or later Draw 1 pass.
+    // Reconstruct those turns for restore, redo and animation only.
+    pub fn apply_recorded(&mut self, a: Action) -> bool {
+        self.apply_step(a, true)
+    }
+    fn apply_step(&mut self, a: Action, recorded: bool) -> bool {
+        let old_recycle = recorded
+            && !self.mode.vegas
+            && !self.mode.three
+            && a == Action::Draw
+            && self.piles[STOCK].is_empty()
+            && !self.piles[WASTE].is_empty();
+        if !old_recycle && !self.legal(a) {
             return false;
         }
         match a {
@@ -309,15 +326,15 @@ impl Game {
         self.batch(vec![a])
     }
     pub fn batch(&mut self, steps: Vec<Action>) -> bool {
-        if !self.perform(steps) {
+        if !self.perform(steps, Board::apply) {
             return false;
         }
         self.future.clear();
         true
     }
-    fn perform(&mut self, steps: Vec<Action>) -> bool {
+    fn perform(&mut self, steps: Vec<Action>, apply: fn(&mut Board, Action) -> bool) -> bool {
         let mut next = self.board.clone();
-        if steps.is_empty() || !steps.iter().all(|&a| !next.won() && next.apply(a)) {
+        if steps.is_empty() || !steps.iter().all(|&a| !next.won() && apply(&mut next, a)) {
             return false;
         }
         let records = self.records[self.board.mode.index()];
@@ -360,7 +377,7 @@ impl Game {
     }
     pub fn redo(&mut self) {
         if let Some(actions) = self.future.pop() {
-            self.perform(actions);
+            self.perform(actions, Board::apply_recorded);
         }
     }
     // Replay only validated actions so malformed saves cannot create illegal stacks.
@@ -484,7 +501,7 @@ impl Game {
         }
         g.records = records;
         for steps in turns {
-            if !g.perform(steps) {
+            if !g.perform(steps, Board::apply_recorded) {
                 return None;
             }
         }
@@ -537,16 +554,16 @@ mod tests {
         assert_eq!(b.piles[WASTE], vec![22, 21, 20]);
     }
     #[test]
-    fn vegas_limits_and_classic_unlimited() {
+    fn draw_one_has_three_passes_and_draw_three_recycles_in_both_scoring_modes() {
         for three in [true, false] {
             for vegas in [true, false] {
                 let mut b = deal(three, vegas);
-                for pass in 1..=5 {
+                for pass in 1..=100 {
                     for _ in 0..24 / b.mode.count() {
                         assert!(b.apply(Draw))
                     }
                     assert_eq!(pass, b.pass);
-                    if vegas && pass == b.mode.count() {
+                    if !three && pass == 3 {
                         assert!(!b.apply(Draw));
                         break;
                     }
@@ -554,6 +571,28 @@ mod tests {
                 }
             }
         }
+    }
+    #[test]
+    fn draw_one_limit_survives_undo_redo_and_reopen() {
+        let mut g = Game::new(Mode::default());
+        for _ in 0..74 {
+            assert!(g.play(Draw));
+        }
+        assert!(!g.play(Draw));
+        g.undo();
+        let mut g = Game::decode(&g.encode()).unwrap();
+        assert_eq!(g.board.pass, 3);
+        assert!(g.board.legal(Draw));
+        g.redo();
+        assert!(!g.play(Draw));
+        // Restore a Classic game already on a fourth pass under the old rules.
+        assert!(g.perform(vec![Draw], Board::apply_recorded));
+        let mut resumed = Game::decode(&g.encode()).unwrap();
+        assert_eq!(resumed.board, g.board);
+        for _ in 0..24 {
+            assert!(resumed.play(Draw));
+        }
+        assert!(!resumed.play(Draw));
     }
     #[test]
     fn stacks_reveal_and_kings_only() {
@@ -758,13 +797,13 @@ mod controls {
         assert_eq!(g.board.balance(), -52)
     }
     #[test]
-    fn stock_loops_are_not_moves_and_vegas_pass_limit_is_respected() {
+    fn stock_loops_are_not_moves_and_hints_respect_last_pass() {
         let mut b = empty();
         b.piles[STOCK] = vec![3, 5, 8];
         assert_eq!(b.advice(), None);
         b.piles[WASTE] = vec![0, 4];
         assert_eq!(b.advice(), Some(Action::Draw));
-        b.mode.vegas = true;
+        b.pass = 3;
         assert_eq!(b.advice(), None);
         b.piles[0] = vec![1];
         b.piles[8] = vec![13];
@@ -779,8 +818,9 @@ mod controls {
         }
         b.piles[7].truncate(11);
         b.piles[WASTE] = vec![11, 12];
+        b.pass = 3;
         assert!(b.home_plan(true).is_empty());
-        b.mode.vegas = false;
+        b.pass = 2;
         assert!(!b.home_plan(true).is_empty())
     }
     #[test]

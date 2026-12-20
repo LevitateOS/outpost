@@ -409,7 +409,7 @@ impl Flight {
         let mut states = vec![before.clone()];
         for &a in steps {
             let mut next = states.last()?.clone();
-            next.apply(a);
+            next.apply_recorded(a);
             states.push(next)
         }
         if reverse {
