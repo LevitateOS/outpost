@@ -156,6 +156,8 @@ grep -Fq 'sound/virtio/virtio_snd.ko.xz' tools/qemu/provision-base.sh ||
 grep -Fq 'systemctl set-default multi-user.target' \
     tools/qemu/provision-base.sh ||
     fail 'prepared base would enter the desktop before the Linux build'
+grep -Fq 'systemctl set-default graphical.target' tools/qemu/run-gate4.sh ||
+    fail 'installed Outpost does not boot into OLM'
 grep -Fq 'systemctl start graphical.target' tools/qemu/qemu-test.sh ||
     fail 'test does not start Outpost after the Linux build'
 grep -Fq 'wait_for_outpost' tools/qemu/qemu-test.sh ||

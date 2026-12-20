@@ -108,3 +108,4 @@ sudo rm -f /etc/systemd/system/outpost-session.service \
 
 sudo systemctl daemon-reload
 sudo systemctl enable outpost-login-manager.service
+sudo systemctl set-default graphical.target
