@@ -1,0 +1,164 @@
+# SELinux session transitions
+
+## Source
+Deferred from Gate 6 when policy-transparent inherited SELinux context was
+selected as the initial contract. Reactivated by the project owner on
+2026-12-20 after accepting Gate 6.97, with explicit targeted, full-MLS,
+RHEL 10 DISA STIG, and RHEL 10 DISA STIG with GUI coverage.
+
+## Goal
+Run OLM, its unprivileged greeter, authenticated Outpost sessions, and Workspace
+children correctly under SELinux targeted and full MLS policies and under
+disposable RHEL 10 STIG-hardened environments, without Outpost owning
+organizational labels, weakening policy, or claiming whole-system compliance.
+
+## Approved scope
+- Ship auditable SELinux reference-policy source and packaging inputs for the
+  minimum OLM, greeter, authenticated-session, and privileged-helper domains
+  required by the installed architecture. Policy installation remains an
+  administrator/package transaction, never a runtime response to AVC denials.
+- Integrate PAM SELinux session setup and teardown in the authenticated login
+  lifecycle, using OS/administrator SELinux user mappings, roles, types, levels,
+  and categories rather than allocating Outpost labels.
+- Support inherited administrator defaults and optional validated named
+  transition configuration without shell interpretation or user-controlled
+  policy paths.
+- Fail closed when an assigned context is missing, invalid, unavailable, or
+  denied; never fall back to permissive mode or a more privileged context.
+- Report the effective policy, process context, requested transition source,
+  and generic failure class without exposing credentials or sensitive policy
+  details to the greeter.
+- Verify the complete login, logout, cancellation, denial, restart, recovery,
+  Workspace, and network-broker paths with SELinux targeted enforcing.
+- Verify the same lifecycle under a disposable Rocky Linux 10 full MLS policy
+  with administrator-provided user mappings and levels.
+- Create disposable hardened VM clones using the minor-release-matched RHEL 10
+  SCAP Security Guide `stig` and `stig_gui` profiles; run post-remediation SCAP
+  scans and the full OLM lifecycle without changing the retained review VM.
+- Exercise STIG-relevant PAM account lockout, audit, password, session,
+  filesystem, service-hardening, and reboot behavior that can affect OLM.
+- Retain AVC, audit, OLM journal, SCAP ARF/results/report, serial, QEMU, and exit
+  evidence for every matrix member.
+
+## Non-goals
+- Runtime allow rules, relabeling organizational data, or permissive fallback.
+- Outpost-defined classification levels or categories.
+- Treating a Workspace as an MLS level or using a user namespace as a security
+  label substitute.
+- Automatically remediating or changing the retained Gate 6.97 review VM.
+- Claiming that a passing Outpost matrix makes the complete operating system
+  STIG compliant; unrelated residual SCAP findings remain operating-system or
+  deployment evidence.
+- RHEL/Rocky releases other than the current Rocky Linux 10.3 AArch64 QEMU
+  target, multi-seat, or multi-display qualification.
+- Pushing, opening, merging, or closing a pull request without separate
+  authorization.
+
+## Completed work
+- [x] Establish policy-transparent inheritance and effective-context reporting
+  in Gate 6.
+- [x] Confirm the retained VM runs targeted enforcing with no current AVC
+  denials and identify that OLM/greeter currently inherit
+  `unconfined_service_t`, which is insufficient hardened evidence.
+- [x] Confirm RHEL 10.3 provides `stig` and `stig_gui` profiles and that the
+  installed Rocky VM does not yet contain OpenSCAP/SSG content.
+- [x] Accept Gate 6.97 and create the dedicated
+  `hdae/6.5-selinux-stig-login` branch stacked on its accepted head.
+
+## Remaining work
+- [ ] Record the exact targeted/MLS type, role, user-mapping, PAM-order, policy
+  packaging, and fail-closed contract with deterministic tests.
+- [ ] Implement the minimum administrator-installed policy and PAM/OLM
+  integration without runtime policy mutation.
+- [ ] Add disposable targeted, full-MLS, `stig`, and `stig_gui` QEMU matrix
+  tooling with retained audit/SCAP evidence.
+- [ ] Pass unit, contract, strict Clippy, targeted, MLS, STIG, denial, recovery,
+  reboot, and regression matrices.
+- [ ] Deploy the exact passing security build to an appropriate disposable VM
+  and present the gate for project-owner review.
+
+## Acceptance criteria
+- The OS and organization remain authoritative for roles, types, levels, and
+  categories.
+- Missing, invalid, unavailable, or denied transitions fail closed without
+  relabeling or permissive fallback.
+- Effective context and policy source are truthful and attributable.
+- OLM and its greeter do not rely on `unconfined_service_t` in the qualified
+  targeted or MLS matrices; every privileged permission is explicit and
+  justified by the existing lifecycle boundary.
+- PAM establishes and closes the administrator-assigned SELinux context in the
+  same bounded login lifecycle as credentials and logind ownership. A child
+  cannot start before successful context setup or outlive context/session
+  teardown.
+- Targeted enforcing completes valid login, session startup, Workspace launch,
+  logout, and clean greeter return with zero unexpected AVC/USER_AVC denials.
+- A disposable full-MLS-policy boot completes the same matrix at an
+  administrator-mapped level, and a disallowed level/context is generically
+  denied without starting a graphical session.
+- Disposable RHEL 10.3 `stig` and `stig_gui` remediated clones boot to OLM,
+  accept an eligible account, enforce PAM lockout/audit policy, start the
+  correctly owned desktop, exercise a Workspace, log out, recover from a
+  forced child failure, and reboot to a usable greeter.
+- Post-remediation SCAP scans and Outpost tests retain exact profile/content
+  versions and distinguish Outpost regressions from unrelated residual system
+  findings; no whole-system compliance claim is inferred.
+- Credentials, PAM data, selected contexts, and audit evidence remain bounded,
+  secret-free, and attributable across denial and recovery.
+- Existing OLM, compositor, Shell, Workspace, application, architecture, and
+  QEMU contracts remain green.
+
+## Verification plan
+- Policy-source build/lint and deterministic contract tests -> only declared
+  domains, files, transitions, capabilities, and administrator inputs exist.
+- PAM/OLM unit and Linux integration tests -> context open/close ordering,
+  inherited and named mappings, generic denial, cleanup, and secret handling.
+- Targeted-enforcing QEMU matrix plus `ausearch -m AVC,USER_AVC` -> exact
+  contexts, complete lifecycle, and zero unexpected denials.
+- Full-MLS QEMU matrix -> exact mapped role/type/level, allowed login, denied
+  level/context, Workspace lifecycle, logout, restart, and recovery.
+- Minor-release-matched OpenSCAP remediation and rescan for `stig` and
+  `stig_gui` on separate disposable clones -> retained ARF/results/reports,
+  documented residuals, and passing OLM lifecycle after reboot.
+- PAM lockout, password-expiry, audit, filesystem-mount, service-hardening,
+  failure-injection, and reboot probes -> bounded behavior under hardened state.
+- Existing host and Rocky component suites, strict Clippy, formatting,
+  architecture, and QEMU harness contracts -> no regression.
+- Human QEMU review -> targeted, MLS, STIG login, failure, and recovery states
+  are visible and understandable.
+
+## Evidence
+- Gate 6 targeted-enforcing evidence records the inherited session context and
+  proves trusted root policy can require an SELinux policy name.
+- Retained Gate 6.97 VM baseline on 2026-12-20 -> SELinux targeted enforcing,
+  policy MLS support enabled, no boot AVC/USER_AVC records, and OLM/greeter
+  inherited `system_u:system_r:unconfined_service_t:s0`. Installed packages
+  include the targeted policy but not OpenSCAP, SCAP Security Guide, or the full
+  MLS policy.
+
+## Decisions and limitations
+- The project owner directly reactivated this gate on 2026-12-20 and selected
+  both RHEL 10 `stig` and `stig_gui` as the initial hardened baselines.
+- Targeted policy reporting “MLS enabled” does not qualify the full MLS matrix;
+  a separate disposable boot with the `mls` policy is mandatory.
+- OpenSCAP remediation is consequential and lacks automatic rollback. It runs
+  only on disposable clones; the accepted Gate 6.97 review VM remains intact.
+- Outpost may ship policy source and packaging inputs, but installation and
+  organizational label assignment remain administrator/package authority.
+
+## Delivery strategy
+- Working branch: `hdae/6.5-selinux-stig-login`
+- Intended base: accepted Gate 6.97 head `0d0fc3d`, to be rebased onto `main`
+  after Gate 6.97 publication/merge
+- Pull request: intended after this gate passes and the project owner separately
+  authorizes publication
+- Planned commits: reactivated gate and security contract; SELinux policy and
+  PAM lifecycle; targeted/MLS harness; STIG disposable-matrix harness; verified
+  corrections; final evidence
+- Actual commits: none
+
+## Review policy and outcome
+Human checkpoint. The project owner reactivated and authorized the complete
+targeted, full-MLS, `stig`, and `stig_gui` batch on 2026-12-20. Execute through
+fresh disposable-VM evidence and stop for final SELinux/STIG login, denial,
+recovery, residual-finding, and documentation review. Publication remains a
+separate decision.

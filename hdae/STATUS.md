@@ -3,11 +3,14 @@
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: 6.97 Outpost Login Manager, owner visual and transition review
-- Branch: `hdae/6.97-outpost-login-manager` from `main` `9d4713e`
-- Scope: approved Horizon greeter; OLM as the sole Outpost system service;
-  typed PAM login; trusted Wayland-session override; authenticated-user desktop;
-  graceful transition and recovery; persistent guest and QEMU diagnostics.
+- Active gate: 6.5 SELinux session transitions and STIG compatibility,
+  implementation
+- Branch: `hdae/6.5-selinux-stig-login`, stacked on accepted Gate 6.97 head
+  `0d0fc3d`
+- Scope: administrator-owned SELinux policy and mappings; confined OLM/greeter;
+  PAM context lifecycle; targeted enforcing; full MLS; disposable RHEL 10.3
+  `stig` and `stig_gui` remediation/scan matrices; denial, audit, recovery, and
+  regression evidence without changing the retained review VM.
 - Last evidence: correction `b65efaa` restored the proven PAM/logind handoff
   order and added coordinated dark-teal greeter and desktop transition covers
   plus deterministic Escape cancellation. Host OLM 11/11 and Greeter 2/2,
@@ -47,18 +50,22 @@
   to the requested `outpost` / `outpost` login. The QEMU harness contract and a
   direct live GTK greeter login passed; logout returned to the retained greeter
   with zero OLM restarts.
-- Alignment: project owner authorized end-to-end execution through technical
-  passage and current-VM deployment, with a final live human checkpoint.
+- Alignment: project owner accepted Gate 6.97 and authorized Gate 6.5 end to end
+  on a dedicated stacked branch, covering targeted, full MLS, RHEL 10 `stig`,
+  and `stig_gui`, with a final live human checkpoint.
 - Owner review on 2026-12-20 rejected visual equivalence. The authoritative
   target is `design/mockups/outpost-login-horizon-approved.png`, including its
   full wallpaper, unboxed form, outlined four-square mark, top-right clock/date,
   bottom status/actions, typography, spacing, controls, and two-column balance.
-- Current VM: refinement build `0c97e25`; one active OLM service with zero
+- Accepted Gate 6.97: moved to `gates-done/` after explicit owner acceptance on
+  2026-12-20. Publication remains separately unauthorized.
+- Retained review VM: refinement build `0c97e25`; one active OLM service with zero
   restarts; no desktop record or Workspace supervisor; UID/GID 988 Horizon
-  greeter is retained at the login screen with no recent service errors.
-- Exact next action: project-owner review of the retained live Horizon greeter
-  focus and revised desktop handoff. Keep Gate 6.97 in `gates-todo/` until
-  explicit acceptance; publication remains separate.
+  greeter is retained at the login screen with no recent service errors. It is
+  targeted enforcing and must not be used for destructive STIG remediation.
+- Exact next action: commit the reactivated Gate 6.5 contract, then establish
+  disposable targeted, full-MLS, `stig`, and `stig_gui` baselines before
+  selecting the minimum policy/PAM implementation.
 
 ## Parallel work note
 
