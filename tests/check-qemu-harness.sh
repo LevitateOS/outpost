@@ -268,6 +268,9 @@ grep -Fq 'systemctl set-default graphical.target' tools/qemu/run-gate4.sh ||
     fail 'installed Outpost does not boot into OLM'
 grep -Fq 'systemctl start graphical.target' tools/qemu/qemu-test.sh ||
     fail 'test does not start Outpost after the Linux build'
+grep -Fq "ssh_guest 'sudo systemctl set-default graphical.target'" \
+    tools/qemu/qemu-test.sh ||
+    fail 'STIG matrix does not restore the Outpost graphical boot contract'
 grep -Fq 'wait_for_outpost' tools/qemu/qemu-test.sh ||
     fail 'test does not verify the direct Outpost session'
 grep -Fq 'verify_live_metrics' tools/qemu/qemu-test.sh ||

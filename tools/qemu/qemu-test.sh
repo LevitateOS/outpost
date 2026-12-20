@@ -1025,6 +1025,10 @@ configure_security_profile() {
                     /var/tmp/outpost-security/post-remediation.status >/dev/null
                 test \"\$status\" -eq 0 || test \"\$status\" -eq 2
             "
+            # SCAP selects the non-graphical boot target. Preserve that result
+            # above, then restore the product's documented boot contract so
+            # the reboot probe exercises OLM rather than stopping at a TTY.
+            ssh_guest 'sudo systemctl set-default graphical.target'
             ;;
         *) fail "unknown security profile: $profile" ;;
     esac
