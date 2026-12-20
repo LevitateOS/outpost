@@ -186,22 +186,11 @@ impl PamBackend {
 
         let identity = lookup_identity(username)?;
 
-        // SAFETY: PAM calls are serialized on this owned handle.
-        check(unsafe { pam_setcred(handle, PAM_ESTABLISH_CRED) })?;
-        // SAFETY: PAM calls are serialized on this owned handle.
-        if let Err(error) = check(unsafe { pam_open_session(handle, PAM_SILENT) }) {
-            // SAFETY: credentials were established on this handle above.
-            unsafe { pam_setcred(handle, PAM_DELETE_CRED | PAM_SILENT) };
-            return Err(error);
-        }
-
-        let mut identity = identity;
-        identity.environment = pam_environment(handle);
         Ok(PamLogin {
             handle,
             identity,
-            session_open: true,
-            credentials_established: true,
+            session_open: false,
+            credentials_established: false,
         })
     }
 }
@@ -209,6 +198,25 @@ impl PamBackend {
 impl ManagedLogin for PamLogin {
     fn identity(&self) -> &AuthenticatedIdentity {
         &self.identity
+    }
+
+    fn open(&mut self) -> Result<(), AuthenticationError> {
+        if self.session_open {
+            return Ok(());
+        }
+        // SAFETY: PAM calls are serialized on this exclusively owned handle.
+        check(unsafe { pam_setcred(self.handle, PAM_ESTABLISH_CRED) })?;
+        self.credentials_established = true;
+        // SAFETY: PAM calls are serialized on this exclusively owned handle.
+        if let Err(error) = check(unsafe { pam_open_session(self.handle, PAM_SILENT) }) {
+            // SAFETY: credentials were established on this handle above.
+            unsafe { pam_setcred(self.handle, PAM_DELETE_CRED | PAM_SILENT) };
+            self.credentials_established = false;
+            return Err(error);
+        }
+        self.session_open = true;
+        self.identity.environment = pam_environment(self.handle);
+        Ok(())
     }
 
     fn close(&mut self) -> Result<(), AuthenticationError> {

@@ -32,6 +32,7 @@ impl std::error::Error for AuthenticationError {}
 
 pub trait ManagedLogin {
     fn identity(&self) -> &AuthenticatedIdentity;
+    fn open(&mut self) -> Result<(), AuthenticationError>;
     fn close(&mut self) -> Result<(), AuthenticationError>;
 }
 
@@ -64,6 +65,10 @@ mod tests {
     impl ManagedLogin for FakeLogin {
         fn identity(&self) -> &AuthenticatedIdentity {
             &self.identity
+        }
+
+        fn open(&mut self) -> Result<(), AuthenticationError> {
+            Ok(())
         }
 
         fn close(&mut self) -> Result<(), AuthenticationError> {
@@ -110,6 +115,7 @@ mod tests {
         let mut login = backend.authenticate("alice", &secret).unwrap();
         assert_eq!(login.identity().uid, 1001);
         assert_eq!(login.identity().home, "/home/alice");
+        login.open().unwrap();
         login.close().unwrap();
         assert!(backend.closed.get());
     }

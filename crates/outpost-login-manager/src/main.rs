@@ -73,6 +73,7 @@ mod linux {
         let mut greeter_login = greeter_backend
             .authenticate(GREETER_USER, &empty)
             .map_err(io::Error::other)?;
+        greeter_login.open().map_err(io::Error::other)?;
         let socket = bind_socket(greeter_login.identity().uid, greeter_login.identity().gid)?;
         socket.set_nonblocking(true)?;
         let greeter_session = greeter_command(sessions, default_session);
@@ -154,6 +155,7 @@ mod linux {
         terminate_session(&mut greeter_child)?;
         greeter_login.close().map_err(io::Error::other)?;
 
+        login.open().map_err(io::Error::other)?;
         let mut broker = spawn_network_broker(login.identity().uid)?;
         let mut child = spawn_session(session, login.identity())?;
         let record = ActiveSession {
