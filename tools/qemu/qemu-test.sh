@@ -438,7 +438,7 @@ PY"
 wait_for_authenticated_outpost() {
     attempts=90
     while [ "$attempts" -gt 0 ]; do
-        if ssh_guest 'test -f /run/outpost/active-session-v1 && pgrep -u outpost -x outpost-compositor >/dev/null && pgrep -u outpost -x outpost-shell >/dev/null'; then
+        if ssh_guest 'test -f /run/outpost/active-session-v1 && pgrep -u outpost -f "^/usr/local/bin/outpost-compositor$" >/dev/null && pgrep -u outpost -x outpost-shell >/dev/null'; then
             return
         fi
         attempts=$((attempts - 1))
