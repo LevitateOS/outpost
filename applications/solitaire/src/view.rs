@@ -97,14 +97,12 @@ impl Layout {
                 let space = self.height - top - self.h - y;
                 // Pack the backs first, then overlap the middle of a run.
                 // Reserve a selectable strip even for a king-to-ace run.
-                let backs =
-                    self.w * (0.235 * down.min(2) as f64 + 0.095 * down.saturating_sub(2) as f64);
-                let closed =
-                    (space - self.w * 0.44 * up as f64).clamp(self.w * 0.045 * down as f64, backs);
-                let room = (space - closed).min(self.w * 0.44 * up as f64);
+                let back_gap = ((space - self.w * 0.44 * up as f64) / down.max(1) as f64)
+                    .clamp(self.w * 0.045, self.w * 0.10);
+                let room = (space - back_gap * down as f64).min(self.w * 0.44 * up as f64);
                 (
                     x(p),
-                    top + stack_offset(i, down, closed, self.w * 0.235, self.w * 0.075)
+                    top + back_gap * i.min(down) as f64
                         + stack_offset(
                             i.saturating_sub(down),
                             up,
@@ -1077,14 +1075,14 @@ fn long_runs_pack_the_middle_and_keep_every_card_selectable() {
 }
 
 #[test]
-fn fresh_deal_packs_the_middle_of_face_down_stacks() {
+fn fresh_deal_shows_a_narrow_strip_of_each_back() {
     let b = Board::deal(&(0..52).collect::<Vec<_>>(), Mode::default());
     let l = Layout::new(910., 459.);
-    for p in 3..7 {
+    for p in 1..7 {
         let y = |i| l.pos(&b, Pick(p, i)).1;
-        let mid = y(2) - y(1);
-        assert!(mid > l.w * 0.08);
-        assert!(y(1) - y(0) > 2. * mid);
-        assert!(y(p) - y(p - 1) > 2. * mid);
+        for i in 0..p {
+            let gap = (y(i + 1) - y(i)) / l.w;
+            assert!((0.089..=0.111).contains(&gap));
+        }
     }
 }
