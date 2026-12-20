@@ -723,47 +723,48 @@ impl Art {
             }
             return;
         }
-        let glow = |x: f64, y: f64| {
+        // A tableau pick carries every card beneath it. Destinations and
+        // non-tableau picks still highlight just one card or empty slot.
+        let bounds = |s @ Pick(p, i): Pick| {
+            let (x, y) = l.pos(b, s);
+            let (mut left, mut right, mut bottom) = (x, x, y);
+            if p < 7 {
+                for j in i + 1..b.piles[p].len() {
+                    let (u, v) = l.pos(b, Pick(p, j));
+                    left = left.min(u);
+                    right = right.max(u);
+                    bottom = bottom.max(v);
+                }
+            }
+            (left, y, right - left + l.w, bottom - y + l.h)
+        };
+        let glow = |s| {
+            let (x, y, w, h) = bounds(s);
             color(c, 0xffb82c, 1.);
-            rect(c, x - 2., y - 2., l.w + 4., l.h + 4., 9.);
+            rect(c, x - 2., y - 2., w + 4., h + 4., 9.);
             line(c, 3.)
         };
-
-        if let Some(s @ Pick(p, _)) = f.hover
-            && f.drag.is_none()
-            && b.selectable(s)
-        {
-            let (x, y) = l.pos(b, s);
-            let (_, bottom) = l.pos(b, b.top(p).unwrap());
-            color(c, 0xffdb80, 0.15);
-            rect(c, x, y, l.w, bottom - y + l.h, 8.);
-            fill(c)
+        let destination = |p| glow(b.top(p).unwrap_or(Pick(p, 0)));
+        if f.drag.is_none() {
+            if let Some(s) = f.hover
+                && b.selectable(s)
+            {
+                let (x, y, w, h) = bounds(s);
+                color(c, 0xffdb80, 0.15);
+                rect(c, x, y, w, h, 8.);
+                fill(c)
+            }
+            if let Some(s) = f.selected {
+                glow(s)
+            }
         }
-        for p in 0..13 {
-            let (x, y) = l.pos(b, Pick(p, 0));
-            if let Some(s @ Pick(q, _)) = f.selected
-                && p == q
-                && f.drag.is_none()
-            {
-                let (u, v) = l.pos(b, s);
-                glow(u, v)
+        match f.hint {
+            Some(Action::Move(s, d)) => {
+                glow(s);
+                destination(d);
             }
-            if let Some(Action::Move(s, d)) = f.hint
-                && (d == p || s.0 == p)
-            {
-                let (u, v) = l.pos(
-                    b,
-                    if d == p {
-                        b.top(p).unwrap_or(Pick(p, 0))
-                    } else {
-                        s
-                    },
-                );
-                glow(u, v)
-            }
-            if f.hint == Some(Action::Draw) && p == STOCK {
-                glow(x, y)
-            }
+            Some(Action::Draw) => glow(Pick(STOCK, 0)),
+            None => {}
         }
 
         if let (Some(s @ Pick(p, j)), Some((dx, dy))) = (f.selected, f.drag) {
@@ -773,8 +774,7 @@ impl Art {
             let (x, y) = l.pos(b, s);
             let (_, bottom) = l.pos(b, b.top(p).unwrap());
             if let Some(d) = l.target(b, s, dx, dy) {
-                let (u, v) = l.pos(b, b.top(d).unwrap_or(Pick(d, 0)));
-                glow(u, v)
+                destination(d)
             }
             for pad in [8., 4., 1.] {
                 color(c, 0x000708, 0.14);
@@ -884,6 +884,39 @@ fn drag_cost() {
     }
     times.sort();
     println!("drag draw median {} us, p95 {} us", times[100], times[189]);
+}
+
+#[test]
+fn selection_outlines_the_run_without_crossing_the_last_card() {
+    let mut g = Game::new(Mode::default());
+    g.board.piles[0] = vec![7, 19, 5]; // black eight, red seven, black six
+    let l = Layout::new(910., 560.);
+    let art = Art::new();
+    let render = |selected| {
+        let image = ImageSurface::create(cairo::Format::Rgb24, 910, 560).unwrap();
+        let focus = Focus {
+            selected,
+            ..Default::default()
+        };
+        art.paint(&Context::new(&image).unwrap(), &g, l, &focus, 2.);
+        image.take_data().unwrap().to_vec()
+    };
+    let plain = render(None);
+    for i in 0..3 {
+        let pick = Pick(0, i);
+        let selected = render(Some(pick));
+        let (x, y) = l.pos(&g.board, pick);
+        let (_, last) = l.pos(&g.board, Pick(0, 2));
+        let changed = |row: f64| {
+            let offset = (row as usize * 910 + (x + l.w / 2.) as usize) * 4;
+            selected[offset..offset + 4] != plain[offset..offset + 4]
+        };
+        assert!(changed(y - 2.));
+        assert!(changed(last + l.h + 2.));
+        if i < 2 {
+            assert!(!changed(y + l.h + 2.));
+        }
+    }
 }
 
 #[test]
