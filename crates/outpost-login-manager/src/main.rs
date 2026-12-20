@@ -128,7 +128,7 @@ mod linux {
                 continue;
             };
             let mut backend =
-                PamBackend::new(PAM_SERVICE, "tty1", &session.id).map_err(io::Error::other)?;
+                PamBackend::new(PAM_SERVICE, "tty2", &session.id).map_err(io::Error::other)?;
             let login = backend.authenticate(&request.username, &request.password);
             drop(request.password);
             match login {
