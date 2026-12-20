@@ -936,7 +936,7 @@ configure_security_profile() {
             ssh_guest "
                 set -eu
                 sudo dnf install -y openscap-scanner scap-security-guide
-                sudo install -d -m 0700 /var/tmp/outpost-security
+                sudo install -d -o outpost -g outpost -m 0700 /var/tmp/outpost-security
                 rpm -q openscap-scanner scap-security-guide selinux-policy \
                     | sudo tee /var/tmp/outpost-security/package-versions.txt >/dev/null
                 sudo oscap info /usr/share/xml/scap/ssg/content/ssg-rhel10-ds.xml \

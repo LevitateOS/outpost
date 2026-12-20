@@ -213,6 +213,9 @@ grep -Fq 'xccdf_org.ssgproject.content_profile_' tools/qemu/qemu-test.sh ||
     fail 'security matrix does not select exact SCAP profile identifiers'
 grep -Fq 'post-remediation.arf.xml' tools/qemu/qemu-test.sh ||
     fail 'security matrix does not retain a post-remediation ARF'
+grep -Fq 'install -d -o outpost -g outpost -m 0700 /var/tmp/outpost-security' \
+    tools/qemu/qemu-test.sh ||
+    fail 'SCAP evidence directory is not writable by the bounded SSH harness user'
 for probe in verify_stig_pam_controls verify_stig_system_controls verify_stig_audit_lifecycle; do
     grep -Fq "$probe" tools/qemu/qemu-test.sh ||
         fail "security matrix lacks $probe"
