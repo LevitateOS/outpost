@@ -187,9 +187,11 @@ mod linux {
             // SAFETY: the child must terminate when its manager exits.
             let armed = unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) } == 0
                 && unsafe { libc::getppid() } == manager_pid;
-            let result = armed
-                .then(|| greeter_worker(session, &mut login, read_stop))
-                .unwrap_or_else(|| Err(io::Error::other("login manager exited")));
+            let result = if armed {
+                greeter_worker(session, &mut login, read_stop)
+            } else {
+                Err(io::Error::other("login manager exited"))
+            };
             if let Err(error) = &result {
                 log_event("greeter-worker-failed", &format!("error={error}"));
             }
