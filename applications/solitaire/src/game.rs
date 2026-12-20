@@ -171,7 +171,10 @@ impl Board {
 
     // Scan the remaining stock plus at most one full recycle. Without a
     // play from waste, further passes expose exactly the same cards.
-    pub fn advice(&self) -> Option<Action> {
+    pub fn available_hint(&self) -> Option<Action> {
+        if self.won() {
+            return None;
+        }
         let mut b = self.clone();
         let mut recycled = false;
         let mut drew = false;
@@ -738,7 +741,7 @@ mod tests {
                 },
             );
             for _ in 0..150 {
-                let Some(a) = b.advice() else { break };
+                let Some(a) = b.available_hint() else { break };
                 assert!(b.apply(a));
                 let mut all: Vec<u8> = b.piles.iter().flatten().copied().collect();
                 all.sort();
@@ -804,17 +807,30 @@ mod controls {
         assert_eq!(g.board.balance(), -52)
     }
     #[test]
+    fn hint_availability_tracks_undo_and_redo() {
+        let mut g = Game::new(Mode::default());
+        g.board = empty();
+        g.board.piles[WASTE] = vec![0];
+        assert!(g.board.available_hint().is_some());
+        assert!(g.play(Action::Move(Pick(WASTE, 0), 7)));
+        assert!(g.board.available_hint().is_none());
+        g.undo();
+        assert!(g.board.available_hint().is_some());
+        g.redo();
+        assert!(g.board.available_hint().is_none());
+    }
+    #[test]
     fn stock_loops_are_not_moves_and_hints_respect_last_pass() {
         let mut b = empty();
         b.piles[STOCK] = vec![3, 5, 8];
-        assert_eq!(b.advice(), None);
+        assert_eq!(b.available_hint(), None);
         b.piles[WASTE] = vec![0, 4];
-        assert_eq!(b.advice(), Some(Action::Draw));
+        assert_eq!(b.available_hint(), Some(Action::Draw));
         b.pass = 3;
-        assert_eq!(b.advice(), None);
+        assert_eq!(b.available_hint(), None);
         b.piles[0] = vec![1];
         b.piles[8] = vec![13];
-        assert_eq!(b.advice(), Some(Action::Move(Pick(8, 0), 0)));
+        assert_eq!(b.available_hint(), Some(Action::Move(Pick(8, 0), 0)));
     }
     #[test]
     fn equivalent_jacks_do_not_create_hints_or_hide_a_stall() {
@@ -823,14 +839,14 @@ mod controls {
         b.piles[1] = vec![49]; // Jack of diamonds
         let swap = Action::Move(Pick(0, 1), 1);
         assert!(b.legal(swap));
-        assert_eq!(b.advice(), None);
+        assert_eq!(b.available_hint(), None);
         b.piles[STOCK] = vec![26];
-        assert_eq!(b.advice(), Some(Action::Draw));
+        assert_eq!(b.available_hint(), Some(Action::Draw));
         b.piles[STOCK].clear();
         b.piles[8] = (13..23).collect();
-        assert_eq!(b.advice(), Some(swap));
+        assert_eq!(b.available_hint(), Some(swap));
         assert!(b.apply(swap));
-        assert_eq!(b.advice(), Some(Action::Move(Pick(0, 0), 8)));
+        assert_eq!(b.available_hint(), Some(Action::Move(Pick(0, 0), 8)));
     }
 
     #[test]

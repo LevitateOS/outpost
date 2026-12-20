@@ -98,10 +98,15 @@ impl Ui {
         self.focus.flight = Some(flight);
     }
     fn command(&mut self, cmd: Command) {
-        self.clear();
+        if cmd != Command::Hint {
+            self.clear();
+        }
         let flight = match cmd {
             Command::Hint => {
-                self.focus.hint = self.game.board.advice();
+                if let Some(action) = self.game.board.available_hint() {
+                    self.clear();
+                    self.focus.hint = Some(action);
+                }
                 return;
             }
             Command::Undo => {
@@ -384,9 +389,10 @@ fn build(app: &gtk::Application) {
             redo.set_sensitive(g.can_redo());
             home.set_sensitive(!b.home_plan(false).is_empty());
             finish.set_visible(!b.won() && !b.home_plan(true).is_empty());
-            hint.set_sensitive(!b.won());
+            let can_hint = b.available_hint().is_some();
+            hint.set_sensitive(can_hint);
             info.set_text(&status(g));
-            let message = if !b.won() && b.advice().is_none() {
+            let message = if !b.won() && !can_hint {
                 "No moves left · Undo or replay"
             } else {
                 &u.notice
