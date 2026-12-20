@@ -3,19 +3,22 @@
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: 6.97 Outpost Login Manager, alignment pending
+- Active gate: 6.97 Outpost Login Manager, implementation active
 - Branch: `hdae/6.97-outpost-login-manager` from `main` `9d4713e`
 - Scope: approved Horizon greeter; OLM as the sole Outpost system service;
   typed PAM login; trusted Wayland-session override; authenticated-user desktop;
   graceful transition and recovery; persistent guest and QEMU diagnostics.
-- Last evidence: repository topology inspection confirmed the temporary
-  `outpost-session.service` and `outpost-network-broker.service` units and all
-  harness dependencies that must migrate. The approved mockup is retained at
+- Last evidence: the first OLM contract slice passed 8 protocol,
+  session-catalog, secret-redaction, and lifecycle tests plus strict Clippy,
+  formatting, and diff checks. The approved mockup is retained at
   `design/mockups/outpost-login-horizon-approved.png`.
-- Open decision: project-owner correction or confirmation of the derived Gate
-  6.97 scope, criteria, verification, and human checkpoint.
-- Exact next action: after alignment approval, commit the gate contract and
-  begin the OLM process/protocol and deterministic lifecycle tests.
+- Alignment: project owner authorized end-to-end execution through technical
+  passage and current-VM deployment, with a final live human checkpoint.
+- Current-VM baseline: Rocky 10.3 is reachable on the retained harness port;
+  PAM and logind are present, `pam-devel` and Wayland session entries are not;
+  the temporary session and network-broker units are both enabled.
+- Exact next action: add the Linux PAM authentication/account/session seam and
+  a deterministic fake backend, preserving a host-buildable test boundary.
 
 ## Parallel work note
 

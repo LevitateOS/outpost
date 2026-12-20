@@ -77,7 +77,11 @@ OLM, Outpost desktop, guest, kernel, and QEMU failures.
 - [x] Inspect the current direct-session, PAM/logind, QEMU, network-broker, and
   recovery topology.
 - [x] Create the dedicated branch from verified `main`.
-- [ ] Confirm the complete gate scope, criteria, and checkpoint map.
+- [x] Confirm the complete gate scope, criteria, and checkpoint map through the
+  project owner's instruction to continue this goal until completion and stop
+  at the final live-VM human checkpoint.
+- [x] Add bounded credential framing, redacted secret storage, trusted session
+  parsing, and the login lifecycle state contract with deterministic tests.
 
 ## Remaining work
 - [ ] Add OLM process, protocol, PAM, session-catalog, privilege-drop, and
@@ -174,6 +178,16 @@ OLM, Outpost desktop, guest, kernel, and QEMU failures.
 - Existing harness inspection -> readiness, restart, performance, and network
   probes are coupled to the obsolete session unit and require deliberate OLM
   migration.
+- Current-VM baseline on 2026-12-20 -> Rocky 10.3 is reachable; exactly the
+  temporary `outpost-session.service` and `outpost-network-broker.service` are
+  enabled; compositor/shell run as `outpost`, broker runs as root; PAM 1.6.1,
+  systemd/logind 257, and persistent `/var/log/journal` are present;
+  `pam-devel` and system Wayland session entries are absent.
+- `cargo test --manifest-path crates/outpost-login-manager/Cargo.toml` -> 8 OLM
+  protocol, session-catalog, secret-redaction, and lifecycle tests passed.
+- `cargo clippy --manifest-path crates/outpost-login-manager/Cargo.toml
+  --all-targets -- -D warnings`, `cargo fmt --check`, and `git diff --check` ->
+  passed for the initial OLM contract slice.
 - Remaining implementation and verification evidence: pending.
 
 ## Decisions and limitations
@@ -202,12 +216,12 @@ OLM, Outpost desktop, guest, kernel, and QEMU failures.
   PAM/session lifecycle; native greeter and shared identity; sole-service and
   network-broker migration; persistent logging and QEMU diagnostics; Rocky
   verification and checkpoint evidence
-- Actual commits: pending
+- Actual commits: `35e0bf9` gate and accepted design contract; OLM process and
+  protocol pending
 
 ## Review policy and outcome
 Human checkpoint. The project owner authorized creation and iterative execution
-of this gate on 2026-12-19. Before implementation, the complete derived scope,
-criteria, and checkpoint map receive the required HDAE alignment review. The
-gate remains in `gates-todo/` after technical passage until live Rocky behavior,
-visual quality, transition quality, and evidence are accepted. Publication and
-merge remain separate decisions.
+of this gate through technical passage and current-VM deployment on 2026-12-19,
+with a stop for final live Rocky behavior, visual quality, transition quality,
+and evidence acceptance. The gate remains in `gates-todo/` after technical
+passage until that review. Publication and merge remain separate decisions.
