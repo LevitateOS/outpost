@@ -815,6 +815,7 @@ mod tests {
             wins: 2,
             best: 83,
             fewest: 91,
+            peak_home: Some(52),
         };
         assert!(g.play(Action::Draw));
         g.reset(mode);

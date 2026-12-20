@@ -78,6 +78,7 @@ fn results(records: [Record; 4]) -> gtk::Box {
         "",
         "Best time",
         "Fewest moves",
+        "Best score",
     ]
     .iter()
     .enumerate()
@@ -103,6 +104,17 @@ fn results(records: [Record; 4]) -> gtk::Box {
             (3, rate(r.wins, r.played)),
             (5, best(r.best)),
             (6, fewest),
+            (
+                7,
+                match r.peak_home {
+                    None => "—".into(),
+                    Some(n) if i < 2 => (u16::from(n) * 10).to_string(),
+                    Some(n) => {
+                        let score = i32::from(n) * 5 - 52;
+                        format!("{}${}", if score < 0 { "−" } else { "" }, score.abs())
+                    }
+                },
+            ),
         ] {
             grid.attach(&label(&value, "cell"), col, row, 1, 1);
         }

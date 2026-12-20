@@ -249,6 +249,7 @@ pub struct Record {
     pub wins: u64,
     pub best: u64,
     pub fewest: u64,
+    pub peak_home: Option<u8>,
 }
 struct Turn {
     before: Board,
@@ -395,6 +396,7 @@ impl Game {
             0
         };
         let r = &mut self.records[self.board.mode.index()];
+        r.peak_home = Some(r.peak_home.unwrap_or(0).max(self.board.home() as u8));
         if self.history.len() == 1 {
             r.played = r.played.saturating_add(1)
         }
@@ -426,7 +428,7 @@ impl Game {
     pub fn encode(&self) -> String {
         use std::fmt::Write;
         let mut s = format!(
-            "S5 {} {} {} {} {} {} {}\n",
+            "S6 {} {} {} {} {} {} {}\n",
             self.board.mode.index(),
             self.seconds,
             self.theme as u8,
@@ -441,7 +443,16 @@ impl Game {
             records[self.board.mode.index()] = first.records;
         }
         for r in records {
-            writeln!(s, "{} {} {} {}", r.played, r.wins, r.best, r.fewest).unwrap()
+            writeln!(
+                s,
+                "{} {} {} {} {}",
+                r.played,
+                r.wins,
+                r.best,
+                r.fewest,
+                r.peak_home.map_or("-".to_owned(), |v| v.to_string())
+            )
+            .unwrap()
         }
         for c in &self.deck {
             write!(s, "{c} ").unwrap()
@@ -468,7 +479,7 @@ impl Game {
         let version = t.next()?;
         let legacy = match version {
             "S1" => true,
-            "S2" | "S3" | "S4" | "S5" => false,
+            "S2" | "S3" | "S4" | "S5" | "S6" => false,
             _ => {
                 return None;
             }
@@ -489,13 +500,13 @@ impl Game {
             _ => return None,
         };
         g.muted = t.next()? == "1";
-        if matches!(version, "S3" | "S4" | "S5") {
+        if matches!(version, "S3" | "S4" | "S5" | "S6") {
             g.exclude_deal = t.next()? == "1"
         }
-        if matches!(version, "S4" | "S5") {
+        if matches!(version, "S4" | "S5" | "S6") {
             g.vegas_carry = t.next()?.parse().ok()?;
         }
-        if version == "S5" {
+        if matches!(version, "S5" | "S6") {
             g.prior_streak = t.next()?.parse().ok()?;
         }
         let mut records = [Record::default(); 4];
@@ -504,6 +515,15 @@ impl Game {
             r.wins = t.next()?.parse().ok()?;
             r.best = t.next()?.parse().ok()?;
             r.fewest = t.next()?.parse().ok()?;
+            // Older records prove a full score only when a win was recorded.
+            r.peak_home = if version == "S6" {
+                match t.next()? {
+                    "-" => None,
+                    n => Some(n.parse::<u8>().ok().filter(|&count| count <= 52)?),
+                }
+            } else {
+                (r.wins > 0).then_some(52)
+            };
         }
         let mut seen = [false; 52];
         for c in &mut g.deck {
@@ -882,7 +902,11 @@ mod controls {
         g.deck = (0..52).rev().collect();
         g.board = Board::deal(&g.deck, one);
         let save = g.encode();
-        let v4 = save.replacen("S5 2 0 2 0 0 0 0", "S4 2 0 2 0 0 0", 1);
+        let v5 = save
+            .replacen("S6", "S5", 1)
+            .replace("0 0 0 0 -\n", "0 0 0 0\n");
+        assert!(Game::decode(&v5).is_some());
+        let v4 = v5.replacen("S5 2 0 2 0 0 0 0", "S4 2 0 2 0 0 0", 1);
         assert_eq!(Game::decode(&v4).unwrap().win_streak(), 0);
         let old = v4.replacen("S4 2 0 2 0 0 0", "S3 2 0 2 0 0", 1);
         assert_ne!(old, save);
@@ -994,6 +1018,7 @@ fn reset_preserves_active_deal_and_clears_saved_history_stats() {
         wins: 5,
         best: 60,
         fewest: 90,
+        peak_home: Some(52),
     };
     g.records[3] = g.records[0];
     g.play(Action::Draw);
@@ -1020,5 +1045,29 @@ fn table_choices_survive_replay_deals_and_reload() {
         let restored = Game::decode(&game.encode()).unwrap();
         assert_eq!(restored.theme, theme);
         assert_eq!(restored.board, game.board);
+    }
+}
+
+#[test]
+fn peak_score_survives_new_deals_and_reload_in_each_mode() {
+    for i in 0..4 {
+        let mode = Mode {
+            three: i % 2 == 1,
+            vegas: i >= 2,
+        };
+        let mut g = Game::new(mode);
+        g.deck = (0..52).rev().collect();
+        g.board = Board::deal(&g.deck, mode);
+        assert!(g.play(Action::Move(Pick(0, 0), 7)));
+        g.reset(mode);
+        assert!(g.play(Action::Draw));
+        g.replay();
+        let mut restored = Game::decode(&g.encode()).unwrap();
+        assert_eq!(restored.completed()[i].peak_home, Some(1));
+        restored.reset_stats();
+        assert_eq!(
+            Game::decode(&restored.encode()).unwrap().records[i].peak_home,
+            None
+        );
     }
 }
