@@ -1,6 +1,7 @@
 policy_module(outpost_login_manager, 1.0.0)
 
 gen_require(`
+	type sysadm_t;
 	type xdm_var_run_t;
 	type xdm_t;
 ')
@@ -40,4 +41,8 @@ iptables_exec(outpost_network_broker_t)
 iptables_run(outpost_network_broker_t, system_r)
 miscfiles_read_localization(outpost_network_broker_t)
 userdom_use_inherited_user_ttys(outpost_network_broker_t)
+
+# A graphical administrator session receives the DRM descriptor from logind.
+# Full MLS otherwise drops that SCM_RIGHTS descriptor before libseat can use it.
+dev_rw_dri(sysadm_t)
 

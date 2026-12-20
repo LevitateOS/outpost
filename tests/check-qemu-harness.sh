@@ -135,6 +135,9 @@ grep -Fq 'outpost_network_broker_exec_t' \
 grep -Fq 'type outpost_network_broker_t;' \
     platform/login-manager/selinux/outpost_login_manager.te ||
     fail 'network broker does not have a dedicated SELinux domain'
+grep -Fq 'dev_rw_dri(sysadm_t)' \
+    platform/login-manager/selinux/outpost_login_manager.te ||
+    fail 'MLS graphical administrator sessions cannot use logind DRM descriptors'
 ! grep -Eq '^[[:space:]]*permissive[[:space:]]' \
     platform/login-manager/selinux/outpost_login_manager.te ||
     fail 'shipped Outpost SELinux policy contains a permissive domain'
