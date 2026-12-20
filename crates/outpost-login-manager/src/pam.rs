@@ -9,6 +9,7 @@ use std::{
 
 use crate::{
     AuthenticatedIdentity, AuthenticationBackend, AuthenticationError, ManagedLogin, SecretBytes,
+    SelinuxTransition,
 };
 
 const PAM_SUCCESS: c_int = 0;
@@ -101,6 +102,7 @@ pub struct PamBackend {
     service: CString,
     tty: CString,
     desktop: String,
+    selinux: SelinuxTransition,
 }
 
 impl PamBackend {
@@ -109,7 +111,13 @@ impl PamBackend {
             service: CString::new(service).map_err(|_| AuthenticationError::System)?,
             tty: CString::new(tty).map_err(|_| AuthenticationError::System)?,
             desktop: desktop.to_owned(),
+            selinux: SelinuxTransition::default(),
         })
+    }
+
+    pub fn with_selinux_transition(mut self, transition: SelinuxTransition) -> Self {
+        self.selinux = transition;
+        self
     }
 }
 
@@ -174,11 +182,13 @@ impl PamBackend {
         // SAFETY: PAM calls are serialized on this owned handle.
         check(unsafe { pam_acct_mgmt(handle, PAM_SILENT) })?;
 
-        for value in [
+        let mut environment = vec![
             "XDG_SESSION_TYPE=wayland".to_owned(),
             "XDG_SESSION_CLASS=user".to_owned(),
             format!("XDG_SESSION_DESKTOP={}", self.desktop),
-        ] {
+        ];
+        environment.extend(self.selinux.environment());
+        for value in environment {
             let value = CString::new(value).map_err(|_| AuthenticationError::System)?;
             // SAFETY: libpam copies the environment assignment before returning.
             check(unsafe { pam_putenv(handle, value.as_ptr()) })?;

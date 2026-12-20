@@ -25,7 +25,9 @@ mod linux {
 
     use outpost_login_manager::{
         AuthenticationBackend, AuthenticationError, AuthenticationResponse, LoginManagerRequest,
-        ManagedLogin, SecretBytes, Session, SystemAction, load_system_sessions,
+        ManagedLogin, SecretBytes, Session, SystemAction,
+        configuration::{LoginManagerConfiguration, load_trusted_configuration},
+        load_system_sessions,
         pam::PamBackend,
         read_login_manager_request,
         supervisor::{
@@ -49,6 +51,7 @@ mod linux {
             return Err("OLM must run as root".into());
         }
         fs::create_dir_all("/run/outpost")?;
+        remove_socket()?;
         match cleanup_recorded_session(Path::new(ACTIVE_SESSION_PATH)) {
             Ok(Some(record)) => log_event(
                 "stale-session-cleaned",
@@ -60,18 +63,26 @@ mod linux {
                 &format!("class=stale-record error={error}"),
             ),
         }
+        let configuration = load_trusted_configuration(Path::new(CONFIG_PATH))?;
         let sessions = load_system_sessions(Path::new(SESSION_DIRECTORY))?;
         if sessions.is_empty() {
             return Err("no trusted Wayland sessions are installed".into());
         }
-        let default_session = configured_default_session(Path::new(CONFIG_PATH), &sessions);
+        let default_session = configured_default_session(&configuration, &sessions);
         log_event(
             "manager-started",
-            &format!("default_session={default_session}"),
+            &format!(
+                "default_session={default_session} selinux_transition={}",
+                if configuration.selinux.is_requested() {
+                    "administrator"
+                } else {
+                    "mapping"
+                }
+            ),
         );
 
         loop {
-            match login_cycle(&sessions, &default_session) {
+            match login_cycle(&sessions, &default_session, &configuration) {
                 Ok(()) => log_event("cycle-complete", "reason=session-exited"),
                 Err(error) => {
                     log_event("cycle-failed", &format!("class=runtime error={error}"));
@@ -81,7 +92,11 @@ mod linux {
         }
     }
 
-    fn login_cycle(sessions: &[Session], default_session: &str) -> io::Result<()> {
+    fn login_cycle(
+        sessions: &[Session],
+        default_session: &str,
+        configuration: &LoginManagerConfiguration,
+    ) -> io::Result<()> {
         let empty = SecretBytes::new(Vec::new()).map_err(io::Error::other)?;
         let mut greeter_backend = PamBackend::new(GREETER_PAM_SERVICE, "tty1", "outpost-greeter")
             .map_err(io::Error::other)?;
@@ -139,8 +154,9 @@ mod linux {
                 write_authentication_response(&mut stream, AuthenticationResponse::Denied)?;
                 continue;
             };
-            let mut backend =
-                PamBackend::new(PAM_SERVICE, "tty1", &session.id).map_err(io::Error::other)?;
+            let mut backend = PamBackend::new(PAM_SERVICE, "tty1", &session.id)
+                .map_err(io::Error::other)?
+                .with_selinux_transition(configuration.selinux.clone());
             let login = backend.authenticate(&request.username, &request.password);
             drop(request.password);
             match login {
@@ -353,7 +369,7 @@ mod linux {
 
     fn bind_socket(uid: u32, gid: u32) -> io::Result<UnixListener> {
         let path = Path::new(SOCKET_PATH);
-        let _ = fs::remove_file(path);
+        remove_socket()?;
         let listener = UnixListener::bind(path)?;
         fs::set_permissions(path, fs::Permissions::from_mode(0o660))?;
         // SAFETY: path is a live NUL-free CString and chown does not retain it.
@@ -363,6 +379,14 @@ mod linux {
             return Err(io::Error::last_os_error());
         }
         Ok(listener)
+    }
+
+    fn remove_socket() -> io::Result<()> {
+        match fs::remove_file(SOCKET_PATH) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+        }
     }
 
     fn greeter_command(sessions: &[Session], default_session: &str) -> Session {
@@ -421,17 +445,13 @@ mod linux {
         }
     }
 
-    fn configured_default_session(path: &Path, sessions: &[Session]) -> String {
-        let configured = trusted_configuration(path).and_then(|contents| {
-            contents.lines().find_map(|line| {
-                line.trim()
-                    .strip_prefix("DefaultSession=")
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .map(str::to_owned)
-            })
-        });
-        configured
+    fn configured_default_session(
+        configuration: &LoginManagerConfiguration,
+        sessions: &[Session],
+    ) -> String {
+        configuration
+            .default_session
+            .clone()
             .filter(|id| sessions.iter().any(|session| &session.id == id))
             .or_else(|| {
                 sessions
@@ -440,15 +460,6 @@ mod linux {
                     .map(|session| session.id.clone())
             })
             .unwrap_or_else(|| sessions[0].id.clone())
-    }
-
-    fn trusted_configuration(path: &Path) -> Option<String> {
-        use std::os::unix::fs::MetadataExt;
-
-        let metadata = fs::metadata(path).ok()?;
-        (metadata.is_file() && metadata.uid() == 0 && metadata.mode() & 0o022 == 0)
-            .then(|| fs::read_to_string(path).ok())
-            .flatten()
     }
 
     fn log_authentication_denial(error: AuthenticationError) {

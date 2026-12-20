@@ -68,9 +68,14 @@
   helper requires `CAP_DAC_READ_SEARCH` for mode-000 shadow; and final
   `pam_selinux open env_params` transitions the desktop and broker to the
   administrator-mapped user context without custom allow rules or AVCs.
-- Exact next action: commit and redeploy the targeted confinement/PAM contract,
-  add deterministic trusted named-transition configuration and denial tests,
-  then advance through full-MLS, `stig`, and `stig_gui` disposable matrices.
+- Trusted optional role, level, and current-range configuration is now bounded
+  to a root-owned immutable file, validated without shell/path input, and
+  forwarded only through PAM's documented SELinux environment. Disposable
+  tests proved an unavailable role starts no desktop and malformed syntax
+  prevents OLM startup; stale login sockets are removed before validation.
+- Exact next action: redeploy the socket-cleanup correction and repeat the
+  targeted positive/negative lifecycle, then build the disposable full-MLS,
+  `stig`, and `stig_gui` matrix tooling and evidence.
 
 ## Parallel work note
 

@@ -67,6 +67,9 @@ organizational labels, weakening policy, or claiming whole-system compliance.
 - [x] Establish the targeted-policy confinement contract on a disposable Rocky
   10.3 VM: OLM and its greeter reuse the distribution `xdm_t` domain, PAM owns
   the administrator-mapped user transition, and Outpost adds no allow rules.
+- [x] Add root-owned, bounded optional SELinux role/level/current-range
+  requests with strict syntax, mutual-exclusion checks, generic failure, and no
+  user-controlled policy path or shell interpretation.
 
 ## Remaining work
 - [ ] Record the exact targeted/MLS type, role, user-mapping, PAM-order, policy
@@ -162,6 +165,14 @@ organizational labels, weakening policy, or claiming whole-system compliance.
 - Rocky's existing display-manager policy is sufficient for the targeted
   baseline. Outpost therefore ships auditable file-context integration and PAM
   configuration rather than a redundant custom domain or generated allow rule.
+- The exact targeted build accepted the default administrator mapping and
+  started the desktop in `unconfined_t`. A syntactically valid but unavailable
+  `Role=missing_r` request authenticated the credential but failed before an
+  active desktop record or user compositor appeared, then returned to an
+  `xdm_t` greeter. A malformed `Role=staff_r;bad` configuration prevented OLM
+  from starting. The startup path now removes any preserved manager socket
+  before trusted-configuration validation so a failed configuration cannot
+  leave a stale endpoint that appears usable.
 
 ## Delivery strategy
 - Working branch: `hdae/6.5-selinux-stig-login`
