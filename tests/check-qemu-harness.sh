@@ -209,6 +209,8 @@ grep -Fq 'ssh-keygen -q -t rsa -b 3072' tools/qemu/qemu-test.sh ||
     fail 'security matrix RSA key is not generated deterministically'
 grep -Fq 'ssh_user=outpost-qemu-harness' tools/qemu/qemu-test.sh ||
     fail 'STIG matrix does not isolate privileged automation from the desktop account'
+grep -Fq 'sudo -u outpost /bin/sh' tools/qemu/qemu-test.sh ||
+    fail 'STIG matrix does not isolate desktop-runtime probes from privileged automation'
 grep -Fq 'outpost-qemu-harness ALL=(ALL) NOPASSWD: ALL' tools/qemu/qemu-test.sh ||
     fail 'STIG matrix lacks its explicit disposable automation exception'
 grep -Fq 'fapolicyd-cli --file add' tools/qemu/qemu-test.sh ||

@@ -274,6 +274,14 @@ ssh_guest() {
         "$ssh_user@127.0.0.1" "$@"
 }
 
+ssh_desktop_guest() {
+    if [ "$ssh_user" = outpost-qemu-harness ]; then
+        printf '%s\n' "$1" | ssh_guest 'sudo -u outpost /bin/sh'
+    else
+        ssh_guest "$@"
+    fi
+}
+
 start_qemu() {
     mode=$1
     disk_image=$2
@@ -511,7 +519,7 @@ wait_for_authenticated_outpost() {
 wait_for_outpost() {
     attempts=60
     while [ "$attempts" -gt 0 ]; do
-        if ssh_guest "systemctl is-active --quiet outpost-login-manager.service && test -f /run/outpost/active-session-v1 && find /run/user/1000 -maxdepth 1 -type s -name 'wayland-*' | grep -q . && test \"\$(pgrep -x outpost-shell | wc -l)\" -ge 1 && grep -Eq '^[1-9][0-9]* live Workspace framebuffers$' /run/user/1000/outpost-overview-ready"; then
+        if ssh_desktop_guest "systemctl is-active --quiet outpost-login-manager.service && test -f /run/outpost/active-session-v1 && find /run/user/1000 -maxdepth 1 -type s -name 'wayland-*' | grep -q . && test \"\$(pgrep -x outpost-shell | wc -l)\" -ge 1 && grep -Eq '^[1-9][0-9]* live Workspace framebuffers$' /run/user/1000/outpost-overview-ready"; then
             return
         fi
         if [ -n "$qemu_pid" ] && ! kill -0 "$qemu_pid" 2>/dev/null; then
@@ -532,7 +540,7 @@ wait_for_outpost() {
 verify_live_metrics() {
     first_metrics="$run_dir/metrics-first"
     second_metrics="$run_dir/metrics-second"
-    ssh_guest 'cat /run/user/1000/outpost-gate4-metrics' >"$first_metrics"
+    ssh_desktop_guest 'cat /run/user/1000/outpost-gate4-metrics' >"$first_metrics"
     monitor_command 'sendkey ctrl-1'
     wait_for_view workspace-1
     monitor_command 'sendkey ctrl-shift-spc'
@@ -541,7 +549,7 @@ verify_live_metrics() {
     wait_for_view workspace-2
     monitor_command 'sendkey ctrl-shift-spc'
     wait_for_view overview
-    ssh_guest 'cat /run/user/1000/outpost-gate4-metrics' >"$second_metrics"
+    ssh_desktop_guest 'cat /run/user/1000/outpost-gate4-metrics' >"$second_metrics"
     for metric in output_frames input_to_present_samples; do
         first_value=$(sed -n "s/^$metric=//p" "$first_metrics")
         second_value=$(sed -n "s/^$metric=//p" "$second_metrics")
@@ -566,20 +574,20 @@ wait_for_view() {
     expected_view=$1
     attempts=50
     while [ "$attempts" -gt 0 ]; do
-        if ssh_guest "grep -qx 'view=$expected_view' /run/user/1000/outpost-gate4-metrics"; then
+        if ssh_desktop_guest "grep -qx 'view=$expected_view' /run/user/1000/outpost-gate4-metrics"; then
             return
         fi
         attempts=$((attempts - 1))
         sleep 0.1
     done
-    observed_view=$(ssh_guest "sed -n 's/^view=//p' /run/user/1000/outpost-gate4-metrics" || true)
+    observed_view=$(ssh_desktop_guest "sed -n 's/^view=//p' /run/user/1000/outpost-gate4-metrics" || true)
     say "view checkpoint expected $expected_view but observed ${observed_view:-missing}"
     fail "Outpost did not switch to $expected_view"
 }
 
 verify_view_switching() {
     minimum_samples=${1:-4}
-    samples_before=$(ssh_guest "sed -n 's/^input_to_present_samples=//p' /run/user/1000/outpost-gate4-metrics")
+    samples_before=$(ssh_desktop_guest "sed -n 's/^input_to_present_samples=//p' /run/user/1000/outpost-gate4-metrics")
     monitor_command 'sendkey ctrl-1'
     wait_for_view workspace-1
     monitor_command 'sendkey ctrl-shift-spc'
@@ -588,7 +596,7 @@ verify_view_switching() {
     wait_for_view workspace-2
     monitor_command 'sendkey ctrl-shift-spc'
     wait_for_view overview
-    samples_after=$(ssh_guest "sed -n 's/^input_to_present_samples=//p' /run/user/1000/outpost-gate4-metrics")
+    samples_after=$(ssh_desktop_guest "sed -n 's/^input_to_present_samples=//p' /run/user/1000/outpost-gate4-metrics")
     samples_recorded=$((samples_after - samples_before))
     test "$samples_recorded" -ge "$minimum_samples" ||
         fail 'view switching did not record input-to-present samples'
@@ -597,7 +605,7 @@ verify_view_switching() {
 
 send_shell_command() {
     command=$1
-    ssh_guest "python3 -c \"import socket; s=socket.socket(socket.AF_UNIX); s.connect('/run/user/1000/outpost-shell-v1.sock'); s.sendall(b'$command\\\\n'); s.shutdown(socket.SHUT_WR); response=s.recv(512).decode().strip(); assert response == 'ok', response\""
+    ssh_desktop_guest "python3 -c \"import socket; s=socket.socket(socket.AF_UNIX); s.connect('/run/user/1000/outpost-shell-v1.sock'); s.sendall(b'$command\\\\n'); s.shutdown(socket.SHUT_WR); response=s.recv(512).decode().strip(); assert response == 'ok', response\""
 }
 
 verify_shell_controls() {
@@ -613,13 +621,11 @@ verify_shell_controls() {
 }
 
 prepare_verification_workspaces() {
-    ssh_guest '
-        sudo -u outpost install -d -m 0700 /home/outpost/.config/outpost
+    ssh_desktop_guest '
+        install -d -m 0700 /home/outpost/.config/outpost
         printf "%s\n" "version=1" "workspace-count=2" \
-            | sudo -u outpost tee \
-                /home/outpost/.config/outpost/preferences.conf >/dev/null
-        sudo -u outpost chmod 0600 \
-            /home/outpost/.config/outpost/preferences.conf
+            > /home/outpost/.config/outpost/preferences.conf
+        chmod 0600 /home/outpost/.config/outpost/preferences.conf
     '
 }
 
@@ -1223,14 +1229,14 @@ verify_final_close() {
     send_shell_command 'v1 close-clients'
     attempts=40
     while [ "$attempts" -gt 0 ]; do
-        if ssh_guest "grep -qx 'client_windows=0' /run/user/1000/outpost-gate4-metrics && grep -qx 'shell_empty_states=2' /run/user/1000/outpost-gate4-metrics"; then
+        if ssh_desktop_guest "grep -qx 'client_windows=0' /run/user/1000/outpost-gate4-metrics && grep -qx 'shell_empty_states=2' /run/user/1000/outpost-gate4-metrics"; then
             say 'controlled client close revealed both native GTK Workspace empty states'
             return
         fi
         attempts=$((attempts - 1))
         sleep 0.25
     done
-    ssh_guest 'cat /run/user/1000/outpost-gate4-metrics; ps -u outpost -o pid=,ppid=,comm=,args=' >&2 || true
+    ssh_desktop_guest 'cat /run/user/1000/outpost-gate4-metrics; ps -u outpost -o pid=,ppid=,comm=,args=' >&2 || true
     fail 'final client close did not reveal both Workspace empty states'
 }
 
