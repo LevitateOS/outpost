@@ -85,22 +85,25 @@ OLM, Outpost desktop, guest, kernel, and QEMU failures.
 - [x] Add the host-testable authentication lifecycle seam and Linux libpam
   adapter for authentication, account checks, credentials, session ownership,
   PAM environment capture, deterministic closure, and generic denial messages.
+- [x] Add the root OLM supervisor, bounded greeter protocol, trusted session
+  catalog, authenticated-user environment and privilege drop, active-session
+  record, and deterministic child cleanup.
+- [x] Add the dedicated unprivileged greeter account, PAM policies, native
+  Horizon greeter, four-square identity, keyboard behavior, accessibility, and
+  reduced-motion transition.
+- [x] Replace the temporary session and network-broker units with the sole
+  hardened OLM unit and supervise the broker as an OLM child.
+- [x] Implement PAM/logind greeter and user sessions, trusted session override,
+  logout/crash return, restart/power requests, and persistent diagnostics.
+- [x] Migrate the Rocky deployment and QEMU harness to OLM, persistent
+  journald, retained failure evidence, and graphical boot.
+- [x] Run host and Rocky tests, authentication and account-denial matrices,
+  session override, logout, OLM/session failure injection, live reboot, and
+  exact-build deployment checks.
+- [x] Deploy the exact committed build to the current VM and retain it at the
+  approved Horizon greeter for final project-owner review.
 
 ## Remaining work
-- [ ] Add OLM process, protocol, PAM, session-catalog, privilege-drop, and
-  lifecycle contracts with deterministic tests.
-- [ ] Add the unprivileged greeter account, PAM policy, native Horizon greeter,
-  shared four-square identity asset, and accessibility behavior.
-- [ ] Replace the two existing Outpost units with the sole hardened OLM unit
-  and move the network broker under OLM supervision.
-- [ ] Implement authenticated session startup, environment construction,
-  logout, crash return, and the accepted transition/reduced-motion behavior.
-- [ ] Add persistent guest and retained harness diagnostics.
-- [ ] Run host checks, Rocky builds, PAM/security matrices, failure injection,
-  regression suites, and full QEMU verification.
-- [ ] Deploy the exact committed build to the current VM and complete the live
-  keyboard, pointer, authentication, session override, logout, recovery, and
-  visual review.
 - [ ] Present the passed gate for project-owner acceptance.
 
 ## Acceptance criteria
@@ -193,7 +196,38 @@ OLM, Outpost desktop, guest, kernel, and QEMU failures.
   passed for the initial OLM contract slice.
 - Rocky 10.3 `/tmp/outpost-login-manager-src` after installing `pam-devel` ->
   Linux libpam adapter compiled; 10 tests and strict all-target Clippy passed.
-- Remaining implementation and verification evidence: pending.
+- Host final matrix -> OLM 11/11, Greeter 2/2, Tokens 23/23, Shell 41/41,
+  Experience 6/6 including the canonical approved pixel comparison,
+  Architecture 6/6, Editor contract, QEMU harness contract, strict all-target
+  Clippy, formatting, and `git diff main...HEAD --check` passed.
+- Rocky final matrix -> OLM 14/14 Linux tests, Greeter 2/2, Workspace 46/46
+  library and binary tests, compositor 97/97, Shell 41/41, Architecture 6/6,
+  QEMU harness contract, and strict all-target Clippy passed.
+- Rocky PAM matrix -> bad password, unknown user, locked user, and expired user
+  returned the same bounded `v1 denied` result. A valid user produced a PAM-
+  and logind-owned graphical session with UID/GID 1000, `/home/outpost`,
+  `/run/user/1000`, Wayland session metadata, and seat0/tty1 ownership.
+- Trusted-session probe -> a temporary root-owned system Wayland entry launched
+  the validated alternate command; the fixture was removed afterward. Parser
+  tests reject malformed, untrusted, per-user, and shell-like entries.
+- Lifecycle and failure probes -> logout returned to one cleared greeter;
+  killing the OLM main process removed the old user session and active record,
+  systemd restarted OLM once, and one usable greeter returned. Child-exit and
+  network-broker lifecycle behavior is covered by deterministic OLM and
+  Workspace tests.
+- Restart and persistence probe -> an OLM restart request was journaled, the VM
+  rebooted, previous and current persistent journal boots remained available,
+  and `graphical.target` automatically returned to OLM and the Horizon greeter.
+- Current VM exact-state probe -> checkout and deployed build are commit
+  `52ffd6257a4c9fd3772220fcda38302d2a52b584`; the default target is
+  `graphical.target`; `outpost-login-manager.service` is the only installed
+  `outpost-*.service`, is active with zero restarts, and its compositor and
+  greeter run as `outpost-greeter` while the manager/PAM workers retain the
+  root lifecycle boundary.
+- Live capture `/private/tmp/olm-final.png` -> native 1280x800 Horizon greeter
+  matches the approved dark-teal composition, four-square identity, login
+  card, session selector, and restart/power controls. The retained current VM
+  is left at this screen for project-owner review.
 
 ## Decisions and limitations
 - “Only systemd service” means the only Outpost-owned system unit. Rocky's
@@ -211,6 +245,19 @@ OLM, Outpost desktop, guest, kernel, and QEMU failures.
 - The live visual result and transition quality require project-owner judgment;
   deterministic state, timing, input, and reduced-motion checks remain
   mandatory.
+- The legacy `tests/workspace-network-probe.sh` still targets the removed
+  temporary systemd units and is not valid under OLM. The same authorization,
+  setup, stale-name, teardown, denial, and broker-exit contracts are covered by
+  the passing Workspace and OLM suites; a live authenticated-session broker
+  failure was not substituted with a misleading legacy-unit probe.
+- A live poweroff was intentionally not executed because it would destroy the
+  retained review VM. Restart used the same bounded OLM action path and passed;
+  deterministic protocol tests cover both actions.
+- Full `qemu-verify` was not rerun because the retained review VM owns the
+  harness port and the repository foundation check is independently blocked by
+  open parallel Gate 5.6 metadata. Fresh Rocky-native component, strict Clippy,
+  deployment-contract, architecture, exact-build, reboot, and live lifecycle
+  evidence was run instead.
 
 ## Delivery strategy
 - Working branch: `hdae/6.97-outpost-login-manager`
@@ -221,12 +268,17 @@ OLM, Outpost desktop, guest, kernel, and QEMU failures.
   PAM/session lifecycle; native greeter and shared identity; sole-service and
   network-broker migration; persistent logging and QEMU diagnostics; Rocky
   verification and checkpoint evidence
-- Actual commits: `35e0bf9` gate and accepted design contract; `1932961` OLM
-  protocol and session contracts; PAM/session lifecycle pending
+- Actual commits: `35e0bf9` gate and approved design; `1932961` protocol and
+  session contracts; `125afdf` PAM lifecycle; `c613daa` native greeter and
+  supervision; `b009e4c` Rocky harness migration; `d7cc949` through `52ffd62`
+  bounded recovery, security, PAM/logind, transition, deployment, and boot
+  corrections discovered by host and live Rocky verification
 
 ## Review policy and outcome
 Human checkpoint. The project owner authorized creation and iterative execution
 of this gate through technical passage and current-VM deployment on 2026-12-19,
 with a stop for final live Rocky behavior, visual quality, transition quality,
-and evidence acceptance. The gate remains in `gates-todo/` after technical
-passage until that review. Publication and merge remain separate decisions.
+and evidence acceptance. Technical passage was reached on 2026-12-20 at
+`52ffd62`; the exact build is retained at the Horizon greeter in the current
+Rocky VM. The gate remains in `gates-todo/` until project-owner acceptance.
+Publication and merge remain separate decisions.

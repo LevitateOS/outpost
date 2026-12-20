@@ -3,23 +3,26 @@
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: 6.97 Outpost Login Manager, implementation active
+- Active gate: 6.97 Outpost Login Manager, technical passage; owner review
 - Branch: `hdae/6.97-outpost-login-manager` from `main` `9d4713e`
 - Scope: approved Horizon greeter; OLM as the sole Outpost system service;
   typed PAM login; trusted Wayland-session override; authenticated-user desktop;
   graceful transition and recovery; persistent guest and QEMU diagnostics.
-- Last evidence: the Linux libpam adapter compiled on Rocky 10.3 after adding
-  `pam-devel`; 10 OLM tests and strict all-target Clippy passed there and on the
-  host. The approved mockup is retained at
-  `design/mockups/outpost-login-horizon-approved.png`.
+- Last evidence: exact commit `52ffd62` is deployed in the retained Rocky 10.3
+  VM. Host and Rocky OLM, Greeter, Workspace, compositor, Shell, Architecture,
+  experience, deployment-contract, and strict Clippy matrices passed. PAM
+  success and denial, trusted session override, logout, forced OLM failure,
+  persistent journaling, and OLM-requested reboot passed live.
 - Alignment: project owner authorized end-to-end execution through technical
   passage and current-VM deployment, with a final live human checkpoint.
-- Current-VM baseline: Rocky 10.3 is reachable on the retained harness port;
-  PAM and logind are present, `pam-devel` and Wayland session entries are not;
-  the temporary session and network-broker units are both enabled.
-- Exact next action: implement the root OLM supervisor, authenticated-user
-  process environment and privilege drop, active-session record, and child
-  recovery tests before replacing guest services.
+- Current VM: booted through `graphical.target`; only
+  `outpost-login-manager.service` is installed, active, and at zero restarts;
+  the manager/PAM worker retain the root lifecycle boundary while the native
+  Horizon greeter and compositor run as `outpost-greeter`. The VM is retained
+  at the login screen for review.
+- Exact next action: project-owner live review of appearance, keyboard/pointer
+  behavior, and the greeter-to-desktop transition. Keep Gate 6.97 in
+  `gates-todo/` until explicit acceptance; publication remains separate.
 
 ## Parallel work note
 
