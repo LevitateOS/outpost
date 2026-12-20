@@ -334,9 +334,8 @@ impl Art {
         color(c, ink, 1.);
         for _ in 0..2 {
             let label = rank_label(r);
-            let corner_x = if r == 10 { 18. } else { 12.5 };
-            text(c, label, corner_x, 14., 22.);
-            pip(c, s, corner_x, 33., 16.);
+            text(c, label, 12.5, 14., if r == 10 { 13. } else { 22. });
+            pip(c, s, 12.5, 33., 16.);
             c.translate(100., 140.);
             c.rotate(PI)
         }
@@ -371,9 +370,7 @@ impl Art {
                 }
             }
             4..=10 => {
-                // Leave room for both digits of a full-size ten.
-                let inset = if r == 10 { 40. } else { 33. };
-                for x in [inset, 100. - inset] {
+                for x in [33., 67.] {
                     for &y in if r < 6 {
                         &[25., 115.][..]
                     } else if r < 9 {
@@ -1123,14 +1120,15 @@ fn table_extends_under_actions_but_cards_stop_above_them() {
 }
 
 #[test]
-fn every_rank_uses_the_same_corner_font() {
+fn only_tens_use_the_smaller_corner_font() {
     let art = Art::new();
     let canvas = ImageSurface::create(cairo::Format::ARgb32, 100, 140).unwrap();
     let c = Context::new(&canvas).unwrap();
     for card in 0..52 {
         art.card(&c, Some(card), false);
-        assert_eq!(c.font_matrix().xx(), 22., "card {card}");
-        assert_eq!(c.font_matrix().yy(), 22., "card {card}");
+        let expected = if rank(card) == 10 { 13. } else { 22. };
+        assert_eq!(c.font_matrix().xx(), expected, "card {card}");
+        assert_eq!(c.font_matrix().yy(), expected, "card {card}");
     }
 }
 
@@ -1162,6 +1160,11 @@ fn overlap_preserves_full_size_corner_art() {
         }
         pixels
     };
+    game.board.piles[0] = vec![9];
+    let ten = corner(&game);
+    game.board.piles[0].extend([21, 7, 19, 5, 17, 3, 15, 1]);
+    assert!(ten == corner(&game));
+
     game.board.piles[0] = vec![12];
     let full = corner(&game);
     game.board.piles[0].extend([24, 10, 22, 8, 20, 6, 18, 4]);
