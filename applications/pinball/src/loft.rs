@@ -4,7 +4,7 @@ use rapier3d::na::Vector2;
 type V = Vector2<f32>;
 // Center positions and physical radii on the main floor.
 pub const BASE_SCALE: f32 = 1.36;
-pub const POPS: [(f32, f32, f32); 3] = [(79.5, 587., 12.), (87., 674., 17.), (54., 493., 12.)];
+pub const POPS: [(f32, f32, f32); 3] = [(60., 594., 12.), (60., 652., 17.), (60., 536., 12.)];
 
 pub const EXIT_X: f32 = 89.;
 pub const OPEN_END: f32 = SIDE_WALL[0].1 - RAIL_RADIUS;
@@ -123,7 +123,7 @@ impl Ride {
         // Preserve the incoming direction off the bank. Limit speed at the small rubbers.
         Some(Self {
             p: V::new(p.x, p.z),
-            v: V::new(v.x, v.z).cap_magnitude(if reverse { 430. } else { 230. }),
+            v: V::new(v.x, v.z).cap_magnitude(if reverse { 430. } else { 395. }),
             cool: 0,
             rebounds: 0,
         })
@@ -299,6 +299,11 @@ fn curved_return_clears_the_bat_throughout_its_sweep() {
     for tick in 0..28 {
         let (x, z) = bat.tip();
         let tip = V::new(x, z);
+        for (u, v, radius) in POPS {
+            let center = V::new(u, v);
+            let gap = (center - closest(center, &[PIVOT, (x, z)])).norm() - BAT_RADIUS - radius;
+            assert!(gap >= 2. * RADIUS, "bumper gap {gap} at tick {tick}");
+        }
         for segment in SIDE_WALL.windows(2) {
             let opening = (closest(tip, segment) - tip).norm() - BAT_RADIUS - RAIL_RADIUS;
             assert!(
