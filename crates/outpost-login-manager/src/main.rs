@@ -29,8 +29,8 @@ mod linux {
         pam::PamBackend,
         read_login_manager_request,
         supervisor::{
-            ACTIVE_SESSION_PATH, ActiveSession, process_start_time, remove_active_session,
-            spawn_session, terminate_session, write_active_session,
+            ACTIVE_SESSION_PATH, ActiveSession, cleanup_session_process_group, process_start_time,
+            remove_active_session, spawn_session, terminate_session, write_active_session,
         },
         write_authentication_response,
     };
@@ -392,6 +392,9 @@ mod linux {
     ) -> io::Result<std::process::ExitStatus> {
         loop {
             if let Some(status) = session.try_wait()? {
+                cleanup_session_process_group(i32::try_from(session.id()).map_err(|_| {
+                    io::Error::new(io::ErrorKind::InvalidData, "invalid session PID")
+                })?)?;
                 return Ok(status);
             }
             if let Some(status) = broker.try_wait()? {

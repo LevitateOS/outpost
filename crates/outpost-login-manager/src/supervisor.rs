@@ -5,6 +5,8 @@ use std::{
     os::unix::process::CommandExt,
     path::Path,
     process::{Child, Command, ExitStatus, Stdio},
+    thread,
+    time::{Duration, Instant},
 };
 
 use crate::{AuthenticatedIdentity, Session};
@@ -101,7 +103,65 @@ pub fn terminate_session(child: &mut Child) -> io::Result<ExitStatus> {
             return Err(error);
         }
     }
-    child.wait()
+    let status = child.wait()?;
+    cleanup_session_process_group(process_group)?;
+    Ok(status)
+}
+
+pub fn cleanup_session_process_group(process_group: i32) -> io::Result<()> {
+    if !process_group_exists(process_group)? {
+        return Ok(());
+    }
+    signal_process_group(process_group, libc::SIGTERM)?;
+    if wait_for_process_group_exit(process_group, Duration::from_millis(500))? {
+        return Ok(());
+    }
+    signal_process_group(process_group, libc::SIGKILL)?;
+    if wait_for_process_group_exit(process_group, Duration::from_millis(500))? {
+        Ok(())
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "session process group did not exit",
+        ))
+    }
+}
+
+fn signal_process_group(process_group: i32, signal: i32) -> io::Result<()> {
+    // SAFETY: the negative PID targets only the dedicated session process group.
+    if unsafe { libc::kill(-process_group, signal) } == 0 {
+        return Ok(());
+    }
+    let error = io::Error::last_os_error();
+    if error.raw_os_error() == Some(libc::ESRCH) {
+        Ok(())
+    } else {
+        Err(error)
+    }
+}
+
+fn process_group_exists(process_group: i32) -> io::Result<bool> {
+    // SAFETY: signal zero performs a permission/existence probe without delivery.
+    if unsafe { libc::kill(-process_group, 0) } == 0 {
+        return Ok(true);
+    }
+    let error = io::Error::last_os_error();
+    match error.raw_os_error() {
+        Some(libc::ESRCH) => Ok(false),
+        Some(libc::EPERM) => Ok(true),
+        _ => Err(error),
+    }
+}
+
+fn wait_for_process_group_exit(process_group: i32, timeout: Duration) -> io::Result<bool> {
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if !process_group_exists(process_group)? {
+            return Ok(true);
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    Ok(!process_group_exists(process_group)?)
 }
 
 pub fn process_start_time(pid: u32) -> io::Result<u64> {
@@ -192,6 +252,7 @@ pub fn command_name(command: &OsStr) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::process::CommandExt;
 
     fn identity() -> AuthenticatedIdentity {
         AuthenticatedIdentity {
@@ -243,5 +304,46 @@ mod tests {
         let first = process_start_time(std::process::id()).unwrap();
         assert!(first > 0);
         assert_eq!(process_start_time(std::process::id()).unwrap(), first);
+    }
+
+    #[test]
+    fn session_process_group_cleanup_removes_orphaned_descendants() {
+        let directory = std::env::temp_dir().join(format!(
+            "outpost-session-cleanup-test-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&directory).unwrap();
+        let descendant_path = directory.join("descendant");
+        let script = format!(
+            "sleep 30 & printf '%s' $! > '{}'",
+            descendant_path.display()
+        );
+        let mut command = Command::new("/bin/sh");
+        command.arg("-c").arg(script);
+        // SAFETY: the test child creates a private process group before exec.
+        unsafe {
+            command.pre_exec(|| {
+                if libc::setpgid(0, 0) != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let mut leader = command.spawn().unwrap();
+        let process_group = i32::try_from(leader.id()).unwrap();
+        assert!(leader.wait().unwrap().success());
+        let descendant = fs::read_to_string(&descendant_path)
+            .unwrap()
+            .parse::<i32>()
+            .unwrap();
+        assert!(process_group_exists(process_group).unwrap());
+
+        cleanup_session_process_group(process_group).unwrap();
+
+        assert!(!process_group_exists(process_group).unwrap());
+        // SAFETY: signal zero checks whether the recorded descendant still exists.
+        assert_eq!(unsafe { libc::kill(descendant, 0) }, -1);
+        assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
+        fs::remove_dir_all(directory).unwrap();
     }
 }
