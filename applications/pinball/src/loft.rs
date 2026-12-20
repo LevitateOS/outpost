@@ -3,11 +3,8 @@ use super::*;
 use rapier3d::na::Vector2;
 type V = Vector2<f32>;
 // Center positions and physical radii on the main floor.
-pub const POPS: [(f32, f32, f32); 3] = [
-    (17., 654., 12.),
-    (46., 501., 17.),
-    (SIDE_WALL[3].0, SIDE_WALL[3].1, 12.),
-];
+pub const BASE_SCALE: f32 = 1.36;
+pub const POPS: [(f32, f32, f32); 3] = [(25., 618., 12.), (88., 657., 17.), (51., 492., 12.)];
 
 pub const EXIT_X: f32 = 89.;
 pub const OPEN_END: f32 = SIDE_WALL[0].1 - RAIL_RADIUS;
@@ -272,9 +269,25 @@ fn loft_multiplier() {
 }
 
 #[test]
+fn pocket_bumper_bases_clear_the_rails() {
+    for (x, z, radius) in POPS {
+        let center = V::new(x, z);
+        let base = radius * BASE_SCALE;
+        assert!(x - base > LEFT);
+        for edge in SIDE_WALL
+            .windows(2)
+            .chain(BANK_WALL.windows(2))
+            .chain([&HEEL[..]])
+        {
+            assert!((center - closest(center, edge)).norm() > base + RAIL_RADIUS);
+        }
+    }
+}
+
+#[test]
 fn curved_return_clears_the_bat_throughout_its_sweep() {
     let mut bat = State::default();
-    assert!(SIDE_WALL.contains(&(POPS[2].0, POPS[2].1)));
+
     // The right rubber bows outward continuously, then turns back to the exit.
     for arc in SIDE_WALL.windows(3) {
         let [(x, z), (u, v), (a, b)] = [arc[0], arc[1], arc[2]];
@@ -300,7 +313,7 @@ fn curved_return_clears_the_bat_throughout_its_sweep() {
 fn both_rubbers_kick_flash_and_score_once() {
     for (side, x, z, dx) in [
         (0, 18., 552., -450.),
-        (1, SIDE_WALL[8].0 - 16., SIDE_WALL[8].1, 450.),
+        (1, SIDE_WALL[9].0 - 16., SIDE_WALL[9].1, 450.),
     ] {
         let mut rules = Rules::default();
         let mut body = RigidBodyBuilder::dynamic().build();

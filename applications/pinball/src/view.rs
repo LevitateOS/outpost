@@ -1154,7 +1154,7 @@ impl View {
             let base = at(x, z, 2.);
             glow(c, base, r * 2.3, color, 0.3);
             disc(c, base, r * 1.47, r * 1.06, DARK);
-            disc(c, base, r * 1.36, r * 0.96, t.rim);
+            disc(c, base, r * f64::from(loft::BASE_SCALE), r * 0.96, t.rim);
             disc(c, base, r * 1.24, r * 0.87, t.bed);
             let top = self.jet_body(c, (x, z), r, color, pulse, JetKind::Loft);
             if i == 1 {

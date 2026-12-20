@@ -22,7 +22,7 @@ pub const JETS: [(f32, f32); 8] = [
     (337., 105.),
     (285., 222.),
     (245., 414.),
-    (361., 683.),
+    (365., 693.),
     (365., 414.),
 ];
 pub const SPINNERS: [(f32, f32); 2] = [(177., 263.), (405., 263.)];
@@ -159,7 +159,7 @@ pub const fn bank_z(x: f32) -> f32 {
     b + (x - a) * (b - d) / (a - c)
 }
 pub const BANK_WALL: &[(f32, f32)] = &[(0., bank_z(0.)), REBOUND[0], (137., bank_z(137.))];
-// Outward bow from the entrance to the inlane. The pop sits on the rubber.
+// Outward bow from the entrance to the inlane.
 pub const SIDE_WALL: &[(f32, f32)] = &[
     (87.0, 578.),
     (92.6, 589.),
