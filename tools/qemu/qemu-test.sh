@@ -255,7 +255,10 @@ download_cloud_image() {
 ensure_ssh_key() {
     if [ ! -f "$ssh_key" ]; then
         say 'creating a local VM-only SSH key'
-        ssh-keygen -q -t ed25519 -N '' -C outpost-qemu -f "$ssh_key"
+        case "$ssh_key" in
+            *-rsa) ssh-keygen -q -t rsa -b 3072 -N '' -C outpost-qemu -f "$ssh_key" ;;
+            *) ssh-keygen -q -t ed25519 -N '' -C outpost-qemu -f "$ssh_key" ;;
+        esac
     fi
     test -f "$ssh_key.pub" || fail "missing public key $ssh_key.pub"
 }
@@ -1408,6 +1411,7 @@ run_test() {
 
 run_security_test() {
     security_profile=$1
+    ssh_key="$cache_dir/outpost-qemu-rsa"
     check_host
     mkdir -p "$cache_dir"
     if nc -z 127.0.0.1 "$ssh_port" >/dev/null 2>&1; then

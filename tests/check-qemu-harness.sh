@@ -203,6 +203,10 @@ for mode in security-targeted security-mls security-stig security-stig-gui; do
     grep -Fq "$mode)" tools/qemu/qemu-test.sh ||
         fail "QEMU harness lacks $mode"
 done
+grep -Fq 'ssh_key="$cache_dir/outpost-qemu-rsa"' tools/qemu/qemu-test.sh ||
+    fail 'security matrix does not select its hardened-policy-compatible SSH key'
+grep -Fq 'ssh-keygen -q -t rsa -b 3072' tools/qemu/qemu-test.sh ||
+    fail 'security matrix RSA key is not generated deterministically'
 grep -Fq 'selinux-policy-mls' tools/qemu/qemu-test.sh ||
     fail 'security matrix does not install the full MLS policy'
 grep -Fq 'semodule -N -s mls -i' tools/qemu/qemu-test.sh ||
