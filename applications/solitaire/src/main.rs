@@ -379,6 +379,7 @@ fn build(app: &gtk::Application) {
         let state = state.clone();
         let area = area.clone();
 
+        let bottom = bottom.clone();
         let vegas = vegas.clone();
         let undo = undo.clone();
         let redo = redo.clone();
@@ -396,6 +397,7 @@ fn build(app: &gtk::Application) {
             } else {
                 "Vegas scoring  ·  Off"
             });
+            bottom.set_visible(!b.won());
             undo.set_sensitive(g.moves() > 0);
             redo.set_sensitive(g.can_redo());
             home.set_sensitive(!b.home_plan(false).is_empty());
@@ -552,7 +554,10 @@ fn build(app: &gtk::Application) {
     let actions = bottom.downgrade();
     area.set_draw_func(move |_, c, w, h| {
         let mut u = st.borrow_mut();
-        let reserved = actions.upgrade().map_or(0, |row| row.allocated_height());
+        let reserved = actions
+            .upgrade()
+            .filter(|row| row.is_visible())
+            .map_or(0, |row| row.allocated_height());
         u.layout = Layout::with_actions(w.into(), h.into(), reserved.into());
         art.paint(
             c,

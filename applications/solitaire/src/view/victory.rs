@@ -201,7 +201,7 @@ fn celebration_settles_without_changing_the_winning_deal() {
         art.paint(
             &Context::new(&image).unwrap(),
             &g,
-            Layout::new(900., 560.),
+            Layout::with_actions(900., 560., 0.),
             &Focus::default(),
             t,
         );
@@ -209,6 +209,9 @@ fn celebration_settles_without_changing_the_winning_deal() {
     };
     assert_ne!(render(0.4), render(1.8));
     assert_ne!(render(4.2), render(WIN_TIME));
-    assert_eq!(render(WIN_TIME), render(12.));
+    let result = render(WIN_TIME);
+    assert_eq!(result, render(12.));
+    // The winning backdrop continues right through the former action row.
+    assert_eq!(&result[..4], &result[result.len() - 4..]);
     assert_eq!(g.board, before);
 }
