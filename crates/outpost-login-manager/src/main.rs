@@ -155,6 +155,62 @@ mod linux {
         terminate_session(&mut greeter_child)?;
         greeter_login.close().map_err(io::Error::other)?;
 
+        run_authenticated_session(session, login)
+    }
+
+    fn run_authenticated_session(session: &Session, login: impl ManagedLogin) -> io::Result<()> {
+        let mut login = login;
+        let manager_pid = i32::try_from(std::process::id())
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid manager PID"))?;
+        // SAFETY: OLM is single-threaded. The child becomes the dedicated PAM
+        // and logind session leader and exits without returning to the manager
+        // loop; the parent only waits for that worker.
+        let worker_pid = unsafe { libc::fork() };
+        if worker_pid < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if worker_pid == 0 {
+            // SAFETY: the child has a single manager parent and must not outlive it.
+            let armed = unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) } == 0
+                && unsafe { libc::getppid() } == manager_pid;
+            if !armed {
+                // SAFETY: no parent-side destructors may run in the fork child.
+                unsafe { libc::_exit(1) };
+            }
+            let result = session_worker(session, &mut login);
+            if let Err(error) = &result {
+                log_event("session-worker-failed", &format!("error={error}"));
+            }
+            // SAFETY: the PAM worker has completed all explicit cleanup and
+            // must not re-enter the root manager loop.
+            unsafe { libc::_exit(if result.is_ok() { 0 } else { 1 }) };
+        }
+
+        // The fork child owns its private copy of the PAM handle. Ending the
+        // unopened parent copy releases manager-side PAM storage without
+        // affecting the child session lifecycle.
+        drop(login);
+
+        let mut status = 0;
+        loop {
+            // SAFETY: worker_pid is the direct child created above.
+            let waited = unsafe { libc::waitpid(worker_pid, &mut status, 0) };
+            if waited == worker_pid {
+                break;
+            }
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                return Err(error);
+            }
+        }
+        if libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::other("authenticated session worker failed"))
+        }
+    }
+
+    fn session_worker(session: &Session, login: &mut impl ManagedLogin) -> io::Result<()> {
         login.open().map_err(io::Error::other)?;
         let mut broker = spawn_network_broker(login.identity().uid)?;
         let mut child = spawn_session(session, login.identity())?;
