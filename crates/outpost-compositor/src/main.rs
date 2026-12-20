@@ -2003,6 +2003,8 @@ struct DirectOutput {
     notification_toasts: Option<MemoryRenderBuffer>,
 }
 
+const PRESERVE_SCANOUT_DURING_SESSION_HANDOFF: bool = true;
+
 struct WorkspaceBuffers {
     framebuffer: MemoryRenderBuffer,
     wallpaper: MemoryRenderBuffer,
@@ -3065,12 +3067,20 @@ impl DirectOutput {
 
 impl Drop for DirectOutput {
     fn drop(&mut self) {
-        let _ = self.device.set_crtc(self.crtc, None, (0, 0), &[], None);
-        for scanout in &self.scanouts {
-            let _ = self.device.destroy_framebuffer(scanout.framebuffer);
-        }
-        for scanout in &mut self.scanouts {
-            let _ = self.device.destroy_dumb_buffer(scanout.buffer);
+        // Keep the final framebuffer latched while OLM transfers tty1 and DRM
+        // ownership to the next compositor. Explicitly disabling the CRTC here
+        // guarantees a black flash between the greeter and desktop (and again
+        // on logout). Closing the DRM device releases these process-owned
+        // handles after the successor replaces the scanout, while the kernel
+        // keeps the currently displayed framebuffer alive for the handoff.
+        if !PRESERVE_SCANOUT_DURING_SESSION_HANDOFF {
+            let _ = self.device.set_crtc(self.crtc, None, (0, 0), &[], None);
+            for scanout in &self.scanouts {
+                let _ = self.device.destroy_framebuffer(scanout.framebuffer);
+            }
+            for scanout in &mut self.scanouts {
+                let _ = self.device.destroy_dumb_buffer(scanout.buffer);
+            }
         }
     }
 }
