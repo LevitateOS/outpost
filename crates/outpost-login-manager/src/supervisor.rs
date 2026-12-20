@@ -65,15 +65,6 @@ pub fn spawn_session(session: &Session, identity: &AuthenticatedIdentity) -> io:
     // libc identity operations using captured POD/CString storage.
     unsafe {
         command.pre_exec(move || {
-            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
-                return Err(io::Error::last_os_error());
-            }
-            if libc::getppid() != manager_pid {
-                return Err(io::Error::new(
-                    io::ErrorKind::Interrupted,
-                    "login manager exited during session startup",
-                ));
-            }
             if libc::setpgid(0, 0) != 0 {
                 return Err(io::Error::last_os_error());
             }
@@ -82,6 +73,17 @@ pub fn spawn_session(session: &Session, identity: &AuthenticatedIdentity) -> io:
             }
             if libc::setgid(gid) != 0 || libc::setuid(uid) != 0 {
                 return Err(io::Error::last_os_error());
+            }
+            // Linux clears a parent-death signal when credentials change, so
+            // arm it only after the final UID/GID transition.
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if libc::getppid() != manager_pid {
+                return Err(io::Error::new(
+                    io::ErrorKind::Interrupted,
+                    "login manager exited during session startup",
+                ));
             }
             Ok(())
         });
