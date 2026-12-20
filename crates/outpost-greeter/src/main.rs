@@ -462,13 +462,13 @@ fn stylesheet() -> String {
          .outpost-mark.accepted-motion .tile-3 {{ transform: translate(5px, -5px); }}\n\
          .outpost-mark.accepted-motion .tile-4 {{ transform: translate(-5px, -5px); }}\n\
          .session-cover {{ background: #071315; opacity: 0; }}\n\
-         .session-cover.session-transition {{ opacity: 1; transition: opacity 420ms ease; }}\n\
+         .session-cover.session-transition {{ opacity: 1; transition: opacity 600ms cubic-bezier(0.4, 0.0, 0.2, 1); }}\n\
          .session-cover.session-transition-reduced {{ opacity: 1; transition: opacity 140ms linear; }}\n\
          .login-form {{ background: transparent; }}\n\
          .login-title {{ color: {text}; font-size: 38px; font-weight: 700; }}\n\
          .field-label {{ color: {text}; font-size: 17px; font-weight: 700; margin-bottom: 4px; }}\n\
          .line-entry, .line-dropdown {{ min-height: 32px; padding: 0 6px; background: transparent; color: {text}; border: none; border-bottom: 1px solid rgba(244, 239, 229, 0.56); border-radius: 0; box-shadow: none; outline: none; }}\n\
-         .line-entry:focus-within {{ border: none; border-bottom: 2px solid #ffb12d; outline: none; box-shadow: 0 8px 18px rgba(255, 177, 45, 0.17); }}\n\
+         .line-entry:focus-within {{ border: none; border-bottom: 2px solid #ffb12d; outline: none; box-shadow: none; }}\n\
          .line-entry text, .line-dropdown button, .line-dropdown button:hover, .line-dropdown button:active {{ background: transparent; color: {text}; border: none; border-radius: 0; box-shadow: none; }}\n\
          .line-entry image, .line-dropdown arrow {{ color: {text}; opacity: 1; }}\n\
          .line-dropdown {{ font-size: 17px; padding-left: 0; }}\n\
@@ -505,6 +505,13 @@ mod tests {
         assert!(css.contains(&outpost_tokens::ACCENT.css()));
         assert!(css.contains("background: transparent; border: 2px solid"));
         assert!(css.contains(".line-entry:focus-within"));
+        assert!(css.contains(
+            ".line-entry:focus-within { border: none; border-bottom: 2px solid #ffb12d; outline: none; box-shadow: none; }"
+        ));
+        assert!(!css.contains("0 8px 18px rgba(255, 177, 45"));
+        assert!(css.contains(
+            ".session-cover.session-transition { opacity: 1; transition: opacity 600ms cubic-bezier(0.4, 0.0, 0.2, 1); }"
+        ));
         assert!(css.contains(".greeter-clock"));
         assert!(css.contains(".greeter-footer"));
         assert!(!css.contains(".login-card"));

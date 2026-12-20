@@ -144,7 +144,7 @@ const LEGACY_DEMO_PATHS: [&str; 3] = [
     "/run/user/1000/outpost-terminal-grid",
 ];
 const CONTENT_FRAME_INTERVAL: Duration = Duration::from_millis(33);
-const SESSION_FADE_IN_DURATION: Duration = Duration::from_millis(320);
+const SESSION_FADE_IN_DURATION: Duration = Duration::from_millis(600);
 const REDUCED_MOTION_SESSION_FADE_IN_DURATION: Duration = Duration::from_millis(140);
 const WINDOW_BUTTON_LAYOUT: &str = ":minimize,maximize,close";
 const APPLICATION_FONT_NAME: &str = "Cantarell 10";
@@ -3188,7 +3188,8 @@ fn session_fade_alpha(started_at: Option<Instant>, now: Instant, reduced_motion:
         SESSION_FADE_IN_DURATION
     };
     let progress = now.saturating_duration_since(started_at).as_secs_f32() / duration.as_secs_f32();
-    (1.0 - progress.clamp(0.0, 1.0)).powi(2)
+    let progress = progress.clamp(0.0, 1.0);
+    1.0 - progress * progress * (3.0 - 2.0 * progress)
 }
 
 #[derive(Clone)]
@@ -13967,7 +13968,7 @@ mod tests {
         assert_eq!(session_fade_alpha(Some(started), started, false), 1.0);
         let midpoint =
             session_fade_alpha(Some(started), started + SESSION_FADE_IN_DURATION / 2, false);
-        assert!(midpoint > 0.0 && midpoint < 0.5);
+        assert!((midpoint - 0.5).abs() < f32::EPSILON);
         assert_eq!(
             session_fade_alpha(Some(started), started + SESSION_FADE_IN_DURATION, false,),
             0.0

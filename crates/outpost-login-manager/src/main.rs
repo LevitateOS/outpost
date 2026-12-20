@@ -42,6 +42,7 @@ mod linux {
     const PAM_SERVICE: &str = "outpost";
     const GREETER_PAM_SERVICE: &str = "outpost-greeter";
     const GREETER_USER: &str = "outpost-greeter";
+    const GREETER_ACCEPTED_TRANSITION_DELAY: Duration = Duration::from_millis(680);
 
     pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         if unsafe { libc::geteuid() } != 0 {
@@ -157,7 +158,7 @@ mod linux {
             "authentication-accepted",
             &format!("uid={} session={}", login.identity().uid, session.id),
         );
-        thread::sleep(Duration::from_millis(520));
+        thread::sleep(GREETER_ACCEPTED_TRANSITION_DELAY);
         drop(stream);
         drop(socket);
         let _ = fs::remove_file(SOCKET_PATH);
