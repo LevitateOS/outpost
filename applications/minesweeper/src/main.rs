@@ -1,3 +1,4 @@
+mod blast;
 mod ui;
 
 fn main() -> gtk::glib::ExitCode {

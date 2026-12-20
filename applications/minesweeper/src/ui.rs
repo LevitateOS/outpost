@@ -11,6 +11,7 @@ const APPLICATION_ID: &str = "org.resf.Outpost.Minesweeper";
 struct View {
     window: gtk::ApplicationWindow,
     grid: gtk::Grid,
+    field: gtk::Overlay,
     status: gtk::Label,
     timer: gtk::Label,
     remaining: gtk::Label,
@@ -138,7 +139,9 @@ fn build(application: &gtk::Application) {
     grid.set_column_homogeneous(true);
     grid.set_halign(gtk::Align::Center);
     grid.set_valign(gtk::Align::Center);
-    frame.set_child(Some(&grid));
+    let field = gtk::Overlay::new();
+    field.set_child(Some(&grid));
+    frame.set_child(Some(&field));
     body.append(&frame);
     let footer = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     footer.add_css_class("game-footer");
@@ -157,6 +160,7 @@ fn build(application: &gtk::Application) {
     let view = Rc::new(View {
         window,
         grid,
+        field,
         status,
         timer: timer.1,
         remaining: remaining.1,
@@ -239,6 +243,7 @@ fn build(application: &gtk::Application) {
 
 impl View {
     fn new_game(self: &Rc<Self>) {
+        crate::blast::cancel(&self.field);
         let generation = if self.mode.is_active() {
             Generation::LogicSolvable
         } else {
@@ -325,6 +330,9 @@ impl View {
 
     fn act_reveal(&self, x: usize, y: usize) {
         if self.game.borrow_mut().reveal(x, y) {
+            if self.game.borrow().status() == Status::Lost {
+                crate::blast::play(&self.field, &self.grid, &self.game.borrow(), x, y);
+            }
             self.after_action();
         }
     }
