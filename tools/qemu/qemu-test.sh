@@ -614,10 +614,12 @@ verify_shell_controls() {
 
 prepare_verification_workspaces() {
     ssh_guest '
-        install -d -m 0700 /home/outpost/.config/outpost
+        sudo -u outpost install -d -m 0700 /home/outpost/.config/outpost
         printf "%s\n" "version=1" "workspace-count=2" \
-            >/home/outpost/.config/outpost/preferences.conf
-        chmod 0600 /home/outpost/.config/outpost/preferences.conf
+            | sudo -u outpost tee \
+                /home/outpost/.config/outpost/preferences.conf >/dev/null
+        sudo -u outpost chmod 0600 \
+            /home/outpost/.config/outpost/preferences.conf
     '
 }
 
