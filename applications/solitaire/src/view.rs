@@ -82,11 +82,24 @@ impl Layout {
                 let down = b.hidden[p];
                 let up = b.piles[p].len().saturating_sub(down + 1);
                 let space = self.height - top - self.h - y;
-                let closed = (self.w * 0.235).min(space / (down + up * 2).max(1) as f64);
-                let open = (self.w * 0.44).min((space - closed * down as f64) / up.max(1) as f64);
+                // Pack the backs first, then overlap the middle of a run.
+                // Reserve a selectable strip even for a king-to-ace run.
+                let closed = ((space - self.w * 0.44 * up as f64) / down.max(1) as f64)
+                    .clamp(self.w * 0.045, self.w * 0.235);
+                let room = (space - closed * down as f64).min(self.w * 0.44 * up as f64);
+                let ends = up.min(2);
+                let middle = up - ends;
+                let edge = ((room - self.w * 0.11 * middle as f64) / ends.max(1) as f64)
+                    .max(room / up.max(1) as f64)
+                    .min(self.w * 0.44);
+                let inner = (room - edge * ends as f64) / middle.max(1) as f64;
+                let gaps = i.saturating_sub(down);
+                let outer = usize::from(gaps > 0) + usize::from(gaps == up && up > 1);
                 (
                     x(p),
-                    top + closed * down.min(i) as f64 + open * i.saturating_sub(down) as f64,
+                    top + closed * down.min(i) as f64
+                        + edge * outer as f64
+                        + inner * (gaps - outer) as f64,
                 )
             }
         }
@@ -510,7 +523,7 @@ impl Art {
                     rect(c, 3., 2., 194., step + 8., 10.);
                     fill(c);
                     color(c, if red(n) { 0xbc211b } else { 0x171613 }, 1.);
-                    let size = (step * 0.82).min(38.);
+                    let size = (step * 0.96).min(38.);
                     text(c, rank_label(rank(n)), size, step / 2., size);
                     pip(c, suit(n), size * 2.45, step / 2., size * 0.80);
                 }
@@ -1021,4 +1034,32 @@ fn pile_offsets_are_repeatable_and_match_hit_testing() {
     assert_eq!(l.pos(&b, top), (x, y));
     assert_eq!(visible(WASTE, 6, true), 3..6);
     assert!(!b.selectable(Pick(WASTE, 4)));
+}
+
+#[test]
+fn long_runs_pack_the_middle_and_keep_every_card_selectable() {
+    let mut b = Board::deal(&(0..52).collect::<Vec<_>>(), Mode::default());
+    for l in [Layout::new(910., 459.), Layout::new(800., 720.)] {
+        for down in 0..=6 {
+            b.hidden[6] = down;
+            for up in 1..=13 {
+                b.piles[6] = (0..(down + up) as u8).collect();
+                let y = |i| l.pos(&b, Pick(6, i)).1;
+                let last = down + up - 1;
+                assert!(y(last) + l.h < l.height);
+                for i in 0..last {
+                    let (x, top) = l.pos(&b, Pick(6, i));
+                    assert_eq!(
+                        l.hit(&b, x + l.w / 2., (top + y(i + 1)) / 2.),
+                        Some(Pick(6, i))
+                    );
+                }
+                if up == 12 && down == 0 && l.height < 5. * l.w {
+                    let mid = y(6) - y(5);
+                    assert!(y(1) - y(0) > mid * 1.5);
+                    assert!(y(last) - y(last - 1) > mid * 1.5);
+                }
+            }
+        }
+    }
 }

@@ -72,3 +72,7 @@ Use the existing desktop catalog and workspace launcher. Store progress locally.
   locally and in QEMU. Guest drag redraw median was 636 µs and p95 was
   1380 µs. Verified the restored Draw 1 window and running binary SHA-256
   `0b704d6c4b7bb6b1243f83d9ec654a962593049ef130fda86c58fddc4faa6b6b`.
+- Long tableau runs pack backs and middle cards first. Tested selection
+  across 182 layouts and rendered move 75 from a copy of the completed
+  game. All 25 tests passed locally and in Rocky. Architecture and QEMU
+  checks passed. Verified the installed game reopened at the win screen.
