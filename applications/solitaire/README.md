@@ -17,8 +17,8 @@ The bottom bar contains the move controls, score and clock.
 
 - Send all home or right-click the table to collect every available card,
   including newly exposed cards, without turning the stock.
-- Finish appears when a trial sequence of foundation moves and legal draws
-  reaches 52. Press it to play that sequence. Both buttons undo in one step.
+- Finish appears when the stock and waste are empty, all tableau cards are
+  face up and foundation moves can win the deal. Both buttons undo in one step.
 - Hint only highlights a move on request. No moves left means no useful
   transfer is available even after looking through the remaining stock passes.
   It does not try to prove that every position with legal moves is winnable.

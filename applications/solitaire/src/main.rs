@@ -298,7 +298,7 @@ fn build(app: &gtk::Application) {
     ));
     let finish = controls::action("Finish", "object-select-symbolic");
     finish.add_css_class("on");
-    finish.set_tooltip_text(Some("Complete this deal using the remaining passes"));
+    finish.set_tooltip_text(Some("Send all remaining face-up tableau cards home"));
     let hint = controls::action("Hint", "help-about-symbolic");
     for b in [&undo, &redo, &hint, &home, &finish] {
         bottom.append(b)

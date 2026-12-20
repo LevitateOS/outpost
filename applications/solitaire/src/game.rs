@@ -149,26 +149,17 @@ impl Board {
             .find_map(|p| self.foundation(self.top(p)?))
     }
 
-    // Only turn the stock in a Finish plan. Send home never spends a pass.
     pub fn home_plan(&self, finish: bool) -> Vec<Action> {
+        if finish
+            && (!self.piles[STOCK].is_empty()
+                || !self.piles[WASTE].is_empty()
+                || self.hidden != [0; 7])
+        {
+            return Vec::new();
+        }
         let mut b = self.clone();
         let mut plan = Vec::new();
-        let mut recycled = false;
-        loop {
-            let action = if let Some(a) = b.home_move() {
-                recycled = false;
-                a
-            } else if finish && b.legal(Action::Draw) {
-                if b.piles[STOCK].is_empty() {
-                    if recycled {
-                        break;
-                    }
-                    recycled = true;
-                }
-                Action::Draw
-            } else {
-                break;
-            };
+        while let Some(action) = b.home_move() {
             b.apply(action);
             plan.push(action);
         }
@@ -196,6 +187,14 @@ impl Board {
                         let a = Action::Move(from, d);
                         if !b.legal(a) || (p < 7 && i == 0 && d < 7 && b.piles[d].is_empty()) {
                             continue;
+                        }
+                        // A partial run just trades equivalent parents unless
+                        // the exposed parent can immediately go home.
+                        if p < 7 && d < 7 && i > start {
+                            let parent = b.piles[p][i - 1];
+                            if b.piles[7 + suit(parent)].len() + 1 != rank(parent) as usize {
+                                continue;
+                            }
                         }
                         let weight = if p < 7 && i == start && i > 0 {
                             7
@@ -672,7 +671,15 @@ mod tests {
                 g.deck = stock;
                 g.board = Board::deal(&g.deck, mode);
                 let deal = g.board.clone();
-                let plan = g.board.home_plan(true);
+                assert!(g.board.home_plan(true).is_empty());
+                // Older saves can contain a single batch spanning stock draws.
+                let mut trial = deal.clone();
+                let mut plan = Vec::new();
+                while !trial.won() {
+                    let action = trial.home_move().unwrap_or(Draw);
+                    assert!(trial.apply(action));
+                    plan.push(action);
+                }
                 assert_eq!(g.board, deal);
                 assert!(g.batch(plan));
                 assert!(g.board.won());
@@ -810,18 +817,43 @@ mod controls {
         assert_eq!(b.advice(), Some(Action::Move(Pick(8, 0), 0)));
     }
     #[test]
-    fn finish_never_spends_an_unavailable_pass() {
+    fn equivalent_jacks_do_not_create_hints_or_hide_a_stall() {
         let mut b = empty();
-        b.mode.vegas = true;
+        b.piles[0] = vec![23, 9]; // Jack of hearts, ten of spades
+        b.piles[1] = vec![49]; // Jack of diamonds
+        let swap = Action::Move(Pick(0, 1), 1);
+        assert!(b.legal(swap));
+        assert_eq!(b.advice(), None);
+        b.piles[STOCK] = vec![26];
+        assert_eq!(b.advice(), Some(Action::Draw));
+        b.piles[STOCK].clear();
+        b.piles[8] = (13..23).collect();
+        assert_eq!(b.advice(), Some(swap));
+        assert!(b.apply(swap));
+        assert_eq!(b.advice(), Some(Action::Move(Pick(0, 0), 8)));
+    }
+
+    #[test]
+    fn finish_requires_every_remaining_card_face_up_on_the_tableau() {
+        let mut b = empty();
         for s in 0..4 {
             b.piles[7 + s] = (13 * s as u8..13 * s as u8 + 13).collect()
         }
         b.piles[7].truncate(11);
-        b.piles[WASTE] = vec![11, 12];
-        b.pass = 3;
+        b.piles[STOCK] = vec![12, 11];
         assert!(b.home_plan(true).is_empty());
-        b.pass = 2;
-        assert!(!b.home_plan(true).is_empty())
+        b.piles.swap(STOCK, WASTE);
+        assert!(b.home_plan(true).is_empty());
+        b.piles.swap(WASTE, 0);
+        b.hidden[0] = 1;
+        assert!(b.home_plan(true).is_empty());
+        b.hidden[0] = 0;
+        let plan = b.home_plan(true);
+        assert_eq!(plan.len(), 2);
+        for action in plan {
+            assert!(b.apply(action));
+        }
+        assert!(b.won());
     }
     #[test]
     fn legacy_draw_is_undoable_after_migration() {
