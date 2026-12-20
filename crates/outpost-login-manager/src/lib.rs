@@ -11,6 +11,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod authentication;
+#[cfg(target_os = "linux")]
+pub mod pam;
+
+pub use authentication::{
+    AuthenticatedIdentity, AuthenticationBackend, AuthenticationError, ManagedLogin,
+};
+
 pub const MAX_USERNAME_BYTES: usize = 256;
 pub const MAX_PASSWORD_BYTES: usize = 4096;
 pub const MAX_SESSION_ID_BYTES: usize = 128;

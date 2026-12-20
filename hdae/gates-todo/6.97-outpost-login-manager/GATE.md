@@ -82,6 +82,9 @@ OLM, Outpost desktop, guest, kernel, and QEMU failures.
   at the final live-VM human checkpoint.
 - [x] Add bounded credential framing, redacted secret storage, trusted session
   parsing, and the login lifecycle state contract with deterministic tests.
+- [x] Add the host-testable authentication lifecycle seam and Linux libpam
+  adapter for authentication, account checks, credentials, session ownership,
+  PAM environment capture, deterministic closure, and generic denial messages.
 
 ## Remaining work
 - [ ] Add OLM process, protocol, PAM, session-catalog, privilege-drop, and
@@ -188,6 +191,8 @@ OLM, Outpost desktop, guest, kernel, and QEMU failures.
 - `cargo clippy --manifest-path crates/outpost-login-manager/Cargo.toml
   --all-targets -- -D warnings`, `cargo fmt --check`, and `git diff --check` ->
   passed for the initial OLM contract slice.
+- Rocky 10.3 `/tmp/outpost-login-manager-src` after installing `pam-devel` ->
+  Linux libpam adapter compiled; 10 tests and strict all-target Clippy passed.
 - Remaining implementation and verification evidence: pending.
 
 ## Decisions and limitations
@@ -216,8 +221,8 @@ OLM, Outpost desktop, guest, kernel, and QEMU failures.
   PAM/session lifecycle; native greeter and shared identity; sole-service and
   network-broker migration; persistent logging and QEMU diagnostics; Rocky
   verification and checkpoint evidence
-- Actual commits: `35e0bf9` gate and accepted design contract; OLM process and
-  protocol pending
+- Actual commits: `35e0bf9` gate and accepted design contract; `1932961` OLM
+  protocol and session contracts; PAM/session lifecycle pending
 
 ## Review policy and outcome
 Human checkpoint. The project owner authorized creation and iterative execution

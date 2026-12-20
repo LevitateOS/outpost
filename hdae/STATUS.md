@@ -8,17 +8,18 @@
 - Scope: approved Horizon greeter; OLM as the sole Outpost system service;
   typed PAM login; trusted Wayland-session override; authenticated-user desktop;
   graceful transition and recovery; persistent guest and QEMU diagnostics.
-- Last evidence: the first OLM contract slice passed 8 protocol,
-  session-catalog, secret-redaction, and lifecycle tests plus strict Clippy,
-  formatting, and diff checks. The approved mockup is retained at
+- Last evidence: the Linux libpam adapter compiled on Rocky 10.3 after adding
+  `pam-devel`; 10 OLM tests and strict all-target Clippy passed there and on the
+  host. The approved mockup is retained at
   `design/mockups/outpost-login-horizon-approved.png`.
 - Alignment: project owner authorized end-to-end execution through technical
   passage and current-VM deployment, with a final live human checkpoint.
 - Current-VM baseline: Rocky 10.3 is reachable on the retained harness port;
   PAM and logind are present, `pam-devel` and Wayland session entries are not;
   the temporary session and network-broker units are both enabled.
-- Exact next action: add the Linux PAM authentication/account/session seam and
-  a deterministic fake backend, preserving a host-buildable test boundary.
+- Exact next action: implement the root OLM supervisor, authenticated-user
+  process environment and privilege drop, active-session record, and child
+  recovery tests before replacing guest services.
 
 ## Parallel work note
 
