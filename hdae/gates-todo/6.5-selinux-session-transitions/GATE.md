@@ -64,6 +64,9 @@ organizational labels, weakening policy, or claiming whole-system compliance.
   installed Rocky VM does not yet contain OpenSCAP/SSG content.
 - [x] Accept Gate 6.97 and create the dedicated
   `hdae/6.5-selinux-stig-login` branch stacked on its accepted head.
+- [x] Establish the targeted-policy confinement contract on a disposable Rocky
+  10.3 VM: OLM and its greeter reuse the distribution `xdm_t` domain, PAM owns
+  the administrator-mapped user transition, and Outpost adds no allow rules.
 
 ## Remaining work
 - [ ] Record the exact targeted/MLS type, role, user-mapping, PAM-order, policy
@@ -134,6 +137,18 @@ organizational labels, weakening policy, or claiming whole-system compliance.
   inherited `system_u:system_r:unconfined_service_t:s0`. Installed packages
   include the targeted policy but not OpenSCAP, SCAP Security Guide, or the full
   MLS policy.
+- Disposable targeted baseline on 2026-12-20 -> assigning `xdm_exec_t`,
+  `xdm_var_run_t`, and `xdm_var_lib_t` transitioned OLM and its greeter from
+  `unconfined_service_t` to `xdm_t`. The first authentication attempt exposed
+  Rocky's standard `chkpwd_t` requirement for `CAP_DAC_READ_SEARCH` against a
+  mode-000 `/etc/shadow`; adding that capability to OLM's existing bounded set
+  allowed authentication without a custom allow rule. With `pam_selinux.so
+  close` first and `pam_selinux.so open env_params` last in the session stack,
+  the administrator default mapping transitioned the compositor, Shell,
+  Workspace supervisor, and network broker to
+  `unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023`. OLM and its greeter
+  remained `system_u:system_r:xdm_t:s0-s0:c0.c1023`; no new AVC or USER_AVC
+  denial was present after the corrected login.
 
 ## Decisions and limitations
 - The project owner directly reactivated this gate on 2026-12-20 and selected
@@ -144,6 +159,9 @@ organizational labels, weakening policy, or claiming whole-system compliance.
   only on disposable clones; the accepted Gate 6.97 review VM remains intact.
 - Outpost may ship policy source and packaging inputs, but installation and
   organizational label assignment remain administrator/package authority.
+- Rocky's existing display-manager policy is sufficient for the targeted
+  baseline. Outpost therefore ships auditable file-context integration and PAM
+  configuration rather than a redundant custom domain or generated allow rule.
 
 ## Delivery strategy
 - Working branch: `hdae/6.5-selinux-stig-login`

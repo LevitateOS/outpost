@@ -63,9 +63,14 @@
   restarts; no desktop record or Workspace supervisor; UID/GID 988 Horizon
   greeter is retained at the login screen with no recent service errors. It is
   targeted enforcing and must not be used for destructive STIG remediation.
-- Exact next action: commit the reactivated Gate 6.5 contract, then establish
-  disposable targeted, full-MLS, `stig`, and `stig_gui` baselines before
-  selecting the minimum policy/PAM implementation.
+- Targeted baseline on disposable port 2223 now proves the minimum design:
+  distro-owned `xdm_t` confines OLM and its greeter; the standard password
+  helper requires `CAP_DAC_READ_SEARCH` for mode-000 shadow; and final
+  `pam_selinux open env_params` transitions the desktop and broker to the
+  administrator-mapped user context without custom allow rules or AVCs.
+- Exact next action: commit and redeploy the targeted confinement/PAM contract,
+  add deterministic trusted named-transition configuration and denial tests,
+  then advance through full-MLS, `stig`, and `stig_gui` disposable matrices.
 
 ## Parallel work note
 

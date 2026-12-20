@@ -113,9 +113,22 @@ grep -Fq 'RuntimeDirectoryPreserve=restart' \
     fail 'OLM runtime evidence is not preserved across crash restarts'
 grep -Fq 'CAP_AUDIT_CONTROL' platform/login-manager/outpost-login-manager.service ||
     fail 'OLM cannot establish authenticated PAM login identities'
-if grep -Fq 'pam_selinux.so' platform/login-manager/outpost.service; then
-    fail 'OLM PAM policy attempts a deferred SELinux domain transition'
-fi
+grep -Fq 'CAP_DAC_READ_SEARCH' platform/login-manager/outpost-login-manager.service ||
+    fail 'OLM cannot use the standard confined password-check helper'
+test "$(grep -n 'pam_selinux.so close' platform/login-manager/outpost.service | cut -d: -f1)" -lt \
+    "$(grep -n 'pam_loginuid.so' platform/login-manager/outpost.service | cut -d: -f1)" ||
+    fail 'PAM SELinux cleanup is not the first session action'
+test "$(grep -n 'pam_selinux.so open env_params' platform/login-manager/outpost.service | cut -d: -f1)" -gt \
+    "$(grep -n 'pam_systemd.so' platform/login-manager/outpost.service | cut -d: -f1)" ||
+    fail 'PAM SELinux transition is not the final session action'
+grep -Fq 'platform/login-manager/selinux/install-contexts.sh' tools/qemu/run-gate4.sh ||
+    fail 'guest deployment does not install SELinux display-manager contexts'
+grep -Fq 'xdm_exec_t' platform/login-manager/selinux/outpost-login-manager.fc ||
+    fail 'OLM executable is not assigned the standard display-manager type'
+grep -Fq 'xdm_var_run_t' platform/login-manager/selinux/outpost-login-manager.fc ||
+    fail 'OLM runtime state is not assigned the display-manager runtime type'
+grep -Fq 'xdm_var_lib_t' platform/login-manager/selinux/outpost-login-manager.fc ||
+    fail 'greeter state is not assigned the display-manager state type'
 grep -Fq 'session    required     pam_systemd.so' \
     platform/login-manager/outpost.service ||
     fail 'OLM authenticated sessions are not registered with logind'
