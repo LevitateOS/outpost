@@ -571,19 +571,9 @@ impl Art {
                     if HOME.contains(&p) {
                         pip(c, p - 7, x + l.w / 2., y + l.h / 2., l.w * 0.37)
                     }
-                    if p == STOCK && b.piles[p].is_empty() {
+                    if p == STOCK && !b.legal(Action::Draw) {
                         color(c, 0xb5e1ce, 0.9);
-                        text(
-                            c,
-                            if b.legal(Action::Draw) {
-                                "Redeal"
-                            } else {
-                                "End"
-                            },
-                            x + l.w / 2.,
-                            y + l.h / 2.,
-                            l.w * 0.20,
-                        )
+                        text(c, "End", x + l.w / 2., y + l.h / 2., l.w * 0.20)
                     }
                 }
                 let n = if let Some(m) = &frame
@@ -931,6 +921,32 @@ fn overlap_respects_legality_even_with_pointer_outside() {
     b.piles[1] = vec![8];
     assert_eq!(l.target(&b, s, l.pitch, 0.), None);
     assert_eq!(l.target(&b, s, 0., 570.), None);
+}
+
+#[test]
+fn recyclable_stock_is_blank_and_clickable() {
+    let mut g = Game::new(Mode::default());
+    while !g.board.piles[STOCK].is_empty() {
+        assert!(g.play(Action::Draw));
+    }
+    let l = Layout::new(900., 560.);
+    let (x, y) = l.anchor(&g.board, Pick(STOCK, 0));
+    let (cx, cy) = (x + l.w / 2., y + l.h / 2.);
+    let image = ImageSurface::create(cairo::Format::Rgb24, 900, 560).unwrap();
+    Art::new().paint(&Context::new(&image).unwrap(), &g, l, &Focus::default(), 6.);
+    let pixels = image.take_data().unwrap();
+    for row in cy as usize - 14..cy as usize + 14 {
+        let start = (row * 900 + cx as usize - 40) * 4;
+        assert!(
+            pixels[start..start + 320]
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|px| px == &pixels[start..start + 4])
+        );
+    }
+    assert_eq!(l.hit(&g.board, cx, cy), Some(Pick(STOCK, 0)));
+    assert!(g.play(Action::Draw));
 }
 
 #[test]
