@@ -319,6 +319,10 @@ OLM, Outpost desktop, guest, kernel, and QEMU failures.
   desktop appears. The authenticated compositor and Shell ran as UID/GID 1000;
   release and installed binary hashes matched; OLM logged no warnings or test
   password; logout returned to one UID 988 greeter with zero service restarts.
+- Test-VM credential correction `8376a88` -> the prepared Rocky base and OLM
+  authentication probe now use the documented `outpost` / `outpost` test-only
+  login. Shell syntax, the QEMU harness contract, and a direct live GTK greeter
+  login passed; logout returned to the retained greeter with zero OLM restarts.
 
 ## Decisions and limitations
 - “Only systemd service” means the only Outpost-owned system unit. Rocky's
@@ -370,7 +374,8 @@ OLM, Outpost desktop, guest, kernel, and QEMU failures.
   close normal-exit and crash-restart descendant leaks with deterministic and
   live Rocky evidence; `5cd54c7` implements the approved Horizon composition
   and wallpaper deployment; `0c97e25` removes the focus glow and smooths the
-  coordinated handoff
+  coordinated handoff; `8376a88` makes the test-VM login reproducibly
+  `outpost` / `outpost`
 
 ## Review policy and outcome
 Human checkpoint. The project owner authorized creation and iterative execution

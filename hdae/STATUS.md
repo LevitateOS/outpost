@@ -43,6 +43,10 @@
   sequence is `/private/tmp/olm-transition.bcTuPG/`. One unscanned black frame
   remains at the kernel DRM ownership boundary, with no console, stale greeter,
   competing session, or unrelated desktop.
+- Test-VM correction `8376a88` sets the reproducible base image and OLM probe
+  to the requested `outpost` / `outpost` login. The QEMU harness contract and a
+  direct live GTK greeter login passed; logout returned to the retained greeter
+  with zero OLM restarts.
 - Alignment: project owner authorized end-to-end execution through technical
   passage and current-VM deployment, with a final live human checkpoint.
 - Owner review on 2026-12-20 rejected visual equivalence. The authoritative
