@@ -29,8 +29,9 @@ mod linux {
         pam::PamBackend,
         read_login_manager_request,
         supervisor::{
-            ACTIVE_SESSION_PATH, ActiveSession, cleanup_session_process_group, process_start_time,
-            remove_active_session, spawn_session, terminate_session, write_active_session,
+            ACTIVE_SESSION_PATH, ActiveSession, cleanup_recorded_session,
+            cleanup_session_process_group, process_start_time, remove_active_session,
+            spawn_session, terminate_session, write_active_session,
         },
         write_authentication_response,
     };
@@ -47,7 +48,17 @@ mod linux {
             return Err("OLM must run as root".into());
         }
         fs::create_dir_all("/run/outpost")?;
-        remove_active_session(Path::new(ACTIVE_SESSION_PATH))?;
+        match cleanup_recorded_session(Path::new(ACTIVE_SESSION_PATH)) {
+            Ok(Some(record)) => log_event(
+                "stale-session-cleaned",
+                &format!("pid={} uid={}", record.pid, record.uid),
+            ),
+            Ok(None) => {}
+            Err(error) => log_event(
+                "session-cleanup-warning",
+                &format!("class=stale-record error={error}"),
+            ),
+        }
         let sessions = load_system_sessions(Path::new(SESSION_DIRECTORY))?;
         if sessions.is_empty() {
             return Err("no trusted Wayland sessions are installed".into());

@@ -231,6 +231,22 @@ pub fn remove_active_session(path: &Path) -> io::Result<()> {
     }
 }
 
+pub fn cleanup_recorded_session(path: &Path) -> io::Result<Option<ActiveSession>> {
+    let record = match read_active_session(path) {
+        Ok(record) => record,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => {
+            remove_active_session(path)?;
+            return Err(error);
+        }
+    };
+    let process_group = i32::try_from(record.pid)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid session PID"))?;
+    cleanup_session_process_group(process_group)?;
+    remove_active_session(path)?;
+    Ok(Some(record))
+}
+
 pub fn validate_active_session(record: &ActiveSession, expected_parent: u32) -> io::Result<()> {
     if record.pid != expected_parent || process_start_time(record.pid)? != record.start_time {
         return Err(io::Error::new(
@@ -331,6 +347,7 @@ mod tests {
         }
         let mut leader = command.spawn().unwrap();
         let process_group = i32::try_from(leader.id()).unwrap();
+        let leader_start_time = process_start_time(leader.id()).unwrap();
         assert!(leader.wait().unwrap().success());
         let descendant = fs::read_to_string(&descendant_path)
             .unwrap()
@@ -338,9 +355,21 @@ mod tests {
             .unwrap();
         assert!(process_group_exists(process_group).unwrap());
 
-        cleanup_session_process_group(process_group).unwrap();
+        let active_path = directory.join("active");
+        write_active_session(
+            &active_path,
+            &ActiveSession {
+                pid: u32::try_from(process_group).unwrap(),
+                uid: unsafe { libc::getuid() },
+                start_time: leader_start_time,
+            },
+        )
+        .unwrap();
+        let cleaned = cleanup_recorded_session(&active_path).unwrap().unwrap();
 
         assert!(!process_group_exists(process_group).unwrap());
+        assert_eq!(cleaned.pid, u32::try_from(process_group).unwrap());
+        assert!(!active_path.exists());
         // SAFETY: signal zero checks whether the recorded descendant still exists.
         assert_eq!(unsafe { libc::kill(descendant, 0) }, -1);
         assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
