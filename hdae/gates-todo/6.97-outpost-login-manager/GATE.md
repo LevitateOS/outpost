@@ -283,6 +283,25 @@ OLM, Outpost desktop, guest, kernel, and QEMU failures.
   mark within 3 pixels, the form within 1 pixel horizontally, and its title
   within 3 pixels vertically; control and button baselines closely align. OLM
   remained active with zero restarts after deployment.
+- Post-visual completion audit on the retained Rocky VM -> OLM 15/15, Greeter
+  3/3, compositor 99/99, Shell 41/41, Workspace 46/46, tokens 23/23, and
+  architecture 6/6 passed; strict all-target Clippy and formatting passed for
+  OLM, Greeter, compositor, Shell, and Workspace; architecture and QEMU harness
+  contracts passed. The compositor and Workspace checks are Linux-only and were
+  run in Rocky rather than misrepresented by their expected macOS dependency
+  failures.
+- Fresh direct QEMU keyboard journey on the final visual build -> typing the
+  disposable local credentials into the GTK fields authenticated through PAM,
+  created logind seat0/tty1 session 166, and launched compositor PID 26061 and
+  Shell PID 26125 as UID/GID 1000. Ending that compositor removed the active
+  record and returned to one UID/GID 988 greeter. OLM remained active with zero
+  restarts.
+- Final operational audit -> `outpost-login-manager.service` is the only
+  installed `outpost-*.service` and is enabled; `/var/log/journal` retains three
+  listed boots; the only trusted installed Wayland session is the system-owned
+  Outpost entry; the disposable password is absent from the complete OLM
+  journal; the retained VM has no active user-session record and one usable
+  greeter compositor/UI.
 
 ## Decisions and limitations
 - “Only systemd service” means the only Outpost-owned system unit. Rocky's
@@ -345,5 +364,6 @@ corrections through `b5dbcae` passed their final host and Rocky matrices. On
 2026-12-20 the project owner rejected the retained greeter's visual fidelity:
 the approved mockup is the exact target, not a loose direction. Visual
 acceptance is reopened for implementation and pixel comparison. The gate
-remains in `gates-todo/` until project-owner acceptance. Publication and merge
-remain separate decisions.
+has now technically passed the complete post-visual audit and remains in
+`gates-todo/` until project-owner acceptance. Publication and merge remain
+separate decisions.

@@ -27,6 +27,13 @@
   `d3aba88a2ca8f1fa6ccff3cddd7f5c141872657b402e97532262d952aef9b448` and
   closely aligns with the scaled approved reference: mark within 3 pixels,
   form within 1 pixel horizontally, title within 3 pixels vertically.
+- Post-visual Rocky completion audit passed OLM 15, Greeter 3, compositor 99,
+  Shell 41, Workspace 46, tokens 23, architecture 6, strict Clippy, formatting,
+  and deployment contracts. Fresh credentials typed through the live GTK
+  greeter created the PAM/logind-owned UID 1000 session on seat0/tty1; ending
+  it returned to a cleared UID 988 greeter with OLM active and zero restarts.
+  The sole-service, persistent-journal, trusted-session, and secret-free-log
+  probes passed.
 - Alignment: project owner authorized end-to-end execution through technical
   passage and current-VM deployment, with a final live human checkpoint.
 - Owner review on 2026-12-20 rejected visual equivalence. The authoritative
