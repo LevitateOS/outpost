@@ -11,12 +11,6 @@ use std::{f64::consts::TAU, time::Instant};
 const WAVE: f64 = 0.58;
 const END: f64 = 1.85;
 
-pub fn cancel(field: &gtk::Overlay) {
-    if let Some(layer) = field.last_child().and_downcast::<gtk::DrawingArea>() {
-        field.remove_overlay(&layer);
-    }
-}
-
 pub fn play(field: &gtk::Overlay, grid: &gtk::Grid, game: &Game, x: usize, y: usize) {
     if !grid.settings().is_gtk_enable_animations() {
         return;

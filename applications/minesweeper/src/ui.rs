@@ -251,7 +251,10 @@ fn build(application: &gtk::Application) {
 
 impl View {
     fn new_game(self: &Rc<Self>) {
-        crate::blast::cancel(&self.field);
+        // Remove either the blast or the victory splash before rebuilding.
+        if let Some(layer) = self.field.last_child().and_downcast::<gtk::DrawingArea>() {
+            self.field.remove_overlay(&layer);
+        }
         let generation = if self.mode.is_active() {
             Generation::LogicSolvable
         } else {
@@ -360,9 +363,13 @@ impl View {
     }
     fn after_action(&self) {
         if self.game.borrow().status() == Status::Won {
-            self.best_times
+            let game = self.game.borrow();
+            let seconds = game.elapsed_secs();
+            let record = self
+                .best_times
                 .borrow_mut()
-                .record(self.preset_index.get(), self.game.borrow().elapsed_secs());
+                .record(self.preset_index.get(), seconds);
+            crate::victory::play(&self.field, game.preset(), format_time(seconds), record);
         }
         self.refresh();
         self.persist();
