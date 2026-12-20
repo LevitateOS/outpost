@@ -257,7 +257,8 @@ grep -Fq 'for kind in AVC USER_AVC USER_LOGIN USER_START USER_END; do' \
     tools/qemu/qemu-test.sh ||
     fail 'security matrix does not retain SELinux and login audit evidence separately'
 for audit_kind in AVC USER_AVC; do
-    grep -Fq "ausearch -m $audit_kind -ts today" tools/qemu/qemu-test.sh ||
+    grep -Fq "ausearch --input-logs -m $audit_kind -ts today" \
+        tools/qemu/qemu-test.sh ||
         fail "security matrix does not independently reject $audit_kind denials"
 done
 grep -Fq 'systemctl set-default multi-user.target' \
