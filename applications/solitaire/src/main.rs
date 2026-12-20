@@ -215,6 +215,20 @@ fn status(g: &Game) -> String {
 fn button(s: &str) -> gtk::Button {
     gtk::Button::with_label(s)
 }
+#[derive(Clone, Copy, PartialEq)]
+enum DealAction {
+    New,
+    Replay,
+    Draw(bool),
+    ToggleVegas,
+}
+
+impl DealAction {
+    fn needs_confirmation(self, game: &Game) -> bool {
+        self != Self::New && game.moves() > 0 && !game.board.won()
+    }
+}
+
 fn build(app: &gtk::Application) {
     if let Some(w) = app.active_window() {
         w.present();
@@ -412,34 +426,35 @@ fn build(app: &gtk::Application) {
         })
     };
     refresh();
-    for (b, k) in [(replay, 5), (new, 0), (one, 1), (three, 3), (vegas, 4)] {
+    for (b, action) in [
+        (replay, DealAction::Replay),
+        (new, DealAction::New),
+        (one, DealAction::Draw(false)),
+        (three, DealAction::Draw(true)),
+        (vegas, DealAction::ToggleVegas),
+    ] {
         let state = state.clone();
         let refresh = refresh.clone();
         let weak = win.downgrade();
         let panel = pages.downgrade();
         b.connect_clicked(move |_| {
             let mut mode = state.borrow().game.board.mode;
-            if k == 4 {
-                mode.vegas = !mode.vegas
-            } else if k == 1 || k == 3 {
-                if mode.three == (k == 3) {
-                    return;
-                }
-                mode.three = k == 3
+            match action {
+                DealAction::ToggleVegas => mode.vegas = !mode.vegas,
+                DealAction::Draw(three) if mode.three == three => return,
+                DealAction::Draw(three) => mode.three = three,
+                DealAction::New | DealAction::Replay => {}
             }
+            let pending = action.needs_confirmation(&state.borrow().game);
             let state = state.clone();
             let refresh = refresh.clone();
-            let pending = {
-                let u = state.borrow();
-                u.game.moves() > 0 && !u.game.board.won()
-            };
             let panel = panel.clone();
             let deal = move || {
                 if let Some(p) = panel.upgrade() {
                     p.set_visible_child_name("game")
                 }
                 let mut u = state.borrow_mut();
-                if k == 5 {
+                if action == DealAction::Replay {
                     u.game.replay()
                 } else {
                     u.game.reset(mode)
@@ -458,12 +473,12 @@ fn build(app: &gtk::Application) {
                 let dialog = gtk::MessageDialog::builder()
                     .transient_for(&w)
                     .modal(true)
-                    .text(if k == 5 {
+                    .text(if action == DealAction::Replay {
                         "Replay this deal?"
                     } else {
-                        "Start a new deal?"
+                        "Change the game mode?"
                     })
-                    .secondary_text(if k == 4 {
+                    .secondary_text(if action == DealAction::ToggleVegas {
                         "Changing scoring ends the current game."
                     } else {
                         "This ends the current game."
@@ -471,7 +486,11 @@ fn build(app: &gtk::Application) {
                     .build();
                 dialog.add_button("Cancel", gtk::ResponseType::Cancel);
                 dialog.add_button(
-                    if k == 5 { "Replay" } else { "New deal" },
+                    if action == DealAction::Replay {
+                        "Replay"
+                    } else {
+                        "New deal"
+                    },
                     gtk::ResponseType::Accept,
                 );
                 dialog.connect_response(move |d, r| {
@@ -689,6 +708,17 @@ fn main() -> glib::ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn new_deal_skips_confirmation_during_play() {
+        let mut game = Game::new(Mode::default());
+        game.board = Board::deal(&(0..52).collect::<Vec<_>>(), Mode::default());
+        assert!(game.play(Action::Draw));
+        assert!(!DealAction::New.needs_confirmation(&game));
+        assert!(DealAction::Replay.needs_confirmation(&game));
+        assert!(DealAction::Draw(true).needs_confirmation(&game));
+        assert!(DealAction::ToggleVegas.needs_confirmation(&game));
+    }
+
     #[test]
     fn clicks_drag_double_click_and_reopen() {
         let path = std::env::temp_dir().join(format!(
