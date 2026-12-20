@@ -1081,6 +1081,10 @@ fn publish_activation_environment(socket_name: &OsStr) -> io::Result<()> {
     })
 }
 
+fn should_publish_portal_environment(greeter_mode: bool) -> bool {
+    !greeter_mode
+}
+
 fn desktop_setting_values(
     mode: AppearanceMode,
 ) -> (&'static str, &'static str, &'static str, &'static str) {
@@ -9584,7 +9588,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         socket_name.to_string_lossy()
     ))?;
     install_gtk_theme()?;
-    publish_activation_environment(&socket_name)?;
+    if should_publish_portal_environment(greeter_mode) {
+        publish_activation_environment(&socket_name)?;
+    }
     publish_desktop_settings(
         state.preferences.appearance,
         state.preferences.application_scale_percent,
@@ -12997,6 +13003,12 @@ mod tests {
                 "XDG_SESSION_TYPE=wayland",
             ]
         );
+    }
+
+    #[test]
+    fn greeter_does_not_start_authenticated_desktop_portals() {
+        assert!(!should_publish_portal_environment(true));
+        assert!(should_publish_portal_environment(false));
     }
 
     #[test]

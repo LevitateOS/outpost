@@ -276,7 +276,7 @@ ssh_guest() {
 
 ssh_desktop_guest() {
     if [ "$ssh_user" = outpost-qemu-harness ]; then
-        printf '%s\n' "$1" | ssh_guest 'sudo -u outpost /bin/sh'
+        printf '%s\n' "$1" | ssh_guest 'cd / && sudo -u outpost /bin/sh'
     else
         ssh_guest "$@"
     fi
@@ -453,8 +453,9 @@ report_outpost_readiness() {
         printf "%s\n" "--- session journal ---"
         sudo journalctl -u outpost-login-manager.service -b --no-pager -n 120 || true
         printf "%s\n" "--- SELinux audit ---"
-        sudo ausearch -m AVC,USER_AVC,USER_ROLE_CHANGE,USER_START,USER_END \
-            -ts today --raw 2>/dev/null | tail -n 160 || true
+        for kind in AVC USER_AVC USER_ROLE_CHANGE USER_START USER_END; do
+            sudo ausearch -m "$kind" -ts today --raw 2>/dev/null || true
+        done | tail -n 160
     ' >&2 || true
 }
 
@@ -1084,7 +1085,10 @@ verify_security_lifecycle() {
     ssh_guest 'test ! -e /run/outpost/active-session-v1'
     verify_security_contexts "$profile"
     ssh_guest '
-        records=$(sudo ausearch -m AVC,USER_AVC -ts today --raw 2>/dev/null || true)
+        records=$(
+            sudo ausearch -m AVC -ts today --raw 2>/dev/null || true
+            sudo ausearch -m USER_AVC -ts today --raw 2>/dev/null || true
+        )
         if printf "%s\n" "$records" | grep -Eq \
             "comm=\"outpost|scontext=[^ ]*:(xdm_t|outpost_network_broker_t):|path=\"/run/outpost"; then
             printf "%s\n" "$records" >&2
@@ -1150,9 +1154,12 @@ verify_stig_system_controls() {
 verify_stig_audit_lifecycle() {
     ssh_guest '
         set -eu
-        records=$(sudo ausearch -m USER_LOGIN,USER_START,USER_END -ts today --raw 2>/dev/null)
-        printf "%s\n" "$records" | grep -q "acct=\"outpost\""
-        printf "%s\n" "$records" | grep -q "res=success"
+        starts=$(sudo ausearch -m USER_START -ts today --raw 2>/dev/null)
+        ends=$(sudo ausearch -m USER_END -ts today --raw 2>/dev/null)
+        printf "%s\n" "$starts" | grep -F "/usr/local/sbin/outpost-login-manager" |
+            grep -q "acct=\"outpost\".*res=success"
+        printf "%s\n" "$ends" | grep -F "/usr/local/sbin/outpost-login-manager" |
+            grep -q "acct=\"outpost\""
     '
 
     authenticate_test_user
@@ -1212,7 +1219,7 @@ collect_security_evidence() {
         ' >"$security_evidence_dir/environment.txt" 2>&1 || true
         ssh_guest 'sudo journalctl -b --no-pager' \
             >"$security_evidence_dir/guest-journal.log" 2>&1 || true
-        ssh_guest 'sudo ausearch -m AVC,USER_AVC,USER_LOGIN,USER_START,USER_END -ts today --raw 2>/dev/null || true' \
+        ssh_guest 'for kind in AVC USER_AVC USER_LOGIN USER_START USER_END; do sudo ausearch -m "$kind" -ts today --raw 2>/dev/null || true; done' \
             >"$security_evidence_dir/audit.log" 2>&1 || true
         ssh_guest 'sudo cat /var/log/audit/audit.log 2>/dev/null || true' \
             >"$security_evidence_dir/audit-raw.log" 2>&1 || true
