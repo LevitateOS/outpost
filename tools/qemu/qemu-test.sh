@@ -962,8 +962,9 @@ configure_security_profile() {
                     status=\$?
                     printf \"%s\n\" \"\$status\" \
                         > /var/tmp/outpost-security/remediation.status
-                    printf \"%s:%s\n\" outpost outpost | chpasswd
-                    chage -d \"\$(date +%F)\" outpost
+                    usermod -p \"\$(openssl passwd -6 outpost)\" outpost
+                    chage -E -1 -I -1 -M 60 -m 1 -W 7 \
+                        -d \"\$(date +%F)\" outpost
                     faillock --user outpost --reset 2>/dev/null || true
                     test \"\$status\" -eq 0 || test \"\$status\" -eq 2
                 '
