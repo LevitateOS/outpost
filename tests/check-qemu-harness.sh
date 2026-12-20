@@ -104,6 +104,8 @@ grep -Fq 'target/release/outpost-network-broker' tools/qemu/run-gate4.sh ||
     fail 'direct session does not install the Workspace network broker'
 grep -Fq 'outpost-login-manager.service' tools/qemu/run-gate4.sh ||
     fail 'guest does not install the sole Outpost service'
+grep -Fq 'CAP_AUDIT_CONTROL' platform/login-manager/outpost-login-manager.service ||
+    fail 'OLM cannot establish authenticated PAM login identities'
 grep -Fq 'rm -f /etc/systemd/system/outpost-session.service' tools/qemu/run-gate4.sh ||
     fail 'guest does not remove the obsolete direct-session service'
 grep -Fq 'target/release/outpost-editor' tools/qemu/run-gate4.sh ||
