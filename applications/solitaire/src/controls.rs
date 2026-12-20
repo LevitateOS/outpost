@@ -6,6 +6,9 @@ use gtk::{
 use std::{cell::RefCell, rc::Rc};
 
 pub const CSS: &str = "
+.game-trigger > button {border:none;box-shadow:none;}
+.game-trigger > button:not(:hover):not(:checked):not(:active) {background:transparent;}
+.game-trigger > button:focus-visible:not(:checked) {outline:none;color:#8cd3c8;}
 .sol, .game-menu {background:#161f20;color:#f4ebdc;font-size:15px;}
 .sol button, .game-menu button {color:#f4ebdc;background:#2b3737;border:1px solid #455151;box-shadow:none;padding:5px 12px;min-height:24px;border-radius:6px;font-weight:600;}
 .sol button:hover, .game-menu button:hover {background:#384e4b;}

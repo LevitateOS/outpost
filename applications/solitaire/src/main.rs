@@ -241,6 +241,7 @@ fn build(app: &gtk::Application) {
         .label("Game  ▾")
         .tooltip_text("Game menu (F10)")
         .build();
+    menu.add_css_class("game-trigger");
     header.pack_start(&menu);
     let pop = gtk::Popover::new();
     pop.set_has_arrow(false);
