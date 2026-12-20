@@ -160,6 +160,11 @@ grep -Fq 'kernel-modules-$(uname -r)' tools/qemu/provision-base.sh ||
     fail 'prepared base lacks the running kernel virtio-sound module package'
 grep -Fq 'sound/virtio/virtio_snd.ko.xz' tools/qemu/provision-base.sh ||
     fail 'prepared base does not verify the virtio-sound kernel module'
+grep -Fq "printf '%s:%s\\n' outpost outpost | chpasswd" \
+    tools/qemu/provision-base.sh ||
+    fail 'prepared test VM does not set the documented outpost/outpost login'
+grep -Fq 'test_password=outpost' tools/qemu/qemu-test.sh ||
+    fail 'OLM authentication probe does not use the documented test login'
 grep -Fq 'systemctl set-default multi-user.target' \
     tools/qemu/provision-base.sh ||
     fail 'prepared base would enter the desktop before the Linux build'

@@ -33,7 +33,7 @@ fi
 su - outpost -c \
     '. "$HOME/.cargo/env" && rustup default stable && rustup component add clippy rustfmt'
 
-passwd -d outpost
+printf '%s:%s\n' outpost outpost | chpasswd
 systemctl set-default multi-user.target
 printf '%s\n' 'Rocky Linux desktop base prepared for Outpost' \
     >/etc/outpost-qemu-base
