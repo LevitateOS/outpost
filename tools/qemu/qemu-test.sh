@@ -939,13 +939,13 @@ configure_security_profile() {
                 sudo install -d -o outpost -g outpost -m 0700 /var/tmp/outpost-security
                 rpm -q openscap-scanner scap-security-guide selinux-policy \
                     | sudo tee /var/tmp/outpost-security/package-versions.txt >/dev/null
-                sudo oscap info /usr/share/xml/scap/ssg/content/ssg-rhel10-ds.xml \
+                sudo oscap info /usr/share/xml/scap/ssg/content/ssg-rl10-ds.xml \
                     > /var/tmp/outpost-security/content-info.txt
                 set +e
                 sudo oscap xccdf eval --profile '$profile_id' \
                     --results-arf /var/tmp/outpost-security/pre-remediation.arf.xml \
                     --report /var/tmp/outpost-security/pre-remediation.html \
-                    /usr/share/xml/scap/ssg/content/ssg-rhel10-ds.xml \
+                    /usr/share/xml/scap/ssg/content/ssg-rl10-ds.xml \
                     > /var/tmp/outpost-security/pre-remediation.log 2>&1
                 status=\$?
                 printf '%s\n' \"\$status\" | sudo tee \
@@ -957,7 +957,7 @@ configure_security_profile() {
                         --profile \"\$OUTPOST_SCAP_PROFILE\" \
                         --results-arf /var/tmp/outpost-security/remediation.arf.xml \
                         --report /var/tmp/outpost-security/remediation.html \
-                        /usr/share/xml/scap/ssg/content/ssg-rhel10-ds.xml \
+                        /usr/share/xml/scap/ssg/content/ssg-rl10-ds.xml \
                         > /var/tmp/outpost-security/remediation.log 2>&1
                     status=\$?
                     printf \"%s\n\" \"\$status\" \
@@ -978,7 +978,7 @@ configure_security_profile() {
                 sudo oscap xccdf eval --profile '$profile_id' \
                     --results-arf /var/tmp/outpost-security/post-remediation.arf.xml \
                     --report /var/tmp/outpost-security/post-remediation.html \
-                    /usr/share/xml/scap/ssg/content/ssg-rhel10-ds.xml \
+                    /usr/share/xml/scap/ssg/content/ssg-rl10-ds.xml \
                     > /var/tmp/outpost-security/post-remediation.log 2>&1
                 status=\$?
                 printf '%s\n' \"\$status\" | sudo tee \

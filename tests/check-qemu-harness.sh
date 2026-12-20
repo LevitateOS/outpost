@@ -211,6 +211,8 @@ grep -Fq 'SELINUXTYPE=mls' tools/qemu/qemu-test.sh ||
     fail 'security matrix does not select the full MLS policy'
 grep -Fq 'xccdf_org.ssgproject.content_profile_' tools/qemu/qemu-test.sh ||
     fail 'security matrix does not select exact SCAP profile identifiers'
+grep -Fq 'ssg-rl10-ds.xml' tools/qemu/qemu-test.sh ||
+    fail 'security matrix does not use the Rocky-applicable RHEL 10 profile datastream'
 grep -Fq 'post-remediation.arf.xml' tools/qemu/qemu-test.sh ||
     fail 'security matrix does not retain a post-remediation ARF'
 grep -Fq 'install -d -o outpost -g outpost -m 0700 /var/tmp/outpost-security' \
