@@ -4,9 +4,9 @@ use rapier3d::na::Vector2;
 type V = Vector2<f32>;
 // Center positions and physical radii on the main floor.
 pub const POPS: [(f32, f32, f32); 3] = [
-    (17., 636., 12.),
+    (17., 654., 12.),
     (46., 501., 17.),
-    (SIDE_WALL[5].0, SIDE_WALL[5].1, 12.),
+    (SIDE_WALL[3].0, SIDE_WALL[3].1, 12.),
 ];
 
 pub const EXIT_X: f32 = 89.;
