@@ -1133,8 +1133,8 @@ verify_stig_system_controls() {
         test "$(systemctl show outpost-login-manager.service -p RuntimeDirectoryMode --value)" = 0755
         systemctl show outpost-login-manager.service -p RestrictAddressFamilies --value |
             grep -q AF_UNIX
-        systemd-analyze security outpost-login-manager.service --no-pager >
-            /var/tmp/outpost-security/service-security.txt
+        systemd-analyze security outpost-login-manager.service --no-pager \
+            > /var/tmp/outpost-security/service-security.txt
     '
     say 'STIG audit, filesystem, and service-hardening controls passed'
 }
