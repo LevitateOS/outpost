@@ -111,6 +111,9 @@ OLM, Outpost desktop, guest, kernel, and QEMU failures.
 - [x] Correct the live greeter to match the approved Horizon reference's exact
   full-wallpaper, unboxed-form, outlined-mark, clock/date, footer, typography,
   spacing, control, and two-column composition.
+- [x] Remove the focused-entry amber glow while retaining the approved thin
+  underline, and smooth the coordinated greeter-to-desktop fade-through-dark
+  handoff with matched easing and duration.
 
 ## Remaining work
 - [ ] Present the passed gate for project-owner acceptance.
@@ -302,6 +305,20 @@ OLM, Outpost desktop, guest, kernel, and QEMU failures.
   Outpost entry; the disposable password is absent from the complete OLM
   journal; the retained VM has no active user-session record and one usable
   greeter compositor/UI.
+- Focus and transition refinement `0c97e25` -> the focused entry retains its
+  two-pixel amber underline with no surrounding amber shadow. Host Greeter 3/3
+  and OLM 11/11, formatting, strict Clippy, and diff checks passed. Rocky
+  Greeter 3/3, OLM 15/15, compositor 99/99, strict Clippy, and locked release
+  builds passed.
+- Live Rocky evidence -> `/private/tmp/olm-focus-no-glow.png` shows the focused
+  Username field without the rejected glow. The 80 ms sequence under
+  `/private/tmp/olm-transition.bcTuPG/` shows the greeter easing into the shared
+  `#071315` handoff color and the desktop easing out through six visibly
+  progressive frames. DRM ownership transfer still contributes one unscanned
+  black frame, but no console, stale greeter, competing session, or unrelated
+  desktop appears. The authenticated compositor and Shell ran as UID/GID 1000;
+  release and installed binary hashes matched; OLM logged no warnings or test
+  password; logout returned to one UID 988 greeter with zero service restarts.
 
 ## Decisions and limitations
 - “Only systemd service” means the only Outpost-owned system unit. Rocky's
@@ -352,7 +369,8 @@ OLM, Outpost desktop, guest, kernel, and QEMU failures.
   the final fade-through-dark transition; `c5e1e53`, `33876f2`, and `b5dbcae`
   close normal-exit and crash-restart descendant leaks with deterministic and
   live Rocky evidence; `5cd54c7` implements the approved Horizon composition
-  and wallpaper deployment
+  and wallpaper deployment; `0c97e25` removes the focus glow and smooths the
+  coordinated handoff
 
 ## Review policy and outcome
 Human checkpoint. The project owner authorized creation and iterative execution
@@ -365,5 +383,6 @@ corrections through `b5dbcae` passed their final host and Rocky matrices. On
 the approved mockup is the exact target, not a loose direction. Visual
 acceptance is reopened for implementation and pixel comparison. The gate
 has now technically passed the complete post-visual audit and remains in
-`gates-todo/` until project-owner acceptance. Publication and merge remain
-separate decisions.
+`gates-todo/` until project-owner acceptance. The owner's follow-up focus and
+transition refinement is implemented in `0c97e25`, deployed, and verified in
+the retained VM. Publication and merge remain separate decisions.
