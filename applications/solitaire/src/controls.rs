@@ -20,7 +20,11 @@ pub const CSS: &str = "
 .sol .actions button {background:transparent;border:none;box-shadow:none;border-radius:0;font-size:16px;font-weight:normal;padding:0 16px;min-height:30px;color:#e8e6dd;}
 .sol .actions button + button {border-left:1px solid rgba(225,243,232,0.24);}
 .sol .actions button:disabled {opacity:0.55;}
-.sol .actions button:hover, .sol .actions button.on, .notice {color:#ffcb80;}
+.sol .actions button.on, .notice {color:#ffcb80;}
+/* Match the amber falloff in the desktop's draw_overview_actions. */
+.sol .actions button:hover:not(:disabled) {
+    background-image:radial-gradient(ellipse closest-side, rgba(209,148,64,0.16) 0%, rgba(209,148,64,0.09) 52%, rgba(209,148,64,0) 100%);
+}
 .sol .actions button:active {color:#79dcc8;}
 .sol .actions image { -gtk-icon-size:19px; }
 .sol .actions .stats {color:#dedfd7;font-weight:normal;padding:0 10px;}
@@ -144,5 +148,47 @@ pub fn settings(
                 p.set_visible_child_name(name)
             }
         });
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs a GTK display"]
+#[allow(deprecated)]
+fn hover_glow_fades_to_transparent_at_action_edges() {
+    gtk::init().unwrap();
+    let css = gtk::CssProvider::new();
+    css.load_from_data(CSS);
+    let root = gtk::Box::new(Vertical, 0);
+    root.add_css_class("sol");
+    let actions = gtk::Box::new(Horizontal, 0);
+    actions.add_css_class("actions");
+    root.append(&actions);
+    for (hover, enabled) in [(true, true), (false, true), (true, false)] {
+        let b = action("Undo", "edit-undo-symbolic");
+        actions.append(&b);
+        b.set_sensitive(enabled);
+        if hover {
+            b.set_state_flags(gtk::StateFlags::PRELIGHT, false);
+        }
+        let style = b.style_context();
+        style.add_provider(&css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+        let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 100, 30).unwrap();
+        gtk::render_background(
+            &style,
+            &cairo::Context::new(&surface).unwrap(),
+            0.,
+            0.,
+            100.,
+            30.,
+        );
+        let pixels = surface.data().unwrap();
+        let alpha = |x: usize| pixels[(1500 + x) * 4 + 3];
+        if hover && enabled {
+            assert!(alpha(50) > alpha(25) && alpha(25) > alpha(3));
+            assert!(alpha(3) < 6);
+        } else {
+            assert_eq!(alpha(50), 0);
+        }
     }
 }

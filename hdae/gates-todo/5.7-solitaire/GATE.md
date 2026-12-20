@@ -101,3 +101,9 @@ Use the existing desktop catalog and workspace launcher. Store progress locally.
 - Outpost charcoal replaces Dark paper with a uniform surface. Removed
   the bottom line art across themes. Verified the live Rocky table and
   uniform pixels behind the actions. All 28 local and guest tests passed.
+- Enabled footer actions use the overview's three amber gradient stops.
+  The GTK pixel check passed on the macOS main thread. Rocky parsed the
+  gradient and passed 28 standard tests, but the SSH test process could
+  not initialize the guest display. Run the optional hover_glow test
+  in a graphical Linux session. Verified the installed executable and
+  restored game in QEMU.
