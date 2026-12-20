@@ -206,15 +206,21 @@ impl Ui {
         }
     }
 }
-fn status(g: &Game) -> String {
-    let b = &g.board;
-    let extra = if b.mode.vegas {
-        let balance = g.vegas_balance();
+fn vegas_markup(balance: i64) -> String {
+    if balance < 0 {
         format!(
-            "{}${}",
-            if balance < 0 { "−" } else { "+" },
+            r##"<span foreground="#ff8075">−${}</span>"##,
             balance.unsigned_abs()
         )
+    } else {
+        format!("${balance}")
+    }
+}
+
+fn status_markup(g: &Game) -> String {
+    let b = &g.board;
+    let extra = if b.mode.vegas {
+        vegas_markup(g.vegas_balance())
     } else {
         format!("Score {}", b.home() * 10)
     };
@@ -404,7 +410,7 @@ fn build(app: &gtk::Application) {
             finish.set_visible(!b.won() && !b.home_plan(true).is_empty());
             let can_hint = b.available_hint().is_some();
             hint.set_sensitive(can_hint);
-            info.set_text(&status(g));
+            info.set_markup(&status_markup(g));
             let message = if !b.won() && !can_hint {
                 "No moves left · Undo or replay"
             } else {
@@ -708,7 +714,7 @@ fn build(app: &gtk::Application) {
             return glib::ControlFlow::Continue;
         }
         if second && w.is_active() && u.game.moves() > 0 && !won {
-            clock.set_text(&status(&u.game))
+            clock.set_markup(&status_markup(&u.game))
         }
 
         glib::ControlFlow::Continue
@@ -825,19 +831,29 @@ mod tests {
         fs::remove_file(path.with_extension("backup")).unwrap();
     }
     #[test]
+    fn only_negative_vegas_amounts_are_signed_and_red() {
+        assert_eq!(vegas_markup(119), "$119");
+        assert_eq!(vegas_markup(0), "$0");
+        assert_eq!(
+            vegas_markup(-119),
+            r##"<span foreground="#ff8075">−$119</span>"##
+        );
+    }
+
+    #[test]
     fn vegas_display_updates_after_draw_and_recycle() {
         let mut g = Game::new(Mode {
             three: true,
             vegas: true,
         });
-        assert!(status(&g).contains("−$52"));
+        assert!(status_markup(&g).contains("−$52"));
         for _ in 0..9 {
             g.play(Action::Draw);
         }
-        assert!(status(&g).contains("Pass 2/∞"));
-        assert!(status(&Game::new(Mode::default())).contains("Pass 1/3"));
-        assert!(status(&g).contains("Moves 9"));
+        assert!(status_markup(&g).contains("Pass 2/∞"));
+        assert!(status_markup(&Game::new(Mode::default())).contains("Pass 1/3"));
+        assert!(status_markup(&g).contains("Moves 9"));
         g.reset(g.board.mode);
-        assert!(status(&g).contains("−$104"));
+        assert!(status_markup(&g).contains("−$104"));
     }
 }
