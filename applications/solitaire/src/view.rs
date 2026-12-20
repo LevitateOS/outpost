@@ -110,14 +110,17 @@ impl Layout {
                 let down = b.hidden[p];
                 let up = b.piles[p].len().saturating_sub(down + 1);
                 let space = self.height - top - self.h - y;
-                // Pack the backs first, then overlap the middle of a run.
-                // Reserve a selectable strip even for a king-to-ace run.
-                let back_gap = ((space - self.w * 0.44 * up as f64) / down.max(1) as f64)
+                // Keep the last back visible even beneath a long face-up run.
+                let reveal = if down > 0 { self.w * 0.10 } else { 0. };
+                let backs = down.saturating_sub(1);
+                let back_gap = ((space - reveal - self.w * 0.44 * up as f64) / backs.max(1) as f64)
                     .clamp(self.w * 0.045, self.w * 0.10);
-                let room = (space - back_gap * down as f64).min(self.w * 0.44 * up as f64);
+                let room =
+                    (space - reveal - back_gap * backs as f64).min(self.w * 0.44 * up as f64);
                 (
                     x(p),
-                    top + back_gap * i.min(down) as f64
+                    top + back_gap * i.min(backs) as f64
+                        + if i >= down { reveal } else { 0. }
                         + stack_offset(i.saturating_sub(down), up, room, self.w * 0.44),
                 )
             }
@@ -1104,6 +1107,9 @@ fn long_runs_pack_the_middle_and_keep_every_card_selectable() {
                 let y = |i| l.pos(&b, Pick(6, i)).1;
                 let last = down + up - 1;
                 assert!(y(last) + l.h < l.height);
+                if down > 0 {
+                    assert!(y(down) - y(down - 1) >= 0.089 * l.w);
+                }
                 for i in 0..last {
                     let (x, top) = l.pos(&b, Pick(6, i));
                     assert_eq!(
