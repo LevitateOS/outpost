@@ -151,21 +151,8 @@ fn application_catalog_from_dirs(directories: Vec<PathBuf>) -> Vec<CatalogApplic
             catalog.insert(application.id.clone(), application);
         }
     }
-    let order = APPLICATIONS.iter().map(|spec| spec.id).collect::<Vec<_>>();
     let mut applications = catalog.into_values().collect::<Vec<_>>();
-    applications.sort_by(|left, right| {
-        let left_order = order
-            .iter()
-            .position(|id| *id == left.id)
-            .unwrap_or(usize::MAX);
-        let right_order = order
-            .iter()
-            .position(|id| *id == right.id)
-            .unwrap_or(usize::MAX);
-        left_order
-            .cmp(&right_order)
-            .then_with(|| left.title.to_lowercase().cmp(&right.title.to_lowercase()))
-    });
+    applications.sort_by_cached_key(|app| app.title.to_lowercase());
     applications
 }
 
@@ -502,6 +489,7 @@ mod tests {
         .unwrap();
 
         let first = application_catalog_from_dirs(vec![directory.clone()]);
+        assert!(first.iter().map(|app| app.title.to_lowercase()).is_sorted());
         let stacks = first
             .iter()
             .find(|application| application.id == "stacks")
@@ -514,17 +502,12 @@ mod tests {
 
         fs::write(
             &desktop,
-            "[Desktop Entry]\nType=Application\nName=Stacks Deluxe\nIcon=outpost-stacks\nKeywords=blocks;game;\nX-Outpost-Application-ID=stacks\nX-Outpost-Categories=Play;\n",
+            "[Desktop Entry]\nType=Application\nName=alpha Stacks Deluxe\nIcon=outpost-stacks\nKeywords=blocks;game;\nX-Outpost-Application-ID=stacks\nX-Outpost-Categories=Play;\n",
         )
         .unwrap();
         let second = application_catalog_from_dirs(vec![directory.clone()]);
-        assert_eq!(
-            second
-                .iter()
-                .find(|application| application.id == "stacks")
-                .map(|application| application.title.as_str()),
-            Some("Stacks Deluxe")
-        );
+        assert_eq!(second[0].id, "stacks");
+        assert_eq!(second[0].title, "alpha Stacks Deluxe");
         fs::remove_dir_all(directory).unwrap();
     }
 }
