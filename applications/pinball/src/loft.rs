@@ -4,7 +4,7 @@ use rapier3d::na::Vector2;
 type V = Vector2<f32>;
 // Center positions and physical radii on the main floor.
 pub const BASE_SCALE: f32 = 1.36;
-pub const POPS: [(f32, f32, f32); 3] = [(25., 618., 12.), (88., 657., 17.), (51., 492., 12.)];
+pub const POPS: [(f32, f32, f32); 3] = [(79.5, 587., 12.), (87., 674., 17.), (54., 493., 12.)];
 
 pub const EXIT_X: f32 = 89.;
 pub const OPEN_END: f32 = SIDE_WALL[0].1 - RAIL_RADIUS;
