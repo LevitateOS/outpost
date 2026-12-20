@@ -20,6 +20,41 @@ impl BestTimes {
     }
 }
 
+fn parse_best(value: &str) -> Option<BestTimes> {
+    let mut items = value.trim().split(',');
+    let mut best = BestTimes::default();
+    for slot in &mut best.0 {
+        let item = items.next()?;
+        if item != "-" {
+            *slot = Some(item.parse().ok()?);
+        }
+    }
+    items.next().is_none().then_some(best)
+}
+
+fn merge_best(best: &mut BestTimes, other: BestTimes) {
+    for (index, time) in other.0.into_iter().enumerate() {
+        if let Some(seconds) = time {
+            best.record(index, seconds);
+        }
+    }
+}
+
+// Recover the legacy best line even if its board cannot be resumed.
+pub fn load_best(path: &Path) -> BestTimes {
+    let mut best = fs::read_to_string(path.with_extension("best"))
+        .ok()
+        .and_then(|s| parse_best(&s))
+        .unwrap_or_default();
+    if let Some(old) = fs::read_to_string(path)
+        .ok()
+        .and_then(|s| parse_best(s.lines().find_map(|line| line.strip_prefix("best="))?))
+    {
+        merge_best(&mut best, old);
+    }
+    best
+}
+
 pub fn state_dir() -> PathBuf {
     std::env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
@@ -56,12 +91,20 @@ pub fn save(path: &Path, game: &Game, preset_index: usize, best: &BestTimes) -> 
             char::from_digit(value, 10).unwrap()
         })
         .collect();
-    let best_values = best
+    let mut records = load_best(path);
+    merge_best(&mut records, best.clone());
+    let best_values = records
         .0
         .iter()
         .map(|value| value.map_or("-".to_owned(), |v| v.to_string()))
         .collect::<Vec<_>>()
         .join(",");
+    let scores = path.with_extension("best");
+    if fs::read_to_string(&scores).as_deref().ok() != Some(best_values.as_str()) {
+        let tmp = path.with_extension("best.tmp");
+        fs::write(&tmp, &best_values)?;
+        fs::rename(tmp, scores)?;
+    }
     let body = format!(
         "version=1\npreset={preset_index}\ngeneration={generation}\nseed={}\nstatus={status}\nelapsed={}\nbest={best_values}\ncells={cells}\n",
         game.seed(),
@@ -98,17 +141,7 @@ pub fn load(path: &Path) -> Option<(Game, usize, BestTimes)> {
         _ => return None,
     };
     let elapsed = value("elapsed")?.parse().ok()?;
-    let mut best = BestTimes::default();
-    for (index, item) in value("best")?.split(',').enumerate() {
-        if index >= best.0.len() {
-            return None;
-        }
-        best.0[index] = if item == "-" {
-            None
-        } else {
-            Some(item.parse().ok()?)
-        };
-    }
+    let best = load_best(path);
     let encoded = value("cells")?;
     if encoded.chars().count() != preset.width * preset.height {
         return None;
@@ -177,6 +210,22 @@ mod tests {
         fs::write(&path, "broken").unwrap();
         assert_eq!(load(&path), None);
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn scores_survive_stale_writes_and_unreadable_boards() {
+        let root = std::env::temp_dir().join(format!("mine-records-{}", std::process::id()));
+        let path = root.join("session.conf");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(&path, "best=44,-,500\ncells=broken").unwrap();
+        let game = Game::new(BEGINNER, Generation::LogicSolvable, 91);
+        let expected = BestTimes([Some(44), Some(120), Some(500)]);
+        save(&path, &game, 0, &BestTimes([Some(90), Some(120), None])).unwrap();
+        save(&path, &game, 0, &BestTimes::default()).unwrap();
+        assert_eq!(load(&path).unwrap().2, expected);
+        fs::write(&path, "broken").unwrap();
+        assert_eq!(load_best(&path), expected);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

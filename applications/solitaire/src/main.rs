@@ -18,11 +18,20 @@ use view::*;
 fn save_path() -> PathBuf {
     glib::user_data_dir().join("outpost-solitaire/game-v1")
 }
+fn load_game(path: &std::path::Path) -> Option<Game> {
+    let read = |p: &std::path::Path| Game::decode(&fs::read_to_string(p).ok()?);
+    read(path).or_else(|| read(&path.with_extension("backup")))
+}
+
+// Keep records, the Vegas balance and the turn cursor together so a restore
+// cannot pay out the same hand twice or undo an explicit statistics reset.
 fn save(data: &str, p: &std::path::Path) -> std::io::Result<()> {
     fs::create_dir_all(p.parent().unwrap())?;
     let tmp = p.with_extension("tmp");
     fs::write(&tmp, data)?;
-    fs::rename(tmp, p)
+    fs::rename(&tmp, p)?;
+    fs::write(&tmp, data)?;
+    fs::rename(tmp, p.with_extension("backup"))
 }
 // One ordered writer keeps filesystem latency out of gestures. Drain on close.
 struct Writer {
@@ -334,9 +343,7 @@ fn build(app: &gtk::Application) {
     pages.add_css_class("sol");
     pages.add_named(&root, Some("game"));
     win.set_child(Some(&pages));
-    let saved = fs::read_to_string(save_path())
-        .ok()
-        .and_then(|s| Game::decode(&s));
+    let saved = load_game(&save_path());
     let restored = saved.is_some();
     let game = saved.unwrap_or_else(|| Game::new(Mode::default()));
 
@@ -349,6 +356,9 @@ fn build(app: &gtk::Application) {
         start: Instant::now() - Duration::from_secs(if restored { 6 } else { 0 }),
         notice: String::new(),
     }));
+    if restored {
+        state.borrow_mut().persist();
+    }
     controls::settings(&pages, &settings, &vegas, state.clone(), &area);
     let weak = menu.downgrade();
     pages.connect_visible_child_name_notify(move |p| {
@@ -775,7 +785,39 @@ mod tests {
         u.up(a, b);
         u.down(2, a, b);
         assert_eq!(u.game.board.piles[7], vec![0]);
+        fs::remove_file(path.with_extension("backup")).unwrap();
         fs::remove_file(path).unwrap()
+    }
+    #[test]
+    fn recovery_keeps_scores_records_and_explicit_resets() {
+        let path = std::env::temp_dir().join(format!("solitaire-scores-{}", fastrand::u64(..)));
+        let mode = Mode {
+            three: true,
+            vegas: true,
+        };
+        let mut g = Game::new(mode);
+        g.records[0] = Record {
+            played: 3,
+            wins: 2,
+            best: 83,
+            fewest: 91,
+        };
+        assert!(g.play(Action::Draw));
+        g.reset(mode);
+        assert!(g.play(Action::Draw));
+        save(&g.encode(), &path).unwrap();
+        fs::write(&path, "truncated").unwrap();
+        let mut restored = load_game(&path).unwrap();
+        assert_eq!(restored.completed(), g.completed());
+        assert_eq!(restored.vegas_balance(), -104);
+        assert_eq!(restored.board, g.board);
+        restored.reset_stats();
+        save(&restored.encode(), &path).unwrap();
+        fs::remove_file(&path).unwrap();
+        let cleared = load_game(&path).unwrap();
+        assert_eq!(cleared.completed(), [Record::default(); 4]);
+        assert_eq!(cleared.vegas_balance(), -104);
+        fs::remove_file(path.with_extension("backup")).unwrap();
     }
     #[test]
     fn vegas_display_updates_after_draw_and_recycle() {

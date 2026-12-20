@@ -37,6 +37,10 @@ pub fn run() -> glib::ExitCode {
 }
 
 fn build(application: &gtk::Application) {
+    if let Some(window) = application.active_window() {
+        window.present();
+        return;
+    }
     let state_path = storage::state_dir().join("session.conf");
     let (game, preset_index, best_times) = match storage::load(&state_path) {
         Some((game, preset_index, best_times))
@@ -52,7 +56,7 @@ fn build(application: &gtk::Application) {
         None => (
             Game::new_random(PRESETS[0], Generation::LogicSolvable),
             0,
-            BestTimes::default(),
+            storage::load_best(&state_path),
         ),
     };
 
@@ -177,6 +181,7 @@ fn build(application: &gtk::Application) {
     });
     view.rebuild_grid();
     view.refresh();
+    view.persist();
 
     {
         let view = Rc::clone(&view);
@@ -201,6 +206,9 @@ fn build(application: &gtk::Application) {
             let Some(view) = weak.upgrade() else {
                 return glib::ControlFlow::Break;
             };
+            if view.game.borrow().status() != Status::Playing {
+                return glib::ControlFlow::Continue;
+            }
             view.game.borrow_mut().tick();
             view.timer
                 .set_label(&format_time(view.game.borrow().elapsed_secs()));
@@ -438,12 +446,15 @@ impl View {
     }
 
     fn persist(&self) {
-        let _ = storage::save(
+        if let Err(error) = storage::save(
             &self.state_path,
             &self.game.borrow(),
             self.preset_index.get(),
             &self.best_times.borrow(),
-        );
+        ) {
+            eprintln!("Minesweeper save: {error}");
+            self.best.set_label("Save failed");
+        }
     }
 }
 
