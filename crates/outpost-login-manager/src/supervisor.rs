@@ -102,10 +102,6 @@ pub fn terminate_session(child: &mut Child) -> io::Result<ExitStatus> {
     child.wait()
 }
 
-pub fn wait_for_session(child: &mut Child) -> io::Result<ExitStatus> {
-    child.wait()
-}
-
 pub fn process_start_time(pid: u32) -> io::Result<u64> {
     let stat = fs::read_to_string(format!("/proc/{pid}/stat"))?;
     let (_, remainder) = stat
