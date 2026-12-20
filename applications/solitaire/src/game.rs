@@ -37,6 +37,8 @@ pub enum Action {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Board {
     pub piles: [Vec<u8>; 13],
+    // A later draw can cover a partially played packet. Replay rebuilds these offsets.
+    waste_starts: Vec<usize>,
     pub hidden: [usize; 7],
     pub pass: usize,
     pub mode: Mode,
@@ -53,10 +55,19 @@ impl Board {
         }
         Self {
             piles,
+            waste_starts: Vec::new(),
             hidden: [0, 1, 2, 3, 4, 5, 6],
             pass: 1,
             mode,
         }
+    }
+    pub fn waste_start(&self, index: usize) -> usize {
+        self.waste_starts
+            .iter()
+            .rev()
+            .copied()
+            .find(|&start| start <= index)
+            .unwrap_or(0)
     }
     pub fn home(&self) -> usize {
         self.piles[HOME].iter().map(Vec::len).sum()
@@ -120,10 +131,14 @@ impl Board {
         match a {
             Action::Draw if self.piles[STOCK].is_empty() => {
                 self.pass += 1;
+                self.waste_starts.clear();
                 self.piles.swap(STOCK, WASTE);
                 self.piles[STOCK].reverse();
             }
             Action::Draw => {
+                if self.mode.three {
+                    self.waste_starts.push(self.piles[WASTE].len());
+                }
                 for _ in 0..self.mode.count() {
                     if let Some(c) = self.piles[STOCK].pop() {
                         self.piles[WASTE].push(c)
@@ -131,6 +146,9 @@ impl Board {
                 }
             }
             Action::Move(Pick(p, i), d) => {
+                if p == WASTE && self.waste_starts.last() == Some(&i) {
+                    self.waste_starts.pop();
+                }
                 let cards = self.piles[p].split_off(i);
                 self.piles[d].extend(cards);
                 if p < 7 && i > 0 && i == self.hidden[p] {
@@ -818,6 +836,7 @@ mod controls {
     fn empty() -> Board {
         Board {
             piles: Default::default(),
+            waste_starts: Vec::new(),
             hidden: [0; 7],
             pass: 1,
             mode: Mode::default(),

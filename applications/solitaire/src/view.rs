@@ -38,11 +38,11 @@ fn placement(Pick(p, i): Pick) -> (f64, f64, f64) {
 
 // Determine the exposed pile first, then select its visible cards.
 // A lifted top card must not consume the only visible slot in Draw 1.
-fn visible(p: usize, n: usize, three: bool) -> std::ops::Range<usize> {
+fn visible(b: &Board, p: usize, n: usize) -> std::ops::Range<usize> {
     let depth = if p < 7 {
         n
-    } else if p == WASTE && three {
-        3
+    } else if p == WASTE && b.mode.three {
+        return b.waste_start(n.saturating_sub(1))..n;
     } else {
         4
     };
@@ -97,8 +97,12 @@ impl Layout {
         match p {
             STOCK => (x(0), y),
             WASTE => {
-                let n = b.piles[p].len().saturating_sub(b.mode.count());
-                (x(1) + i.saturating_sub(n) as f64 * self.w * 0.275, y)
+                let slot = if b.mode.three {
+                    i - b.waste_start(i)
+                } else {
+                    0
+                };
+                (x(1) + slot as f64 * self.w * 0.275, y)
             }
             7..11 => (x(p - 4), y),
             _ => {
@@ -141,7 +145,7 @@ impl Layout {
     pub fn hit(&self, b: &Board, x: f64, y: f64) -> Option<Pick> {
         for p in 0..13 {
             let n = b.piles[p].len();
-            for i in visible(p, n.max(1), b.mode.three).rev() {
+            for i in visible(b, p, n.max(1)).rev() {
                 let (u, v) = self.pos(b, Pick(p, i));
                 let (sin, cos) = if n == 0 {
                     (0., 1.)
@@ -589,7 +593,7 @@ impl Art {
                     Some(Pick(q, i)) if q == p => i,
                     _ => n,
                 };
-                for i in visible(p, exposed, b.mode.three) {
+                for i in visible(b, p, exposed) {
                     let (x, y) = l.pos(b, Pick(p, i));
                     if dealing && p < 7 {
                         continue;
@@ -1033,6 +1037,40 @@ fn lifting_draw_one_reveals_the_exact_previous_face() {
     }
 }
 #[test]
+fn draw_three_keeps_each_packet_separate() {
+    let mut game = Game::new(Mode {
+        three: true,
+        vegas: false,
+    });
+    let l = Layout::new(960., 560.);
+    let fan = |b: &Board| visible(b, WASTE, b.piles[WASTE].len());
+    // Three cards, three aces, then a partial draw of two more cards.
+    game.board.piles[STOCK] = vec![2, 1, 26, 13, 0, 8, 9, 10];
+    assert!(game.play(Action::Draw));
+    assert!(game.play(Action::Draw));
+    assert_eq!(fan(&game.board), 3..6);
+    let second = l.pos(&game.board, Pick(WASTE, 4));
+    assert_eq!(visible(&game.board, WASTE, 5), 3..5);
+    assert!(game.play(Action::Move(Pick(WASTE, 5), 9)));
+    assert_eq!(fan(&game.board), 3..5);
+    assert_eq!(second, l.pos(&game.board, Pick(WASTE, 4)));
+    game.undo();
+    assert_eq!(fan(&game.board), 3..6);
+    game.redo();
+    assert_eq!(fan(&game.board), 3..5);
+    assert!(game.play(Action::Move(Pick(WASTE, 4), 8)));
+    assert_eq!(fan(&game.board), 3..4);
+    assert!(game.play(Action::Move(Pick(WASTE, 3), 7)));
+    assert_eq!(fan(&game.board), 0..3);
+    assert!(game.play(Action::Draw));
+    assert_eq!(fan(&game.board), 3..5);
+    assert!(game.play(Action::Draw));
+    assert_eq!(fan(&game.board), 0..0);
+    assert!(game.play(Action::Draw));
+    assert_eq!(fan(&game.board), 0..3);
+}
+
+#[test]
 fn pile_offsets_are_repeatable_and_match_hit_testing() {
     let mut b = Board::deal(&(0..52).collect::<Vec<_>>(), Mode::default());
     for _ in 0..6 {
@@ -1044,7 +1082,6 @@ fn pile_offsets_are_repeatable_and_match_hit_testing() {
     assert_ne!((x, y), l.pos(&b, Pick(WASTE, 4)));
     assert_eq!(l.hit(&b, x + l.w / 2., y + l.h / 2.), Some(top));
     assert_eq!(l.pos(&b, top), (x, y));
-    assert_eq!(visible(WASTE, 6, true), 3..6);
     assert!(!b.selectable(Pick(WASTE, 4)));
 }
 
