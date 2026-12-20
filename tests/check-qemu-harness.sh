@@ -202,6 +202,8 @@ for mode in security-targeted security-mls security-stig security-stig-gui; do
 done
 grep -Fq 'selinux-policy-mls' tools/qemu/qemu-test.sh ||
     fail 'security matrix does not install the full MLS policy'
+grep -Fq 'semodule -N -s mls -i' tools/qemu/qemu-test.sh ||
+    fail 'security matrix does not install Outpost policy into the named MLS store'
 grep -Fq 'SELINUXTYPE=mls' tools/qemu/qemu-test.sh ||
     fail 'security matrix does not select the full MLS policy'
 grep -Fq 'xccdf_org.ssgproject.content_profile_' tools/qemu/qemu-test.sh ||
