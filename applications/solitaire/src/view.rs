@@ -334,8 +334,9 @@ impl Art {
         color(c, ink, 1.);
         for _ in 0..2 {
             let label = rank_label(r);
-            text(c, label, 12.5, 14., if r == 10 { 16. } else { 22. });
-            pip(c, s, 12.5, 33., 16.);
+            let corner_x = if r == 10 { 18. } else { 12.5 };
+            text(c, label, corner_x, 14., 22.);
+            pip(c, s, corner_x, 33., 16.);
             c.translate(100., 140.);
             c.rotate(PI)
         }
@@ -370,7 +371,9 @@ impl Art {
                 }
             }
             4..=10 => {
-                for x in [33., 67.] {
+                // Leave room for both digits of a full-size ten.
+                let inset = if r == 10 { 40. } else { 33. };
+                for x in [inset, 100. - inset] {
                     for &y in if r < 6 {
                         &[25., 115.][..]
                     } else if r < 9 {
@@ -1116,6 +1119,18 @@ fn table_extends_under_actions_but_cards_stop_above_them() {
     for p in 0..7 {
         let (_, y) = layout.pos(&g.board, g.board.top(p).unwrap());
         assert!(y + layout.h < 510.);
+    }
+}
+
+#[test]
+fn every_rank_uses_the_same_corner_font() {
+    let art = Art::new();
+    let canvas = ImageSurface::create(cairo::Format::ARgb32, 100, 140).unwrap();
+    let c = Context::new(&canvas).unwrap();
+    for card in 0..52 {
+        art.card(&c, Some(card), false);
+        assert_eq!(c.font_matrix().xx(), 22., "card {card}");
+        assert_eq!(c.font_matrix().yy(), 22., "card {card}");
     }
 }
 
