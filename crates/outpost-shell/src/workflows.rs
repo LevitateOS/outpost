@@ -346,6 +346,21 @@ pub fn matches_catalog_application(spec: &CatalogApplication, category: &str, qu
         && matches_owned_text(&spec.title, &spec.keywords, query)
 }
 
+pub fn application_tiles<'a, T>(
+    cards: &'a [(CatalogApplication, T)],
+    category: &'a str,
+    query: &'a str,
+) -> impl Iterator<Item = (i32, i32, &'a T)> {
+    cards
+        .iter()
+        .filter(move |(spec, _)| matches_catalog_application(spec, category, query))
+        .enumerate()
+        .map(|(index, (_, card))| {
+            let index = i32::try_from(index).expect("application count fits i32");
+            (index % 4, index / 4, card)
+        })
+}
+
 pub fn opens_files_panel(spec: ApplicationSpec) -> bool {
     spec.id == "files"
 }
@@ -483,6 +498,22 @@ mod tests {
                 .filter(|application| !matches!(application.id, "browser" | "text-editor"))
                 .all(|application| !accepts_file_drop(application))
         );
+    }
+
+    #[test]
+    fn filtered_tiles_fill_each_row_from_the_left() {
+        let cards: Vec<_> = application_catalog_from_dirs(vec![])
+            .into_iter()
+            .map(|app| (app, ()))
+            .collect();
+        let positions = |category: &str, query: &str| {
+            super::application_tiles(&cards, category, query)
+                .map(|(x, y, _)| (x, y))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(positions("Games", ""), [(0, 0), (1, 0)]);
+        assert_eq!(positions("All", "pinball"), [(0, 0)]);
+        assert_eq!(positions("All", "")[4], (0, 1));
     }
 
     #[test]
