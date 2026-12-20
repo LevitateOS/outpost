@@ -144,6 +144,8 @@ const LEGACY_DEMO_PATHS: [&str; 3] = [
     "/run/user/1000/outpost-terminal-grid",
 ];
 const CONTENT_FRAME_INTERVAL: Duration = Duration::from_millis(33);
+const SESSION_FADE_IN_DURATION: Duration = Duration::from_millis(320);
+const REDUCED_MOTION_SESSION_FADE_IN_DURATION: Duration = Duration::from_millis(140);
 const WINDOW_BUTTON_LAYOUT: &str = ":minimize,maximize,close";
 const APPLICATION_FONT_NAME: &str = "Cantarell 10";
 const APPLICATION_MONOSPACE_FONT_NAME: &str = "Monospace 10";
@@ -2001,9 +2003,8 @@ struct DirectOutput {
     overview_system_settings_state: Option<OverviewSystemSettingsState>,
     zoom_notice: Option<MemoryRenderBuffer>,
     notification_toasts: Option<MemoryRenderBuffer>,
+    session_transition_overlay: MemoryRenderBuffer,
 }
-
-const PRESERVE_SCANOUT_DURING_SESSION_HANDOFF: bool = true;
 
 struct WorkspaceBuffers {
     framebuffer: MemoryRenderBuffer,
@@ -2711,6 +2712,7 @@ impl DirectOutput {
         workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
         workspace_creation: Option<WorkspaceCreationState>,
         overview_system_settings: Option<OverviewSystemSettingsState>,
+        session_fade_alpha: f32,
         damage: &[Rectangle<i32, Physical>],
     ) -> Result<(), Box<dyn std::error::Error>> {
         let chrome_state = OverviewChromeState {
@@ -2927,6 +2929,19 @@ impl DirectOutput {
                 )
             })
             .transpose()?;
+        let session_transition = (session_fade_alpha > 0.0)
+            .then(|| {
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    (0.0, 0.0),
+                    &self.session_transition_overlay,
+                    Some(session_fade_alpha),
+                    Some(Rectangle::from_size(self.physical_size.to_logical(1)).to_f64()),
+                    Some(self.size.to_logical(1)),
+                    Kind::Unspecified,
+                )
+            })
+            .transpose()?;
         {
             let scanout = &mut self.scanouts[back];
             let pitch = scanout.buffer.pitch() as usize;
@@ -3051,6 +3066,9 @@ impl DirectOutput {
             }
             draw_render_elements(&mut frame, self.scale, &dnd_icon, &damage)?;
             draw_render_elements(&mut frame, self.scale, &surface_cursor, &damage)?;
+            if let Some(transition) = session_transition {
+                draw_render_elements(&mut frame, self.scale, &[transition], &damage)?;
+            }
             frame.finish()?.wait()?;
         }
         self.device.page_flip(
@@ -3067,20 +3085,12 @@ impl DirectOutput {
 
 impl Drop for DirectOutput {
     fn drop(&mut self) {
-        // Keep the final framebuffer latched while OLM transfers tty1 and DRM
-        // ownership to the next compositor. Explicitly disabling the CRTC here
-        // guarantees a black flash between the greeter and desktop (and again
-        // on logout). Closing the DRM device releases these process-owned
-        // handles after the successor replaces the scanout, while the kernel
-        // keeps the currently displayed framebuffer alive for the handoff.
-        if !PRESERVE_SCANOUT_DURING_SESSION_HANDOFF {
-            let _ = self.device.set_crtc(self.crtc, None, (0, 0), &[], None);
-            for scanout in &self.scanouts {
-                let _ = self.device.destroy_framebuffer(scanout.framebuffer);
-            }
-            for scanout in &mut self.scanouts {
-                let _ = self.device.destroy_dumb_buffer(scanout.buffer);
-            }
+        let _ = self.device.set_crtc(self.crtc, None, (0, 0), &[], None);
+        for scanout in &self.scanouts {
+            let _ = self.device.destroy_framebuffer(scanout.framebuffer);
+        }
+        for scanout in &mut self.scanouts {
+            let _ = self.device.destroy_dumb_buffer(scanout.buffer);
         }
     }
 }
@@ -3125,6 +3135,7 @@ struct State {
     next_content_frame_at: Instant,
     pending_input_at: Option<Instant>,
     start_time: Instant,
+    session_fade_started: Option<Instant>,
     _session: LibSeatSession,
     output: DirectOutput,
     wl_output: Output,
@@ -3165,6 +3176,19 @@ struct State {
     input_devices: Vec<LibinputDevice>,
     wheel_animation: Option<WheelAnimation>,
     zoom_notice_until: Option<Instant>,
+}
+
+fn session_fade_alpha(started_at: Option<Instant>, now: Instant, reduced_motion: bool) -> f32 {
+    let Some(started_at) = started_at else {
+        return 0.0;
+    };
+    let duration = if reduced_motion {
+        REDUCED_MOTION_SESSION_FADE_IN_DURATION
+    } else {
+        SESSION_FADE_IN_DURATION
+    };
+    let progress = now.saturating_duration_since(started_at).as_secs_f32() / duration.as_secs_f32();
+    (1.0 - progress.clamp(0.0, 1.0)).powi(2)
 }
 
 #[derive(Clone)]
@@ -5781,6 +5805,11 @@ impl State {
                         reduced_motion: self.preferences.reduced_motion,
                         high_contrast: self.preferences.high_contrast,
                     }),
+                session_fade_alpha(
+                    self.session_fade_started,
+                    animation_now,
+                    self.preferences.reduced_motion,
+                ),
                 &output_damage,
             )?;
             self.next_content_frame_at = Instant::now() + CONTENT_FRAME_INTERVAL;
@@ -5880,6 +5909,18 @@ impl State {
         if self.view_transition.is_some() {
             self.output_dirty = true;
             self.full_output_damage = true;
+        }
+        if self.session_fade_started.is_some_and(|started| {
+            session_fade_alpha(
+                Some(started),
+                Instant::now(),
+                self.preferences.reduced_motion,
+            ) > 0.0
+        }) {
+            self.output_dirty = true;
+            self.full_output_damage = true;
+        } else {
+            self.session_fade_started = None;
         }
         if let Some(preview) = self.snap_preview
             && !self.preferences.reduced_motion
@@ -9491,6 +9532,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         next_content_frame_at: Instant::now(),
         pending_input_at: None,
         start_time: Instant::now(),
+        session_fade_started: (!greeter_mode).then(Instant::now),
         _session: session,
         output,
         wl_output,
@@ -10037,6 +10079,7 @@ fn create_direct_output(
             overview_system_settings_state: None,
             zoom_notice: None,
             notification_toasts: None,
+            session_transition_overlay: create_session_transition_overlay(output_size)?,
         },
         notifier,
     ))
@@ -10074,6 +10117,30 @@ fn create_overview_chrome(
         }
 
         draw_overview_actions(&context, size, state.hovered_action)?;
+    }
+    surface.flush();
+    let data = surface.data()?;
+    Ok(MemoryRenderBuffer::from_slice(
+        &data,
+        Fourcc::Argb8888,
+        (physical_size.w, physical_size.h),
+        1,
+        Transform::Normal,
+        Some(vec![Rectangle::from_size(
+            (physical_size.w, physical_size.h).into(),
+        )]),
+    ))
+}
+
+fn create_session_transition_overlay(
+    physical_size: Size<i32, Physical>,
+) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
+    let mut surface =
+        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
+    {
+        let context = cairo::Context::new(&surface)?;
+        context.set_source_rgb(7.0 / 255.0, 19.0 / 255.0, 21.0 / 255.0);
+        context.paint()?;
     }
     surface.flush();
     let data = surface.data()?;
@@ -13891,6 +13958,33 @@ mod tests {
         assert_eq!(
             transition.frame(started_at + REDUCED_MOTION_VIEW_DURATION),
             to
+        );
+    }
+
+    #[test]
+    fn authenticated_session_fades_from_the_handoff_color() {
+        let started = Instant::now();
+        assert_eq!(session_fade_alpha(Some(started), started, false), 1.0);
+        let midpoint =
+            session_fade_alpha(Some(started), started + SESSION_FADE_IN_DURATION / 2, false);
+        assert!(midpoint > 0.0 && midpoint < 0.5);
+        assert_eq!(
+            session_fade_alpha(Some(started), started + SESSION_FADE_IN_DURATION, false,),
+            0.0
+        );
+        assert_eq!(session_fade_alpha(None, started, false), 0.0);
+    }
+
+    #[test]
+    fn reduced_motion_uses_the_short_session_fade() {
+        let started = Instant::now();
+        assert_eq!(
+            session_fade_alpha(
+                Some(started),
+                started + REDUCED_MOTION_SESSION_FADE_IN_DURATION,
+                true,
+            ),
+            0.0
         );
     }
 

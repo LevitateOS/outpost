@@ -128,7 +128,7 @@ mod linux {
                 continue;
             };
             let mut backend =
-                PamBackend::new(PAM_SERVICE, "tty2", &session.id).map_err(io::Error::other)?;
+                PamBackend::new(PAM_SERVICE, "tty1", &session.id).map_err(io::Error::other)?;
             let login = backend.authenticate(&request.username, &request.password);
             drop(request.password);
             match login {
@@ -146,13 +146,13 @@ mod linux {
             "authentication-accepted",
             &format!("uid={} session={}", login.identity().uid, session.id),
         );
+        thread::sleep(Duration::from_millis(520));
         drop(stream);
         drop(socket);
         let _ = fs::remove_file(SOCKET_PATH);
-        let mut authenticated = spawn_authenticated_session(session, login)?;
-        wait_for_authenticated_ready(&mut authenticated)?;
         stop_greeter_worker(greeter)?;
-        wait_for_authenticated_session(authenticated)
+
+        run_authenticated_session(session, login)
     }
 
     struct GreeterWorker {
@@ -251,25 +251,8 @@ mod linux {
             .ok_or_else(|| io::Error::other("greeter worker failed during shutdown"))
     }
 
-    struct AuthenticatedWorker {
-        pid: i32,
-        ready: Option<OwnedFd>,
-    }
-
-    fn spawn_authenticated_session(
-        session: &Session,
-        login: impl ManagedLogin,
-    ) -> io::Result<AuthenticatedWorker> {
+    fn run_authenticated_session(session: &Session, login: impl ManagedLogin) -> io::Result<()> {
         let mut login = login;
-        let mut pipe = [0; 2];
-        // SAFETY: pipe receives two initialized descriptors on success.
-        if unsafe { libc::pipe2(pipe.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: the descriptors were just created and have unique owners.
-        let read_ready = unsafe { OwnedFd::from_raw_fd(pipe[0]) };
-        // SAFETY: the descriptors were just created and have unique owners.
-        let write_ready = unsafe { OwnedFd::from_raw_fd(pipe[1]) };
         let manager_pid = i32::try_from(std::process::id())
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid manager PID"))?;
         // SAFETY: OLM is single-threaded. The child becomes the dedicated PAM
@@ -280,7 +263,6 @@ mod linux {
             return Err(io::Error::last_os_error());
         }
         if worker_pid == 0 {
-            drop(read_ready);
             // SAFETY: the child has a single manager parent and must not outlive it.
             let armed = unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) } == 0
                 && unsafe { libc::getppid() } == manager_pid;
@@ -288,7 +270,7 @@ mod linux {
                 // SAFETY: no parent-side destructors may run in the fork child.
                 unsafe { libc::_exit(1) };
             }
-            let result = session_worker(session, &mut login, write_ready);
+            let result = session_worker(session, &mut login);
             if let Err(error) = &result {
                 log_event("session-worker-failed", &format!("error={error}"));
             }
@@ -296,38 +278,17 @@ mod linux {
             // must not re-enter the root manager loop.
             unsafe { libc::_exit(if result.is_ok() { 0 } else { 1 }) };
         }
-        drop(write_ready);
 
         // The fork child owns its private copy of the PAM handle. Ending the
         // unopened parent copy releases manager-side PAM storage without
         // affecting the child session lifecycle.
         drop(login);
 
-        Ok(AuthenticatedWorker {
-            pid: worker_pid,
-            ready: Some(read_ready),
-        })
-    }
-
-    fn wait_for_authenticated_ready(worker: &mut AuthenticatedWorker) -> io::Result<()> {
-        use std::io::Read;
-        let ready = worker
-            .ready
-            .take()
-            .ok_or_else(|| io::Error::other("session readiness already consumed"))?;
-        let mut ready = std::fs::File::from(ready);
-        let mut byte = [0_u8; 1];
-        ready.read_exact(&mut byte)
-    }
-
-    fn wait_for_authenticated_session(worker: AuthenticatedWorker) -> io::Result<()> {
-        drop(worker.ready);
-
         let mut status = 0;
         loop {
-            // SAFETY: worker.pid is the direct child created above.
-            let waited = unsafe { libc::waitpid(worker.pid, &mut status, 0) };
-            if waited == worker.pid {
+            // SAFETY: worker_pid is the direct child created above.
+            let waited = unsafe { libc::waitpid(worker_pid, &mut status, 0) };
+            if waited == worker_pid {
                 break;
             }
             let error = io::Error::last_os_error();
@@ -342,12 +303,7 @@ mod linux {
         }
     }
 
-    fn session_worker(
-        session: &Session,
-        login: &mut impl ManagedLogin,
-        ready: OwnedFd,
-    ) -> io::Result<()> {
-        use std::io::Write;
+    fn session_worker(session: &Session, login: &mut impl ManagedLogin) -> io::Result<()> {
         login.open().map_err(io::Error::other)?;
         let mut broker = spawn_network_broker(login.identity().uid)?;
         let mut child = spawn_session(session, login.identity())?;
@@ -366,10 +322,6 @@ mod linux {
                 session.id
             ),
         );
-        wait_for_session_ready(session, &mut child, login.identity().uid)?;
-        let mut ready = std::fs::File::from(ready);
-        ready.write_all(&[1])?;
-        drop(ready);
         let result = wait_for_session_and_broker(&mut child, &mut broker);
         remove_active_session(Path::new(ACTIVE_SESSION_PATH))?;
         terminate_child(&mut broker);
@@ -385,32 +337,6 @@ mod linux {
             &format!("status={}", status.code().unwrap_or(128)),
         );
         Ok(())
-    }
-
-    fn wait_for_session_ready(session: &Session, child: &mut Child, uid: u32) -> io::Result<()> {
-        if session.id != "outpost" {
-            thread::sleep(Duration::from_millis(150));
-            return child
-                .try_wait()?
-                .is_none()
-                .then_some(())
-                .ok_or_else(|| io::Error::other("selected session exited during startup"));
-        }
-        let marker = format!("/run/user/{uid}/outpost-overview-ready");
-        let _ = fs::remove_file(&marker);
-        for _ in 0..100 {
-            if child.try_wait()?.is_some() {
-                return Err(io::Error::other("Outpost session exited during startup"));
-            }
-            if Path::new(&marker).is_file() {
-                return Ok(());
-            }
-            thread::sleep(Duration::from_millis(40));
-        }
-        Err(io::Error::new(
-            io::ErrorKind::TimedOut,
-            "Outpost session did not become ready",
-        ))
     }
 
     fn bind_socket(uid: u32, gid: u32) -> io::Result<UnixListener> {

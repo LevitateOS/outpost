@@ -12,7 +12,7 @@ use std::{
 
 use gtk::{
     Align, Application, ApplicationWindow, Box as GtkBox, Button, CheckButton, DropDown, Entry,
-    Grid, Label, Orientation, PasswordEntry, Spinner, StringList, gdk, glib, prelude::*,
+    Grid, Label, Orientation, Overlay, PasswordEntry, Spinner, StringList, gdk, glib, prelude::*,
 };
 use outpost_login_manager::{
     AuthenticationResponse, SystemAction, write_authenticate_request, write_system_action_request,
@@ -49,6 +49,14 @@ fn build_ui(application: &Application) {
 
     let root = GtkBox::new(Orientation::Vertical, 0);
     root.add_css_class("greeter-horizon");
+    let transition_overlay = Overlay::new();
+    transition_overlay.set_child(Some(&root));
+    let transition_cover = GtkBox::new(Orientation::Vertical, 0);
+    transition_cover.add_css_class("session-cover");
+    transition_cover.set_can_target(false);
+    transition_cover.set_hexpand(true);
+    transition_cover.set_vexpand(true);
+    transition_overlay.add_overlay(&transition_cover);
     let center = GtkBox::new(Orientation::Horizontal, 72);
     center.set_halign(Align::Center);
     center.set_valign(Align::Center);
@@ -120,7 +128,7 @@ fn build_ui(application: &Application) {
 
     let submitting = Rc::new(Cell::new(false));
     let reduced_motion = Rc::new(Cell::new(false));
-    let transition_center = center.clone();
+    let transition_root = transition_cover.clone();
     let transition_reduced_motion = Rc::clone(&reduced_motion);
     let submit = {
         let username = username.clone();
@@ -153,7 +161,7 @@ fn build_ui(application: &Application) {
             let sign_in_clone = sign_in.clone();
             let password_clone = password.clone();
             let mark_clone = mark.clone();
-            let center_clone = transition_center.clone();
+            let root_clone = transition_root.clone();
             let reduced_motion_clone = Rc::clone(&transition_reduced_motion);
             let submitting_clone = Rc::clone(&submitting);
             let pending = Arc::new(Mutex::new(None));
@@ -182,7 +190,7 @@ fn build_ui(application: &Application) {
                         if !reduced_motion {
                             mark_clone.add_css_class("accepted-motion");
                         }
-                        center_clone.add_css_class(if reduced_motion {
+                        root_clone.add_css_class(if reduced_motion {
                             "session-transition-reduced"
                         } else {
                             "session-transition"
@@ -206,10 +214,32 @@ fn build_ui(application: &Application) {
         let submit = submit.clone();
         move |_| submit()
     });
-    username.connect_activate(move |_| {
-        password.grab_focus();
+    username.connect_activate({
+        let password = password.clone();
+        move |_| {
+            password.grab_focus();
+        }
     });
     window.set_default_widget(Some(&sign_in));
+
+    let key_controller = gtk::EventControllerKey::new();
+    key_controller.connect_key_pressed({
+        let username = username.clone();
+        let password = password.clone();
+        let status = status.clone();
+        let submitting = Rc::clone(&submitting);
+        move |_, key, _, _| {
+            if key == gdk::Key::Escape && !submitting.get() {
+                username.set_text("");
+                password.set_text("");
+                status.set_text("");
+                username.grab_focus();
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        }
+    });
+    window.add_controller(key_controller);
 
     center.append(&identity);
     center.append(&card);
@@ -230,7 +260,7 @@ fn build_ui(application: &Application) {
     power.connect_clicked(|_| system_action(SystemAction::PowerOff));
     footer.append(&power);
     root.append(&footer);
-    window.set_child(Some(&root));
+    window.set_child(Some(&transition_overlay));
     window.present();
     username.grab_focus();
 }
@@ -308,8 +338,9 @@ fn stylesheet() -> String {
          .outpost-mark.accepted-motion .tile-2 {{ transform: translate(-5px, 5px); }}\n\
          .outpost-mark.accepted-motion .tile-3 {{ transform: translate(5px, -5px); }}\n\
          .outpost-mark.accepted-motion .tile-4 {{ transform: translate(-5px, -5px); }}\n\
-         .session-transition {{ opacity: 0.12; transition: opacity 420ms ease; }}\n\
-         .session-transition-reduced {{ opacity: 0.12; transition: opacity 140ms linear; }}\n\
+         .session-cover {{ background: #071315; opacity: 0; }}\n\
+         .session-cover.session-transition {{ opacity: 1; transition: opacity 420ms ease; }}\n\
+         .session-cover.session-transition-reduced {{ opacity: 1; transition: opacity 140ms linear; }}\n\
          .login-card {{ padding: 34px; background: rgba(14, 24, 25, 0.91); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 18px; box-shadow: 0 28px 80px rgba(0,0,0,0.38); }}\n\
          .login-title {{ color: {text}; font-size: 26px; font-weight: 750; }}\n\
          .login-subtitle, .login-status {{ color: {muted}; font-size: 13px; }}\n\
