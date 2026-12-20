@@ -8,3 +8,4 @@ session    required     pam_loginuid.so
 session    optional     pam_keyinit.so force revoke
 session    include      system-auth
 session    include      postlogin
+session    required     pam_systemd.so

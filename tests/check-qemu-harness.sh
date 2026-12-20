@@ -109,6 +109,9 @@ grep -Fq 'CAP_AUDIT_CONTROL' platform/login-manager/outpost-login-manager.servic
 if grep -Fq 'pam_selinux.so' platform/login-manager/outpost.service; then
     fail 'OLM PAM policy attempts a deferred SELinux domain transition'
 fi
+grep -Fq 'session    required     pam_systemd.so' \
+    platform/login-manager/outpost.service ||
+    fail 'OLM authenticated sessions are not registered with logind'
 grep -Fq 'rm -f /etc/systemd/system/outpost-session.service' tools/qemu/run-gate4.sh ||
     fail 'guest does not remove the obsolete direct-session service'
 grep -Fq 'target/release/outpost-editor' tools/qemu/run-gate4.sh ||
