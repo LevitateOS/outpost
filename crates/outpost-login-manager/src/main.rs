@@ -27,7 +27,7 @@ mod linux {
         read_login_manager_request,
         supervisor::{
             ACTIVE_SESSION_PATH, ActiveSession, process_start_time, remove_active_session,
-            spawn_session, terminate_session, wait_for_session, write_active_session,
+            spawn_session, terminate_session, write_active_session,
         },
         write_authentication_response,
     };
@@ -171,10 +171,11 @@ mod linux {
                 session.id
             ),
         );
-        let status = wait_for_session(&mut child)?;
+        let result = wait_for_session_and_broker(&mut child, &mut broker);
         remove_active_session(Path::new(ACTIVE_SESSION_PATH))?;
         terminate_child(&mut broker);
         login.close().map_err(io::Error::other)?;
+        let status = result?;
         log_event(
             "session-exited",
             &format!("status={}", status.code().unwrap_or(128)),
@@ -227,6 +228,26 @@ mod linux {
     fn terminate_child(child: &mut Child) {
         let _ = child.kill();
         let _ = child.wait();
+    }
+
+    fn wait_for_session_and_broker(
+        session: &mut Child,
+        broker: &mut Child,
+    ) -> io::Result<std::process::ExitStatus> {
+        loop {
+            if let Some(status) = session.try_wait()? {
+                return Ok(status);
+            }
+            if let Some(status) = broker.try_wait()? {
+                log_event(
+                    "child-exited",
+                    &format!("child=network-broker status={status}"),
+                );
+                let _ = terminate_session(session);
+                return Err(io::Error::other("network broker exited during session"));
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
     }
 
     fn configured_default_session(path: &Path, sessions: &[Session]) -> String {
