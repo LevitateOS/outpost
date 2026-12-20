@@ -1499,7 +1499,7 @@ fn loft_hit_feedback() {
     for (x, z) in loft::POPS
         .map(|(x, z, _)| (x, z))
         .into_iter()
-        .chain([(loft::LEFT, 540.), (SIDE_WALL[0].0, 600.)])
+        .chain([(loft::LEFT, 540.), SIDE_WALL[2]])
     {
         let (u, v) = v.at(x, z, 17.);
         let offset = v.round() as usize * stride + u.round() as usize * 4;
