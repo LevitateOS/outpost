@@ -13,7 +13,10 @@ fn main() {
 mod linux {
     use std::{
         fs, io,
-        os::unix::{fs::PermissionsExt, net::UnixListener},
+        os::{
+            fd::{FromRawFd, OwnedFd},
+            unix::{fs::PermissionsExt, net::UnixListener},
+        },
         path::Path,
         process::{Child, Command, Stdio},
         thread,
@@ -73,25 +76,20 @@ mod linux {
         let mut greeter_login = greeter_backend
             .authenticate(GREETER_USER, &empty)
             .map_err(io::Error::other)?;
-        greeter_login.open().map_err(io::Error::other)?;
         let socket = bind_socket(greeter_login.identity().uid, greeter_login.identity().gid)?;
         socket.set_nonblocking(true)?;
         let greeter_session = greeter_command(sessions, default_session);
-        let mut greeter_child = spawn_session(&greeter_session, greeter_login.identity())?;
+        let greeter = spawn_greeter_worker(&greeter_session, greeter_login)?;
         log_event(
             "greeter-started",
-            &format!(
-                "pid={} uid={}",
-                greeter_child.id(),
-                greeter_login.identity().uid
-            ),
+            &format!("pid={} uid={}", greeter.pid, greeter.uid),
         );
 
         let (session, login, mut stream) = loop {
             let stream = match socket.accept() {
                 Ok((stream, _)) => stream,
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                    if let Some(status) = greeter_child.try_wait()? {
+                    if let Some(status) = worker_try_wait(greeter.pid)? {
                         return Err(io::Error::other(format!(
                             "greeter exited before authentication: {status}"
                         )));
@@ -152,10 +150,106 @@ mod linux {
         drop(stream);
         drop(socket);
         let _ = fs::remove_file(SOCKET_PATH);
-        terminate_session(&mut greeter_child)?;
-        greeter_login.close().map_err(io::Error::other)?;
+        stop_greeter_worker(greeter)?;
 
         run_authenticated_session(session, login)
+    }
+
+    struct GreeterWorker {
+        pid: i32,
+        uid: u32,
+        stop: OwnedFd,
+    }
+
+    fn spawn_greeter_worker(
+        session: &Session,
+        mut login: impl ManagedLogin,
+    ) -> io::Result<GreeterWorker> {
+        let uid = login.identity().uid;
+        let mut pipe = [0; 2];
+        // SAFETY: pipe receives two initialized descriptors on success.
+        if unsafe { libc::pipe2(pipe.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: the descriptors were just created and have unique owners.
+        let read_stop = unsafe { OwnedFd::from_raw_fd(pipe[0]) };
+        // SAFETY: the descriptors were just created and have unique owners.
+        let write_stop = unsafe { OwnedFd::from_raw_fd(pipe[1]) };
+        let manager_pid = i32::try_from(std::process::id())
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid manager PID"))?;
+        // SAFETY: OLM is single-threaded and the child exits after explicit cleanup.
+        let worker_pid = unsafe { libc::fork() };
+        if worker_pid < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if worker_pid == 0 {
+            drop(write_stop);
+            // SAFETY: the child must terminate when its manager exits.
+            let armed = unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) } == 0
+                && unsafe { libc::getppid() } == manager_pid;
+            let result = armed
+                .then(|| greeter_worker(session, &mut login, read_stop))
+                .unwrap_or_else(|| Err(io::Error::other("login manager exited")));
+            if let Err(error) = &result {
+                log_event("greeter-worker-failed", &format!("error={error}"));
+            }
+            // SAFETY: no manager-side destructors may run in the fork child.
+            unsafe { libc::_exit(if result.is_ok() { 0 } else { 1 }) };
+        }
+        drop(read_stop);
+        drop(login);
+        Ok(GreeterWorker {
+            pid: worker_pid,
+            uid,
+            stop: write_stop,
+        })
+    }
+
+    fn greeter_worker(
+        session: &Session,
+        login: &mut impl ManagedLogin,
+        stop: OwnedFd,
+    ) -> io::Result<()> {
+        use std::io::Read;
+        login.open().map_err(io::Error::other)?;
+        let mut child = spawn_session(session, login.identity())?;
+        let mut byte = [0_u8; 1];
+        // The manager closes or writes this pipe only after accepted auth.
+        let mut stop = std::fs::File::from(stop);
+        let _ = stop.read(&mut byte);
+        let status = terminate_session(&mut child)?;
+        login.close().map_err(io::Error::other)?;
+        status
+            .success()
+            .then_some(())
+            .ok_or_else(|| io::Error::other(format!("greeter exited: {status}")))
+    }
+
+    fn worker_try_wait(pid: i32) -> io::Result<Option<std::process::ExitStatus>> {
+        use std::os::unix::process::ExitStatusExt;
+        let mut status = 0;
+        // SAFETY: pid identifies the direct worker child.
+        let waited = unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) };
+        match waited {
+            0 => Ok(None),
+            value if value == pid => Ok(Some(std::process::ExitStatus::from_raw(status))),
+            _ => Err(io::Error::last_os_error()),
+        }
+    }
+
+    fn stop_greeter_worker(greeter: GreeterWorker) -> io::Result<()> {
+        use std::io::Write;
+        let mut stop = std::fs::File::from(greeter.stop);
+        stop.write_all(&[1])?;
+        drop(stop);
+        let mut status = 0;
+        // SAFETY: greeter.pid identifies the direct worker child.
+        if unsafe { libc::waitpid(greeter.pid, &mut status, 0) } != greeter.pid {
+            return Err(io::Error::last_os_error());
+        }
+        (libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0)
+            .then_some(())
+            .ok_or_else(|| io::Error::other("greeter worker failed during shutdown"))
     }
 
     fn run_authenticated_session(session: &Session, login: impl ManagedLogin) -> io::Result<()> {
