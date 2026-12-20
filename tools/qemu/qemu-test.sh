@@ -851,7 +851,7 @@ configure_security_profile() {
             ssh_guest 'sudo semodule -N -s mls -i \
                 /usr/share/outpost/selinux/outpost_login_manager.pp' || true
             wait_for_guest_condition \
-                'sudo semodule -N -s mls -l | grep -q "^outpost_login_manager[[:space:]]"'
+                'sudo semodule -N -s mls -l | grep -qx outpost_login_manager'
             say 'MLS network-broker policy is installed in the inactive store'
             ssh_guest 'sudo semanage login -N -S mls -a -s sysadm_u \
                 -r s0-s15:c0.c1023 outpost' || true
