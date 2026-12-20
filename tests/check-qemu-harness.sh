@@ -222,7 +222,7 @@ for probe in verify_stig_pam_controls verify_stig_system_controls verify_stig_au
 done
 grep -Fq 'sudo chage -d 0 outpost' tools/qemu/qemu-test.sh ||
     fail 'STIG matrix does not probe password expiry'
-grep -Fq 'sudo chage -d \"\$(date +%F)\" outpost' tools/qemu/qemu-test.sh ||
+grep -Fq 'chage -d \"\$(date +%F)\" outpost' tools/qemu/qemu-test.sh ||
     fail 'STIG matrix does not restore the disposable account after remediation'
 grep -Fq 'sudo faillock --user outpost' tools/qemu/qemu-test.sh ||
     fail 'STIG matrix does not probe account lockout'
