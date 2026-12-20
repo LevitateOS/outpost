@@ -9,6 +9,8 @@ cargo build --release --manifest-path crates/outpost-compositor/Cargo.toml --loc
 cargo build --release --manifest-path crates/outpost-shell/Cargo.toml --locked
 cargo build --release --manifest-path crates/outpost-platform/Cargo.toml --locked
 cargo build --release --manifest-path crates/outpost-workspace/Cargo.toml --locked
+cargo build --release --manifest-path crates/outpost-login-manager/Cargo.toml --locked
+cargo build --release --manifest-path crates/outpost-greeter/Cargo.toml --locked
 cargo build --release --manifest-path applications/editor/Cargo.toml --locked
 cargo build --release --manifest-path applications/minesweeper/Cargo.toml --locked
 cargo build --release --manifest-path applications/pinball/Cargo.toml --locked
@@ -38,6 +40,12 @@ sudo install -m 0755 \
 sudo install -m 0755 \
     crates/outpost-workspace/target/release/outpost-network-broker \
     /usr/local/sbin/outpost-network-broker
+sudo install -m 0755 \
+    crates/outpost-login-manager/target/release/outpost-login-manager \
+    /usr/local/sbin/outpost-login-manager
+sudo install -m 0755 \
+    crates/outpost-greeter/target/release/outpost-greeter \
+    /usr/local/bin/outpost-greeter
 sudo install -m 0755 \
     applications/editor/target/release/outpost-editor \
     /usr/local/bin/outpost-editor
@@ -79,59 +87,24 @@ sudo tee /usr/share/xdg-desktop-portal/outpost-portals.conf >/dev/null <<'EOF'
 default=gtk
 EOF
 
-sudo tee /etc/systemd/system/outpost-session.service >/dev/null <<'EOF'
-[Unit]
-Description=Outpost direct Smithay Wayland session
-After=systemd-logind.service systemd-user-sessions.service
-Conflicts=getty@tty1.service gdm.service
+sudo useradd --system --home-dir /var/lib/outpost-greeter --create-home \
+    --shell /usr/sbin/nologin --groups video,render,input outpost-greeter 2>/dev/null || true
+sudo install -d -o outpost-greeter -g outpost-greeter -m 0750 /var/lib/outpost-greeter
+sudo install -d -m 0755 /usr/share/wayland-sessions /etc/outpost /etc/systemd/journald.conf.d
+sudo install -m 0644 platform/login-manager/outpost.desktop \
+    /usr/share/wayland-sessions/outpost.desktop
+sudo install -m 0644 platform/login-manager/login-manager.conf \
+    /etc/outpost/login-manager.conf
+sudo install -m 0644 platform/login-manager/outpost.service /etc/pam.d/outpost
+sudo install -m 0644 platform/login-manager/outpost-greeter.pam /etc/pam.d/outpost-greeter
+sudo install -m 0644 platform/login-manager/outpost-login-manager.service \
+    /etc/systemd/system/outpost-login-manager.service
+sudo install -m 0644 platform/login-manager/journald-outpost.conf \
+    /etc/systemd/journald.conf.d/outpost.conf
 
-[Service]
-Type=simple
-User=outpost
-PAMName=login
-TTYPath=/dev/tty1
-StandardInput=tty-force
-StandardOutput=journal
-StandardError=journal
-TTYReset=yes
-TTYVHangup=yes
-TTYVTDisallocate=yes
-SupplementaryGroups=video render input
-Environment=LIBSEAT_BACKEND=logind
-Environment=XDG_RUNTIME_DIR=/run/user/1000
-Environment=XDG_SESSION_TYPE=wayland
-Environment=XDG_CURRENT_DESKTOP=Outpost
-Environment=XDG_SESSION_DESKTOP=outpost
-ExecStart=/usr/local/bin/outpost-compositor
-Restart=on-failure
-RestartSec=1
-
-[Install]
-WantedBy=graphical.target
-EOF
-
-sudo tee /etc/systemd/system/outpost-network-broker.service >/dev/null <<'EOF'
-[Unit]
-Description=Outpost fixed Workspace network broker
-Before=outpost-session.service
-
-[Service]
-Type=simple
-Environment=OUTPOST_NETWORK_BROKER_UID=1000
-ExecStart=/usr/local/sbin/outpost-network-broker
-Restart=on-failure
-RestartSec=1
-NoNewPrivileges=true
-CapabilityBoundingSet=CAP_CHOWN CAP_NET_ADMIN CAP_SYS_ADMIN
-RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
-PrivateTmp=true
-ProtectHome=true
-ProtectSystem=full
-
-[Install]
-WantedBy=graphical.target
-EOF
+sudo systemctl disable --now outpost-session.service outpost-network-broker.service 2>/dev/null || true
+sudo rm -f /etc/systemd/system/outpost-session.service \
+    /etc/systemd/system/outpost-network-broker.service
 
 sudo systemctl daemon-reload
-sudo systemctl enable outpost-network-broker.service
-sudo systemctl enable outpost-session.service
+sudo systemctl enable outpost-login-manager.service

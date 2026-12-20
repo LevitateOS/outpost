@@ -5,7 +5,7 @@ dnf -y install epel-release
 crb enable
 dnf -y install \
     alsa-utils curl desktop-file-utils firefox gcc git gnome-software gnome-text-editor \
-    gtk4-devel libdrm-devel \
+    gtk4-devel libdrm-devel pam-devel \
     libinput-devel libseat-devel libxkbcommon-devel mesa-libGLES pixman-devel \
     nautilus NetworkManager nftables pkgconf-pkg-config \
     ptyxis ripgrep rsync systemd-devel wayland-devel wireplumber \
@@ -20,7 +20,7 @@ command -v wpctl >/dev/null
 command -v update-desktop-database >/dev/null
 test -f "/lib/modules/$(uname -r)/kernel/sound/virtio/virtio_snd.ko.xz"
 
-rpm -q alsa-utils NetworkManager desktop-file-utils nftables wireplumber xdg-desktop-portal xdg-desktop-portal-gtk at-spi2-core
+rpm -q alsa-utils NetworkManager desktop-file-utils nftables pam-devel wireplumber xdg-desktop-portal xdg-desktop-portal-gtk at-spi2-core
 
 install -d -o outpost -g outpost /home/outpost/.config
 touch /home/outpost/.config/gnome-initial-setup-done

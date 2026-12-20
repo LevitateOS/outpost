@@ -33,6 +33,7 @@ qemu_pid=
 run_dir=
 test_passed=false
 diagnostic_report=
+qemu_exit_status=
 
 say() {
     printf 'outpost-qemu: %s\n' "$*"
@@ -382,10 +383,10 @@ wait_for_qemu_exit() {
 
 report_outpost_readiness() {
     ssh_guest '
-        printf "session="
-        systemctl is-active outpost-session.service || true
-        printf "session_restarts="
-        systemctl show outpost-session.service -p NRestarts --value || true
+        printf "login_manager="
+        systemctl is-active outpost-login-manager.service || true
+        printf "login_manager_restarts="
+        systemctl show outpost-login-manager.service -p NRestarts --value || true
         printf "shells="
         pgrep -x outpost-shell | wc -l
         printf "%s\n" "--- metrics ---"
@@ -393,14 +394,64 @@ report_outpost_readiness() {
         printf "%s\n" "--- overview ---"
         cat /run/user/1000/outpost-overview-ready 2>/dev/null || true
         printf "%s\n" "--- session journal ---"
-        sudo journalctl -u outpost-session.service -b --no-pager -n 120 || true
+        sudo journalctl -u outpost-login-manager.service -b --no-pager -n 120 || true
     ' >&2 || true
+}
+
+wait_for_login_manager() {
+    attempts=60
+    while [ "$attempts" -gt 0 ]; do
+        if ssh_guest 'systemctl is-active --quiet outpost-login-manager.service && test -S /run/outpost/login-manager-v1.sock && ps -C outpost-greeter -o stat= | grep -qv "^[[:space:]]*Z"'; then
+            return
+        fi
+        attempts=$((attempts - 1))
+        sleep 2
+    done
+    report_outpost_readiness
+    fail 'Outpost Login Manager did not reach the greeter'
+}
+
+authenticate_test_user() {
+    test_password=outpost-test-password
+    ssh_guest "printf '%s:%s\\n' outpost '$test_password' | sudo chpasswd"
+    ssh_guest "TEST_PASSWORD='$test_password' python3 - <<'PY'
+import os
+import socket
+
+username = b'outpost'
+password = os.environ['TEST_PASSWORD'].encode()
+session = b'outpost'
+frame = (
+    f'v1 authenticate {len(username)} {len(password)} {len(session)}\\n'.encode()
+    + username + password + session
+)
+client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+client.connect('/run/outpost/login-manager-v1.sock')
+client.sendall(frame)
+client.shutdown(socket.SHUT_WR)
+response = client.recv(32)
+if response != b'v1 accepted\\n':
+    raise SystemExit(f'authentication failed: {response!r}')
+PY"
+}
+
+wait_for_authenticated_outpost() {
+    attempts=90
+    while [ "$attempts" -gt 0 ]; do
+        if ssh_guest 'test -f /run/outpost/active-session-v1 && pgrep -u outpost -x outpost-compositor >/dev/null && pgrep -u outpost -x outpost-shell >/dev/null'; then
+            return
+        fi
+        attempts=$((attempts - 1))
+        sleep 2
+    done
+    report_outpost_readiness
+    fail 'authenticated Outpost session did not become ready'
 }
 
 wait_for_outpost() {
     attempts=60
     while [ "$attempts" -gt 0 ]; do
-        if ssh_guest "systemctl is-active --quiet outpost-session.service && find /run/user/1000 -maxdepth 1 -type s -name 'wayland-*' | grep -q . && test \"\$(pgrep -x outpost-shell | wc -l)\" -ge 1 && grep -Eq '^[1-9][0-9]* live Workspace framebuffers$' /run/user/1000/outpost-overview-ready"; then
+        if ssh_guest "systemctl is-active --quiet outpost-login-manager.service && test -f /run/outpost/active-session-v1 && find /run/user/1000 -maxdepth 1 -type s -name 'wayland-*' | grep -q . && test \"\$(pgrep -x outpost-shell | wc -l)\" -ge 1 && grep -Eq '^[1-9][0-9]* live Workspace framebuffers$' /run/user/1000/outpost-overview-ready"; then
             return
         fi
         if [ -n "$qemu_pid" ] && ! kill -0 "$qemu_pid" 2>/dev/null; then
@@ -519,7 +570,7 @@ snapshot_value() {
 capture_snapshot() {
     destination=$1
     ssh_guest '
-        pid=$(systemctl show -p MainPID --value outpost-session.service)
+        pid=$(sed -n 's/^pid=//p' /run/outpost/active-session-v1)
         set -- $(cut -d " " -f14,15 /proc/$pid/stat)
         printf "clock_ticks=%s\n" "$(getconf CLK_TCK)"
         printf "cpu_ticks=%s\n" "$(( $1 + $2 ))"
@@ -685,23 +736,40 @@ verify_performance_soaks() {
 }
 
 verify_restart_recovery() {
-    old_pid=$(ssh_guest 'systemctl show -p MainPID --value outpost-session.service')
-    test "$old_pid" -gt 0 || fail 'Outpost service had no main PID before recovery probe'
-    ssh_guest 'sudo systemctl kill --kill-whom=all --signal=KILL outpost-session.service'
+    old_manager=$(ssh_guest 'systemctl show -p MainPID --value outpost-login-manager.service')
+    old_session=$(ssh_guest "sed -n 's/^pid=//p' /run/outpost/active-session-v1")
+    test "$old_manager" -gt 0 || fail 'OLM had no main PID before recovery probe'
+    test "$old_session" -gt 0 || fail 'Outpost had no authenticated session PID'
+
+    ssh_guest "sudo kill -KILL -- -$old_session"
+    wait_for_login_manager
+    ssh_guest 'test ! -e /run/outpost/active-session-v1'
+    say "OLM recovered to a fresh greeter after session $old_session exited"
+
+    authenticate_test_user
+    wait_for_authenticated_outpost
+    wait_for_outpost
+
+    second_session=$(ssh_guest "sed -n 's/^pid=//p' /run/outpost/active-session-v1")
+    ssh_guest 'sudo systemctl kill --kill-whom=main --signal=KILL outpost-login-manager.service'
     attempts=30
     while [ "$attempts" -gt 0 ]; do
-        new_pid=$(ssh_guest 'systemctl show -p MainPID --value outpost-session.service')
-        if test "$new_pid" -gt 0 && test "$new_pid" != "$old_pid"; then
+        new_manager=$(ssh_guest 'systemctl show -p MainPID --value outpost-login-manager.service')
+        if test "$new_manager" -gt 0 && test "$new_manager" != "$old_manager"; then
             break
         fi
         attempts=$((attempts - 1))
         sleep 1
     done
-    test "$attempts" -gt 0 || fail 'Outpost did not restart with a new compositor PID'
+    test "$attempts" -gt 0 || fail 'OLM did not restart with a new manager PID'
+    wait_for_login_manager
+    ssh_guest "! kill -0 '$second_session' 2>/dev/null"
+    authenticate_test_user
+    wait_for_authenticated_outpost
     wait_for_outpost
     verify_view_switching 1
     verify_live_metrics
-    say "Outpost recovered from forced session failure: pid $old_pid -> $new_pid"
+    say "OLM recovered from forced manager failure: pid $old_manager -> $new_manager"
 }
 
 verify_final_close() {
@@ -804,11 +872,8 @@ redeploy_running_vm() {
 
     copy_and_build review
     say 'restarting the rebuilt Outpost desktop'
-    ssh_guest '
-        rm -f /run/user/1000/outpost-overview-ready
-        sudo systemctl restart outpost-network-broker.service outpost-session.service
-    '
-    wait_for_outpost
+    ssh_guest 'sudo systemctl restart outpost-login-manager.service'
+    wait_for_login_manager
     say 'current checkout rebuilt and deployed to the running QEMU VM'
 }
 
@@ -819,6 +884,19 @@ cleanup() {
         qemu_pid=
     fi
     if [ -n "$run_dir" ] && [ -d "$run_dir" ]; then
+        if [ "$test_passed" != true ]; then
+            evidence_dir=$(mktemp -d "$cache_dir/qemu-failure.XXXXXX") || evidence_dir=
+        fi
+        if [ -n "${evidence_dir:-}" ]; then
+            cp "$run_dir/qemu.log" "$run_dir/serial.log" "$evidence_dir/" 2>/dev/null || true
+            if ssh_guest true >/dev/null 2>&1; then
+                ssh_guest 'sudo journalctl -b --no-pager' \
+                    >"$evidence_dir/guest-journal.log" 2>&1 || true
+            fi
+            printf '%s\n' "${qemu_exit_status:-unknown}" >"$evidence_dir/qemu-exit-status"
+            diagnostic_report="$evidence_dir/qemu-exit-status"
+            printf 'outpost-qemu: retained failure evidence: %s\n' "$evidence_dir" >&2
+        fi
         case "$run_dir" in
             "${TMPDIR:-/tmp}"/outpost-qemu.*) rm -rf -- "$run_dir" ;;
             *) printf 'outpost-qemu: refusing to remove unexpected path %s\n' "$run_dir" >&2 ;;
@@ -837,6 +915,9 @@ run_test() {
     run_mode=$1
     check_host
     mkdir -p "$cache_dir"
+    if nc -z 127.0.0.1 "$ssh_port" >/dev/null 2>&1; then
+        fail "SSH port $ssh_port is already in use; use redeploy or choose OUTPOST_QEMU_SSH_PORT"
+    fi
     run_dir=$(mktemp -d "${TMPDIR:-/tmp}/outpost-qemu.XXXXXX") ||
         fail 'could not create temporary VM directory'
     trap cleanup 0
@@ -863,12 +944,23 @@ run_test() {
     if [ "$run_mode" = verify ]; then
         prepare_verification_workspaces
     fi
-    say 'starting Outpost directly'
+    say 'starting Outpost Login Manager'
     ssh_guest 'sudo systemctl start graphical.target'
-    # Enabling the session unit while graphical.target is already active can
-    # start it before verification preferences are installed. Always restart
-    # the unit here so the compositor reads the final guest configuration.
-    ssh_guest 'sudo systemctl restart outpost-session.service'
+    ssh_guest 'sudo systemctl restart outpost-login-manager.service'
+    wait_for_login_manager
+    if [ "$run_mode" != verify ]; then
+        say 'Outpost Horizon greeter is ready'
+        say 'close the QEMU window or press Ctrl-C to discard the VM'
+        qemu_exit_status=0
+        wait "$qemu_pid" || qemu_exit_status=$?
+        qemu_pid=
+        test "$qemu_exit_status" -eq 0 || fail "QEMU exited with status $qemu_exit_status"
+        test_passed=true
+        return
+    fi
+    say 'authenticating the disposable test user through OLM'
+    authenticate_test_user
+    wait_for_authenticated_outpost
     wait_for_outpost
     verify_guest_audio "$qemu_mode"
     if [ "$run_mode" = verify ]; then

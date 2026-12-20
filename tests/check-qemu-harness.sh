@@ -62,9 +62,8 @@ grep -Fq '/home/outpost/src/crates' tools/qemu/qemu-test.sh &&
     fail 'copied project inputs are not refreshed before reusing guest Cargo artifacts'
 grep -Fq 'redeploy_running_vm' tools/qemu/qemu-test.sh ||
     fail 'QEMU harness lacks the running VM deployment path'
-grep -Fq 'restart outpost-network-broker.service outpost-session.service' \
-    tools/qemu/qemu-test.sh ||
-    fail 'running VM deployment does not restart rebuilt Outpost services'
+grep -Fq 'restart outpost-login-manager.service' tools/qemu/qemu-test.sh ||
+    fail 'running VM deployment does not restart OLM'
 if grep -Fq -- '--exclude .git' tools/qemu/qemu-test.sh; then
     fail 'guest copy excludes Git metadata required by the foundation check'
 fi
@@ -81,6 +80,10 @@ grep -Fq 'crates/outpost-shell/Cargo.toml' tools/qemu/run-gate4.sh ||
     fail 'guest does not build the native GTK shell'
 grep -Fq 'crates/outpost-workspace/Cargo.toml' tools/qemu/run-gate4.sh ||
     fail 'guest does not build the Workspace launcher and supervisor'
+grep -Fq 'crates/outpost-login-manager/Cargo.toml' tools/qemu/run-gate4.sh ||
+    fail 'guest does not build OLM'
+grep -Fq 'crates/outpost-greeter/Cargo.toml' tools/qemu/run-gate4.sh ||
+    fail 'guest does not build the native greeter'
 grep -Fq 'applications/editor/Cargo.toml' tools/qemu/run-gate4.sh ||
     fail 'guest does not build the native editor'
 grep -Fq 'cargo build --release --manifest-path crates/outpost-compositor/Cargo.toml --locked' \
@@ -99,8 +102,10 @@ grep -Fq 'target/release/outpost-ptyxis-scope' tools/qemu/run-gate4.sh ||
     fail 'direct session does not install the sandbox terminal scope adapter'
 grep -Fq 'target/release/outpost-network-broker' tools/qemu/run-gate4.sh ||
     fail 'direct session does not install the Workspace network broker'
-grep -Fq 'outpost-network-broker.service' tools/qemu/run-gate4.sh ||
-    fail 'direct session does not install the Workspace network broker service'
+grep -Fq 'outpost-login-manager.service' tools/qemu/run-gate4.sh ||
+    fail 'guest does not install the sole Outpost service'
+grep -Fq 'rm -f /etc/systemd/system/outpost-session.service' tools/qemu/run-gate4.sh ||
+    fail 'guest does not remove the obsolete direct-session service'
 grep -Fq 'target/release/outpost-editor' tools/qemu/run-gate4.sh ||
     fail 'direct session does not install the release editor'
 grep -Fq 'update-desktop-database /usr/share/applications' tools/qemu/run-gate4.sh ||
