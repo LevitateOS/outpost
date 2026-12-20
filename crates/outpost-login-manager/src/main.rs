@@ -87,7 +87,7 @@ mod linux {
             ),
         );
 
-        let (session, mut login, mut stream) = loop {
+        let (session, login, mut stream) = loop {
             let stream = match socket.accept() {
                 Ok((stream, _)) => stream,
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
