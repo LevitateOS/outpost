@@ -11,4 +11,3 @@ libc = "=0.2.191"
 [[bin]]
 name = "outpost-login-manager"
 path = "src/main.rs"
-
