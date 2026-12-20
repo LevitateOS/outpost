@@ -1037,7 +1037,7 @@ fn lifting_draw_one_reveals_the_exact_previous_face() {
     }
 }
 #[test]
-fn draw_three_keeps_each_packet_separate() {
+fn draw_three_exposes_older_cards_singly_until_next_draw() {
     let mut game = Game::new(Mode {
         three: true,
         vegas: false,
@@ -1045,7 +1045,7 @@ fn draw_three_keeps_each_packet_separate() {
     let l = Layout::new(960., 560.);
     let fan = |b: &Board| visible(b, WASTE, b.piles[WASTE].len());
     // Three cards, three aces, then a partial draw of two more cards.
-    game.board.piles[STOCK] = vec![2, 1, 26, 13, 0, 8, 9, 10];
+    game.board.piles[STOCK] = vec![4, 3, 26, 13, 0, 1, 2, 10];
     assert!(game.play(Action::Draw));
     assert!(game.play(Action::Draw));
     assert_eq!(fan(&game.board), 3..6);
@@ -1060,10 +1060,18 @@ fn draw_three_keeps_each_packet_separate() {
     assert_eq!(fan(&game.board), 3..5);
     assert!(game.play(Action::Move(Pick(WASTE, 4), 8)));
     assert_eq!(fan(&game.board), 3..4);
+    // Lifting the last card should already show just one older card.
+    assert_eq!(visible(&game.board, WASTE, 3), 2..3);
     assert!(game.play(Action::Move(Pick(WASTE, 3), 7)));
-    assert_eq!(fan(&game.board), 0..3);
+    assert_eq!(fan(&game.board), 2..3);
+    game.undo();
+    assert_eq!(fan(&game.board), 3..4);
+    game.redo();
+    assert_eq!(fan(&game.board), 2..3);
+    assert!(game.play(Action::Move(Pick(WASTE, 2), 7)));
+    assert_eq!(fan(&game.board), 1..2);
     assert!(game.play(Action::Draw));
-    assert_eq!(fan(&game.board), 3..5);
+    assert_eq!(fan(&game.board), 2..4);
     assert!(game.play(Action::Draw));
     assert_eq!(fan(&game.board), 0..0);
     assert!(game.play(Action::Draw));
