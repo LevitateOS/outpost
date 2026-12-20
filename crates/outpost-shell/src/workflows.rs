@@ -70,7 +70,7 @@ pub const APPLICATIONS: [ApplicationSpec; 9] = [
     },
     ApplicationSpec {
         id: "pinball",
-        title: "Outpost Pinball",
+        title: "Pinball",
         icon: "outpost-pinball",
         categories: &["Play"],
         keywords: &["pinball", "arcade", "ramp", "game"],
@@ -399,7 +399,15 @@ mod tests {
             include_str!("../../../applications/solitaire/data/org.resf.Outpost.Solitaire.desktop"),
         )
         .unwrap();
+        assert_eq!(game.title, "Solitaire");
         assert_eq!(game.icon, "outpost-solitaire");
+        let pinball = super::parse_outpost_desktop_entry(
+            "org.resf.Outpost.Pinball.desktop",
+            include_str!("../../../applications/pinball/data/org.resf.Outpost.Pinball.desktop"),
+        )
+        .unwrap();
+        assert_eq!(pinball.title, "Pinball");
+        assert_eq!(application("pinball").unwrap().title, pinball.title);
         assert!(super::matches_catalog_application(&game, "Games", "sol"));
         assert!(!super::matches_catalog_application(
             &game, "Games", "editor"
