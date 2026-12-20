@@ -108,8 +108,12 @@ OLM, Outpost desktop, guest, kernel, and QEMU failures.
   evidence across automatic service restarts.
 - [x] Deploy the exact final committed build to the current VM and retain it at
   the approved Horizon greeter for final project-owner review.
+- [ ] Correct the live greeter to match the approved Horizon reference's exact
+  full-wallpaper, unboxed-form, outlined-mark, clock/date, footer, typography,
+  spacing, control, and two-column composition.
 
 ## Remaining work
+- [ ] Implement and pixel-compare the approved Horizon composition in Rocky.
 - [ ] Present the passed gate for project-owner acceptance.
 
 ## Acceptance criteria
@@ -325,7 +329,9 @@ of this gate through technical passage and current-VM deployment on 2026-12-19,
 with a stop for final live Rocky behavior, visual quality, transition quality,
 and evidence acceptance. Direct interaction invalidated the initial
 `52ffd62` transition claim; transition correction `b65efaa` and lifecycle
-corrections through `b5dbcae` passed the final host and Rocky matrices. The
-exact build is retained at the Horizon greeter for owner review. The gate
+corrections through `b5dbcae` passed their final host and Rocky matrices. On
+2026-12-20 the project owner rejected the retained greeter's visual fidelity:
+the approved mockup is the exact target, not a loose direction. Visual
+acceptance is reopened for implementation and pixel comparison. The gate
 remains in `gates-todo/` until project-owner acceptance. Publication and merge
 remain separate decisions.

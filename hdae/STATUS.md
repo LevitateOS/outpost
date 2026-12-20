@@ -3,7 +3,7 @@
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: 6.97 Outpost Login Manager, technical passage; owner review
+- Active gate: 6.97 Outpost Login Manager, visual fidelity correction
 - Branch: `hdae/6.97-outpost-login-manager` from `main` `9d4713e`
 - Scope: approved Horizon greeter; OLM as the sole Outpost system service;
   typed PAM login; trusted Wayland-session override; authenticated-user desktop;
@@ -21,12 +21,17 @@
   sole-service/process/log probes passed.
 - Alignment: project owner authorized end-to-end execution through technical
   passage and current-VM deployment, with a final live human checkpoint.
+- Owner review on 2026-12-20 rejected visual equivalence. The authoritative
+  target is `design/mockups/outpost-login-horizon-approved.png`, including its
+  full wallpaper, unboxed form, outlined four-square mark, top-right clock/date,
+  bottom status/actions, typography, spacing, controls, and two-column balance.
 - Current VM: exact source marker `b5dbcae`; one active OLM service with zero
   restarts; no desktop record or Workspace supervisor; UID/GID 988 Horizon
   greeter is retained at the login screen with no recent service errors.
-- Exact next action: project-owner live review of appearance, keyboard/pointer
-  behavior, and greeter-to-desktop transition. Keep Gate 6.97 in `gates-todo/`
-  until explicit acceptance; publication remains separate.
+- Exact next action: implement the approved Horizon composition in the native
+  greeter without changing the passing OLM lifecycle boundary, deploy to Rocky,
+  capture and pixel-compare at 1280x800, and iterate before returning to owner
+  review. Keep Gate 6.97 in `gates-todo/`; publication remains separate.
 
 ## Parallel work note
 
