@@ -323,7 +323,12 @@ mod linux {
         let result = wait_for_session_and_broker(&mut child, &mut broker);
         remove_active_session(Path::new(ACTIVE_SESSION_PATH))?;
         terminate_child(&mut broker);
-        login.close().map_err(io::Error::other)?;
+        if let Err(error) = login.close() {
+            log_event(
+                "session-cleanup-warning",
+                &format!("class=pam error={error}"),
+            );
+        }
         let status = result?;
         log_event(
             "session-exited",
