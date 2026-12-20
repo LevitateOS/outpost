@@ -47,12 +47,12 @@ fn visible(p: usize, n: usize, three: bool) -> std::ops::Range<usize> {
 }
 
 // Keep the first and last strips wide and share the rest across the middle.
-fn stack_offset(index: usize, count: usize, room: f64, edge_limit: f64, middle_min: f64) -> f64 {
+fn stack_offset(index: usize, count: usize, room: f64, edge_limit: f64) -> f64 {
     let ends = count.min(2);
     let middle = count - ends;
-    let edge = ((room - middle_min * middle as f64) / ends.max(1) as f64)
-        .max(room / count.max(1) as f64)
-        .min(edge_limit);
+    // Keep the original card artwork at every depth. Give each end
+    // a little extra room without squeezing the middle into slivers.
+    let edge = (room / (ends as f64 + middle as f64 / 1.65).max(1.)).min(edge_limit);
     let inner = (room - edge * ends as f64) / middle.max(1) as f64;
     let gaps = index.min(count);
     let outer = usize::from(gaps > 0) + usize::from(gaps == count && count > 1);
@@ -111,13 +111,7 @@ impl Layout {
                 (
                     x(p),
                     top + back_gap * i.min(down) as f64
-                        + stack_offset(
-                            i.saturating_sub(down),
-                            up,
-                            room,
-                            self.w * 0.44,
-                            self.w * 0.11,
-                        ),
+                        + stack_offset(i.saturating_sub(down), up, room, self.w * 0.44),
                 )
             }
         }
@@ -530,22 +524,6 @@ impl Art {
                 c.source().set_filter(cairo::Filter::Bilinear);
             }
             c.paint().unwrap();
-            // Long runs need horizontal indices so no suit disappears under the next card.
-            if let Some(n) = card
-                && p < 7
-                && i + 1 < b.piles[p].len()
-            {
-                let step = (l.pos(b, Pick(p, i + 1)).1 - l.pos(b, Pick(p, i)).1) * 200. / l.w;
-                if step < 82. {
-                    color(c, 0xfcf5e6, 1.);
-                    rect(c, 3., 2., 194., step + 8., 10.);
-                    fill(c);
-                    color(c, if red(n) { 0xbc211b } else { 0x171613 }, 1.);
-                    let size = (step * 0.96).min(38.);
-                    text(c, rank_label(rank(n)), size, step / 2., size);
-                    pip(c, suit(n), size * 2.45, step / 2., size * 0.80);
-                }
-            }
             c.restore().unwrap()
         };
 
@@ -1104,4 +1082,38 @@ fn table_extends_under_actions_but_cards_stop_above_them() {
         let (_, y) = layout.pos(&g.board, g.board.top(p).unwrap());
         assert!(y + layout.h < 510.);
     }
+}
+
+#[test]
+fn overlap_preserves_full_size_corner_art() {
+    let mut game = Game::new(Mode::default());
+    game.board = Board::deal(&(0..52).collect::<Vec<_>>(), Mode::default());
+    let layout = Layout::new(910., 510.);
+    let art = Art::new();
+    let corner = |g: &Game| {
+        let mut canvas = ImageSurface::create(cairo::Format::ARgb32, 910, 510).unwrap();
+        art.paint(
+            &Context::new(&canvas).unwrap(),
+            g,
+            layout,
+            &Focus::default(),
+            2.,
+        );
+        let (x, y) = layout.pos(&g.board, Pick(0, 0));
+        let mut pixels = Vec::new();
+        for row in canvas
+            .data()
+            .unwrap()
+            .chunks(910 * 4)
+            .skip(y as usize)
+            .take(17)
+        {
+            pixels.extend_from_slice(&row[x as usize * 4..(x as usize + 36) * 4]);
+        }
+        pixels
+    };
+    game.board.piles[0] = vec![12];
+    let full = corner(&game);
+    game.board.piles[0].extend([24, 10, 22, 8, 20, 6, 18, 4]);
+    assert!(full == corner(&game));
 }
