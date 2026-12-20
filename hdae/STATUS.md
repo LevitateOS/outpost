@@ -3,7 +3,7 @@
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: 6.97 Outpost Login Manager, visual fidelity correction
+- Active gate: 6.97 Outpost Login Manager, owner visual review
 - Branch: `hdae/6.97-outpost-login-manager` from `main` `9d4713e`
 - Scope: approved Horizon greeter; OLM as the sole Outpost system service;
   typed PAM login; trusted Wayland-session override; authenticated-user desktop;
@@ -19,19 +19,26 @@
   compositor exit and OLM crash restart. Final host and Rocky regression,
   strict Clippy, direct typed login, Escape, normal-exit, SIGKILL recovery, and
   sole-service/process/log probes passed.
+- Visual correction `5cd54c7` replaced the rejected card-era greeter with the
+  approved full-wallpaper, unboxed, two-column Horizon composition. Host and
+  Rocky Greeter 3/3, strict Clippy, formatting, QEMU harness contract, locked
+  Rocky release build, deployment, and OLM restart passed. The final 1280x800
+  capture `/private/tmp/olm-horizon-5cd54c7.png` has SHA-256
+  `d3aba88a2ca8f1fa6ccff3cddd7f5c141872657b402e97532262d952aef9b448` and
+  closely aligns with the scaled approved reference: mark within 3 pixels,
+  form within 1 pixel horizontally, title within 3 pixels vertically.
 - Alignment: project owner authorized end-to-end execution through technical
   passage and current-VM deployment, with a final live human checkpoint.
 - Owner review on 2026-12-20 rejected visual equivalence. The authoritative
   target is `design/mockups/outpost-login-horizon-approved.png`, including its
   full wallpaper, unboxed form, outlined four-square mark, top-right clock/date,
   bottom status/actions, typography, spacing, controls, and two-column balance.
-- Current VM: exact source marker `b5dbcae`; one active OLM service with zero
+- Current VM: visual build `5cd54c7`; one active OLM service with zero
   restarts; no desktop record or Workspace supervisor; UID/GID 988 Horizon
   greeter is retained at the login screen with no recent service errors.
-- Exact next action: implement the approved Horizon composition in the native
-  greeter without changing the passing OLM lifecycle boundary, deploy to Rocky,
-  capture and pixel-compare at 1280x800, and iterate before returning to owner
-  review. Keep Gate 6.97 in `gates-todo/`; publication remains separate.
+- Exact next action: project-owner review of the retained live Horizon greeter.
+  Keep Gate 6.97 in `gates-todo/` until explicit acceptance; publication remains
+  separate.
 
 ## Parallel work note
 

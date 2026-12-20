@@ -108,12 +108,11 @@ OLM, Outpost desktop, guest, kernel, and QEMU failures.
   evidence across automatic service restarts.
 - [x] Deploy the exact final committed build to the current VM and retain it at
   the approved Horizon greeter for final project-owner review.
-- [ ] Correct the live greeter to match the approved Horizon reference's exact
+- [x] Correct the live greeter to match the approved Horizon reference's exact
   full-wallpaper, unboxed-form, outlined-mark, clock/date, footer, typography,
   spacing, control, and two-column composition.
 
 ## Remaining work
-- [ ] Implement and pixel-compare the approved Horizon composition in Rocky.
 - [ ] Present the passed gate for project-owner acceptance.
 
 ## Acceptance criteria
@@ -272,6 +271,18 @@ OLM, Outpost desktop, guest, kernel, and QEMU failures.
   compositor and UI; no service errors in the final interval. Final capture
   `/private/tmp/olm-final-review.png` has SHA-256
   `47b08b0d3d3975b1161c227d1f86631dc3127320a9a95f83d3b3623a4a33bfb1`.
+- Approved-composition correction `5cd54c7` removes the rejected card-era path,
+  installs the exact summary wallpaper, and renders the outlined mark, unboxed
+  line controls, clock/date, local-authentication status, and bottom actions in
+  the accepted two-column geometry. Host Greeter 3/3, strict Clippy, formatting,
+  QEMU harness contract, and diff checks passed. Rocky Greeter 3/3, strict
+  Clippy, locked release build, installation, and OLM restart passed.
+- Live Rocky capture `/private/tmp/olm-horizon-5cd54c7.png` at 1280x800 has
+  SHA-256 `d3aba88a2ca8f1fa6ccff3cddd7f5c141872657b402e97532262d952aef9b448`.
+  Direct comparison with the approved reference scaled to 1280x800 places the
+  mark within 3 pixels, the form within 1 pixel horizontally, and its title
+  within 3 pixels vertically; control and button baselines closely align. OLM
+  remained active with zero restarts after deployment.
 
 ## Decisions and limitations
 - “Only systemd service” means the only Outpost-owned system unit. Rocky's
@@ -321,7 +332,8 @@ OLM, Outpost desktop, guest, kernel, and QEMU failures.
   experiments; `b65efaa` restores the reliable PAM/logind order and coordinates
   the final fade-through-dark transition; `c5e1e53`, `33876f2`, and `b5dbcae`
   close normal-exit and crash-restart descendant leaks with deterministic and
-  live Rocky evidence
+  live Rocky evidence; `5cd54c7` implements the approved Horizon composition
+  and wallpaper deployment
 
 ## Review policy and outcome
 Human checkpoint. The project owner authorized creation and iterative execution
