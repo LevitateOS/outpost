@@ -1004,22 +1004,24 @@ verify_security_lifecycle() {
     wait_for_outpost
     verify_shell_controls
     ssh_guest '
-        set -eu
         ps -eZ | awk "/outpost-network/ && /:outpost_network_broker_t:/ { found=1 } END { exit !found }"
+    ' || fail "$profile network broker did not enter its dedicated SELinux domain"
+    ssh_guest '
         pgrep -u outpost -f "^/usr/local/bin/outpost-workspace-supervisor" >/dev/null
-    '
+    ' || fail "$profile Workspace supervisors are not running as the authenticated user"
     if [ "$profile" = mls ]; then
         ssh_guest '
             ps -eZ | awk "/outpost-shell/ && /^sysadm_u:sysadm_r:sysadm_t:/ { found=1 } END { exit !found }"
             ps -eZ | awk "/outpost-composit/ && /^sysadm_u:sysadm_r:sysadm_t:/ { found=1 } END { exit !found }"
-        '
+        ' || fail 'MLS graphical processes did not enter the mapped administrator context'
     else
         ssh_guest '
             ps -eZ | awk "/outpost-shell/ && !/:xdm_t:/ && !/:unconfined_service_t:/ { found=1 } END { exit !found }"
         '
     fi
     session_pid=$(ssh_guest "sed -n 's/^pid=//p' /run/outpost/active-session-v1")
-    ssh_guest "sudo kill -TERM -- -$session_pid"
+    ssh_guest "sudo kill -TERM -- -$session_pid" ||
+        fail "$profile authenticated session could not be terminated"
     wait_for_login_manager
     ssh_guest 'test ! -e /run/outpost/active-session-v1'
     verify_security_contexts "$profile"
