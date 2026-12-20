@@ -224,13 +224,10 @@ fn status_markup(g: &Game) -> String {
     } else {
         format!("Score {}", b.home() * 10)
     };
-    let pass = match b.mode.pass_limit() {
-        Some(limit) => format!("{}/{}", b.pass.min(limit), limit),
-        None => format!("{}/∞", b.pass),
-    };
     format!(
-        "{extra}   Pass {pass}    Moves {}    {:02}:{:02}",
-        g.moves(),
+        "{extra}    Win streak {}    Wins {}    {:02}:{:02}",
+        g.win_streak(),
+        stats::overall_rate(&g.completed()),
         g.seconds / 60,
         g.seconds % 60
     )
@@ -452,6 +449,12 @@ fn build(app: &gtk::Application) {
             area.queue_draw()
         })
     };
+    let on_return = refresh.clone();
+    pages.connect_visible_child_name_notify(move |pages| {
+        if pages.visible_child_name().as_deref() == Some("game") {
+            on_return();
+        }
+    });
     refresh();
     for (b, action) in [
         (replay, DealAction::Replay),
@@ -850,10 +853,13 @@ mod tests {
         for _ in 0..9 {
             g.play(Action::Draw);
         }
-        assert!(status_markup(&g).contains("Pass 2/∞"));
-        assert!(status_markup(&Game::new(Mode::default())).contains("Pass 1/3"));
-        assert!(status_markup(&g).contains("Moves 9"));
+        assert!(status_markup(&g).contains("Win streak 0    Wins —    00:00"));
+        g.records[0].played = 4;
+        g.records[0].wins = 3;
+        g.seconds = 72;
+        assert!(status_markup(&g).contains("Wins 75.0%    01:12"));
         g.reset(g.board.mode);
         assert!(status_markup(&g).contains("−$104"));
+        assert!(status_markup(&g).contains("Wins 60.0%"));
     }
 }

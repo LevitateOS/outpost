@@ -34,6 +34,10 @@ fn best(seconds: u64) -> String {
         format!("{}:{:02}", seconds / 60, seconds % 60)
     }
 }
+pub fn overall_rate(records: &[Record; 4]) -> String {
+    let sum = |f: fn(&Record) -> u64| records.iter().map(f).fold(0u64, u64::saturating_add);
+    rate(sum(|r| r.wins), sum(|r| r.played))
+}
 fn results(records: [Record; 4]) -> gtk::Box {
     use gtk::Orientation::{Horizontal, Vertical};
     let body = gtk::Box::new(Vertical, 18);
@@ -51,7 +55,7 @@ fn results(records: [Record; 4]) -> gtk::Box {
     for (name, value) in [
         ("Games", n.to_string()),
         ("Wins", w.to_string()),
-        ("Win rate", rate(w, n)),
+        ("Win rate", overall_rate(&records)),
         ("Fastest win", best(fastest)),
     ] {
         let card = gtk::Box::new(Vertical, 4);

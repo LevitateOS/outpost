@@ -262,6 +262,7 @@ pub struct Game {
     deck: Vec<u8>,
     exclude_deal: bool,
     vegas_carry: i64,
+    prior_streak: u64,
     history: Vec<Turn>,
     future: Vec<Vec<Action>>,
 }
@@ -274,6 +275,7 @@ impl Game {
             deck,
             exclude_deal: false,
             vegas_carry: 0,
+            prior_streak: 0,
             history: vec![],
             future: vec![],
             seconds: 0,
@@ -291,16 +293,30 @@ impl Game {
             self.vegas_carry
         }
     }
+    // Bank only when leaving the deal, so undo and redo cannot double-count.
+    pub fn win_streak(&self) -> u64 {
+        self.prior_streak
+            .saturating_add(u64::from(self.board.won() && !self.exclude_deal))
+    }
+    fn next_streak(&self) -> u64 {
+        if !self.history.is_empty() && !self.board.won() {
+            0
+        } else {
+            self.win_streak()
+        }
+    }
     pub fn reset(&mut self, mode: Mode) {
         *self = Self {
             records: self.records,
             vegas_carry: self.vegas_balance(),
+            prior_streak: self.next_streak(),
             theme: self.theme,
             muted: self.muted,
             ..Self::new(mode)
         }
     }
     pub fn replay(&mut self) {
+        self.prior_streak = self.next_streak();
         self.vegas_carry = self.vegas_balance();
         self.board = Board::deal(&self.deck, self.board.mode);
         self.seconds = 0;
@@ -322,6 +338,7 @@ impl Game {
         all
     }
     pub fn reset_stats(&mut self) {
+        self.prior_streak = 0;
         self.records = Default::default();
         self.exclude_deal = self.board.won();
         for (i, t) in self.history.iter_mut().enumerate() {
@@ -399,13 +416,14 @@ impl Game {
     pub fn encode(&self) -> String {
         use std::fmt::Write;
         let mut s = format!(
-            "S4 {} {} {} {} {} {}\n",
+            "S5 {} {} {} {} {} {} {}\n",
             self.board.mode.index(),
             self.seconds,
             self.theme as u8,
             self.muted as u8,
             self.exclude_deal as u8,
-            self.vegas_carry
+            self.vegas_carry,
+            self.prior_streak
         );
         // Store pre-deal records so undo after reopening also restores statistics.
         let mut records = self.records;
@@ -440,7 +458,7 @@ impl Game {
         let version = t.next()?;
         let legacy = match version {
             "S1" => true,
-            "S2" | "S3" | "S4" => false,
+            "S2" | "S3" | "S4" | "S5" => false,
             _ => {
                 return None;
             }
@@ -461,11 +479,14 @@ impl Game {
             _ => return None,
         };
         g.muted = t.next()? == "1";
-        if matches!(version, "S3" | "S4") {
+        if matches!(version, "S3" | "S4" | "S5") {
             g.exclude_deal = t.next()? == "1"
         }
-        if version == "S4" {
+        if matches!(version, "S4" | "S5") {
             g.vegas_carry = t.next()?.parse().ok()?;
+        }
+        if version == "S5" {
+            g.prior_streak = t.next()?.parse().ok()?;
         }
         let mut records = [Record::default(); 4];
         for r in &mut records {
@@ -701,7 +722,7 @@ mod tests {
                     plan.push(action);
                 }
                 assert_eq!(g.board, deal);
-                assert!(g.batch(plan));
+                assert!(g.batch(plan.clone()));
                 assert!(g.board.won());
                 g.undo();
                 assert_eq!(g.board, deal);
@@ -723,6 +744,7 @@ mod tests {
                         assert!(g.play(g.board.foundation(top).unwrap()))
                     }
                 }
+                assert_eq!(g.win_streak(), 1);
                 assert_eq!(g.board.balance(), 208);
                 assert_eq!(g.records[mode.index()].wins, 1);
                 assert!(!g.play(Draw));
@@ -733,11 +755,27 @@ mod tests {
                 let r = Game::decode(&g.encode()).unwrap();
                 assert_eq!(r.records, g.records);
                 assert!(r.board.won());
+                assert_eq!(r.win_streak(), 1);
+                let mut replay = Game::decode(&r.encode()).unwrap();
+                replay.replay();
+                assert!(replay.batch(plan));
+                assert_eq!(replay.win_streak(), 2);
+                replay.undo();
+                assert_eq!(replay.win_streak(), 1);
+                replay.redo();
+                replay.reset(mode);
+                let mut replay = Game::decode(&replay.encode()).unwrap();
+                assert_eq!(replay.win_streak(), 2);
+                assert!(replay.play(Draw));
+                assert_eq!(replay.win_streak(), 2);
+                replay.replay();
+                assert_eq!(replay.win_streak(), 0);
                 let mut cleared = r;
                 cleared.reset_stats();
                 let mut cleared = Game::decode(&cleared.encode()).unwrap();
                 cleared.undo();
                 cleared.redo();
+                assert_eq!(cleared.win_streak(), 0);
                 assert_eq!(cleared.completed(), [Record::default(); 4]);
                 g.reset(mode);
                 assert_eq!(g.records[mode.index()].wins, 1);
@@ -833,7 +871,9 @@ mod controls {
         g.deck = (0..52).rev().collect();
         g.board = Board::deal(&g.deck, one);
         let save = g.encode();
-        let old = save.replacen("S4 2 0 2 0 0 0", "S3 2 0 2 0 0", 1);
+        let v4 = save.replacen("S5 2 0 2 0 0 0 0", "S4 2 0 2 0 0 0", 1);
+        assert_eq!(Game::decode(&v4).unwrap().win_streak(), 0);
+        let old = v4.replacen("S4 2 0 2 0 0 0", "S3 2 0 2 0 0", 1);
         assert_ne!(old, save);
         let mut g = Game::decode(&old).unwrap();
         assert!(g.play(Action::Move(Pick(0, 0), 7)));
