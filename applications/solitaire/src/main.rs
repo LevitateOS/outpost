@@ -1,4 +1,5 @@
 mod audio;
+mod controls;
 mod stats;
 use audio::{Cue, sound};
 mod game;
@@ -225,9 +226,10 @@ fn build(app: &gtk::Application) {
         .default_width(1000)
         .default_height(690)
         .build();
-    win.set_titlebar(Some(&gtk::HeaderBar::new()));
+    let header = gtk::HeaderBar::new();
+    win.set_titlebar(Some(&header));
     let style = gtk::CssProvider::new();
-    style.load_from_data(&format!("{}{}",stats::CSS,".sol {background:#1d2223;color:#faf2de;font-size:15px;} .sol button {color:#faf2de;background:#303435;border:1px solid #525556;box-shadow:none;padding:4px 12px;min-height:25px;border-radius:7px;font-weight:600;} .sol button:hover {background:#494c4d;} .sol button.on {color:#231909;background:#ffb13b;border-color:#ffbf58;} .sol button:disabled {opacity:0.55;} .sol .linked button:first-child {border-radius:7px 0 0 7px;} .sol .linked button:last-child {border-radius:0 7px 7px 0;} .sol .stats {font-weight:600;color:#ffcf86;}"));
+    style.load_from_data(&format!("{}{}", controls::CSS, stats::CSS));
     gtk::style_context_add_provider_for_display(
         &gtk::prelude::WidgetExt::display(&win),
         &style,
@@ -235,46 +237,57 @@ fn build(app: &gtk::Application) {
     );
     let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
     root.add_css_class("sol");
-    let bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    bar.set_margin_top(9);
-    bar.set_margin_bottom(9);
-    bar.set_margin_start(14);
-    bar.set_margin_end(14);
+    let menu = gtk::MenuButton::builder()
+        .label("Game  ▾")
+        .tooltip_text("Game menu (F10)")
+        .build();
+    header.pack_start(&menu);
+    let pop = gtk::Popover::new();
+    pop.set_has_arrow(false);
+    pop.set_halign(gtk::Align::Start);
+    menu.set_popover(Some(&pop));
+    let options = gtk::Box::new(gtk::Orientation::Vertical, 5);
+    options.add_css_class("game-menu");
+    pop.set_child(Some(&options));
     let new = button("New deal");
-    new.add_css_class("on");
-    bar.append(&new);
-    let group = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    group.add_css_class("linked");
+    let replay = button("Replay deal");
+    options.append(&new);
+    options.append(&replay);
+    options.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    let group = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     let one = button("Draw 1");
     let three = button("Draw 3");
     group.append(&one);
     group.append(&three);
-    bar.append(&group);
+    options.append(&group);
     let vegas = button("Vegas");
     vegas.set_tooltip_text(Some(
         "Virtual $52 stake • $5 per foundation card • Draw 1 allows one pass, Draw 3 allows three",
     ));
-    let replay = button("Replay");
-    bar.append(&vegas);
-    bar.append(&replay);
-    let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    spacer.set_hexpand(true);
-    bar.append(&spacer);
-    let bottom = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    bottom.set_margin_start(12);
-    bottom.set_margin_end(12);
-    bottom.set_margin_top(7);
-    bottom.set_margin_bottom(7);
-    let undo = button("Undo");
-    let redo = button("Redo");
-    let home = button("Send all home");
+    options.append(&vegas);
+    options.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    let settings = controls::action("Settings", "preferences-system-symbolic");
+    options.append(&settings);
+    for b in [&new, &replay, &one, &three, &vegas, &settings] {
+        let popup = pop.downgrade();
+        b.connect_clicked(move |_| {
+            if let Some(p) = popup.upgrade() {
+                p.popdown()
+            }
+        });
+    }
+    let bottom = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    bottom.add_css_class("actions");
+    let undo = controls::action("Undo", "edit-undo-symbolic");
+    let redo = controls::action("Redo", "edit-redo-symbolic");
+    let home = controls::action("Send all home", "go-home-symbolic");
     home.set_tooltip_text(Some(
         "Move all available cards home without drawing • Right-click the table",
     ));
-    let finish = button("Finish");
+    let finish = controls::action("Finish", "object-select-symbolic");
     finish.add_css_class("on");
     finish.set_tooltip_text(Some("Complete this deal using the remaining passes"));
-    let hint = button("Hint");
+    let hint = controls::action("Hint", "help-about-symbolic");
     for b in [&undo, &redo, &hint, &home, &finish] {
         bottom.append(b)
     }
@@ -284,33 +297,14 @@ fn build(app: &gtk::Application) {
     info.add_css_class("stats");
     info.set_margin_end(6);
     bottom.append(&info);
-    let menu = gtk::MenuButton::builder()
-        .icon_name("open-menu-symbolic")
-        .build();
-    let stats_button = button("Stats");
-    bar.append(&stats_button);
-    bar.append(&menu);
-    let pop = gtk::Popover::new();
-    menu.set_popover(Some(&pop));
-    let options = gtk::Box::new(gtk::Orientation::Vertical, 10);
-
-    let alt = gtk::CheckButton::with_label("Garnet backs and midnight felt");
-    let mute = gtk::CheckButton::with_label("Mute sounds");
-    options.append(&alt);
-    options.append(&mute);
-    let rules = gtk::Label::new(Some(
-        "Space draws • H hints • Ctrl+Z undoes\nCtrl+Y redoes • Right-click sends all home\nClassic scores 10 per card home.\nDouble-click to send a card home.\n\nVegas uses a virtual $52 stake.\nEach card home earns $5.\nDraw 1 gets one pass, Draw 3 gets three.",
-    ));
-    rules.set_xalign(0.);
-    options.append(&rules);
-    pop.set_child(Some(&options));
+    let stats_button = button("View statistics");
     let area = gtk::DrawingArea::builder()
         .vexpand(true)
         .hexpand(true)
         .content_height(420)
         .content_width(810)
         .build();
-    root.append(&bar);
+
     root.append(&area);
     root.append(&bottom);
     let pages = gtk::Stack::builder()
@@ -325,8 +319,7 @@ fn build(app: &gtk::Application) {
         .and_then(|s| Game::decode(&s));
     let restored = saved.is_some();
     let game = saved.unwrap_or_else(|| Game::new(Mode::default()));
-    alt.set_active(game.alternate);
-    mute.set_active(game.muted);
+
     let state = Rc::new(RefCell::new(Ui {
         writer: Some(Writer::new(save_path())),
         game,
@@ -336,14 +329,21 @@ fn build(app: &gtk::Application) {
         start: Instant::now() - Duration::from_secs(if restored { 6 } else { 0 }),
         notice: String::new(),
     }));
+    controls::settings(&pages, &settings, &stats_button, state.clone(), &area);
+    let weak = menu.downgrade();
+    pages.connect_visible_child_name_notify(move |p| {
+        if let Some(m) = weak.upgrade() {
+            m.set_visible(p.visible_child_name().as_deref() == Some("game"))
+        }
+    });
     stats::install(&win, &pages, &stats_button, state.clone());
     if !restored && !state.borrow().game.muted {
         sound(Cue::Deal)
     }
     let clock = info.clone();
     let feedback = gtk::Label::new(None);
-    feedback.add_css_class("stats");
-    bar.insert_child_after(&feedback, Some(&spacer));
+    feedback.add_css_class("title");
+    header.set_title_widget(Some(&feedback));
     let ticking = Rc::new(std::cell::Cell::new(false));
     let refresh = {
         let state = state.clone();
@@ -377,11 +377,18 @@ fn build(app: &gtk::Application) {
             finish.set_visible(!b.won() && !b.home_plan(true).is_empty());
             hint.set_sensitive(!b.won());
             info.set_text(&status(g));
-            feedback.set_text(if !b.won() && b.advice().is_none() {
+            let message = if !b.won() && b.advice().is_none() {
                 "No moves left · Undo or replay"
             } else {
                 &u.notice
-            });
+            };
+            if message.is_empty() {
+                feedback.remove_css_class("notice");
+                feedback.set_text("Outpost Solitaire")
+            } else {
+                feedback.add_css_class("notice");
+                feedback.set_text(message)
+            }
             if u.animating() && !ticking.replace(true) {
                 let active = ticking.clone();
                 let st = state.clone();
@@ -475,21 +482,6 @@ fn build(app: &gtk::Application) {
             } else {
                 deal()
             }
-        });
-    }
-    for (b, is_mute) in [(mute, true), (alt, false)] {
-        let state = state.clone();
-        let refresh = refresh.clone();
-        b.connect_toggled(move |w| {
-            let mut u = state.borrow_mut();
-            if is_mute {
-                u.game.muted = w.is_active()
-            } else {
-                u.game.alternate = w.is_active()
-            }
-            u.persist();
-            drop(u);
-            refresh()
         });
     }
     for (b, cmd) in [
@@ -589,8 +581,18 @@ fn build(app: &gtk::Application) {
     let update = refresh;
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);
     let panel = pages.downgrade();
+    let popup = pop.downgrade();
     keys.connect_key_pressed(move |_, key, _, mods| {
         if let Some(p) = panel.upgrade() {
+            if let Some(pop) = popup.upgrade() {
+                if pop.is_visible() {
+                    return glib::Propagation::Proceed;
+                }
+                if key == gdk::Key::F10 && p.visible_child_name().as_deref() == Some("game") {
+                    pop.popup();
+                    return glib::Propagation::Stop;
+                }
+            }
             if key == gdk::Key::s && mods.is_empty() {
                 if p.visible_child_name().as_deref() == Some("stats") {
                     p.set_visible_child_name("game")
@@ -599,7 +601,7 @@ fn build(app: &gtk::Application) {
                 }
                 return glib::Propagation::Stop;
             }
-            if p.visible_child_name().as_deref() == Some("stats") {
+            if p.visible_child_name().as_deref() != Some("game") {
                 if key == gdk::Key::Escape {
                     p.set_visible_child_name("game");
                     return glib::Propagation::Stop;

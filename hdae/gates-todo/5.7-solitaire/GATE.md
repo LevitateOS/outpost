@@ -78,3 +78,14 @@ Use the existing desktop catalog and workspace launcher. Store progress locally.
   checks passed. Verified the installed game reopened at the win screen.
 - Each face-down card shows a narrow strip on a fresh deal. Verified the
   initial layout, 26 local and guest tests, and the running QEMU binary.
+
+## Compact controls and paper table · owner playtest pending
+
+- Game in the title bar (F10) holds deal, replay, draw mode, Vegas and Settings.
+  Settings includes sound, table themes, help and View statistics.
+  The lower row uses symbolic actions, fine dividers and amber counters.
+- Paper is the new installation default. Emerald and Midnight retain their
+  original save values. Verified Paper persisted on the live six-move Vegas
+  deal after relaunch and visited Settings and Statistics via the keyboard.
+- Local and Rocky suites passed 27 tests. Architecture and QEMU checks
+  passed. Guest drag redraw median was 215 µs and p95 was 223 µs.

@@ -5,12 +5,13 @@ pub struct Art {
     atlas: ImageSurface,
     stationary: std::cell::RefCell<Option<Layer>>,
     felt: ImageSurface,
+    paper: ImageSurface,
     faces: [std::cell::OnceCell<ImageSurface>; 54],
 }
 struct Layer {
     layout: Layout,
     board: Board,
-    alternate: bool,
+    theme: Theme,
     skip: Option<Pick>,
     image: ImageSurface,
 }
@@ -260,7 +261,17 @@ impl Art {
             let v = rng.u8(0..16);
             px.copy_from_slice(&[38 + v, 57 + v, v / 2, 255])
         }
+        // A baked, seamless grain keeps the table still during card movement.
+        let mut paper = ImageSurface::create(cairo::Format::Rgb24, 256, 256).unwrap();
+        for row in paper.data().unwrap().chunks_mut(1024) {
+            let fibre = rng.u8(0..4);
+            for px in row.as_chunks_mut::<4>().0 {
+                let v = fibre + rng.u8(0..17);
+                px.copy_from_slice(&[154 + v, 181 + v, 200 + v, 255])
+            }
+        }
         Self {
+            paper,
             atlas,
             stationary: Default::default(),
             felt,
@@ -503,13 +514,13 @@ impl Art {
             let back = side.unwrap_or_else(|| face_down(b, Pick(p, i)));
             // Rasterize each design once at double resolution, including its shadow.
             let card = (!back).then_some(b.piles[p][i]);
-            let index = card.map_or(52 + g.alternate as usize, usize::from);
+            let index = card.map_or(52 + (g.theme == Theme::Midnight) as usize, usize::from);
             let face = self.faces[index].get_or_init(|| {
                 let image = ImageSurface::create(cairo::Format::ARgb32, 208, 292).unwrap();
                 let brush = Context::new(&image).unwrap();
                 brush.scale(2., 2.);
                 brush.translate(2., 2.);
-                self.card(&brush, card, g.alternate);
+                self.card(&brush, card, g.theme == Theme::Midnight);
                 image
             });
             c.scale(0.5, 0.5);
@@ -541,23 +552,30 @@ impl Art {
             c.restore().unwrap()
         };
 
+        let paper = g.theme == Theme::Paper;
         let base = |c: &Context| {
-            let pattern = cairo::SurfacePattern::create(&self.felt);
+            let pattern =
+                cairo::SurfacePattern::create(if paper { &self.paper } else { &self.felt });
             pattern.set_extend(cairo::Extend::Repeat);
             c.set_source(&pattern).unwrap();
             c.paint().unwrap();
-            if g.alternate {
+            if g.theme == Theme::Midnight {
                 color(c, 0x172848, 0.72);
                 c.paint().unwrap();
             }
 
             let shade = cairo::RadialGradient::new(width / 2., 0., 0., width / 2., 0., width * 0.8);
-            shade.add_color_stop_rgba(0., 0., 0.6, 0.4, 0.12);
-            shade.add_color_stop_rgba(1., 0., 0.04, 0.04, 0.48);
+            if paper {
+                shade.add_color_stop_rgba(0., 1., 0.93, 0.72, 0.22);
+                shade.add_color_stop_rgba(1., 0.23, 0.14, 0.06, 0.22);
+            } else {
+                shade.add_color_stop_rgba(0., 0., 0.6, 0.4, 0.12);
+                shade.add_color_stop_rgba(1., 0., 0.04, 0.04, 0.48);
+            }
             c.set_source(&shade).unwrap();
             c.paint().unwrap();
             // Low, engraved mesa silhouettes along the felt edge.
-            color(c, 0x83bba0, 0.14);
+            color(c, if paper { 0x584226 } else { 0x83bba0 }, 0.14);
             for i in 0..6 {
                 let x = width * (i as f64 + 0.45) / 6.;
                 let y = l.height - 5.;
@@ -584,17 +602,17 @@ impl Art {
             for p in 0..13 {
                 let (x, y) = l.anchor(b, Pick(p, 0));
                 if p != WASTE {
-                    color(c, 0x001613, 0.34);
+                    color(c, 0x001613, if paper { 0.09 } else { 0.34 });
                     rect(c, x, y, l.w, l.h, 8.);
                     fill(c);
-                    color(c, 0x9ee9c1, 0.26);
+                    color(c, if paper { 0x19372f } else { 0x9ee9c1 }, 0.32);
                     rect(c, x, y, l.w, l.h, 8.);
                     line(c, 2.);
                     if HOME.contains(&p) {
                         pip(c, p - 7, x + l.w / 2., y + l.h / 2., l.w * 0.37)
                     }
                     if p == STOCK && b.piles[p].is_empty() {
-                        color(c, 0xb5e1ce, 0.9);
+                        color(c, if paper { 0x183932 } else { 0xb5e1ce }, 0.9);
                         text(
                             c,
                             if b.legal(Action::Draw) {
@@ -658,7 +676,7 @@ impl Art {
         } else {
             let mut cache = self.stationary.borrow_mut();
             if !cache.as_ref().is_some_and(|v| {
-                v.layout == l && v.alternate == g.alternate && v.skip == skip && &v.board == b
+                v.layout == l && v.theme == g.theme && v.skip == skip && &v.board == b
             }) {
                 let image = ImageSurface::create(
                     cairo::Format::Rgb24,
@@ -670,7 +688,7 @@ impl Art {
                 *cache = Some(Layer {
                     layout: l,
                     board: b.clone(),
-                    alternate: g.alternate,
+                    theme: g.theme,
                     skip,
                     image,
                 })
@@ -746,7 +764,7 @@ impl Art {
             return;
         }
         let glow = |x: f64, y: f64| {
-            color(c, 0xffb82c, 1.);
+            color(c, if paper { 0x00695d } else { 0xffb82c }, 1.);
             rect(c, x - 2., y - 2., l.w + 4., l.h + 4., 9.);
             line(c, 3.)
         };
@@ -847,7 +865,7 @@ impl Art {
                     fill(c)
                 }
             }
-            color(c, 0xffce77, 1.);
+            color(c, if paper { 0x133e35 } else { 0xffce77 }, 1.);
             text(c, "Deal won!", width / 2., l.height * 0.55, l.w * 0.52);
             text(
                 c,
@@ -889,7 +907,7 @@ mod tests {
         }
     }
     #[test]
-    fn render_full_deck_and_both_finishes() {
+    fn render_full_deck_and_all_finishes() {
         let art = Art::new();
         let canvas = ImageSurface::create(cairo::Format::ARgb32, 1000, 600).unwrap();
         let c = Context::new(&canvas).unwrap();
@@ -901,8 +919,8 @@ mod tests {
             vegas: true,
         });
         g.play(Action::Draw);
-        for alt in [true, false] {
-            g.alternate = alt;
+        for theme in [Theme::Emerald, Theme::Midnight, Theme::Paper] {
+            g.theme = theme;
             art.paint(&c, &g, Layout::new(1000., 600.), &Focus::default(), 1.)
         }
         assert!(canvas.status().is_ok())

@@ -226,11 +226,19 @@ struct Turn {
     records: Record,
     steps: Vec<Action>,
 }
+// Preserve the two original saved table choices.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Theme {
+    Emerald = 0,
+    Midnight = 1,
+    Paper = 2,
+}
+
 pub struct Game {
     pub board: Board,
     pub seconds: u64,
     pub records: [Record; 4],
-    pub alternate: bool,
+    pub theme: Theme,
     pub muted: bool,
     deck: Vec<u8>,
     exclude_deal: bool,
@@ -249,14 +257,14 @@ impl Game {
             future: vec![],
             seconds: 0,
             records: Default::default(),
-            alternate: false,
+            theme: Theme::Paper,
             muted: false,
         }
     }
     pub fn reset(&mut self, mode: Mode) {
         *self = Self {
             records: self.records,
-            alternate: self.alternate,
+            theme: self.theme,
             muted: self.muted,
             ..Self::new(mode)
         }
@@ -362,7 +370,7 @@ impl Game {
             "S3 {} {} {} {} {}\n",
             self.board.mode.index(),
             self.seconds,
-            self.alternate as u8,
+            self.theme as u8,
             self.muted as u8,
             self.exclude_deal as u8
         );
@@ -413,7 +421,12 @@ impl Game {
             vegas: mode >= 2,
         });
         g.seconds = t.next()?.parse().ok()?;
-        g.alternate = t.next()? == "1";
+        g.theme = match t.next()? {
+            "0" => Theme::Emerald,
+            "1" => Theme::Midnight,
+            "2" => Theme::Paper,
+            _ => return None,
+        };
         g.muted = t.next()? == "1";
         if version == "S3" {
             g.exclude_deal = t.next()? == "1"
@@ -579,7 +592,7 @@ mod tests {
             three: true,
             vegas: true,
         });
-        g.alternate = true;
+        g.theme = Theme::Midnight;
         g.seconds = 91;
         for _ in 0..8 {
             assert!(g.play(Draw))
@@ -806,4 +819,17 @@ fn reset_preserves_active_deal_and_clears_saved_history_stats() {
     resumed.redo();
     resumed.undo();
     assert_eq!(resumed.completed(), [Record::default(); 4]);
+}
+
+#[test]
+fn table_choices_survive_replay_deals_and_reload() {
+    let mut game = Game::new(Mode::default());
+    for theme in [Theme::Emerald, Theme::Midnight, Theme::Paper] {
+        game.theme = theme;
+        game.replay();
+        game.reset(Mode::default());
+        let restored = Game::decode(&game.encode()).unwrap();
+        assert_eq!(restored.theme, theme);
+        assert_eq!(restored.board, game.board);
+    }
 }
