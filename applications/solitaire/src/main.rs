@@ -200,10 +200,11 @@ impl Ui {
 fn status(g: &Game) -> String {
     let b = &g.board;
     let extra = if b.mode.vegas {
+        let balance = g.vegas_balance();
         format!(
             "{}${}",
-            if b.balance() < 0 { "−" } else { "+" },
-            b.balance().abs()
+            if balance < 0 { "−" } else { "+" },
+            balance.unsigned_abs()
         )
     } else {
         format!("Score {}", b.home() * 10)
@@ -789,5 +790,7 @@ mod tests {
         assert!(status(&g).contains("Pass 2/∞"));
         assert!(status(&Game::new(Mode::default())).contains("Pass 1/3"));
         assert!(status(&g).contains("Moves 9"));
+        g.reset(g.board.mode);
+        assert!(status(&g).contains("−$104"));
     }
 }

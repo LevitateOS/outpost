@@ -261,6 +261,7 @@ pub struct Game {
     pub muted: bool,
     deck: Vec<u8>,
     exclude_deal: bool,
+    vegas_carry: i64,
     history: Vec<Turn>,
     future: Vec<Vec<Action>>,
 }
@@ -272,6 +273,7 @@ impl Game {
             board: Board::deal(&deck, mode),
             deck,
             exclude_deal: false,
+            vegas_carry: 0,
             history: vec![],
             future: vec![],
             seconds: 0,
@@ -280,15 +282,26 @@ impl Game {
             muted: false,
         }
     }
+    // Only bank a deal when leaving it. The active score follows undo/redo.
+    pub fn vegas_balance(&self) -> i64 {
+        if self.board.mode.vegas {
+            self.vegas_carry
+                .saturating_add(i64::from(self.board.balance()))
+        } else {
+            self.vegas_carry
+        }
+    }
     pub fn reset(&mut self, mode: Mode) {
         *self = Self {
             records: self.records,
+            vegas_carry: self.vegas_balance(),
             theme: self.theme,
             muted: self.muted,
             ..Self::new(mode)
         }
     }
     pub fn replay(&mut self) {
+        self.vegas_carry = self.vegas_balance();
         self.board = Board::deal(&self.deck, self.board.mode);
         self.seconds = 0;
         self.exclude_deal = false;
@@ -386,12 +399,13 @@ impl Game {
     pub fn encode(&self) -> String {
         use std::fmt::Write;
         let mut s = format!(
-            "S3 {} {} {} {} {}\n",
+            "S4 {} {} {} {} {} {}\n",
             self.board.mode.index(),
             self.seconds,
             self.theme as u8,
             self.muted as u8,
-            self.exclude_deal as u8
+            self.exclude_deal as u8,
+            self.vegas_carry
         );
         // Store pre-deal records so undo after reopening also restores statistics.
         let mut records = self.records;
@@ -426,7 +440,7 @@ impl Game {
         let version = t.next()?;
         let legacy = match version {
             "S1" => true,
-            "S2" | "S3" => false,
+            "S2" | "S3" | "S4" => false,
             _ => {
                 return None;
             }
@@ -447,8 +461,11 @@ impl Game {
             _ => return None,
         };
         g.muted = t.next()? == "1";
-        if version == "S3" {
+        if matches!(version, "S3" | "S4") {
             g.exclude_deal = t.next()? == "1"
+        }
+        if version == "S4" {
+            g.vegas_carry = t.next()?.parse().ok()?;
         }
         let mut records = [Record::default(); 4];
         for r in &mut records {
@@ -805,6 +822,39 @@ mod controls {
         assert_eq!(g.moves(), 0);
         assert_eq!(g.seconds, 0);
         assert_eq!(g.board.balance(), -52)
+    }
+    #[test]
+    fn vegas_balance_survives_mode_changes_replay_and_restore() {
+        let one = Mode {
+            three: false,
+            vegas: true,
+        };
+        let mut g = Game::new(one);
+        g.deck = (0..52).rev().collect();
+        g.board = Board::deal(&g.deck, one);
+        let save = g.encode();
+        let old = save.replacen("S4 2 0 2 0 0 0", "S3 2 0 2 0 0", 1);
+        assert_ne!(old, save);
+        let mut g = Game::decode(&old).unwrap();
+        assert!(g.play(Action::Move(Pick(0, 0), 7)));
+        assert_eq!(g.vegas_balance(), -47);
+        g.replay();
+        assert_eq!(g.vegas_balance(), -99);
+        assert!(g.play(Action::Move(Pick(0, 0), 7)));
+        let mut g = Game::decode(&g.encode()).unwrap();
+        assert_eq!(g.vegas_balance(), -94);
+        g.undo();
+        assert_eq!(g.vegas_balance(), -99);
+        g.redo();
+        g.reset(Mode::default());
+        g.reset(Mode::default());
+        let mut g = Game::decode(&g.encode()).unwrap();
+        g.reset(Mode {
+            three: true,
+            vegas: true,
+        });
+        assert_eq!(g.vegas_balance(), -146);
+        assert_eq!(Game::decode(&g.encode()).unwrap().vegas_balance(), -146);
     }
     #[test]
     fn hint_availability_tracks_undo_and_redo() {

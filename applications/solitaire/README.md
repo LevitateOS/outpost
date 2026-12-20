@@ -28,8 +28,10 @@ Click the empty stock to recycle when permitted. Only the top waste card
 can move. Changing the draw count or toggling Vegas starts a new deal
 after confirmation if a game is underway.
 
-Classic scores 10 per card currently home. Vegas starts each deal at −$52 in virtual
-credits and adds $5 per card currently home. A win nets $208. In both scoring modes, Draw 1 allows three
+Classic scores 10 per card currently home. Vegas shares a running balance
+across both draw modes and app restarts. Each deal or replay costs $52 in
+virtual credits and adds $5 per card currently home. Classic games and
+statistics resets leave that balance alone. A win nets $208. In both scoring modes, Draw 1 allows three
 passes through the stock, including the first pass. Draw 3 allows unlimited
 passes. Reaching the limit leaves the board playable.
 
