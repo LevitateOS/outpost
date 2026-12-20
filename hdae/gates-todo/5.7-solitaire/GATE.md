@@ -76,3 +76,5 @@ Use the existing desktop catalog and workspace launcher. Store progress locally.
   across 182 layouts and rendered move 75 from a copy of the completed
   game. All 25 tests passed locally and in Rocky. Architecture and QEMU
   checks passed. Verified the installed game reopened at the win screen.
+- Face-down stacks compress their middle on a fresh deal. Verified the
+  initial layout, 26 local and guest tests, and the running QEMU binary.

@@ -45,6 +45,19 @@ fn visible(p: usize, n: usize, three: bool) -> std::ops::Range<usize> {
     n.saturating_sub(depth)..n
 }
 
+// Keep the first and last strips wide and share the rest across the middle.
+fn stack_offset(index: usize, count: usize, room: f64, edge_limit: f64, middle_min: f64) -> f64 {
+    let ends = count.min(2);
+    let middle = count - ends;
+    let edge = ((room - middle_min * middle as f64) / ends.max(1) as f64)
+        .max(room / count.max(1) as f64)
+        .min(edge_limit);
+    let inner = (room - edge * ends as f64) / middle.max(1) as f64;
+    let gaps = index.min(count);
+    let outer = usize::from(gaps > 0) + usize::from(gaps == count && count > 1);
+    edge * outer as f64 + inner * (gaps - outer) as f64
+}
+
 impl Layout {
     pub fn new(width: f64, height: f64) -> Self {
         let w = (width / 8.65).min(height / 4.95);
@@ -84,22 +97,21 @@ impl Layout {
                 let space = self.height - top - self.h - y;
                 // Pack the backs first, then overlap the middle of a run.
                 // Reserve a selectable strip even for a king-to-ace run.
-                let closed = ((space - self.w * 0.44 * up as f64) / down.max(1) as f64)
-                    .clamp(self.w * 0.045, self.w * 0.235);
-                let room = (space - closed * down as f64).min(self.w * 0.44 * up as f64);
-                let ends = up.min(2);
-                let middle = up - ends;
-                let edge = ((room - self.w * 0.11 * middle as f64) / ends.max(1) as f64)
-                    .max(room / up.max(1) as f64)
-                    .min(self.w * 0.44);
-                let inner = (room - edge * ends as f64) / middle.max(1) as f64;
-                let gaps = i.saturating_sub(down);
-                let outer = usize::from(gaps > 0) + usize::from(gaps == up && up > 1);
+                let backs =
+                    self.w * (0.235 * down.min(2) as f64 + 0.095 * down.saturating_sub(2) as f64);
+                let closed =
+                    (space - self.w * 0.44 * up as f64).clamp(self.w * 0.045 * down as f64, backs);
+                let room = (space - closed).min(self.w * 0.44 * up as f64);
                 (
                     x(p),
-                    top + closed * down.min(i) as f64
-                        + edge * outer as f64
-                        + inner * (gaps - outer) as f64,
+                    top + stack_offset(i, down, closed, self.w * 0.235, self.w * 0.075)
+                        + stack_offset(
+                            i.saturating_sub(down),
+                            up,
+                            room,
+                            self.w * 0.44,
+                            self.w * 0.11,
+                        ),
                 )
             }
         }
@@ -1061,5 +1073,18 @@ fn long_runs_pack_the_middle_and_keep_every_card_selectable() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn fresh_deal_packs_the_middle_of_face_down_stacks() {
+    let b = Board::deal(&(0..52).collect::<Vec<_>>(), Mode::default());
+    let l = Layout::new(910., 459.);
+    for p in 3..7 {
+        let y = |i| l.pos(&b, Pick(p, i)).1;
+        let mid = y(2) - y(1);
+        assert!(mid > l.w * 0.08);
+        assert!(y(1) - y(0) > 2. * mid);
+        assert!(y(p) - y(p - 1) > 2. * mid);
     }
 }
