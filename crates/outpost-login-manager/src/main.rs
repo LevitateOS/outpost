@@ -73,7 +73,7 @@ mod linux {
         let empty = SecretBytes::new(Vec::new()).map_err(io::Error::other)?;
         let mut greeter_backend = PamBackend::new(GREETER_PAM_SERVICE, "tty1", "outpost-greeter")
             .map_err(io::Error::other)?;
-        let mut greeter_login = greeter_backend
+        let greeter_login = greeter_backend
             .authenticate(GREETER_USER, &empty)
             .map_err(io::Error::other)?;
         let socket = bind_socket(greeter_login.identity().uid, greeter_login.identity().gid)?;
