@@ -100,10 +100,14 @@ OLM, Outpost desktop, guest, kernel, and QEMU failures.
 - [x] Run host and Rocky tests, authentication and account-denial matrices,
   session override, logout, OLM/session failure injection, live reboot, and
   exact-build deployment checks.
-- [x] Deploy the exact committed build to the current VM and retain it at the
-  approved Horizon greeter for final project-owner review.
+- [x] Correct the live-discovered DRM/PAM handoff regression, coordinate an
+  opaque dark-teal greeter fade with the authenticated desktop fade-in, and
+  add deterministic Escape cancellation.
+- [ ] Deploy the exact final committed build to the current VM and retain it at
+  the approved Horizon greeter for final project-owner review.
 
 ## Remaining work
+- [ ] Finish the post-correction regression matrix and exact-build deployment.
 - [ ] Present the passed gate for project-owner acceptance.
 
 ## Acceptance criteria
@@ -228,6 +232,16 @@ OLM, Outpost desktop, guest, kernel, and QEMU failures.
   matches the approved dark-teal composition, four-square identity, login
   card, session selector, and restart/power controls. The retained current VM
   is left at this screen for project-owner review.
+- Direct QEMU interaction after the initial technical-passage commit exposed a
+  real acceptance defect: the original greeter teardown produced an extended
+  black interval, and attempts to overlap PAM sessions on tty1 or stage the
+  successor on tty2 broke logind/DRM ownership. Those attempts were rejected.
+- Corrected Rocky transition matrix -> OLM 14/14, Greeter 2/2, compositor
+  99/99, and strict all-target Clippy passed. A 100 ms frame sequence captured
+  the native greeter, its opaque `#071315` transition cover, the successor's
+  matching render overlay, and the final Overview. Kernel DRM ownership transfer
+  still contributes one brief unscanned black frame, but no console, stale
+  greeter, competing session, or unrelated desktop is exposed.
 
 ## Decisions and limitations
 - “Only systemd service” means the only Outpost-owned system unit. Rocky's
@@ -272,13 +286,16 @@ OLM, Outpost desktop, guest, kernel, and QEMU failures.
   session contracts; `125afdf` PAM lifecycle; `c613daa` native greeter and
   supervision; `b009e4c` Rocky harness migration; `d7cc949` through `52ffd62`
   bounded recovery, security, PAM/logind, transition, deployment, and boot
-  corrections discovered by host and live Rocky verification
+  corrections discovered by host and live Rocky verification; `675653e`,
+  `97d7975`, and `1ce5471` document rejected scanout/overlapping-session
+  experiments; `b65efaa` restores the reliable PAM/logind order and coordinates
+  the final fade-through-dark transition
 
 ## Review policy and outcome
 Human checkpoint. The project owner authorized creation and iterative execution
 of this gate through technical passage and current-VM deployment on 2026-12-19,
 with a stop for final live Rocky behavior, visual quality, transition quality,
-and evidence acceptance. Technical passage was reached on 2026-12-20 at
-`52ffd62`; the exact build is retained at the Horizon greeter in the current
-Rocky VM. The gate remains in `gates-todo/` until project-owner acceptance.
-Publication and merge remain separate decisions.
+and evidence acceptance. Direct interaction invalidated the initial
+`52ffd62` transition claim; correction `b65efaa` is under final regression and
+exact-build deployment. The gate remains in `gates-todo/` until project-owner
+acceptance. Publication and merge remain separate decisions.

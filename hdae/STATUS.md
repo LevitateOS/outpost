@@ -3,26 +3,27 @@
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: 6.97 Outpost Login Manager, technical passage; owner review
+- Active gate: 6.97 Outpost Login Manager, final regression and exact deployment
 - Branch: `hdae/6.97-outpost-login-manager` from `main` `9d4713e`
 - Scope: approved Horizon greeter; OLM as the sole Outpost system service;
   typed PAM login; trusted Wayland-session override; authenticated-user desktop;
   graceful transition and recovery; persistent guest and QEMU diagnostics.
-- Last evidence: exact commit `52ffd62` is deployed in the retained Rocky 10.3
-  VM. Host and Rocky OLM, Greeter, Workspace, compositor, Shell, Architecture,
-  experience, deployment-contract, and strict Clippy matrices passed. PAM
-  success and denial, trusted session override, logout, forced OLM failure,
-  persistent journaling, and OLM-requested reboot passed live.
+- Last evidence: correction `b65efaa` restored the proven PAM/logind handoff
+  order and added coordinated dark-teal greeter and desktop transition covers
+  plus deterministic Escape cancellation. Host OLM 11/11 and Greeter 2/2,
+  Rocky OLM 14/14, Greeter 2/2, compositor 99/99, strict Clippy, formatting,
+  and direct 100 ms transition capture passed. The capture shows no console,
+  stale greeter, competing session, or unrelated desktop; DRM ownership
+  transfer contributes one brief unscanned black frame between matching covers.
 - Alignment: project owner authorized end-to-end execution through technical
   passage and current-VM deployment, with a final live human checkpoint.
-- Current VM: booted through `graphical.target`; only
-  `outpost-login-manager.service` is installed, active, and at zero restarts;
-  the manager/PAM worker retain the root lifecycle boundary while the native
-  Horizon greeter and compositor run as `outpost-greeter`. The VM is retained
-  at the login screen for review.
-- Exact next action: project-owner live review of appearance, keyboard/pointer
-  behavior, and the greeter-to-desktop transition. Keep Gate 6.97 in
-  `gates-todo/` until explicit acceptance; publication remains separate.
+- Current VM: running the corrected OLM build after a successful authenticated
+  desktop transition. OLM remains the only Outpost system service.
+- Exact next action: finish the post-correction regression matrix, commit the
+  evidence, redeploy the exact final commit, verify Escape/logout/relogin and
+  unit/process/log ownership, then leave the retained VM at the cleared Horizon
+  greeter for project-owner review. Keep Gate 6.97 in `gates-todo/` until
+  explicit acceptance; publication remains separate.
 
 ## Parallel work note
 
