@@ -2,7 +2,7 @@ use gtk::gdk;
 use gtk::glib;
 use gtk::prelude::*;
 use outpost_minesweeper::model::{Game, Generation, PRESETS, Status};
-use outpost_minesweeper::storage::{self, BestTimes};
+use outpost_minesweeper::storage::{self, Records};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -11,6 +11,7 @@ const APPLICATION_ID: &str = "org.resf.Outpost.Minesweeper";
 struct View {
     window: gtk::ApplicationWindow,
     grid: gtk::Grid,
+    field: gtk::Overlay,
     status: gtk::Label,
     timer: gtk::Label,
     remaining: gtk::Label,
@@ -22,7 +23,7 @@ struct View {
     focused_index: Cell<Option<usize>>,
     game: RefCell<Game>,
     preset_index: Cell<usize>,
-    best_times: RefCell<BestTimes>,
+    records: RefCell<Records>,
     state_path: std::path::PathBuf,
 }
 
@@ -36,22 +37,26 @@ pub fn run() -> glib::ExitCode {
 }
 
 fn build(application: &gtk::Application) {
+    if let Some(window) = application.active_window() {
+        window.present();
+        return;
+    }
     let state_path = storage::state_dir().join("session.conf");
-    let (game, preset_index, best_times) = match storage::load(&state_path) {
-        Some((game, preset_index, best_times))
+    let (game, preset_index, records) = match storage::load(&state_path) {
+        Some((game, preset_index, records))
             if matches!(game.status(), Status::Ready | Status::Playing) =>
         {
-            (game, preset_index, best_times)
+            (game, preset_index, records)
         }
-        Some((finished, preset_index, best_times)) => (
+        Some((finished, preset_index, records)) => (
             Game::new_random(PRESETS[preset_index], finished.generation()),
             preset_index,
-            best_times,
+            records,
         ),
         None => (
             Game::new_random(PRESETS[0], Generation::LogicSolvable),
             0,
-            BestTimes::default(),
+            storage::load_best(&state_path),
         ),
     };
 
@@ -138,7 +143,9 @@ fn build(application: &gtk::Application) {
     grid.set_column_homogeneous(true);
     grid.set_halign(gtk::Align::Center);
     grid.set_valign(gtk::Align::Center);
-    frame.set_child(Some(&grid));
+    let field = gtk::Overlay::new();
+    field.set_child(Some(&grid));
+    frame.set_child(Some(&field));
     body.append(&frame);
     let footer = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     footer.add_css_class("game-footer");
@@ -157,6 +164,7 @@ fn build(application: &gtk::Application) {
     let view = Rc::new(View {
         window,
         grid,
+        field,
         status,
         timer: timer.1,
         remaining: remaining.1,
@@ -168,11 +176,12 @@ fn build(application: &gtk::Application) {
         focused_index: Cell::new(None),
         game: RefCell::new(game),
         preset_index: Cell::new(preset_index),
-        best_times: RefCell::new(best_times),
+        records: RefCell::new(records),
         state_path,
     });
     view.rebuild_grid();
     view.refresh();
+    view.persist();
 
     {
         let view = Rc::clone(&view);
@@ -197,6 +206,9 @@ fn build(application: &gtk::Application) {
             let Some(view) = weak.upgrade() else {
                 return glib::ControlFlow::Break;
             };
+            if view.game.borrow().status() != Status::Playing {
+                return glib::ControlFlow::Continue;
+            }
             view.game.borrow_mut().tick();
             view.timer
                 .set_label(&format_time(view.game.borrow().elapsed_secs()));
@@ -239,6 +251,10 @@ fn build(application: &gtk::Application) {
 
 impl View {
     fn new_game(self: &Rc<Self>) {
+        // Remove either the blast or the victory splash before rebuilding.
+        if let Some(layer) = self.field.last_child().and_downcast::<gtk::DrawingArea>() {
+            self.field.remove_overlay(&layer);
+        }
         let generation = if self.mode.is_active() {
             Generation::LogicSolvable
         } else {
@@ -325,6 +341,9 @@ impl View {
 
     fn act_reveal(&self, x: usize, y: usize) {
         if self.game.borrow_mut().reveal(x, y) {
+            if self.game.borrow().status() == Status::Lost {
+                crate::blast::play(&self.field, &self.grid, &self.game.borrow(), x, y);
+            }
             self.after_action();
         }
     }
@@ -343,10 +362,14 @@ impl View {
         true
     }
     fn after_action(&self) {
-        if self.game.borrow().status() == Status::Won {
-            self.best_times
+        let game = self.game.borrow();
+        let seconds = game.elapsed_secs();
+        let record =
+            self.records
                 .borrow_mut()
-                .record(self.preset_index.get(), self.game.borrow().elapsed_secs());
+                .finish(self.preset_index.get(), game.status(), seconds);
+        if game.status() == Status::Won {
+            crate::victory::play(&self.field, game.preset(), format_time(seconds), record);
         }
         self.refresh();
         self.persist();
@@ -422,7 +445,15 @@ impl View {
                 }
             )));
         }
-        let best = self.best_times.borrow().0[self.preset_index.get()];
+        let records = self.records.borrow();
+        let index = self.preset_index.get();
+        let best = records.times[index];
+        self.best.set_tooltip_text(Some(&format!(
+            "{}  ·  {} wins  ·  {} losses",
+            game.preset().name,
+            records.wins[index],
+            records.losses[index]
+        )));
         self.best
             .set_label(&best.map_or("BEST  —".to_owned(), |seconds| {
                 format!("BEST  {}", format_time(seconds))
@@ -430,12 +461,15 @@ impl View {
     }
 
     fn persist(&self) {
-        let _ = storage::save(
+        if let Err(error) = storage::save(
             &self.state_path,
             &self.game.borrow(),
             self.preset_index.get(),
-            &self.best_times.borrow(),
-        );
+            &self.records.borrow(),
+        ) {
+            eprintln!("Minesweeper save: {error}");
+            self.best.set_label("Save failed");
+        }
     }
 }
 

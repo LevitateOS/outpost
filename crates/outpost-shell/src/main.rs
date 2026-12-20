@@ -727,7 +727,7 @@ fn applications_panel(
     let categories = GtkBox::new(Orientation::Horizontal, 28);
     let active_category = std::rc::Rc::new(std::cell::RefCell::new("Favorites".to_owned()));
     let category_buttons = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Button>::new()));
-    for category in ["Favorites", "All", "Work", "Create", "System"] {
+    for category in ["Favorites", "All", "Work", "Create", "Games", "System"] {
         let button = Button::with_label(category);
         button.add_css_class("outpost-tab");
         if category == "Favorites" {
@@ -764,15 +764,9 @@ fn applications_panel(
         let date_button = date_button.clone();
         Rc::new(move || {
             remove_box_children(&favorites);
-            for id in favorite_ids.borrow().iter() {
-                let Some(spec) = catalog
-                    .borrow()
-                    .iter()
-                    .find(|application| application.id == *id)
-                    .cloned()
-                else {
-                    continue;
-                };
+            for spec in
+                workflows::favorites_in_catalog_order(&catalog.borrow(), &favorite_ids.borrow())
+            {
                 let button = ui::card(&spec.icon, &spec.title, "");
                 button.add_css_class("outpost-favorite-card");
                 button.add_css_class("outpost-application-card");
@@ -780,12 +774,12 @@ fn applications_panel(
                     &button,
                     &status,
                     workspace,
-                    &spec,
+                    spec,
                     &files_button,
                     &settings_button,
                     &date_button,
                 );
-                add_catalog_application_file_drop(&button, &status, workspace, &spec);
+                add_catalog_application_file_drop(&button, &status, workspace, spec);
                 favorites.append(&button);
             }
             favorites.set_visible(favorites.first_child().is_some());
@@ -822,10 +816,11 @@ fn applications_panel(
             let category = active_category.borrow();
             let query = search.text();
             let favorites_selected = category.as_str() == "Favorites";
-            for (spec, card) in filter_cards.borrow().iter() {
-                card.set_visible(workflows::matches_catalog_application(
-                    spec, &category, &query,
-                ));
+            remove_grid_children(&grid);
+            for (column, row, card) in
+                workflows::application_tiles(&filter_cards.borrow(), &category, &query)
+            {
+                grid.attach(card, column, row, 1, 1);
             }
             favorites_section.set_visible(favorites_selected);
             grid.set_visible(!favorites_selected);
@@ -859,17 +854,15 @@ fn applications_panel(
         let filter_cards = Rc::clone(&filter_cards);
         let render_favorites = Rc::clone(&render_favorites);
         let apply_filter = Rc::clone(&apply_filter);
-        let grid = grid.clone();
         let status = status.clone();
         let files_button = files_button.clone();
         let settings_button = settings_button.clone();
         let date_button = date_button.clone();
         Rc::new(move || {
             let refreshed_catalog = workflows::application_catalog();
-            remove_grid_children(&grid);
             favorite_buttons.borrow_mut().clear();
             filter_cards.borrow_mut().clear();
-            for (index, spec) in refreshed_catalog.iter().cloned().enumerate() {
+            for spec in refreshed_catalog.iter().cloned() {
                 let card = ui::card(&spec.icon, &spec.title, "");
                 card.add_css_class("outpost-application-card");
                 connect_catalog_application_action(
@@ -921,8 +914,6 @@ fn applications_panel(
                         }
                     }
                 });
-                let index = i32::try_from(index).expect("application count fits i32");
-                grid.attach(&overlay, index % 4, index / 4, 1, 1);
                 filter_cards.borrow_mut().push((spec, overlay));
             }
             *catalog.borrow_mut() = refreshed_catalog;
@@ -931,11 +922,11 @@ fn applications_panel(
                     *favorite_ids.borrow_mut() = ids;
                     update_favorite_buttons(&favorite_buttons.borrow(), &favorite_ids.borrow());
                     render_favorites();
-                    apply_filter();
                     status.set_visible(false);
                 }
                 Err(message) => show_workflow_error(&status, &message),
             }
+            apply_filter();
         })
     };
     (panel, refresh)
@@ -4600,6 +4591,7 @@ mod tests {
             include_str!("../resources/icons/scalable/apps/outpost-terminal.svg"),
             include_str!("../resources/icons/scalable/apps/outpost-editor.svg"),
             include_str!("../resources/icons/scalable/apps/outpost-minesweeper.svg"),
+            include_str!("../resources/icons/scalable/apps/outpost-solitaire.svg"),
         ];
         assert!(icons.iter().all(|icon| {
             icon.contains("viewBox=\"0 0 64 64\"")

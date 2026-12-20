@@ -1154,7 +1154,7 @@ impl View {
             let base = at(x, z, 2.);
             glow(c, base, r * 2.3, color, 0.3);
             disc(c, base, r * 1.47, r * 1.06, DARK);
-            disc(c, base, r * 1.36, r * 0.96, t.rim);
+            disc(c, base, r * f64::from(loft::BASE_SCALE), r * 0.96, t.rim);
             disc(c, base, r * 1.24, r * 0.87, t.bed);
             let top = self.jet_body(c, (x, z), r, color, pulse, JetKind::Loft);
             if i == 1 {
@@ -1499,7 +1499,7 @@ fn loft_hit_feedback() {
     for (x, z) in loft::POPS
         .map(|(x, z, _)| (x, z))
         .into_iter()
-        .chain([(loft::LEFT, 540.), (SIDE_WALL[0].0, 600.)])
+        .chain([(loft::LEFT, 540.), SIDE_WALL[0]])
     {
         let (u, v) = v.at(x, z, 17.);
         let offset = v.round() as usize * stride + u.round() as usize * 4;
