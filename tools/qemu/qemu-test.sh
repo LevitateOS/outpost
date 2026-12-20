@@ -1011,8 +1011,11 @@ verify_security_lifecycle() {
     ' || fail "$profile Workspace supervisors are not running as the authenticated user"
     if [ "$profile" = mls ]; then
         ssh_guest '
-            ps -eZ | awk "/outpost-shell/ && /^sysadm_u:sysadm_r:sysadm_t:/ { found=1 } END { exit !found }"
-            ps -eZ | awk "/outpost-composi/ && /^sysadm_u:sysadm_r:sysadm_t:/ { found=1 } END { exit !found }"
+            set -eu
+            ps -e -o label= -o comm= | grep -Eq \
+                "^sysadm_u:sysadm_r:sysadm_t:.*[[:space:]]+outpost-shell$"
+            ps -e -o label= -o comm= | grep -Eq \
+                "^sysadm_u:sysadm_r:sysadm_t:.*[[:space:]]+outpost-composi$"
         ' || fail 'MLS graphical processes did not enter the mapped administrator context'
     else
         ssh_guest '
