@@ -3,6 +3,7 @@ use cairo::{Context, FontSlant, FontWeight, ImageSurface};
 use std::f64::consts::{PI, TAU};
 pub struct Art {
     atlas: ImageSurface,
+    stargazer: ImageSurface,
     stationary: std::cell::RefCell<Option<Layer>>,
     felt: ImageSurface,
     faces: [std::cell::OnceCell<ImageSurface>; 54],
@@ -264,6 +265,10 @@ impl Art {
         }
         Self {
             atlas,
+            stargazer: ImageSurface::create_from_png(
+                &mut &include_bytes!("../data/golden-stargazer.png")[..],
+            )
+            .unwrap(),
             stationary: Default::default(),
             felt,
             faces: std::array::from_fn(|_| Default::default()),
@@ -298,7 +303,13 @@ impl Art {
                     }
                 }
             } else {
-                sprite(c, &self.atlas, [147., 13., 335., 595.], [3., 3., 94., 134.])
+                // Use the printed panel inside the supplied card's ivory margin.
+                sprite(
+                    c,
+                    &self.stargazer,
+                    [11., 4., 287., 498.],
+                    [3., 3., 94., 134.],
+                )
             }
             c.restore().unwrap();
             return;
@@ -853,6 +864,23 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn standard_back_has_gold_lily_below_tower() {
+        let art = Art::new();
+        let gold_pixels = |alternate| {
+            let mut image = ImageSurface::create(cairo::Format::ARgb32, 100, 140).unwrap();
+            art.card(&Context::new(&image).unwrap(), None, alternate);
+            let pixels = image.data().unwrap();
+            pixels.as_chunks::<400>().0[86..120]
+                .iter()
+                .flat_map(|row| row.as_chunks::<4>().0[15..85].iter())
+                .filter(|px| px[2] > 155 && px[1] > 105 && px[0] < 125)
+                .count()
+        };
+        assert!(gold_pixels(false) > 300);
+        assert!(gold_pixels(false) > gold_pixels(true) * 2);
+    }
+
     #[test]
     fn render_full_deck_and_all_finishes() {
         let art = Art::new();
