@@ -3,7 +3,7 @@
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: 6.97 Outpost Login Manager, final regression and exact deployment
+- Active gate: 6.97 Outpost Login Manager, technical passage; owner review
 - Branch: `hdae/6.97-outpost-login-manager` from `main` `9d4713e`
 - Scope: approved Horizon greeter; OLM as the sole Outpost system service;
   typed PAM login; trusted Wayland-session override; authenticated-user desktop;
@@ -15,15 +15,18 @@
   and direct 100 ms transition capture passed. The capture shows no console,
   stale greeter, competing session, or unrelated desktop; DRM ownership
   transfer contributes one brief unscanned black frame between matching covers.
+  Follow-up commits through `b5dbcae` remove Workspace descendants after normal
+  compositor exit and OLM crash restart. Final host and Rocky regression,
+  strict Clippy, direct typed login, Escape, normal-exit, SIGKILL recovery, and
+  sole-service/process/log probes passed.
 - Alignment: project owner authorized end-to-end execution through technical
   passage and current-VM deployment, with a final live human checkpoint.
-- Current VM: running the corrected OLM build after a successful authenticated
-  desktop transition. OLM remains the only Outpost system service.
-- Exact next action: finish the post-correction regression matrix, commit the
-  evidence, redeploy the exact final commit, verify Escape/logout/relogin and
-  unit/process/log ownership, then leave the retained VM at the cleared Horizon
-  greeter for project-owner review. Keep Gate 6.97 in `gates-todo/` until
-  explicit acceptance; publication remains separate.
+- Current VM: exact source marker `b5dbcae`; one active OLM service with zero
+  restarts; no desktop record or Workspace supervisor; UID/GID 988 Horizon
+  greeter is retained at the login screen with no recent service errors.
+- Exact next action: project-owner live review of appearance, keyboard/pointer
+  behavior, and greeter-to-desktop transition. Keep Gate 6.97 in `gates-todo/`
+  until explicit acceptance; publication remains separate.
 
 ## Parallel work note
 

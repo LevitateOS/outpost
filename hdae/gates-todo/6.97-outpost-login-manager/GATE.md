@@ -103,11 +103,13 @@ OLM, Outpost desktop, guest, kernel, and QEMU failures.
 - [x] Correct the live-discovered DRM/PAM handoff regression, coordinate an
   opaque dark-teal greeter fade with the authenticated desktop fade-in, and
   add deterministic Escape cancellation.
-- [ ] Deploy the exact final committed build to the current VM and retain it at
+- [x] Remove session descendants after normal compositor exit and after OLM
+  crash recovery, with bounded process-group cleanup and retained runtime
+  evidence across automatic service restarts.
+- [x] Deploy the exact final committed build to the current VM and retain it at
   the approved Horizon greeter for final project-owner review.
 
 ## Remaining work
-- [ ] Finish the post-correction regression matrix and exact-build deployment.
 - [ ] Present the passed gate for project-owner acceptance.
 
 ## Acceptance criteria
@@ -242,6 +244,30 @@ OLM, Outpost desktop, guest, kernel, and QEMU failures.
   matching render overlay, and the final Overview. Kernel DRM ownership transfer
   still contributes one brief unscanned black frame, but no console, stale
   greeter, competing session, or unrelated desktop is exposed.
+- Final post-correction host matrix -> OLM 11/11, Greeter 2/2, Tokens 23/23,
+  Shell 41/41, Experience 6/6 with canonical pixel comparison, Architecture
+  6/6, QEMU harness contract, strict OLM/Greeter Clippy, formatting, and branch
+  diff checks passed. The Editor contract's stale literal expects “ordinary
+  switch” while `main` and the implementation both say “ordinary control”; it
+  is an independent baseline contract mismatch and no Editor behavior changed
+  in this gate.
+- Final Rocky matrix from the exact synced tree -> OLM 15/15 including the
+  Linux orphan-process regression, Greeter 2/2, compositor 99/99, Workspace
+  46/46, Shell 41/41, Tokens 23/23, Architecture 6/6, QEMU harness contract,
+  and strict all-target Clippy passed.
+- Live Escape probe -> typed username/password input cleared and focus returned
+  to Username. Typed greeter login produced UID/GID 1000 compositor and shell
+  on seat0/tty1. Normal compositor termination removed its live Workspace
+  supervisor and returned to a cleared greeter.
+- Live OLM SIGKILL with a running Workspace supervisor -> the automatic restart
+  logged `stale-session-cleaned`, removed the old compositor and supervisor,
+  removed the active-session record, and returned to one usable greeter.
+- Final retained-VM probe at exact source marker `b5dbcae` -> one installed
+  `outpost-login-manager.service`, active with zero restarts; no active desktop
+  record or Workspace supervisor; root manager/PAM worker; UID/GID 988 greeter
+  compositor and UI; no service errors in the final interval. Final capture
+  `/private/tmp/olm-final-review.png` has SHA-256
+  `47b08b0d3d3975b1161c227d1f86631dc3127320a9a95f83d3b3623a4a33bfb1`.
 
 ## Decisions and limitations
 - “Only systemd service” means the only Outpost-owned system unit. Rocky's
@@ -289,13 +315,17 @@ OLM, Outpost desktop, guest, kernel, and QEMU failures.
   corrections discovered by host and live Rocky verification; `675653e`,
   `97d7975`, and `1ce5471` document rejected scanout/overlapping-session
   experiments; `b65efaa` restores the reliable PAM/logind order and coordinates
-  the final fade-through-dark transition
+  the final fade-through-dark transition; `c5e1e53`, `33876f2`, and `b5dbcae`
+  close normal-exit and crash-restart descendant leaks with deterministic and
+  live Rocky evidence
 
 ## Review policy and outcome
 Human checkpoint. The project owner authorized creation and iterative execution
 of this gate through technical passage and current-VM deployment on 2026-12-19,
 with a stop for final live Rocky behavior, visual quality, transition quality,
 and evidence acceptance. Direct interaction invalidated the initial
-`52ffd62` transition claim; correction `b65efaa` is under final regression and
-exact-build deployment. The gate remains in `gates-todo/` until project-owner
-acceptance. Publication and merge remain separate decisions.
+`52ffd62` transition claim; transition correction `b65efaa` and lifecycle
+corrections through `b5dbcae` passed the final host and Rocky matrices. The
+exact build is retained at the Horizon greeter for owner review. The gate
+remains in `gates-todo/` until project-owner acceptance. Publication and merge
+remain separate decisions.
