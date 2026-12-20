@@ -10,7 +10,7 @@ use std::{
     time::Duration,
 };
 
-const CONTROL_SOCKET: &str = "/run/user/1000/outpost-shell-v1.sock";
+const CONTROL_SOCKET_FILE: &str = "outpost-shell-v1.sock";
 const MAX_RESPONSE_BYTES: u64 = 256 * 1024 + 1;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -131,7 +131,8 @@ fn query(workspace: usize, kind: &str, value: &[u8]) -> Result<Response, String>
         encode_hex(value)
     };
     let command = format!("v1 file-query {workspace} {kind} {encoded}\n");
-    let mut stream = UnixStream::connect(CONTROL_SOCKET).map_err(|error| error.to_string())?;
+    let mut stream = UnixStream::connect(outpost_tokens::runtime_path(CONTROL_SOCKET_FILE))
+        .map_err(|error| error.to_string())?;
     stream
         .set_read_timeout(Some(Duration::from_secs(3)))
         .map_err(|error| error.to_string())?;

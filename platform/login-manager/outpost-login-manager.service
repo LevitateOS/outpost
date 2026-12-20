@@ -1,0 +1,32 @@
+[Unit]
+Description=Outpost Login Manager
+Documentation=https://github.com/gmkurtzer/outpost
+After=systemd-logind.service systemd-user-sessions.service
+Conflicts=getty@tty1.service gdm.service
+StartLimitIntervalSec=30
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/outpost-login-manager
+Restart=always
+RestartSec=1
+TTYPath=/dev/tty1
+StandardInput=tty-force
+StandardOutput=journal
+StandardError=journal
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+UMask=0027
+RuntimeDirectory=outpost
+RuntimeDirectoryMode=0755
+NoNewPrivileges=false
+# Filesystem namespace hardening is intentionally not applied here: every
+# authenticated desktop is an OLM child and must retain the host view selected
+# by its Workspace profile. Narrow privileged children harden themselves.
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+CapabilityBoundingSet=CAP_AUDIT_WRITE CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_KILL CAP_NET_ADMIN CAP_SETGID CAP_SETUID CAP_SYS_ADMIN CAP_SYS_CHROOT CAP_SYS_RESOURCE CAP_SYS_TTY_CONFIG
+
+[Install]
+WantedBy=graphical.target

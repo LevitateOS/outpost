@@ -1,4 +1,287 @@
+#[cfg(target_os = "linux")]
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    linux::run()
+}
+
+#[cfg(not(target_os = "linux"))]
 fn main() {
-    eprintln!("outpost-login-manager: runtime wiring is not installed yet");
+    eprintln!("outpost-login-manager runs only on Linux");
     std::process::exit(1);
+}
+
+#[cfg(target_os = "linux")]
+mod linux {
+    use std::{
+        fs, io,
+        os::unix::{fs::PermissionsExt, net::UnixListener},
+        path::Path,
+        process::{Child, Command, Stdio},
+        thread,
+        time::Duration,
+    };
+
+    use outpost_login_manager::{
+        AuthenticationBackend, AuthenticationError, AuthenticationResponse, LoginManagerRequest,
+        ManagedLogin, SecretBytes, Session, SystemAction, load_system_sessions,
+        pam::PamBackend,
+        read_login_manager_request,
+        supervisor::{
+            ACTIVE_SESSION_PATH, ActiveSession, process_start_time, remove_active_session,
+            spawn_session, terminate_session, wait_for_session, write_active_session,
+        },
+        write_authentication_response,
+    };
+
+    const SOCKET_PATH: &str = "/run/outpost/login-manager-v1.sock";
+    const SESSION_DIRECTORY: &str = "/usr/share/wayland-sessions";
+    const CONFIG_PATH: &str = "/etc/outpost/login-manager.conf";
+    const PAM_SERVICE: &str = "outpost";
+    const GREETER_PAM_SERVICE: &str = "outpost-greeter";
+    const GREETER_USER: &str = "outpost-greeter";
+
+    pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+        if unsafe { libc::geteuid() } != 0 {
+            return Err("OLM must run as root".into());
+        }
+        fs::create_dir_all("/run/outpost")?;
+        remove_active_session(Path::new(ACTIVE_SESSION_PATH))?;
+        let sessions = load_system_sessions(Path::new(SESSION_DIRECTORY))?;
+        if sessions.is_empty() {
+            return Err("no trusted Wayland sessions are installed".into());
+        }
+        let default_session = configured_default_session(Path::new(CONFIG_PATH), &sessions);
+        log_event(
+            "manager-started",
+            &format!("default_session={default_session}"),
+        );
+
+        loop {
+            match login_cycle(&sessions, &default_session) {
+                Ok(()) => log_event("cycle-complete", "reason=session-exited"),
+                Err(error) => {
+                    log_event("cycle-failed", &format!("class=runtime error={error}"));
+                    thread::sleep(Duration::from_secs(1));
+                }
+            }
+        }
+    }
+
+    fn login_cycle(sessions: &[Session], default_session: &str) -> io::Result<()> {
+        let empty = SecretBytes::new(Vec::new()).map_err(io::Error::other)?;
+        let mut greeter_backend = PamBackend::new(GREETER_PAM_SERVICE, "tty1", "outpost-greeter")
+            .map_err(io::Error::other)?;
+        let mut greeter_login = greeter_backend
+            .authenticate(GREETER_USER, &empty)
+            .map_err(io::Error::other)?;
+        let socket = bind_socket(greeter_login.identity().uid, greeter_login.identity().gid)?;
+        socket.set_nonblocking(true)?;
+        let greeter_session = greeter_command(sessions, default_session);
+        let mut greeter_child = spawn_session(&greeter_session, greeter_login.identity())?;
+        log_event(
+            "greeter-started",
+            &format!(
+                "pid={} uid={}",
+                greeter_child.id(),
+                greeter_login.identity().uid
+            ),
+        );
+
+        let (session, mut login, mut stream) = loop {
+            let stream = match socket.accept() {
+                Ok((stream, _)) => stream,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    if let Some(status) = greeter_child.try_wait()? {
+                        return Err(io::Error::other(format!(
+                            "greeter exited before authentication: {status}"
+                        )));
+                    }
+                    thread::sleep(Duration::from_millis(40));
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+            let request = match read_login_manager_request(&stream) {
+                Ok(LoginManagerRequest::Authenticate(request)) => request,
+                Ok(LoginManagerRequest::SystemAction(action)) => {
+                    log_event("system-action-requested", system_action_name(action));
+                    perform_system_action(action)?;
+                    continue;
+                }
+                Err(error) => {
+                    log_event(
+                        "authentication-rejected",
+                        &format!("reason=protocol error={error}"),
+                    );
+                    let mut stream = stream;
+                    let _ =
+                        write_authentication_response(&mut stream, AuthenticationResponse::Failed);
+                    continue;
+                }
+            };
+            let Some(session) = sessions
+                .iter()
+                .find(|session| session.id == request.session)
+            else {
+                log_event("authentication-rejected", "reason=session-unavailable");
+                let mut stream = stream;
+                write_authentication_response(&mut stream, AuthenticationResponse::Denied)?;
+                continue;
+            };
+            let mut backend =
+                PamBackend::new(PAM_SERVICE, "tty1", &session.id).map_err(io::Error::other)?;
+            let login = backend.authenticate(&request.username, &request.password);
+            drop(request.password);
+            match login {
+                Ok(login) => break (session, login, stream),
+                Err(error) => {
+                    log_authentication_denial(error);
+                    let mut stream = stream;
+                    write_authentication_response(&mut stream, AuthenticationResponse::Denied)?;
+                }
+            }
+        };
+
+        write_authentication_response(&mut stream, AuthenticationResponse::Accepted)?;
+        log_event(
+            "authentication-accepted",
+            &format!("uid={} session={}", login.identity().uid, session.id),
+        );
+        thread::sleep(Duration::from_millis(520));
+        drop(stream);
+        drop(socket);
+        let _ = fs::remove_file(SOCKET_PATH);
+        terminate_session(&mut greeter_child)?;
+        greeter_login.close().map_err(io::Error::other)?;
+
+        let mut broker = spawn_network_broker(login.identity().uid)?;
+        let mut child = spawn_session(session, login.identity())?;
+        let record = ActiveSession {
+            pid: child.id(),
+            uid: login.identity().uid,
+            start_time: process_start_time(child.id())?,
+        };
+        write_active_session(Path::new(ACTIVE_SESSION_PATH), &record)?;
+        log_event(
+            "session-started",
+            &format!(
+                "pid={} uid={} session={}",
+                child.id(),
+                record.uid,
+                session.id
+            ),
+        );
+        let status = wait_for_session(&mut child)?;
+        remove_active_session(Path::new(ACTIVE_SESSION_PATH))?;
+        terminate_child(&mut broker);
+        login.close().map_err(io::Error::other)?;
+        log_event(
+            "session-exited",
+            &format!("status={}", status.code().unwrap_or(128)),
+        );
+        Ok(())
+    }
+
+    fn bind_socket(uid: u32, gid: u32) -> io::Result<UnixListener> {
+        let path = Path::new(SOCKET_PATH);
+        let _ = fs::remove_file(path);
+        let listener = UnixListener::bind(path)?;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o660))?;
+        // SAFETY: path is a live NUL-free CString and chown does not retain it.
+        let path = std::ffi::CString::new(path.as_os_str().as_encoded_bytes())
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid socket path"))?;
+        if unsafe { libc::chown(path.as_ptr(), uid, gid) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(listener)
+    }
+
+    fn greeter_command(sessions: &[Session], default_session: &str) -> Session {
+        let catalog = sessions
+            .iter()
+            .map(|session| format!("{}:{}", session.id, session.name.replace([':', ';'], " ")))
+            .collect::<Vec<_>>()
+            .join(";");
+        Session {
+            id: "outpost-greeter".to_owned(),
+            name: "Outpost Greeter".to_owned(),
+            command: vec![
+                "/usr/bin/env".into(),
+                "OUTPOST_GREETER_MODE=1".into(),
+                format!("OUTPOST_LOGIN_SESSIONS={catalog}").into(),
+                format!("OUTPOST_LOGIN_DEFAULT_SESSION={default_session}").into(),
+                "/usr/local/bin/outpost-compositor".into(),
+            ],
+        }
+    }
+
+    fn spawn_network_broker(uid: u32) -> io::Result<Child> {
+        Command::new("/usr/local/sbin/outpost-network-broker")
+            .env("OUTPOST_NETWORK_BROKER_UID", uid.to_string())
+            .stdin(Stdio::null())
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::inherit())
+            .spawn()
+    }
+
+    fn terminate_child(child: &mut Child) {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    fn configured_default_session(path: &Path, sessions: &[Session]) -> String {
+        let configured = fs::read_to_string(path).ok().and_then(|contents| {
+            contents.lines().find_map(|line| {
+                line.trim()
+                    .strip_prefix("DefaultSession=")
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_owned)
+            })
+        });
+        configured
+            .filter(|id| sessions.iter().any(|session| &session.id == id))
+            .or_else(|| {
+                sessions
+                    .iter()
+                    .find(|session| session.id == "outpost")
+                    .map(|session| session.id.clone())
+            })
+            .unwrap_or_else(|| sessions[0].id.clone())
+    }
+
+    fn log_authentication_denial(error: AuthenticationError) {
+        let class = match error {
+            AuthenticationError::Denied => "denied",
+            AuthenticationError::AccountUnavailable => "account",
+            AuthenticationError::SessionUnavailable => "session",
+            AuthenticationError::System => "system",
+        };
+        log_event("authentication-rejected", &format!("class={class}"));
+    }
+
+    fn system_action_name(action: SystemAction) -> &'static str {
+        match action {
+            SystemAction::Restart => "action=restart",
+            SystemAction::PowerOff => "action=power-off",
+        }
+    }
+
+    fn perform_system_action(action: SystemAction) -> io::Result<()> {
+        let verb = match action {
+            SystemAction::Restart => "reboot",
+            SystemAction::PowerOff => "poweroff",
+        };
+        Command::new("/usr/bin/systemctl")
+            .arg(verb)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit())
+            .spawn()?;
+        Ok(())
+    }
+
+    fn log_event(event: &str, fields: &str) {
+        eprintln!("olm event={event} {fields}");
+    }
 }

@@ -132,11 +132,11 @@ smithay::backend::renderer::element::render_elements! {
     Border=SolidColorRenderElement,
 }
 
-const METRICS_PATH: &str = "/run/user/1000/outpost-gate4-metrics";
-const SHELL_SOCKET_PATH: &str = "/run/user/1000/outpost-shell-v1.sock";
-const WINDOW_STATE_PATH_PREFIX: &str = "/run/user/1000/outpost-windows-v2-";
-const WORKSPACE_POLICY_PATH_PREFIX: &str = "/run/user/1000/outpost-workspace-policy-v1-";
-const WORKSPACE_AUDIT_PATH: &str = "/run/user/1000/outpost-workspace-audit-v1.log";
+const METRICS_FILE: &str = "outpost-gate4-metrics";
+const SHELL_SOCKET_FILE: &str = "outpost-shell-v1.sock";
+const WINDOW_STATE_PREFIX: &str = "outpost-windows-v2-";
+const WORKSPACE_POLICY_PREFIX: &str = "outpost-workspace-policy-v1-";
+const WORKSPACE_AUDIT_FILE: &str = "outpost-workspace-audit-v1.log";
 const MACHINE_POLICY_PATH: &str = "/etc/outpost/policy.conf";
 const LEGACY_DEMO_PATHS: [&str; 3] = [
     "/run/user/1000/outpost-workload-pids",
@@ -227,11 +227,11 @@ fn logical_output_size(size: Size<i32, Physical>, zoom_percent: u16) -> Size<i32
 }
 
 fn window_state_path(workspace: usize) -> PathBuf {
-    PathBuf::from(format!("{WINDOW_STATE_PATH_PREFIX}{}", workspace + 1))
+    outpost_tokens::runtime_path(&format!("{WINDOW_STATE_PREFIX}{}", workspace + 1))
 }
 
 fn workspace_policy_state_path(workspace: usize) -> PathBuf {
-    PathBuf::from(format!("{WORKSPACE_POLICY_PATH_PREFIX}{}", workspace + 1))
+    outpost_tokens::runtime_path(&format!("{WORKSPACE_POLICY_PREFIX}{}", workspace + 1))
 }
 
 fn window_icon_name(app_id: &str) -> &str {
@@ -264,19 +264,19 @@ fn state_field(value: &str) -> String {
 }
 
 fn prepare_firefox_profile(
-    profile: &str,
+    profile: &Path,
     application_scale_percent: u16,
     appearance: AppearanceMode,
 ) -> io::Result<()> {
     std::fs::create_dir_all(profile)?;
     std::fs::write(
-        format!("{profile}/user.js"),
+        profile.join("user.js"),
         firefox_user_js(application_scale_percent),
     )?;
-    let chrome = format!("{profile}/chrome");
+    let chrome = profile.join("chrome");
     std::fs::create_dir_all(&chrome)?;
     std::fs::write(
-        format!("{chrome}/userChrome.css"),
+        chrome.join("userChrome.css"),
         outpost_tokens::firefox_chrome_stylesheet(match appearance {
             AppearanceMode::Dark => outpost_tokens::Appearance::Dark,
             AppearanceMode::Light => outpost_tokens::Appearance::Light,
@@ -289,16 +289,14 @@ fn install_gtk_theme() -> io::Result<()> {
         outpost_tokens::Appearance::Dark,
         outpost_tokens::Appearance::Light,
     ] {
-        let theme_root = format!(
-            "{}/themes/{}",
-            outpost_tokens::GTK_THEME_DATA_DIR,
-            outpost_tokens::gtk_theme_name(appearance)
-        );
+        let theme_root = outpost_tokens::gtk_theme_data_dir()
+            .join("themes")
+            .join(outpost_tokens::gtk_theme_name(appearance));
         let stylesheet = outpost_tokens::gtk_theme_stylesheet_for(appearance);
         for version in ["gtk-4.0", "gtk-3.0"] {
-            let directory = format!("{theme_root}/{version}");
+            let directory = theme_root.join(version);
             std::fs::create_dir_all(&directory)?;
-            std::fs::write(format!("{directory}/gtk.css"), &stylesheet)?;
+            std::fs::write(directory.join("gtk.css"), &stylesheet)?;
         }
     }
 
@@ -1103,7 +1101,10 @@ fn desktop_setting_values(
 fn set_gsetting(schema: &str, key: &str, value: &str) -> io::Result<()> {
     let status = Command::new("gsettings")
         .args(["set", schema, key, value])
-        .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus")
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            format!("unix:path={}/bus", outpost_tokens::runtime_dir().display()),
+        )
         .status()?;
     if status.success() {
         Ok(())
@@ -1181,7 +1182,7 @@ fn configure_gtk_theme(command: &mut Command) {
         "XDG_DATA_DIRS",
         format!(
             "{}:/usr/local/share:/usr/share",
-            outpost_tokens::GTK_THEME_DATA_DIR
+            outpost_tokens::gtk_theme_data_dir().display()
         ),
     );
 }
@@ -1271,6 +1272,22 @@ fn spawn_workspace_shell(
         .stderr(Stdio::null());
     configure_gtk_theme(&mut shell_command);
     shell_command.spawn()
+}
+
+fn spawn_greeter(wayland_display: &OsStr) -> io::Result<std::process::Child> {
+    let sessions =
+        env::var_os("OUTPOST_LOGIN_SESSIONS").unwrap_or_else(|| OsString::from("outpost:Outpost"));
+    let default_session =
+        env::var_os("OUTPOST_LOGIN_DEFAULT_SESSION").unwrap_or_else(|| OsString::from("outpost"));
+    let mut command = Command::new("outpost-greeter");
+    command
+        .env("WAYLAND_DISPLAY", wayland_display)
+        .env("GDK_BACKEND", "wayland")
+        .env("GSK_RENDERER", "cairo")
+        .env("OUTPOST_LOGIN_SESSIONS", sessions)
+        .env("OUTPOST_LOGIN_DEFAULT_SESSION", default_session)
+        .env("GTK_USE_PORTAL", "0");
+    command.spawn()
 }
 
 fn overview_card_border(hovered: bool) -> (outpost_tokens::Color, f64) {
@@ -3059,6 +3076,7 @@ impl Drop for DirectOutput {
 }
 
 struct State {
+    greeter_mode: bool,
     display_handle: DisplayHandle,
     wayland_display: OsString,
     compositor_state: CompositorState,
@@ -3166,6 +3184,9 @@ impl State {
     fn workspace_for_process(&mut self, pid: u32) -> Option<usize> {
         if let Some(workspace) = self.shell_workspace_for_pid(pid) {
             return Some(workspace);
+        }
+        if self.greeter_mode {
+            return Some(0);
         }
         let processes = read_process_tree().ok()?;
         let roots =
@@ -3725,7 +3746,7 @@ impl State {
         let mut audit = OpenOptions::new()
             .create(true)
             .append(true)
-            .open(WORKSPACE_AUDIT_PATH)?;
+            .open(outpost_tokens::runtime_path(WORKSPACE_AUDIT_FILE))?;
         writeln!(
             audit,
             "v1\t{timestamp}\t{}\t{state}\t{}\t{}\t{}\t{}",
@@ -3887,7 +3908,8 @@ impl State {
         publish_desktop_settings(self.preferences.appearance, percent)
             .map_err(|error| format!("Application scale could not be applied: {error}"))?;
         for workspace in 1..=self.workspace_models.len() {
-            let profile = format!("/run/user/1000/outpost-firefox-workspace-{workspace}");
+            let profile =
+                outpost_tokens::runtime_path(&format!("outpost-firefox-workspace-{workspace}"));
             prepare_firefox_profile(&profile, percent, self.preferences.appearance)
                 .map_err(|error| format!("Firefox scale could not be prepared: {error}"))?;
         }
@@ -4581,6 +4603,28 @@ impl State {
             .and_then(|suffix| suffix.parse::<usize>().ok())
             .and_then(|number| number.checked_sub(1))
             .filter(|index| *index < self.workspace_models.len());
+        if app_id == "org.resf.Outpost.Greeter" {
+            self.surfaces[record_index].workspace = 0;
+            // The greeter is the sole full-output surface in its zero-rail
+            // Workspace. Reusing the Empty role keeps it in the authoritative
+            // scene and input paths without ordinary client borders or window
+            // placement chrome.
+            self.surfaces[record_index].role = SurfaceRole::Empty;
+            surface.with_pending_state(|state| {
+                state.states.set(xdg_toplevel::State::Activated);
+                state.size = Some((self.output.size.w, self.output.size.h).into());
+            });
+            surface.send_configure();
+            if let Some(keyboard) = self.seat.get_keyboard() {
+                keyboard.set_focus(
+                    self,
+                    Some(surface.wl_surface().clone()),
+                    SERIAL_COUNTER.next_serial(),
+                );
+            }
+            self.damage_workspace(0, true);
+            return;
+        }
         if shell_workspace.is_some() && title.is_none() {
             return;
         }
@@ -5459,7 +5503,10 @@ impl State {
         self.client_workspaces.insert(client.id(), workspace);
 
         if application == LaunchApplication::Browser {
-            let profile = format!("/run/user/1000/outpost-firefox-workspace-{}", workspace + 1);
+            let profile = outpost_tokens::runtime_path(&format!(
+                "outpost-firefox-workspace-{}",
+                workspace + 1
+            ));
             prepare_firefox_profile(
                 &profile,
                 self.preferences.application_scale_percent,
@@ -5777,7 +5824,7 @@ impl State {
                 "Outpost Overview active: {workspace_count} live Workspace framebuffers"
             ))?;
             std::fs::write(
-                "/run/user/1000/outpost-overview-ready",
+                outpost_tokens::runtime_path("outpost-overview-ready"),
                 format!("{workspace_count} live Workspace framebuffers\n"),
             )?;
             self.overview_announced = true;
@@ -6789,7 +6836,7 @@ impl State {
             .map(|(workspace, window)| (workspace + 1, window.0))
             .unwrap_or((0, 0));
         std::fs::write(
-            METRICS_PATH,
+            outpost_tokens::runtime_path(METRICS_FILE),
             format!(
                 "view={}\nshell_rails={}\nshell_empty_states={}\npending_surfaces={}\npopup_surfaces={}\nclient_windows={}\nfocused_workspace={}\nfocused_window={}\nworkspace_1_layout={}\nworkspace_2_layout={}\nworkspace_1_placement={}\nworkspace_2_placement={}\noutput_width={}\noutput_height={}\nsurface_commits={}\nworkspace_1_commits={}\nworkspace_2_commits={}\noutput_frames={}\nworkspace_1_frames={}\nworkspace_2_frames={}\nframe_callbacks={}\nlast_render_us={}\nmax_render_us={}\ntotal_render_us={}\nmax_workspace_render_us={}\nmax_output_render_us={}\nrender_frames_over_16ms={}\nrender_frames_over_33ms={}\ninput_to_present_samples={}\nlast_input_to_present_us={}\nmax_input_to_present_us={}\n",
                 self.view_mode.label(),
@@ -9135,9 +9182,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .unwrap_or_else(|_| "outpost_compositor=info,smithay=warn".into()),
         )
         .init();
-    let _ = std::fs::remove_file("/run/user/1000/outpost-overview-ready");
-    let _ = std::fs::remove_file(METRICS_PATH);
-    let _ = std::fs::remove_file(SHELL_SOCKET_PATH);
+    let _ = std::fs::remove_file(outpost_tokens::runtime_path("outpost-overview-ready"));
+    let _ = std::fs::remove_file(outpost_tokens::runtime_path(METRICS_FILE));
+    let shell_socket_path = outpost_tokens::runtime_path(SHELL_SOCKET_FILE);
+    let _ = std::fs::remove_file(&shell_socket_path);
     for path in LEGACY_DEMO_PATHS {
         let _ = std::fs::remove_file(path);
     }
@@ -9275,7 +9323,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
 
-    let shell_listener = UnixListener::bind(SHELL_SOCKET_PATH)?;
+    let shell_listener = UnixListener::bind(&shell_socket_path)?;
     shell_listener.set_nonblocking(true)?;
     event_loop.handle().insert_source(
         Generic::new(shell_listener, Interest::READ, Mode::Level),
@@ -9332,14 +9380,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
 
     let output_geometry = core_rect(output.size);
-    let workspace_count = preferences.layouts.len().max(1);
+    let greeter_mode = env::var_os("OUTPOST_GREETER_MODE").is_some();
+    let workspace_count = if greeter_mode {
+        1
+    } else {
+        preferences.layouts.len().max(1)
+    };
     let mut workspace_models = (0..workspace_count)
         .map(|index| {
             Workspace::new(
                 WorkspaceId((index + 1) as u32),
                 preferences.workspace_names[index].clone(),
                 output_geometry,
-                outpost_tokens::RAIL_WIDTH,
+                if greeter_mode {
+                    0
+                } else {
+                    outpost_tokens::RAIL_WIDTH
+                },
             )
         })
         .collect::<Vec<_>>();
@@ -9365,10 +9422,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let output_size = output.size;
     let physical_output_size = output.physical_size;
-    let workspace_active = preferences.active_workspaces.clone();
+    let workspace_active = if greeter_mode {
+        vec![true]
+    } else {
+        preferences.active_workspaces.clone()
+    };
     let clipboard_cache = ClipboardCache::open(clipboard_cache_path())?;
     let clipboard_results = Arc::new(Mutex::new(Vec::new()));
     let mut state = State {
+        greeter_mode,
         display_handle,
         wayland_display: socket_name.clone(),
         compositor_state,
@@ -9404,7 +9466,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         full_output_damage: true,
         scheduler,
         overview_announced: false,
-        view_mode: DEFAULT_VIEW_MODE,
+        view_mode: if greeter_mode {
+            ViewMode::Workspace(0)
+        } else {
+            DEFAULT_VIEW_MODE
+        },
         view_transition: None,
         metrics: Metrics {
             workspace_commits: vec![0; workspace_count],
@@ -9475,7 +9541,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.preferences.high_contrast,
     )?;
     state.publish_all_window_state();
+    if greeter_mode {
+        let greeter = spawn_greeter(&socket_name)?;
+        tracing::info!(pid = greeter.id(), "launched native Horizon greeter");
+        state.workspace_shells[0] = Some(greeter);
+    }
     for workspace in 0..workspace_count {
+        if greeter_mode {
+            break;
+        }
         if state.workspace_active[workspace] {
             let pid = state.start_workspace_supervisor(workspace)?;
             tracing::info!(
@@ -9486,6 +9560,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     for workspace in 1..=workspace_count {
+        if greeter_mode {
+            break;
+        }
         let shell = spawn_workspace_shell(workspace, &socket_name, &state.preferences)?;
         tracing::info!(
             pid = shell.id(),
@@ -9494,8 +9571,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
         state.workspace_shells[workspace - 1] = Some(shell);
     }
-    for &(workspace, application) in DEFAULT_STARTUP_APPLICATIONS {
-        state.launch_application(workspace, application)?;
+    if !greeter_mode {
+        for &(workspace, application) in DEFAULT_STARTUP_APPLICATIONS {
+            state.launch_application(workspace, application)?;
+        }
     }
     loop {
         event_loop.dispatch(Some(state.render_timeout()), &mut state)?;
@@ -12816,7 +12895,7 @@ mod tests {
             environment.get("XDG_DATA_DIRS"),
             Some(&Some(format!(
                 "{}:/usr/local/share:/usr/share",
-                outpost_tokens::GTK_THEME_DATA_DIR
+                outpost_tokens::gtk_theme_data_dir().display()
             )))
         );
         assert_eq!(

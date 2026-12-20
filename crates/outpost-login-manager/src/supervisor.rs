@@ -1,0 +1,249 @@
+use std::{
+    collections::BTreeMap,
+    ffi::{CString, OsStr},
+    fs, io,
+    os::unix::process::CommandExt,
+    path::Path,
+    process::{Child, Command, ExitStatus, Stdio},
+};
+
+use crate::{AuthenticatedIdentity, Session};
+
+pub const ACTIVE_SESSION_PATH: &str = "/run/outpost/active-session-v1";
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ActiveSession {
+    pub pid: u32,
+    pub uid: u32,
+    pub start_time: u64,
+}
+
+pub fn session_environment(
+    identity: &AuthenticatedIdentity,
+    inherited: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    let runtime = inherited
+        .get("XDG_RUNTIME_DIR")
+        .cloned()
+        .unwrap_or_else(|| format!("/run/user/{}", identity.uid));
+    BTreeMap::from([
+        ("HOME".to_owned(), identity.home.clone()),
+        ("LOGNAME".to_owned(), identity.username.clone()),
+        ("USER".to_owned(), identity.username.clone()),
+        ("SHELL".to_owned(), identity.shell.clone()),
+        (
+            "PATH".to_owned(),
+            "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin".to_owned(),
+        ),
+        ("XDG_RUNTIME_DIR".to_owned(), runtime),
+        ("XDG_SESSION_TYPE".to_owned(), "wayland".to_owned()),
+        ("XDG_CURRENT_DESKTOP".to_owned(), "Outpost".to_owned()),
+        ("XDG_SESSION_DESKTOP".to_owned(), "outpost".to_owned()),
+        ("LIBSEAT_BACKEND".to_owned(), "logind".to_owned()),
+    ])
+}
+
+pub fn spawn_session(session: &Session, identity: &AuthenticatedIdentity) -> io::Result<Child> {
+    let mut command = Command::new(session.program());
+    command
+        .args(&session.command[1..])
+        .current_dir(&identity.home)
+        .env_clear()
+        .envs(&identity.environment)
+        .envs(session_environment(identity, &identity.environment))
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit());
+
+    let username = CString::new(identity.username.as_bytes())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid username"))?;
+    let uid = identity.uid;
+    let gid = identity.gid;
+    let manager_pid = i32::try_from(std::process::id())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid manager PID"))?;
+    // SAFETY: this closure runs after fork and before exec. It performs only
+    // libc identity operations using captured POD/CString storage.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if libc::getppid() != manager_pid {
+                return Err(io::Error::new(
+                    io::ErrorKind::Interrupted,
+                    "login manager exited during session startup",
+                ));
+            }
+            if libc::setpgid(0, 0) != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if libc::initgroups(username.as_ptr(), gid) != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if libc::setgid(gid) != 0 || libc::setuid(uid) != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    command.spawn()
+}
+
+pub fn terminate_session(child: &mut Child) -> io::Result<ExitStatus> {
+    let process_group = i32::try_from(child.id())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid child PID"))?;
+    // SAFETY: a negative PID targets the session process group created before exec.
+    if unsafe { libc::kill(-process_group, libc::SIGTERM) } != 0 {
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() != Some(libc::ESRCH) {
+            return Err(error);
+        }
+    }
+    child.wait()
+}
+
+pub fn wait_for_session(child: &mut Child) -> io::Result<ExitStatus> {
+    child.wait()
+}
+
+pub fn process_start_time(pid: u32) -> io::Result<u64> {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat"))?;
+    let (_, remainder) = stat
+        .rsplit_once(") ")
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid process stat"))?;
+    remainder
+        .split_ascii_whitespace()
+        .nth(19)
+        .and_then(|value| value.parse().ok())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing process start time"))
+}
+
+pub fn write_active_session(path: &Path, session: &ActiveSession) -> io::Result<()> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "record has no parent"))?;
+    fs::create_dir_all(parent)?;
+    let temporary = path.with_extension(format!("tmp-{}", std::process::id()));
+    fs::write(
+        &temporary,
+        format!(
+            "v1\npid={}\nuid={}\nstart_time={}\n",
+            session.pid, session.uid, session.start_time
+        ),
+    )?;
+    fs::set_permissions(
+        &temporary,
+        std::os::unix::fs::PermissionsExt::from_mode(0o644),
+    )?;
+    fs::rename(temporary, path)
+}
+
+pub fn read_active_session(path: &Path) -> io::Result<ActiveSession> {
+    let contents = fs::read_to_string(path)?;
+    let mut pid = None;
+    let mut uid = None;
+    let mut start_time = None;
+    for line in contents.lines().skip(1) {
+        if let Some(value) = line.strip_prefix("pid=") {
+            pid = value.parse().ok();
+        } else if let Some(value) = line.strip_prefix("uid=") {
+            uid = value.parse().ok();
+        } else if let Some(value) = line.strip_prefix("start_time=") {
+            start_time = value.parse().ok();
+        }
+    }
+    match (contents.lines().next(), pid, uid, start_time) {
+        (Some("v1"), Some(pid), Some(uid), Some(start_time)) => Ok(ActiveSession {
+            pid,
+            uid,
+            start_time,
+        }),
+        _ => Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid active-session record",
+        )),
+    }
+}
+
+pub fn remove_active_session(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+pub fn validate_active_session(record: &ActiveSession, expected_parent: u32) -> io::Result<()> {
+    if record.pid != expected_parent || process_start_time(record.pid)? != record.start_time {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "process is outside the active Outpost session",
+        ));
+    }
+    Ok(())
+}
+
+pub fn command_name(command: &OsStr) -> String {
+    Path::new(command)
+        .file_name()
+        .unwrap_or(command)
+        .to_string_lossy()
+        .into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn identity() -> AuthenticatedIdentity {
+        AuthenticatedIdentity {
+            username: "alice".to_owned(),
+            uid: 1001,
+            gid: 1002,
+            home: "/home/alice".to_owned(),
+            shell: "/bin/bash".to_owned(),
+            environment: BTreeMap::from([(
+                "XDG_RUNTIME_DIR".to_owned(),
+                "/run/user/1001".to_owned(),
+            )]),
+        }
+    }
+
+    #[test]
+    fn environment_is_owned_by_the_authenticated_identity() {
+        let environment = session_environment(&identity(), &identity().environment);
+        assert_eq!(environment["HOME"], "/home/alice");
+        assert_eq!(environment["USER"], "alice");
+        assert_eq!(environment["XDG_RUNTIME_DIR"], "/run/user/1001");
+        assert_eq!(environment["XDG_SESSION_TYPE"], "wayland");
+    }
+
+    #[test]
+    fn active_session_record_round_trips_and_rejects_corruption() {
+        let directory = std::env::temp_dir().join(format!(
+            "outpost-active-session-test-{}",
+            std::process::id()
+        ));
+        let path = directory.join("active");
+        let record = ActiveSession {
+            pid: 42,
+            uid: 1001,
+            start_time: 99,
+        };
+        write_active_session(&path, &record).unwrap();
+        assert_eq!(read_active_session(&path).unwrap(), record);
+        fs::write(&path, "broken\n").unwrap();
+        assert_eq!(
+            read_active_session(&path).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn current_process_start_time_is_stable() {
+        let first = process_start_time(std::process::id()).unwrap();
+        assert!(first > 0);
+        assert_eq!(process_start_time(std::process::id()).unwrap(), first);
+    }
+}

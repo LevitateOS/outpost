@@ -700,23 +700,10 @@ mod linux {
     }
 
     fn session_main_pid() -> io::Result<i32> {
-        let output = Command::new("/usr/bin/systemctl")
-            .args([
-                "show",
-                "--property=MainPID",
-                "--value",
-                "outpost-session.service",
-            ])
-            .stdin(Stdio::null())
-            .output()?;
-        if !output.status.success() {
-            return Err(io::Error::other(
-                "could not resolve the Outpost session PID",
-            ));
-        }
-        std::str::from_utf8(&output.stdout)
-            .ok()
-            .and_then(|value| value.trim().parse::<i32>().ok())
+        fs::read_to_string("/run/outpost/active-session-v1")?
+            .lines()
+            .find_map(|line| line.strip_prefix("pid="))
+            .and_then(|value| value.parse::<i32>().ok())
             .filter(|value| *value > 0)
             .ok_or_else(|| io::Error::other("Outpost session PID is not active"))
     }

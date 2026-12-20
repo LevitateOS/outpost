@@ -28,8 +28,8 @@ mod system_status;
 mod ui;
 mod workflows;
 
-const CONTROL_SOCKET: &str = "/run/user/1000/outpost-shell-v1.sock";
-const WINDOW_STATE_PATH_PREFIX: &str = "/run/user/1000/outpost-windows-v2-";
+const CONTROL_SOCKET_FILE: &str = "outpost-shell-v1.sock";
+const WINDOW_STATE_PREFIX: &str = "outpost-windows-v2-";
 const APPLICATION_SCALE_STEPS: [u16; 3] = [85, 100, 115];
 const APPLICATION_SCALE_LABELS: [&str; 3] = ["Small", "Comfortable", "Large"];
 const ZOOM_STEPS: [u16; 7] = [100, 125, 150, 175, 200, 225, 250];
@@ -532,7 +532,7 @@ fn build_ui(application: &Application, workspace: usize) {
 }
 
 fn window_state_path(workspace: usize) -> PathBuf {
-    PathBuf::from(format!("{WINDOW_STATE_PATH_PREFIX}{workspace}"))
+    outpost_tokens::runtime_path(&format!("{WINDOW_STATE_PREFIX}{workspace}"))
 }
 
 fn preferences_path() -> PathBuf {
@@ -4225,7 +4225,8 @@ fn request_command(command: &str) -> Result<Vec<String>, String> {
 }
 
 fn request_command_with_limit(command: &str, limit: u64) -> Result<Vec<String>, String> {
-    let mut stream = UnixStream::connect(CONTROL_SOCKET).map_err(|error| error.to_string())?;
+    let mut stream = UnixStream::connect(outpost_tokens::runtime_path(CONTROL_SOCKET_FILE))
+        .map_err(|error| error.to_string())?;
     stream
         .set_read_timeout(Some(Duration::from_secs(2)))
         .map_err(|error| error.to_string())?;
@@ -4252,7 +4253,8 @@ fn request_command_with_limit(command: &str, limit: u64) -> Result<Vec<String>, 
 }
 
 fn send_command(command: &str) -> Result<(), String> {
-    let mut stream = UnixStream::connect(CONTROL_SOCKET).map_err(|error| error.to_string())?;
+    let mut stream = UnixStream::connect(outpost_tokens::runtime_path(CONTROL_SOCKET_FILE))
+        .map_err(|error| error.to_string())?;
     stream
         .set_read_timeout(Some(Duration::from_secs(2)))
         .map_err(|error| error.to_string())?;

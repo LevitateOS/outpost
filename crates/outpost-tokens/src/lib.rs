@@ -2,6 +2,8 @@
 
 #![forbid(unsafe_code)]
 
+use std::{env, ffi::OsString, path::PathBuf};
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Color(pub u8, pub u8, pub u8, pub u8);
 
@@ -53,7 +55,26 @@ pub const FOCUS_BORDER: Color = Color(191, 133, 48, 255);
 
 pub const GTK_THEME_NAME: &str = "Outpost";
 pub const GTK_THEME_LIGHT_NAME: &str = "Outpost-Light";
-pub const GTK_THEME_DATA_DIR: &str = "/run/user/1000/outpost-theme";
+pub fn runtime_dir() -> PathBuf {
+    runtime_dir_from(env::var_os("XDG_RUNTIME_DIR"))
+}
+
+pub fn runtime_dir_from(value: Option<OsString>) -> PathBuf {
+    value
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        // Compatibility for host-only tests and the temporary direct-session
+        // unit. OLM always supplies the authenticated account's runtime dir.
+        .unwrap_or_else(|| PathBuf::from("/run/user/1000"))
+}
+
+pub fn runtime_path(name: &str) -> PathBuf {
+    runtime_dir().join(name)
+}
+
+pub fn gtk_theme_data_dir() -> PathBuf {
+    runtime_path("outpost-theme")
+}
 
 pub const fn gtk_theme_name(appearance: Appearance) -> &'static str {
     match appearance {
@@ -552,6 +573,7 @@ pub fn firefox_chrome_stylesheet(appearance: Appearance) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ffi::OsString;
 
     #[test]
     fn stylesheet_resolves_semantic_tokens() {
@@ -869,5 +891,14 @@ mod tests {
                 "GTK appearance variants disagree on {property}"
             );
         }
+    }
+
+    #[test]
+    fn runtime_paths_follow_the_authenticated_session_directory() {
+        assert_eq!(
+            runtime_dir_from(Some(OsString::from("/run/user/2407"))),
+            PathBuf::from("/run/user/2407")
+        );
+        assert_eq!(runtime_dir_from(None), PathBuf::from("/run/user/1000"));
     }
 }

@@ -14,6 +14,8 @@ use std::{
 mod authentication;
 #[cfg(target_os = "linux")]
 pub mod pam;
+#[cfg(target_os = "linux")]
+pub mod supervisor;
 
 pub use authentication::{
     AuthenticatedIdentity, AuthenticationBackend, AuthenticationError, ManagedLogin,
@@ -31,6 +33,37 @@ pub enum ProtocolError {
     InvalidUtf8,
     FieldTooLong(&'static str),
     InvalidSession,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum AuthenticationResponse {
+    Accepted,
+    Denied,
+    Failed,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SystemAction {
+    Restart,
+    PowerOff,
+}
+
+#[derive(Debug)]
+pub enum LoginManagerRequest {
+    Authenticate(AuthenticateRequest),
+    SystemAction(SystemAction),
+}
+
+pub fn write_authentication_response(
+    mut writer: impl Write,
+    response: AuthenticationResponse,
+) -> io::Result<()> {
+    let value = match response {
+        AuthenticationResponse::Accepted => "v1 accepted\n",
+        AuthenticationResponse::Denied => "v1 denied\n",
+        AuthenticationResponse::Failed => "v1 failed\n",
+    };
+    writer.write_all(value.as_bytes())
 }
 
 impl fmt::Display for ProtocolError {
@@ -119,9 +152,51 @@ pub fn write_authenticate_request(
     Ok(())
 }
 
-pub fn read_authenticate_request(
+pub fn write_system_action_request(
+    mut writer: impl Write,
+    action: SystemAction,
+) -> Result<(), ProtocolError> {
+    let action = match action {
+        SystemAction::Restart => "restart",
+        SystemAction::PowerOff => "power-off",
+    };
+    writeln!(writer, "v1 system-action {action}")?;
+    Ok(())
+}
+
+pub fn read_login_manager_request(
     mut reader: impl Read,
-) -> Result<AuthenticateRequest, ProtocolError> {
+) -> Result<LoginManagerRequest, ProtocolError> {
+    let header = read_header(&mut reader)?;
+    let mut fields = header.split_ascii_whitespace();
+    if fields.next() != Some("v1") {
+        return Err(ProtocolError::InvalidHeader);
+    }
+    match fields.next() {
+        Some("authenticate") => read_authenticate_body(reader, fields),
+        Some("system-action") => {
+            let action = match fields.next() {
+                Some("restart") => SystemAction::Restart,
+                Some("power-off") => SystemAction::PowerOff,
+                _ => return Err(ProtocolError::InvalidHeader),
+            };
+            if fields.next().is_some() {
+                return Err(ProtocolError::InvalidHeader);
+            }
+            Ok(LoginManagerRequest::SystemAction(action))
+        }
+        _ => Err(ProtocolError::InvalidHeader),
+    }
+}
+
+pub fn read_authenticate_request(reader: impl Read) -> Result<AuthenticateRequest, ProtocolError> {
+    match read_login_manager_request(reader)? {
+        LoginManagerRequest::Authenticate(request) => Ok(request),
+        LoginManagerRequest::SystemAction(_) => Err(ProtocolError::InvalidHeader),
+    }
+}
+
+fn read_header(mut reader: impl Read) -> Result<String, ProtocolError> {
     let mut header = Vec::with_capacity(64);
     loop {
         let mut byte = [0_u8; 1];
@@ -133,11 +208,13 @@ pub fn read_authenticate_request(
         }
         header.push(byte[0]);
     }
-    let header = std::str::from_utf8(&header).map_err(|_| ProtocolError::InvalidHeader)?;
-    let mut fields = header.split_ascii_whitespace();
-    if fields.next() != Some("v1") || fields.next() != Some("authenticate") {
-        return Err(ProtocolError::InvalidHeader);
-    }
+    String::from_utf8(header).map_err(|_| ProtocolError::InvalidHeader)
+}
+
+fn read_authenticate_body<'a>(
+    mut reader: impl Read,
+    mut fields: impl Iterator<Item = &'a str>,
+) -> Result<LoginManagerRequest, ProtocolError> {
     let username_len = parse_length(fields.next(), MAX_USERNAME_BYTES, "username")?;
     let password_len = parse_length(fields.next(), MAX_PASSWORD_BYTES, "password")?;
     let session_len = parse_length(fields.next(), MAX_SESSION_ID_BYTES, "session")?;
@@ -154,11 +231,11 @@ pub fn read_authenticate_request(
         String::from_utf8(body[..username_len].to_vec()).map_err(|_| ProtocolError::InvalidUtf8)?;
     let password = SecretBytes::new(body[username_len..session_start].to_vec())?;
     body.fill(0);
-    Ok(AuthenticateRequest {
+    Ok(LoginManagerRequest::Authenticate(AuthenticateRequest {
         username,
         password,
         session,
-    })
+    }))
 }
 
 fn parse_length(
@@ -440,6 +517,22 @@ mod tests {
         assert_eq!(
             write_authenticate_request(&mut bytes, "alice", b"secret", "../evil").unwrap_err(),
             ProtocolError::InvalidSession
+        );
+    }
+
+    #[test]
+    fn system_actions_are_explicit_bounded_frames() {
+        for action in [SystemAction::Restart, SystemAction::PowerOff] {
+            let mut bytes = Vec::new();
+            write_system_action_request(&mut bytes, action).unwrap();
+            assert!(matches!(
+                read_login_manager_request(bytes.as_slice()).unwrap(),
+                LoginManagerRequest::SystemAction(parsed) if parsed == action
+            ));
+        }
+        assert_eq!(
+            read_login_manager_request(b"v1 system-action shell\n".as_slice()).unwrap_err(),
+            ProtocolError::InvalidHeader
         );
     }
 

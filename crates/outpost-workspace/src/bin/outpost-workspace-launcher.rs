@@ -90,19 +90,35 @@ fn verify_session_parent() -> Result<(), Box<dyn std::error::Error>> {
     if comm.trim() != "outpost-composi" {
         return Err("Workspace launcher parent is not the Outpost compositor".into());
     }
-    let output = Command::new("/usr/bin/systemctl")
-        .args([
-            "show",
-            "--property=MainPID",
-            "--value",
-            "outpost-session.service",
-        ])
-        .output()?;
-    let session = std::str::from_utf8(&output.stdout)?.trim().parse::<i32>()?;
-    if !output.status.success() || session != parent {
+    let record = active_session_record()?;
+    if record.0 != parent || record.1 != process_start_time(parent)? {
         return Err("Workspace launcher is outside the active Outpost session".into());
     }
     Ok(())
+}
+
+fn active_session_record() -> Result<(i32, u64), Box<dyn std::error::Error>> {
+    let contents = fs::read_to_string("/run/outpost/active-session-v1")?;
+    let pid = contents
+        .lines()
+        .find_map(|line| line.strip_prefix("pid="))
+        .ok_or("active session PID is absent")?
+        .parse()?;
+    let start_time = contents
+        .lines()
+        .find_map(|line| line.strip_prefix("start_time="))
+        .ok_or("active session start time is absent")?
+        .parse()?;
+    Ok((pid, start_time))
+}
+
+fn process_start_time(pid: i32) -> Result<u64, Box<dyn std::error::Error>> {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat"))?;
+    stat.rsplit_once(") ")
+        .and_then(|(_, fields)| fields.split_ascii_whitespace().nth(19))
+        .ok_or_else(|| std::io::Error::other("process start time is absent"))?
+        .parse()
+        .map_err(Into::into)
 }
 
 fn supervisor_program() -> Result<OsString, Box<dyn std::error::Error>> {

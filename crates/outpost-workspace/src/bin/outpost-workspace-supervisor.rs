@@ -384,7 +384,7 @@ fn spawn_application(
             "XDG_DATA_DIRS",
             format!(
                 "{}:/usr/local/share:/usr/share",
-                outpost_tokens::GTK_THEME_DATA_DIR
+                outpost_tokens::gtk_theme_data_dir().display()
             ),
         );
     if private_runtime {
@@ -430,7 +430,7 @@ fn spawn_path(
             "XDG_DATA_DIRS",
             format!(
                 "{}:/usr/local/share:/usr/share",
-                outpost_tokens::GTK_THEME_DATA_DIR
+                outpost_tokens::gtk_theme_data_dir().display()
             ),
         );
     if private_runtime {
@@ -529,7 +529,7 @@ fn spawn_path_command(
             "XDG_DATA_DIRS",
             format!(
                 "{}:/usr/local/share:/usr/share",
-                outpost_tokens::GTK_THEME_DATA_DIR
+                outpost_tokens::gtk_theme_data_dir().display()
             ),
         );
     if private_runtime {
@@ -777,9 +777,15 @@ fn path_command_for(application: PathApplication, path: &Path) -> Command {
 
 fn firefox_profile(workspace: u32, private_runtime: bool, launch_sequence: u64) -> String {
     if private_runtime {
-        format!("/run/user/1000/outpost-firefox-workspace-{workspace}-{launch_sequence}")
+        outpost_tokens::runtime_path(&format!(
+            "outpost-firefox-workspace-{workspace}-{launch_sequence}"
+        ))
+        .to_string_lossy()
+        .into_owned()
     } else {
-        format!("/run/user/1000/outpost-firefox-workspace-{workspace}")
+        outpost_tokens::runtime_path(&format!("outpost-firefox-workspace-{workspace}"))
+            .to_string_lossy()
+            .into_owned()
     }
 }
 
