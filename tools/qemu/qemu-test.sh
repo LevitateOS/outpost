@@ -459,14 +459,15 @@ wait_for_login_manager() {
     fail 'Outpost Login Manager did not reach the greeter'
 }
 
-authenticate_test_user() {
-    test_password=outpost
-    ssh_guest "printf '%s:%s\\n' outpost '$test_password' | sudo chpasswd"
-    ssh_guest "sudo -u outpost-greeter env TEST_PASSWORD='$test_password' python3 - <<'PY'
+request_authentication() {
+    test_username=$1
+    test_password=$2
+    expected_response=$3
+    ssh_guest "sudo -u outpost-greeter env TEST_USERNAME='$test_username' TEST_PASSWORD='$test_password' EXPECTED_RESPONSE='$expected_response' python3 - <<'PY'
 import os
 import socket
 
-username = b'outpost'
+username = os.environ['TEST_USERNAME'].encode()
 password = os.environ['TEST_PASSWORD'].encode()
 session = b'outpost'
 frame = (
@@ -478,9 +479,16 @@ client.connect('/run/outpost/login-manager-v1.sock')
 client.sendall(frame)
 client.shutdown(socket.SHUT_WR)
 response = client.recv(32)
-if response != b'v1 accepted\\n':
+expected = f\"v1 {os.environ['EXPECTED_RESPONSE']}\\n\".encode()
+if response != expected:
     raise SystemExit(f'authentication failed: {response!r}')
 PY"
+}
+
+authenticate_test_user() {
+    test_password=outpost
+    ssh_guest "printf '%s:%s\\n' outpost '$test_password' | sudo chpasswd"
+    request_authentication outpost "$test_password" accepted
 }
 
 wait_for_authenticated_outpost() {
@@ -1039,6 +1047,81 @@ verify_security_lifecycle() {
     say "$profile security login, Workspace, logout, and greeter recovery passed"
 }
 
+verify_stig_pam_controls() {
+    ssh_guest '
+        set -eu
+        sudo faillock --user outpost --reset 2>/dev/null || true
+        printf "%s:%s\n" outpost outpost | sudo chpasswd
+        sudo chage -d 0 outpost
+    '
+    request_authentication outpost outpost denied
+    ssh_guest '
+        set -eu
+        sudo chage -d "$(date +%F)" outpost
+        sudo faillock --user outpost --reset 2>/dev/null || true
+    '
+
+    deny=$(ssh_guest "sed -n 's/^[[:space:]]*deny[[:space:]]*=[[:space:]]*\\([0-9][0-9]*\\).*/\\1/p' /etc/security/faillock.conf | head -n 1")
+    case "$deny" in
+        ''|*[!0-9]*) fail 'STIG faillock policy has no numeric deny threshold' ;;
+    esac
+    attempts=$deny
+    while [ "$attempts" -gt 0 ]; do
+        request_authentication outpost definitely-wrong denied
+        attempts=$((attempts - 1))
+    done
+    request_authentication outpost outpost denied
+    ssh_guest '
+        set -eu
+        sudo faillock --user outpost | grep -q outpost
+        sudo faillock --user outpost --reset
+    '
+    say 'STIG password-expiry and PAM lockout controls passed'
+}
+
+verify_stig_system_controls() {
+    ssh_guest '
+        set -eu
+        systemctl is-active --quiet auditd.service
+        sudo auditctl -s | grep -Eq "^enabled[[:space:]]+[12]$"
+        findmnt -n -o OPTIONS /run | grep -Eq "(^|,)rw(,|$)"
+        findmnt -n -o OPTIONS /run | grep -Eq "(^|,)nosuid(,|$)"
+        findmnt -n -o OPTIONS /run | grep -Eq "(^|,)nodev(,|$)"
+        test "$(stat -c %U:%G:%a /etc/outpost/login-manager.conf)" = root:root:644
+        test "$(stat -c %U:%G:%a /etc/systemd/system/outpost-login-manager.service)" = root:root:644
+        test "$(systemctl show outpost-login-manager.service -p UMask --value)" = 0027
+        test "$(systemctl show outpost-login-manager.service -p RuntimeDirectoryMode --value)" = 0755
+        systemctl show outpost-login-manager.service -p RestrictAddressFamilies --value |
+            grep -q AF_UNIX
+        systemd-analyze security outpost-login-manager.service --no-pager >
+            /var/tmp/outpost-security/service-security.txt
+    '
+    say 'STIG audit, filesystem, and service-hardening controls passed'
+}
+
+verify_stig_audit_lifecycle() {
+    ssh_guest '
+        set -eu
+        records=$(sudo ausearch -m USER_LOGIN,USER_START,USER_END -ts today --raw 2>/dev/null)
+        printf "%s\n" "$records" | grep -q "acct=\"outpost\""
+        printf "%s\n" "$records" | grep -q "res=success"
+    '
+
+    authenticate_test_user
+    wait_for_authenticated_outpost
+    failed_pid=$(ssh_guest "sed -n 's/^pid=//p' /run/outpost/active-session-v1")
+    ssh_guest "sudo kill -KILL $failed_pid"
+    wait_for_login_manager
+    ssh_guest 'test ! -e /run/outpost/active-session-v1'
+
+    previous_boot_id=$(ssh_guest 'cat /proc/sys/kernel/random/boot_id')
+    ssh_guest 'sudo reboot' >/dev/null 2>&1 || true
+    wait_for_guest_reboot "$previous_boot_id"
+    wait_for_login_manager
+    verify_security_contexts targeted
+    say 'STIG audit, forced-child recovery, and reboot controls passed'
+}
+
 verify_mls_denial() {
     ssh_guest '
         set -eu
@@ -1343,10 +1426,19 @@ run_security_test() {
     configure_security_profile "$security_profile"
     ssh_guest 'sudo systemctl start graphical.target; sudo systemctl restart outpost-login-manager.service'
     wait_for_login_manager
+    case "$security_profile" in
+        stig|stig_gui)
+            verify_stig_pam_controls
+            verify_stig_system_controls
+            ;;
+    esac
     verify_security_lifecycle "$security_profile"
     if [ "$security_profile" = mls ]; then
         verify_mls_denial
     fi
+    case "$security_profile" in
+        stig|stig_gui) verify_stig_audit_lifecycle ;;
+    esac
     collect_security_evidence
     ssh_guest 'sudo poweroff' >/dev/null 2>&1 || true
     wait_for_qemu_exit

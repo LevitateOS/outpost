@@ -213,6 +213,18 @@ grep -Fq 'xccdf_org.ssgproject.content_profile_' tools/qemu/qemu-test.sh ||
     fail 'security matrix does not select exact SCAP profile identifiers'
 grep -Fq 'post-remediation.arf.xml' tools/qemu/qemu-test.sh ||
     fail 'security matrix does not retain a post-remediation ARF'
+for probe in verify_stig_pam_controls verify_stig_system_controls verify_stig_audit_lifecycle; do
+    grep -Fq "$probe" tools/qemu/qemu-test.sh ||
+        fail "security matrix lacks $probe"
+done
+grep -Fq 'sudo chage -d 0 outpost' tools/qemu/qemu-test.sh ||
+    fail 'STIG matrix does not probe password expiry'
+grep -Fq 'sudo faillock --user outpost' tools/qemu/qemu-test.sh ||
+    fail 'STIG matrix does not probe account lockout'
+grep -Fq 'systemd-analyze security outpost-login-manager.service' tools/qemu/qemu-test.sh ||
+    fail 'STIG matrix does not retain service-hardening evidence'
+grep -Fq 'sudo kill -KILL' tools/qemu/qemu-test.sh ||
+    fail 'STIG matrix does not inject an authenticated child failure'
 grep -Fq 'security-evidence' tools/qemu/qemu-test.sh ||
     fail 'security matrix does not retain host evidence'
 grep -Fq 'ausearch -m AVC,USER_AVC,USER_LOGIN,USER_START,USER_END -ts today' \
