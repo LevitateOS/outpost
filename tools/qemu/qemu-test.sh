@@ -414,7 +414,7 @@ wait_for_login_manager() {
 authenticate_test_user() {
     test_password=outpost-test-password
     ssh_guest "printf '%s:%s\\n' outpost '$test_password' | sudo chpasswd"
-    ssh_guest "TEST_PASSWORD='$test_password' python3 - <<'PY'
+    ssh_guest "sudo -u outpost-greeter env TEST_PASSWORD='$test_password' python3 - <<'PY'
 import os
 import socket
 

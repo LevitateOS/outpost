@@ -178,7 +178,11 @@ fn build_ui(application: &Application) {
                     AuthenticationResponse::Accepted => {
                         status_clone.set_text("Opening your workspace…");
                         mark_clone.add_css_class("accepted");
-                        center_clone.add_css_class(if reduced_motion_clone.get() {
+                        let reduced_motion = reduced_motion_clone.get();
+                        if !reduced_motion {
+                            mark_clone.add_css_class("accepted-motion");
+                        }
+                        center_clone.add_css_class(if reduced_motion {
                             "session-transition-reduced"
                         } else {
                             "session-transition"
@@ -300,10 +304,10 @@ fn stylesheet() -> String {
          .outpost-mark .mark-tile {{ background: {accent}; border-radius: 9px; }}\n\
          .outpost-mark.authenticating .mark-tile {{ opacity: 0.48; }}\n\
          .outpost-mark.authenticating .tile-1, .outpost-mark.accepted .mark-tile {{ background: {focus}; opacity: 1; }}\n\
-         .outpost-mark.accepted .tile-1 {{ transform: translate(5px, 5px); }}\n\
-         .outpost-mark.accepted .tile-2 {{ transform: translate(-5px, 5px); }}\n\
-         .outpost-mark.accepted .tile-3 {{ transform: translate(5px, -5px); }}\n\
-         .outpost-mark.accepted .tile-4 {{ transform: translate(-5px, -5px); }}\n\
+         .outpost-mark.accepted-motion .tile-1 {{ transform: translate(5px, 5px); }}\n\
+         .outpost-mark.accepted-motion .tile-2 {{ transform: translate(-5px, 5px); }}\n\
+         .outpost-mark.accepted-motion .tile-3 {{ transform: translate(5px, -5px); }}\n\
+         .outpost-mark.accepted-motion .tile-4 {{ transform: translate(-5px, -5px); }}\n\
          .session-transition {{ opacity: 0.12; transition: opacity 420ms ease; }}\n\
          .session-transition-reduced {{ opacity: 0.12; transition: opacity 140ms linear; }}\n\
          .login-card {{ padding: 34px; background: rgba(14, 24, 25, 0.91); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 18px; box-shadow: 0 28px 80px rgba(0,0,0,0.38); }}\n\
