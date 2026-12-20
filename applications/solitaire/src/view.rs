@@ -207,6 +207,21 @@ fn text(c: &Context, s: &str, x: f64, y: f64, size: f64) {
     );
     c.show_text(s).unwrap()
 }
+fn recycle_arrow(c: &Context, x: f64, y: f64, width: f64) {
+    c.save().unwrap();
+    c.translate(x, y);
+    c.scale(width, width);
+    c.set_line_cap(cairo::LineCap::Round);
+    c.set_line_join(cairo::LineJoin::Round);
+    color(c, 0x9ee9c1, 0.76);
+    c.arc(0., 0., 0.18, 0.04 * PI, 1.80 * PI);
+    line(c, 0.035);
+    c.move_to(0.145, -0.20);
+    c.line_to(0.145, -0.105);
+    c.line_to(0.05, -0.105);
+    line(c, 0.035);
+    c.restore().unwrap();
+}
 fn rank_label(r: u8) -> &'static str {
     [
         "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K",
@@ -580,9 +595,14 @@ impl Art {
                     if HOME.contains(&p) {
                         pip(c, p - 7, x + l.w / 2., y + l.h / 2., l.w * 0.37)
                     }
-                    if p == STOCK && !b.legal(Action::Draw) {
-                        color(c, 0xb5e1ce, 0.9);
-                        text(c, "End", x + l.w / 2., y + l.h / 2., l.w * 0.20)
+                    if p == STOCK && b.piles[STOCK].is_empty() {
+                        let (cx, cy) = (x + l.w / 2., y + l.h / 2.);
+                        if b.legal(Action::Draw) {
+                            recycle_arrow(c, cx, cy, l.w);
+                        } else {
+                            color(c, 0xb5e1ce, 0.9);
+                            text(c, "End", cx, cy, l.w * 0.20);
+                        }
                     }
                 }
                 let n = if let Some(m) = &frame
@@ -933,7 +953,7 @@ fn overlap_respects_legality_even_with_pointer_outside() {
 }
 
 #[test]
-fn recyclable_stock_is_blank_and_clickable() {
+fn stock_arrow_only_appears_when_recycling_is_available() {
     let mut g = Game::new(Mode::default());
     while !g.board.piles[STOCK].is_empty() {
         assert!(g.play(Action::Draw));
@@ -941,21 +961,31 @@ fn recyclable_stock_is_blank_and_clickable() {
     let l = Layout::new(900., 560.);
     let (x, y) = l.anchor(&g.board, Pick(STOCK, 0));
     let (cx, cy) = (x + l.w / 2., y + l.h / 2.);
-    let image = ImageSurface::create(cairo::Format::Rgb24, 900, 560).unwrap();
-    Art::new().paint(&Context::new(&image).unwrap(), &g, l, &Focus::default(), 6.);
-    let pixels = image.take_data().unwrap();
-    for row in cy as usize - 14..cy as usize + 14 {
-        let start = (row * 900 + cx as usize - 40) * 4;
-        assert!(
-            pixels[start..start + 320]
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .all(|px| px == &pixels[start..start + 4])
+    let art = Art::new();
+    let has_arc = |game: &Game| {
+        let image = ImageSurface::create(cairo::Format::Rgb24, 900, 560).unwrap();
+        art.paint(
+            &Context::new(&image).unwrap(),
+            game,
+            l,
+            &Focus::default(),
+            6.,
         );
-    }
+        let pixels = image.take_data().unwrap();
+        // Sample the top of the arc, above the terminal "End" label.
+        let i = ((cy - 0.18 * l.w) as usize * 900 + cx as usize) * 4;
+        pixels[i + 1] > 120
+    };
+    assert!(has_arc(&g));
     assert_eq!(l.hit(&g.board, cx, cy), Some(Pick(STOCK, 0)));
     assert!(g.play(Action::Draw));
+    g.undo();
+    g.board.pass = 3;
+    assert!(!has_arc(&g));
+    g.board.mode.three = true;
+    assert!(has_arc(&g));
+    g.board.piles[WASTE].clear();
+    assert!(!has_arc(&g));
 }
 
 #[test]
