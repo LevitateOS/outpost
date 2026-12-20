@@ -334,8 +334,9 @@ impl Art {
         color(c, ink, 1.);
         for _ in 0..2 {
             let label = rank_label(r);
-            text(c, label, 12.5, 14., if r == 10 { 13. } else { 22. });
-            pip(c, s, 12.5, 33., 16.);
+            let (x, size) = if r == 10 { (16.5, 20.) } else { (12.5, 22.) };
+            text(c, label, x, 14., size);
+            pip(c, s, x, 33., 16.);
             c.translate(100., 140.);
             c.rotate(PI)
         }
@@ -370,7 +371,8 @@ impl Art {
                 }
             }
             4..=10 => {
-                for x in [33., 67.] {
+                let inset = if r == 10 { 38. } else { 33. };
+                for x in [inset, 100. - inset] {
                     for &y in if r < 6 {
                         &[25., 115.][..]
                     } else if r < 9 {
@@ -1126,7 +1128,7 @@ fn only_tens_use_the_smaller_corner_font() {
     let c = Context::new(&canvas).unwrap();
     for card in 0..52 {
         art.card(&c, Some(card), false);
-        let expected = if rank(card) == 10 { 13. } else { 22. };
+        let expected = if rank(card) == 10 { 20. } else { 22. };
         assert_eq!(c.font_matrix().xx(), expected, "card {card}");
         assert_eq!(c.font_matrix().yy(), expected, "card {card}");
     }
