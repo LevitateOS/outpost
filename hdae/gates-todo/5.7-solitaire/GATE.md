@@ -89,3 +89,12 @@ Use the existing desktop catalog and workspace launcher. Store progress locally.
   deal after relaunch and visited Settings and Statistics via the keyboard.
 - Local and Rocky suites passed 27 tests. Architecture and QEMU checks
   passed. Guest drag redraw median was 215 µs and p95 was 223 µs.
+
+## Dark paper and Game menu revision · owner playtest pending
+
+- The playing surface extends behind the transparent action row. Game lists
+  Statistics directly. Settings holds Vegas scoring, sound and table themes.
+- Local and Rocky suites passed 28 tests. Architecture and QEMU checks passed.
+  Verified the menu, statistics, settings and scoring confirmation in Rocky.
+  Cancel preserved the six-move Vegas deal. Escape did not return to play
+  after the dialog closed in QEMU. Verified the restored table on relaunch.

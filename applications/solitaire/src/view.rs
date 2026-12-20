@@ -22,6 +22,7 @@ pub struct Layout {
     edge: f64,
     pitch: f64,
     height: f64,
+    canvas_height: f64,
 }
 fn placement(Pick(p, i): Pick) -> (f64, f64, f64) {
     let mut rng = fastrand::Rng::with_seed((p * 64 + i) as u64);
@@ -60,6 +61,12 @@ fn stack_offset(index: usize, count: usize, room: f64, edge_limit: f64, middle_m
 }
 
 impl Layout {
+    pub fn with_actions(width: f64, canvas_height: f64, actions: f64) -> Self {
+        Self {
+            canvas_height,
+            ..Self::new(width, canvas_height - actions)
+        }
+    }
     pub fn new(width: f64, height: f64) -> Self {
         let w = (width / 8.65).min(height / 4.95);
         let pitch = (width / 7.).min(w * 1.45);
@@ -69,6 +76,7 @@ impl Layout {
             edge: (width - 6. * pitch - w) / 2.,
             pitch,
             height,
+            canvas_height: height,
         }
     }
     // Anchor the empty slots to the grid. Offsets belong to a pile position,
@@ -266,8 +274,8 @@ impl Art {
         for row in paper.data().unwrap().chunks_mut(1024) {
             let fibre = rng.u8(0..4);
             for px in row.as_chunks_mut::<4>().0 {
-                let v = fibre + rng.u8(0..17);
-                px.copy_from_slice(&[154 + v, 181 + v, 200 + v, 255])
+                let v = fibre + rng.u8(0..10);
+                px.copy_from_slice(&[32 + v, 33 + v, 16 + v, 255])
             }
         }
         Self {
@@ -566,8 +574,8 @@ impl Art {
 
             let shade = cairo::RadialGradient::new(width / 2., 0., 0., width / 2., 0., width * 0.8);
             if paper {
-                shade.add_color_stop_rgba(0., 1., 0.93, 0.72, 0.22);
-                shade.add_color_stop_rgba(1., 0.23, 0.14, 0.06, 0.22);
+                shade.add_color_stop_rgba(0., 0.13, 0.36, 0.31, 0.26);
+                shade.add_color_stop_rgba(1., 0.01, 0.06, 0.07, 0.42);
             } else {
                 shade.add_color_stop_rgba(0., 0., 0.6, 0.4, 0.12);
                 shade.add_color_stop_rgba(1., 0., 0.04, 0.04, 0.48);
@@ -575,7 +583,7 @@ impl Art {
             c.set_source(&shade).unwrap();
             c.paint().unwrap();
             // Low, engraved mesa silhouettes along the felt edge.
-            color(c, if paper { 0x584226 } else { 0x83bba0 }, 0.14);
+            color(c, 0x83bba0, 0.14);
             for i in 0..6 {
                 let x = width * (i as f64 + 0.45) / 6.;
                 let y = l.height - 5.;
@@ -602,17 +610,17 @@ impl Art {
             for p in 0..13 {
                 let (x, y) = l.anchor(b, Pick(p, 0));
                 if p != WASTE {
-                    color(c, 0x001613, if paper { 0.09 } else { 0.34 });
+                    color(c, 0x001613, 0.34);
                     rect(c, x, y, l.w, l.h, 8.);
                     fill(c);
-                    color(c, if paper { 0x19372f } else { 0x9ee9c1 }, 0.32);
+                    color(c, 0x9ee9c1, 0.32);
                     rect(c, x, y, l.w, l.h, 8.);
                     line(c, 2.);
                     if HOME.contains(&p) {
                         pip(c, p - 7, x + l.w / 2., y + l.h / 2., l.w * 0.37)
                     }
                     if p == STOCK && b.piles[p].is_empty() {
-                        color(c, if paper { 0x183932 } else { 0xb5e1ce }, 0.9);
+                        color(c, 0xb5e1ce, 0.9);
                         text(
                             c,
                             if b.legal(Action::Draw) {
@@ -681,7 +689,7 @@ impl Art {
                 let image = ImageSurface::create(
                     cairo::Format::Rgb24,
                     width.ceil() as i32,
-                    l.height.ceil() as i32,
+                    l.canvas_height.ceil() as i32,
                 )
                 .unwrap();
                 base(&Context::new(&image).unwrap());
@@ -764,7 +772,7 @@ impl Art {
             return;
         }
         let glow = |x: f64, y: f64| {
-            color(c, if paper { 0x00695d } else { 0xffb82c }, 1.);
+            color(c, 0xffb82c, 1.);
             rect(c, x - 2., y - 2., l.w + 4., l.h + 4., 9.);
             line(c, 3.)
         };
@@ -865,7 +873,7 @@ impl Art {
                     fill(c)
                 }
             }
-            color(c, if paper { 0x133e35 } else { 0xffce77 }, 1.);
+            color(c, 0xffce77, 1.);
             text(c, "Deal won!", width / 2., l.height * 0.55, l.w * 0.52);
             text(
                 c,
@@ -1102,5 +1110,31 @@ fn fresh_deal_shows_a_narrow_strip_of_each_back() {
             let gap = (y(i + 1) - y(i)) / l.w;
             assert!((0.089..=0.111).contains(&gap));
         }
+    }
+}
+
+#[test]
+fn table_extends_under_actions_but_cards_stop_above_them() {
+    let layout = Layout::with_actions(910., 560., 50.);
+    let mut g = Game::new(Mode::default());
+    g.board = Board::deal(&(0..52).collect::<Vec<_>>(), Mode::default());
+    let art = Art::new();
+    let mut canvas = ImageSurface::create(cairo::Format::ARgb32, 910, 560).unwrap();
+    art.paint(
+        &Context::new(&canvas).unwrap(),
+        &g,
+        layout,
+        &Focus::default(),
+        2.,
+    );
+    let pixels = canvas.data().unwrap();
+    for y in [509, 510, 540, 559] {
+        let i = (y * 910 + 455) * 4;
+        assert!(pixels[i..i + 3].iter().all(|v| (1..95).contains(v)));
+    }
+    assert_eq!(layout.hit(&g.board, 455., 535.), None);
+    for p in 0..7 {
+        let (_, y) = layout.pos(&g.board, g.board.top(p).unwrap());
+        assert!(y + layout.h < 510.);
     }
 }

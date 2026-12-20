@@ -235,7 +235,7 @@ fn build(app: &gtk::Application) {
         &style,
         gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
     );
-    let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let root = gtk::Overlay::new();
     root.add_css_class("sol");
     let menu = gtk::MenuButton::builder()
         .label("Game  ▾")
@@ -246,29 +246,24 @@ fn build(app: &gtk::Application) {
     pop.set_has_arrow(false);
     pop.set_halign(gtk::Align::Start);
     menu.set_popover(Some(&pop));
-    let options = gtk::Box::new(gtk::Orientation::Vertical, 5);
+    let options = gtk::Box::new(gtk::Orientation::Vertical, 1);
     options.add_css_class("game-menu");
     pop.set_child(Some(&options));
-    let new = button("New deal");
-    let replay = button("Replay deal");
-    options.append(&new);
-    options.append(&replay);
-    options.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-    let group = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-    let one = button("Draw 1");
-    let three = button("Draw 3");
-    group.append(&one);
-    group.append(&three);
-    options.append(&group);
-    let vegas = button("Vegas");
-    vegas.set_tooltip_text(Some(
-        "Virtual $52 stake • $5 per foundation card • Draw 1 allows one pass, Draw 3 allows three",
-    ));
-    options.append(&vegas);
-    options.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    let new = controls::action("New deal", "document-new-symbolic");
+    let replay = controls::action("Replay deal", "view-refresh-symbolic");
+    let (one, one_mark) = controls::draw_choice("Draw one card");
+    let (three, three_mark) = controls::draw_choice("Draw three cards");
+    let stats_button = controls::action("Statistics", "view-list-ordered-symbolic");
     let settings = controls::action("Settings", "preferences-system-symbolic");
-    options.append(&settings);
-    for b in [&new, &replay, &one, &three, &vegas, &settings] {
+    let vegas = button("Vegas scoring");
+    for (i, b) in [&new, &replay, &one, &three, &stats_button, &settings]
+        .into_iter()
+        .enumerate()
+    {
+        if i == 2 || i == 4 {
+            options.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        }
+        options.append(b);
         let popup = pop.downgrade();
         b.connect_clicked(move |_| {
             if let Some(p) = popup.upgrade() {
@@ -297,16 +292,18 @@ fn build(app: &gtk::Application) {
     info.add_css_class("stats");
     info.set_margin_end(6);
     bottom.append(&info);
-    let stats_button = button("View statistics");
+
     let area = gtk::DrawingArea::builder()
         .vexpand(true)
         .hexpand(true)
-        .content_height(420)
+        .content_height(470)
         .content_width(810)
         .build();
 
-    root.append(&area);
-    root.append(&bottom);
+    root.set_child(Some(&area));
+    bottom.set_valign(gtk::Align::End);
+    root.add_overlay(&bottom);
+    root.set_measure_overlay(&bottom, true);
     let pages = gtk::Stack::builder()
         .transition_type(gtk::StackTransitionType::SlideLeftRight)
         .transition_duration(240)
@@ -329,7 +326,7 @@ fn build(app: &gtk::Application) {
         start: Instant::now() - Duration::from_secs(if restored { 6 } else { 0 }),
         notice: String::new(),
     }));
-    controls::settings(&pages, &settings, &stats_button, state.clone(), &area);
+    controls::settings(&pages, &settings, &vegas, state.clone(), &area);
     let weak = menu.downgrade();
     pages.connect_visible_child_name_notify(move |p| {
         if let Some(m) = weak.upgrade() {
@@ -348,8 +345,7 @@ fn build(app: &gtk::Application) {
     let refresh = {
         let state = state.clone();
         let area = area.clone();
-        let one = one.clone();
-        let three = three.clone();
+
         let vegas = vegas.clone();
         let undo = undo.clone();
         let redo = redo.clone();
@@ -360,17 +356,13 @@ fn build(app: &gtk::Application) {
             let u = state.borrow();
             let g = &u.game;
             let b = &g.board;
-            for (w, active) in [
-                (&one, !b.mode.three),
-                (&three, b.mode.three),
-                (&vegas, b.mode.vegas),
-            ] {
-                if active {
-                    w.add_css_class("on")
-                } else {
-                    w.remove_css_class("on")
-                }
-            }
+            one_mark.set_opacity(if b.mode.three { 0. } else { 1. });
+            three_mark.set_opacity(if b.mode.three { 1. } else { 0. });
+            vegas.set_label(if b.mode.vegas {
+                "Vegas scoring  ·  On"
+            } else {
+                "Vegas scoring  ·  Off"
+            });
             undo.set_sensitive(g.moves() > 0);
             redo.set_sensitive(g.can_redo());
             home.set_sensitive(!b.home_plan(false).is_empty());
@@ -423,6 +415,7 @@ fn build(app: &gtk::Application) {
         let state = state.clone();
         let refresh = refresh.clone();
         let weak = win.downgrade();
+        let panel = pages.downgrade();
         b.connect_clicked(move |_| {
             let mut mode = state.borrow().game.board.mode;
             if k == 4 {
@@ -439,7 +432,11 @@ fn build(app: &gtk::Application) {
                 let u = state.borrow();
                 u.game.moves() > 0 && !u.game.board.won()
             };
+            let panel = panel.clone();
             let deal = move || {
+                if let Some(p) = panel.upgrade() {
+                    p.set_visible_child_name("game")
+                }
                 let mut u = state.borrow_mut();
                 if k == 5 {
                     u.game.replay()
@@ -465,7 +462,11 @@ fn build(app: &gtk::Application) {
                     } else {
                         "Start a new deal?"
                     })
-                    .secondary_text("This ends the current game.")
+                    .secondary_text(if k == 4 {
+                        "Changing scoring ends the current game."
+                    } else {
+                        "This ends the current game."
+                    })
                     .build();
                 dialog.add_button("Cancel", gtk::ResponseType::Cancel);
                 dialog.add_button(
@@ -509,9 +510,11 @@ fn build(app: &gtk::Application) {
     area.add_controller(right);
     let art = Art::new();
     let st = state.clone();
+    let actions = bottom.downgrade();
     area.set_draw_func(move |_, c, w, h| {
         let mut u = st.borrow_mut();
-        u.layout = Layout::new(w.into(), h.into());
+        let reserved = actions.upgrade().map_or(0, |row| row.allocated_height());
+        u.layout = Layout::with_actions(w.into(), h.into(), reserved.into());
         art.paint(
             c,
             &u.game,
