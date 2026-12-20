@@ -858,15 +858,19 @@ configure_security_profile() {
             wait_for_guest_condition \
                 'sudo grep -qx "outpost:sysadm_u:s0-s15:c0.c1023" /var/lib/selinux/mls/active/seusers.local'
             say 'MLS administrator login mapping is persisted and SSH is stable'
-            # Keep the disposable harness control channel available after the
-            # account transitions to sysadm_r:sysadm_t. This is the stock MLS
-            # policy switch for administrator SSH logins, not an Outpost allow
-            # rule, and is scoped to the throwaway matrix guest.
+            # Permit the administrator mapping through both stock login paths:
+            # SSH keeps the disposable harness control channel available and
+            # XDM authorizes OLM's graphical PAM transition. These are MLS
+            # policy switches, not Outpost allow rules, and remain scoped to
+            # the throwaway matrix guest.
             ssh_guest 'sudo semanage boolean -N -S mls -m --on \
-                ssh_sysadm_login' || true
+                ssh_sysadm_login; \
+                sudo semanage boolean -N -S mls -m --on \
+                xdm_sysadm_login' || true
             wait_for_guest_condition \
-                'sudo grep -qx "ssh_sysadm_login=1" /var/lib/selinux/mls/active/booleans.local'
-            say 'MLS administrator SSH control channel is persisted'
+                'sudo grep -qx "ssh_sysadm_login=1" /var/lib/selinux/mls/active/booleans.local && \
+                 sudo grep -qx "xdm_sysadm_login=1" /var/lib/selinux/mls/active/booleans.local'
+            say 'MLS administrator login transitions are persisted'
             ssh_guest 'sudo semanage fcontext -N -S mls -a -t xdm_exec_t \
                 /usr/local/sbin/outpost-login-manager' || true
             wait_for_guest_condition \
