@@ -116,7 +116,8 @@ OLM, Outpost desktop, guest, kernel, and QEMU failures.
   handoff with matched easing and duration.
 
 ## Remaining work
-- [ ] Present the passed gate for project-owner acceptance.
+- [x] Project owner accepted the live login manager, focus refinement,
+  transition, test credential, and retained evidence on 2026-12-20.
 
 ## Acceptance criteria
 - A fresh Rocky boot reaches the native Horizon greeter without starting an
@@ -390,4 +391,6 @@ acceptance is reopened for implementation and pixel comparison. The gate
 has now technically passed the complete post-visual audit and remains in
 `gates-todo/` until project-owner acceptance. The owner's follow-up focus and
 transition refinement is implemented in `0c97e25`, deployed, and verified in
-the retained VM. Publication and merge remain separate decisions.
+the retained VM. The project owner explicitly accepted Gate 6.97 on 2026-12-20
+and authorized Gate 6.5 as the next dedicated security checkpoint. Publication
+and merge remain separate decisions.
