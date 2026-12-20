@@ -3,11 +3,26 @@
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: 5.6 Outpost Pinball gameplay rebuild
-- Branch: hdae/5.6-pinball-3d from origin/main 754e11c
-- Scope: Fresh gameplay-first machine. Earlier art direction superseded.
-- Resume at the top of [the gate](gates-todo/5.6-pinball-3d/GATE.md). Revision 39 Timber default (T cycles through Frontier and Flux) running in Rocky Workspace 1. Owner approved the Timber finish for PR review.
-- Previous checkpoint: Gate 5.4 was accepted and merged in PR #15.
+- Active gate: 6.97 Outpost Login Manager, alignment pending
+- Branch: `hdae/6.97-outpost-login-manager` from `main` `9d4713e`
+- Scope: approved Horizon greeter; OLM as the sole Outpost system service;
+  typed PAM login; trusted Wayland-session override; authenticated-user desktop;
+  graceful transition and recovery; persistent guest and QEMU diagnostics.
+- Last evidence: repository topology inspection confirmed the temporary
+  `outpost-session.service` and `outpost-network-broker.service` units and all
+  harness dependencies that must migrate. The approved mockup is retained at
+  `design/mockups/outpost-login-horizon-approved.png`.
+- Open decision: project-owner correction or confirmation of the derived Gate
+  6.97 scope, criteria, verification, and human checkpoint.
+- Exact next action: after alignment approval, commit the gate contract and
+  begin the OLM process/protocol and deterministic lifecycle tests.
+
+## Parallel work note
+
+Gate 5.6 Pinball remains open in its dedicated worktree and branch. Gate 6.97
+does not modify that gate or its evidence.
+
+## Previous checkpoint record
 
 ## Previous evidence
 - Outcome: fixed-size applications snap position at Workspace edges and corners

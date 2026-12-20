@@ -25,6 +25,15 @@ session/policy services ---------------------> typed state commands
 Workspace supervisor -> Workspace isolation container -> applications/processes
 ```
 
+At boot, one root-owned Outpost Login Manager system service owns the graphical
+login lifecycle. It creates an unprivileged greeter PAM/logind session, accepts
+bounded authentication requests from the native greeter, opens the selected
+authenticated user session through PAM, and supervises the selected graphical
+session. The greeter and authenticated desktop reuse the same compositor,
+scene, renderer, input, token, and native toolkit paths. OLM also supervises
+narrow privileged children such as the Workspace network broker; they are not
+separate systemd services. No desktop process runs as root.
+
 Every Workspace owns one complete ordered scene and one complete live
 framebuffer. Wallpaper, rail, client surfaces, popups, overlays, scrims, and
 modals enter that scene exactly once. Work and Overview sample the same
@@ -66,6 +75,9 @@ constrained device views.
 
 - **Compositor:** Wayland protocols, scene ownership, rendering, outputs, and
   input routing.
+- **Login manager:** PAM authentication, trusted session selection, greeter and
+  user-session lifecycle, privilege transition, correlated diagnostics, and
+  recovery to a clean greeter.
 - **Shell:** native controls and shell intent through a narrow protocol; it
   does not synthesize Workspace pixels.
 - **Session:** component lifecycle and recovery.
@@ -96,6 +108,12 @@ versioned control operations.
 - No user-facing implementation begins without accepted design evidence.
 - No performance claim is accepted without a fixed workload and retained trace.
 - No security-sensitive action relies on ambient authority.
+- OLM is the only Outpost-owned systemd system service. Greeter, compositor,
+  shell, session, and privileged helper lifecycles are explicit OLM children or
+  authenticated user-session descendants.
+- Passwords never enter process arguments or logs, session commands are loaded
+  only from validated system-owned desktop entries without shell
+  interpretation, and the graphical desktop never runs as root.
 - SELinux policy remains owned by the operating system and organization.
   Outpost inherits and records its session context and never invents MLS/MCS
   labels, relabels organizational data, or installs runtime allow rules.
