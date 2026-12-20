@@ -104,6 +104,9 @@ grep -Fq 'target/release/outpost-network-broker' tools/qemu/run-gate4.sh ||
     fail 'direct session does not install the Workspace network broker'
 grep -Fq 'outpost-login-manager.service' tools/qemu/run-gate4.sh ||
     fail 'guest does not install the sole Outpost service'
+grep -Fq 'RuntimeDirectoryPreserve=restart' \
+    platform/login-manager/outpost-login-manager.service ||
+    fail 'OLM runtime evidence is not preserved across crash restarts'
 grep -Fq 'CAP_AUDIT_CONTROL' platform/login-manager/outpost-login-manager.service ||
     fail 'OLM cannot establish authenticated PAM login identities'
 if grep -Fq 'pam_selinux.so' platform/login-manager/outpost.service; then
