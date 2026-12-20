@@ -991,6 +991,9 @@ configure_security_profile() {
             previous_boot_id=$(ssh_guest 'cat /proc/sys/kernel/random/boot_id')
             ssh_guest 'sudo reboot' >/dev/null 2>&1 || true
             wait_for_guest_reboot "$previous_boot_id"
+            ssh_guest 'sudo chown outpost-qemu-harness:outpost-qemu-harness \
+                /var/tmp/outpost-security && sudo chmod 0700 \
+                /var/tmp/outpost-security'
             ssh_guest "
                 set -eu
                 set +e
