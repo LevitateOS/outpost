@@ -87,7 +87,7 @@ pub fn settings(
     choices.set_homogeneous(true);
     let mut first = None;
     for (theme, name) in [
-        (Theme::Paper, "Dark paper"),
+        (Theme::Charcoal, "Outpost charcoal"),
         (Theme::Emerald, "Emerald felt"),
         (Theme::Midnight, "Midnight felt"),
     ] {

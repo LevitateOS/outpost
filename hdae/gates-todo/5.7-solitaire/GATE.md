@@ -98,3 +98,6 @@ Use the existing desktop catalog and workspace launcher. Store progress locally.
   Verified the menu, statistics, settings and scoring confirmation in Rocky.
   Cancel preserved the six-move Vegas deal. Escape did not return to play
   after the dialog closed in QEMU. Verified the restored table on relaunch.
+- Outpost charcoal replaces Dark paper with a uniform surface. Removed
+  the bottom line art across themes. Verified the live Rocky table and
+  uniform pixels behind the actions. All 28 local and guest tests passed.

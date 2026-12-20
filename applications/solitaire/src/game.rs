@@ -231,7 +231,7 @@ struct Turn {
 pub enum Theme {
     Emerald = 0,
     Midnight = 1,
-    Paper = 2,
+    Charcoal = 2,
 }
 
 pub struct Game {
@@ -257,7 +257,7 @@ impl Game {
             future: vec![],
             seconds: 0,
             records: Default::default(),
-            theme: Theme::Paper,
+            theme: Theme::Charcoal,
             muted: false,
         }
     }
@@ -424,7 +424,7 @@ impl Game {
         g.theme = match t.next()? {
             "0" => Theme::Emerald,
             "1" => Theme::Midnight,
-            "2" => Theme::Paper,
+            "2" => Theme::Charcoal,
             _ => return None,
         };
         g.muted = t.next()? == "1";
@@ -824,7 +824,7 @@ fn reset_preserves_active_deal_and_clears_saved_history_stats() {
 #[test]
 fn table_choices_survive_replay_deals_and_reload() {
     let mut game = Game::new(Mode::default());
-    for theme in [Theme::Emerald, Theme::Midnight, Theme::Paper] {
+    for theme in [Theme::Emerald, Theme::Midnight, Theme::Charcoal] {
         game.theme = theme;
         game.replay();
         game.reset(Mode::default());

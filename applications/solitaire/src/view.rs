@@ -5,7 +5,6 @@ pub struct Art {
     atlas: ImageSurface,
     stationary: std::cell::RefCell<Option<Layer>>,
     felt: ImageSurface,
-    paper: ImageSurface,
     faces: [std::cell::OnceCell<ImageSurface>; 54],
 }
 struct Layer {
@@ -269,17 +268,7 @@ impl Art {
             let v = rng.u8(0..16);
             px.copy_from_slice(&[38 + v, 57 + v, v / 2, 255])
         }
-        // A baked, seamless grain keeps the table still during card movement.
-        let mut paper = ImageSurface::create(cairo::Format::Rgb24, 256, 256).unwrap();
-        for row in paper.data().unwrap().chunks_mut(1024) {
-            let fibre = rng.u8(0..4);
-            for px in row.as_chunks_mut::<4>().0 {
-                let v = fibre + rng.u8(0..10);
-                px.copy_from_slice(&[32 + v, 33 + v, 16 + v, 255])
-            }
-        }
         Self {
-            paper,
             atlas,
             stationary: Default::default(),
             felt,
@@ -560,53 +549,25 @@ impl Art {
             c.restore().unwrap()
         };
 
-        let paper = g.theme == Theme::Paper;
         let base = |c: &Context| {
-            let pattern =
-                cairo::SurfacePattern::create(if paper { &self.paper } else { &self.felt });
-            pattern.set_extend(cairo::Extend::Repeat);
-            c.set_source(&pattern).unwrap();
-            c.paint().unwrap();
-            if g.theme == Theme::Midnight {
-                color(c, 0x172848, 0.72);
-                c.paint().unwrap();
-            }
-
-            let shade = cairo::RadialGradient::new(width / 2., 0., 0., width / 2., 0., width * 0.8);
-            if paper {
-                shade.add_color_stop_rgba(0., 0.13, 0.36, 0.31, 0.26);
-                shade.add_color_stop_rgba(1., 0.01, 0.06, 0.07, 0.42);
+            if g.theme == Theme::Charcoal {
+                color(c, 0x132728, 1.);
             } else {
+                let pattern = cairo::SurfacePattern::create(&self.felt);
+                pattern.set_extend(cairo::Extend::Repeat);
+                c.set_source(&pattern).unwrap();
+                c.paint().unwrap();
+                if g.theme == Theme::Midnight {
+                    color(c, 0x172848, 0.72);
+                    c.paint().unwrap();
+                }
+                let shade =
+                    cairo::RadialGradient::new(width / 2., 0., 0., width / 2., 0., width * 0.8);
                 shade.add_color_stop_rgba(0., 0., 0.6, 0.4, 0.12);
                 shade.add_color_stop_rgba(1., 0., 0.04, 0.04, 0.48);
+                c.set_source(&shade).unwrap();
             }
-            c.set_source(&shade).unwrap();
             c.paint().unwrap();
-            // Low, engraved mesa silhouettes along the felt edge.
-            color(c, 0x83bba0, 0.14);
-            for i in 0..6 {
-                let x = width * (i as f64 + 0.45) / 6.;
-                let y = l.height - 5.;
-                let h = l.w * [0.27, 0.46, 0.32, 0.17, 0.25, 0.39][i];
-                for shift in [0., 5., 11.] {
-                    for (a, b) in [
-                        (-0.83, 0.),
-                        (-0.42, 0.23),
-                        (-0.34, 0.39),
-                        (-0.27, 0.41),
-                        (-0.23, 0.93),
-                        (-0.17, 1.),
-                        (0.22, 0.97),
-                        (0.26, 0.38),
-                        (0.39, 0.27),
-                        (0.51, 0.09),
-                        (0.92, 0.),
-                    ] {
-                        c.line_to(x + a * l.w, y - b * h + shift)
-                    }
-                    line(c, 0.9)
-                }
-            }
             for p in 0..13 {
                 let (x, y) = l.anchor(b, Pick(p, 0));
                 if p != WASTE {
@@ -927,7 +888,7 @@ mod tests {
             vegas: true,
         });
         g.play(Action::Draw);
-        for theme in [Theme::Emerald, Theme::Midnight, Theme::Paper] {
+        for theme in [Theme::Emerald, Theme::Midnight, Theme::Charcoal] {
             g.theme = theme;
             art.paint(&c, &g, Layout::new(1000., 600.), &Focus::default(), 1.)
         }
@@ -1128,10 +1089,16 @@ fn table_extends_under_actions_but_cards_stop_above_them() {
         2.,
     );
     let pixels = canvas.data().unwrap();
-    for y in [509, 510, 540, 559] {
-        let i = (y * 910 + 455) * 4;
-        assert!(pixels[i..i + 3].iter().all(|v| (1..95).contains(v)));
-    }
+    // The empty space above and behind the controls is one continuous color.
+    let background = &pixels[..4];
+    assert!(background[..3].iter().all(|v| (1..95).contains(v)));
+    assert!(
+        pixels[450 * 910 * 4..]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|pixel| pixel == background)
+    );
     assert_eq!(layout.hit(&g.board, 455., 535.), None);
     for p in 0..7 {
         let (_, y) = layout.pos(&g.board, g.board.top(p).unwrap());
