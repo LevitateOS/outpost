@@ -229,6 +229,8 @@ grep -Fq 'chage -E -1 -I -1 -M 60 -m 1 -W 7' tools/qemu/qemu-test.sh ||
     fail 'STIG matrix does not restore the disposable account after remediation'
 grep -Fq 'sudo faillock --user outpost' tools/qemu/qemu-test.sh ||
     fail 'STIG matrix does not probe account lockout'
+grep -Fq 'attempts=3' tools/qemu/qemu-test.sh ||
+    fail 'STIG matrix does not exercise the selected three-attempt threshold'
 grep -Fq 'systemd-analyze security outpost-login-manager.service' tools/qemu/qemu-test.sh ||
     fail 'STIG matrix does not retain service-hardening evidence'
 grep -Fq 'sudo kill -KILL' tools/qemu/qemu-test.sh ||

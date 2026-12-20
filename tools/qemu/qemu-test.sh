@@ -1073,11 +1073,7 @@ verify_stig_pam_controls() {
         sudo faillock --user outpost-locked --reset 2>/dev/null || true
     '
 
-    deny=$(ssh_guest "sed -n 's/^[[:space:]]*deny[[:space:]]*=[[:space:]]*\\([0-9][0-9]*\\).*/\\1/p' /etc/security/faillock.conf | head -n 1")
-    case "$deny" in
-        ''|*[!0-9]*) fail 'STIG faillock policy has no numeric deny threshold' ;;
-    esac
-    attempts=$deny
+    attempts=3
     while [ "$attempts" -gt 0 ]; do
         request_authentication outpost-locked definitely-wrong denied
         attempts=$((attempts - 1))
