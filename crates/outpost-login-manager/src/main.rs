@@ -251,7 +251,7 @@ mod linux {
     }
 
     fn configured_default_session(path: &Path, sessions: &[Session]) -> String {
-        let configured = fs::read_to_string(path).ok().and_then(|contents| {
+        let configured = trusted_configuration(path).and_then(|contents| {
             contents.lines().find_map(|line| {
                 line.trim()
                     .strip_prefix("DefaultSession=")
@@ -269,6 +269,15 @@ mod linux {
                     .map(|session| session.id.clone())
             })
             .unwrap_or_else(|| sessions[0].id.clone())
+    }
+
+    fn trusted_configuration(path: &Path) -> Option<String> {
+        use std::os::unix::fs::MetadataExt;
+
+        let metadata = fs::metadata(path).ok()?;
+        (metadata.is_file() && metadata.uid() == 0 && metadata.mode() & 0o022 == 0)
+            .then(|| fs::read_to_string(path).ok())
+            .flatten()
     }
 
     fn log_authentication_denial(error: AuthenticationError) {
