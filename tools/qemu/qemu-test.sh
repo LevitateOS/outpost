@@ -1058,15 +1058,19 @@ verify_security_lifecycle() {
 verify_stig_pam_controls() {
     ssh_guest '
         set -eu
-        sudo faillock --user outpost --reset 2>/dev/null || true
-        printf "%s:%s\n" outpost outpost | sudo chpasswd
-        sudo chage -d 0 outpost
+        sudo useradd --create-home --shell /bin/bash outpost-expired
+        hash=$(openssl passwd -6 outpost)
+        sudo usermod -p "$hash" outpost-expired
+        sudo chage -d 0 outpost-expired
     '
-    request_authentication outpost outpost denied
+    request_authentication outpost-expired outpost denied
     ssh_guest '
         set -eu
-        sudo chage -d "$(date +%F)" outpost
-        sudo faillock --user outpost --reset 2>/dev/null || true
+        sudo userdel --remove outpost-expired
+        sudo useradd --create-home --shell /bin/bash outpost-locked
+        hash=$(openssl passwd -6 outpost)
+        sudo usermod -p "$hash" outpost-locked
+        sudo faillock --user outpost-locked --reset 2>/dev/null || true
     '
 
     deny=$(ssh_guest "sed -n 's/^[[:space:]]*deny[[:space:]]*=[[:space:]]*\\([0-9][0-9]*\\).*/\\1/p' /etc/security/faillock.conf | head -n 1")
@@ -1075,14 +1079,15 @@ verify_stig_pam_controls() {
     esac
     attempts=$deny
     while [ "$attempts" -gt 0 ]; do
-        request_authentication outpost definitely-wrong denied
+        request_authentication outpost-locked definitely-wrong denied
         attempts=$((attempts - 1))
     done
-    request_authentication outpost outpost denied
+    request_authentication outpost-locked outpost denied
     ssh_guest '
         set -eu
-        sudo faillock --user outpost | grep -q outpost
-        sudo faillock --user outpost --reset
+        sudo faillock --user outpost-locked | grep -q outpost-locked
+        sudo faillock --user outpost-locked --reset
+        sudo userdel --remove outpost-locked
     '
     say 'STIG password-expiry and PAM lockout controls passed'
 }

@@ -220,7 +220,7 @@ for probe in verify_stig_pam_controls verify_stig_system_controls verify_stig_au
     grep -Fq "$probe" tools/qemu/qemu-test.sh ||
         fail "security matrix lacks $probe"
 done
-grep -Fq 'sudo chage -d 0 outpost' tools/qemu/qemu-test.sh ||
+grep -Fq 'sudo chage -d 0 outpost-expired' tools/qemu/qemu-test.sh ||
     fail 'STIG matrix does not probe password expiry'
 grep -Fq 'usermod -p \"\$(openssl passwd -6 outpost)\" outpost' \
     tools/qemu/qemu-test.sh ||
