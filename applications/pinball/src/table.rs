@@ -159,18 +159,9 @@ pub const fn bank_z(x: f32) -> f32 {
     b + (x - a) * (b - d) / (a - c)
 }
 pub const BANK_WALL: &[(f32, f32)] = &[(0., bank_z(0.)), REBOUND[0], (137., bank_z(137.))];
-// Outward bow from the entrance to the inlane.
+// Straight rubber above the curved return to the inlane.
 pub const SIDE_WALL: &[(f32, f32)] = &[
-    (87.0, 578.),
-    (92.6, 589.),
-    (97.6, 600.),
-    (102.5, 612.),
-    (106.8, 624.),
-    (110.4, 636.),
-    (113.4, 648.),
-    (116.0, 661.),
-    (117.9, 675.),
-    (119.0, 690.),
+    (110., 600.),
     (119.2, 704.),
     (118.6, 717.),
     (117.4, 729.),

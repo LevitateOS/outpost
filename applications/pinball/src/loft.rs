@@ -288,7 +288,8 @@ fn pocket_bumper_bases_clear_the_rails() {
 fn curved_return_clears_the_bat_throughout_its_sweep() {
     let mut bat = State::default();
 
-    // The right rubber bows outward continuously, then turns back to the exit.
+    assert!(SIDE_WALL[0].1 < RUBBER_END);
+    assert_eq!(SIDE_WALL[1].1, RUBBER_END);
     for arc in SIDE_WALL.windows(3) {
         let [(x, z), (u, v), (a, b)] = [arc[0], arc[1], arc[2]];
         assert!(z < v && v < b);
@@ -313,7 +314,7 @@ fn curved_return_clears_the_bat_throughout_its_sweep() {
 fn both_rubbers_kick_flash_and_score_once() {
     for (side, x, z, dx) in [
         (0, 18., 552., -450.),
-        (1, SIDE_WALL[9].0 - 16., SIDE_WALL[9].1, 450.),
+        (1, SIDE_WALL[0].0 - 16., SIDE_WALL[0].1 + 6., 450.),
     ] {
         let mut rules = Rules::default();
         let mut body = RigidBodyBuilder::dynamic().build();
