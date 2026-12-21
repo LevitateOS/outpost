@@ -417,6 +417,7 @@ fn build_ui(application: &Application) {
     settings.add_css_class("footer-icon");
     let settings_popover = Popover::new();
     settings_popover.add_css_class("login-settings-popover");
+    settings_popover.set_position(gtk::PositionType::Top);
     settings_popover.set_parent(&settings);
     let settings_content = GtkBox::new(Orientation::Vertical, 10);
     settings_content.set_margin_top(14);
