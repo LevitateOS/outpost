@@ -1,6 +1,10 @@
-use std::{fmt, fs, io, os::unix::fs::MetadataExt, path::Path};
+use std::{
+    fmt, fs, io,
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+};
 
-use crate::validate_session_id;
+use crate::{LoginClockFormat, validate_session_id};
 
 const MAX_BANNER_BYTES: usize = 2048;
 
@@ -62,8 +66,21 @@ impl SelinuxTransition {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct LoginManagerConfiguration {
     pub default_session: Option<String>,
+    pub background: Option<PathBuf>,
+    pub background_locked: bool,
+    pub presentation: PresentationPolicy,
     pub selinux: SelinuxTransition,
     pub authentication: AuthenticationPolicy,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct PresentationPolicy {
+    pub clock_format: LoginClockFormat,
+    pub clock_format_locked: bool,
+    pub reduced_motion: bool,
+    pub reduced_motion_locked: bool,
+    pub high_contrast: bool,
+    pub high_contrast_locked: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -100,7 +117,11 @@ pub fn load_trusted_configuration(
     }
     let contents =
         fs::read_to_string(path).map_err(|error| ConfigurationError::Io(error.kind()))?;
-    parse_configuration(&contents)
+    let configuration = parse_configuration(&contents)?;
+    if let Some(background) = &configuration.background {
+        validate_trusted_background(background)?;
+    }
+    Ok(configuration)
 }
 
 pub fn validate_faillock_policy(
@@ -160,7 +181,10 @@ pub fn parse_configuration(
         }
         if line.starts_with('[') && line.ends_with(']') {
             section = &line[1..line.len() - 1];
-            if !matches!(section, "Login" | "Authentication" | "SELinux") {
+            if !matches!(
+                section,
+                "Login" | "Appearance" | "Authentication" | "SELinux"
+            ) {
                 return Err(ConfigurationError::Invalid);
             }
             continue;
@@ -172,6 +196,38 @@ pub fn parse_configuration(
             ("Login", "DefaultSession") if !value.is_empty() => {
                 validate_session_id(value).map_err(|_| ConfigurationError::Invalid)?;
                 configuration.default_session = Some(value.to_owned());
+            }
+            ("Appearance", "Background") if valid_background_path(value) => {
+                configuration.background = Some(PathBuf::from(value));
+            }
+            ("Appearance", "BackgroundLocked") => {
+                configuration.background_locked = match value {
+                    "true" => true,
+                    "false" => false,
+                    _ => return Err(ConfigurationError::Invalid),
+                };
+            }
+            ("Appearance", "ClockFormat") => {
+                configuration.presentation.clock_format = match value {
+                    "12-hour" => LoginClockFormat::TwelveHour,
+                    "24-hour" => LoginClockFormat::TwentyFourHour,
+                    _ => return Err(ConfigurationError::Invalid),
+                };
+            }
+            ("Appearance", "ClockFormatLocked") => {
+                configuration.presentation.clock_format_locked = parse_bool(value)?;
+            }
+            ("Appearance", "ReducedMotion") => {
+                configuration.presentation.reduced_motion = parse_bool(value)?;
+            }
+            ("Appearance", "ReducedMotionLocked") => {
+                configuration.presentation.reduced_motion_locked = parse_bool(value)?;
+            }
+            ("Appearance", "HighContrast") => {
+                configuration.presentation.high_contrast = parse_bool(value)?;
+            }
+            ("Appearance", "HighContrastLocked") => {
+                configuration.presentation.high_contrast_locked = parse_bool(value)?;
             }
             ("Authentication", "Mode") => {
                 configuration.authentication.mode = match value {
@@ -228,6 +284,34 @@ pub fn parse_configuration(
         return Err(ConfigurationError::Invalid);
     }
     Ok(configuration)
+}
+
+fn parse_bool(value: &str) -> Result<bool, ConfigurationError> {
+    match value {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        _ => Err(ConfigurationError::Invalid),
+    }
+}
+
+fn valid_background_path(value: &str) -> bool {
+    value.starts_with('/')
+        && value.len() <= 512
+        && !value.contains("..")
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'_' | b'-' | b'.'))
+}
+
+fn validate_trusted_background(path: &Path) -> Result<(), ConfigurationError> {
+    let metadata =
+        fs::symlink_metadata(path).map_err(|error| ConfigurationError::Io(error.kind()))?;
+    if !metadata.is_file() || metadata.uid() != 0 || metadata.mode() & 0o022 != 0 {
+        return Err(ConfigurationError::Untrusted);
+    }
+    let png = fs::read(path).map_err(|error| ConfigurationError::Io(error.kind()))?;
+    crate::validate_login_background_png(&png).map_err(|_| ConfigurationError::Invalid)?;
+    Ok(())
 }
 
 fn valid_banner(value: &str) -> bool {
@@ -308,6 +392,36 @@ mod tests {
     }
 
     #[test]
+    fn parses_root_controlled_login_background_policy() {
+        let configuration = parse_configuration(
+            "[Appearance]\nBackground=/var/lib/outpost/login-background.png\nBackgroundLocked=true\n",
+        )
+        .unwrap();
+        assert_eq!(
+            configuration.background.as_deref(),
+            Some(Path::new("/var/lib/outpost/login-background.png"))
+        );
+        assert!(configuration.background_locked);
+    }
+
+    #[test]
+    fn parses_root_controlled_login_presentation_policy() {
+        let configuration = parse_configuration(
+            "[Appearance]\nClockFormat=12-hour\nClockFormatLocked=true\nReducedMotion=true\nReducedMotionLocked=true\nHighContrast=true\nHighContrastLocked=true\n",
+        )
+        .unwrap();
+        assert_eq!(
+            configuration.presentation.clock_format,
+            LoginClockFormat::TwelveHour
+        );
+        assert!(configuration.presentation.clock_format_locked);
+        assert!(configuration.presentation.reduced_motion);
+        assert!(configuration.presentation.reduced_motion_locked);
+        assert!(configuration.presentation.high_contrast);
+        assert!(configuration.presentation.high_contrast_locked);
+    }
+
+    #[test]
     fn faillock_limit_must_be_explicit_and_at_least_as_restrictive() {
         assert_eq!(
             faillock_policy_satisfies("deny = 3\nunlock_time = 900\n", 5),
@@ -335,6 +449,9 @@ mod tests {
             "[Authentication]\nMaximumFailedAttempts=101\n",
             "[Authentication]\nRequireScreenLock=yes\n",
             "[Authentication]\nScreenLockIdleSeconds=29\n",
+            "[Appearance]\nBackground=relative.png\n",
+            "[Appearance]\nBackground=/var/lib/outpost/../shadow.png\n",
+            "[Appearance]\nBackgroundLocked=yes\n",
         ] {
             assert_eq!(
                 parse_configuration(contents),

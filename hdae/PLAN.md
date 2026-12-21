@@ -54,6 +54,12 @@ recorded as follow-on gates without rewriting the locked foundation history.
       devices, media, persistence, system/service changes, software, network,
       remote access, login, extensions, themes, and keybindings, enforced on
       complete Workspace environments rather than only first-party UI.
+6.56. **Appearance themes and backgrounds** — named themes, accent colors,
+      separate Workspace and Overview backgrounds, a durable imported-image
+      library, original bundled artwork, and root-configurable login artwork.
+6.57. **Secure playful screensavers** — original compositor-owned screensavers,
+      configurable idle start and lock delay, PAM-backed unlock, administrator
+      timing and selection limits, and reduced-motion behavior.
 6.6. **Guarded filesystem profile (deferred)** — an optional fourth profile
      that mediates file access interactively.
 6.7. **Shell controls, settings, and motion** — real lower-rail system controls,
@@ -101,6 +107,11 @@ recorded as follow-on gates without rewriting the locked foundation history.
 - Gate 6.55 follows the merged OLM and Gate 6.5 security foundation. It may use
   the operating-system mechanisms named by deferred Gates 6.1 and 6.3, but it
   does not activate central policy distribution or per-application grants.
+- Gate 6.56 follows merged Gate 6.55. Gate 6.57 follows accepted Gate 6.56 so
+  its secure lock presentation uses the same approved appearance contracts.
+  Gate 6.56's final coordinated revision covers Ember defaults, random first
+  Workspace artwork, one background-derived Workspace palette, Overview-owned
+  power, and the narrower clock-ended Workspace rail before owner acceptance.
 - Gate 7 precedes Gate 7.1.
 - Gate 7.1 precedes Gates 7.2 and 7.3.
 - Gates 7.2 and 7.3 precede Gate 7.4.

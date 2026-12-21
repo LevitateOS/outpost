@@ -51,10 +51,11 @@ apply_context() {
 apply_context xdm_exec_t /usr/local/sbin/outpost-login-manager
 apply_context outpost_network_broker_exec_t /usr/local/sbin/outpost-network-broker
 apply_context xdm_var_run_t '/run/outpost(/.*)?'
+apply_context xdm_var_lib_t '/var/lib/outpost(/.*)?'
 apply_context xdm_var_lib_t '/var/lib/outpost-greeter(/.*)?'
 
 restorecon -RF /usr/local/sbin/outpost-login-manager \
-    /usr/local/sbin/outpost-network-broker /var/lib/outpost-greeter
+    /usr/local/sbin/outpost-network-broker /var/lib/outpost /var/lib/outpost-greeter
 if [ -e /run/outpost ]; then
     restorecon -RF /run/outpost
 fi

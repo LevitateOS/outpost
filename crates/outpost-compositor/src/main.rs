@@ -4,8 +4,9 @@ use std::{
     collections::{BTreeSet, HashMap, HashSet},
     env,
     ffi::{OsStr, OsString},
-    fs::{self, OpenOptions},
+    fs::{self, File, OpenOptions},
     io::{self, Cursor, Read, Write},
+    net::Shutdown,
     os::fd::{AsRawFd, OwnedFd},
     os::unix::{
         ffi::{OsStrExt, OsStringExt},
@@ -27,6 +28,7 @@ use outpost_core::{
     Point as CorePoint, Rect as CoreRect, SceneTarget, SurfaceId, View, ViewMode as CoreViewMode,
     WindowId, Workspace, WorkspaceId, overview_viewports,
 };
+use outpost_login_manager::{MAX_LOGIN_BACKGROUND_BYTES, write_login_background_request};
 use outpost_platform::{
     ApplicationId as PlatformApplicationId, Capability, FolderShare, MachinePolicy, NetworkAccess,
     PermissionBroker, PortalDecision, PortalRequest, RequestState, RootAccess,
@@ -276,6 +278,8 @@ fn prepare_firefox_profile(
     profile: &Path,
     application_scale_percent: u16,
     appearance: AppearanceMode,
+    theme: outpost_tokens::Theme,
+    accent: outpost_tokens::Accent,
 ) -> io::Result<()> {
     std::fs::create_dir_all(profile)?;
     std::fs::write(
@@ -286,10 +290,14 @@ fn prepare_firefox_profile(
     std::fs::create_dir_all(&chrome)?;
     std::fs::write(
         chrome.join("userChrome.css"),
-        outpost_tokens::firefox_chrome_stylesheet(match appearance {
-            AppearanceMode::Dark => outpost_tokens::Appearance::Dark,
-            AppearanceMode::Light => outpost_tokens::Appearance::Light,
-        }),
+        outpost_tokens::firefox_chrome_stylesheet_for_customization(
+            match appearance {
+                AppearanceMode::Dark => outpost_tokens::Appearance::Dark,
+                AppearanceMode::Light => outpost_tokens::Appearance::Light,
+            },
+            theme,
+            accent,
+        ),
     )
 }
 
@@ -298,14 +306,20 @@ fn install_gtk_theme() -> io::Result<()> {
         outpost_tokens::Appearance::Dark,
         outpost_tokens::Appearance::Light,
     ] {
-        let theme_root = outpost_tokens::gtk_theme_data_dir()
-            .join("themes")
-            .join(outpost_tokens::gtk_theme_name(appearance));
-        let stylesheet = outpost_tokens::gtk_theme_stylesheet_for(appearance);
-        for version in ["gtk-4.0", "gtk-3.0"] {
-            let directory = theme_root.join(version);
-            std::fs::create_dir_all(&directory)?;
-            std::fs::write(directory.join("gtk.css"), &stylesheet)?;
+        for theme in outpost_tokens::Theme::ALL {
+            for accent in outpost_tokens::Accent::ALL {
+                let theme_root = outpost_tokens::gtk_theme_data_dir().join("themes").join(
+                    outpost_tokens::gtk_theme_name_for(appearance, theme, accent),
+                );
+                let stylesheet = outpost_tokens::gtk_theme_stylesheet_for_customization(
+                    appearance, theme, accent,
+                );
+                for version in ["gtk-4.0", "gtk-3.0"] {
+                    let directory = theme_root.join(version);
+                    std::fs::create_dir_all(&directory)?;
+                    std::fs::write(directory.join("gtk.css"), &stylesheet)?;
+                }
+            }
         }
     }
 
@@ -395,9 +409,17 @@ impl SessionAction {
 
 fn shell_command_capability(words: &[&str]) -> Option<WorkspaceCapability> {
     match words {
-        ["v1", "appearance" | "application-scale" | "zoom", ..] => {
-            Some(WorkspaceCapability::Theming)
-        }
+        [
+            "v1",
+            "appearance"
+            | "theme"
+            | "accent"
+            | "workspace-background"
+            | "overview-background"
+            | "application-scale"
+            | "zoom",
+            ..,
+        ] => Some(WorkspaceCapability::Theming),
         ["v1", "session-action", "restart" | "poweroff"] => Some(WorkspaceCapability::PowerActions),
         _ => None,
     }
@@ -624,6 +646,10 @@ fn bounded_wheel_distance(current: f64, added: f64) -> f64 {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Preferences {
     appearance: AppearanceMode,
+    theme: outpost_tokens::Theme,
+    accent: outpost_tokens::Accent,
+    workspace_backgrounds: Vec<String>,
+    overview_background: String,
     application_scale_percent: u16,
     reduced_motion: bool,
     high_contrast: bool,
@@ -651,6 +677,10 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             appearance: AppearanceMode::Dark,
+            theme: outpost_tokens::Theme::Horizon,
+            accent: outpost_tokens::Accent::Amber,
+            workspace_backgrounds: vec!["default".to_owned()],
+            overview_background: "ember-reach".to_owned(),
             application_scale_percent: DEFAULT_APPLICATION_SCALE_PERCENT,
             reduced_motion: false,
             high_contrast: false,
@@ -724,7 +754,80 @@ fn parse_favorite_applications(value: &str) -> Vec<String> {
     applications
 }
 
+fn valid_background_selection(value: &str) -> bool {
+    value == "default"
+        || outpost_tokens::background(value).is_some()
+        || value
+            .strip_prefix("imported:")
+            .is_some_and(outpost_tokens::valid_imported_background_name)
+}
+
+fn background_choices() -> Vec<String> {
+    let mut choices = vec!["default".to_owned()];
+    choices.extend(
+        outpost_tokens::BACKGROUNDS
+            .iter()
+            .map(|background| background.id.to_owned()),
+    );
+    let mut imported = fs::read_dir(outpost_tokens::background_library_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            (entry.file_type().is_ok_and(|kind| kind.is_file())
+                && outpost_tokens::valid_imported_background_name(&name))
+            .then(|| format!("imported:{name}"))
+        })
+        .collect::<Vec<_>>();
+    imported.sort();
+    choices.extend(imported);
+    choices
+}
+
+fn choose_workspace_background(
+    selections: &[String],
+    active: &[bool],
+    new_index: usize,
+    entropy: u64,
+) -> String {
+    let used = selections
+        .iter()
+        .zip(active.iter())
+        .enumerate()
+        .filter(|(index, (_, active))| *index != new_index && **active)
+        .map(|(_, (selection, _))| selection.as_str())
+        .collect::<HashSet<_>>();
+    let unused = outpost_tokens::BACKGROUNDS
+        .iter()
+        .filter(|background| background.default_eligible && !used.contains(background.id))
+        .collect::<Vec<_>>();
+    let choices = if unused.is_empty() {
+        outpost_tokens::BACKGROUNDS
+            .iter()
+            .filter(|background| background.default_eligible)
+            .collect::<Vec<_>>()
+    } else {
+        unused
+    };
+    choices
+        .get((entropy as usize) % choices.len())
+        .map(|background| background.id.to_owned())
+        .unwrap_or_else(|| "default".to_owned())
+}
+
 impl Preferences {
+    fn fresh(entropy: u64) -> Self {
+        let mut preferences = Self::default();
+        preferences.workspace_backgrounds[0] = choose_workspace_background(
+            &preferences.workspace_backgrounds,
+            &preferences.active_workspaces,
+            0,
+            entropy,
+        );
+        preferences
+    }
+
     fn parse(contents: &str) -> Self {
         let mut preferences = Self::default();
         for line in contents.lines() {
@@ -735,6 +838,28 @@ impl Preferences {
                 "appearance" => {
                     if let Some(mode) = AppearanceMode::parse(value.trim()) {
                         preferences.appearance = mode;
+                    }
+                }
+                "theme" => {
+                    if let Some(theme) = outpost_tokens::Theme::parse(value.trim()) {
+                        preferences.theme = theme;
+                    }
+                }
+                "accent" => {
+                    if let Some(accent) = outpost_tokens::Accent::parse(value.trim()) {
+                        preferences.accent = accent;
+                    }
+                }
+                "workspace-background" => {
+                    if valid_background_selection(value.trim()) {
+                        preferences
+                            .workspace_backgrounds
+                            .fill(value.trim().to_owned());
+                    }
+                }
+                "overview-background" => {
+                    if valid_background_selection(value.trim()) {
+                        preferences.overview_background = value.trim().to_owned();
                     }
                 }
                 "application-scale-percent" => {
@@ -802,8 +927,15 @@ impl Preferences {
 
     fn serialize(&self) -> String {
         let mut contents = format!(
-            "version=1\nappearance={}\napplication-scale-percent={}\nreduced-motion={}\nhigh-contrast={}\nscroll-speed={}\nnatural-scroll={}\nnotification-location={}\nnotification-duration={}\nclock-format={}\nfavorite-applications={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace-count={}\n",
+            "version=1\nappearance={}\ntheme={}\naccent={}\nworkspace-background={}\noverview-background={}\napplication-scale-percent={}\nreduced-motion={}\nhigh-contrast={}\nscroll-speed={}\nnatural-scroll={}\nnotification-location={}\nnotification-duration={}\nclock-format={}\nfavorite-applications={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace-count={}\n",
             self.appearance.label(),
+            self.theme.id(),
+            self.accent.id(),
+            self.workspace_backgrounds
+                .first()
+                .map(String::as_str)
+                .unwrap_or("default"),
+            self.overview_background,
             self.application_scale_percent,
             if self.reduced_motion {
                 "enabled"
@@ -832,7 +964,7 @@ impl Preferences {
         );
         for index in 0..self.layouts.len() {
             contents.push_str(&format!(
-                "workspace.{}.active={}\nworkspace.{}.name={}\nworkspace.{}.layout={}\nworkspace.{}.focus={}\nworkspace.{}.placement={}\nworkspace.{}.profile={}\nworkspace.{}.root={}\nworkspace.{}.network={}\n",
+                "workspace.{}.active={}\nworkspace.{}.name={}\nworkspace.{}.background={}\nworkspace.{}.layout={}\nworkspace.{}.focus={}\nworkspace.{}.placement={}\nworkspace.{}.profile={}\nworkspace.{}.root={}\nworkspace.{}.network={}\n",
                 index + 1,
                 if self.active_workspaces[index] {
                     "enabled"
@@ -841,6 +973,8 @@ impl Preferences {
                 },
                 index + 1,
                 encode_hex_bytes(self.workspace_names[index].as_bytes()),
+                index + 1,
+                self.workspace_backgrounds[index],
                 index + 1,
                 layout_mode_label(self.layouts[index]),
                 index + 1,
@@ -883,6 +1017,12 @@ impl Preferences {
         self.layouts.resize(count, LayoutMode::Floating);
         self.focus.resize(count, FocusPolicy::Pointer);
         self.placements.resize(count, NewWindowPlacement::Efficient);
+        let fallback = self
+            .workspace_backgrounds
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "default".to_owned());
+        self.workspace_backgrounds.resize(count, fallback);
         self.workspace_profiles
             .resize(count, WorkspaceProfile::HostAccess);
         while self.workspace_names.len() < count {
@@ -904,6 +1044,12 @@ impl Preferences {
         self.layouts.resize(count, LayoutMode::Floating);
         self.focus.resize(count, FocusPolicy::Pointer);
         self.placements.resize(count, NewWindowPlacement::Efficient);
+        let fallback = self
+            .workspace_backgrounds
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "default".to_owned());
+        self.workspace_backgrounds.resize(count, fallback);
         self.workspace_profiles
             .resize(count, WorkspaceProfile::HostAccess);
         self.workspace_names.truncate(count);
@@ -950,6 +1096,11 @@ impl Preferences {
             "name" => {
                 if let Some(name) = decode_hex_text(value, MAX_WORKSPACE_TITLE_BYTES) {
                     self.workspace_names[index] = normalize_workspace_title(&name, index);
+                }
+            }
+            "background" => {
+                if valid_background_selection(value) {
+                    self.workspace_backgrounds[index] = value.to_owned();
                 }
             }
             "layout" => {
@@ -999,7 +1150,13 @@ impl Preferences {
     fn load(path: &Path) -> io::Result<Self> {
         match std::fs::read_to_string(path) {
             Ok(contents) => Ok(Self::parse(&contents)),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                let entropy = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_nanos() as u64;
+                Ok(Self::fresh(entropy))
+            }
             Err(error) => Err(error),
         }
     }
@@ -1174,12 +1331,21 @@ fn set_gsetting(schema: &str, key: &str, value: &str) -> io::Result<()> {
 fn publish_desktop_settings(
     mode: AppearanceMode,
     application_scale_percent: u16,
+    theme: outpost_tokens::Theme,
+    accent: outpost_tokens::Accent,
 ) -> io::Result<()> {
-    let (color_scheme, gtk_theme, ptyxis_style, text_editor_style) = desktop_setting_values(mode);
+    let (color_scheme, _, ptyxis_style, text_editor_style) = desktop_setting_values(mode);
+    let gtk_theme = outpost_tokens::gtk_theme_name_for(
+        match mode {
+            AppearanceMode::Dark => outpost_tokens::Appearance::Dark,
+            AppearanceMode::Light => outpost_tokens::Appearance::Light,
+        },
+        theme,
+        accent,
+    );
     let application_scale = application_scale_value(application_scale_percent);
     for (schema, key, value) in [
         ("org.gnome.desktop.interface", "color-scheme", color_scheme),
-        ("org.gnome.desktop.interface", "gtk-theme", gtk_theme),
         (
             "org.gnome.desktop.interface",
             "font-name",
@@ -1203,6 +1369,7 @@ fn publish_desktop_settings(
     ] {
         set_gsetting(schema, key, value)?;
     }
+    set_gsetting("org.gnome.desktop.interface", "gtk-theme", &gtk_theme)?;
     for (schema, key, value) in [
         ("org.gnome.Ptyxis", "interface-style", ptyxis_style),
         ("org.gnome.TextEditor", "style-variant", text_editor_style),
@@ -1243,9 +1410,52 @@ fn configure_gtk_theme(command: &mut Command) {
     );
 }
 
+fn workspace_tint_path(workspace: usize) -> PathBuf {
+    outpost_tokens::runtime_path(&format!("outpost-workspace-{}.tint", workspace + 1))
+}
+
+fn publish_workspace_tint(workspace: usize, tint: outpost_tokens::WorkspaceTint) -> io::Result<()> {
+    let path = workspace_tint_path(workspace);
+    let temporary = path.with_extension("tmp");
+    fs::write(&temporary, format!("{}\n", tint.label()))?;
+    fs::rename(temporary, path)
+}
+
+fn workspace_gtk_theme_name(workspace: usize) -> String {
+    format!("Outpost-Workspace-{}", workspace + 1)
+}
+
+fn install_workspace_gtk_theme(
+    workspace: usize,
+    preferences: &Preferences,
+    tint: outpost_tokens::WorkspaceTint,
+) -> io::Result<String> {
+    let name = workspace_gtk_theme_name(workspace);
+    let appearance = match preferences.appearance {
+        AppearanceMode::Dark => outpost_tokens::Appearance::Dark,
+        AppearanceMode::Light => outpost_tokens::Appearance::Light,
+    };
+    let stylesheet = outpost_tokens::gtk_theme_stylesheet_for_workspace(
+        appearance,
+        preferences.theme,
+        preferences.accent,
+        Some(tint),
+    );
+    let root = outpost_tokens::gtk_theme_data_dir()
+        .join("themes")
+        .join(&name);
+    for version in ["gtk-4.0", "gtk-3.0"] {
+        let directory = root.join(version);
+        fs::create_dir_all(&directory)?;
+        fs::write(directory.join("gtk.css"), &stylesheet)?;
+    }
+    Ok(name)
+}
+
 fn create_workspace_buffers(
     physical_size: Size<i32, Physical>,
     index: usize,
+    background: &str,
 ) -> Result<WorkspaceBuffers, Box<dyn std::error::Error>> {
     Ok(WorkspaceBuffers {
         framebuffer: MemoryRenderBuffer::new(
@@ -1255,7 +1465,8 @@ fn create_workspace_buffers(
             Transform::Normal,
             None,
         ),
-        wallpaper: create_workspace_wallpaper(physical_size, index)?,
+        wallpaper: create_workspace_wallpaper(physical_size, index, background)?,
+        tint: workspace_tint(background),
     })
 }
 
@@ -1265,6 +1476,14 @@ fn spawn_workspace_shell(
     preferences: &Preferences,
 ) -> io::Result<std::process::Child> {
     let index = workspace.saturating_sub(1);
+    let tint = workspace_tint(
+        preferences
+            .workspace_backgrounds
+            .get(index)
+            .map(String::as_str)
+            .unwrap_or("default"),
+    );
+    publish_workspace_tint(index, tint)?;
     let mut shell_command = Command::new("outpost-shell");
     shell_command
         .arg(workspace.to_string())
@@ -1272,6 +1491,21 @@ fn spawn_workspace_shell(
         .env("GDK_BACKEND", "wayland")
         .env("GSK_RENDERER", "cairo")
         .env("OUTPOST_APPEARANCE", preferences.appearance.label())
+        .env("OUTPOST_THEME", preferences.theme.id())
+        .env("OUTPOST_ACCENT", preferences.accent.id())
+        .env("OUTPOST_WORKSPACE_TINT", tint.label())
+        .env(
+            "OUTPOST_WORKSPACE_BACKGROUND",
+            preferences
+                .workspace_backgrounds
+                .get(index)
+                .map(String::as_str)
+                .unwrap_or("default"),
+        )
+        .env(
+            "OUTPOST_OVERVIEW_BACKGROUND",
+            &preferences.overview_background,
+        )
         .env(
             "OUTPOST_APPLICATION_SCALE_PERCENT",
             preferences.application_scale_percent.to_string(),
@@ -1343,6 +1577,12 @@ fn spawn_greeter(wayland_display: &OsStr) -> io::Result<std::process::Child> {
         .env("OUTPOST_LOGIN_SESSIONS", sessions)
         .env("OUTPOST_LOGIN_DEFAULT_SESSION", default_session)
         .env("GTK_USE_PORTAL", "0");
+    if let Some(background) = env::var_os("OUTPOST_LOGIN_BACKGROUND") {
+        command.env("OUTPOST_LOGIN_BACKGROUND", background);
+    }
+    if env::var_os("OUTPOST_LOGIN_BACKGROUND_LOCKED").is_some() {
+        command.env("OUTPOST_LOGIN_BACKGROUND_LOCKED", "1");
+    }
     command.spawn()
 }
 
@@ -1506,11 +1746,11 @@ fn border_rects(geometry: CoreRect, thickness: i32) -> [CoreRect; 4] {
     ]
 }
 
-fn window_border_color(focused: bool) -> outpost_tokens::Color {
+fn window_border_color(focused: bool, palette: outpost_tokens::Palette) -> outpost_tokens::Color {
     if focused {
-        outpost_tokens::FOCUS_BORDER
+        palette.focus
     } else {
-        outpost_tokens::BORDER_STRONG
+        outpost_tokens::Color(palette.accent.0, palette.accent.1, palette.accent.2, 72)
     }
 }
 
@@ -1518,8 +1758,9 @@ fn window_border_elements(
     geometry: CoreRect,
     scale: f64,
     focused: bool,
+    palette: outpost_tokens::Palette,
 ) -> Vec<SolidColorRenderElement> {
-    let color = window_border_color(focused).as_srgba_f32();
+    let color = window_border_color(focused, palette).as_srgba_f32();
     window_border_rects(geometry)
         .into_iter()
         .map(|rect| {
@@ -1536,8 +1777,12 @@ fn window_border_elements(
         .collect()
 }
 
-fn snap_preview_border_elements(geometry: CoreRect, scale: f64) -> Vec<SolidColorRenderElement> {
-    let color = outpost_tokens::ACCENT.as_srgba_f32();
+fn snap_preview_border_elements(
+    geometry: CoreRect,
+    scale: f64,
+    palette: outpost_tokens::Palette,
+) -> Vec<SolidColorRenderElement> {
+    let color = palette.focus.as_srgba_f32();
     border_rects(geometry, SNAP_PREVIEW_BORDER_WIDTH)
         .into_iter()
         .map(|rect| {
@@ -2062,6 +2307,7 @@ struct DirectOutput {
     physical_size: Size<i32, Physical>,
     size: Size<i32, Physical>,
     scale: f64,
+    overview_background: String,
     overview_chrome: MemoryRenderBuffer,
     overview_chrome_state: OverviewChromeState,
     overview_hover_overlay: Option<MemoryRenderBuffer>,
@@ -2070,6 +2316,8 @@ struct DirectOutput {
     overview_menu_state: Option<OverviewContextMenu>,
     workspace_close_confirmation_buffer: Option<MemoryRenderBuffer>,
     workspace_close_confirmation_state: Option<WorkspaceCloseConfirmation>,
+    overview_power_buffer: Option<MemoryRenderBuffer>,
+    overview_power_state: bool,
     workspace_creation_buffer: Option<MemoryRenderBuffer>,
     workspace_creation_state: Option<WorkspaceCreationState>,
     overview_system_settings_buffer: Option<MemoryRenderBuffer>,
@@ -2082,6 +2330,7 @@ struct DirectOutput {
 struct WorkspaceBuffers {
     framebuffer: MemoryRenderBuffer,
     wallpaper: MemoryRenderBuffer,
+    tint: outpost_tokens::WorkspaceTint,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -2102,6 +2351,16 @@ enum OverviewFooterAction {
     Search,
     NewWorkspace,
     Settings,
+    Power,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum OverviewPowerAction {
+    Lock,
+    Logout,
+    Restart,
+    PowerOff,
+    Close,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -2110,7 +2369,21 @@ enum OverviewSystemSettingAction {
     ApplicationScale,
     Scrolling,
     Accessibility,
+    OpenBackgrounds,
+    SelectBackground(usize),
+    ImportBackground,
+    ToggleLoginBackground,
+    PreviousBackgroundPage,
+    NextBackgroundPage,
+    Back,
     Close,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+enum OverviewSystemSettingsPage {
+    #[default]
+    Main,
+    Backgrounds,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -2707,14 +2980,20 @@ fn toggled_share_access(access: ShareAccess) -> ShareAccess {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 struct OverviewSystemSettingsState {
+    page: OverviewSystemSettingsPage,
     appearance: AppearanceMode,
     application_scale_percent: u16,
     scroll_speed: ScrollSpeed,
     natural_scroll: bool,
     reduced_motion: bool,
     high_contrast: bool,
+    overview_background: String,
+    background_choices: Vec<String>,
+    background_page: usize,
+    use_for_login: bool,
+    login_background_locked: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -2742,6 +3021,7 @@ impl DirectOutput {
             self.physical_size,
             self.size,
             self.scale,
+            &self.overview_background,
             self.overview_chrome_state.clone(),
         )?;
         self.overview_hover_overlay = None;
@@ -2750,11 +3030,31 @@ impl DirectOutput {
         self.overview_menu_state = None;
         self.workspace_close_confirmation_buffer = None;
         self.workspace_close_confirmation_state = None;
+        self.overview_power_buffer = None;
+        self.overview_power_state = false;
         self.workspace_creation_buffer = None;
         self.workspace_creation_state = None;
         self.overview_system_settings_buffer = None;
         self.overview_system_settings_state = None;
         self.notification_toasts = None;
+        for pending in &mut self.pending_damage {
+            pending.push(Rectangle::from_size(self.physical_size));
+        }
+        Ok(())
+    }
+
+    fn set_overview_background(
+        &mut self,
+        background: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        self.overview_background = background.to_owned();
+        self.overview_chrome = create_overview_chrome(
+            self.physical_size,
+            self.size,
+            self.scale,
+            &self.overview_background,
+            self.overview_chrome_state.clone(),
+        )?;
         for pending in &mut self.pending_damage {
             pending.push(Rectangle::from_size(self.physical_size));
         }
@@ -2807,6 +3107,7 @@ impl DirectOutput {
         overview_hover: Option<OverviewHoverFrame>,
         overview_context_menu: Option<OverviewContextMenu>,
         workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
+        overview_power_open: bool,
         workspace_creation: Option<WorkspaceCreationState>,
         overview_system_settings: Option<OverviewSystemSettingsState>,
         session_fade_alpha: f32,
@@ -2818,6 +3119,7 @@ impl DirectOutput {
             hovered_action: (view_mode == ViewMode::Overview
                 && overview_context_menu.is_none()
                 && workspace_close_confirmation.is_none()
+                && !overview_power_open
                 && workspace_creation.is_none()
                 && overview_system_settings.is_none())
             .then(|| overview_footer_action_at(self.size, pointer_location))
@@ -2837,6 +3139,7 @@ impl DirectOutput {
                 self.physical_size,
                 self.size,
                 self.scale,
+                &self.overview_background,
                 chrome_state.clone(),
             )?;
             self.overview_chrome_state = chrome_state;
@@ -2944,6 +3247,27 @@ impl DirectOutput {
                 )
             })
             .transpose()?;
+        if self.overview_power_state != overview_power_open {
+            self.overview_power_buffer = overview_power_open
+                .then(|| create_overview_power_panel(self.physical_size, self.size, self.scale))
+                .transpose()?;
+            self.overview_power_state = overview_power_open;
+        }
+        let overview_power = self
+            .overview_power_buffer
+            .as_ref()
+            .map(|buffer| {
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    (0.0, 0.0),
+                    buffer,
+                    None,
+                    Some(Rectangle::from_size(self.physical_size.to_logical(1)).to_f64()),
+                    Some(self.size.to_logical(1)),
+                    Kind::Unspecified,
+                )
+            })
+            .transpose()?;
         if self.workspace_creation_state != workspace_creation {
             self.workspace_creation_buffer = workspace_creation
                 .clone()
@@ -2970,6 +3294,7 @@ impl DirectOutput {
             .transpose()?;
         if self.overview_system_settings_state != overview_system_settings {
             self.overview_system_settings_buffer = overview_system_settings
+                .clone()
                 .map(|settings| {
                     create_overview_system_settings(
                         self.physical_size,
@@ -3146,6 +3471,9 @@ impl DirectOutput {
             if let Some(confirmation) = confirmation {
                 draw_render_elements(&mut frame, self.scale, &[confirmation], &damage)?;
             }
+            if let Some(power) = overview_power {
+                draw_render_elements(&mut frame, self.scale, &[power], &damage)?;
+            }
             if let Some(creation) = workspace_creation {
                 draw_render_elements(&mut frame, self.scale, &[creation], &damage)?;
             }
@@ -3265,9 +3593,14 @@ struct State {
     workspace_resource_samples: Vec<Option<WorkspaceResourceSample>>,
     overview_context_menu: Option<OverviewContextMenu>,
     workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
+    overview_power_open: bool,
     workspace_creation: Option<WorkspaceCreationState>,
     workspace_title_edit: Option<WorkspaceTitleEdit>,
     overview_system_settings_open: bool,
+    overview_system_settings_page: OverviewSystemSettingsPage,
+    overview_background_use_for_login: bool,
+    overview_background_page: usize,
+    overview_background_importer: Option<std::process::Child>,
     interactive_action: Option<InteractiveAction>,
     snap_preview: Option<SnapPreview>,
     compositor_resize_intercepted: bool,
@@ -3940,7 +4273,10 @@ impl State {
             ));
         }
         let policy = self.sealed_workspace_policy(workspace)?;
-        let mut supervisor = WorkspaceSupervisor::spawn(&policy, &self.wayland_display)?;
+        let tint = self.workspace_buffers[workspace].tint;
+        let gtk_theme = install_workspace_gtk_theme(workspace, &self.preferences, tint)?;
+        let mut supervisor =
+            WorkspaceSupervisor::spawn(&policy, &self.wayland_display, OsStr::new(&gtk_theme))?;
         let pid = supervisor.id();
         if let Err(error) = self.publish_workspace_policy(workspace, &policy, "running", Some(pid))
         {
@@ -4203,6 +4539,15 @@ impl State {
         }
     }
 
+    fn refresh_workspace_gtk_themes(&self) -> Result<(), String> {
+        for (workspace, buffers) in self.workspace_buffers.iter().enumerate() {
+            install_workspace_gtk_theme(workspace, &self.preferences, buffers.tint).map_err(
+                |error| format!("Workspace application palette could not be applied: {error}"),
+            )?;
+        }
+        Ok(())
+    }
+
     fn apply_application_scale(&mut self, percent: u16) -> Result<(), String> {
         if !APPLICATION_SCALE_STEPS.contains(&percent) {
             return Err("The requested application scale is not available.".to_owned());
@@ -4210,17 +4555,68 @@ impl State {
         if self.preferences.application_scale_percent == percent {
             return Ok(());
         }
-        publish_desktop_settings(self.preferences.appearance, percent)
-            .map_err(|error| format!("Application scale could not be applied: {error}"))?;
+        publish_desktop_settings(
+            self.preferences.appearance,
+            percent,
+            self.preferences.theme,
+            self.preferences.accent,
+        )
+        .map_err(|error| format!("Application scale could not be applied: {error}"))?;
         for workspace in 1..=self.workspace_models.len() {
             let profile =
                 outpost_tokens::runtime_path(&format!("outpost-firefox-workspace-{workspace}"));
-            prepare_firefox_profile(&profile, percent, self.preferences.appearance)
-                .map_err(|error| format!("Firefox scale could not be prepared: {error}"))?;
+            prepare_firefox_profile(
+                &profile,
+                percent,
+                self.preferences.appearance,
+                self.preferences.theme,
+                self.preferences.accent,
+            )
+            .map_err(|error| format!("Firefox scale could not be prepared: {error}"))?;
         }
         self.preferences.application_scale_percent = percent;
         self.persist_preferences();
         tracing::info!(percent, "shell changed application scale");
+        Ok(())
+    }
+
+    fn apply_workspace_background(
+        &mut self,
+        workspace: usize,
+        background: &str,
+    ) -> Result<(), String> {
+        if !valid_background_selection(background) {
+            return Err("The requested Workspace background is not available.".to_owned());
+        }
+        let buffers = self
+            .workspace_buffers
+            .get_mut(workspace)
+            .ok_or_else(|| "That Workspace is not available.".to_owned())?;
+        buffers.wallpaper =
+            create_workspace_wallpaper(self.output.physical_size, workspace, background)
+                .map_err(|error| format!("Workspace background could not be applied: {error}"))?;
+        buffers.tint = workspace_tint(background);
+        publish_workspace_tint(workspace, buffers.tint)
+            .map_err(|error| format!("Workspace palette could not be applied: {error}"))?;
+        install_workspace_gtk_theme(workspace, &self.preferences, buffers.tint).map_err(
+            |error| format!("Workspace application palette could not be applied: {error}"),
+        )?;
+        self.preferences.workspace_backgrounds[workspace] = background.to_owned();
+        self.persist_preferences();
+        self.full_output_damage = true;
+        Ok(())
+    }
+
+    fn apply_overview_background(&mut self, background: &str) -> Result<(), String> {
+        if !valid_background_selection(background) {
+            return Err("The requested Overview background is not available.".to_owned());
+        }
+        self.output
+            .set_overview_background(background)
+            .map_err(|error| format!("Overview background could not be applied: {error}"))?;
+        self.preferences.overview_background = background.to_owned();
+        self.persist_preferences();
+        self.full_output_damage = true;
         Ok(())
     }
 
@@ -5479,9 +5875,13 @@ impl State {
             ["v1", "appearance", mode] => {
                 if let Some(mode) = AppearanceMode::parse(mode) {
                     self.preferences.appearance = mode;
-                    if let Err(error) =
-                        publish_desktop_settings(mode, self.preferences.application_scale_percent)
-                    {
+                    self.refresh_workspace_gtk_themes()?;
+                    if let Err(error) = publish_desktop_settings(
+                        mode,
+                        self.preferences.application_scale_percent,
+                        self.preferences.theme,
+                        self.preferences.accent,
+                    ) {
                         tracing::warn!(?error, "could not publish application appearance");
                     }
                     self.persist_preferences();
@@ -5496,6 +5896,47 @@ impl State {
                     Err("The requested appearance is not available.".to_owned())
                 }
             }
+            ["v1", "theme", theme] => {
+                let theme = outpost_tokens::Theme::parse(theme)
+                    .ok_or_else(|| "The requested theme is not available.".to_owned())?;
+                self.preferences.theme = theme;
+                self.refresh_workspace_gtk_themes()?;
+                publish_desktop_settings(
+                    self.preferences.appearance,
+                    self.preferences.application_scale_percent,
+                    theme,
+                    self.preferences.accent,
+                )
+                .map_err(|error| format!("Theme could not be applied: {error}"))?;
+                self.persist_preferences();
+                self.full_output_damage = true;
+                tracing::info!(theme = theme.id(), "shell changed Outpost theme");
+                Ok(())
+            }
+            ["v1", "accent", accent] => {
+                let accent = outpost_tokens::Accent::parse(accent)
+                    .ok_or_else(|| "The requested accent is not available.".to_owned())?;
+                self.preferences.accent = accent;
+                self.refresh_workspace_gtk_themes()?;
+                publish_desktop_settings(
+                    self.preferences.appearance,
+                    self.preferences.application_scale_percent,
+                    self.preferences.theme,
+                    accent,
+                )
+                .map_err(|error| format!("Accent could not be applied: {error}"))?;
+                self.persist_preferences();
+                self.full_output_damage = true;
+                tracing::info!(accent = accent.id(), "shell changed Outpost accent");
+                Ok(())
+            }
+            ["v1", "workspace-background", background] => {
+                let workspace = requesting_workspace.ok_or_else(|| {
+                    "Workspace background changes require a Workspace.".to_owned()
+                })?;
+                self.apply_workspace_background(workspace, background)
+            }
+            ["v1", "overview-background", background] => self.apply_overview_background(background),
             ["v1", "application-scale", percent] => parse_application_scale_percent(percent)
                 .ok_or_else(|| "The requested application scale is not available.".to_owned())
                 .and_then(|percent| self.apply_application_scale(percent)),
@@ -5882,6 +6323,8 @@ impl State {
                 &profile,
                 self.preferences.application_scale_percent,
                 self.preferences.appearance,
+                self.preferences.theme,
+                self.preferences.accent,
             )?;
         }
         let request = LaunchRequest::new(
@@ -6074,6 +6517,15 @@ impl State {
         for (workspace_id, damage) in &frame_result.rendered {
             let index = usize::try_from(workspace_id.0.saturating_sub(1))?;
             let workspace_render_started = Instant::now();
+            let workspace_palette = outpost_tokens::workspace_palette(
+                self.preferences.theme,
+                self.preferences.accent,
+                match self.preferences.appearance {
+                    AppearanceMode::Dark => outpost_tokens::Appearance::Dark,
+                    AppearanceMode::Light => outpost_tokens::Appearance::Light,
+                },
+                Some(self.workspace_buffers[index].tint),
+            );
             render_workspace(
                 &mut self.renderer,
                 &mut self.workspace_buffers[index],
@@ -6084,6 +6536,7 @@ impl State {
                 *damage,
                 self.output.physical_size,
                 self.output.scale,
+                workspace_palette,
                 focused_client
                     .filter(|(workspace, _)| *workspace == index)
                     .map(|(_, window)| window),
@@ -6132,15 +6585,23 @@ impl State {
                 overview_hover,
                 self.overview_context_menu,
                 self.workspace_close_confirmation,
+                self.overview_power_open,
                 self.workspace_creation.clone(),
                 self.overview_system_settings_open
                     .then_some(OverviewSystemSettingsState {
+                        page: self.overview_system_settings_page,
                         appearance: self.preferences.appearance,
                         application_scale_percent: self.preferences.application_scale_percent,
                         scroll_speed: self.preferences.scroll_speed,
                         natural_scroll: self.preferences.natural_scroll,
                         reduced_motion: self.preferences.reduced_motion,
                         high_contrast: self.preferences.high_contrast,
+                        overview_background: self.preferences.overview_background.clone(),
+                        background_choices: background_choices(),
+                        background_page: self.overview_background_page,
+                        use_for_login: self.overview_background_use_for_login,
+                        login_background_locked: env::var_os("OUTPOST_LOGIN_BACKGROUND_LOCKED")
+                            .is_some(),
                     }),
                 session_fade_alpha(
                     self.session_fade_started,
@@ -6420,6 +6881,7 @@ impl State {
             });
             self.overview_context_menu = None;
             self.workspace_close_confirmation = None;
+            self.overview_power_open = false;
             self.workspace_creation = None;
             self.workspace_title_edit = None;
             self.overview_system_settings_open = false;
@@ -6450,6 +6912,7 @@ impl State {
     fn update_overview_hover(&mut self) {
         let hovered = (self.view_mode == ViewMode::Overview
             && self.workspace_close_confirmation.is_none()
+            && !self.overview_power_open
             && self.workspace_creation.is_none()
             && self.overview_context_menu.is_none()
             && !self.overview_system_settings_open)
@@ -6615,6 +7078,16 @@ impl State {
         self.preferences.workspace_disabled_capabilities[index] =
             creation.disabled_capabilities.clone();
         self.preferences.workspace_shares[index] = creation.shares.clone();
+        let entropy = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos() as u64;
+        self.preferences.workspace_backgrounds[index] = choose_workspace_background(
+            &self.preferences.workspace_backgrounds,
+            &self.preferences.active_workspaces,
+            index,
+            entropy,
+        );
         let mut workspace = Workspace::new(
             WorkspaceId((index + 1) as u32),
             title,
@@ -6624,8 +7097,12 @@ impl State {
         workspace.set_layout_mode(self.preferences.layouts[index]);
         workspace.set_focus_policy(self.preferences.focus[index]);
         workspace.set_new_window_placement(self.preferences.placements[index]);
-        let buffers = create_workspace_buffers(self.output.physical_size, index)
-            .map_err(|error| format!("The Workspace graphics could not be created: {error}"))?;
+        let buffers = create_workspace_buffers(
+            self.output.physical_size,
+            index,
+            &self.preferences.workspace_backgrounds[index],
+        )
+        .map_err(|error| format!("The Workspace graphics could not be created: {error}"))?;
         let mut shell = spawn_workspace_shell(index + 1, &self.wayland_display, &self.preferences)
             .map_err(|error| format!("The Workspace shell could not be started: {error}"))?;
         let shell_pid = shell.id();
@@ -6902,14 +7379,146 @@ impl State {
                     if high_contrast { "enabled" } else { "disabled" }
                 ))
             }
+            OverviewSystemSettingAction::OpenBackgrounds => {
+                self.overview_system_settings_page = OverviewSystemSettingsPage::Backgrounds;
+                self.overview_background_page = 0;
+                Ok(())
+            }
+            OverviewSystemSettingAction::SelectBackground(index) => {
+                let selection = background_choices()
+                    .get(index)
+                    .cloned()
+                    .ok_or_else(|| "That background is no longer available.".to_owned())?;
+                self.apply_overview_background(&selection)?;
+                if self.overview_background_use_for_login {
+                    update_login_background(&selection)?;
+                }
+                Ok(())
+            }
+            OverviewSystemSettingAction::ImportBackground => {
+                self.start_overview_background_import()
+            }
+            OverviewSystemSettingAction::ToggleLoginBackground => {
+                if env::var_os("OUTPOST_LOGIN_BACKGROUND_LOCKED").is_some() {
+                    return Err("Login artwork is locked by administrator policy.".to_owned());
+                }
+                self.overview_background_use_for_login = !self.overview_background_use_for_login;
+                Ok(())
+            }
+            OverviewSystemSettingAction::PreviousBackgroundPage => {
+                self.overview_background_page = self.overview_background_page.saturating_sub(1);
+                Ok(())
+            }
+            OverviewSystemSettingAction::NextBackgroundPage => {
+                let pages = background_choices().len().div_ceil(8).max(1);
+                self.overview_background_page = (self.overview_background_page + 1).min(pages - 1);
+                Ok(())
+            }
+            OverviewSystemSettingAction::Back => {
+                self.overview_system_settings_page = OverviewSystemSettingsPage::Main;
+                Ok(())
+            }
             OverviewSystemSettingAction::Close => {
                 self.overview_system_settings_open = false;
+                self.overview_system_settings_page = OverviewSystemSettingsPage::Main;
                 Ok(())
             }
         }?;
         self.output_dirty = true;
         self.full_output_damage = true;
         Ok(())
+    }
+
+    fn apply_overview_power_action(&mut self, action: OverviewPowerAction) -> Result<(), String> {
+        self.overview_power_open = false;
+        self.output_dirty = true;
+        self.full_output_damage = true;
+        match action {
+            OverviewPowerAction::Close => Ok(()),
+            OverviewPowerAction::Lock => self.lock_session(),
+            OverviewPowerAction::Logout => start_session_action(SessionAction::Logout)
+                .map_err(|error| format!("Log out could not be started: {error}")),
+            OverviewPowerAction::Restart | OverviewPowerAction::PowerOff => {
+                if !self
+                    .machine_policy
+                    .capability_allowed(WorkspaceCapability::PowerActions)
+                {
+                    return Err("Power actions are disabled by administrator policy.".to_owned());
+                }
+                let action = if action == OverviewPowerAction::Restart {
+                    SessionAction::Restart
+                } else {
+                    SessionAction::PowerOff
+                };
+                start_session_action(action)
+                    .map_err(|error| format!("The power action could not be started: {error}"))
+            }
+        }
+    }
+
+    fn start_overview_background_import(&mut self) -> Result<(), String> {
+        if self.overview_background_importer.is_some() {
+            return Ok(());
+        }
+        let workspace = self
+            .workspace_active
+            .iter()
+            .position(|active| *active)
+            .unwrap_or(0);
+        let mut command = Command::new("outpost-shell");
+        command
+            .arg("--background-import=overview")
+            .env("WAYLAND_DISPLAY", &self.wayland_display)
+            .env("GDK_BACKEND", "wayland")
+            .env("GSK_RENDERER", "cairo")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        configure_gtk_theme(&mut command);
+        self.overview_background_importer = Some(
+            command
+                .spawn()
+                .map_err(|error| format!("The background chooser could not start: {error}"))?,
+        );
+        self.overview_system_settings_open = false;
+        self.set_view_mode(ViewMode::Workspace(workspace), Instant::now());
+        Ok(())
+    }
+
+    fn advance_overview_background_import(&mut self) {
+        let Some(importer) = self.overview_background_importer.as_mut() else {
+            return;
+        };
+        match importer.try_wait() {
+            Ok(Some(_)) => {
+                self.overview_background_importer = None;
+                if self.overview_background_use_for_login
+                    && let Err(error) =
+                        update_login_background(&self.preferences.overview_background)
+                {
+                    tracing::warn!(
+                        ?error,
+                        "could not apply imported Overview background to login screen"
+                    );
+                    let _ = self.add_notification(
+                        "Login background was not changed",
+                        error,
+                        Instant::now(),
+                    );
+                }
+                self.overview_system_settings_open = true;
+                self.overview_system_settings_page = OverviewSystemSettingsPage::Backgrounds;
+                self.output.overview_system_settings_state = None;
+                self.set_view_mode(ViewMode::Overview, Instant::now());
+                self.output_dirty = true;
+                self.full_output_damage = true;
+            }
+            Ok(None) => {}
+            Err(error) => {
+                tracing::warn!(?error, "could not inspect Overview background chooser");
+                self.overview_background_importer = None;
+            }
+        }
     }
 
     fn configure_workspace(&mut self, index: usize) {
@@ -7594,6 +8203,22 @@ impl State {
                             self.activate_notification_at_pointer(event.button_code());
                             return;
                         }
+                        if self.view_mode == ViewMode::Overview && self.overview_power_open {
+                            self.overview_click_intercepted = true;
+                            if let Some(action) = overview_power_action(
+                                self.output.size,
+                                self.pointer_location,
+                                event.button_code(),
+                            ) && let Err(error) = self.apply_overview_power_action(action)
+                            {
+                                let _ = self.add_notification(
+                                    "Power action unavailable",
+                                    error,
+                                    Instant::now(),
+                                );
+                            }
+                            return;
+                        }
                         if self.view_mode == ViewMode::Overview && self.workspace_creation.is_some()
                         {
                             self.overview_click_intercepted = true;
@@ -7648,10 +8273,16 @@ impl State {
                             && self.overview_system_settings_open
                         {
                             self.overview_click_intercepted = true;
+                            let background_count = background_choices()
+                                .len()
+                                .saturating_sub(self.overview_background_page.saturating_mul(8));
                             if let Some(action) = overview_system_setting_action(
                                 self.output.size,
                                 self.pointer_location,
                                 event.button_code(),
+                                self.overview_system_settings_page,
+                                background_count,
+                                self.overview_background_page,
                             ) && let Err(error) = self.apply_overview_system_setting(action)
                             {
                                 tracing::warn!(?error, "could not apply Overview system setting");
@@ -7689,9 +8320,23 @@ impl State {
                                 OverviewFooterAction::Settings => {
                                     self.overview_click_intercepted = true;
                                     self.overview_system_settings_open = true;
+                                    self.overview_system_settings_page =
+                                        OverviewSystemSettingsPage::Main;
                                     self.overview_context_menu = None;
                                     self.workspace_close_confirmation = None;
                                     self.workspace_creation = None;
+                                    self.set_overview_hovered(None);
+                                    self.output_dirty = true;
+                                    self.full_output_damage = true;
+                                    return;
+                                }
+                                OverviewFooterAction::Power => {
+                                    self.overview_click_intercepted = true;
+                                    self.overview_power_open = true;
+                                    self.overview_context_menu = None;
+                                    self.workspace_close_confirmation = None;
+                                    self.workspace_creation = None;
+                                    self.overview_system_settings_open = false;
                                     self.set_overview_hovered(None);
                                     self.output_dirty = true;
                                     self.full_output_damage = true;
@@ -8767,21 +9412,25 @@ fn overview_footer_action_at(
         .find_map(|(action, rect)| rect.contains(point).then_some(action))
 }
 
-fn overview_footer_actions(size: Size<i32, Physical>) -> [(OverviewFooterAction, CoreRect); 3] {
+fn overview_footer_actions(size: Size<i32, Physical>) -> [(OverviewFooterAction, CoreRect); 4] {
     let center = size.w / 2;
     let top = size.h - 76;
     [
         (
             OverviewFooterAction::Search,
-            CoreRect::new(center - 276, top, 136, 48),
+            CoreRect::new(center - 318, top, 126, 48),
         ),
         (
             OverviewFooterAction::NewWorkspace,
-            CoreRect::new(center - 122, top, 220, 48),
+            CoreRect::new(center - 180, top, 210, 48),
         ),
         (
             OverviewFooterAction::Settings,
-            CoreRect::new(center + 116, top, 160, 48),
+            CoreRect::new(center + 42, top, 150, 48),
+        ),
+        (
+            OverviewFooterAction::Power,
+            CoreRect::new(center + 204, top, 114, 48),
         ),
     ]
 }
@@ -8937,6 +9586,37 @@ fn overview_menu_action(
 
 fn workspace_close_confirmation_frame(size: Size<i32, Physical>) -> CoreRect {
     CoreRect::new((size.w - 480) / 2, (size.h - 220) / 2, 480, 220)
+}
+
+fn overview_power_frame(size: Size<i32, Physical>) -> CoreRect {
+    CoreRect::new((size.w - 420) / 2, (size.h - 360) / 2, 420, 360)
+}
+
+fn overview_power_action(
+    size: Size<i32, Physical>,
+    point: Point<f64, Logical>,
+    button: u32,
+) -> Option<OverviewPowerAction> {
+    if button != 0x110 {
+        return None;
+    }
+    let frame = overview_power_frame(size);
+    let point = CorePoint::new(point.x, point.y);
+    let actions = [
+        OverviewPowerAction::Lock,
+        OverviewPowerAction::Logout,
+        OverviewPowerAction::Restart,
+        OverviewPowerAction::PowerOff,
+    ];
+    for (index, action) in actions.into_iter().enumerate() {
+        let row = CoreRect::new(frame.x + 28, frame.y + 82 + index as i32 * 52, 364, 42);
+        if row.contains(point) {
+            return Some(action);
+        }
+    }
+    CoreRect::new(frame.x + 124, frame.y + 302, 172, 38)
+        .contains(point)
+        .then_some(OverviewPowerAction::Close)
 }
 
 fn workspace_close_confirmation_action(
@@ -9757,7 +10437,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .handle()
         .insert_source(session_notifier, |_, _, _| {})?;
 
-    let (output, output_notifier) = create_direct_output(&mut session)?;
+    let (output, output_notifier) =
+        create_direct_output(&mut session, &preferences.overview_background)?;
     let mut output = output;
     let zoom_recalculated = preferences.resolve_output_zoom(output.physical_size);
     output.set_zoom(preferences.zoom_percent)?;
@@ -9991,6 +10672,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|value| value.parse::<u64>().ok())
         .filter(|seconds| (30..=86_400).contains(seconds))
         .map(Duration::from_secs);
+    let workspace_buffers = (0..workspace_count)
+        .map(|index| {
+            create_workspace_buffers(
+                physical_output_size,
+                index,
+                preferences
+                    .workspace_backgrounds
+                    .get(index)
+                    .map(String::as_str)
+                    .unwrap_or("default"),
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     let mut state = State {
         greeter_mode,
         session_lock: None,
@@ -10062,9 +10756,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         machine_policy_present,
         last_machine_policy_check: Instant::now(),
         selinux_state,
-        workspace_buffers: (0..workspace_count)
-            .map(|index| create_workspace_buffers(physical_output_size, index))
-            .collect::<Result<Vec<_>, _>>()?,
+        workspace_buffers,
         surfaces: Vec::new(),
         popups: Vec::new(),
         client_workspaces: HashMap::new(),
@@ -10078,9 +10770,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         workspace_resource_samples: vec![None; workspace_count],
         overview_context_menu: None,
         workspace_close_confirmation: None,
+        overview_power_open: false,
         workspace_creation: None,
         workspace_title_edit: None,
         overview_system_settings_open: false,
+        overview_system_settings_page: OverviewSystemSettingsPage::Main,
+        overview_background_use_for_login: false,
+        overview_background_page: 0,
+        overview_background_importer: None,
         interactive_action: None,
         snap_preview: None,
         compositor_resize_intercepted: false,
@@ -10106,6 +10803,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     publish_desktop_settings(
         state.preferences.appearance,
         state.preferences.application_scale_percent,
+        state.preferences.theme,
+        state.preferences.accent,
     )?;
     publish_accessibility_settings(
         state.preferences.reduced_motion,
@@ -10151,6 +10850,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         event_loop.dispatch(Some(state.render_timeout()), &mut state)?;
         state.enforce_idle_lock(Instant::now());
         state.advance_session_lock();
+        state.advance_overview_background_import();
         state.reload_machine_policy_if_needed(Instant::now());
         state.advance_wheel_animation();
         state.begin_pending_clipboard_capture();
@@ -10188,12 +10888,14 @@ fn render_workspace(
     damage: CoreRect,
     physical_size: Size<i32, Physical>,
     scale: f64,
+    palette: outpost_tokens::Palette,
     focused_window: Option<WindowId>,
     snap_preview: Option<CoreRect>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let WorkspaceBuffers {
         framebuffer,
         wallpaper,
+        tint: _,
     } = buffers;
     let mut context = framebuffer.render();
     context.draw(|bytes| -> Result<_, Box<dyn std::error::Error>> {
@@ -10268,7 +10970,7 @@ fn render_workspace(
                 .map(move |element| (WorkspaceRenderElement::from(element), overlay, rail));
                 let borders = focused
                     .map(|focused| {
-                        window_border_elements(geometry, scale, focused)
+                        window_border_elements(geometry, scale, focused, palette)
                             .into_iter()
                             .map(|element| (WorkspaceRenderElement::from(element), false, false))
                     })
@@ -10339,7 +11041,11 @@ fn render_workspace(
         };
         let mut target = renderer.bind(&mut image)?;
         let mut frame = renderer.render(&mut target, physical_size, Transform::Normal)?;
-        frame.clear(Color32F::new(0.018, 0.039, 0.043, 1.0), &[damage])?;
+        let canvas = palette.canvas.as_srgba_f32();
+        frame.clear(
+            Color32F::new(canvas[0], canvas[1], canvas[2], canvas[3]),
+            &[damage],
+        )?;
         draw_render_elements(&mut frame, scale, &[wallpaper], &[damage])?;
         let rail = Rectangle::<i32, Logical>::new(
             (workspace.output().x, workspace.output().y).into(),
@@ -10349,7 +11055,7 @@ fn render_workspace(
             )
                 .into(),
         );
-        let rail_color = outpost_tokens::SURFACE.as_srgba_f32();
+        let rail_color = palette.rail.as_srgba_f32();
         let rail = rail.to_physical_precise_round(scale);
         if let Some(rail_damage) = rail.intersection(damage) {
             frame.clear(
@@ -10372,7 +11078,7 @@ fn render_workspace(
         // the rail.
         draw_render_elements(&mut frame, scale, &base_elements, &[damage])?;
         if let Some(geometry) = snap_preview {
-            let preview = snap_preview_border_elements(geometry, scale);
+            let preview = snap_preview_border_elements(geometry, scale, palette);
             draw_render_elements::<PixmanRenderer, _, _>(&mut frame, scale, &preview, &[damage])?;
         }
         if modal_present {
@@ -10481,12 +11187,13 @@ fn rail_edge_rect(output: CoreRect, work_area: CoreRect) -> CoreRect {
 fn create_workspace_wallpaper(
     size: Size<i32, Physical>,
     index: usize,
+    selection: &str,
 ) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
     const WALLPAPER: &[u8] = include_bytes!("../../../design/backgrounds/workspace-wallpaper.png");
     let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, size.w, size.h)?;
     {
         let context = cairo::Context::new(&surface)?;
-        let wallpaper = cairo::ImageSurface::create_from_png(&mut Cursor::new(WALLPAPER))?;
+        let wallpaper = load_background_surface(selection, WALLPAPER)?;
         let base_scale = (f64::from(size.w) / f64::from(wallpaper.width()))
             .max(f64::from(size.h) / f64::from(wallpaper.height()));
         let variant_scale = workspace_wallpaper_variant_scale(index);
@@ -10513,6 +11220,182 @@ fn create_workspace_wallpaper(
     ))
 }
 
+fn builtin_background_bytes(id: &str) -> Option<&'static [u8]> {
+    match id {
+        "aurora-fold" => Some(include_bytes!(
+            "../../../design/backgrounds/aurora-fold.png"
+        )),
+        "ember-reach" => Some(include_bytes!(
+            "../../../design/backgrounds/ember-reach.png"
+        )),
+        "moonstone-drift" => Some(include_bytes!(
+            "../../../design/backgrounds/moonstone-drift.png"
+        )),
+        "graphite-current" => Some(include_bytes!(
+            "../../../design/backgrounds/graphite-current.png"
+        )),
+        "solar-veil" => Some(include_bytes!("../../../design/backgrounds/solar-veil.png")),
+        "violet-strata" => Some(include_bytes!(
+            "../../../design/backgrounds/violet-strata.png"
+        )),
+        "tidal-glass" => Some(include_bytes!(
+            "../../../design/backgrounds/tidal-glass.png"
+        )),
+        "moss-circuit" => Some(include_bytes!(
+            "../../../design/backgrounds/moss-circuit.png"
+        )),
+        _ => None,
+    }
+}
+
+fn load_background_surface(
+    selection: &str,
+    default: &'static [u8],
+) -> Result<cairo::ImageSurface, Box<dyn std::error::Error>> {
+    if let Some(bytes) = builtin_background_bytes(selection) {
+        return Ok(cairo::ImageSurface::create_from_png(&mut Cursor::new(
+            bytes,
+        ))?);
+    }
+    if let Some(name) = selection.strip_prefix("imported:")
+        && outpost_tokens::valid_imported_background_name(name)
+    {
+        for path in [
+            outpost_tokens::background_cache_dir().join(name),
+            outpost_tokens::background_library_dir().join(name),
+        ] {
+            if let Ok(mut file) = File::open(&path)
+                && let Ok(surface) = cairo::ImageSurface::create_from_png(&mut file)
+            {
+                return Ok(surface);
+            }
+        }
+        tracing::warn!(name, "selected background is unavailable; using default");
+    }
+    Ok(cairo::ImageSurface::create_from_png(&mut Cursor::new(
+        default,
+    ))?)
+}
+
+fn sample_surface_tint(
+    surface: &mut cairo::ImageSurface,
+    fallback: outpost_tokens::WorkspaceTint,
+) -> outpost_tokens::WorkspaceTint {
+    surface.flush();
+    let width = surface.width().max(1) as usize;
+    let height = surface.height().max(1) as usize;
+    let stride = surface.stride().max(0) as usize;
+    let mut step = 1_usize;
+    while width.div_ceil(step).saturating_mul(height.div_ceil(step)) > 4096 {
+        step += 1;
+    }
+    let Ok(data) = surface.data() else {
+        return fallback;
+    };
+    let mut red = 0_u64;
+    let mut green = 0_u64;
+    let mut blue = 0_u64;
+    let mut count = 0_u64;
+    for y in (0..height).step_by(step) {
+        for x in (0..width).step_by(step) {
+            let offset = y.saturating_mul(stride).saturating_add(x.saturating_mul(4));
+            let Some(pixel) = data.get(offset..offset.saturating_add(4)) else {
+                continue;
+            };
+            let pixel = u32::from_ne_bytes([pixel[0], pixel[1], pixel[2], pixel[3]]);
+            let alpha = (pixel >> 24) as u8;
+            let r = (pixel >> 16) as u8;
+            let g = (pixel >> 8) as u8;
+            let b = pixel as u8;
+            let maximum = r.max(g).max(b);
+            let minimum = r.min(g).min(b);
+            let luminance = (u16::from(r) * 3 + u16::from(g) * 6 + u16::from(b)) / 10;
+            if alpha < 224
+                || maximum.saturating_sub(minimum) < 12
+                || !(18..=238).contains(&luminance)
+            {
+                continue;
+            }
+            red += u64::from(r);
+            green += u64::from(g);
+            blue += u64::from(b);
+            count += 1;
+        }
+    }
+    let (Some(red), Some(green), Some(blue)) = (
+        red.checked_div(count),
+        green.checked_div(count),
+        blue.checked_div(count),
+    ) else {
+        return fallback;
+    };
+    outpost_tokens::WorkspaceTint(red as u8, green as u8, blue as u8)
+}
+
+fn workspace_tint(selection: &str) -> outpost_tokens::WorkspaceTint {
+    const FALLBACK: outpost_tokens::WorkspaceTint = outpost_tokens::WorkspaceTint(27, 91, 83);
+    if let Some(background) = outpost_tokens::background(selection) {
+        return background.tint;
+    }
+    if let Some(name) = selection.strip_prefix("imported:")
+        && outpost_tokens::valid_imported_background_name(name)
+    {
+        for path in [
+            outpost_tokens::background_cache_dir().join(name),
+            outpost_tokens::background_library_dir().join(name),
+        ] {
+            if let Ok(mut file) = File::open(path)
+                && let Ok(mut surface) = cairo::ImageSurface::create_from_png(&mut file)
+            {
+                return sample_surface_tint(&mut surface, FALLBACK);
+            }
+        }
+    }
+    FALLBACK
+}
+
+fn update_login_background(selection: &str) -> Result<(), String> {
+    const DEFAULT: &[u8] = include_bytes!("../../../design/backgrounds/summary-wallpaper.png");
+    let png = if selection == "default" {
+        DEFAULT.to_vec()
+    } else if let Some(bytes) = builtin_background_bytes(selection) {
+        bytes.to_vec()
+    } else if let Some(name) = selection.strip_prefix("imported:")
+        && outpost_tokens::valid_imported_background_name(name)
+    {
+        fs::read(outpost_tokens::background_library_dir().join(name))
+            .map_err(|_| "The selected image is unavailable.".to_owned())?
+    } else {
+        return Err("The selected image is unavailable.".to_owned());
+    };
+    if png.len() > MAX_LOGIN_BACKGROUND_BYTES {
+        return Err("The selected image is too large for the login screen.".to_owned());
+    }
+    let socket = env::var_os("OUTPOST_LOGIN_SOCKET")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/run/outpost/login-manager-v1.sock"));
+    let mut stream =
+        UnixStream::connect(socket).map_err(|_| "The login manager is unavailable.".to_owned())?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .map_err(|_| "The login manager could not be contacted.".to_owned())?;
+    write_login_background_request(&mut stream, &png)
+        .map_err(|_| "The protected background request was rejected.".to_owned())?;
+    stream
+        .shutdown(Shutdown::Write)
+        .map_err(|_| "The protected background request was interrupted.".to_owned())?;
+    let mut response = String::new();
+    stream
+        .take(64)
+        .read_to_string(&mut response)
+        .map_err(|_| "The login manager response was unavailable.".to_owned())?;
+    match response.as_str() {
+        "v1 accepted\n" => Ok(()),
+        "v1 denied\n" => Err("This setting is locked by your administrator.".to_owned()),
+        _ => Err("The login manager could not validate that background.".to_owned()),
+    }
+}
+
 fn workspace_wallpaper_variant_scale(index: usize) -> f64 {
     if index == 0 { 1.0 } else { 1.045 }
 }
@@ -10525,6 +11408,7 @@ fn scene_entries_front_to_back(
 
 fn create_direct_output(
     session: &mut LibSeatSession,
+    overview_background: &str,
 ) -> Result<(DirectOutput, drm::DrmDeviceNotifier), Box<dyn std::error::Error>> {
     let path = primary_gpu(session.seat())?
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no DRM GPU found"))?;
@@ -10573,8 +11457,13 @@ fn create_direct_output(
         hovered: None,
         hovered_action: None,
     };
-    let overview_chrome =
-        create_overview_chrome(output_size, output_size, 1.0, overview_chrome_state.clone())?;
+    let overview_chrome = create_overview_chrome(
+        output_size,
+        output_size,
+        1.0,
+        overview_background,
+        overview_chrome_state.clone(),
+    )?;
 
     Ok((
         DirectOutput {
@@ -10587,6 +11476,7 @@ fn create_direct_output(
             physical_size: output_size,
             size: output_size,
             scale: 1.0,
+            overview_background: overview_background.to_owned(),
             overview_chrome,
             overview_chrome_state,
             overview_hover_overlay: None,
@@ -10595,6 +11485,8 @@ fn create_direct_output(
             overview_menu_state: None,
             workspace_close_confirmation_buffer: None,
             workspace_close_confirmation_state: None,
+            overview_power_buffer: None,
+            overview_power_state: false,
             workspace_creation_buffer: None,
             workspace_creation_state: None,
             overview_system_settings_buffer: None,
@@ -10611,6 +11503,7 @@ fn create_overview_chrome(
     physical_size: Size<i32, Physical>,
     size: Size<i32, Physical>,
     scale: f64,
+    background: &str,
     state: OverviewChromeState,
 ) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
     const WALLPAPER: &[u8] = include_bytes!("../../../design/backgrounds/summary-wallpaper.png");
@@ -10618,7 +11511,7 @@ fn create_overview_chrome(
         cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
     {
         let context = cairo::Context::new(&surface)?;
-        let wallpaper = cairo::ImageSurface::create_from_png(&mut Cursor::new(WALLPAPER))?;
+        let wallpaper = load_background_surface(background, WALLPAPER)?;
         context.save()?;
         context.scale(
             f64::from(physical_size.w) / f64::from(wallpaper.width()),
@@ -10959,6 +11852,83 @@ fn format_memory_kib(memory_kib: u64) -> String {
     } else {
         format!("{memory_kib} KiB")
     }
+}
+
+fn create_overview_power_panel(
+    physical_size: Size<i32, Physical>,
+    size: Size<i32, Physical>,
+    scale: f64,
+) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
+    let mut surface =
+        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
+    {
+        let context = cairo::Context::new(&surface)?;
+        context.scale(scale, scale);
+        context.set_source_rgba(0.0, 0.0, 0.0, 0.58);
+        context.paint()?;
+
+        let frame = overview_power_frame(size);
+        rounded_rectangle(&context, frame, 14.0);
+        context.set_source_rgba(0.025, 0.055, 0.058, 0.995);
+        context.fill_preserve()?;
+        context.set_source_rgba(0.31, 0.34, 0.33, 0.96);
+        context.set_line_width(1.0);
+        context.stroke()?;
+
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+        context.set_font_size(25.0);
+        context.set_source_rgb(0.96, 0.94, 0.90);
+        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 47));
+        context.show_text("Power and session")?;
+
+        let actions = [
+            ("Lock", "Secure this session"),
+            ("Log Out", "End this Outpost session"),
+            ("Restart", "Restart this computer"),
+            ("Power Off", "Shut down this computer"),
+        ];
+        for (index, (title, detail)) in actions.into_iter().enumerate() {
+            let row = CoreRect::new(frame.x + 28, frame.y + 82 + index as i32 * 52, 364, 42);
+            rounded_rectangle(&context, row, 7.0);
+            context.set_source_rgba(
+                if index == 3 { 0.31 } else { 0.12 },
+                if index == 3 { 0.13 } else { 0.16 },
+                if index == 3 { 0.09 } else { 0.16 },
+                0.98,
+            );
+            context.fill()?;
+            context.set_source_rgb(0.95, 0.93, 0.89);
+            context.set_font_size(13.0);
+            context.move_to(f64::from(row.x + 14), f64::from(row.y + 18));
+            context.show_text(title)?;
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+            context.set_source_rgb(0.66, 0.66, 0.62);
+            context.set_font_size(10.5);
+            context.move_to(f64::from(row.x + 14), f64::from(row.y + 34));
+            context.show_text(detail)?;
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+        }
+
+        let close = CoreRect::new(frame.x + 124, frame.y + 302, 172, 38);
+        rounded_rectangle(&context, close, 7.0);
+        context.set_source_rgba(0.14, 0.18, 0.18, 0.98);
+        context.fill()?;
+        context.set_source_rgb(0.96, 0.94, 0.90);
+        context.set_font_size(13.0);
+        draw_centered_text(&context, close, "Cancel")?;
+    }
+    surface.flush();
+    let data = surface.data()?;
+    Ok(MemoryRenderBuffer::from_slice(
+        &data,
+        Fourcc::Argb8888,
+        (physical_size.w, physical_size.h),
+        1,
+        Transform::Normal,
+        Some(vec![Rectangle::from_size(
+            (physical_size.w, physical_size.h).into(),
+        )]),
+    ))
 }
 
 fn create_workspace_close_confirmation(
@@ -11711,43 +12681,153 @@ fn create_workspace_capabilities(
     ))
 }
 
-fn overview_system_settings_frame(size: Size<i32, Physical>) -> CoreRect {
-    let width = 620.min(size.w.saturating_sub(48)).max(1);
-    let height = 410.min(size.h.saturating_sub(48)).max(1);
+fn overview_system_settings_frame(
+    size: Size<i32, Physical>,
+    page: OverviewSystemSettingsPage,
+) -> CoreRect {
+    let width = match page {
+        OverviewSystemSettingsPage::Main => 620,
+        OverviewSystemSettingsPage::Backgrounds => 900,
+    }
+    .min(size.w.saturating_sub(48))
+    .max(1);
+    let height = match page {
+        OverviewSystemSettingsPage::Main => 472,
+        OverviewSystemSettingsPage::Backgrounds => 570,
+    }
+    .min(size.h.saturating_sub(48))
+    .max(1);
     CoreRect::new((size.w - width) / 2, (size.h - height) / 2, width, height)
+}
+
+fn overview_background_tile_rect(frame: CoreRect, index: usize) -> CoreRect {
+    let gap = 12;
+    let width = (frame.width - 56 - gap * 3) / 4;
+    CoreRect::new(
+        frame.x + 28 + (index % 4) as i32 * (width + gap),
+        frame.y + 105 + (index / 4) as i32 * 166,
+        width,
+        152,
+    )
 }
 
 fn overview_system_setting_action(
     size: Size<i32, Physical>,
     point: Point<f64, Logical>,
     button: u32,
+    page: OverviewSystemSettingsPage,
+    background_count: usize,
+    background_page: usize,
 ) -> Option<OverviewSystemSettingAction> {
     if button != 0x110 {
         return None;
     }
-    let frame = overview_system_settings_frame(size);
+    let frame = overview_system_settings_frame(size, page);
     let point = CorePoint::new(point.x, point.y);
     if !frame.contains(point) {
         return Some(OverviewSystemSettingAction::Close);
     }
-    [
-        OverviewSystemSettingAction::Appearance,
-        OverviewSystemSettingAction::ApplicationScale,
-        OverviewSystemSettingAction::Scrolling,
-        OverviewSystemSettingAction::Accessibility,
-    ]
-    .into_iter()
-    .enumerate()
-    .find_map(|(index, action)| {
-        CoreRect::new(
-            frame.x + 24,
-            frame.y + 104 + index as i32 * 62,
-            frame.width - 48,
-            52,
-        )
-        .contains(point)
-        .then_some(action)
-    })
+    match page {
+        OverviewSystemSettingsPage::Main => [
+            OverviewSystemSettingAction::Appearance,
+            OverviewSystemSettingAction::ApplicationScale,
+            OverviewSystemSettingAction::Scrolling,
+            OverviewSystemSettingAction::Accessibility,
+            OverviewSystemSettingAction::OpenBackgrounds,
+        ]
+        .into_iter()
+        .enumerate()
+        .find_map(|(index, action)| {
+            CoreRect::new(
+                frame.x + 24,
+                frame.y + 104 + index as i32 * 62,
+                frame.width - 48,
+                52,
+            )
+            .contains(point)
+            .then_some(action)
+        }),
+        OverviewSystemSettingsPage::Backgrounds => {
+            let page_start = background_page.saturating_mul(8);
+            for index in 0..background_count.min(8) {
+                if overview_background_tile_rect(frame, index).contains(point) {
+                    return Some(OverviewSystemSettingAction::SelectBackground(
+                        page_start + index,
+                    ));
+                }
+            }
+            let controls_y = frame.bottom() - 58;
+            [
+                (
+                    CoreRect::new(frame.x + 28, controls_y, 92, 36),
+                    OverviewSystemSettingAction::Back,
+                ),
+                (
+                    CoreRect::new(frame.x + 132, controls_y, 132, 36),
+                    OverviewSystemSettingAction::ImportBackground,
+                ),
+                (
+                    CoreRect::new(frame.x + 280, controls_y, 260, 36),
+                    OverviewSystemSettingAction::ToggleLoginBackground,
+                ),
+                (
+                    CoreRect::new(frame.right() - 116, controls_y, 36, 36),
+                    OverviewSystemSettingAction::PreviousBackgroundPage,
+                ),
+                (
+                    CoreRect::new(frame.right() - 68, controls_y, 36, 36),
+                    OverviewSystemSettingAction::NextBackgroundPage,
+                ),
+            ]
+            .into_iter()
+            .find_map(|(rect, action)| rect.contains(point).then_some(action))
+        }
+    }
+}
+
+fn overview_background_name(selection: &str) -> String {
+    if selection == "default" {
+        return "Outpost Horizon".to_owned();
+    }
+    if let Some(background) = outpost_tokens::background(selection) {
+        return background.name.to_owned();
+    }
+    let imported = selection.trim_start_matches("imported:");
+    let short = imported
+        .strip_prefix("background-")
+        .and_then(|name| name.strip_suffix(".png"))
+        .unwrap_or(imported);
+    format!("Imported {}", &short[..short.len().min(8)])
+}
+
+fn draw_overview_background_preview(
+    context: &cairo::Context,
+    selection: &str,
+    rect: CoreRect,
+) -> Result<(), Box<dyn std::error::Error>> {
+    const DEFAULT: &[u8] = include_bytes!("../../../design/backgrounds/summary-wallpaper.png");
+    let wallpaper = load_background_surface(selection, DEFAULT)?;
+    let scale = (f64::from(rect.width) / f64::from(wallpaper.width()))
+        .max(f64::from(rect.height) / f64::from(wallpaper.height()));
+    let width = f64::from(wallpaper.width()) * scale;
+    let height = f64::from(wallpaper.height()) * scale;
+    context.save()?;
+    context.rectangle(
+        f64::from(rect.x),
+        f64::from(rect.y),
+        f64::from(rect.width),
+        f64::from(rect.height),
+    );
+    context.clip();
+    context.translate(
+        f64::from(rect.x) + (f64::from(rect.width) - width) / 2.0,
+        f64::from(rect.y) + (f64::from(rect.height) - height) / 2.0,
+    );
+    context.scale(scale, scale);
+    context.set_source_surface(&wallpaper, 0.0, 0.0)?;
+    context.paint()?;
+    context.restore()?;
+    Ok(())
 }
 
 fn create_overview_system_settings(
@@ -11763,7 +12843,7 @@ fn create_overview_system_settings(
         context.scale(scale, scale);
         context.set_source_rgba(0.0, 0.0, 0.0, 0.58);
         context.paint()?;
-        let frame = overview_system_settings_frame(size);
+        let frame = overview_system_settings_frame(size, settings.page);
         context.rectangle(
             f64::from(frame.x),
             f64::from(frame.y),
@@ -11786,13 +12866,113 @@ fn create_overview_system_settings(
         context.set_source_rgb(0.96, 0.94, 0.90);
         context.set_font_size(28.0);
         context.move_to(f64::from(frame.x + 34), f64::from(frame.y + 52));
-        context.show_text("System Settings")?;
+        context.show_text(match settings.page {
+            OverviewSystemSettingsPage::Main => "System Settings",
+            OverviewSystemSettingsPage::Backgrounds => "Overview background",
+        })?;
         context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
         context.set_font_size(13.0);
         context.set_source_rgb(0.67, 0.67, 0.63);
         context.move_to(f64::from(frame.x + 34), f64::from(frame.y + 79));
-        context
-            .show_text("User-wide defaults. Workspace behavior remains inside each Workspace.")?;
+        context.show_text(match settings.page {
+            OverviewSystemSettingsPage::Main => {
+                "User-wide defaults. Workspace behavior remains inside each Workspace."
+            }
+            OverviewSystemSettingsPage::Backgrounds => {
+                "Choose bundled artwork or import a personal image for Overview."
+            }
+        })?;
+
+        if settings.page == OverviewSystemSettingsPage::Backgrounds {
+            let start = settings.background_page.saturating_mul(8);
+            for (local_index, selection) in settings
+                .background_choices
+                .iter()
+                .skip(start)
+                .take(8)
+                .enumerate()
+            {
+                let tile = overview_background_tile_rect(frame, local_index);
+                rounded_rectangle(&context, tile, 8.0);
+                context.set_source_rgba(0.09, 0.12, 0.12, 0.98);
+                context.fill()?;
+                let preview = CoreRect::new(tile.x + 4, tile.y + 4, tile.width - 8, 112);
+                draw_overview_background_preview(&context, selection, preview)?;
+                rounded_rectangle(&context, tile, 8.0);
+                if *selection == settings.overview_background {
+                    context.set_source_rgb(1.0, 0.69, 0.28);
+                    context.set_line_width(3.0);
+                } else {
+                    context.set_source_rgba(0.50, 0.52, 0.50, 0.75);
+                    context.set_line_width(1.0);
+                }
+                context.stroke()?;
+                context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+                context.set_font_size(12.0);
+                context.set_source_rgb(0.91, 0.89, 0.84);
+                context.move_to(f64::from(tile.x + 10), f64::from(tile.bottom() - 13));
+                context.show_text(&overview_background_name(selection))?;
+            }
+            let controls_y = frame.bottom() - 58;
+            for (rect, label, accent) in [
+                (
+                    CoreRect::new(frame.x + 28, controls_y, 92, 36),
+                    "Back",
+                    false,
+                ),
+                (
+                    CoreRect::new(frame.x + 132, controls_y, 132, 36),
+                    "Choose image…",
+                    true,
+                ),
+                (
+                    CoreRect::new(frame.right() - 116, controls_y, 36, 36),
+                    "‹",
+                    false,
+                ),
+                (
+                    CoreRect::new(frame.right() - 68, controls_y, 36, 36),
+                    "›",
+                    false,
+                ),
+            ] {
+                rounded_rectangle(&context, rect, 7.0);
+                context.set_source_rgba(
+                    if accent { 0.63 } else { 0.14 },
+                    if accent { 0.38 } else { 0.18 },
+                    if accent { 0.12 } else { 0.18 },
+                    0.98,
+                );
+                context.fill()?;
+                context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+                context.set_font_size(12.0);
+                context.set_source_rgb(0.96, 0.94, 0.90);
+                draw_centered_text(&context, rect, label)?;
+            }
+            let login = CoreRect::new(frame.x + 280, controls_y, 260, 36);
+            context.set_source_rgb(0.90, 0.88, 0.83);
+            context.set_font_size(12.0);
+            context.move_to(f64::from(login.x), f64::from(login.y + 23));
+            context.show_text(if settings.login_background_locked {
+                "Login artwork · Administrator locked"
+            } else if settings.use_for_login {
+                "☑ Also use for login screen"
+            } else {
+                "☐ Also use for login screen"
+            })?;
+            surface.flush();
+            let data = surface.data()?;
+            return Ok(MemoryRenderBuffer::from_slice(
+                &data,
+                Fourcc::Argb8888,
+                (physical_size.w, physical_size.h),
+                1,
+                Transform::Normal,
+                Some(vec![Rectangle::from_size(
+                    (physical_size.w, physical_size.h).into(),
+                )]),
+            ));
+        }
 
         let rows = [
             (
@@ -11834,6 +13014,10 @@ fn create_overview_system_settings(
                     (false, true) => "High contrast".to_owned(),
                     (true, true) => "Reduced motion · High contrast".to_owned(),
                 },
+            ),
+            (
+                "Overview background",
+                overview_background_name(&settings.overview_background),
             ),
         ];
         for (index, (label, value)) in rows.iter().enumerate() {
@@ -12243,15 +13427,22 @@ fn draw_overview_actions(
     let search = actions[0].1;
     let new_workspace = actions[1].1;
     let settings = actions[2].1;
+    let power = actions[3].1;
     context.move_to(f64::from(search.x + 53), baseline);
     context.show_text("Search")?;
     context.move_to(f64::from(new_workspace.x + 60), baseline);
     context.show_text("New Workspace")?;
     context.move_to(f64::from(settings.x + 65), baseline);
     context.show_text("Settings")?;
+    context.move_to(f64::from(power.x + 48), baseline);
+    context.show_text("Power")?;
     context.set_line_width(1.0);
     context.set_source_rgba(0.88, 0.85, 0.81, 0.35);
-    for x in [search.right() + 9, new_workspace.right() + 9] {
+    for x in [
+        search.right() + 9,
+        new_workspace.right() + 9,
+        settings.right() + 9,
+    ] {
         let x = f64::from(x);
         context.move_to(x, baseline - 23.0);
         context.line_to(x, baseline + 7.0);
@@ -12287,6 +13478,19 @@ fn draw_overview_actions(
         context.move_to(gear_x + angle.cos() * 8.0, gear_y + angle.sin() * 8.0);
         context.line_to(gear_x + angle.cos() * 11.0, gear_y + angle.sin() * 11.0);
     }
+    context.stroke()?;
+    let power_x = f64::from(power.x + 27);
+    let power_y = baseline - 5.0;
+    context.arc(
+        power_x,
+        power_y,
+        10.0,
+        -std::f64::consts::FRAC_PI_3,
+        std::f64::consts::PI + std::f64::consts::FRAC_PI_3,
+    );
+    context.stroke()?;
+    context.move_to(power_x, power_y - 14.0);
+    context.line_to(power_x, power_y - 2.0);
     context.stroke()
 }
 
@@ -12834,9 +14038,21 @@ mod tests {
                 && border.right() <= geometry.right()
                 && border.bottom() <= geometry.bottom()
         }));
-        assert_eq!(window_border_color(false), outpost_tokens::BORDER_STRONG);
-        assert_eq!(window_border_color(true), outpost_tokens::FOCUS_BORDER);
-        assert_ne!(window_border_color(true), outpost_tokens::ACCENT);
+        let palette = outpost_tokens::workspace_palette(
+            outpost_tokens::Theme::Horizon,
+            outpost_tokens::Accent::Amber,
+            outpost_tokens::Appearance::Dark,
+            Some(outpost_tokens::WorkspaceTint(26, 135, 167)),
+        );
+        assert_eq!(window_border_color(true, palette), palette.focus);
+        assert_eq!(
+            window_border_color(false, palette),
+            outpost_tokens::Color(palette.accent.0, palette.accent.1, palette.accent.2, 72)
+        );
+        assert_ne!(
+            window_border_color(true, palette),
+            outpost_tokens::FOCUS_BORDER
+        );
     }
 
     #[test]
@@ -13246,22 +14462,26 @@ mod tests {
     }
 
     #[test]
-    fn overview_footer_owns_workspace_creation_and_system_settings() {
+    fn overview_footer_owns_workspace_creation_settings_and_power() {
         let size = Size::<i32, Physical>::from((1280, 800));
         assert_eq!(
             overview_footer_actions(size),
             [
                 (
                     OverviewFooterAction::Search,
-                    CoreRect::new(364, 724, 136, 48),
+                    CoreRect::new(322, 724, 126, 48),
                 ),
                 (
                     OverviewFooterAction::NewWorkspace,
-                    CoreRect::new(518, 724, 220, 48),
+                    CoreRect::new(460, 724, 210, 48),
                 ),
                 (
                     OverviewFooterAction::Settings,
-                    CoreRect::new(756, 724, 160, 48),
+                    CoreRect::new(682, 724, 150, 48),
+                ),
+                (
+                    OverviewFooterAction::Power,
+                    CoreRect::new(844, 724, 114, 48),
                 ),
             ]
         );
@@ -13270,18 +14490,59 @@ mod tests {
             Some(OverviewFooterAction::Search)
         );
         assert_eq!(
-            overview_footer_action(size, (640.0, 750.0).into(), 0x110),
+            overview_footer_action(size, (560.0, 750.0).into(), 0x110),
             Some(OverviewFooterAction::NewWorkspace)
         );
         assert_eq!(
-            overview_footer_action(size, (840.0, 750.0).into(), 0x110),
+            overview_footer_action(size, (750.0, 750.0).into(), 0x110),
             Some(OverviewFooterAction::Settings)
         );
         assert_eq!(
-            overview_footer_action(size, (640.0, 750.0).into(), 0x111),
+            overview_footer_action(size, (880.0, 750.0).into(), 0x110),
+            Some(OverviewFooterAction::Power)
+        );
+        assert_eq!(
+            overview_footer_action(size, (560.0, 750.0).into(), 0x111),
             None
         );
-        assert_eq!(overview_footer_action_at(size, (640.0, 700.0).into()), None);
+        assert_eq!(overview_footer_action_at(size, (560.0, 700.0).into()), None);
+
+        let power = overview_power_frame(size);
+        assert_eq!(power, CoreRect::new(430, 220, 420, 360));
+        assert_eq!(
+            overview_power_action(size, (640.0, 323.0).into(), 0x110),
+            Some(OverviewPowerAction::Lock)
+        );
+        assert_eq!(
+            overview_power_action(size, (640.0, 479.0).into(), 0x110),
+            Some(OverviewPowerAction::PowerOff)
+        );
+        assert_eq!(
+            overview_power_action(size, (640.0, 541.0).into(), 0x110),
+            Some(OverviewPowerAction::Close)
+        );
+    }
+
+    #[test]
+    fn imported_background_tint_sampling_is_bounded_and_neutral_safe() {
+        let fallback = outpost_tokens::WorkspaceTint(27, 91, 83);
+        let mut colored = cairo::ImageSurface::create(cairo::Format::ARgb32, 96, 96).unwrap();
+        {
+            let context = cairo::Context::new(&colored).unwrap();
+            context.set_source_rgb(0.8, 0.2, 0.1);
+            context.paint().unwrap();
+        }
+        let tint = sample_surface_tint(&mut colored, fallback);
+        assert!(tint.0 > tint.1);
+        assert!(tint.1 > tint.2);
+
+        let mut neutral = cairo::ImageSurface::create(cairo::Format::ARgb32, 96, 96).unwrap();
+        {
+            let context = cairo::Context::new(&neutral).unwrap();
+            context.set_source_rgb(0.4, 0.4, 0.4);
+            context.paint().unwrap();
+        }
+        assert_eq!(sample_surface_tint(&mut neutral, fallback), fallback);
     }
 
     #[test]
@@ -13637,18 +14898,57 @@ mod tests {
     #[test]
     fn overview_system_settings_owns_rows_and_outside_dismissal() {
         let size = Size::<i32, Physical>::from((1280, 800));
-        let frame = overview_system_settings_frame(size);
+        let frame = overview_system_settings_frame(size, OverviewSystemSettingsPage::Main);
         assert_eq!(
             overview_system_setting_action(
                 size,
                 (f64::from(frame.x + 80), f64::from(frame.y + 130)).into(),
                 0x110,
+                OverviewSystemSettingsPage::Main,
+                0,
+                0,
             ),
             Some(OverviewSystemSettingAction::Appearance)
         );
         assert_eq!(
-            overview_system_setting_action(size, (12.0, 12.0).into(), 0x110),
+            overview_system_setting_action(
+                size,
+                (12.0, 12.0).into(),
+                0x110,
+                OverviewSystemSettingsPage::Main,
+                0,
+                0,
+            ),
             Some(OverviewSystemSettingAction::Close)
+        );
+        assert_eq!(
+            overview_system_setting_action(
+                size,
+                (
+                    f64::from(frame.x + 80),
+                    f64::from(frame.y + 104 + 4 * 62 + 20),
+                )
+                    .into(),
+                0x110,
+                OverviewSystemSettingsPage::Main,
+                0,
+                0,
+            ),
+            Some(OverviewSystemSettingAction::OpenBackgrounds)
+        );
+        let background_frame =
+            overview_system_settings_frame(size, OverviewSystemSettingsPage::Backgrounds);
+        let tile = overview_background_tile_rect(background_frame, 0);
+        assert_eq!(
+            overview_system_setting_action(
+                size,
+                (f64::from(tile.x + 10), f64::from(tile.y + 10)).into(),
+                0x110,
+                OverviewSystemSettingsPage::Backgrounds,
+                3,
+                1,
+            ),
+            Some(OverviewSystemSettingAction::SelectBackground(8))
         );
     }
 
@@ -13815,6 +15115,14 @@ mod tests {
     fn preferences_round_trip_all_supported_settings() {
         let preferences = Preferences {
             appearance: AppearanceMode::Light,
+            theme: outpost_tokens::Theme::Aurora,
+            accent: outpost_tokens::Accent::Teal,
+            workspace_backgrounds: vec![
+                "aurora-fold".to_owned(),
+                "ember-reach".to_owned(),
+                "imported:project-sky.png".to_owned(),
+            ],
+            overview_background: "imported:project-sky.png".to_owned(),
             application_scale_percent: 115,
             reduced_motion: true,
             high_contrast: true,
@@ -13968,6 +15276,61 @@ mod tests {
             None
         ));
         assert!(input.is_empty());
+    }
+
+    #[test]
+    fn new_workspaces_prefer_unused_default_eligible_backgrounds() {
+        let selections = vec![
+            "aurora-fold".to_owned(),
+            "ember-reach".to_owned(),
+            "default".to_owned(),
+        ];
+        let active = vec![true, true, true];
+        let selected = choose_workspace_background(&selections, &active, 2, 0);
+        assert!(outpost_tokens::background(&selected).is_some());
+        assert_ne!(selected, "aurora-fold");
+        assert_ne!(selected, "ember-reach");
+        assert!(outpost_tokens::background(&selected).is_some_and(|item| item.default_eligible));
+
+        let exhausted = outpost_tokens::BACKGROUNDS
+            .iter()
+            .filter(|background| background.default_eligible)
+            .map(|background| background.id.to_owned())
+            .chain(std::iter::once("default".to_owned()))
+            .collect::<Vec<_>>();
+        let active = vec![true; exhausted.len()];
+        let selected = choose_workspace_background(&exhausted, &active, usize::MAX, u64::MAX);
+        assert!(outpost_tokens::background(&selected).is_some_and(|item| item.default_eligible));
+
+        for entropy in 0..128 {
+            let selected = choose_workspace_background(&[], &[], 0, entropy);
+            assert!(
+                outpost_tokens::background(&selected).is_some_and(|item| item.default_eligible),
+                "automatic selection returned {selected}"
+            );
+        }
+    }
+
+    #[test]
+    fn fresh_profiles_coordinate_factory_artwork_without_linking_selections() {
+        let first = Preferences::fresh(0);
+        let second = Preferences::fresh(1);
+        assert_eq!(first.overview_background, "ember-reach");
+        assert_eq!(second.overview_background, "ember-reach");
+        assert_eq!(
+            first.workspace_backgrounds[0],
+            outpost_tokens::BACKGROUNDS[0].id
+        );
+        assert_eq!(
+            second.workspace_backgrounds[0],
+            outpost_tokens::BACKGROUNDS[1].id
+        );
+
+        let restored = Preferences::parse(
+            "overview-background=moonstone-drift\nworkspace.1.background=solar-veil\n",
+        );
+        assert_eq!(restored.overview_background, "moonstone-drift");
+        assert_eq!(restored.workspace_backgrounds[0], "solar-veil");
     }
 
     #[test]
@@ -15125,19 +16488,34 @@ mod tests {
 
     #[test]
     fn new_floating_windows_use_a_bounded_logical_pixel_default_without_changing_the_rail() {
-        let work_area = CoreRect::new(outpost_tokens::RAIL_WIDTH, 0, 1216, 800);
-        assert_eq!(outpost_tokens::RAIL_WIDTH, 64);
+        let work_area = CoreRect::new(
+            outpost_tokens::RAIL_WIDTH,
+            0,
+            1280 - outpost_tokens::RAIL_WIDTH,
+            800,
+        );
+        assert_eq!(outpost_tokens::RAIL_WIDTH, 52);
         assert_eq!(
             default_floating_rect(work_area),
-            CoreRect::new(216, 100, 912, 600)
+            CoreRect::new(210, 100, 912, 600)
         );
         assert_eq!(
-            default_floating_rect(CoreRect::new(64, 0, 2130, 1234)),
-            CoreRect::new(673, 317, 912, 600)
+            default_floating_rect(CoreRect::new(
+                outpost_tokens::RAIL_WIDTH,
+                0,
+                2194 - outpost_tokens::RAIL_WIDTH,
+                1234,
+            )),
+            CoreRect::new(667, 317, 912, 600)
         );
         assert_eq!(
-            default_floating_rect(CoreRect::new(64, 0, 736, 480)),
-            CoreRect::new(96, 32, 672, 416)
+            default_floating_rect(CoreRect::new(
+                outpost_tokens::RAIL_WIDTH,
+                0,
+                800 - outpost_tokens::RAIL_WIDTH,
+                480,
+            )),
+            CoreRect::new(84, 32, 684, 416)
         );
     }
 
@@ -15168,10 +16546,15 @@ mod tests {
     #[test]
     fn workspace_rail_uses_a_one_pixel_dark_trailing_edge() {
         let output = CoreRect::new(0, 0, 1280, 800);
-        let work_area = CoreRect::new(outpost_tokens::RAIL_WIDTH, 0, 1216, 800);
+        let work_area = CoreRect::new(
+            outpost_tokens::RAIL_WIDTH,
+            0,
+            1280 - outpost_tokens::RAIL_WIDTH,
+            800,
+        );
         assert_eq!(
             rail_edge_rect(output, work_area),
-            CoreRect::new(63, 0, 1, 800)
+            CoreRect::new(outpost_tokens::RAIL_WIDTH - 1, 0, 1, 800)
         );
 
         let edge = outpost_tokens::RAIL_EDGE.as_srgba_f32();

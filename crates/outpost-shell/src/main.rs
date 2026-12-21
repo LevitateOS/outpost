@@ -2,12 +2,16 @@
 
 use std::{
     cell::Cell,
+    collections::HashMap,
     env,
     ffi::OsStr,
     fs,
     io::{Read, Write},
     net::Shutdown,
-    os::unix::net::UnixStream,
+    os::unix::{
+        fs::{MetadataExt, OpenOptionsExt},
+        net::UnixStream,
+    },
     path::{Path, PathBuf},
     rc::Rc,
     time::Duration,
@@ -16,7 +20,7 @@ use std::{
 use glib::variant::ToVariant;
 use gtk::{
     Align, Application, ApplicationWindow, Box as GtkBox, Button, ColumnView, ColumnViewColumn,
-    Entry, GestureClick, Image, Label, Orientation, PositionType, Scale as GtkScale,
+    Entry, GestureClick, Image, Label, Orientation, Picture, PositionType, Scale as GtkScale,
     ScrolledWindow, Separator, SignalListItemFactory, SingleSelection, SortListModel, Switch,
     ToggleButton, gdk, gio, glib, pango, prelude::*,
 };
@@ -34,11 +38,30 @@ const APPLICATION_SCALE_STEPS: [u16; 3] = [85, 100, 115];
 const APPLICATION_SCALE_LABELS: [&str; 3] = ["Small", "Comfortable", "Large"];
 const ZOOM_STEPS: [u16; 7] = [100, 125, 150, 175, 200, 225, 250];
 const APPEARANCE_CHOICES: [(&str, &str); 2] = [("Light", "light"), ("Dark", "dark")];
+const THEME_CHOICES: [(&str, &str); 5] = [
+    ("Horizon", "horizon"),
+    ("Aurora", "aurora"),
+    ("Ember", "ember"),
+    ("Moonstone", "moonstone"),
+    ("Graphite", "graphite"),
+];
+const ACCENT_CHOICES: [(&str, &str); 6] = [
+    ("Amber", "amber"),
+    ("Teal", "teal"),
+    ("Sky", "sky"),
+    ("Violet", "violet"),
+    ("Rose", "rose"),
+    ("Lime", "lime"),
+];
 const LAYOUT_CHOICES: [(&str, &str); 2] = [("Tiled", "tiled"), ("Floating", "floating")];
 const FOCUS_CHOICES: [(&str, &str); 2] = [("Click", "click"), ("Pointer", "pointer")];
 const PLACEMENT_CHOICES: [(&str, &str); 2] = [("Stacked", "stacked"), ("Efficient", "efficient")];
 const OUTPOST_AUTHOR_MAINTAINER: &str = "Gregory Kurtzer";
 const FILE_OPEN_DEBOUNCE: Duration = Duration::from_millis(250);
+const MAX_BACKGROUND_SOURCE_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_BACKGROUND_PIXELS: i64 = 40_000_000;
+const MAX_BACKGROUND_WIDTH: i32 = 3840;
+const MAX_BACKGROUND_HEIGHT: i32 = 2160;
 const SETTINGS_NAVIGATION: [(&str, &str, &str); 12] = [
     ("outpost-about-symbolic", "About", "about"),
     ("outpost-display-symbolic", "Appearance", "appearance"),
@@ -66,6 +89,50 @@ const SETTINGS_NAVIGATION: [(&str, &str, &str); 12] = [
     ("outpost-privacy-symbolic", "Privacy", "privacy"),
 ];
 type SettingsSelector = Rc<dyn Fn(&str)>;
+type BackgroundSelection = Rc<std::cell::RefCell<String>>;
+
+#[derive(Default)]
+struct BackgroundCatalogRegistry {
+    items: std::cell::RefCell<HashMap<String, Vec<GtkBox>>>,
+    catalogs: std::cell::RefCell<Vec<(gtk::FlowBox, BackgroundSelection, BackgroundSelection)>>,
+    summaries: std::cell::RefCell<Vec<BackgroundSummary>>,
+}
+
+type BackgroundItemRegistry = Rc<BackgroundCatalogRegistry>;
+
+#[derive(Clone)]
+struct BackgroundCatalogContext {
+    grid: gtk::FlowBox,
+    target: &'static str,
+    selected: BackgroundSelection,
+    other_selected: BackgroundSelection,
+    registry: BackgroundItemRegistry,
+}
+
+#[derive(Clone)]
+struct BackgroundSummary {
+    picture: Picture,
+    label: Label,
+    selected: BackgroundSelection,
+    target: &'static str,
+}
+
+#[derive(Clone)]
+struct SettingsNavigator {
+    stack: gtk::Stack,
+    adjustment: gtk::Adjustment,
+}
+
+impl SettingsNavigator {
+    fn show(&self, page: &str) {
+        self.stack.set_visible_child_name(page);
+        self.adjustment.set_value(self.adjustment.lower());
+        let adjustment = self.adjustment.clone();
+        glib::idle_add_local_once(move || {
+            adjustment.set_value(adjustment.lower());
+        });
+    }
+}
 
 #[derive(Clone)]
 struct FileListItem {
@@ -124,14 +191,6 @@ struct RunningWindow {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum SessionAction {
-    Lock,
-    Logout,
-    Restart,
-    PowerOff,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum FileClipboardOperation {
     Copy,
     Move,
@@ -148,29 +207,11 @@ enum FileBrowserRequest {
     Trash(PathBuf),
 }
 
-impl SessionAction {
-    fn encode(self) -> &'static str {
-        match self {
-            Self::Lock => "v1 session-action lock\n",
-            Self::Logout => "v1 session-action logout\n",
-            Self::Restart => "v1 session-action restart\n",
-            Self::PowerOff => "v1 session-action poweroff\n",
-        }
-    }
-
-    fn confirmation(self) -> &'static str {
-        match self {
-            Self::Lock => "Lock this Outpost session now?",
-            Self::Logout => "Log out of Outpost now?",
-            Self::Restart => "Restart Outpost now?",
-            Self::PowerOff => "Power off this computer now?",
-        }
-    }
-}
-
 #[derive(Clone, Copy)]
 enum PreferenceCommand {
     Appearance(&'static str),
+    Theme(&'static str),
+    Accent(&'static str),
     ApplicationScale(u16),
     ReducedMotion(bool),
     HighContrast(bool),
@@ -189,6 +230,8 @@ impl PreferenceCommand {
     fn encode(self) -> String {
         match self {
             Self::Appearance(mode) => format!("v1 appearance {mode}\n"),
+            Self::Theme(theme) => format!("v1 theme {theme}\n"),
+            Self::Accent(accent) => format!("v1 accent {accent}\n"),
             Self::ApplicationScale(percent) => format!("v1 application-scale {percent}\n"),
             Self::ReducedMotion(enabled) => format!(
                 "v1 reduced-motion {}\n",
@@ -236,12 +279,84 @@ impl ClockFormat {
 }
 
 fn main() -> glib::ExitCode {
-    let workspace = workspace_argument(env::args().nth(1).as_deref());
+    let argument = env::args().nth(1);
+    if argument.as_deref() == Some("--background-import=overview") {
+        return run_overview_background_importer();
+    }
+    let workspace = workspace_argument(argument.as_deref());
     let app_id = format!("org.resf.outpost.Shell.Workspace{workspace}");
     let application = Application::builder().application_id(app_id).build();
     application.connect_activate(move |application| build_ui(application, workspace));
     let _notification_owner = (workspace == 1).then(own_notification_service);
     application.run_with_args(&["outpost-shell"])
+}
+
+fn run_overview_background_importer() -> glib::ExitCode {
+    let application = Application::builder()
+        .application_id("org.resf.outpost.BackgroundImporter")
+        .build();
+    application.connect_activate(|application| {
+        let dialog = gtk::FileChooserDialog::new(
+            Some("Choose Overview Background"),
+            None::<&gtk::Window>,
+            gtk::FileChooserAction::Open,
+            &[
+                ("Cancel", gtk::ResponseType::Cancel),
+                ("Choose", gtk::ResponseType::Accept),
+            ],
+        );
+        let filter = gtk::FileFilter::new();
+        filter.set_name(Some("PNG, JPEG, or WebP images"));
+        filter.add_mime_type("image/png");
+        filter.add_mime_type("image/jpeg");
+        filter.add_mime_type("image/webp");
+        dialog.add_filter(&filter);
+        application.add_window(&dialog);
+        let application_for_response = application.clone();
+        dialog.run_async(move |dialog, response| {
+            if response != gtk::ResponseType::Accept {
+                dialog.close();
+                application_for_response.quit();
+                return;
+            }
+            let result = dialog
+                .file()
+                .and_then(|file| file.path())
+                .ok_or_else(|| "No image was selected.".to_owned())
+                .and_then(|path| imported_background_selection(&path))
+                .and_then(|selection| {
+                    issue_command(&format!("v1 overview-background {selection}\n"))
+                        .then_some(())
+                        .ok_or_else(|| "Outpost could not apply that background.".to_owned())
+                });
+            match result {
+                Ok(()) => {
+                    dialog.close();
+                    application_for_response.quit();
+                }
+                Err(message) => {
+                    let error = gtk::MessageDialog::builder()
+                        .transient_for(dialog)
+                        .modal(true)
+                        .message_type(gtk::MessageType::Error)
+                        .buttons(gtk::ButtonsType::Close)
+                        .text("Background could not be imported")
+                        .secondary_text(message)
+                        .build();
+                    let dialog = dialog.clone();
+                    let application = application_for_response.clone();
+                    error.connect_response(move |error, _| {
+                        error.close();
+                        dialog.close();
+                        application.quit();
+                    });
+                    error.present();
+                }
+            }
+        });
+        dialog.present();
+    });
+    application.run_with_args(&["outpost-background-importer"])
 }
 
 fn workspace_argument(value: Option<&str>) -> usize {
@@ -382,11 +497,27 @@ fn build_ui(application: &Application, workspace: usize) {
     let initial_high_contrast = env::var("OUTPOST_HIGH_CONTRAST").unwrap_or_default() == "enabled";
     let initial_reduced_motion =
         env::var("OUTPOST_REDUCED_MOTION").unwrap_or_default() == "enabled";
+    let initial_theme = env::var("OUTPOST_THEME")
+        .ok()
+        .and_then(|value| outpost_tokens::Theme::parse(&value))
+        .unwrap_or_default();
+    let initial_accent = env::var("OUTPOST_ACCENT")
+        .ok()
+        .and_then(|value| outpost_tokens::Accent::parse(&value))
+        .unwrap_or_default();
+    let workspace_tint = Rc::new(Cell::new(
+        env::var("OUTPOST_WORKSPACE_TINT")
+            .ok()
+            .and_then(|value| outpost_tokens::WorkspaceTint::parse(&value)),
+    ));
     apply_shell_appearance(
         &settings,
         &provider,
         initial_appearance,
         initial_high_contrast,
+        initial_theme,
+        initial_accent,
+        workspace_tint.get(),
     );
     settings.set_gtk_enable_animations(!initial_reduced_motion);
     gtk::style_context_add_provider_for_display(
@@ -394,7 +525,8 @@ fn build_ui(application: &Application, workspace: usize) {
         &provider,
         gtk::STYLE_PROVIDER_PRIORITY_USER + 1,
     );
-    watch_shell_appearance(&settings, &provider);
+    watch_shell_appearance(&settings, &provider, Rc::clone(&workspace_tint));
+    watch_workspace_tint(workspace, &settings, &provider, workspace_tint);
 
     let window = ApplicationWindow::builder()
         .application(application)
@@ -503,17 +635,8 @@ fn build_ui(application: &Application, workspace: usize) {
         .popover()
         .connect_map(move |_| refresh_battery());
     status_tray.append(battery_button.widget());
-    status_cluster.append(date_button.widget());
     status_cluster.append(&status_tray);
-    let power_button = ui::status_panel_button(
-        "outpost-power-symbolic",
-        "Power and restart",
-        &power_panel(),
-    );
-    power_button.add_css_class("outpost-power-button");
-    power_button.set_size_request(ui::POWER_CONTROL_TARGET, ui::POWER_CONTROL_TARGET);
-    power_button.set_halign(Align::Center);
-    status_cluster.append(power_button.widget());
+    status_cluster.append(date_button.widget());
     rail.append(&status_cluster);
 
     ui::coordinate_panel_buttons(&[
@@ -525,7 +648,6 @@ fn build_ui(application: &Application, workspace: usize) {
         audio_button,
         wifi_button,
         battery_button,
-        power_button,
         date_button,
     ]);
 
@@ -544,6 +666,102 @@ fn preferences_path() -> PathBuf {
     }
     PathBuf::from(env::var_os("HOME").unwrap_or_else(|| "/home/outpost".into()))
         .join(".config/outpost/preferences.conf")
+}
+
+fn imported_background_selection(path: &Path) -> Result<String, String> {
+    imported_background_selection_into(
+        path,
+        &outpost_tokens::background_library_dir(),
+        &outpost_tokens::background_cache_dir(),
+    )
+}
+
+fn imported_background_selection_into(
+    path: &Path,
+    library: &Path,
+    cache: &Path,
+) -> Result<String, String> {
+    let before =
+        fs::symlink_metadata(path).map_err(|error| format!("Could not read image: {error}"))?;
+    if !before.is_file()
+        || before.file_type().is_symlink()
+        || before.len() > MAX_BACKGROUND_SOURCE_BYTES
+    {
+        return Err("Choose a PNG, JPEG, or WebP image smaller than 32 MB.".to_owned());
+    }
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)
+        .map_err(|error| format!("Could not read image: {error}"))?;
+    let opened = file
+        .metadata()
+        .map_err(|error| format!("Could not inspect image: {error}"))?;
+    if before.dev() != opened.dev()
+        || before.ino() != opened.ino()
+        || !opened.is_file()
+        || opened.len() > MAX_BACKGROUND_SOURCE_BYTES
+    {
+        return Err("The image changed while it was being imported.".to_owned());
+    }
+    let mut bytes = Vec::with_capacity(opened.len().min(MAX_BACKGROUND_SOURCE_BYTES) as usize);
+    file.take(MAX_BACKGROUND_SOURCE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("Could not read image: {error}"))?;
+    if bytes.len() as u64 > MAX_BACKGROUND_SOURCE_BYTES {
+        return Err("Choose a PNG, JPEG, or WebP image smaller than 32 MB.".to_owned());
+    }
+    let hash = bytes.iter().fold(0xcbf29ce484222325_u64, |hash, byte| {
+        hash.wrapping_mul(0x100000001b3) ^ u64::from(*byte)
+    });
+    let loader = gdk_pixbuf::PixbufLoader::new();
+    loader
+        .write(&bytes)
+        .and_then(|()| loader.close())
+        .map_err(|_| "Choose a valid PNG, JPEG, or WebP image.".to_owned())?;
+    let pixbuf = loader
+        .pixbuf()
+        .ok_or_else(|| "Choose a valid PNG, JPEG, or WebP image.".to_owned())?;
+    if pixbuf.width() <= 0
+        || pixbuf.height() <= 0
+        || i64::from(pixbuf.width()) * i64::from(pixbuf.height()) > MAX_BACKGROUND_PIXELS
+    {
+        return Err("The image dimensions are too large for a desktop background.".to_owned());
+    }
+    let scale = (f64::from(MAX_BACKGROUND_WIDTH) / f64::from(pixbuf.width()))
+        .min(f64::from(MAX_BACKGROUND_HEIGHT) / f64::from(pixbuf.height()))
+        .min(1.0);
+    let width = (f64::from(pixbuf.width()) * scale).round().max(1.0) as i32;
+    let height = (f64::from(pixbuf.height()) * scale).round().max(1.0) as i32;
+    let normalized = if width == pixbuf.width() && height == pixbuf.height() {
+        pixbuf
+    } else {
+        pixbuf
+            .scale_simple(width, height, gdk_pixbuf::InterpType::Bilinear)
+            .ok_or_else(|| "The image could not be resized safely.".to_owned())?
+    };
+    let name = format!("background-{hash:016x}.png");
+    fs::create_dir_all(library)
+        .map_err(|error| format!("Could not create background library: {error}"))?;
+    fs::create_dir_all(cache)
+        .map_err(|error| format!("Could not create background cache: {error}"))?;
+    let destination = library.join(&name);
+    if !destination.exists() {
+        let pending = library.join(format!(".{name}.{}.pending", std::process::id()));
+        normalized
+            .savev(&pending, "png", &[])
+            .map_err(|error| format!("Could not save imported background: {error}"))?;
+        if let Err(error) = fs::rename(&pending, &destination) {
+            let _ = fs::remove_file(&pending);
+            return Err(format!("Could not publish imported background: {error}"));
+        }
+    }
+    let cached = cache.join(&name);
+    if !cached.exists() {
+        fs::copy(&destination, &cached)
+            .map_err(|error| format!("Could not prepare background cache: {error}"))?;
+    }
+    Ok(format!("imported:{name}"))
 }
 
 fn scale_from_preferences(contents: &str, key: &str, steps: &[u16]) -> Option<u16> {
@@ -660,31 +878,73 @@ fn apply_shell_appearance(
     provider: &gtk::CssProvider,
     appearance: Appearance,
     high_contrast: bool,
+    theme: outpost_tokens::Theme,
+    accent: outpost_tokens::Accent,
+    tint: Option<outpost_tokens::WorkspaceTint>,
 ) {
     // The shell owns one geometry base. Appearance changes only its palette;
     // changing the GTK base theme here changes natural widget sizes mid-frame.
     settings.set_gtk_theme_name(Some(outpost_tokens::GTK_THEME_NAME));
     settings.set_gtk_application_prefer_dark_theme(true);
-    provider.load_from_data(&outpost_tokens::shell_stylesheet_for_accessibility(
+    provider.load_from_data(&outpost_tokens::shell_stylesheet_for_workspace(
         appearance,
         high_contrast,
+        theme,
+        accent,
+        tint,
     ));
 }
 
-fn watch_shell_appearance(settings: &gtk::Settings, provider: &gtk::CssProvider) {
+fn selected_customization(
+    desktop: &gtk::gio::Settings,
+) -> (outpost_tokens::Theme, outpost_tokens::Accent) {
+    outpost_tokens::parse_gtk_theme_name(desktop.string("gtk-theme").as_str())
+        .map(|(_, theme, accent)| (theme, accent))
+        .unwrap_or_default()
+}
+
+fn watch_shell_appearance(
+    settings: &gtk::Settings,
+    provider: &gtk::CssProvider,
+    tint: Rc<Cell<Option<outpost_tokens::WorkspaceTint>>>,
+) {
     let desktop = gtk::gio::Settings::new("org.gnome.desktop.interface");
     let accessibility = gtk::gio::Settings::new("org.gnome.desktop.a11y.interface");
     let keep_alive = desktop.clone();
     let accessibility_for_color = accessibility.clone();
     let settings_for_color = settings.clone();
     let provider_for_color = provider.clone();
+    let tint_for_color = Rc::clone(&tint);
     desktop.connect_changed(Some("color-scheme"), move |desktop, _| {
         let _ = &keep_alive;
+        let (theme, accent) = selected_customization(desktop);
         apply_shell_appearance(
             &settings_for_color,
             &provider_for_color,
             appearance_from_label(desktop.string("color-scheme").as_str()),
             accessibility_for_color.boolean("high-contrast"),
+            theme,
+            accent,
+            tint_for_color.get(),
+        );
+    });
+
+    let accessibility_for_theme = accessibility.clone();
+    let settings_for_theme = settings.clone();
+    let provider_for_theme = provider.clone();
+    let keep_theme = desktop.clone();
+    let tint_for_theme = Rc::clone(&tint);
+    desktop.connect_changed(Some("gtk-theme"), move |desktop, _| {
+        let _ = &keep_theme;
+        let (theme, accent) = selected_customization(desktop);
+        apply_shell_appearance(
+            &settings_for_theme,
+            &provider_for_theme,
+            appearance_from_label(desktop.string("color-scheme").as_str()),
+            accessibility_for_theme.boolean("high-contrast"),
+            theme,
+            accent,
+            tint_for_theme.get(),
         );
     });
 
@@ -692,13 +952,18 @@ fn watch_shell_appearance(settings: &gtk::Settings, provider: &gtk::CssProvider)
     let settings_for_contrast = gtk::Settings::default().expect("GTK settings");
     let provider_for_contrast = provider.clone();
     let keep_accessibility = accessibility.clone();
+    let tint_for_contrast = Rc::clone(&tint);
     accessibility.connect_changed(Some("high-contrast"), move |accessibility, _| {
         let _ = &keep_accessibility;
+        let (theme, accent) = selected_customization(&desktop_for_contrast);
         apply_shell_appearance(
             &settings_for_contrast,
             &provider_for_contrast,
             appearance_from_label(desktop_for_contrast.string("color-scheme").as_str()),
             accessibility.boolean("high-contrast"),
+            theme,
+            accent,
+            tint_for_contrast.get(),
         );
     });
 
@@ -708,6 +973,50 @@ fn watch_shell_appearance(settings: &gtk::Settings, provider: &gtk::CssProvider)
     animation_settings.connect_changed(Some("enable-animations"), move |desktop, _| {
         let _ = &keep_animation_settings;
         settings_for_motion.set_gtk_enable_animations(desktop.boolean("enable-animations"));
+    });
+}
+
+fn watch_workspace_tint(
+    workspace: usize,
+    settings: &gtk::Settings,
+    provider: &gtk::CssProvider,
+    tint: Rc<Cell<Option<outpost_tokens::WorkspaceTint>>>,
+) {
+    let path = outpost_tokens::runtime_path(&format!("outpost-workspace-{workspace}.tint"));
+    let file = gtk::gio::File::for_path(path);
+    let Ok(monitor) = file.monitor_file(
+        gtk::gio::FileMonitorFlags::NONE,
+        None::<&gtk::gio::Cancellable>,
+    ) else {
+        return;
+    };
+    let keep_alive = monitor.clone();
+    let settings = settings.clone();
+    let provider = provider.clone();
+    monitor.connect_changed(move |_, file, _, _| {
+        let _ = &keep_alive;
+        let Some(path) = file.path() else {
+            return;
+        };
+        let Ok(value) = fs::read_to_string(path) else {
+            return;
+        };
+        let Some(value) = outpost_tokens::WorkspaceTint::parse(value.trim()) else {
+            return;
+        };
+        tint.set(Some(value));
+        let desktop = gtk::gio::Settings::new("org.gnome.desktop.interface");
+        let accessibility = gtk::gio::Settings::new("org.gnome.desktop.a11y.interface");
+        let (theme, accent) = selected_customization(&desktop);
+        apply_shell_appearance(
+            &settings,
+            &provider,
+            appearance_from_label(desktop.string("color-scheme").as_str()),
+            accessibility.boolean("high-contrast"),
+            theme,
+            accent,
+            tint.get(),
+        );
     });
 }
 
@@ -2155,6 +2464,39 @@ fn add_file_item_menu(
                     }
                 });
                 actions.append(&open_with);
+                if matches!(
+                    entry.content_type.as_str(),
+                    "image/png" | "image/jpeg" | "image/webp"
+                ) {
+                    actions.append(&Separator::new(Orientation::Horizontal));
+                    for (label, command) in [
+                        ("Set as Workspace Background", "workspace-background"),
+                        ("Set as Overview Background", "overview-background"),
+                    ] {
+                        let background = Button::with_label(label);
+                        background.add_css_class("outpost-file-context-action");
+                        background.connect_clicked({
+                            let source = source.clone();
+                            let popover = popover.clone();
+                            let status = status.clone();
+                            move |_| {
+                                match imported_background_selection(&source) {
+                                    Ok(selection) => {
+                                        if !issue_command(&format!("v1 {command} {selection}\n")) {
+                                            show_workflow_error(
+                                                &status,
+                                                "Outpost could not apply this background.",
+                                            );
+                                        }
+                                    }
+                                    Err(message) => show_workflow_error(&status, &message),
+                                }
+                                popover.popdown();
+                            }
+                        });
+                        actions.append(&background);
+                    }
+                }
             }
             let terminal = Button::with_label("Open in Terminal");
             terminal.add_css_class("outpost-file-context-action");
@@ -2813,6 +3155,12 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
     let navigation = GtkBox::new(Orientation::Vertical, 6);
     navigation.set_size_request(180, -1);
     let appearance = env::var("OUTPOST_APPEARANCE").unwrap_or_else(|_| "dark".to_owned());
+    let theme = env::var("OUTPOST_THEME").unwrap_or_else(|_| "horizon".to_owned());
+    let accent = env::var("OUTPOST_ACCENT").unwrap_or_else(|_| "amber".to_owned());
+    let workspace_background =
+        env::var("OUTPOST_WORKSPACE_BACKGROUND").unwrap_or_else(|_| "default".to_owned());
+    let overview_background =
+        env::var("OUTPOST_OVERVIEW_BACKGROUND").unwrap_or_else(|_| "default".to_owned());
     let application_scale_percent = env::var("OUTPOST_APPLICATION_SCALE_PERCENT")
         .ok()
         .and_then(|value| value.parse::<u16>().ok())
@@ -2835,6 +3183,20 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
     let focus = env::var("OUTPOST_FOCUS").unwrap_or_else(|_| "pointer".to_owned());
     let placement = env::var("OUTPOST_PLACEMENT").unwrap_or_else(|_| "efficient".to_owned());
 
+    let detail_adjustment = gtk::Adjustment::new(0.0, 0.0, 0.0, 10.0, 100.0, 100.0);
+    let stack = gtk::Stack::new();
+    stack.set_vhomogeneous(false);
+    stack.set_hexpand(true);
+    stack.set_vexpand(true);
+    stack.set_margin_end(28);
+    stack.set_margin_bottom(28);
+    stack.set_transition_type(gtk::StackTransitionType::Crossfade);
+    stack.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
+    let settings_navigator = SettingsNavigator {
+        stack: stack.clone(),
+        adjustment: detail_adjustment.clone(),
+    };
+
     let appearance_page = settings_page("Appearance", "Changes are saved automatically.");
     appearance_page.append(&setting_choice_row(
         "Application appearance",
@@ -2851,6 +3213,71 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
                 appearance == APPEARANCE_CHOICES[1].1,
             ),
         ],
+    ));
+    appearance_page.append(&setting_dropdown_row(
+        "Theme",
+        "Choose the desktop surface palette without changing layout or density.",
+        THEME_CHOICES.map(|(label, value)| {
+            (
+                label,
+                PreferenceCommand::Theme(value).encode(),
+                theme == value,
+            )
+        }),
+    ));
+    appearance_page.append(&setting_dropdown_row(
+        "Accent color",
+        "Choose the highlight used for focus, selection, and primary actions.",
+        ACCENT_CHOICES.map(|(label, value)| {
+            (
+                label,
+                PreferenceCommand::Accent(value).encode(),
+                accent == value,
+            )
+        }),
+    ));
+    let workspace_background_selection = Rc::new(std::cell::RefCell::new(workspace_background));
+    let overview_background_selection = Rc::new(std::cell::RefCell::new(overview_background));
+    let background_items = Rc::new(BackgroundCatalogRegistry::default());
+    appearance_page.append(&compact_background_row(
+        "Workspace background",
+        "Choose the image shown behind applications in this Workspace.",
+        "workspace",
+        Rc::clone(&workspace_background_selection),
+        Rc::clone(&background_items),
+        &settings_navigator,
+        "workspace-background-picker",
+    ));
+    let workspace_background_page = settings_page(
+        "Workspace background",
+        "Choose bundled artwork or import a personal image for this Workspace.",
+    );
+    let back = Button::new();
+    back.add_css_class("outpost-background-back");
+    back.set_halign(Align::Start);
+    let back_content = GtkBox::new(Orientation::Horizontal, 6);
+    back_content.append(&Image::from_icon_name("go-previous-symbolic"));
+    back_content.append(&Label::new(Some("Appearance")));
+    back.set_child(Some(&back_content));
+    let navigator_for_back = settings_navigator.clone();
+    back.connect_clicked(move |_| {
+        navigator_for_back.show("appearance");
+    });
+    workspace_background_page.append(&back);
+    let (workspace_background_catalog, workspace_background_grid) = background_catalog_row(
+        "Backgrounds",
+        "The selected image is applied immediately.",
+        "workspace-background",
+        Rc::clone(&workspace_background_selection),
+        Rc::clone(&overview_background_selection),
+        Rc::clone(&background_items),
+    );
+    workspace_background_page.append(&workspace_background_catalog);
+    workspace_background_page.append(&background_import_row(
+        workspace_background_grid,
+        Rc::clone(&workspace_background_selection),
+        overview_background_selection,
+        Rc::clone(&background_items),
     ));
     appearance_page.append(&setting_dropdown_row(
         "Application scale",
@@ -3031,14 +3458,11 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
     let applications_page = applications_settings_page();
     let privacy_page = privacy_settings_page();
     let about_page = about_settings_page();
-    let stack = gtk::Stack::new();
-    stack.set_hexpand(true);
-    stack.set_vexpand(true);
-    stack.set_margin_end(28);
-    stack.set_margin_bottom(28);
-    stack.set_transition_type(gtk::StackTransitionType::Crossfade);
-    stack.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
     stack.add_named(&appearance_page, Some("appearance"));
+    stack.add_named(
+        &workspace_background_page,
+        Some("workspace-background-picker"),
+    );
     stack.add_named(&audio_page, Some("audio"));
     stack.add_named(&network_page, Some("network"));
     stack.add_named(&date_time_page, Some("date-time"));
@@ -3059,17 +3483,17 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
             item.add_css_class("active");
         }
         item.connect_clicked({
-            let stack = stack.clone();
             let navigation_items = std::rc::Rc::clone(&navigation_items);
             let refresh_audio = Rc::clone(&refresh_audio);
             let refresh_network = Rc::clone(&refresh_network);
             let refresh_power = Rc::clone(&refresh_power);
+            let settings_navigator = settings_navigator.clone();
             move |selected| {
                 for (_, item) in navigation_items.borrow().iter() {
                     item.remove_css_class("active");
                 }
                 selected.add_css_class("active");
-                stack.set_visible_child_name(page);
+                settings_navigator.show(page);
                 match page {
                     "audio" => refresh_audio(),
                     "network" => refresh_network(),
@@ -3094,14 +3518,15 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
     detail_viewport.add_css_class("outpost-settings-scroll");
     detail_viewport.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
     detail_viewport.set_overlay_scrolling(false);
+    detail_viewport.set_vadjustment(Some(&detail_adjustment));
     detail_viewport.set_hexpand(true);
     detail_viewport.set_vexpand(true);
     detail_viewport.set_child(Some(&stack));
     body.append(&detail_viewport);
     panel.append(&body);
     let select_page: SettingsSelector = {
-        let stack = stack.clone();
         let navigation_items = Rc::clone(&navigation_items);
+        let settings_navigator = settings_navigator.clone();
         Rc::new(move |page| {
             for (name, item) in navigation_items.borrow().iter() {
                 if *name == page {
@@ -3110,7 +3535,7 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
                     item.remove_css_class("active");
                 }
             }
-            stack.set_visible_child_name(page);
+            settings_navigator.show(page);
         })
     };
     (panel, select_page)
@@ -3345,6 +3770,411 @@ fn setting_dropdown_row<const N: usize>(
         options.append(&option);
     }
     row
+}
+
+fn refresh_background_catalogs(registry: &BackgroundItemRegistry) {
+    for (grid, selected, other_selected) in registry.catalogs.borrow().iter() {
+        let selected = selected.borrow().clone();
+        let other_selected = other_selected.borrow().clone();
+        let mut child = grid.first_child();
+        while let Some(flow_child) = child {
+            child = flow_child.next_sibling();
+            let Some(item) = flow_child
+                .first_child()
+                .and_then(|widget| widget.downcast::<GtkBox>().ok())
+            else {
+                continue;
+            };
+            let selection = item.widget_name().to_string();
+            if let Some(tile) = item
+                .first_child()
+                .and_then(|widget| widget.downcast::<Button>().ok())
+            {
+                if selection == selected {
+                    tile.add_css_class("selected");
+                } else {
+                    tile.remove_css_class("selected");
+                }
+            }
+            if let Some(remove) = item.first_child().and_then(|widget| widget.next_sibling()) {
+                remove.set_visible(
+                    selection.starts_with("imported:")
+                        && selection != selected
+                        && selection != other_selected,
+                );
+            }
+        }
+    }
+    for summary in registry.summaries.borrow().iter() {
+        let selection = summary.selected.borrow().clone();
+        let (name, path) = background_selection_display(&selection, summary.target);
+        summary.label.set_text(&name);
+        summary.picture.set_filename(Some(path));
+    }
+}
+
+fn background_selection_display(selection: &str, target: &str) -> (String, PathBuf) {
+    let name = if selection == "default" {
+        "Outpost Horizon".to_owned()
+    } else if let Some(background) = outpost_tokens::background(selection) {
+        background.name.to_owned()
+    } else if let Some(imported) = selection.strip_prefix("imported:") {
+        let short = imported
+            .strip_prefix("background-")
+            .and_then(|name| name.strip_suffix(".png"))
+            .unwrap_or(imported);
+        format!("Imported {}", &short[..short.len().min(8)])
+    } else {
+        "Outpost Horizon".to_owned()
+    };
+    let path = background_selection_path(selection, target).unwrap_or_else(|_| {
+        background_selection_path("default", target).expect("default background path")
+    });
+    (name, path)
+}
+
+fn compact_background_row(
+    title_text: &str,
+    detail_text: &str,
+    target: &'static str,
+    selected: BackgroundSelection,
+    registry: BackgroundItemRegistry,
+    navigator: &SettingsNavigator,
+    page: &'static str,
+) -> GtkBox {
+    let row = GtkBox::new(Orientation::Horizontal, 12);
+    row.add_css_class("outpost-setting-row");
+    let labels = GtkBox::new(Orientation::Vertical, 2);
+    labels.set_hexpand(true);
+    let title = Label::new(Some(title_text));
+    title.add_css_class("outpost-setting-title");
+    title.set_halign(Align::Start);
+    labels.append(&title);
+    let detail = Label::new(Some(detail_text));
+    detail.add_css_class("outpost-setting-detail");
+    detail.set_halign(Align::Start);
+    detail.set_wrap(true);
+    labels.append(&detail);
+    row.append(&labels);
+
+    let (name, path) = background_selection_display(&selected.borrow(), target);
+    let button = Button::new();
+    button.add_css_class("outpost-background-summary");
+    let content = GtkBox::new(Orientation::Horizontal, 8);
+    let preview = Picture::for_filename(path);
+    preview.set_can_shrink(true);
+    preview.set_keep_aspect_ratio(true);
+    preview.set_size_request(96, 54);
+    preview.set_can_target(false);
+    content.append(&preview);
+    let label = Label::new(Some(&name));
+    label.set_width_chars(14);
+    label.set_ellipsize(pango::EllipsizeMode::End);
+    content.append(&label);
+    content.append(&Image::from_icon_name("go-next-symbolic"));
+    button.set_child(Some(&content));
+    let navigator_for_click = navigator.clone();
+    button.connect_clicked(move |_| {
+        navigator_for_click.show(page);
+    });
+    row.append(&button);
+    registry.summaries.borrow_mut().push(BackgroundSummary {
+        picture: preview,
+        label,
+        selected,
+        target,
+    });
+    row
+}
+
+fn append_background_tile(
+    context: &BackgroundCatalogContext,
+    selection: String,
+    name: String,
+    path: PathBuf,
+    imported: bool,
+) {
+    let item = GtkBox::new(Orientation::Vertical, 4);
+    item.set_widget_name(&selection);
+    let tile = Button::new();
+    tile.add_css_class("outpost-background-tile");
+    let content = GtkBox::new(Orientation::Vertical, 6);
+    let preview = Picture::for_filename(path);
+    preview.set_can_shrink(true);
+    preview.set_keep_aspect_ratio(true);
+    preview.set_size_request(144, 81);
+    preview.set_can_target(false);
+    content.append(&preview);
+    let label = Label::new(Some(&name));
+    label.set_ellipsize(pango::EllipsizeMode::End);
+    content.append(&label);
+    tile.set_child(Some(&content));
+    let selection_for_click = selection.clone();
+    let selected_for_click = Rc::clone(&context.selected);
+    let registry_for_click = Rc::clone(&context.registry);
+    let target = context.target;
+    tile.connect_clicked(move |_| {
+        if issue_command(&format!("v1 {target} {selection_for_click}\n")) {
+            *selected_for_click.borrow_mut() = selection_for_click.clone();
+            refresh_background_catalogs(&registry_for_click);
+        }
+    });
+    item.append(&tile);
+    if imported {
+        let remove = Button::with_label("Remove");
+        remove.add_css_class("outpost-background-remove");
+        let imported_name = selection.trim_start_matches("imported:").to_owned();
+        let selection_for_remove = selection.clone();
+        let selected_for_remove = Rc::clone(&context.selected);
+        let other_selected_for_remove = Rc::clone(&context.other_selected);
+        let registry_for_remove = Rc::clone(&context.registry);
+        remove.connect_clicked(move |_| {
+            if *selected_for_remove.borrow() == selection_for_remove
+                || *other_selected_for_remove.borrow() == selection_for_remove
+            {
+                return;
+            }
+            let _ = fs::remove_file(outpost_tokens::background_library_dir().join(&imported_name));
+            let _ = fs::remove_file(outpost_tokens::background_cache_dir().join(&imported_name));
+            if let Some(items) = registry_for_remove
+                .items
+                .borrow()
+                .get(&selection_for_remove)
+            {
+                for item in items {
+                    item.set_visible(false);
+                }
+            }
+        });
+        item.append(&remove);
+    }
+    context.grid.insert(&item, -1);
+    context
+        .registry
+        .items
+        .borrow_mut()
+        .entry(selection)
+        .or_default()
+        .push(item);
+}
+
+fn background_import_row(
+    workspace_grid: gtk::FlowBox,
+    workspace_selected: BackgroundSelection,
+    overview_selected: BackgroundSelection,
+    registry: BackgroundItemRegistry,
+) -> GtkBox {
+    let row = GtkBox::new(Orientation::Vertical, 10);
+    row.add_css_class("outpost-setting-row");
+    let title = Label::new(Some("Import a background"));
+    title.add_css_class("outpost-setting-title");
+    title.set_halign(Align::Start);
+    row.append(&title);
+    let detail = Label::new(Some(
+        "PNG, JPEG, and WebP images are copied into your Outpost background library.",
+    ));
+    detail.add_css_class("outpost-setting-detail");
+    detail.set_halign(Align::Start);
+    detail.set_wrap(true);
+    row.append(&detail);
+    let button = Button::with_label("Choose image…");
+    button.add_css_class("outpost-setting-action");
+    button.set_halign(Align::Start);
+    {
+        let workspace_grid = workspace_grid.clone();
+        let workspace_selected = Rc::clone(&workspace_selected);
+        let overview_selected = Rc::clone(&overview_selected);
+        let registry = Rc::clone(&registry);
+        button.connect_clicked(move |button| {
+            let parent = button
+                .root()
+                .and_then(|root| root.downcast::<gtk::Window>().ok());
+            let dialog = gtk::FileChooserDialog::new(
+                Some("Import Outpost Background"),
+                parent.as_ref(),
+                gtk::FileChooserAction::Open,
+                &[
+                    ("Cancel", gtk::ResponseType::Cancel),
+                    ("Import", gtk::ResponseType::Accept),
+                ],
+            );
+            let filter = gtk::FileFilter::new();
+            filter.set_name(Some("PNG, JPEG, or WebP images"));
+            filter.add_mime_type("image/png");
+            filter.add_mime_type("image/jpeg");
+            filter.add_mime_type("image/webp");
+            dialog.add_filter(&filter);
+            let workspace_grid = workspace_grid.clone();
+            let workspace_selected = Rc::clone(&workspace_selected);
+            let overview_selected = Rc::clone(&overview_selected);
+            let registry = Rc::clone(&registry);
+            dialog.run_async(move |dialog, response| {
+                if response == gtk::ResponseType::Accept
+                    && let Some(path) = dialog.file().and_then(|file| file.path())
+                {
+                    match imported_background_selection(&path) {
+                        Ok(selection) => {
+                            if !registry.items.borrow().contains_key(&selection) {
+                                let imported_name = selection.trim_start_matches("imported:");
+                                let short = imported_name
+                                    .strip_prefix("background-")
+                                    .and_then(|name| name.strip_suffix(".png"))
+                                    .unwrap_or(imported_name);
+                                let name = format!("Imported {}", &short[..short.len().min(8)]);
+                                let path =
+                                    outpost_tokens::background_library_dir().join(imported_name);
+                                append_background_tile(
+                                    &BackgroundCatalogContext {
+                                        grid: workspace_grid.clone(),
+                                        target: "workspace-background",
+                                        selected: Rc::clone(&workspace_selected),
+                                        other_selected: Rc::clone(&overview_selected),
+                                        registry: Rc::clone(&registry),
+                                    },
+                                    selection.clone(),
+                                    name.clone(),
+                                    path.clone(),
+                                    true,
+                                );
+                            }
+                            if issue_command(&format!("v1 workspace-background {selection}\n")) {
+                                *workspace_selected.borrow_mut() = selection;
+                                refresh_background_catalogs(&registry);
+                            }
+                        }
+                        Err(message) => {
+                            let error = gtk::MessageDialog::builder()
+                                .transient_for(dialog)
+                                .modal(true)
+                                .message_type(gtk::MessageType::Error)
+                                .buttons(gtk::ButtonsType::Close)
+                                .text("Background could not be imported")
+                                .secondary_text(message)
+                                .build();
+                            error.connect_response(|error, _| error.close());
+                            error.present();
+                        }
+                    }
+                }
+                dialog.close();
+            });
+            dialog.present();
+        });
+    }
+    row.append(&button);
+    row
+}
+
+fn background_selection_path(selection: &str, target: &str) -> Result<PathBuf, String> {
+    let bundled = PathBuf::from(
+        env::var_os("OUTPOST_BUNDLED_BACKGROUND_DIR")
+            .unwrap_or_else(|| "/usr/share/outpost/backgrounds".into()),
+    );
+    let path = if selection == "default" {
+        bundled.join(if target == "workspace" {
+            "workspace-wallpaper.png"
+        } else {
+            "summary-wallpaper.png"
+        })
+    } else if let Some(name) = selection.strip_prefix("imported:") {
+        if !outpost_tokens::valid_imported_background_name(name) {
+            return Err("The selected background is not valid.".to_owned());
+        }
+        outpost_tokens::background_library_dir().join(name)
+    } else if outpost_tokens::background(selection).is_some() {
+        bundled.join(format!("{selection}.png"))
+    } else {
+        return Err("The selected background is unavailable.".to_owned());
+    };
+    Ok(path)
+}
+
+fn background_catalog_row(
+    title_text: &str,
+    detail_text: &str,
+    target: &'static str,
+    selected: BackgroundSelection,
+    other_selected: BackgroundSelection,
+    registry: BackgroundItemRegistry,
+) -> (GtkBox, gtk::FlowBox) {
+    let row = GtkBox::new(Orientation::Vertical, 10);
+    row.add_css_class("outpost-setting-row");
+    let title = Label::new(Some(title_text));
+    title.add_css_class("outpost-setting-title");
+    title.set_halign(Align::Start);
+    row.append(&title);
+    let detail = Label::new(Some(detail_text));
+    detail.add_css_class("outpost-setting-detail");
+    detail.set_halign(Align::Start);
+    detail.set_wrap(true);
+    row.append(&detail);
+    let grid = gtk::FlowBox::new();
+    grid.add_css_class("outpost-background-catalog");
+    grid.set_selection_mode(gtk::SelectionMode::None);
+    grid.set_homogeneous(true);
+    grid.set_min_children_per_line(2);
+    grid.set_max_children_per_line(3);
+    grid.set_column_spacing(8);
+    grid.set_row_spacing(8);
+    let bundled = PathBuf::from(
+        env::var_os("OUTPOST_BUNDLED_BACKGROUND_DIR")
+            .unwrap_or_else(|| "/usr/share/outpost/backgrounds".into()),
+    );
+    let mut choices = vec![(
+        "default".to_owned(),
+        "Outpost Horizon".to_owned(),
+        bundled.join(if target == "workspace-background" {
+            "workspace-wallpaper.png"
+        } else {
+            "summary-wallpaper.png"
+        }),
+        false,
+    )];
+    choices.extend(outpost_tokens::BACKGROUNDS.map(|background| {
+        (
+            background.id.to_owned(),
+            background.name.to_owned(),
+            bundled.join(format!("{}.png", background.id)),
+            false,
+        )
+    }));
+    if let Ok(entries) = fs::read_dir(outpost_tokens::background_library_dir()) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if entry.file_type().is_ok_and(|kind| kind.is_file())
+                && outpost_tokens::valid_imported_background_name(&name)
+            {
+                let short = name
+                    .strip_prefix("background-")
+                    .and_then(|name| name.strip_suffix(".png"))
+                    .unwrap_or(&name);
+                choices.push((
+                    format!("imported:{name}"),
+                    format!("Imported {}", &short[..short.len().min(8)]),
+                    entry.path(),
+                    true,
+                ));
+            }
+        }
+    }
+    let context = BackgroundCatalogContext {
+        grid: grid.clone(),
+        target,
+        selected: Rc::clone(&selected),
+        other_selected: Rc::clone(&other_selected),
+        registry: Rc::clone(&registry),
+    };
+    for (selection, name, path, imported) in choices {
+        append_background_tile(&context, selection, name, path, imported);
+    }
+    row.append(&grid);
+    registry.catalogs.borrow_mut().push((
+        grid.clone(),
+        Rc::clone(&selected),
+        Rc::clone(&other_selected),
+    ));
+    refresh_background_catalogs(&registry);
+    (row, grid)
 }
 
 fn natural_scrolling_toggle_row(enabled: bool) -> GtkBox {
@@ -4005,85 +4835,6 @@ fn battery_panel() -> (GtkBox, Rc<dyn Fn()>) {
     (panel, refresh)
 }
 
-fn power_panel() -> GtkBox {
-    let panel = ui::small_panel("Power", "Choose an action for this computer.");
-    let stack = gtk::Stack::new();
-    stack.set_transition_type(gtk::StackTransitionType::Crossfade);
-    stack.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
-
-    let actions = GtkBox::new(Orientation::Vertical, 8);
-    let lock = Button::with_label("Lock");
-    lock.add_css_class("outpost-status-action");
-    let logout = Button::with_label("Log Out");
-    logout.add_css_class("outpost-status-action");
-    let restart = Button::with_label("Restart");
-    restart.add_css_class("outpost-status-action");
-    let power_off = Button::with_label("Power Off");
-    power_off.add_css_class("outpost-status-action");
-    power_off.add_css_class("destructive-action");
-    actions.append(&lock);
-    actions.append(&logout);
-    actions.append(&restart);
-    actions.append(&power_off);
-
-    let confirmation = GtkBox::new(Orientation::Vertical, 10);
-    let confirmation_label = Label::new(None);
-    confirmation_label.add_css_class("outpost-card-title");
-    confirmation_label.set_halign(Align::Start);
-    confirmation_label.set_wrap(true);
-    confirmation.append(&confirmation_label);
-    let confirmation_actions = GtkBox::new(Orientation::Horizontal, 8);
-    let cancel = Button::with_label("Cancel");
-    cancel.add_css_class("outpost-status-action");
-    let confirm = Button::with_label("Confirm");
-    confirm.add_css_class("outpost-status-action");
-    confirm.add_css_class("destructive-action");
-    confirmation_actions.append(&cancel);
-    confirmation_actions.append(&confirm);
-    confirmation.append(&confirmation_actions);
-    let status = Label::new(None);
-    status.add_css_class("outpost-workflow-status");
-    status.set_halign(Align::Start);
-    status.set_wrap(true);
-    confirmation.append(&status);
-
-    stack.add_named(&actions, Some("actions"));
-    stack.add_named(&confirmation, Some("confirmation"));
-    stack.set_visible_child_name("actions");
-    let selected = Rc::new(Cell::new(SessionAction::Restart));
-    for (button, action) in [
-        (lock, SessionAction::Lock),
-        (logout, SessionAction::Logout),
-        (restart, SessionAction::Restart),
-        (power_off, SessionAction::PowerOff),
-    ] {
-        button.connect_clicked({
-            let stack = stack.clone();
-            let selected = Rc::clone(&selected);
-            let confirmation_label = confirmation_label.clone();
-            move |_| {
-                selected.set(action);
-                confirmation_label.set_text(action.confirmation());
-                stack.set_visible_child_name("confirmation");
-            }
-        });
-    }
-    cancel.connect_clicked({
-        let stack = stack.clone();
-        move |_| stack.set_visible_child_name("actions")
-    });
-    confirm.connect_clicked({
-        let selected = Rc::clone(&selected);
-        move |_| {
-            if !issue_command(selected.get().encode()) {
-                status.set_text("The requested power action could not be started.");
-            }
-        }
-    });
-    panel.append(&stack);
-    panel
-}
-
 fn date_panel() -> GtkBox {
     let panel = ui::small_panel("Date and time", &long_date_label());
     let format = fs::read_to_string(preferences_path())
@@ -4284,16 +5035,87 @@ fn parse_command_response(response: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        APPEARANCE_CHOICES, APPLICATION_SCALE_LABELS, APPLICATION_SCALE_STEPS, ClockFormat,
-        FOCUS_CHOICES, FileClipboardOperation, LAYOUT_CHOICES, PLACEMENT_CHOICES,
-        PreferenceCommand, RunningWindow, SETTINGS_NAVIGATION, SessionAction,
+        ACCENT_CHOICES, APPEARANCE_CHOICES, APPLICATION_SCALE_LABELS, APPLICATION_SCALE_STEPS,
+        ClockFormat, FOCUS_CHOICES, FileClipboardOperation, LAYOUT_CHOICES, PLACEMENT_CHOICES,
+        PreferenceCommand, RunningWindow, SETTINGS_NAVIGATION, THEME_CHOICES,
         appearance_from_label, application_notification_command, begin_file_open, bounded_utf8,
         clock_format_from_preferences, completion_directory, decode_hex_bytes, decode_hex_preview,
         ellipsize_clipboard_preview, file_drag_uri_list, file_operation_error_notification,
-        finish_file_open, format_bytes, format_rail_time, image_kind, matching_path_suggestions,
-        nearest_zoom_step, parse_command_response, parse_file_clipboard, parse_running_windows,
+        finish_file_open, format_bytes, format_rail_time, image_kind,
+        imported_background_selection_into, matching_path_suggestions, nearest_zoom_step,
+        parse_command_response, parse_file_clipboard, parse_running_windows,
         scale_from_preferences, ui, workspace_argument, zoom_from_preferences,
     };
+
+    fn background_test_directory(label: &str) -> std::path::PathBuf {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let path = std::env::temp_dir().join(format!(
+            "outpost-background-test-{}-{}-{label}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    fn write_test_background(path: &std::path::Path, format: &str) -> bool {
+        let pixbuf = gdk_pixbuf::Pixbuf::new(gdk_pixbuf::Colorspace::Rgb, false, 8, 32, 18)
+            .expect("test pixbuf");
+        pixbuf.fill(0x164955ff);
+        pixbuf.savev(path, format, &[]).is_ok()
+    }
+
+    #[test]
+    fn background_imports_are_bounded_deduplicated_and_source_independent() {
+        let mut supported_formats = 0;
+        for format in ["png", "jpeg", "webp"] {
+            let root = background_test_directory(format);
+            let source = root.join(format!("source.{format}"));
+            let library = root.join("library");
+            let cache = root.join("cache");
+            if !write_test_background(&source, format) {
+                std::fs::remove_dir_all(root).unwrap();
+                continue;
+            }
+            supported_formats += 1;
+            let first = imported_background_selection_into(&source, &library, &cache).unwrap();
+            let second = imported_background_selection_into(&source, &library, &cache).unwrap();
+            assert_eq!(first, second);
+            std::fs::remove_file(&source).unwrap();
+            let name = first.strip_prefix("imported:").unwrap();
+            assert!(library.join(name).is_file());
+            assert!(cache.join(name).is_file());
+            std::fs::remove_dir_all(root).unwrap();
+        }
+        assert!(supported_formats >= 2, "PNG and JPEG codecs are required");
+    }
+
+    #[test]
+    fn background_import_rejects_links_corruption_and_oversized_sources() {
+        use std::os::unix::fs::symlink;
+        let root = background_test_directory("invalid");
+        let library = root.join("library");
+        let cache = root.join("cache");
+        let valid = root.join("valid.png");
+        assert!(write_test_background(&valid, "png"));
+        let link = root.join("linked.png");
+        symlink(&valid, &link).unwrap();
+        assert!(imported_background_selection_into(&link, &library, &cache).is_err());
+        let corrupt = root.join("corrupt.png");
+        std::fs::write(&corrupt, b"not an image").unwrap();
+        assert!(imported_background_selection_into(&corrupt, &library, &cache).is_err());
+        let truncated = root.join("truncated.png");
+        let bytes = std::fs::read(&valid).unwrap();
+        std::fs::write(&truncated, &bytes[..bytes.len() / 2]).unwrap();
+        assert!(imported_background_selection_into(&truncated, &library, &cache).is_err());
+        let oversized = root.join("oversized.png");
+        std::fs::File::create(&oversized)
+            .unwrap()
+            .set_len(super::MAX_BACKGROUND_SOURCE_BYTES + 1)
+            .unwrap();
+        assert!(imported_background_selection_into(&oversized, &library, &cache).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn file_open_debounce_blocks_only_the_same_gesture() {
@@ -4373,6 +5195,14 @@ mod tests {
             "v1 appearance light\n"
         );
         assert_eq!(
+            PreferenceCommand::Theme("aurora").encode(),
+            "v1 theme aurora\n"
+        );
+        assert_eq!(
+            PreferenceCommand::Accent("teal").encode(),
+            "v1 accent teal\n"
+        );
+        assert_eq!(
             PreferenceCommand::ScrollSpeed("slow").encode(),
             "v1 scroll-speed slow\n"
         );
@@ -4422,6 +5252,8 @@ mod tests {
     #[test]
     fn binary_preference_defaults_share_the_right_hand_position() {
         assert_eq!(APPEARANCE_CHOICES[1], ("Dark", "dark"));
+        assert_eq!(THEME_CHOICES[0], ("Horizon", "horizon"));
+        assert_eq!(ACCENT_CHOICES[0], ("Amber", "amber"));
         assert_eq!(LAYOUT_CHOICES[1], ("Floating", "floating"));
         assert_eq!(FOCUS_CHOICES[1], ("Pointer", "pointer"));
         assert_eq!(PLACEMENT_CHOICES[1], ("Efficient", "efficient"));
@@ -4628,6 +5460,63 @@ mod tests {
     }
 
     #[test]
+    fn workspace_background_catalog_is_a_nested_page_with_import() {
+        let complete_source = include_str!("main.rs");
+        let source = complete_source
+            .split_once("#[cfg(test)]")
+            .expect("test module follows the production implementation")
+            .0;
+        let summary = source
+            .find("appearance_page.append(&compact_background_row(")
+            .expect("Appearance contains the compact selected-background row");
+        let nested_page = source
+            .find("let workspace_background_page = settings_page(")
+            .expect("Workspace backgrounds have a nested page");
+        let catalog = source
+            .find("workspace_background_page.append(&workspace_background_catalog);")
+            .expect("the thumbnail catalog belongs to the nested page");
+        let importer = source
+            .find("workspace_background_page.append(&background_import_row(")
+            .expect("the personal-image chooser belongs to the nested page");
+        assert!(summary < nested_page && nested_page < catalog && catalog < importer);
+        assert!(!source.contains("appearance_page.append(&workspace_background_catalog);"));
+        assert!(source.contains("let button = Button::with_label(\"Choose image…\");"));
+        assert!(source.contains("back.add_css_class(\"outpost-background-back\");"));
+        assert!(source.contains("grid.set_homogeneous(true);"));
+        assert!(source.contains("grid.set_min_children_per_line(2);"));
+        assert!(source.contains("grid.set_max_children_per_line(3);"));
+        let show = source
+            .split_once("impl SettingsNavigator")
+            .expect("settings navigator exists")
+            .1
+            .split_once("#[derive(Clone)]")
+            .expect("settings navigator implementation is bounded")
+            .0;
+        let switch = show
+            .find("self.stack.set_visible_child_name(page);")
+            .expect("settings navigation switches pages");
+        let immediate_reset = show
+            .find("self.adjustment.set_value(self.adjustment.lower());")
+            .expect("settings navigation resets after switching pages");
+        assert!(switch < immediate_reset);
+        assert!(show.contains("glib::idle_add_local_once(move ||"));
+        assert!(show.contains("adjustment.set_value(adjustment.lower());"));
+    }
+
+    #[test]
+    fn settings_stack_sizes_to_each_visible_page() {
+        let source = include_str!("main.rs");
+        let settings = source
+            .split_once("let detail_adjustment = gtk::Adjustment::new")
+            .expect("settings detail viewport exists")
+            .1
+            .split_once("let appearance_page = settings_page")
+            .expect("settings stack precedes its pages")
+            .0;
+        assert!(settings.contains("stack.set_vhomogeneous(false);"));
+    }
+
+    #[test]
     fn file_list_columns_are_sortable_resizable_and_reorderable() {
         let source = include_str!("main.rs");
         assert!(source.contains("file_view.set_reorderable(true);"));
@@ -4689,7 +5578,7 @@ mod tests {
             ui::STATUS_CONTRACT,
             ui::StatusContract {
                 target: 28,
-                icon_size: 18,
+                icon_size: 12,
                 spacing: 2,
                 has_backdrop: false,
                 autohide: false,
@@ -4698,10 +5587,25 @@ mod tests {
         const {
             assert!(ui::STATUS_CONTRACT.target < outpost_tokens::CONTROL_TARGET);
             assert!(ui::STATUS_TRAY_WIDTH <= outpost_tokens::RAIL_WIDTH - 10);
-            assert!(ui::POWER_CONTROL_TARGET > ui::STATUS_CONTRACT.target);
-            assert!(ui::POWER_CONTROL_TARGET < outpost_tokens::CONTROL_TARGET);
             assert!(!ui::STATUS_CONTRACT.autohide);
         }
+    }
+
+    #[test]
+    fn workspace_rail_ends_with_status_tray_then_clock_and_has_no_power_control() {
+        let source = include_str!("main.rs")
+            .split("#[cfg(test)]")
+            .next()
+            .expect("production source");
+        let tray = source
+            .find("status_cluster.append(&status_tray);")
+            .expect("status tray");
+        let clock = source
+            .find("status_cluster.append(date_button.widget());")
+            .expect("clock");
+        assert!(tray < clock);
+        assert!(!source.contains("status_cluster.append(power_button.widget());"));
+        assert!(!source.contains("fn power_panel()"));
     }
 
     #[test]
@@ -4789,20 +5693,6 @@ mod tests {
         assert_eq!(
             file_drag_uri_list(std::path::Path::new("/home/outpost/My Notes.txt")),
             b"file:///home/outpost/My%20Notes.txt\r\n"
-        );
-    }
-
-    #[test]
-    fn power_actions_encode_only_after_the_confirmation_choice() {
-        assert_eq!(SessionAction::Lock.encode(), "v1 session-action lock\n");
-        assert_eq!(SessionAction::Logout.encode(), "v1 session-action logout\n");
-        assert_eq!(
-            SessionAction::Restart.encode(),
-            "v1 session-action restart\n"
-        );
-        assert_eq!(
-            SessionAction::PowerOff.encode(),
-            "v1 session-action poweroff\n"
         );
     }
 }

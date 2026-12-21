@@ -47,10 +47,22 @@ sudo install -m 0755 \
 sudo install -m 0755 \
     crates/outpost-greeter/target/release/outpost-greeter \
     /usr/local/bin/outpost-greeter
-sudo install -d /usr/share/outpost
+sudo install -d /usr/share/outpost /usr/share/outpost/backgrounds
 sudo install -m 0644 \
     design/backgrounds/summary-wallpaper.png \
     /usr/share/outpost/summary-wallpaper.png
+sudo install -m 0644 \
+    design/backgrounds/summary-wallpaper.png \
+    design/backgrounds/workspace-wallpaper.png \
+    design/backgrounds/aurora-fold.png \
+    design/backgrounds/ember-reach.png \
+    design/backgrounds/moonstone-drift.png \
+    design/backgrounds/graphite-current.png \
+    design/backgrounds/solar-veil.png \
+    design/backgrounds/violet-strata.png \
+    design/backgrounds/tidal-glass.png \
+    design/backgrounds/moss-circuit.png \
+    /usr/share/outpost/backgrounds/
 sudo install -m 0755 \
     applications/editor/target/release/outpost-editor \
     /usr/local/bin/outpost-editor
@@ -103,6 +115,7 @@ EOF
 
 sudo useradd --system --home-dir /var/lib/outpost-greeter --create-home \
     --shell /usr/sbin/nologin --groups video,render,input outpost-greeter 2>/dev/null || true
+sudo install -d -m 0755 /var/lib/outpost
 sudo install -d -o outpost-greeter -g outpost-greeter -m 0750 /var/lib/outpost-greeter
 sudo install -d -m 0755 /usr/share/wayland-sessions /etc/outpost /etc/systemd/journald.conf.d
 sudo install -m 0644 platform/login-manager/outpost.desktop \

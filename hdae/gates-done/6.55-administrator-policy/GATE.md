@@ -71,8 +71,7 @@ processes, rather than merely hiding Outpost controls.
   architecture, QEMU-harness, formatting, and strict-Clippy verification.
 
 ## Remaining work
-- [ ] Project-owner policy, security, interaction, and recovery review in the
-  retained Rocky VM.
+- None.
 
 ## Acceptance criteria
 - Effective authority is exactly the intersection of operating-system limits,
@@ -196,6 +195,6 @@ processes, rather than merely hiding Outpost controls.
 ## Review policy and outcome
 Human checkpoint. The project owner approved the complete layered architecture
 and authorized implementation on 2026-12-20. Deterministic hostile-process,
-Rocky, targeted, full-MLS, `stig`, and `stig_gui` evidence is complete. Stop for
-policy, security, interaction, and recovery review. Publication remains a
-separate decision.
+Rocky, targeted, full-MLS, `stig`, and `stig_gui` evidence is complete. The
+project owner merged PR #19 and directed Gate 6.56 to begin on 2026-12-21,
+accepting this checkpoint. Gate 6.55 is closed.

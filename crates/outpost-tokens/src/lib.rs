@@ -13,6 +13,386 @@ pub enum Appearance {
     Light,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Theme {
+    #[default]
+    Horizon,
+    Aurora,
+    Ember,
+    Moonstone,
+    Graphite,
+}
+
+impl Theme {
+    pub const ALL: [Self; 5] = [
+        Self::Horizon,
+        Self::Aurora,
+        Self::Ember,
+        Self::Moonstone,
+        Self::Graphite,
+    ];
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Horizon => "horizon",
+            Self::Aurora => "aurora",
+            Self::Ember => "ember",
+            Self::Moonstone => "moonstone",
+            Self::Graphite => "graphite",
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Horizon => "Horizon",
+            Self::Aurora => "Aurora",
+            Self::Ember => "Ember",
+            Self::Moonstone => "Moonstone",
+            Self::Graphite => "Graphite",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|theme| theme.id() == value)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Accent {
+    #[default]
+    Amber,
+    Teal,
+    Sky,
+    Violet,
+    Rose,
+    Lime,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Background {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub tint: WorkspaceTint,
+    pub default_eligible: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WorkspaceTint(pub u8, pub u8, pub u8);
+
+impl WorkspaceTint {
+    pub fn parse(value: &str) -> Option<Self> {
+        let mut channels = value.split(',').map(str::parse::<u8>);
+        let tint = Self(
+            channels.next()?.ok()?,
+            channels.next()?.ok()?,
+            channels.next()?.ok()?,
+        );
+        channels.next().is_none().then_some(tint)
+    }
+
+    pub fn label(self) -> String {
+        format!("{},{},{}", self.0, self.1, self.2)
+    }
+}
+
+pub const BACKGROUNDS: [Background; 8] = [
+    Background {
+        id: "aurora-fold",
+        name: "Aurora Fold",
+        tint: WorkspaceTint(20, 176, 160),
+        default_eligible: true,
+    },
+    Background {
+        id: "ember-reach",
+        name: "Ember Reach",
+        tint: WorkspaceTint(203, 83, 24),
+        default_eligible: true,
+    },
+    Background {
+        id: "moonstone-drift",
+        name: "Moonstone Drift",
+        tint: WorkspaceTint(92, 105, 170),
+        default_eligible: false,
+    },
+    Background {
+        id: "graphite-current",
+        name: "Graphite Current",
+        tint: WorkspaceTint(90, 94, 100),
+        default_eligible: true,
+    },
+    Background {
+        id: "solar-veil",
+        name: "Solar Veil",
+        tint: WorkspaceTint(224, 165, 52),
+        default_eligible: true,
+    },
+    Background {
+        id: "violet-strata",
+        name: "Violet Strata",
+        tint: WorkspaceTint(144, 85, 190),
+        default_eligible: true,
+    },
+    Background {
+        id: "tidal-glass",
+        name: "Tidal Glass",
+        tint: WorkspaceTint(26, 135, 167),
+        default_eligible: false,
+    },
+    Background {
+        id: "moss-circuit",
+        name: "Moss Circuit",
+        tint: WorkspaceTint(90, 145, 82),
+        default_eligible: true,
+    },
+];
+
+pub fn background(id: &str) -> Option<Background> {
+    BACKGROUNDS
+        .iter()
+        .copied()
+        .find(|background| background.id == id)
+}
+
+pub fn valid_imported_background_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 80
+        && name.ends_with(".png")
+        && name.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'-' | b'.')
+        })
+}
+
+pub fn background_library_dir() -> PathBuf {
+    data_home().join("outpost/backgrounds")
+}
+
+pub fn background_cache_dir() -> PathBuf {
+    cache_home().join("outpost/backgrounds")
+}
+
+fn data_home() -> PathBuf {
+    env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home_dir().join(".local/share"))
+}
+
+fn cache_home() -> PathBuf {
+    env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home_dir().join(".cache"))
+}
+
+fn home_dir() -> PathBuf {
+    env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/home/outpost"))
+}
+
+impl Accent {
+    pub const ALL: [Self; 6] = [
+        Self::Amber,
+        Self::Teal,
+        Self::Sky,
+        Self::Violet,
+        Self::Rose,
+        Self::Lime,
+    ];
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Amber => "amber",
+            Self::Teal => "teal",
+            Self::Sky => "sky",
+            Self::Violet => "violet",
+            Self::Rose => "rose",
+            Self::Lime => "lime",
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Amber => "Amber",
+            Self::Teal => "Teal",
+            Self::Sky => "Sky",
+            Self::Violet => "Violet",
+            Self::Rose => "Rose",
+            Self::Lime => "Lime",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|accent| accent.id() == value)
+    }
+
+    pub const fn color(self) -> Color {
+        match self {
+            Self::Amber => ACCENT,
+            Self::Teal => Color(53, 196, 181, 255),
+            Self::Sky => Color(90, 169, 255, 255),
+            Self::Violet => Color(169, 140, 255, 255),
+            Self::Rose => Color(244, 119, 155, 255),
+            Self::Lime => Color(159, 202, 82, 255),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Palette {
+    pub canvas: Color,
+    pub rail: Color,
+    pub surface: Color,
+    pub text: Color,
+    pub text_muted: Color,
+    pub accent: Color,
+    pub accent_soft: Color,
+    pub focus: Color,
+}
+
+pub const fn palette(theme: Theme, accent: Accent, appearance: Appearance) -> Palette {
+    let (canvas, rail, surface, text, text_muted) = match (theme, appearance) {
+        (Theme::Horizon, Appearance::Dark) => (CANVAS, RAIL, SURFACE, TEXT, TEXT_MUTED),
+        (Theme::Aurora, Appearance::Dark) => (
+            Color(6, 17, 20, 255),
+            Color(12, 29, 31, 246),
+            Color(15, 34, 36, 255),
+            Color(222, 233, 228, 255),
+            Color(163, 180, 173, 255),
+        ),
+        (Theme::Ember, Appearance::Dark) => (
+            Color(20, 14, 13, 255),
+            Color(31, 22, 20, 246),
+            Color(35, 25, 22, 255),
+            Color(235, 222, 212, 255),
+            Color(184, 163, 151, 255),
+        ),
+        (Theme::Moonstone, Appearance::Dark) => (
+            Color(12, 15, 24, 255),
+            Color(20, 23, 35, 246),
+            Color(24, 28, 42, 255),
+            Color(226, 225, 238, 255),
+            Color(169, 168, 187, 255),
+        ),
+        (Theme::Graphite, Appearance::Dark) => (
+            Color(14, 15, 16, 255),
+            Color(24, 25, 27, 246),
+            Color(28, 29, 31, 255),
+            Color(229, 227, 224, 255),
+            Color(174, 171, 168, 255),
+        ),
+        (Theme::Horizon, Appearance::Light) => (
+            Color(238, 240, 235, 255),
+            Color(232, 235, 229, 247),
+            Color(248, 248, 244, 255),
+            Color(29, 41, 41, 255),
+            Color(95, 105, 103, 255),
+        ),
+        (Theme::Aurora, Appearance::Light) => (
+            Color(237, 243, 240, 255),
+            Color(226, 237, 233, 247),
+            Color(247, 250, 248, 255),
+            Color(27, 43, 41, 255),
+            Color(82, 105, 100, 255),
+        ),
+        (Theme::Ember, Appearance::Light) => (
+            Color(245, 239, 235, 255),
+            Color(238, 229, 223, 247),
+            Color(251, 247, 244, 255),
+            Color(49, 35, 31, 255),
+            Color(112, 88, 77, 255),
+        ),
+        (Theme::Moonstone, Appearance::Light) => (
+            Color(240, 241, 247, 255),
+            Color(230, 232, 242, 247),
+            Color(249, 249, 252, 255),
+            Color(34, 37, 54, 255),
+            Color(92, 94, 120, 255),
+        ),
+        (Theme::Graphite, Appearance::Light) => (
+            Color(242, 242, 242, 255),
+            Color(233, 233, 233, 247),
+            Color(250, 250, 250, 255),
+            Color(35, 36, 38, 255),
+            Color(96, 97, 101, 255),
+        ),
+    };
+    let accent_choice = accent;
+    let accent = if matches!(
+        (accent_choice, appearance),
+        (Accent::Amber, Appearance::Light)
+    ) {
+        Color(199, 124, 30, 255)
+    } else {
+        accent_choice.color()
+    };
+    Palette {
+        canvas,
+        rail,
+        surface,
+        text,
+        text_muted,
+        accent,
+        accent_soft: if matches!(
+            (accent_choice, appearance),
+            (Accent::Amber, Appearance::Dark)
+        ) {
+            ACCENT_SOFT
+        } else if matches!(
+            (accent_choice, appearance),
+            (Accent::Amber, Appearance::Light)
+        ) {
+            Color(239, 214, 174, 255)
+        } else {
+            Color(accent.0, accent.1, accent.2, 58)
+        },
+        focus: if matches!(
+            (accent_choice, appearance),
+            (Accent::Amber, Appearance::Dark)
+        ) {
+            FOCUS
+        } else {
+            Color(accent.0, accent.1, accent.2, 255)
+        },
+    }
+}
+
+fn tinted_neutral(tint: WorkspaceTint, base: u8, chroma: u8, alpha: u8) -> Color {
+    let minimum = tint.0.min(tint.1).min(tint.2);
+    let maximum = tint.0.max(tint.1).max(tint.2);
+    let span = maximum.saturating_sub(minimum);
+    if span < 8 {
+        return Color(base, base, base, alpha);
+    }
+    let channel = |value: u8| {
+        base.saturating_add(
+            ((u16::from(value.saturating_sub(minimum)) * u16::from(chroma)) / u16::from(span))
+                as u8,
+        )
+    };
+    Color(channel(tint.0), channel(tint.1), channel(tint.2), alpha)
+}
+
+pub fn workspace_palette(
+    theme: Theme,
+    accent: Accent,
+    appearance: Appearance,
+    tint: Option<WorkspaceTint>,
+) -> Palette {
+    let mut selected = palette(theme, accent, appearance);
+    if let Some(tint) = tint {
+        if appearance == Appearance::Dark {
+            selected.canvas = tinted_neutral(tint, 7, 7, 255);
+            selected.rail = tinted_neutral(tint, 13, 11, 246);
+            selected.surface = tinted_neutral(tint, 18, 14, 255);
+            selected.accent = tinted_neutral(tint, 150, 98, 255);
+        } else {
+            selected.accent = tinted_neutral(tint, 28, 112, 255);
+        }
+        selected.focus = selected.accent;
+        selected.accent_soft = Color(selected.accent.0, selected.accent.1, selected.accent.2, 58);
+    }
+    selected
+}
+
 impl Color {
     pub fn css(self) -> String {
         if self.3 == 255 {
@@ -35,6 +415,10 @@ impl Color {
             self.2 as f32 / 255.0,
             self.3 as f32 / 255.0,
         ]
+    }
+
+    pub fn rgb_css(self) -> String {
+        format!("{}, {}, {}", self.0, self.1, self.2)
     }
 }
 
@@ -83,16 +467,54 @@ pub const fn gtk_theme_name(appearance: Appearance) -> &'static str {
     }
 }
 
+pub fn gtk_theme_name_for(appearance: Appearance, theme: Theme, accent: Accent) -> String {
+    if theme == Theme::Horizon && accent == Accent::Amber {
+        return gtk_theme_name(appearance).to_owned();
+    }
+    let prefix = match appearance {
+        Appearance::Dark => GTK_THEME_NAME,
+        Appearance::Light => GTK_THEME_LIGHT_NAME,
+    };
+    format!("{prefix}-{}-{}", theme.name(), accent.name())
+}
+
+pub fn parse_gtk_theme_name(value: &str) -> Option<(Appearance, Theme, Accent)> {
+    if value == GTK_THEME_NAME {
+        return Some((Appearance::Dark, Theme::Horizon, Accent::Amber));
+    }
+    if value == GTK_THEME_LIGHT_NAME {
+        return Some((Appearance::Light, Theme::Horizon, Accent::Amber));
+    }
+    let (appearance, suffix) = value
+        .strip_prefix("Outpost-Light-")
+        .map(|suffix| (Appearance::Light, suffix))
+        .or_else(|| {
+            value
+                .strip_prefix("Outpost-")
+                .map(|suffix| (Appearance::Dark, suffix))
+        })?;
+    let (theme, accent) = suffix.split_once('-')?;
+    Some((
+        appearance,
+        Theme::ALL
+            .into_iter()
+            .find(|candidate| candidate.name() == theme)?,
+        Accent::ALL
+            .into_iter()
+            .find(|candidate| candidate.name() == accent)?,
+    ))
+}
+
 pub const RADIUS_SMALL: i32 = 8;
 pub const RADIUS_PANEL: i32 = 15;
 pub const SPACE_2: i32 = 8;
 pub const SPACE_3: i32 = 12;
 pub const SPACE_4: i32 = 16;
 pub const SPACE_6: i32 = 24;
-pub const RAIL_WIDTH: i32 = 64;
+pub const RAIL_WIDTH: i32 = 52;
 pub const CONTROL_TARGET: i32 = 44;
 pub const STATUS_CONTROL_TARGET: i32 = 28;
-pub const STATUS_ICON_SIZE: i32 = 18;
+pub const STATUS_ICON_SIZE: i32 = 12;
 pub const STATUS_CLUSTER_SPACING: i32 = 2;
 pub const STATUS_POPUP_MIN_WIDTH: i32 = 264;
 pub const PANEL_WIDTH: i32 = 853;
@@ -149,14 +571,14 @@ pub fn shell_stylesheet() -> String {
         "@define-color outpost_panel_surface #181f21;\n\
          @define-color outpost_panel_border rgba(255, 255, 255, 0.17);\n\
          window, window.background, window.popup, popover, popover.background {{ background: transparent; color: {}; font-family: Inter, Cantarell, sans-serif; }}\n\
-         .outpost-rail {{ background: {}; padding: 14px 5px 10px 5px; }}\n\
+         .outpost-rail {{ background: {}; padding: 14px 1px 8px 1px; }}\n\
          button, checkbutton {{ min-width: {}px; min-height: {}px; padding: 0; border-radius: {}px; }}\n\
          .outpost-rail button, .outpost-rail button:hover, .outpost-rail button:focus, .outpost-rail button:focus-visible, .outpost-rail button:active, .outpost-rail button:checked {{ border: none; outline: none; box-shadow: none; }}\n\
          .outpost-rail button {{ background: transparent; color: {}; }}\n\
          .outpost-rail image {{ -gtk-icon-size: 24px; }}\n\
          .outpost-status-cluster {{ margin-top: 0; margin-bottom: 0; }}\n\
-         .outpost-status-tray {{ min-width: 36px; padding: 5px 3px; border: 1px solid rgba(255, 255, 255, 0.13); border-radius: 12px; background: rgba(255, 255, 255, 0.052); box-shadow: inset 1px 1px rgba(255, 255, 255, 0.035), inset -1px -1px rgba(0, 0, 0, 0.44); }}\n\
-         .outpost-rail button.outpost-status-button {{ min-width: {}px; min-height: {}px; padding: 0; margin: 0; }}\n\
+         .outpost-status-tray {{ min-width: 32px; padding: 2px 0; border: none; border-radius: 0; background: transparent; box-shadow: none; }}\n\
+         .outpost-rail button.outpost-status-button {{ min-width: {}px; min-height: {}px; padding: 0; margin: 0; color: {}; }}\n\
          .outpost-rail button.outpost-status-button image {{ -gtk-icon-size: {}px; }}\n\
          .outpost-rail button.outpost-power-button {{ min-width: 40px; min-height: 40px; margin-top: 6px; margin-left: 0; margin-right: 0; padding: 0; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 20px; background: rgba(255, 255, 255, 0.075); box-shadow: inset 0 1px rgba(255, 255, 255, 0.035); }}\n\
          .outpost-rail button.outpost-power-button:hover {{ background: rgba(247, 175, 71, 0.16); border-color: rgba(247, 175, 71, 0.25); box-shadow: 0 0 10px rgba(247, 175, 71, 0.20); }}\n\
@@ -288,6 +710,13 @@ pub fn shell_stylesheet() -> String {
          button.outpost-dropdown-option {{ min-width: 174px; min-height: 34px; padding: 0 12px; background: transparent; border: none; border-radius: 7px; box-shadow: none; }}\n\
          button.outpost-dropdown-option:hover, button.outpost-dropdown-option.active {{ background: rgba(247, 175, 71, 0.18); color: #f7af47; }}\n\
          .outpost-setting-row {{ min-height: 68px; padding: 6px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.17); }}\n\
+         .outpost-background-catalog {{ padding: 2px 0 6px; }}\n\
+         button.outpost-background-back {{ min-height: 34px; padding: 0 10px 0 7px; background: transparent; border: 1px solid rgba(255, 255, 255, 0.17); border-radius: 7px; box-shadow: none; }}\n\
+         button.outpost-background-back:hover {{ color: #f7af47; border-color: rgba(247, 175, 71, 0.58); background: rgba(247, 175, 71, 0.10); }}\n\
+         button.outpost-background-tile {{ min-width: 156px; min-height: 118px; padding: 6px; background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(255, 255, 255, 0.17); border-radius: 8px; box-shadow: none; }}\n\
+         button.outpost-background-tile:hover {{ border-color: rgba(247, 175, 71, 0.58); background: rgba(255, 255, 255, 0.075); }}\n\
+         button.outpost-background-tile.selected {{ border-color: #f7af47; box-shadow: inset 0 0 0 1px #f7af47; }}\n\
+         button.outpost-background-remove {{ min-height: 28px; padding: 0 8px; background: transparent; border: 1px solid rgba(255, 255, 255, 0.17); box-shadow: none; }}\n\
          scale {{ min-height: 34px; padding: 0; }}\n\
          scale trough {{ min-height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); }}\n\
          scale highlight {{ min-height: 5px; border-radius: 3px; background: #f7af47; }}\n\
@@ -320,6 +749,7 @@ pub fn shell_stylesheet() -> String {
         TEXT.css(),
         STATUS_CONTROL_TARGET,
         STATUS_CONTROL_TARGET,
+        TEXT_MUTED.css(),
         STATUS_ICON_SIZE,
         TEXT_MUTED.css(),
         TEXT.css(),
@@ -373,7 +803,7 @@ pub fn shell_stylesheet_for_accessibility(appearance: Appearance, high_contrast:
              .outpost-rail { background: rgba(232, 235, 229, 0.97); }\n\
              .outpost-rail button { color: #24302f; }\n\
              .outpost-rail button:hover { background: rgba(20, 43, 40, 0.08); }\n\
-             .outpost-status-tray { background: rgba(22, 47, 44, 0.06); border-color: rgba(36, 48, 47, 0.16); box-shadow: inset 1px 1px rgba(36, 48, 47, 0.24), inset -1px -1px rgba(255, 255, 255, 0.52), 0 1px rgba(255, 255, 255, 0.40); }\n\
+             .outpost-status-tray { background: transparent; border: none; box-shadow: none; }\n\
              .outpost-rail button.outpost-power-button { background: rgba(22, 47, 44, 0.055); }\n\
              .outpost-rail button.outpost-date-button, .outpost-rail button.outpost-date-button:focus, .outpost-rail button.outpost-date-button:focus-visible, .outpost-rail button.outpost-date-button:active { background: transparent; border: none; }\n\
              .outpost-date-day { color: #5f6967; }\n\
@@ -420,6 +850,97 @@ pub fn shell_stylesheet_for_accessibility(appearance: Appearance, high_contrast:
              .outpost-panel-subtitle, .outpost-card-detail, .outpost-status { opacity: 1; }\n",
         );
     }
+    stylesheet
+}
+
+pub fn shell_stylesheet_for_customization(
+    appearance: Appearance,
+    high_contrast: bool,
+    theme: Theme,
+    accent: Accent,
+) -> String {
+    customize_stylesheet(
+        shell_stylesheet_for_accessibility(appearance, high_contrast),
+        appearance,
+        theme,
+        accent,
+    )
+}
+
+fn apply_workspace_tint(mut stylesheet: String, from: Palette, to: Palette) -> String {
+    for (source, target) in [
+        (from.canvas.css(), to.canvas.css()),
+        (from.rail.css(), to.rail.css()),
+        (from.surface.css(), to.surface.css()),
+        (from.accent_soft.css(), to.accent_soft.css()),
+        (from.accent.css(), to.accent.css()),
+        (from.focus.css(), to.focus.css()),
+    ] {
+        stylesheet = stylesheet.replace(&source, &target);
+    }
+    stylesheet
+}
+
+pub fn shell_stylesheet_for_workspace(
+    appearance: Appearance,
+    high_contrast: bool,
+    theme: Theme,
+    accent: Accent,
+    tint: Option<WorkspaceTint>,
+) -> String {
+    apply_workspace_tint(
+        shell_stylesheet_for_customization(appearance, high_contrast, theme, accent),
+        palette(theme, accent, appearance),
+        workspace_palette(theme, accent, appearance, tint),
+    )
+}
+
+fn customize_stylesheet(
+    mut stylesheet: String,
+    appearance: Appearance,
+    theme: Theme,
+    accent: Accent,
+) -> String {
+    if theme == Theme::Horizon && accent == Accent::Amber {
+        return stylesheet;
+    }
+
+    let selected = palette(theme, accent, appearance);
+    let selected_canvas = selected.canvas.css();
+    let selected_rail = selected.rail.css();
+    let selected_surface = selected.surface.css();
+    let selected_text = selected.text.css();
+    let selected_muted = selected.text_muted.css();
+    let selected_accent = selected.accent.css();
+    let selected_accent_soft = selected.accent_soft.css();
+    let selected_focus = selected.focus.css();
+    let accent_rgb = selected.accent.rgb_css();
+
+    for (from, to) in [
+        (CANVAS.css(), selected_canvas.clone()),
+        (RAIL.css(), selected_rail),
+        (SURFACE.css(), selected_surface.clone()),
+        (TEXT.css(), selected_text.clone()),
+        (TEXT_MUTED.css(), selected_muted.clone()),
+        (ACCENT_SOFT.css(), selected_accent_soft.clone()),
+        (ACCENT.css(), selected_accent.clone()),
+        (FOCUS.css(), selected_focus.clone()),
+        ("#181f21".to_owned(), selected_surface.clone()),
+        ("#eef0eb".to_owned(), selected_canvas.clone()),
+        ("#f1f2ed".to_owned(), selected_canvas),
+        ("#f8f8f4".to_owned(), selected_surface),
+        ("#1d2929".to_owned(), selected_text),
+        ("#5f6967".to_owned(), selected_muted),
+        ("#efd6ae".to_owned(), selected_accent_soft.clone()),
+        ("#c77c1e".to_owned(), selected_accent.clone()),
+        ("#ffc66b".to_owned(), selected_focus),
+        ("#f7c77f".to_owned(), selected_accent.clone()),
+        ("#bf8530".to_owned(), selected_accent),
+    ] {
+        stylesheet = stylesheet.replace(&from, &to);
+    }
+    stylesheet = stylesheet.replace("rgba(247, 175, 71,", &format!("rgba({accent_rgb},"));
+    stylesheet = stylesheet.replace("rgba(199, 124, 30,", &format!("rgba({accent_rgb},"));
     stylesheet
 }
 
@@ -514,6 +1035,32 @@ pub fn gtk_theme_stylesheet_for(appearance: Appearance) -> String {
     )
 }
 
+pub fn gtk_theme_stylesheet_for_customization(
+    appearance: Appearance,
+    theme: Theme,
+    accent: Accent,
+) -> String {
+    customize_stylesheet(
+        gtk_theme_stylesheet_for(appearance),
+        appearance,
+        theme,
+        accent,
+    )
+}
+
+pub fn gtk_theme_stylesheet_for_workspace(
+    appearance: Appearance,
+    theme: Theme,
+    accent: Accent,
+    tint: Option<WorkspaceTint>,
+) -> String {
+    apply_workspace_tint(
+        gtk_theme_stylesheet_for_customization(appearance, theme, accent),
+        palette(theme, accent, appearance),
+        workspace_palette(theme, accent, appearance, tint),
+    )
+}
+
 /// User-priority GTK 4 adjustments for application widgets whose bundled
 /// libadwaita styles intentionally take precedence over the selected theme.
 /// These selectors apply the shared Outpost geometry to supported GTK clients,
@@ -570,6 +1117,19 @@ pub fn firefox_chrome_stylesheet(appearance: Appearance) -> String {
     )
 }
 
+pub fn firefox_chrome_stylesheet_for_customization(
+    appearance: Appearance,
+    theme: Theme,
+    accent: Accent,
+) -> String {
+    customize_stylesheet(
+        firefox_chrome_stylesheet(appearance),
+        appearance,
+        theme,
+        accent,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -618,10 +1178,10 @@ mod tests {
 
     #[test]
     fn accepted_architecture_dimensions_scale_to_qemu_output() {
-        assert_eq!(RAIL_WIDTH, 64);
+        assert_eq!(RAIL_WIDTH, 52);
         assert_eq!(CONTROL_TARGET, 44);
         assert_eq!(STATUS_CONTROL_TARGET, 28);
-        assert_eq!(STATUS_ICON_SIZE, 18);
+        assert_eq!(STATUS_ICON_SIZE, 12);
         assert_eq!(STATUS_CLUSTER_SPACING, 2);
         assert_eq!(PANEL_RAIL_GAP, SPACE_2);
         assert_eq!(PANEL_WIDTH + PANEL_PADDING * 2, 925);
@@ -637,8 +1197,12 @@ mod tests {
             ".outpost-rail button.outpost-status-button { min-width: 28px; min-height: 28px"
         ));
         assert!(css.contains(
-            ".outpost-rail button.outpost-status-button image { -gtk-icon-size: 18px; }"
+            ".outpost-rail button.outpost-status-button image { -gtk-icon-size: 12px; }"
         ));
+        assert!(css.contains(&format!(
+            "padding: 0; margin: 0; color: {};",
+            TEXT_MUTED.css()
+        )));
         assert!(css.contains("popover.outpost-status-popover > contents"));
         assert!(css.contains(".outpost-status-surface { min-width: 316px"));
         assert!(css.contains(".outpost-status-title { color:"));
@@ -650,9 +1214,9 @@ mod tests {
         assert!(css.contains(".outpost-clipboard-panel { min-width: 316px; }"));
         assert!(css.contains(".outpost-clipboard-entry { min-height: 44px"));
         assert!(css.contains(".outpost-status-secondary { min-height: 28px"));
-        assert!(css.contains(".outpost-status-tray { min-width: 36px; padding: 5px 3px"));
-        assert!(css.contains("border-radius: 12px; background: rgba(255, 255, 255, 0.052)"));
-        assert!(css.contains("box-shadow: inset 1px 1px"));
+        assert!(css.contains(".outpost-status-tray { min-width: 32px; padding: 2px 0"));
+        assert!(css.contains("border: none; border-radius: 0; background: transparent"));
+        assert!(css.contains("box-shadow: none"));
         assert!(css.contains(
             ".outpost-rail button.outpost-power-button { min-width: 40px; min-height: 40px"
         ));
@@ -861,6 +1425,157 @@ mod tests {
         assert!(gtk.contains("window.csd"));
         assert_eq!(gtk_theme_name(Appearance::Light), "Outpost-Light");
         assert_ne!(shell, shell_stylesheet_for(Appearance::Dark));
+    }
+
+    #[test]
+    fn named_themes_and_accents_have_stable_round_trip_ids() {
+        for theme in Theme::ALL {
+            assert_eq!(Theme::parse(theme.id()), Some(theme));
+            assert!(!theme.name().is_empty());
+        }
+        assert_eq!(Theme::parse("unknown"), None);
+        for accent in Accent::ALL {
+            assert_eq!(Accent::parse(accent.id()), Some(accent));
+            assert!(!accent.name().is_empty());
+        }
+        assert_eq!(Accent::parse("unknown"), None);
+    }
+
+    #[test]
+    fn background_catalog_and_import_names_are_bounded() {
+        assert_eq!(BACKGROUNDS.len(), 8);
+        for item in BACKGROUNDS {
+            assert_eq!(background(item.id), Some(item));
+        }
+        assert!(valid_imported_background_name("background-deadbeef.png"));
+        assert!(!valid_imported_background_name("../background.png"));
+        assert!(!valid_imported_background_name("Background.JPG"));
+        let automatic = BACKGROUNDS
+            .iter()
+            .filter(|background| background.default_eligible)
+            .map(|background| background.id)
+            .collect::<Vec<_>>();
+        assert_eq!(automatic.len(), 6);
+        assert!(!automatic.contains(&"moonstone-drift"));
+        assert!(!automatic.contains(&"tidal-glass"));
+    }
+
+    #[test]
+    fn workspace_tints_are_bounded_dark_and_derive_a_contrasting_signal() {
+        assert_eq!(
+            WorkspaceTint::parse("203,83,24"),
+            Some(WorkspaceTint(203, 83, 24))
+        );
+        assert_eq!(WorkspaceTint::parse("203,83"), None);
+        assert_eq!(WorkspaceTint::parse("203,83,24,1"), None);
+        assert_eq!(WorkspaceTint(203, 83, 24).label(), "203,83,24");
+
+        let base = palette(Theme::Horizon, Accent::Teal, Appearance::Dark);
+        let ember = workspace_palette(
+            Theme::Horizon,
+            Accent::Teal,
+            Appearance::Dark,
+            Some(WorkspaceTint(203, 83, 24)),
+        );
+        assert!(ember.canvas.0 > ember.canvas.1);
+        assert!(ember.canvas.1 >= ember.canvas.2);
+        assert!(ember.surface.0 <= 32);
+        assert_ne!(ember.accent, base.accent);
+        assert_eq!(ember.focus, ember.accent);
+        assert_eq!(ember.accent_soft.0, ember.accent.0);
+        assert_eq!(ember.accent_soft.1, ember.accent.1);
+        assert_eq!(ember.accent_soft.2, ember.accent.2);
+        assert_eq!(ember.accent_soft.3, 58);
+        assert!(ember.accent.0 > ember.accent.1);
+        assert!(ember.accent.1 > ember.accent.2);
+        assert!(ember.accent.2 >= 150);
+
+        let shell = shell_stylesheet_for_workspace(
+            Appearance::Dark,
+            false,
+            Theme::Horizon,
+            Accent::Teal,
+            Some(WorkspaceTint(203, 83, 24)),
+        );
+        let gtk = gtk_theme_stylesheet_for_workspace(
+            Appearance::Dark,
+            Theme::Horizon,
+            Accent::Teal,
+            Some(WorkspaceTint(203, 83, 24)),
+        );
+        assert!(shell.contains(&ember.rail.css()));
+        assert!(shell.contains(&ember.surface.css()));
+        assert!(shell.contains(&ember.accent.css()));
+        assert!(gtk.contains(&ember.canvas.css()));
+        assert!(gtk.contains(&ember.surface.css()));
+        assert!(gtk.contains(&ember.accent.css()));
+    }
+
+    #[test]
+    fn generated_gtk_theme_names_round_trip_every_customization() {
+        for appearance in [Appearance::Dark, Appearance::Light] {
+            for theme in Theme::ALL {
+                for accent in Accent::ALL {
+                    let name = gtk_theme_name_for(appearance, theme, accent);
+                    assert_eq!(
+                        parse_gtk_theme_name(&name),
+                        Some((appearance, theme, accent)),
+                        "failed to round trip {name}"
+                    );
+                }
+            }
+        }
+        assert_eq!(parse_gtk_theme_name("Adwaita"), None);
+        assert_eq!(parse_gtk_theme_name("Outpost-Unknown-Amber"), None);
+    }
+
+    #[test]
+    fn horizon_amber_customization_is_byte_identical_to_the_existing_default() {
+        for appearance in [Appearance::Dark, Appearance::Light] {
+            assert_eq!(
+                shell_stylesheet_for_customization(
+                    appearance,
+                    false,
+                    Theme::Horizon,
+                    Accent::Amber,
+                ),
+                shell_stylesheet_for(appearance)
+            );
+            assert_eq!(
+                gtk_theme_stylesheet_for_customization(appearance, Theme::Horizon, Accent::Amber,),
+                gtk_theme_stylesheet_for(appearance)
+            );
+        }
+    }
+
+    #[test]
+    fn every_theme_and_accent_recolors_the_shared_stylesheets() {
+        for appearance in [Appearance::Dark, Appearance::Light] {
+            for theme in Theme::ALL {
+                for accent in Accent::ALL {
+                    let selected = palette(theme, accent, appearance);
+                    let shell =
+                        shell_stylesheet_for_customization(appearance, false, theme, accent);
+                    let gtk = gtk_theme_stylesheet_for_customization(appearance, theme, accent);
+                    let firefox =
+                        firefox_chrome_stylesheet_for_customization(appearance, theme, accent);
+                    for (surface, css) in [("shell", &shell), ("gtk", &gtk), ("firefox", &firefox)]
+                    {
+                        assert!(
+                            css.contains(&selected.accent.css()),
+                            "{surface} omitted {} / {} / {:?}",
+                            theme.id(),
+                            accent.id(),
+                            appearance
+                        );
+                    }
+                    if theme != Theme::Horizon || accent != Accent::Amber {
+                        assert!(shell.contains(&selected.surface.css()));
+                        assert!(gtk.contains(&selected.canvas.css()));
+                    }
+                }
+            }
+        }
     }
 
     #[test]

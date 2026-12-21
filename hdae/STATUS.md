@@ -3,13 +3,125 @@
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: [6.55 Administrator policy enforcement](gates-todo/6.55-administrator-policy/GATE.md), human review
-- Branch: `hdae/6.55-administrator-policy` from merged `main` `98a2725`
-- Scope: root-owned machine authority ceiling intersected with sealed
-  per-Workspace restrictions; complete-environment enforcement for privilege,
-  devices, media, persistence, system/service changes, software, network,
-  remote access, login, extensions, themes, and keybindings; attribution,
-  revocation, Rocky, SELinux, and STIG evidence.
+- Active gate: none. [Gate 6.56 Appearance themes and
+  backgrounds](gates-done/6.56-appearance-backgrounds/GATE.md) is accepted and
+  closed; pull request #20 is open.
+- Branch: `hdae/6.56-appearance-backgrounds` from merged `main` `6c61e3f`
+- Scope: shared named themes and accents; separate Workspace and Overview
+  backgrounds; eight original bundled images; bounded Settings and Files
+  import into a durable user library; machine-wide OLM background selection;
+  and root-owned login defaults and locks without a second token, policy, or
+  render path.
+- Last evidence: Gate 6.56 technical work is complete through `f33b1c7` on the
+  branch based on merged `main` `6c61e3f`. Host Shell 46/46, OLM 21/21, tokens
+  28/28, Greeter 4/4, strict Clippy, architecture 6/6, and the QEMU harness
+  passed. Rocky compositor 104/104, Shell 46/46, OLM 25 library plus 2 Linux
+  main tests, tokens 28/28, Greeter 4/4, strict Clippy, the exact
+  ten-background install count, and the
+  authenticated login-background update/lock/unlock journey passed. The final
+  Shell build is deployed in the retained VM; the journey confirmed
+  `root:root:644`, `xdm_var_lib_t`, update and denial audit records, and saved
+  user-background restoration after unlock. Retained images are
+  `/private/tmp/outpost-appearance-fixed.png` and
+  `/private/tmp/outpost-desktop.png`. Foundation verification is blocked only
+  by the pre-existing unrelated Gate 5.6 record lacking a `## Source` section.
+- Owner review reopened Gate 6.56 on 2026-12-21 with four bounded corrections:
+  compact/nested Workspace background selection; Overview-owned background and
+  optional OLM handoff; distinct random per-Workspace artwork with random reuse
+  after exhaustion; and a normal-greeter settings gear whose
+  presentation/accessibility changes persist only after authentication. Root
+  security policy remains unavailable and session lock remains current-user
+  reauthentication with accessibility-only controls.
+- Revised evidence: the compact Workspace and Overview thumbnail pages each
+  expose a native file chooser backed by the bounded managed-image importer.
+  Per-Workspace random unused artwork, authenticated Overview-to-login handoff,
+  and the bounded normal-greeter presentation gear are deployed in the retained
+  VM. Successful authentication persisted root-owned presentation choices;
+  failed authentication left the presentation file unchanged. Retained login
+  settings evidence is `/private/tmp/outpost-olm-settings-final2.png`.
+- Owner follow-up selected Ember Reach as the factory login artwork and exposed
+  a default root-enabled Host Access Workspace `EPERM`. Commits `80dc7a0`,
+  `acadf38`, and `f33b1c7` set the default and repair the existing launcher's
+  capability-closing authority without adding another setuid executable. Rocky
+  passed Workspace 33 library, 17 supervisor, and 1 compatibility test; OLM 25
+  library plus 3 Linux main tests; Greeter 4/4; and strict Clippy. A live
+  all-default creation started Workspace 2 successfully. Its supervisor
+  bounding mask excludes `CAP_SETPCAP` and all forbidden root capabilities.
+  Retained evidence is `/private/tmp/outpost-workspace-created.png`.
+- The owner's 10:19 screenshot showed the prior inline Workspace-background
+  catalog; the corrected Shell processes began at 10:26. Direct live VM review
+  now confirms one compact selected-background row on Appearance, a separate
+  thumbnail page, and the personal-image chooser on that page. Retained frames
+  are `/private/tmp/outpost-appearance-compact.png`,
+  `/private/tmp/outpost-background-picker.png`, and
+  `/private/tmp/outpost-background-picker-import.png`. Shell passed 47/47 and
+  strict Clippy with a structural regression check for the nested workflow.
+- The next visual review found retained scroll position, a weak text-only back
+  action, and full-width background bars. Commit `91d8196` resets the detail
+  viewport on every Settings transition, adds an arrow-backed Appearance
+  control, and renders the catalog as a homogeneous two-to-three-column tile
+  grid. Host and Rocky passed Shell 47/47, tokens 28/28, and strict Clippy.
+  Retained frames are `/private/tmp/outpost-background-grid.png` and
+  `/private/tmp/outpost-appearance-reset.png`.
+- A second owner review showed that the reset still ran before GTK changed the
+  active page, allowing the old catalog offset to be restored. Commit `ac2065e`
+  now switches pages first and repeats the top reset after the next UI layout
+  cycle. Host and Rocky each passed Shell 47/47 and strict Clippy. The live Back
+  journey returns to the Appearance heading and topmost controls; retained
+  evidence is `/private/tmp/outpost-appearance-scroll-fixed.png`.
+- The next live review identified the underlying all-pages defect: the shared
+  Settings Stack was vertically homogeneous, so every page inherited the
+  background catalog's height and could scroll into artificial blank space.
+  Commit `7af9cbc` sizes the Stack to only its visible page. Host and Rocky
+  passed Shell 48/48 and strict Clippy. An excessive wheel probe stops exactly
+  at Appearance's final Desktop zoom row, while the shorter Audio page exposes
+  no scrollbar. Evidence is `/private/tmp/outpost-settings-height-fixed.png`
+  and `/private/tmp/outpost-settings-audio-height.png`.
+- The final owner-directed Gate 6.56 revision is implemented through commit
+  `49ce14a`. Fresh profiles coordinate Ember Reach for OLM and Overview while
+  assigning the first Workspace through persisted unused-first random
+  selection. Workspace backgrounds now derive shared dark surface tokens for
+  compositor, Shell, and generated per-Workspace GTK themes. Overview owns
+  power/session actions; the 52-pixel Workspace rail ends with status and the
+  clock instead of power. Host tokens 29/29, Shell 48/48, Workspace library
+  27/27, strict Clippy, architecture 6/6, formatting, and the QEMU contract
+  passed. Rocky compositor 106/106, Shell 48/48, tokens 29/29, Workspace 33
+  library plus 17 supervisor and 1 compatibility tests, and strict Clippy
+  passed. The running release binaries match the deployment. Retained visual
+  evidence is `/private/tmp/outpost-gate-656-final.png`,
+  `/private/tmp/outpost-gate-656-overview.png`,
+  `/private/tmp/outpost-gate-656-workspace.png`, and
+  `/private/tmp/outpost-gate-656-workspace2.png`.
+- Owner review requested one further rail reduction. Commit `33ae1df` reduces
+  the rail from 56 to 52 pixels and its compact status tray from 44 to 40
+  pixels while preserving 44-pixel primary targets and all icon sizes. Host
+  tokens 29/29, Shell 48/48, strict Clippy, architecture 6/6, and the QEMU
+  harness contract passed. A clean Rocky VM deployed the release build and
+  passed tokens 29/29, Shell 48/48, compositor 106/106, and strict Clippy for
+  all three affected crates.
+- Owner review then approved one final Gate 6.56 refinement: keep brighter
+  bundled backgrounds manually selectable but exclude them from automatic
+  Workspace assignment; derive Workspace accent and focus borders from the
+  selected background; and replace the boxed four-icon status tray with
+  slightly smaller glyphs while preserving its hit targets. Commit `c43e62c`
+  implements the contract: Moonstone Drift and Tidal Glass remain manually
+  selectable but are excluded from the six-image automatic pool; Workspace
+  accent, focus, inactive border, and snap-preview colors derive from the
+  background sample; and the four 12-pixel status glyphs use the muted rail
+  color while retaining 28-pixel hit targets without a shared box.
+- Final refinement evidence: host passed tokens 29/29, Shell 48/48, Workspace
+  library 27/27, strict Clippy for portable affected crates, formatting,
+  architecture 6/6, and the QEMU harness contract. Rocky passed tokens 29/29,
+  Shell 48/48, compositor 106/106, Workspace library 33/33, and strict Clippy
+  for all four affected crates. Installed compositor and Shell binaries match
+  the release build. Live evidence is retained at
+  `/private/tmp/outpost-gate656-workspace-final.png`.
+- Owner follow-up commits `53596f5` and `98995a4` apply the muted rail color
+  and reduce the four glyphs to 12 pixels without changing the 28-pixel targets
+  or clock. Host and Rocky each passed tokens 29/29, Shell 48/48, and strict
+  Clippy for both affected crates; architecture 6/6 and the QEMU harness also
+  remained green. The exact branch build is deployed, with retained evidence
+  at `/private/tmp/outpost-status-12px.png`.
 - Last evidence: Gate 6.55 implementation and deterministic verification are
   complete on 2026-12-21. Rocky Workspace passed 33 library, 17 supervisor,
   and 1 Ptyxis compatibility tests; the compositor passed 103 tests; strict
@@ -19,9 +131,9 @@
   Exact-head targeted, full-MLS, `stig`, and `stig_gui` matrices passed with
   retained evidence at `20261221T143102Z-targeted`, `20261221T143404Z-mls`,
   `20261221T143949Z-stig`, and `20261221T144708Z-stig_gui` under
-  `.cache/outpost-qemu/security-evidence/`. Gate 6.55 is stopped at its required
-  human policy, security, interaction, and recovery checkpoint; it has not been
-  published.
+  `.cache/outpost-qemu/security-evidence/`. The project owner accepted Gate
+  6.55 by merging PR #19 and directing Gate 6.56 to begin; its record is now
+  closed under `gates-done/`.
 - Last evidence: the final targeted, full-MLS, RHEL 10 `stig`, and `stig_gui`
   disposable matrices passed on 2026-12-20. Targeted evidence is retained at
   `.cache/outpost-qemu/security-evidence/20261220-targeted-exact-head`; full MLS
@@ -105,9 +217,8 @@
   forwarded only through PAM's documented SELinux environment. Disposable
   tests proved an unavailable role starts no desktop and malformed syntax
   prevents OLM startup; stale login sockets are removed before validation.
-- Exact next action: project-owner policy, security, interaction, and recovery
-  review in the retained Rocky VM. Do not publish without separate
-  authorization.
+- Exact next action: merge pull request #20 when ready. Establish and align
+  Gate 6.57 only after the merge; it has not begun.
 
 ## Parallel work note
 

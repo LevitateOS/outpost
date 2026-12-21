@@ -13,4 +13,9 @@ name = "outpost-login-manager"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "outpost-tokens",
 ]
+
+[[package]]
+name = "outpost-tokens"
+version = "0.1.0"

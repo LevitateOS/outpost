@@ -12,20 +12,24 @@ fn main() {
 #[cfg(target_os = "linux")]
 mod linux {
     use std::{
-        fs, io,
+        fs::{self, File, OpenOptions},
+        io::{self, Write},
         os::{
             fd::{FromRawFd, OwnedFd},
-            unix::{fs::PermissionsExt, net::UnixListener},
+            unix::{
+                fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+                net::{UnixListener, UnixStream},
+            },
         },
-        path::Path,
+        path::{Path, PathBuf},
         process::{Child, Command, Stdio},
         thread,
         time::Duration,
     };
 
     use outpost_login_manager::{
-        AuthenticationBackend, AuthenticationError, AuthenticationResponse, LoginManagerRequest,
-        ManagedLogin, SecretBytes, Session, SystemAction,
+        AuthenticationBackend, AuthenticationError, AuthenticationResponse, LoginClockFormat,
+        LoginManagerRequest, LoginPresentation, ManagedLogin, SecretBytes, Session, SystemAction,
         configuration::{
             AuthenticationMode, LoginManagerConfiguration, load_trusted_configuration,
             validate_faillock_policy,
@@ -38,7 +42,7 @@ mod linux {
             cleanup_session_process_group, process_start_time, remove_active_session,
             spawn_session, terminate_session, write_active_session,
         },
-        write_authentication_response,
+        validate_login_background_png, write_authentication_response,
     };
 
     const SOCKET_PATH: &str = "/run/outpost/login-manager-v1.sock";
@@ -50,6 +54,10 @@ mod linux {
     const GREETER_PAM_SERVICE: &str = "outpost-greeter";
     const GREETER_USER: &str = "outpost-greeter";
     const GREETER_ACCEPTED_TRANSITION_DELAY: Duration = Duration::from_millis(680);
+    const DEFAULT_LOGIN_BACKGROUND_PATH: &str = "/usr/share/outpost/backgrounds/ember-reach.png";
+    const USER_LOGIN_BACKGROUND_DIRECTORY: &str = "/var/lib/outpost";
+    const USER_LOGIN_BACKGROUND_PATH: &str = "/var/lib/outpost/login-background.user.png";
+    const USER_LOGIN_PRESENTATION_PATH: &str = "/var/lib/outpost/login-presentation.user.conf";
 
     pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         if unsafe { libc::geteuid() } != 0 {
@@ -113,14 +121,17 @@ mod linux {
             .map_err(io::Error::other)?;
         let socket = bind_socket(greeter_login.identity().uid, greeter_login.identity().gid)?;
         socket.set_nonblocking(true)?;
-        let greeter_session = greeter_command(sessions, default_session, configuration);
+        let saved_presentation = load_user_login_presentation();
+        let presentation = effective_login_presentation(configuration, &saved_presentation);
+        let greeter_session =
+            greeter_command(sessions, default_session, configuration, &presentation);
         let greeter = spawn_greeter_worker(&greeter_session, greeter_login)?;
         log_event(
             "greeter-started",
             &format!("pid={} uid={}", greeter.pid, greeter.uid),
         );
 
-        let (session, login, mut stream) = loop {
+        let (session, login, mut stream, requested_presentation) = loop {
             let stream = match socket.accept() {
                 Ok((stream, _)) => stream,
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
@@ -140,6 +151,15 @@ mod linux {
                 Ok(LoginManagerRequest::SystemAction(action)) => {
                     log_event("system-action-requested", system_action_name(action));
                     perform_system_action(action)?;
+                    continue;
+                }
+                Ok(LoginManagerRequest::SetLoginBackground(_)) => {
+                    log_event(
+                        "login-background-rejected",
+                        "reason=unauthenticated-session",
+                    );
+                    let mut stream = stream;
+                    write_authentication_response(&mut stream, AuthenticationResponse::Denied)?;
                     continue;
                 }
                 Err(error) => {
@@ -185,10 +205,20 @@ mod linux {
                         .to_string(),
                 );
             }
+            if let Some(background) = effective_login_background(configuration) {
+                backend = backend.with_session_environment(
+                    "OUTPOST_LOGIN_BACKGROUND",
+                    background.to_string_lossy(),
+                );
+            }
+            if configuration.background_locked {
+                backend = backend.with_session_environment("OUTPOST_LOGIN_BACKGROUND_LOCKED", "1");
+            }
+            let requested_presentation = request.presentation.clone();
             let login = backend.authenticate(&request.username, &request.password);
             drop(request.password);
             match login {
-                Ok(login) => break (session, login, stream),
+                Ok(login) => break (session, login, stream, requested_presentation),
                 Err(error) => {
                     log_authentication_denial(error);
                     let mut stream = stream;
@@ -196,6 +226,24 @@ mod linux {
                 }
             }
         };
+
+        if let Some(requested) = requested_presentation {
+            if let Err(error) = persist_authenticated_login_presentation(
+                &requested,
+                &saved_presentation,
+                configuration,
+            ) {
+                log_event(
+                    "login-presentation-rejected",
+                    &format!("reason=persistence error={error}"),
+                );
+            } else {
+                log_event(
+                    "login-presentation-updated",
+                    &format!("uid={}", login.identity().uid),
+                );
+            }
+        }
 
         write_authentication_response(&mut stream, AuthenticationResponse::Accepted)?;
         log_event(
@@ -315,6 +363,7 @@ mod linux {
         configuration: &LoginManagerConfiguration,
     ) -> io::Result<()> {
         let username = login.identity().username.clone();
+        let login_uid = login.identity().uid;
         let session_id = session.id.clone();
         let mut login = login;
         let manager_pid = i32::try_from(std::process::id())
@@ -357,7 +406,13 @@ mod linux {
                 break;
             }
             if waited == 0 {
-                service_unlock_requests(&unlock_socket, &username, &session_id, configuration)?;
+                service_unlock_requests(
+                    &unlock_socket,
+                    &username,
+                    &session_id,
+                    configuration,
+                    login_uid,
+                )?;
                 thread::sleep(Duration::from_millis(40));
                 continue;
             }
@@ -380,6 +435,7 @@ mod linux {
         username: &str,
         session_id: &str,
         configuration: &LoginManagerConfiguration,
+        authenticated_uid: u32,
     ) -> io::Result<()> {
         loop {
             let (mut stream, _) = match socket.accept() {
@@ -388,10 +444,51 @@ mod linux {
                 Err(error) => return Err(error),
             };
             stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-            let Ok(LoginManagerRequest::Authenticate(request)) =
-                read_login_manager_request(&stream)
-            else {
-                let _ = write_authentication_response(&mut stream, AuthenticationResponse::Failed);
+            if peer_uid(&stream)? != authenticated_uid {
+                let _ = write_authentication_response(&mut stream, AuthenticationResponse::Denied);
+                log_event("session-request-rejected", "reason=peer-identity");
+                continue;
+            }
+            let request = match read_login_manager_request(&stream) {
+                Ok(request) => request,
+                Err(_) => {
+                    let _ =
+                        write_authentication_response(&mut stream, AuthenticationResponse::Failed);
+                    continue;
+                }
+            };
+            if let LoginManagerRequest::SetLoginBackground(png) = request {
+                if configuration.background_locked {
+                    write_authentication_response(&mut stream, AuthenticationResponse::Denied)?;
+                    log_event("login-background-rejected", "reason=administrator-lock");
+                } else {
+                    match install_user_login_background(&png) {
+                        Ok((width, height)) => {
+                            write_authentication_response(
+                                &mut stream,
+                                AuthenticationResponse::Accepted,
+                            )?;
+                            log_event(
+                                "login-background-updated",
+                                &format!("uid={authenticated_uid} width={width} height={height}"),
+                            );
+                        }
+                        Err(error) => {
+                            write_authentication_response(
+                                &mut stream,
+                                AuthenticationResponse::Failed,
+                            )?;
+                            log_event(
+                                "login-background-rejected",
+                                &format!("reason=validation error={error}"),
+                            );
+                        }
+                    }
+                }
+                continue;
+            }
+            let LoginManagerRequest::Authenticate(request) = request else {
+                write_authentication_response(&mut stream, AuthenticationResponse::Failed)?;
                 continue;
             };
             if request.username != username || request.session != session_id {
@@ -504,6 +601,7 @@ mod linux {
         sessions: &[Session],
         default_session: &str,
         configuration: &LoginManagerConfiguration,
+        presentation: &LoginPresentation,
     ) -> Session {
         let catalog = sessions
             .iter()
@@ -522,12 +620,245 @@ mod linux {
         if configuration.authentication.mode == AuthenticationMode::SmartCardOnly {
             command.push("OUTPOST_LOGIN_SMART_CARD_ONLY=1".into());
         }
+        if let Some(background) = effective_login_background(configuration) {
+            command.push(format!("OUTPOST_LOGIN_BACKGROUND={}", background.display()).into());
+        }
+        if configuration.background_locked {
+            command.push("OUTPOST_LOGIN_BACKGROUND_LOCKED=1".into());
+        }
+        command.push(
+            format!(
+                "OUTPOST_LOGIN_CLOCK_FORMAT={}",
+                presentation.clock_format.id()
+            )
+            .into(),
+        );
+        if presentation.reduced_motion {
+            command.push("OUTPOST_LOGIN_REDUCED_MOTION=1".into());
+        }
+        if presentation.high_contrast {
+            command.push("OUTPOST_LOGIN_HIGH_CONTRAST=1".into());
+        }
+        if configuration.presentation.clock_format_locked {
+            command.push("OUTPOST_LOGIN_CLOCK_FORMAT_LOCKED=1".into());
+        }
+        if configuration.presentation.reduced_motion_locked {
+            command.push("OUTPOST_LOGIN_REDUCED_MOTION_LOCKED=1".into());
+        }
+        if configuration.presentation.high_contrast_locked {
+            command.push("OUTPOST_LOGIN_HIGH_CONTRAST_LOCKED=1".into());
+        }
         command.push("/usr/local/bin/outpost-compositor".into());
         Session {
             id: "outpost-greeter".to_owned(),
             name: "Outpost Greeter".to_owned(),
             command,
         }
+    }
+
+    fn effective_login_background(configuration: &LoginManagerConfiguration) -> Option<PathBuf> {
+        if !configuration.background_locked && trusted_user_background_available() {
+            return Some(PathBuf::from(USER_LOGIN_BACKGROUND_PATH));
+        }
+        configuration.background.clone()
+    }
+
+    fn trusted_user_background_available() -> bool {
+        fs::symlink_metadata(USER_LOGIN_BACKGROUND_PATH).is_ok_and(|metadata| {
+            metadata.is_file() && metadata.uid() == 0 && metadata.mode() & 0o022 == 0
+        })
+    }
+
+    fn effective_login_presentation(
+        configuration: &LoginManagerConfiguration,
+        saved: &LoginPresentation,
+    ) -> LoginPresentation {
+        LoginPresentation {
+            background: None,
+            clock_format: if configuration.presentation.clock_format_locked {
+                configuration.presentation.clock_format
+            } else {
+                saved.clock_format
+            },
+            reduced_motion: if configuration.presentation.reduced_motion_locked {
+                configuration.presentation.reduced_motion
+            } else {
+                saved.reduced_motion
+            },
+            high_contrast: if configuration.presentation.high_contrast_locked {
+                configuration.presentation.high_contrast
+            } else {
+                saved.high_contrast
+            },
+        }
+    }
+
+    fn load_user_login_presentation() -> LoginPresentation {
+        let Ok(metadata) = fs::symlink_metadata(USER_LOGIN_PRESENTATION_PATH) else {
+            return LoginPresentation::default();
+        };
+        if !metadata.is_file() || metadata.uid() != 0 || metadata.mode() & 0o022 != 0 {
+            return LoginPresentation::default();
+        }
+        let Ok(contents) = fs::read_to_string(USER_LOGIN_PRESENTATION_PATH) else {
+            return LoginPresentation::default();
+        };
+        parse_user_login_presentation(&contents).unwrap_or_default()
+    }
+
+    fn parse_user_login_presentation(contents: &str) -> Option<LoginPresentation> {
+        let mut presentation = LoginPresentation::default();
+        for line in contents.lines() {
+            let (key, value) = line.split_once('=')?;
+            match key {
+                "ClockFormat" => {
+                    presentation.clock_format = match value {
+                        "12-hour" => LoginClockFormat::TwelveHour,
+                        "24-hour" => LoginClockFormat::TwentyFourHour,
+                        _ => return None,
+                    };
+                }
+                "ReducedMotion" => presentation.reduced_motion = parse_saved_bool(value)?,
+                "HighContrast" => presentation.high_contrast = parse_saved_bool(value)?,
+                _ => return None,
+            }
+        }
+        Some(presentation)
+    }
+
+    fn parse_saved_bool(value: &str) -> Option<bool> {
+        match value {
+            "true" => Some(true),
+            "false" => Some(false),
+            _ => None,
+        }
+    }
+
+    fn persist_authenticated_login_presentation(
+        requested: &LoginPresentation,
+        saved: &LoginPresentation,
+        configuration: &LoginManagerConfiguration,
+    ) -> io::Result<()> {
+        if !configuration.background_locked
+            && let Some(background) = requested.background.as_deref()
+        {
+            let source = if background == "default" {
+                PathBuf::from(DEFAULT_LOGIN_BACKGROUND_PATH)
+            } else {
+                outpost_tokens::background(background)
+                    .map(|background| {
+                        PathBuf::from(format!(
+                            "/usr/share/outpost/backgrounds/{}.png",
+                            background.id
+                        ))
+                    })
+                    .ok_or_else(|| io::Error::other("unknown login background"))?
+            };
+            let png = fs::read(source)?;
+            install_user_login_background(&png)?;
+        }
+
+        let effective = LoginPresentation {
+            background: None,
+            clock_format: if configuration.presentation.clock_format_locked {
+                saved.clock_format
+            } else {
+                requested.clock_format
+            },
+            reduced_motion: if configuration.presentation.reduced_motion_locked {
+                saved.reduced_motion
+            } else {
+                requested.reduced_motion
+            },
+            high_contrast: if configuration.presentation.high_contrast_locked {
+                saved.high_contrast
+            } else {
+                requested.high_contrast
+            },
+        };
+        fs::create_dir_all(USER_LOGIN_BACKGROUND_DIRECTORY)?;
+        let pending = format!(
+            "{USER_LOGIN_BACKGROUND_DIRECTORY}/.login-presentation-{}.pending",
+            std::process::id()
+        );
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o644)
+            .open(&pending)?;
+        let result = (|| {
+            writeln!(file, "ClockFormat={}", effective.clock_format.id())?;
+            writeln!(file, "ReducedMotion={}", effective.reduced_motion)?;
+            writeln!(file, "HighContrast={}", effective.high_contrast)?;
+            file.set_permissions(fs::Permissions::from_mode(0o644))?;
+            file.sync_all()?;
+            fs::rename(&pending, USER_LOGIN_PRESENTATION_PATH)?;
+            File::open(USER_LOGIN_BACKGROUND_DIRECTORY)?.sync_all()
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(&pending);
+        }
+        result
+    }
+
+    fn install_user_login_background(png: &[u8]) -> io::Result<(u32, u32)> {
+        let dimensions = validate_login_background_png(png).map_err(io::Error::other)?;
+        fs::create_dir_all(USER_LOGIN_BACKGROUND_DIRECTORY)?;
+        let directory_metadata = fs::symlink_metadata(USER_LOGIN_BACKGROUND_DIRECTORY)?;
+        if !directory_metadata.is_dir()
+            || directory_metadata.uid() != 0
+            || directory_metadata.mode() & 0o022 != 0
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "login background directory is not trusted",
+            ));
+        }
+        let pending = format!(
+            "{USER_LOGIN_BACKGROUND_DIRECTORY}/.login-background-{}.pending",
+            std::process::id()
+        );
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o644)
+            .open(&pending)?;
+        let result = (|| {
+            file.write_all(png)?;
+            file.set_permissions(fs::Permissions::from_mode(0o644))?;
+            file.sync_all()?;
+            fs::rename(&pending, USER_LOGIN_BACKGROUND_PATH)?;
+            File::open(USER_LOGIN_BACKGROUND_DIRECTORY)?.sync_all()?;
+            Ok(dimensions)
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(&pending);
+        }
+        result
+    }
+
+    fn peer_uid(stream: &UnixStream) -> io::Result<u32> {
+        use std::os::fd::AsRawFd;
+        let mut credentials = libc::ucred {
+            pid: 0,
+            uid: 0,
+            gid: 0,
+        };
+        let mut length = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+        // SAFETY: credentials and length point to writable values of the sizes supplied.
+        if unsafe {
+            libc::getsockopt(
+                stream.as_raw_fd(),
+                libc::SOL_SOCKET,
+                libc::SO_PEERCRED,
+                (&raw mut credentials).cast(),
+                &raw mut length,
+            )
+        } != 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(credentials.uid)
     }
 
     fn spawn_network_broker(uid: u32) -> io::Result<Child> {
@@ -617,5 +948,57 @@ mod linux {
 
     fn log_event(event: &str, fields: &str) {
         eprintln!("olm event={event} {fields}");
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn saved_login_presentation_is_exact_and_bounded() {
+            let parsed = parse_user_login_presentation(
+                "ClockFormat=12-hour\nReducedMotion=true\nHighContrast=false\n",
+            )
+            .unwrap();
+            assert_eq!(parsed.clock_format, LoginClockFormat::TwelveHour);
+            assert!(parsed.reduced_motion);
+            assert!(!parsed.high_contrast);
+            for contents in [
+                "ClockFormat=local\nReducedMotion=true\nHighContrast=false\n",
+                "ClockFormat=24-hour\nReducedMotion=yes\nHighContrast=false\n",
+                "ClockFormat=24-hour\nReducedMotion=false\nSecurityPolicy=off\n",
+            ] {
+                assert_eq!(parse_user_login_presentation(contents), None);
+            }
+        }
+
+        #[test]
+        fn ember_reach_is_the_factory_login_background() {
+            assert_eq!(
+                DEFAULT_LOGIN_BACKGROUND_PATH,
+                "/usr/share/outpost/backgrounds/ember-reach.png"
+            );
+        }
+
+        #[test]
+        fn administrator_locks_override_without_discarding_saved_choices() {
+            let saved = LoginPresentation {
+                background: None,
+                clock_format: LoginClockFormat::TwelveHour,
+                reduced_motion: true,
+                high_contrast: false,
+            };
+            let mut configuration = LoginManagerConfiguration::default();
+            configuration.presentation.clock_format_locked = true;
+            configuration.presentation.clock_format = LoginClockFormat::TwentyFourHour;
+            configuration.presentation.high_contrast_locked = true;
+            configuration.presentation.high_contrast = true;
+            let effective = effective_login_presentation(&configuration, &saved);
+            assert_eq!(effective.clock_format, LoginClockFormat::TwentyFourHour);
+            assert!(effective.reduced_motion);
+            assert!(effective.high_contrast);
+            assert_eq!(saved.clock_format, LoginClockFormat::TwelveHour);
+            assert!(!saved.high_contrast);
+        }
     }
 }
