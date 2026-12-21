@@ -393,6 +393,25 @@ impl SessionAction {
     }
 }
 
+fn shell_command_capability(words: &[&str]) -> Option<WorkspaceCapability> {
+    match words {
+        ["v1", "appearance" | "application-scale" | "zoom", ..] => {
+            Some(WorkspaceCapability::Theming)
+        }
+        ["v1", "session-action", "restart" | "poweroff"] => Some(WorkspaceCapability::PowerActions),
+        _ => None,
+    }
+}
+
+const fn workspace_capability_backend_available(capability: WorkspaceCapability) -> bool {
+    !matches!(
+        capability,
+        WorkspaceCapability::Keybindings
+            | WorkspaceCapability::RunDialog
+            | WorkspaceCapability::ShellExtensions
+    )
+}
+
 fn start_session_action(action: SessionAction) -> io::Result<()> {
     let session_id = env::var_os("XDG_SESSION_ID");
     let arguments = action.loginctl_arguments(session_id.as_deref())?;
@@ -5251,6 +5270,27 @@ impl State {
         requesting_workspace: Option<usize>,
     ) -> Result<(), String> {
         let words = command.split_whitespace().collect::<Vec<_>>();
+        if let Some(capability) = shell_command_capability(&words) {
+            if !self.machine_policy.capability_allowed(capability) {
+                return Err(format!(
+                    "{} is disabled by administrator policy.",
+                    workspace_capability_title(capability)
+                ));
+            }
+            if let Some(workspace) = requesting_workspace
+                && !self
+                    .workspace_runtime_policies
+                    .get(workspace)
+                    .and_then(Option::as_ref)
+                    .ok_or_else(|| "That Workspace policy is not running.".to_owned())?
+                    .capability_allowed(capability)
+            {
+                return Err(format!(
+                    "{} is disabled by Workspace policy.",
+                    workspace_capability_title(capability)
+                ));
+            }
+        }
         match words.as_slice() {
             ["v1", "overview"] => {
                 self.set_view_mode(ViewMode::Overview, Instant::now());
@@ -6745,6 +6785,12 @@ impl State {
                 save_workspace_isolation(&mut creation)?;
             }
             WorkspaceCreationAction::ToggleCapability(capability) => {
+                if !workspace_capability_backend_available(capability) {
+                    return Err(format!(
+                        "{} is unavailable in this Outpost build",
+                        workspace_capability_title(capability)
+                    ));
+                }
                 if creation.capability_locked(capability) {
                     return Err(format!(
                         "{} is disabled by administrator policy",
@@ -9842,11 +9888,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     Ok((mut stream, _)) => {
                         let requesting_workspace = peer_process_id(&stream)
                             .ok()
-                            .and_then(|pid| state.shell_workspace_for_pid(pid));
+                            .and_then(|pid| state.workspace_for_process(pid));
+                        let Some(requesting_workspace) = requesting_workspace else {
+                            tracing::warn!("rejected unattributed Outpost control-socket client");
+                            continue;
+                        };
                         let mut command = String::new();
                         (&mut stream).take(16 * 1024).read_to_string(&mut command)?;
                         if let Some(result) =
-                            state.forward_file_query(&command, requesting_workspace, &stream)
+                            state.forward_file_query(&command, Some(requesting_workspace), &stream)
                         {
                             if let Err(message) = result
                                 && let Err(error) = stream.write_all(
@@ -9860,9 +9910,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 );
                             }
                         } else {
-                            let response = match state
-                                .apply_shell_command_for_workspace(&command, requesting_workspace)
-                            {
+                            let response = match state.apply_shell_command_for_workspace(
+                                &command,
+                                Some(requesting_workspace),
+                            ) {
                                 Ok(()) => "ok\n".to_owned(),
                                 Err(response) if response.starts_with("__response__") => {
                                     response.trim_start_matches("__response__").to_owned()
@@ -11186,16 +11237,20 @@ fn create_workspace_creation(
                     if creation.shares.len() == 1 { "" } else { "s" },
                 ),
             ),
-            (
-                capabilities,
-                true,
-                "Capabilities…",
-                format!(
-                    "{} of {} available",
-                    WorkspaceCapability::ALL.len() - creation.disabled_capabilities.len(),
-                    WorkspaceCapability::ALL.len()
-                ),
-            ),
+            (capabilities, true, "Capabilities…", {
+                let configurable = WorkspaceCapability::ALL
+                    .into_iter()
+                    .filter(|capability| workspace_capability_backend_available(*capability))
+                    .count();
+                let enabled = WorkspaceCapability::ALL
+                    .into_iter()
+                    .filter(|capability| {
+                        workspace_capability_backend_available(*capability)
+                            && creation.capability_enabled(*capability)
+                    })
+                    .count();
+                format!("{enabled} of {configurable} configurable")
+            }),
         ] {
             rounded_rectangle(&context, configure, 8.0);
             context.set_source_rgba(0.12, 0.16, 0.16, if enabled { 0.98 } else { 0.52 });
@@ -11582,8 +11637,9 @@ fn create_workspace_capabilities(
         )?;
 
         for (capability, row) in workspace_capability_rects(size) {
-            let enabled = creation.capability_enabled(capability);
-            let locked = creation.capability_locked(capability);
+            let backend_available = workspace_capability_backend_available(capability);
+            let enabled = backend_available && creation.capability_enabled(capability);
+            let locked = !backend_available || creation.capability_locked(capability);
             rounded_rectangle(&context, row, 6.0);
             context.set_source_rgba(0.09, 0.13, 0.13, if locked { 0.66 } else { 0.96 });
             context.fill()?;
@@ -11595,7 +11651,12 @@ fn create_workspace_capabilities(
                 context.set_source_rgb(0.91, 0.89, 0.84);
             }
             context.move_to(f64::from(row.x + 12), f64::from(row.y + 24));
-            context.show_text(workspace_capability_title(capability))?;
+            let title = if backend_available {
+                workspace_capability_title(capability).to_owned()
+            } else {
+                format!("{} · Unavailable", workspace_capability_title(capability))
+            };
+            context.show_text(&title)?;
 
             let toggle = CoreRect::new(row.right() - 48, row.y + 7, 40, 24);
             rounded_rectangle(&context, toggle, 12.0);
@@ -12441,6 +12502,48 @@ mod tests {
                 outpost_tokens::RAIL_WIDTH,
             ),
         ]
+    }
+
+    #[test]
+    fn privileged_shell_commands_name_their_enforcement_capability() {
+        assert_eq!(
+            shell_command_capability(&["v1", "appearance", "light"]),
+            Some(WorkspaceCapability::Theming)
+        );
+        assert_eq!(
+            shell_command_capability(&["v1", "application-scale", "100"]),
+            Some(WorkspaceCapability::Theming)
+        );
+        assert_eq!(
+            shell_command_capability(&["v1", "session-action", "restart"]),
+            Some(WorkspaceCapability::PowerActions)
+        );
+        assert_eq!(
+            shell_command_capability(&["v1", "session-action", "poweroff"]),
+            Some(WorkspaceCapability::PowerActions)
+        );
+        assert_eq!(
+            shell_command_capability(&["v1", "session-action", "lock"]),
+            None
+        );
+        assert_eq!(shell_command_capability(&["v1", "overview"]), None);
+    }
+
+    #[test]
+    fn unavailable_capability_backends_are_not_presented_as_configurable() {
+        for capability in [
+            WorkspaceCapability::Keybindings,
+            WorkspaceCapability::RunDialog,
+            WorkspaceCapability::ShellExtensions,
+        ] {
+            assert!(!workspace_capability_backend_available(capability));
+        }
+        assert!(workspace_capability_backend_available(
+            WorkspaceCapability::Theming
+        ));
+        assert!(workspace_capability_backend_available(
+            WorkspaceCapability::PowerActions
+        ));
     }
 
     #[test]
