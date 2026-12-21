@@ -80,7 +80,7 @@ sudo systemctl restart outpost-login-manager.service
 wait_for_owner outpost-greeter
 authenticate
 wait_for_owner outpost
-session_pid=$(pgrep -u outpost -x outpost-compositor | head -n 1)
+session_pid=$(pgrep -u outpost -f '^/usr/local/bin/outpost-compositor$' | head -n 1)
 sudo tr '\000' '\n' < "/proc/$session_pid/environ" |
     grep -Fx "OUTPOST_LOGIN_BACKGROUND=$managed"
 sudo journalctl -u outpost-login-manager.service --no-pager |
