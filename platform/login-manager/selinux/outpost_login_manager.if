@@ -1,0 +1,18 @@
+## <summary>Outpost Login Manager privileged helper policy.</summary>
+
+########################################
+## <summary>
+## Execute the Outpost network broker in its dedicated privileged domain.
+## </summary>
+## <param name="domain" unused="true">
+## <summary>Calling domain.</summary>
+## </param>
+interface(`outpost_network_broker_domtrans',`
+	gen_require(`
+		type outpost_network_broker_t, outpost_network_broker_exec_t;
+	')
+
+	corecmd_search_bin($1)
+	domtrans_pattern($1, outpost_network_broker_exec_t, outpost_network_broker_t)
+')
+

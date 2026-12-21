@@ -1,0 +1,15 @@
+[package]
+name = "outpost-greeter"
+version = "0.1.0"
+edition = "2024"
+publish = false
+rust-version = "1.88"
+
+[dependencies]
+gtk = { package = "gtk4", version = "=0.11.5", features = ["v4_6"] }
+outpost-login-manager = { path = "../outpost-login-manager" }
+outpost-tokens = { path = "../outpost-tokens" }
+
+[[bin]]
+name = "outpost-greeter"
+path = "src/main.rs"

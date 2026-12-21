@@ -62,9 +62,8 @@ grep -Fq '/home/outpost/src/crates' tools/qemu/qemu-test.sh &&
     fail 'copied project inputs are not refreshed before reusing guest Cargo artifacts'
 grep -Fq 'redeploy_running_vm' tools/qemu/qemu-test.sh ||
     fail 'QEMU harness lacks the running VM deployment path'
-grep -Fq 'restart outpost-network-broker.service outpost-session.service' \
-    tools/qemu/qemu-test.sh ||
-    fail 'running VM deployment does not restart rebuilt Outpost services'
+grep -Fq 'restart outpost-login-manager.service' tools/qemu/qemu-test.sh ||
+    fail 'running VM deployment does not restart OLM'
 if grep -Fq -- '--exclude .git' tools/qemu/qemu-test.sh; then
     fail 'guest copy excludes Git metadata required by the foundation check'
 fi
@@ -81,6 +80,14 @@ grep -Fq 'crates/outpost-shell/Cargo.toml' tools/qemu/run-gate4.sh ||
     fail 'guest does not build the native GTK shell'
 grep -Fq 'crates/outpost-workspace/Cargo.toml' tools/qemu/run-gate4.sh ||
     fail 'guest does not build the Workspace launcher and supervisor'
+grep -Fq 'crates/outpost-login-manager/Cargo.toml' tools/qemu/run-gate4.sh ||
+    fail 'guest does not build OLM'
+grep -Fq 'crates/outpost-greeter/Cargo.toml' tools/qemu/run-gate4.sh ||
+    fail 'guest does not build the native greeter'
+grep -Fq 'design/backgrounds/summary-wallpaper.png' tools/qemu/run-gate4.sh ||
+    fail 'guest does not install the approved Horizon wallpaper'
+grep -Fq '/usr/share/outpost/summary-wallpaper.png' tools/qemu/run-gate4.sh ||
+    fail 'greeter wallpaper is not installed at its runtime path'
 grep -Fq 'applications/editor/Cargo.toml' tools/qemu/run-gate4.sh ||
     fail 'guest does not build the native editor'
 grep -Fq 'cargo build --release --manifest-path crates/outpost-compositor/Cargo.toml --locked' \
@@ -99,8 +106,54 @@ grep -Fq 'target/release/outpost-ptyxis-scope' tools/qemu/run-gate4.sh ||
     fail 'direct session does not install the sandbox terminal scope adapter'
 grep -Fq 'target/release/outpost-network-broker' tools/qemu/run-gate4.sh ||
     fail 'direct session does not install the Workspace network broker'
-grep -Fq 'outpost-network-broker.service' tools/qemu/run-gate4.sh ||
-    fail 'direct session does not install the Workspace network broker service'
+grep -Fq 'outpost-login-manager.service' tools/qemu/run-gate4.sh ||
+    fail 'guest does not install the sole Outpost service'
+grep -Fq 'RuntimeDirectoryPreserve=restart' \
+    platform/login-manager/outpost-login-manager.service ||
+    fail 'OLM runtime evidence is not preserved across crash restarts'
+grep -Fq 'CAP_AUDIT_CONTROL' platform/login-manager/outpost-login-manager.service ||
+    fail 'OLM cannot establish authenticated PAM login identities'
+grep -Fq 'CAP_DAC_READ_SEARCH' platform/login-manager/outpost-login-manager.service ||
+    fail 'OLM cannot use the standard confined password-check helper'
+test "$(grep -n 'pam_selinux.so close' platform/login-manager/outpost.service | cut -d: -f1)" -lt \
+    "$(grep -n 'pam_loginuid.so' platform/login-manager/outpost.service | cut -d: -f1)" ||
+    fail 'PAM SELinux cleanup is not the first session action'
+test "$(grep -n 'pam_selinux.so open env_params' platform/login-manager/outpost.service | cut -d: -f1)" -gt \
+    "$(grep -n 'pam_systemd.so' platform/login-manager/outpost.service | cut -d: -f1)" ||
+    fail 'PAM SELinux transition is not the final session action'
+grep -Fq 'platform/login-manager/selinux/install-contexts.sh' tools/qemu/run-gate4.sh ||
+    fail 'guest deployment does not install SELinux display-manager contexts'
+grep -Fq 'xdm_exec_t' platform/login-manager/selinux/outpost-login-manager.fc ||
+    fail 'OLM executable is not assigned the standard display-manager type'
+grep -Fq 'xdm_var_run_t' platform/login-manager/selinux/outpost-login-manager.fc ||
+    fail 'OLM runtime state is not assigned the display-manager runtime type'
+grep -Fq 'xdm_var_lib_t' platform/login-manager/selinux/outpost-login-manager.fc ||
+    fail 'greeter state is not assigned the display-manager state type'
+grep -Fq 'outpost_network_broker_exec_t' \
+    platform/login-manager/selinux/outpost-login-manager.fc ||
+    fail 'network broker executable is not assigned its dedicated type'
+grep -Fq 'type outpost_network_broker_t;' \
+    platform/login-manager/selinux/outpost_login_manager.te ||
+    fail 'network broker does not have a dedicated SELinux domain'
+grep -Fq 'dev_rw_dri(sysadm_t)' \
+    platform/login-manager/selinux/outpost_login_manager.te ||
+    fail 'MLS graphical administrator sessions cannot use logind DRM descriptors'
+grep -Fq 'allow xdm_t sysadm_t:process signull;' \
+    platform/login-manager/selinux/outpost_login_manager.te ||
+    fail 'MLS login manager cannot observe its administrator session process group'
+! grep -Eq '^[[:space:]]*permissive[[:space:]]' \
+    platform/login-manager/selinux/outpost_login_manager.te ||
+    fail 'shipped Outpost SELinux policy contains a permissive domain'
+grep -Fq 'semodule -i' platform/login-manager/selinux/install-contexts.sh ||
+    fail 'administrator SELinux install does not load the broker module'
+grep -Fq 'if [ -e /run/outpost ]' \
+    platform/login-manager/selinux/install-contexts.sh ||
+    fail 'SELinux installation requires the transient runtime directory to preexist'
+grep -Fq 'session    required     pam_systemd.so' \
+    platform/login-manager/outpost.service ||
+    fail 'OLM authenticated sessions are not registered with logind'
+grep -Fq 'rm -f /etc/systemd/system/outpost-session.service' tools/qemu/run-gate4.sh ||
+    fail 'guest does not remove the obsolete direct-session service'
 grep -Fq 'target/release/outpost-editor' tools/qemu/run-gate4.sh ||
     fail 'direct session does not install the release editor'
 grep -Fq 'update-desktop-database /usr/share/applications' tools/qemu/run-gate4.sh ||
@@ -134,17 +187,93 @@ grep -Fq 'libseat-devel' tools/qemu/provision-base.sh ||
     fail 'prepared base lacks the direct-session development dependencies'
 grep -Fq 'desktop-file-utils' tools/qemu/provision-base.sh ||
     fail 'prepared base lacks the MIME application cache utility'
+grep -Fq 'selinux-policy-devel' tools/qemu/provision-base.sh ||
+    fail 'prepared base lacks the SELinux policy build dependency'
+grep -Fq 'policycoreutils-python-utils' tools/qemu/provision-base.sh ||
+    fail 'prepared base lacks the SELinux policy administration tools'
 grep -Fq 'alsa-utils' tools/qemu/provision-base.sh ||
     fail 'prepared base lacks the ALSA diagnostics used by the audio probe'
 grep -Fq 'kernel-modules-$(uname -r)' tools/qemu/provision-base.sh ||
     fail 'prepared base lacks the running kernel virtio-sound module package'
 grep -Fq 'sound/virtio/virtio_snd.ko.xz' tools/qemu/provision-base.sh ||
     fail 'prepared base does not verify the virtio-sound kernel module'
+grep -Fq "printf '%s:%s\\n' outpost outpost | chpasswd" \
+    tools/qemu/provision-base.sh ||
+    fail 'prepared test VM does not set the documented outpost/outpost login'
+grep -Fq 'test_password=outpost' tools/qemu/qemu-test.sh ||
+    fail 'OLM authentication probe does not use the documented test login'
+for mode in security-targeted security-mls security-stig security-stig-gui; do
+    grep -Fq "$mode)" tools/qemu/qemu-test.sh ||
+        fail "QEMU harness lacks $mode"
+done
+grep -Fq 'ssh_key="$cache_dir/outpost-qemu-rsa"' tools/qemu/qemu-test.sh ||
+    fail 'security matrix does not select its hardened-policy-compatible SSH key'
+grep -Fq 'ssh-keygen -q -t rsa -b 3072' tools/qemu/qemu-test.sh ||
+    fail 'security matrix RSA key is not generated deterministically'
+grep -Fq 'ssh_user=outpost-qemu-harness' tools/qemu/qemu-test.sh ||
+    fail 'STIG matrix does not isolate privileged automation from the desktop account'
+grep -Fq 'sudo -u outpost /bin/sh' tools/qemu/qemu-test.sh ||
+    fail 'STIG matrix does not isolate desktop-runtime probes from privileged automation'
+grep -Fq 'outpost-qemu-harness ALL=(ALL) NOPASSWD: ALL' tools/qemu/qemu-test.sh ||
+    fail 'STIG matrix lacks its explicit disposable automation exception'
+grep -Fq 'fapolicyd-cli --file add' tools/qemu/qemu-test.sh ||
+    fail 'STIG matrix does not trust its unpackaged disposable Outpost build'
+grep -Fq 'fapolicyd-cli --update' tools/qemu/qemu-test.sh ||
+    fail 'STIG matrix does not publish its disposable Outpost trust data'
+grep -Fq 'selinux-policy-mls' tools/qemu/qemu-test.sh ||
+    fail 'security matrix does not install the full MLS policy'
+grep -Fq 'semodule -N -s mls -i' tools/qemu/qemu-test.sh ||
+    fail 'security matrix does not install Outpost policy into the named MLS store'
+grep -Fq 'SELINUXTYPE=mls' tools/qemu/qemu-test.sh ||
+    fail 'security matrix does not select the full MLS policy'
+grep -Fq 'xccdf_org.ssgproject.content_profile_' tools/qemu/qemu-test.sh ||
+    fail 'security matrix does not select exact SCAP profile identifiers'
+grep -Fq 'ssg-rl10-ds.xml' tools/qemu/qemu-test.sh ||
+    fail 'security matrix does not use the Rocky-applicable RHEL 10 profile datastream'
+grep -Fq 'post-remediation.arf.xml' tools/qemu/qemu-test.sh ||
+    fail 'security matrix does not retain a post-remediation ARF'
+grep -Fq 'install -d -o outpost -g outpost -m 0700 /var/tmp/outpost-security' \
+    tools/qemu/qemu-test.sh ||
+    fail 'SCAP evidence directory is not writable by the bounded SSH harness user'
+for probe in verify_stig_pam_controls verify_stig_system_controls verify_stig_audit_lifecycle; do
+    grep -Fq "$probe" tools/qemu/qemu-test.sh ||
+        fail "security matrix lacks $probe"
+done
+grep -Fq 'sudo chage -d 0 outpost-expired' tools/qemu/qemu-test.sh ||
+    fail 'STIG matrix does not probe password expiry'
+grep -Fq 'usermod -p \"\$(openssl passwd -6 outpost)\" outpost' \
+    tools/qemu/qemu-test.sh ||
+    fail 'STIG matrix does not restore the documented disposable password'
+grep -Fq 'chage -E -1 -I -1 -M 60 -m 1 -W 7' tools/qemu/qemu-test.sh ||
+    fail 'STIG matrix does not restore the disposable account after remediation'
+grep -Fq 'sudo faillock --user outpost' tools/qemu/qemu-test.sh ||
+    fail 'STIG matrix does not probe account lockout'
+grep -Fq 'attempts=3' tools/qemu/qemu-test.sh ||
+    fail 'STIG matrix does not exercise the selected three-attempt threshold'
+grep -Fq 'systemd-analyze security outpost-login-manager.service' tools/qemu/qemu-test.sh ||
+    fail 'STIG matrix does not retain service-hardening evidence'
+grep -Fq 'sudo kill -KILL' tools/qemu/qemu-test.sh ||
+    fail 'STIG matrix does not inject an authenticated child failure'
+grep -Fq 'security-evidence' tools/qemu/qemu-test.sh ||
+    fail 'security matrix does not retain host evidence'
+grep -Fq 'for kind in AVC USER_AVC USER_LOGIN USER_START USER_END; do' \
+    tools/qemu/qemu-test.sh ||
+    fail 'security matrix does not retain SELinux and login audit evidence separately'
+for audit_kind in AVC USER_AVC; do
+    grep -Fq "ausearch --input-logs -m $audit_kind -ts today" \
+        tools/qemu/qemu-test.sh ||
+        fail "security matrix does not independently reject $audit_kind denials"
+done
 grep -Fq 'systemctl set-default multi-user.target' \
     tools/qemu/provision-base.sh ||
     fail 'prepared base would enter the desktop before the Linux build'
+grep -Fq 'systemctl set-default graphical.target' tools/qemu/run-gate4.sh ||
+    fail 'installed Outpost does not boot into OLM'
 grep -Fq 'systemctl start graphical.target' tools/qemu/qemu-test.sh ||
     fail 'test does not start Outpost after the Linux build'
+grep -Fq "ssh_guest 'sudo systemctl set-default graphical.target'" \
+    tools/qemu/qemu-test.sh ||
+    fail 'STIG matrix does not restore the Outpost graphical boot contract'
 grep -Fq 'wait_for_outpost' tools/qemu/qemu-test.sh ||
     fail 'test does not verify the direct Outpost session'
 grep -Fq 'verify_live_metrics' tools/qemu/qemu-test.sh ||

@@ -3,10 +3,108 @@
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: [5.7 Outpost Solitaire](gates-todo/5.7-solitaire/GATE.md)
-- Branch: hdae/5.7-solitaire from origin/main 9d4713e
-- Approved for implementation. Owner playtest pending.
-- Previous checkpoint: Gate 5.6 Pinball merged in PR #16.
+- Active gate: 6.5 SELinux session transitions and STIG compatibility, ready
+  for project-owner review
+- Branch: `hdae/6.5-selinux-stig-login`, updated from current `origin/main`
+  `04684fe` after the accepted Gate 6.97 head `0d0fc3d`
+- Pull request: [#18](https://github.com/gmkurtzer/outpost/pull/18)
+- Scope: administrator-owned SELinux policy and mappings; confined OLM/greeter;
+  PAM context lifecycle; targeted enforcing; full MLS; disposable RHEL 10.3
+  `stig` and `stig_gui` remediation/scan matrices; denial, audit, recovery, and
+  regression evidence without changing the retained review VM.
+- Last evidence: the final targeted, full-MLS, RHEL 10 `stig`, and `stig_gui`
+  disposable matrices passed on 2026-12-20. Targeted evidence is retained at
+  `.cache/outpost-qemu/security-evidence/20261220-targeted-exact-head`; full MLS
+  at `20261220-mls-signull-final`; STIG at
+  `20261220-stig-graphical-boot`; and STIG with GUI at
+  `20261220-stig-gui-final`. Normal login, Workspace, logout, greeter recovery,
+  forced-child recovery, denial, and reboot probes passed. A clean Rocky
+  branch-head regression passed the production setuid Workspace namespace
+  probe, architecture 6/6, compositor 100/100, Shell 41/41, OLM 18/18,
+  Greeter 3/3, formatting, and strict Clippy. Gate 6.5 is now stopped at its
+  required human checkpoint; it has not been closed or published.
+- Current-main integration: merged `origin/main` `04684fe` (PR #17), adding
+  Solitaire and the merged game/statistics fixes. Post-merge host verification
+  passed Solitaire 44/44 with one timing probe ignored, Minesweeper 18/18,
+  Shell 44/44, OLM 14/14, Greeter 3/3, architecture 6/6, strict Clippy,
+  formatting, and the QEMU harness contract. Pinball passed 49 tests with two
+  probes ignored, but `open_bank_feeds_the_side_bat_and_returns_to_the_inlane`
+  reproducibly failed its `8 playable feeds` assertion. The merged Pinball
+  tree has no difference from `origin/main`; this upstream-main regression was
+  recorded without expanding Gate 6.5 into game-physics work.
+- Prior evidence: correction `b65efaa` restored the proven PAM/logind handoff
+  order and added coordinated dark-teal greeter and desktop transition covers
+  plus deterministic Escape cancellation. Host OLM 11/11 and Greeter 2/2,
+  Rocky OLM 14/14, Greeter 2/2, compositor 99/99, strict Clippy, formatting,
+  and direct 100 ms transition capture passed. The capture shows no console,
+  stale greeter, competing session, or unrelated desktop; DRM ownership
+  transfer contributes one brief unscanned black frame between matching covers.
+  Follow-up commits through `b5dbcae` remove Workspace descendants after normal
+  compositor exit and OLM crash restart. Final host and Rocky regression,
+  strict Clippy, direct typed login, Escape, normal-exit, SIGKILL recovery, and
+  sole-service/process/log probes passed.
+- Visual correction `5cd54c7` replaced the rejected card-era greeter with the
+  approved full-wallpaper, unboxed, two-column Horizon composition. Host and
+  Rocky Greeter 3/3, strict Clippy, formatting, QEMU harness contract, locked
+  Rocky release build, deployment, and OLM restart passed. The final 1280x800
+  capture `/private/tmp/olm-horizon-5cd54c7.png` has SHA-256
+  `d3aba88a2ca8f1fa6ccff3cddd7f5c141872657b402e97532262d952aef9b448` and
+  closely aligns with the scaled approved reference: mark within 3 pixels,
+  form within 1 pixel horizontally, title within 3 pixels vertically.
+- Post-visual Rocky completion audit passed OLM 15, Greeter 3, compositor 99,
+  Shell 41, Workspace 46, tokens 23, architecture 6, strict Clippy, formatting,
+  and deployment contracts. Fresh credentials typed through the live GTK
+  greeter created the PAM/logind-owned UID 1000 session on seat0/tty1; ending
+  it returned to a cleared UID 988 greeter with OLM active and zero restarts.
+  The sole-service, persistent-journal, trusted-session, and secret-free-log
+  probes passed.
+- Owner refinement `0c97e25` removed the focused-entry amber glow while
+  retaining the thin underline and changed the coordinated handoff to a 600 ms
+  eased fade on both sides of the shared `#071315` handoff color. Host Greeter
+  3/3 and OLM 11/11 passed with strict Clippy and formatting. Rocky Greeter 3/3,
+  OLM 15/15, compositor 99/99, strict Clippy, and release builds passed. The
+  live focus capture is `/private/tmp/olm-focus-no-glow.png`; the 80 ms handoff
+  sequence is `/private/tmp/olm-transition.bcTuPG/`. One unscanned black frame
+  remains at the kernel DRM ownership boundary, with no console, stale greeter,
+  competing session, or unrelated desktop.
+- Test-VM correction `8376a88` sets the reproducible base image and OLM probe
+  to the requested `outpost` / `outpost` login. The QEMU harness contract and a
+  direct live GTK greeter login passed; logout returned to the retained greeter
+  with zero OLM restarts.
+- Alignment: project owner accepted Gate 6.97 and authorized Gate 6.5 end to end
+  on a dedicated stacked branch, covering targeted, full MLS, RHEL 10 `stig`,
+  and `stig_gui`, with a final live human checkpoint.
+- Owner review on 2026-12-20 rejected visual equivalence. The authoritative
+  target is `design/mockups/outpost-login-horizon-approved.png`, including its
+  full wallpaper, unboxed form, outlined four-square mark, top-right clock/date,
+  bottom status/actions, typography, spacing, controls, and two-column balance.
+- Accepted Gate 6.97: moved to `gates-done/` after explicit owner acceptance on
+  2026-12-20. Publication remains separately unauthorized.
+- Retained review VM: refinement build `0c97e25`; one active OLM service with zero
+  restarts; no desktop record or Workspace supervisor; UID/GID 988 Horizon
+  greeter is retained at the login screen with no recent service errors. It is
+  targeted enforcing and must not be used for destructive STIG remediation.
+- Targeted baseline on disposable port 2223 now proves the minimum design:
+  distro-owned `xdm_t` confines OLM and its greeter; the standard password
+  helper requires `CAP_DAC_READ_SEARCH` for mode-000 shadow; and final
+  `pam_selinux open env_params` transitions the desktop and broker to the
+  administrator-mapped user context without custom allow rules or AVCs.
+- Trusted optional role, level, and current-range configuration is now bounded
+  to a root-owned immutable file, validated without shell/path input, and
+  forwarded only through PAM's documented SELinux environment. Disposable
+  tests proved an unavailable role starts no desktop and malformed syntax
+  prevents OLM startup; stale login sockets are removed before validation.
+- Exact next action: refresh the Rocky targeted lifecycle against the merged
+  branch head and resolve or explicitly accept the current-main Pinball test
+  failure before project-owner Gate 6.5 review. Do not merge or close the gate
+  without explicit acceptance.
+
+## Parallel work note
+
+Gate 5.6 Pinball remains open in its dedicated worktree and branch. Gate 6.97
+does not modify that gate or its evidence.
+
+## Previous checkpoint record
 
 ## Previous evidence
 - Outcome: fixed-size applications snap position at Workspace edges and corners

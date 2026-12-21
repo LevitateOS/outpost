@@ -12,6 +12,7 @@ checksum_file="$cache_dir/$rocky_image.CHECKSUM"
 prepared_image="$cache_dir/outpost-rocky-${rocky_build}-prepared.qcow2"
 prepared_stamp="$cache_dir/outpost-rocky-${rocky_build}-prepared.sha256"
 ssh_key="$cache_dir/outpost-qemu-ed25519"
+ssh_user=outpost
 ssh_port=${OUTPOST_QEMU_SSH_PORT:-2222}
 guest_cpus=${OUTPOST_QEMU_CPUS:-4}
 guest_memory=${OUTPOST_QEMU_MEMORY:-8192}
@@ -33,6 +34,10 @@ qemu_pid=
 run_dir=
 test_passed=false
 diagnostic_report=
+qemu_exit_status=
+security_profile=
+security_evidence_dir=
+security_evidence_collected=false
 
 say() {
     printf 'outpost-qemu: %s\n' "$*"
@@ -251,7 +256,10 @@ download_cloud_image() {
 ensure_ssh_key() {
     if [ ! -f "$ssh_key" ]; then
         say 'creating a local VM-only SSH key'
-        ssh-keygen -q -t ed25519 -N '' -C outpost-qemu -f "$ssh_key"
+        case "$ssh_key" in
+            *-rsa) ssh-keygen -q -t rsa -b 3072 -N '' -C outpost-qemu -f "$ssh_key" ;;
+            *) ssh-keygen -q -t ed25519 -N '' -C outpost-qemu -f "$ssh_key" ;;
+        esac
     fi
     test -f "$ssh_key.pub" || fail "missing public key $ssh_key.pub"
 }
@@ -263,7 +271,15 @@ ssh_guest() {
         -o StrictHostKeyChecking=no \
         -o UserKnownHostsFile=/dev/null \
         -o LogLevel=ERROR \
-        outpost@127.0.0.1 "$@"
+        "$ssh_user@127.0.0.1" "$@"
+}
+
+ssh_desktop_guest() {
+    if [ "$ssh_user" = outpost-qemu-harness ]; then
+        printf '%s\n' "$1" | ssh_guest 'cd / && sudo -u outpost /bin/sh'
+    else
+        ssh_guest "$@"
+    fi
 }
 
 start_qemu() {
@@ -363,6 +379,48 @@ wait_for_ssh() {
     fail 'timed out waiting for Rocky Linux SSH'
 }
 
+wait_for_guest_condition() {
+    guest_condition=$1
+    attempts=90
+    stable_checks=0
+    while [ "$attempts" -gt 0 ]; do
+        if ssh_guest "$guest_condition" >/dev/null 2>&1; then
+            stable_checks=$((stable_checks + 1))
+            if [ "$stable_checks" -ge 5 ]; then
+                return
+            fi
+        else
+            stable_checks=0
+        fi
+        if ! kill -0 "$qemu_pid" 2>/dev/null; then
+            tail -n 80 "$run_dir/qemu.log" "$run_dir/serial.log" >&2 || true
+            fail 'QEMU exited before the guest condition became true'
+        fi
+        attempts=$((attempts - 1))
+        sleep 2
+    done
+    fail "guest condition did not become true: $guest_condition"
+}
+
+wait_for_guest_reboot() {
+    previous_boot_id=$1
+    attempts=180
+    while [ "$attempts" -gt 0 ]; do
+        current_boot_id=$(ssh_guest 'cat /proc/sys/kernel/random/boot_id' 2>/dev/null || true)
+        if [ -n "$current_boot_id" ] && \
+           [ "$current_boot_id" != "$previous_boot_id" ]; then
+            return
+        fi
+        if ! kill -0 "$qemu_pid" 2>/dev/null; then
+            tail -n 80 "$run_dir/qemu.log" "$run_dir/serial.log" >&2 || true
+            fail 'QEMU exited before the guest completed its reboot'
+        fi
+        attempts=$((attempts - 1))
+        sleep 5
+    done
+    fail 'guest boot ID did not change after reboot'
+}
+
 wait_for_qemu_exit() {
     attempts=120
     while kill -0 "$qemu_pid" 2>/dev/null && [ "$attempts" -gt 0 ]; do
@@ -382,10 +440,10 @@ wait_for_qemu_exit() {
 
 report_outpost_readiness() {
     ssh_guest '
-        printf "session="
-        systemctl is-active outpost-session.service || true
-        printf "session_restarts="
-        systemctl show outpost-session.service -p NRestarts --value || true
+        printf "login_manager="
+        systemctl is-active outpost-login-manager.service || true
+        printf "login_manager_restarts="
+        systemctl show outpost-login-manager.service -p NRestarts --value || true
         printf "shells="
         pgrep -x outpost-shell | wc -l
         printf "%s\n" "--- metrics ---"
@@ -393,14 +451,76 @@ report_outpost_readiness() {
         printf "%s\n" "--- overview ---"
         cat /run/user/1000/outpost-overview-ready 2>/dev/null || true
         printf "%s\n" "--- session journal ---"
-        sudo journalctl -u outpost-session.service -b --no-pager -n 120 || true
+        sudo journalctl -u outpost-login-manager.service -b --no-pager -n 120 || true
+        printf "%s\n" "--- SELinux audit ---"
+        for kind in AVC USER_AVC USER_ROLE_CHANGE USER_START USER_END; do
+            sudo ausearch --input-logs -m "$kind" -ts today --raw 2>/dev/null || true
+        done | tail -n 160
     ' >&2 || true
+}
+
+wait_for_login_manager() {
+    attempts=60
+    while [ "$attempts" -gt 0 ]; do
+        if ssh_guest 'systemctl is-active --quiet outpost-login-manager.service && test -S /run/outpost/login-manager-v1.sock && ps -C outpost-greeter -o stat= | grep -qv "^[[:space:]]*Z"'; then
+            return
+        fi
+        attempts=$((attempts - 1))
+        sleep 2
+    done
+    report_outpost_readiness
+    fail 'Outpost Login Manager did not reach the greeter'
+}
+
+request_authentication() {
+    test_username=$1
+    test_password=$2
+    expected_response=$3
+    ssh_guest "sudo -u outpost-greeter env TEST_USERNAME='$test_username' TEST_PASSWORD='$test_password' EXPECTED_RESPONSE='$expected_response' python3 - <<'PY'
+import os
+import socket
+
+username = os.environ['TEST_USERNAME'].encode()
+password = os.environ['TEST_PASSWORD'].encode()
+session = b'outpost'
+frame = (
+    f'v1 authenticate {len(username)} {len(password)} {len(session)}\\n'.encode()
+    + username + password + session
+)
+client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+client.connect('/run/outpost/login-manager-v1.sock')
+client.sendall(frame)
+client.shutdown(socket.SHUT_WR)
+response = client.recv(32)
+expected = f\"v1 {os.environ['EXPECTED_RESPONSE']}\\n\".encode()
+if response != expected:
+    raise SystemExit(f'authentication failed: {response!r}')
+PY"
+}
+
+authenticate_test_user() {
+    test_password=outpost
+    ssh_guest "printf '%s:%s\\n' outpost '$test_password' | sudo chpasswd"
+    request_authentication outpost "$test_password" accepted
+}
+
+wait_for_authenticated_outpost() {
+    attempts=90
+    while [ "$attempts" -gt 0 ]; do
+        if ssh_guest 'test -f /run/outpost/active-session-v1 && pgrep -u outpost -f "^/usr/local/bin/outpost-compositor$" >/dev/null && pgrep -u outpost -x outpost-shell >/dev/null'; then
+            return
+        fi
+        attempts=$((attempts - 1))
+        sleep 2
+    done
+    report_outpost_readiness
+    fail 'authenticated Outpost session did not become ready'
 }
 
 wait_for_outpost() {
     attempts=60
     while [ "$attempts" -gt 0 ]; do
-        if ssh_guest "systemctl is-active --quiet outpost-session.service && find /run/user/1000 -maxdepth 1 -type s -name 'wayland-*' | grep -q . && test \"\$(pgrep -x outpost-shell | wc -l)\" -ge 1 && grep -Eq '^[1-9][0-9]* live Workspace framebuffers$' /run/user/1000/outpost-overview-ready"; then
+        if ssh_desktop_guest "systemctl is-active --quiet outpost-login-manager.service && test -f /run/outpost/active-session-v1 && find /run/user/1000 -maxdepth 1 -type s -name 'wayland-*' | grep -q . && test \"\$(pgrep -x outpost-shell | wc -l)\" -ge 1 && grep -Eq '^[1-9][0-9]* live Workspace framebuffers$' /run/user/1000/outpost-overview-ready"; then
             return
         fi
         if [ -n "$qemu_pid" ] && ! kill -0 "$qemu_pid" 2>/dev/null; then
@@ -421,7 +541,7 @@ wait_for_outpost() {
 verify_live_metrics() {
     first_metrics="$run_dir/metrics-first"
     second_metrics="$run_dir/metrics-second"
-    ssh_guest 'cat /run/user/1000/outpost-gate4-metrics' >"$first_metrics"
+    ssh_desktop_guest 'cat /run/user/1000/outpost-gate4-metrics' >"$first_metrics"
     monitor_command 'sendkey ctrl-1'
     wait_for_view workspace-1
     monitor_command 'sendkey ctrl-shift-spc'
@@ -430,7 +550,7 @@ verify_live_metrics() {
     wait_for_view workspace-2
     monitor_command 'sendkey ctrl-shift-spc'
     wait_for_view overview
-    ssh_guest 'cat /run/user/1000/outpost-gate4-metrics' >"$second_metrics"
+    ssh_desktop_guest 'cat /run/user/1000/outpost-gate4-metrics' >"$second_metrics"
     for metric in output_frames input_to_present_samples; do
         first_value=$(sed -n "s/^$metric=//p" "$first_metrics")
         second_value=$(sed -n "s/^$metric=//p" "$second_metrics")
@@ -455,20 +575,20 @@ wait_for_view() {
     expected_view=$1
     attempts=50
     while [ "$attempts" -gt 0 ]; do
-        if ssh_guest "grep -qx 'view=$expected_view' /run/user/1000/outpost-gate4-metrics"; then
+        if ssh_desktop_guest "grep -qx 'view=$expected_view' /run/user/1000/outpost-gate4-metrics"; then
             return
         fi
         attempts=$((attempts - 1))
         sleep 0.1
     done
-    observed_view=$(ssh_guest "sed -n 's/^view=//p' /run/user/1000/outpost-gate4-metrics" || true)
+    observed_view=$(ssh_desktop_guest "sed -n 's/^view=//p' /run/user/1000/outpost-gate4-metrics" || true)
     say "view checkpoint expected $expected_view but observed ${observed_view:-missing}"
     fail "Outpost did not switch to $expected_view"
 }
 
 verify_view_switching() {
     minimum_samples=${1:-4}
-    samples_before=$(ssh_guest "sed -n 's/^input_to_present_samples=//p' /run/user/1000/outpost-gate4-metrics")
+    samples_before=$(ssh_desktop_guest "sed -n 's/^input_to_present_samples=//p' /run/user/1000/outpost-gate4-metrics")
     monitor_command 'sendkey ctrl-1'
     wait_for_view workspace-1
     monitor_command 'sendkey ctrl-shift-spc'
@@ -477,7 +597,7 @@ verify_view_switching() {
     wait_for_view workspace-2
     monitor_command 'sendkey ctrl-shift-spc'
     wait_for_view overview
-    samples_after=$(ssh_guest "sed -n 's/^input_to_present_samples=//p' /run/user/1000/outpost-gate4-metrics")
+    samples_after=$(ssh_desktop_guest "sed -n 's/^input_to_present_samples=//p' /run/user/1000/outpost-gate4-metrics")
     samples_recorded=$((samples_after - samples_before))
     test "$samples_recorded" -ge "$minimum_samples" ||
         fail 'view switching did not record input-to-present samples'
@@ -486,7 +606,7 @@ verify_view_switching() {
 
 send_shell_command() {
     command=$1
-    ssh_guest "python3 -c \"import socket; s=socket.socket(socket.AF_UNIX); s.connect('/run/user/1000/outpost-shell-v1.sock'); s.sendall(b'$command\\\\n'); s.shutdown(socket.SHUT_WR); response=s.recv(512).decode().strip(); assert response == 'ok', response\""
+    ssh_desktop_guest "python3 -c \"import socket; s=socket.socket(socket.AF_UNIX); s.connect('/run/user/1000/outpost-shell-v1.sock'); s.sendall(b'$command\\\\n'); s.shutdown(socket.SHUT_WR); response=s.recv(512).decode().strip(); assert response == 'ok', response\""
 }
 
 verify_shell_controls() {
@@ -502,10 +622,10 @@ verify_shell_controls() {
 }
 
 prepare_verification_workspaces() {
-    ssh_guest '
+    ssh_desktop_guest '
         install -d -m 0700 /home/outpost/.config/outpost
         printf "%s\n" "version=1" "workspace-count=2" \
-            >/home/outpost/.config/outpost/preferences.conf
+            > /home/outpost/.config/outpost/preferences.conf
         chmod 0600 /home/outpost/.config/outpost/preferences.conf
     '
 }
@@ -519,7 +639,7 @@ snapshot_value() {
 capture_snapshot() {
     destination=$1
     ssh_guest '
-        pid=$(systemctl show -p MainPID --value outpost-session.service)
+        pid=$(sed -n 's/^pid=//p' /run/outpost/active-session-v1)
         set -- $(cut -d " " -f14,15 /proc/$pid/stat)
         printf "clock_ticks=%s\n" "$(getconf CLK_TCK)"
         printf "cpu_ticks=%s\n" "$(( $1 + $2 ))"
@@ -685,37 +805,449 @@ verify_performance_soaks() {
 }
 
 verify_restart_recovery() {
-    old_pid=$(ssh_guest 'systemctl show -p MainPID --value outpost-session.service')
-    test "$old_pid" -gt 0 || fail 'Outpost service had no main PID before recovery probe'
-    ssh_guest 'sudo systemctl kill --kill-whom=all --signal=KILL outpost-session.service'
+    old_manager=$(ssh_guest 'systemctl show -p MainPID --value outpost-login-manager.service')
+    old_session=$(ssh_guest "sed -n 's/^pid=//p' /run/outpost/active-session-v1")
+    test "$old_manager" -gt 0 || fail 'OLM had no main PID before recovery probe'
+    test "$old_session" -gt 0 || fail 'Outpost had no authenticated session PID'
+
+    ssh_guest "sudo kill -KILL -- -$old_session"
+    wait_for_login_manager
+    ssh_guest 'test ! -e /run/outpost/active-session-v1'
+    say "OLM recovered to a fresh greeter after session $old_session exited"
+
+    authenticate_test_user
+    wait_for_authenticated_outpost
+    wait_for_outpost
+
+    second_session=$(ssh_guest "sed -n 's/^pid=//p' /run/outpost/active-session-v1")
+    ssh_guest 'sudo systemctl kill --kill-whom=main --signal=KILL outpost-login-manager.service'
     attempts=30
     while [ "$attempts" -gt 0 ]; do
-        new_pid=$(ssh_guest 'systemctl show -p MainPID --value outpost-session.service')
-        if test "$new_pid" -gt 0 && test "$new_pid" != "$old_pid"; then
+        new_manager=$(ssh_guest 'systemctl show -p MainPID --value outpost-login-manager.service')
+        if test "$new_manager" -gt 0 && test "$new_manager" != "$old_manager"; then
             break
         fi
         attempts=$((attempts - 1))
         sleep 1
     done
-    test "$attempts" -gt 0 || fail 'Outpost did not restart with a new compositor PID'
+    test "$attempts" -gt 0 || fail 'OLM did not restart with a new manager PID'
+    wait_for_login_manager
+    ssh_guest "! kill -0 '$second_session' 2>/dev/null"
+    authenticate_test_user
+    wait_for_authenticated_outpost
     wait_for_outpost
     verify_view_switching 1
     verify_live_metrics
-    say "Outpost recovered from forced session failure: pid $old_pid -> $new_pid"
+    say "OLM recovered from forced manager failure: pid $old_manager -> $new_manager"
+}
+
+configure_security_profile() {
+    profile=$1
+    case "$profile" in
+        targeted)
+            ssh_guest 'getenforce; sestatus'
+            ;;
+        mls)
+            say 'installing and selecting the Rocky full MLS policy'
+            previous_boot_id=$(ssh_guest 'cat /proc/sys/kernel/random/boot_id')
+            # Schedule the generic full relabel before installing the
+            # alternate policy. Once selinux-policy-mls is present, fixfiles
+            # reloads policy and makes the current targeted SSH domain
+            # unusable. The marker is consumed only on the next boot, after
+            # SELINUXTYPE=mls has been selected.
+            ssh_guest 'sudo fixfiles -F onboot; sync'
+            wait_for_guest_condition 'test -e /.autorelabel'
+            say 'full relabel is scheduled for the MLS boot'
+            # Installing an additional SELinux policy can reload policy and
+            # terminate the SSH domain that performed the transaction. Treat
+            # that transport loss as expected, reconnect, and verify the RPMs
+            # before changing the inactive MLS store.
+            ssh_guest '
+                set -eu
+                sudo dnf install -y selinux-policy-mls policycoreutils-python-utils
+            ' || true
+            wait_for_guest_condition \
+                'rpm -q selinux-policy-mls policycoreutils-python-utils'
+            say 'MLS policy packages are installed and SSH is stable'
+            ssh_guest 'sudo semodule -N -s mls -i \
+                /usr/share/outpost/selinux/outpost_login_manager.pp' || true
+            wait_for_guest_condition \
+                'sudo semodule -N -s mls -l | grep -qx outpost_login_manager'
+            say 'MLS network-broker policy is installed in the inactive store'
+            ssh_guest 'sudo semanage login -N -S mls -a -s sysadm_u \
+                -r s0-s15:c0.c1023 outpost' || true
+            wait_for_guest_condition \
+                'sudo grep -qx "outpost:sysadm_u:s0-s15:c0.c1023" /var/lib/selinux/mls/active/seusers.local'
+            say 'MLS administrator login mapping is persisted and SSH is stable'
+            # Permit the administrator mapping through both stock login paths:
+            # SSH keeps the disposable harness control channel available and
+            # XDM authorizes OLM's graphical PAM transition. These are MLS
+            # policy switches, not Outpost allow rules, and remain scoped to
+            # the throwaway matrix guest.
+            ssh_guest 'sudo semanage boolean -N -S mls -m --on \
+                ssh_sysadm_login; \
+                sudo semanage boolean -N -S mls -m --on \
+                xdm_sysadm_login' || true
+            wait_for_guest_condition \
+                'sudo grep -qx "ssh_sysadm_login=1" /var/lib/selinux/mls/active/booleans.local && \
+                 sudo grep -qx "xdm_sysadm_login=1" /var/lib/selinux/mls/active/booleans.local'
+            say 'MLS administrator login transitions are persisted'
+            ssh_guest 'sudo semanage fcontext -N -S mls -a -t xdm_exec_t \
+                /usr/local/sbin/outpost-login-manager' || true
+            wait_for_guest_condition \
+                'sudo grep -Fqx "/usr/local/sbin/outpost-login-manager    system_u:object_r:xdm_exec_t:s0" /var/lib/selinux/mls/active/file_contexts.local'
+            say 'MLS login-manager executable context is persisted'
+            ssh_guest 'sudo semanage fcontext -N -S mls -a \
+                -t outpost_network_broker_exec_t \
+                /usr/local/sbin/outpost-network-broker' || true
+            wait_for_guest_condition \
+                'sudo grep -Fqx "/usr/local/sbin/outpost-network-broker    system_u:object_r:outpost_network_broker_exec_t:s0" /var/lib/selinux/mls/active/file_contexts.local'
+            say 'MLS network-broker executable context is persisted'
+            ssh_guest 'sudo semanage fcontext -N -S mls -a -t xdm_var_run_t \
+                "/run/outpost(/.*)?"' || true
+            wait_for_guest_condition \
+                'sudo grep -Fqx "/run/outpost(/.*)?    system_u:object_r:xdm_var_run_t:s0" /var/lib/selinux/mls/active/file_contexts.local'
+            say 'MLS login-manager runtime context is persisted'
+            ssh_guest 'sudo semanage fcontext -N -S mls -a -t xdm_var_lib_t \
+                "/var/lib/outpost-greeter(/.*)?"' || true
+            wait_for_guest_condition \
+                'sudo grep -Fqx "/var/lib/outpost-greeter(/.*)?    system_u:object_r:xdm_var_lib_t:s0" /var/lib/selinux/mls/active/file_contexts.local'
+            say 'MLS greeter state context is persisted'
+            ssh_guest '
+                set -eu
+                sudo sed -i "s/^SELINUX=.*/SELINUX=permissive/" /etc/selinux/config
+                sudo sed -i "s/^SELINUXTYPE=.*/SELINUXTYPE=mls/" /etc/selinux/config
+                sync
+            '
+            say 'MLS permissive first boot is configured'
+            monitor_command system_reset
+            wait_for_guest_reboot "$previous_boot_id"
+            ssh_guest '
+                set -eu
+                test "$(getenforce)" = Permissive
+                test "$(sestatus | sed -n "s/^Loaded policy name:[[:space:]]*//p")" = mls
+                test ! -e /.autorelabel
+                sudo grep -qx "outpost:sysadm_u:s0-s15:c0.c1023" \
+                    /var/lib/selinux/mls/active/seusers.local
+                sudo sed -i "s/^SELINUX=.*/SELINUX=enforcing/" /etc/selinux/config
+                sync
+            '
+            previous_boot_id=$(ssh_guest 'cat /proc/sys/kernel/random/boot_id')
+            monitor_command system_reset
+            wait_for_guest_reboot "$previous_boot_id"
+            ssh_guest '
+                set -eu
+                test "$(getenforce)" = Enforcing
+                test "$(sestatus | sed -n "s/^Loaded policy name:[[:space:]]*//p")" = mls
+                sudo grep -qx "outpost:sysadm_u:s0-s15:c0.c1023" \
+                    /var/lib/selinux/mls/active/seusers.local
+            '
+            ;;
+        stig|stig_gui)
+            say "installing and applying the RHEL 10 $profile SCAP profile"
+            profile_id="xccdf_org.ssgproject.content_profile_$profile"
+            ssh_guest "
+                set -eu
+                sudo dnf install -y openscap-scanner scap-security-guide
+                sudo install -d -o outpost -g outpost -m 0700 /var/tmp/outpost-security
+                rpm -q openscap-scanner scap-security-guide selinux-policy \
+                    | sudo tee /var/tmp/outpost-security/package-versions.txt >/dev/null
+                sudo oscap info /usr/share/xml/scap/ssg/content/ssg-rl10-ds.xml \
+                    > /var/tmp/outpost-security/content-info.txt
+                set +e
+                sudo oscap xccdf eval --profile '$profile_id' \
+                    --results-arf /var/tmp/outpost-security/pre-remediation.arf.xml \
+                    --report /var/tmp/outpost-security/pre-remediation.html \
+                    /usr/share/xml/scap/ssg/content/ssg-rl10-ds.xml \
+                    > /var/tmp/outpost-security/pre-remediation.log 2>&1
+                status=\$?
+                printf '%s\n' \"\$status\" | sudo tee \
+                    /var/tmp/outpost-security/pre-remediation.status >/dev/null
+                test \"\$status\" -eq 0 || test \"\$status\" -eq 2 || exit \"\$status\"
+                sudo env OUTPOST_SCAP_PROFILE='$profile_id' sh -c '
+                    set +e
+                    oscap xccdf eval --remediate \
+                        --profile \"\$OUTPOST_SCAP_PROFILE\" \
+                        --results-arf /var/tmp/outpost-security/remediation.arf.xml \
+                        --report /var/tmp/outpost-security/remediation.html \
+                        /usr/share/xml/scap/ssg/content/ssg-rl10-ds.xml \
+                        > /var/tmp/outpost-security/remediation.log 2>&1
+                    status=\$?
+                    printf \"%s\n\" \"\$status\" \
+                        > /var/tmp/outpost-security/remediation.status
+                    usermod -p \"\$(openssl passwd -6 outpost)\" outpost
+                    chage -E -1 -I -1 -M 60 -m 1 -W 7 \
+                        -d \"\$(date +%F)\" outpost
+                    faillock --user outpost --reset 2>/dev/null || true
+                    useradd --create-home --shell /bin/bash \
+                        outpost-qemu-harness 2>/dev/null || true
+                    usermod -p \"\$(openssl passwd -6 \"\$(openssl rand -hex 24)\")\" \
+                        outpost-qemu-harness
+                    install -d -o outpost-qemu-harness -g outpost-qemu-harness \
+                        -m 0700 /home/outpost-qemu-harness/.ssh
+                    install -o outpost-qemu-harness -g outpost-qemu-harness \
+                        -m 0600 /home/outpost/.ssh/authorized_keys \
+                        /home/outpost-qemu-harness/.ssh/authorized_keys
+                    restorecon -RF /home/outpost-qemu-harness
+                    printf \"%s\n\" \
+                        \"outpost-qemu-harness ALL=(ALL) NOPASSWD: ALL\" \
+                        > /etc/sudoers.d/outpost-qemu-harness
+                    chmod 0440 /etc/sudoers.d/outpost-qemu-harness
+                    if command -v fapolicyd-cli >/dev/null 2>&1; then
+                        find /usr/local/bin /usr/local/sbin /usr/libexec \
+                            -maxdepth 2 -type f -name "outpost-*" -print | \
+                            while IFS= read -r path; do
+                                fapolicyd-cli --file add "\$path" \
+                                    --trust-file outpost
+                            done
+                        fapolicyd-cli --update
+                    fi
+                    test \"\$status\" -eq 0 || test \"\$status\" -eq 2
+                '
+            "
+            ssh_user=outpost-qemu-harness
+            previous_boot_id=$(ssh_guest 'cat /proc/sys/kernel/random/boot_id')
+            ssh_guest 'sudo reboot' >/dev/null 2>&1 || true
+            wait_for_guest_reboot "$previous_boot_id"
+            ssh_guest 'sudo chown outpost-qemu-harness:outpost-qemu-harness \
+                /var/tmp/outpost-security && sudo chmod 0700 \
+                /var/tmp/outpost-security'
+            ssh_guest "
+                set -eu
+                set +e
+                sudo oscap xccdf eval --profile '$profile_id' \
+                    --results-arf /var/tmp/outpost-security/post-remediation.arf.xml \
+                    --report /var/tmp/outpost-security/post-remediation.html \
+                    /usr/share/xml/scap/ssg/content/ssg-rl10-ds.xml \
+                    > /var/tmp/outpost-security/post-remediation.log 2>&1
+                status=\$?
+                printf '%s\n' \"\$status\" | sudo tee \
+                    /var/tmp/outpost-security/post-remediation.status >/dev/null
+                test \"\$status\" -eq 0 || test \"\$status\" -eq 2
+            "
+            # SCAP selects the non-graphical boot target. Preserve that result
+            # above, then restore the product's documented boot contract so
+            # the reboot probe exercises OLM rather than stopping at a TTY.
+            ssh_guest 'sudo systemctl set-default graphical.target'
+            ;;
+        *) fail "unknown security profile: $profile" ;;
+    esac
+}
+
+verify_security_contexts() {
+    profile=$1
+    expected_policy=targeted
+    if [ "$profile" = mls ]; then
+        expected_policy=mls
+    fi
+    ssh_guest "
+        set -eu
+        test \"\$(getenforce)\" = Enforcing
+        test \"\$(sestatus | sed -n 's/^Loaded policy name:[[:space:]]*//p')\" = '$expected_policy'
+        systemctl is-active --quiet outpost-login-manager.service
+        test \"\$(ps -eZ | awk '/outpost-login-m/ { print \$1; exit }')\" != \
+            system_u:system_r:unconfined_service_t:s0
+        ps -eZ | awk '/outpost-greeter/ && /:xdm_t:/ { found=1 } END { exit !found }'
+        test \"\$(stat -c %C /run/outpost/login-manager-v1.sock)\" = \
+            system_u:object_r:xdm_var_run_t:s0
+    "
+}
+
+verify_security_lifecycle() {
+    profile=$1
+    prepare_verification_workspaces
+    ssh_guest 'sudo faillock --user outpost --reset 2>/dev/null || true'
+    wait_for_login_manager
+    verify_security_contexts "$profile"
+    authenticate_test_user
+    wait_for_authenticated_outpost
+    wait_for_outpost
+    verify_shell_controls
+    ssh_guest '
+        ps -eZ | awk "/outpost-network/ && /:outpost_network_broker_t:/ { found=1 } END { exit !found }"
+    ' || fail "$profile network broker did not enter its dedicated SELinux domain"
+    ssh_guest '
+        pgrep -u outpost -f "^/usr/local/bin/outpost-workspace-supervisor" >/dev/null
+    ' || fail "$profile Workspace supervisors are not running as the authenticated user"
+    if [ "$profile" = mls ]; then
+        ssh_guest '
+            set -eu
+            ps -e -o label= -o comm= | grep -Eq \
+                "^sysadm_u:sysadm_r:sysadm_t:.*[[:space:]]+outpost-shell$"
+            ps -e -o label= -o comm= | grep -Eq \
+                "^sysadm_u:sysadm_r:sysadm_t:.*[[:space:]]+outpost-composi$"
+        ' || fail 'MLS graphical processes did not enter the mapped administrator context'
+    else
+        ssh_guest '
+            ps -eZ | awk "/outpost-shell/ && !/:xdm_t:/ && !/:unconfined_service_t:/ { found=1 } END { exit !found }"
+        '
+    fi
+    session_pid=$(ssh_guest "sed -n 's/^pid=//p' /run/outpost/active-session-v1")
+    ssh_guest "sudo kill -TERM -- -$session_pid" ||
+        fail "$profile authenticated session could not be terminated"
+    wait_for_login_manager
+    ssh_guest 'test ! -e /run/outpost/active-session-v1'
+    verify_security_contexts "$profile"
+    ssh_guest '
+        records=$(
+            sudo ausearch --input-logs -m AVC -ts today --raw 2>/dev/null || true
+            sudo ausearch --input-logs -m USER_AVC -ts today --raw 2>/dev/null || true
+        )
+        if printf "%s\n" "$records" | grep -Eq \
+            "comm=\"outpost|scontext=[^ ]*:(xdm_t|outpost_network_broker_t):|path=\"/run/outpost"; then
+            printf "%s\n" "$records" >&2
+            exit 1
+        fi
+    '
+    say "$profile security login, Workspace, logout, and greeter recovery passed"
+}
+
+verify_stig_pam_controls() {
+    ssh_guest '
+        set -eu
+        sudo useradd --create-home --shell /bin/bash outpost-expired
+        hash=$(openssl passwd -6 outpost)
+        sudo usermod -p "$hash" outpost-expired
+        sudo chage -d 0 outpost-expired
+    '
+    request_authentication outpost-expired outpost denied
+    ssh_guest '
+        set -eu
+        sudo userdel --remove outpost-expired
+        sudo useradd --create-home --shell /bin/bash outpost-locked
+        hash=$(openssl passwd -6 outpost)
+        sudo usermod -p "$hash" outpost-locked
+        sudo faillock --user outpost-locked --reset 2>/dev/null || true
+    '
+
+    attempts=3
+    while [ "$attempts" -gt 0 ]; do
+        request_authentication outpost-locked definitely-wrong denied
+        attempts=$((attempts - 1))
+    done
+    request_authentication outpost-locked outpost denied
+    ssh_guest '
+        set -eu
+        sudo faillock --user outpost-locked | grep -q outpost-locked
+        sudo faillock --user outpost-locked --reset
+        sudo userdel --remove outpost-locked
+    '
+    say 'STIG password-expiry and PAM lockout controls passed'
+}
+
+verify_stig_system_controls() {
+    ssh_guest '
+        set -eu
+        systemctl is-active --quiet auditd.service
+        sudo auditctl -s | grep -Eq "^enabled[[:space:]]+[12]$"
+        findmnt -n -o OPTIONS /run | grep -Eq "(^|,)rw(,|$)"
+        findmnt -n -o OPTIONS /run | grep -Eq "(^|,)nosuid(,|$)"
+        findmnt -n -o OPTIONS /run | grep -Eq "(^|,)nodev(,|$)"
+        test "$(stat -c %U:%G:%a /etc/outpost/login-manager.conf)" = root:root:644
+        test "$(stat -c %U:%G:%a /etc/systemd/system/outpost-login-manager.service)" = root:root:644
+        test "$(systemctl show outpost-login-manager.service -p UMask --value)" = 0027
+        test "$(systemctl show outpost-login-manager.service -p RuntimeDirectoryMode --value)" = 0755
+        systemctl show outpost-login-manager.service -p RestrictAddressFamilies --value |
+            grep -q AF_UNIX
+        systemd-analyze security outpost-login-manager.service --no-pager \
+            > /var/tmp/outpost-security/service-security.txt
+    '
+    say 'STIG audit, filesystem, and service-hardening controls passed'
+}
+
+verify_stig_audit_lifecycle() {
+    ssh_guest '
+        set -eu
+        starts=$(sudo ausearch --input-logs -m USER_START -ts today --raw 2>/dev/null)
+        ends=$(sudo ausearch --input-logs -m USER_END -ts today --raw 2>/dev/null)
+        printf "%s\n" "$starts" | grep -F "/usr/local/sbin/outpost-login-manager" |
+            grep -q "acct=\"outpost\".*res=success"
+        printf "%s\n" "$ends" | grep -F "/usr/local/sbin/outpost-login-manager" |
+            grep -q "acct=\"outpost\""
+    '
+
+    authenticate_test_user
+    wait_for_authenticated_outpost
+    failed_pid=$(ssh_guest "sed -n 's/^pid=//p' /run/outpost/active-session-v1")
+    ssh_guest "sudo kill -KILL $failed_pid"
+    wait_for_login_manager
+    ssh_guest 'test ! -e /run/outpost/active-session-v1'
+
+    previous_boot_id=$(ssh_guest 'cat /proc/sys/kernel/random/boot_id')
+    ssh_guest 'sudo reboot' >/dev/null 2>&1 || true
+    wait_for_guest_reboot "$previous_boot_id"
+    wait_for_login_manager
+    verify_security_contexts targeted
+    say 'STIG audit, forced-child recovery, and reboot controls passed'
+}
+
+verify_mls_denial() {
+    ssh_guest '
+        set -eu
+        printf "%s\n" "[SELinux]" "Level=s99" | \
+            sudo tee /etc/outpost/login-manager.conf >/dev/null
+        sudo systemctl restart outpost-login-manager.service
+    '
+    wait_for_login_manager
+    authenticate_test_user
+    sleep 3
+    ssh_guest '
+        set -eu
+        test ! -e /run/outpost/active-session-v1
+        ! pgrep -u outpost -f "^/usr/local/bin/outpost-compositor$" >/dev/null
+        sudo install -m 0644 /home/outpost/src/platform/login-manager/login-manager.conf \
+            /etc/outpost/login-manager.conf
+        sudo systemctl restart outpost-login-manager.service
+    '
+    wait_for_login_manager
+    say 'MLS unavailable level failed closed before graphical session creation'
+}
+
+collect_security_evidence() {
+    test -n "$security_evidence_dir" || return 0
+    mkdir -p "$security_evidence_dir"
+    cp "$run_dir/qemu.log" "$run_dir/serial.log" "$security_evidence_dir/" \
+        2>/dev/null || true
+    if ssh_guest true >/dev/null 2>&1; then
+        ssh_guest '
+            printf "%s\n" "--- release ---"
+            cat /etc/os-release
+            printf "%s\n" "--- selinux ---"
+            sestatus
+            printf "%s\n" "--- mappings ---"
+            sudo semanage login -l 2>/dev/null || true
+            printf "%s\n" "--- contexts ---"
+            ps -eZ | grep -E "outpost|COMMAND" || true
+            printf "%s\n" "--- service ---"
+            systemctl status outpost-login-manager.service --no-pager -l || true
+        ' >"$security_evidence_dir/environment.txt" 2>&1 || true
+        ssh_guest 'sudo journalctl -b --no-pager' \
+            >"$security_evidence_dir/guest-journal.log" 2>&1 || true
+        ssh_guest 'for kind in AVC USER_AVC USER_LOGIN USER_START USER_END; do sudo ausearch --input-logs -m "$kind" -ts today --raw 2>/dev/null || true; done' \
+            >"$security_evidence_dir/audit.log" 2>&1 || true
+        ssh_guest 'sudo cat /var/log/audit/audit.log 2>/dev/null || true' \
+            >"$security_evidence_dir/audit-raw.log" 2>&1 || true
+        ssh_guest 'if sudo test -d /var/tmp/outpost-security; then sudo tar -C /var/tmp/outpost-security -cf - .; fi' \
+            >"$security_evidence_dir/scap-artifacts.tar" 2>/dev/null || true
+    fi
+    printf '%s\n' "${qemu_exit_status:-running}" \
+        >"$security_evidence_dir/qemu-exit-status"
+    security_evidence_collected=true
+    say "retained $security_profile evidence: $security_evidence_dir"
 }
 
 verify_final_close() {
     send_shell_command 'v1 close-clients'
     attempts=40
     while [ "$attempts" -gt 0 ]; do
-        if ssh_guest "grep -qx 'client_windows=0' /run/user/1000/outpost-gate4-metrics && grep -qx 'shell_empty_states=2' /run/user/1000/outpost-gate4-metrics"; then
+        if ssh_desktop_guest "grep -qx 'client_windows=0' /run/user/1000/outpost-gate4-metrics && grep -qx 'shell_empty_states=2' /run/user/1000/outpost-gate4-metrics"; then
             say 'controlled client close revealed both native GTK Workspace empty states'
             return
         fi
         attempts=$((attempts - 1))
         sleep 0.25
     done
-    ssh_guest 'cat /run/user/1000/outpost-gate4-metrics; ps -u outpost -o pid=,ppid=,comm=,args=' >&2 || true
+    ssh_desktop_guest 'cat /run/user/1000/outpost-gate4-metrics; ps -u outpost -o pid=,ppid=,comm=,args=' >&2 || true
     fail 'final client close did not reveal both Workspace empty states'
 }
 
@@ -759,7 +1291,7 @@ copy_and_build() {
         --exclude target \
         --exclude '*/target' \
         -e "$ssh_transport" \
-        "$project_root/" outpost@127.0.0.1:/home/outpost/src/
+        "$project_root/" "$ssh_user@127.0.0.1:/home/outpost/src/"
 
     # A linked Git worktree stores an absolute host-side gitdir pointer in its
     # .git file. That pointer cannot resolve inside the guest. The verification
@@ -804,21 +1336,39 @@ redeploy_running_vm() {
 
     copy_and_build review
     say 'restarting the rebuilt Outpost desktop'
-    ssh_guest '
-        rm -f /run/user/1000/outpost-overview-ready
-        sudo systemctl restart outpost-network-broker.service outpost-session.service
-    '
-    wait_for_outpost
+    ssh_guest 'sudo systemctl restart outpost-login-manager.service'
+    wait_for_login_manager
     say 'current checkout rebuilt and deployed to the running QEMU VM'
 }
 
 cleanup() {
+    if [ -n "$run_dir" ] && [ -d "$run_dir" ] && \
+       [ -n "$security_profile" ] && \
+       [ "$security_evidence_collected" != true ]; then
+        # Collect while the guest is still reachable. Stopping QEMU first
+        # discards the journal and audit evidence needed to diagnose a failed
+        # hardened login transition.
+        collect_security_evidence
+    fi
     if [ -n "$qemu_pid" ] && kill -0 "$qemu_pid" 2>/dev/null; then
         kill "$qemu_pid" 2>/dev/null || true
         wait "$qemu_pid" 2>/dev/null || true
         qemu_pid=
     fi
     if [ -n "$run_dir" ] && [ -d "$run_dir" ]; then
+        if [ "$test_passed" != true ]; then
+            evidence_dir=$(mktemp -d "$cache_dir/qemu-failure.XXXXXX") || evidence_dir=
+        fi
+        if [ -n "${evidence_dir:-}" ]; then
+            cp "$run_dir/qemu.log" "$run_dir/serial.log" "$evidence_dir/" 2>/dev/null || true
+            if ssh_guest true >/dev/null 2>&1; then
+                ssh_guest 'sudo journalctl -b --no-pager' \
+                    >"$evidence_dir/guest-journal.log" 2>&1 || true
+            fi
+            printf '%s\n' "${qemu_exit_status:-unknown}" >"$evidence_dir/qemu-exit-status"
+            diagnostic_report="$evidence_dir/qemu-exit-status"
+            printf 'outpost-qemu: retained failure evidence: %s\n' "$evidence_dir" >&2
+        fi
         case "$run_dir" in
             "${TMPDIR:-/tmp}"/outpost-qemu.*) rm -rf -- "$run_dir" ;;
             *) printf 'outpost-qemu: refusing to remove unexpected path %s\n' "$run_dir" >&2 ;;
@@ -837,6 +1387,9 @@ run_test() {
     run_mode=$1
     check_host
     mkdir -p "$cache_dir"
+    if nc -z 127.0.0.1 "$ssh_port" >/dev/null 2>&1; then
+        fail "SSH port $ssh_port is already in use; use redeploy or choose OUTPOST_QEMU_SSH_PORT"
+    fi
     run_dir=$(mktemp -d "${TMPDIR:-/tmp}/outpost-qemu.XXXXXX") ||
         fail 'could not create temporary VM directory'
     trap cleanup 0
@@ -863,12 +1416,23 @@ run_test() {
     if [ "$run_mode" = verify ]; then
         prepare_verification_workspaces
     fi
-    say 'starting Outpost directly'
+    say 'starting Outpost Login Manager'
     ssh_guest 'sudo systemctl start graphical.target'
-    # Enabling the session unit while graphical.target is already active can
-    # start it before verification preferences are installed. Always restart
-    # the unit here so the compositor reads the final guest configuration.
-    ssh_guest 'sudo systemctl restart outpost-session.service'
+    ssh_guest 'sudo systemctl restart outpost-login-manager.service'
+    wait_for_login_manager
+    if [ "$run_mode" != verify ]; then
+        say 'Outpost Horizon greeter is ready'
+        say 'close the QEMU window or press Ctrl-C to discard the VM'
+        qemu_exit_status=0
+        wait "$qemu_pid" || qemu_exit_status=$?
+        qemu_pid=
+        test "$qemu_exit_status" -eq 0 || fail "QEMU exited with status $qemu_exit_status"
+        test_passed=true
+        return
+    fi
+    say 'authenticating the disposable test user through OLM'
+    authenticate_test_user
+    wait_for_authenticated_outpost
     wait_for_outpost
     verify_guest_audio "$qemu_mode"
     if [ "$run_mode" = verify ]; then
@@ -892,10 +1456,65 @@ run_test() {
     qemu_pid=
 }
 
+run_security_test() {
+    security_profile=$1
+    ssh_key="$cache_dir/outpost-qemu-rsa"
+    check_host
+    mkdir -p "$cache_dir"
+    if nc -z 127.0.0.1 "$ssh_port" >/dev/null 2>&1; then
+        fail "SSH port $ssh_port is already in use; choose a fresh OUTPOST_QEMU_SSH_PORT"
+    fi
+    run_dir=$(mktemp -d "${TMPDIR:-/tmp}/outpost-qemu.XXXXXX") ||
+        fail 'could not create temporary VM directory'
+    security_evidence_dir=${OUTPOST_QEMU_SECURITY_EVIDENCE_DIR:-"$cache_dir/security-evidence/$(date -u +%Y%m%dT%H%M%SZ)-$security_profile"}
+    trap cleanup 0
+    trap handle_interrupt HUP INT TERM
+    ensure_ssh_key
+    download_cloud_image
+    prepare_base
+
+    say "creating a fresh $security_profile security overlay"
+    qemu-img create -q -f qcow2 -F qcow2 -b "$prepared_image" \
+        "$run_dir/test.qcow2"
+    qemu-img resize -q "$run_dir/test.qcow2" "$guest_disk_size"
+    make_cloud_init "outpost-security-$security_profile-$(date +%s)" \
+        "$run_dir/test-seed" "$run_dir/test-seed.iso"
+    start_qemu verify "$run_dir/test.qcow2" "$run_dir/test-seed.iso" \
+        "$run_dir/serial.log"
+    wait_for_ssh
+    copy_and_build review
+    configure_security_profile "$security_profile"
+    ssh_guest 'sudo systemctl start graphical.target; sudo systemctl restart outpost-login-manager.service'
+    wait_for_login_manager
+    case "$security_profile" in
+        stig|stig_gui)
+            verify_stig_pam_controls
+            verify_stig_system_controls
+            ;;
+    esac
+    verify_security_lifecycle "$security_profile"
+    if [ "$security_profile" = mls ]; then
+        verify_mls_denial
+    fi
+    case "$security_profile" in
+        stig|stig_gui) verify_stig_audit_lifecycle ;;
+    esac
+    collect_security_evidence
+    ssh_guest 'sudo poweroff' >/dev/null 2>&1 || true
+    wait_for_qemu_exit
+    printf '%s\n' "$qemu_exit_status" >"$security_evidence_dir/qemu-exit-status"
+    test_passed=true
+    say "$security_profile security matrix passed"
+}
+
 case "${1:-test}" in
     check) check_host ;;
     redeploy) redeploy_running_vm ;;
     test) run_test review ;;
     verify) run_test verify ;;
-    *) fail "usage: $0 [check|redeploy|test|verify]" ;;
+    security-targeted) run_security_test targeted ;;
+    security-mls) run_security_test mls ;;
+    security-stig) run_security_test stig ;;
+    security-stig-gui) run_security_test stig_gui ;;
+    *) fail "usage: $0 [check|redeploy|test|verify|security-targeted|security-mls|security-stig|security-stig-gui]" ;;
 esac

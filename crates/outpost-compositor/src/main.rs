@@ -132,11 +132,11 @@ smithay::backend::renderer::element::render_elements! {
     Border=SolidColorRenderElement,
 }
 
-const METRICS_PATH: &str = "/run/user/1000/outpost-gate4-metrics";
-const SHELL_SOCKET_PATH: &str = "/run/user/1000/outpost-shell-v1.sock";
-const WINDOW_STATE_PATH_PREFIX: &str = "/run/user/1000/outpost-windows-v2-";
-const WORKSPACE_POLICY_PATH_PREFIX: &str = "/run/user/1000/outpost-workspace-policy-v1-";
-const WORKSPACE_AUDIT_PATH: &str = "/run/user/1000/outpost-workspace-audit-v1.log";
+const METRICS_FILE: &str = "outpost-gate4-metrics";
+const SHELL_SOCKET_FILE: &str = "outpost-shell-v1.sock";
+const WINDOW_STATE_PREFIX: &str = "outpost-windows-v2-";
+const WORKSPACE_POLICY_PREFIX: &str = "outpost-workspace-policy-v1-";
+const WORKSPACE_AUDIT_FILE: &str = "outpost-workspace-audit-v1.log";
 const MACHINE_POLICY_PATH: &str = "/etc/outpost/policy.conf";
 const LEGACY_DEMO_PATHS: [&str; 3] = [
     "/run/user/1000/outpost-workload-pids",
@@ -144,6 +144,8 @@ const LEGACY_DEMO_PATHS: [&str; 3] = [
     "/run/user/1000/outpost-terminal-grid",
 ];
 const CONTENT_FRAME_INTERVAL: Duration = Duration::from_millis(33);
+const SESSION_FADE_IN_DURATION: Duration = Duration::from_millis(600);
+const REDUCED_MOTION_SESSION_FADE_IN_DURATION: Duration = Duration::from_millis(140);
 const WINDOW_BUTTON_LAYOUT: &str = ":minimize,maximize,close";
 const APPLICATION_FONT_NAME: &str = "Cantarell 10";
 const APPLICATION_MONOSPACE_FONT_NAME: &str = "Monospace 10";
@@ -227,11 +229,11 @@ fn logical_output_size(size: Size<i32, Physical>, zoom_percent: u16) -> Size<i32
 }
 
 fn window_state_path(workspace: usize) -> PathBuf {
-    PathBuf::from(format!("{WINDOW_STATE_PATH_PREFIX}{}", workspace + 1))
+    outpost_tokens::runtime_path(&format!("{WINDOW_STATE_PREFIX}{}", workspace + 1))
 }
 
 fn workspace_policy_state_path(workspace: usize) -> PathBuf {
-    PathBuf::from(format!("{WORKSPACE_POLICY_PATH_PREFIX}{}", workspace + 1))
+    outpost_tokens::runtime_path(&format!("{WORKSPACE_POLICY_PREFIX}{}", workspace + 1))
 }
 
 fn window_icon_name(app_id: &str) -> &str {
@@ -270,19 +272,19 @@ fn state_field(value: &str) -> String {
 }
 
 fn prepare_firefox_profile(
-    profile: &str,
+    profile: &Path,
     application_scale_percent: u16,
     appearance: AppearanceMode,
 ) -> io::Result<()> {
     std::fs::create_dir_all(profile)?;
     std::fs::write(
-        format!("{profile}/user.js"),
+        profile.join("user.js"),
         firefox_user_js(application_scale_percent),
     )?;
-    let chrome = format!("{profile}/chrome");
+    let chrome = profile.join("chrome");
     std::fs::create_dir_all(&chrome)?;
     std::fs::write(
-        format!("{chrome}/userChrome.css"),
+        chrome.join("userChrome.css"),
         outpost_tokens::firefox_chrome_stylesheet(match appearance {
             AppearanceMode::Dark => outpost_tokens::Appearance::Dark,
             AppearanceMode::Light => outpost_tokens::Appearance::Light,
@@ -295,16 +297,14 @@ fn install_gtk_theme() -> io::Result<()> {
         outpost_tokens::Appearance::Dark,
         outpost_tokens::Appearance::Light,
     ] {
-        let theme_root = format!(
-            "{}/themes/{}",
-            outpost_tokens::GTK_THEME_DATA_DIR,
-            outpost_tokens::gtk_theme_name(appearance)
-        );
+        let theme_root = outpost_tokens::gtk_theme_data_dir()
+            .join("themes")
+            .join(outpost_tokens::gtk_theme_name(appearance));
         let stylesheet = outpost_tokens::gtk_theme_stylesheet_for(appearance);
         for version in ["gtk-4.0", "gtk-3.0"] {
-            let directory = format!("{theme_root}/{version}");
+            let directory = theme_root.join(version);
             std::fs::create_dir_all(&directory)?;
-            std::fs::write(format!("{directory}/gtk.css"), &stylesheet)?;
+            std::fs::write(directory.join("gtk.css"), &stylesheet)?;
         }
     }
 
@@ -1087,6 +1087,10 @@ fn publish_activation_environment(socket_name: &OsStr) -> io::Result<()> {
     })
 }
 
+fn should_publish_portal_environment(greeter_mode: bool) -> bool {
+    !greeter_mode
+}
+
 fn desktop_setting_values(
     mode: AppearanceMode,
 ) -> (&'static str, &'static str, &'static str, &'static str) {
@@ -1109,7 +1113,10 @@ fn desktop_setting_values(
 fn set_gsetting(schema: &str, key: &str, value: &str) -> io::Result<()> {
     let status = Command::new("gsettings")
         .args(["set", schema, key, value])
-        .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus")
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            format!("unix:path={}/bus", outpost_tokens::runtime_dir().display()),
+        )
         .status()?;
     if status.success() {
         Ok(())
@@ -1187,7 +1194,7 @@ fn configure_gtk_theme(command: &mut Command) {
         "XDG_DATA_DIRS",
         format!(
             "{}:/usr/local/share:/usr/share",
-            outpost_tokens::GTK_THEME_DATA_DIR
+            outpost_tokens::gtk_theme_data_dir().display()
         ),
     );
 }
@@ -1277,6 +1284,22 @@ fn spawn_workspace_shell(
         .stderr(Stdio::null());
     configure_gtk_theme(&mut shell_command);
     shell_command.spawn()
+}
+
+fn spawn_greeter(wayland_display: &OsStr) -> io::Result<std::process::Child> {
+    let sessions =
+        env::var_os("OUTPOST_LOGIN_SESSIONS").unwrap_or_else(|| OsString::from("outpost:Outpost"));
+    let default_session =
+        env::var_os("OUTPOST_LOGIN_DEFAULT_SESSION").unwrap_or_else(|| OsString::from("outpost"));
+    let mut command = Command::new("outpost-greeter");
+    command
+        .env("WAYLAND_DISPLAY", wayland_display)
+        .env("GDK_BACKEND", "wayland")
+        .env("GSK_RENDERER", "cairo")
+        .env("OUTPOST_LOGIN_SESSIONS", sessions)
+        .env("OUTPOST_LOGIN_DEFAULT_SESSION", default_session)
+        .env("GTK_USE_PORTAL", "0");
+    command.spawn()
 }
 
 fn overview_card_border(hovered: bool) -> (outpost_tokens::Color, f64) {
@@ -1990,6 +2013,7 @@ struct DirectOutput {
     overview_system_settings_state: Option<OverviewSystemSettingsState>,
     zoom_notice: Option<MemoryRenderBuffer>,
     notification_toasts: Option<MemoryRenderBuffer>,
+    session_transition_overlay: MemoryRenderBuffer,
 }
 
 struct WorkspaceBuffers {
@@ -2698,6 +2722,7 @@ impl DirectOutput {
         workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
         workspace_creation: Option<WorkspaceCreationState>,
         overview_system_settings: Option<OverviewSystemSettingsState>,
+        session_fade_alpha: f32,
         damage: &[Rectangle<i32, Physical>],
     ) -> Result<(), Box<dyn std::error::Error>> {
         let chrome_state = OverviewChromeState {
@@ -2914,6 +2939,19 @@ impl DirectOutput {
                 )
             })
             .transpose()?;
+        let session_transition = (session_fade_alpha > 0.0)
+            .then(|| {
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    (0.0, 0.0),
+                    &self.session_transition_overlay,
+                    Some(session_fade_alpha),
+                    Some(Rectangle::from_size(self.physical_size.to_logical(1)).to_f64()),
+                    Some(self.size.to_logical(1)),
+                    Kind::Unspecified,
+                )
+            })
+            .transpose()?;
         {
             let scanout = &mut self.scanouts[back];
             let pitch = scanout.buffer.pitch() as usize;
@@ -3038,6 +3076,9 @@ impl DirectOutput {
             }
             draw_render_elements(&mut frame, self.scale, &dnd_icon, &damage)?;
             draw_render_elements(&mut frame, self.scale, &surface_cursor, &damage)?;
+            if let Some(transition) = session_transition {
+                draw_render_elements(&mut frame, self.scale, &[transition], &damage)?;
+            }
             frame.finish()?.wait()?;
         }
         self.device.page_flip(
@@ -3065,6 +3106,7 @@ impl Drop for DirectOutput {
 }
 
 struct State {
+    greeter_mode: bool,
     display_handle: DisplayHandle,
     wayland_display: OsString,
     compositor_state: CompositorState,
@@ -3103,6 +3145,7 @@ struct State {
     next_content_frame_at: Instant,
     pending_input_at: Option<Instant>,
     start_time: Instant,
+    session_fade_started: Option<Instant>,
     _session: LibSeatSession,
     output: DirectOutput,
     wl_output: Output,
@@ -3145,6 +3188,20 @@ struct State {
     zoom_notice_until: Option<Instant>,
 }
 
+fn session_fade_alpha(started_at: Option<Instant>, now: Instant, reduced_motion: bool) -> f32 {
+    let Some(started_at) = started_at else {
+        return 0.0;
+    };
+    let duration = if reduced_motion {
+        REDUCED_MOTION_SESSION_FADE_IN_DURATION
+    } else {
+        SESSION_FADE_IN_DURATION
+    };
+    let progress = now.saturating_duration_since(started_at).as_secs_f32() / duration.as_secs_f32();
+    let progress = progress.clamp(0.0, 1.0);
+    1.0 - progress * progress * (3.0 - 2.0 * progress)
+}
+
 #[derive(Clone)]
 struct ClipboardSelectionData {
     representations: Arc<Vec<ClipboardRepresentation>>,
@@ -3172,6 +3229,9 @@ impl State {
     fn workspace_for_process(&mut self, pid: u32) -> Option<usize> {
         if let Some(workspace) = self.shell_workspace_for_pid(pid) {
             return Some(workspace);
+        }
+        if self.greeter_mode {
+            return Some(0);
         }
         let processes = read_process_tree().ok()?;
         let roots =
@@ -3731,7 +3791,7 @@ impl State {
         let mut audit = OpenOptions::new()
             .create(true)
             .append(true)
-            .open(WORKSPACE_AUDIT_PATH)?;
+            .open(outpost_tokens::runtime_path(WORKSPACE_AUDIT_FILE))?;
         writeln!(
             audit,
             "v1\t{timestamp}\t{}\t{state}\t{}\t{}\t{}\t{}",
@@ -3893,7 +3953,8 @@ impl State {
         publish_desktop_settings(self.preferences.appearance, percent)
             .map_err(|error| format!("Application scale could not be applied: {error}"))?;
         for workspace in 1..=self.workspace_models.len() {
-            let profile = format!("/run/user/1000/outpost-firefox-workspace-{workspace}");
+            let profile =
+                outpost_tokens::runtime_path(&format!("outpost-firefox-workspace-{workspace}"));
             prepare_firefox_profile(&profile, percent, self.preferences.appearance)
                 .map_err(|error| format!("Firefox scale could not be prepared: {error}"))?;
         }
@@ -4587,6 +4648,28 @@ impl State {
             .and_then(|suffix| suffix.parse::<usize>().ok())
             .and_then(|number| number.checked_sub(1))
             .filter(|index| *index < self.workspace_models.len());
+        if app_id == "org.resf.Outpost.Greeter" {
+            self.surfaces[record_index].workspace = 0;
+            // The greeter is the sole full-output surface in its zero-rail
+            // Workspace. Reusing the Empty role keeps it in the authoritative
+            // scene and input paths without ordinary client borders or window
+            // placement chrome.
+            self.surfaces[record_index].role = SurfaceRole::Empty;
+            surface.with_pending_state(|state| {
+                state.states.set(xdg_toplevel::State::Activated);
+                state.size = Some((self.output.size.w, self.output.size.h).into());
+            });
+            surface.send_configure();
+            if let Some(keyboard) = self.seat.get_keyboard() {
+                keyboard.set_focus(
+                    self,
+                    Some(surface.wl_surface().clone()),
+                    SERIAL_COUNTER.next_serial(),
+                );
+            }
+            self.damage_workspace(0, true);
+            return;
+        }
         if shell_workspace.is_some() && title.is_none() {
             return;
         }
@@ -5465,7 +5548,10 @@ impl State {
         self.client_workspaces.insert(client.id(), workspace);
 
         if application == LaunchApplication::Browser {
-            let profile = format!("/run/user/1000/outpost-firefox-workspace-{}", workspace + 1);
+            let profile = outpost_tokens::runtime_path(&format!(
+                "outpost-firefox-workspace-{}",
+                workspace + 1
+            ));
             prepare_firefox_profile(
                 &profile,
                 self.preferences.application_scale_percent,
@@ -5730,6 +5816,11 @@ impl State {
                         reduced_motion: self.preferences.reduced_motion,
                         high_contrast: self.preferences.high_contrast,
                     }),
+                session_fade_alpha(
+                    self.session_fade_started,
+                    animation_now,
+                    self.preferences.reduced_motion,
+                ),
                 &output_damage,
             )?;
             self.next_content_frame_at = Instant::now() + CONTENT_FRAME_INTERVAL;
@@ -5783,7 +5874,7 @@ impl State {
                 "Outpost Overview active: {workspace_count} live Workspace framebuffers"
             ))?;
             std::fs::write(
-                "/run/user/1000/outpost-overview-ready",
+                outpost_tokens::runtime_path("outpost-overview-ready"),
                 format!("{workspace_count} live Workspace framebuffers\n"),
             )?;
             self.overview_announced = true;
@@ -5829,6 +5920,18 @@ impl State {
         if self.view_transition.is_some() {
             self.output_dirty = true;
             self.full_output_damage = true;
+        }
+        if self.session_fade_started.is_some_and(|started| {
+            session_fade_alpha(
+                Some(started),
+                Instant::now(),
+                self.preferences.reduced_motion,
+            ) > 0.0
+        }) {
+            self.output_dirty = true;
+            self.full_output_damage = true;
+        } else {
+            self.session_fade_started = None;
         }
         if let Some(preview) = self.snap_preview
             && !self.preferences.reduced_motion
@@ -6795,7 +6898,7 @@ impl State {
             .map(|(workspace, window)| (workspace + 1, window.0))
             .unwrap_or((0, 0));
         std::fs::write(
-            METRICS_PATH,
+            outpost_tokens::runtime_path(METRICS_FILE),
             format!(
                 "view={}\nshell_rails={}\nshell_empty_states={}\npending_surfaces={}\npopup_surfaces={}\nclient_windows={}\nfocused_workspace={}\nfocused_window={}\nworkspace_1_layout={}\nworkspace_2_layout={}\nworkspace_1_placement={}\nworkspace_2_placement={}\noutput_width={}\noutput_height={}\nsurface_commits={}\nworkspace_1_commits={}\nworkspace_2_commits={}\noutput_frames={}\nworkspace_1_frames={}\nworkspace_2_frames={}\nframe_callbacks={}\nlast_render_us={}\nmax_render_us={}\ntotal_render_us={}\nmax_workspace_render_us={}\nmax_output_render_us={}\nrender_frames_over_16ms={}\nrender_frames_over_33ms={}\ninput_to_present_samples={}\nlast_input_to_present_us={}\nmax_input_to_present_us={}\n",
                 self.view_mode.label(),
@@ -9141,9 +9244,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .unwrap_or_else(|_| "outpost_compositor=info,smithay=warn".into()),
         )
         .init();
-    let _ = std::fs::remove_file("/run/user/1000/outpost-overview-ready");
-    let _ = std::fs::remove_file(METRICS_PATH);
-    let _ = std::fs::remove_file(SHELL_SOCKET_PATH);
+    let _ = std::fs::remove_file(outpost_tokens::runtime_path("outpost-overview-ready"));
+    let _ = std::fs::remove_file(outpost_tokens::runtime_path(METRICS_FILE));
+    let shell_socket_path = outpost_tokens::runtime_path(SHELL_SOCKET_FILE);
+    let _ = std::fs::remove_file(&shell_socket_path);
     for path in LEGACY_DEMO_PATHS {
         let _ = std::fs::remove_file(path);
     }
@@ -9281,7 +9385,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
 
-    let shell_listener = UnixListener::bind(SHELL_SOCKET_PATH)?;
+    let shell_listener = UnixListener::bind(&shell_socket_path)?;
     shell_listener.set_nonblocking(true)?;
     event_loop.handle().insert_source(
         Generic::new(shell_listener, Interest::READ, Mode::Level),
@@ -9338,14 +9442,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
 
     let output_geometry = core_rect(output.size);
-    let workspace_count = preferences.layouts.len().max(1);
+    let greeter_mode = env::var_os("OUTPOST_GREETER_MODE").is_some();
+    let workspace_count = if greeter_mode {
+        1
+    } else {
+        preferences.layouts.len().max(1)
+    };
     let mut workspace_models = (0..workspace_count)
         .map(|index| {
             Workspace::new(
                 WorkspaceId((index + 1) as u32),
                 preferences.workspace_names[index].clone(),
                 output_geometry,
-                outpost_tokens::RAIL_WIDTH,
+                if greeter_mode {
+                    0
+                } else {
+                    outpost_tokens::RAIL_WIDTH
+                },
             )
         })
         .collect::<Vec<_>>();
@@ -9371,10 +9484,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let output_size = output.size;
     let physical_output_size = output.physical_size;
-    let workspace_active = preferences.active_workspaces.clone();
+    let workspace_active = if greeter_mode {
+        vec![true]
+    } else {
+        preferences.active_workspaces.clone()
+    };
     let clipboard_cache = ClipboardCache::open(clipboard_cache_path())?;
     let clipboard_results = Arc::new(Mutex::new(Vec::new()));
     let mut state = State {
+        greeter_mode,
         display_handle,
         wayland_display: socket_name.clone(),
         compositor_state,
@@ -9410,7 +9528,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         full_output_damage: true,
         scheduler,
         overview_announced: false,
-        view_mode: DEFAULT_VIEW_MODE,
+        view_mode: if greeter_mode {
+            ViewMode::Workspace(0)
+        } else {
+            DEFAULT_VIEW_MODE
+        },
         view_transition: None,
         metrics: Metrics {
             workspace_commits: vec![0; workspace_count],
@@ -9421,6 +9543,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         next_content_frame_at: Instant::now(),
         pending_input_at: None,
         start_time: Instant::now(),
+        session_fade_started: (!greeter_mode).then(Instant::now),
         _session: session,
         output,
         wl_output,
@@ -9471,7 +9594,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         socket_name.to_string_lossy()
     ))?;
     install_gtk_theme()?;
-    publish_activation_environment(&socket_name)?;
+    if should_publish_portal_environment(greeter_mode) {
+        publish_activation_environment(&socket_name)?;
+    }
     publish_desktop_settings(
         state.preferences.appearance,
         state.preferences.application_scale_percent,
@@ -9481,7 +9606,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.preferences.high_contrast,
     )?;
     state.publish_all_window_state();
+    if greeter_mode {
+        let greeter = spawn_greeter(&socket_name)?;
+        tracing::info!(pid = greeter.id(), "launched native Horizon greeter");
+        state.workspace_shells[0] = Some(greeter);
+    }
     for workspace in 0..workspace_count {
+        if greeter_mode {
+            break;
+        }
         if state.workspace_active[workspace] {
             let pid = state.start_workspace_supervisor(workspace)?;
             tracing::info!(
@@ -9492,6 +9625,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     for workspace in 1..=workspace_count {
+        if greeter_mode {
+            break;
+        }
         let shell = spawn_workspace_shell(workspace, &socket_name, &state.preferences)?;
         tracing::info!(
             pid = shell.id(),
@@ -9500,8 +9636,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
         state.workspace_shells[workspace - 1] = Some(shell);
     }
-    for &(workspace, application) in DEFAULT_STARTUP_APPLICATIONS {
-        state.launch_application(workspace, application)?;
+    if !greeter_mode {
+        for &(workspace, application) in DEFAULT_STARTUP_APPLICATIONS {
+            state.launch_application(workspace, application)?;
+        }
     }
     loop {
         event_loop.dispatch(Some(state.render_timeout()), &mut state)?;
@@ -9954,6 +10092,7 @@ fn create_direct_output(
             overview_system_settings_state: None,
             zoom_notice: None,
             notification_toasts: None,
+            session_transition_overlay: create_session_transition_overlay(output_size)?,
         },
         notifier,
     ))
@@ -9991,6 +10130,30 @@ fn create_overview_chrome(
         }
 
         draw_overview_actions(&context, size, state.hovered_action)?;
+    }
+    surface.flush();
+    let data = surface.data()?;
+    Ok(MemoryRenderBuffer::from_slice(
+        &data,
+        Fourcc::Argb8888,
+        (physical_size.w, physical_size.h),
+        1,
+        Transform::Normal,
+        Some(vec![Rectangle::from_size(
+            (physical_size.w, physical_size.h).into(),
+        )]),
+    ))
+}
+
+fn create_session_transition_overlay(
+    physical_size: Size<i32, Physical>,
+) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
+    let mut surface =
+        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
+    {
+        let context = cairo::Context::new(&surface)?;
+        context.set_source_rgb(7.0 / 255.0, 19.0 / 255.0, 21.0 / 255.0);
+        context.paint()?;
     }
     surface.flush();
     let data = surface.data()?;
@@ -12833,7 +12996,7 @@ mod tests {
             environment.get("XDG_DATA_DIRS"),
             Some(&Some(format!(
                 "{}:/usr/local/share:/usr/share",
-                outpost_tokens::GTK_THEME_DATA_DIR
+                outpost_tokens::gtk_theme_data_dir().display()
             )))
         );
         assert_eq!(
@@ -12857,6 +13020,12 @@ mod tests {
                 "XDG_SESSION_TYPE=wayland",
             ]
         );
+    }
+
+    #[test]
+    fn greeter_does_not_start_authenticated_desktop_portals() {
+        assert!(!should_publish_portal_environment(true));
+        assert!(should_publish_portal_environment(false));
     }
 
     #[test]
@@ -13819,6 +13988,33 @@ mod tests {
         assert_eq!(
             transition.frame(started_at + REDUCED_MOTION_VIEW_DURATION),
             to
+        );
+    }
+
+    #[test]
+    fn authenticated_session_fades_from_the_handoff_color() {
+        let started = Instant::now();
+        assert_eq!(session_fade_alpha(Some(started), started, false), 1.0);
+        let midpoint =
+            session_fade_alpha(Some(started), started + SESSION_FADE_IN_DURATION / 2, false);
+        assert!((midpoint - 0.5).abs() < f32::EPSILON);
+        assert_eq!(
+            session_fade_alpha(Some(started), started + SESSION_FADE_IN_DURATION, false,),
+            0.0
+        );
+        assert_eq!(session_fade_alpha(None, started, false), 0.0);
+    }
+
+    #[test]
+    fn reduced_motion_uses_the_short_session_fade() {
+        let started = Instant::now();
+        assert_eq!(
+            session_fade_alpha(
+                Some(started),
+                started + REDUCED_MOTION_SESSION_FADE_IN_DURATION,
+                true,
+            ),
+            0.0
         );
     }
 

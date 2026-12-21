@@ -57,6 +57,10 @@ recorded as follow-on gates without rewriting the locked foundation history.
 6.8. **Workspace Files and Search** — real Workspace-scoped file browsing,
      filename/metadata search, exact target activation, and bounded asynchronous
      failure handling through the Workspace supervisor.
+6.97. **Outpost Login Manager** — the sole Outpost system service, native
+      username/password greeter, PAM/logind user sessions, trusted Wayland
+      session override, accepted Horizon transition, privileged child
+      supervision, and durable guest/QEMU failure evidence.
 7. **System-care experience** — accepted health, update, failure, rollback,
    safe-mode, diagnostic, and recovery journeys.
 7.1. **Privileged transaction broker** — one narrow real operation with policy,
@@ -83,6 +87,8 @@ recorded as follow-on gates without rewriting the locked foundation history.
   workstream and does not block or authorize Gate 6 or Gate 7.
 - Gate 6.9 is a corrective checkpoint stacked after Gate 6.8 for signed-in-user
   startup, normal real-root escalation, and the disposable full-root overlay.
+- Gates 4, 5, and 6 precede Gate 6.97. Gate 6.97 replaces the temporary direct
+  session service topology and precedes system-care and distribution work.
 - Gates 5 and 6 precede Gate 6.7; Gate 6.7 precedes Gate 6.8; Gate 6.8 precedes
   Gate 7.
 - Deferred Gates 6.1 through 6.6 do not block the current Gate 6 checkpoint.
