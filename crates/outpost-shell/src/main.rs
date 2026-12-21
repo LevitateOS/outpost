@@ -118,6 +118,19 @@ struct BackgroundSummary {
 }
 
 #[derive(Clone)]
+struct SettingsNavigator {
+    stack: gtk::Stack,
+    adjustment: gtk::Adjustment,
+}
+
+impl SettingsNavigator {
+    fn show(&self, page: &str) {
+        self.adjustment.set_value(self.adjustment.lower());
+        self.stack.set_visible_child_name(page);
+    }
+}
+
+#[derive(Clone)]
 struct FileListItem {
     entry: file_client::Entry,
     name_cell: Button,
@@ -3141,6 +3154,7 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
     let focus = env::var("OUTPOST_FOCUS").unwrap_or_else(|_| "pointer".to_owned());
     let placement = env::var("OUTPOST_PLACEMENT").unwrap_or_else(|_| "efficient".to_owned());
 
+    let detail_adjustment = gtk::Adjustment::new(0.0, 0.0, 0.0, 10.0, 100.0, 100.0);
     let stack = gtk::Stack::new();
     stack.set_hexpand(true);
     stack.set_vexpand(true);
@@ -3148,6 +3162,10 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
     stack.set_margin_bottom(28);
     stack.set_transition_type(gtk::StackTransitionType::Crossfade);
     stack.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
+    let settings_navigator = SettingsNavigator {
+        stack: stack.clone(),
+        adjustment: detail_adjustment.clone(),
+    };
 
     let appearance_page = settings_page("Appearance", "Changes are saved automatically.");
     appearance_page.append(&setting_choice_row(
@@ -3197,18 +3215,24 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
         "workspace",
         Rc::clone(&workspace_background_selection),
         Rc::clone(&background_items),
-        &stack,
+        &settings_navigator,
         "workspace-background-picker",
     ));
     let workspace_background_page = settings_page(
         "Workspace background",
         "Choose bundled artwork or import a personal image for this Workspace.",
     );
-    let back = Button::with_label("Back to Appearance");
-    back.add_css_class("outpost-setting-action");
+    let back = Button::new();
+    back.add_css_class("outpost-background-back");
     back.set_halign(Align::Start);
-    let stack_for_back = stack.clone();
-    back.connect_clicked(move |_| stack_for_back.set_visible_child_name("appearance"));
+    let back_content = GtkBox::new(Orientation::Horizontal, 6);
+    back_content.append(&Image::from_icon_name("go-previous-symbolic"));
+    back_content.append(&Label::new(Some("Appearance")));
+    back.set_child(Some(&back_content));
+    let navigator_for_back = settings_navigator.clone();
+    back.connect_clicked(move |_| {
+        navigator_for_back.show("appearance");
+    });
     workspace_background_page.append(&back);
     let (workspace_background_catalog, workspace_background_grid) = background_catalog_row(
         "Backgrounds",
@@ -3429,17 +3453,17 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
             item.add_css_class("active");
         }
         item.connect_clicked({
-            let stack = stack.clone();
             let navigation_items = std::rc::Rc::clone(&navigation_items);
             let refresh_audio = Rc::clone(&refresh_audio);
             let refresh_network = Rc::clone(&refresh_network);
             let refresh_power = Rc::clone(&refresh_power);
+            let settings_navigator = settings_navigator.clone();
             move |selected| {
                 for (_, item) in navigation_items.borrow().iter() {
                     item.remove_css_class("active");
                 }
                 selected.add_css_class("active");
-                stack.set_visible_child_name(page);
+                settings_navigator.show(page);
                 match page {
                     "audio" => refresh_audio(),
                     "network" => refresh_network(),
@@ -3464,14 +3488,15 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
     detail_viewport.add_css_class("outpost-settings-scroll");
     detail_viewport.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
     detail_viewport.set_overlay_scrolling(false);
+    detail_viewport.set_vadjustment(Some(&detail_adjustment));
     detail_viewport.set_hexpand(true);
     detail_viewport.set_vexpand(true);
     detail_viewport.set_child(Some(&stack));
     body.append(&detail_viewport);
     panel.append(&body);
     let select_page: SettingsSelector = {
-        let stack = stack.clone();
         let navigation_items = Rc::clone(&navigation_items);
+        let settings_navigator = settings_navigator.clone();
         Rc::new(move |page| {
             for (name, item) in navigation_items.borrow().iter() {
                 if *name == page {
@@ -3480,7 +3505,7 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
                     item.remove_css_class("active");
                 }
             }
-            stack.set_visible_child_name(page);
+            settings_navigator.show(page);
         })
     };
     (panel, select_page)
@@ -3784,7 +3809,7 @@ fn compact_background_row(
     target: &'static str,
     selected: BackgroundSelection,
     registry: BackgroundItemRegistry,
-    stack: &gtk::Stack,
+    navigator: &SettingsNavigator,
     page: &'static str,
 ) -> GtkBox {
     let row = GtkBox::new(Orientation::Horizontal, 12);
@@ -3818,8 +3843,10 @@ fn compact_background_row(
     content.append(&label);
     content.append(&Image::from_icon_name("go-next-symbolic"));
     button.set_child(Some(&content));
-    let stack_for_click = stack.clone();
-    button.connect_clicked(move |_| stack_for_click.set_visible_child_name(page));
+    let navigator_for_click = navigator.clone();
+    button.connect_clicked(move |_| {
+        navigator_for_click.show(page);
+    });
     row.append(&button);
     registry.summaries.borrow_mut().push(BackgroundSummary {
         picture: preview,
@@ -4054,6 +4081,8 @@ fn background_catalog_row(
     let grid = gtk::FlowBox::new();
     grid.add_css_class("outpost-background-catalog");
     grid.set_selection_mode(gtk::SelectionMode::None);
+    grid.set_homogeneous(true);
+    grid.set_min_children_per_line(2);
     grid.set_max_children_per_line(3);
     grid.set_column_spacing(8);
     grid.set_row_spacing(8);
@@ -5501,6 +5530,11 @@ mod tests {
         assert!(summary < nested_page && nested_page < catalog && catalog < importer);
         assert!(!source.contains("appearance_page.append(&workspace_background_catalog);"));
         assert!(source.contains("let button = Button::with_label(\"Choose image…\");"));
+        assert!(source.contains("back.add_css_class(\"outpost-background-back\");"));
+        assert!(source.contains("grid.set_homogeneous(true);"));
+        assert!(source.contains("grid.set_min_children_per_line(2);"));
+        assert!(source.contains("grid.set_max_children_per_line(3);"));
+        assert!(source.contains("self.adjustment.set_value(self.adjustment.lower());"));
     }
 
     #[test]
