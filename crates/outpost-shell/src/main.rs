@@ -5480,6 +5480,30 @@ mod tests {
     }
 
     #[test]
+    fn workspace_background_catalog_is_a_nested_page_with_import() {
+        let complete_source = include_str!("main.rs");
+        let source = complete_source
+            .split_once("#[cfg(test)]")
+            .expect("test module follows the production implementation")
+            .0;
+        let summary = source
+            .find("appearance_page.append(&compact_background_row(")
+            .expect("Appearance contains the compact selected-background row");
+        let nested_page = source
+            .find("let workspace_background_page = settings_page(")
+            .expect("Workspace backgrounds have a nested page");
+        let catalog = source
+            .find("workspace_background_page.append(&workspace_background_catalog);")
+            .expect("the thumbnail catalog belongs to the nested page");
+        let importer = source
+            .find("workspace_background_page.append(&background_import_row(")
+            .expect("the personal-image chooser belongs to the nested page");
+        assert!(summary < nested_page && nested_page < catalog && catalog < importer);
+        assert!(!source.contains("appearance_page.append(&workspace_background_catalog);"));
+        assert!(source.contains("let button = Button::with_label(\"Choose image…\");"));
+    }
+
+    #[test]
     fn file_list_columns_are_sortable_resizable_and_reorderable() {
         let source = include_str!("main.rs");
         assert!(source.contains("file_view.set_reorderable(true);"));
