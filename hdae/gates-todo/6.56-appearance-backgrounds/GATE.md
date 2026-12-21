@@ -114,11 +114,11 @@ choice through the existing shared token and compositor render paths.
   palette, Overview power control, bottom clock, and narrower rail.
 - [x] Rerun local and Rocky regression and visual checks for the coordinated
   appearance revision.
-- [ ] Exclude brighter catalog entries from automatic assignment while keeping
+- [x] Exclude brighter catalog entries from automatic assignment while keeping
   the complete catalog manually selectable.
-- [ ] Derive Workspace signal colors from its background and remove the boxed
+- [x] Derive Workspace signal colors from its background and remove the boxed
   status tray without reducing control targets.
-- [ ] Rerun local and Rocky regression and visual checks for the final palette
+- [x] Rerun local and Rocky regression and visual checks for the final palette
   refinement.
 - [ ] Stop for project-owner visual, interaction, and policy review.
 
@@ -334,6 +334,23 @@ choice through the existing shared token and compositor render paths.
   48/48, strict Clippy, architecture 6/6, and the QEMU harness contract. A
   clean Rocky VM deployed the release build and passed tokens 29/29, Shell
   48/48, compositor 106/106, and strict Clippy for all affected crates.
+- Commit `c43e62c` marks Moonstone Drift and Tidal Glass as manual-only while
+  retaining all eight picker entries. Fresh selection tests exercise 128
+  injected entropy values and return only the six default-eligible entries.
+  The Workspace palette now derives its contrasting accent, focus, inactive
+  border, and snap-preview signals from the same persisted background sample.
+  The four status glyphs are 16 pixels inside their unchanged 28-pixel targets,
+  with no shared border, fill, or shadow.
+- Host verification passed tokens 29/29, Shell 48/48, Workspace library 27/27,
+  strict Clippy for the portable affected crates, formatting, architecture 6/6,
+  and the QEMU harness contract. Rocky passed tokens 29/29, Shell 48/48,
+  compositor 106/106, Workspace library 33/33, and strict Clippy for all four
+  affected crates. The installed compositor and Shell are byte-identical to the
+  release binaries. Retained live evidence at
+  `/private/tmp/outpost-gate656-workspace-final.png` shows the unboxed status
+  glyphs and coordinated Solar Veil rail; active-border color remains at the
+  required owner visual checkpoint and is deterministically covered by the
+  compositor palette-border test.
 - Foundation verification reaches an unrelated pre-existing Gate 5.6 record
   failure: `hdae/gates-todo/5.6-pinball-3d/GATE.md lacks ## Source`. Gate 6.56
   does not modify that separate open gate.
@@ -377,11 +394,13 @@ choice through the existing shared token and compositor render paths.
   `94e681a`, `80dc7a0`, `acadf38`, `f33b1c7`, `7aaa3f1`, `ebef042`,
   `5591de7`, `91d8196`, `ac2065e`, and `7af9cbc`; plus the owner-directed
   revision `e97d151`, `25eff2e`, `bea6c61`, `49ce14a`, and `33ae1df`.
+  Final palette refinement: `c43e62c`.
 
 ## Review policy and outcome
 Human checkpoint. Owner review on 2026-12-21 requested compact/nested
 background selection, Overview-owned artwork controls, per-Workspace random
 artwork, and a securely bounded OLM settings gear. Implementation has resumed
-inside this gate and is technically complete. The agent has returned for
-project-owner visual, interaction, policy, and recovery review. Gate 6.57 does
-not begin until this gate is accepted.
+inside this gate and is technically complete, including the later approved
+automatic-background, Workspace-signal, and unboxed-status refinements. The
+agent has returned for project-owner visual, interaction, policy, and recovery
+review. Gate 6.57 does not begin until this gate is accepted.

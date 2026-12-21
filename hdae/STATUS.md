@@ -101,8 +101,19 @@
   bundled backgrounds manually selectable but exclude them from automatic
   Workspace assignment; derive Workspace accent and focus borders from the
   selected background; and replace the boxed four-icon status tray with
-  slightly smaller glyphs while preserving its hit targets. Implementation and
-  fresh host/Rocky evidence are pending.
+  slightly smaller glyphs while preserving its hit targets. Commit `c43e62c`
+  implements the contract: Moonstone Drift and Tidal Glass remain manually
+  selectable but are excluded from the six-image automatic pool; Workspace
+  accent, focus, inactive border, and snap-preview colors derive from the
+  background sample; and the four 16-pixel status glyphs retain 28-pixel hit
+  targets without a shared box.
+- Final refinement evidence: host passed tokens 29/29, Shell 48/48, Workspace
+  library 27/27, strict Clippy for portable affected crates, formatting,
+  architecture 6/6, and the QEMU harness contract. Rocky passed tokens 29/29,
+  Shell 48/48, compositor 106/106, Workspace library 33/33, and strict Clippy
+  for all four affected crates. Installed compositor and Shell binaries match
+  the release build. Live evidence is retained at
+  `/private/tmp/outpost-gate656-workspace-final.png`.
 - Last evidence: Gate 6.55 implementation and deterministic verification are
   complete on 2026-12-21. Rocky Workspace passed 33 library, 17 supervisor,
   and 1 Ptyxis compatibility tests; the compositor passed 103 tests; strict
@@ -198,11 +209,10 @@
   forwarded only through PAM's documented SELinux environment. Disposable
   tests proved an unavailable role starts no desktop and malformed syntax
   prevents OLM startup; stale login sockets are removed before validation.
-- Exact next action: implement the approved automatic-background, adaptive
-  signal-color, and unboxed-status refinements; run fresh host and Rocky
-  verification; deploy for project-owner visual review. Do not start Gate 6.57,
-  move this gate to done, or publish without explicit acceptance and
-  authorization.
+- Exact next action: project-owner visual review of the deployed final Gate
+  6.56 refinement, especially the background-derived active border and unboxed
+  status glyphs. Do not start Gate 6.57, move this gate to done, or publish
+  without explicit acceptance and authorization.
 
 ## Parallel work note
 
