@@ -75,6 +75,21 @@
   at Appearance's final Desktop zoom row, while the shorter Audio page exposes
   no scrollbar. Evidence is `/private/tmp/outpost-settings-height-fixed.png`
   and `/private/tmp/outpost-settings-audio-height.png`.
+- The final owner-directed Gate 6.56 revision is implemented through commit
+  `49ce14a`. Fresh profiles coordinate Ember Reach for OLM and Overview while
+  assigning the first Workspace through persisted unused-first random
+  selection. Workspace backgrounds now derive shared dark surface tokens for
+  compositor, Shell, and generated per-Workspace GTK themes. Overview owns
+  power/session actions; the 56-pixel Workspace rail ends with status and the
+  clock instead of power. Host tokens 29/29, Shell 48/48, Workspace library
+  27/27, strict Clippy, architecture 6/6, formatting, and the QEMU contract
+  passed. Rocky compositor 106/106, Shell 48/48, tokens 29/29, Workspace 33
+  library plus 17 supervisor and 1 compatibility tests, and strict Clippy
+  passed. The running release binaries match the deployment. Retained visual
+  evidence is `/private/tmp/outpost-gate-656-final.png`,
+  `/private/tmp/outpost-gate-656-overview.png`,
+  `/private/tmp/outpost-gate-656-workspace.png`, and
+  `/private/tmp/outpost-gate-656-workspace2.png`.
 - Last evidence: Gate 6.55 implementation and deterministic verification are
   complete on 2026-12-21. Rocky Workspace passed 33 library, 17 supervisor,
   and 1 Ptyxis compatibility tests; the compositor passed 103 tests; strict
@@ -170,12 +185,10 @@
   forwarded only through PAM's documented SELinux environment. Disposable
   tests proved an unavailable role starts no desktop and malformed syntax
   prevents OLM startup; stale login sockets are removed before validation.
-- Exact next action: implement and deploy the owner-approved final Gate 6.56
-  appearance revision: coordinated Ember defaults, persisted random first
-  Workspace artwork, adaptive Workspace surfaces, Overview power, bottom clock,
-  and a narrower rail. Then return for visual, interaction, policy, and recovery
-  review. Do not start Gate 6.57, move this gate to done, or publish without
-  explicit acceptance and authorization.
+- Exact next action: project-owner visual, interaction, policy, and recovery
+  review of the deployed final Gate 6.56 appearance revision. Do not start Gate
+  6.57, move this gate to done, or publish without explicit acceptance and
+  authorization.
 
 ## Parallel work note
 

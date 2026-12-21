@@ -105,9 +105,9 @@ choice through the existing shared token and compositor render paths.
 - [x] Add the bounded login-screen settings gear, staged authenticated save,
   root locks, and lock-screen accessibility-only behavior.
 - [x] Rerun local and Rocky regression, persistence, policy, and visual checks.
-- [ ] Apply the owner-approved coordinated defaults, adaptive Workspace
+- [x] Apply the owner-approved coordinated defaults, adaptive Workspace
   palette, Overview power control, bottom clock, and narrower rail.
-- [ ] Rerun local and Rocky regression and visual checks for the coordinated
+- [x] Rerun local and Rocky regression and visual checks for the coordinated
   appearance revision.
 - [ ] Stop for project-owner visual, interaction, and policy review.
 
@@ -292,6 +292,22 @@ choice through the existing shared token and compositor render paths.
   shorter Audio page has no scrollbar. Retained evidence is
   `/private/tmp/outpost-settings-height-fixed.png` and
   `/private/tmp/outpost-settings-audio-height.png`.
+- The coordinated appearance revision is implemented in commits `25eff2e`,
+  `bea6c61`, and `49ce14a`. Host verification passed tokens 29/29, Shell 48/48,
+  Workspace library 27/27, strict Clippy, formatting, architecture 6/6, and the
+  QEMU harness contract. Rocky passed compositor 106/106, Shell 48/48, tokens
+  29/29, Workspace 33 library plus 17 supervisor and 1 compatibility tests,
+  and strict Clippy across all affected crates. The running release compositor
+  and both Shell processes are byte-identical to the deployed binaries.
+- Live Rocky evidence confirms Ember Reach on OLM, Overview with the new Power
+  action, warm and teal per-Workspace palettes, a 56-pixel rail, and the clock
+  in the rail's bottom position. The current supervisors export separate
+  `Outpost-Workspace-1` and `Outpost-Workspace-2` GTK themes from the shared
+  runtime theme directory. Retained frames are
+  `/private/tmp/outpost-gate-656-final.png`,
+  `/private/tmp/outpost-gate-656-overview.png`,
+  `/private/tmp/outpost-gate-656-workspace.png`, and
+  `/private/tmp/outpost-gate-656-workspace2.png`.
 - Foundation verification reaches an unrelated pre-existing Gate 5.6 record
   failure: `hdae/gates-todo/5.6-pinball-3d/GATE.md lacks ## Source`. Gate 6.56
   does not modify that separate open gate.
@@ -329,7 +345,8 @@ choice through the existing shared token and compositor render paths.
   `c5f9d81`, `736868d`, `7dbcd6a`, `70f435c`, `ad7a32f`, `cd567c2`,
   `d9b4801`, `1b91c48`, `7a0300a`, `1e01a0c`, `ccac2e3`, `bd9a3e5`,
   `94e681a`, `80dc7a0`, `acadf38`, `f33b1c7`, `7aaa3f1`, `ebef042`,
-  `5591de7`, `91d8196`, `ac2065e`, and `7af9cbc`
+  `5591de7`, `91d8196`, `ac2065e`, and `7af9cbc`; plus the owner-directed
+  revision `e97d151`, `25eff2e`, `bea6c61`, and `49ce14a`.
 
 ## Review policy and outcome
 Human checkpoint. Owner review on 2026-12-21 requested compact/nested
