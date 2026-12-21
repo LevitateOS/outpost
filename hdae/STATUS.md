@@ -54,6 +54,13 @@
   `/private/tmp/outpost-background-picker.png`, and
   `/private/tmp/outpost-background-picker-import.png`. Shell passed 47/47 and
   strict Clippy with a structural regression check for the nested workflow.
+- The next visual review found retained scroll position, a weak text-only back
+  action, and full-width background bars. Commit `91d8196` resets the detail
+  viewport on every Settings transition, adds an arrow-backed Appearance
+  control, and renders the catalog as a homogeneous two-to-three-column tile
+  grid. Host and Rocky passed Shell 47/47, tokens 28/28, and strict Clippy.
+  Retained frames are `/private/tmp/outpost-background-grid.png` and
+  `/private/tmp/outpost-appearance-reset.png`.
 - Last evidence: Gate 6.55 implementation and deterministic verification are
   complete on 2026-12-21. Rocky Workspace passed 33 library, 17 supervisor,
   and 1 Ptyxis compatibility tests; the compositor passed 103 tests; strict

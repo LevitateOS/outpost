@@ -235,6 +235,15 @@ choice through the existing shared token and compositor render paths.
   `/private/tmp/outpost-background-picker.png`, and
   `/private/tmp/outpost-background-picker-import.png`. Shell passed 47/47 and
   strict Clippy with a new regression assertion for this page ownership.
+- Follow-up review found that the nested catalog retained its long scroll
+  position when returning to Appearance, its text-only return action was not
+  visually clear, and the catalog expanded each item into a horizontal bar.
+  Settings navigation now resets the shared detail viewport to the top, the
+  nested page has an arrow-backed Appearance control, and its homogeneous
+  FlowBox renders two or three columns of thumbnail tiles. Rocky and host both
+  passed Shell 47/47, tokens 28/28, and strict Clippy. Live evidence is
+  `/private/tmp/outpost-background-grid.png` and
+  `/private/tmp/outpost-appearance-reset.png`.
 - Foundation verification reaches an unrelated pre-existing Gate 5.6 record
   failure: `hdae/gates-todo/5.6-pinball-3d/GATE.md lacks ## Source`. Gate 6.56
   does not modify that separate open gate.
@@ -266,7 +275,8 @@ choice through the existing shared token and compositor render paths.
 - Actual commits: `77939a1`, `bb42fda`, `9522d1c`, `d08cda2`, `2cdac75`,
   `c5f9d81`, `736868d`, `7dbcd6a`, `70f435c`, `ad7a32f`, `cd567c2`,
   `d9b4801`, `1b91c48`, `7a0300a`, `1e01a0c`, `ccac2e3`, `bd9a3e5`,
-  `94e681a`, `80dc7a0`, `acadf38`, `f33b1c7`, `7aaa3f1`, and `ebef042`
+  `94e681a`, `80dc7a0`, `acadf38`, `f33b1c7`, `7aaa3f1`, `ebef042`,
+  `5591de7`, and `91d8196`
 
 ## Review policy and outcome
 Human checkpoint. Owner review on 2026-12-21 requested compact/nested
