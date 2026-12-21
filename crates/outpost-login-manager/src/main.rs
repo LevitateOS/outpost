@@ -28,8 +28,8 @@ mod linux {
     };
 
     use outpost_login_manager::{
-        AuthenticationBackend, AuthenticationError, AuthenticationResponse, LoginManagerRequest,
-        ManagedLogin, SecretBytes, Session, SystemAction,
+        AuthenticationBackend, AuthenticationError, AuthenticationResponse, LoginClockFormat,
+        LoginManagerRequest, LoginPresentation, ManagedLogin, SecretBytes, Session, SystemAction,
         configuration::{
             AuthenticationMode, LoginManagerConfiguration, load_trusted_configuration,
             validate_faillock_policy,
@@ -56,6 +56,7 @@ mod linux {
     const GREETER_ACCEPTED_TRANSITION_DELAY: Duration = Duration::from_millis(680);
     const USER_LOGIN_BACKGROUND_DIRECTORY: &str = "/var/lib/outpost";
     const USER_LOGIN_BACKGROUND_PATH: &str = "/var/lib/outpost/login-background.user.png";
+    const USER_LOGIN_PRESENTATION_PATH: &str = "/var/lib/outpost/login-presentation.user.conf";
 
     pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         if unsafe { libc::geteuid() } != 0 {
@@ -119,14 +120,17 @@ mod linux {
             .map_err(io::Error::other)?;
         let socket = bind_socket(greeter_login.identity().uid, greeter_login.identity().gid)?;
         socket.set_nonblocking(true)?;
-        let greeter_session = greeter_command(sessions, default_session, configuration);
+        let saved_presentation = load_user_login_presentation();
+        let presentation = effective_login_presentation(configuration, &saved_presentation);
+        let greeter_session =
+            greeter_command(sessions, default_session, configuration, &presentation);
         let greeter = spawn_greeter_worker(&greeter_session, greeter_login)?;
         log_event(
             "greeter-started",
             &format!("pid={} uid={}", greeter.pid, greeter.uid),
         );
 
-        let (session, login, mut stream) = loop {
+        let (session, login, mut stream, requested_presentation) = loop {
             let stream = match socket.accept() {
                 Ok((stream, _)) => stream,
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
@@ -209,10 +213,11 @@ mod linux {
             if configuration.background_locked {
                 backend = backend.with_session_environment("OUTPOST_LOGIN_BACKGROUND_LOCKED", "1");
             }
+            let requested_presentation = request.presentation.clone();
             let login = backend.authenticate(&request.username, &request.password);
             drop(request.password);
             match login {
-                Ok(login) => break (session, login, stream),
+                Ok(login) => break (session, login, stream, requested_presentation),
                 Err(error) => {
                     log_authentication_denial(error);
                     let mut stream = stream;
@@ -220,6 +225,24 @@ mod linux {
                 }
             }
         };
+
+        if let Some(requested) = requested_presentation {
+            if let Err(error) = persist_authenticated_login_presentation(
+                &requested,
+                &saved_presentation,
+                configuration,
+            ) {
+                log_event(
+                    "login-presentation-rejected",
+                    &format!("reason=persistence error={error}"),
+                );
+            } else {
+                log_event(
+                    "login-presentation-updated",
+                    &format!("uid={}", login.identity().uid),
+                );
+            }
+        }
 
         write_authentication_response(&mut stream, AuthenticationResponse::Accepted)?;
         log_event(
@@ -577,6 +600,7 @@ mod linux {
         sessions: &[Session],
         default_session: &str,
         configuration: &LoginManagerConfiguration,
+        presentation: &LoginPresentation,
     ) -> Session {
         let catalog = sessions
             .iter()
@@ -601,6 +625,28 @@ mod linux {
         if configuration.background_locked {
             command.push("OUTPOST_LOGIN_BACKGROUND_LOCKED=1".into());
         }
+        command.push(
+            format!(
+                "OUTPOST_LOGIN_CLOCK_FORMAT={}",
+                presentation.clock_format.id()
+            )
+            .into(),
+        );
+        if presentation.reduced_motion {
+            command.push("OUTPOST_LOGIN_REDUCED_MOTION=1".into());
+        }
+        if presentation.high_contrast {
+            command.push("OUTPOST_LOGIN_HIGH_CONTRAST=1".into());
+        }
+        if configuration.presentation.clock_format_locked {
+            command.push("OUTPOST_LOGIN_CLOCK_FORMAT_LOCKED=1".into());
+        }
+        if configuration.presentation.reduced_motion_locked {
+            command.push("OUTPOST_LOGIN_REDUCED_MOTION_LOCKED=1".into());
+        }
+        if configuration.presentation.high_contrast_locked {
+            command.push("OUTPOST_LOGIN_HIGH_CONTRAST_LOCKED=1".into());
+        }
         command.push("/usr/local/bin/outpost-compositor".into());
         Session {
             id: "outpost-greeter".to_owned(),
@@ -620,6 +666,138 @@ mod linux {
         fs::symlink_metadata(USER_LOGIN_BACKGROUND_PATH).is_ok_and(|metadata| {
             metadata.is_file() && metadata.uid() == 0 && metadata.mode() & 0o022 == 0
         })
+    }
+
+    fn effective_login_presentation(
+        configuration: &LoginManagerConfiguration,
+        saved: &LoginPresentation,
+    ) -> LoginPresentation {
+        LoginPresentation {
+            background: None,
+            clock_format: if configuration.presentation.clock_format_locked {
+                configuration.presentation.clock_format
+            } else {
+                saved.clock_format
+            },
+            reduced_motion: if configuration.presentation.reduced_motion_locked {
+                configuration.presentation.reduced_motion
+            } else {
+                saved.reduced_motion
+            },
+            high_contrast: if configuration.presentation.high_contrast_locked {
+                configuration.presentation.high_contrast
+            } else {
+                saved.high_contrast
+            },
+        }
+    }
+
+    fn load_user_login_presentation() -> LoginPresentation {
+        let Ok(metadata) = fs::symlink_metadata(USER_LOGIN_PRESENTATION_PATH) else {
+            return LoginPresentation::default();
+        };
+        if !metadata.is_file() || metadata.uid() != 0 || metadata.mode() & 0o022 != 0 {
+            return LoginPresentation::default();
+        }
+        let Ok(contents) = fs::read_to_string(USER_LOGIN_PRESENTATION_PATH) else {
+            return LoginPresentation::default();
+        };
+        parse_user_login_presentation(&contents).unwrap_or_default()
+    }
+
+    fn parse_user_login_presentation(contents: &str) -> Option<LoginPresentation> {
+        let mut presentation = LoginPresentation::default();
+        for line in contents.lines() {
+            let (key, value) = line.split_once('=')?;
+            match key {
+                "ClockFormat" => {
+                    presentation.clock_format = match value {
+                        "12-hour" => LoginClockFormat::TwelveHour,
+                        "24-hour" => LoginClockFormat::TwentyFourHour,
+                        _ => return None,
+                    };
+                }
+                "ReducedMotion" => presentation.reduced_motion = parse_saved_bool(value)?,
+                "HighContrast" => presentation.high_contrast = parse_saved_bool(value)?,
+                _ => return None,
+            }
+        }
+        Some(presentation)
+    }
+
+    fn parse_saved_bool(value: &str) -> Option<bool> {
+        match value {
+            "true" => Some(true),
+            "false" => Some(false),
+            _ => None,
+        }
+    }
+
+    fn persist_authenticated_login_presentation(
+        requested: &LoginPresentation,
+        saved: &LoginPresentation,
+        configuration: &LoginManagerConfiguration,
+    ) -> io::Result<()> {
+        if !configuration.background_locked
+            && let Some(background) = requested.background.as_deref()
+        {
+            let source = if background == "default" {
+                PathBuf::from("/usr/share/outpost/summary-wallpaper.png")
+            } else {
+                outpost_tokens::background(background)
+                    .map(|background| {
+                        PathBuf::from(format!(
+                            "/usr/share/outpost/backgrounds/{}.png",
+                            background.id
+                        ))
+                    })
+                    .ok_or_else(|| io::Error::other("unknown login background"))?
+            };
+            let png = fs::read(source)?;
+            install_user_login_background(&png)?;
+        }
+
+        let effective = LoginPresentation {
+            background: None,
+            clock_format: if configuration.presentation.clock_format_locked {
+                saved.clock_format
+            } else {
+                requested.clock_format
+            },
+            reduced_motion: if configuration.presentation.reduced_motion_locked {
+                saved.reduced_motion
+            } else {
+                requested.reduced_motion
+            },
+            high_contrast: if configuration.presentation.high_contrast_locked {
+                saved.high_contrast
+            } else {
+                requested.high_contrast
+            },
+        };
+        fs::create_dir_all(USER_LOGIN_BACKGROUND_DIRECTORY)?;
+        let pending = format!(
+            "{USER_LOGIN_BACKGROUND_DIRECTORY}/.login-presentation-{}.pending",
+            std::process::id()
+        );
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o644)
+            .open(&pending)?;
+        let result = (|| {
+            writeln!(file, "ClockFormat={}", effective.clock_format.id())?;
+            writeln!(file, "ReducedMotion={}", effective.reduced_motion)?;
+            writeln!(file, "HighContrast={}", effective.high_contrast)?;
+            file.set_permissions(fs::Permissions::from_mode(0o644))?;
+            file.sync_all()?;
+            fs::rename(&pending, USER_LOGIN_PRESENTATION_PATH)?;
+            File::open(USER_LOGIN_BACKGROUND_DIRECTORY)?.sync_all()
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(&pending);
+        }
+        result
     }
 
     fn install_user_login_background(png: &[u8]) -> io::Result<(u32, u32)> {
@@ -769,5 +947,49 @@ mod linux {
 
     fn log_event(event: &str, fields: &str) {
         eprintln!("olm event={event} {fields}");
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn saved_login_presentation_is_exact_and_bounded() {
+            let parsed = parse_user_login_presentation(
+                "ClockFormat=12-hour\nReducedMotion=true\nHighContrast=false\n",
+            )
+            .unwrap();
+            assert_eq!(parsed.clock_format, LoginClockFormat::TwelveHour);
+            assert!(parsed.reduced_motion);
+            assert!(!parsed.high_contrast);
+            for contents in [
+                "ClockFormat=local\nReducedMotion=true\nHighContrast=false\n",
+                "ClockFormat=24-hour\nReducedMotion=yes\nHighContrast=false\n",
+                "ClockFormat=24-hour\nReducedMotion=false\nSecurityPolicy=off\n",
+            ] {
+                assert_eq!(parse_user_login_presentation(contents), None);
+            }
+        }
+
+        #[test]
+        fn administrator_locks_override_without_discarding_saved_choices() {
+            let saved = LoginPresentation {
+                background: None,
+                clock_format: LoginClockFormat::TwelveHour,
+                reduced_motion: true,
+                high_contrast: false,
+            };
+            let mut configuration = LoginManagerConfiguration::default();
+            configuration.presentation.clock_format_locked = true;
+            configuration.presentation.clock_format = LoginClockFormat::TwentyFourHour;
+            configuration.presentation.high_contrast_locked = true;
+            configuration.presentation.high_contrast = true;
+            let effective = effective_login_presentation(&configuration, &saved);
+            assert_eq!(effective.clock_format, LoginClockFormat::TwentyFourHour);
+            assert!(effective.reduced_motion);
+            assert!(effective.high_contrast);
+            assert_eq!(saved.clock_format, LoginClockFormat::TwelveHour);
+            assert!(!saved.high_contrast);
+        }
     }
 }

@@ -12,11 +12,13 @@ use std::{
 
 use gtk::{
     Align, Application, ApplicationWindow, Box as GtkBox, Button, DropDown, Entry, Grid, Image,
-    Label, Orientation, Overlay, PasswordEntry, Picture, Spinner, StringList, ToggleButton, gdk,
+    Label, Orientation, Overlay, PasswordEntry, Picture, Popover, Spinner, StringList, Switch, gdk,
     glib, prelude::*,
 };
 use outpost_login_manager::{
-    AuthenticationResponse, SystemAction, write_authenticate_request, write_system_action_request,
+    AuthenticationResponse, LoginClockFormat, LoginPresentation, SystemAction,
+    write_authenticate_request, write_authenticate_request_with_presentation,
+    write_system_action_request,
 };
 
 const APPLICATION_ID: &str = "org.resf.Outpost.Greeter";
@@ -57,10 +59,22 @@ fn build_ui(application: &Application) {
 
     let root = Overlay::new();
     root.add_css_class("greeter-horizon");
+    let reduced_motion = Rc::new(Cell::new(
+        env::var_os("OUTPOST_LOGIN_REDUCED_MOTION").is_some(),
+    ));
+    let high_contrast = Rc::new(Cell::new(
+        env::var_os("OUTPOST_LOGIN_HIGH_CONTRAST").is_some(),
+    ));
+    let twelve_hour_clock = Rc::new(Cell::new(
+        env::var("OUTPOST_LOGIN_CLOCK_FORMAT").as_deref() == Ok("12-hour"),
+    ));
+    if high_contrast.get() {
+        root.add_css_class("high-contrast");
+    }
     let wallpaper_path = env::var_os("OUTPOST_LOGIN_BACKGROUND")
         .filter(|path| std::path::Path::new(path).is_absolute())
         .unwrap_or_else(|| WALLPAPER_PATH.into());
-    let wallpaper = Picture::for_filename(wallpaper_path);
+    let wallpaper = Picture::for_filename(&wallpaper_path);
     wallpaper.set_can_shrink(true);
     wallpaper.set_hexpand(true);
     wallpaper.set_vexpand(true);
@@ -183,7 +197,7 @@ fn build_ui(application: &Application) {
     card.append(&actions);
 
     let submitting = Rc::new(Cell::new(false));
-    let reduced_motion = Rc::new(Cell::new(false));
+    let selected_background = Rc::new(Cell::new(0_u32));
     let transition_root = transition_cover.clone();
     let transition_reduced_motion = Rc::clone(&reduced_motion);
     let submit = {
@@ -198,6 +212,9 @@ fn build_ui(application: &Application) {
         let mark = mark.clone();
         let submitting = Rc::clone(&submitting);
         let application = application.clone();
+        let twelve_hour_clock = Rc::clone(&twelve_hour_clock);
+        let high_contrast = Rc::clone(&high_contrast);
+        let selected_background_for_submit = Rc::clone(&selected_background);
         move || {
             if submitting.replace(true) {
                 return;
@@ -215,6 +232,16 @@ fn build_ui(application: &Application) {
                 .get(selected)
                 .map(|(id, _)| id.clone())
                 .unwrap_or_else(|| "outpost".to_owned());
+            let presentation = (!lock_mode).then(|| LoginPresentation {
+                background: login_background_selection(selected_background_for_submit.get()),
+                clock_format: if twelve_hour_clock.get() {
+                    LoginClockFormat::TwelveHour
+                } else {
+                    LoginClockFormat::TwentyFourHour
+                },
+                reduced_motion: transition_reduced_motion.get(),
+                high_contrast: high_contrast.get(),
+            });
             let status_clone = status.clone();
             let spinner_clone = spinner.clone();
             let progress_clone = progress.clone();
@@ -228,7 +255,12 @@ fn build_ui(application: &Application) {
             let pending = Arc::new(Mutex::new(None));
             let pending_worker = Arc::clone(&pending);
             std::thread::spawn(move || {
-                let response = authenticate(&username_value, &password_value, &session_id);
+                let response = authenticate(
+                    &username_value,
+                    &password_value,
+                    &session_id,
+                    presentation.as_ref(),
+                );
                 if let Ok(mut slot) = pending_worker.lock() {
                     *slot = Some(response);
                 }
@@ -330,12 +362,13 @@ fn build_ui(application: &Application) {
     date_label.set_halign(Align::End);
     clock.append(&time_label);
     clock.append(&date_label);
-    update_clock(&time_label, &date_label);
+    update_clock(&time_label, &date_label, twelve_hour_clock.get());
     glib::timeout_add_local(Duration::from_secs(15), {
         let time_label = time_label.clone();
         let date_label = date_label.clone();
+        let twelve_hour_clock = Rc::clone(&twelve_hour_clock);
         move || {
-            update_clock(&time_label, &date_label);
+            update_clock(&time_label, &date_label, twelve_hour_clock.get());
             glib::ControlFlow::Continue
         }
     });
@@ -372,17 +405,113 @@ fn build_ui(application: &Application) {
     footer.set_valign(Align::End);
     footer.set_margin_end(25);
     footer.set_margin_bottom(20);
-    let access = ToggleButton::new();
-    let access_icon = Image::from_icon_name("preferences-desktop-accessibility-symbolic");
-    access_icon.set_pixel_size(20);
-    access.set_child(Some(&access_icon));
-    access.set_tooltip_text(Some("Reduced motion"));
-    access.add_css_class("footer-icon");
-    access.connect_toggled({
+    let settings = Button::new();
+    let settings_icon = Image::from_icon_name("emblem-system-symbolic");
+    settings_icon.set_pixel_size(20);
+    settings.set_child(Some(&settings_icon));
+    settings.set_tooltip_text(Some(if lock_mode {
+        "Accessibility"
+    } else {
+        "Login appearance and accessibility"
+    }));
+    settings.add_css_class("footer-icon");
+    let settings_popover = Popover::new();
+    settings_popover.add_css_class("login-settings-popover");
+    settings_popover.set_parent(&settings);
+    let settings_content = GtkBox::new(Orientation::Vertical, 10);
+    settings_content.set_margin_top(14);
+    settings_content.set_margin_bottom(14);
+    settings_content.set_margin_start(16);
+    settings_content.set_margin_end(16);
+    let settings_title = Label::new(Some(if lock_mode {
+        "Accessibility"
+    } else {
+        "Login settings"
+    }));
+    settings_title.add_css_class("login-settings-title");
+    settings_title.set_halign(Align::Start);
+    settings_content.append(&settings_title);
+
+    if !lock_mode {
+        let background_names = std::iter::once("Current background")
+            .chain(std::iter::once("Outpost Horizon"))
+            .chain(
+                outpost_tokens::BACKGROUNDS
+                    .iter()
+                    .map(|background| background.name),
+            )
+            .collect::<Vec<_>>();
+        let background_model = StringList::new(&background_names);
+        let background = DropDown::new(Some(background_model), None::<gtk::Expression>);
+        background.set_selected(0);
+        background.set_sensitive(env::var_os("OUTPOST_LOGIN_BACKGROUND_LOCKED").is_none());
+        background.set_hexpand(true);
+        let background_row = login_setting_row("Background", &background);
+        settings_content.append(&background_row);
+        background.connect_selected_notify({
+            let selected_background = Rc::clone(&selected_background);
+            let wallpaper = wallpaper.clone();
+            let current_wallpaper = wallpaper_path.clone();
+            move |background| {
+                let selected = background.selected();
+                selected_background.set(selected);
+                let path = login_background_path(selected)
+                    .unwrap_or_else(|| current_wallpaper.clone().into());
+                wallpaper.set_filename(Some(path));
+            }
+        });
+
+        let clock_model = StringList::new(&["12-hour", "24-hour"]);
+        let clock_format = DropDown::new(Some(clock_model), None::<gtk::Expression>);
+        clock_format.set_selected(if twelve_hour_clock.get() { 0 } else { 1 });
+        clock_format.set_sensitive(env::var_os("OUTPOST_LOGIN_CLOCK_FORMAT_LOCKED").is_none());
+        clock_format.set_hexpand(true);
+        let clock_row = login_setting_row("Clock", &clock_format);
+        settings_content.append(&clock_row);
+        clock_format.connect_selected_notify({
+            let twelve_hour_clock = Rc::clone(&twelve_hour_clock);
+            let time_label = time_label.clone();
+            let date_label = date_label.clone();
+            move |clock| {
+                twelve_hour_clock.set(clock.selected() == 0);
+                update_clock(&time_label, &date_label, twelve_hour_clock.get());
+            }
+        });
+    }
+
+    let reduced = Switch::new();
+    reduced.set_active(reduced_motion.get());
+    reduced
+        .set_sensitive(lock_mode || env::var_os("OUTPOST_LOGIN_REDUCED_MOTION_LOCKED").is_none());
+    settings_content.append(&login_setting_row("Reduced motion", &reduced));
+    reduced.connect_active_notify({
         let reduced_motion = Rc::clone(&reduced_motion);
-        move |access| reduced_motion.set(access.is_active())
+        move |reduced| reduced_motion.set(reduced.is_active())
     });
-    footer.append(&access);
+
+    let contrast = Switch::new();
+    contrast.set_active(high_contrast.get());
+    contrast
+        .set_sensitive(lock_mode || env::var_os("OUTPOST_LOGIN_HIGH_CONTRAST_LOCKED").is_none());
+    settings_content.append(&login_setting_row("High contrast", &contrast));
+    contrast.connect_active_notify({
+        let high_contrast = Rc::clone(&high_contrast);
+        let root = root.clone();
+        move |contrast| {
+            high_contrast.set(contrast.is_active());
+            if contrast.is_active() {
+                root.add_css_class("high-contrast");
+            } else {
+                root.remove_css_class("high-contrast");
+            }
+        }
+    });
+    settings_popover.set_child(Some(&settings_content));
+    settings.connect_clicked({
+        let settings_popover = settings_popover.clone();
+        move |_| settings_popover.popup()
+    });
+    footer.append(&settings);
     let restart = Button::new();
     let restart_icon = Image::from_icon_name("view-refresh-symbolic");
     restart_icon.set_pixel_size(20);
@@ -407,12 +536,55 @@ fn build_ui(application: &Application) {
     username.grab_focus();
 }
 
-fn authenticate(username: &str, password: &[u8], session: &str) -> AuthenticationResponse {
+fn login_setting_row<W: glib::prelude::IsA<gtk::Widget>>(name: &str, control: &W) -> GtkBox {
+    let row = GtkBox::new(Orientation::Horizontal, 18);
+    row.add_css_class("login-setting-row");
+    let label = Label::new(Some(name));
+    label.set_halign(Align::Start);
+    label.set_hexpand(true);
+    row.append(&label);
+    row.append(control);
+    row
+}
+
+fn login_background_selection(selected: u32) -> Option<String> {
+    match selected {
+        0 => None,
+        1 => Some("default".to_owned()),
+        selected => outpost_tokens::BACKGROUNDS
+            .get(usize::try_from(selected - 2).ok()?)
+            .map(|background| background.id.to_owned()),
+    }
+}
+
+fn login_background_path(selected: u32) -> Option<std::path::PathBuf> {
+    match login_background_selection(selected)?.as_str() {
+        "default" => Some(WALLPAPER_PATH.into()),
+        background => Some(format!("/usr/share/outpost/backgrounds/{background}.png").into()),
+    }
+}
+
+fn authenticate(
+    username: &str,
+    password: &[u8],
+    session: &str,
+    presentation: Option<&LoginPresentation>,
+) -> AuthenticationResponse {
     let socket = env::var("OUTPOST_LOGIN_SOCKET").unwrap_or_else(|_| DEFAULT_SOCKET.to_owned());
     let Ok(mut stream) = UnixStream::connect(socket) else {
         return AuthenticationResponse::Failed;
     };
-    if write_authenticate_request(&mut stream, username, password, session).is_err() {
+    let request = match presentation {
+        Some(presentation) => write_authenticate_request_with_presentation(
+            &mut stream,
+            username,
+            password,
+            session,
+            presentation,
+        ),
+        None => write_authenticate_request(&mut stream, username, password, session),
+    };
+    if request.is_err() {
         return AuthenticationResponse::Failed;
     }
     let _ = stream.shutdown(std::net::Shutdown::Write);
@@ -445,14 +617,14 @@ fn default_session_index(sessions: &[(String, String)]) -> usize {
         .unwrap_or(0)
 }
 
-fn update_clock(time: &Label, date: &Label) {
+fn update_clock(time: &Label, date: &Label, twelve_hour: bool) {
     let Ok(now) = glib::DateTime::now_local() else {
         time.set_text("--:--");
         date.set_text("Date unavailable");
         return;
     };
     let value = now
-        .format("%H:%M")
+        .format(if twelve_hour { "%-I:%M" } else { "%H:%M" })
         .map_or_else(|_| "--:--".to_owned(), |value| value.to_string());
     time.set_text(&value);
     let value = now
@@ -518,11 +690,16 @@ fn stylesheet() -> String {
          button.suggested-action {{ min-height: 44px; padding: 0 24px; border: none; border-radius: 6px; background: {accent}; color: #17130e; font-size: 18px; font-weight: 750; box-shadow: 0 12px 28px rgba(0,0,0,0.28); }}\n\
          button.suggested-action:hover {{ background: #ffb943; }}\n\
          .greeter-clock {{ color: {text}; }}\n\
+         .greeter-horizon.high-contrast .login-form, .greeter-horizon.high-contrast .greeter-clock, .greeter-horizon.high-contrast .authentication-label {{ background: rgba(0,0,0,0.74); }}\n\
+         .greeter-horizon.high-contrast .login-form {{ padding: 18px; }}\n\
          .clock-time {{ font-size: 22px; font-weight: 800; }}\n\
          .clock-date {{ font-size: 14px; font-weight: 400; }}\n\
          .authentication-label {{ color: {text}; font-size: 13px; }}\n\
          .administrator-banner {{ color: {text}; font-size: 14px; font-weight: 650; padding: 9px 18px; background: rgba(3,25,27,0.78); border: 1px solid rgba(244,239,229,0.34); border-radius: 6px; }}\n\
          .greeter-footer {{ color: {text}; }}\n\
+         .login-settings-popover contents {{ min-width: 310px; background: #102326; color: {text}; border: 1px solid rgba(244,239,229,0.30); border-radius: 8px; }}\n\
+         .login-settings-title {{ color: {text}; font-size: 18px; font-weight: 750; }}\n\
+         .login-setting-row {{ min-height: 38px; color: {text}; }}\n\
          .footer-icon, .power-action {{ min-width: 34px; min-height: 34px; padding: 0; color: {text}; background: transparent; border: none; border-radius: 999px; box-shadow: none; }}\n\
          .footer-icon:hover, .power-action:hover {{ background: rgba(255,255,255,0.10); }}\n\
          .footer-icon:checked {{ background: rgba(255,174,45,0.24); color: #ffb12d; }}\n\
@@ -571,5 +748,23 @@ mod tests {
     fn sessions_are_bounded_to_the_manager_supplied_catalog() {
         let sessions = vec![("outpost".to_owned(), "Outpost".to_owned())];
         assert_eq!(default_session_index(&sessions), 0);
+    }
+
+    #[test]
+    fn login_background_choices_are_only_the_installed_catalog() {
+        assert_eq!(login_background_selection(0), None);
+        assert_eq!(login_background_selection(1).as_deref(), Some("default"));
+        assert_eq!(
+            login_background_selection(2).as_deref(),
+            Some(outpost_tokens::BACKGROUNDS[0].id)
+        );
+        assert_eq!(
+            login_background_selection((outpost_tokens::BACKGROUNDS.len() + 1) as u32).as_deref(),
+            Some(outpost_tokens::BACKGROUNDS[7].id)
+        );
+        assert_eq!(
+            login_background_selection((outpost_tokens::BACKGROUNDS.len() + 2) as u32),
+            None
+        );
     }
 }

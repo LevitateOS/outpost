@@ -7,6 +7,7 @@ rust-version = "1.88"
 
 [dependencies]
 libc = "=0.2.191"
+outpost-tokens = { path = "../outpost-tokens" }
 
 [[bin]]
 name = "outpost-login-manager"

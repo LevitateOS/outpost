@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::validate_session_id;
+use crate::{LoginClockFormat, validate_session_id};
 
 const MAX_BANNER_BYTES: usize = 2048;
 
@@ -68,8 +68,19 @@ pub struct LoginManagerConfiguration {
     pub default_session: Option<String>,
     pub background: Option<PathBuf>,
     pub background_locked: bool,
+    pub presentation: PresentationPolicy,
     pub selinux: SelinuxTransition,
     pub authentication: AuthenticationPolicy,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct PresentationPolicy {
+    pub clock_format: LoginClockFormat,
+    pub clock_format_locked: bool,
+    pub reduced_motion: bool,
+    pub reduced_motion_locked: bool,
+    pub high_contrast: bool,
+    pub high_contrast_locked: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -196,6 +207,28 @@ pub fn parse_configuration(
                     _ => return Err(ConfigurationError::Invalid),
                 };
             }
+            ("Appearance", "ClockFormat") => {
+                configuration.presentation.clock_format = match value {
+                    "12-hour" => LoginClockFormat::TwelveHour,
+                    "24-hour" => LoginClockFormat::TwentyFourHour,
+                    _ => return Err(ConfigurationError::Invalid),
+                };
+            }
+            ("Appearance", "ClockFormatLocked") => {
+                configuration.presentation.clock_format_locked = parse_bool(value)?;
+            }
+            ("Appearance", "ReducedMotion") => {
+                configuration.presentation.reduced_motion = parse_bool(value)?;
+            }
+            ("Appearance", "ReducedMotionLocked") => {
+                configuration.presentation.reduced_motion_locked = parse_bool(value)?;
+            }
+            ("Appearance", "HighContrast") => {
+                configuration.presentation.high_contrast = parse_bool(value)?;
+            }
+            ("Appearance", "HighContrastLocked") => {
+                configuration.presentation.high_contrast_locked = parse_bool(value)?;
+            }
             ("Authentication", "Mode") => {
                 configuration.authentication.mode = match value {
                     "password" => AuthenticationMode::Password,
@@ -251,6 +284,14 @@ pub fn parse_configuration(
         return Err(ConfigurationError::Invalid);
     }
     Ok(configuration)
+}
+
+fn parse_bool(value: &str) -> Result<bool, ConfigurationError> {
+    match value {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        _ => Err(ConfigurationError::Invalid),
+    }
 }
 
 fn valid_background_path(value: &str) -> bool {
@@ -361,6 +402,23 @@ mod tests {
             Some(Path::new("/var/lib/outpost/login-background.png"))
         );
         assert!(configuration.background_locked);
+    }
+
+    #[test]
+    fn parses_root_controlled_login_presentation_policy() {
+        let configuration = parse_configuration(
+            "[Appearance]\nClockFormat=12-hour\nClockFormatLocked=true\nReducedMotion=true\nReducedMotionLocked=true\nHighContrast=true\nHighContrastLocked=true\n",
+        )
+        .unwrap();
+        assert_eq!(
+            configuration.presentation.clock_format,
+            LoginClockFormat::TwelveHour
+        );
+        assert!(configuration.presentation.clock_format_locked);
+        assert!(configuration.presentation.reduced_motion);
+        assert!(configuration.presentation.reduced_motion_locked);
+        assert!(configuration.presentation.high_contrast);
+        assert!(configuration.presentation.high_contrast_locked);
     }
 
     #[test]

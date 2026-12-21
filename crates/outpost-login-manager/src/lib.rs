@@ -22,14 +22,51 @@ pub use authentication::{
     AuthenticatedIdentity, AuthenticationBackend, AuthenticationError, ManagedLogin,
 };
 pub use configuration::{
-    AuthenticationMode, AuthenticationPolicy, LoginManagerConfiguration, SelinuxTransition,
+    AuthenticationMode, AuthenticationPolicy, LoginManagerConfiguration, PresentationPolicy,
+    SelinuxTransition,
 };
 
 pub const MAX_USERNAME_BYTES: usize = 256;
 pub const MAX_PASSWORD_BYTES: usize = 4096;
 pub const MAX_SESSION_ID_BYTES: usize = 128;
+pub const MAX_PRESENTATION_BACKGROUND_BYTES: usize = 64;
 pub const MAX_LOGIN_BACKGROUND_BYTES: usize = 32 * 1024 * 1024;
-pub const MAX_FRAME_BYTES: usize = MAX_USERNAME_BYTES + MAX_PASSWORD_BYTES + MAX_SESSION_ID_BYTES;
+pub const MAX_FRAME_BYTES: usize = MAX_USERNAME_BYTES
+    + MAX_PASSWORD_BYTES
+    + MAX_SESSION_ID_BYTES
+    + MAX_PRESENTATION_BACKGROUND_BYTES;
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum LoginClockFormat {
+    TwelveHour,
+    #[default]
+    TwentyFourHour,
+}
+
+impl LoginClockFormat {
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::TwelveHour => "12-hour",
+            Self::TwentyFourHour => "24-hour",
+        }
+    }
+
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "12-hour" => Some(Self::TwelveHour),
+            "24-hour" => Some(Self::TwentyFourHour),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct LoginPresentation {
+    pub background: Option<String>,
+    pub clock_format: LoginClockFormat,
+    pub reduced_motion: bool,
+    pub high_contrast: bool,
+}
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum ProtocolError {
@@ -125,6 +162,7 @@ pub struct AuthenticateRequest {
     pub username: String,
     pub password: SecretBytes,
     pub session: String,
+    pub presentation: Option<LoginPresentation>,
 }
 
 impl fmt::Debug for AuthenticateRequest {
@@ -134,6 +172,7 @@ impl fmt::Debug for AuthenticateRequest {
             .field("username", &self.username)
             .field("password", &"[REDACTED]")
             .field("session", &self.session)
+            .field("presentation", &self.presentation)
             .finish()
     }
 }
@@ -155,6 +194,34 @@ pub fn write_authenticate_request(
     writer.write_all(username.as_bytes())?;
     writer.write_all(password)?;
     writer.write_all(session.as_bytes())?;
+    Ok(())
+}
+
+pub fn write_authenticate_request_with_presentation(
+    mut writer: impl Write,
+    username: &str,
+    password: &[u8],
+    session: &str,
+    presentation: &LoginPresentation,
+) -> Result<(), ProtocolError> {
+    validate_request_fields(username.as_bytes(), password, session.as_bytes())?;
+    let background = presentation.background.as_deref().unwrap_or("");
+    validate_presentation_background(background)?;
+    writeln!(
+        writer,
+        "v1 authenticate-settings {} {} {} {} {} {} {}",
+        username.len(),
+        password.len(),
+        session.len(),
+        background.len(),
+        presentation.clock_format.id(),
+        enabled_id(presentation.reduced_motion),
+        enabled_id(presentation.high_contrast),
+    )?;
+    writer.write_all(username.as_bytes())?;
+    writer.write_all(password)?;
+    writer.write_all(session.as_bytes())?;
+    writer.write_all(background.as_bytes())?;
     Ok(())
 }
 
@@ -253,6 +320,7 @@ pub fn read_login_manager_request(
     }
     match fields.next() {
         Some("authenticate") => read_authenticate_body(reader, fields),
+        Some("authenticate-settings") => read_authenticate_settings_body(reader, fields),
         Some("system-action") => {
             let action = match fields.next() {
                 Some("restart") => SystemAction::Restart,
@@ -329,7 +397,85 @@ fn read_authenticate_body<'a>(
         username,
         password,
         session,
+        presentation: None,
     }))
+}
+
+fn read_authenticate_settings_body<'a>(
+    mut reader: impl Read,
+    mut fields: impl Iterator<Item = &'a str>,
+) -> Result<LoginManagerRequest, ProtocolError> {
+    let username_len = parse_length(fields.next(), MAX_USERNAME_BYTES, "username")?;
+    let password_len = parse_length(fields.next(), MAX_PASSWORD_BYTES, "password")?;
+    let session_len = parse_length(fields.next(), MAX_SESSION_ID_BYTES, "session")?;
+    let background_len = parse_length(
+        fields.next(),
+        MAX_PRESENTATION_BACKGROUND_BYTES,
+        "presentation background",
+    )?;
+    let clock_format = fields
+        .next()
+        .and_then(LoginClockFormat::parse)
+        .ok_or(ProtocolError::InvalidHeader)?;
+    let reduced_motion = parse_enabled(fields.next()).ok_or(ProtocolError::InvalidHeader)?;
+    let high_contrast = parse_enabled(fields.next()).ok_or(ProtocolError::InvalidHeader)?;
+    if fields.next().is_some()
+        || username_len + password_len + session_len + background_len > MAX_FRAME_BYTES
+    {
+        return Err(ProtocolError::InvalidHeader);
+    }
+    let mut body = vec![0_u8; username_len + password_len + session_len + background_len];
+    reader.read_exact(&mut body)?;
+    let password_start = username_len;
+    let session_start = password_start + password_len;
+    let background_start = session_start + session_len;
+    let username = String::from_utf8(body[..password_start].to_vec())
+        .map_err(|_| ProtocolError::InvalidUtf8)?;
+    let password = SecretBytes::new(body[password_start..session_start].to_vec())?;
+    let session = String::from_utf8(body[session_start..background_start].to_vec())
+        .map_err(|_| ProtocolError::InvalidUtf8)?;
+    validate_session_id(&session)?;
+    let background = String::from_utf8(body[background_start..].to_vec())
+        .map_err(|_| ProtocolError::InvalidUtf8)?;
+    validate_presentation_background(&background)?;
+    body.fill(0);
+    Ok(LoginManagerRequest::Authenticate(AuthenticateRequest {
+        username,
+        password,
+        session,
+        presentation: Some(LoginPresentation {
+            background: (!background.is_empty()).then_some(background),
+            clock_format,
+            reduced_motion,
+            high_contrast,
+        }),
+    }))
+}
+
+fn enabled_id(enabled: bool) -> &'static str {
+    if enabled { "enabled" } else { "disabled" }
+}
+
+fn parse_enabled(value: Option<&str>) -> Option<bool> {
+    match value {
+        Some("enabled") => Some(true),
+        Some("disabled") => Some(false),
+        _ => None,
+    }
+}
+
+fn validate_presentation_background(value: &str) -> Result<(), ProtocolError> {
+    if value.len() > MAX_PRESENTATION_BACKGROUND_BYTES {
+        return Err(ProtocolError::FieldTooLong("presentation background"));
+    }
+    if !value.is_empty()
+        && !value
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+    {
+        return Err(ProtocolError::InvalidHeader);
+    }
+    Ok(())
 }
 
 fn parse_length(
@@ -593,7 +739,49 @@ mod tests {
         assert_eq!(request.username, "alice");
         assert_eq!(request.password.expose(), b"correct horse");
         assert_eq!(request.session, "outpost");
+        assert_eq!(request.presentation, None);
         assert!(!format!("{request:?}").contains("correct horse"));
+    }
+
+    #[test]
+    fn authentication_settings_are_bounded_and_round_trip_with_the_secret_redacted() {
+        let presentation = LoginPresentation {
+            background: Some("aurora-fold".to_owned()),
+            clock_format: LoginClockFormat::TwelveHour,
+            reduced_motion: true,
+            high_contrast: false,
+        };
+        let mut bytes = Vec::new();
+        write_authenticate_request_with_presentation(
+            &mut bytes,
+            "alice",
+            b"correct horse",
+            "outpost",
+            &presentation,
+        )
+        .unwrap();
+        let request = read_authenticate_request(bytes.as_slice()).unwrap();
+        assert_eq!(request.username, "alice");
+        assert_eq!(request.password.expose(), b"correct horse");
+        assert_eq!(request.session, "outpost");
+        assert_eq!(request.presentation, Some(presentation));
+        assert!(!format!("{request:?}").contains("correct horse"));
+
+        let invalid = LoginPresentation {
+            background: Some("../private".to_owned()),
+            ..LoginPresentation::default()
+        };
+        assert_eq!(
+            write_authenticate_request_with_presentation(
+                Vec::new(),
+                "alice",
+                b"secret",
+                "outpost",
+                &invalid,
+            )
+            .unwrap_err(),
+            ProtocolError::InvalidHeader
+        );
     }
 
     #[test]
