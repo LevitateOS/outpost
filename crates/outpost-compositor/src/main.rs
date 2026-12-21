@@ -5406,7 +5406,18 @@ impl State {
                         application,
                         capability,
                     })
-                    .map_err(|error| format!("Permission request failed: {error}"))
+                    .map_err(|error| format!("Permission request failed: {error}"))?;
+                if let Some(workspace_capability) = portal_workspace_capability(capability)
+                    && !self
+                        .sealed_workspace_policy(workspace_index)
+                        .map_err(|error| format!("Workspace policy could not be read: {error}"))?
+                        .capability_allowed(workspace_capability)
+                {
+                    self.permission_broker
+                        .resolve(id, PortalDecision::Deny)
+                        .map_err(|error| format!("Permission request failed closed: {error}"))?;
+                }
+                Ok(())
             }
             ["v1", "permission-decision", id, decision] => {
                 let id = parse_permission_request_id(id)?;
@@ -7685,6 +7696,20 @@ impl State {
             );
             pointer.frame(self);
         }
+    }
+}
+
+fn portal_workspace_capability(capability: Capability) -> Option<WorkspaceCapability> {
+    match capability {
+        Capability::Camera => Some(WorkspaceCapability::Camera),
+        Capability::Microphone => Some(WorkspaceCapability::Microphone),
+        Capability::ScreenCast => Some(WorkspaceCapability::ScreenSharing),
+        Capability::RemoteDesktop => Some(WorkspaceCapability::RemoteDesktop),
+        Capability::SaveFile => Some(WorkspaceCapability::PersistentStorage),
+        Capability::Notifications
+        | Capability::OpenFile
+        | Capability::OpenUri
+        | Capability::Location => None,
     }
 }
 
@@ -13226,6 +13251,19 @@ mod tests {
         assert_eq!(parse_permission_request_id("42"), Ok(42));
         assert!(parse_permission_request_id("0").is_err());
         assert!(parse_permission_request_id("not-a-number").is_err());
+        assert_eq!(
+            portal_workspace_capability(Capability::Camera),
+            Some(WorkspaceCapability::Camera)
+        );
+        assert_eq!(
+            portal_workspace_capability(Capability::ScreenCast),
+            Some(WorkspaceCapability::ScreenSharing)
+        );
+        assert_eq!(
+            portal_workspace_capability(Capability::SaveFile),
+            Some(WorkspaceCapability::PersistentStorage)
+        );
+        assert_eq!(portal_workspace_capability(Capability::OpenFile), None);
     }
 
     #[test]

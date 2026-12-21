@@ -22,6 +22,7 @@ pub struct IsolationPlan {
     pub private_writable_paths: bool,
     pub private_devices: bool,
     pub no_new_privileges: bool,
+    pub persistent_storage: bool,
     pub camera_access: bool,
     pub microphone_access: bool,
     pub usb_access: bool,
@@ -39,24 +40,29 @@ impl IsolationPlan {
         let camera_access = policy.capability_allowed(WorkspaceCapability::Camera);
         let microphone_access = policy.capability_allowed(WorkspaceCapability::Microphone);
         let usb_access = policy.capability_allowed(WorkspaceCapability::Usb);
+        let persistent_storage = policy.capability_allowed(WorkspaceCapability::PersistentStorage);
         let restricted_devices = !camera_access || !microphone_access || !usb_access;
+        let private_writable_paths = disposable || !persistent_storage;
+        let full_root_overlay = profile == WorkspaceProfile::Ephemeral
+            || (profile == WorkspaceProfile::HostAccess && !persistent_storage);
 
         Ok(Self {
             profile,
             root_access,
             network_access,
             user_namespace: false,
-            mount_namespace: disposable || restricted_devices,
+            mount_namespace: disposable || restricted_devices || !persistent_storage,
             pid_namespace: disposable,
             ipc_namespace: disposable,
             uts_namespace: disposable,
             network_namespace,
             network_broker,
             host_filesystem_read_only: profile == WorkspaceProfile::Sandboxed,
-            full_root_overlay: profile == WorkspaceProfile::Ephemeral,
-            private_writable_paths: disposable,
+            full_root_overlay,
+            private_writable_paths,
             private_devices: disposable || restricted_devices,
             no_new_privileges: root_access == RootAccess::Blocked,
+            persistent_storage,
             camera_access,
             microphone_access,
             usb_access,
@@ -1282,6 +1288,7 @@ mod tests {
         assert!(plan.camera_access);
         assert!(plan.microphone_access);
         assert!(plan.usb_access);
+        assert!(plan.persistent_storage);
     }
 
     #[test]
@@ -1350,6 +1357,21 @@ mod tests {
         assert!(!plan.camera_access);
         assert!(!plan.microphone_access);
         assert!(!plan.usb_access);
+        assert!(!plan.pid_namespace);
+        assert!(!plan.host_filesystem_read_only);
+    }
+
+    #[test]
+    fn disabled_persistence_gives_host_access_an_ephemeral_root() {
+        let plan = IsolationPlan::from_policy(&policy_with_disabled_capabilities(
+            WorkspaceProfile::HostAccess,
+            [WorkspaceCapability::PersistentStorage],
+        ))
+        .unwrap();
+        assert!(plan.mount_namespace);
+        assert!(plan.full_root_overlay);
+        assert!(plan.private_writable_paths);
+        assert!(!plan.persistent_storage);
         assert!(!plan.pid_namespace);
         assert!(!plan.host_filesystem_read_only);
     }

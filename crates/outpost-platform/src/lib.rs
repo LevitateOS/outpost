@@ -829,6 +829,16 @@ fn validate_workspace_policy(policy: &WorkspacePolicy) -> Result<(), ContractErr
     if policy.profile == WorkspaceProfile::HostAccess && !policy.shares.is_empty() {
         return Err(ContractError::SharesRequireDisposableProfile);
     }
+    if policy
+        .denied_capabilities
+        .contains(&WorkspaceCapability::PersistentStorage)
+        && policy
+            .shares
+            .iter()
+            .any(|share| share.access == ShareAccess::ReadWrite)
+    {
+        return Err(ContractError::ReadWriteSharesProhibited);
+    }
     let mut ids = BTreeSet::new();
     let mut workspace_paths = BTreeSet::new();
     for share in &policy.shares {
@@ -1494,6 +1504,25 @@ mod tests {
         assert_eq!(
             WorkspacePolicy::parse("version=2\nworkspace=1\nprofile=host-access\nroot=blocked\n"),
             Err(ContractError::InvalidWorkspacePolicy)
+        );
+    }
+
+    #[test]
+    fn disabled_persistence_rejects_writable_folder_shares() {
+        let share = FolderShare::new(
+            1,
+            PathBuf::from("/srv/work"),
+            PathBuf::from("/workspace"),
+            ShareAccess::ReadWrite,
+        )
+        .unwrap();
+        assert_eq!(
+            WorkspacePolicy::new(WorkspaceId::new(1).unwrap())
+                .with_profile(WorkspaceProfile::Sandboxed)
+                .with_capability_disabled(WorkspaceCapability::PersistentStorage)
+                .with_share(share)
+                .seal(),
+            Err(ContractError::ReadWriteSharesProhibited)
         );
     }
 
