@@ -138,6 +138,9 @@ grep -Fq 'type outpost_network_broker_t;' \
 grep -Fq 'dev_rw_dri(sysadm_t)' \
     platform/login-manager/selinux/outpost_login_manager.te ||
     fail 'MLS graphical administrator sessions cannot use logind DRM descriptors'
+grep -Fq 'allow xdm_t sysadm_t:process signull;' \
+    platform/login-manager/selinux/outpost_login_manager.te ||
+    fail 'MLS login manager cannot observe its administrator session process group'
 ! grep -Eq '^[[:space:]]*permissive[[:space:]]' \
     platform/login-manager/selinux/outpost_login_manager.te ||
     fail 'shipped Outpost SELinux policy contains a permissive domain'

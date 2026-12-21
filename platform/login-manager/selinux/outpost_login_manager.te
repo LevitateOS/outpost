@@ -46,3 +46,8 @@ userdom_use_inherited_user_ttys(outpost_network_broker_t)
 # Full MLS otherwise drops that SCM_RIGHTS descriptor before libseat can use it.
 dev_rw_dri(sysadm_t)
 
+# OLM uses signal zero only to determine whether the authenticated process
+# group still exists. Do not grant signal delivery into the MLS administrator
+# domain.
+allow xdm_t sysadm_t:process signull;
+
