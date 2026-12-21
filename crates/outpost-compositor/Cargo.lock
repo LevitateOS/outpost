@@ -610,6 +610,7 @@ dependencies = [
  "input",
  "libc",
  "outpost-core",
+ "outpost-login-manager",
  "outpost-platform",
  "outpost-tokens",
  "outpost-workspace",
@@ -622,6 +623,14 @@ dependencies = [
 [[package]]
 name = "outpost-core"
 version = "0.1.0"
+
+[[package]]
+name = "outpost-login-manager"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "outpost-tokens",
+]
 
 [[package]]
 name = "outpost-platform"
