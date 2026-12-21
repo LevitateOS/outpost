@@ -24,14 +24,16 @@ choice through the existing shared token and compositor render paths.
   page. Own Overview background selection from Overview Settings rather than a
   Workspace panel.
 - Assign each newly created Workspace a random bundled background not currently
-  used by another active Workspace. After the catalog is exhausted, reuse the
-  least-recently assigned background.
+  used by another active Workspace. After the catalog is exhausted, return to
+  random selection from the bundled catalog.
 - Provide eight original bundled backgrounds with useful preview thumbnails,
   accessible names, and deterministic installed metadata.
 - Import a locally readable PNG, JPEG, or WebP from the native Settings file
   chooser or a Files right-click action. Decode it with bounded dimensions,
   normalize it to a managed PNG, preserve a durable user library, and maintain
   a disposable render cache keyed by content digest.
+- Include the same bounded native file chooser in both nested background
+  pickers so personal images can be selected without leaving the target page.
 - Keep previously imported images available in the Appearance catalog after
   the source file is moved or removed. Permit explicit removal only when the
   image is not selected by any target.
@@ -86,7 +88,7 @@ choice through the existing shared token and compositor render paths.
 - [ ] Move Overview background selection into Overview Settings and offer the
   authenticated OLM-background handoff there.
 - [ ] Persist per-Workspace backgrounds and assign unused random artwork, with
-  least-recent assignment after exhaustion.
+  random reuse after exhaustion.
 - [ ] Add the bounded login-screen settings gear, staged authenticated save,
   root locks, and lock-screen accessibility-only behavior.
 - [ ] Rerun local and Rocky regression, persistence, policy, and visual checks.
@@ -101,8 +103,8 @@ choice through the existing shared token and compositor render paths.
   across session restart, render through their existing authoritative scene,
   and fall back safely if content is unavailable or corrupt.
 - Each active Workspace persists its own background. New Workspace creation
-  selects unused bundled artwork when available and uses the least-recently
-  assigned bundled background only after all choices are occupied.
+  selects unused bundled artwork when available and returns to random bundled
+  selection only after all choices are occupied.
 - Exactly eight original bundled backgrounds are installed and selectable;
   each remains legible behind current shell and Overview content at 1280x800.
 - Settings imports supported local images and Files exposes equivalent

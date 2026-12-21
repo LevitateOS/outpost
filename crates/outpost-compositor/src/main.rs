@@ -646,7 +646,7 @@ struct Preferences {
     appearance: AppearanceMode,
     theme: outpost_tokens::Theme,
     accent: outpost_tokens::Accent,
-    workspace_background: String,
+    workspace_backgrounds: Vec<String>,
     overview_background: String,
     application_scale_percent: u16,
     reduced_motion: bool,
@@ -677,7 +677,7 @@ impl Default for Preferences {
             appearance: AppearanceMode::Dark,
             theme: outpost_tokens::Theme::Horizon,
             accent: outpost_tokens::Accent::Amber,
-            workspace_background: "default".to_owned(),
+            workspace_backgrounds: vec!["default".to_owned()],
             overview_background: "default".to_owned(),
             application_scale_percent: DEFAULT_APPLICATION_SCALE_PERCENT,
             reduced_motion: false,
@@ -760,6 +760,34 @@ fn valid_background_selection(value: &str) -> bool {
             .is_some_and(outpost_tokens::valid_imported_background_name)
 }
 
+fn choose_workspace_background(
+    selections: &[String],
+    active: &[bool],
+    new_index: usize,
+    entropy: u64,
+) -> String {
+    let used = selections
+        .iter()
+        .zip(active.iter())
+        .enumerate()
+        .filter(|(index, (_, active))| *index != new_index && **active)
+        .map(|(_, (selection, _))| selection.as_str())
+        .collect::<HashSet<_>>();
+    let unused = outpost_tokens::BACKGROUNDS
+        .iter()
+        .filter(|background| !used.contains(background.id))
+        .collect::<Vec<_>>();
+    let choices = if unused.is_empty() {
+        outpost_tokens::BACKGROUNDS.iter().collect::<Vec<_>>()
+    } else {
+        unused
+    };
+    choices
+        .get((entropy as usize) % choices.len())
+        .map(|background| background.id.to_owned())
+        .unwrap_or_else(|| "default".to_owned())
+}
+
 impl Preferences {
     fn parse(contents: &str) -> Self {
         let mut preferences = Self::default();
@@ -785,7 +813,9 @@ impl Preferences {
                 }
                 "workspace-background" => {
                     if valid_background_selection(value.trim()) {
-                        preferences.workspace_background = value.trim().to_owned();
+                        preferences
+                            .workspace_backgrounds
+                            .fill(value.trim().to_owned());
                     }
                 }
                 "overview-background" => {
@@ -862,7 +892,10 @@ impl Preferences {
             self.appearance.label(),
             self.theme.id(),
             self.accent.id(),
-            self.workspace_background,
+            self.workspace_backgrounds
+                .first()
+                .map(String::as_str)
+                .unwrap_or("default"),
             self.overview_background,
             self.application_scale_percent,
             if self.reduced_motion {
@@ -892,7 +925,7 @@ impl Preferences {
         );
         for index in 0..self.layouts.len() {
             contents.push_str(&format!(
-                "workspace.{}.active={}\nworkspace.{}.name={}\nworkspace.{}.layout={}\nworkspace.{}.focus={}\nworkspace.{}.placement={}\nworkspace.{}.profile={}\nworkspace.{}.root={}\nworkspace.{}.network={}\n",
+                "workspace.{}.active={}\nworkspace.{}.name={}\nworkspace.{}.background={}\nworkspace.{}.layout={}\nworkspace.{}.focus={}\nworkspace.{}.placement={}\nworkspace.{}.profile={}\nworkspace.{}.root={}\nworkspace.{}.network={}\n",
                 index + 1,
                 if self.active_workspaces[index] {
                     "enabled"
@@ -901,6 +934,8 @@ impl Preferences {
                 },
                 index + 1,
                 encode_hex_bytes(self.workspace_names[index].as_bytes()),
+                index + 1,
+                self.workspace_backgrounds[index],
                 index + 1,
                 layout_mode_label(self.layouts[index]),
                 index + 1,
@@ -943,6 +978,12 @@ impl Preferences {
         self.layouts.resize(count, LayoutMode::Floating);
         self.focus.resize(count, FocusPolicy::Pointer);
         self.placements.resize(count, NewWindowPlacement::Efficient);
+        let fallback = self
+            .workspace_backgrounds
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "default".to_owned());
+        self.workspace_backgrounds.resize(count, fallback);
         self.workspace_profiles
             .resize(count, WorkspaceProfile::HostAccess);
         while self.workspace_names.len() < count {
@@ -964,6 +1005,12 @@ impl Preferences {
         self.layouts.resize(count, LayoutMode::Floating);
         self.focus.resize(count, FocusPolicy::Pointer);
         self.placements.resize(count, NewWindowPlacement::Efficient);
+        let fallback = self
+            .workspace_backgrounds
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "default".to_owned());
+        self.workspace_backgrounds.resize(count, fallback);
         self.workspace_profiles
             .resize(count, WorkspaceProfile::HostAccess);
         self.workspace_names.truncate(count);
@@ -1010,6 +1057,11 @@ impl Preferences {
             "name" => {
                 if let Some(name) = decode_hex_text(value, MAX_WORKSPACE_TITLE_BYTES) {
                     self.workspace_names[index] = normalize_workspace_title(&name, index);
+                }
+            }
+            "background" => {
+                if valid_background_selection(value) {
+                    self.workspace_backgrounds[index] = value.to_owned();
                 }
             }
             "layout" => {
@@ -1347,7 +1399,11 @@ fn spawn_workspace_shell(
         .env("OUTPOST_ACCENT", preferences.accent.id())
         .env(
             "OUTPOST_WORKSPACE_BACKGROUND",
-            &preferences.workspace_background,
+            preferences
+                .workspace_backgrounds
+                .get(index)
+                .map(String::as_str)
+                .unwrap_or("default"),
         )
         .env(
             "OUTPOST_OVERVIEW_BACKGROUND",
@@ -4343,17 +4399,22 @@ impl State {
         Ok(())
     }
 
-    fn apply_workspace_background(&mut self, background: &str) -> Result<(), String> {
+    fn apply_workspace_background(
+        &mut self,
+        workspace: usize,
+        background: &str,
+    ) -> Result<(), String> {
         if !valid_background_selection(background) {
             return Err("The requested Workspace background is not available.".to_owned());
         }
-        for (index, buffers) in self.workspace_buffers.iter_mut().enumerate() {
-            buffers.wallpaper =
-                create_workspace_wallpaper(self.output.physical_size, index, background).map_err(
-                    |error| format!("Workspace background could not be applied: {error}"),
-                )?;
-        }
-        self.preferences.workspace_background = background.to_owned();
+        let buffers = self
+            .workspace_buffers
+            .get_mut(workspace)
+            .ok_or_else(|| "That Workspace is not available.".to_owned())?;
+        buffers.wallpaper =
+            create_workspace_wallpaper(self.output.physical_size, workspace, background)
+                .map_err(|error| format!("Workspace background could not be applied: {error}"))?;
+        self.preferences.workspace_backgrounds[workspace] = background.to_owned();
         self.persist_preferences();
         self.full_output_damage = true;
         Ok(())
@@ -5680,7 +5741,10 @@ impl State {
                 Ok(())
             }
             ["v1", "workspace-background", background] => {
-                self.apply_workspace_background(background)
+                let workspace = requesting_workspace.ok_or_else(|| {
+                    "Workspace background changes require a Workspace.".to_owned()
+                })?;
+                self.apply_workspace_background(workspace, background)
             }
             ["v1", "overview-background", background] => self.apply_overview_background(background),
             ["v1", "application-scale", percent] => parse_application_scale_percent(percent)
@@ -6804,6 +6868,16 @@ impl State {
         self.preferences.workspace_disabled_capabilities[index] =
             creation.disabled_capabilities.clone();
         self.preferences.workspace_shares[index] = creation.shares.clone();
+        let entropy = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos() as u64;
+        self.preferences.workspace_backgrounds[index] = choose_workspace_background(
+            &self.preferences.workspace_backgrounds,
+            &self.preferences.active_workspaces,
+            index,
+            entropy,
+        );
         let mut workspace = Workspace::new(
             WorkspaceId((index + 1) as u32),
             title,
@@ -6816,7 +6890,7 @@ impl State {
         let buffers = create_workspace_buffers(
             self.output.physical_size,
             index,
-            &self.preferences.workspace_background,
+            &self.preferences.workspace_backgrounds[index],
         )
         .map_err(|error| format!("The Workspace graphics could not be created: {error}"))?;
         let mut shell = spawn_workspace_shell(index + 1, &self.wayland_display, &self.preferences)
@@ -10190,7 +10264,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             create_workspace_buffers(
                 physical_output_size,
                 index,
-                &preferences.workspace_background,
+                preferences
+                    .workspace_backgrounds
+                    .get(index)
+                    .map(String::as_str)
+                    .unwrap_or("default"),
             )
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -14086,7 +14164,11 @@ mod tests {
             appearance: AppearanceMode::Light,
             theme: outpost_tokens::Theme::Aurora,
             accent: outpost_tokens::Accent::Teal,
-            workspace_background: "aurora-fold".to_owned(),
+            workspace_backgrounds: vec![
+                "aurora-fold".to_owned(),
+                "ember-reach".to_owned(),
+                "imported:project-sky.png".to_owned(),
+            ],
             overview_background: "imported:project-sky.png".to_owned(),
             application_scale_percent: 115,
             reduced_motion: true,
@@ -14241,6 +14323,29 @@ mod tests {
             None
         ));
         assert!(input.is_empty());
+    }
+
+    #[test]
+    fn new_workspaces_prefer_unused_bundled_backgrounds() {
+        let selections = vec![
+            "aurora-fold".to_owned(),
+            "ember-reach".to_owned(),
+            "default".to_owned(),
+        ];
+        let active = vec![true, true, true];
+        let selected = choose_workspace_background(&selections, &active, 2, 0);
+        assert!(outpost_tokens::background(&selected).is_some());
+        assert_ne!(selected, "aurora-fold");
+        assert_ne!(selected, "ember-reach");
+
+        let exhausted = outpost_tokens::BACKGROUNDS
+            .iter()
+            .map(|background| background.id.to_owned())
+            .chain(std::iter::once("default".to_owned()))
+            .collect::<Vec<_>>();
+        let active = vec![true; exhausted.len()];
+        let selected = choose_workspace_background(&exhausted, &active, usize::MAX, u64::MAX);
+        assert!(outpost_tokens::background(&selected).is_some());
     }
 
     #[test]

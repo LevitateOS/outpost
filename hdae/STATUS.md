@@ -24,8 +24,8 @@
   by the pre-existing unrelated Gate 5.6 record lacking a `## Source` section.
 - Owner review reopened Gate 6.56 on 2026-12-21 with four bounded corrections:
   compact/nested Workspace background selection; Overview-owned background and
-  optional OLM handoff; distinct random per-Workspace artwork with
-  least-recent reuse after exhaustion; and a normal-greeter settings gear whose
+  optional OLM handoff; distinct random per-Workspace artwork with random reuse
+  after exhaustion; and a normal-greeter settings gear whose
   presentation/accessibility changes persist only after authentication. Root
   security policy remains unavailable and session lock remains current-user
   reauthentication with accessibility-only controls.
