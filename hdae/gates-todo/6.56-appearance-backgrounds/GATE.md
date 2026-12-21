@@ -351,14 +351,14 @@ choice through the existing shared token and compositor render paths.
   glyphs and coordinated Solar Veil rail; active-border color remains at the
   required owner visual checkpoint and is deterministically covered by the
   compositor palette-border test.
-- Follow-up commit `53596f5` applies the shared muted rail color while
-  preserving the 28-pixel targets; the subsequent owner-directed refinement
-  reduces only the four status glyphs to 12 pixels.
+- Follow-up commits `53596f5` and `98995a4` apply the shared muted rail color
+  and reduce only the four status glyphs to 12 pixels while preserving the
+  28-pixel targets.
   Host and Rocky each passed tokens 29/29, Shell 48/48, and
   strict Clippy for both affected crates; architecture 6/6 and the QEMU harness
   contract also remained green on the host. The exact branch build is deployed
   in Rocky, with retained visual evidence at
-  `/private/tmp/outpost-status-refine-workspace.png`.
+  `/private/tmp/outpost-status-12px.png`.
 - Foundation verification reaches an unrelated pre-existing Gate 5.6 record
   failure: `hdae/gates-todo/5.6-pinball-3d/GATE.md lacks ## Source`. Gate 6.56
   does not modify that separate open gate.
@@ -402,7 +402,8 @@ choice through the existing shared token and compositor render paths.
   `94e681a`, `80dc7a0`, `acadf38`, `f33b1c7`, `7aaa3f1`, `ebef042`,
   `5591de7`, `91d8196`, `ac2065e`, and `7af9cbc`; plus the owner-directed
   revision `e97d151`, `25eff2e`, `bea6c61`, `49ce14a`, and `33ae1df`.
-  Final palette refinement: `c43e62c`. Status-glyph refinement: `53596f5`.
+  Final palette refinement: `c43e62c`. Status-glyph refinements: `53596f5`
+  and `98995a4`.
 
 ## Review policy and outcome
 Human checkpoint. Owner review on 2026-12-21 requested compact/nested
