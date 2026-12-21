@@ -135,7 +135,7 @@ impl MachinePolicy {
             }
         }
         let version = version.ok_or(ContractError::InvalidMachinePolicy)?;
-        let allowed_capabilities = match version {
+        let mut allowed_capabilities = match version {
             1 => allowed_capabilities
                 .unwrap_or_else(|| WorkspaceCapability::ALL.into_iter().collect()),
             MACHINE_POLICY_VERSION => {
@@ -143,6 +143,7 @@ impl MachinePolicy {
             }
             _ => return Err(ContractError::UnsupportedMachinePolicyVersion),
         };
+        normalize_software_capabilities(&mut allowed_capabilities, false);
         Ok(Self {
             allowed_profiles: allowed_profiles.ok_or(ContractError::InvalidMachinePolicy)?,
             allowed_capabilities,
@@ -726,6 +727,7 @@ impl WorkspacePolicy {
 
     pub fn with_capability_disabled(mut self, capability: WorkspaceCapability) -> Self {
         self.denied_capabilities.insert(capability);
+        normalize_software_capabilities(&mut self.denied_capabilities, true);
         self
     }
 
@@ -734,7 +736,8 @@ impl WorkspacePolicy {
         self
     }
 
-    pub fn seal(self) -> Result<SealedWorkspacePolicy, ContractError> {
+    pub fn seal(mut self) -> Result<SealedWorkspacePolicy, ContractError> {
+        normalize_software_capabilities(&mut self.denied_capabilities, true);
         validate_workspace_policy(&self)?;
         let canonical = self.serialize();
         Ok(SealedWorkspacePolicy {
@@ -822,6 +825,23 @@ impl WorkspacePolicy {
             shares,
         };
         policy.seal()
+    }
+}
+
+fn normalize_software_capabilities(
+    capabilities: &mut BTreeSet<WorkspaceCapability>,
+    denied_set: bool,
+) {
+    let install = capabilities.contains(&WorkspaceCapability::SoftwareInstall);
+    let update = capabilities.contains(&WorkspaceCapability::SoftwareUpdate);
+    if (denied_set && (install || update)) || (!denied_set && !(install && update)) {
+        if denied_set {
+            capabilities.insert(WorkspaceCapability::SoftwareInstall);
+            capabilities.insert(WorkspaceCapability::SoftwareUpdate);
+        } else {
+            capabilities.remove(&WorkspaceCapability::SoftwareInstall);
+            capabilities.remove(&WorkspaceCapability::SoftwareUpdate);
+        }
     }
 }
 
@@ -1524,6 +1544,39 @@ mod tests {
                 .seal(),
             Err(ContractError::ReadWriteSharesProhibited)
         );
+    }
+
+    #[test]
+    fn software_install_and_update_share_one_enforcement_boundary() {
+        let workspace = WorkspacePolicy::new(WorkspaceId::new(1).unwrap())
+            .with_capability_disabled(WorkspaceCapability::SoftwareInstall)
+            .seal()
+            .unwrap();
+        assert!(!workspace.capability_allowed(WorkspaceCapability::SoftwareInstall));
+        assert!(!workspace.capability_allowed(WorkspaceCapability::SoftwareUpdate));
+
+        let all = WorkspaceCapability::ALL
+            .into_iter()
+            .filter(|capability| *capability != WorkspaceCapability::SoftwareInstall)
+            .map(WorkspaceCapability::label)
+            .collect::<Vec<_>>()
+            .join(",");
+        let machine = MachinePolicy::parse(
+            &machine_policy("host-access", "yes", "yes", "yes", "no", "any").replace(
+                &format!(
+                    "allowed-capabilities={}",
+                    WorkspaceCapability::ALL
+                        .into_iter()
+                        .map(WorkspaceCapability::label)
+                        .collect::<Vec<_>>()
+                        .join(",")
+                ),
+                &format!("allowed-capabilities={all}"),
+            ),
+        )
+        .unwrap();
+        assert!(!machine.capability_allowed(WorkspaceCapability::SoftwareInstall));
+        assert!(!machine.capability_allowed(WorkspaceCapability::SoftwareUpdate));
     }
 
     fn machine_policy(

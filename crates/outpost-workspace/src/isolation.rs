@@ -27,6 +27,9 @@ pub struct IsolationPlan {
     pub microphone_access: bool,
     pub usb_access: bool,
     pub system_bus_proxy: bool,
+    pub account_management: bool,
+    pub system_configuration: bool,
+    pub software_management: bool,
 }
 
 impl IsolationPlan {
@@ -54,6 +57,13 @@ impl IsolationPlan {
         ]
         .into_iter()
         .any(|capability| !policy.capability_allowed(capability));
+        let account_management = policy.capability_allowed(WorkspaceCapability::AccountManagement);
+        let system_configuration =
+            policy.capability_allowed(WorkspaceCapability::SystemConfiguration);
+        let software_management = policy.capability_allowed(WorkspaceCapability::SoftwareInstall)
+            && policy.capability_allowed(WorkspaceCapability::SoftwareUpdate);
+        let restricted_system_files =
+            !account_management || !system_configuration || !software_management;
         let private_writable_paths = disposable || !persistent_storage;
         let full_root_overlay = profile == WorkspaceProfile::Ephemeral
             || (profile == WorkspaceProfile::HostAccess && !persistent_storage);
@@ -66,7 +76,8 @@ impl IsolationPlan {
             mount_namespace: disposable
                 || restricted_devices
                 || !persistent_storage
-                || system_bus_proxy,
+                || system_bus_proxy
+                || restricted_system_files,
             pid_namespace: disposable,
             ipc_namespace: disposable,
             uts_namespace: disposable,
@@ -82,6 +93,9 @@ impl IsolationPlan {
             microphone_access,
             usb_access,
             system_bus_proxy,
+            account_management,
+            system_configuration,
+            software_management,
         })
     }
 }
@@ -254,6 +268,8 @@ mod linux {
             .map_err(|error| io::Error::new(error.kind(), format!("share mount: {error}")))?;
             restrict_workspace_devices(plan)
                 .map_err(|error| stage_error("Workspace device policy", error))?;
+            restrict_workspace_system_paths(plan)
+                .map_err(|error| stage_error("Workspace system path policy", error))?;
         }
         if plan.network_namespace {
             bring_loopback_up().map_err(|error| stage_error("private loopback", error))?;
@@ -383,7 +399,7 @@ mod linux {
         );
         drop(allow);
         if policy.capability_allowed(WorkspaceCapability::SoftwareInstall)
-            || policy.capability_allowed(WorkspaceCapability::SoftwareUpdate)
+            && policy.capability_allowed(WorkspaceCapability::SoftwareUpdate)
         {
             services.push("--talk=org.freedesktop.PackageKit".to_owned());
         }
@@ -687,6 +703,56 @@ mod linux {
             mask_runtime_endpoint(&runtime.join("pulse/native"))?;
         }
         Ok(())
+    }
+
+    fn restrict_workspace_system_paths(plan: IsolationPlan) -> io::Result<()> {
+        if !plan.system_configuration {
+            make_read_only_boundary(Path::new("/etc"))?;
+        } else if !plan.account_management {
+            for path in [
+                "/etc/group",
+                "/etc/gshadow",
+                "/etc/passwd",
+                "/etc/shadow",
+                "/etc/subgid",
+                "/etc/subuid",
+            ] {
+                make_read_only_boundary(Path::new(path))?;
+            }
+        }
+        if !plan.software_management {
+            for path in [
+                "/boot",
+                "/opt",
+                "/usr",
+                "/var/cache/dnf",
+                "/var/lib/dnf",
+                "/var/lib/rpm",
+            ] {
+                make_read_only_boundary(Path::new(path))?;
+            }
+            if plan.system_configuration {
+                for path in ["/etc/dnf", "/etc/yum.repos.d"] {
+                    make_read_only_boundary(Path::new(path))?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn make_read_only_boundary(path: &Path) -> io::Result<()> {
+        let metadata = match fs::metadata(path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        let flags = if metadata.is_dir() {
+            libc::MS_BIND | libc::MS_REC
+        } else {
+            libc::MS_BIND
+        };
+        mount(Some(path.as_os_str()), path, None, flags, None)?;
+        apply_mount_attributes(path, MOUNT_ATTR_RDONLY, 0)
     }
 
     fn mask_runtime_endpoint(path: &Path) -> io::Result<()> {
@@ -1486,6 +1552,9 @@ mod tests {
         assert!(plan.microphone_access);
         assert!(plan.usb_access);
         assert!(plan.persistent_storage);
+        assert!(plan.account_management);
+        assert!(plan.system_configuration);
+        assert!(plan.software_management);
     }
 
     #[test]
@@ -1584,5 +1653,22 @@ mod tests {
         assert!(plan.system_bus_proxy);
         assert!(!plan.private_writable_paths);
         assert!(!plan.full_root_overlay);
+    }
+
+    #[test]
+    fn system_mutation_restrictions_force_mount_boundaries() {
+        let plan = IsolationPlan::from_policy(&policy_with_disabled_capabilities(
+            WorkspaceProfile::HostAccess,
+            [
+                WorkspaceCapability::AccountManagement,
+                WorkspaceCapability::SoftwareInstall,
+                WorkspaceCapability::SystemConfiguration,
+            ],
+        ))
+        .unwrap();
+        assert!(plan.mount_namespace);
+        assert!(!plan.account_management);
+        assert!(!plan.system_configuration);
+        assert!(!plan.software_management);
     }
 }
