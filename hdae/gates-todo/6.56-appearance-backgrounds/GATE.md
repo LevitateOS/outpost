@@ -339,7 +339,7 @@ choice through the existing shared token and compositor render paths.
   injected entropy values and return only the six default-eligible entries.
   The Workspace palette now derives its contrasting accent, focus, inactive
   border, and snap-preview signals from the same persisted background sample.
-  The four status glyphs are 14 pixels in the muted rail color inside their
+  The four status glyphs are 12 pixels in the muted rail color inside their
   unchanged 28-pixel targets, with no shared border, fill, or shadow.
 - Host verification passed tokens 29/29, Shell 48/48, Workspace library 27/27,
   strict Clippy for the portable affected crates, formatting, architecture 6/6,
@@ -351,9 +351,10 @@ choice through the existing shared token and compositor render paths.
   glyphs and coordinated Solar Veil rail; active-border color remains at the
   required owner visual checkpoint and is deterministically covered by the
   compositor palette-border test.
-- Follow-up commit `53596f5` reduces only the four status glyphs from 16 to 14
-  pixels and applies the shared muted rail color while preserving their
-  28-pixel targets. Host and Rocky each passed tokens 29/29, Shell 48/48, and
+- Follow-up commit `53596f5` applies the shared muted rail color while
+  preserving the 28-pixel targets; the subsequent owner-directed refinement
+  reduces only the four status glyphs to 12 pixels.
+  Host and Rocky each passed tokens 29/29, Shell 48/48, and
   strict Clippy for both affected crates; architecture 6/6 and the QEMU harness
   contract also remained green on the host. The exact branch build is deployed
   in Rocky, with retained visual evidence at

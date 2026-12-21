@@ -514,7 +514,7 @@ pub const SPACE_6: i32 = 24;
 pub const RAIL_WIDTH: i32 = 52;
 pub const CONTROL_TARGET: i32 = 44;
 pub const STATUS_CONTROL_TARGET: i32 = 28;
-pub const STATUS_ICON_SIZE: i32 = 14;
+pub const STATUS_ICON_SIZE: i32 = 12;
 pub const STATUS_CLUSTER_SPACING: i32 = 2;
 pub const STATUS_POPUP_MIN_WIDTH: i32 = 264;
 pub const PANEL_WIDTH: i32 = 853;
@@ -1181,7 +1181,7 @@ mod tests {
         assert_eq!(RAIL_WIDTH, 52);
         assert_eq!(CONTROL_TARGET, 44);
         assert_eq!(STATUS_CONTROL_TARGET, 28);
-        assert_eq!(STATUS_ICON_SIZE, 14);
+        assert_eq!(STATUS_ICON_SIZE, 12);
         assert_eq!(STATUS_CLUSTER_SPACING, 2);
         assert_eq!(PANEL_RAIL_GAP, SPACE_2);
         assert_eq!(PANEL_WIDTH + PANEL_PADDING * 2, 925);
@@ -1197,7 +1197,7 @@ mod tests {
             ".outpost-rail button.outpost-status-button { min-width: 28px; min-height: 28px"
         ));
         assert!(css.contains(
-            ".outpost-rail button.outpost-status-button image { -gtk-icon-size: 14px; }"
+            ".outpost-rail button.outpost-status-button image { -gtk-icon-size: 12px; }"
         ));
         assert!(css.contains(&format!(
             "padding: 0; margin: 0; color: {};",

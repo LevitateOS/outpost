@@ -105,7 +105,7 @@
   implements the contract: Moonstone Drift and Tidal Glass remain manually
   selectable but are excluded from the six-image automatic pool; Workspace
   accent, focus, inactive border, and snap-preview colors derive from the
-  background sample; and the four 14-pixel status glyphs use the muted rail
+  background sample; and the four 12-pixel status glyphs use the muted rail
   color while retaining 28-pixel hit targets without a shared box.
 - Final refinement evidence: host passed tokens 29/29, Shell 48/48, Workspace
   library 27/27, strict Clippy for portable affected crates, formatting,
@@ -114,9 +114,10 @@
   for all four affected crates. Installed compositor and Shell binaries match
   the release build. Live evidence is retained at
   `/private/tmp/outpost-gate656-workspace-final.png`.
-- Owner follow-up commit `53596f5` reduces the four status glyphs to 14 pixels
-  and applies the muted rail color without changing their 28-pixel targets or
-  the clock. Host and Rocky each passed tokens 29/29, Shell 48/48, and strict
+- Owner follow-up commit `53596f5` applies the muted rail color without
+  changing the 28-pixel targets or clock; the subsequent refinement reduces
+  the four glyphs to 12 pixels. Host and Rocky each passed tokens 29/29, Shell
+  48/48, and strict
   Clippy for both affected crates; architecture 6/6 and the QEMU harness also
   remained green. The exact branch build is deployed, with retained evidence
   at `/private/tmp/outpost-status-refine-workspace.png`.
