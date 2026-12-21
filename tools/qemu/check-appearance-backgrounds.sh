@@ -20,6 +20,19 @@ wait_for_owner() {
     exit 1
 }
 
+wait_for_session_record() {
+    attempts=0
+    while [ "$attempts" -lt 150 ]; do
+        if sudo test -f /run/outpost/active-session-v1; then
+            return
+        fi
+        attempts=$((attempts + 1))
+        sleep 0.1
+    done
+    printf '%s\n' 'authenticated session record did not appear' >&2
+    exit 1
+}
+
 authenticate() {
     sudo python3 - "$socket" <<'PY'
 import socket
@@ -80,6 +93,7 @@ sudo systemctl restart outpost-login-manager.service
 wait_for_owner outpost-greeter
 authenticate
 wait_for_owner outpost
+wait_for_session_record
 session_pid=$(sudo sed -n 's/^pid=//p' /run/outpost/active-session-v1)
 sudo tr '\000' '\n' < "/proc/$session_pid/environ" |
     grep -Fx "OUTPOST_LOGIN_BACKGROUND=$managed"
