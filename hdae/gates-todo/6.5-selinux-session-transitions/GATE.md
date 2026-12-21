@@ -72,15 +72,15 @@ organizational labels, weakening policy, or claiming whole-system compliance.
   user-controlled policy path or shell interpretation.
 
 ## Remaining work
-- [ ] Record the exact targeted/MLS type, role, user-mapping, PAM-order, policy
+- [x] Record the exact targeted/MLS type, role, user-mapping, PAM-order, policy
   packaging, and fail-closed contract with deterministic tests.
-- [ ] Implement the minimum administrator-installed policy and PAM/OLM
+- [x] Implement the minimum administrator-installed policy and PAM/OLM
   integration without runtime policy mutation.
-- [ ] Add disposable targeted, full-MLS, `stig`, and `stig_gui` QEMU matrix
+- [x] Add disposable targeted, full-MLS, `stig`, and `stig_gui` QEMU matrix
   tooling with retained audit/SCAP evidence.
-- [ ] Pass unit, contract, strict Clippy, targeted, MLS, STIG, denial, recovery,
+- [x] Pass unit, contract, strict Clippy, targeted, MLS, STIG, denial, recovery,
   reboot, and regression matrices.
-- [ ] Deploy the exact passing security build to an appropriate disposable VM
+- [x] Deploy the exact passing security build to an appropriate disposable VM
   and present the gate for project-owner review.
 
 ## Acceptance criteria
@@ -152,6 +152,33 @@ organizational labels, weakening policy, or claiming whole-system compliance.
   `unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023`. OLM and its greeter
   remained `system_u:system_r:xdm_t:s0-s0:c0.c1023`; no new AVC or USER_AVC
   denial was present after the corrected login.
+- Disposable targeted final matrix on 2026-12-20 -> evidence directory
+  `.cache/outpost-qemu/security-evidence/20261220-targeted-exact-head` records
+  targeted enforcing, the complete login/Workspace/logout/greeter lifecycle,
+  recovery, and zero unexpected AVC/USER_AVC denials.
+- Disposable full-MLS final matrix on 2026-12-20 -> evidence directory
+  `.cache/outpost-qemu/security-evidence/20261220-mls-signull-final` records a
+  successful administrator-mapped session, complete lifecycle and recovery,
+  and fail-closed rejection of an unavailable level. The only Outpost policy
+  addition discovered by the audit evidence is `xdm_t` permission to probe
+  session-process existence with `signull`; signal delivery remains denied.
+- Disposable `stig` and `stig_gui` final matrices on 2026-12-20 -> evidence
+  directories
+  `.cache/outpost-qemu/security-evidence/20261220-stig-graphical-boot` and
+  `.cache/outpost-qemu/security-evidence/20261220-stig-gui-final` retain the
+  OpenSCAP inputs and post-remediation outputs plus password-expiry, PAM
+  lockout, audit, filesystem, service-hardening, login, Workspace, logout,
+  forced-child recovery, and reboot probes. Both matrices returned to a usable
+  OLM greeter and passed.
+- Qualified package versions were OpenSCAP `1:1.4.6-1.el10_3`, SCAP Security
+  Guide `0.1.83-1.el10_3.rocky.0.1`, and MLS policy
+  `42.1.27-2.el10_3.2` on Rocky Linux 10.3 AArch64.
+- Final Rocky regression on the branch head passed the production setuid
+  Workspace namespace probe, architecture 6/6, compositor 100/100, Shell
+  41/41, OLM 18/18, Greeter 3/3, formatting, and strict Clippy. Core, tokens,
+  platform, and Workspace unit and strict-Clippy suites also passed. Host
+  editor, Minesweeper, Pinball, architecture, experience, OLM, Greeter, and
+  QEMU harness checks passed before the clean Rocky run.
 
 ## Decisions and limitations
 - The project owner directly reactivated this gate on 2026-12-20 and selected
@@ -173,6 +200,19 @@ organizational labels, weakening policy, or claiming whole-system compliance.
   from starting. The startup path now removes any preserved manager socket
   before trusted-configuration validation so a failed configuration cannot
   leave a stale endpoint that appears usable.
+- SCAP remediation changes the system default to `multi-user.target`. The
+  disposable harness retains the post-remediation scan first, then explicitly
+  restores the product's `graphical.target` boot contract before lifecycle and
+  reboot testing.
+- The disposable STIG build is not RPM-installed, so the harness adds the
+  copied test binaries to `fapolicyd` trust. A packaged deployment instead uses
+  the package manager trust database.
+- Passing Outpost lifecycle probes do not claim complete-system STIG
+  compliance. Residual SCAP findings remain deployment evidence outside this
+  gate's product scope.
+- The host foundation aggregate still reports the pre-existing open Gate 5.6
+  record without a `## Source` heading. That unrelated gate-layout failure was
+  not changed as part of Gate 6.5.
 
 ## Delivery strategy
 - Working branch: `hdae/6.5-selinux-stig-login`
@@ -183,11 +223,15 @@ organizational labels, weakening policy, or claiming whole-system compliance.
 - Planned commits: reactivated gate and security contract; SELinux policy and
   PAM lifecycle; targeted/MLS harness; STIG disposable-matrix harness; verified
   corrections; final evidence
-- Actual commits: none
+- Actual commits: `094c3ed` through `5e54dc4`, covering the administrator-owned
+  SELinux contract and policy source, PAM lifecycle, targeted/MLS/STIG matrix
+  harness, hardened audit collection, fail-closed corrections, and regression
+  assertions. The final evidence record is the subsequent signed documentation
+  commit.
 
 ## Review policy and outcome
-Human checkpoint. The project owner reactivated and authorized the complete
-targeted, full-MLS, `stig`, and `stig_gui` batch on 2026-12-20. Execute through
-fresh disposable-VM evidence and stop for final SELinux/STIG login, denial,
-recovery, residual-finding, and documentation review. Publication remains a
-separate decision.
+Human checkpoint. The complete targeted, full-MLS, `stig`, and `stig_gui`
+batch and final Rocky regression are complete. Stop for project-owner review
+of the retained login, denial, recovery, reboot, residual-finding, and
+documentation evidence. Gate closure and publication remain separate explicit
+decisions.

@@ -3,15 +3,26 @@
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: 6.5 SELinux session transitions and STIG compatibility,
-  implementation
+- Active gate: 6.5 SELinux session transitions and STIG compatibility, ready
+  for project-owner review
 - Branch: `hdae/6.5-selinux-stig-login`, stacked on accepted Gate 6.97 head
   `0d0fc3d`
 - Scope: administrator-owned SELinux policy and mappings; confined OLM/greeter;
   PAM context lifecycle; targeted enforcing; full MLS; disposable RHEL 10.3
   `stig` and `stig_gui` remediation/scan matrices; denial, audit, recovery, and
   regression evidence without changing the retained review VM.
-- Last evidence: correction `b65efaa` restored the proven PAM/logind handoff
+- Last evidence: the final targeted, full-MLS, RHEL 10 `stig`, and `stig_gui`
+  disposable matrices passed on 2026-12-20. Targeted evidence is retained at
+  `.cache/outpost-qemu/security-evidence/20261220-targeted-exact-head`; full MLS
+  at `20261220-mls-signull-final`; STIG at
+  `20261220-stig-graphical-boot`; and STIG with GUI at
+  `20261220-stig-gui-final`. Normal login, Workspace, logout, greeter recovery,
+  forced-child recovery, denial, and reboot probes passed. A clean Rocky
+  branch-head regression passed the production setuid Workspace namespace
+  probe, architecture 6/6, compositor 100/100, Shell 41/41, OLM 18/18,
+  Greeter 3/3, formatting, and strict Clippy. Gate 6.5 is now stopped at its
+  required human checkpoint; it has not been closed or published.
+- Prior evidence: correction `b65efaa` restored the proven PAM/logind handoff
   order and added coordinated dark-teal greeter and desktop transition covers
   plus deterministic Escape cancellation. Host OLM 11/11 and Greeter 2/2,
   Rocky OLM 14/14, Greeter 2/2, compositor 99/99, strict Clippy, formatting,
@@ -73,9 +84,10 @@
   forwarded only through PAM's documented SELinux environment. Disposable
   tests proved an unavailable role starts no desktop and malformed syntax
   prevents OLM startup; stale login sockets are removed before validation.
-- Exact next action: redeploy the socket-cleanup correction and repeat the
-  targeted positive/negative lifecycle, then build the disposable full-MLS,
-  `stig`, and `stig_gui` matrix tooling and evidence.
+- Exact next action: project-owner review of the targeted, full-MLS, `stig`,
+  and `stig_gui` login, denial, recovery, reboot, residual-finding, and
+  documentation evidence. Do not close or publish the gate without explicit
+  acceptance and separate publication authorization.
 
 ## Parallel work note
 
