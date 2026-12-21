@@ -67,6 +67,14 @@
   cycle. Host and Rocky each passed Shell 47/47 and strict Clippy. The live Back
   journey returns to the Appearance heading and topmost controls; retained
   evidence is `/private/tmp/outpost-appearance-scroll-fixed.png`.
+- The next live review identified the underlying all-pages defect: the shared
+  Settings Stack was vertically homogeneous, so every page inherited the
+  background catalog's height and could scroll into artificial blank space.
+  Commit `7af9cbc` sizes the Stack to only its visible page. Host and Rocky
+  passed Shell 48/48 and strict Clippy. An excessive wheel probe stops exactly
+  at Appearance's final Desktop zoom row, while the shorter Audio page exposes
+  no scrollbar. Evidence is `/private/tmp/outpost-settings-height-fixed.png`
+  and `/private/tmp/outpost-settings-audio-height.png`.
 - Last evidence: Gate 6.55 implementation and deterministic verification are
   complete on 2026-12-21. Rocky Workspace passed 33 library, 17 supervisor,
   and 1 Ptyxis compatibility tests; the compositor passed 103 tests; strict

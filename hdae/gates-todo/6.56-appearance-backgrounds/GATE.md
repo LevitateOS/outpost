@@ -251,6 +251,14 @@ choice through the existing shared token and compositor render paths.
   Clippy. The retained Back journey at
   `/private/tmp/outpost-appearance-scroll-fixed.png` lands at the Appearance
   heading with the scrollbar at its top stop.
+- Further owner testing established that all Settings pages could still scroll
+  into blank space because their shared GTK Stack used the tallest hidden page
+  as every page's height. The Stack is now vertically non-homogeneous and sizes
+  to its visible page. Host and Rocky passed Shell 48/48 and strict Clippy. An
+  excessive wheel probe stops at Appearance's final Desktop zoom row, and the
+  shorter Audio page has no scrollbar. Retained evidence is
+  `/private/tmp/outpost-settings-height-fixed.png` and
+  `/private/tmp/outpost-settings-audio-height.png`.
 - Foundation verification reaches an unrelated pre-existing Gate 5.6 record
   failure: `hdae/gates-todo/5.6-pinball-3d/GATE.md lacks ## Source`. Gate 6.56
   does not modify that separate open gate.
@@ -283,7 +291,7 @@ choice through the existing shared token and compositor render paths.
   `c5f9d81`, `736868d`, `7dbcd6a`, `70f435c`, `ad7a32f`, `cd567c2`,
   `d9b4801`, `1b91c48`, `7a0300a`, `1e01a0c`, `ccac2e3`, `bd9a3e5`,
   `94e681a`, `80dc7a0`, `acadf38`, `f33b1c7`, `7aaa3f1`, `ebef042`,
-  `5591de7`, `91d8196`, and `ac2065e`
+  `5591de7`, `91d8196`, `ac2065e`, and `7af9cbc`
 
 ## Review policy and outcome
 Human checkpoint. Owner review on 2026-12-21 requested compact/nested
