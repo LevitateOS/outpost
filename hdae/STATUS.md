@@ -114,6 +114,12 @@
   for all four affected crates. Installed compositor and Shell binaries match
   the release build. Live evidence is retained at
   `/private/tmp/outpost-gate656-workspace-final.png`.
+- Owner follow-up commit `53596f5` reduces the four status glyphs to 14 pixels
+  and applies the muted rail color without changing their 28-pixel targets or
+  the clock. Host and Rocky each passed tokens 29/29, Shell 48/48, and strict
+  Clippy for both affected crates; architecture 6/6 and the QEMU harness also
+  remained green. The exact branch build is deployed, with retained evidence
+  at `/private/tmp/outpost-status-refine-workspace.png`.
 - Last evidence: Gate 6.55 implementation and deterministic verification are
   complete on 2026-12-21. Rocky Workspace passed 33 library, 17 supervisor,
   and 1 Ptyxis compatibility tests; the compositor passed 103 tests; strict
