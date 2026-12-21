@@ -7,6 +7,7 @@
   for project-owner review
 - Branch: `hdae/6.5-selinux-stig-login`, updated from current `origin/main`
   `04684fe` after the accepted Gate 6.97 head `0d0fc3d`
+- Pull request: [#18](https://github.com/gmkurtzer/outpost/pull/18)
 - Scope: administrator-owned SELinux policy and mappings; confined OLM/greeter;
   PAM context lifecycle; targeted enforcing; full MLS; disposable RHEL 10.3
   `stig` and `stig_gui` remediation/scan matrices; denial, audit, recovery, and
@@ -95,8 +96,8 @@
   prevents OLM startup; stale login sockets are removed before validation.
 - Exact next action: refresh the Rocky targeted lifecycle against the merged
   branch head and resolve or explicitly accept the current-main Pinball test
-  failure before project-owner Gate 6.5 review. Do not close or publish the
-  gate without explicit acceptance and separate publication authorization.
+  failure before project-owner Gate 6.5 review. Do not merge or close the gate
+  without explicit acceptance.
 
 ## Parallel work note
 

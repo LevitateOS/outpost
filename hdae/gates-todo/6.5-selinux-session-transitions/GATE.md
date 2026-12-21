@@ -231,16 +231,16 @@ organizational labels, weakening policy, or claiming whole-system compliance.
 - Working branch: `hdae/6.5-selinux-stig-login`
 - Intended base: accepted Gate 6.97 head `0d0fc3d`, updated by merging current
   `origin/main` `04684fe` after PR #17 added Solitaire and game fixes
-- Pull request: intended after this gate passes and the project owner separately
-  authorizes publication
+- Pull request: [#18](https://github.com/gmkurtzer/outpost/pull/18), published
+  after explicit project-owner authorization
 - Planned commits: reactivated gate and security contract; SELinux policy and
   PAM lifecycle; targeted/MLS harness; STIG disposable-matrix harness; verified
   corrections; final evidence
 - Actual commits: `094c3ed` through `5e54dc4`, covering the administrator-owned
   SELinux contract and policy source, PAM lifecycle, targeted/MLS/STIG matrix
   harness, hardened audit collection, fail-closed corrections, and regression
-  assertions. The final evidence record is the subsequent signed documentation
-  commit.
+  assertions; `4e2c3ac` records final security evidence; and `e9b37ac` merges
+  current main with Solitaire and the game fixes before publication.
 
 ## Review policy and outcome
 Human checkpoint. The complete targeted, full-MLS, `stig`, and `stig_gui`
