@@ -105,6 +105,15 @@ default; their persisted selections remain independent. Bright bundled artwork
 remains explicitly selectable but is excluded from automatic Workspace
 assignment.
 
+Screensavers are trusted compositor-owned output layers, not applications or
+plugins. A monotonic state machine derives inactive, active, lock-pending, and
+locked state from the last accepted user activity, persisted user preferences,
+and a root-owned restrict-only ceiling. While active, a bounded animation
+deadline damages only the output layer; when inactive, no screensaver timer or
+frame loop runs. The first wake event is consumed before ordinary hit testing.
+If locking is due, the existing same-user OLM PAM path remains the sole unlock
+authority and failure keeps Workspace content covered.
+
 ## Invariants
 
 - Exactly one render/preview path exists.
@@ -115,6 +124,10 @@ assignment.
 - No upstream product patches.
 - No hidden Workspace presentation on the visible output.
 - No periodic capture or redraw when content is unchanged.
+- Screensavers execute only as bounded built-in compositor scenes. No external
+  screensaver process receives output contents, input, or unlock authority.
+- A wake event that changes screensaver or lock state is never forwarded to a
+  Workspace client.
 - No global mutable selection shared across Workspaces.
 - Every Workspace has one attributable application isolation container, and no
   application or descendant process silently escapes or crosses that boundary.

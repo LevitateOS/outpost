@@ -1,0 +1,140 @@
+# Secure playful screensavers
+
+## Source
+Project-owner request on 2026-12-21 following accepted and merged appearance
+Gate 6.56.
+
+## Goal
+Give users original, enjoyable screensavers with configurable idle and lock
+timing while preserving a compositor-owned security boundary and PAM-backed
+current-user unlock through OLM.
+
+## Approved scope
+- Add three original built-in compositor-owned scenes: an atmospheric particle
+  field, geometric orbital motion, and a playful drifting Outpost four-square
+  mark.
+- Add a reduced-motion-safe static or gently changing presentation for every
+  scene without a second rendering path.
+- Let users select a screensaver, choose an idle-start delay, and choose when
+  locking begins after the screensaver: immediately, 5 seconds, 30 seconds,
+  5 minutes, or never.
+- Keep manual Lock immediate and PAM-backed through the existing OLM unlock
+  socket and current-user-only greeter flow.
+- Add root-owned restrict-only policy for allowed screensavers, mandatory
+  locking, maximum idle-start delay, and maximum post-screensaver lock delay.
+  Administrator limits override user choices without destroying them.
+- Render through the authoritative compositor output after the normal scene and
+  intercept input before ordinary Workspace hit testing. The first permitted
+  wake input dismisses an unlocked screensaver or reveals the lock surface; it
+  is never delivered to an application.
+- Stop animation when inactive, use bounded frame pacing while active, and
+  preserve the existing idle zero-work contract before the configured delay.
+- Persist user choices atomically and expose effective administrator restrictions
+  truthfully in native Settings.
+- Recover fail-closed from screensaver or lock-surface failure, session restart,
+  and suspend/resume time discontinuities without revealing a protected session.
+- Add deterministic state-machine, persistence, policy, input, rendering,
+  reduced-motion, PAM/OLM, recovery, performance, and Rocky QEMU evidence.
+
+## Non-goals
+- Downloadable or executable third-party screensavers, plugins, scripts, video,
+  remote content, or arbitrary shader packages.
+- Power, suspend, lid, display-blanking, or DPMS policy; those remain separate
+  system power work.
+- User switching from the lock screen.
+- Fingerprint, disk-unlock integration, or new authentication methods.
+- Multi-output choreography before the Gate 8 display model.
+
+## Completed work
+- [x] Confirm the Gate 6.57 outcome, timing choices, OLM unlock boundary, and
+  final human checkpoint.
+- [x] Create a dedicated branch from current merged `main`.
+
+## Remaining work
+- [ ] Define deterministic idle/screensaver/lock and policy-precedence models.
+- [ ] Add persisted user preferences and native Settings controls.
+- [ ] Add root-owned restrict-only screensaver and timing policy.
+- [ ] Implement the three authoritative compositor-owned screensaver scenes.
+- [ ] Integrate wake interception, immediate manual lock, delayed lock, reduced
+  motion, and fail-closed recovery with the existing OLM lock flow.
+- [ ] Pass host and Rocky functional, policy, recovery, performance, and visual
+  verification.
+- [ ] Stop for project-owner visual and interaction review.
+
+## Acceptance criteria
+- Each built-in screensaver is original, selectable, deterministic under an
+  injected clock/seed, visually distinct, and rendered only by the compositor.
+- Screensaver start and delayed lock follow the persisted effective policy
+  exactly. `Never` may prevent automatic locking only when administrator policy
+  permits it; manual Lock always locks immediately.
+- The first wake input never reaches a Workspace application. An unlocked
+  screensaver dismisses to the previous view; a locked session shows only the
+  current-user OLM unlock surface and returns only after successful PAM.
+- Root policy can restrict selection and tighten timing but cannot be weakened
+  by user preferences. Removing policy restores the saved user choices.
+- Reduced motion disables rapid travel and flashing while preserving a clear,
+  attractive idle presentation.
+- No screensaver work occurs before idle activation. Active animation is frame
+  paced and bounded, and stopping it returns the compositor to damage-driven
+  idle with no retained timer loop.
+- Screensaver, lock client, OLM, compositor, and session failures never expose
+  Workspace contents while the effective policy requires locking.
+- Existing Overview, Workspace, input, appearance, OLM, administrator policy,
+  architecture, and QEMU contracts remain green.
+
+## Verification plan
+- Pure state-machine tests -> injected activity and time produce exact inactive,
+  screensaver, lock-pending, and locked transitions for every timing choice.
+- Preference and policy tests -> atomic persistence, invalid-input fallback,
+  restrict-only precedence, restoration after unlock, and truthful effective
+  state pass.
+- Render-model tests -> each scene emits bounded deterministic geometry and
+  palette data; reduced motion satisfies its motion limits.
+- Input tests -> the first key, pointer, button, touch, or wheel wake event is
+  consumed and cannot activate, type into, or move a Workspace client.
+- OLM tests -> immediate and idle locks use the existing same-user PAM path,
+  respect failed-attempt policy, restart after lock-client failure, and never
+  offer user switching.
+- Performance tests -> inactive state schedules no screensaver frame; active
+  pacing remains bounded; dismissal stops the animation deadline.
+- Existing component suites, formatting, strict Clippy, architecture 6/6, and
+  QEMU harness contract -> no regression.
+- Rocky QEMU journey -> configure each scene and timing, wake before/after lock,
+  deny bad credentials, unlock successfully, enforce/remove root policy,
+  restart components, and retain visual evidence.
+- Final retained visual journey -> project owner accepts or rejects all three
+  scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
+
+## Evidence
+- Current compositor already owns authoritative output composition, monotonic
+  user-activity tracking, manual and idle lock entry, and fail-closed lock-client
+  restart.
+- OLM already owns the authenticated same-user unlock socket and PAM policy;
+  Gate 6.57 extends timing and presentation without adding a system service or
+  authentication path.
+- Gate 6.56 provides the shared background-derived palette and native Settings
+  patterns needed for coherent screensaver controls.
+
+## Decisions and limitations
+- Screensavers are trusted compiled compositor scenes, never external programs.
+- The configured post-screensaver delay measures from screensaver activation,
+  not from the most recent frame or display state.
+- Wake input is consumed as a security and accidental-action boundary.
+- Gate 6.57 proves the current single-output model; multi-output behavior remains
+  deferred to Gate 8.
+
+## Delivery strategy
+- Working branch: `hdae/6.57-secure-screensavers`
+- Intended base: merged `main` at `72a64cd`
+- Pull request: intended only after technical passage, project-owner review,
+  and explicit publication authorization
+- Planned commits: gate and architecture contract; preference/policy model;
+  compositor scenes and state machine; Settings controls; OLM/recovery wiring;
+  Rocky evidence and checkpoint
+- Actual commits: pending
+
+## Review policy and outcome
+Human checkpoint. The agent may implement and iterate through deterministic and
+Rocky verification inside this gate. It stops for project-owner visual,
+interaction, and policy review before closure, Gate 6.58 or later work, or
+publication.

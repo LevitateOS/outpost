@@ -3,15 +3,14 @@
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: none. [Gate 6.56 Appearance themes and
-  backgrounds](gates-done/6.56-appearance-backgrounds/GATE.md) is accepted and
-  closed; pull request #20 is open.
-- Branch: `hdae/6.56-appearance-backgrounds` from merged `main` `6c61e3f`
-- Scope: shared named themes and accents; separate Workspace and Overview
-  backgrounds; eight original bundled images; bounded Settings and Files
-  import into a durable user library; machine-wide OLM background selection;
-  and root-owned login defaults and locks without a second token, policy, or
-  render path.
+- Active gate: [6.57 Secure playful
+  screensavers](gates-todo/6.57-secure-playful-screensavers/GATE.md), aligned
+  and in implementation
+- Branch: `hdae/6.57-secure-screensavers` from merged `main` `72a64cd`
+- Scope: three original compositor-owned screensavers; persisted idle-start and
+  post-screensaver lock delays; immediate manual lock; same-user PAM/OLM unlock;
+  root restrict-only timing and selection policy; reduced motion; fail-closed
+  recovery; damage-driven performance; native Settings; and Rocky evidence.
 - Last evidence: Gate 6.56 technical work is complete through `f33b1c7` on the
   branch based on merged `main` `6c61e3f`. Host Shell 46/46, OLM 21/21, tokens
   28/28, Greeter 4/4, strict Clippy, architecture 6/6, and the QEMU harness
@@ -217,8 +216,8 @@
   forwarded only through PAM's documented SELinux environment. Disposable
   tests proved an unavailable role starts no desktop and malformed syntax
   prevents OLM startup; stale login sockets are removed before validation.
-- Exact next action: merge pull request #20 when ready. Establish and align
-  Gate 6.57 only after the merge; it has not begun.
+- Exact next action: implement and test the deterministic idle/screensaver/lock
+  preference and policy models before connecting them to compositor rendering.
 
 ## Parallel work note
 
