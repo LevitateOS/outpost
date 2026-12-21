@@ -1,4 +1,5 @@
 mod clipboard;
+mod screensaver;
 
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
@@ -31,8 +32,8 @@ use outpost_core::{
 use outpost_login_manager::{MAX_LOGIN_BACKGROUND_BYTES, write_login_background_request};
 use outpost_platform::{
     ApplicationId as PlatformApplicationId, Capability, FolderShare, MachinePolicy, NetworkAccess,
-    PermissionBroker, PortalDecision, PortalRequest, RequestState, RootAccess,
-    SealedWorkspacePolicy, SelinuxState, ShareAccess, WorkspaceCapability,
+    PermissionBroker, PortalDecision, PortalRequest, RequestState, RootAccess, ScreensaverKind,
+    ScreensaverSettings, SealedWorkspacePolicy, SelinuxState, ShareAccess, WorkspaceCapability,
     WorkspaceId as PlatformWorkspaceId, WorkspacePolicy, WorkspaceProfile, discover_selinux,
     load_machine_policy,
 };
@@ -155,6 +156,8 @@ const APPLICATION_MONOSPACE_FONT_NAME: &str = "Monospace 10";
 const DEFAULT_APPLICATION_SCALE_PERCENT: u16 = 100;
 const APPLICATION_SCALE_STEPS: [u16; 3] = [85, 100, 115];
 const ZOOM_STEPS: [u16; 7] = [100, 125, 150, 175, 200, 225, 250];
+const SCREENSAVER_IDLE_STEPS: [u32; 6] = [60, 300, 600, 900, 1_800, 3_600];
+const SCREENSAVER_LOCK_DELAY_STEPS: [u32; 4] = [0, 5, 30, 300];
 const NOTIFICATION_TOAST_WIDTH: i32 = 304;
 const NOTIFICATION_TOAST_HEIGHT: i32 = 68;
 const NOTIFICATION_EXPANDED_WIDTH: i32 = 420;
@@ -179,6 +182,24 @@ fn parse_enabled_state(value: &str) -> Option<bool> {
         "disabled" => Some(false),
         _ => None,
     }
+}
+
+fn parse_screensaver_idle_seconds(value: &str) -> Option<u32> {
+    value
+        .parse::<u32>()
+        .ok()
+        .filter(|seconds| SCREENSAVER_IDLE_STEPS.contains(seconds))
+}
+
+fn parse_screensaver_lock_delay(value: &str) -> Option<Option<u32>> {
+    if value == "never" {
+        return Some(None);
+    }
+    value
+        .parse::<u32>()
+        .ok()
+        .filter(|seconds| SCREENSAVER_LOCK_DELAY_STEPS.contains(seconds))
+        .map(Some)
 }
 
 fn application_scale_value(percent: u16) -> String {
@@ -652,6 +673,9 @@ struct Preferences {
     overview_background: String,
     application_scale_percent: u16,
     reduced_motion: bool,
+    screensaver: ScreensaverKind,
+    screensaver_idle_seconds: u32,
+    screensaver_lock_delay_seconds: Option<u32>,
     high_contrast: bool,
     scroll_speed: ScrollSpeed,
     natural_scroll: bool,
@@ -683,6 +707,9 @@ impl Default for Preferences {
             overview_background: "ember-reach".to_owned(),
             application_scale_percent: DEFAULT_APPLICATION_SCALE_PERCENT,
             reduced_motion: false,
+            screensaver: ScreensaverKind::EmberField,
+            screensaver_idle_seconds: 300,
+            screensaver_lock_delay_seconds: Some(30),
             high_contrast: false,
             scroll_speed: ScrollSpeed::Standard,
             natural_scroll: true,
@@ -872,6 +899,21 @@ impl Preferences {
                     "disabled" => preferences.reduced_motion = false,
                     _ => {}
                 },
+                "screensaver" => {
+                    if let Some(screensaver) = ScreensaverKind::parse(value.trim()) {
+                        preferences.screensaver = screensaver;
+                    }
+                }
+                "screensaver-idle-seconds" => {
+                    if let Some(seconds) = parse_screensaver_idle_seconds(value.trim()) {
+                        preferences.screensaver_idle_seconds = seconds;
+                    }
+                }
+                "screensaver-lock-delay-seconds" => {
+                    if let Some(delay) = parse_screensaver_lock_delay(value.trim()) {
+                        preferences.screensaver_lock_delay_seconds = delay;
+                    }
+                }
                 "high-contrast" => match value.trim() {
                     "enabled" => preferences.high_contrast = true,
                     "disabled" => preferences.high_contrast = false,
@@ -927,7 +969,7 @@ impl Preferences {
 
     fn serialize(&self) -> String {
         let mut contents = format!(
-            "version=1\nappearance={}\ntheme={}\naccent={}\nworkspace-background={}\noverview-background={}\napplication-scale-percent={}\nreduced-motion={}\nhigh-contrast={}\nscroll-speed={}\nnatural-scroll={}\nnotification-location={}\nnotification-duration={}\nclock-format={}\nfavorite-applications={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace-count={}\n",
+            "version=1\nappearance={}\ntheme={}\naccent={}\nworkspace-background={}\noverview-background={}\napplication-scale-percent={}\nreduced-motion={}\nscreensaver={}\nscreensaver-idle-seconds={}\nscreensaver-lock-delay-seconds={}\nhigh-contrast={}\nscroll-speed={}\nnatural-scroll={}\nnotification-location={}\nnotification-duration={}\nclock-format={}\nfavorite-applications={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace-count={}\n",
             self.appearance.label(),
             self.theme.id(),
             self.accent.id(),
@@ -942,6 +984,10 @@ impl Preferences {
             } else {
                 "disabled"
             },
+            self.screensaver.label(),
+            self.screensaver_idle_seconds,
+            self.screensaver_lock_delay_seconds
+                .map_or_else(|| "never".to_owned(), |seconds| seconds.to_string()),
             if self.high_contrast {
                 "enabled"
             } else {
@@ -15125,6 +15171,9 @@ mod tests {
             overview_background: "imported:project-sky.png".to_owned(),
             application_scale_percent: 115,
             reduced_motion: true,
+            screensaver: ScreensaverKind::OutpostDrift,
+            screensaver_idle_seconds: 900,
+            screensaver_lock_delay_seconds: None,
             high_contrast: true,
             scroll_speed: ScrollSpeed::Fast,
             natural_scroll: false,
@@ -15237,6 +15286,35 @@ mod tests {
             }
             .serialize()
             .contains("clock-format=12-hour\n")
+        );
+    }
+
+    #[test]
+    fn screensaver_preferences_are_bounded_persisted_and_safe_by_default() {
+        let defaults = Preferences::default();
+        assert_eq!(defaults.screensaver, ScreensaverKind::EmberField);
+        assert_eq!(defaults.screensaver_idle_seconds, 300);
+        assert_eq!(defaults.screensaver_lock_delay_seconds, Some(30));
+
+        let preferences = Preferences::parse(
+            "screensaver=orbit-garden\nscreensaver-idle-seconds=600\nscreensaver-lock-delay-seconds=never\n",
+        );
+        assert_eq!(preferences.screensaver, ScreensaverKind::OrbitGarden);
+        assert_eq!(preferences.screensaver_idle_seconds, 600);
+        assert_eq!(preferences.screensaver_lock_delay_seconds, None);
+        assert_eq!(Preferences::parse(&preferences.serialize()), preferences);
+
+        let invalid = Preferences::parse(
+            "screensaver=downloaded\nscreensaver-idle-seconds=0\nscreensaver-lock-delay-seconds=60\n",
+        );
+        assert_eq!(invalid.screensaver, defaults.screensaver);
+        assert_eq!(
+            invalid.screensaver_idle_seconds,
+            defaults.screensaver_idle_seconds
+        );
+        assert_eq!(
+            invalid.screensaver_lock_delay_seconds,
+            defaults.screensaver_lock_delay_seconds
         );
     }
 

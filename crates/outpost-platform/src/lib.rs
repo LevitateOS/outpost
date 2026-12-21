@@ -13,7 +13,43 @@ use std::{
 pub const PLATFORM_PROTOCOL_VERSION: u16 = 1;
 pub const EXTENSION_MANIFEST_VERSION: i64 = 1;
 pub const WORKSPACE_POLICY_VERSION: u16 = 3;
-pub const MACHINE_POLICY_VERSION: u16 = 2;
+pub const MACHINE_POLICY_VERSION: u16 = 3;
+
+#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
+pub enum ScreensaverKind {
+    #[default]
+    EmberField,
+    OrbitGarden,
+    OutpostDrift,
+}
+
+impl ScreensaverKind {
+    pub const ALL: [Self; 3] = [Self::EmberField, Self::OrbitGarden, Self::OutpostDrift];
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "ember-field" => Some(Self::EmberField),
+            "orbit-garden" => Some(Self::OrbitGarden),
+            "outpost-drift" => Some(Self::OutpostDrift),
+            _ => None,
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::EmberField => "ember-field",
+            Self::OrbitGarden => "orbit-garden",
+            Self::OutpostDrift => "outpost-drift",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ScreensaverSettings {
+    pub kind: ScreensaverKind,
+    pub idle_seconds: u32,
+    pub lock_delay_seconds: Option<u32>,
+}
 
 #[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
 pub enum WorkspaceProfile {
@@ -57,6 +93,10 @@ pub struct MachinePolicy {
     read_write_shares_allowed: bool,
     require_selinux_enforcing: bool,
     required_selinux_policy: Option<String>,
+    allowed_screensavers: BTreeSet<ScreensaverKind>,
+    require_screen_lock: bool,
+    maximum_screensaver_idle_seconds: Option<u32>,
+    maximum_screensaver_lock_delay_seconds: Option<u32>,
 }
 
 impl Default for MachinePolicy {
@@ -75,6 +115,10 @@ impl Default for MachinePolicy {
             read_write_shares_allowed: true,
             require_selinux_enforcing: false,
             required_selinux_policy: None,
+            allowed_screensavers: ScreensaverKind::ALL.into_iter().collect(),
+            require_screen_lock: false,
+            maximum_screensaver_idle_seconds: None,
+            maximum_screensaver_lock_delay_seconds: None,
         }
     }
 }
@@ -89,6 +133,10 @@ impl MachinePolicy {
         let mut read_write_shares_allowed = None;
         let mut require_selinux_enforcing = None;
         let mut required_selinux_policy = None;
+        let mut allowed_screensavers = None;
+        let mut require_screen_lock = None;
+        let mut maximum_screensaver_idle_seconds = None;
+        let mut maximum_screensaver_lock_delay_seconds = None;
         for raw_line in contents.lines() {
             let line = raw_line.trim();
             if line.is_empty() || line.starts_with('#') {
@@ -133,6 +181,22 @@ impl MachinePolicy {
                 "required-selinux-policy" if required_selinux_policy.is_none() => {
                     required_selinux_policy = Some(parse_policy_name(value)?);
                 }
+                "allowed-screensavers" if allowed_screensavers.is_none() => {
+                    allowed_screensavers = Some(parse_screensaver_set(value)?);
+                }
+                "require-screen-lock" if require_screen_lock.is_none() => {
+                    require_screen_lock = parse_policy_boolean(value);
+                }
+                "maximum-screensaver-idle-seconds"
+                    if maximum_screensaver_idle_seconds.is_none() =>
+                {
+                    maximum_screensaver_idle_seconds = Some(parse_policy_duration(value)?);
+                }
+                "maximum-screensaver-lock-delay-seconds"
+                    if maximum_screensaver_lock_delay_seconds.is_none() =>
+                {
+                    maximum_screensaver_lock_delay_seconds = Some(parse_policy_duration(value)?);
+                }
                 _ => return Err(ContractError::InvalidMachinePolicy),
             }
         }
@@ -140,7 +204,7 @@ impl MachinePolicy {
         let mut allowed_capabilities = match version {
             1 => allowed_capabilities
                 .unwrap_or_else(|| WorkspaceCapability::ALL.into_iter().collect()),
-            MACHINE_POLICY_VERSION => {
+            2 | MACHINE_POLICY_VERSION => {
                 allowed_capabilities.ok_or(ContractError::InvalidMachinePolicy)?
             }
             _ => return Err(ContractError::UnsupportedMachinePolicyVersion),
@@ -158,6 +222,26 @@ impl MachinePolicy {
                 .ok_or(ContractError::InvalidMachinePolicy)?,
             required_selinux_policy: required_selinux_policy
                 .ok_or(ContractError::InvalidMachinePolicy)?,
+            allowed_screensavers: if version >= 3 {
+                allowed_screensavers.ok_or(ContractError::InvalidMachinePolicy)?
+            } else {
+                ScreensaverKind::ALL.into_iter().collect()
+            },
+            require_screen_lock: if version >= 3 {
+                require_screen_lock.ok_or(ContractError::InvalidMachinePolicy)?
+            } else {
+                false
+            },
+            maximum_screensaver_idle_seconds: if version >= 3 {
+                maximum_screensaver_idle_seconds.ok_or(ContractError::InvalidMachinePolicy)?
+            } else {
+                None
+            },
+            maximum_screensaver_lock_delay_seconds: if version >= 3 {
+                maximum_screensaver_lock_delay_seconds.ok_or(ContractError::InvalidMachinePolicy)?
+            } else {
+                None
+            },
         })
     }
 
@@ -170,12 +254,16 @@ impl MachinePolicy {
             .join(",");
         let capabilities = serialize_capability_set(&self.allowed_capabilities);
         format!(
-            "version={MACHINE_POLICY_VERSION}\nallowed-profiles={profiles}\nallowed-capabilities={capabilities}\nallow-root={}\nallow-network={}\nallow-read-write-shares={}\nrequire-selinux-enforcing={}\nrequired-selinux-policy={}\n",
+            "version={MACHINE_POLICY_VERSION}\nallowed-profiles={profiles}\nallowed-capabilities={capabilities}\nallow-root={}\nallow-network={}\nallow-read-write-shares={}\nrequire-selinux-enforcing={}\nrequired-selinux-policy={}\nallowed-screensavers={}\nrequire-screen-lock={}\nmaximum-screensaver-idle-seconds={}\nmaximum-screensaver-lock-delay-seconds={}\n",
             policy_boolean(self.root_access_allowed),
             policy_boolean(self.network_access_allowed),
             policy_boolean(self.read_write_shares_allowed),
             policy_boolean(self.require_selinux_enforcing),
             self.required_selinux_policy.as_deref().unwrap_or("any"),
+            serialize_screensaver_set(&self.allowed_screensavers),
+            policy_boolean(self.require_screen_lock),
+            serialize_policy_duration(self.maximum_screensaver_idle_seconds),
+            serialize_policy_duration(self.maximum_screensaver_lock_delay_seconds),
         )
     }
 
@@ -232,6 +320,58 @@ impl MachinePolicy {
         self.required_selinux_policy.as_deref()
     }
 
+    pub fn screensaver_allowed(&self, screensaver: ScreensaverKind) -> bool {
+        self.allowed_screensavers.contains(&screensaver)
+    }
+
+    pub fn first_allowed_screensaver(&self) -> ScreensaverKind {
+        ScreensaverKind::ALL
+            .into_iter()
+            .find(|screensaver| self.screensaver_allowed(*screensaver))
+            .expect("validated machine policy always permits one screensaver")
+    }
+
+    pub const fn require_screen_lock(&self) -> bool {
+        self.require_screen_lock
+    }
+
+    pub const fn maximum_screensaver_idle_seconds(&self) -> Option<u32> {
+        self.maximum_screensaver_idle_seconds
+    }
+
+    pub const fn maximum_screensaver_lock_delay_seconds(&self) -> Option<u32> {
+        self.maximum_screensaver_lock_delay_seconds
+    }
+
+    pub fn restrict_screensaver(&self, requested: ScreensaverSettings) -> ScreensaverSettings {
+        let kind = if self.screensaver_allowed(requested.kind) {
+            requested.kind
+        } else {
+            self.first_allowed_screensaver()
+        };
+        let idle_seconds = self
+            .maximum_screensaver_idle_seconds
+            .map_or(requested.idle_seconds, |maximum| {
+                requested.idle_seconds.min(maximum)
+            });
+        let lock_delay_seconds = match (
+            requested.lock_delay_seconds,
+            self.maximum_screensaver_lock_delay_seconds,
+            self.require_screen_lock,
+        ) {
+            (Some(requested), Some(maximum), _) => Some(requested.min(maximum)),
+            (Some(requested), None, _) => Some(requested),
+            (None, Some(maximum), _) => Some(maximum),
+            (None, None, true) => Some(0),
+            (None, None, false) => None,
+        };
+        ScreensaverSettings {
+            kind,
+            idle_seconds,
+            lock_delay_seconds,
+        }
+    }
+
     pub fn restricts_more_than(&self, previous: &Self) -> bool {
         WorkspaceProfile::ALL
             .into_iter()
@@ -245,6 +385,18 @@ impl MachinePolicy {
             || (!previous.require_selinux_enforcing && self.require_selinux_enforcing)
             || (self.required_selinux_policy.is_some()
                 && self.required_selinux_policy != previous.required_selinux_policy)
+            || ScreensaverKind::ALL.into_iter().any(|screensaver| {
+                previous.screensaver_allowed(screensaver) && !self.screensaver_allowed(screensaver)
+            })
+            || (!previous.require_screen_lock && self.require_screen_lock)
+            || duration_restricts_more(
+                self.maximum_screensaver_idle_seconds,
+                previous.maximum_screensaver_idle_seconds,
+            )
+            || duration_restricts_more(
+                self.maximum_screensaver_lock_delay_seconds,
+                previous.maximum_screensaver_lock_delay_seconds,
+            )
     }
 
     pub fn restrict(&self, mut policy: WorkspacePolicy) -> Result<WorkspacePolicy, ContractError> {
@@ -271,6 +423,53 @@ impl MachinePolicy {
             return Err(ContractError::ReadWriteSharesProhibited);
         }
         Ok(policy)
+    }
+}
+
+fn parse_screensaver_set(value: &str) -> Result<BTreeSet<ScreensaverKind>, ContractError> {
+    let mut screensavers = BTreeSet::new();
+    for value in value.split(',') {
+        let screensaver =
+            ScreensaverKind::parse(value.trim()).ok_or(ContractError::InvalidMachinePolicy)?;
+        if !screensavers.insert(screensaver) {
+            return Err(ContractError::InvalidMachinePolicy);
+        }
+    }
+    if screensavers.is_empty() {
+        return Err(ContractError::InvalidMachinePolicy);
+    }
+    Ok(screensavers)
+}
+
+fn serialize_screensaver_set(screensavers: &BTreeSet<ScreensaverKind>) -> String {
+    screensavers
+        .iter()
+        .map(|screensaver| screensaver.label())
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn parse_policy_duration(value: &str) -> Result<Option<u32>, ContractError> {
+    if value == "any" {
+        return Ok(None);
+    }
+    value
+        .parse::<u32>()
+        .ok()
+        .filter(|seconds| *seconds <= 86_400)
+        .map(Some)
+        .ok_or(ContractError::InvalidMachinePolicy)
+}
+
+fn serialize_policy_duration(value: Option<u32>) -> String {
+    value.map_or_else(|| "any".to_owned(), |seconds| seconds.to_string())
+}
+
+fn duration_restricts_more(current: Option<u32>, previous: Option<u32>) -> bool {
+    match (current, previous) {
+        (Some(_), None) => true,
+        (Some(current), Some(previous)) => current < previous,
+        _ => false,
     }
 }
 
@@ -1610,7 +1809,7 @@ mod tests {
             .collect::<Vec<_>>()
             .join(",");
         format!(
-            "version=2\nallowed-profiles={profiles}\nallowed-capabilities={capabilities}\nallow-root={root}\nallow-network={network}\nallow-read-write-shares={shares}\nrequire-selinux-enforcing={enforcing}\nrequired-selinux-policy={selinux_policy}\n"
+            "version=3\nallowed-profiles={profiles}\nallowed-capabilities={capabilities}\nallow-root={root}\nallow-network={network}\nallow-read-write-shares={shares}\nrequire-selinux-enforcing={enforcing}\nrequired-selinux-policy={selinux_policy}\nallowed-screensavers=ember-field,orbit-garden,outpost-drift\nrequire-screen-lock=no\nmaximum-screensaver-idle-seconds=any\nmaximum-screensaver-lock-delay-seconds=any\n"
         )
     }
 
@@ -1630,7 +1829,7 @@ mod tests {
         assert!(!MachinePolicy::default().restricts_more_than(&policy));
 
         assert_eq!(
-            MachinePolicy::parse(&contents.replace("version=2", "version=99")),
+            MachinePolicy::parse(&contents.replace("version=3", "version=99")),
             Err(ContractError::UnsupportedMachinePolicyVersion)
         );
         assert_eq!(
@@ -1695,7 +1894,7 @@ mod tests {
                 .into_iter()
                 .all(|capability| machine.capability_allowed(capability))
         );
-        assert!(machine.canonical().starts_with("version=2\n"));
+        assert!(machine.canonical().starts_with("version=3\n"));
 
         let legacy_workspace =
             "version=2\nworkspace=3\nprofile=sandboxed\nroot=blocked\nnetwork=disabled\n";
@@ -1706,6 +1905,49 @@ mod tests {
                 .all(|capability| workspace.capability_allowed(capability))
         );
         assert!(workspace.canonical().starts_with("version=3\n"));
+    }
+
+    #[test]
+    fn screensaver_policy_only_tightens_user_choices() {
+        let policy = MachinePolicy::parse(
+            &machine_policy("host-access", "yes", "yes", "yes", "no", "any")
+                .replace(
+                    "allowed-screensavers=ember-field,orbit-garden,outpost-drift",
+                    "allowed-screensavers=orbit-garden,outpost-drift",
+                )
+                .replace("require-screen-lock=no", "require-screen-lock=yes")
+                .replace(
+                    "maximum-screensaver-idle-seconds=any",
+                    "maximum-screensaver-idle-seconds=120",
+                )
+                .replace(
+                    "maximum-screensaver-lock-delay-seconds=any",
+                    "maximum-screensaver-lock-delay-seconds=5",
+                ),
+        )
+        .unwrap();
+        let effective = policy.restrict_screensaver(ScreensaverSettings {
+            kind: ScreensaverKind::EmberField,
+            idle_seconds: 600,
+            lock_delay_seconds: None,
+        });
+        assert_eq!(effective.kind, ScreensaverKind::OrbitGarden);
+        assert_eq!(effective.idle_seconds, 120);
+        assert_eq!(effective.lock_delay_seconds, Some(5));
+        assert!(policy.restricts_more_than(&MachinePolicy::default()));
+        assert!(!MachinePolicy::default().restricts_more_than(&policy));
+
+        let immediate = MachinePolicy::parse(
+            &machine_policy("host-access", "yes", "yes", "yes", "no", "any")
+                .replace("require-screen-lock=no", "require-screen-lock=yes"),
+        )
+        .unwrap()
+        .restrict_screensaver(ScreensaverSettings {
+            kind: ScreensaverKind::OutpostDrift,
+            idle_seconds: 300,
+            lock_delay_seconds: None,
+        });
+        assert_eq!(immediate.lock_delay_seconds, Some(0));
     }
 
     #[test]

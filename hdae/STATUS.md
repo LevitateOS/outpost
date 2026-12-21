@@ -216,8 +216,15 @@
   forwarded only through PAM's documented SELinux environment. Disposable
   tests proved an unavailable role starts no desktop and malformed syntax
   prevents OLM startup; stale login sockets are removed before validation.
-- Exact next action: implement and test the deterministic idle/screensaver/lock
-  preference and policy models before connecting them to compositor rendering.
+- Gate 6.57 model checkpoint: machine policy version 3 adds restrict-only
+  screensaver allowlists, mandatory locking, and maximum idle/lock timing while
+  preserving version 1 and 2 compatibility. Persisted preferences and a pure
+  monotonic controller cover exact immediate, delayed, never, wake-consume,
+  manual-lock, and unlock behavior. Platform tests passed 23/23 with strict
+  Clippy; the macOS host cannot link the Linux-only compositor because libudev
+  and libseat are intentionally absent.
+- Exact next action: connect the controller to compositor input, scheduling,
+  OLM locking, and authoritative screensaver rendering, then build on Rocky.
 
 ## Parallel work note
 

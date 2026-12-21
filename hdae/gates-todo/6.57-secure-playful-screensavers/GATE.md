@@ -49,9 +49,9 @@ current-user unlock through OLM.
 - [x] Confirm the Gate 6.57 outcome, timing choices, OLM unlock boundary, and
   final human checkpoint.
 - [x] Create a dedicated branch from current merged `main`.
+- [x] Define deterministic idle/screensaver/lock and policy-precedence models.
 
 ## Remaining work
-- [ ] Define deterministic idle/screensaver/lock and policy-precedence models.
 - [ ] Add persisted user preferences and native Settings controls.
 - [ ] Add root-owned restrict-only screensaver and timing policy.
 - [ ] Implement the three authoritative compositor-owned screensaver scenes.
@@ -114,6 +114,14 @@ current-user unlock through OLM.
   authentication path.
 - Gate 6.56 provides the shared background-derived palette and native Settings
   patterns needed for coherent screensaver controls.
+- `cargo test --manifest-path crates/outpost-platform/Cargo.toml --locked` ->
+  23 platform and extension-controller tests passed, including versioned
+  restrict-only screensaver selection and timing policy.
+- `cargo clippy --manifest-path crates/outpost-platform/Cargo.toml --locked
+  --all-targets -- -D warnings` -> passed.
+- The pure compositor screensaver controller now models monotonic idle start,
+  exact immediate/delayed/never locking, consumed first wake input, manual lock,
+  and unlock reset. Linux compositor execution remains pending Rocky build.
 
 ## Decisions and limitations
 - Screensavers are trusted compiled compositor scenes, never external programs.
