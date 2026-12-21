@@ -800,10 +800,13 @@ fn choose_workspace_background(
         .collect::<HashSet<_>>();
     let unused = outpost_tokens::BACKGROUNDS
         .iter()
-        .filter(|background| !used.contains(background.id))
+        .filter(|background| background.default_eligible && !used.contains(background.id))
         .collect::<Vec<_>>();
     let choices = if unused.is_empty() {
-        outpost_tokens::BACKGROUNDS.iter().collect::<Vec<_>>()
+        outpost_tokens::BACKGROUNDS
+            .iter()
+            .filter(|background| background.default_eligible)
+            .collect::<Vec<_>>()
     } else {
         unused
     };
@@ -1743,11 +1746,11 @@ fn border_rects(geometry: CoreRect, thickness: i32) -> [CoreRect; 4] {
     ]
 }
 
-fn window_border_color(focused: bool) -> outpost_tokens::Color {
+fn window_border_color(focused: bool, palette: outpost_tokens::Palette) -> outpost_tokens::Color {
     if focused {
-        outpost_tokens::FOCUS_BORDER
+        palette.focus
     } else {
-        outpost_tokens::BORDER_STRONG
+        outpost_tokens::Color(palette.accent.0, palette.accent.1, palette.accent.2, 72)
     }
 }
 
@@ -1755,8 +1758,9 @@ fn window_border_elements(
     geometry: CoreRect,
     scale: f64,
     focused: bool,
+    palette: outpost_tokens::Palette,
 ) -> Vec<SolidColorRenderElement> {
-    let color = window_border_color(focused).as_srgba_f32();
+    let color = window_border_color(focused, palette).as_srgba_f32();
     window_border_rects(geometry)
         .into_iter()
         .map(|rect| {
@@ -1773,8 +1777,12 @@ fn window_border_elements(
         .collect()
 }
 
-fn snap_preview_border_elements(geometry: CoreRect, scale: f64) -> Vec<SolidColorRenderElement> {
-    let color = outpost_tokens::ACCENT.as_srgba_f32();
+fn snap_preview_border_elements(
+    geometry: CoreRect,
+    scale: f64,
+    palette: outpost_tokens::Palette,
+) -> Vec<SolidColorRenderElement> {
+    let color = palette.focus.as_srgba_f32();
     border_rects(geometry, SNAP_PREVIEW_BORDER_WIDTH)
         .into_iter()
         .map(|rect| {
@@ -10962,7 +10970,7 @@ fn render_workspace(
                 .map(move |element| (WorkspaceRenderElement::from(element), overlay, rail));
                 let borders = focused
                     .map(|focused| {
-                        window_border_elements(geometry, scale, focused)
+                        window_border_elements(geometry, scale, focused, palette)
                             .into_iter()
                             .map(|element| (WorkspaceRenderElement::from(element), false, false))
                     })
@@ -11070,7 +11078,7 @@ fn render_workspace(
         // the rail.
         draw_render_elements(&mut frame, scale, &base_elements, &[damage])?;
         if let Some(geometry) = snap_preview {
-            let preview = snap_preview_border_elements(geometry, scale);
+            let preview = snap_preview_border_elements(geometry, scale, palette);
             draw_render_elements::<PixmanRenderer, _, _>(&mut frame, scale, &preview, &[damage])?;
         }
         if modal_present {
@@ -14030,9 +14038,21 @@ mod tests {
                 && border.right() <= geometry.right()
                 && border.bottom() <= geometry.bottom()
         }));
-        assert_eq!(window_border_color(false), outpost_tokens::BORDER_STRONG);
-        assert_eq!(window_border_color(true), outpost_tokens::FOCUS_BORDER);
-        assert_ne!(window_border_color(true), outpost_tokens::ACCENT);
+        let palette = outpost_tokens::workspace_palette(
+            outpost_tokens::Theme::Horizon,
+            outpost_tokens::Accent::Amber,
+            outpost_tokens::Appearance::Dark,
+            Some(outpost_tokens::WorkspaceTint(26, 135, 167)),
+        );
+        assert_eq!(window_border_color(true, palette), palette.focus);
+        assert_eq!(
+            window_border_color(false, palette),
+            outpost_tokens::Color(palette.accent.0, palette.accent.1, palette.accent.2, 72)
+        );
+        assert_ne!(
+            window_border_color(true, palette),
+            outpost_tokens::FOCUS_BORDER
+        );
     }
 
     #[test]
@@ -15259,7 +15279,7 @@ mod tests {
     }
 
     #[test]
-    fn new_workspaces_prefer_unused_bundled_backgrounds() {
+    fn new_workspaces_prefer_unused_default_eligible_backgrounds() {
         let selections = vec![
             "aurora-fold".to_owned(),
             "ember-reach".to_owned(),
@@ -15270,15 +15290,25 @@ mod tests {
         assert!(outpost_tokens::background(&selected).is_some());
         assert_ne!(selected, "aurora-fold");
         assert_ne!(selected, "ember-reach");
+        assert!(outpost_tokens::background(&selected).is_some_and(|item| item.default_eligible));
 
         let exhausted = outpost_tokens::BACKGROUNDS
             .iter()
+            .filter(|background| background.default_eligible)
             .map(|background| background.id.to_owned())
             .chain(std::iter::once("default".to_owned()))
             .collect::<Vec<_>>();
         let active = vec![true; exhausted.len()];
         let selected = choose_workspace_background(&exhausted, &active, usize::MAX, u64::MAX);
-        assert!(outpost_tokens::background(&selected).is_some());
+        assert!(outpost_tokens::background(&selected).is_some_and(|item| item.default_eligible));
+
+        for entropy in 0..128 {
+            let selected = choose_workspace_background(&[], &[], 0, entropy);
+            assert!(
+                outpost_tokens::background(&selected).is_some_and(|item| item.default_eligible),
+                "automatic selection returned {selected}"
+            );
+        }
     }
 
     #[test]

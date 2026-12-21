@@ -73,6 +73,7 @@ pub struct Background {
     pub id: &'static str,
     pub name: &'static str,
     pub tint: WorkspaceTint,
+    pub default_eligible: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -99,41 +100,49 @@ pub const BACKGROUNDS: [Background; 8] = [
         id: "aurora-fold",
         name: "Aurora Fold",
         tint: WorkspaceTint(20, 176, 160),
+        default_eligible: true,
     },
     Background {
         id: "ember-reach",
         name: "Ember Reach",
         tint: WorkspaceTint(203, 83, 24),
+        default_eligible: true,
     },
     Background {
         id: "moonstone-drift",
         name: "Moonstone Drift",
         tint: WorkspaceTint(92, 105, 170),
+        default_eligible: false,
     },
     Background {
         id: "graphite-current",
         name: "Graphite Current",
         tint: WorkspaceTint(90, 94, 100),
+        default_eligible: true,
     },
     Background {
         id: "solar-veil",
         name: "Solar Veil",
         tint: WorkspaceTint(224, 165, 52),
+        default_eligible: true,
     },
     Background {
         id: "violet-strata",
         name: "Violet Strata",
         tint: WorkspaceTint(144, 85, 190),
+        default_eligible: true,
     },
     Background {
         id: "tidal-glass",
         name: "Tidal Glass",
         tint: WorkspaceTint(26, 135, 167),
+        default_eligible: false,
     },
     Background {
         id: "moss-circuit",
         name: "Moss Circuit",
         tint: WorkspaceTint(90, 145, 82),
+        default_eligible: true,
     },
 ];
 
@@ -369,12 +378,17 @@ pub fn workspace_palette(
     tint: Option<WorkspaceTint>,
 ) -> Palette {
     let mut selected = palette(theme, accent, appearance);
-    if appearance == Appearance::Dark
-        && let Some(tint) = tint
-    {
-        selected.canvas = tinted_neutral(tint, 7, 7, 255);
-        selected.rail = tinted_neutral(tint, 13, 11, 246);
-        selected.surface = tinted_neutral(tint, 18, 14, 255);
+    if let Some(tint) = tint {
+        if appearance == Appearance::Dark {
+            selected.canvas = tinted_neutral(tint, 7, 7, 255);
+            selected.rail = tinted_neutral(tint, 13, 11, 246);
+            selected.surface = tinted_neutral(tint, 18, 14, 255);
+            selected.accent = tinted_neutral(tint, 150, 98, 255);
+        } else {
+            selected.accent = tinted_neutral(tint, 28, 112, 255);
+        }
+        selected.focus = selected.accent;
+        selected.accent_soft = Color(selected.accent.0, selected.accent.1, selected.accent.2, 58);
     }
     selected
 }
@@ -500,7 +514,7 @@ pub const SPACE_6: i32 = 24;
 pub const RAIL_WIDTH: i32 = 52;
 pub const CONTROL_TARGET: i32 = 44;
 pub const STATUS_CONTROL_TARGET: i32 = 28;
-pub const STATUS_ICON_SIZE: i32 = 18;
+pub const STATUS_ICON_SIZE: i32 = 16;
 pub const STATUS_CLUSTER_SPACING: i32 = 2;
 pub const STATUS_POPUP_MIN_WIDTH: i32 = 264;
 pub const PANEL_WIDTH: i32 = 853;
@@ -563,7 +577,7 @@ pub fn shell_stylesheet() -> String {
          .outpost-rail button {{ background: transparent; color: {}; }}\n\
          .outpost-rail image {{ -gtk-icon-size: 24px; }}\n\
          .outpost-status-cluster {{ margin-top: 0; margin-bottom: 0; }}\n\
-         .outpost-status-tray {{ min-width: 36px; padding: 5px 3px; border: 1px solid rgba(255, 255, 255, 0.13); border-radius: 12px; background: rgba(255, 255, 255, 0.052); box-shadow: inset 1px 1px rgba(255, 255, 255, 0.035), inset -1px -1px rgba(0, 0, 0, 0.44); }}\n\
+         .outpost-status-tray {{ min-width: 32px; padding: 2px 0; border: none; border-radius: 0; background: transparent; box-shadow: none; }}\n\
          .outpost-rail button.outpost-status-button {{ min-width: {}px; min-height: {}px; padding: 0; margin: 0; }}\n\
          .outpost-rail button.outpost-status-button image {{ -gtk-icon-size: {}px; }}\n\
          .outpost-rail button.outpost-power-button {{ min-width: 40px; min-height: 40px; margin-top: 6px; margin-left: 0; margin-right: 0; padding: 0; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 20px; background: rgba(255, 255, 255, 0.075); box-shadow: inset 0 1px rgba(255, 255, 255, 0.035); }}\n\
@@ -788,7 +802,7 @@ pub fn shell_stylesheet_for_accessibility(appearance: Appearance, high_contrast:
              .outpost-rail { background: rgba(232, 235, 229, 0.97); }\n\
              .outpost-rail button { color: #24302f; }\n\
              .outpost-rail button:hover { background: rgba(20, 43, 40, 0.08); }\n\
-             .outpost-status-tray { background: rgba(22, 47, 44, 0.06); border-color: rgba(36, 48, 47, 0.16); box-shadow: inset 1px 1px rgba(36, 48, 47, 0.24), inset -1px -1px rgba(255, 255, 255, 0.52), 0 1px rgba(255, 255, 255, 0.40); }\n\
+             .outpost-status-tray { background: transparent; border: none; box-shadow: none; }\n\
              .outpost-rail button.outpost-power-button { background: rgba(22, 47, 44, 0.055); }\n\
              .outpost-rail button.outpost-date-button, .outpost-rail button.outpost-date-button:focus, .outpost-rail button.outpost-date-button:focus-visible, .outpost-rail button.outpost-date-button:active { background: transparent; border: none; }\n\
              .outpost-date-day { color: #5f6967; }\n\
@@ -857,6 +871,9 @@ fn apply_workspace_tint(mut stylesheet: String, from: Palette, to: Palette) -> S
         (from.canvas.css(), to.canvas.css()),
         (from.rail.css(), to.rail.css()),
         (from.surface.css(), to.surface.css()),
+        (from.accent_soft.css(), to.accent_soft.css()),
+        (from.accent.css(), to.accent.css()),
+        (from.focus.css(), to.focus.css()),
     ] {
         stylesheet = stylesheet.replace(&source, &target);
     }
@@ -1163,7 +1180,7 @@ mod tests {
         assert_eq!(RAIL_WIDTH, 52);
         assert_eq!(CONTROL_TARGET, 44);
         assert_eq!(STATUS_CONTROL_TARGET, 28);
-        assert_eq!(STATUS_ICON_SIZE, 18);
+        assert_eq!(STATUS_ICON_SIZE, 16);
         assert_eq!(STATUS_CLUSTER_SPACING, 2);
         assert_eq!(PANEL_RAIL_GAP, SPACE_2);
         assert_eq!(PANEL_WIDTH + PANEL_PADDING * 2, 925);
@@ -1179,7 +1196,7 @@ mod tests {
             ".outpost-rail button.outpost-status-button { min-width: 28px; min-height: 28px"
         ));
         assert!(css.contains(
-            ".outpost-rail button.outpost-status-button image { -gtk-icon-size: 18px; }"
+            ".outpost-rail button.outpost-status-button image { -gtk-icon-size: 16px; }"
         ));
         assert!(css.contains("popover.outpost-status-popover > contents"));
         assert!(css.contains(".outpost-status-surface { min-width: 316px"));
@@ -1192,9 +1209,9 @@ mod tests {
         assert!(css.contains(".outpost-clipboard-panel { min-width: 316px; }"));
         assert!(css.contains(".outpost-clipboard-entry { min-height: 44px"));
         assert!(css.contains(".outpost-status-secondary { min-height: 28px"));
-        assert!(css.contains(".outpost-status-tray { min-width: 36px; padding: 5px 3px"));
-        assert!(css.contains("border-radius: 12px; background: rgba(255, 255, 255, 0.052)"));
-        assert!(css.contains("box-shadow: inset 1px 1px"));
+        assert!(css.contains(".outpost-status-tray { min-width: 32px; padding: 2px 0"));
+        assert!(css.contains("border: none; border-radius: 0; background: transparent"));
+        assert!(css.contains("box-shadow: none"));
         assert!(css.contains(
             ".outpost-rail button.outpost-power-button { min-width: 40px; min-height: 40px"
         ));
@@ -1428,10 +1445,18 @@ mod tests {
         assert!(valid_imported_background_name("background-deadbeef.png"));
         assert!(!valid_imported_background_name("../background.png"));
         assert!(!valid_imported_background_name("Background.JPG"));
+        let automatic = BACKGROUNDS
+            .iter()
+            .filter(|background| background.default_eligible)
+            .map(|background| background.id)
+            .collect::<Vec<_>>();
+        assert_eq!(automatic.len(), 6);
+        assert!(!automatic.contains(&"moonstone-drift"));
+        assert!(!automatic.contains(&"tidal-glass"));
     }
 
     #[test]
-    fn workspace_tints_are_bounded_dark_and_preserve_the_selected_accent() {
+    fn workspace_tints_are_bounded_dark_and_derive_a_contrasting_signal() {
         assert_eq!(
             WorkspaceTint::parse("203,83,24"),
             Some(WorkspaceTint(203, 83, 24))
@@ -1450,7 +1475,15 @@ mod tests {
         assert!(ember.canvas.0 > ember.canvas.1);
         assert!(ember.canvas.1 >= ember.canvas.2);
         assert!(ember.surface.0 <= 32);
-        assert_eq!(ember.accent, base.accent);
+        assert_ne!(ember.accent, base.accent);
+        assert_eq!(ember.focus, ember.accent);
+        assert_eq!(ember.accent_soft.0, ember.accent.0);
+        assert_eq!(ember.accent_soft.1, ember.accent.1);
+        assert_eq!(ember.accent_soft.2, ember.accent.2);
+        assert_eq!(ember.accent_soft.3, 58);
+        assert!(ember.accent.0 > ember.accent.1);
+        assert!(ember.accent.1 > ember.accent.2);
+        assert!(ember.accent.2 >= 150);
 
         let shell = shell_stylesheet_for_workspace(
             Appearance::Dark,
@@ -1467,8 +1500,10 @@ mod tests {
         );
         assert!(shell.contains(&ember.rail.css()));
         assert!(shell.contains(&ember.surface.css()));
+        assert!(shell.contains(&ember.accent.css()));
         assert!(gtk.contains(&ember.canvas.css()));
         assert!(gtk.contains(&ember.surface.css()));
+        assert!(gtk.contains(&ember.accent.css()));
     }
 
     #[test]

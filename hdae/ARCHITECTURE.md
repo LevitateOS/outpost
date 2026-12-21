@@ -95,11 +95,15 @@ versioned control operations.
 Workspace appearance uses one semantic palette path. Each persisted Workspace
 background supplies a bounded color sample (catalog metadata for bundled
 artwork, bounded analysis for managed imports), which is converted into dark
-canvas, rail, and surface tokens with a neutral fallback. The compositor,
-Shell, generated GTK themes, dialogs, titlebars, borders, and panels consume
-those same tokens. Background-derived tint does not replace the user's accent
-or create per-widget color overrides. Login and Overview share Ember Reach only
-as a fresh-install default; their persisted selections remain independent.
+canvas, rail, surface, accent, and focus tokens with a neutral fallback. The
+compositor, Shell, generated GTK themes, dialogs, titlebars, borders, and panels
+consume those same tokens. The user-selected accent remains the global and
+Overview preference, while each Workspace derives a coordinated, contrasting
+accent and focus signal from its own background without per-widget color
+overrides. Login and Overview share Ember Reach only as a fresh-install
+default; their persisted selections remain independent. Bright bundled artwork
+remains explicitly selectable but is excluded from automatic Workspace
+assignment.
 
 ## Invariants
 

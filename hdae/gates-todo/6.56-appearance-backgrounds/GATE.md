@@ -23,9 +23,10 @@ choice through the existing shared token and compositor render paths.
   background as one preview row and open the thumbnail catalog as a nested
   page. Own Overview background selection from Overview Settings rather than a
   Workspace panel.
-- Assign each newly created Workspace a random bundled background not currently
-  used by another active Workspace. After the catalog is exhausted, return to
-  random selection from the bundled catalog.
+- Assign each newly created Workspace a random default-eligible bundled
+  background not currently used by another active Workspace. Keep brighter
+  artwork manually selectable but outside the automatic pool. After the
+  eligible catalog is exhausted, return to random selection from that pool.
 - Provide eight original bundled backgrounds with useful preview thumbnails,
   accessible names, and deterministic installed metadata.
 - Import a locally readable PNG, JPEG, or WebP from the native Settings file
@@ -58,6 +59,10 @@ choice through the existing shared token and compositor render paths.
   rail, compositor chrome, dialogs, titlebars, borders, and supported GTK
   clients. Bounded analysis of imported images must produce the same contract
   with a neutral fallback when no useful color can be derived.
+- Derive the Workspace accent, focus border, and inactive-border hue from the
+  same background sample so active chrome is coordinated and clearly visible.
+- Remove the shared status-tray box, reduce only its four glyphs, and preserve
+  the existing status-button hit targets.
 - Move power/restart to Overview, place the clock at the bottom of the
   Workspace rail, and narrow the rail by reducing margins without shrinking
   its icons.
@@ -109,6 +114,12 @@ choice through the existing shared token and compositor render paths.
   palette, Overview power control, bottom clock, and narrower rail.
 - [x] Rerun local and Rocky regression and visual checks for the coordinated
   appearance revision.
+- [ ] Exclude brighter catalog entries from automatic assignment while keeping
+  the complete catalog manually selectable.
+- [ ] Derive Workspace signal colors from its background and remove the boxed
+  status tray without reducing control targets.
+- [ ] Rerun local and Rocky regression and visual checks for the final palette
+  refinement.
 - [ ] Stop for project-owner visual, interaction, and policy review.
 
 ## Acceptance criteria
@@ -119,16 +130,19 @@ choice through the existing shared token and compositor render paths.
   after either is changed.
 - Every Workspace surface palette is derived once from its persisted
   background and is applied consistently to its rail, compositor chrome,
-  panels, titlebars, borders, and supported GTK clients. Imported-image
-  analysis is bounded and falls back to a neutral dark palette.
+  panels, titlebars, borders, focus signal, controls, and supported GTK
+  clients. Imported-image analysis is bounded and falls back to a neutral dark
+  palette.
 - Named theme and accent choices update the complete supported Outpost surface
   consistently without raw per-widget color overrides or a second style path.
 - Workspace and Overview backgrounds are independently selectable, persist
   across session restart, render through their existing authoritative scene,
   and fall back safely if content is unavailable or corrupt.
 - Each active Workspace persists its own background. New Workspace creation
-  selects unused bundled artwork when available and returns to random bundled
-  selection only after all choices are occupied.
+  selects unused default-eligible bundled artwork when available and returns
+  to that automatic pool only after all eligible choices are occupied. Brighter
+  catalog entries remain manually selectable and are never automatically
+  assigned.
 - Exactly eight original bundled backgrounds are installed and selectable;
   each remains legible behind current shell and Overview content at 1280x800.
 - Settings imports supported local images and Files exposes equivalent
@@ -181,6 +195,12 @@ choice through the existing shared token and compositor render paths.
 - Rail/Overview tests -> power is absent from the Workspace rail and actionable
   in Overview, the clock occupies the bottom rail position, the rail is narrower
   with unchanged icon sizes, and power-policy denial remains truthful.
+- Automatic-background tests -> every injected entropy value resolves only to
+  default-eligible artwork while the full eight-image catalog remains
+  selectable.
+- Workspace-signal and status tests -> background metadata deterministically
+  produces surface, accent, focus, and border colors; the status tray is
+  visually unboxed; its glyphs are smaller; and its hit targets are unchanged.
 - Rocky QEMU scripted journey -> import, source deletion, per-target selection,
   theme/accent propagation, restart persistence, allowed login selection,
   administrator lock denial, unlock restoration, logout, and greeter recovery
@@ -332,9 +352,13 @@ choice through the existing shared token and compositor render paths.
   before any user session exists.
 - The current single-output contract uses one Workspace target and one Overview
   target. Per-output selection is deferred until the multi-display model exists.
-- Adaptive background color changes only neutral Workspace surfaces. The
-  independently selected accent remains the highlight/focus color so artwork
-  does not weaken control contrast or user intent.
+- The independently selected accent remains the global and Overview preference.
+  Inside a Workspace, the persisted background drives both neutral surfaces and
+  a bounded high-contrast signal color so focus and control states coordinate
+  with the artwork without weakening readability.
+- Moonstone Drift and Tidal Glass remain in the eight-image manual catalog but
+  are excluded from automatic assignment because their bright cyan fields
+  dominate the Workspace presentation.
 - Login and Overview share only their fresh-install default. Neither becomes a
   live alias of the other after initialization.
 

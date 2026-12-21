@@ -5578,7 +5578,7 @@ mod tests {
             ui::STATUS_CONTRACT,
             ui::StatusContract {
                 target: 28,
-                icon_size: 18,
+                icon_size: 16,
                 spacing: 2,
                 has_backdrop: false,
                 autohide: false,
