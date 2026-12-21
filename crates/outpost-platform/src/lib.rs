@@ -532,7 +532,7 @@ impl WorkspaceCapability {
         Self::Usb,
     ];
 
-    fn parse(value: &str) -> Option<Self> {
+    pub fn parse(value: &str) -> Option<Self> {
         match value {
             "account-management" => Some(Self::AccountManagement),
             "camera" => Some(Self::Camera),

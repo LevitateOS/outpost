@@ -1,7 +1,7 @@
 mod clipboard;
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     env,
     ffi::{OsStr, OsString},
     fs::{self, OpenOptions},
@@ -30,8 +30,9 @@ use outpost_core::{
 use outpost_platform::{
     ApplicationId as PlatformApplicationId, Capability, FolderShare, MachinePolicy, NetworkAccess,
     PermissionBroker, PortalDecision, PortalRequest, RequestState, RootAccess,
-    SealedWorkspacePolicy, SelinuxState, ShareAccess, WorkspaceId as PlatformWorkspaceId,
-    WorkspacePolicy, WorkspaceProfile, discover_selinux, load_machine_policy,
+    SealedWorkspacePolicy, SelinuxState, ShareAccess, WorkspaceCapability,
+    WorkspaceId as PlatformWorkspaceId, WorkspacePolicy, WorkspaceProfile, discover_selinux,
+    load_machine_policy,
 };
 use outpost_workspace::{
     ApplicationAppearance, ApplicationLaunch as SupervisorApplication, DesktopLaunchRequest,
@@ -617,6 +618,7 @@ struct Preferences {
     workspace_names: Vec<String>,
     workspace_root_access: Vec<RootAccess>,
     workspace_network_access: Vec<NetworkAccess>,
+    workspace_disabled_capabilities: Vec<BTreeSet<WorkspaceCapability>>,
     workspace_shares: Vec<Vec<FolderShare>>,
 }
 
@@ -647,6 +649,7 @@ impl Default for Preferences {
             workspace_names: vec![default_workspace_name(0)],
             workspace_root_access: vec![RootAccess::Blocked],
             workspace_network_access: vec![NetworkAccess::Enabled],
+            workspace_disabled_capabilities: vec![BTreeSet::new()],
             workspace_shares: vec![Vec::new()],
         }
     }
@@ -826,6 +829,13 @@ impl Preferences {
                 index + 1,
                 self.workspace_network_access[index].label(),
             ));
+            for capability in &self.workspace_disabled_capabilities[index] {
+                contents.push_str(&format!(
+                    "workspace.{}.disabled-capability={}\n",
+                    index + 1,
+                    capability.label(),
+                ));
+            }
             for share in &self.workspace_shares[index] {
                 contents.push_str(&format!(
                     "workspace.{}.share={}:{}:{}:{}\n",
@@ -858,6 +868,8 @@ impl Preferences {
             .resize(count, RootAccess::Blocked);
         self.workspace_network_access
             .resize(count, NetworkAccess::Enabled);
+        self.workspace_disabled_capabilities
+            .resize_with(count, BTreeSet::new);
         self.workspace_shares.resize_with(count, Vec::new);
     }
 
@@ -878,6 +890,8 @@ impl Preferences {
             .resize(count, RootAccess::Blocked);
         self.workspace_network_access
             .resize(count, NetworkAccess::Enabled);
+        self.workspace_disabled_capabilities
+            .resize_with(count, BTreeSet::new);
         self.workspace_shares.resize_with(count, Vec::new);
     }
 
@@ -943,6 +957,11 @@ impl Preferences {
                 "enabled" => self.workspace_network_access[index] = NetworkAccess::Enabled,
                 _ => {}
             },
+            "disabled-capability" => {
+                if let Some(capability) = WorkspaceCapability::parse(value) {
+                    self.workspace_disabled_capabilities[index].insert(capability);
+                }
+            }
             "share" => {
                 if let Some(share) = parse_workspace_share(value) {
                     self.workspace_shares[index].push(share);
@@ -2056,6 +2075,7 @@ enum WorkspaceCreationAction {
     SelectProfile(WorkspaceProfile),
     ToggleRoot,
     OpenIsolation,
+    OpenCapabilities,
     ToggleNetwork,
     SelectShare(usize),
     FocusHostSharePath,
@@ -2065,6 +2085,9 @@ enum WorkspaceCreationAction {
     ToggleShareAccess,
     CloseIsolation,
     SaveIsolation,
+    ToggleCapability(WorkspaceCapability),
+    CloseCapabilities,
+    SaveCapabilities,
     Cancel,
     Create,
 }
@@ -2393,6 +2416,7 @@ struct WorkspaceTitleEdit {
 enum WorkspaceCreationPage {
     Main,
     Isolation,
+    Capabilities,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -2409,6 +2433,8 @@ struct WorkspaceCreationState {
     profile: WorkspaceProfile,
     root_access: RootAccess,
     network_access: NetworkAccess,
+    disabled_capabilities: BTreeSet<WorkspaceCapability>,
+    administrator_disabled_capabilities: BTreeSet<WorkspaceCapability>,
     shares: Vec<FolderShare>,
     selected_share: Option<usize>,
     share_access: ShareAccess,
@@ -2431,6 +2457,8 @@ impl Default for WorkspaceCreationState {
             profile: WorkspaceProfile::HostAccess,
             root_access: RootAccess::Allowed,
             network_access: NetworkAccess::Enabled,
+            disabled_capabilities: BTreeSet::new(),
+            administrator_disabled_capabilities: BTreeSet::new(),
             shares: Vec::new(),
             selected_share: None,
             share_access: ShareAccess::ReadOnly,
@@ -2448,6 +2476,10 @@ impl Default for WorkspaceCreationState {
 
 impl WorkspaceCreationState {
     fn constrained_by(policy: &MachinePolicy) -> Self {
+        let administrator_disabled_capabilities = WorkspaceCapability::ALL
+            .into_iter()
+            .filter(|capability| !policy.capability_allowed(*capability))
+            .collect::<BTreeSet<_>>();
         Self {
             target_index: 1,
             title_input: String::new(),
@@ -2463,6 +2495,8 @@ impl WorkspaceCreationState {
             } else {
                 NetworkAccess::Disabled
             },
+            disabled_capabilities: administrator_disabled_capabilities.clone(),
+            administrator_disabled_capabilities,
             shares: Vec::new(),
             selected_share: None,
             share_access: ShareAccess::ReadOnly,
@@ -2491,6 +2525,15 @@ impl WorkspaceCreationState {
 
     fn isolated_profile(&self) -> bool {
         self.profile != WorkspaceProfile::HostAccess
+    }
+
+    fn capability_enabled(&self, capability: WorkspaceCapability) -> bool {
+        !self.disabled_capabilities.contains(&capability)
+    }
+
+    fn capability_locked(&self, capability: WorkspaceCapability) -> bool {
+        self.administrator_disabled_capabilities
+            .contains(&capability)
     }
 
     fn for_workspace(policy: &MachinePolicy, target_index: usize) -> Self {
@@ -3657,6 +3700,10 @@ impl State {
             .with_profile(self.preferences.workspace_profiles[workspace])
             .with_root_access(self.preferences.workspace_root_access[workspace])
             .with_network_access(self.preferences.workspace_network_access[workspace]);
+        let policy = self.preferences.workspace_disabled_capabilities[workspace]
+            .iter()
+            .copied()
+            .fold(policy, WorkspacePolicy::with_capability_disabled);
         Ok(self.preferences.workspace_shares[workspace]
             .iter()
             .cloned()
@@ -6253,6 +6300,8 @@ impl State {
             self.preferences.workspace_profiles[index] = creation.profile;
             self.preferences.workspace_root_access[index] = creation.root_access;
             self.preferences.workspace_network_access[index] = creation.network_access;
+            self.preferences.workspace_disabled_capabilities[index] =
+                creation.disabled_capabilities.clone();
             self.preferences.workspace_shares[index] = creation.shares.clone();
             let supervisor_pid = self.start_workspace_supervisor(index).map_err(|error| {
                 format!("The Workspace supervisor could not be started: {error}")
@@ -6284,6 +6333,8 @@ impl State {
         self.preferences.workspace_names[index] = title.clone();
         self.preferences.workspace_root_access[index] = creation.root_access;
         self.preferences.workspace_network_access[index] = creation.network_access;
+        self.preferences.workspace_disabled_capabilities[index] =
+            creation.disabled_capabilities.clone();
         self.preferences.workspace_shares[index] = creation.shares.clone();
         let mut workspace = Workspace::new(
             WorkspaceId((index + 1) as u32),
@@ -6387,6 +6438,9 @@ impl State {
                     creation.page = WorkspaceCreationPage::Isolation;
                 }
             }
+            WorkspaceCreationAction::OpenCapabilities => {
+                creation.page = WorkspaceCreationPage::Capabilities;
+            }
             WorkspaceCreationAction::ToggleNetwork => {
                 if !creation.isolated_profile() {
                     creation.network_access = NetworkAccess::Enabled;
@@ -6448,6 +6502,21 @@ impl State {
             }
             WorkspaceCreationAction::SaveIsolation => {
                 save_workspace_isolation(&mut creation)?;
+            }
+            WorkspaceCreationAction::ToggleCapability(capability) => {
+                if creation.capability_locked(capability) {
+                    return Err(format!(
+                        "{} is disabled by administrator policy",
+                        workspace_capability_title(capability)
+                    ));
+                }
+                if !creation.disabled_capabilities.remove(&capability) {
+                    creation.disabled_capabilities.insert(capability);
+                }
+            }
+            WorkspaceCreationAction::CloseCapabilities
+            | WorkspaceCreationAction::SaveCapabilities => {
+                creation.page = WorkspaceCreationPage::Main;
             }
             WorkspaceCreationAction::Cancel => {
                 self.workspace_creation = None;
@@ -7243,6 +7312,13 @@ impl State {
                                     event.button_code(),
                                     creation.shares.len(),
                                 ),
+                                WorkspaceCreationPage::Capabilities => {
+                                    workspace_capabilities_action(
+                                        self.output.size,
+                                        self.pointer_location,
+                                        event.button_code(),
+                                    )
+                                }
                             };
                             if let Some(action) = action
                                 && let Err(error) = self.apply_workspace_creation_action(action)
@@ -8625,8 +8701,12 @@ fn workspace_creation_action(
     if CoreRect::new(frame.x + 24, frame.y + 300, frame.width - 48, 58).contains(point) {
         return Some(WorkspaceCreationAction::ToggleRoot);
     }
-    if CoreRect::new(frame.x + 24, frame.y + 366, frame.width - 48, 52).contains(point) {
+    let (isolation, capabilities) = workspace_creation_configuration_rects(size);
+    if isolation.contains(point) {
         return Some(WorkspaceCreationAction::OpenIsolation);
+    }
+    if capabilities.contains(point) {
+        return Some(WorkspaceCreationAction::OpenCapabilities);
     }
     let (cancel, create) = workspace_creation_footer_rects(size);
     if cancel.contains(point) {
@@ -8636,6 +8716,16 @@ fn workspace_creation_action(
         return Some(WorkspaceCreationAction::Create);
     }
     None
+}
+
+fn workspace_creation_configuration_rects(size: Size<i32, Physical>) -> (CoreRect, CoreRect) {
+    let frame = workspace_creation_frame(size);
+    let gap = 12;
+    let width = (frame.width - 48 - gap) / 2;
+    (
+        CoreRect::new(frame.x + 24, frame.y + 366, width, 52),
+        CoreRect::new(frame.x + 24 + width + gap, frame.y + 366, width, 52),
+    )
 }
 
 fn workspace_creation_title_rect(size: Size<i32, Physical>) -> CoreRect {
@@ -8776,6 +8866,86 @@ fn workspace_isolation_action(
         return Some(WorkspaceCreationAction::SaveIsolation);
     }
     None
+}
+
+fn workspace_capabilities_frame(size: Size<i32, Physical>) -> CoreRect {
+    let width = 760.min(size.w.saturating_sub(64)).max(1);
+    let height = 560.min(size.h.saturating_sub(64)).max(1);
+    CoreRect::new((size.w - width) / 2, (size.h - height) / 2, width, height)
+}
+
+fn workspace_capability_rects(size: Size<i32, Physical>) -> [(WorkspaceCapability, CoreRect); 17] {
+    let frame = workspace_capabilities_frame(size);
+    let column_width = (frame.width - 72) / 2;
+    WorkspaceCapability::ALL.map(|capability| {
+        let index = WorkspaceCapability::ALL
+            .iter()
+            .position(|candidate| *candidate == capability)
+            .expect("capability belongs to the canonical list");
+        let column = index / 9;
+        let row = index % 9;
+        (
+            capability,
+            CoreRect::new(
+                frame.x + 24 + column as i32 * (column_width + 24),
+                frame.y + 92 + row as i32 * 42,
+                column_width,
+                38,
+            ),
+        )
+    })
+}
+
+fn workspace_capabilities_action(
+    size: Size<i32, Physical>,
+    point: Point<f64, Logical>,
+    button: u32,
+) -> Option<WorkspaceCreationAction> {
+    if button != 0x110 {
+        return None;
+    }
+    let frame = workspace_capabilities_frame(size);
+    let point = CorePoint::new(point.x, point.y);
+    if !frame.contains(point) {
+        return Some(WorkspaceCreationAction::CloseCapabilities);
+    }
+    if let Some(capability) = workspace_capability_rects(size)
+        .into_iter()
+        .find_map(|(capability, rect)| rect.contains(point).then_some(capability))
+    {
+        return Some(WorkspaceCreationAction::ToggleCapability(capability));
+    }
+    let save = CoreRect::new(frame.right() - 204, frame.bottom() - 64, 180, 40);
+    let back = CoreRect::new(save.x - 122, save.y, 110, 40);
+    if back.contains(point) {
+        return Some(WorkspaceCreationAction::CloseCapabilities);
+    }
+    if save.contains(point) {
+        return Some(WorkspaceCreationAction::SaveCapabilities);
+    }
+    None
+}
+
+fn workspace_capability_title(capability: WorkspaceCapability) -> &'static str {
+    match capability {
+        WorkspaceCapability::AccountManagement => "Account management",
+        WorkspaceCapability::Camera => "Camera",
+        WorkspaceCapability::Keybindings => "Keybindings",
+        WorkspaceCapability::Microphone => "Microphone",
+        WorkspaceCapability::NetworkConfiguration => "Network configuration",
+        WorkspaceCapability::PersistentStorage => "Persistent storage",
+        WorkspaceCapability::PowerActions => "Power actions",
+        WorkspaceCapability::RemoteDesktop => "Remote desktop",
+        WorkspaceCapability::RunDialog => "Run dialog",
+        WorkspaceCapability::ScreenSharing => "Screen sharing",
+        WorkspaceCapability::ServiceControl => "Service control",
+        WorkspaceCapability::ShellExtensions => "Shell extensions",
+        WorkspaceCapability::SoftwareInstall => "Software installation",
+        WorkspaceCapability::SoftwareUpdate => "Software updates",
+        WorkspaceCapability::SystemConfiguration => "System configuration",
+        WorkspaceCapability::Theming => "Theming",
+        WorkspaceCapability::Usb => "USB devices",
+    }
 }
 
 fn edit_share_path_input(input: &mut String, keysym: u32, text: Option<char>) -> bool {
@@ -10528,6 +10698,9 @@ fn create_workspace_creation(
     if creation.page == WorkspaceCreationPage::Isolation {
         return create_workspace_isolation(physical_size, size, scale, creation);
     }
+    if creation.page == WorkspaceCreationPage::Capabilities {
+        return create_workspace_capabilities(physical_size, size, scale, creation);
+    }
     let mut surface =
         cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
     {
@@ -10708,10 +10881,36 @@ fn create_workspace_creation(
             context.fill()?;
         }
 
-        if creation.isolated_profile() {
-            let configure = CoreRect::new(frame.x + 24, frame.y + 366, frame.width - 48, 52);
+        let (isolation, capabilities) = workspace_creation_configuration_rects(size);
+        for (configure, enabled, title, detail) in [
+            (
+                isolation,
+                creation.isolated_profile(),
+                "Isolation…",
+                format!(
+                    "{} · {} shared folder{}",
+                    if creation.network_access == NetworkAccess::Enabled {
+                        "Network on"
+                    } else {
+                        "Airgapped"
+                    },
+                    creation.shares.len(),
+                    if creation.shares.len() == 1 { "" } else { "s" },
+                ),
+            ),
+            (
+                capabilities,
+                true,
+                "Capabilities…",
+                format!(
+                    "{} of {} available",
+                    WorkspaceCapability::ALL.len() - creation.disabled_capabilities.len(),
+                    WorkspaceCapability::ALL.len()
+                ),
+            ),
+        ] {
             rounded_rectangle(&context, configure, 8.0);
-            context.set_source_rgba(0.12, 0.16, 0.16, 0.98);
+            context.set_source_rgba(0.12, 0.16, 0.16, if enabled { 0.98 } else { 0.52 });
             context.fill()?;
             rounded_rectangle(&context, configure, 8.0);
             context.set_source_rgba(0.40, 0.42, 0.40, 0.78);
@@ -10719,23 +10918,14 @@ fn create_workspace_creation(
             context.stroke()?;
             context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
             context.set_font_size(14.0);
-            context.set_source_rgb(0.93, 0.91, 0.86);
+            context.set_source_rgba(0.93, 0.91, 0.86, if enabled { 1.0 } else { 0.45 });
             context.move_to(f64::from(configure.x + 18), f64::from(configure.y + 22));
-            context.show_text("Configure isolation…")?;
+            context.show_text(title)?;
             context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
             context.set_font_size(11.5);
             context.set_source_rgb(0.66, 0.66, 0.62);
             context.move_to(f64::from(configure.x + 18), f64::from(configure.y + 41));
-            context.show_text(&format!(
-                "{} · {} shared folder{}",
-                if creation.network_access == NetworkAccess::Enabled {
-                    "Network on"
-                } else {
-                    "Airgapped"
-                },
-                creation.shares.len(),
-                if creation.shares.len() == 1 { "" } else { "s" },
-            ))?;
+            context.show_text(&detail)?;
             context.set_font_size(20.0);
             context.move_to(
                 f64::from(configure.right() - 30),
@@ -11053,6 +11243,110 @@ fn create_workspace_isolation(
         context.set_font_size(13.0);
         draw_centered_text(&context, back, "Back")?;
         draw_centered_text(&context, save, "Save configuration")?;
+    }
+    surface.flush();
+    let data = surface.data()?;
+    Ok(MemoryRenderBuffer::from_slice(
+        &data,
+        Fourcc::Argb8888,
+        (physical_size.w, physical_size.h),
+        1,
+        Transform::Normal,
+        Some(vec![Rectangle::from_size(
+            (physical_size.w, physical_size.h).into(),
+        )]),
+    ))
+}
+
+fn create_workspace_capabilities(
+    physical_size: Size<i32, Physical>,
+    size: Size<i32, Physical>,
+    scale: f64,
+    creation: WorkspaceCreationState,
+) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
+    let mut surface =
+        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
+    {
+        let context = cairo::Context::new(&surface)?;
+        context.scale(scale, scale);
+        context.set_source_rgba(0.0, 0.0, 0.0, 0.64);
+        context.paint()?;
+        let frame = workspace_capabilities_frame(size);
+        rounded_rectangle(&context, frame, 14.0);
+        context.set_source_rgba(0.025, 0.055, 0.058, 0.995);
+        context.fill()?;
+        rounded_rectangle(&context, frame, 14.0);
+        context.set_source_rgba(0.31, 0.34, 0.33, 0.96);
+        context.set_line_width(1.0);
+        context.stroke()?;
+
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+        context.set_font_size(24.0);
+        context.set_source_rgb(0.96, 0.94, 0.90);
+        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 42));
+        context.show_text("Workspace capabilities")?;
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+        context.set_font_size(12.5);
+        context.set_source_rgb(0.67, 0.67, 0.63);
+        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 68));
+        context.show_text(
+            "Disable access for the complete Workspace environment. Administrator locks cannot be changed.",
+        )?;
+
+        for (capability, row) in workspace_capability_rects(size) {
+            let enabled = creation.capability_enabled(capability);
+            let locked = creation.capability_locked(capability);
+            rounded_rectangle(&context, row, 6.0);
+            context.set_source_rgba(0.09, 0.13, 0.13, if locked { 0.66 } else { 0.96 });
+            context.fill()?;
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+            context.set_font_size(12.0);
+            if locked {
+                context.set_source_rgb(0.66, 0.57, 0.42);
+            } else {
+                context.set_source_rgb(0.91, 0.89, 0.84);
+            }
+            context.move_to(f64::from(row.x + 12), f64::from(row.y + 24));
+            context.show_text(workspace_capability_title(capability))?;
+
+            let toggle = CoreRect::new(row.right() - 48, row.y + 7, 40, 24);
+            rounded_rectangle(&context, toggle, 12.0);
+            if locked {
+                context.set_source_rgba(0.13, 0.15, 0.15, 0.72);
+            } else if enabled {
+                context.set_source_rgba(0.66, 0.40, 0.12, 1.0);
+            } else {
+                context.set_source_rgba(0.18, 0.21, 0.21, 1.0);
+            }
+            context.fill()?;
+            context.arc(
+                f64::from(if enabled {
+                    toggle.right() - 12
+                } else {
+                    toggle.x + 12
+                }),
+                f64::from(toggle.y + 12),
+                9.0,
+                0.0,
+                std::f64::consts::TAU,
+            );
+            context.set_source_rgb(0.91, 0.89, 0.84);
+            context.fill()?;
+        }
+
+        let save = CoreRect::new(frame.right() - 204, frame.bottom() - 64, 180, 40);
+        let back = CoreRect::new(save.x - 122, save.y, 110, 40);
+        rounded_rectangle(&context, back, 8.0);
+        context.set_source_rgba(0.14, 0.18, 0.18, 0.98);
+        context.fill()?;
+        rounded_rectangle(&context, save, 8.0);
+        context.set_source_rgba(0.58, 0.35, 0.12, 0.98);
+        context.fill()?;
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+        context.set_font_size(13.0);
+        context.set_source_rgb(0.96, 0.94, 0.90);
+        draw_centered_text(&context, back, "Back")?;
+        draw_centered_text(&context, save, "Save capabilities")?;
     }
     surface.flush();
     let data = surface.data()?;
@@ -12609,6 +12903,8 @@ mod tests {
                 profile: WorkspaceProfile::HostAccess,
                 root_access: RootAccess::Allowed,
                 network_access: NetworkAccess::Enabled,
+                disabled_capabilities: BTreeSet::new(),
+                administrator_disabled_capabilities: BTreeSet::new(),
                 shares: Vec::new(),
                 selected_share: None,
                 share_access: ShareAccess::ReadOnly,
@@ -12663,6 +12959,10 @@ mod tests {
         assert_eq!(
             workspace_creation_action(size, (300.0, 535.0).into(), 0x110),
             Some(WorkspaceCreationAction::OpenIsolation)
+        );
+        assert_eq!(
+            workspace_creation_action(size, (900.0, 535.0).into(), 0x110),
+            Some(WorkspaceCreationAction::OpenCapabilities)
         );
         assert_eq!(
             workspace_creation_footer_rects(size),
@@ -12781,6 +13081,8 @@ mod tests {
                 profile: WorkspaceProfile::Sandboxed,
                 root_access: RootAccess::Blocked,
                 network_access: NetworkAccess::Disabled,
+                disabled_capabilities: BTreeSet::new(),
+                administrator_disabled_capabilities: BTreeSet::new(),
                 shares: Vec::new(),
                 selected_share: None,
                 share_access: ShareAccess::ReadOnly,
@@ -12793,6 +13095,35 @@ mod tests {
                 network_locked: true,
                 launch_error: None,
             }
+        );
+
+        let locked_policy = MachinePolicy::parse(
+            "version=2\nallowed-profiles=host-access,ephemeral,sandboxed\nallowed-capabilities=none\nallow-root=yes\nallow-network=yes\nallow-read-write-shares=yes\nrequire-selinux-enforcing=no\nrequired-selinux-policy=any\n",
+        )
+        .unwrap();
+        let locked = WorkspaceCreationState::constrained_by(&locked_policy);
+        assert_eq!(
+            locked.disabled_capabilities,
+            WorkspaceCapability::ALL.into_iter().collect()
+        );
+        assert_eq!(
+            locked.administrator_disabled_capabilities,
+            WorkspaceCapability::ALL.into_iter().collect()
+        );
+        let camera = workspace_capability_rects(size)
+            .into_iter()
+            .find(|(capability, _)| *capability == WorkspaceCapability::Camera)
+            .unwrap()
+            .1;
+        assert_eq!(
+            workspace_capabilities_action(
+                size,
+                (f64::from(camera.x + 4), f64::from(camera.y + 4)).into(),
+                0x110,
+            ),
+            Some(WorkspaceCreationAction::ToggleCapability(
+                WorkspaceCapability::Camera
+            ))
         );
 
         let share = parse_workspace_share(
@@ -13122,6 +13453,13 @@ mod tests {
                 NetworkAccess::Enabled,
                 NetworkAccess::Disabled,
                 NetworkAccess::Enabled,
+            ],
+            workspace_disabled_capabilities: vec![
+                BTreeSet::new(),
+                [WorkspaceCapability::Camera, WorkspaceCapability::Microphone]
+                    .into_iter()
+                    .collect(),
+                [WorkspaceCapability::Usb].into_iter().collect(),
             ],
             workspace_shares: vec![
                 Vec::new(),
