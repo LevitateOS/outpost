@@ -10,7 +10,7 @@
   import into a durable user library; machine-wide OLM background selection;
   and root-owned login defaults and locks without a second token, policy, or
   render path.
-- Last evidence: Gate 6.56 technical work is complete through `bd9a3e5` on the
+- Last evidence: Gate 6.56 technical work is complete through `f33b1c7` on the
   branch based on merged `main` `6c61e3f`. Host Shell 46/46, OLM 21/21, tokens
   28/28, Greeter 4/4, strict Clippy, architecture 6/6, and the QEMU harness
   passed. Rocky compositor 104/104, Shell 46/46, OLM 25 library plus 2 Linux
@@ -37,6 +37,15 @@
   VM. Successful authentication persisted root-owned presentation choices;
   failed authentication left the presentation file unchanged. Retained login
   settings evidence is `/private/tmp/outpost-olm-settings-final2.png`.
+- Owner follow-up selected Ember Reach as the factory login artwork and exposed
+  a default root-enabled Host Access Workspace `EPERM`. Commits `80dc7a0`,
+  `acadf38`, and `f33b1c7` set the default and repair the existing launcher's
+  capability-closing authority without adding another setuid executable. Rocky
+  passed Workspace 33 library, 17 supervisor, and 1 compatibility test; OLM 25
+  library plus 3 Linux main tests; Greeter 4/4; and strict Clippy. A live
+  all-default creation started Workspace 2 successfully. Its supervisor
+  bounding mask excludes `CAP_SETPCAP` and all forbidden root capabilities.
+  Retained evidence is `/private/tmp/outpost-workspace-created.png`.
 - Last evidence: Gate 6.55 implementation and deterministic verification are
   complete on 2026-12-21. Rocky Workspace passed 33 library, 17 supervisor,
   and 1 Ptyxis compatibility tests; the compositor passed 103 tests; strict

@@ -206,6 +206,25 @@ choice through the existing shared token and compositor render paths.
   Shell 46/46, OLM 25 library plus 2 Linux main tests, Greeter 4/4, and strict
   Clippy. The revised binaries are deployed in the retained VM. Final login
   settings evidence is `/private/tmp/outpost-olm-settings-final2.png`.
+- Follow-up owner review selected Ember Reach as the factory login artwork and
+  exposed an `EPERM` when creating a default root-enabled Host Access
+  Workspace. The login fallback and the greeter's `default` catalog entry now
+  both resolve to the installed Ember Reach asset.
+- The Workspace failure was the privileged launcher correctly failing closed:
+  OLM's systemd capability boundary omitted `CAP_SETPCAP`, so the launcher
+  could not remove forbidden root capabilities before dropping to the user.
+  OLM now retains that capability only long enough for the existing setuid
+  launcher to close its bounding set. The launcher removes every forbidden
+  capability and drops `CAP_SETPCAP` itself last; no new production setuid
+  executable was added.
+- Rocky passed Workspace 33 library, 17 supervisor, and 1 compatibility test;
+  OLM passed 25 library plus 3 Linux main tests; Greeter passed 4/4; and all
+  three strict Clippy suites passed. The live default creation flow then
+  started Workspace 2 as Host Access with root escalation allowed. Its
+  supervisor had empty effective/permitted/ambient sets and bounding mask
+  `0x650400ef`, which excludes `CAP_SETPCAP`, `CAP_NET_ADMIN`, `CAP_SYS_ADMIN`,
+  device, kernel, boot, tracing, raw-I/O, and time capabilities. Retained
+  evidence is `/private/tmp/outpost-workspace-created.png`.
 - Foundation verification reaches an unrelated pre-existing Gate 5.6 record
   failure: `hdae/gates-todo/5.6-pinball-3d/GATE.md lacks ## Source`. Gate 6.56
   does not modify that separate open gate.
@@ -236,7 +255,8 @@ choice through the existing shared token and compositor render paths.
   final checkpoint
 - Actual commits: `77939a1`, `bb42fda`, `9522d1c`, `d08cda2`, `2cdac75`,
   `c5f9d81`, `736868d`, `7dbcd6a`, `70f435c`, `ad7a32f`, `cd567c2`,
-  `d9b4801`, `1b91c48`, `7a0300a`, `1e01a0c`, `ccac2e3`, and `bd9a3e5`
+  `d9b4801`, `1b91c48`, `7a0300a`, `1e01a0c`, `ccac2e3`, `bd9a3e5`,
+  `94e681a`, `80dc7a0`, `acadf38`, and `f33b1c7`
 
 ## Review policy and outcome
 Human checkpoint. Owner review on 2026-12-21 requested compact/nested
