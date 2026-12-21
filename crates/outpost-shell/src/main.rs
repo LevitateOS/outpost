@@ -290,12 +290,84 @@ impl ClockFormat {
 }
 
 fn main() -> glib::ExitCode {
-    let workspace = workspace_argument(env::args().nth(1).as_deref());
+    let argument = env::args().nth(1);
+    if argument.as_deref() == Some("--background-import=overview") {
+        return run_overview_background_importer();
+    }
+    let workspace = workspace_argument(argument.as_deref());
     let app_id = format!("org.resf.outpost.Shell.Workspace{workspace}");
     let application = Application::builder().application_id(app_id).build();
     application.connect_activate(move |application| build_ui(application, workspace));
     let _notification_owner = (workspace == 1).then(own_notification_service);
     application.run_with_args(&["outpost-shell"])
+}
+
+fn run_overview_background_importer() -> glib::ExitCode {
+    let application = Application::builder()
+        .application_id("org.resf.outpost.BackgroundImporter")
+        .build();
+    application.connect_activate(|application| {
+        let dialog = gtk::FileChooserDialog::new(
+            Some("Choose Overview Background"),
+            None::<&gtk::Window>,
+            gtk::FileChooserAction::Open,
+            &[
+                ("Cancel", gtk::ResponseType::Cancel),
+                ("Choose", gtk::ResponseType::Accept),
+            ],
+        );
+        let filter = gtk::FileFilter::new();
+        filter.set_name(Some("PNG, JPEG, or WebP images"));
+        filter.add_mime_type("image/png");
+        filter.add_mime_type("image/jpeg");
+        filter.add_mime_type("image/webp");
+        dialog.add_filter(&filter);
+        application.add_window(&dialog);
+        let application_for_response = application.clone();
+        dialog.run_async(move |dialog, response| {
+            if response != gtk::ResponseType::Accept {
+                dialog.close();
+                application_for_response.quit();
+                return;
+            }
+            let result = dialog
+                .file()
+                .and_then(|file| file.path())
+                .ok_or_else(|| "No image was selected.".to_owned())
+                .and_then(|path| imported_background_selection(&path))
+                .and_then(|selection| {
+                    issue_command(&format!("v1 overview-background {selection}\n"))
+                        .then_some(())
+                        .ok_or_else(|| "Outpost could not apply that background.".to_owned())
+                });
+            match result {
+                Ok(()) => {
+                    dialog.close();
+                    application_for_response.quit();
+                }
+                Err(message) => {
+                    let error = gtk::MessageDialog::builder()
+                        .transient_for(dialog)
+                        .modal(true)
+                        .message_type(gtk::MessageType::Error)
+                        .buttons(gtk::ButtonsType::Close)
+                        .text("Background could not be imported")
+                        .secondary_text(message)
+                        .build();
+                    let dialog = dialog.clone();
+                    let application = application_for_response.clone();
+                    error.connect_response(move |error, _| {
+                        error.close();
+                        dialog.close();
+                        application.quit();
+                    });
+                    error.present();
+                }
+            }
+        });
+        dialog.present();
+    });
+    application.run_with_args(&["outpost-background-importer"])
 }
 
 fn workspace_argument(value: Option<&str>) -> usize {

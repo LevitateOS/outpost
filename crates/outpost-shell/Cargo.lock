@@ -414,20 +414,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "outpost-login-manager"
-version = "0.1.0"
-dependencies = [
- "libc",
-]
-
-[[package]]
 name = "outpost-shell"
 version = "0.1.0"
 dependencies = [
  "gdk-pixbuf",
  "gtk4",
  "libc",
- "outpost-login-manager",
  "outpost-tokens",
 ]
 
