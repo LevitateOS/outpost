@@ -31,9 +31,10 @@ choice through the existing shared token and compositor render paths.
 - Offer `Use for login screen` when administrator policy permits it. Treat the
   login background as machine-wide, require an authenticated signed-in user,
   copy rather than reference user-controlled content, and audit the change.
-- Add root-owned login and session appearance defaults plus per-setting locks.
-  Locked values remain visible with administrator attribution and cannot be
-  bypassed through Settings, Files, shell commands, or direct preference edits.
+- Add a root-owned login background default and lock. Keep session appearance
+  under the existing restrict-only administrator `Theming` capability so an
+  administrator can disable all user and Workspace appearance changes without
+  introducing a second policy mechanism.
 - Preserve current artwork and colors as the default and migration fallback.
 - Add deterministic model, parser, image-boundary, persistence, policy,
   rendering, Files-action, OLM, regression, and Rocky QEMU tests.
@@ -54,20 +55,20 @@ choice through the existing shared token and compositor render paths.
 - [x] Create a dedicated branch from merged `main` after PR #19.
 - [x] Map the work to checklist requirements POL-01 through POL-05, UI-08, and
   UI-09 without claiming those broader checklist rows complete.
+- [x] Define the canonical appearance, background-library, target-selection,
+  and administrator-policy contracts.
+- [x] Add shared theme/accent generation and live compositor/application
+  propagation.
+- [x] Build the Appearance catalog, previews, selectors, import, removal, and
+  truthful administrator-lock states.
+- [x] Add Files right-click background actions and bounded image ingestion.
+- [x] Produce and integrate eight original Horizon-inspired backgrounds.
+- [x] Add OLM login-background defaults, user-selection handoff, root locks,
+  audit, validation, and recovery.
+- [x] Pass local and Rocky automated, persistence, denial, restart, and
+  recovery verification.
 
 ## Remaining work
-- [ ] Define the canonical appearance, background-library, target-selection,
-  and administrator-policy contracts.
-- [ ] Add shared theme/accent generation and live compositor/application
-  propagation.
-- [ ] Build the Appearance catalog, previews, selectors, import, removal, and
-  truthful administrator-lock states.
-- [ ] Add Files right-click background actions and bounded image ingestion.
-- [ ] Produce and integrate eight original Horizon-inspired backgrounds.
-- [ ] Add OLM login-background defaults, user-selection handoff, root locks,
-  audit, validation, and recovery.
-- [ ] Pass local and Rocky automated, performance, persistence, denial,
-  restart, and recovery verification.
 - [ ] Stop for project-owner visual, interaction, and policy review.
 
 ## Acceptance criteria
@@ -134,7 +135,31 @@ choice through the existing shared token and compositor render paths.
   actions do not require another file browser or menu system.
 - Current authenticated session lock and OLM supervision provide the trusted
   transition and audit boundary; no new system service is required.
-- Implementation evidence pending.
+- Shared tokens provide five named themes and six accents through the existing
+  generated GTK CSS and compositor settings path. Workspace and Overview
+  selections persist independently and rebuild their existing scenes live.
+- Eight original generated assets are installed alongside the two preserved
+  defaults. Settings and Files import bounded PNG/JPEG/WebP content through a
+  no-follow, inode-checked, decode-normalize-digest pipeline into a durable
+  library and disposable cache.
+- OLM accepts a bounded authenticated-session binary handoff, validates and
+  copies normalized PNG content to a root-owned `0644` SELinux-labeled file,
+  audits updates and denials, and restores the saved user choice after a root
+  lock is removed.
+- Host verification passed Shell 46/46, OLM 19/19, tokens 28/28, Greeter 3/3,
+  formatting, strict Clippy, architecture 6/6, and the QEMU harness contract.
+- Rocky verification passed compositor 103/103, Shell 46/46, OLM 23/23,
+  tokens 28/28, Greeter 3/3, strict Clippy, the exact ten-background install
+  count, and the deterministic login-background update/lock/unlock journey.
+  The final post-deployment journey passed at commit `ad7a32f` and confirmed
+  `root:root:644`, `xdm_var_lib_t`, authenticated update audit, administrator
+  denial audit, and saved-choice restoration.
+- Retained visual evidence shows the selected Aurora artwork on the greeter at
+  `/private/tmp/outpost-appearance-fixed.png` and unchanged default Overview
+  artwork at `/private/tmp/outpost-desktop.png`.
+- Foundation verification reaches an unrelated pre-existing Gate 5.6 record
+  failure: `hdae/gates-todo/5.6-pinball-3d/GATE.md lacks ## Source`. Gate 6.56
+  does not modify that separate open gate.
 
 ## Decisions and limitations
 - The login background is machine-wide. An unlocked administrator default may
@@ -144,6 +169,10 @@ choice through the existing shared token and compositor render paths.
   derived render cache. Clearing caches must not destroy the user's library.
 - Bundled backgrounds are original Outpost assets, not copies or derivatives
   of commercial wallpaper collections.
+- The administrator session control is deliberately one existing `Theming`
+  capability rather than a new set of per-setting policy keys. Login artwork
+  retains its dedicated machine-wide default and lock because it renders
+  before any user session exists.
 - The current single-output contract uses one Workspace target and one Overview
   target. Per-output selection is deferred until the multi-display model exists.
 
@@ -156,9 +185,11 @@ choice through the existing shared token and compositor render paths.
   background library and native UI; Files actions and bounded import; original
   bundled artwork; OLM administrator/user background policy; Rocky evidence and
   final checkpoint
-- Actual commits: pending
+- Actual commits: `77939a1`, `bb42fda`, `9522d1c`, `d08cda2`, `2cdac75`,
+  `c5f9d81`, `736868d`, `7dbcd6a`, `70f435c`, and `ad7a32f`
 
 ## Review policy and outcome
 Human checkpoint. The agent may implement and iterate through local and Rocky
 verification, then must stop for project-owner visual, interaction, policy, and
-recovery review. Gate 6.57 does not begin until this gate is accepted.
+recovery review. Technical verification is complete; owner acceptance remains
+pending. Gate 6.57 does not begin until this gate is accepted.

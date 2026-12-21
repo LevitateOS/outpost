@@ -3,17 +3,25 @@
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: [6.56 Appearance themes and backgrounds](gates-todo/6.56-appearance-backgrounds/GATE.md), implementation
+- Active gate: [6.56 Appearance themes and backgrounds](gates-todo/6.56-appearance-backgrounds/GATE.md), human checkpoint
 - Branch: `hdae/6.56-appearance-backgrounds` from merged `main` `6c61e3f`
 - Scope: shared named themes and accents; separate Workspace and Overview
   backgrounds; eight original bundled images; bounded Settings and Files
   import into a durable user library; machine-wide OLM background selection;
-  and root-owned defaults and locks without a second token or render path.
-- Last evidence: PR #19 merged as `6c61e3f`; Gate 6.56 branch is synchronized
-  exactly to that `origin/main`. Repository inspection confirms existing shared
-  GTK theme generation, compositor-owned Workspace and Overview wallpaper
-  rendering, native Files context menus, and an installed greeter wallpaper.
-  Implementation tests have not run yet.
+  and root-owned login defaults and locks without a second token, policy, or
+  render path.
+- Last evidence: Gate 6.56 technical work is complete through `ad7a32f` on the
+  branch based on merged `main` `6c61e3f`. Host Shell 46/46, OLM 19/19, tokens
+  28/28, Greeter 3/3, strict Clippy, architecture 6/6, and the QEMU harness
+  passed. Rocky compositor 103/103, Shell 46/46, OLM 23/23, tokens 28/28,
+  Greeter 3/3, strict Clippy, the exact ten-background install count, and the
+  authenticated login-background update/lock/unlock journey passed. The final
+  Shell build is deployed in the retained VM; the journey confirmed
+  `root:root:644`, `xdm_var_lib_t`, update and denial audit records, and saved
+  user-background restoration after unlock. Retained images are
+  `/private/tmp/outpost-appearance-fixed.png` and
+  `/private/tmp/outpost-desktop.png`. Foundation verification is blocked only
+  by the pre-existing unrelated Gate 5.6 record lacking a `## Source` section.
 - Last evidence: Gate 6.55 implementation and deterministic verification are
   complete on 2026-12-21. Rocky Workspace passed 33 library, 17 supervisor,
   and 1 Ptyxis compatibility tests; the compositor passed 103 tests; strict
@@ -109,10 +117,9 @@
   forwarded only through PAM's documented SELinux environment. Disposable
   tests proved an unavailable role starts no desktop and malformed syntax
   prevents OLM startup; stale login sockets are removed before validation.
-- Exact next action: implement and test the canonical appearance/background
-  model and shared theme/accent propagation before adding image import and OLM
-  handoff. Stop for Gate 6.56 human visual, interaction, policy, and recovery
-  review; do not publish without separate authorization.
+- Exact next action: project-owner visual, interaction, policy, and recovery
+  review of Gate 6.56 in the retained Rocky VM. Do not start Gate 6.57, move
+  this gate to done, or publish without explicit acceptance and authorization.
 
 ## Parallel work note
 
