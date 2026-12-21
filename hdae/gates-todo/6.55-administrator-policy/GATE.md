@@ -184,8 +184,8 @@ processes, rather than merely hiding Outpost controls.
 ## Delivery strategy
 - Working branch: `hdae/6.55-administrator-policy`
 - Intended base: merged `main` at `98a2725`
-- Pull request: intended only after technical passage and explicit project-owner
-  publication authorization
+- Pull request: [#19](https://github.com/gmkurtzer/outpost/pull/19), opened
+  after technical passage and explicit project-owner publication authorization
 - Planned commits: gate and policy contract; Workspace policy and UX; privilege
   and device enforcement; system/media/network enforcement; OLM/PAM controls;
   revocation/audit lifecycle; Rocky/STIG evidence and final documentation
