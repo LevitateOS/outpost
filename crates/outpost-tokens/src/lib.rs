@@ -514,7 +514,7 @@ pub const SPACE_6: i32 = 24;
 pub const RAIL_WIDTH: i32 = 52;
 pub const CONTROL_TARGET: i32 = 44;
 pub const STATUS_CONTROL_TARGET: i32 = 28;
-pub const STATUS_ICON_SIZE: i32 = 16;
+pub const STATUS_ICON_SIZE: i32 = 14;
 pub const STATUS_CLUSTER_SPACING: i32 = 2;
 pub const STATUS_POPUP_MIN_WIDTH: i32 = 264;
 pub const PANEL_WIDTH: i32 = 853;
@@ -578,7 +578,7 @@ pub fn shell_stylesheet() -> String {
          .outpost-rail image {{ -gtk-icon-size: 24px; }}\n\
          .outpost-status-cluster {{ margin-top: 0; margin-bottom: 0; }}\n\
          .outpost-status-tray {{ min-width: 32px; padding: 2px 0; border: none; border-radius: 0; background: transparent; box-shadow: none; }}\n\
-         .outpost-rail button.outpost-status-button {{ min-width: {}px; min-height: {}px; padding: 0; margin: 0; }}\n\
+         .outpost-rail button.outpost-status-button {{ min-width: {}px; min-height: {}px; padding: 0; margin: 0; color: {}; }}\n\
          .outpost-rail button.outpost-status-button image {{ -gtk-icon-size: {}px; }}\n\
          .outpost-rail button.outpost-power-button {{ min-width: 40px; min-height: 40px; margin-top: 6px; margin-left: 0; margin-right: 0; padding: 0; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 20px; background: rgba(255, 255, 255, 0.075); box-shadow: inset 0 1px rgba(255, 255, 255, 0.035); }}\n\
          .outpost-rail button.outpost-power-button:hover {{ background: rgba(247, 175, 71, 0.16); border-color: rgba(247, 175, 71, 0.25); box-shadow: 0 0 10px rgba(247, 175, 71, 0.20); }}\n\
@@ -749,6 +749,7 @@ pub fn shell_stylesheet() -> String {
         TEXT.css(),
         STATUS_CONTROL_TARGET,
         STATUS_CONTROL_TARGET,
+        TEXT_MUTED.css(),
         STATUS_ICON_SIZE,
         TEXT_MUTED.css(),
         TEXT.css(),
@@ -1180,7 +1181,7 @@ mod tests {
         assert_eq!(RAIL_WIDTH, 52);
         assert_eq!(CONTROL_TARGET, 44);
         assert_eq!(STATUS_CONTROL_TARGET, 28);
-        assert_eq!(STATUS_ICON_SIZE, 16);
+        assert_eq!(STATUS_ICON_SIZE, 14);
         assert_eq!(STATUS_CLUSTER_SPACING, 2);
         assert_eq!(PANEL_RAIL_GAP, SPACE_2);
         assert_eq!(PANEL_WIDTH + PANEL_PADDING * 2, 925);
@@ -1196,8 +1197,12 @@ mod tests {
             ".outpost-rail button.outpost-status-button { min-width: 28px; min-height: 28px"
         ));
         assert!(css.contains(
-            ".outpost-rail button.outpost-status-button image { -gtk-icon-size: 16px; }"
+            ".outpost-rail button.outpost-status-button image { -gtk-icon-size: 14px; }"
         ));
+        assert!(css.contains(&format!(
+            "padding: 0; margin: 0; color: {};",
+            TEXT_MUTED.css()
+        )));
         assert!(css.contains("popover.outpost-status-popover > contents"));
         assert!(css.contains(".outpost-status-surface { min-width: 316px"));
         assert!(css.contains(".outpost-status-title { color:"));

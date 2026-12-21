@@ -339,8 +339,8 @@ choice through the existing shared token and compositor render paths.
   injected entropy values and return only the six default-eligible entries.
   The Workspace palette now derives its contrasting accent, focus, inactive
   border, and snap-preview signals from the same persisted background sample.
-  The four status glyphs are 16 pixels inside their unchanged 28-pixel targets,
-  with no shared border, fill, or shadow.
+  The four status glyphs are 14 pixels in the muted rail color inside their
+  unchanged 28-pixel targets, with no shared border, fill, or shadow.
 - Host verification passed tokens 29/29, Shell 48/48, Workspace library 27/27,
   strict Clippy for the portable affected crates, formatting, architecture 6/6,
   and the QEMU harness contract. Rocky passed tokens 29/29, Shell 48/48,
