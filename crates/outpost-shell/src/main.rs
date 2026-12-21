@@ -3160,6 +3160,7 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
 
     let detail_adjustment = gtk::Adjustment::new(0.0, 0.0, 0.0, 10.0, 100.0, 100.0);
     let stack = gtk::Stack::new();
+    stack.set_vhomogeneous(false);
     stack.set_hexpand(true);
     stack.set_vexpand(true);
     stack.set_margin_end(28);
@@ -5554,6 +5555,19 @@ mod tests {
         assert!(switch < immediate_reset);
         assert!(show.contains("glib::idle_add_local_once(move ||"));
         assert!(show.contains("adjustment.set_value(adjustment.lower());"));
+    }
+
+    #[test]
+    fn settings_stack_sizes_to_each_visible_page() {
+        let source = include_str!("main.rs");
+        let settings = source
+            .split_once("let detail_adjustment = gtk::Adjustment::new")
+            .expect("settings detail viewport exists")
+            .1
+            .split_once("let appearance_page = settings_page")
+            .expect("settings stack precedes its pages")
+            .0;
+        assert!(settings.contains("stack.set_vhomogeneous(false);"));
     }
 
     #[test]
