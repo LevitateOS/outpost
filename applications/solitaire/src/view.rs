@@ -836,30 +836,6 @@ impl Art {
                 draw(c, p, i, x + dx * a, y + dy * a, None)
             }
         }
-        if let Some(Pick(p, i)) = f.hover
-            && p < 7
-            && i >= b.hidden[p]
-            && i + 1 < b.piles[p].len()
-            && f.selected.is_none()
-            && f.drag.is_none()
-            && frame.is_none()
-            && !b.won()
-        {
-            let (x, y) = l.pos(b, Pick(p, i));
-            let (w, h) = (62., 32.);
-            let px = (x + l.w + 7.).min(width - w - 5.);
-            let py = y.min(l.height - h - 5.);
-            color(c, 0x000708, 0.28);
-            rect(c, px + 2., py + 3., w, h, 6.);
-            fill(c);
-            color(c, 0xfcf5e6, 1.);
-            rect(c, px, py, w, h, 6.);
-            fill(c);
-            let card = b.piles[p][i];
-            color(c, if red(card) { 0xbc211b } else { 0x171613 }, 1.);
-            text(c, rank_label(rank(card)), px + 20., py + h / 2., 18.);
-            pip(c, suit(card), px + 45., py + h / 2., 16.);
-        }
         if b.won() && frame.is_none() {
             victory::paint(c, g, l, t, |p, i| draw(c, p, i, -l.w / 2., -l.h / 2., None));
         }
@@ -1300,33 +1276,4 @@ fn overlap_preserves_full_size_corner_art() {
     let full = corner(&game);
     game.board.piles[0].extend([24, 10, 22, 8, 20, 6, 18, 4]);
     assert!(full == corner(&game));
-}
-
-#[test]
-fn immediate_hover_summary_only_reveals_exposed_face_up_cards() {
-    let mut g = Game::new(Mode::default());
-    g.board.piles[0] = vec![7, 19, 5];
-    g.board.hidden[0] = 1;
-    let l = Layout::new(960., 560.);
-    let art = Art::new();
-    let render = |pick| {
-        let mut image = ImageSurface::create(cairo::Format::ARgb32, 960, 560).unwrap();
-        {
-            let c = Context::new(&image).unwrap();
-            art.paint(
-                &c,
-                &g,
-                l,
-                &Focus {
-                    hover: pick,
-                    ..Default::default()
-                },
-                6.,
-            );
-        }
-        image.data().unwrap().to_vec()
-    };
-    let plain = render(None);
-    assert_eq!(plain, render(Some(Pick(0, 0))));
-    assert_ne!(plain, render(Some(Pick(0, 1))));
 }

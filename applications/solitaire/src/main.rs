@@ -624,13 +624,11 @@ fn build(app: &gtk::Application) {
     let motion = gtk::EventControllerMotion::new();
     let st = state.clone();
     let weak = area.downgrade();
-    let update = refresh.clone();
     motion.connect_motion(move |event, x, y| {
         let mut u = st.borrow_mut();
         if u.focus.bounce.is_some() {
             return;
         }
-        let hovering = u.press.is_none();
         if let Some((a, b, _)) = u.press {
             if !event
                 .current_event_state()
@@ -651,9 +649,6 @@ fn build(app: &gtk::Application) {
             u.focus.hover = hit;
         }
         drop(u);
-        if hovering {
-            update();
-        }
         // GTK coalesces motion invalidations on its frame clock.
         if let Some(w) = weak.upgrade() {
             w.queue_draw()
