@@ -3,15 +3,25 @@
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: 6.5 SELinux session transitions and STIG compatibility, ready
-  for project-owner review
-- Branch: `hdae/6.5-selinux-stig-login`, updated from current `origin/main`
-  `04684fe` after the accepted Gate 6.97 head `0d0fc3d`
-- Pull request: [#18](https://github.com/gmkurtzer/outpost/pull/18)
-- Scope: administrator-owned SELinux policy and mappings; confined OLM/greeter;
-  PAM context lifecycle; targeted enforcing; full MLS; disposable RHEL 10.3
-  `stig` and `stig_gui` remediation/scan matrices; denial, audit, recovery, and
-  regression evidence without changing the retained review VM.
+- Active gate: [6.55 Administrator policy enforcement](gates-todo/6.55-administrator-policy/GATE.md), human review
+- Branch: `hdae/6.55-administrator-policy` from merged `main` `98a2725`
+- Scope: root-owned machine authority ceiling intersected with sealed
+  per-Workspace restrictions; complete-environment enforcement for privilege,
+  devices, media, persistence, system/service changes, software, network,
+  remote access, login, extensions, themes, and keybindings; attribution,
+  revocation, Rocky, SELinux, and STIG evidence.
+- Last evidence: Gate 6.55 implementation and deterministic verification are
+  complete on 2026-12-21. Rocky Workspace passed 33 library, 17 supervisor,
+  and 1 Ptyxis compatibility tests; the compositor passed 103 tests; strict
+  Clippy, architecture 6/6, and the QEMU harness contract passed. Live hostile
+  probes denied privilege, device, media, persistence, package, service,
+  system, D-Bus, and compositor-control bypasses at their enforcement boundary.
+  Exact-head targeted, full-MLS, `stig`, and `stig_gui` matrices passed with
+  retained evidence at `20261221T143102Z-targeted`, `20261221T143404Z-mls`,
+  `20261221T143949Z-stig`, and `20261221T144708Z-stig_gui` under
+  `.cache/outpost-qemu/security-evidence/`. Gate 6.55 is stopped at its required
+  human policy, security, interaction, and recovery checkpoint; it has not been
+  published.
 - Last evidence: the final targeted, full-MLS, RHEL 10 `stig`, and `stig_gui`
   disposable matrices passed on 2026-12-20. Targeted evidence is retained at
   `.cache/outpost-qemu/security-evidence/20261220-targeted-exact-head`; full MLS
@@ -80,10 +90,11 @@
   bottom status/actions, typography, spacing, controls, and two-column balance.
 - Accepted Gate 6.97: moved to `gates-done/` after explicit owner acceptance on
   2026-12-20. Publication remains separately unauthorized.
-- Retained review VM: refinement build `0c97e25`; one active OLM service with zero
-  restarts; no desktop record or Workspace supervisor; UID/GID 988 Horizon
-  greeter is retained at the login screen with no recent service errors. It is
-  targeted enforcing and must not be used for destructive STIG remediation.
+- Retained review VM: Gate 6.55 binaries through `f0c877d` are deployed with an
+  authenticated OLM desktop session running, one active OLM service, and the
+  targeted policy enforcing. Commit `5635dab` changes only the host QEMU
+  verification path. The retained VM must not be used for destructive STIG
+  remediation.
 - Targeted baseline on disposable port 2223 now proves the minimum design:
   distro-owned `xdm_t` confines OLM and its greeter; the standard password
   helper requires `CAP_DAC_READ_SEARCH` for mode-000 shadow; and final
@@ -94,10 +105,9 @@
   forwarded only through PAM's documented SELinux environment. Disposable
   tests proved an unavailable role starts no desktop and malformed syntax
   prevents OLM startup; stale login sockets are removed before validation.
-- Exact next action: refresh the Rocky targeted lifecycle against the merged
-  branch head and resolve or explicitly accept the current-main Pinball test
-  failure before project-owner Gate 6.5 review. Do not merge or close the gate
-  without explicit acceptance.
+- Exact next action: project-owner policy, security, interaction, and recovery
+  review in the retained Rocky VM. Do not publish without separate
+  authorization.
 
 ## Parallel work note
 

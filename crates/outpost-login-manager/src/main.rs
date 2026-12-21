@@ -26,7 +26,10 @@ mod linux {
     use outpost_login_manager::{
         AuthenticationBackend, AuthenticationError, AuthenticationResponse, LoginManagerRequest,
         ManagedLogin, SecretBytes, Session, SystemAction,
-        configuration::{LoginManagerConfiguration, load_trusted_configuration},
+        configuration::{
+            AuthenticationMode, LoginManagerConfiguration, load_trusted_configuration,
+            validate_faillock_policy,
+        },
         load_system_sessions,
         pam::{PamBackend, capture_exec_context, clear_exec_context, restore_exec_context},
         read_login_manager_request,
@@ -41,7 +44,9 @@ mod linux {
     const SOCKET_PATH: &str = "/run/outpost/login-manager-v1.sock";
     const SESSION_DIRECTORY: &str = "/usr/share/wayland-sessions";
     const CONFIG_PATH: &str = "/etc/outpost/login-manager.conf";
+    const FAILLOCK_CONFIG_PATH: &str = "/etc/security/faillock.conf";
     const PAM_SERVICE: &str = "outpost";
+    const SMART_CARD_PAM_SERVICE: &str = "outpost-smartcard";
     const GREETER_PAM_SERVICE: &str = "outpost-greeter";
     const GREETER_USER: &str = "outpost-greeter";
     const GREETER_ACCEPTED_TRANSITION_DELAY: Duration = Duration::from_millis(680);
@@ -64,6 +69,9 @@ mod linux {
             ),
         }
         let configuration = load_trusted_configuration(Path::new(CONFIG_PATH))?;
+        if let Some(maximum) = configuration.authentication.maximum_failed_attempts {
+            validate_faillock_policy(Path::new(FAILLOCK_CONFIG_PATH), maximum)?;
+        }
         let sessions = load_system_sessions(Path::new(SESSION_DIRECTORY))?;
         if sessions.is_empty() {
             return Err("no trusted Wayland sessions are installed".into());
@@ -105,7 +113,7 @@ mod linux {
             .map_err(io::Error::other)?;
         let socket = bind_socket(greeter_login.identity().uid, greeter_login.identity().gid)?;
         socket.set_nonblocking(true)?;
-        let greeter_session = greeter_command(sessions, default_session);
+        let greeter_session = greeter_command(sessions, default_session, configuration);
         let greeter = spawn_greeter_worker(&greeter_session, greeter_login)?;
         log_event(
             "greeter-started",
@@ -154,9 +162,29 @@ mod linux {
                 write_authentication_response(&mut stream, AuthenticationResponse::Denied)?;
                 continue;
             };
-            let mut backend = PamBackend::new(PAM_SERVICE, "tty1", &session.id)
+            let pam_service = match configuration.authentication.mode {
+                AuthenticationMode::Password => PAM_SERVICE,
+                AuthenticationMode::SmartCardOnly => SMART_CARD_PAM_SERVICE,
+            };
+            let mut backend = PamBackend::new(pam_service, "tty1", &session.id)
                 .map_err(io::Error::other)?
                 .with_selinux_transition(configuration.selinux.clone());
+            if let Some(banner) = &configuration.authentication.banner {
+                backend = backend.with_session_environment("OUTPOST_LOGIN_BANNER", banner);
+            }
+            if configuration.authentication.mode == AuthenticationMode::SmartCardOnly {
+                backend = backend.with_session_environment("OUTPOST_LOGIN_SMART_CARD_ONLY", "1");
+            }
+            if configuration.authentication.require_screen_lock {
+                backend = backend.with_session_environment("OUTPOST_REQUIRE_SCREEN_LOCK", "1");
+                backend = backend.with_session_environment(
+                    "OUTPOST_LOCK_IDLE_SECONDS",
+                    configuration
+                        .authentication
+                        .screen_lock_idle_seconds
+                        .to_string(),
+                );
+            }
             let login = backend.authenticate(&request.username, &request.password);
             drop(request.password);
             match login {
@@ -179,8 +207,9 @@ mod linux {
         drop(socket);
         let _ = fs::remove_file(SOCKET_PATH);
         stop_greeter_worker(greeter)?;
-
-        run_authenticated_session(session, login)
+        let unlock_socket = bind_socket(login.identity().uid, login.identity().gid)?;
+        unlock_socket.set_nonblocking(true)?;
+        run_authenticated_session(session, login, unlock_socket, configuration)
     }
 
     struct GreeterWorker {
@@ -279,7 +308,14 @@ mod linux {
             .ok_or_else(|| io::Error::other("greeter worker failed during shutdown"))
     }
 
-    fn run_authenticated_session(session: &Session, login: impl ManagedLogin) -> io::Result<()> {
+    fn run_authenticated_session(
+        session: &Session,
+        login: impl ManagedLogin,
+        unlock_socket: UnixListener,
+        configuration: &LoginManagerConfiguration,
+    ) -> io::Result<()> {
+        let username = login.identity().username.clone();
+        let session_id = session.id.clone();
         let mut login = login;
         let manager_pid = i32::try_from(std::process::id())
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid manager PID"))?;
@@ -291,6 +327,7 @@ mod linux {
             return Err(io::Error::last_os_error());
         }
         if worker_pid == 0 {
+            drop(unlock_socket);
             // SAFETY: the child has a single manager parent and must not outlive it.
             let armed = unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) } == 0
                 && unsafe { libc::getppid() } == manager_pid;
@@ -315,19 +352,74 @@ mod linux {
         let mut status = 0;
         loop {
             // SAFETY: worker_pid is the direct child created above.
-            let waited = unsafe { libc::waitpid(worker_pid, &mut status, 0) };
+            let waited = unsafe { libc::waitpid(worker_pid, &mut status, libc::WNOHANG) };
             if waited == worker_pid {
                 break;
+            }
+            if waited == 0 {
+                service_unlock_requests(&unlock_socket, &username, &session_id, configuration)?;
+                thread::sleep(Duration::from_millis(40));
+                continue;
             }
             let error = io::Error::last_os_error();
             if error.kind() != io::ErrorKind::Interrupted {
                 return Err(error);
             }
         }
+        drop(unlock_socket);
+        remove_socket()?;
         if libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0 {
             Ok(())
         } else {
             Err(io::Error::other("authenticated session worker failed"))
+        }
+    }
+
+    fn service_unlock_requests(
+        socket: &UnixListener,
+        username: &str,
+        session_id: &str,
+        configuration: &LoginManagerConfiguration,
+    ) -> io::Result<()> {
+        loop {
+            let (mut stream, _) = match socket.accept() {
+                Ok(connection) => connection,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(()),
+                Err(error) => return Err(error),
+            };
+            stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+            let Ok(LoginManagerRequest::Authenticate(request)) =
+                read_login_manager_request(&stream)
+            else {
+                let _ = write_authentication_response(&mut stream, AuthenticationResponse::Failed);
+                continue;
+            };
+            if request.username != username || request.session != session_id {
+                drop(request.password);
+                write_authentication_response(&mut stream, AuthenticationResponse::Denied)?;
+                log_event("unlock-rejected", "reason=identity-mismatch");
+                continue;
+            }
+            let pam_service = match configuration.authentication.mode {
+                AuthenticationMode::Password => PAM_SERVICE,
+                AuthenticationMode::SmartCardOnly => SMART_CARD_PAM_SERVICE,
+            };
+            let mut backend = PamBackend::new(pam_service, "tty1", session_id)
+                .map_err(io::Error::other)?
+                .with_selinux_transition(configuration.selinux.clone());
+            let result = backend.authenticate(username, &request.password);
+            drop(request.password);
+            match result {
+                Ok(login) => {
+                    drop(login);
+                    write_authentication_response(&mut stream, AuthenticationResponse::Accepted)?;
+                    log_event("unlock-accepted", &format!("session={session_id}"));
+                }
+                Err(error) => {
+                    log_authentication_denial(error);
+                    write_authentication_response(&mut stream, AuthenticationResponse::Denied)?;
+                }
+            }
         }
     }
 
@@ -408,22 +500,33 @@ mod linux {
         }
     }
 
-    fn greeter_command(sessions: &[Session], default_session: &str) -> Session {
+    fn greeter_command(
+        sessions: &[Session],
+        default_session: &str,
+        configuration: &LoginManagerConfiguration,
+    ) -> Session {
         let catalog = sessions
             .iter()
             .map(|session| format!("{}:{}", session.id, session.name.replace([':', ';'], " ")))
             .collect::<Vec<_>>()
             .join(";");
+        let mut command: Vec<std::ffi::OsString> = vec![
+            "/usr/bin/env".into(),
+            "OUTPOST_GREETER_MODE=1".into(),
+            format!("OUTPOST_LOGIN_SESSIONS={catalog}").into(),
+            format!("OUTPOST_LOGIN_DEFAULT_SESSION={default_session}").into(),
+        ];
+        if let Some(banner) = &configuration.authentication.banner {
+            command.push(format!("OUTPOST_LOGIN_BANNER={banner}").into());
+        }
+        if configuration.authentication.mode == AuthenticationMode::SmartCardOnly {
+            command.push("OUTPOST_LOGIN_SMART_CARD_ONLY=1".into());
+        }
+        command.push("/usr/local/bin/outpost-compositor".into());
         Session {
             id: "outpost-greeter".to_owned(),
             name: "Outpost Greeter".to_owned(),
-            command: vec![
-                "/usr/bin/env".into(),
-                "OUTPOST_GREETER_MODE=1".into(),
-                format!("OUTPOST_LOGIN_SESSIONS={catalog}").into(),
-                format!("OUTPOST_LOGIN_DEFAULT_SESSION={default_session}").into(),
-                "/usr/local/bin/outpost-compositor".into(),
-            ],
+            command,
         }
     }
 

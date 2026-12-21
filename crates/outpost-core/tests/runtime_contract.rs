@@ -8,6 +8,16 @@ const OUTPUT: Rect = Rect::new(0, 0, 1600, 900);
 const WORK: Rect = Rect::new(72, 0, 1528, 900);
 
 #[test]
+fn session_lock_can_temporarily_claim_the_complete_output() {
+    let mut workspace = Workspace::new(WorkspaceId(1), "Work", OUTPUT, 72);
+    assert_eq!(workspace.work_area(), WORK);
+    workspace.set_rail_width(0);
+    assert_eq!(workspace.work_area(), OUTPUT);
+    workspace.set_rail_width(72);
+    assert_eq!(workspace.work_area(), WORK);
+}
+
+#[test]
 fn dynamic_overview_layout_preserves_complete_workspace_aspect_ratio() {
     let output = Rect::new(0, 0, 1280, 800);
     for count in 1..=12 {

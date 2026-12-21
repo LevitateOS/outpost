@@ -130,6 +130,15 @@ impl Workspace {
         )
     }
 
+    pub fn set_rail_width(&mut self, rail_width: i32) {
+        assert!(rail_width >= 0 && rail_width < self.output.width);
+        if self.rail_width == rail_width {
+            return;
+        }
+        self.rail_width = rail_width;
+        self.bump();
+    }
+
     pub fn resize_output(&mut self, output: Rect) {
         assert!(!output.is_empty(), "Workspace output must be nonempty");
         assert!(self.rail_width >= 0 && self.rail_width < output.width);

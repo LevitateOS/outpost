@@ -12,8 +12,8 @@ use std::{
 
 pub const PLATFORM_PROTOCOL_VERSION: u16 = 1;
 pub const EXTENSION_MANIFEST_VERSION: i64 = 1;
-pub const WORKSPACE_POLICY_VERSION: u16 = 2;
-pub const MACHINE_POLICY_VERSION: u16 = 1;
+pub const WORKSPACE_POLICY_VERSION: u16 = 3;
+pub const MACHINE_POLICY_VERSION: u16 = 2;
 
 #[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
 pub enum WorkspaceProfile {
@@ -24,6 +24,8 @@ pub enum WorkspaceProfile {
 }
 
 impl WorkspaceProfile {
+    pub const ALL: [Self; 3] = [Self::HostAccess, Self::Ephemeral, Self::Sandboxed];
+
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "host-access" => Some(Self::HostAccess),
@@ -49,6 +51,7 @@ impl WorkspaceProfile {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MachinePolicy {
     allowed_profiles: BTreeSet<WorkspaceProfile>,
+    allowed_capabilities: BTreeSet<WorkspaceCapability>,
     root_access_allowed: bool,
     network_access_allowed: bool,
     read_write_shares_allowed: bool,
@@ -66,6 +69,7 @@ impl Default for MachinePolicy {
             ]
             .into_iter()
             .collect(),
+            allowed_capabilities: WorkspaceCapability::ALL.into_iter().collect(),
             root_access_allowed: true,
             network_access_allowed: true,
             read_write_shares_allowed: true,
@@ -79,6 +83,7 @@ impl MachinePolicy {
     pub fn parse(contents: &str) -> Result<Self, ContractError> {
         let mut version = None;
         let mut allowed_profiles = None;
+        let mut allowed_capabilities = None;
         let mut root_access_allowed = None;
         let mut network_access_allowed = None;
         let mut read_write_shares_allowed = None;
@@ -110,6 +115,9 @@ impl MachinePolicy {
                     }
                     allowed_profiles = Some(profiles);
                 }
+                "allowed-capabilities" if allowed_capabilities.is_none() => {
+                    allowed_capabilities = Some(parse_capability_set(value)?);
+                }
                 "allow-root" if root_access_allowed.is_none() => {
                     root_access_allowed = parse_policy_boolean(value);
                 }
@@ -128,11 +136,19 @@ impl MachinePolicy {
                 _ => return Err(ContractError::InvalidMachinePolicy),
             }
         }
-        if version != Some(MACHINE_POLICY_VERSION) {
-            return Err(ContractError::UnsupportedMachinePolicyVersion);
-        }
+        let version = version.ok_or(ContractError::InvalidMachinePolicy)?;
+        let mut allowed_capabilities = match version {
+            1 => allowed_capabilities
+                .unwrap_or_else(|| WorkspaceCapability::ALL.into_iter().collect()),
+            MACHINE_POLICY_VERSION => {
+                allowed_capabilities.ok_or(ContractError::InvalidMachinePolicy)?
+            }
+            _ => return Err(ContractError::UnsupportedMachinePolicyVersion),
+        };
+        normalize_software_capabilities(&mut allowed_capabilities, false);
         Ok(Self {
             allowed_profiles: allowed_profiles.ok_or(ContractError::InvalidMachinePolicy)?,
+            allowed_capabilities,
             root_access_allowed: root_access_allowed.ok_or(ContractError::InvalidMachinePolicy)?,
             network_access_allowed: network_access_allowed
                 .ok_or(ContractError::InvalidMachinePolicy)?,
@@ -152,8 +168,9 @@ impl MachinePolicy {
             .map(|profile| profile.label())
             .collect::<Vec<_>>()
             .join(",");
+        let capabilities = serialize_capability_set(&self.allowed_capabilities);
         format!(
-            "version={MACHINE_POLICY_VERSION}\nallowed-profiles={profiles}\nallow-root={}\nallow-network={}\nallow-read-write-shares={}\nrequire-selinux-enforcing={}\nrequired-selinux-policy={}\n",
+            "version={MACHINE_POLICY_VERSION}\nallowed-profiles={profiles}\nallowed-capabilities={capabilities}\nallow-root={}\nallow-network={}\nallow-read-write-shares={}\nrequire-selinux-enforcing={}\nrequired-selinux-policy={}\n",
             policy_boolean(self.root_access_allowed),
             policy_boolean(self.network_access_allowed),
             policy_boolean(self.read_write_shares_allowed),
@@ -181,6 +198,24 @@ impl MachinePolicy {
         self.root_access_allowed
     }
 
+    pub fn capability_allowed(&self, capability: WorkspaceCapability) -> bool {
+        self.allowed_capabilities.contains(&capability)
+    }
+
+    pub fn capability_source(
+        &self,
+        requested: &WorkspacePolicy,
+        capability: WorkspaceCapability,
+    ) -> CapabilityRestrictionSource {
+        if !self.capability_allowed(capability) {
+            CapabilityRestrictionSource::Administrator
+        } else if requested.denied_capabilities.contains(&capability) {
+            CapabilityRestrictionSource::Workspace
+        } else {
+            CapabilityRestrictionSource::Available
+        }
+    }
+
     pub const fn network_access_allowed(&self) -> bool {
         self.network_access_allowed
     }
@@ -197,6 +232,21 @@ impl MachinePolicy {
         self.required_selinux_policy.as_deref()
     }
 
+    pub fn restricts_more_than(&self, previous: &Self) -> bool {
+        WorkspaceProfile::ALL
+            .into_iter()
+            .any(|profile| previous.allows_profile(profile) && !self.allows_profile(profile))
+            || WorkspaceCapability::ALL.into_iter().any(|capability| {
+                previous.capability_allowed(capability) && !self.capability_allowed(capability)
+            })
+            || (previous.root_access_allowed && !self.root_access_allowed)
+            || (previous.network_access_allowed && !self.network_access_allowed)
+            || (previous.read_write_shares_allowed && !self.read_write_shares_allowed)
+            || (!previous.require_selinux_enforcing && self.require_selinux_enforcing)
+            || (self.required_selinux_policy.is_some()
+                && self.required_selinux_policy != previous.required_selinux_policy)
+    }
+
     pub fn restrict(&self, mut policy: WorkspacePolicy) -> Result<WorkspacePolicy, ContractError> {
         if !self.allows_profile(policy.profile) {
             return Err(ContractError::WorkspaceProfileProhibited);
@@ -206,6 +256,11 @@ impl MachinePolicy {
         }
         if !self.network_access_allowed {
             policy.network_access = NetworkAccess::Disabled;
+        }
+        for capability in WorkspaceCapability::ALL {
+            if !self.capability_allowed(capability) {
+                policy.denied_capabilities.insert(capability);
+            }
         }
         if !self.read_write_shares_allowed
             && policy
@@ -217,6 +272,35 @@ impl MachinePolicy {
         }
         Ok(policy)
     }
+}
+
+fn parse_capability_set(value: &str) -> Result<BTreeSet<WorkspaceCapability>, ContractError> {
+    if value == "none" {
+        return Ok(BTreeSet::new());
+    }
+    let mut capabilities = BTreeSet::new();
+    for value in value.split(',') {
+        let capability =
+            WorkspaceCapability::parse(value.trim()).ok_or(ContractError::InvalidMachinePolicy)?;
+        if !capabilities.insert(capability) {
+            return Err(ContractError::InvalidMachinePolicy);
+        }
+    }
+    if capabilities.is_empty() {
+        return Err(ContractError::InvalidMachinePolicy);
+    }
+    Ok(capabilities)
+}
+
+fn serialize_capability_set(capabilities: &BTreeSet<WorkspaceCapability>) -> String {
+    if capabilities.is_empty() {
+        return "none".to_owned();
+    }
+    capabilities
+        .iter()
+        .map(|capability| capability.label())
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 fn parse_policy_boolean(value: &str) -> Option<bool> {
@@ -424,6 +508,101 @@ impl NetworkAccess {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum WorkspaceCapability {
+    AccountManagement,
+    Camera,
+    Keybindings,
+    Microphone,
+    NetworkConfiguration,
+    PersistentStorage,
+    PowerActions,
+    RemoteDesktop,
+    RunDialog,
+    ScreenSharing,
+    ServiceControl,
+    ShellExtensions,
+    SoftwareInstall,
+    SoftwareUpdate,
+    SystemConfiguration,
+    Theming,
+    Usb,
+}
+
+impl WorkspaceCapability {
+    pub const ALL: [Self; 17] = [
+        Self::AccountManagement,
+        Self::Camera,
+        Self::Keybindings,
+        Self::Microphone,
+        Self::NetworkConfiguration,
+        Self::PersistentStorage,
+        Self::PowerActions,
+        Self::RemoteDesktop,
+        Self::RunDialog,
+        Self::ScreenSharing,
+        Self::ServiceControl,
+        Self::ShellExtensions,
+        Self::SoftwareInstall,
+        Self::SoftwareUpdate,
+        Self::SystemConfiguration,
+        Self::Theming,
+        Self::Usb,
+    ];
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "account-management" => Some(Self::AccountManagement),
+            "camera" => Some(Self::Camera),
+            "keybindings" => Some(Self::Keybindings),
+            "microphone" => Some(Self::Microphone),
+            "network-configuration" => Some(Self::NetworkConfiguration),
+            "persistent-storage" => Some(Self::PersistentStorage),
+            "power-actions" => Some(Self::PowerActions),
+            "remote-desktop" => Some(Self::RemoteDesktop),
+            "run-dialog" => Some(Self::RunDialog),
+            "screen-sharing" => Some(Self::ScreenSharing),
+            "service-control" => Some(Self::ServiceControl),
+            "shell-extensions" => Some(Self::ShellExtensions),
+            "software-install" => Some(Self::SoftwareInstall),
+            "software-update" => Some(Self::SoftwareUpdate),
+            "system-configuration" => Some(Self::SystemConfiguration),
+            "theming" => Some(Self::Theming),
+            "usb" => Some(Self::Usb),
+            _ => None,
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::AccountManagement => "account-management",
+            Self::Camera => "camera",
+            Self::Keybindings => "keybindings",
+            Self::Microphone => "microphone",
+            Self::NetworkConfiguration => "network-configuration",
+            Self::PersistentStorage => "persistent-storage",
+            Self::PowerActions => "power-actions",
+            Self::RemoteDesktop => "remote-desktop",
+            Self::RunDialog => "run-dialog",
+            Self::ScreenSharing => "screen-sharing",
+            Self::ServiceControl => "service-control",
+            Self::ShellExtensions => "shell-extensions",
+            Self::SoftwareInstall => "software-install",
+            Self::SoftwareUpdate => "software-update",
+            Self::SystemConfiguration => "system-configuration",
+            Self::Theming => "theming",
+            Self::Usb => "usb",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CapabilityRestrictionSource {
+    Available,
+    Workspace,
+    Administrator,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ShareAccess {
     ReadOnly,
@@ -532,6 +711,7 @@ pub struct WorkspacePolicy {
     profile: WorkspaceProfile,
     root_access: RootAccess,
     network_access: NetworkAccess,
+    denied_capabilities: BTreeSet<WorkspaceCapability>,
     shares: Vec<FolderShare>,
 }
 
@@ -542,6 +722,7 @@ impl WorkspacePolicy {
             profile: WorkspaceProfile::default(),
             root_access: RootAccess::default(),
             network_access: NetworkAccess::default(),
+            denied_capabilities: BTreeSet::new(),
             shares: Vec::new(),
         }
     }
@@ -561,12 +742,19 @@ impl WorkspacePolicy {
         self
     }
 
+    pub fn with_capability_disabled(mut self, capability: WorkspaceCapability) -> Self {
+        self.denied_capabilities.insert(capability);
+        normalize_software_capabilities(&mut self.denied_capabilities, true);
+        self
+    }
+
     pub fn with_share(mut self, share: FolderShare) -> Self {
         self.shares.push(share);
         self
     }
 
-    pub fn seal(self) -> Result<SealedWorkspacePolicy, ContractError> {
+    pub fn seal(mut self) -> Result<SealedWorkspacePolicy, ContractError> {
+        normalize_software_capabilities(&mut self.denied_capabilities, true);
         validate_workspace_policy(&self)?;
         let canonical = self.serialize();
         Ok(SealedWorkspacePolicy {
@@ -577,11 +765,12 @@ impl WorkspacePolicy {
 
     fn serialize(&self) -> String {
         let mut value = format!(
-            "version={WORKSPACE_POLICY_VERSION}\nworkspace={}\nprofile={}\nroot={}\nnetwork={}\n",
+            "version={WORKSPACE_POLICY_VERSION}\nworkspace={}\nprofile={}\nroot={}\nnetwork={}\ndisabled-capabilities={}\n",
             self.workspace.get(),
             self.profile.label(),
             self.root_access.label(),
             self.network_access.label(),
+            serialize_capability_set(&self.denied_capabilities),
         );
         for share in &self.shares {
             value.push_str(&format!(
@@ -601,6 +790,7 @@ impl WorkspacePolicy {
         let mut profile = None;
         let mut root_access = None;
         let mut network_access = None;
+        let mut denied_capabilities = None;
         let mut shares = Vec::new();
         for line in contents.lines() {
             let (key, value) = line
@@ -625,27 +815,66 @@ impl WorkspacePolicy {
                 "network" if network_access.is_none() => {
                     network_access = NetworkAccess::parse(value);
                 }
+                "disabled-capabilities" if denied_capabilities.is_none() => {
+                    denied_capabilities = Some(
+                        parse_capability_set(value)
+                            .map_err(|_| ContractError::InvalidWorkspacePolicy)?,
+                    );
+                }
                 "share" => shares.push(parse_folder_share(value)?),
                 _ => return Err(ContractError::InvalidWorkspacePolicy),
             }
         }
-        if version != Some(WORKSPACE_POLICY_VERSION) {
-            return Err(ContractError::UnsupportedWorkspacePolicyVersion);
-        }
+        let version = version.ok_or(ContractError::InvalidWorkspacePolicy)?;
+        let denied_capabilities = match version {
+            2 => denied_capabilities.unwrap_or_default(),
+            WORKSPACE_POLICY_VERSION => {
+                denied_capabilities.ok_or(ContractError::InvalidWorkspacePolicy)?
+            }
+            _ => return Err(ContractError::UnsupportedWorkspacePolicyVersion),
+        };
         let policy = Self {
             workspace: workspace.ok_or(ContractError::InvalidWorkspacePolicy)?,
             profile: profile.ok_or(ContractError::InvalidWorkspacePolicy)?,
             root_access: root_access.ok_or(ContractError::InvalidWorkspacePolicy)?,
             network_access: network_access.ok_or(ContractError::InvalidWorkspacePolicy)?,
+            denied_capabilities,
             shares,
         };
         policy.seal()
     }
 }
 
+fn normalize_software_capabilities(
+    capabilities: &mut BTreeSet<WorkspaceCapability>,
+    denied_set: bool,
+) {
+    let install = capabilities.contains(&WorkspaceCapability::SoftwareInstall);
+    let update = capabilities.contains(&WorkspaceCapability::SoftwareUpdate);
+    if (denied_set && (install || update)) || (!denied_set && !(install && update)) {
+        if denied_set {
+            capabilities.insert(WorkspaceCapability::SoftwareInstall);
+            capabilities.insert(WorkspaceCapability::SoftwareUpdate);
+        } else {
+            capabilities.remove(&WorkspaceCapability::SoftwareInstall);
+            capabilities.remove(&WorkspaceCapability::SoftwareUpdate);
+        }
+    }
+}
+
 fn validate_workspace_policy(policy: &WorkspacePolicy) -> Result<(), ContractError> {
     if policy.profile == WorkspaceProfile::HostAccess && !policy.shares.is_empty() {
         return Err(ContractError::SharesRequireDisposableProfile);
+    }
+    if policy
+        .denied_capabilities
+        .contains(&WorkspaceCapability::PersistentStorage)
+        && policy
+            .shares
+            .iter()
+            .any(|share| share.access == ShareAccess::ReadWrite)
+    {
+        return Err(ContractError::ReadWriteSharesProhibited);
     }
     let mut ids = BTreeSet::new();
     let mut workspace_paths = BTreeSet::new();
@@ -742,6 +971,14 @@ impl SealedWorkspacePolicy {
 
     pub fn shares(&self) -> &[FolderShare] {
         &self.policy.shares
+    }
+
+    pub fn capability_allowed(&self, capability: WorkspaceCapability) -> bool {
+        !self.policy.denied_capabilities.contains(&capability)
+    }
+
+    pub fn disabled_capabilities(&self) -> &BTreeSet<WorkspaceCapability> {
+        &self.policy.denied_capabilities
     }
 
     pub fn canonical(&self) -> &str {
@@ -1294,7 +1531,7 @@ mod tests {
             .canonical()
             .to_owned();
         assert_eq!(
-            WorkspacePolicy::parse(&valid.replace("version=2", "version=3")),
+            WorkspacePolicy::parse(&valid.replace("version=3", "version=99")),
             Err(ContractError::UnsupportedWorkspacePolicyVersion)
         );
         assert_eq!(
@@ -1307,6 +1544,58 @@ mod tests {
         );
     }
 
+    #[test]
+    fn disabled_persistence_rejects_writable_folder_shares() {
+        let share = FolderShare::new(
+            1,
+            PathBuf::from("/srv/work"),
+            PathBuf::from("/workspace"),
+            ShareAccess::ReadWrite,
+        )
+        .unwrap();
+        assert_eq!(
+            WorkspacePolicy::new(WorkspaceId::new(1).unwrap())
+                .with_profile(WorkspaceProfile::Sandboxed)
+                .with_capability_disabled(WorkspaceCapability::PersistentStorage)
+                .with_share(share)
+                .seal(),
+            Err(ContractError::ReadWriteSharesProhibited)
+        );
+    }
+
+    #[test]
+    fn software_install_and_update_share_one_enforcement_boundary() {
+        let workspace = WorkspacePolicy::new(WorkspaceId::new(1).unwrap())
+            .with_capability_disabled(WorkspaceCapability::SoftwareInstall)
+            .seal()
+            .unwrap();
+        assert!(!workspace.capability_allowed(WorkspaceCapability::SoftwareInstall));
+        assert!(!workspace.capability_allowed(WorkspaceCapability::SoftwareUpdate));
+
+        let all = WorkspaceCapability::ALL
+            .into_iter()
+            .filter(|capability| *capability != WorkspaceCapability::SoftwareInstall)
+            .map(WorkspaceCapability::label)
+            .collect::<Vec<_>>()
+            .join(",");
+        let machine = MachinePolicy::parse(
+            &machine_policy("host-access", "yes", "yes", "yes", "no", "any").replace(
+                &format!(
+                    "allowed-capabilities={}",
+                    WorkspaceCapability::ALL
+                        .into_iter()
+                        .map(WorkspaceCapability::label)
+                        .collect::<Vec<_>>()
+                        .join(",")
+                ),
+                &format!("allowed-capabilities={all}"),
+            ),
+        )
+        .unwrap();
+        assert!(!machine.capability_allowed(WorkspaceCapability::SoftwareInstall));
+        assert!(!machine.capability_allowed(WorkspaceCapability::SoftwareUpdate));
+    }
+
     fn machine_policy(
         profiles: &str,
         root: &str,
@@ -1315,8 +1604,13 @@ mod tests {
         enforcing: &str,
         selinux_policy: &str,
     ) -> String {
+        let capabilities = WorkspaceCapability::ALL
+            .into_iter()
+            .map(WorkspaceCapability::label)
+            .collect::<Vec<_>>()
+            .join(",");
         format!(
-            "version=1\nallowed-profiles={profiles}\nallow-root={root}\nallow-network={network}\nallow-read-write-shares={shares}\nrequire-selinux-enforcing={enforcing}\nrequired-selinux-policy={selinux_policy}\n"
+            "version=2\nallowed-profiles={profiles}\nallowed-capabilities={capabilities}\nallow-root={root}\nallow-network={network}\nallow-read-write-shares={shares}\nrequire-selinux-enforcing={enforcing}\nrequired-selinux-policy={selinux_policy}\n"
         )
     }
 
@@ -1332,9 +1626,11 @@ mod tests {
         assert!(policy.require_selinux_enforcing());
         assert_eq!(policy.required_selinux_policy(), Some("mls"));
         assert_eq!(MachinePolicy::parse(&policy.canonical()).unwrap(), policy);
+        assert!(policy.restricts_more_than(&MachinePolicy::default()));
+        assert!(!MachinePolicy::default().restricts_more_than(&policy));
 
         assert_eq!(
-            MachinePolicy::parse(&contents.replace("version=1", "version=2")),
+            MachinePolicy::parse(&contents.replace("version=2", "version=99")),
             Err(ContractError::UnsupportedMachinePolicyVersion)
         );
         assert_eq!(
@@ -1348,6 +1644,68 @@ mod tests {
             )),
             Err(ContractError::InvalidMachinePolicy)
         );
+    }
+
+    #[test]
+    fn administrator_and_workspace_capabilities_intersect_with_attribution() {
+        let all_capabilities = WorkspaceCapability::ALL
+            .into_iter()
+            .map(WorkspaceCapability::label)
+            .collect::<Vec<_>>()
+            .join(",");
+        let policy = MachinePolicy::parse(
+            &machine_policy("host-access,sandboxed", "yes", "yes", "yes", "no", "any").replace(
+                &format!("allowed-capabilities={all_capabilities}"),
+                "allowed-capabilities=camera,microphone,usb",
+            ),
+        )
+        .unwrap();
+        let requested = WorkspacePolicy::new(WorkspaceId::new(1).unwrap())
+            .with_capability_disabled(WorkspaceCapability::Microphone);
+
+        assert_eq!(
+            policy.capability_source(&requested, WorkspaceCapability::Camera),
+            CapabilityRestrictionSource::Available
+        );
+        assert_eq!(
+            policy.capability_source(&requested, WorkspaceCapability::Microphone),
+            CapabilityRestrictionSource::Workspace
+        );
+        assert_eq!(
+            policy.capability_source(&requested, WorkspaceCapability::ServiceControl),
+            CapabilityRestrictionSource::Administrator
+        );
+
+        let effective = policy.restrict(requested).unwrap().seal().unwrap();
+        assert!(effective.capability_allowed(WorkspaceCapability::Camera));
+        assert!(!effective.capability_allowed(WorkspaceCapability::Microphone));
+        assert!(!effective.capability_allowed(WorkspaceCapability::ServiceControl));
+        assert_eq!(
+            WorkspacePolicy::parse(effective.canonical()).unwrap(),
+            effective
+        );
+    }
+
+    #[test]
+    fn legacy_machine_and_workspace_policies_upgrade_without_granting_new_authority() {
+        let legacy_machine = "version=1\nallowed-profiles=sandboxed\nallow-root=no\nallow-network=no\nallow-read-write-shares=no\nrequire-selinux-enforcing=yes\nrequired-selinux-policy=mls\n";
+        let machine = MachinePolicy::parse(legacy_machine).unwrap();
+        assert!(
+            WorkspaceCapability::ALL
+                .into_iter()
+                .all(|capability| machine.capability_allowed(capability))
+        );
+        assert!(machine.canonical().starts_with("version=2\n"));
+
+        let legacy_workspace =
+            "version=2\nworkspace=3\nprofile=sandboxed\nroot=blocked\nnetwork=disabled\n";
+        let workspace = WorkspacePolicy::parse(legacy_workspace).unwrap();
+        assert!(
+            WorkspaceCapability::ALL
+                .into_iter()
+                .all(|capability| workspace.capability_allowed(capability))
+        );
+        assert!(workspace.canonical().starts_with("version=3\n"));
     }
 
     #[test]

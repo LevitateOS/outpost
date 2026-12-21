@@ -7,7 +7,7 @@ use outpost_workspace::{
     clear_close_on_exec,
     isolation::{
         IsolationPlan, apply, finalize_privileges, fork_pid_namespace_child,
-        wait_for_namespace_child,
+        prepare_system_bus_proxy, wait_for_namespace_child,
     },
     network::NetworkLease,
     owned_fd_from_argument,
@@ -45,6 +45,7 @@ fn run() -> Result<Option<i32>, Box<dyn std::error::Error>> {
     if let Some(network_lease) = network_lease.as_mut() {
         network_lease.attach_namespace()?;
     }
+    let system_bus_proxy = prepare_system_bus_proxy(plan, &policy)?;
     if let Some(child) = fork_pid_namespace_child(plan.pid_namespace)? {
         drop(control);
         drop(readiness);
@@ -75,6 +76,9 @@ fn run() -> Result<Option<i32>, Box<dyn std::error::Error>> {
             "OUTPOST_WORKSPACE_NETWORK_LEASE_FD",
             network_lease.as_raw_fd().to_string(),
         );
+    }
+    if let Some(system_bus_proxy) = system_bus_proxy.as_ref() {
+        command.env("DBUS_SYSTEM_BUS_ADDRESS", system_bus_proxy.address());
     }
     let error = command.exec();
     Err(error.into())
