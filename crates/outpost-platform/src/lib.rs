@@ -24,6 +24,8 @@ pub enum WorkspaceProfile {
 }
 
 impl WorkspaceProfile {
+    pub const ALL: [Self; 3] = [Self::HostAccess, Self::Ephemeral, Self::Sandboxed];
+
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "host-access" => Some(Self::HostAccess),
@@ -228,6 +230,21 @@ impl MachinePolicy {
 
     pub fn required_selinux_policy(&self) -> Option<&str> {
         self.required_selinux_policy.as_deref()
+    }
+
+    pub fn restricts_more_than(&self, previous: &Self) -> bool {
+        WorkspaceProfile::ALL
+            .into_iter()
+            .any(|profile| previous.allows_profile(profile) && !self.allows_profile(profile))
+            || WorkspaceCapability::ALL.into_iter().any(|capability| {
+                previous.capability_allowed(capability) && !self.capability_allowed(capability)
+            })
+            || (previous.root_access_allowed && !self.root_access_allowed)
+            || (previous.network_access_allowed && !self.network_access_allowed)
+            || (previous.read_write_shares_allowed && !self.read_write_shares_allowed)
+            || (!previous.require_selinux_enforcing && self.require_selinux_enforcing)
+            || (self.required_selinux_policy.is_some()
+                && self.required_selinux_policy != previous.required_selinux_policy)
     }
 
     pub fn restrict(&self, mut policy: WorkspacePolicy) -> Result<WorkspacePolicy, ContractError> {
@@ -1609,6 +1626,8 @@ mod tests {
         assert!(policy.require_selinux_enforcing());
         assert_eq!(policy.required_selinux_policy(), Some("mls"));
         assert_eq!(MachinePolicy::parse(&policy.canonical()).unwrap(), policy);
+        assert!(policy.restricts_more_than(&MachinePolicy::default()));
+        assert!(!MachinePolicy::default().restricts_more_than(&policy));
 
         assert_eq!(
             MachinePolicy::parse(&contents.replace("version=2", "version=99")),

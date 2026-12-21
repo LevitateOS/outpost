@@ -3195,11 +3195,13 @@ struct State {
     workspace_models: Vec<Workspace>,
     workspace_active: Vec<bool>,
     workspace_supervisors: Vec<Option<WorkspaceSupervisor>>,
+    workspace_runtime_policies: Vec<Option<SealedWorkspacePolicy>>,
     workspace_shells: Vec<Option<std::process::Child>>,
     preferences: Preferences,
     preferences_path: PathBuf,
     machine_policy: MachinePolicy,
     machine_policy_present: bool,
+    last_machine_policy_check: Instant,
     selinux_state: SelinuxState,
     workspace_buffers: Vec<WorkspaceBuffers>,
     surfaces: Vec<SurfaceRecord>,
@@ -3721,6 +3723,85 @@ impl State {
             .map_err(io::Error::other)
     }
 
+    fn reload_machine_policy_if_needed(&mut self, now: Instant) {
+        if now.duration_since(self.last_machine_policy_check) < Duration::from_secs(1) {
+            return;
+        }
+        self.last_machine_policy_check = now;
+        let (candidate, present) = match load_machine_policy(Path::new(MACHINE_POLICY_PATH), 0) {
+            Ok(policy) => (policy, true),
+            Err(error)
+                if error.kind() == io::ErrorKind::NotFound && !self.machine_policy_present =>
+            {
+                (MachinePolicy::default(), false)
+            }
+            Err(error) => {
+                tracing::error!(?error, "administrator policy reload failed closed");
+                return;
+            }
+        };
+        if candidate == self.machine_policy && present == self.machine_policy_present {
+            return;
+        }
+        if let Err(error) = self.selinux_state.satisfies(&candidate) {
+            tracing::error!(%error, "administrator policy reload failed SELinux requirements");
+            return;
+        }
+        let restrictive = candidate.restricts_more_than(&self.machine_policy);
+        let running = if restrictive {
+            self.workspace_supervisors
+                .iter()
+                .enumerate()
+                .filter_map(|(workspace, supervisor)| supervisor.as_ref().map(|_| workspace))
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
+        if restrictive {
+            for &workspace in &running {
+                if let Err(error) = self.stop_workspace_supervisor(workspace) {
+                    tracing::error!(
+                        ?error,
+                        workspace = workspace + 1,
+                        "could not terminate Workspace for tightened administrator policy"
+                    );
+                    return;
+                }
+            }
+        }
+        self.machine_policy = candidate;
+        self.machine_policy_present = present;
+        self.workspace_creation = None;
+        if restrictive {
+            for workspace in running {
+                match self.start_workspace_supervisor(workspace) {
+                    Ok(pid) => tracing::info!(
+                        workspace = workspace + 1,
+                        pid,
+                        "Workspace restarted under tightened administrator policy"
+                    ),
+                    Err(error) => tracing::error!(
+                        ?error,
+                        workspace = workspace + 1,
+                        "Workspace remained stopped after administrator policy tightening"
+                    ),
+                }
+            }
+            let _ = self.add_notification(
+                "Administrator policy updated",
+                "Running Workspaces were restarted under tighter restrictions".to_owned(),
+                now,
+            );
+        }
+        tracing::info!(
+            restrictive,
+            policy_present = present,
+            "administrator policy reloaded"
+        );
+        self.output_dirty = true;
+        self.full_output_damage = true;
+    }
+
     fn start_workspace_supervisor(&mut self, workspace: usize) -> io::Result<u32> {
         if self.workspace_supervisors[workspace].is_some() {
             return Err(io::Error::new(
@@ -3737,14 +3818,16 @@ impl State {
             return Err(error);
         }
         self.workspace_supervisors[workspace] = Some(supervisor);
+        self.workspace_runtime_policies[workspace] = Some(policy);
         Ok(pid)
     }
 
     fn stop_workspace_supervisor(&mut self, workspace: usize) -> io::Result<()> {
         if let Some(mut supervisor) = self.workspace_supervisors[workspace].take() {
             supervisor.shutdown_and_wait()?;
-            let policy = self.sealed_workspace_policy(workspace)?;
-            self.publish_workspace_policy(workspace, &policy, "stopped", None)?;
+            if let Some(policy) = self.workspace_runtime_policies[workspace].take() {
+                self.publish_workspace_policy(workspace, &policy, "stopped", None)?;
+            }
         }
         Ok(())
     }
@@ -3769,7 +3852,7 @@ impl State {
                 continue;
             };
             self.workspace_supervisors[workspace] = None;
-            if let Ok(policy) = self.sealed_workspace_policy(workspace)
+            if let Some(policy) = self.workspace_runtime_policies[workspace].take()
                 && let Err(error) =
                     self.publish_workspace_policy(workspace, &policy, "stopped", None)
             {
@@ -5409,8 +5492,10 @@ impl State {
                     .map_err(|error| format!("Permission request failed: {error}"))?;
                 if let Some(workspace_capability) = portal_workspace_capability(capability)
                     && !self
-                        .sealed_workspace_policy(workspace_index)
-                        .map_err(|error| format!("Workspace policy could not be read: {error}"))?
+                        .workspace_runtime_policies
+                        .get(workspace_index)
+                        .and_then(Option::as_ref)
+                        .ok_or_else(|| "That Workspace policy is not running.".to_owned())?
                         .capability_allowed(workspace_capability)
                 {
                     self.permission_broker
@@ -6365,6 +6450,7 @@ impl State {
         self.workspace_models.push(workspace);
         self.workspace_active.push(true);
         self.workspace_supervisors.push(None);
+        self.workspace_runtime_policies.push(None);
         self.workspace_shells.push(None);
         self.workspace_resource_samples.push(None);
         self.workspace_buffers.push(buffers);
@@ -6378,6 +6464,7 @@ impl State {
                 self.workspace_models.pop();
                 self.workspace_active.pop();
                 self.workspace_supervisors.pop();
+                self.workspace_runtime_policies.pop();
                 self.workspace_shells.pop();
                 self.workspace_resource_samples.pop();
                 self.workspace_buffers.pop();
@@ -9745,11 +9832,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         workspace_models,
         workspace_active,
         workspace_supervisors: (0..workspace_count).map(|_| None).collect(),
+        workspace_runtime_policies: (0..workspace_count).map(|_| None).collect(),
         workspace_shells: (0..workspace_count).map(|_| None).collect(),
         preferences,
         preferences_path,
         machine_policy,
         machine_policy_present,
+        last_machine_policy_check: Instant::now(),
         selinux_state,
         workspace_buffers: (0..workspace_count)
             .map(|index| create_workspace_buffers(physical_output_size, index))
@@ -9838,6 +9927,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     loop {
         event_loop.dispatch(Some(state.render_timeout()), &mut state)?;
+        state.reload_machine_policy_if_needed(Instant::now());
         state.advance_wheel_animation();
         state.begin_pending_clipboard_capture();
         state.finish_clipboard_captures();
