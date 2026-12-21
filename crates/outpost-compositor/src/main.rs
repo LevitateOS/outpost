@@ -1407,6 +1407,48 @@ fn configure_gtk_theme(command: &mut Command) {
     );
 }
 
+fn workspace_tint_path(workspace: usize) -> PathBuf {
+    outpost_tokens::runtime_path(&format!("outpost-workspace-{}.tint", workspace + 1))
+}
+
+fn publish_workspace_tint(workspace: usize, tint: outpost_tokens::WorkspaceTint) -> io::Result<()> {
+    let path = workspace_tint_path(workspace);
+    let temporary = path.with_extension("tmp");
+    fs::write(&temporary, format!("{}\n", tint.label()))?;
+    fs::rename(temporary, path)
+}
+
+fn workspace_gtk_theme_name(workspace: usize) -> String {
+    format!("Outpost-Workspace-{}", workspace + 1)
+}
+
+fn install_workspace_gtk_theme(
+    workspace: usize,
+    preferences: &Preferences,
+    tint: outpost_tokens::WorkspaceTint,
+) -> io::Result<String> {
+    let name = workspace_gtk_theme_name(workspace);
+    let appearance = match preferences.appearance {
+        AppearanceMode::Dark => outpost_tokens::Appearance::Dark,
+        AppearanceMode::Light => outpost_tokens::Appearance::Light,
+    };
+    let stylesheet = outpost_tokens::gtk_theme_stylesheet_for_workspace(
+        appearance,
+        preferences.theme,
+        preferences.accent,
+        Some(tint),
+    );
+    let root = outpost_tokens::gtk_theme_data_dir()
+        .join("themes")
+        .join(&name);
+    for version in ["gtk-4.0", "gtk-3.0"] {
+        let directory = root.join(version);
+        fs::create_dir_all(&directory)?;
+        fs::write(directory.join("gtk.css"), &stylesheet)?;
+    }
+    Ok(name)
+}
+
 fn create_workspace_buffers(
     physical_size: Size<i32, Physical>,
     index: usize,
@@ -1421,6 +1463,7 @@ fn create_workspace_buffers(
             None,
         ),
         wallpaper: create_workspace_wallpaper(physical_size, index, background)?,
+        tint: workspace_tint(background),
     })
 }
 
@@ -1430,6 +1473,14 @@ fn spawn_workspace_shell(
     preferences: &Preferences,
 ) -> io::Result<std::process::Child> {
     let index = workspace.saturating_sub(1);
+    let tint = workspace_tint(
+        preferences
+            .workspace_backgrounds
+            .get(index)
+            .map(String::as_str)
+            .unwrap_or("default"),
+    );
+    publish_workspace_tint(index, tint)?;
     let mut shell_command = Command::new("outpost-shell");
     shell_command
         .arg(workspace.to_string())
@@ -1439,6 +1490,7 @@ fn spawn_workspace_shell(
         .env("OUTPOST_APPEARANCE", preferences.appearance.label())
         .env("OUTPOST_THEME", preferences.theme.id())
         .env("OUTPOST_ACCENT", preferences.accent.id())
+        .env("OUTPOST_WORKSPACE_TINT", tint.label())
         .env(
             "OUTPOST_WORKSPACE_BACKGROUND",
             preferences
@@ -2256,6 +2308,8 @@ struct DirectOutput {
     overview_menu_state: Option<OverviewContextMenu>,
     workspace_close_confirmation_buffer: Option<MemoryRenderBuffer>,
     workspace_close_confirmation_state: Option<WorkspaceCloseConfirmation>,
+    overview_power_buffer: Option<MemoryRenderBuffer>,
+    overview_power_state: bool,
     workspace_creation_buffer: Option<MemoryRenderBuffer>,
     workspace_creation_state: Option<WorkspaceCreationState>,
     overview_system_settings_buffer: Option<MemoryRenderBuffer>,
@@ -2268,6 +2322,7 @@ struct DirectOutput {
 struct WorkspaceBuffers {
     framebuffer: MemoryRenderBuffer,
     wallpaper: MemoryRenderBuffer,
+    tint: outpost_tokens::WorkspaceTint,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -2288,6 +2343,16 @@ enum OverviewFooterAction {
     Search,
     NewWorkspace,
     Settings,
+    Power,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum OverviewPowerAction {
+    Lock,
+    Logout,
+    Restart,
+    PowerOff,
+    Close,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -2957,6 +3022,8 @@ impl DirectOutput {
         self.overview_menu_state = None;
         self.workspace_close_confirmation_buffer = None;
         self.workspace_close_confirmation_state = None;
+        self.overview_power_buffer = None;
+        self.overview_power_state = false;
         self.workspace_creation_buffer = None;
         self.workspace_creation_state = None;
         self.overview_system_settings_buffer = None;
@@ -3032,6 +3099,7 @@ impl DirectOutput {
         overview_hover: Option<OverviewHoverFrame>,
         overview_context_menu: Option<OverviewContextMenu>,
         workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
+        overview_power_open: bool,
         workspace_creation: Option<WorkspaceCreationState>,
         overview_system_settings: Option<OverviewSystemSettingsState>,
         session_fade_alpha: f32,
@@ -3043,6 +3111,7 @@ impl DirectOutput {
             hovered_action: (view_mode == ViewMode::Overview
                 && overview_context_menu.is_none()
                 && workspace_close_confirmation.is_none()
+                && !overview_power_open
                 && workspace_creation.is_none()
                 && overview_system_settings.is_none())
             .then(|| overview_footer_action_at(self.size, pointer_location))
@@ -3157,6 +3226,27 @@ impl DirectOutput {
         }
         let confirmation = self
             .workspace_close_confirmation_buffer
+            .as_ref()
+            .map(|buffer| {
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    (0.0, 0.0),
+                    buffer,
+                    None,
+                    Some(Rectangle::from_size(self.physical_size.to_logical(1)).to_f64()),
+                    Some(self.size.to_logical(1)),
+                    Kind::Unspecified,
+                )
+            })
+            .transpose()?;
+        if self.overview_power_state != overview_power_open {
+            self.overview_power_buffer = overview_power_open
+                .then(|| create_overview_power_panel(self.physical_size, self.size, self.scale))
+                .transpose()?;
+            self.overview_power_state = overview_power_open;
+        }
+        let overview_power = self
+            .overview_power_buffer
             .as_ref()
             .map(|buffer| {
                 MemoryRenderBufferRenderElement::from_buffer(
@@ -3373,6 +3463,9 @@ impl DirectOutput {
             if let Some(confirmation) = confirmation {
                 draw_render_elements(&mut frame, self.scale, &[confirmation], &damage)?;
             }
+            if let Some(power) = overview_power {
+                draw_render_elements(&mut frame, self.scale, &[power], &damage)?;
+            }
             if let Some(creation) = workspace_creation {
                 draw_render_elements(&mut frame, self.scale, &[creation], &damage)?;
             }
@@ -3492,6 +3585,7 @@ struct State {
     workspace_resource_samples: Vec<Option<WorkspaceResourceSample>>,
     overview_context_menu: Option<OverviewContextMenu>,
     workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
+    overview_power_open: bool,
     workspace_creation: Option<WorkspaceCreationState>,
     workspace_title_edit: Option<WorkspaceTitleEdit>,
     overview_system_settings_open: bool,
@@ -4171,7 +4265,10 @@ impl State {
             ));
         }
         let policy = self.sealed_workspace_policy(workspace)?;
-        let mut supervisor = WorkspaceSupervisor::spawn(&policy, &self.wayland_display)?;
+        let tint = self.workspace_buffers[workspace].tint;
+        let gtk_theme = install_workspace_gtk_theme(workspace, &self.preferences, tint)?;
+        let mut supervisor =
+            WorkspaceSupervisor::spawn(&policy, &self.wayland_display, OsStr::new(&gtk_theme))?;
         let pid = supervisor.id();
         if let Err(error) = self.publish_workspace_policy(workspace, &policy, "running", Some(pid))
         {
@@ -4434,6 +4531,15 @@ impl State {
         }
     }
 
+    fn refresh_workspace_gtk_themes(&self) -> Result<(), String> {
+        for (workspace, buffers) in self.workspace_buffers.iter().enumerate() {
+            install_workspace_gtk_theme(workspace, &self.preferences, buffers.tint).map_err(
+                |error| format!("Workspace application palette could not be applied: {error}"),
+            )?;
+        }
+        Ok(())
+    }
+
     fn apply_application_scale(&mut self, percent: u16) -> Result<(), String> {
         if !APPLICATION_SCALE_STEPS.contains(&percent) {
             return Err("The requested application scale is not available.".to_owned());
@@ -4481,6 +4587,12 @@ impl State {
         buffers.wallpaper =
             create_workspace_wallpaper(self.output.physical_size, workspace, background)
                 .map_err(|error| format!("Workspace background could not be applied: {error}"))?;
+        buffers.tint = workspace_tint(background);
+        publish_workspace_tint(workspace, buffers.tint)
+            .map_err(|error| format!("Workspace palette could not be applied: {error}"))?;
+        install_workspace_gtk_theme(workspace, &self.preferences, buffers.tint).map_err(
+            |error| format!("Workspace application palette could not be applied: {error}"),
+        )?;
         self.preferences.workspace_backgrounds[workspace] = background.to_owned();
         self.persist_preferences();
         self.full_output_damage = true;
@@ -5755,6 +5867,7 @@ impl State {
             ["v1", "appearance", mode] => {
                 if let Some(mode) = AppearanceMode::parse(mode) {
                     self.preferences.appearance = mode;
+                    self.refresh_workspace_gtk_themes()?;
                     if let Err(error) = publish_desktop_settings(
                         mode,
                         self.preferences.application_scale_percent,
@@ -5779,6 +5892,7 @@ impl State {
                 let theme = outpost_tokens::Theme::parse(theme)
                     .ok_or_else(|| "The requested theme is not available.".to_owned())?;
                 self.preferences.theme = theme;
+                self.refresh_workspace_gtk_themes()?;
                 publish_desktop_settings(
                     self.preferences.appearance,
                     self.preferences.application_scale_percent,
@@ -5795,6 +5909,7 @@ impl State {
                 let accent = outpost_tokens::Accent::parse(accent)
                     .ok_or_else(|| "The requested accent is not available.".to_owned())?;
                 self.preferences.accent = accent;
+                self.refresh_workspace_gtk_themes()?;
                 publish_desktop_settings(
                     self.preferences.appearance,
                     self.preferences.application_scale_percent,
@@ -6394,6 +6509,15 @@ impl State {
         for (workspace_id, damage) in &frame_result.rendered {
             let index = usize::try_from(workspace_id.0.saturating_sub(1))?;
             let workspace_render_started = Instant::now();
+            let workspace_palette = outpost_tokens::workspace_palette(
+                self.preferences.theme,
+                self.preferences.accent,
+                match self.preferences.appearance {
+                    AppearanceMode::Dark => outpost_tokens::Appearance::Dark,
+                    AppearanceMode::Light => outpost_tokens::Appearance::Light,
+                },
+                Some(self.workspace_buffers[index].tint),
+            );
             render_workspace(
                 &mut self.renderer,
                 &mut self.workspace_buffers[index],
@@ -6404,6 +6528,7 @@ impl State {
                 *damage,
                 self.output.physical_size,
                 self.output.scale,
+                workspace_palette,
                 focused_client
                     .filter(|(workspace, _)| *workspace == index)
                     .map(|(_, window)| window),
@@ -6452,6 +6577,7 @@ impl State {
                 overview_hover,
                 self.overview_context_menu,
                 self.workspace_close_confirmation,
+                self.overview_power_open,
                 self.workspace_creation.clone(),
                 self.overview_system_settings_open
                     .then_some(OverviewSystemSettingsState {
@@ -6747,6 +6873,7 @@ impl State {
             });
             self.overview_context_menu = None;
             self.workspace_close_confirmation = None;
+            self.overview_power_open = false;
             self.workspace_creation = None;
             self.workspace_title_edit = None;
             self.overview_system_settings_open = false;
@@ -6777,6 +6904,7 @@ impl State {
     fn update_overview_hover(&mut self) {
         let hovered = (self.view_mode == ViewMode::Overview
             && self.workspace_close_confirmation.is_none()
+            && !self.overview_power_open
             && self.workspace_creation.is_none()
             && self.overview_context_menu.is_none()
             && !self.overview_system_settings_open)
@@ -7291,6 +7419,33 @@ impl State {
         self.output_dirty = true;
         self.full_output_damage = true;
         Ok(())
+    }
+
+    fn apply_overview_power_action(&mut self, action: OverviewPowerAction) -> Result<(), String> {
+        self.overview_power_open = false;
+        self.output_dirty = true;
+        self.full_output_damage = true;
+        match action {
+            OverviewPowerAction::Close => Ok(()),
+            OverviewPowerAction::Lock => self.lock_session(),
+            OverviewPowerAction::Logout => start_session_action(SessionAction::Logout)
+                .map_err(|error| format!("Log out could not be started: {error}")),
+            OverviewPowerAction::Restart | OverviewPowerAction::PowerOff => {
+                if !self
+                    .machine_policy
+                    .capability_allowed(WorkspaceCapability::PowerActions)
+                {
+                    return Err("Power actions are disabled by administrator policy.".to_owned());
+                }
+                let action = if action == OverviewPowerAction::Restart {
+                    SessionAction::Restart
+                } else {
+                    SessionAction::PowerOff
+                };
+                start_session_action(action)
+                    .map_err(|error| format!("The power action could not be started: {error}"))
+            }
+        }
     }
 
     fn start_overview_background_import(&mut self) -> Result<(), String> {
@@ -8040,6 +8195,22 @@ impl State {
                             self.activate_notification_at_pointer(event.button_code());
                             return;
                         }
+                        if self.view_mode == ViewMode::Overview && self.overview_power_open {
+                            self.overview_click_intercepted = true;
+                            if let Some(action) = overview_power_action(
+                                self.output.size,
+                                self.pointer_location,
+                                event.button_code(),
+                            ) && let Err(error) = self.apply_overview_power_action(action)
+                            {
+                                let _ = self.add_notification(
+                                    "Power action unavailable",
+                                    error,
+                                    Instant::now(),
+                                );
+                            }
+                            return;
+                        }
                         if self.view_mode == ViewMode::Overview && self.workspace_creation.is_some()
                         {
                             self.overview_click_intercepted = true;
@@ -8146,6 +8317,18 @@ impl State {
                                     self.overview_context_menu = None;
                                     self.workspace_close_confirmation = None;
                                     self.workspace_creation = None;
+                                    self.set_overview_hovered(None);
+                                    self.output_dirty = true;
+                                    self.full_output_damage = true;
+                                    return;
+                                }
+                                OverviewFooterAction::Power => {
+                                    self.overview_click_intercepted = true;
+                                    self.overview_power_open = true;
+                                    self.overview_context_menu = None;
+                                    self.workspace_close_confirmation = None;
+                                    self.workspace_creation = None;
+                                    self.overview_system_settings_open = false;
                                     self.set_overview_hovered(None);
                                     self.output_dirty = true;
                                     self.full_output_damage = true;
@@ -9221,21 +9404,25 @@ fn overview_footer_action_at(
         .find_map(|(action, rect)| rect.contains(point).then_some(action))
 }
 
-fn overview_footer_actions(size: Size<i32, Physical>) -> [(OverviewFooterAction, CoreRect); 3] {
+fn overview_footer_actions(size: Size<i32, Physical>) -> [(OverviewFooterAction, CoreRect); 4] {
     let center = size.w / 2;
     let top = size.h - 76;
     [
         (
             OverviewFooterAction::Search,
-            CoreRect::new(center - 276, top, 136, 48),
+            CoreRect::new(center - 318, top, 126, 48),
         ),
         (
             OverviewFooterAction::NewWorkspace,
-            CoreRect::new(center - 122, top, 220, 48),
+            CoreRect::new(center - 180, top, 210, 48),
         ),
         (
             OverviewFooterAction::Settings,
-            CoreRect::new(center + 116, top, 160, 48),
+            CoreRect::new(center + 42, top, 150, 48),
+        ),
+        (
+            OverviewFooterAction::Power,
+            CoreRect::new(center + 204, top, 114, 48),
         ),
     ]
 }
@@ -9391,6 +9578,37 @@ fn overview_menu_action(
 
 fn workspace_close_confirmation_frame(size: Size<i32, Physical>) -> CoreRect {
     CoreRect::new((size.w - 480) / 2, (size.h - 220) / 2, 480, 220)
+}
+
+fn overview_power_frame(size: Size<i32, Physical>) -> CoreRect {
+    CoreRect::new((size.w - 420) / 2, (size.h - 360) / 2, 420, 360)
+}
+
+fn overview_power_action(
+    size: Size<i32, Physical>,
+    point: Point<f64, Logical>,
+    button: u32,
+) -> Option<OverviewPowerAction> {
+    if button != 0x110 {
+        return None;
+    }
+    let frame = overview_power_frame(size);
+    let point = CorePoint::new(point.x, point.y);
+    let actions = [
+        OverviewPowerAction::Lock,
+        OverviewPowerAction::Logout,
+        OverviewPowerAction::Restart,
+        OverviewPowerAction::PowerOff,
+    ];
+    for (index, action) in actions.into_iter().enumerate() {
+        let row = CoreRect::new(frame.x + 28, frame.y + 82 + index as i32 * 52, 364, 42);
+        if row.contains(point) {
+            return Some(action);
+        }
+    }
+    CoreRect::new(frame.x + 124, frame.y + 302, 172, 38)
+        .contains(point)
+        .then_some(OverviewPowerAction::Close)
 }
 
 fn workspace_close_confirmation_action(
@@ -10544,6 +10762,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         workspace_resource_samples: vec![None; workspace_count],
         overview_context_menu: None,
         workspace_close_confirmation: None,
+        overview_power_open: false,
         workspace_creation: None,
         workspace_title_edit: None,
         overview_system_settings_open: false,
@@ -10661,12 +10880,14 @@ fn render_workspace(
     damage: CoreRect,
     physical_size: Size<i32, Physical>,
     scale: f64,
+    palette: outpost_tokens::Palette,
     focused_window: Option<WindowId>,
     snap_preview: Option<CoreRect>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let WorkspaceBuffers {
         framebuffer,
         wallpaper,
+        tint: _,
     } = buffers;
     let mut context = framebuffer.render();
     context.draw(|bytes| -> Result<_, Box<dyn std::error::Error>> {
@@ -10812,7 +11033,11 @@ fn render_workspace(
         };
         let mut target = renderer.bind(&mut image)?;
         let mut frame = renderer.render(&mut target, physical_size, Transform::Normal)?;
-        frame.clear(Color32F::new(0.018, 0.039, 0.043, 1.0), &[damage])?;
+        let canvas = palette.canvas.as_srgba_f32();
+        frame.clear(
+            Color32F::new(canvas[0], canvas[1], canvas[2], canvas[3]),
+            &[damage],
+        )?;
         draw_render_elements(&mut frame, scale, &[wallpaper], &[damage])?;
         let rail = Rectangle::<i32, Logical>::new(
             (workspace.output().x, workspace.output().y).into(),
@@ -10822,7 +11047,7 @@ fn render_workspace(
             )
                 .into(),
         );
-        let rail_color = outpost_tokens::SURFACE.as_srgba_f32();
+        let rail_color = palette.rail.as_srgba_f32();
         let rail = rail.to_physical_precise_round(scale);
         if let Some(rail_damage) = rail.intersection(damage) {
             frame.clear(
@@ -11044,6 +11269,83 @@ fn load_background_surface(
     ))?)
 }
 
+fn sample_surface_tint(
+    surface: &mut cairo::ImageSurface,
+    fallback: outpost_tokens::WorkspaceTint,
+) -> outpost_tokens::WorkspaceTint {
+    surface.flush();
+    let width = surface.width().max(1) as usize;
+    let height = surface.height().max(1) as usize;
+    let stride = surface.stride().max(0) as usize;
+    let mut step = 1_usize;
+    while width.div_ceil(step).saturating_mul(height.div_ceil(step)) > 4096 {
+        step += 1;
+    }
+    let Ok(data) = surface.data() else {
+        return fallback;
+    };
+    let mut red = 0_u64;
+    let mut green = 0_u64;
+    let mut blue = 0_u64;
+    let mut count = 0_u64;
+    for y in (0..height).step_by(step) {
+        for x in (0..width).step_by(step) {
+            let offset = y.saturating_mul(stride).saturating_add(x.saturating_mul(4));
+            let Some(pixel) = data.get(offset..offset.saturating_add(4)) else {
+                continue;
+            };
+            let pixel = u32::from_ne_bytes([pixel[0], pixel[1], pixel[2], pixel[3]]);
+            let alpha = (pixel >> 24) as u8;
+            let r = (pixel >> 16) as u8;
+            let g = (pixel >> 8) as u8;
+            let b = pixel as u8;
+            let maximum = r.max(g).max(b);
+            let minimum = r.min(g).min(b);
+            let luminance = (u16::from(r) * 3 + u16::from(g) * 6 + u16::from(b)) / 10;
+            if alpha < 224
+                || maximum.saturating_sub(minimum) < 12
+                || !(18..=238).contains(&luminance)
+            {
+                continue;
+            }
+            red += u64::from(r);
+            green += u64::from(g);
+            blue += u64::from(b);
+            count += 1;
+        }
+    }
+    let (Some(red), Some(green), Some(blue)) = (
+        red.checked_div(count),
+        green.checked_div(count),
+        blue.checked_div(count),
+    ) else {
+        return fallback;
+    };
+    outpost_tokens::WorkspaceTint(red as u8, green as u8, blue as u8)
+}
+
+fn workspace_tint(selection: &str) -> outpost_tokens::WorkspaceTint {
+    const FALLBACK: outpost_tokens::WorkspaceTint = outpost_tokens::WorkspaceTint(27, 91, 83);
+    if let Some(background) = outpost_tokens::background(selection) {
+        return background.tint;
+    }
+    if let Some(name) = selection.strip_prefix("imported:")
+        && outpost_tokens::valid_imported_background_name(name)
+    {
+        for path in [
+            outpost_tokens::background_cache_dir().join(name),
+            outpost_tokens::background_library_dir().join(name),
+        ] {
+            if let Ok(mut file) = File::open(path)
+                && let Ok(mut surface) = cairo::ImageSurface::create_from_png(&mut file)
+            {
+                return sample_surface_tint(&mut surface, FALLBACK);
+            }
+        }
+    }
+    FALLBACK
+}
+
 fn update_login_background(selection: &str) -> Result<(), String> {
     const DEFAULT: &[u8] = include_bytes!("../../../design/backgrounds/summary-wallpaper.png");
     let png = if selection == "default" {
@@ -11175,6 +11477,8 @@ fn create_direct_output(
             overview_menu_state: None,
             workspace_close_confirmation_buffer: None,
             workspace_close_confirmation_state: None,
+            overview_power_buffer: None,
+            overview_power_state: false,
             workspace_creation_buffer: None,
             workspace_creation_state: None,
             overview_system_settings_buffer: None,
@@ -11540,6 +11844,83 @@ fn format_memory_kib(memory_kib: u64) -> String {
     } else {
         format!("{memory_kib} KiB")
     }
+}
+
+fn create_overview_power_panel(
+    physical_size: Size<i32, Physical>,
+    size: Size<i32, Physical>,
+    scale: f64,
+) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
+    let mut surface =
+        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
+    {
+        let context = cairo::Context::new(&surface)?;
+        context.scale(scale, scale);
+        context.set_source_rgba(0.0, 0.0, 0.0, 0.58);
+        context.paint()?;
+
+        let frame = overview_power_frame(size);
+        rounded_rectangle(&context, frame, 14.0);
+        context.set_source_rgba(0.025, 0.055, 0.058, 0.995);
+        context.fill_preserve()?;
+        context.set_source_rgba(0.31, 0.34, 0.33, 0.96);
+        context.set_line_width(1.0);
+        context.stroke()?;
+
+        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+        context.set_font_size(25.0);
+        context.set_source_rgb(0.96, 0.94, 0.90);
+        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 47));
+        context.show_text("Power and session")?;
+
+        let actions = [
+            ("Lock", "Secure this session"),
+            ("Log Out", "End this Outpost session"),
+            ("Restart", "Restart this computer"),
+            ("Power Off", "Shut down this computer"),
+        ];
+        for (index, (title, detail)) in actions.into_iter().enumerate() {
+            let row = CoreRect::new(frame.x + 28, frame.y + 82 + index as i32 * 52, 364, 42);
+            rounded_rectangle(&context, row, 7.0);
+            context.set_source_rgba(
+                if index == 3 { 0.31 } else { 0.12 },
+                if index == 3 { 0.13 } else { 0.16 },
+                if index == 3 { 0.09 } else { 0.16 },
+                0.98,
+            );
+            context.fill()?;
+            context.set_source_rgb(0.95, 0.93, 0.89);
+            context.set_font_size(13.0);
+            context.move_to(f64::from(row.x + 14), f64::from(row.y + 18));
+            context.show_text(title)?;
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+            context.set_source_rgb(0.66, 0.66, 0.62);
+            context.set_font_size(10.5);
+            context.move_to(f64::from(row.x + 14), f64::from(row.y + 34));
+            context.show_text(detail)?;
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+        }
+
+        let close = CoreRect::new(frame.x + 124, frame.y + 302, 172, 38);
+        rounded_rectangle(&context, close, 7.0);
+        context.set_source_rgba(0.14, 0.18, 0.18, 0.98);
+        context.fill()?;
+        context.set_source_rgb(0.96, 0.94, 0.90);
+        context.set_font_size(13.0);
+        draw_centered_text(&context, close, "Cancel")?;
+    }
+    surface.flush();
+    let data = surface.data()?;
+    Ok(MemoryRenderBuffer::from_slice(
+        &data,
+        Fourcc::Argb8888,
+        (physical_size.w, physical_size.h),
+        1,
+        Transform::Normal,
+        Some(vec![Rectangle::from_size(
+            (physical_size.w, physical_size.h).into(),
+        )]),
+    ))
 }
 
 fn create_workspace_close_confirmation(
@@ -13038,15 +13419,22 @@ fn draw_overview_actions(
     let search = actions[0].1;
     let new_workspace = actions[1].1;
     let settings = actions[2].1;
+    let power = actions[3].1;
     context.move_to(f64::from(search.x + 53), baseline);
     context.show_text("Search")?;
     context.move_to(f64::from(new_workspace.x + 60), baseline);
     context.show_text("New Workspace")?;
     context.move_to(f64::from(settings.x + 65), baseline);
     context.show_text("Settings")?;
+    context.move_to(f64::from(power.x + 48), baseline);
+    context.show_text("Power")?;
     context.set_line_width(1.0);
     context.set_source_rgba(0.88, 0.85, 0.81, 0.35);
-    for x in [search.right() + 9, new_workspace.right() + 9] {
+    for x in [
+        search.right() + 9,
+        new_workspace.right() + 9,
+        settings.right() + 9,
+    ] {
         let x = f64::from(x);
         context.move_to(x, baseline - 23.0);
         context.line_to(x, baseline + 7.0);
@@ -13082,6 +13470,19 @@ fn draw_overview_actions(
         context.move_to(gear_x + angle.cos() * 8.0, gear_y + angle.sin() * 8.0);
         context.line_to(gear_x + angle.cos() * 11.0, gear_y + angle.sin() * 11.0);
     }
+    context.stroke()?;
+    let power_x = f64::from(power.x + 27);
+    let power_y = baseline - 5.0;
+    context.arc(
+        power_x,
+        power_y,
+        10.0,
+        -std::f64::consts::FRAC_PI_3,
+        std::f64::consts::PI + std::f64::consts::FRAC_PI_3,
+    );
+    context.stroke()?;
+    context.move_to(power_x, power_y - 14.0);
+    context.line_to(power_x, power_y - 2.0);
     context.stroke()
 }
 
@@ -14041,22 +14442,26 @@ mod tests {
     }
 
     #[test]
-    fn overview_footer_owns_workspace_creation_and_system_settings() {
+    fn overview_footer_owns_workspace_creation_settings_and_power() {
         let size = Size::<i32, Physical>::from((1280, 800));
         assert_eq!(
             overview_footer_actions(size),
             [
                 (
                     OverviewFooterAction::Search,
-                    CoreRect::new(364, 724, 136, 48),
+                    CoreRect::new(322, 724, 126, 48),
                 ),
                 (
                     OverviewFooterAction::NewWorkspace,
-                    CoreRect::new(518, 724, 220, 48),
+                    CoreRect::new(460, 724, 210, 48),
                 ),
                 (
                     OverviewFooterAction::Settings,
-                    CoreRect::new(756, 724, 160, 48),
+                    CoreRect::new(682, 724, 150, 48),
+                ),
+                (
+                    OverviewFooterAction::Power,
+                    CoreRect::new(844, 724, 114, 48),
                 ),
             ]
         );
@@ -14065,18 +14470,59 @@ mod tests {
             Some(OverviewFooterAction::Search)
         );
         assert_eq!(
-            overview_footer_action(size, (640.0, 750.0).into(), 0x110),
+            overview_footer_action(size, (560.0, 750.0).into(), 0x110),
             Some(OverviewFooterAction::NewWorkspace)
         );
         assert_eq!(
-            overview_footer_action(size, (840.0, 750.0).into(), 0x110),
+            overview_footer_action(size, (750.0, 750.0).into(), 0x110),
             Some(OverviewFooterAction::Settings)
         );
         assert_eq!(
-            overview_footer_action(size, (640.0, 750.0).into(), 0x111),
+            overview_footer_action(size, (880.0, 750.0).into(), 0x110),
+            Some(OverviewFooterAction::Power)
+        );
+        assert_eq!(
+            overview_footer_action(size, (560.0, 750.0).into(), 0x111),
             None
         );
-        assert_eq!(overview_footer_action_at(size, (640.0, 700.0).into()), None);
+        assert_eq!(overview_footer_action_at(size, (560.0, 700.0).into()), None);
+
+        let power = overview_power_frame(size);
+        assert_eq!(power, CoreRect::new(430, 220, 420, 360));
+        assert_eq!(
+            overview_power_action(size, (640.0, 323.0).into(), 0x110),
+            Some(OverviewPowerAction::Lock)
+        );
+        assert_eq!(
+            overview_power_action(size, (640.0, 479.0).into(), 0x110),
+            Some(OverviewPowerAction::PowerOff)
+        );
+        assert_eq!(
+            overview_power_action(size, (640.0, 541.0).into(), 0x110),
+            Some(OverviewPowerAction::Close)
+        );
+    }
+
+    #[test]
+    fn imported_background_tint_sampling_is_bounded_and_neutral_safe() {
+        let fallback = outpost_tokens::WorkspaceTint(27, 91, 83);
+        let mut colored = cairo::ImageSurface::create(cairo::Format::ARgb32, 96, 96).unwrap();
+        {
+            let context = cairo::Context::new(&colored).unwrap();
+            context.set_source_rgb(0.8, 0.2, 0.1);
+            context.paint().unwrap();
+        }
+        let tint = sample_surface_tint(&mut colored, fallback);
+        assert!(tint.0 > tint.1);
+        assert!(tint.1 > tint.2);
+
+        let mut neutral = cairo::ImageSurface::create(cairo::Format::ARgb32, 96, 96).unwrap();
+        {
+            let context = cairo::Context::new(&neutral).unwrap();
+            context.set_source_rgb(0.4, 0.4, 0.4);
+            context.paint().unwrap();
+        }
+        assert_eq!(sample_surface_tint(&mut neutral, fallback), fallback);
     }
 
     #[test]
@@ -16012,19 +16458,34 @@ mod tests {
 
     #[test]
     fn new_floating_windows_use_a_bounded_logical_pixel_default_without_changing_the_rail() {
-        let work_area = CoreRect::new(outpost_tokens::RAIL_WIDTH, 0, 1216, 800);
-        assert_eq!(outpost_tokens::RAIL_WIDTH, 64);
+        let work_area = CoreRect::new(
+            outpost_tokens::RAIL_WIDTH,
+            0,
+            1280 - outpost_tokens::RAIL_WIDTH,
+            800,
+        );
+        assert_eq!(outpost_tokens::RAIL_WIDTH, 56);
         assert_eq!(
             default_floating_rect(work_area),
-            CoreRect::new(216, 100, 912, 600)
+            CoreRect::new(212, 100, 912, 600)
         );
         assert_eq!(
-            default_floating_rect(CoreRect::new(64, 0, 2130, 1234)),
-            CoreRect::new(673, 317, 912, 600)
+            default_floating_rect(CoreRect::new(
+                outpost_tokens::RAIL_WIDTH,
+                0,
+                2194 - outpost_tokens::RAIL_WIDTH,
+                1234,
+            )),
+            CoreRect::new(669, 317, 912, 600)
         );
         assert_eq!(
-            default_floating_rect(CoreRect::new(64, 0, 736, 480)),
-            CoreRect::new(96, 32, 672, 416)
+            default_floating_rect(CoreRect::new(
+                outpost_tokens::RAIL_WIDTH,
+                0,
+                800 - outpost_tokens::RAIL_WIDTH,
+                480,
+            )),
+            CoreRect::new(88, 32, 680, 416)
         );
     }
 
@@ -16055,10 +16516,15 @@ mod tests {
     #[test]
     fn workspace_rail_uses_a_one_pixel_dark_trailing_edge() {
         let output = CoreRect::new(0, 0, 1280, 800);
-        let work_area = CoreRect::new(outpost_tokens::RAIL_WIDTH, 0, 1216, 800);
+        let work_area = CoreRect::new(
+            outpost_tokens::RAIL_WIDTH,
+            0,
+            1280 - outpost_tokens::RAIL_WIDTH,
+            800,
+        );
         assert_eq!(
             rail_edge_rect(output, work_area),
-            CoreRect::new(63, 0, 1, 800)
+            CoreRect::new(55, 0, 1, 800)
         );
 
         let edge = outpost_tokens::RAIL_EDGE.as_srgba_f32();

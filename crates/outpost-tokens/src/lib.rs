@@ -72,40 +72,68 @@ pub enum Accent {
 pub struct Background {
     pub id: &'static str,
     pub name: &'static str,
+    pub tint: WorkspaceTint,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WorkspaceTint(pub u8, pub u8, pub u8);
+
+impl WorkspaceTint {
+    pub fn parse(value: &str) -> Option<Self> {
+        let mut channels = value.split(',').map(str::parse::<u8>);
+        let tint = Self(
+            channels.next()?.ok()?,
+            channels.next()?.ok()?,
+            channels.next()?.ok()?,
+        );
+        channels.next().is_none().then_some(tint)
+    }
+
+    pub fn label(self) -> String {
+        format!("{},{},{}", self.0, self.1, self.2)
+    }
 }
 
 pub const BACKGROUNDS: [Background; 8] = [
     Background {
         id: "aurora-fold",
         name: "Aurora Fold",
+        tint: WorkspaceTint(20, 176, 160),
     },
     Background {
         id: "ember-reach",
         name: "Ember Reach",
+        tint: WorkspaceTint(203, 83, 24),
     },
     Background {
         id: "moonstone-drift",
         name: "Moonstone Drift",
+        tint: WorkspaceTint(92, 105, 170),
     },
     Background {
         id: "graphite-current",
         name: "Graphite Current",
+        tint: WorkspaceTint(90, 94, 100),
     },
     Background {
         id: "solar-veil",
         name: "Solar Veil",
+        tint: WorkspaceTint(224, 165, 52),
     },
     Background {
         id: "violet-strata",
         name: "Violet Strata",
+        tint: WorkspaceTint(144, 85, 190),
     },
     Background {
         id: "tidal-glass",
         name: "Tidal Glass",
+        tint: WorkspaceTint(26, 135, 167),
     },
     Background {
         id: "moss-circuit",
         name: "Moss Circuit",
+        tint: WorkspaceTint(90, 145, 82),
     },
 ];
 
@@ -316,6 +344,39 @@ pub const fn palette(theme: Theme, accent: Accent, appearance: Appearance) -> Pa
             Color(accent.0, accent.1, accent.2, 255)
         },
     }
+}
+
+fn tinted_neutral(tint: WorkspaceTint, base: u8, chroma: u8, alpha: u8) -> Color {
+    let minimum = tint.0.min(tint.1).min(tint.2);
+    let maximum = tint.0.max(tint.1).max(tint.2);
+    let span = maximum.saturating_sub(minimum);
+    if span < 8 {
+        return Color(base, base, base, alpha);
+    }
+    let channel = |value: u8| {
+        base.saturating_add(
+            ((u16::from(value.saturating_sub(minimum)) * u16::from(chroma)) / u16::from(span))
+                as u8,
+        )
+    };
+    Color(channel(tint.0), channel(tint.1), channel(tint.2), alpha)
+}
+
+pub fn workspace_palette(
+    theme: Theme,
+    accent: Accent,
+    appearance: Appearance,
+    tint: Option<WorkspaceTint>,
+) -> Palette {
+    let mut selected = palette(theme, accent, appearance);
+    if appearance == Appearance::Dark
+        && let Some(tint) = tint
+    {
+        selected.canvas = tinted_neutral(tint, 7, 7, 255);
+        selected.rail = tinted_neutral(tint, 13, 11, 246);
+        selected.surface = tinted_neutral(tint, 18, 14, 255);
+    }
+    selected
 }
 
 impl Color {
@@ -791,6 +852,31 @@ pub fn shell_stylesheet_for_customization(
     )
 }
 
+fn apply_workspace_tint(mut stylesheet: String, from: Palette, to: Palette) -> String {
+    for (source, target) in [
+        (from.canvas.css(), to.canvas.css()),
+        (from.rail.css(), to.rail.css()),
+        (from.surface.css(), to.surface.css()),
+    ] {
+        stylesheet = stylesheet.replace(&source, &target);
+    }
+    stylesheet
+}
+
+pub fn shell_stylesheet_for_workspace(
+    appearance: Appearance,
+    high_contrast: bool,
+    theme: Theme,
+    accent: Accent,
+    tint: Option<WorkspaceTint>,
+) -> String {
+    apply_workspace_tint(
+        shell_stylesheet_for_customization(appearance, high_contrast, theme, accent),
+        palette(theme, accent, appearance),
+        workspace_palette(theme, accent, appearance, tint),
+    )
+}
+
 fn customize_stylesheet(
     mut stylesheet: String,
     appearance: Appearance,
@@ -941,6 +1027,19 @@ pub fn gtk_theme_stylesheet_for_customization(
         appearance,
         theme,
         accent,
+    )
+}
+
+pub fn gtk_theme_stylesheet_for_workspace(
+    appearance: Appearance,
+    theme: Theme,
+    accent: Accent,
+    tint: Option<WorkspaceTint>,
+) -> String {
+    apply_workspace_tint(
+        gtk_theme_stylesheet_for_customization(appearance, theme, accent),
+        palette(theme, accent, appearance),
+        workspace_palette(theme, accent, appearance, tint),
     )
 }
 
@@ -1329,6 +1428,47 @@ mod tests {
         assert!(valid_imported_background_name("background-deadbeef.png"));
         assert!(!valid_imported_background_name("../background.png"));
         assert!(!valid_imported_background_name("Background.JPG"));
+    }
+
+    #[test]
+    fn workspace_tints_are_bounded_dark_and_preserve_the_selected_accent() {
+        assert_eq!(
+            WorkspaceTint::parse("203,83,24"),
+            Some(WorkspaceTint(203, 83, 24))
+        );
+        assert_eq!(WorkspaceTint::parse("203,83"), None);
+        assert_eq!(WorkspaceTint::parse("203,83,24,1"), None);
+        assert_eq!(WorkspaceTint(203, 83, 24).label(), "203,83,24");
+
+        let base = palette(Theme::Horizon, Accent::Teal, Appearance::Dark);
+        let ember = workspace_palette(
+            Theme::Horizon,
+            Accent::Teal,
+            Appearance::Dark,
+            Some(WorkspaceTint(203, 83, 24)),
+        );
+        assert!(ember.canvas.0 > ember.canvas.1);
+        assert!(ember.canvas.1 >= ember.canvas.2);
+        assert!(ember.surface.0 <= 32);
+        assert_eq!(ember.accent, base.accent);
+
+        let shell = shell_stylesheet_for_workspace(
+            Appearance::Dark,
+            false,
+            Theme::Horizon,
+            Accent::Teal,
+            Some(WorkspaceTint(203, 83, 24)),
+        );
+        let gtk = gtk_theme_stylesheet_for_workspace(
+            Appearance::Dark,
+            Theme::Horizon,
+            Accent::Teal,
+            Some(WorkspaceTint(203, 83, 24)),
+        );
+        assert!(shell.contains(&ember.rail.css()));
+        assert!(shell.contains(&ember.surface.css()));
+        assert!(gtk.contains(&ember.canvas.css()));
+        assert!(gtk.contains(&ember.surface.css()));
     }
 
     #[test]

@@ -540,7 +540,11 @@ pub struct WorkspaceSupervisor {
 }
 
 impl WorkspaceSupervisor {
-    pub fn spawn(policy: &SealedWorkspacePolicy, wayland_display: &OsStr) -> io::Result<Self> {
+    pub fn spawn(
+        policy: &SealedWorkspacePolicy,
+        wayland_display: &OsStr,
+        gtk_theme: &OsStr,
+    ) -> io::Result<Self> {
         let (parent, child_channel) = SupervisorChannel::pair()?;
         let (mut readiness, child_readiness) = UnixStream::pair()?;
         clear_close_on_exec(child_channel.as_raw_fd())?;
@@ -558,6 +562,14 @@ impl WorkspaceSupervisor {
             )
             .env("OUTPOST_WORKSPACE_POLICY", policy.canonical())
             .env("OUTPOST_WAYLAND_DISPLAY", wayland_display)
+            .env("GTK_THEME", gtk_theme)
+            .env(
+                "XDG_DATA_DIRS",
+                format!(
+                    "{}:/usr/local/share:/usr/share",
+                    outpost_tokens::gtk_theme_data_dir().display()
+                ),
+            )
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())

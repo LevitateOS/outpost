@@ -505,6 +505,11 @@ fn build_ui(application: &Application, workspace: usize) {
         .ok()
         .and_then(|value| outpost_tokens::Accent::parse(&value))
         .unwrap_or_default();
+    let workspace_tint = Rc::new(Cell::new(
+        env::var("OUTPOST_WORKSPACE_TINT")
+            .ok()
+            .and_then(|value| outpost_tokens::WorkspaceTint::parse(&value)),
+    ));
     apply_shell_appearance(
         &settings,
         &provider,
@@ -512,6 +517,7 @@ fn build_ui(application: &Application, workspace: usize) {
         initial_high_contrast,
         initial_theme,
         initial_accent,
+        workspace_tint.get(),
     );
     settings.set_gtk_enable_animations(!initial_reduced_motion);
     gtk::style_context_add_provider_for_display(
@@ -519,7 +525,8 @@ fn build_ui(application: &Application, workspace: usize) {
         &provider,
         gtk::STYLE_PROVIDER_PRIORITY_USER + 1,
     );
-    watch_shell_appearance(&settings, &provider);
+    watch_shell_appearance(&settings, &provider, Rc::clone(&workspace_tint));
+    watch_workspace_tint(workspace, &settings, &provider, workspace_tint);
 
     let window = ApplicationWindow::builder()
         .application(application)
@@ -873,16 +880,18 @@ fn apply_shell_appearance(
     high_contrast: bool,
     theme: outpost_tokens::Theme,
     accent: outpost_tokens::Accent,
+    tint: Option<outpost_tokens::WorkspaceTint>,
 ) {
     // The shell owns one geometry base. Appearance changes only its palette;
     // changing the GTK base theme here changes natural widget sizes mid-frame.
     settings.set_gtk_theme_name(Some(outpost_tokens::GTK_THEME_NAME));
     settings.set_gtk_application_prefer_dark_theme(true);
-    provider.load_from_data(&outpost_tokens::shell_stylesheet_for_customization(
+    provider.load_from_data(&outpost_tokens::shell_stylesheet_for_workspace(
         appearance,
         high_contrast,
         theme,
         accent,
+        tint,
     ));
 }
 
@@ -894,13 +903,18 @@ fn selected_customization(
         .unwrap_or_default()
 }
 
-fn watch_shell_appearance(settings: &gtk::Settings, provider: &gtk::CssProvider) {
+fn watch_shell_appearance(
+    settings: &gtk::Settings,
+    provider: &gtk::CssProvider,
+    tint: Rc<Cell<Option<outpost_tokens::WorkspaceTint>>>,
+) {
     let desktop = gtk::gio::Settings::new("org.gnome.desktop.interface");
     let accessibility = gtk::gio::Settings::new("org.gnome.desktop.a11y.interface");
     let keep_alive = desktop.clone();
     let accessibility_for_color = accessibility.clone();
     let settings_for_color = settings.clone();
     let provider_for_color = provider.clone();
+    let tint_for_color = Rc::clone(&tint);
     desktop.connect_changed(Some("color-scheme"), move |desktop, _| {
         let _ = &keep_alive;
         let (theme, accent) = selected_customization(desktop);
@@ -911,6 +925,7 @@ fn watch_shell_appearance(settings: &gtk::Settings, provider: &gtk::CssProvider)
             accessibility_for_color.boolean("high-contrast"),
             theme,
             accent,
+            tint_for_color.get(),
         );
     });
 
@@ -918,6 +933,7 @@ fn watch_shell_appearance(settings: &gtk::Settings, provider: &gtk::CssProvider)
     let settings_for_theme = settings.clone();
     let provider_for_theme = provider.clone();
     let keep_theme = desktop.clone();
+    let tint_for_theme = Rc::clone(&tint);
     desktop.connect_changed(Some("gtk-theme"), move |desktop, _| {
         let _ = &keep_theme;
         let (theme, accent) = selected_customization(desktop);
@@ -928,6 +944,7 @@ fn watch_shell_appearance(settings: &gtk::Settings, provider: &gtk::CssProvider)
             accessibility_for_theme.boolean("high-contrast"),
             theme,
             accent,
+            tint_for_theme.get(),
         );
     });
 
@@ -935,6 +952,7 @@ fn watch_shell_appearance(settings: &gtk::Settings, provider: &gtk::CssProvider)
     let settings_for_contrast = gtk::Settings::default().expect("GTK settings");
     let provider_for_contrast = provider.clone();
     let keep_accessibility = accessibility.clone();
+    let tint_for_contrast = Rc::clone(&tint);
     accessibility.connect_changed(Some("high-contrast"), move |accessibility, _| {
         let _ = &keep_accessibility;
         let (theme, accent) = selected_customization(&desktop_for_contrast);
@@ -945,6 +963,7 @@ fn watch_shell_appearance(settings: &gtk::Settings, provider: &gtk::CssProvider)
             accessibility.boolean("high-contrast"),
             theme,
             accent,
+            tint_for_contrast.get(),
         );
     });
 
@@ -954,6 +973,50 @@ fn watch_shell_appearance(settings: &gtk::Settings, provider: &gtk::CssProvider)
     animation_settings.connect_changed(Some("enable-animations"), move |desktop, _| {
         let _ = &keep_animation_settings;
         settings_for_motion.set_gtk_enable_animations(desktop.boolean("enable-animations"));
+    });
+}
+
+fn watch_workspace_tint(
+    workspace: usize,
+    settings: &gtk::Settings,
+    provider: &gtk::CssProvider,
+    tint: Rc<Cell<Option<outpost_tokens::WorkspaceTint>>>,
+) {
+    let path = outpost_tokens::runtime_path(&format!("outpost-workspace-{workspace}.tint"));
+    let file = gtk::gio::File::for_path(path);
+    let Ok(monitor) = file.monitor_file(
+        gtk::gio::FileMonitorFlags::NONE,
+        None::<&gtk::gio::Cancellable>,
+    ) else {
+        return;
+    };
+    let keep_alive = monitor.clone();
+    let settings = settings.clone();
+    let provider = provider.clone();
+    monitor.connect_changed(move |_, file, _, _| {
+        let _ = &keep_alive;
+        let Some(path) = file.path() else {
+            return;
+        };
+        let Ok(value) = fs::read_to_string(path) else {
+            return;
+        };
+        let Some(value) = outpost_tokens::WorkspaceTint::parse(value.trim()) else {
+            return;
+        };
+        tint.set(Some(value));
+        let desktop = gtk::gio::Settings::new("org.gnome.desktop.interface");
+        let accessibility = gtk::gio::Settings::new("org.gnome.desktop.a11y.interface");
+        let (theme, accent) = selected_customization(&desktop);
+        apply_shell_appearance(
+            &settings,
+            &provider,
+            appearance_from_label(desktop.string("color-scheme").as_str()),
+            accessibility.boolean("high-contrast"),
+            theme,
+            accent,
+            tint.get(),
+        );
     });
 }
 
