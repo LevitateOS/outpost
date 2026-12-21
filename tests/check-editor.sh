@@ -43,7 +43,7 @@ grep -Fq '.editor-command-shelf switch {{ min-width: 26px; min-height: 14px; pad
 grep -Fq '.editor-command-shelf switch slider {{ min-width: 10px; min-height: 10px;' \
     applications/editor/src/ui.rs
 grep -Fq 'gtk::STYLE_PROVIDER_PRIORITY_USER + 1' applications/editor/src/ui.rs
-grep -Fq 'shared Outpost GTK stylesheet deliberately owns ordinary switch' \
+grep -Fq 'shared Outpost GTK stylesheet deliberately owns ordinary control' \
     applications/editor/src/ui.rs
 grep -Fq 'gtk::Label::new(Some("Wrapping"))' applications/editor/src/ui.rs
 if grep -Fq 'gtk::WrapMode::None' applications/editor/src/ui.rs; then
@@ -56,7 +56,7 @@ grep -Fq 'hard_wrap_markdown' applications/editor/src/ui.rs
 grep -Fq 'hard_wrap_characters' applications/editor/src/ui.rs
 grep -Fq 'gtk::WrapMode::Word' applications/editor/src/ui.rs
 grep -Fq 'gtk::WrapMode::Char' applications/editor/src/ui.rs
-grep -Fq 'format-version=2' applications/editor/src/settings.rs
+grep -Fq 'format-version=3' applications/editor/src/settings.rs
 grep -Fq 'Self::Document => "document"' applications/editor/src/settings.rs
 grep -Fq 'Self::Code => "code"' applications/editor/src/settings.rs
 grep -Fq 'Self::Config => "config"' applications/editor/src/settings.rs
@@ -120,8 +120,8 @@ grep -Fq 'SpanKind::ImageTarget => "image-target"' applications/editor/src/ui.rs
 grep -Fq 'SpanKind::ThematicBreak => "thematic-break"' applications/editor/src/ui.rs
 grep -Fq 'table_newline(&source_before_line, &line, &line_after)' applications/editor/src/ui.rs
 grep -Fq 'table_tab_action(&source, cursor, reverse)' applications/editor/src/ui.rs
-grep -Fq 'const DOCUMENT_SIDE_MARGIN_PX: i32 = 48;' applications/editor/src/ui.rs
-grep -Fq 'const LIST_BASE_MARGIN_PX: i32 = 68;' applications/editor/src/ui.rs
+grep -Fq 'const DOCUMENT_SIDE_MARGIN_PX: i32 = 20;' applications/editor/src/ui.rs
+grep -Fq 'const LIST_BASE_MARGIN_PX: i32 = 40;' applications/editor/src/ui.rs
 grep -Fq 'const LIST_INDENT_COLUMN_PX: i32 = 6;' applications/editor/src/ui.rs
 grep -Fq 'list_left_margin(source, marker.start, tab_width)' applications/editor/src/ui.rs
 grep -Fq 'fn apply_list_margin(' applications/editor/src/ui.rs
