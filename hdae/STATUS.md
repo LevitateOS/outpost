@@ -3,7 +3,7 @@
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: [6.56 Appearance themes and backgrounds](gates-todo/6.56-appearance-backgrounds/GATE.md), human checkpoint
+- Active gate: [6.56 Appearance themes and backgrounds](gates-todo/6.56-appearance-backgrounds/GATE.md), owner-directed revision
 - Branch: `hdae/6.56-appearance-backgrounds` from merged `main` `6c61e3f`
 - Scope: shared named themes and accents; separate Workspace and Overview
   backgrounds; eight original bundled images; bounded Settings and Files
@@ -22,6 +22,13 @@
   `/private/tmp/outpost-appearance-fixed.png` and
   `/private/tmp/outpost-desktop.png`. Foundation verification is blocked only
   by the pre-existing unrelated Gate 5.6 record lacking a `## Source` section.
+- Owner review reopened Gate 6.56 on 2026-12-21 with four bounded corrections:
+  compact/nested Workspace background selection; Overview-owned background and
+  optional OLM handoff; distinct random per-Workspace artwork with
+  least-recent reuse after exhaustion; and a normal-greeter settings gear whose
+  presentation/accessibility changes persist only after authentication. Root
+  security policy remains unavailable and session lock remains current-user
+  reauthentication with accessibility-only controls.
 - Last evidence: Gate 6.55 implementation and deterministic verification are
   complete on 2026-12-21. Rocky Workspace passed 33 library, 17 supervisor,
   and 1 Ptyxis compatibility tests; the compositor passed 103 tests; strict
@@ -117,9 +124,11 @@
   forwarded only through PAM's documented SELinux environment. Disposable
   tests proved an unavailable role starts no desktop and malformed syntax
   prevents OLM startup; stale login sockets are removed before validation.
-- Exact next action: project-owner visual, interaction, policy, and recovery
-  review of Gate 6.56 in the retained Rocky VM. Do not start Gate 6.57, move
-  this gate to done, or publish without explicit acceptance and authorization.
+- Exact next action: implement the four owner-directed Gate 6.56 revisions,
+  rerun deterministic host and Rocky verification, then return to the same
+  visual, interaction, policy, and recovery checkpoint. Do not start Gate 6.57,
+  move this gate to done, or publish without explicit acceptance and
+  authorization.
 
 ## Parallel work note
 

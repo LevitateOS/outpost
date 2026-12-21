@@ -19,6 +19,13 @@ choice through the existing shared token and compositor render paths.
   through the existing token/theme generation path.
 - Let the user select separate Workspace and Overview backgrounds from an
   original bundled catalog inspired by the current Horizon artwork.
+- Keep the Workspace Appearance page compact: show the current Workspace
+  background as one preview row and open the thumbnail catalog as a nested
+  page. Own Overview background selection from Overview Settings rather than a
+  Workspace panel.
+- Assign each newly created Workspace a random bundled background not currently
+  used by another active Workspace. After the catalog is exhausted, reuse the
+  least-recently assigned background.
 - Provide eight original bundled backgrounds with useful preview thumbnails,
   accessible names, and deterministic installed metadata.
 - Import a locally readable PNG, JPEG, or WebP from the native Settings file
@@ -31,6 +38,11 @@ choice through the existing shared token and compositor render paths.
 - Offer `Use for login screen` when administrator policy permits it. Treat the
   login background as machine-wide, require an authenticated signed-in user,
   copy rather than reference user-controlled content, and audit the change.
+- Add a gear to the normal login screen for user-facing OLM presentation and
+  accessibility choices. Stage changes before login and persist them only after
+  successful authentication. Never expose authentication, SELinux, attempt
+  limits, or other root security policy. On the session lock screen expose only
+  accessibility controls.
 - Add a root-owned login background default and lock. Keep session appearance
   under the existing restrict-only administrator `Theming` capability so an
   administrator can disable all user and Workspace appearance changes without
@@ -69,6 +81,15 @@ choice through the existing shared token and compositor render paths.
   recovery verification.
 
 ## Remaining work
+- [ ] Replace the long Workspace catalog with a compact selected preview and
+  nested thumbnail page.
+- [ ] Move Overview background selection into Overview Settings and offer the
+  authenticated OLM-background handoff there.
+- [ ] Persist per-Workspace backgrounds and assign unused random artwork, with
+  least-recent assignment after exhaustion.
+- [ ] Add the bounded login-screen settings gear, staged authenticated save,
+  root locks, and lock-screen accessibility-only behavior.
+- [ ] Rerun local and Rocky regression, persistence, policy, and visual checks.
 - [ ] Stop for project-owner visual, interaction, and policy review.
 
 ## Acceptance criteria
@@ -79,6 +100,9 @@ choice through the existing shared token and compositor render paths.
 - Workspace and Overview backgrounds are independently selectable, persist
   across session restart, render through their existing authoritative scene,
   and fall back safely if content is unavailable or corrupt.
+- Each active Workspace persists its own background. New Workspace creation
+  selects unused bundled artwork when available and uses the least-recently
+  assigned bundled background only after all choices are occupied.
 - Exactly eight original bundled backgrounds are installed and selectable;
   each remains legible behind current shell and Overview content at 1280x800.
 - Settings imports supported local images and Files exposes equivalent
@@ -92,6 +116,10 @@ choice through the existing shared token and compositor render paths.
   root value is immutable through every user path and is restored after tamper.
 - Removing an administrator lock restores the saved user choice rather than
   discarding it. Policy attribution is accurate in Settings.
+- The normal greeter gear changes only user presentation/accessibility values;
+  changes survive only after successful authentication. Root-locked values are
+  immutable, security policy is absent, and session lock offers accessibility
+  without user switching or machine-wide writes.
 - Theme/background changes do not restart the compositor, shell, Workspace, or
   first-party applications unless a platform component cannot safely reload;
   every necessary restart is explicit and bounded.
@@ -189,7 +217,9 @@ choice through the existing shared token and compositor render paths.
   `c5f9d81`, `736868d`, `7dbcd6a`, `70f435c`, and `ad7a32f`
 
 ## Review policy and outcome
-Human checkpoint. The agent may implement and iterate through local and Rocky
-verification, then must stop for project-owner visual, interaction, policy, and
-recovery review. Technical verification is complete; owner acceptance remains
-pending. Gate 6.57 does not begin until this gate is accepted.
+Human checkpoint. Owner review on 2026-12-21 requested compact/nested
+background selection, Overview-owned artwork controls, per-Workspace random
+artwork, and a securely bounded OLM settings gear. Implementation has resumed
+inside this gate. The agent must return for project-owner visual, interaction,
+policy, and recovery review. Gate 6.57 does not begin until this gate is
+accepted.
