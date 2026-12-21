@@ -120,7 +120,7 @@ choice through the existing shared token and compositor render paths.
   status tray without reducing control targets.
 - [x] Rerun local and Rocky regression and visual checks for the final palette
   refinement.
-- [ ] Stop for project-owner visual, interaction, and policy review.
+- [x] Stop for project-owner visual, interaction, and policy review.
 
 ## Acceptance criteria
 - A fresh installation uses Ember Reach for OLM and Overview, persists a
@@ -390,8 +390,9 @@ choice through the existing shared token and compositor render paths.
 ## Delivery strategy
 - Working branch: `hdae/6.56-appearance-backgrounds`
 - Intended base: merged `main` at `6c61e3f`
-- Pull request: intended only after technical passage, project-owner review,
-  and explicit publication authorization
+- Pull request: [#20](https://github.com/gmkurtzer/outpost/pull/20), opened
+  after technical passage, project-owner acceptance, and explicit publication
+  authorization
 - Planned commits: gate and appearance contracts; theme/accent engine;
   background library and native UI; Files actions and bounded import; original
   bundled artwork; OLM administrator/user background policy; Rocky evidence and
@@ -411,5 +412,5 @@ background selection, Overview-owned artwork controls, per-Workspace random
 artwork, and a securely bounded OLM settings gear. Implementation has resumed
 inside this gate and is technically complete, including the later approved
 automatic-background, Workspace-signal, and unboxed-status refinements. The
-agent has returned for project-owner visual, interaction, policy, and recovery
-review. Gate 6.57 does not begin until this gate is accepted.
+project owner accepted Gate 6.56 and authorized its pull request on 2026-12-21.
+The gate is closed; pull request #20 is open for merge. Gate 6.57 has not begun.

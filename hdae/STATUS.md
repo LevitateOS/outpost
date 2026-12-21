@@ -3,7 +3,9 @@
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: [6.56 Appearance themes and backgrounds](gates-todo/6.56-appearance-backgrounds/GATE.md), owner-directed revision
+- Active gate: none. [Gate 6.56 Appearance themes and
+  backgrounds](gates-done/6.56-appearance-backgrounds/GATE.md) is accepted and
+  closed; pull request #20 is open.
 - Branch: `hdae/6.56-appearance-backgrounds` from merged `main` `6c61e3f`
 - Scope: shared named themes and accents; separate Workspace and Overview
   backgrounds; eight original bundled images; bounded Settings and Files
@@ -215,10 +217,8 @@
   forwarded only through PAM's documented SELinux environment. Disposable
   tests proved an unavailable role starts no desktop and malformed syntax
   prevents OLM startup; stale login sockets are removed before validation.
-- Exact next action: project-owner visual review of the deployed final Gate
-  6.56 refinement, especially the background-derived active border and unboxed
-  status glyphs. Do not start Gate 6.57, move this gate to done, or publish
-  without explicit acceptance and authorization.
+- Exact next action: merge pull request #20 when ready. Establish and align
+  Gate 6.57 only after the merge; it has not begun.
 
 ## Parallel work note
 
