@@ -61,6 +61,12 @@
   grid. Host and Rocky passed Shell 47/47, tokens 28/28, and strict Clippy.
   Retained frames are `/private/tmp/outpost-background-grid.png` and
   `/private/tmp/outpost-appearance-reset.png`.
+- A second owner review showed that the reset still ran before GTK changed the
+  active page, allowing the old catalog offset to be restored. Commit `ac2065e`
+  now switches pages first and repeats the top reset after the next UI layout
+  cycle. Host and Rocky each passed Shell 47/47 and strict Clippy. The live Back
+  journey returns to the Appearance heading and topmost controls; retained
+  evidence is `/private/tmp/outpost-appearance-scroll-fixed.png`.
 - Last evidence: Gate 6.55 implementation and deterministic verification are
   complete on 2026-12-21. Rocky Workspace passed 33 library, 17 supervisor,
   and 1 Ptyxis compatibility tests; the compositor passed 103 tests; strict

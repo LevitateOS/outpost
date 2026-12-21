@@ -244,6 +244,13 @@ choice through the existing shared token and compositor render paths.
   passed Shell 47/47, tokens 28/28, and strict Clippy. Live evidence is
   `/private/tmp/outpost-background-grid.png` and
   `/private/tmp/outpost-appearance-reset.png`.
+- A subsequent live review showed the original reset occurred before the Stack
+  changed pages, so GTK could restore the catalog offset afterward. Navigation
+  now switches pages first, resets immediately, and repeats the reset after the
+  next UI layout cycle. Host and Rocky each passed Shell 47/47 and strict
+  Clippy. The retained Back journey at
+  `/private/tmp/outpost-appearance-scroll-fixed.png` lands at the Appearance
+  heading with the scrollbar at its top stop.
 - Foundation verification reaches an unrelated pre-existing Gate 5.6 record
   failure: `hdae/gates-todo/5.6-pinball-3d/GATE.md lacks ## Source`. Gate 6.56
   does not modify that separate open gate.
@@ -276,7 +283,7 @@ choice through the existing shared token and compositor render paths.
   `c5f9d81`, `736868d`, `7dbcd6a`, `70f435c`, `ad7a32f`, `cd567c2`,
   `d9b4801`, `1b91c48`, `7a0300a`, `1e01a0c`, `ccac2e3`, `bd9a3e5`,
   `94e681a`, `80dc7a0`, `acadf38`, `f33b1c7`, `7aaa3f1`, `ebef042`,
-  `5591de7`, and `91d8196`
+  `5591de7`, `91d8196`, and `ac2065e`
 
 ## Review policy and outcome
 Human checkpoint. Owner review on 2026-12-21 requested compact/nested
