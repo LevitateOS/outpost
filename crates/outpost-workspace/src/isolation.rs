@@ -1,7 +1,8 @@
 use std::io;
 
 use outpost_platform::{
-    FolderShare, NetworkAccess, RootAccess, SealedWorkspacePolicy, WorkspaceProfile,
+    FolderShare, NetworkAccess, RootAccess, SealedWorkspacePolicy, WorkspaceCapability,
+    WorkspaceProfile,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -19,7 +20,11 @@ pub struct IsolationPlan {
     pub host_filesystem_read_only: bool,
     pub full_root_overlay: bool,
     pub private_writable_paths: bool,
+    pub private_devices: bool,
     pub no_new_privileges: bool,
+    pub camera_access: bool,
+    pub microphone_access: bool,
+    pub usb_access: bool,
 }
 
 impl IsolationPlan {
@@ -31,13 +36,17 @@ impl IsolationPlan {
         let network_broker =
             profile == WorkspaceProfile::Sandboxed && network_access == NetworkAccess::Enabled;
         let network_namespace = network_access == NetworkAccess::Disabled || network_broker;
+        let camera_access = policy.capability_allowed(WorkspaceCapability::Camera);
+        let microphone_access = policy.capability_allowed(WorkspaceCapability::Microphone);
+        let usb_access = policy.capability_allowed(WorkspaceCapability::Usb);
+        let restricted_devices = !camera_access || !microphone_access || !usb_access;
 
         Ok(Self {
             profile,
             root_access,
             network_access,
             user_namespace: false,
-            mount_namespace: disposable,
+            mount_namespace: disposable || restricted_devices,
             pid_namespace: disposable,
             ipc_namespace: disposable,
             uts_namespace: disposable,
@@ -46,7 +55,11 @@ impl IsolationPlan {
             host_filesystem_read_only: profile == WorkspaceProfile::Sandboxed,
             full_root_overlay: profile == WorkspaceProfile::Ephemeral,
             private_writable_paths: disposable,
+            private_devices: disposable || restricted_devices,
             no_new_privileges: root_access == RootAccess::Blocked,
+            camera_access,
+            microphone_access,
+            usb_access,
         })
     }
 }
@@ -162,14 +175,18 @@ mod linux {
         if plan.mount_namespace {
             make_mounts_private()
                 .map_err(|error| stage_error("private mount propagation", error))?;
+            if plan.private_devices && !plan.private_writable_paths {
+                mount_private_devices(Path::new("/"), plan)
+                    .map_err(|error| stage_error("private devices", error))?;
+            }
             if plan.private_writable_paths {
-                mount_private_outpost_runtime()
+                mount_private_outpost_runtime(plan)
                     .map_err(|error| stage_error("private Outpost runtime", error))?;
                 if plan.full_root_overlay {
-                    mount_overlay_root()
+                    mount_overlay_root(plan)
                         .map_err(|error| stage_error("disposable root overlay", error))?;
                 } else {
-                    mount_private_root(&shares)
+                    mount_private_root(plan, &shares)
                         .map_err(|error| stage_error("private root", error))?;
                 }
                 prepare_share_destinations(&shares)
@@ -184,6 +201,8 @@ mod linux {
                     .map_err(|error| stage_error("private writable paths", error))?;
                 link_private_wayland_socket()
                     .map_err(|error| stage_error("private Wayland socket", error))?;
+                link_private_media_sockets(plan)
+                    .map_err(|error| stage_error("private media sockets", error))?;
             }
             if plan.full_root_overlay {
                 mount_detached_folder_shares(&shares)
@@ -191,6 +210,8 @@ mod linux {
                 mount_folder_shares(&shares)
             }
             .map_err(|error| io::Error::new(error.kind(), format!("share mount: {error}")))?;
+            restrict_workspace_devices(plan)
+                .map_err(|error| stage_error("Workspace device policy", error))?;
         }
         if plan.network_namespace {
             bring_loopback_up().map_err(|error| stage_error("private loopback", error))?;
@@ -285,7 +306,7 @@ mod linux {
         apply_mount_attributes(Path::new("/"), MOUNT_ATTR_RDONLY, 0)
     }
 
-    fn mount_private_root(shares: &[PreparedFolderShare]) -> io::Result<()> {
+    fn mount_private_root(plan: IsolationPlan, shares: &[PreparedFolderShare]) -> io::Result<()> {
         let uid = unsafe { libc::getuid() };
         let gid = unsafe { libc::getgid() };
         let options = format!("mode=1777,uid={uid},gid={gid}");
@@ -334,12 +355,12 @@ mod linux {
             }
         }
         fs::create_dir(new_root.join("tmp"))?;
-        mount_private_devices(new_root)?;
+        mount_private_devices(new_root, plan)?;
         stage_folder_shares(new_root, shares)?;
         pivot_to_root(new_root)
     }
 
-    fn mount_overlay_root() -> io::Result<()> {
+    fn mount_overlay_root(plan: IsolationPlan) -> io::Result<()> {
         let lower = clone_root_mount()?;
         mount(
             Some(OsStr::new("tmpfs")),
@@ -380,12 +401,29 @@ mod linux {
         )?;
         label_private_root(&merged)?;
         apply_mount_attributes(&lower_path, MOUNT_ATTR_RDONLY, 0)?;
-        mount_private_devices(&merged)?;
+        mount_private_devices(&merged, plan)?;
         pivot_to_root(&merged)
     }
 
-    fn mount_private_devices(root: &Path) -> io::Result<()> {
+    fn mount_private_devices(root: &Path, plan: IsolationPlan) -> io::Result<()> {
         let devices = root.join("dev");
+        let staged_devices = if devices == Path::new("/dev") {
+            let staging = PathBuf::from(format!("/run/outpost/.device-source-{}", unsafe {
+                libc::getpid()
+            }));
+            fs::create_dir(&staging)?;
+            mount(
+                Some(OsStr::new("/dev")),
+                &staging,
+                None,
+                libc::MS_BIND | libc::MS_REC,
+                None,
+            )?;
+            Some(staging)
+        } else {
+            None
+        };
+        let host_devices = staged_devices.as_deref().unwrap_or(Path::new("/dev"));
         if !devices.is_dir() {
             fs::create_dir(&devices)?;
         }
@@ -398,7 +436,7 @@ mod linux {
         )?;
 
         for name in ["null", "zero", "full", "random", "urandom", "tty"] {
-            let source = Path::new("/dev").join(name);
+            let source = host_devices.join(name);
             let target = devices.join(name);
             fs::File::create(&target)?;
             mount(Some(source.as_os_str()), &target, None, libc::MS_BIND, None)?;
@@ -420,7 +458,7 @@ mod linux {
         std::os::unix::fs::symlink("/proc/self/fd/1", devices.join("stdout"))?;
         std::os::unix::fs::symlink("/proc/self/fd/2", devices.join("stderr"))?;
 
-        let host_dri = Path::new("/dev/dri");
+        let host_dri = host_devices.join("dri");
         if host_dri.is_dir() {
             let private_dri = devices.join("dri");
             fs::create_dir(&private_dri)?;
@@ -441,7 +479,73 @@ mod linux {
                 )?;
             }
         }
+        if plan.camera_access {
+            for entry in fs::read_dir(host_devices)? {
+                let entry = entry?;
+                let name = entry.file_name();
+                if name.as_bytes().starts_with(b"video") || name.as_bytes().starts_with(b"media") {
+                    bind_device_node(&entry.path(), &devices.join(name))?;
+                }
+            }
+        }
+        let host_sound = host_devices.join("snd");
+        if plan.microphone_access && host_sound.is_dir() {
+            bind_device_directory(&host_sound, &devices.join("snd"))?;
+        }
+        let host_usb = host_devices.join("bus/usb");
+        if plan.usb_access && host_usb.is_dir() {
+            bind_device_directory(&host_usb, &devices.join("bus/usb"))?;
+        }
+        if let Some(staging) = staged_devices {
+            let staging_path = os_cstring(staging.as_os_str())?;
+            // SAFETY: staging is a private recursive bind mount owned by this namespace.
+            if unsafe { libc::umount2(staging_path.as_ptr(), libc::MNT_DETACH) } < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            fs::remove_dir(staging)?;
+        }
         Ok(())
+    }
+
+    fn bind_device_node(source: &Path, target: &Path) -> io::Result<()> {
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::File::create(target)?;
+        mount(Some(source.as_os_str()), target, None, libc::MS_BIND, None)
+    }
+
+    fn bind_device_directory(source: &Path, target: &Path) -> io::Result<()> {
+        fs::create_dir_all(target)?;
+        mount(
+            Some(source.as_os_str()),
+            target,
+            None,
+            libc::MS_BIND | libc::MS_REC,
+            None,
+        )
+    }
+
+    fn restrict_workspace_devices(plan: IsolationPlan) -> io::Result<()> {
+        if !plan.microphone_access {
+            let runtime = invoking_runtime_dir();
+            mask_runtime_endpoint(&runtime.join("pipewire-0"))?;
+            mask_runtime_endpoint(&runtime.join("pulse/native"))?;
+        }
+        Ok(())
+    }
+
+    fn mask_runtime_endpoint(path: &Path) -> io::Result<()> {
+        if !path.exists() {
+            return Ok(());
+        }
+        mount(
+            Some(OsStr::new("/dev/null")),
+            path,
+            None,
+            libc::MS_BIND,
+            None,
+        )
     }
 
     fn label_private_root(root: &Path) -> io::Result<()> {
@@ -619,7 +723,7 @@ mod linux {
         Ok(())
     }
 
-    fn mount_private_outpost_runtime() -> io::Result<()> {
+    fn mount_private_outpost_runtime(plan: IsolationPlan) -> io::Result<()> {
         let Some(display) = env::var_os("OUTPOST_WAYLAND_DISPLAY") else {
             return Ok(());
         };
@@ -637,24 +741,54 @@ mod linux {
             libc::MS_NOSUID | libc::MS_NODEV,
             Some(OsStr::new(&options)),
         )?;
-        let runtime = env::var_os("XDG_RUNTIME_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(format!("/run/user/{uid}")));
+        let runtime = invoking_runtime_dir();
         let source = runtime.join(&display);
         let target = path.join("wayland-display");
         fs::File::create(&target)?;
-        mount(Some(source.as_os_str()), &target, None, libc::MS_BIND, None)
+        mount(Some(source.as_os_str()), &target, None, libc::MS_BIND, None)?;
+        if plan.microphone_access {
+            stage_runtime_endpoint(&runtime.join("pipewire-0"), &path.join("pipewire-0"))?;
+            stage_runtime_endpoint(&runtime.join("pulse/native"), &path.join("pulse-native"))?;
+        }
+        Ok(())
     }
 
     fn link_private_wayland_socket() -> io::Result<()> {
-        let uid = unsafe { libc::getuid() };
-        let runtime = env::var_os("XDG_RUNTIME_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(format!("/run/user/{uid}")));
+        let runtime = invoking_runtime_dir();
         let Some(display) = env::var_os("OUTPOST_WAYLAND_DISPLAY") else {
             return Ok(());
         };
         std::os::unix::fs::symlink("/run/outpost/wayland-display", runtime.join(display))
+    }
+
+    fn stage_runtime_endpoint(source: &Path, target: &Path) -> io::Result<()> {
+        if !source.exists() {
+            return Ok(());
+        }
+        fs::File::create(target)?;
+        mount(Some(source.as_os_str()), target, None, libc::MS_BIND, None)
+    }
+
+    fn link_private_media_sockets(plan: IsolationPlan) -> io::Result<()> {
+        if !plan.microphone_access {
+            return Ok(());
+        }
+        let runtime = invoking_runtime_dir();
+        if Path::new("/run/outpost/pipewire-0").exists() {
+            std::os::unix::fs::symlink("/run/outpost/pipewire-0", runtime.join("pipewire-0"))?;
+        }
+        if Path::new("/run/outpost/pulse-native").exists() {
+            fs::create_dir_all(runtime.join("pulse"))?;
+            std::os::unix::fs::symlink("/run/outpost/pulse-native", runtime.join("pulse/native"))?;
+        }
+        Ok(())
+    }
+
+    fn invoking_runtime_dir() -> PathBuf {
+        let uid = unsafe { libc::getuid() };
+        env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(format!("/run/user/{uid}")))
     }
 
     fn open_share_directory(path: &Path) -> io::Result<OwnedFd> {
@@ -1098,7 +1232,8 @@ pub fn wait_for_namespace_child(_pid: i32) -> io::Result<i32> {
 #[cfg(test)]
 mod tests {
     use outpost_platform::{
-        NetworkAccess, RootAccess, WorkspaceId, WorkspacePolicy, WorkspaceProfile,
+        NetworkAccess, RootAccess, WorkspaceCapability, WorkspaceId, WorkspacePolicy,
+        WorkspaceProfile,
     };
 
     use super::*;
@@ -1116,6 +1251,20 @@ mod tests {
             .unwrap()
     }
 
+    fn policy_with_disabled_capabilities(
+        profile: WorkspaceProfile,
+        capabilities: impl IntoIterator<Item = WorkspaceCapability>,
+    ) -> SealedWorkspacePolicy {
+        capabilities
+            .into_iter()
+            .fold(
+                WorkspacePolicy::new(WorkspaceId::new(1).unwrap()).with_profile(profile),
+                WorkspacePolicy::with_capability_disabled,
+            )
+            .seal()
+            .unwrap()
+    }
+
     #[test]
     fn host_default_uses_only_irreversible_privilege_blocking() {
         let plan = IsolationPlan::from_policy(&policy(
@@ -1127,8 +1276,12 @@ mod tests {
         assert!(plan.no_new_privileges);
         assert!(!plan.user_namespace);
         assert!(!plan.mount_namespace);
+        assert!(!plan.private_devices);
         assert!(!plan.network_namespace);
         assert!(!plan.host_filesystem_read_only);
+        assert!(plan.camera_access);
+        assert!(plan.microphone_access);
+        assert!(plan.usb_access);
     }
 
     #[test]
@@ -1142,6 +1295,7 @@ mod tests {
             .unwrap();
             assert!(!plan.user_namespace);
             assert!(plan.mount_namespace);
+            assert!(plan.private_devices);
             assert!(plan.pid_namespace);
             assert!(plan.ipc_namespace);
             assert!(plan.uts_namespace);
@@ -1178,5 +1332,25 @@ mod tests {
         assert!(host_root_airgap.network_namespace);
         assert!(!host_root_airgap.user_namespace);
         assert!(!host_root_airgap.no_new_privileges);
+    }
+
+    #[test]
+    fn device_restrictions_force_a_mount_boundary_for_every_profile() {
+        let plan = IsolationPlan::from_policy(&policy_with_disabled_capabilities(
+            WorkspaceProfile::HostAccess,
+            [
+                WorkspaceCapability::Camera,
+                WorkspaceCapability::Microphone,
+                WorkspaceCapability::Usb,
+            ],
+        ))
+        .unwrap();
+        assert!(plan.mount_namespace);
+        assert!(plan.private_devices);
+        assert!(!plan.camera_access);
+        assert!(!plan.microphone_access);
+        assert!(!plan.usb_access);
+        assert!(!plan.pid_namespace);
+        assert!(!plan.host_filesystem_read_only);
     }
 }
