@@ -171,9 +171,12 @@ impl PamBackend {
         self
     }
 
-    pub fn with_session_environment(mut self, name: &'static str, value: &'static str) -> Self {
-        self.session_environment
-            .insert(name.to_owned(), value.to_owned());
+    pub fn with_session_environment(
+        mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> Self {
+        self.session_environment.insert(name.into(), value.into());
         self
     }
 }

@@ -350,6 +350,7 @@ impl AppearanceMode {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SessionAction {
+    Lock,
     Logout,
     Restart,
     PowerOff,
@@ -358,6 +359,7 @@ enum SessionAction {
 impl SessionAction {
     fn parse(value: &str) -> Option<Self> {
         match value {
+            "lock" => Some(Self::Lock),
             "logout" => Some(Self::Logout),
             "restart" => Some(Self::Restart),
             "poweroff" => Some(Self::PowerOff),
@@ -367,6 +369,10 @@ impl SessionAction {
 
     fn loginctl_arguments(self, session_id: Option<&OsStr>) -> io::Result<Vec<OsString>> {
         match self {
+            Self::Lock => Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "screen locking is owned by the compositor",
+            )),
             Self::Logout => {
                 let session_id = session_id
                     .filter(|value| !value.is_empty())
@@ -1318,6 +1324,25 @@ fn spawn_greeter(wayland_display: &OsStr) -> io::Result<std::process::Child> {
         .env("OUTPOST_LOGIN_SESSIONS", sessions)
         .env("OUTPOST_LOGIN_DEFAULT_SESSION", default_session)
         .env("GTK_USE_PORTAL", "0");
+    command.spawn()
+}
+
+fn spawn_session_locker(wayland_display: &OsStr) -> io::Result<std::process::Child> {
+    let username = env::var("LOGNAME")
+        .or_else(|_| env::var("USER"))
+        .map_err(|_| io::Error::other("the authenticated username is unavailable"))?;
+    let session = env::var("XDG_SESSION_DESKTOP").unwrap_or_else(|_| "outpost".to_owned());
+    let mut command = Command::new("outpost-greeter");
+    command
+        .env("WAYLAND_DISPLAY", wayland_display)
+        .env("GDK_BACKEND", "wayland")
+        .env("GSK_RENDERER", "cairo")
+        .env("OUTPOST_LOGIN_LOCK", "1")
+        .env("OUTPOST_LOGIN_LOCK_USER", username)
+        .env("OUTPOST_LOGIN_SESSIONS", format!("{session}:Outpost"))
+        .env("OUTPOST_LOGIN_DEFAULT_SESSION", session)
+        .env("GTK_USE_PORTAL", "0");
+    configure_gtk_theme(&mut command);
     command.spawn()
 }
 
@@ -3150,6 +3175,10 @@ impl Drop for DirectOutput {
 
 struct State {
     greeter_mode: bool,
+    session_lock: Option<SessionLock>,
+    last_user_activity: Instant,
+    lock_idle_timeout: Option<Duration>,
+    lock_client: Option<ClientId>,
     display_handle: DisplayHandle,
     wayland_display: OsString,
     compositor_state: CompositorState,
@@ -3233,6 +3262,11 @@ struct State {
     zoom_notice_until: Option<Instant>,
 }
 
+struct SessionLock {
+    child: std::process::Child,
+    previous_view: ViewMode,
+}
+
 fn session_fade_alpha(started_at: Option<Instant>, now: Instant, reduced_motion: bool) -> f32 {
     let Some(started_at) = started_at else {
         return 0.0;
@@ -3271,7 +3305,84 @@ struct ClipboardReadResult {
 }
 
 impl State {
+    fn lock_session(&mut self) -> Result<(), String> {
+        if self.greeter_mode || self.session_lock.is_some() {
+            return Ok(());
+        }
+        let child = spawn_session_locker(&self.wayland_display)
+            .map_err(|error| format!("The screen lock could not be started: {error}"))?;
+        let previous_view = self.view_mode;
+        self.session_lock = Some(SessionLock {
+            child,
+            previous_view,
+        });
+        self.lock_client = None;
+        self.workspace_models[0].set_rail_width(0);
+        self.view_mode = ViewMode::Workspace(0);
+        self.view_transition = None;
+        self.output_dirty = true;
+        self.full_output_damage = true;
+        tracing::info!("session lock started");
+        Ok(())
+    }
+
+    fn advance_session_lock(&mut self) {
+        let Some(lock) = self.session_lock.as_mut() else {
+            return;
+        };
+        let status = match lock.child.try_wait() {
+            Ok(Some(status)) => status,
+            Ok(None) => return,
+            Err(error) => {
+                tracing::warn!(?error, "could not inspect session lock");
+                return;
+            }
+        };
+        if status.success() {
+            let previous_view = lock.previous_view;
+            self.session_lock = None;
+            self.lock_client = None;
+            self.workspace_models[0].set_modal(None);
+            self.workspace_models[0].set_rail_width(outpost_tokens::RAIL_WIDTH);
+            self.view_mode = previous_view;
+            self.last_user_activity = Instant::now();
+            self.output_dirty = true;
+            self.full_output_damage = true;
+            tracing::info!("session lock released after PAM reauthentication");
+            return;
+        }
+        tracing::warn!(
+            ?status,
+            "session lock exited without authentication; restarting"
+        );
+        match spawn_session_locker(&self.wayland_display) {
+            Ok(child) => {
+                lock.child = child;
+                self.lock_client = None;
+            }
+            Err(error) => tracing::error!(?error, "could not restart required session lock"),
+        }
+    }
+
+    fn enforce_idle_lock(&mut self, now: Instant) {
+        if self.session_lock.is_none()
+            && self
+                .lock_idle_timeout
+                .is_some_and(|timeout| now.duration_since(self.last_user_activity) >= timeout)
+            && let Err(error) = self.lock_session()
+        {
+            tracing::error!(%error, "required idle lock failed");
+        }
+    }
+
     fn workspace_for_process(&mut self, pid: u32) -> Option<usize> {
+        if self
+            .session_lock
+            .as_ref()
+            .is_some_and(|lock| lock.child.id() == pid)
+        {
+            return Some(0);
+        }
         if let Some(workspace) = self.shell_workspace_for_pid(pid) {
             return Some(workspace);
         }
@@ -4778,7 +4889,35 @@ impl State {
             .and_then(|suffix| suffix.parse::<usize>().ok())
             .and_then(|number| number.checked_sub(1))
             .filter(|index| *index < self.workspace_models.len());
-        if app_id == "org.resf.Outpost.Greeter" {
+        if app_id == "org.resf.Outpost.Greeter"
+            && self.session_lock.is_some()
+            && self.lock_client.as_ref() == Some(&self.surfaces[record_index].client)
+        {
+            let geometry = core_rect(self.output.size);
+            let id = SurfaceId(self.next_surface_id);
+            self.next_surface_id += 1;
+            self.workspace_models[0].set_modal(Some((id, geometry)));
+            self.surfaces[record_index].workspace = 0;
+            self.surfaces[record_index].role = SurfaceRole::Modal(id);
+            surface.with_pending_state(|state| {
+                state.states.set(xdg_toplevel::State::Activated);
+                state.states.set(xdg_toplevel::State::Fullscreen);
+                state.size = Some((geometry.width, geometry.height).into());
+            });
+            surface.send_configure();
+            if let Some(keyboard) = self.seat.get_keyboard() {
+                keyboard.set_focus(
+                    self,
+                    Some(surface.wl_surface().clone()),
+                    SERIAL_COUNTER.next_serial(),
+                );
+            }
+            self.damage_workspace(0, true);
+            self.full_output_damage = true;
+            tracing::info!("mapped authenticated session lock surface");
+            return;
+        }
+        if app_id == "org.resf.Outpost.Greeter" && self.greeter_mode {
             self.surfaces[record_index].workspace = 0;
             // The greeter is the sole full-output surface in its zero-rail
             // Workspace. Reusing the Empty role keeps it in the authoritative
@@ -5633,8 +5772,12 @@ impl State {
             ["v1", "session-action", action] => {
                 let action = SessionAction::parse(action)
                     .ok_or_else(|| "That power action is not available.".to_owned())?;
-                start_session_action(action)
-                    .map_err(|error| format!("The power action could not be started: {error}"))
+                if action == SessionAction::Lock {
+                    self.lock_session()
+                } else {
+                    start_session_action(action)
+                        .map_err(|error| format!("The power action could not be started: {error}"))
+                }
             }
             ["v1", "close-clients"] => {
                 let clients = self
@@ -7145,6 +7288,14 @@ impl State {
     }
 
     fn process_input(&mut self, event: InputEvent<LibinputInputBackend>) {
+        if self.session_lock.is_none()
+            && !matches!(
+                &event,
+                InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }
+            )
+        {
+            self.last_user_activity = Instant::now();
+        }
         match event {
             InputEvent::DeviceAdded { mut device } => {
                 let sysname = device.sysname().to_owned();
@@ -7172,6 +7323,9 @@ impl State {
                         serial,
                         time,
                         move |state, modifiers, key| {
+                            if state.session_lock.is_some() {
+                                return smithay::input::keyboard::FilterResult::Forward;
+                            }
                             let keysym = key
                                 .raw_latin_sym_or_raw_current_sym()
                                 .map(|keysym| keysym.raw());
@@ -9629,10 +9783,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     event_loop.handle().insert_source(socket, {
         let disconnected_clients = disconnected_clients.clone();
         move |stream, _, state| {
-            let Some(workspace) = peer_process_id(&stream)
-                .ok()
-                .and_then(|pid| state.workspace_for_process(pid))
-            else {
+            let Some(pid) = peer_process_id(&stream).ok() else {
+                tracing::warn!("rejected Wayland client without peer credentials");
+                return;
+            };
+            let Some(workspace) = state.workspace_for_process(pid) else {
                 tracing::warn!("rejected unattributed named-socket Wayland client");
                 return;
             };
@@ -9644,6 +9799,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }),
             ) {
                 Ok(client) => {
+                    if state
+                        .session_lock
+                        .as_ref()
+                        .is_some_and(|lock| lock.child.id() == pid)
+                    {
+                        state.lock_client = Some(client.id());
+                    }
                     state.client_workspaces.insert(client.id(), workspace);
                     tracing::info!(
                         workspace = workspace + 1,
@@ -9773,8 +9935,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let clipboard_cache = ClipboardCache::open(clipboard_cache_path())?;
     let clipboard_results = Arc::new(Mutex::new(Vec::new()));
+    let lock_idle_timeout = env::var("OUTPOST_LOCK_IDLE_SECONDS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|seconds| (30..=86_400).contains(seconds))
+        .map(Duration::from_secs);
     let mut state = State {
         greeter_mode,
+        session_lock: None,
+        last_user_activity: Instant::now(),
+        lock_idle_timeout,
+        lock_client: None,
         display_handle,
         wayland_display: socket_name.clone(),
         compositor_state,
@@ -9927,6 +10098,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     loop {
         event_loop.dispatch(Some(state.render_timeout()), &mut state)?;
+        state.enforce_idle_lock(Instant::now());
+        state.advance_session_lock();
         state.reload_machine_policy_if_needed(Instant::now());
         state.advance_wheel_animation();
         state.begin_pending_clipboard_capture();
@@ -12349,6 +12522,8 @@ mod tests {
 
     #[test]
     fn session_actions_map_only_to_bounded_logind_commands() {
+        assert_eq!(SessionAction::parse("lock"), Some(SessionAction::Lock));
+        assert!(SessionAction::Lock.loginctl_arguments(None).is_err());
         assert_eq!(
             SessionAction::Logout
                 .loginctl_arguments(Some(OsStr::new("962")))

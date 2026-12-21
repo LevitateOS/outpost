@@ -125,6 +125,7 @@ struct RunningWindow {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum SessionAction {
+    Lock,
     Logout,
     Restart,
     PowerOff,
@@ -150,6 +151,7 @@ enum FileBrowserRequest {
 impl SessionAction {
     fn encode(self) -> &'static str {
         match self {
+            Self::Lock => "v1 session-action lock\n",
             Self::Logout => "v1 session-action logout\n",
             Self::Restart => "v1 session-action restart\n",
             Self::PowerOff => "v1 session-action poweroff\n",
@@ -158,6 +160,7 @@ impl SessionAction {
 
     fn confirmation(self) -> &'static str {
         match self {
+            Self::Lock => "Lock this Outpost session now?",
             Self::Logout => "Log out of Outpost now?",
             Self::Restart => "Restart Outpost now?",
             Self::PowerOff => "Power off this computer now?",
@@ -4009,6 +4012,8 @@ fn power_panel() -> GtkBox {
     stack.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
 
     let actions = GtkBox::new(Orientation::Vertical, 8);
+    let lock = Button::with_label("Lock");
+    lock.add_css_class("outpost-status-action");
     let logout = Button::with_label("Log Out");
     logout.add_css_class("outpost-status-action");
     let restart = Button::with_label("Restart");
@@ -4016,6 +4021,7 @@ fn power_panel() -> GtkBox {
     let power_off = Button::with_label("Power Off");
     power_off.add_css_class("outpost-status-action");
     power_off.add_css_class("destructive-action");
+    actions.append(&lock);
     actions.append(&logout);
     actions.append(&restart);
     actions.append(&power_off);
@@ -4046,6 +4052,7 @@ fn power_panel() -> GtkBox {
     stack.set_visible_child_name("actions");
     let selected = Rc::new(Cell::new(SessionAction::Restart));
     for (button, action) in [
+        (lock, SessionAction::Lock),
         (logout, SessionAction::Logout),
         (restart, SessionAction::Restart),
         (power_off, SessionAction::PowerOff),
@@ -4787,6 +4794,7 @@ mod tests {
 
     #[test]
     fn power_actions_encode_only_after_the_confirmation_choice() {
+        assert_eq!(SessionAction::Lock.encode(), "v1 session-action lock\n");
         assert_eq!(SessionAction::Logout.encode(), "v1 session-action logout\n");
         assert_eq!(
             SessionAction::Restart.encode(),

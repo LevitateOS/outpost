@@ -37,6 +37,7 @@ fn main() -> glib::ExitCode {
 }
 
 fn build_ui(application: &Application) {
+    let lock_mode = env::var_os("OUTPOST_LOGIN_LOCK").is_some();
     let provider = gtk::CssProvider::new();
     provider.load_from_data(&stylesheet());
     let display = gdk::Display::default().expect("greeter display");
@@ -116,6 +117,10 @@ fn build_ui(application: &Application) {
     username.set_hexpand(true);
     username.set_margin_bottom(19);
     card.append(&username);
+    if lock_mode {
+        username.set_text(&env::var("OUTPOST_LOGIN_LOCK_USER").unwrap_or_default());
+        username.set_sensitive(false);
+    }
     let smart_card_only = env::var_os("OUTPOST_LOGIN_SMART_CARD_ONLY").is_some();
     let password_label = Label::new(Some(if smart_card_only {
         "Smart card PIN"
@@ -152,6 +157,7 @@ fn build_ui(application: &Application) {
     session_label.set_xalign(0.0);
     session_row.append(&session_label);
     session_row.append(&session);
+    session_row.set_visible(!lock_mode);
     card.append(&session_row);
 
     let actions = GtkBox::new(Orientation::Vertical, 8);
@@ -188,6 +194,7 @@ fn build_ui(application: &Application) {
         let sign_in = sign_in.clone();
         let mark = mark.clone();
         let submitting = Rc::clone(&submitting);
+        let application = application.clone();
         move || {
             if submitting.replace(true) {
                 return;
@@ -214,6 +221,7 @@ fn build_ui(application: &Application) {
             let root_clone = transition_root.clone();
             let reduced_motion_clone = Rc::clone(&transition_reduced_motion);
             let submitting_clone = Rc::clone(&submitting);
+            let application_clone = application.clone();
             let pending = Arc::new(Mutex::new(None));
             let pending_worker = Arc::clone(&pending);
             std::thread::spawn(move || {
@@ -245,6 +253,12 @@ fn build_ui(application: &Application) {
                         } else {
                             "session-transition"
                         });
+                        if lock_mode {
+                            let application = application_clone.clone();
+                            glib::timeout_add_local_once(Duration::from_millis(680), move || {
+                                application.quit();
+                            });
+                        }
                     }
                     AuthenticationResponse::Denied | AuthenticationResponse::Failed => {
                         status_clone.set_text("That sign-in could not be completed.");
@@ -324,7 +338,9 @@ fn build_ui(application: &Application) {
     });
     content.add_overlay(&clock);
 
-    let authentication = Label::new(Some(if smart_card_only {
+    let authentication = Label::new(Some(if lock_mode {
+        "Session locked"
+    } else if smart_card_only {
         "Smart-card authentication required"
     } else {
         "Local authentication"

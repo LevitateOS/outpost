@@ -169,8 +169,21 @@ mod linux {
             let mut backend = PamBackend::new(pam_service, "tty1", &session.id)
                 .map_err(io::Error::other)?
                 .with_selinux_transition(configuration.selinux.clone());
+            if let Some(banner) = &configuration.authentication.banner {
+                backend = backend.with_session_environment("OUTPOST_LOGIN_BANNER", banner);
+            }
+            if configuration.authentication.mode == AuthenticationMode::SmartCardOnly {
+                backend = backend.with_session_environment("OUTPOST_LOGIN_SMART_CARD_ONLY", "1");
+            }
             if configuration.authentication.require_screen_lock {
                 backend = backend.with_session_environment("OUTPOST_REQUIRE_SCREEN_LOCK", "1");
+                backend = backend.with_session_environment(
+                    "OUTPOST_LOCK_IDLE_SECONDS",
+                    configuration
+                        .authentication
+                        .screen_lock_idle_seconds
+                        .to_string(),
+                );
             }
             let login = backend.authenticate(&request.username, &request.password);
             drop(request.password);
@@ -194,8 +207,9 @@ mod linux {
         drop(socket);
         let _ = fs::remove_file(SOCKET_PATH);
         stop_greeter_worker(greeter)?;
-
-        run_authenticated_session(session, login)
+        let unlock_socket = bind_socket(login.identity().uid, login.identity().gid)?;
+        unlock_socket.set_nonblocking(true)?;
+        run_authenticated_session(session, login, unlock_socket, configuration)
     }
 
     struct GreeterWorker {
@@ -294,7 +308,14 @@ mod linux {
             .ok_or_else(|| io::Error::other("greeter worker failed during shutdown"))
     }
 
-    fn run_authenticated_session(session: &Session, login: impl ManagedLogin) -> io::Result<()> {
+    fn run_authenticated_session(
+        session: &Session,
+        login: impl ManagedLogin,
+        unlock_socket: UnixListener,
+        configuration: &LoginManagerConfiguration,
+    ) -> io::Result<()> {
+        let username = login.identity().username.clone();
+        let session_id = session.id.clone();
         let mut login = login;
         let manager_pid = i32::try_from(std::process::id())
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid manager PID"))?;
@@ -306,6 +327,7 @@ mod linux {
             return Err(io::Error::last_os_error());
         }
         if worker_pid == 0 {
+            drop(unlock_socket);
             // SAFETY: the child has a single manager parent and must not outlive it.
             let armed = unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) } == 0
                 && unsafe { libc::getppid() } == manager_pid;
@@ -330,19 +352,74 @@ mod linux {
         let mut status = 0;
         loop {
             // SAFETY: worker_pid is the direct child created above.
-            let waited = unsafe { libc::waitpid(worker_pid, &mut status, 0) };
+            let waited = unsafe { libc::waitpid(worker_pid, &mut status, libc::WNOHANG) };
             if waited == worker_pid {
                 break;
+            }
+            if waited == 0 {
+                service_unlock_requests(&unlock_socket, &username, &session_id, configuration)?;
+                thread::sleep(Duration::from_millis(40));
+                continue;
             }
             let error = io::Error::last_os_error();
             if error.kind() != io::ErrorKind::Interrupted {
                 return Err(error);
             }
         }
+        drop(unlock_socket);
+        remove_socket()?;
         if libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0 {
             Ok(())
         } else {
             Err(io::Error::other("authenticated session worker failed"))
+        }
+    }
+
+    fn service_unlock_requests(
+        socket: &UnixListener,
+        username: &str,
+        session_id: &str,
+        configuration: &LoginManagerConfiguration,
+    ) -> io::Result<()> {
+        loop {
+            let (mut stream, _) = match socket.accept() {
+                Ok(connection) => connection,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(()),
+                Err(error) => return Err(error),
+            };
+            stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+            let Ok(LoginManagerRequest::Authenticate(request)) =
+                read_login_manager_request(&stream)
+            else {
+                let _ = write_authentication_response(&mut stream, AuthenticationResponse::Failed);
+                continue;
+            };
+            if request.username != username || request.session != session_id {
+                drop(request.password);
+                write_authentication_response(&mut stream, AuthenticationResponse::Denied)?;
+                log_event("unlock-rejected", "reason=identity-mismatch");
+                continue;
+            }
+            let pam_service = match configuration.authentication.mode {
+                AuthenticationMode::Password => PAM_SERVICE,
+                AuthenticationMode::SmartCardOnly => SMART_CARD_PAM_SERVICE,
+            };
+            let mut backend = PamBackend::new(pam_service, "tty1", session_id)
+                .map_err(io::Error::other)?
+                .with_selinux_transition(configuration.selinux.clone());
+            let result = backend.authenticate(username, &request.password);
+            drop(request.password);
+            match result {
+                Ok(login) => {
+                    drop(login);
+                    write_authentication_response(&mut stream, AuthenticationResponse::Accepted)?;
+                    log_event("unlock-accepted", &format!("session={session_id}"));
+                }
+                Err(error) => {
+                    log_authentication_denial(error);
+                    write_authentication_response(&mut stream, AuthenticationResponse::Denied)?;
+                }
+            }
         }
     }
 
@@ -433,14 +510,14 @@ mod linux {
             .map(|session| format!("{}:{}", session.id, session.name.replace([':', ';'], " ")))
             .collect::<Vec<_>>()
             .join(";");
-        let mut command = vec![
+        let mut command: Vec<std::ffi::OsString> = vec![
             "/usr/bin/env".into(),
             "OUTPOST_GREETER_MODE=1".into(),
-            format!("OUTPOST_LOGIN_SESSIONS={catalog}"),
-            format!("OUTPOST_LOGIN_DEFAULT_SESSION={default_session}"),
+            format!("OUTPOST_LOGIN_SESSIONS={catalog}").into(),
+            format!("OUTPOST_LOGIN_DEFAULT_SESSION={default_session}").into(),
         ];
         if let Some(banner) = &configuration.authentication.banner {
-            command.push(format!("OUTPOST_LOGIN_BANNER={banner}"));
+            command.push(format!("OUTPOST_LOGIN_BANNER={banner}").into());
         }
         if configuration.authentication.mode == AuthenticationMode::SmartCardOnly {
             command.push("OUTPOST_LOGIN_SMART_CARD_ONLY=1".into());

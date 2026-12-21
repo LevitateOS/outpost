@@ -17,6 +17,7 @@ pub struct AuthenticationPolicy {
     pub banner: Option<String>,
     pub maximum_failed_attempts: Option<u16>,
     pub require_screen_lock: bool,
+    pub screen_lock_idle_seconds: u32,
 }
 
 impl Default for AuthenticationPolicy {
@@ -26,6 +27,7 @@ impl Default for AuthenticationPolicy {
             banner: None,
             maximum_failed_attempts: None,
             require_screen_lock: false,
+            screen_lock_idle_seconds: 300,
         }
     }
 }
@@ -197,6 +199,15 @@ pub fn parse_configuration(
                     _ => return Err(ConfigurationError::Invalid),
                 };
             }
+            ("Authentication", "ScreenLockIdleSeconds") => {
+                let seconds = value
+                    .parse::<u32>()
+                    .map_err(|_| ConfigurationError::Invalid)?;
+                if !(30..=86_400).contains(&seconds) {
+                    return Err(ConfigurationError::Invalid);
+                }
+                configuration.authentication.screen_lock_idle_seconds = seconds;
+            }
             ("SELinux", "Role") if valid_role(value) => {
                 configuration.selinux.role = Some(value.to_owned());
             }
@@ -293,6 +304,7 @@ mod tests {
             Some(3)
         );
         assert!(configuration.authentication.require_screen_lock);
+        assert_eq!(configuration.authentication.screen_lock_idle_seconds, 300);
     }
 
     #[test]
@@ -322,6 +334,7 @@ mod tests {
             "[Authentication]\nMaximumFailedAttempts=0\n",
             "[Authentication]\nMaximumFailedAttempts=101\n",
             "[Authentication]\nRequireScreenLock=yes\n",
+            "[Authentication]\nScreenLockIdleSeconds=29\n",
         ] {
             assert_eq!(
                 parse_configuration(contents),
