@@ -263,10 +263,13 @@ fn valid_background_path(value: &str) -> bool {
 }
 
 fn validate_trusted_background(path: &Path) -> Result<(), ConfigurationError> {
-    let metadata = fs::metadata(path).map_err(|error| ConfigurationError::Io(error.kind()))?;
+    let metadata =
+        fs::symlink_metadata(path).map_err(|error| ConfigurationError::Io(error.kind()))?;
     if !metadata.is_file() || metadata.uid() != 0 || metadata.mode() & 0o022 != 0 {
         return Err(ConfigurationError::Untrusted);
     }
+    let png = fs::read(path).map_err(|error| ConfigurationError::Io(error.kind()))?;
+    crate::validate_login_background_png(&png).map_err(|_| ConfigurationError::Invalid)?;
     Ok(())
 }
 

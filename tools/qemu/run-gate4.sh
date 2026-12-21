@@ -115,6 +115,7 @@ EOF
 
 sudo useradd --system --home-dir /var/lib/outpost-greeter --create-home \
     --shell /usr/sbin/nologin --groups video,render,input outpost-greeter 2>/dev/null || true
+sudo install -d -m 0755 /var/lib/outpost
 sudo install -d -o outpost-greeter -g outpost-greeter -m 0750 /var/lib/outpost-greeter
 sudo install -d -m 0755 /usr/share/wayland-sessions /etc/outpost /etc/systemd/journald.conf.d
 sudo install -m 0644 platform/login-manager/outpost.desktop \
