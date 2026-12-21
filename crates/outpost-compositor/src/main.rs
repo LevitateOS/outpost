@@ -680,7 +680,7 @@ impl Default for Preferences {
             theme: outpost_tokens::Theme::Horizon,
             accent: outpost_tokens::Accent::Amber,
             workspace_backgrounds: vec!["default".to_owned()],
-            overview_background: "default".to_owned(),
+            overview_background: "ember-reach".to_owned(),
             application_scale_percent: DEFAULT_APPLICATION_SCALE_PERCENT,
             reduced_motion: false,
             high_contrast: false,
@@ -814,6 +814,17 @@ fn choose_workspace_background(
 }
 
 impl Preferences {
+    fn fresh(entropy: u64) -> Self {
+        let mut preferences = Self::default();
+        preferences.workspace_backgrounds[0] = choose_workspace_background(
+            &preferences.workspace_backgrounds,
+            &preferences.active_workspaces,
+            0,
+            entropy,
+        );
+        preferences
+    }
+
     fn parse(contents: &str) -> Self {
         let mut preferences = Self::default();
         for line in contents.lines() {
@@ -1136,7 +1147,13 @@ impl Preferences {
     fn load(path: &Path) -> io::Result<Self> {
         match std::fs::read_to_string(path) {
             Ok(contents) => Ok(Self::parse(&contents)),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                let entropy = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_nanos() as u64;
+                Ok(Self::fresh(entropy))
+            }
             Err(error) => Err(error),
         }
     }
@@ -14816,6 +14833,28 @@ mod tests {
         let active = vec![true; exhausted.len()];
         let selected = choose_workspace_background(&exhausted, &active, usize::MAX, u64::MAX);
         assert!(outpost_tokens::background(&selected).is_some());
+    }
+
+    #[test]
+    fn fresh_profiles_coordinate_factory_artwork_without_linking_selections() {
+        let first = Preferences::fresh(0);
+        let second = Preferences::fresh(1);
+        assert_eq!(first.overview_background, "ember-reach");
+        assert_eq!(second.overview_background, "ember-reach");
+        assert_eq!(
+            first.workspace_backgrounds[0],
+            outpost_tokens::BACKGROUNDS[0].id
+        );
+        assert_eq!(
+            second.workspace_backgrounds[0],
+            outpost_tokens::BACKGROUNDS[1].id
+        );
+
+        let restored = Preferences::parse(
+            "overview-background=moonstone-drift\nworkspace.1.background=solar-veil\n",
+        );
+        assert_eq!(restored.overview_background, "moonstone-drift");
+        assert_eq!(restored.workspace_backgrounds[0], "solar-veil");
     }
 
     #[test]
