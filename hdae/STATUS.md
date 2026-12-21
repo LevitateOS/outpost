@@ -90,9 +90,9 @@
   bottom status/actions, typography, spacing, controls, and two-column balance.
 - Accepted Gate 6.97: moved to `gates-done/` after explicit owner acceptance on
   2026-12-20. Publication remains separately unauthorized.
-- Retained review VM: Gate 6.55 binaries through `076febb` are deployed with an
+- Retained review VM: Gate 6.55 binaries through `f0c877d` are deployed with an
   authenticated OLM desktop session running, one active OLM service, and the
-  targeted policy enforcing. Commit `0313bb2` changes only the host QEMU
+  targeted policy enforcing. Commit `5635dab` changes only the host QEMU
   verification path. The retained VM must not be used for destructive STIG
   remediation.
 - Targeted baseline on disposable port 2223 now proves the minimum design:

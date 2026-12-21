@@ -121,7 +121,7 @@ processes, rather than merely hiding Outpost controls.
   architecture, and QEMU harness contracts -> no regression.
 
 ## Evidence
-- Commits `64ef22d` through `076febb` implement the versioned policy model,
+- Commits `b73fe40` through `f0c877d` implement the versioned policy model,
   Workspace controls, namespace/device/media/persistence boundaries, filtered
   system D-Bus, system mutation restrictions, atomic reload, OLM/PAM controls,
   authenticated locking, preserved filtered-bus upstream access, and
@@ -154,7 +154,7 @@ processes, rather than merely hiding Outpost controls.
   service controls, forced-child recovery, and reboot.
 - The first refreshed targeted run correctly exposed that the legacy QEMU
   harness bypassed Workspace ancestry by writing the compositor control socket
-  from SSH. Commit `0313bb2` moved verification to trusted compositor input and
+  from SSH. Commit `5635dab` moved verification to trusted compositor input and
   added a harness contract rejecting that bypass; the complete matrix then
   passed.
 
@@ -189,9 +189,9 @@ processes, rather than merely hiding Outpost controls.
 - Planned commits: gate and policy contract; Workspace policy and UX; privilege
   and device enforcement; system/media/network enforcement; OLM/PAM controls;
   revocation/audit lifecycle; Rocky/STIG evidence and final documentation
-- Actual commits: `dda83c6`, `64ef22d`, `ac71dff`, `0fbc467`, `d4c25e4`,
-  `4c337c1`, `4cf6eb5`, `cd7801a`, `25ccfac`, `3f25531`, `1a981e8`,
-  `076febb`, and `0313bb2`
+- Actual commits: `8c503e9`, `b73fe40`, `8d7aa1d`, `7a1016a`, `459ee65`,
+  `7052a14`, `b071126`, `fe7dc9a`, `9cd583b`, `28841ad`, `ab3d8b9`,
+  `f0c877d`, `5635dab`, and `f11144a`
 
 ## Review policy and outcome
 Human checkpoint. The project owner approved the complete layered architecture
