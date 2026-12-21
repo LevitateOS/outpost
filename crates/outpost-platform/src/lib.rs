@@ -372,7 +372,7 @@ impl MachinePolicy {
         }
     }
 
-    pub fn restricts_more_than(&self, previous: &Self) -> bool {
+    pub fn restricts_workspace_more_than(&self, previous: &Self) -> bool {
         WorkspaceProfile::ALL
             .into_iter()
             .any(|profile| previous.allows_profile(profile) && !self.allows_profile(profile))
@@ -385,6 +385,10 @@ impl MachinePolicy {
             || (!previous.require_selinux_enforcing && self.require_selinux_enforcing)
             || (self.required_selinux_policy.is_some()
                 && self.required_selinux_policy != previous.required_selinux_policy)
+    }
+
+    pub fn restricts_more_than(&self, previous: &Self) -> bool {
+        self.restricts_workspace_more_than(previous)
             || ScreensaverKind::ALL.into_iter().any(|screensaver| {
                 previous.screensaver_allowed(screensaver) && !self.screensaver_allowed(screensaver)
             })

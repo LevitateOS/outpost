@@ -148,6 +148,7 @@ const LEGACY_DEMO_PATHS: [&str; 3] = [
     "/run/user/1000/outpost-terminal-grid",
 ];
 const CONTENT_FRAME_INTERVAL: Duration = Duration::from_millis(33);
+const SCREENSAVER_FRAME_INTERVAL: Duration = Duration::from_millis(50);
 const SESSION_FADE_IN_DURATION: Duration = Duration::from_millis(600);
 const REDUCED_MOTION_SESSION_FADE_IN_DURATION: Duration = Duration::from_millis(140);
 const WINDOW_BUTTON_LAYOUT: &str = ":minimize,maximize,close";
@@ -1520,6 +1521,9 @@ fn spawn_workspace_shell(
     workspace: usize,
     wayland_display: &OsStr,
     preferences: &Preferences,
+    effective_screensaver: ScreensaverSettings,
+    machine_policy: &MachinePolicy,
+    legacy_lock_idle_seconds: Option<u32>,
 ) -> io::Result<std::process::Child> {
     let index = workspace.saturating_sub(1);
     let tint = workspace_tint(
@@ -1531,6 +1535,12 @@ fn spawn_workspace_shell(
     );
     publish_workspace_tint(index, tint)?;
     let mut shell_command = Command::new("outpost-shell");
+    let allowed_screensavers = ScreensaverKind::ALL
+        .into_iter()
+        .filter(|screensaver| machine_policy.screensaver_allowed(*screensaver))
+        .map(ScreensaverKind::label)
+        .collect::<Vec<_>>()
+        .join(",");
     shell_command
         .arg(workspace.to_string())
         .env("WAYLAND_DISPLAY", wayland_display)
@@ -1562,6 +1572,49 @@ fn spawn_workspace_shell(
                 "enabled"
             } else {
                 "disabled"
+            },
+        )
+        .env("OUTPOST_SCREENSAVER", effective_screensaver.kind.label())
+        .env(
+            "OUTPOST_SCREENSAVER_IDLE_SECONDS",
+            effective_screensaver.idle_seconds.to_string(),
+        )
+        .env(
+            "OUTPOST_SCREENSAVER_LOCK_DELAY_SECONDS",
+            effective_screensaver
+                .lock_delay_seconds
+                .map_or_else(|| "never".to_owned(), |seconds| seconds.to_string()),
+        )
+        .env("OUTPOST_ALLOWED_SCREENSAVERS", allowed_screensavers)
+        .env(
+            "OUTPOST_SCREENSAVER_SELECTION_LOCKED",
+            if machine_policy.screensaver_allowed(preferences.screensaver) {
+                "no"
+            } else {
+                "yes"
+            },
+        )
+        .env(
+            "OUTPOST_SCREENSAVER_IDLE_LOCKED",
+            if machine_policy.maximum_screensaver_idle_seconds().is_some()
+                || legacy_lock_idle_seconds.is_some()
+            {
+                "yes"
+            } else {
+                "no"
+            },
+        )
+        .env(
+            "OUTPOST_SCREENSAVER_LOCK_DELAY_LOCKED",
+            if machine_policy.require_screen_lock()
+                || machine_policy
+                    .maximum_screensaver_lock_delay_seconds()
+                    .is_some()
+                || legacy_lock_idle_seconds.is_some()
+            {
+                "yes"
+            } else {
+                "no"
             },
         )
         .env(
@@ -3156,6 +3209,7 @@ impl DirectOutput {
         overview_power_open: bool,
         workspace_creation: Option<WorkspaceCreationState>,
         overview_system_settings: Option<OverviewSystemSettingsState>,
+        screensaver: Option<&MemoryRenderBuffer>,
         session_fade_alpha: f32,
         damage: &[Rectangle<i32, Physical>],
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -3397,6 +3451,19 @@ impl DirectOutput {
                 )
             })
             .transpose()?;
+        let screensaver = screensaver
+            .map(|buffer| {
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    (0.0, 0.0),
+                    buffer,
+                    None,
+                    Some(Rectangle::from_size(self.physical_size.to_logical(1)).to_f64()),
+                    Some(self.size.to_logical(1)),
+                    Kind::Unspecified,
+                )
+            })
+            .transpose()?;
         let session_transition = (session_fade_alpha > 0.0)
             .then(|| {
                 MemoryRenderBufferRenderElement::from_buffer(
@@ -3537,6 +3604,9 @@ impl DirectOutput {
             }
             draw_render_elements(&mut frame, self.scale, &dnd_icon, &damage)?;
             draw_render_elements(&mut frame, self.scale, &surface_cursor, &damage)?;
+            if let Some(screensaver) = screensaver {
+                draw_render_elements(&mut frame, self.scale, &[screensaver], &damage)?;
+            }
             if let Some(transition) = session_transition {
                 draw_render_elements(&mut frame, self.scale, &[transition], &damage)?;
             }
@@ -3569,8 +3639,8 @@ impl Drop for DirectOutput {
 struct State {
     greeter_mode: bool,
     session_lock: Option<SessionLock>,
-    last_user_activity: Instant,
-    lock_idle_timeout: Option<Duration>,
+    screensaver: screensaver::Controller,
+    legacy_lock_idle_seconds: Option<u32>,
     lock_client: Option<ClientId>,
     display_handle: DisplayHandle,
     wayland_display: OsString,
@@ -3703,10 +3773,42 @@ struct ClipboardReadResult {
 }
 
 impl State {
+    fn requested_screensaver_settings(&self) -> ScreensaverSettings {
+        ScreensaverSettings {
+            kind: self.preferences.screensaver,
+            idle_seconds: self.preferences.screensaver_idle_seconds,
+            lock_delay_seconds: self.preferences.screensaver_lock_delay_seconds,
+        }
+    }
+
+    fn effective_screensaver_settings(&self) -> ScreensaverSettings {
+        let mut settings = self
+            .machine_policy
+            .restrict_screensaver(self.requested_screensaver_settings());
+        if let Some(maximum_idle) = self.legacy_lock_idle_seconds {
+            settings.idle_seconds = settings.idle_seconds.min(maximum_idle);
+            settings.lock_delay_seconds = Some(0);
+        }
+        settings
+    }
+
+    fn lock_surface_ready(&self) -> bool {
+        self.lock_client.as_ref().is_some_and(|client| {
+            self.surfaces.iter().any(|record| {
+                record.workspace == 0
+                    && matches!(record.role, SurfaceRole::Modal(_))
+                    && &record.client == client
+            })
+        })
+    }
+
     fn lock_session(&mut self) -> Result<(), String> {
         if self.greeter_mode || self.session_lock.is_some() {
             return Ok(());
         }
+        self.screensaver.lock();
+        self.output_dirty = true;
+        self.full_output_damage = true;
         let child = spawn_session_locker(&self.wayland_display)
             .map_err(|error| format!("The screen lock could not be started: {error}"))?;
         let previous_view = self.view_mode;
@@ -3743,7 +3845,7 @@ impl State {
             self.workspace_models[0].set_modal(None);
             self.workspace_models[0].set_rail_width(outpost_tokens::RAIL_WIDTH);
             self.view_mode = previous_view;
-            self.last_user_activity = Instant::now();
+            self.screensaver.unlock(Instant::now());
             self.output_dirty = true;
             self.full_output_damage = true;
             tracing::info!("session lock released after PAM reauthentication");
@@ -3762,14 +3864,36 @@ impl State {
         }
     }
 
-    fn enforce_idle_lock(&mut self, now: Instant) {
-        if self.session_lock.is_none()
-            && self
-                .lock_idle_timeout
-                .is_some_and(|timeout| now.duration_since(self.last_user_activity) >= timeout)
-            && let Err(error) = self.lock_session()
-        {
-            tracing::error!(%error, "required idle lock failed");
+    fn advance_screensaver(&mut self, now: Instant) {
+        if self.greeter_mode || self.session_lock.is_some() {
+            return;
+        }
+        if self.screensaver.phase() == screensaver::Phase::Locked {
+            self.output_dirty = true;
+            self.full_output_damage = true;
+            if let Err(error) = self.lock_session() {
+                tracing::error!(%error, "required session lock restart failed closed");
+            }
+            return;
+        }
+        let settings = self.effective_screensaver_settings();
+        match self.screensaver.advance(now, settings) {
+            screensaver::Advance::None => {}
+            screensaver::Advance::Started => {
+                self.output_dirty = true;
+                self.full_output_damage = true;
+                tracing::info!(
+                    screensaver = self.effective_screensaver_settings().kind.label(),
+                    "screensaver started"
+                );
+            }
+            screensaver::Advance::Lock => {
+                self.output_dirty = true;
+                self.full_output_damage = true;
+                if let Err(error) = self.lock_session() {
+                    tracing::error!(%error, "required idle lock failed");
+                }
+            }
         }
     }
 
@@ -4257,7 +4381,8 @@ impl State {
             return;
         }
         let restrictive = candidate.restricts_more_than(&self.machine_policy);
-        let running = if restrictive {
+        let workspace_restrictive = candidate.restricts_workspace_more_than(&self.machine_policy);
+        let running = if workspace_restrictive {
             self.workspace_supervisors
                 .iter()
                 .enumerate()
@@ -4266,7 +4391,7 @@ impl State {
         } else {
             Vec::new()
         };
-        if restrictive {
+        if workspace_restrictive {
             for &workspace in &running {
                 if let Err(error) = self.stop_workspace_supervisor(workspace) {
                     tracing::error!(
@@ -4281,7 +4406,7 @@ impl State {
         self.machine_policy = candidate;
         self.machine_policy_present = present;
         self.workspace_creation = None;
-        if restrictive {
+        if workspace_restrictive {
             for workspace in running {
                 match self.start_workspace_supervisor(workspace) {
                     Ok(pid) => tracing::info!(
@@ -4302,6 +4427,7 @@ impl State {
                 now,
             );
         }
+        self.restart_workspace_shells_for_policy();
         tracing::info!(
             restrictive,
             policy_present = present,
@@ -4309,6 +4435,37 @@ impl State {
         );
         self.output_dirty = true;
         self.full_output_damage = true;
+    }
+
+    fn restart_workspace_shells_for_policy(&mut self) {
+        if self.greeter_mode {
+            return;
+        }
+        let settings = self.effective_screensaver_settings();
+        for workspace in 0..self.workspace_shells.len() {
+            if let Some(mut shell) = self.workspace_shells[workspace].take() {
+                let _ = shell.kill();
+                let _ = shell.wait();
+            }
+            if !self.workspace_active[workspace] {
+                continue;
+            }
+            match spawn_workspace_shell(
+                workspace + 1,
+                &self.wayland_display,
+                &self.preferences,
+                settings,
+                &self.machine_policy,
+                self.legacy_lock_idle_seconds,
+            ) {
+                Ok(shell) => self.workspace_shells[workspace] = Some(shell),
+                Err(error) => tracing::error!(
+                    ?error,
+                    workspace = workspace + 1,
+                    "could not restart Shell after administrator policy update"
+                ),
+            }
+        }
     }
 
     fn start_workspace_supervisor(&mut self, workspace: usize) -> io::Result<u32> {
@@ -4904,17 +5061,25 @@ impl State {
     }
 
     fn render_timeout(&self) -> Duration {
-        let wheel_timeout = self.wheel_animation.map(|animation| {
-            animation
-                .next_frame_at
-                .saturating_duration_since(Instant::now())
-        });
+        let now = Instant::now();
+        let wheel_timeout = self
+            .wheel_animation
+            .map(|animation| animation.next_frame_at.saturating_duration_since(now));
         let notification_timeout = self
             .notification_toasts
             .iter()
             .filter(|toast| !toast.hovered)
             .map(|toast| toast.remaining)
             .min();
+        let screensaver_timeout = self
+            .screensaver
+            .next_deadline(self.effective_screensaver_settings())
+            .map(|deadline| deadline.saturating_duration_since(now));
+        let animation_timeout = self
+            .screensaver
+            .active_started_at()
+            .filter(|_| !self.preferences.reduced_motion)
+            .map(|_| SCREENSAVER_FRAME_INTERVAL);
         if self.output.flip_pending
             || !compositor_frame_needed(
                 self.output_dirty,
@@ -4925,6 +5090,8 @@ impl State {
             return wheel_timeout
                 .into_iter()
                 .chain(notification_timeout)
+                .chain(screensaver_timeout)
+                .chain(animation_timeout)
                 .min()
                 .unwrap_or(Duration::from_secs(1))
                 .min(Duration::from_secs(1));
@@ -4932,8 +5099,12 @@ impl State {
         if self.frame_is_urgent() {
             return Duration::ZERO;
         }
-        let frame_timeout = frame_pacing_wait(Instant::now(), self.next_content_frame_at, false);
-        wheel_timeout.map_or(frame_timeout, |timeout| timeout.min(frame_timeout))
+        let frame_timeout = frame_pacing_wait(now, self.next_content_frame_at, false);
+        wheel_timeout
+            .into_iter()
+            .chain(screensaver_timeout)
+            .chain(animation_timeout)
+            .fold(frame_timeout, Duration::min)
     }
 
     fn advance_wheel_animation(&mut self) {
@@ -6000,6 +6171,37 @@ impl State {
                 tracing::info!(enabled, "shell changed reduced motion");
                 Ok(())
             }
+            ["v1", "screensaver", screensaver] => {
+                let screensaver = ScreensaverKind::parse(screensaver)
+                    .ok_or_else(|| "The requested screensaver is not available.".to_owned())?;
+                self.preferences.screensaver = screensaver;
+                self.persist_preferences();
+                self.output_dirty = true;
+                self.full_output_damage = true;
+                tracing::info!(
+                    screensaver = screensaver.label(),
+                    "shell changed screensaver"
+                );
+                Ok(())
+            }
+            ["v1", "screensaver-idle-seconds", seconds] => {
+                let seconds = parse_screensaver_idle_seconds(seconds).ok_or_else(|| {
+                    "The requested screensaver idle delay is not available.".to_owned()
+                })?;
+                self.preferences.screensaver_idle_seconds = seconds;
+                self.persist_preferences();
+                tracing::info!(seconds, "shell changed screensaver idle delay");
+                Ok(())
+            }
+            ["v1", "screensaver-lock-delay-seconds", delay] => {
+                let delay = parse_screensaver_lock_delay(delay).ok_or_else(|| {
+                    "The requested screen lock delay is not available.".to_owned()
+                })?;
+                self.preferences.screensaver_lock_delay_seconds = delay;
+                self.persist_preferences();
+                tracing::info!(?delay, "shell changed post-screensaver lock delay");
+                Ok(())
+            }
             ["v1", "high-contrast", state] => {
                 let enabled = parse_enabled_state(state).ok_or_else(|| {
                     "The requested contrast preference is not available.".to_owned()
@@ -6614,6 +6816,26 @@ impl State {
         );
         output_damage.extend(self.cursor_damage.iter().copied());
         let overview_hover = self.overview_hover_frame(animation_now);
+        let screensaver_cover = self.screensaver.active_started_at().is_some()
+            || (self.screensaver.is_covering()
+                && (self.session_lock.is_none() || !self.lock_surface_ready()));
+        if screensaver_cover {
+            output_damage.push(Rectangle::from_size(self.output.physical_size));
+        }
+        let screensaver_buffer = screensaver_cover
+            .then(|| {
+                create_screensaver_buffer(
+                    self.output.physical_size,
+                    self.effective_screensaver_settings().kind,
+                    self.screensaver
+                        .active_started_at()
+                        .map_or(Duration::ZERO, |started_at| {
+                            animation_now.saturating_duration_since(started_at)
+                        }),
+                    self.preferences.reduced_motion,
+                )
+            })
+            .transpose()?;
         if !output_damage.is_empty() || self.output.has_pending_damage() {
             let output_render_started = Instant::now();
             self.output.render(
@@ -6649,6 +6871,7 @@ impl State {
                         login_background_locked: env::var_os("OUTPOST_LOGIN_BACKGROUND_LOCKED")
                             .is_some(),
                     }),
+                screensaver_buffer.as_ref(),
                 session_fade_alpha(
                     self.session_fade_started,
                     animation_now,
@@ -6656,7 +6879,12 @@ impl State {
                 ),
                 &output_damage,
             )?;
-            self.next_content_frame_at = Instant::now() + CONTENT_FRAME_INTERVAL;
+            self.next_content_frame_at = Instant::now()
+                + if self.screensaver.active_started_at().is_some() {
+                    SCREENSAVER_FRAME_INTERVAL
+                } else {
+                    CONTENT_FRAME_INTERVAL
+                };
             self.cursor_damage.clear();
             if let CursorImageStatus::Surface(surface) = &self.cursor_image {
                 let elapsed = self.start_time.elapsed().as_millis() as u32;
@@ -6775,6 +7003,9 @@ impl State {
         if self.overview_hover_animation.is_some() && !self.preferences.reduced_motion {
             self.output_dirty = true;
             self.full_output_damage = true;
+        }
+        if self.screensaver.active_started_at().is_some() && !self.preferences.reduced_motion {
+            self.output_dirty = true;
         }
         Ok(())
     }
@@ -7149,8 +7380,15 @@ impl State {
             &self.preferences.workspace_backgrounds[index],
         )
         .map_err(|error| format!("The Workspace graphics could not be created: {error}"))?;
-        let mut shell = spawn_workspace_shell(index + 1, &self.wayland_display, &self.preferences)
-            .map_err(|error| format!("The Workspace shell could not be started: {error}"))?;
+        let mut shell = spawn_workspace_shell(
+            index + 1,
+            &self.wayland_display,
+            &self.preferences,
+            self.effective_screensaver_settings(),
+            &self.machine_policy,
+            self.legacy_lock_idle_seconds,
+        )
+        .map_err(|error| format!("The Workspace shell could not be started: {error}"))?;
         let shell_pid = shell.id();
 
         self.workspace_models.push(workspace);
@@ -7989,13 +8227,29 @@ impl State {
     }
 
     fn process_input(&mut self, event: InputEvent<LibinputInputBackend>) {
-        if self.session_lock.is_none()
-            && !matches!(
-                &event,
-                InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }
-            )
-        {
-            self.last_user_activity = Instant::now();
+        if !matches!(
+            &event,
+            InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }
+        ) {
+            let now = Instant::now();
+            let settings = self.effective_screensaver_settings();
+            match self.screensaver.input(now, settings) {
+                screensaver::InputDisposition::Deliver => {}
+                screensaver::InputDisposition::Consume => {
+                    self.output_dirty = true;
+                    self.full_output_damage = true;
+                    tracing::info!("screensaver dismissed by consumed wake input");
+                    return;
+                }
+                screensaver::InputDisposition::ConsumeAndLock => {
+                    self.output_dirty = true;
+                    self.full_output_damage = true;
+                    if let Err(error) = self.lock_session() {
+                        tracing::error!(%error, "wake at lock boundary failed closed");
+                    }
+                    return;
+                }
+            }
         }
         match event {
             InputEvent::DeviceAdded { mut device } => {
@@ -10578,6 +10832,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         .is_some_and(|lock| lock.child.id() == pid)
                     {
                         state.lock_client = Some(client.id());
+                        state.output_dirty = true;
+                        state.full_output_damage = true;
                     }
                     state.client_workspaces.insert(client.id(), workspace);
                     tracing::info!(
@@ -10713,11 +10969,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let clipboard_cache = ClipboardCache::open(clipboard_cache_path())?;
     let clipboard_results = Arc::new(Mutex::new(Vec::new()));
-    let lock_idle_timeout = env::var("OUTPOST_LOCK_IDLE_SECONDS")
+    let legacy_lock_idle_seconds = env::var("OUTPOST_LOCK_IDLE_SECONDS")
         .ok()
-        .and_then(|value| value.parse::<u64>().ok())
-        .filter(|seconds| (30..=86_400).contains(seconds))
-        .map(Duration::from_secs);
+        .and_then(|value| value.parse::<u32>().ok())
+        .filter(|seconds| (30..=86_400).contains(seconds));
     let workspace_buffers = (0..workspace_count)
         .map(|index| {
             create_workspace_buffers(
@@ -10734,8 +10989,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut state = State {
         greeter_mode,
         session_lock: None,
-        last_user_activity: Instant::now(),
-        lock_idle_timeout,
+        screensaver: screensaver::Controller::new(Instant::now()),
+        legacy_lock_idle_seconds,
         lock_client: None,
         display_handle,
         wayland_display: socket_name.clone(),
@@ -10879,7 +11134,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if greeter_mode {
             break;
         }
-        let shell = spawn_workspace_shell(workspace, &socket_name, &state.preferences)?;
+        let shell = spawn_workspace_shell(
+            workspace,
+            &socket_name,
+            &state.preferences,
+            state.effective_screensaver_settings(),
+            &state.machine_policy,
+            state.legacy_lock_idle_seconds,
+        )?;
         tracing::info!(
             pid = shell.id(),
             workspace,
@@ -10894,7 +11156,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     loop {
         event_loop.dispatch(Some(state.render_timeout()), &mut state)?;
-        state.enforce_idle_lock(Instant::now());
+        state.advance_screensaver(Instant::now());
         state.advance_session_lock();
         state.advance_overview_background_import();
         state.reload_machine_policy_if_needed(Instant::now());
@@ -11615,6 +11877,121 @@ fn create_session_transition_overlay(
             (physical_size.w, physical_size.h).into(),
         )]),
     ))
+}
+
+fn create_screensaver_buffer(
+    physical_size: Size<i32, Physical>,
+    kind: ScreensaverKind,
+    elapsed: Duration,
+    reduced_motion: bool,
+) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
+    let mut surface =
+        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
+    {
+        let context = cairo::Context::new(&surface)?;
+        let width = f64::from(physical_size.w);
+        let height = f64::from(physical_size.h);
+        let time = if reduced_motion {
+            0.0
+        } else {
+            elapsed.as_secs_f64()
+        };
+        let background = cairo::LinearGradient::new(0.0, 0.0, width, height);
+        background.add_color_stop_rgb(0.0, 0.012, 0.025, 0.030);
+        background.add_color_stop_rgb(0.55, 0.018, 0.045, 0.048);
+        background.add_color_stop_rgb(1.0, 0.008, 0.014, 0.020);
+        context.set_source(&background)?;
+        context.paint()?;
+
+        match kind {
+            ScreensaverKind::EmberField => {
+                for index in 0..36 {
+                    let seed = f64::from(index);
+                    let x = ((seed * 173.0 + time * (7.0 + seed % 5.0)) % (width + 80.0)) - 40.0;
+                    let travel = (seed * 97.0 + time * (10.0 + seed % 7.0)) % (height + 100.0);
+                    let y = height + 30.0 - travel;
+                    let radius = 2.0 + seed % 4.0;
+                    let glow = cairo::RadialGradient::new(x, y, 0.0, x, y, radius * 5.0);
+                    glow.add_color_stop_rgba(0.0, 1.0, 0.72, 0.28, 0.88);
+                    glow.add_color_stop_rgba(0.25, 1.0, 0.38, 0.08, 0.32);
+                    glow.add_color_stop_rgba(1.0, 0.2, 0.03, 0.0, 0.0);
+                    context.arc(x, y, radius * 5.0, 0.0, std::f64::consts::TAU);
+                    context.set_source(&glow)?;
+                    context.fill()?;
+                }
+            }
+            ScreensaverKind::OrbitGarden => {
+                let center = (width / 2.0, height / 2.0);
+                let minimum = width.min(height);
+                for (index, factor) in [0.18, 0.29, 0.41].into_iter().enumerate() {
+                    let radius = minimum * factor;
+                    context.arc(center.0, center.1, radius, 0.0, std::f64::consts::TAU);
+                    context.set_source_rgba(0.25, 0.78, 0.72, 0.18);
+                    context.set_line_width(1.5);
+                    context.stroke()?;
+                    let angle = time * (0.14 + index as f64 * 0.05)
+                        + index as f64 * std::f64::consts::TAU / 3.0;
+                    let x = center.0 + angle.cos() * radius;
+                    let y = center.1 + angle.sin() * radius;
+                    context.arc(x, y, 7.0 + index as f64 * 2.0, 0.0, std::f64::consts::TAU);
+                    context.set_source_rgba(0.44, 0.94, 0.84, 0.82);
+                    context.fill()?;
+                }
+                context.arc(center.0, center.1, 10.0, 0.0, std::f64::consts::TAU);
+                context.set_source_rgb(1.0, 0.67, 0.20);
+                context.fill()?;
+            }
+            ScreensaverKind::OutpostDrift => {
+                let mark_size = width.min(height) * 0.20;
+                let travel_x = (width - mark_size * 1.2).max(1.0);
+                let travel_y = (height - mark_size * 1.2).max(1.0);
+                let x = mark_size * 0.1 + triangle_wave(time * 0.055) * travel_x;
+                let y = mark_size * 0.1 + triangle_wave(time * 0.037 + 0.31) * travel_y;
+                let cell = mark_size * 0.42;
+                let gap = mark_size * 0.16;
+                context.set_line_width((mark_size * 0.018).max(2.0));
+                for row in 0..2 {
+                    for column in 0..2 {
+                        let cell_x = x + f64::from(column) * (cell + gap);
+                        let cell_y = y + f64::from(row) * (cell + gap);
+                        rounded_rectangle(
+                            &context,
+                            CoreRect::new(
+                                cell_x.round() as i32,
+                                cell_y.round() as i32,
+                                cell.round() as i32,
+                                cell.round() as i32,
+                            ),
+                            cell * 0.14,
+                        );
+                        if row == 0 && column == 1 {
+                            context.set_source_rgba(1.0, 0.67, 0.20, 0.88);
+                        } else {
+                            context.set_source_rgba(0.88, 0.93, 0.90, 0.72);
+                        }
+                        context.stroke()?;
+                    }
+                }
+            }
+        }
+    }
+    surface.flush();
+    let data = surface.data()?;
+    Ok(MemoryRenderBuffer::from_slice(
+        &data,
+        Fourcc::Argb8888,
+        (physical_size.w, physical_size.h),
+        1,
+        Transform::Normal,
+        Some(vec![Rectangle::from_size(
+            (physical_size.w, physical_size.h).into(),
+        )]),
+    ))
+}
+
+fn triangle_wave(value: f64) -> f64 {
+    let phase = value.rem_euclid(2.0);
+    if phase <= 1.0 { phase } else { 2.0 - phase }
 }
 
 fn rounded_rectangle(context: &cairo::Context, rect: CoreRect, radius: f64) {
@@ -15302,7 +15679,16 @@ mod tests {
         assert_eq!(preferences.screensaver, ScreensaverKind::OrbitGarden);
         assert_eq!(preferences.screensaver_idle_seconds, 600);
         assert_eq!(preferences.screensaver_lock_delay_seconds, None);
-        assert_eq!(Preferences::parse(&preferences.serialize()), preferences);
+        let round_trip = Preferences::parse(&preferences.serialize());
+        assert_eq!(round_trip.screensaver, preferences.screensaver);
+        assert_eq!(
+            round_trip.screensaver_idle_seconds,
+            preferences.screensaver_idle_seconds
+        );
+        assert_eq!(
+            round_trip.screensaver_lock_delay_seconds,
+            preferences.screensaver_lock_delay_seconds
+        );
 
         let invalid = Preferences::parse(
             "screensaver=downloaded\nscreensaver-idle-seconds=0\nscreensaver-lock-delay-seconds=60\n",
@@ -15316,6 +15702,26 @@ mod tests {
             invalid.screensaver_lock_delay_seconds,
             defaults.screensaver_lock_delay_seconds
         );
+    }
+
+    #[test]
+    fn built_in_screensavers_render_deterministically_for_normal_and_reduced_motion() {
+        let size = Size::<i32, Physical>::from((640, 360));
+        for screensaver in ScreensaverKind::ALL {
+            assert!(
+                create_screensaver_buffer(size, screensaver, Duration::from_millis(12_345), false)
+                    .is_ok()
+            );
+            assert!(
+                create_screensaver_buffer(size, screensaver, Duration::from_millis(12_345), true)
+                    .is_ok()
+            );
+        }
+        for step in -200..=200 {
+            let value = triangle_wave(f64::from(step) / 17.0);
+            assert!((0.0..=1.0).contains(&value));
+        }
+        assert_eq!(triangle_wave(0.25), triangle_wave(1.75));
     }
 
     #[test]
