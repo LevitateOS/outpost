@@ -1,0 +1,164 @@
+# Appearance themes and backgrounds
+
+## Source
+Project-owner request on 2026-12-21 for user-selectable themes, highlight
+colors, Workspace and Overview backgrounds, imported-image management, and
+root-configurable Outpost Login Manager artwork. The owner approved this as the
+first of two sequential gates after administrator-policy PR #19 merged.
+
+## Goal
+Let users personalize Outpost through one coherent Appearance experience while
+administrators can provide or lock login and session appearance. Apply every
+choice through the existing shared token and compositor render paths.
+
+## Approved scope
+- Add a compact native Appearance page for named Outpost themes, light/dark
+  presentation where supported, and an independently selectable accent color.
+- Apply the selected theme and accent consistently to the shell, compositor
+  chrome, first-party GTK applications, focus, selection, switches, and buttons
+  through the existing token/theme generation path.
+- Let the user select separate Workspace and Overview backgrounds from an
+  original bundled catalog inspired by the current Horizon artwork.
+- Provide eight original bundled backgrounds with useful preview thumbnails,
+  accessible names, and deterministic installed metadata.
+- Import a locally readable PNG, JPEG, or WebP from the native Settings file
+  chooser or a Files right-click action. Decode it with bounded dimensions,
+  normalize it to a managed PNG, preserve a durable user library, and maintain
+  a disposable render cache keyed by content digest.
+- Keep previously imported images available in the Appearance catalog after
+  the source file is moved or removed. Permit explicit removal only when the
+  image is not selected by any target.
+- Offer `Use for login screen` when administrator policy permits it. Treat the
+  login background as machine-wide, require an authenticated signed-in user,
+  copy rather than reference user-controlled content, and audit the change.
+- Add root-owned login and session appearance defaults plus per-setting locks.
+  Locked values remain visible with administrator attribution and cannot be
+  bypassed through Settings, Files, shell commands, or direct preference edits.
+- Preserve current artwork and colors as the default and migration fallback.
+- Add deterministic model, parser, image-boundary, persistence, policy,
+  rendering, Files-action, OLM, regression, and Rocky QEMU tests.
+
+## Non-goals
+- Screensavers, idle timing, or lock-delay configuration; Gate 6.57 owns them.
+- Downloading backgrounds, remote catalogs, cloud synchronization, animated
+  wallpaper, video wallpaper, or third-party theme installation.
+- Per-application themes, arbitrary CSS injection, executable theme packages,
+  or a second rendering/token path.
+- Multi-display or per-output background selection before Gate 8 qualifies the
+  multi-monitor model.
+- Central policy transport or directory enrollment from deferred Gate 6.3.
+
+## Completed work
+- [x] Approve the two-gate appearance/screensaver split and administrator
+  precedence.
+- [x] Create a dedicated branch from merged `main` after PR #19.
+- [x] Map the work to checklist requirements POL-01 through POL-05, UI-08, and
+  UI-09 without claiming those broader checklist rows complete.
+
+## Remaining work
+- [ ] Define the canonical appearance, background-library, target-selection,
+  and administrator-policy contracts.
+- [ ] Add shared theme/accent generation and live compositor/application
+  propagation.
+- [ ] Build the Appearance catalog, previews, selectors, import, removal, and
+  truthful administrator-lock states.
+- [ ] Add Files right-click background actions and bounded image ingestion.
+- [ ] Produce and integrate eight original Horizon-inspired backgrounds.
+- [ ] Add OLM login-background defaults, user-selection handoff, root locks,
+  audit, validation, and recovery.
+- [ ] Pass local and Rocky automated, performance, persistence, denial,
+  restart, and recovery verification.
+- [ ] Stop for project-owner visual, interaction, and policy review.
+
+## Acceptance criteria
+- The default session and greeter remain visually unchanged until a user or
+  administrator selects another value.
+- Named theme and accent choices update the complete supported Outpost surface
+  consistently without raw per-widget color overrides or a second style path.
+- Workspace and Overview backgrounds are independently selectable, persist
+  across session restart, render through their existing authoritative scene,
+  and fall back safely if content is unavailable or corrupt.
+- Exactly eight original bundled backgrounds are installed and selectable;
+  each remains legible behind current shell and Overview content at 1280x800.
+- Settings imports supported local images and Files exposes equivalent
+  right-click actions. Imported content remains usable after its source is
+  removed, duplicate imports deduplicate, and unsupported, oversized,
+  truncated, symlink-raced, or non-image content fails without changing state.
+- No imported filename, decoder error, or audit record leaks unrelated file
+  contents, credentials, or unsafe control characters.
+- A permitted user can choose the machine login background from a validated
+  copied image. A root default is user-overridable only when unlocked; a locked
+  root value is immutable through every user path and is restored after tamper.
+- Removing an administrator lock restores the saved user choice rather than
+  discarding it. Policy attribution is accurate in Settings.
+- Theme/background changes do not restart the compositor, shell, Workspace, or
+  first-party applications unless a platform component cannot safely reload;
+  every necessary restart is explicit and bounded.
+- Idle CPU/wakeup behavior remains damage-driven, image decoding is bounded and
+  off the compositor input path, and existing OLM, compositor, shell,
+  Workspace, application, architecture, and QEMU contracts remain green.
+
+## Verification plan
+- Appearance model tests -> named themes, accent normalization, target
+  independence, canonical persistence, fallback, and restrict-only precedence
+  produce exact expected state.
+- Image ingestion tests -> PNG/JPEG/WebP import, digest deduplication, source
+  deletion, removal, corrupt/truncated/oversized input, race replacement,
+  symlink handling, metadata sanitation, and atomic writes pass.
+- Shared token/theme tests -> every named theme and accent produces complete
+  semantic tokens and generated GTK CSS without raw alternate style paths.
+- Shell and Files tests -> previews, keyboard navigation, file chooser,
+  right-click actions, administrator locks, failure messages, and immediate
+  refresh pass.
+- Compositor tests -> Workspace and Overview backgrounds use the existing scene
+  and damage paths at cover scale with deterministic crop and fallback.
+- OLM tests -> root default, unlocked override, locked value, authenticated
+  handoff, copied content validation, audit, logout/login, tamper, and greeter
+  recovery pass without reading arbitrary user paths at render time.
+- Existing component suites, formatting, strict Clippy, architecture 6/6, and
+  QEMU harness contract -> no regression.
+- Rocky QEMU scripted journey -> import, source deletion, per-target selection,
+  theme/accent propagation, restart persistence, allowed login selection,
+  administrator lock denial, unlock restoration, logout, and greeter recovery
+  pass.
+- Retained Rocky visual journey -> project owner reviews every bundled
+  background, named theme, accent contrast, previews, Workspace, Overview, and
+  greeter and explicitly accepts or rejects the gate.
+
+## Evidence
+- Current compositor embeds one Workspace PNG and one Overview PNG through the
+  authoritative scene; the greeter reads the installed Overview PNG directly.
+- Current preference and GTK-theme generation provide one existing persistence
+  and semantic-style path suitable for extension.
+- Current Files rows already own native right-click popovers, so background
+  actions do not require another file browser or menu system.
+- Current authenticated session lock and OLM supervision provide the trusted
+  transition and audit boundary; no new system service is required.
+- Implementation evidence pending.
+
+## Decisions and limitations
+- The login background is machine-wide. An unlocked administrator default may
+  be replaced only by an authenticated signed-in user through a narrow OLM
+  operation; the greeter never follows a mutable path in a user's home.
+- Imported images have both a durable managed-library copy and a disposable
+  derived render cache. Clearing caches must not destroy the user's library.
+- Bundled backgrounds are original Outpost assets, not copies or derivatives
+  of commercial wallpaper collections.
+- The current single-output contract uses one Workspace target and one Overview
+  target. Per-output selection is deferred until the multi-display model exists.
+
+## Delivery strategy
+- Working branch: `hdae/6.56-appearance-backgrounds`
+- Intended base: merged `main` at `6c61e3f`
+- Pull request: intended only after technical passage, project-owner review,
+  and explicit publication authorization
+- Planned commits: gate and appearance contracts; theme/accent engine;
+  background library and native UI; Files actions and bounded import; original
+  bundled artwork; OLM administrator/user background policy; Rocky evidence and
+  final checkpoint
+- Actual commits: pending
+
+## Review policy and outcome
+Human checkpoint. The agent may implement and iterate through local and Rocky
+verification, then must stop for project-owner visual, interaction, policy, and
+recovery review. Gate 6.57 does not begin until this gate is accepted.

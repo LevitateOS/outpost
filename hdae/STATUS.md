@@ -3,13 +3,17 @@
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: [6.55 Administrator policy enforcement](gates-todo/6.55-administrator-policy/GATE.md), human review
-- Branch: `hdae/6.55-administrator-policy` from merged `main` `98a2725`
-- Scope: root-owned machine authority ceiling intersected with sealed
-  per-Workspace restrictions; complete-environment enforcement for privilege,
-  devices, media, persistence, system/service changes, software, network,
-  remote access, login, extensions, themes, and keybindings; attribution,
-  revocation, Rocky, SELinux, and STIG evidence.
+- Active gate: [6.56 Appearance themes and backgrounds](gates-todo/6.56-appearance-backgrounds/GATE.md), implementation
+- Branch: `hdae/6.56-appearance-backgrounds` from merged `main` `6c61e3f`
+- Scope: shared named themes and accents; separate Workspace and Overview
+  backgrounds; eight original bundled images; bounded Settings and Files
+  import into a durable user library; machine-wide OLM background selection;
+  and root-owned defaults and locks without a second token or render path.
+- Last evidence: PR #19 merged as `6c61e3f`; Gate 6.56 branch is synchronized
+  exactly to that `origin/main`. Repository inspection confirms existing shared
+  GTK theme generation, compositor-owned Workspace and Overview wallpaper
+  rendering, native Files context menus, and an installed greeter wallpaper.
+  Implementation tests have not run yet.
 - Last evidence: Gate 6.55 implementation and deterministic verification are
   complete on 2026-12-21. Rocky Workspace passed 33 library, 17 supervisor,
   and 1 Ptyxis compatibility tests; the compositor passed 103 tests; strict
@@ -19,9 +23,9 @@
   Exact-head targeted, full-MLS, `stig`, and `stig_gui` matrices passed with
   retained evidence at `20261221T143102Z-targeted`, `20261221T143404Z-mls`,
   `20261221T143949Z-stig`, and `20261221T144708Z-stig_gui` under
-  `.cache/outpost-qemu/security-evidence/`. Gate 6.55 is stopped at its required
-  human policy, security, interaction, and recovery checkpoint; it has not been
-  published.
+  `.cache/outpost-qemu/security-evidence/`. The project owner accepted Gate
+  6.55 by merging PR #19 and directing Gate 6.56 to begin; its record is now
+  closed under `gates-done/`.
 - Last evidence: the final targeted, full-MLS, RHEL 10 `stig`, and `stig_gui`
   disposable matrices passed on 2026-12-20. Targeted evidence is retained at
   `.cache/outpost-qemu/security-evidence/20261220-targeted-exact-head`; full MLS
@@ -105,9 +109,10 @@
   forwarded only through PAM's documented SELinux environment. Disposable
   tests proved an unavailable role starts no desktop and malformed syntax
   prevents OLM startup; stale login sockets are removed before validation.
-- Exact next action: project-owner policy, security, interaction, and recovery
-  review in the retained Rocky VM. Do not publish without separate
-  authorization.
+- Exact next action: implement and test the canonical appearance/background
+  model and shared theme/accent propagation before adding image import and OLM
+  handoff. Stop for Gate 6.56 human visual, interaction, policy, and recovery
+  review; do not publish without separate authorization.
 
 ## Parallel work note
 
