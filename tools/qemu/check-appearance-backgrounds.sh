@@ -10,7 +10,7 @@ wait_for_owner() {
     expected=$1
     attempts=0
     while [ "$attempts" -lt 150 ]; do
-        if [ -S "$socket" ] && [ "$(stat -c %U "$socket")" = "$expected" ]; then
+        if [ -S "$socket" ] && [ "$(stat -c %U "$socket" 2>/dev/null || true)" = "$expected" ]; then
             return
         fi
         attempts=$((attempts + 1))
@@ -80,7 +80,7 @@ sudo systemctl restart outpost-login-manager.service
 wait_for_owner outpost-greeter
 authenticate
 wait_for_owner outpost
-session_pid=$(pgrep -u outpost -f '^/usr/local/bin/outpost-compositor$' | head -n 1)
+session_pid=$(sudo sed -n 's/^pid=//p' /run/outpost/active-session-v1)
 sudo tr '\000' '\n' < "/proc/$session_pid/environ" |
     grep -Fx "OUTPOST_LOGIN_BACKGROUND=$managed"
 sudo journalctl -u outpost-login-manager.service --no-pager |
