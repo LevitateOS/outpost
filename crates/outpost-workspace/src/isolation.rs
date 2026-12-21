@@ -26,6 +26,7 @@ pub struct IsolationPlan {
     pub camera_access: bool,
     pub microphone_access: bool,
     pub usb_access: bool,
+    pub system_bus_proxy: bool,
 }
 
 impl IsolationPlan {
@@ -42,6 +43,17 @@ impl IsolationPlan {
         let usb_access = policy.capability_allowed(WorkspaceCapability::Usb);
         let persistent_storage = policy.capability_allowed(WorkspaceCapability::PersistentStorage);
         let restricted_devices = !camera_access || !microphone_access || !usb_access;
+        let system_bus_proxy = [
+            WorkspaceCapability::AccountManagement,
+            WorkspaceCapability::NetworkConfiguration,
+            WorkspaceCapability::PowerActions,
+            WorkspaceCapability::ServiceControl,
+            WorkspaceCapability::SoftwareInstall,
+            WorkspaceCapability::SoftwareUpdate,
+            WorkspaceCapability::SystemConfiguration,
+        ]
+        .into_iter()
+        .any(|capability| !policy.capability_allowed(capability));
         let private_writable_paths = disposable || !persistent_storage;
         let full_root_overlay = profile == WorkspaceProfile::Ephemeral
             || (profile == WorkspaceProfile::HostAccess && !persistent_storage);
@@ -51,7 +63,10 @@ impl IsolationPlan {
             root_access,
             network_access,
             user_namespace: false,
-            mount_namespace: disposable || restricted_devices || !persistent_storage,
+            mount_namespace: disposable
+                || restricted_devices
+                || !persistent_storage
+                || system_bus_proxy,
             pid_namespace: disposable,
             ipc_namespace: disposable,
             uts_namespace: disposable,
@@ -66,6 +81,7 @@ impl IsolationPlan {
             camera_access,
             microphone_access,
             usb_access,
+            system_bus_proxy,
         })
     }
 }
@@ -78,12 +94,15 @@ mod linux {
         fs, io, mem,
         os::{
             fd::{AsRawFd, FromRawFd, OwnedFd},
-            unix::{ffi::OsStrExt, fs::MetadataExt},
+            unix::{ffi::OsStrExt, fs::MetadataExt, process::CommandExt},
         },
         path::{Path, PathBuf},
+        process::{Child, Command, Stdio},
+        thread,
+        time::{Duration, Instant},
     };
 
-    use outpost_platform::ShareAccess;
+    use outpost_platform::{SealedWorkspacePolicy, ShareAccess, WorkspaceCapability};
 
     use super::{FolderShare, IsolationPlan};
 
@@ -102,6 +121,21 @@ mod linux {
     const CAP_SYS_BOOT: libc::c_ulong = 22;
     const CAP_SYS_TIME: libc::c_ulong = 25;
     const CAP_MKNOD: libc::c_ulong = 27;
+    const SYSTEM_BUS_PROXY_ADDRESS: &str = "unix:path=/run/outpost/system-bus";
+
+    pub struct SystemBusProxy {
+        child: Child,
+    }
+
+    impl SystemBusProxy {
+        pub fn pid(&self) -> u32 {
+            self.child.id()
+        }
+
+        pub fn address(&self) -> &'static str {
+            SYSTEM_BUS_PROXY_ADDRESS
+        }
+    }
 
     #[derive(Debug)]
     struct PreparedFolderShare {
@@ -185,9 +219,11 @@ mod linux {
                 mount_private_devices(Path::new("/"), plan)
                     .map_err(|error| stage_error("private devices", error))?;
             }
-            if plan.private_writable_paths {
+            if plan.private_writable_paths || plan.system_bus_proxy {
                 mount_private_outpost_runtime(plan)
                     .map_err(|error| stage_error("private Outpost runtime", error))?;
+            }
+            if plan.private_writable_paths {
                 if plan.full_root_overlay {
                     mount_overlay_root(plan)
                         .map_err(|error| stage_error("disposable root overlay", error))?;
@@ -240,6 +276,118 @@ mod linux {
             drop_to_invoking_user()?;
         }
         Ok(())
+    }
+
+    pub fn prepare_system_bus_proxy(
+        plan: IsolationPlan,
+        policy: &SealedWorkspacePolicy,
+    ) -> io::Result<Option<SystemBusProxy>> {
+        if !plan.system_bus_proxy {
+            return Ok(None);
+        }
+        let source = Path::new("/run/dbus/system_bus_socket");
+        if !source.exists() {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "the host system bus is unavailable",
+            ));
+        }
+        let socket = Path::new("/run/outpost/system-bus");
+        let uid = unsafe { libc::getuid() };
+        let gid = unsafe { libc::getgid() };
+        let mut command = Command::new("/usr/bin/xdg-dbus-proxy");
+        command
+            .arg("unix:path=/run/dbus/system_bus_socket")
+            .arg(socket)
+            .arg("--filter")
+            .args(system_bus_proxy_arguments(policy))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit());
+        // SAFETY: this runs after fork and before exec in the single-threaded
+        // privileged launcher. It uses only async-signal-safe syscalls, gives
+        // the proxy a mount view that retains the original bus socket, then
+        // irreversibly drops every user/group credential before proxy code runs.
+        unsafe {
+            command.pre_exec(move || {
+                if libc::unshare(libc::CLONE_NEWNS) < 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                if libc::setgroups(0, std::ptr::null()) < 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                if libc::setgid(gid) < 0 || libc::setuid(uid) < 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                // Credential changes clear PDEATHSIG, so bind the proxy lifetime
+                // only after the final irreversible UID/GID transition.
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0) < 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let mut child = command.spawn()?;
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !socket.exists() {
+            if let Some(status) = child.try_wait()? {
+                return Err(io::Error::other(format!(
+                    "the Workspace system-bus proxy exited before readiness: {status}"
+                )));
+            }
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "the Workspace system-bus proxy did not become ready",
+                ));
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        mask_runtime_endpoint(source)?;
+        Ok(Some(SystemBusProxy { child }))
+    }
+
+    fn system_bus_proxy_arguments(policy: &SealedWorkspacePolicy) -> Vec<String> {
+        let mut services = Vec::new();
+        let mut allow = |capability, names: &[&str]| {
+            if policy.capability_allowed(capability) {
+                services.extend(names.iter().map(|name| format!("--talk={name}")));
+            }
+        };
+        allow(
+            WorkspaceCapability::AccountManagement,
+            &["org.freedesktop.Accounts"],
+        );
+        allow(
+            WorkspaceCapability::NetworkConfiguration,
+            &["org.freedesktop.NetworkManager"],
+        );
+        allow(
+            WorkspaceCapability::PowerActions,
+            &["org.freedesktop.login1"],
+        );
+        allow(
+            WorkspaceCapability::ServiceControl,
+            &["org.freedesktop.systemd1"],
+        );
+        allow(
+            WorkspaceCapability::SystemConfiguration,
+            &[
+                "org.freedesktop.hostname1",
+                "org.freedesktop.locale1",
+                "org.freedesktop.timedate1",
+            ],
+        );
+        drop(allow);
+        if policy.capability_allowed(WorkspaceCapability::SoftwareInstall)
+            || policy.capability_allowed(WorkspaceCapability::SoftwareUpdate)
+        {
+            services.push("--talk=org.freedesktop.PackageKit".to_owned());
+        }
+        services
     }
 
     pub fn fork_pid_namespace_child(enabled: bool) -> io::Result<Option<i32>> {
@@ -730,9 +878,6 @@ mod linux {
     }
 
     fn mount_private_outpost_runtime(plan: IsolationPlan) -> io::Result<()> {
-        let Some(display) = env::var_os("OUTPOST_WAYLAND_DISPLAY") else {
-            return Ok(());
-        };
         let uid = unsafe { libc::getuid() };
         let gid = unsafe { libc::getgid() };
         let path = Path::new("/run/outpost");
@@ -747,14 +892,16 @@ mod linux {
             libc::MS_NOSUID | libc::MS_NODEV,
             Some(OsStr::new(&options)),
         )?;
-        let runtime = invoking_runtime_dir();
-        let source = runtime.join(&display);
-        let target = path.join("wayland-display");
-        fs::File::create(&target)?;
-        mount(Some(source.as_os_str()), &target, None, libc::MS_BIND, None)?;
-        if plan.microphone_access {
-            stage_runtime_endpoint(&runtime.join("pipewire-0"), &path.join("pipewire-0"))?;
-            stage_runtime_endpoint(&runtime.join("pulse/native"), &path.join("pulse-native"))?;
+        if let Some(display) = env::var_os("OUTPOST_WAYLAND_DISPLAY") {
+            let runtime = invoking_runtime_dir();
+            let source = runtime.join(&display);
+            let target = path.join("wayland-display");
+            fs::File::create(&target)?;
+            mount(Some(source.as_os_str()), &target, None, libc::MS_BIND, None)?;
+            if plan.microphone_access {
+                stage_runtime_endpoint(&runtime.join("pipewire-0"), &path.join("pipewire-0"))?;
+                stage_runtime_endpoint(&runtime.join("pulse/native"), &path.join("pulse-native"))?;
+            }
         }
         Ok(())
     }
@@ -1182,6 +1329,7 @@ mod linux {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use outpost_platform::{WorkspaceId, WorkspacePolicy};
 
         #[test]
         fn read_only_and_read_write_share_attributes_are_closed() {
@@ -1197,11 +1345,49 @@ mod linux {
                 (MOUNT_ATTR_NOSUID | MOUNT_ATTR_NODEV, MOUNT_ATTR_RDONLY)
             );
         }
+
+        #[test]
+        fn system_bus_proxy_allows_only_services_backed_by_enabled_capabilities() {
+            let policy = WorkspacePolicy::new(WorkspaceId::new(1).unwrap())
+                .with_capability_disabled(WorkspaceCapability::AccountManagement)
+                .with_capability_disabled(WorkspaceCapability::PowerActions)
+                .with_capability_disabled(WorkspaceCapability::SoftwareInstall)
+                .with_capability_disabled(WorkspaceCapability::SoftwareUpdate)
+                .seal()
+                .unwrap();
+            let arguments = system_bus_proxy_arguments(&policy);
+            assert!(!arguments.iter().any(|value| value.contains("Accounts")));
+            assert!(!arguments.iter().any(|value| value.contains("login1")));
+            assert!(!arguments.iter().any(|value| value.contains("PackageKit")));
+            assert!(
+                arguments
+                    .iter()
+                    .any(|value| value.contains("NetworkManager"))
+            );
+            assert!(arguments.iter().any(|value| value.contains("systemd1")));
+        }
     }
 }
 
 #[cfg(target_os = "linux")]
-pub use linux::{apply, finalize_privileges, fork_pid_namespace_child, wait_for_namespace_child};
+pub use linux::{
+    SystemBusProxy, apply, finalize_privileges, fork_pid_namespace_child, prepare_system_bus_proxy,
+    wait_for_namespace_child,
+};
+
+#[cfg(not(target_os = "linux"))]
+pub struct SystemBusProxy;
+
+#[cfg(not(target_os = "linux"))]
+impl SystemBusProxy {
+    pub fn pid(&self) -> u32 {
+        unreachable!("system-bus proxy requires Linux")
+    }
+
+    pub fn address(&self) -> &'static str {
+        unreachable!("system-bus proxy requires Linux")
+    }
+}
 
 #[cfg(not(target_os = "linux"))]
 pub fn apply(_plan: IsolationPlan, _workspace: u32, _shares: &[FolderShare]) -> io::Result<()> {
@@ -1216,6 +1402,17 @@ pub fn finalize_privileges(_plan: IsolationPlan) -> io::Result<()> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
         "Workspace isolation requires Linux",
+    ))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn prepare_system_bus_proxy(
+    _plan: IsolationPlan,
+    _policy: &SealedWorkspacePolicy,
+) -> io::Result<Option<SystemBusProxy>> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "Workspace system-bus policy requires Linux",
     ))
 }
 
@@ -1374,5 +1571,18 @@ mod tests {
         assert!(!plan.persistent_storage);
         assert!(!plan.pid_namespace);
         assert!(!plan.host_filesystem_read_only);
+    }
+
+    #[test]
+    fn system_authority_restrictions_force_a_filtered_bus_boundary() {
+        let plan = IsolationPlan::from_policy(&policy_with_disabled_capabilities(
+            WorkspaceProfile::HostAccess,
+            [WorkspaceCapability::ServiceControl],
+        ))
+        .unwrap();
+        assert!(plan.mount_namespace);
+        assert!(plan.system_bus_proxy);
+        assert!(!plan.private_writable_paths);
+        assert!(!plan.full_root_overlay);
     }
 }
