@@ -3,7 +3,8 @@ use super::*;
 use rapier3d::na::Vector2;
 type V = Vector2<f32>;
 // Center positions and physical radii on the main floor.
-pub const POPS: [(f32, f32, f32); 3] = [(17., 636., 12.), (46., 501., 17.), (101., 636., 12.)];
+pub const BASE_SCALE: f32 = 1.36;
+pub const POPS: [(f32, f32, f32); 3] = [(60., 594., 12.), (60., 652., 17.), (60., 536., 12.)];
 
 pub const EXIT_X: f32 = 89.;
 pub const OPEN_END: f32 = SIDE_WALL[0].1 - RAIL_RADIUS;
@@ -122,7 +123,7 @@ impl Ride {
         // Preserve the incoming direction off the bank. Limit speed at the small rubbers.
         Some(Self {
             p: V::new(p.x, p.z),
-            v: V::new(v.x, v.z).cap_magnitude(if reverse { 430. } else { 230. }),
+            v: V::new(v.x, v.z).cap_magnitude(if reverse { 430. } else { 395. }),
             cool: 0,
             rebounds: 0,
         })
@@ -268,13 +269,41 @@ fn loft_multiplier() {
 }
 
 #[test]
+fn pocket_bumper_bases_clear_the_rails() {
+    for (x, z, radius) in POPS {
+        let center = V::new(x, z);
+        let base = radius * BASE_SCALE;
+        assert!(x - base > LEFT);
+        for edge in SIDE_WALL
+            .windows(2)
+            .chain(BANK_WALL.windows(2))
+            .chain([&HEEL[..]])
+        {
+            assert!((center - closest(center, edge)).norm() > base + RAIL_RADIUS);
+        }
+    }
+}
+
+#[test]
 fn curved_return_clears_the_bat_throughout_its_sweep() {
     let mut bat = State::default();
-    assert!(SIDE_WALL.contains(&(POPS[2].0, POPS[2].1)));
+
+    assert!(SIDE_WALL[0].1 < RUBBER_END);
+    assert_eq!(SIDE_WALL[1].1, RUBBER_END);
+    for arc in SIDE_WALL.windows(3) {
+        let [(x, z), (u, v), (a, b)] = [arc[0], arc[1], arc[2]];
+        assert!(z < v && v < b);
+        assert!((u - x) * (b - v) >= (a - u) * (v - z));
+    }
     assert!(SIDE_WALL.last().unwrap().0 < SIDE_WALL[SIDE_WALL.len() - 2].0);
     for tick in 0..28 {
         let (x, z) = bat.tip();
         let tip = V::new(x, z);
+        for (u, v, radius) in POPS {
+            let center = V::new(u, v);
+            let gap = (center - closest(center, &[PIVOT, (x, z)])).norm() - BAT_RADIUS - radius;
+            assert!(gap >= 2. * RADIUS, "bumper gap {gap} at tick {tick}");
+        }
         for segment in SIDE_WALL.windows(2) {
             let opening = (closest(tip, segment) - tip).norm() - BAT_RADIUS - RAIL_RADIUS;
             assert!(
@@ -288,7 +317,10 @@ fn curved_return_clears_the_bat_throughout_its_sweep() {
 
 #[test]
 fn both_rubbers_kick_flash_and_score_once() {
-    for (side, x, z, dx) in [(0, 18., 552., -450.), (1, 85., 599., 450.)] {
+    for (side, x, z, dx) in [
+        (0, 18., 552., -450.),
+        (1, SIDE_WALL[0].0 - 16., SIDE_WALL[0].1 + 6., 450.),
+    ] {
         let mut rules = Rules::default();
         let mut body = RigidBodyBuilder::dynamic().build();
         let mut ride = Ride {

@@ -238,6 +238,12 @@ fn workspace_policy_state_path(workspace: usize) -> PathBuf {
 
 fn window_icon_name(app_id: &str) -> &str {
     let normalized = app_id.to_ascii_lowercase();
+    match normalized.as_str() {
+        "org.resf.outpost.solitaire" => return "outpost-solitaire",
+        "org.resf.outpost.pinball" => return "outpost-pinball",
+        "org.resf.outpost.minesweeper" => return "outpost-minesweeper",
+        _ => {}
+    }
     if normalized.contains("firefox") {
         "firefox"
     } else if normalized.contains("ptyxis") {
@@ -12038,6 +12044,17 @@ mod tests {
                 .iter()
                 .all(|pixel| pixel[3] == 0xff)
         );
+    }
+
+    #[test]
+    fn running_games_use_their_launcher_icons() {
+        for name in ["Solitaire", "Pinball", "Minesweeper"] {
+            let id = format!("org.resf.Outpost.{name}");
+            assert_eq!(
+                super::window_icon_name(&id),
+                format!("outpost-{}", name.to_ascii_lowercase())
+            );
+        }
     }
 
     #[test]

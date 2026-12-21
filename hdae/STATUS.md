@@ -5,8 +5,8 @@
 - Reload after context shift: required
 - Active gate: 6.5 SELinux session transitions and STIG compatibility, ready
   for project-owner review
-- Branch: `hdae/6.5-selinux-stig-login`, stacked on accepted Gate 6.97 head
-  `0d0fc3d`
+- Branch: `hdae/6.5-selinux-stig-login`, updated from current `origin/main`
+  `04684fe` after the accepted Gate 6.97 head `0d0fc3d`
 - Scope: administrator-owned SELinux policy and mappings; confined OLM/greeter;
   PAM context lifecycle; targeted enforcing; full MLS; disposable RHEL 10.3
   `stig` and `stig_gui` remediation/scan matrices; denial, audit, recovery, and
@@ -22,6 +22,15 @@
   probe, architecture 6/6, compositor 100/100, Shell 41/41, OLM 18/18,
   Greeter 3/3, formatting, and strict Clippy. Gate 6.5 is now stopped at its
   required human checkpoint; it has not been closed or published.
+- Current-main integration: merged `origin/main` `04684fe` (PR #17), adding
+  Solitaire and the merged game/statistics fixes. Post-merge host verification
+  passed Solitaire 44/44 with one timing probe ignored, Minesweeper 18/18,
+  Shell 44/44, OLM 14/14, Greeter 3/3, architecture 6/6, strict Clippy,
+  formatting, and the QEMU harness contract. Pinball passed 49 tests with two
+  probes ignored, but `open_bank_feeds_the_side_bat_and_returns_to_the_inlane`
+  reproducibly failed its `8 playable feeds` assertion. The merged Pinball
+  tree has no difference from `origin/main`; this upstream-main regression was
+  recorded without expanding Gate 6.5 into game-physics work.
 - Prior evidence: correction `b65efaa` restored the proven PAM/logind handoff
   order and added coordinated dark-teal greeter and desktop transition covers
   plus deterministic Escape cancellation. Host OLM 11/11 and Greeter 2/2,
@@ -84,10 +93,10 @@
   forwarded only through PAM's documented SELinux environment. Disposable
   tests proved an unavailable role starts no desktop and malformed syntax
   prevents OLM startup; stale login sockets are removed before validation.
-- Exact next action: project-owner review of the targeted, full-MLS, `stig`,
-  and `stig_gui` login, denial, recovery, reboot, residual-finding, and
-  documentation evidence. Do not close or publish the gate without explicit
-  acceptance and separate publication authorization.
+- Exact next action: refresh the Rocky targeted lifecycle against the merged
+  branch head and resolve or explicitly accept the current-main Pinball test
+  failure before project-owner Gate 6.5 review. Do not close or publish the
+  gate without explicit acceptance and separate publication authorization.
 
 ## Parallel work note
 

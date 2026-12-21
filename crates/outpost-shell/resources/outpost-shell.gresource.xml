@@ -3,6 +3,7 @@
   <gresource prefix="/org/resf/outpost">
     <file>icons/scalable/apps/outpost-editor.svg</file>
     <file>icons/scalable/apps/outpost-minesweeper.svg</file>
+    <file>icons/scalable/apps/outpost-solitaire.svg</file>
     <file>icons/scalable/apps/outpost-pinball.svg</file>
     <file>icons/scalable/apps/outpost-browser.svg</file>
     <file>icons/scalable/apps/outpost-terminal.svg</file>

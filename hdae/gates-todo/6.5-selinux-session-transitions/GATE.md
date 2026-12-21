@@ -179,6 +179,15 @@ organizational labels, weakening policy, or claiming whole-system compliance.
   platform, and Workspace unit and strict-Clippy suites also passed. Host
   editor, Minesweeper, Pinball, architecture, experience, OLM, Greeter, and
   QEMU harness checks passed before the clean Rocky run.
+- Current `origin/main` `04684fe` was merged after that matrix to include PR
+  #17, Solitaire, and the merged game/statistics fixes. Post-merge host checks
+  passed Solitaire 44/44, Minesweeper 18/18, Shell 44/44, OLM 14/14, Greeter
+  3/3, architecture 6/6, strict Clippy, formatting, and the QEMU harness
+  contract. Pinball passed 49 tests with two ignored probes, while
+  `open_bank_feeds_the_side_bat_and_returns_to_the_inlane` reproducibly failed
+  its `8 playable feeds` assertion. The Pinball files are unchanged from
+  `origin/main`, so the upstream-main failure is recorded rather than repaired
+  within this security gate.
 
 ## Decisions and limitations
 - The project owner directly reactivated this gate on 2026-12-20 and selected
@@ -213,11 +222,15 @@ organizational labels, weakening policy, or claiming whole-system compliance.
 - The host foundation aggregate still reports the pre-existing open Gate 5.6
   record without a `## Source` heading. That unrelated gate-layout failure was
   not changed as part of Gate 6.5.
+- The security matrices predate the `04684fe` main merge. A refreshed targeted
+  lifecycle is required before final Gate 6.5 review because main changed the
+  compositor and Shell, even though it did not alter the OLM, Greeter, PAM, or
+  SELinux policy sources.
 
 ## Delivery strategy
 - Working branch: `hdae/6.5-selinux-stig-login`
-- Intended base: accepted Gate 6.97 head `0d0fc3d`, to be rebased onto `main`
-  after Gate 6.97 publication/merge
+- Intended base: accepted Gate 6.97 head `0d0fc3d`, updated by merging current
+  `origin/main` `04684fe` after PR #17 added Solitaire and game fixes
 - Pull request: intended after this gate passes and the project owner separately
   authorizes publication
 - Planned commits: reactivated gate and security contract; SELinux policy and
