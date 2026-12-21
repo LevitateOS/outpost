@@ -80,7 +80,7 @@
   assigning the first Workspace through persisted unused-first random
   selection. Workspace backgrounds now derive shared dark surface tokens for
   compositor, Shell, and generated per-Workspace GTK themes. Overview owns
-  power/session actions; the 56-pixel Workspace rail ends with status and the
+  power/session actions; the 52-pixel Workspace rail ends with status and the
   clock instead of power. Host tokens 29/29, Shell 48/48, Workspace library
   27/27, strict Clippy, architecture 6/6, formatting, and the QEMU contract
   passed. Rocky compositor 106/106, Shell 48/48, tokens 29/29, Workspace 33
@@ -90,6 +90,13 @@
   `/private/tmp/outpost-gate-656-overview.png`,
   `/private/tmp/outpost-gate-656-workspace.png`, and
   `/private/tmp/outpost-gate-656-workspace2.png`.
+- Owner review requested one further rail reduction. Commit `33ae1df` reduces
+  the rail from 56 to 52 pixels and its compact status tray from 44 to 40
+  pixels while preserving 44-pixel primary targets and all icon sizes. Host
+  tokens 29/29, Shell 48/48, strict Clippy, architecture 6/6, and the QEMU
+  harness contract passed. A clean Rocky VM deployed the release build and
+  passed tokens 29/29, Shell 48/48, compositor 106/106, and strict Clippy for
+  all three affected crates.
 - Last evidence: Gate 6.55 implementation and deterministic verification are
   complete on 2026-12-21. Rocky Workspace passed 33 library, 17 supervisor,
   and 1 Ptyxis compatibility tests; the compositor passed 103 tests; strict

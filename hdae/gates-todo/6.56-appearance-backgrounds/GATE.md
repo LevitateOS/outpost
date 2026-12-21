@@ -300,7 +300,7 @@ choice through the existing shared token and compositor render paths.
   and strict Clippy across all affected crates. The running release compositor
   and both Shell processes are byte-identical to the deployed binaries.
 - Live Rocky evidence confirms Ember Reach on OLM, Overview with the new Power
-  action, warm and teal per-Workspace palettes, a 56-pixel rail, and the clock
+  action, warm and teal per-Workspace palettes, a 52-pixel rail, and the clock
   in the rail's bottom position. The current supervisors export separate
   `Outpost-Workspace-1` and `Outpost-Workspace-2` GTK themes from the shared
   runtime theme directory. Retained frames are
@@ -308,6 +308,12 @@ choice through the existing shared token and compositor render paths.
   `/private/tmp/outpost-gate-656-overview.png`,
   `/private/tmp/outpost-gate-656-workspace.png`, and
   `/private/tmp/outpost-gate-656-workspace2.png`.
+- Final owner-directed rail refinement reduces the rail from 56 to 52 pixels
+  and the compact status tray from 44 to 40 pixels while retaining 44-pixel
+  primary targets and unchanged icon sizes. Host passed tokens 29/29, Shell
+  48/48, strict Clippy, architecture 6/6, and the QEMU harness contract. A
+  clean Rocky VM deployed the release build and passed tokens 29/29, Shell
+  48/48, compositor 106/106, and strict Clippy for all affected crates.
 - Foundation verification reaches an unrelated pre-existing Gate 5.6 record
   failure: `hdae/gates-todo/5.6-pinball-3d/GATE.md lacks ## Source`. Gate 6.56
   does not modify that separate open gate.
@@ -346,7 +352,7 @@ choice through the existing shared token and compositor render paths.
   `d9b4801`, `1b91c48`, `7a0300a`, `1e01a0c`, `ccac2e3`, `bd9a3e5`,
   `94e681a`, `80dc7a0`, `acadf38`, `f33b1c7`, `7aaa3f1`, `ebef042`,
   `5591de7`, `91d8196`, `ac2065e`, and `7af9cbc`; plus the owner-directed
-  revision `e97d151`, `25eff2e`, `bea6c61`, and `49ce14a`.
+  revision `e97d151`, `25eff2e`, `bea6c61`, `49ce14a`, and `33ae1df`.
 
 ## Review policy and outcome
 Human checkpoint. Owner review on 2026-12-21 requested compact/nested
