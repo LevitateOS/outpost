@@ -46,6 +46,14 @@
   all-default creation started Workspace 2 successfully. Its supervisor
   bounding mask excludes `CAP_SETPCAP` and all forbidden root capabilities.
   Retained evidence is `/private/tmp/outpost-workspace-created.png`.
+- The owner's 10:19 screenshot showed the prior inline Workspace-background
+  catalog; the corrected Shell processes began at 10:26. Direct live VM review
+  now confirms one compact selected-background row on Appearance, a separate
+  thumbnail page, and the personal-image chooser on that page. Retained frames
+  are `/private/tmp/outpost-appearance-compact.png`,
+  `/private/tmp/outpost-background-picker.png`, and
+  `/private/tmp/outpost-background-picker-import.png`. Shell passed 47/47 and
+  strict Clippy with a structural regression check for the nested workflow.
 - Last evidence: Gate 6.55 implementation and deterministic verification are
   complete on 2026-12-21. Rocky Workspace passed 33 library, 17 supervisor,
   and 1 Ptyxis compatibility tests; the compositor passed 103 tests; strict

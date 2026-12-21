@@ -225,6 +225,16 @@ choice through the existing shared token and compositor render paths.
   `0x650400ef`, which excludes `CAP_SETPCAP`, `CAP_NET_ADMIN`, `CAP_SYS_ADMIN`,
   device, kernel, boot, tracing, raw-I/O, and time capabilities. Retained
   evidence is `/private/tmp/outpost-workspace-created.png`.
+- Owner review then showed the pre-revision inline Workspace catalog at 10:19.
+  The installed Shell already contained the nested picker, but the visible
+  screenshot predated the restarted Shell processes at 10:26. Direct live VM
+  verification now confirms Appearance contains one compact selected-image
+  row, the row opens a separate thumbnail catalog, and that page ends with the
+  bounded `Choose image...` file action. Retained evidence is
+  `/private/tmp/outpost-appearance-compact.png`,
+  `/private/tmp/outpost-background-picker.png`, and
+  `/private/tmp/outpost-background-picker-import.png`. Shell passed 47/47 and
+  strict Clippy with a new regression assertion for this page ownership.
 - Foundation verification reaches an unrelated pre-existing Gate 5.6 record
   failure: `hdae/gates-todo/5.6-pinball-3d/GATE.md lacks ## Source`. Gate 6.56
   does not modify that separate open gate.
@@ -256,7 +266,7 @@ choice through the existing shared token and compositor render paths.
 - Actual commits: `77939a1`, `bb42fda`, `9522d1c`, `d08cda2`, `2cdac75`,
   `c5f9d81`, `736868d`, `7dbcd6a`, `70f435c`, `ad7a32f`, `cd567c2`,
   `d9b4801`, `1b91c48`, `7a0300a`, `1e01a0c`, `ccac2e3`, `bd9a3e5`,
-  `94e681a`, `80dc7a0`, `acadf38`, and `f33b1c7`
+  `94e681a`, `80dc7a0`, `acadf38`, `f33b1c7`, `7aaa3f1`, and `ebef042`
 
 ## Review policy and outcome
 Human checkpoint. Owner review on 2026-12-21 requested compact/nested
