@@ -3,17 +3,25 @@
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: [6.55 Administrator policy enforcement](gates-todo/6.55-administrator-policy/GATE.md), implementation
+- Active gate: [6.55 Administrator policy enforcement](gates-todo/6.55-administrator-policy/GATE.md), human review
 - Branch: `hdae/6.55-administrator-policy` from merged `main` `98a2725`
 - Scope: root-owned machine authority ceiling intersected with sealed
   per-Workspace restrictions; complete-environment enforcement for privilege,
   devices, media, persistence, system/service changes, software, network,
   remote access, login, extensions, themes, and keybindings; attribution,
   revocation, Rocky, SELinux, and STIG evidence.
-- Last evidence: architecture and gate alignment accepted on 2026-12-20.
-  Existing Gate 6 machine policy and Workspace isolation provide the initial
-  restrict-only and process-tree enforcement foundation. Implementation tests
-  have not run yet.
+- Last evidence: Gate 6.55 implementation and deterministic verification are
+  complete on 2026-12-21. Rocky Workspace passed 33 library, 17 supervisor,
+  and 1 Ptyxis compatibility tests; the compositor passed 103 tests; strict
+  Clippy, architecture 6/6, and the QEMU harness contract passed. Live hostile
+  probes denied privilege, device, media, persistence, package, service,
+  system, D-Bus, and compositor-control bypasses at their enforcement boundary.
+  Exact-head targeted, full-MLS, `stig`, and `stig_gui` matrices passed with
+  retained evidence at `20261221T143102Z-targeted`, `20261221T143404Z-mls`,
+  `20261221T143949Z-stig`, and `20261221T144708Z-stig_gui` under
+  `.cache/outpost-qemu/security-evidence/`. Gate 6.55 is stopped at its required
+  human policy, security, interaction, and recovery checkpoint; it has not been
+  published.
 - Last evidence: the final targeted, full-MLS, RHEL 10 `stig`, and `stig_gui`
   disposable matrices passed on 2026-12-20. Targeted evidence is retained at
   `.cache/outpost-qemu/security-evidence/20261220-targeted-exact-head`; full MLS
@@ -82,10 +90,11 @@
   bottom status/actions, typography, spacing, controls, and two-column balance.
 - Accepted Gate 6.97: moved to `gates-done/` after explicit owner acceptance on
   2026-12-20. Publication remains separately unauthorized.
-- Retained review VM: refinement build `0c97e25`; one active OLM service with zero
-  restarts; no desktop record or Workspace supervisor; UID/GID 988 Horizon
-  greeter is retained at the login screen with no recent service errors. It is
-  targeted enforcing and must not be used for destructive STIG remediation.
+- Retained review VM: Gate 6.55 binaries through `076febb` are deployed with an
+  authenticated OLM desktop session running, one active OLM service, and the
+  targeted policy enforcing. Commit `0313bb2` changes only the host QEMU
+  verification path. The retained VM must not be used for destructive STIG
+  remediation.
 - Targeted baseline on disposable port 2223 now proves the minimum design:
   distro-owned `xdm_t` confines OLM and its greeter; the standard password
   helper requires `CAP_DAC_READ_SEARCH` for mode-000 shadow; and final
@@ -96,10 +105,9 @@
   forwarded only through PAM's documented SELinux environment. Disposable
   tests proved an unavailable role starts no desktop and malformed syntax
   prevents OLM startup; stale login sockets are removed before validation.
-- Exact next action: implement and test the versioned machine/requested/effective
-  policy schema and restrict-only intersection before adding new enforcement
-  surfaces. Stop for final human security and interaction review; do not publish
-  without separate authorization.
+- Exact next action: project-owner policy, security, interaction, and recovery
+  review in the retained Rocky VM. Do not publish without separate
+  authorization.
 
 ## Parallel work note
 

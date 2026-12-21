@@ -57,23 +57,22 @@ processes, rather than merely hiding Outpost controls.
 - [x] Confirm policy applies to the complete Workspace environment.
 - [x] Select sealed-at-start Workspace policy and tightened-policy revocation.
 - [x] Create the dedicated branch and durable gate record.
+- [x] Define strict versioned machine, requested Workspace, sealed effective,
+  and runtime-state policy contracts with canonical encoding and attribution.
+- [x] Add Workspace creation and summary controls that distinguish
+  administrator restriction, Workspace restriction, and unavailable backend.
+- [x] Enforce root, device, media, persistence, system/service, software,
+  network, remote-access, portal, D-Bus, and compositor authority boundaries.
+- [x] Add atomic machine-policy reload with restrictive Workspace restart and
+  deferred relaxation.
+- [x] Add OLM banner, smart-card-only, failed-attempt, and required-lock policy
+  controls through PAM and the authenticated compositor session.
+- [x] Pass component, hostile-process, targeted, full-MLS, `stig`, `stig_gui`,
+  architecture, QEMU-harness, formatting, and strict-Clippy verification.
 
 ## Remaining work
-- [ ] Define the versioned machine, requested Workspace, and effective policy
-  schemas with strict parsing, canonical encoding, precedence, attribution,
-  compatibility, tamper, and fail-closed tests.
-- [ ] Extend Workspace creation and summary flows with the approved restriction
-  controls, locked-state explanations, and restart requirements.
-- [ ] Enforce privilege, camera, microphone, USB, persistence, system/service,
-  package/update, network/VPN, remote-access, extension, theme, and keybinding
-  restrictions on complete Workspace process trees.
-- [ ] Enforce OLM banner, smart-card-only, failed-attempt, and screen-lock
-  policies through PAM and trusted session boundaries.
-- [ ] Add atomic machine-policy reload, restrictive-change revocation or safe
-  Workspace termination, relaxed-change restart behavior, and attributable
-  audit state.
-- [ ] Pass unit, contract, hostile-process, tamper, restart, SELinux, STIG,
-  Rocky QEMU, regression, and human interaction matrices.
+- [ ] Project-owner policy, security, interaction, and recovery review in the
+  retained Rocky VM.
 
 ## Acceptance criteria
 - Effective authority is exactly the intersection of operating-system limits,
@@ -122,15 +121,42 @@ processes, rather than merely hiding Outpost controls.
   architecture, and QEMU harness contracts -> no regression.
 
 ## Evidence
-- Existing Gate 6 machine policy already restricts Workspace profile, root,
-  network, read/write shares, and required SELinux state through a strict
-  root-owned file, but does not cover the new administrator surfaces.
-- Existing Workspace isolation already applies `NO_NEW_PRIVS`, capability
-  removal, namespaces, device views, and sealed policy to the Workspace process
-  tree; this gate expands that same trusted boundary.
-- Existing Gate 6.5 and OLM provide PAM, logind, SELinux targeted/full-MLS, and
-  STIG/STIG-with-GUI evidence required by the login-policy work.
-- Implementation evidence pending.
+- Commits `64ef22d` through `076febb` implement the versioned policy model,
+  Workspace controls, namespace/device/media/persistence boundaries, filtered
+  system D-Bus, system mutation restrictions, atomic reload, OLM/PAM controls,
+  authenticated locking, preserved filtered-bus upstream access, and
+  compositor process-ancestry authorization.
+- Policy/model tests cover canonical round trips, exact restrict-only
+  intersection, denial-source attribution, compatibility, malformed/duplicate
+  data, symlinks, ownership/mode checks, tamper, and fail-closed behavior.
+- Rocky Workspace verification passed library 33/33, supervisor 17/17,
+  Ptyxis compatibility 1/1, and strict Clippy. Rocky compositor verification
+  passed 103/103 and strict Clippy. Architecture passed 6/6; the QEMU harness
+  contract and `make architecture-check qemu-check` passed.
+- Live Rocky hostile-process evidence denied setuid/capability/user-namespace,
+  device, portal, persistence, package, service, system-configuration, and
+  filtered-D-Bus bypasses at their enforcement boundary. NetworkManager reads
+  continued through the filtered proxy while systemd and Accounts calls were
+  denied. An SSH process outside all Workspaces was reset when it attempted the
+  compositor control socket, with an attributable compositor warning and no
+  state change.
+- Live reload evidence restarted running Workspaces after a tighter machine
+  policy, deferred relaxed authority until restart, and retained the previous
+  boundary after malformed replacement. OLM evidence covered banner,
+  smart-card-only selection, failed-attempt parsing/fail-closed behavior,
+  required lock, wrong/correct unlock, lock-process recovery, and same-session
+  compositor continuity.
+- Exact-head disposable security matrices passed and retained evidence at:
+  `.cache/outpost-qemu/security-evidence/20261221T143102Z-targeted`,
+  `20261221T143404Z-mls`, `20261221T143949Z-stig`, and
+  `20261221T144708Z-stig_gui`. They cover login, Workspace, logout, greeter
+  recovery, MLS unavailable-level failure, STIG password/PAM/audit/filesystem/
+  service controls, forced-child recovery, and reboot.
+- The first refreshed targeted run correctly exposed that the legacy QEMU
+  harness bypassed Workspace ancestry by writing the compositor control socket
+  from SSH. Commit `0313bb2` moved verification to trusted compositor input and
+  added a harness contract rejecting that bypass; the complete matrix then
+  passed.
 
 ## Decisions and limitations
 - Root policy is machine-wide and restrict-only. Per-user/group policy and
@@ -146,6 +172,12 @@ processes, rather than merely hiding Outpost controls.
   `/dev` node, so direct device filtering alone cannot satisfy those criteria.
 - System configuration and service controls require bounded named operations;
   this gate does not authorize a general privileged broker.
+- Keybindings, run-dialog, and shell-extension policy backends are unavailable
+  in this build. The UI truthfully marks them unavailable and cannot toggle
+  them; no unimplemented restriction is presented as enforced.
+- macOS cannot build the Linux-only compositor and supervisor all-targets
+  because `libudev`, `libseat`, signalfd, and prctl are unavailable. Rocky Linux
+  component tests and strict Clippy are authoritative for those targets.
 - This is a human security and interaction checkpoint. Passing tests do not
   close the gate without project-owner review.
 
@@ -157,10 +189,13 @@ processes, rather than merely hiding Outpost controls.
 - Planned commits: gate and policy contract; Workspace policy and UX; privilege
   and device enforcement; system/media/network enforcement; OLM/PAM controls;
   revocation/audit lifecycle; Rocky/STIG evidence and final documentation
-- Actual commits: pending
+- Actual commits: `dda83c6`, `64ef22d`, `ac71dff`, `0fbc467`, `d4c25e4`,
+  `4c337c1`, `4cf6eb5`, `cd7801a`, `25ccfac`, `3f25531`, `1a981e8`,
+  `076febb`, and `0313bb2`
 
 ## Review policy and outcome
 Human checkpoint. The project owner approved the complete layered architecture
-and authorized implementation on 2026-12-20. Execute through deterministic
-hostile-process and Rocky QEMU evidence, then stop for policy, security,
-interaction, and recovery review. Publication remains a separate decision.
+and authorized implementation on 2026-12-20. Deterministic hostile-process,
+Rocky, targeted, full-MLS, `stig`, and `stig_gui` evidence is complete. Stop for
+policy, security, interaction, and recovery review. Publication remains a
+separate decision.
