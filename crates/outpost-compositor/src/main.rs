@@ -276,6 +276,8 @@ fn prepare_firefox_profile(
     profile: &Path,
     application_scale_percent: u16,
     appearance: AppearanceMode,
+    theme: outpost_tokens::Theme,
+    accent: outpost_tokens::Accent,
 ) -> io::Result<()> {
     std::fs::create_dir_all(profile)?;
     std::fs::write(
@@ -286,10 +288,14 @@ fn prepare_firefox_profile(
     std::fs::create_dir_all(&chrome)?;
     std::fs::write(
         chrome.join("userChrome.css"),
-        outpost_tokens::firefox_chrome_stylesheet(match appearance {
-            AppearanceMode::Dark => outpost_tokens::Appearance::Dark,
-            AppearanceMode::Light => outpost_tokens::Appearance::Light,
-        }),
+        outpost_tokens::firefox_chrome_stylesheet_for_customization(
+            match appearance {
+                AppearanceMode::Dark => outpost_tokens::Appearance::Dark,
+                AppearanceMode::Light => outpost_tokens::Appearance::Light,
+            },
+            theme,
+            accent,
+        ),
     )
 }
 
@@ -298,14 +304,20 @@ fn install_gtk_theme() -> io::Result<()> {
         outpost_tokens::Appearance::Dark,
         outpost_tokens::Appearance::Light,
     ] {
-        let theme_root = outpost_tokens::gtk_theme_data_dir()
-            .join("themes")
-            .join(outpost_tokens::gtk_theme_name(appearance));
-        let stylesheet = outpost_tokens::gtk_theme_stylesheet_for(appearance);
-        for version in ["gtk-4.0", "gtk-3.0"] {
-            let directory = theme_root.join(version);
-            std::fs::create_dir_all(&directory)?;
-            std::fs::write(directory.join("gtk.css"), &stylesheet)?;
+        for theme in outpost_tokens::Theme::ALL {
+            for accent in outpost_tokens::Accent::ALL {
+                let theme_root = outpost_tokens::gtk_theme_data_dir().join("themes").join(
+                    outpost_tokens::gtk_theme_name_for(appearance, theme, accent),
+                );
+                let stylesheet = outpost_tokens::gtk_theme_stylesheet_for_customization(
+                    appearance, theme, accent,
+                );
+                for version in ["gtk-4.0", "gtk-3.0"] {
+                    let directory = theme_root.join(version);
+                    std::fs::create_dir_all(&directory)?;
+                    std::fs::write(directory.join("gtk.css"), &stylesheet)?;
+                }
+            }
         }
     }
 
@@ -395,9 +407,11 @@ impl SessionAction {
 
 fn shell_command_capability(words: &[&str]) -> Option<WorkspaceCapability> {
     match words {
-        ["v1", "appearance" | "application-scale" | "zoom", ..] => {
-            Some(WorkspaceCapability::Theming)
-        }
+        [
+            "v1",
+            "appearance" | "theme" | "accent" | "application-scale" | "zoom",
+            ..,
+        ] => Some(WorkspaceCapability::Theming),
         ["v1", "session-action", "restart" | "poweroff"] => Some(WorkspaceCapability::PowerActions),
         _ => None,
     }
@@ -624,6 +638,8 @@ fn bounded_wheel_distance(current: f64, added: f64) -> f64 {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Preferences {
     appearance: AppearanceMode,
+    theme: outpost_tokens::Theme,
+    accent: outpost_tokens::Accent,
     application_scale_percent: u16,
     reduced_motion: bool,
     high_contrast: bool,
@@ -651,6 +667,8 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             appearance: AppearanceMode::Dark,
+            theme: outpost_tokens::Theme::Horizon,
+            accent: outpost_tokens::Accent::Amber,
             application_scale_percent: DEFAULT_APPLICATION_SCALE_PERCENT,
             reduced_motion: false,
             high_contrast: false,
@@ -737,6 +755,16 @@ impl Preferences {
                         preferences.appearance = mode;
                     }
                 }
+                "theme" => {
+                    if let Some(theme) = outpost_tokens::Theme::parse(value.trim()) {
+                        preferences.theme = theme;
+                    }
+                }
+                "accent" => {
+                    if let Some(accent) = outpost_tokens::Accent::parse(value.trim()) {
+                        preferences.accent = accent;
+                    }
+                }
                 "application-scale-percent" => {
                     if let Some(percent) = parse_application_scale_percent(value.trim()) {
                         preferences.application_scale_percent = percent;
@@ -802,8 +830,10 @@ impl Preferences {
 
     fn serialize(&self) -> String {
         let mut contents = format!(
-            "version=1\nappearance={}\napplication-scale-percent={}\nreduced-motion={}\nhigh-contrast={}\nscroll-speed={}\nnatural-scroll={}\nnotification-location={}\nnotification-duration={}\nclock-format={}\nfavorite-applications={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace-count={}\n",
+            "version=1\nappearance={}\ntheme={}\naccent={}\napplication-scale-percent={}\nreduced-motion={}\nhigh-contrast={}\nscroll-speed={}\nnatural-scroll={}\nnotification-location={}\nnotification-duration={}\nclock-format={}\nfavorite-applications={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace-count={}\n",
             self.appearance.label(),
+            self.theme.id(),
+            self.accent.id(),
             self.application_scale_percent,
             if self.reduced_motion {
                 "enabled"
@@ -1174,12 +1204,21 @@ fn set_gsetting(schema: &str, key: &str, value: &str) -> io::Result<()> {
 fn publish_desktop_settings(
     mode: AppearanceMode,
     application_scale_percent: u16,
+    theme: outpost_tokens::Theme,
+    accent: outpost_tokens::Accent,
 ) -> io::Result<()> {
-    let (color_scheme, gtk_theme, ptyxis_style, text_editor_style) = desktop_setting_values(mode);
+    let (color_scheme, _, ptyxis_style, text_editor_style) = desktop_setting_values(mode);
+    let gtk_theme = outpost_tokens::gtk_theme_name_for(
+        match mode {
+            AppearanceMode::Dark => outpost_tokens::Appearance::Dark,
+            AppearanceMode::Light => outpost_tokens::Appearance::Light,
+        },
+        theme,
+        accent,
+    );
     let application_scale = application_scale_value(application_scale_percent);
     for (schema, key, value) in [
         ("org.gnome.desktop.interface", "color-scheme", color_scheme),
-        ("org.gnome.desktop.interface", "gtk-theme", gtk_theme),
         (
             "org.gnome.desktop.interface",
             "font-name",
@@ -1203,6 +1242,7 @@ fn publish_desktop_settings(
     ] {
         set_gsetting(schema, key, value)?;
     }
+    set_gsetting("org.gnome.desktop.interface", "gtk-theme", &gtk_theme)?;
     for (schema, key, value) in [
         ("org.gnome.Ptyxis", "interface-style", ptyxis_style),
         ("org.gnome.TextEditor", "style-variant", text_editor_style),
@@ -1272,6 +1312,8 @@ fn spawn_workspace_shell(
         .env("GDK_BACKEND", "wayland")
         .env("GSK_RENDERER", "cairo")
         .env("OUTPOST_APPEARANCE", preferences.appearance.label())
+        .env("OUTPOST_THEME", preferences.theme.id())
+        .env("OUTPOST_ACCENT", preferences.accent.id())
         .env(
             "OUTPOST_APPLICATION_SCALE_PERCENT",
             preferences.application_scale_percent.to_string(),
@@ -4210,13 +4252,24 @@ impl State {
         if self.preferences.application_scale_percent == percent {
             return Ok(());
         }
-        publish_desktop_settings(self.preferences.appearance, percent)
-            .map_err(|error| format!("Application scale could not be applied: {error}"))?;
+        publish_desktop_settings(
+            self.preferences.appearance,
+            percent,
+            self.preferences.theme,
+            self.preferences.accent,
+        )
+        .map_err(|error| format!("Application scale could not be applied: {error}"))?;
         for workspace in 1..=self.workspace_models.len() {
             let profile =
                 outpost_tokens::runtime_path(&format!("outpost-firefox-workspace-{workspace}"));
-            prepare_firefox_profile(&profile, percent, self.preferences.appearance)
-                .map_err(|error| format!("Firefox scale could not be prepared: {error}"))?;
+            prepare_firefox_profile(
+                &profile,
+                percent,
+                self.preferences.appearance,
+                self.preferences.theme,
+                self.preferences.accent,
+            )
+            .map_err(|error| format!("Firefox scale could not be prepared: {error}"))?;
         }
         self.preferences.application_scale_percent = percent;
         self.persist_preferences();
@@ -5479,9 +5532,12 @@ impl State {
             ["v1", "appearance", mode] => {
                 if let Some(mode) = AppearanceMode::parse(mode) {
                     self.preferences.appearance = mode;
-                    if let Err(error) =
-                        publish_desktop_settings(mode, self.preferences.application_scale_percent)
-                    {
+                    if let Err(error) = publish_desktop_settings(
+                        mode,
+                        self.preferences.application_scale_percent,
+                        self.preferences.theme,
+                        self.preferences.accent,
+                    ) {
                         tracing::warn!(?error, "could not publish application appearance");
                     }
                     self.persist_preferences();
@@ -5495,6 +5551,38 @@ impl State {
                 } else {
                     Err("The requested appearance is not available.".to_owned())
                 }
+            }
+            ["v1", "theme", theme] => {
+                let theme = outpost_tokens::Theme::parse(theme)
+                    .ok_or_else(|| "The requested theme is not available.".to_owned())?;
+                self.preferences.theme = theme;
+                publish_desktop_settings(
+                    self.preferences.appearance,
+                    self.preferences.application_scale_percent,
+                    theme,
+                    self.preferences.accent,
+                )
+                .map_err(|error| format!("Theme could not be applied: {error}"))?;
+                self.persist_preferences();
+                self.full_output_damage = true;
+                tracing::info!(theme = theme.id(), "shell changed Outpost theme");
+                Ok(())
+            }
+            ["v1", "accent", accent] => {
+                let accent = outpost_tokens::Accent::parse(accent)
+                    .ok_or_else(|| "The requested accent is not available.".to_owned())?;
+                self.preferences.accent = accent;
+                publish_desktop_settings(
+                    self.preferences.appearance,
+                    self.preferences.application_scale_percent,
+                    self.preferences.theme,
+                    accent,
+                )
+                .map_err(|error| format!("Accent could not be applied: {error}"))?;
+                self.persist_preferences();
+                self.full_output_damage = true;
+                tracing::info!(accent = accent.id(), "shell changed Outpost accent");
+                Ok(())
             }
             ["v1", "application-scale", percent] => parse_application_scale_percent(percent)
                 .ok_or_else(|| "The requested application scale is not available.".to_owned())
@@ -5882,6 +5970,8 @@ impl State {
                 &profile,
                 self.preferences.application_scale_percent,
                 self.preferences.appearance,
+                self.preferences.theme,
+                self.preferences.accent,
             )?;
         }
         let request = LaunchRequest::new(
@@ -10106,6 +10196,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     publish_desktop_settings(
         state.preferences.appearance,
         state.preferences.application_scale_percent,
+        state.preferences.theme,
+        state.preferences.accent,
     )?;
     publish_accessibility_settings(
         state.preferences.reduced_motion,
@@ -13815,6 +13907,8 @@ mod tests {
     fn preferences_round_trip_all_supported_settings() {
         let preferences = Preferences {
             appearance: AppearanceMode::Light,
+            theme: outpost_tokens::Theme::Aurora,
+            accent: outpost_tokens::Accent::Teal,
             application_scale_percent: 115,
             reduced_motion: true,
             high_contrast: true,
