@@ -170,6 +170,19 @@ const MAX_VISIBLE_NOTIFICATIONS: usize = 4;
 const PANEL_BACKDROP_COLOR: outpost_tokens::Color = outpost_tokens::Color(0, 0, 0, 150);
 const OVERVIEW_RESOURCE_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 
+fn load_optional_machine_policy(
+    path: &Path,
+    trusted_uid: u32,
+) -> io::Result<(MachinePolicy, bool)> {
+    match load_machine_policy(path, trusted_uid) {
+        Ok(policy) => Ok((policy, true)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            Ok((MachinePolicy::default(), false))
+        }
+        Err(error) => Err(error),
+    }
+}
+
 fn parse_application_scale_percent(value: &str) -> Option<u16> {
     value
         .parse::<u16>()
@@ -4361,18 +4374,14 @@ impl State {
             return;
         }
         self.last_machine_policy_check = now;
-        let (candidate, present) = match load_machine_policy(Path::new(MACHINE_POLICY_PATH), 0) {
-            Ok(policy) => (policy, true),
-            Err(error)
-                if error.kind() == io::ErrorKind::NotFound && !self.machine_policy_present =>
-            {
-                (MachinePolicy::default(), false)
-            }
-            Err(error) => {
-                tracing::error!(?error, "administrator policy reload failed closed");
-                return;
-            }
-        };
+        let (candidate, present) =
+            match load_optional_machine_policy(Path::new(MACHINE_POLICY_PATH), 0) {
+                Ok(policy) => policy,
+                Err(error) => {
+                    tracing::error!(?error, "administrator policy reload failed closed");
+                    return;
+                }
+            };
         if candidate == self.machine_policy && present == self.machine_policy_present {
             return;
         }
@@ -10716,13 +10725,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let preferences_path = preferences_path();
     let mut preferences = Preferences::load(&preferences_path)?;
     let (machine_policy, machine_policy_present) =
-        match load_machine_policy(Path::new(MACHINE_POLICY_PATH), 0) {
-            Ok(policy) => (policy, true),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                (MachinePolicy::default(), false)
-            }
-            Err(error) => return Err(error.into()),
-        };
+        load_optional_machine_policy(Path::new(MACHINE_POLICY_PATH), 0)?;
     let selinux_state = discover_selinux()?;
     selinux_state
         .satisfies(&machine_policy)
@@ -15702,6 +15705,18 @@ mod tests {
             invalid.screensaver_lock_delay_seconds,
             defaults.screensaver_lock_delay_seconds
         );
+    }
+
+    #[test]
+    fn removing_machine_policy_restores_unrestricted_defaults() {
+        let path = std::env::temp_dir().join(format!(
+            "outpost-absent-machine-policy-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let (policy, present) = load_optional_machine_policy(&path, 0).unwrap();
+        assert!(!present);
+        assert_eq!(policy, MachinePolicy::default());
     }
 
     #[test]
