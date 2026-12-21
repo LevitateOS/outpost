@@ -113,3 +113,18 @@ Use the existing desktop catalog and workspace launcher. Store progress locally.
   Solitaire resource, running sidebar and deployed executable hashes in
   Rocky. All 42 shell and 98 compositor tests passed, including Games
   filtering. Visual review of the open Games tab remains pending.
+
+## Readability and celebration menu maintenance
+
+- Give the first face-up tableau card a larger exposed strip and compress
+  the middle while retaining full-size cards and corner artwork.
+- After 200 ms, hovering a covered face-up card fades in a floating full-card
+  preview. Selection and dragging suppress it. Hidden cards are never revealed.
+- Opening Game pauses the animation clock and stops frame callbacks. Closing
+  Game resumes the celebration and any card flight from the frozen time.
+- Local Solitaire tests and strict Clippy passed. Rocky passed 46 tests with
+  two optional tests ignored. Architecture and QEMU host checks passed.
+- Updated guest binary installed. Live verification remains blocked by the
+  current compositor rejecting unattributed control-socket and Wayland clients.
+  No compositor policy was changed. Next action is owner launch and review,
+  especially repeated Game menu opening during the win celebration.

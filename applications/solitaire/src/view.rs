@@ -51,15 +51,23 @@ fn visible(b: &Board, p: usize, n: usize) -> std::ops::Range<usize> {
 
 // Keep the first and last strips wide and share the rest across the middle.
 fn stack_offset(index: usize, count: usize, room: f64, edge_limit: f64) -> f64 {
-    let ends = count.min(2);
-    let middle = count - ends;
-    // Keep the original card artwork at every depth. Give each end
-    // a little extra room without squeezing the middle into slivers.
-    let edge = (room / (ends as f64 + middle as f64 / 1.65).max(1.)).min(edge_limit);
-    let inner = (room - edge * ends as f64) / middle.max(1) as f64;
-    let gaps = index.min(count);
-    let outer = usize::from(gaps > 0) + usize::from(gaps == count && count > 1);
-    edge * outer as f64 + inner * (gaps - outer) as f64
+    if count == 0 {
+        return 0.;
+    }
+    let first = edge_limit.min(room * if count > 1 { 0.55 } else { 1. });
+    let last = if count == 2 {
+        room - first
+    } else if count > 1 {
+        (edge_limit * 0.7).min((room - first) * 0.6)
+    } else {
+        0.
+    };
+    let inner = ((room - first - last) / count.saturating_sub(2).max(1) as f64).max(0.);
+    match index.min(count) {
+        0 => 0.,
+        i if i == count => room,
+        i => first + inner * (i - 1) as f64,
+    }
 }
 
 impl Layout {
@@ -443,6 +451,9 @@ pub struct Flight {
     drag: Option<(f64, f64)>,
 }
 impl Flight {
+    pub fn pause_for(&mut self, duration: std::time::Duration) {
+        self.start += duration;
+    }
     pub fn new(g: &Game, reverse: bool, drag: Option<(f64, f64)>) -> Option<Self> {
         let (before, steps) = g.last_turn()?;
         let mut states = vec![before.clone()];
@@ -532,6 +543,7 @@ fn deal_order(p: usize, i: usize) -> usize {
 #[derive(Default)]
 pub struct Focus {
     pub hover: Option<Pick>,
+    pub hover_since: Option<std::time::Instant>,
     pub bounce: Option<std::time::Instant>,
     pub flight: Option<Flight>,
     pub selected: Option<Pick>,
@@ -823,6 +835,29 @@ impl Art {
             for i in j..b.piles[p].len() {
                 let (x, y) = l.pos(b, Pick(p, i));
                 draw(c, p, i, x + dx * a, y + dy * a, None)
+            }
+        }
+        if let Some(Pick(p, i)) = f.hover
+            && p < 7
+            && i >= b.hidden[p]
+            && i + 1 < b.piles[p].len()
+            && f.selected.is_none()
+            && f.drag.is_none()
+            && frame.is_none()
+            && !b.won()
+            && let Some(since) = f.hover_since
+        {
+            let alpha = ((since.elapsed().as_secs_f64() - 0.2) / 0.12).clamp(0., 1.);
+            if alpha > 0. {
+                let (x, y) = l.pos(b, Pick(p, i));
+                let px = (x + l.w + 10.).min(width - l.w - 6.);
+                let py = y.min(l.height - l.h - 6.);
+                c.save().unwrap();
+                c.push_group();
+                draw(c, p, i, px, py, Some(false));
+                c.pop_group_to_source().unwrap();
+                c.paint_with_alpha(alpha).unwrap();
+                c.restore().unwrap();
             }
         }
         if b.won() && frame.is_none() {
@@ -1265,4 +1300,36 @@ fn overlap_preserves_full_size_corner_art() {
     let full = corner(&game);
     game.board.piles[0].extend([24, 10, 22, 8, 20, 6, 18, 4]);
     assert!(full == corner(&game));
+}
+
+#[test]
+fn hover_preview_only_reveals_exposed_face_up_cards() {
+    let mut g = Game::new(Mode::default());
+    g.board.piles[0] = vec![7, 19, 5];
+    g.board.hidden[0] = 1;
+    let l = Layout::new(960., 560.);
+    let art = Art::new();
+    let render = |pick| {
+        let mut image = ImageSurface::create(cairo::Format::ARgb32, 960, 560).unwrap();
+        {
+            let c = Context::new(&image).unwrap();
+            art.paint(
+                &c,
+                &g,
+                l,
+                &Focus {
+                    hover: pick,
+                    hover_since: Some(
+                        std::time::Instant::now() - std::time::Duration::from_secs(1),
+                    ),
+                    ..Default::default()
+                },
+                6.,
+            );
+        }
+        image.data().unwrap().to_vec()
+    };
+    let plain = render(None);
+    assert_eq!(plain, render(Some(Pick(0, 0))));
+    assert_ne!(plain, render(Some(Pick(0, 1))));
 }
