@@ -497,7 +497,7 @@ pub const SPACE_2: i32 = 8;
 pub const SPACE_3: i32 = 12;
 pub const SPACE_4: i32 = 16;
 pub const SPACE_6: i32 = 24;
-pub const RAIL_WIDTH: i32 = 56;
+pub const RAIL_WIDTH: i32 = 52;
 pub const CONTROL_TARGET: i32 = 44;
 pub const STATUS_CONTROL_TARGET: i32 = 28;
 pub const STATUS_ICON_SIZE: i32 = 18;
@@ -1160,7 +1160,7 @@ mod tests {
 
     #[test]
     fn accepted_architecture_dimensions_scale_to_qemu_output() {
-        assert_eq!(RAIL_WIDTH, 56);
+        assert_eq!(RAIL_WIDTH, 52);
         assert_eq!(CONTROL_TARGET, 44);
         assert_eq!(STATUS_CONTROL_TARGET, 28);
         assert_eq!(STATUS_ICON_SIZE, 18);

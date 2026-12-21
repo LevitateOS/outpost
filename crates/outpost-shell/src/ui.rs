@@ -38,7 +38,7 @@ impl PanelButton {
 
 pub const PANEL_RAIL_OFFSET: i32 = 0;
 pub const PANEL_AUTOHIDE: bool = false;
-pub const STATUS_TRAY_WIDTH: i32 = 44;
+pub const STATUS_TRAY_WIDTH: i32 = 40;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PanelContract {

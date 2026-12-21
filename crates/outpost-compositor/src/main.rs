@@ -16464,10 +16464,10 @@ mod tests {
             1280 - outpost_tokens::RAIL_WIDTH,
             800,
         );
-        assert_eq!(outpost_tokens::RAIL_WIDTH, 56);
+        assert_eq!(outpost_tokens::RAIL_WIDTH, 52);
         assert_eq!(
             default_floating_rect(work_area),
-            CoreRect::new(212, 100, 912, 600)
+            CoreRect::new(210, 100, 912, 600)
         );
         assert_eq!(
             default_floating_rect(CoreRect::new(
@@ -16476,7 +16476,7 @@ mod tests {
                 2194 - outpost_tokens::RAIL_WIDTH,
                 1234,
             )),
-            CoreRect::new(669, 317, 912, 600)
+            CoreRect::new(667, 317, 912, 600)
         );
         assert_eq!(
             default_floating_rect(CoreRect::new(
@@ -16485,7 +16485,7 @@ mod tests {
                 800 - outpost_tokens::RAIL_WIDTH,
                 480,
             )),
-            CoreRect::new(88, 32, 680, 416)
+            CoreRect::new(84, 32, 684, 416)
         );
     }
 
@@ -16524,7 +16524,7 @@ mod tests {
         );
         assert_eq!(
             rail_edge_rect(output, work_area),
-            CoreRect::new(55, 0, 1, 800)
+            CoreRect::new(outpost_tokens::RAIL_WIDTH - 1, 0, 1, 800)
         );
 
         let edge = outpost_tokens::RAIL_EDGE.as_srgba_f32();
