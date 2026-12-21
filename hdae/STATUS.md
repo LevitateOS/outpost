@@ -10,11 +10,12 @@
   import into a durable user library; machine-wide OLM background selection;
   and root-owned login defaults and locks without a second token, policy, or
   render path.
-- Last evidence: Gate 6.56 technical work is complete through `ad7a32f` on the
-  branch based on merged `main` `6c61e3f`. Host Shell 46/46, OLM 19/19, tokens
-  28/28, Greeter 3/3, strict Clippy, architecture 6/6, and the QEMU harness
-  passed. Rocky compositor 103/103, Shell 46/46, OLM 23/23, tokens 28/28,
-  Greeter 3/3, strict Clippy, the exact ten-background install count, and the
+- Last evidence: Gate 6.56 technical work is complete through `bd9a3e5` on the
+  branch based on merged `main` `6c61e3f`. Host Shell 46/46, OLM 21/21, tokens
+  28/28, Greeter 4/4, strict Clippy, architecture 6/6, and the QEMU harness
+  passed. Rocky compositor 104/104, Shell 46/46, OLM 25 library plus 2 Linux
+  main tests, tokens 28/28, Greeter 4/4, strict Clippy, the exact
+  ten-background install count, and the
   authenticated login-background update/lock/unlock journey passed. The final
   Shell build is deployed in the retained VM; the journey confirmed
   `root:root:644`, `xdm_var_lib_t`, update and denial audit records, and saved
@@ -29,6 +30,13 @@
   presentation/accessibility changes persist only after authentication. Root
   security policy remains unavailable and session lock remains current-user
   reauthentication with accessibility-only controls.
+- Revised evidence: the compact Workspace and Overview thumbnail pages each
+  expose a native file chooser backed by the bounded managed-image importer.
+  Per-Workspace random unused artwork, authenticated Overview-to-login handoff,
+  and the bounded normal-greeter presentation gear are deployed in the retained
+  VM. Successful authentication persisted root-owned presentation choices;
+  failed authentication left the presentation file unchanged. Retained login
+  settings evidence is `/private/tmp/outpost-olm-settings-final2.png`.
 - Last evidence: Gate 6.55 implementation and deterministic verification are
   complete on 2026-12-21. Rocky Workspace passed 33 library, 17 supervisor,
   and 1 Ptyxis compatibility tests; the compositor passed 103 tests; strict
@@ -124,11 +132,9 @@
   forwarded only through PAM's documented SELinux environment. Disposable
   tests proved an unavailable role starts no desktop and malformed syntax
   prevents OLM startup; stale login sockets are removed before validation.
-- Exact next action: implement the four owner-directed Gate 6.56 revisions,
-  rerun deterministic host and Rocky verification, then return to the same
-  visual, interaction, policy, and recovery checkpoint. Do not start Gate 6.57,
-  move this gate to done, or publish without explicit acceptance and
-  authorization.
+- Exact next action: project-owner visual, interaction, policy, and recovery
+  review of the deployed Gate 6.56 revision. Do not start Gate 6.57, move this
+  gate to done, or publish without explicit acceptance and authorization.
 
 ## Parallel work note
 

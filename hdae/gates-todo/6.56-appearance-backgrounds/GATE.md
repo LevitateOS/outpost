@@ -83,15 +83,15 @@ choice through the existing shared token and compositor render paths.
   recovery verification.
 
 ## Remaining work
-- [ ] Replace the long Workspace catalog with a compact selected preview and
+- [x] Replace the long Workspace catalog with a compact selected preview and
   nested thumbnail page.
-- [ ] Move Overview background selection into Overview Settings and offer the
+- [x] Move Overview background selection into Overview Settings and offer the
   authenticated OLM-background handoff there.
-- [ ] Persist per-Workspace backgrounds and assign unused random artwork, with
+- [x] Persist per-Workspace backgrounds and assign unused random artwork, with
   random reuse after exhaustion.
-- [ ] Add the bounded login-screen settings gear, staged authenticated save,
+- [x] Add the bounded login-screen settings gear, staged authenticated save,
   root locks, and lock-screen accessibility-only behavior.
-- [ ] Rerun local and Rocky regression, persistence, policy, and visual checks.
+- [x] Rerun local and Rocky regression, persistence, policy, and visual checks.
 - [ ] Stop for project-owner visual, interaction, and policy review.
 
 ## Acceptance criteria
@@ -187,6 +187,25 @@ choice through the existing shared token and compositor render paths.
 - Retained visual evidence shows the selected Aurora artwork on the greeter at
   `/private/tmp/outpost-appearance-fixed.png` and unchanged default Overview
   artwork at `/private/tmp/outpost-desktop.png`.
+- The revised Workspace picker is a compact selected-preview row that opens a
+  nested thumbnail catalog. Its `Choose image...` action opens the native GTK
+  file chooser and runs the existing bounded PNG/JPEG/WebP importer. Overview
+  Settings owns its separate nested catalog and `Choose image...` action; that
+  action launches the same bounded Shell importer and returns directly to the
+  Overview catalog.
+- New Workspaces persist a random currently-unused bundled background until all
+  eight are occupied, then randomly reuse the bundled catalog.
+- The normal greeter gear stages bundled background, 12/24-hour clock, reduced
+  motion, and high-contrast choices. OLM persisted them only after a successful
+  PAM authentication; a failed authentication left the presentation file mtime
+  unchanged. The saved file was `root:root:0644`. Lock mode exposes only local
+  accessibility controls and sends no machine presentation update.
+- Final revised host verification passed tokens 28/28, OLM 21/21, Greeter 4/4,
+  Shell 46/46, formatting, strict Clippy, architecture 6/6, and the QEMU
+  harness contract. Revised Rocky verification passed compositor 104/104,
+  Shell 46/46, OLM 25 library plus 2 Linux main tests, Greeter 4/4, and strict
+  Clippy. The revised binaries are deployed in the retained VM. Final login
+  settings evidence is `/private/tmp/outpost-olm-settings-final2.png`.
 - Foundation verification reaches an unrelated pre-existing Gate 5.6 record
   failure: `hdae/gates-todo/5.6-pinball-3d/GATE.md lacks ## Source`. Gate 6.56
   does not modify that separate open gate.
@@ -216,12 +235,13 @@ choice through the existing shared token and compositor render paths.
   bundled artwork; OLM administrator/user background policy; Rocky evidence and
   final checkpoint
 - Actual commits: `77939a1`, `bb42fda`, `9522d1c`, `d08cda2`, `2cdac75`,
-  `c5f9d81`, `736868d`, `7dbcd6a`, `70f435c`, and `ad7a32f`
+  `c5f9d81`, `736868d`, `7dbcd6a`, `70f435c`, `ad7a32f`, `cd567c2`,
+  `d9b4801`, `1b91c48`, `7a0300a`, `1e01a0c`, `ccac2e3`, and `bd9a3e5`
 
 ## Review policy and outcome
 Human checkpoint. Owner review on 2026-12-21 requested compact/nested
 background selection, Overview-owned artwork controls, per-Workspace random
 artwork, and a securely bounded OLM settings gear. Implementation has resumed
-inside this gate. The agent must return for project-owner visual, interaction,
-policy, and recovery review. Gate 6.57 does not begin until this gate is
-accepted.
+inside this gate and is technically complete. The agent has returned for
+project-owner visual, interaction, policy, and recovery review. Gate 6.57 does
+not begin until this gate is accepted.
