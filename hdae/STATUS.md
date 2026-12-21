@@ -3,15 +3,17 @@
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required
-- Active gate: 6.5 SELinux session transitions and STIG compatibility, ready
-  for project-owner review
-- Branch: `hdae/6.5-selinux-stig-login`, updated from current `origin/main`
-  `04684fe` after the accepted Gate 6.97 head `0d0fc3d`
-- Pull request: [#18](https://github.com/gmkurtzer/outpost/pull/18)
-- Scope: administrator-owned SELinux policy and mappings; confined OLM/greeter;
-  PAM context lifecycle; targeted enforcing; full MLS; disposable RHEL 10.3
-  `stig` and `stig_gui` remediation/scan matrices; denial, audit, recovery, and
-  regression evidence without changing the retained review VM.
+- Active gate: [6.55 Administrator policy enforcement](gates-todo/6.55-administrator-policy/GATE.md), implementation
+- Branch: `hdae/6.55-administrator-policy` from merged `main` `98a2725`
+- Scope: root-owned machine authority ceiling intersected with sealed
+  per-Workspace restrictions; complete-environment enforcement for privilege,
+  devices, media, persistence, system/service changes, software, network,
+  remote access, login, extensions, themes, and keybindings; attribution,
+  revocation, Rocky, SELinux, and STIG evidence.
+- Last evidence: architecture and gate alignment accepted on 2026-12-20.
+  Existing Gate 6 machine policy and Workspace isolation provide the initial
+  restrict-only and process-tree enforcement foundation. Implementation tests
+  have not run yet.
 - Last evidence: the final targeted, full-MLS, RHEL 10 `stig`, and `stig_gui`
   disposable matrices passed on 2026-12-20. Targeted evidence is retained at
   `.cache/outpost-qemu/security-evidence/20261220-targeted-exact-head`; full MLS
@@ -94,10 +96,10 @@
   forwarded only through PAM's documented SELinux environment. Disposable
   tests proved an unavailable role starts no desktop and malformed syntax
   prevents OLM startup; stale login sockets are removed before validation.
-- Exact next action: refresh the Rocky targeted lifecycle against the merged
-  branch head and resolve or explicitly accept the current-main Pinball test
-  failure before project-owner Gate 6.5 review. Do not merge or close the gate
-  without explicit acceptance.
+- Exact next action: implement and test the versioned machine/requested/effective
+  policy schema and restrict-only intersection before adding new enforcement
+  surfaces. Stop for final human security and interaction review; do not publish
+  without separate authorization.
 
 ## Parallel work note
 

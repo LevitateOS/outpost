@@ -49,6 +49,11 @@ recorded as follow-on gates without rewriting the locked foundation history.
      membership and administrator-enforced resource ceilings.
 6.5. **SELinux session transitions (deferred)** — administrator-defined login
      and Workspace transitions without Outpost-owned MLS/MCS allocation.
+6.55. **Administrator policy enforcement** — a root-owned machine authority
+      ceiling intersected with sealed per-Workspace restrictions for privilege,
+      devices, media, persistence, system/service changes, software, network,
+      remote access, login, extensions, themes, and keybindings, enforced on
+      complete Workspace environments rather than only first-party UI.
 6.6. **Guarded filesystem profile (deferred)** — an optional fourth profile
      that mediates file access interactively.
 6.7. **Shell controls, settings, and motion** — real lower-rail system controls,
@@ -93,6 +98,9 @@ recorded as follow-on gates without rewriting the locked foundation history.
   Gate 7.
 - Deferred Gates 6.1 through 6.6 do not block the current Gate 6 checkpoint.
   Their relationship to Gate 8 must be decided if and when they are reactivated.
+- Gate 6.55 follows the merged OLM and Gate 6.5 security foundation. It may use
+  the operating-system mechanisms named by deferred Gates 6.1 and 6.3, but it
+  does not activate central policy distribution or per-application grants.
 - Gate 7 precedes Gate 7.1.
 - Gate 7.1 precedes Gates 7.2 and 7.3.
 - Gates 7.2 and 7.3 precede Gate 7.4.
