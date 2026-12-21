@@ -121,6 +121,7 @@ mod linux {
     use super::{FolderShare, IsolationPlan};
 
     const AT_RECURSIVE: libc::c_int = 0x8000;
+    const CAP_SETPCAP: libc::c_ulong = 8;
     const MOUNT_ATTR_RDONLY: u64 = 0x0000_0001;
     const MOUNT_ATTR_NOSUID: u64 = 0x0000_0002;
     const MOUNT_ATTR_NODEV: u64 = 0x0000_0004;
@@ -283,13 +284,15 @@ mod linux {
 
     pub fn finalize_privileges(plan: IsolationPlan) -> io::Result<()> {
         if plan.no_new_privileges {
-            drop_capability_bounding_set()?;
-            drop_to_invoking_user()?;
-            clear_capability_sets()?;
-            set_no_new_privileges()?;
+            drop_capability_bounding_set()
+                .map_err(|error| stage_error("capability bounding set", error))?;
+            drop_to_invoking_user().map_err(|error| stage_error("user credentials", error))?;
+            clear_capability_sets().map_err(|error| stage_error("capability sets", error))?;
+            set_no_new_privileges().map_err(|error| stage_error("no new privileges", error))?;
         } else {
-            restrict_workspace_root_capabilities()?;
-            drop_to_invoking_user()?;
+            restrict_workspace_root_capabilities()
+                .map_err(|error| stage_error("root capability boundary", error))?;
+            drop_to_invoking_user().map_err(|error| stage_error("user credentials", error))?;
         }
         Ok(())
     }
@@ -1317,13 +1320,20 @@ mod linux {
         {
             return Err(io::Error::last_os_error());
         }
-        for capability in 0..=63 {
-            // SAFETY: capability is a bounded integer and unused arguments are zero.
-            if unsafe { libc::prctl(libc::PR_CAPBSET_DROP, capability, 0, 0, 0) } < 0 {
-                let error = io::Error::last_os_error();
-                if !matches!(error.raw_os_error(), Some(libc::EINVAL) | Some(libc::EPERM)) {
-                    return Err(error);
-                }
+        for capability in (0..=63).filter(|capability| *capability != CAP_SETPCAP) {
+            drop_bounding_capability(capability)?;
+        }
+        // CAP_SETPCAP is the authority needed to close the bounding set. Drop
+        // it only after every other supported capability has been removed.
+        drop_bounding_capability(CAP_SETPCAP)
+    }
+
+    fn drop_bounding_capability(capability: libc::c_ulong) -> io::Result<()> {
+        // SAFETY: capability is bounded and unused prctl arguments are zero.
+        if unsafe { libc::prctl(libc::PR_CAPBSET_DROP, capability, 0, 0, 0) } < 0 {
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() != Some(libc::EINVAL) {
+                return Err(error);
             }
         }
         Ok(())
@@ -1385,14 +1395,9 @@ mod linux {
             CAP_NET_RAW,
             CAP_MKNOD,
             CAP_SYS_TIME,
+            CAP_SETPCAP,
         ] {
-            // SAFETY: capability is a fixed Linux capability number.
-            if unsafe { libc::prctl(libc::PR_CAPBSET_DROP, capability, 0, 0, 0) } < 0 {
-                let error = io::Error::last_os_error();
-                if error.raw_os_error() != Some(libc::EINVAL) {
-                    return Err(error);
-                }
-            }
+            drop_bounding_capability(capability)?;
         }
         Ok(())
     }
