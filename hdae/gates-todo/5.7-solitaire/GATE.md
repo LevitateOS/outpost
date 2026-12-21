@@ -118,8 +118,9 @@ Use the existing desktop catalog and workspace launcher. Store progress locally.
 
 - Give the first face-up tableau card a larger exposed strip and compress
   the middle while retaining full-size cards and corner artwork.
-- After 200 ms, hovering a covered face-up card fades in a floating full-card
-  preview. Selection and dragging suppress it. Hidden cards are never revealed.
+- Hovering a covered face-up card immediately shows a compact 62 by 32 pixel
+  rank-and-suit summary. Selection and dragging suppress it. Hidden cards are
+  never revealed.
 - Opening Game pauses the animation clock and stops frame callbacks. Closing
   Game resumes the celebration and any card flight from the frozen time.
 - Local Solitaire tests and strict Clippy passed. Rocky passed 46 tests with

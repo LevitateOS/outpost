@@ -543,7 +543,6 @@ fn deal_order(p: usize, i: usize) -> usize {
 #[derive(Default)]
 pub struct Focus {
     pub hover: Option<Pick>,
-    pub hover_since: Option<std::time::Instant>,
     pub bounce: Option<std::time::Instant>,
     pub flight: Option<Flight>,
     pub selected: Option<Pick>,
@@ -845,20 +844,21 @@ impl Art {
             && f.drag.is_none()
             && frame.is_none()
             && !b.won()
-            && let Some(since) = f.hover_since
         {
-            let alpha = ((since.elapsed().as_secs_f64() - 0.2) / 0.12).clamp(0., 1.);
-            if alpha > 0. {
-                let (x, y) = l.pos(b, Pick(p, i));
-                let px = (x + l.w + 10.).min(width - l.w - 6.);
-                let py = y.min(l.height - l.h - 6.);
-                c.save().unwrap();
-                c.push_group();
-                draw(c, p, i, px, py, Some(false));
-                c.pop_group_to_source().unwrap();
-                c.paint_with_alpha(alpha).unwrap();
-                c.restore().unwrap();
-            }
+            let (x, y) = l.pos(b, Pick(p, i));
+            let (w, h) = (62., 32.);
+            let px = (x + l.w + 7.).min(width - w - 5.);
+            let py = y.min(l.height - h - 5.);
+            color(c, 0x000708, 0.28);
+            rect(c, px + 2., py + 3., w, h, 6.);
+            fill(c);
+            color(c, 0xfcf5e6, 1.);
+            rect(c, px, py, w, h, 6.);
+            fill(c);
+            let card = b.piles[p][i];
+            color(c, if red(card) { 0xbc211b } else { 0x171613 }, 1.);
+            text(c, rank_label(rank(card)), px + 20., py + h / 2., 18.);
+            pip(c, suit(card), px + 45., py + h / 2., 16.);
         }
         if b.won() && frame.is_none() {
             victory::paint(c, g, l, t, |p, i| draw(c, p, i, -l.w / 2., -l.h / 2., None));
@@ -1303,7 +1303,7 @@ fn overlap_preserves_full_size_corner_art() {
 }
 
 #[test]
-fn hover_preview_only_reveals_exposed_face_up_cards() {
+fn immediate_hover_summary_only_reveals_exposed_face_up_cards() {
     let mut g = Game::new(Mode::default());
     g.board.piles[0] = vec![7, 19, 5];
     g.board.hidden[0] = 1;
@@ -1319,9 +1319,6 @@ fn hover_preview_only_reveals_exposed_face_up_cards() {
                 l,
                 &Focus {
                     hover: pick,
-                    hover_since: Some(
-                        std::time::Instant::now() - std::time::Duration::from_secs(1),
-                    ),
                     ..Default::default()
                 },
                 6.,

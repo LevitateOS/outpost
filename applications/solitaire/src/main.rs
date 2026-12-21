@@ -83,7 +83,6 @@ impl Ui {
         if open {
             self.menu_paused = Some(Instant::now());
             self.focus.hover = None;
-            self.focus.hover_since = None;
         } else if let Some(paused) = self.menu_paused.take() {
             let elapsed = paused.elapsed();
             self.start += elapsed;
@@ -101,13 +100,6 @@ impl Ui {
     fn animating(&self) -> bool {
         if self.menu_paused.is_some() {
             return false;
-        }
-        if self
-            .focus
-            .hover_since
-            .is_some_and(|t| t.elapsed().as_millis() < 330)
-        {
-            return true;
         }
         self.focus.flight.is_some()
             || self.focus.bounce.is_some()
@@ -657,7 +649,6 @@ fn build(app: &gtk::Application) {
                 return;
             }
             u.focus.hover = hit;
-            u.focus.hover_since = hit.map(|_| Instant::now());
         }
         drop(u);
         if hovering {
@@ -673,7 +664,6 @@ fn build(app: &gtk::Application) {
     motion.connect_leave(move |_| {
         let mut u = st.borrow_mut();
         u.focus.hover = None;
-        u.focus.hover_since = None;
         drop(u);
         if let Some(w) = weak.upgrade() {
             w.queue_draw()
