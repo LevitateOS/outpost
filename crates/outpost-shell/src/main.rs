@@ -125,8 +125,12 @@ struct SettingsNavigator {
 
 impl SettingsNavigator {
     fn show(&self, page: &str) {
-        self.adjustment.set_value(self.adjustment.lower());
         self.stack.set_visible_child_name(page);
+        self.adjustment.set_value(self.adjustment.lower());
+        let adjustment = self.adjustment.clone();
+        glib::idle_add_local_once(move || {
+            adjustment.set_value(adjustment.lower());
+        });
     }
 }
 
@@ -5534,7 +5538,22 @@ mod tests {
         assert!(source.contains("grid.set_homogeneous(true);"));
         assert!(source.contains("grid.set_min_children_per_line(2);"));
         assert!(source.contains("grid.set_max_children_per_line(3);"));
-        assert!(source.contains("self.adjustment.set_value(self.adjustment.lower());"));
+        let show = source
+            .split_once("impl SettingsNavigator")
+            .expect("settings navigator exists")
+            .1
+            .split_once("#[derive(Clone)]")
+            .expect("settings navigator implementation is bounded")
+            .0;
+        let switch = show
+            .find("self.stack.set_visible_child_name(page);")
+            .expect("settings navigation switches pages");
+        let immediate_reset = show
+            .find("self.adjustment.set_value(self.adjustment.lower());")
+            .expect("settings navigation resets after switching pages");
+        assert!(switch < immediate_reset);
+        assert!(show.contains("glib::idle_add_local_once(move ||"));
+        assert!(show.contains("adjustment.set_value(adjustment.lower());"));
     }
 
     #[test]
