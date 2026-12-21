@@ -191,14 +191,6 @@ struct RunningWindow {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum SessionAction {
-    Lock,
-    Logout,
-    Restart,
-    PowerOff,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum FileClipboardOperation {
     Copy,
     Move,
@@ -213,26 +205,6 @@ enum FileBrowserRequest {
     AddBookmark(PathBuf),
     RemoveBookmark(PathBuf),
     Trash(PathBuf),
-}
-
-impl SessionAction {
-    fn encode(self) -> &'static str {
-        match self {
-            Self::Lock => "v1 session-action lock\n",
-            Self::Logout => "v1 session-action logout\n",
-            Self::Restart => "v1 session-action restart\n",
-            Self::PowerOff => "v1 session-action poweroff\n",
-        }
-    }
-
-    fn confirmation(self) -> &'static str {
-        match self {
-            Self::Lock => "Lock this Outpost session now?",
-            Self::Logout => "Log out of Outpost now?",
-            Self::Restart => "Restart Outpost now?",
-            Self::PowerOff => "Power off this computer now?",
-        }
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -656,17 +628,8 @@ fn build_ui(application: &Application, workspace: usize) {
         .popover()
         .connect_map(move |_| refresh_battery());
     status_tray.append(battery_button.widget());
-    status_cluster.append(date_button.widget());
     status_cluster.append(&status_tray);
-    let power_button = ui::status_panel_button(
-        "outpost-power-symbolic",
-        "Power and restart",
-        &power_panel(),
-    );
-    power_button.add_css_class("outpost-power-button");
-    power_button.set_size_request(ui::POWER_CONTROL_TARGET, ui::POWER_CONTROL_TARGET);
-    power_button.set_halign(Align::Center);
-    status_cluster.append(power_button.widget());
+    status_cluster.append(date_button.widget());
     rail.append(&status_cluster);
 
     ui::coordinate_panel_buttons(&[
@@ -678,7 +641,6 @@ fn build_ui(application: &Application, workspace: usize) {
         audio_button,
         wifi_button,
         battery_button,
-        power_button,
         date_button,
     ]);
 
@@ -4810,85 +4772,6 @@ fn battery_panel() -> (GtkBox, Rc<dyn Fn()>) {
     (panel, refresh)
 }
 
-fn power_panel() -> GtkBox {
-    let panel = ui::small_panel("Power", "Choose an action for this computer.");
-    let stack = gtk::Stack::new();
-    stack.set_transition_type(gtk::StackTransitionType::Crossfade);
-    stack.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
-
-    let actions = GtkBox::new(Orientation::Vertical, 8);
-    let lock = Button::with_label("Lock");
-    lock.add_css_class("outpost-status-action");
-    let logout = Button::with_label("Log Out");
-    logout.add_css_class("outpost-status-action");
-    let restart = Button::with_label("Restart");
-    restart.add_css_class("outpost-status-action");
-    let power_off = Button::with_label("Power Off");
-    power_off.add_css_class("outpost-status-action");
-    power_off.add_css_class("destructive-action");
-    actions.append(&lock);
-    actions.append(&logout);
-    actions.append(&restart);
-    actions.append(&power_off);
-
-    let confirmation = GtkBox::new(Orientation::Vertical, 10);
-    let confirmation_label = Label::new(None);
-    confirmation_label.add_css_class("outpost-card-title");
-    confirmation_label.set_halign(Align::Start);
-    confirmation_label.set_wrap(true);
-    confirmation.append(&confirmation_label);
-    let confirmation_actions = GtkBox::new(Orientation::Horizontal, 8);
-    let cancel = Button::with_label("Cancel");
-    cancel.add_css_class("outpost-status-action");
-    let confirm = Button::with_label("Confirm");
-    confirm.add_css_class("outpost-status-action");
-    confirm.add_css_class("destructive-action");
-    confirmation_actions.append(&cancel);
-    confirmation_actions.append(&confirm);
-    confirmation.append(&confirmation_actions);
-    let status = Label::new(None);
-    status.add_css_class("outpost-workflow-status");
-    status.set_halign(Align::Start);
-    status.set_wrap(true);
-    confirmation.append(&status);
-
-    stack.add_named(&actions, Some("actions"));
-    stack.add_named(&confirmation, Some("confirmation"));
-    stack.set_visible_child_name("actions");
-    let selected = Rc::new(Cell::new(SessionAction::Restart));
-    for (button, action) in [
-        (lock, SessionAction::Lock),
-        (logout, SessionAction::Logout),
-        (restart, SessionAction::Restart),
-        (power_off, SessionAction::PowerOff),
-    ] {
-        button.connect_clicked({
-            let stack = stack.clone();
-            let selected = Rc::clone(&selected);
-            let confirmation_label = confirmation_label.clone();
-            move |_| {
-                selected.set(action);
-                confirmation_label.set_text(action.confirmation());
-                stack.set_visible_child_name("confirmation");
-            }
-        });
-    }
-    cancel.connect_clicked({
-        let stack = stack.clone();
-        move |_| stack.set_visible_child_name("actions")
-    });
-    confirm.connect_clicked({
-        let selected = Rc::clone(&selected);
-        move |_| {
-            if !issue_command(selected.get().encode()) {
-                status.set_text("The requested power action could not be started.");
-            }
-        }
-    });
-    panel.append(&stack);
-    panel
-}
-
 fn date_panel() -> GtkBox {
     let panel = ui::small_panel("Date and time", &long_date_label());
     let format = fs::read_to_string(preferences_path())
@@ -5091,7 +4974,7 @@ mod tests {
     use super::{
         ACCENT_CHOICES, APPEARANCE_CHOICES, APPLICATION_SCALE_LABELS, APPLICATION_SCALE_STEPS,
         ClockFormat, FOCUS_CHOICES, FileClipboardOperation, LAYOUT_CHOICES, PLACEMENT_CHOICES,
-        PreferenceCommand, RunningWindow, SETTINGS_NAVIGATION, SessionAction, THEME_CHOICES,
+        PreferenceCommand, RunningWindow, SETTINGS_NAVIGATION, THEME_CHOICES,
         appearance_from_label, application_notification_command, begin_file_open, bounded_utf8,
         clock_format_from_preferences, completion_directory, decode_hex_bytes, decode_hex_preview,
         ellipsize_clipboard_preview, file_drag_uri_list, file_operation_error_notification,
@@ -5641,10 +5524,25 @@ mod tests {
         const {
             assert!(ui::STATUS_CONTRACT.target < outpost_tokens::CONTROL_TARGET);
             assert!(ui::STATUS_TRAY_WIDTH <= outpost_tokens::RAIL_WIDTH - 10);
-            assert!(ui::POWER_CONTROL_TARGET > ui::STATUS_CONTRACT.target);
-            assert!(ui::POWER_CONTROL_TARGET < outpost_tokens::CONTROL_TARGET);
             assert!(!ui::STATUS_CONTRACT.autohide);
         }
+    }
+
+    #[test]
+    fn workspace_rail_ends_with_status_tray_then_clock_and_has_no_power_control() {
+        let source = include_str!("main.rs")
+            .split("#[cfg(test)]")
+            .next()
+            .expect("production source");
+        let tray = source
+            .find("status_cluster.append(&status_tray);")
+            .expect("status tray");
+        let clock = source
+            .find("status_cluster.append(date_button.widget());")
+            .expect("clock");
+        assert!(tray < clock);
+        assert!(!source.contains("status_cluster.append(power_button.widget());"));
+        assert!(!source.contains("fn power_panel()"));
     }
 
     #[test]
@@ -5732,20 +5630,6 @@ mod tests {
         assert_eq!(
             file_drag_uri_list(std::path::Path::new("/home/outpost/My Notes.txt")),
             b"file:///home/outpost/My%20Notes.txt\r\n"
-        );
-    }
-
-    #[test]
-    fn power_actions_encode_only_after_the_confirmation_choice() {
-        assert_eq!(SessionAction::Lock.encode(), "v1 session-action lock\n");
-        assert_eq!(SessionAction::Logout.encode(), "v1 session-action logout\n");
-        assert_eq!(
-            SessionAction::Restart.encode(),
-            "v1 session-action restart\n"
-        );
-        assert_eq!(
-            SessionAction::PowerOff.encode(),
-            "v1 session-action poweroff\n"
         );
     }
 }
