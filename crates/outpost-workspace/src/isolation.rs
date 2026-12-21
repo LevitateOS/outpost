@@ -329,6 +329,19 @@ mod linux {
                 if libc::unshare(libc::CLONE_NEWNS) < 0 {
                     return Err(io::Error::last_os_error());
                 }
+                // The inherited root is commonly a shared mount. Make this
+                // private before the parent masks the original bus socket so
+                // the proxy retains its own reachable upstream boundary.
+                if libc::mount(
+                    std::ptr::null(),
+                    c"/".as_ptr(),
+                    std::ptr::null(),
+                    libc::MS_REC | libc::MS_PRIVATE,
+                    std::ptr::null(),
+                ) < 0
+                {
+                    return Err(io::Error::last_os_error());
+                }
                 if libc::setgroups(0, std::ptr::null()) < 0 {
                     return Err(io::Error::last_os_error());
                 }
