@@ -152,6 +152,7 @@ pub struct PamBackend {
     tty: CString,
     desktop: String,
     selinux: SelinuxTransition,
+    session_environment: BTreeMap<String, String>,
 }
 
 impl PamBackend {
@@ -161,11 +162,18 @@ impl PamBackend {
             tty: CString::new(tty).map_err(|_| AuthenticationError::System)?,
             desktop: desktop.to_owned(),
             selinux: SelinuxTransition::default(),
+            session_environment: BTreeMap::new(),
         })
     }
 
     pub fn with_selinux_transition(mut self, transition: SelinuxTransition) -> Self {
         self.selinux = transition;
+        self
+    }
+
+    pub fn with_session_environment(mut self, name: &'static str, value: &'static str) -> Self {
+        self.session_environment
+            .insert(name.to_owned(), value.to_owned());
         self
     }
 }
@@ -237,6 +245,11 @@ impl PamBackend {
             format!("XDG_SESSION_DESKTOP={}", self.desktop),
         ];
         environment.extend(self.selinux.environment());
+        environment.extend(
+            self.session_environment
+                .iter()
+                .map(|(name, value)| format!("{name}={value}")),
+        );
         for value in environment {
             let value = CString::new(value).map_err(|_| AuthenticationError::System)?;
             // SAFETY: libpam copies the environment assignment before returning.

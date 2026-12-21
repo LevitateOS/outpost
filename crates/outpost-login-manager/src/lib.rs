@@ -21,7 +21,9 @@ pub mod supervisor;
 pub use authentication::{
     AuthenticatedIdentity, AuthenticationBackend, AuthenticationError, ManagedLogin,
 };
-pub use configuration::{LoginManagerConfiguration, SelinuxTransition};
+pub use configuration::{
+    AuthenticationMode, AuthenticationPolicy, LoginManagerConfiguration, SelinuxTransition,
+};
 
 pub const MAX_USERNAME_BYTES: usize = 256;
 pub const MAX_PASSWORD_BYTES: usize = 4096;

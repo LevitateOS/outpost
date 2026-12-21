@@ -26,7 +26,10 @@ mod linux {
     use outpost_login_manager::{
         AuthenticationBackend, AuthenticationError, AuthenticationResponse, LoginManagerRequest,
         ManagedLogin, SecretBytes, Session, SystemAction,
-        configuration::{LoginManagerConfiguration, load_trusted_configuration},
+        configuration::{
+            AuthenticationMode, LoginManagerConfiguration, load_trusted_configuration,
+            validate_faillock_policy,
+        },
         load_system_sessions,
         pam::{PamBackend, capture_exec_context, clear_exec_context, restore_exec_context},
         read_login_manager_request,
@@ -41,7 +44,9 @@ mod linux {
     const SOCKET_PATH: &str = "/run/outpost/login-manager-v1.sock";
     const SESSION_DIRECTORY: &str = "/usr/share/wayland-sessions";
     const CONFIG_PATH: &str = "/etc/outpost/login-manager.conf";
+    const FAILLOCK_CONFIG_PATH: &str = "/etc/security/faillock.conf";
     const PAM_SERVICE: &str = "outpost";
+    const SMART_CARD_PAM_SERVICE: &str = "outpost-smartcard";
     const GREETER_PAM_SERVICE: &str = "outpost-greeter";
     const GREETER_USER: &str = "outpost-greeter";
     const GREETER_ACCEPTED_TRANSITION_DELAY: Duration = Duration::from_millis(680);
@@ -64,6 +69,9 @@ mod linux {
             ),
         }
         let configuration = load_trusted_configuration(Path::new(CONFIG_PATH))?;
+        if let Some(maximum) = configuration.authentication.maximum_failed_attempts {
+            validate_faillock_policy(Path::new(FAILLOCK_CONFIG_PATH), maximum)?;
+        }
         let sessions = load_system_sessions(Path::new(SESSION_DIRECTORY))?;
         if sessions.is_empty() {
             return Err("no trusted Wayland sessions are installed".into());
@@ -105,7 +113,7 @@ mod linux {
             .map_err(io::Error::other)?;
         let socket = bind_socket(greeter_login.identity().uid, greeter_login.identity().gid)?;
         socket.set_nonblocking(true)?;
-        let greeter_session = greeter_command(sessions, default_session);
+        let greeter_session = greeter_command(sessions, default_session, configuration);
         let greeter = spawn_greeter_worker(&greeter_session, greeter_login)?;
         log_event(
             "greeter-started",
@@ -154,9 +162,16 @@ mod linux {
                 write_authentication_response(&mut stream, AuthenticationResponse::Denied)?;
                 continue;
             };
-            let mut backend = PamBackend::new(PAM_SERVICE, "tty1", &session.id)
+            let pam_service = match configuration.authentication.mode {
+                AuthenticationMode::Password => PAM_SERVICE,
+                AuthenticationMode::SmartCardOnly => SMART_CARD_PAM_SERVICE,
+            };
+            let mut backend = PamBackend::new(pam_service, "tty1", &session.id)
                 .map_err(io::Error::other)?
                 .with_selinux_transition(configuration.selinux.clone());
+            if configuration.authentication.require_screen_lock {
+                backend = backend.with_session_environment("OUTPOST_REQUIRE_SCREEN_LOCK", "1");
+            }
             let login = backend.authenticate(&request.username, &request.password);
             drop(request.password);
             match login {
@@ -408,22 +423,33 @@ mod linux {
         }
     }
 
-    fn greeter_command(sessions: &[Session], default_session: &str) -> Session {
+    fn greeter_command(
+        sessions: &[Session],
+        default_session: &str,
+        configuration: &LoginManagerConfiguration,
+    ) -> Session {
         let catalog = sessions
             .iter()
             .map(|session| format!("{}:{}", session.id, session.name.replace([':', ';'], " ")))
             .collect::<Vec<_>>()
             .join(";");
+        let mut command = vec![
+            "/usr/bin/env".into(),
+            "OUTPOST_GREETER_MODE=1".into(),
+            format!("OUTPOST_LOGIN_SESSIONS={catalog}"),
+            format!("OUTPOST_LOGIN_DEFAULT_SESSION={default_session}"),
+        ];
+        if let Some(banner) = &configuration.authentication.banner {
+            command.push(format!("OUTPOST_LOGIN_BANNER={banner}"));
+        }
+        if configuration.authentication.mode == AuthenticationMode::SmartCardOnly {
+            command.push("OUTPOST_LOGIN_SMART_CARD_ONLY=1".into());
+        }
+        command.push("/usr/local/bin/outpost-compositor".into());
         Session {
             id: "outpost-greeter".to_owned(),
             name: "Outpost Greeter".to_owned(),
-            command: vec![
-                "/usr/bin/env".into(),
-                "OUTPOST_GREETER_MODE=1".into(),
-                format!("OUTPOST_LOGIN_SESSIONS={catalog}").into(),
-                format!("OUTPOST_LOGIN_DEFAULT_SESSION={default_session}").into(),
-                "/usr/local/bin/outpost-compositor".into(),
-            ],
+            command,
         }
     }
 

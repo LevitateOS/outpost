@@ -116,7 +116,12 @@ fn build_ui(application: &Application) {
     username.set_hexpand(true);
     username.set_margin_bottom(19);
     card.append(&username);
-    let password_label = Label::new(Some("Password"));
+    let smart_card_only = env::var_os("OUTPOST_LOGIN_SMART_CARD_ONLY").is_some();
+    let password_label = Label::new(Some(if smart_card_only {
+        "Smart card PIN"
+    } else {
+        "Password"
+    }));
     password_label.add_css_class("field-label");
     password_label.set_halign(Align::Start);
     card.append(&password_label);
@@ -319,13 +324,28 @@ fn build_ui(application: &Application) {
     });
     content.add_overlay(&clock);
 
-    let authentication = Label::new(Some("Local authentication"));
+    let authentication = Label::new(Some(if smart_card_only {
+        "Smart-card authentication required"
+    } else {
+        "Local authentication"
+    }));
     authentication.add_css_class("authentication-label");
     authentication.set_halign(Align::Start);
     authentication.set_valign(Align::End);
     authentication.set_margin_start(28);
     authentication.set_margin_bottom(26);
     content.add_overlay(&authentication);
+
+    if let Ok(banner_text) = env::var("OUTPOST_LOGIN_BANNER") {
+        let banner = Label::new(Some(&banner_text));
+        banner.add_css_class("administrator-banner");
+        banner.set_halign(Align::Center);
+        banner.set_valign(Align::Start);
+        banner.set_margin_top(88);
+        banner.set_max_width_chars(100);
+        banner.set_wrap(true);
+        content.add_overlay(&banner);
+    }
 
     let footer = GtkBox::new(Orientation::Horizontal, 18);
     footer.add_css_class("greeter-footer");
@@ -482,6 +502,7 @@ fn stylesheet() -> String {
          .clock-time {{ font-size: 22px; font-weight: 800; }}\n\
          .clock-date {{ font-size: 14px; font-weight: 400; }}\n\
          .authentication-label {{ color: {text}; font-size: 13px; }}\n\
+         .administrator-banner {{ color: {text}; font-size: 14px; font-weight: 650; padding: 9px 18px; background: rgba(3,25,27,0.78); border: 1px solid rgba(244,239,229,0.34); border-radius: 6px; }}\n\
          .greeter-footer {{ color: {text}; }}\n\
          .footer-icon, .power-action {{ min-width: 34px; min-height: 34px; padding: 0; color: {text}; background: transparent; border: none; border-radius: 999px; box-shadow: none; }}\n\
          .footer-icon:hover, .power-action:hover {{ background: rgba(255,255,255,0.10); }}\n\

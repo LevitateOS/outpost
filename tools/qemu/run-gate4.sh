@@ -110,6 +110,8 @@ sudo install -m 0644 platform/login-manager/outpost.desktop \
 sudo install -m 0644 platform/login-manager/login-manager.conf \
     /etc/outpost/login-manager.conf
 sudo install -m 0644 platform/login-manager/outpost.service /etc/pam.d/outpost
+sudo install -m 0644 platform/login-manager/outpost-smartcard.service \
+    /etc/pam.d/outpost-smartcard
 sudo install -m 0644 platform/login-manager/outpost-greeter.pam /etc/pam.d/outpost-greeter
 sudo install -m 0644 platform/login-manager/outpost-login-manager.service \
     /etc/systemd/system/outpost-login-manager.service

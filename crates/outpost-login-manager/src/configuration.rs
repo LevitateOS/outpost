@@ -2,6 +2,34 @@ use std::{fmt, fs, io, os::unix::fs::MetadataExt, path::Path};
 
 use crate::validate_session_id;
 
+const MAX_BANNER_BYTES: usize = 2048;
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum AuthenticationMode {
+    #[default]
+    Password,
+    SmartCardOnly,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AuthenticationPolicy {
+    pub mode: AuthenticationMode,
+    pub banner: Option<String>,
+    pub maximum_failed_attempts: Option<u16>,
+    pub require_screen_lock: bool,
+}
+
+impl Default for AuthenticationPolicy {
+    fn default() -> Self {
+        Self {
+            mode: AuthenticationMode::Password,
+            banner: None,
+            maximum_failed_attempts: None,
+            require_screen_lock: false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct SelinuxTransition {
     pub role: Option<String>,
@@ -33,6 +61,7 @@ impl SelinuxTransition {
 pub struct LoginManagerConfiguration {
     pub default_session: Option<String>,
     pub selinux: SelinuxTransition,
+    pub authentication: AuthenticationPolicy,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -72,6 +101,51 @@ pub fn load_trusted_configuration(
     parse_configuration(&contents)
 }
 
+pub fn validate_faillock_policy(
+    path: &Path,
+    maximum_failed_attempts: u16,
+) -> Result<(), ConfigurationError> {
+    let metadata = fs::metadata(path).map_err(|error| ConfigurationError::Io(error.kind()))?;
+    if !metadata.is_file() || metadata.uid() != 0 || metadata.mode() & 0o022 != 0 {
+        return Err(ConfigurationError::Untrusted);
+    }
+    let contents =
+        fs::read_to_string(path).map_err(|error| ConfigurationError::Io(error.kind()))?;
+    faillock_policy_satisfies(&contents, maximum_failed_attempts)
+}
+
+fn faillock_policy_satisfies(
+    contents: &str,
+    maximum_failed_attempts: u16,
+) -> Result<(), ConfigurationError> {
+    let mut configured_deny = None;
+    for raw_line in contents.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if key.trim() != "deny" {
+            continue;
+        }
+        if configured_deny.is_some() {
+            return Err(ConfigurationError::Invalid);
+        }
+        configured_deny = Some(
+            value
+                .trim()
+                .parse::<u16>()
+                .map_err(|_| ConfigurationError::Invalid)?,
+        );
+    }
+    match configured_deny {
+        Some(deny) if deny > 0 && deny <= maximum_failed_attempts => Ok(()),
+        _ => Err(ConfigurationError::Invalid),
+    }
+}
+
 pub fn parse_configuration(
     contents: &str,
 ) -> Result<LoginManagerConfiguration, ConfigurationError> {
@@ -84,7 +158,7 @@ pub fn parse_configuration(
         }
         if line.starts_with('[') && line.ends_with(']') {
             section = &line[1..line.len() - 1];
-            if !matches!(section, "Login" | "SELinux") {
+            if !matches!(section, "Login" | "Authentication" | "SELinux") {
                 return Err(ConfigurationError::Invalid);
             }
             continue;
@@ -96,6 +170,32 @@ pub fn parse_configuration(
             ("Login", "DefaultSession") if !value.is_empty() => {
                 validate_session_id(value).map_err(|_| ConfigurationError::Invalid)?;
                 configuration.default_session = Some(value.to_owned());
+            }
+            ("Authentication", "Mode") => {
+                configuration.authentication.mode = match value {
+                    "password" => AuthenticationMode::Password,
+                    "smart-card-only" => AuthenticationMode::SmartCardOnly,
+                    _ => return Err(ConfigurationError::Invalid),
+                };
+            }
+            ("Authentication", "Banner") if valid_banner(value) => {
+                configuration.authentication.banner = Some(value.to_owned());
+            }
+            ("Authentication", "MaximumFailedAttempts") => {
+                let attempts = value
+                    .parse::<u16>()
+                    .map_err(|_| ConfigurationError::Invalid)?;
+                if !(1..=100).contains(&attempts) {
+                    return Err(ConfigurationError::Invalid);
+                }
+                configuration.authentication.maximum_failed_attempts = Some(attempts);
+            }
+            ("Authentication", "RequireScreenLock") => {
+                configuration.authentication.require_screen_lock = match value {
+                    "true" => true,
+                    "false" => false,
+                    _ => return Err(ConfigurationError::Invalid),
+                };
             }
             ("SELinux", "Role") if valid_role(value) => {
                 configuration.selinux.role = Some(value.to_owned());
@@ -117,6 +217,14 @@ pub fn parse_configuration(
         return Err(ConfigurationError::Invalid);
     }
     Ok(configuration)
+}
+
+fn valid_banner(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= MAX_BANNER_BYTES
+        && !value
+            .bytes()
+            .any(|byte| byte == 0 || byte == b'\r' || byte == b'\n')
 }
 
 fn valid_role(value: &str) -> bool {
@@ -167,6 +275,41 @@ mod tests {
     }
 
     #[test]
+    fn parses_bounded_authentication_policy() {
+        let configuration = parse_configuration(
+            "[Authentication]\nMode=smart-card-only\nBanner=Authorized use only.\nMaximumFailedAttempts=3\nRequireScreenLock=true\n",
+        )
+        .unwrap();
+        assert_eq!(
+            configuration.authentication.mode,
+            AuthenticationMode::SmartCardOnly
+        );
+        assert_eq!(
+            configuration.authentication.banner.as_deref(),
+            Some("Authorized use only.")
+        );
+        assert_eq!(
+            configuration.authentication.maximum_failed_attempts,
+            Some(3)
+        );
+        assert!(configuration.authentication.require_screen_lock);
+    }
+
+    #[test]
+    fn faillock_limit_must_be_explicit_and_at_least_as_restrictive() {
+        assert_eq!(
+            faillock_policy_satisfies("deny = 3\nunlock_time = 900\n", 5),
+            Ok(())
+        );
+        for contents in ["deny = 6\n", "# deny = 3\n", "deny=3\ndeny=2\n"] {
+            assert_eq!(
+                faillock_policy_satisfies(contents, 5),
+                Err(ConfigurationError::Invalid)
+            );
+        }
+    }
+
+    #[test]
     fn rejects_ambiguous_or_unbounded_transitions() {
         for contents in [
             "[SELinux]\nRole=staff_r;evil\n",
@@ -174,6 +317,11 @@ mod tests {
             "[SELinux]\nLevel=s0\nUseCurrentRange=true\n",
             "[SELinux]\nUnknown=value\n",
             "[Unknown]\nValue=true\n",
+            "[Authentication]\nMode=unknown\n",
+            "[Authentication]\nBanner=\n",
+            "[Authentication]\nMaximumFailedAttempts=0\n",
+            "[Authentication]\nMaximumFailedAttempts=101\n",
+            "[Authentication]\nRequireScreenLock=yes\n",
         ] {
             assert_eq!(
                 parse_configuration(contents),
