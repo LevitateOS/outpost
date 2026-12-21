@@ -23,7 +23,7 @@ use outpost_login_manager::{
 
 const APPLICATION_ID: &str = "org.resf.Outpost.Greeter";
 const DEFAULT_SOCKET: &str = "/run/outpost/login-manager-v1.sock";
-const WALLPAPER_PATH: &str = "/usr/share/outpost/summary-wallpaper.png";
+const WALLPAPER_PATH: &str = "/usr/share/outpost/backgrounds/ember-reach.png";
 const FORM_WIDTH: i32 = 394;
 const IDENTITY_WIDTH: i32 = 330;
 const CENTER_SPACING: i32 = 209;
@@ -742,7 +742,10 @@ mod tests {
         assert_eq!(CENTER_SPACING, 209);
         assert_eq!(MARK_TILE_SIZE, 91);
         assert_eq!(MARK_SPACING, 13);
-        assert_eq!(WALLPAPER_PATH, "/usr/share/outpost/summary-wallpaper.png");
+        assert_eq!(
+            WALLPAPER_PATH,
+            "/usr/share/outpost/backgrounds/ember-reach.png"
+        );
     }
 
     #[test]

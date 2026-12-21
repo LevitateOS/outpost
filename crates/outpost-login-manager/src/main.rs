@@ -54,6 +54,7 @@ mod linux {
     const GREETER_PAM_SERVICE: &str = "outpost-greeter";
     const GREETER_USER: &str = "outpost-greeter";
     const GREETER_ACCEPTED_TRANSITION_DELAY: Duration = Duration::from_millis(680);
+    const DEFAULT_LOGIN_BACKGROUND_PATH: &str = "/usr/share/outpost/backgrounds/ember-reach.png";
     const USER_LOGIN_BACKGROUND_DIRECTORY: &str = "/var/lib/outpost";
     const USER_LOGIN_BACKGROUND_PATH: &str = "/var/lib/outpost/login-background.user.png";
     const USER_LOGIN_PRESENTATION_PATH: &str = "/var/lib/outpost/login-presentation.user.conf";
@@ -742,7 +743,7 @@ mod linux {
             && let Some(background) = requested.background.as_deref()
         {
             let source = if background == "default" {
-                PathBuf::from("/usr/share/outpost/summary-wallpaper.png")
+                PathBuf::from(DEFAULT_LOGIN_BACKGROUND_PATH)
             } else {
                 outpost_tokens::background(background)
                     .map(|background| {
@@ -969,6 +970,14 @@ mod linux {
             ] {
                 assert_eq!(parse_user_login_presentation(contents), None);
             }
+        }
+
+        #[test]
+        fn ember_reach_is_the_factory_login_background() {
+            assert_eq!(
+                DEFAULT_LOGIN_BACKGROUND_PATH,
+                "/usr/share/outpost/backgrounds/ember-reach.png"
+            );
         }
 
         #[test]
