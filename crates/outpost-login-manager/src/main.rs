@@ -646,6 +646,7 @@ mod linux {
             .open(&pending)?;
         let result = (|| {
             file.write_all(png)?;
+            file.set_permissions(fs::Permissions::from_mode(0o644))?;
             file.sync_all()?;
             fs::rename(&pending, USER_LOGIN_BACKGROUND_PATH)?;
             File::open(USER_LOGIN_BACKGROUND_DIRECTORY)?.sync_all()?;

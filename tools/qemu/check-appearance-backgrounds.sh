@@ -78,7 +78,7 @@ authenticate
 wait_for_owner outpost
 set_background accepted
 sudo test -f "$managed"
-sudo test "$(stat -c %U:%G:%a "$managed")" = root:root:640
+sudo test "$(stat -c %U:%G:%a "$managed")" = root:root:644
 sudo test "$(stat -c %C "$managed")" = system_u:object_r:xdm_var_lib_t:s0
 
 sudo sed -i 's/^BackgroundLocked=.*/BackgroundLocked=true/' "$config"
