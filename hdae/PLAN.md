@@ -109,6 +109,9 @@ recorded as follow-on gates without rewriting the locked foundation history.
   does not activate central policy distribution or per-application grants.
 - Gate 6.56 follows merged Gate 6.55. Gate 6.57 follows accepted Gate 6.56 so
   its secure lock presentation uses the same approved appearance contracts.
+  Gate 6.56's final coordinated revision covers Ember defaults, random first
+  Workspace artwork, one background-derived Workspace palette, Overview-owned
+  power, and the narrower clock-ended Workspace rail before owner acceptance.
 - Gate 7 precedes Gate 7.1.
 - Gate 7.1 precedes Gates 7.2 and 7.3.
 - Gates 7.2 and 7.3 precede Gate 7.4.

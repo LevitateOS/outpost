@@ -49,7 +49,20 @@ choice through the existing shared token and compositor render paths.
   under the existing restrict-only administrator `Theming` capability so an
   administrator can disable all user and Workspace appearance changes without
   introducing a second policy mechanism.
-- Preserve current artwork and colors as the default and migration fallback.
+- Use Ember Reach as the factory OLM artwork. Initialize Overview to the same
+  artwork while keeping later Login and Overview choices independent.
+- Give the first Workspace a persisted random bundled background, using the
+  same unused-first selection rule as later Workspaces.
+- Derive one dark, subtly saturated Workspace surface palette from each
+  selected background. Apply it through the existing shared token path to the
+  rail, compositor chrome, dialogs, titlebars, borders, and supported GTK
+  clients. Bounded analysis of imported images must produce the same contract
+  with a neutral fallback when no useful color can be derived.
+- Move power/restart to Overview, place the clock at the bottom of the
+  Workspace rail, and narrow the rail by reducing margins without shrinking
+  its icons.
+- Preserve existing saved selections as the migration fallback; new factory
+  defaults must not overwrite an explicit user choice.
 - Add deterministic model, parser, image-boundary, persistence, policy,
   rendering, Files-action, OLM, regression, and Rocky QEMU tests.
 
@@ -92,11 +105,22 @@ choice through the existing shared token and compositor render paths.
 - [x] Add the bounded login-screen settings gear, staged authenticated save,
   root locks, and lock-screen accessibility-only behavior.
 - [x] Rerun local and Rocky regression, persistence, policy, and visual checks.
+- [ ] Apply the owner-approved coordinated defaults, adaptive Workspace
+  palette, Overview power control, bottom clock, and narrower rail.
+- [ ] Rerun local and Rocky regression and visual checks for the coordinated
+  appearance revision.
 - [ ] Stop for project-owner visual, interaction, and policy review.
 
 ## Acceptance criteria
-- The default session and greeter remain visually unchanged until a user or
-  administrator selects another value.
+- A fresh installation uses Ember Reach for OLM and Overview, persists a
+  random bundled background for its first Workspace, and does not overwrite
+  existing saved choices during migration.
+- Login and Overview begin with the same factory artwork but remain independent
+  after either is changed.
+- Every Workspace surface palette is derived once from its persisted
+  background and is applied consistently to its rail, compositor chrome,
+  panels, titlebars, borders, and supported GTK clients. Imported-image
+  analysis is bounded and falls back to a neutral dark palette.
 - Named theme and accent choices update the complete supported Outpost surface
   consistently without raw per-widget color overrides or a second style path.
 - Workspace and Overview backgrounds are independently selectable, persist
@@ -148,6 +172,15 @@ choice through the existing shared token and compositor render paths.
   recovery pass without reading arbitrary user paths at render time.
 - Existing component suites, formatting, strict Clippy, architecture 6/6, and
   QEMU harness contract -> no regression.
+- Coordinated-default tests -> a fresh profile initializes OLM and Overview to
+  Ember Reach, assigns the first Workspace through deterministic injected
+  entropy, and preserves explicit legacy preferences.
+- Adaptive-palette tests -> bundled metadata and bounded imported-image samples
+  produce stable dark surface colors, neutral fallback, readable contrast,
+  and identical compositor/GTK token output.
+- Rail/Overview tests -> power is absent from the Workspace rail and actionable
+  in Overview, the clock occupies the bottom rail position, the rail is narrower
+  with unchanged icon sizes, and power-policy denial remains truthful.
 - Rocky QEMU scripted journey -> import, source deletion, per-target selection,
   theme/accent propagation, restart persistence, allowed login selection,
   administrator lock denial, unlock restoration, logout, and greeter recovery
@@ -277,6 +310,11 @@ choice through the existing shared token and compositor render paths.
   before any user session exists.
 - The current single-output contract uses one Workspace target and one Overview
   target. Per-output selection is deferred until the multi-display model exists.
+- Adaptive background color changes only neutral Workspace surfaces. The
+  independently selected accent remains the highlight/focus color so artwork
+  does not weaken control contrast or user intent.
+- Login and Overview share only their fresh-install default. Neither becomes a
+  live alias of the other after initialization.
 
 ## Delivery strategy
 - Working branch: `hdae/6.56-appearance-backgrounds`

@@ -170,9 +170,12 @@
   forwarded only through PAM's documented SELinux environment. Disposable
   tests proved an unavailable role starts no desktop and malformed syntax
   prevents OLM startup; stale login sockets are removed before validation.
-- Exact next action: project-owner visual, interaction, policy, and recovery
-  review of the deployed Gate 6.56 revision. Do not start Gate 6.57, move this
-  gate to done, or publish without explicit acceptance and authorization.
+- Exact next action: implement and deploy the owner-approved final Gate 6.56
+  appearance revision: coordinated Ember defaults, persisted random first
+  Workspace artwork, adaptive Workspace surfaces, Overview power, bottom clock,
+  and a narrower rail. Then return for visual, interaction, policy, and recovery
+  review. Do not start Gate 6.57, move this gate to done, or publish without
+  explicit acceptance and authorization.
 
 ## Parallel work note
 
