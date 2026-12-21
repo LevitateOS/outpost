@@ -2,6 +2,7 @@
 
 use std::{
     cell::Cell,
+    collections::HashMap,
     env,
     ffi::OsStr,
     fs,
@@ -89,6 +90,24 @@ const SETTINGS_NAVIGATION: [(&str, &str, &str); 12] = [
     ("outpost-privacy-symbolic", "Privacy", "privacy"),
 ];
 type SettingsSelector = Rc<dyn Fn(&str)>;
+type BackgroundSelection = Rc<std::cell::RefCell<String>>;
+
+#[derive(Default)]
+struct BackgroundCatalogRegistry {
+    items: std::cell::RefCell<HashMap<String, Vec<GtkBox>>>,
+    catalogs: std::cell::RefCell<Vec<(gtk::FlowBox, BackgroundSelection, BackgroundSelection)>>,
+}
+
+type BackgroundItemRegistry = Rc<BackgroundCatalogRegistry>;
+
+#[derive(Clone)]
+struct BackgroundCatalogContext {
+    grid: gtk::FlowBox,
+    target: &'static str,
+    selected: BackgroundSelection,
+    other_selected: BackgroundSelection,
+    registry: BackgroundItemRegistry,
+}
 
 #[derive(Clone)]
 struct FileListItem {
@@ -3081,22 +3100,35 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
             )
         }),
     ));
-    appearance_page.append(&background_catalog_row(
+    let workspace_background_selection = Rc::new(std::cell::RefCell::new(workspace_background));
+    let overview_background_selection = Rc::new(std::cell::RefCell::new(overview_background));
+    let background_items = Rc::new(BackgroundCatalogRegistry::default());
+    let (workspace_background_row, workspace_background_grid) = background_catalog_row(
         "Workspace background",
         "Choose the image shown behind applications in every Workspace.",
         "workspace-background",
-        &workspace_background,
-        &overview_background,
-    ));
-    appearance_page.append(&background_catalog_row(
+        Rc::clone(&workspace_background_selection),
+        Rc::clone(&overview_background_selection),
+        Rc::clone(&background_items),
+    );
+    appearance_page.append(&workspace_background_row);
+    let (overview_background_row, overview_background_grid) = background_catalog_row(
         "Overview background",
         "Choose the image shown on the Workspace summary page.",
         "overview-background",
-        &overview_background,
-        &workspace_background,
+        Rc::clone(&overview_background_selection),
+        Rc::clone(&workspace_background_selection),
+        Rc::clone(&background_items),
+    );
+    appearance_page.append(&overview_background_row);
+    appearance_page.append(&background_import_row(
+        workspace_background_grid,
+        overview_background_grid,
+        Rc::clone(&workspace_background_selection),
+        Rc::clone(&overview_background_selection),
+        Rc::clone(&background_items),
     ));
-    appearance_page.append(&background_import_row());
-    appearance_page.append(&login_background_row(&overview_background));
+    appearance_page.append(&login_background_row(overview_background_selection));
     appearance_page.append(&setting_dropdown_row(
         "Application scale",
         "Choose the density of supported application interfaces and content.",
@@ -3592,7 +3624,119 @@ fn setting_dropdown_row<const N: usize>(
     row
 }
 
-fn background_import_row() -> GtkBox {
+fn refresh_background_catalogs(registry: &BackgroundItemRegistry) {
+    for (grid, selected, other_selected) in registry.catalogs.borrow().iter() {
+        let selected = selected.borrow().clone();
+        let other_selected = other_selected.borrow().clone();
+        let mut child = grid.first_child();
+        while let Some(flow_child) = child {
+            child = flow_child.next_sibling();
+            let Some(item) = flow_child
+                .first_child()
+                .and_then(|widget| widget.downcast::<GtkBox>().ok())
+            else {
+                continue;
+            };
+            let selection = item.widget_name().to_string();
+            if let Some(tile) = item
+                .first_child()
+                .and_then(|widget| widget.downcast::<Button>().ok())
+            {
+                if selection == selected {
+                    tile.add_css_class("selected");
+                } else {
+                    tile.remove_css_class("selected");
+                }
+            }
+            if let Some(remove) = item.first_child().and_then(|widget| widget.next_sibling()) {
+                remove.set_visible(
+                    selection.starts_with("imported:")
+                        && selection != selected
+                        && selection != other_selected,
+                );
+            }
+        }
+    }
+}
+
+fn append_background_tile(
+    context: &BackgroundCatalogContext,
+    selection: String,
+    name: String,
+    path: PathBuf,
+    imported: bool,
+) {
+    let item = GtkBox::new(Orientation::Vertical, 4);
+    item.set_widget_name(&selection);
+    let tile = Button::new();
+    tile.add_css_class("outpost-background-tile");
+    let content = GtkBox::new(Orientation::Vertical, 6);
+    let preview = Picture::for_filename(path);
+    preview.set_can_shrink(true);
+    preview.set_keep_aspect_ratio(true);
+    preview.set_size_request(144, 81);
+    preview.set_can_target(false);
+    content.append(&preview);
+    let label = Label::new(Some(&name));
+    label.set_ellipsize(pango::EllipsizeMode::End);
+    content.append(&label);
+    tile.set_child(Some(&content));
+    let selection_for_click = selection.clone();
+    let selected_for_click = Rc::clone(&context.selected);
+    let registry_for_click = Rc::clone(&context.registry);
+    let target = context.target;
+    tile.connect_clicked(move |_| {
+        if issue_command(&format!("v1 {target} {selection_for_click}\n")) {
+            *selected_for_click.borrow_mut() = selection_for_click.clone();
+            refresh_background_catalogs(&registry_for_click);
+        }
+    });
+    item.append(&tile);
+    if imported {
+        let remove = Button::with_label("Remove");
+        remove.add_css_class("outpost-background-remove");
+        let imported_name = selection.trim_start_matches("imported:").to_owned();
+        let selection_for_remove = selection.clone();
+        let selected_for_remove = Rc::clone(&context.selected);
+        let other_selected_for_remove = Rc::clone(&context.other_selected);
+        let registry_for_remove = Rc::clone(&context.registry);
+        remove.connect_clicked(move |_| {
+            if *selected_for_remove.borrow() == selection_for_remove
+                || *other_selected_for_remove.borrow() == selection_for_remove
+            {
+                return;
+            }
+            let _ = fs::remove_file(outpost_tokens::background_library_dir().join(&imported_name));
+            let _ = fs::remove_file(outpost_tokens::background_cache_dir().join(&imported_name));
+            if let Some(items) = registry_for_remove
+                .items
+                .borrow()
+                .get(&selection_for_remove)
+            {
+                for item in items {
+                    item.set_visible(false);
+                }
+            }
+        });
+        item.append(&remove);
+    }
+    context.grid.insert(&item, -1);
+    context
+        .registry
+        .items
+        .borrow_mut()
+        .entry(selection)
+        .or_default()
+        .push(item);
+}
+
+fn background_import_row(
+    workspace_grid: gtk::FlowBox,
+    overview_grid: gtk::FlowBox,
+    workspace_selected: BackgroundSelection,
+    overview_selected: BackgroundSelection,
+    registry: BackgroundItemRegistry,
+) -> GtkBox {
     let row = GtkBox::new(Orientation::Vertical, 10);
     row.add_css_class("outpost-setting-row");
     let title = Label::new(Some("Import a background"));
@@ -3607,12 +3751,26 @@ fn background_import_row() -> GtkBox {
     detail.set_wrap(true);
     row.append(&detail);
     let actions = GtkBox::new(Orientation::Horizontal, 8);
-    for (label, command) in [
-        ("Import for Workspace…", "workspace-background"),
-        ("Import for Overview…", "overview-background"),
+    for (label, command, selected) in [
+        (
+            "Import for Workspace…",
+            "workspace-background",
+            Rc::clone(&workspace_selected),
+        ),
+        (
+            "Import for Overview…",
+            "overview-background",
+            Rc::clone(&overview_selected),
+        ),
     ] {
         let button = Button::with_label(label);
         button.add_css_class("outpost-setting-action");
+        let workspace_grid = workspace_grid.clone();
+        let overview_grid = overview_grid.clone();
+        let workspace_selected = Rc::clone(&workspace_selected);
+        let overview_selected = Rc::clone(&overview_selected);
+        let selected = Rc::clone(&selected);
+        let registry = Rc::clone(&registry);
         button.connect_clicked(move |button| {
             let parent = button
                 .root()
@@ -3632,13 +3790,58 @@ fn background_import_row() -> GtkBox {
             filter.add_mime_type("image/jpeg");
             filter.add_mime_type("image/webp");
             dialog.add_filter(&filter);
+            let workspace_grid = workspace_grid.clone();
+            let overview_grid = overview_grid.clone();
+            let workspace_selected = Rc::clone(&workspace_selected);
+            let overview_selected = Rc::clone(&overview_selected);
+            let selected = Rc::clone(&selected);
+            let registry = Rc::clone(&registry);
             dialog.run_async(move |dialog, response| {
                 if response == gtk::ResponseType::Accept
                     && let Some(path) = dialog.file().and_then(|file| file.path())
                 {
                     match imported_background_selection(&path) {
                         Ok(selection) => {
-                            let _ = issue_command(&format!("v1 {command} {selection}\n"));
+                            if !registry.items.borrow().contains_key(&selection) {
+                                let imported_name = selection.trim_start_matches("imported:");
+                                let short = imported_name
+                                    .strip_prefix("background-")
+                                    .and_then(|name| name.strip_suffix(".png"))
+                                    .unwrap_or(imported_name);
+                                let name = format!("Imported {}", &short[..short.len().min(8)]);
+                                let path =
+                                    outpost_tokens::background_library_dir().join(imported_name);
+                                append_background_tile(
+                                    &BackgroundCatalogContext {
+                                        grid: workspace_grid.clone(),
+                                        target: "workspace-background",
+                                        selected: Rc::clone(&workspace_selected),
+                                        other_selected: Rc::clone(&overview_selected),
+                                        registry: Rc::clone(&registry),
+                                    },
+                                    selection.clone(),
+                                    name.clone(),
+                                    path.clone(),
+                                    true,
+                                );
+                                append_background_tile(
+                                    &BackgroundCatalogContext {
+                                        grid: overview_grid.clone(),
+                                        target: "overview-background",
+                                        selected: Rc::clone(&overview_selected),
+                                        other_selected: Rc::clone(&workspace_selected),
+                                        registry: Rc::clone(&registry),
+                                    },
+                                    selection.clone(),
+                                    name,
+                                    path,
+                                    true,
+                                );
+                            }
+                            if issue_command(&format!("v1 {command} {selection}\n")) {
+                                *selected.borrow_mut() = selection;
+                                refresh_background_catalogs(&registry);
+                            }
                         }
                         Err(message) => {
                             let error = gtk::MessageDialog::builder()
@@ -3664,7 +3867,7 @@ fn background_import_row() -> GtkBox {
     row
 }
 
-fn login_background_row(overview_selection: &str) -> GtkBox {
+fn login_background_row(overview_selection: BackgroundSelection) -> GtkBox {
     let locked = env::var_os("OUTPOST_LOGIN_BACKGROUND_LOCKED").is_some();
     let row = GtkBox::new(Orientation::Horizontal, 12);
     row.add_css_class("outpost-setting-row");
@@ -3691,8 +3894,8 @@ fn login_background_row(overview_selection: &str) -> GtkBox {
     });
     button.add_css_class("outpost-setting-action");
     button.set_sensitive(!locked);
-    let selection = overview_selection.to_owned();
     button.connect_clicked(move |button| {
+        let selection = overview_selection.borrow().clone();
         let result = background_selection_path(&selection, "overview")
             .and_then(|path| update_login_background(&path));
         let parent = button
@@ -3787,9 +3990,10 @@ fn background_catalog_row(
     title_text: &str,
     detail_text: &str,
     target: &'static str,
-    selected: &str,
-    other_selected: &str,
-) -> GtkBox {
+    selected: BackgroundSelection,
+    other_selected: BackgroundSelection,
+    registry: BackgroundItemRegistry,
+) -> (GtkBox, gtk::FlowBox) {
     let row = GtkBox::new(Orientation::Vertical, 10);
     row.add_css_class("outpost-setting-row");
     let title = Label::new(Some(title_text));
@@ -3848,48 +4052,24 @@ fn background_catalog_row(
             }
         }
     }
+    let context = BackgroundCatalogContext {
+        grid: grid.clone(),
+        target,
+        selected: Rc::clone(&selected),
+        other_selected: Rc::clone(&other_selected),
+        registry: Rc::clone(&registry),
+    };
     for (selection, name, path, imported) in choices {
-        let item = GtkBox::new(Orientation::Vertical, 4);
-        let tile = Button::new();
-        tile.add_css_class("outpost-background-tile");
-        if selection == selected {
-            tile.add_css_class("selected");
-        }
-        let content = GtkBox::new(Orientation::Vertical, 6);
-        let preview = Picture::for_filename(path);
-        preview.set_can_shrink(true);
-        preview.set_keep_aspect_ratio(true);
-        preview.set_size_request(144, 81);
-        preview.set_can_target(false);
-        content.append(&preview);
-        let label = Label::new(Some(&name));
-        label.set_ellipsize(pango::EllipsizeMode::End);
-        content.append(&label);
-        tile.set_child(Some(&content));
-        let selection_for_click = selection.clone();
-        tile.connect_clicked(move |_| {
-            let _ = issue_command(&format!("v1 {target} {selection_for_click}\n"));
-        });
-        item.append(&tile);
-        if imported && selection != selected && selection != other_selected {
-            let remove = Button::with_label("Remove");
-            remove.add_css_class("outpost-background-remove");
-            let imported_name = selection.trim_start_matches("imported:").to_owned();
-            remove.connect_clicked(move |remove| {
-                let _ =
-                    fs::remove_file(outpost_tokens::background_library_dir().join(&imported_name));
-                let _ =
-                    fs::remove_file(outpost_tokens::background_cache_dir().join(&imported_name));
-                if let Some(parent) = remove.parent() {
-                    parent.set_visible(false);
-                }
-            });
-            item.append(&remove);
-        }
-        grid.insert(&item, -1);
+        append_background_tile(&context, selection, name, path, imported);
     }
     row.append(&grid);
-    row
+    registry.catalogs.borrow_mut().push((
+        grid.clone(),
+        Rc::clone(&selected),
+        Rc::clone(&other_selected),
+    ));
+    refresh_background_catalogs(&registry);
+    (row, grid)
 }
 
 fn natural_scrolling_toggle_row(enabled: bool) -> GtkBox {
