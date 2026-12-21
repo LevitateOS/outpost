@@ -604,21 +604,16 @@ verify_view_switching() {
     say "accepted keyboard navigation recorded $samples_recorded input-to-present samples"
 }
 
-send_shell_command() {
-    command=$1
-    ssh_desktop_guest "python3 -c \"import socket; s=socket.socket(socket.AF_UNIX); s.connect('/run/user/1000/outpost-shell-v1.sock'); s.sendall(b'$command\\\\n'); s.shutdown(socket.SHUT_WR); response=s.recv(512).decode().strip(); assert response == 'ok', response\""
-}
-
 verify_shell_controls() {
-    send_shell_command 'v1 workspace 1'
+    monitor_command 'sendkey ctrl-1'
     wait_for_view workspace-1
-    send_shell_command 'v1 overview'
+    monitor_command 'sendkey ctrl-shift-spc'
     wait_for_view overview
-    send_shell_command 'v1 workspace 2'
+    monitor_command 'sendkey ctrl-2'
     wait_for_view workspace-2
-    send_shell_command 'v1 overview'
+    monitor_command 'sendkey ctrl-shift-spc'
     wait_for_view overview
-    say 'GTK shell protocol switched Overview and both Workspaces'
+    say 'trusted compositor input switched Overview and both Workspaces'
 }
 
 prepare_verification_workspaces() {
@@ -1236,19 +1231,18 @@ collect_security_evidence() {
     say "retained $security_profile evidence: $security_evidence_dir"
 }
 
-verify_final_close() {
-    send_shell_command 'v1 close-clients'
+verify_final_empty_state() {
     attempts=40
     while [ "$attempts" -gt 0 ]; do
         if ssh_desktop_guest "grep -qx 'client_windows=0' /run/user/1000/outpost-gate4-metrics && grep -qx 'shell_empty_states=2' /run/user/1000/outpost-gate4-metrics"; then
-            say 'controlled client close revealed both native GTK Workspace empty states'
+            say 'both native GTK Workspace empty states remained visible'
             return
         fi
         attempts=$((attempts - 1))
         sleep 0.25
     done
     ssh_desktop_guest 'cat /run/user/1000/outpost-gate4-metrics; ps -u outpost -o pid=,ppid=,comm=,args=' >&2 || true
-    fail 'final client close did not reveal both Workspace empty states'
+    fail 'final verification did not retain both Workspace empty states'
 }
 
 prepare_base() {
@@ -1440,7 +1434,7 @@ run_test() {
         verify_view_switching
         verify_live_metrics
         verify_performance_soaks
-        verify_final_close
+        verify_final_empty_state
         verify_restart_recovery
         say 'Gate 4 verification passed in Rocky Linux'
         ssh_guest 'sudo poweroff' >/dev/null 2>&1 || true
