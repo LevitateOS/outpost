@@ -7,7 +7,10 @@ use std::{
     fs,
     io::{Read, Write},
     net::Shutdown,
-    os::unix::net::UnixStream,
+    os::unix::{
+        fs::{MetadataExt, OpenOptionsExt},
+        net::UnixStream,
+    },
     path::{Path, PathBuf},
     rc::Rc,
     time::Duration,
@@ -16,10 +19,11 @@ use std::{
 use glib::variant::ToVariant;
 use gtk::{
     Align, Application, ApplicationWindow, Box as GtkBox, Button, ColumnView, ColumnViewColumn,
-    Entry, GestureClick, Image, Label, Orientation, PositionType, Scale as GtkScale,
+    Entry, GestureClick, Image, Label, Orientation, Picture, PositionType, Scale as GtkScale,
     ScrolledWindow, Separator, SignalListItemFactory, SingleSelection, SortListModel, Switch,
     ToggleButton, gdk, gio, glib, pango, prelude::*,
 };
+use outpost_login_manager::write_login_background_request;
 use outpost_tokens::{Appearance, RAIL_WIDTH};
 use system_status::{BatteryState, parse_audio_state, parse_network_state, read_battery_state};
 
@@ -54,6 +58,10 @@ const FOCUS_CHOICES: [(&str, &str); 2] = [("Click", "click"), ("Pointer", "point
 const PLACEMENT_CHOICES: [(&str, &str); 2] = [("Stacked", "stacked"), ("Efficient", "efficient")];
 const OUTPOST_AUTHOR_MAINTAINER: &str = "Gregory Kurtzer";
 const FILE_OPEN_DEBOUNCE: Duration = Duration::from_millis(250);
+const MAX_BACKGROUND_SOURCE_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_BACKGROUND_PIXELS: i64 = 40_000_000;
+const MAX_BACKGROUND_WIDTH: i32 = 3840;
+const MAX_BACKGROUND_HEIGHT: i32 = 2160;
 const SETTINGS_NAVIGATION: [(&str, &str, &str); 12] = [
     ("outpost-about-symbolic", "About", "about"),
     ("outpost-display-symbolic", "Appearance", "appearance"),
@@ -573,6 +581,102 @@ fn preferences_path() -> PathBuf {
     }
     PathBuf::from(env::var_os("HOME").unwrap_or_else(|| "/home/outpost".into()))
         .join(".config/outpost/preferences.conf")
+}
+
+fn imported_background_selection(path: &Path) -> Result<String, String> {
+    imported_background_selection_into(
+        path,
+        &outpost_tokens::background_library_dir(),
+        &outpost_tokens::background_cache_dir(),
+    )
+}
+
+fn imported_background_selection_into(
+    path: &Path,
+    library: &Path,
+    cache: &Path,
+) -> Result<String, String> {
+    let before =
+        fs::symlink_metadata(path).map_err(|error| format!("Could not read image: {error}"))?;
+    if !before.is_file()
+        || before.file_type().is_symlink()
+        || before.len() > MAX_BACKGROUND_SOURCE_BYTES
+    {
+        return Err("Choose a PNG, JPEG, or WebP image smaller than 32 MB.".to_owned());
+    }
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)
+        .map_err(|error| format!("Could not read image: {error}"))?;
+    let opened = file
+        .metadata()
+        .map_err(|error| format!("Could not inspect image: {error}"))?;
+    if before.dev() != opened.dev()
+        || before.ino() != opened.ino()
+        || !opened.is_file()
+        || opened.len() > MAX_BACKGROUND_SOURCE_BYTES
+    {
+        return Err("The image changed while it was being imported.".to_owned());
+    }
+    let mut bytes = Vec::with_capacity(opened.len().min(MAX_BACKGROUND_SOURCE_BYTES) as usize);
+    file.take(MAX_BACKGROUND_SOURCE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("Could not read image: {error}"))?;
+    if bytes.len() as u64 > MAX_BACKGROUND_SOURCE_BYTES {
+        return Err("Choose a PNG, JPEG, or WebP image smaller than 32 MB.".to_owned());
+    }
+    let hash = bytes.iter().fold(0xcbf29ce484222325_u64, |hash, byte| {
+        hash.wrapping_mul(0x100000001b3) ^ u64::from(*byte)
+    });
+    let loader = gdk_pixbuf::PixbufLoader::new();
+    loader
+        .write(&bytes)
+        .and_then(|()| loader.close())
+        .map_err(|_| "Choose a valid PNG, JPEG, or WebP image.".to_owned())?;
+    let pixbuf = loader
+        .pixbuf()
+        .ok_or_else(|| "Choose a valid PNG, JPEG, or WebP image.".to_owned())?;
+    if pixbuf.width() <= 0
+        || pixbuf.height() <= 0
+        || i64::from(pixbuf.width()) * i64::from(pixbuf.height()) > MAX_BACKGROUND_PIXELS
+    {
+        return Err("The image dimensions are too large for a desktop background.".to_owned());
+    }
+    let scale = (f64::from(MAX_BACKGROUND_WIDTH) / f64::from(pixbuf.width()))
+        .min(f64::from(MAX_BACKGROUND_HEIGHT) / f64::from(pixbuf.height()))
+        .min(1.0);
+    let width = (f64::from(pixbuf.width()) * scale).round().max(1.0) as i32;
+    let height = (f64::from(pixbuf.height()) * scale).round().max(1.0) as i32;
+    let normalized = if width == pixbuf.width() && height == pixbuf.height() {
+        pixbuf
+    } else {
+        pixbuf
+            .scale_simple(width, height, gdk_pixbuf::InterpType::Bilinear)
+            .ok_or_else(|| "The image could not be resized safely.".to_owned())?
+    };
+    let name = format!("background-{hash:016x}.png");
+    fs::create_dir_all(library)
+        .map_err(|error| format!("Could not create background library: {error}"))?;
+    fs::create_dir_all(cache)
+        .map_err(|error| format!("Could not create background cache: {error}"))?;
+    let destination = library.join(&name);
+    if !destination.exists() {
+        let pending = library.join(format!(".{name}.{}.pending", std::process::id()));
+        normalized
+            .savev(&pending, "png", &[])
+            .map_err(|error| format!("Could not save imported background: {error}"))?;
+        if let Err(error) = fs::rename(&pending, &destination) {
+            let _ = fs::remove_file(&pending);
+            return Err(format!("Could not publish imported background: {error}"));
+        }
+    }
+    let cached = cache.join(&name);
+    if !cached.exists() {
+        fs::copy(&destination, &cached)
+            .map_err(|error| format!("Could not prepare background cache: {error}"))?;
+    }
+    Ok(format!("imported:{name}"))
 }
 
 fn scale_from_preferences(contents: &str, key: &str, steps: &[u16]) -> Option<u16> {
@@ -2219,6 +2323,39 @@ fn add_file_item_menu(
                     }
                 });
                 actions.append(&open_with);
+                if matches!(
+                    entry.content_type.as_str(),
+                    "image/png" | "image/jpeg" | "image/webp"
+                ) {
+                    actions.append(&Separator::new(Orientation::Horizontal));
+                    for (label, command) in [
+                        ("Set as Workspace Background", "workspace-background"),
+                        ("Set as Overview Background", "overview-background"),
+                    ] {
+                        let background = Button::with_label(label);
+                        background.add_css_class("outpost-file-context-action");
+                        background.connect_clicked({
+                            let source = source.clone();
+                            let popover = popover.clone();
+                            let status = status.clone();
+                            move |_| {
+                                match imported_background_selection(&source) {
+                                    Ok(selection) => {
+                                        if !issue_command(&format!("v1 {command} {selection}\n")) {
+                                            show_workflow_error(
+                                                &status,
+                                                "Outpost could not apply this background.",
+                                            );
+                                        }
+                                    }
+                                    Err(message) => show_workflow_error(&status, &message),
+                                }
+                                popover.popdown();
+                            }
+                        });
+                        actions.append(&background);
+                    }
+                }
             }
             let terminal = Button::with_label("Open in Terminal");
             terminal.add_css_class("outpost-file-context-action");
@@ -2879,6 +3016,10 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
     let appearance = env::var("OUTPOST_APPEARANCE").unwrap_or_else(|_| "dark".to_owned());
     let theme = env::var("OUTPOST_THEME").unwrap_or_else(|_| "horizon".to_owned());
     let accent = env::var("OUTPOST_ACCENT").unwrap_or_else(|_| "amber".to_owned());
+    let workspace_background =
+        env::var("OUTPOST_WORKSPACE_BACKGROUND").unwrap_or_else(|_| "default".to_owned());
+    let overview_background =
+        env::var("OUTPOST_OVERVIEW_BACKGROUND").unwrap_or_else(|_| "default".to_owned());
     let application_scale_percent = env::var("OUTPOST_APPLICATION_SCALE_PERCENT")
         .ok()
         .and_then(|value| value.parse::<u16>().ok())
@@ -2940,6 +3081,22 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
             )
         }),
     ));
+    appearance_page.append(&background_catalog_row(
+        "Workspace background",
+        "Choose the image shown behind applications in every Workspace.",
+        "workspace-background",
+        &workspace_background,
+        &overview_background,
+    ));
+    appearance_page.append(&background_catalog_row(
+        "Overview background",
+        "Choose the image shown on the Workspace summary page.",
+        "overview-background",
+        &overview_background,
+        &workspace_background,
+    ));
+    appearance_page.append(&background_import_row());
+    appearance_page.append(&login_background_row(&overview_background));
     appearance_page.append(&setting_dropdown_row(
         "Application scale",
         "Choose the density of supported application interfaces and content.",
@@ -3432,6 +3589,306 @@ fn setting_dropdown_row<const N: usize>(
         option_buttons.borrow_mut().push(option.clone());
         options.append(&option);
     }
+    row
+}
+
+fn background_import_row() -> GtkBox {
+    let row = GtkBox::new(Orientation::Vertical, 10);
+    row.add_css_class("outpost-setting-row");
+    let title = Label::new(Some("Import a background"));
+    title.add_css_class("outpost-setting-title");
+    title.set_halign(Align::Start);
+    row.append(&title);
+    let detail = Label::new(Some(
+        "PNG, JPEG, and WebP images are copied into your Outpost background library.",
+    ));
+    detail.add_css_class("outpost-setting-detail");
+    detail.set_halign(Align::Start);
+    detail.set_wrap(true);
+    row.append(&detail);
+    let actions = GtkBox::new(Orientation::Horizontal, 8);
+    for (label, command) in [
+        ("Import for Workspace…", "workspace-background"),
+        ("Import for Overview…", "overview-background"),
+    ] {
+        let button = Button::with_label(label);
+        button.add_css_class("outpost-setting-action");
+        button.connect_clicked(move |button| {
+            let parent = button
+                .root()
+                .and_then(|root| root.downcast::<gtk::Window>().ok());
+            let dialog = gtk::FileChooserDialog::new(
+                Some("Import Outpost Background"),
+                parent.as_ref(),
+                gtk::FileChooserAction::Open,
+                &[
+                    ("Cancel", gtk::ResponseType::Cancel),
+                    ("Import", gtk::ResponseType::Accept),
+                ],
+            );
+            let filter = gtk::FileFilter::new();
+            filter.set_name(Some("PNG, JPEG, or WebP images"));
+            filter.add_mime_type("image/png");
+            filter.add_mime_type("image/jpeg");
+            filter.add_mime_type("image/webp");
+            dialog.add_filter(&filter);
+            dialog.run_async(move |dialog, response| {
+                if response == gtk::ResponseType::Accept
+                    && let Some(path) = dialog.file().and_then(|file| file.path())
+                {
+                    match imported_background_selection(&path) {
+                        Ok(selection) => {
+                            let _ = issue_command(&format!("v1 {command} {selection}\n"));
+                        }
+                        Err(message) => {
+                            let error = gtk::MessageDialog::builder()
+                                .transient_for(dialog)
+                                .modal(true)
+                                .message_type(gtk::MessageType::Error)
+                                .buttons(gtk::ButtonsType::Close)
+                                .text("Background could not be imported")
+                                .secondary_text(message)
+                                .build();
+                            error.connect_response(|error, _| error.close());
+                            error.present();
+                        }
+                    }
+                }
+                dialog.close();
+            });
+            dialog.present();
+        });
+        actions.append(&button);
+    }
+    row.append(&actions);
+    row
+}
+
+fn login_background_row(overview_selection: &str) -> GtkBox {
+    let locked = env::var_os("OUTPOST_LOGIN_BACKGROUND_LOCKED").is_some();
+    let row = GtkBox::new(Orientation::Horizontal, 12);
+    row.add_css_class("outpost-setting-row");
+    let labels = GtkBox::new(Orientation::Vertical, 2);
+    labels.set_hexpand(true);
+    let title = Label::new(Some("Login screen background"));
+    title.add_css_class("outpost-setting-title");
+    title.set_halign(Align::Start);
+    labels.append(&title);
+    let detail = Label::new(Some(if locked {
+        "Locked by your administrator. Your saved choice will return if the lock is removed."
+    } else {
+        "Copy the current Overview background into the protected machine login library."
+    }));
+    detail.add_css_class("outpost-setting-detail");
+    detail.set_halign(Align::Start);
+    detail.set_wrap(true);
+    labels.append(&detail);
+    row.append(&labels);
+    let button = Button::with_label(if locked {
+        "Administrator locked"
+    } else {
+        "Use Overview background"
+    });
+    button.add_css_class("outpost-setting-action");
+    button.set_sensitive(!locked);
+    let selection = overview_selection.to_owned();
+    button.connect_clicked(move |button| {
+        let result = background_selection_path(&selection, "overview")
+            .and_then(|path| update_login_background(&path));
+        let parent = button
+            .root()
+            .and_then(|root| root.downcast::<gtk::Window>().ok());
+        let (message_type, text, secondary) = match result {
+            Ok(()) => (
+                gtk::MessageType::Info,
+                "Login background updated",
+                "The copied image will appear after you sign out.".to_owned(),
+            ),
+            Err(message) => (
+                gtk::MessageType::Error,
+                "Login background could not be updated",
+                message,
+            ),
+        };
+        let dialog = gtk::MessageDialog::builder()
+            .modal(true)
+            .message_type(message_type)
+            .buttons(gtk::ButtonsType::Close)
+            .text(text)
+            .secondary_text(&secondary)
+            .build();
+        if let Some(parent) = parent.as_ref() {
+            dialog.set_transient_for(Some(parent));
+        }
+        dialog.connect_response(|dialog, _| dialog.close());
+        dialog.present();
+    });
+    row.append(&button);
+    row
+}
+
+fn background_selection_path(selection: &str, target: &str) -> Result<PathBuf, String> {
+    let bundled = PathBuf::from(
+        env::var_os("OUTPOST_BUNDLED_BACKGROUND_DIR")
+            .unwrap_or_else(|| "/usr/share/outpost/backgrounds".into()),
+    );
+    let path = if selection == "default" {
+        bundled.join(if target == "workspace" {
+            "workspace-wallpaper.png"
+        } else {
+            "summary-wallpaper.png"
+        })
+    } else if let Some(name) = selection.strip_prefix("imported:") {
+        if !outpost_tokens::valid_imported_background_name(name) {
+            return Err("The selected background is not valid.".to_owned());
+        }
+        outpost_tokens::background_library_dir().join(name)
+    } else if outpost_tokens::background(selection).is_some() {
+        bundled.join(format!("{selection}.png"))
+    } else {
+        return Err("The selected background is unavailable.".to_owned());
+    };
+    Ok(path)
+}
+
+fn update_login_background(path: &Path) -> Result<(), String> {
+    let metadata =
+        fs::metadata(path).map_err(|_| "The selected image is unavailable.".to_owned())?;
+    if !metadata.is_file() || metadata.len() > MAX_BACKGROUND_SOURCE_BYTES {
+        return Err("The selected image exceeds the protected copy limit.".to_owned());
+    }
+    let png = fs::read(path).map_err(|_| "The selected image could not be read.".to_owned())?;
+    let socket = env::var_os("OUTPOST_LOGIN_SOCKET")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/run/outpost/login-manager-v1.sock"));
+    let mut stream =
+        UnixStream::connect(socket).map_err(|_| "The login manager is unavailable.".to_owned())?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .map_err(|_| "The login manager could not be contacted.".to_owned())?;
+    write_login_background_request(&mut stream, &png)
+        .map_err(|_| "The protected background request was rejected.".to_owned())?;
+    stream
+        .shutdown(Shutdown::Write)
+        .map_err(|_| "The protected background request was interrupted.".to_owned())?;
+    let mut response = String::new();
+    stream
+        .take(64)
+        .read_to_string(&mut response)
+        .map_err(|_| "The login manager response was unavailable.".to_owned())?;
+    match response.as_str() {
+        "v1 accepted\n" => Ok(()),
+        "v1 denied\n" => Err("This setting is locked by your administrator.".to_owned()),
+        _ => Err("The login manager could not validate that background.".to_owned()),
+    }
+}
+
+fn background_catalog_row(
+    title_text: &str,
+    detail_text: &str,
+    target: &'static str,
+    selected: &str,
+    other_selected: &str,
+) -> GtkBox {
+    let row = GtkBox::new(Orientation::Vertical, 10);
+    row.add_css_class("outpost-setting-row");
+    let title = Label::new(Some(title_text));
+    title.add_css_class("outpost-setting-title");
+    title.set_halign(Align::Start);
+    row.append(&title);
+    let detail = Label::new(Some(detail_text));
+    detail.add_css_class("outpost-setting-detail");
+    detail.set_halign(Align::Start);
+    detail.set_wrap(true);
+    row.append(&detail);
+    let grid = gtk::FlowBox::new();
+    grid.add_css_class("outpost-background-catalog");
+    grid.set_selection_mode(gtk::SelectionMode::None);
+    grid.set_max_children_per_line(3);
+    grid.set_column_spacing(8);
+    grid.set_row_spacing(8);
+    let bundled = PathBuf::from(
+        env::var_os("OUTPOST_BUNDLED_BACKGROUND_DIR")
+            .unwrap_or_else(|| "/usr/share/outpost/backgrounds".into()),
+    );
+    let mut choices = vec![(
+        "default".to_owned(),
+        "Outpost Horizon".to_owned(),
+        bundled.join(if target == "workspace-background" {
+            "workspace-wallpaper.png"
+        } else {
+            "summary-wallpaper.png"
+        }),
+        false,
+    )];
+    choices.extend(outpost_tokens::BACKGROUNDS.map(|background| {
+        (
+            background.id.to_owned(),
+            background.name.to_owned(),
+            bundled.join(format!("{}.png", background.id)),
+            false,
+        )
+    }));
+    if let Ok(entries) = fs::read_dir(outpost_tokens::background_library_dir()) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if entry.file_type().is_ok_and(|kind| kind.is_file())
+                && outpost_tokens::valid_imported_background_name(&name)
+            {
+                let short = name
+                    .strip_prefix("background-")
+                    .and_then(|name| name.strip_suffix(".png"))
+                    .unwrap_or(&name);
+                choices.push((
+                    format!("imported:{name}"),
+                    format!("Imported {}", &short[..short.len().min(8)]),
+                    entry.path(),
+                    true,
+                ));
+            }
+        }
+    }
+    for (selection, name, path, imported) in choices {
+        let item = GtkBox::new(Orientation::Vertical, 4);
+        let tile = Button::new();
+        tile.add_css_class("outpost-background-tile");
+        if selection == selected {
+            tile.add_css_class("selected");
+        }
+        let content = GtkBox::new(Orientation::Vertical, 6);
+        let preview = Picture::for_filename(path);
+        preview.set_can_shrink(true);
+        preview.set_keep_aspect_ratio(true);
+        preview.set_size_request(144, 81);
+        preview.set_can_target(false);
+        content.append(&preview);
+        let label = Label::new(Some(&name));
+        label.set_ellipsize(pango::EllipsizeMode::End);
+        content.append(&label);
+        tile.set_child(Some(&content));
+        let selection_for_click = selection.clone();
+        tile.connect_clicked(move |_| {
+            let _ = issue_command(&format!("v1 {target} {selection_for_click}\n"));
+        });
+        item.append(&tile);
+        if imported && selection != selected && selection != other_selected {
+            let remove = Button::with_label("Remove");
+            remove.add_css_class("outpost-background-remove");
+            let imported_name = selection.trim_start_matches("imported:").to_owned();
+            remove.connect_clicked(move |remove| {
+                let _ =
+                    fs::remove_file(outpost_tokens::background_library_dir().join(&imported_name));
+                let _ =
+                    fs::remove_file(outpost_tokens::background_cache_dir().join(&imported_name));
+                if let Some(parent) = remove.parent() {
+                    parent.set_visible(false);
+                }
+            });
+            item.append(&remove);
+        }
+        grid.insert(&item, -1);
+    }
+    row.append(&grid);
     row
 }
 
@@ -4378,10 +4835,81 @@ mod tests {
         appearance_from_label, application_notification_command, begin_file_open, bounded_utf8,
         clock_format_from_preferences, completion_directory, decode_hex_bytes, decode_hex_preview,
         ellipsize_clipboard_preview, file_drag_uri_list, file_operation_error_notification,
-        finish_file_open, format_bytes, format_rail_time, image_kind, matching_path_suggestions,
-        nearest_zoom_step, parse_command_response, parse_file_clipboard, parse_running_windows,
+        finish_file_open, format_bytes, format_rail_time, image_kind,
+        imported_background_selection_into, matching_path_suggestions, nearest_zoom_step,
+        parse_command_response, parse_file_clipboard, parse_running_windows,
         scale_from_preferences, ui, workspace_argument, zoom_from_preferences,
     };
+
+    fn background_test_directory(label: &str) -> std::path::PathBuf {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let path = std::env::temp_dir().join(format!(
+            "outpost-background-test-{}-{}-{label}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    fn write_test_background(path: &std::path::Path, format: &str) -> bool {
+        let pixbuf = gdk_pixbuf::Pixbuf::new(gdk_pixbuf::Colorspace::Rgb, false, 8, 32, 18)
+            .expect("test pixbuf");
+        pixbuf.fill(0x164955ff);
+        pixbuf.savev(path, format, &[]).is_ok()
+    }
+
+    #[test]
+    fn background_imports_are_bounded_deduplicated_and_source_independent() {
+        let mut supported_formats = 0;
+        for format in ["png", "jpeg", "webp"] {
+            let root = background_test_directory(format);
+            let source = root.join(format!("source.{format}"));
+            let library = root.join("library");
+            let cache = root.join("cache");
+            if !write_test_background(&source, format) {
+                std::fs::remove_dir_all(root).unwrap();
+                continue;
+            }
+            supported_formats += 1;
+            let first = imported_background_selection_into(&source, &library, &cache).unwrap();
+            let second = imported_background_selection_into(&source, &library, &cache).unwrap();
+            assert_eq!(first, second);
+            std::fs::remove_file(&source).unwrap();
+            let name = first.strip_prefix("imported:").unwrap();
+            assert!(library.join(name).is_file());
+            assert!(cache.join(name).is_file());
+            std::fs::remove_dir_all(root).unwrap();
+        }
+        assert!(supported_formats >= 2, "PNG and JPEG codecs are required");
+    }
+
+    #[test]
+    fn background_import_rejects_links_corruption_and_oversized_sources() {
+        use std::os::unix::fs::symlink;
+        let root = background_test_directory("invalid");
+        let library = root.join("library");
+        let cache = root.join("cache");
+        let valid = root.join("valid.png");
+        assert!(write_test_background(&valid, "png"));
+        let link = root.join("linked.png");
+        symlink(&valid, &link).unwrap();
+        assert!(imported_background_selection_into(&link, &library, &cache).is_err());
+        let corrupt = root.join("corrupt.png");
+        std::fs::write(&corrupt, b"not an image").unwrap();
+        assert!(imported_background_selection_into(&corrupt, &library, &cache).is_err());
+        let truncated = root.join("truncated.png");
+        let bytes = std::fs::read(&valid).unwrap();
+        std::fs::write(&truncated, &bytes[..bytes.len() / 2]).unwrap();
+        assert!(imported_background_selection_into(&truncated, &library, &cache).is_err());
+        let oversized = root.join("oversized.png");
+        std::fs::File::create(&oversized)
+            .unwrap()
+            .set_len(super::MAX_BACKGROUND_SOURCE_BYTES + 1)
+            .unwrap();
+        assert!(imported_background_selection_into(&oversized, &library, &cache).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn file_open_debounce_blocks_only_the_same_gesture() {

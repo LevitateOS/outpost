@@ -68,6 +68,89 @@ pub enum Accent {
     Lime,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Background {
+    pub id: &'static str,
+    pub name: &'static str,
+}
+
+pub const BACKGROUNDS: [Background; 8] = [
+    Background {
+        id: "aurora-fold",
+        name: "Aurora Fold",
+    },
+    Background {
+        id: "ember-reach",
+        name: "Ember Reach",
+    },
+    Background {
+        id: "moonstone-drift",
+        name: "Moonstone Drift",
+    },
+    Background {
+        id: "graphite-current",
+        name: "Graphite Current",
+    },
+    Background {
+        id: "solar-veil",
+        name: "Solar Veil",
+    },
+    Background {
+        id: "violet-strata",
+        name: "Violet Strata",
+    },
+    Background {
+        id: "tidal-glass",
+        name: "Tidal Glass",
+    },
+    Background {
+        id: "moss-circuit",
+        name: "Moss Circuit",
+    },
+];
+
+pub fn background(id: &str) -> Option<Background> {
+    BACKGROUNDS
+        .iter()
+        .copied()
+        .find(|background| background.id == id)
+}
+
+pub fn valid_imported_background_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 80
+        && name.ends_with(".png")
+        && name.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'-' | b'.')
+        })
+}
+
+pub fn background_library_dir() -> PathBuf {
+    data_home().join("outpost/backgrounds")
+}
+
+pub fn background_cache_dir() -> PathBuf {
+    cache_home().join("outpost/backgrounds")
+}
+
+fn data_home() -> PathBuf {
+    env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home_dir().join(".local/share"))
+}
+
+fn cache_home() -> PathBuf {
+    env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home_dir().join(".cache"))
+}
+
+fn home_dir() -> PathBuf {
+    env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/home/outpost"))
+}
+
 impl Accent {
     pub const ALL: [Self; 6] = [
         Self::Amber,
@@ -552,6 +635,11 @@ pub fn shell_stylesheet() -> String {
          button.outpost-dropdown-option {{ min-width: 174px; min-height: 34px; padding: 0 12px; background: transparent; border: none; border-radius: 7px; box-shadow: none; }}\n\
          button.outpost-dropdown-option:hover, button.outpost-dropdown-option.active {{ background: rgba(247, 175, 71, 0.18); color: #f7af47; }}\n\
          .outpost-setting-row {{ min-height: 68px; padding: 6px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.17); }}\n\
+         .outpost-background-catalog {{ padding: 2px 0 6px; }}\n\
+         button.outpost-background-tile {{ min-width: 156px; min-height: 118px; padding: 6px; background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(255, 255, 255, 0.17); border-radius: 8px; box-shadow: none; }}\n\
+         button.outpost-background-tile:hover {{ border-color: rgba(247, 175, 71, 0.58); background: rgba(255, 255, 255, 0.075); }}\n\
+         button.outpost-background-tile.selected {{ border-color: #f7af47; box-shadow: inset 0 0 0 1px #f7af47; }}\n\
+         button.outpost-background-remove {{ min-height: 28px; padding: 0 8px; background: transparent; border: 1px solid rgba(255, 255, 255, 0.17); box-shadow: none; }}\n\
          scale {{ min-height: 34px; padding: 0; }}\n\
          scale trough {{ min-height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); }}\n\
          scale highlight {{ min-height: 5px; border-radius: 3px; background: #f7af47; }}\n\
@@ -1228,6 +1316,17 @@ mod tests {
             assert!(!accent.name().is_empty());
         }
         assert_eq!(Accent::parse("unknown"), None);
+    }
+
+    #[test]
+    fn background_catalog_and_import_names_are_bounded() {
+        assert_eq!(BACKGROUNDS.len(), 8);
+        for item in BACKGROUNDS {
+            assert_eq!(background(item.id), Some(item));
+        }
+        assert!(valid_imported_background_name("background-deadbeef.png"));
+        assert!(!valid_imported_background_name("../background.png"));
+        assert!(!valid_imported_background_name("Background.JPG"));
     }
 
     #[test]

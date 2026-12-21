@@ -47,10 +47,22 @@ sudo install -m 0755 \
 sudo install -m 0755 \
     crates/outpost-greeter/target/release/outpost-greeter \
     /usr/local/bin/outpost-greeter
-sudo install -d /usr/share/outpost
+sudo install -d /usr/share/outpost /usr/share/outpost/backgrounds
 sudo install -m 0644 \
     design/backgrounds/summary-wallpaper.png \
     /usr/share/outpost/summary-wallpaper.png
+sudo install -m 0644 \
+    design/backgrounds/summary-wallpaper.png \
+    design/backgrounds/workspace-wallpaper.png \
+    design/backgrounds/aurora-fold.png \
+    design/backgrounds/ember-reach.png \
+    design/backgrounds/moonstone-drift.png \
+    design/backgrounds/graphite-current.png \
+    design/backgrounds/solar-veil.png \
+    design/backgrounds/violet-strata.png \
+    design/backgrounds/tidal-glass.png \
+    design/backgrounds/moss-circuit.png \
+    /usr/share/outpost/backgrounds/
 sudo install -m 0755 \
     applications/editor/target/release/outpost-editor \
     /usr/local/bin/outpost-editor

@@ -4,7 +4,7 @@ use std::{
     collections::{BTreeSet, HashMap, HashSet},
     env,
     ffi::{OsStr, OsString},
-    fs::{self, OpenOptions},
+    fs::{self, File, OpenOptions},
     io::{self, Cursor, Read, Write},
     os::fd::{AsRawFd, OwnedFd},
     os::unix::{
@@ -409,7 +409,13 @@ fn shell_command_capability(words: &[&str]) -> Option<WorkspaceCapability> {
     match words {
         [
             "v1",
-            "appearance" | "theme" | "accent" | "application-scale" | "zoom",
+            "appearance"
+            | "theme"
+            | "accent"
+            | "workspace-background"
+            | "overview-background"
+            | "application-scale"
+            | "zoom",
             ..,
         ] => Some(WorkspaceCapability::Theming),
         ["v1", "session-action", "restart" | "poweroff"] => Some(WorkspaceCapability::PowerActions),
@@ -640,6 +646,8 @@ struct Preferences {
     appearance: AppearanceMode,
     theme: outpost_tokens::Theme,
     accent: outpost_tokens::Accent,
+    workspace_background: String,
+    overview_background: String,
     application_scale_percent: u16,
     reduced_motion: bool,
     high_contrast: bool,
@@ -669,6 +677,8 @@ impl Default for Preferences {
             appearance: AppearanceMode::Dark,
             theme: outpost_tokens::Theme::Horizon,
             accent: outpost_tokens::Accent::Amber,
+            workspace_background: "default".to_owned(),
+            overview_background: "default".to_owned(),
             application_scale_percent: DEFAULT_APPLICATION_SCALE_PERCENT,
             reduced_motion: false,
             high_contrast: false,
@@ -742,6 +752,14 @@ fn parse_favorite_applications(value: &str) -> Vec<String> {
     applications
 }
 
+fn valid_background_selection(value: &str) -> bool {
+    value == "default"
+        || outpost_tokens::background(value).is_some()
+        || value
+            .strip_prefix("imported:")
+            .is_some_and(outpost_tokens::valid_imported_background_name)
+}
+
 impl Preferences {
     fn parse(contents: &str) -> Self {
         let mut preferences = Self::default();
@@ -763,6 +781,16 @@ impl Preferences {
                 "accent" => {
                     if let Some(accent) = outpost_tokens::Accent::parse(value.trim()) {
                         preferences.accent = accent;
+                    }
+                }
+                "workspace-background" => {
+                    if valid_background_selection(value.trim()) {
+                        preferences.workspace_background = value.trim().to_owned();
+                    }
+                }
+                "overview-background" => {
+                    if valid_background_selection(value.trim()) {
+                        preferences.overview_background = value.trim().to_owned();
                     }
                 }
                 "application-scale-percent" => {
@@ -830,10 +858,12 @@ impl Preferences {
 
     fn serialize(&self) -> String {
         let mut contents = format!(
-            "version=1\nappearance={}\ntheme={}\naccent={}\napplication-scale-percent={}\nreduced-motion={}\nhigh-contrast={}\nscroll-speed={}\nnatural-scroll={}\nnotification-location={}\nnotification-duration={}\nclock-format={}\nfavorite-applications={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace-count={}\n",
+            "version=1\nappearance={}\ntheme={}\naccent={}\nworkspace-background={}\noverview-background={}\napplication-scale-percent={}\nreduced-motion={}\nhigh-contrast={}\nscroll-speed={}\nnatural-scroll={}\nnotification-location={}\nnotification-duration={}\nclock-format={}\nfavorite-applications={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace-count={}\n",
             self.appearance.label(),
             self.theme.id(),
             self.accent.id(),
+            self.workspace_background,
+            self.overview_background,
             self.application_scale_percent,
             if self.reduced_motion {
                 "enabled"
@@ -1286,6 +1316,7 @@ fn configure_gtk_theme(command: &mut Command) {
 fn create_workspace_buffers(
     physical_size: Size<i32, Physical>,
     index: usize,
+    background: &str,
 ) -> Result<WorkspaceBuffers, Box<dyn std::error::Error>> {
     Ok(WorkspaceBuffers {
         framebuffer: MemoryRenderBuffer::new(
@@ -1295,7 +1326,7 @@ fn create_workspace_buffers(
             Transform::Normal,
             None,
         ),
-        wallpaper: create_workspace_wallpaper(physical_size, index)?,
+        wallpaper: create_workspace_wallpaper(physical_size, index, background)?,
     })
 }
 
@@ -1314,6 +1345,14 @@ fn spawn_workspace_shell(
         .env("OUTPOST_APPEARANCE", preferences.appearance.label())
         .env("OUTPOST_THEME", preferences.theme.id())
         .env("OUTPOST_ACCENT", preferences.accent.id())
+        .env(
+            "OUTPOST_WORKSPACE_BACKGROUND",
+            &preferences.workspace_background,
+        )
+        .env(
+            "OUTPOST_OVERVIEW_BACKGROUND",
+            &preferences.overview_background,
+        )
         .env(
             "OUTPOST_APPLICATION_SCALE_PERCENT",
             preferences.application_scale_percent.to_string(),
@@ -1385,6 +1424,12 @@ fn spawn_greeter(wayland_display: &OsStr) -> io::Result<std::process::Child> {
         .env("OUTPOST_LOGIN_SESSIONS", sessions)
         .env("OUTPOST_LOGIN_DEFAULT_SESSION", default_session)
         .env("GTK_USE_PORTAL", "0");
+    if let Some(background) = env::var_os("OUTPOST_LOGIN_BACKGROUND") {
+        command.env("OUTPOST_LOGIN_BACKGROUND", background);
+    }
+    if env::var_os("OUTPOST_LOGIN_BACKGROUND_LOCKED").is_some() {
+        command.env("OUTPOST_LOGIN_BACKGROUND_LOCKED", "1");
+    }
     command.spawn()
 }
 
@@ -2104,6 +2149,7 @@ struct DirectOutput {
     physical_size: Size<i32, Physical>,
     size: Size<i32, Physical>,
     scale: f64,
+    overview_background: String,
     overview_chrome: MemoryRenderBuffer,
     overview_chrome_state: OverviewChromeState,
     overview_hover_overlay: Option<MemoryRenderBuffer>,
@@ -2784,6 +2830,7 @@ impl DirectOutput {
             self.physical_size,
             self.size,
             self.scale,
+            &self.overview_background,
             self.overview_chrome_state.clone(),
         )?;
         self.overview_hover_overlay = None;
@@ -2797,6 +2844,24 @@ impl DirectOutput {
         self.overview_system_settings_buffer = None;
         self.overview_system_settings_state = None;
         self.notification_toasts = None;
+        for pending in &mut self.pending_damage {
+            pending.push(Rectangle::from_size(self.physical_size));
+        }
+        Ok(())
+    }
+
+    fn set_overview_background(
+        &mut self,
+        background: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        self.overview_background = background.to_owned();
+        self.overview_chrome = create_overview_chrome(
+            self.physical_size,
+            self.size,
+            self.scale,
+            &self.overview_background,
+            self.overview_chrome_state.clone(),
+        )?;
         for pending in &mut self.pending_damage {
             pending.push(Rectangle::from_size(self.physical_size));
         }
@@ -2879,6 +2944,7 @@ impl DirectOutput {
                 self.physical_size,
                 self.size,
                 self.scale,
+                &self.overview_background,
                 chrome_state.clone(),
             )?;
             self.overview_chrome_state = chrome_state;
@@ -4277,6 +4343,35 @@ impl State {
         Ok(())
     }
 
+    fn apply_workspace_background(&mut self, background: &str) -> Result<(), String> {
+        if !valid_background_selection(background) {
+            return Err("The requested Workspace background is not available.".to_owned());
+        }
+        for (index, buffers) in self.workspace_buffers.iter_mut().enumerate() {
+            buffers.wallpaper =
+                create_workspace_wallpaper(self.output.physical_size, index, background).map_err(
+                    |error| format!("Workspace background could not be applied: {error}"),
+                )?;
+        }
+        self.preferences.workspace_background = background.to_owned();
+        self.persist_preferences();
+        self.full_output_damage = true;
+        Ok(())
+    }
+
+    fn apply_overview_background(&mut self, background: &str) -> Result<(), String> {
+        if !valid_background_selection(background) {
+            return Err("The requested Overview background is not available.".to_owned());
+        }
+        self.output
+            .set_overview_background(background)
+            .map_err(|error| format!("Overview background could not be applied: {error}"))?;
+        self.preferences.overview_background = background.to_owned();
+        self.persist_preferences();
+        self.full_output_damage = true;
+        Ok(())
+    }
+
     fn apply_zoom(&mut self, zoom_percent: u16) -> Result<(), String> {
         if !ZOOM_STEPS.contains(&zoom_percent) {
             return Err("The requested desktop zoom is not available.".to_owned());
@@ -5584,6 +5679,10 @@ impl State {
                 tracing::info!(accent = accent.id(), "shell changed Outpost accent");
                 Ok(())
             }
+            ["v1", "workspace-background", background] => {
+                self.apply_workspace_background(background)
+            }
+            ["v1", "overview-background", background] => self.apply_overview_background(background),
             ["v1", "application-scale", percent] => parse_application_scale_percent(percent)
                 .ok_or_else(|| "The requested application scale is not available.".to_owned())
                 .and_then(|percent| self.apply_application_scale(percent)),
@@ -6714,8 +6813,12 @@ impl State {
         workspace.set_layout_mode(self.preferences.layouts[index]);
         workspace.set_focus_policy(self.preferences.focus[index]);
         workspace.set_new_window_placement(self.preferences.placements[index]);
-        let buffers = create_workspace_buffers(self.output.physical_size, index)
-            .map_err(|error| format!("The Workspace graphics could not be created: {error}"))?;
+        let buffers = create_workspace_buffers(
+            self.output.physical_size,
+            index,
+            &self.preferences.workspace_background,
+        )
+        .map_err(|error| format!("The Workspace graphics could not be created: {error}"))?;
         let mut shell = spawn_workspace_shell(index + 1, &self.wayland_display, &self.preferences)
             .map_err(|error| format!("The Workspace shell could not be started: {error}"))?;
         let shell_pid = shell.id();
@@ -9847,7 +9950,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .handle()
         .insert_source(session_notifier, |_, _, _| {})?;
 
-    let (output, output_notifier) = create_direct_output(&mut session)?;
+    let (output, output_notifier) =
+        create_direct_output(&mut session, &preferences.overview_background)?;
     let mut output = output;
     let zoom_recalculated = preferences.resolve_output_zoom(output.physical_size);
     output.set_zoom(preferences.zoom_percent)?;
@@ -10081,6 +10185,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|value| value.parse::<u64>().ok())
         .filter(|seconds| (30..=86_400).contains(seconds))
         .map(Duration::from_secs);
+    let workspace_buffers = (0..workspace_count)
+        .map(|index| {
+            create_workspace_buffers(
+                physical_output_size,
+                index,
+                &preferences.workspace_background,
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     let mut state = State {
         greeter_mode,
         session_lock: None,
@@ -10152,9 +10265,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         machine_policy_present,
         last_machine_policy_check: Instant::now(),
         selinux_state,
-        workspace_buffers: (0..workspace_count)
-            .map(|index| create_workspace_buffers(physical_output_size, index))
-            .collect::<Result<Vec<_>, _>>()?,
+        workspace_buffers,
         surfaces: Vec::new(),
         popups: Vec::new(),
         client_workspaces: HashMap::new(),
@@ -10573,12 +10684,13 @@ fn rail_edge_rect(output: CoreRect, work_area: CoreRect) -> CoreRect {
 fn create_workspace_wallpaper(
     size: Size<i32, Physical>,
     index: usize,
+    selection: &str,
 ) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
     const WALLPAPER: &[u8] = include_bytes!("../../../design/backgrounds/workspace-wallpaper.png");
     let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, size.w, size.h)?;
     {
         let context = cairo::Context::new(&surface)?;
-        let wallpaper = cairo::ImageSurface::create_from_png(&mut Cursor::new(WALLPAPER))?;
+        let wallpaper = load_background_surface(selection, WALLPAPER)?;
         let base_scale = (f64::from(size.w) / f64::from(wallpaper.width()))
             .max(f64::from(size.h) / f64::from(wallpaper.height()));
         let variant_scale = workspace_wallpaper_variant_scale(index);
@@ -10605,6 +10717,63 @@ fn create_workspace_wallpaper(
     ))
 }
 
+fn builtin_background_bytes(id: &str) -> Option<&'static [u8]> {
+    match id {
+        "aurora-fold" => Some(include_bytes!(
+            "../../../design/backgrounds/aurora-fold.png"
+        )),
+        "ember-reach" => Some(include_bytes!(
+            "../../../design/backgrounds/ember-reach.png"
+        )),
+        "moonstone-drift" => Some(include_bytes!(
+            "../../../design/backgrounds/moonstone-drift.png"
+        )),
+        "graphite-current" => Some(include_bytes!(
+            "../../../design/backgrounds/graphite-current.png"
+        )),
+        "solar-veil" => Some(include_bytes!("../../../design/backgrounds/solar-veil.png")),
+        "violet-strata" => Some(include_bytes!(
+            "../../../design/backgrounds/violet-strata.png"
+        )),
+        "tidal-glass" => Some(include_bytes!(
+            "../../../design/backgrounds/tidal-glass.png"
+        )),
+        "moss-circuit" => Some(include_bytes!(
+            "../../../design/backgrounds/moss-circuit.png"
+        )),
+        _ => None,
+    }
+}
+
+fn load_background_surface(
+    selection: &str,
+    default: &'static [u8],
+) -> Result<cairo::ImageSurface, Box<dyn std::error::Error>> {
+    if let Some(bytes) = builtin_background_bytes(selection) {
+        return Ok(cairo::ImageSurface::create_from_png(&mut Cursor::new(
+            bytes,
+        ))?);
+    }
+    if let Some(name) = selection.strip_prefix("imported:")
+        && outpost_tokens::valid_imported_background_name(name)
+    {
+        for path in [
+            outpost_tokens::background_cache_dir().join(name),
+            outpost_tokens::background_library_dir().join(name),
+        ] {
+            if let Ok(mut file) = File::open(&path)
+                && let Ok(surface) = cairo::ImageSurface::create_from_png(&mut file)
+            {
+                return Ok(surface);
+            }
+        }
+        tracing::warn!(name, "selected background is unavailable; using default");
+    }
+    Ok(cairo::ImageSurface::create_from_png(&mut Cursor::new(
+        default,
+    ))?)
+}
+
 fn workspace_wallpaper_variant_scale(index: usize) -> f64 {
     if index == 0 { 1.0 } else { 1.045 }
 }
@@ -10617,6 +10786,7 @@ fn scene_entries_front_to_back(
 
 fn create_direct_output(
     session: &mut LibSeatSession,
+    overview_background: &str,
 ) -> Result<(DirectOutput, drm::DrmDeviceNotifier), Box<dyn std::error::Error>> {
     let path = primary_gpu(session.seat())?
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no DRM GPU found"))?;
@@ -10665,8 +10835,13 @@ fn create_direct_output(
         hovered: None,
         hovered_action: None,
     };
-    let overview_chrome =
-        create_overview_chrome(output_size, output_size, 1.0, overview_chrome_state.clone())?;
+    let overview_chrome = create_overview_chrome(
+        output_size,
+        output_size,
+        1.0,
+        overview_background,
+        overview_chrome_state.clone(),
+    )?;
 
     Ok((
         DirectOutput {
@@ -10679,6 +10854,7 @@ fn create_direct_output(
             physical_size: output_size,
             size: output_size,
             scale: 1.0,
+            overview_background: overview_background.to_owned(),
             overview_chrome,
             overview_chrome_state,
             overview_hover_overlay: None,
@@ -10703,6 +10879,7 @@ fn create_overview_chrome(
     physical_size: Size<i32, Physical>,
     size: Size<i32, Physical>,
     scale: f64,
+    background: &str,
     state: OverviewChromeState,
 ) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
     const WALLPAPER: &[u8] = include_bytes!("../../../design/backgrounds/summary-wallpaper.png");
@@ -10710,7 +10887,7 @@ fn create_overview_chrome(
         cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
     {
         let context = cairo::Context::new(&surface)?;
-        let wallpaper = cairo::ImageSurface::create_from_png(&mut Cursor::new(WALLPAPER))?;
+        let wallpaper = load_background_surface(background, WALLPAPER)?;
         context.save()?;
         context.scale(
             f64::from(physical_size.w) / f64::from(wallpaper.width()),
@@ -13909,6 +14086,8 @@ mod tests {
             appearance: AppearanceMode::Light,
             theme: outpost_tokens::Theme::Aurora,
             accent: outpost_tokens::Accent::Teal,
+            workspace_background: "aurora-fold".to_owned(),
+            overview_background: "imported:project-sky.png".to_owned(),
             application_scale_percent: 115,
             reduced_motion: true,
             high_contrast: true,

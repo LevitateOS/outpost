@@ -12,12 +12,16 @@ fn main() {
 #[cfg(target_os = "linux")]
 mod linux {
     use std::{
-        fs, io,
+        fs::{self, File, OpenOptions},
+        io::{self, Write},
         os::{
             fd::{FromRawFd, OwnedFd},
-            unix::{fs::PermissionsExt, net::UnixListener},
+            unix::{
+                fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+                net::{UnixListener, UnixStream},
+            },
         },
-        path::Path,
+        path::{Path, PathBuf},
         process::{Child, Command, Stdio},
         thread,
         time::Duration,
@@ -38,7 +42,7 @@ mod linux {
             cleanup_session_process_group, process_start_time, remove_active_session,
             spawn_session, terminate_session, write_active_session,
         },
-        write_authentication_response,
+        validate_login_background_png, write_authentication_response,
     };
 
     const SOCKET_PATH: &str = "/run/outpost/login-manager-v1.sock";
@@ -50,6 +54,8 @@ mod linux {
     const GREETER_PAM_SERVICE: &str = "outpost-greeter";
     const GREETER_USER: &str = "outpost-greeter";
     const GREETER_ACCEPTED_TRANSITION_DELAY: Duration = Duration::from_millis(680);
+    const USER_LOGIN_BACKGROUND_DIRECTORY: &str = "/var/lib/outpost";
+    const USER_LOGIN_BACKGROUND_PATH: &str = "/var/lib/outpost/login-background.user.png";
 
     pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         if unsafe { libc::geteuid() } != 0 {
@@ -142,6 +148,15 @@ mod linux {
                     perform_system_action(action)?;
                     continue;
                 }
+                Ok(LoginManagerRequest::SetLoginBackground(_)) => {
+                    log_event(
+                        "login-background-rejected",
+                        "reason=unauthenticated-session",
+                    );
+                    let mut stream = stream;
+                    write_authentication_response(&mut stream, AuthenticationResponse::Denied)?;
+                    continue;
+                }
                 Err(error) => {
                     log_event(
                         "authentication-rejected",
@@ -184,6 +199,15 @@ mod linux {
                         .screen_lock_idle_seconds
                         .to_string(),
                 );
+            }
+            if let Some(background) = effective_login_background(configuration) {
+                backend = backend.with_session_environment(
+                    "OUTPOST_LOGIN_BACKGROUND",
+                    background.to_string_lossy(),
+                );
+            }
+            if configuration.background_locked {
+                backend = backend.with_session_environment("OUTPOST_LOGIN_BACKGROUND_LOCKED", "1");
             }
             let login = backend.authenticate(&request.username, &request.password);
             drop(request.password);
@@ -315,6 +339,7 @@ mod linux {
         configuration: &LoginManagerConfiguration,
     ) -> io::Result<()> {
         let username = login.identity().username.clone();
+        let login_uid = login.identity().uid;
         let session_id = session.id.clone();
         let mut login = login;
         let manager_pid = i32::try_from(std::process::id())
@@ -357,7 +382,13 @@ mod linux {
                 break;
             }
             if waited == 0 {
-                service_unlock_requests(&unlock_socket, &username, &session_id, configuration)?;
+                service_unlock_requests(
+                    &unlock_socket,
+                    &username,
+                    &session_id,
+                    configuration,
+                    login_uid,
+                )?;
                 thread::sleep(Duration::from_millis(40));
                 continue;
             }
@@ -380,6 +411,7 @@ mod linux {
         username: &str,
         session_id: &str,
         configuration: &LoginManagerConfiguration,
+        authenticated_uid: u32,
     ) -> io::Result<()> {
         loop {
             let (mut stream, _) = match socket.accept() {
@@ -388,10 +420,51 @@ mod linux {
                 Err(error) => return Err(error),
             };
             stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-            let Ok(LoginManagerRequest::Authenticate(request)) =
-                read_login_manager_request(&stream)
-            else {
-                let _ = write_authentication_response(&mut stream, AuthenticationResponse::Failed);
+            if peer_uid(&stream)? != authenticated_uid {
+                let _ = write_authentication_response(&mut stream, AuthenticationResponse::Denied);
+                log_event("session-request-rejected", "reason=peer-identity");
+                continue;
+            }
+            let request = match read_login_manager_request(&stream) {
+                Ok(request) => request,
+                Err(_) => {
+                    let _ =
+                        write_authentication_response(&mut stream, AuthenticationResponse::Failed);
+                    continue;
+                }
+            };
+            if let LoginManagerRequest::SetLoginBackground(png) = request {
+                if configuration.background_locked {
+                    write_authentication_response(&mut stream, AuthenticationResponse::Denied)?;
+                    log_event("login-background-rejected", "reason=administrator-lock");
+                } else {
+                    match install_user_login_background(&png) {
+                        Ok((width, height)) => {
+                            write_authentication_response(
+                                &mut stream,
+                                AuthenticationResponse::Accepted,
+                            )?;
+                            log_event(
+                                "login-background-updated",
+                                &format!("uid={authenticated_uid} width={width} height={height}"),
+                            );
+                        }
+                        Err(error) => {
+                            write_authentication_response(
+                                &mut stream,
+                                AuthenticationResponse::Failed,
+                            )?;
+                            log_event(
+                                "login-background-rejected",
+                                &format!("reason=validation error={error}"),
+                            );
+                        }
+                    }
+                }
+                continue;
+            }
+            let LoginManagerRequest::Authenticate(request) = request else {
+                write_authentication_response(&mut stream, AuthenticationResponse::Failed)?;
                 continue;
             };
             if request.username != username || request.session != session_id {
@@ -522,12 +595,90 @@ mod linux {
         if configuration.authentication.mode == AuthenticationMode::SmartCardOnly {
             command.push("OUTPOST_LOGIN_SMART_CARD_ONLY=1".into());
         }
+        if let Some(background) = effective_login_background(configuration) {
+            command.push(format!("OUTPOST_LOGIN_BACKGROUND={}", background.display()).into());
+        }
+        if configuration.background_locked {
+            command.push("OUTPOST_LOGIN_BACKGROUND_LOCKED=1".into());
+        }
         command.push("/usr/local/bin/outpost-compositor".into());
         Session {
             id: "outpost-greeter".to_owned(),
             name: "Outpost Greeter".to_owned(),
             command,
         }
+    }
+
+    fn effective_login_background(configuration: &LoginManagerConfiguration) -> Option<PathBuf> {
+        if !configuration.background_locked && trusted_user_background_available() {
+            return Some(PathBuf::from(USER_LOGIN_BACKGROUND_PATH));
+        }
+        configuration.background.clone()
+    }
+
+    fn trusted_user_background_available() -> bool {
+        fs::symlink_metadata(USER_LOGIN_BACKGROUND_PATH).is_ok_and(|metadata| {
+            metadata.is_file() && metadata.uid() == 0 && metadata.mode() & 0o022 == 0
+        })
+    }
+
+    fn install_user_login_background(png: &[u8]) -> io::Result<(u32, u32)> {
+        let dimensions = validate_login_background_png(png).map_err(io::Error::other)?;
+        fs::create_dir_all(USER_LOGIN_BACKGROUND_DIRECTORY)?;
+        let directory_metadata = fs::symlink_metadata(USER_LOGIN_BACKGROUND_DIRECTORY)?;
+        if !directory_metadata.is_dir()
+            || directory_metadata.uid() != 0
+            || directory_metadata.mode() & 0o022 != 0
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "login background directory is not trusted",
+            ));
+        }
+        let pending = format!(
+            "{USER_LOGIN_BACKGROUND_DIRECTORY}/.login-background-{}.pending",
+            std::process::id()
+        );
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o644)
+            .open(&pending)?;
+        let result = (|| {
+            file.write_all(png)?;
+            file.sync_all()?;
+            fs::rename(&pending, USER_LOGIN_BACKGROUND_PATH)?;
+            File::open(USER_LOGIN_BACKGROUND_DIRECTORY)?.sync_all()?;
+            Ok(dimensions)
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(&pending);
+        }
+        result
+    }
+
+    fn peer_uid(stream: &UnixStream) -> io::Result<u32> {
+        use std::os::fd::AsRawFd;
+        let mut credentials = libc::ucred {
+            pid: 0,
+            uid: 0,
+            gid: 0,
+        };
+        let mut length = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+        // SAFETY: credentials and length point to writable values of the sizes supplied.
+        if unsafe {
+            libc::getsockopt(
+                stream.as_raw_fd(),
+                libc::SOL_SOCKET,
+                libc::SO_PEERCRED,
+                (&raw mut credentials).cast(),
+                &raw mut length,
+            )
+        } != 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(credentials.uid)
     }
 
     fn spawn_network_broker(uid: u32) -> io::Result<Child> {

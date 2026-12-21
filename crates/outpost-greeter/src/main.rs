@@ -57,7 +57,10 @@ fn build_ui(application: &Application) {
 
     let root = Overlay::new();
     root.add_css_class("greeter-horizon");
-    let wallpaper = Picture::for_filename(WALLPAPER_PATH);
+    let wallpaper_path = env::var_os("OUTPOST_LOGIN_BACKGROUND")
+        .filter(|path| std::path::Path::new(path).is_absolute())
+        .unwrap_or_else(|| WALLPAPER_PATH.into());
+    let wallpaper = Picture::for_filename(wallpaper_path);
     wallpaper.set_can_shrink(true);
     wallpaper.set_hexpand(true);
     wallpaper.set_vexpand(true);

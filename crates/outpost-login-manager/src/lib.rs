@@ -28,6 +28,7 @@ pub use configuration::{
 pub const MAX_USERNAME_BYTES: usize = 256;
 pub const MAX_PASSWORD_BYTES: usize = 4096;
 pub const MAX_SESSION_ID_BYTES: usize = 128;
+pub const MAX_LOGIN_BACKGROUND_BYTES: usize = 32 * 1024 * 1024;
 pub const MAX_FRAME_BYTES: usize = MAX_USERNAME_BYTES + MAX_PASSWORD_BYTES + MAX_SESSION_ID_BYTES;
 
 #[derive(Debug, Eq, PartialEq)]
@@ -56,6 +57,7 @@ pub enum SystemAction {
 pub enum LoginManagerRequest {
     Authenticate(AuthenticateRequest),
     SystemAction(SystemAction),
+    SetLoginBackground(Vec<u8>),
 }
 
 pub fn write_authentication_response(
@@ -168,6 +170,79 @@ pub fn write_system_action_request(
     Ok(())
 }
 
+pub fn write_login_background_request(
+    mut writer: impl Write,
+    png: &[u8],
+) -> Result<(), ProtocolError> {
+    if png.len() > MAX_LOGIN_BACKGROUND_BYTES {
+        return Err(ProtocolError::FieldTooLong("login background"));
+    }
+    writeln!(writer, "v1 set-login-background {}", png.len())?;
+    writer.write_all(png)?;
+    Ok(())
+}
+
+pub fn validate_login_background_png(png: &[u8]) -> Result<(u32, u32), ProtocolError> {
+    const SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+    if png.len() > MAX_LOGIN_BACKGROUND_BYTES || !png.starts_with(SIGNATURE) {
+        return Err(ProtocolError::InvalidHeader);
+    }
+    let mut offset = SIGNATURE.len();
+    let mut dimensions = None;
+    let mut idat = false;
+    let mut ended = false;
+    while offset.checked_add(12).is_some_and(|end| end <= png.len()) {
+        let length = u32::from_be_bytes(
+            png[offset..offset + 4]
+                .try_into()
+                .map_err(|_| ProtocolError::InvalidHeader)?,
+        ) as usize;
+        let chunk_end = offset
+            .checked_add(12)
+            .and_then(|base| base.checked_add(length))
+            .filter(|end| *end <= png.len())
+            .ok_or(ProtocolError::InvalidHeader)?;
+        let kind = &png[offset + 4..offset + 8];
+        let data = &png[offset + 8..offset + 8 + length];
+        if dimensions.is_none() {
+            if kind != b"IHDR" || length != 13 {
+                return Err(ProtocolError::InvalidHeader);
+            }
+            let width = u32::from_be_bytes(
+                data[..4]
+                    .try_into()
+                    .map_err(|_| ProtocolError::InvalidHeader)?,
+            );
+            let height = u32::from_be_bytes(
+                data[4..8]
+                    .try_into()
+                    .map_err(|_| ProtocolError::InvalidHeader)?,
+            );
+            if width == 0 || height == 0 || width > 3_840 || height > 2_160 {
+                return Err(ProtocolError::InvalidHeader);
+            }
+            dimensions = Some((width, height));
+        } else if kind == b"IHDR" {
+            return Err(ProtocolError::InvalidHeader);
+        }
+        if kind == b"IDAT" {
+            idat = true;
+        }
+        if kind == b"IEND" {
+            if length != 0 || chunk_end != png.len() {
+                return Err(ProtocolError::InvalidHeader);
+            }
+            ended = true;
+            break;
+        }
+        offset = chunk_end;
+    }
+    if !idat || !ended {
+        return Err(ProtocolError::InvalidHeader);
+    }
+    dimensions.ok_or(ProtocolError::InvalidHeader)
+}
+
 pub fn read_login_manager_request(
     mut reader: impl Read,
 ) -> Result<LoginManagerRequest, ProtocolError> {
@@ -189,6 +264,19 @@ pub fn read_login_manager_request(
             }
             Ok(LoginManagerRequest::SystemAction(action))
         }
+        Some("set-login-background") => {
+            let length = parse_length(
+                fields.next(),
+                MAX_LOGIN_BACKGROUND_BYTES,
+                "login background",
+            )?;
+            if fields.next().is_some() {
+                return Err(ProtocolError::InvalidHeader);
+            }
+            let mut png = vec![0_u8; length];
+            reader.read_exact(&mut png)?;
+            Ok(LoginManagerRequest::SetLoginBackground(png))
+        }
         _ => Err(ProtocolError::InvalidHeader),
     }
 }
@@ -196,7 +284,9 @@ pub fn read_login_manager_request(
 pub fn read_authenticate_request(reader: impl Read) -> Result<AuthenticateRequest, ProtocolError> {
     match read_login_manager_request(reader)? {
         LoginManagerRequest::Authenticate(request) => Ok(request),
-        LoginManagerRequest::SystemAction(_) => Err(ProtocolError::InvalidHeader),
+        LoginManagerRequest::SystemAction(_) | LoginManagerRequest::SetLoginBackground(_) => {
+            Err(ProtocolError::InvalidHeader)
+        }
     }
 }
 
@@ -537,6 +627,53 @@ mod tests {
         assert_eq!(
             read_login_manager_request(b"v1 system-action shell\n".as_slice()).unwrap_err(),
             ProtocolError::InvalidHeader
+        );
+    }
+
+    #[test]
+    fn login_background_frame_is_bounded_and_binary_safe() {
+        let png = b"\x89PNG\r\n\x1a\nexample\nbytes";
+        let mut frame = Vec::new();
+        write_login_background_request(&mut frame, png).unwrap();
+        assert!(matches!(
+            read_login_manager_request(frame.as_slice()).unwrap(),
+            LoginManagerRequest::SetLoginBackground(parsed) if parsed == png
+        ));
+        let oversized = format!(
+            "v1 set-login-background {}\n",
+            MAX_LOGIN_BACKGROUND_BYTES + 1
+        );
+        assert_eq!(
+            read_login_manager_request(oversized.as_bytes()).unwrap_err(),
+            ProtocolError::FieldTooLong("login background")
+        );
+    }
+
+    #[test]
+    fn login_background_png_requires_bounded_complete_structure() {
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        png.extend_from_slice(&13_u32.to_be_bytes());
+        png.extend_from_slice(b"IHDR");
+        png.extend_from_slice(&1920_u32.to_be_bytes());
+        png.extend_from_slice(&1080_u32.to_be_bytes());
+        png.extend_from_slice(&[8, 2, 0, 0, 0]);
+        png.extend_from_slice(&[0; 4]);
+        png.extend_from_slice(&1_u32.to_be_bytes());
+        png.extend_from_slice(b"IDAT");
+        png.push(0);
+        png.extend_from_slice(&[0; 4]);
+        png.extend_from_slice(&0_u32.to_be_bytes());
+        png.extend_from_slice(b"IEND");
+        png.extend_from_slice(&[0; 4]);
+        assert_eq!(validate_login_background_png(&png), Ok((1920, 1080)));
+        assert_eq!(
+            validate_login_background_png(&png[..png.len() - 1]),
+            Err(ProtocolError::InvalidHeader)
+        );
+        png[16..20].copy_from_slice(&4000_u32.to_be_bytes());
+        assert_eq!(
+            validate_login_background_png(&png),
+            Err(ProtocolError::InvalidHeader)
         );
     }
 
