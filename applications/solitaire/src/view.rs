@@ -51,15 +51,23 @@ fn visible(b: &Board, p: usize, n: usize) -> std::ops::Range<usize> {
 
 // Keep the first and last strips wide and share the rest across the middle.
 fn stack_offset(index: usize, count: usize, room: f64, edge_limit: f64) -> f64 {
-    let ends = count.min(2);
-    let middle = count - ends;
-    // Keep the original card artwork at every depth. Give each end
-    // a little extra room without squeezing the middle into slivers.
-    let edge = (room / (ends as f64 + middle as f64 / 1.65).max(1.)).min(edge_limit);
-    let inner = (room - edge * ends as f64) / middle.max(1) as f64;
-    let gaps = index.min(count);
-    let outer = usize::from(gaps > 0) + usize::from(gaps == count && count > 1);
-    edge * outer as f64 + inner * (gaps - outer) as f64
+    if count == 0 {
+        return 0.;
+    }
+    let first = edge_limit.min(room * if count > 1 { 0.55 } else { 1. });
+    let last = if count == 2 {
+        room - first
+    } else if count > 1 {
+        (edge_limit * 0.7).min((room - first) * 0.6)
+    } else {
+        0.
+    };
+    let inner = ((room - first - last) / count.saturating_sub(2).max(1) as f64).max(0.);
+    match index.min(count) {
+        0 => 0.,
+        i if i == count => room,
+        i => first + inner * (i - 1) as f64,
+    }
 }
 
 impl Layout {
@@ -443,6 +451,9 @@ pub struct Flight {
     drag: Option<(f64, f64)>,
 }
 impl Flight {
+    pub fn pause_for(&mut self, duration: std::time::Duration) {
+        self.start += duration;
+    }
     pub fn new(g: &Game, reverse: bool, drag: Option<(f64, f64)>) -> Option<Self> {
         let (before, steps) = g.last_turn()?;
         let mut states = vec![before.clone()];

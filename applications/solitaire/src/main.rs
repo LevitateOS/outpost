@@ -76,9 +76,31 @@ struct Ui {
     layout: Layout,
     start: Instant,
     notice: String,
+    menu_paused: Option<Instant>,
 }
 impl Ui {
+    fn set_menu_open(&mut self, open: bool) {
+        if open {
+            self.menu_paused = Some(Instant::now());
+            self.focus.hover = None;
+        } else if let Some(paused) = self.menu_paused.take() {
+            let elapsed = paused.elapsed();
+            self.start += elapsed;
+            if let Some(flight) = &mut self.focus.flight {
+                flight.pause_for(elapsed);
+            }
+        }
+    }
+    fn animation_time(&self) -> f64 {
+        self.menu_paused
+            .unwrap_or_else(Instant::now)
+            .saturating_duration_since(self.start)
+            .as_secs_f64()
+    }
     fn animating(&self) -> bool {
+        if self.menu_paused.is_some() {
+            return false;
+        }
         self.focus.flight.is_some()
             || self.focus.bounce.is_some()
             || self.start.elapsed().as_secs_f64()
@@ -358,6 +380,7 @@ fn build(app: &gtk::Application) {
         press: None,
         start: Instant::now() - Duration::from_secs(if restored { 6 } else { 0 }),
         notice: String::new(),
+        menu_paused: None,
     }));
     if restored {
         state.borrow_mut().persist();
@@ -425,6 +448,10 @@ fn build(app: &gtk::Application) {
                 let st = state.clone();
                 area.add_tick_callback(move |area, _| {
                     let mut u = st.borrow_mut();
+                    if u.menu_paused.is_some() {
+                        active.set(false);
+                        return glib::ControlFlow::Break;
+                    }
                     if u.focus
                         .bounce
                         .is_some_and(|t| t.elapsed().as_millis() >= 150)
@@ -454,6 +481,15 @@ fn build(app: &gtk::Application) {
         if pages.visible_child_name().as_deref() == Some("game") {
             on_return();
         }
+    });
+    let st = state.clone();
+    let update = refresh.clone();
+    pop.connect_visible_notify(move |pop| {
+        {
+            let mut u = st.borrow_mut();
+            u.set_menu_open(pop.is_visible());
+        }
+        update();
     });
     refresh();
     for (b, action) in [
@@ -568,13 +604,7 @@ fn build(app: &gtk::Application) {
             .filter(|row| row.is_visible())
             .map_or(0, |row| row.allocated_height());
         u.layout = Layout::with_actions(w.into(), h.into(), reserved.into());
-        art.paint(
-            c,
-            &u.game,
-            u.layout,
-            &u.focus,
-            u.start.elapsed().as_secs_f64(),
-        )
+        art.paint(c, &u.game, u.layout, &u.focus, u.animation_time())
     });
     let clicks = gtk::GestureClick::new();
     clicks.set_button(1);
@@ -618,6 +648,7 @@ fn build(app: &gtk::Application) {
             }
             u.focus.hover = hit;
         }
+        drop(u);
         // GTK coalesces motion invalidations on its frame clock.
         if let Some(w) = weak.upgrade() {
             w.queue_draw()
@@ -626,7 +657,9 @@ fn build(app: &gtk::Application) {
     let st = state.clone();
     let weak = area.downgrade();
     motion.connect_leave(move |_| {
-        st.borrow_mut().focus.hover = None;
+        let mut u = st.borrow_mut();
+        u.focus.hover = None;
+        drop(u);
         if let Some(w) = weak.upgrade() {
             w.queue_draw()
         }
@@ -742,6 +775,31 @@ fn main() -> glib::ExitCode {
 mod tests {
     use super::*;
     #[test]
+    fn menu_freezes_animation_and_resumes_without_skipping_frames() {
+        let mut u = Ui {
+            writer: None,
+            game: Game::new(Mode::default()),
+            focus: Focus::default(),
+            press: None,
+            layout: Layout::default(),
+            start: Instant::now(),
+            notice: String::new(),
+            menu_paused: None,
+        };
+        u.set_menu_open(true);
+        let time = u.animation_time();
+        assert!(!u.animating());
+        // Model a menu that has remained open for two seconds.
+        u.menu_paused = Some(Instant::now() - Duration::from_secs(2));
+        u.start -= Duration::from_secs(2);
+        let frozen = u.animation_time();
+        assert!((frozen - time).abs() < 0.01);
+        u.set_menu_open(false);
+        assert!((u.animation_time() - frozen).abs() < 0.01);
+        assert!(u.animating());
+    }
+
+    #[test]
     fn new_deal_skips_confirmation_during_play() {
         let mut game = Game::new(Mode::default());
         game.board = Board::deal(&(0..52).collect::<Vec<_>>(), Mode::default());
@@ -767,6 +825,7 @@ mod tests {
             layout: Layout::new(960., 560.),
             start: Instant::now(),
             notice: String::new(),
+            menu_paused: None,
         };
         u.game.muted = true;
         let pos = |u: &Ui, p: usize| {
