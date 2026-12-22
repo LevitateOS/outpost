@@ -11,6 +11,10 @@ current-user unlock through OLM.
 
 ## Approved scope
 
+- Owner requested Tide fog across more water up to the road. Expand its
+  textured banks to the near shoreline, feather along the road, and keep
+  the foreground beyond it clear. Verify coverage and deploy for review.
+
 - Owner requested irregular rolling fog for Tide and visible Relay ship-light
   changes. Reuse the cloud texture over the far shore, protect foreground
   terraces, and target prominent existing Relay lamps with stronger independent
@@ -203,6 +207,15 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+- Expanded Tide fog: 132 compositor tests, strict Clippy, formatting and explicit
+  renderer export passed. The regression checks substantial near-water coverage
+  plus protected sky and foreground; its old shore sample was updated because
+  that point now intentionally lies inside the requested fog coverage.
+  Inspected `/private/tmp/outpost-tide-wide.png`: irregular banks extend across
+  the water to the near road. Warm mean Tide render cost is 16.6 ms at 1280x800,
+  leaving little margin for 60 Hz; delivered FPS remains unmeasured.
+  Release installed with matching hashes; OLM restarted active. Owner review
+  remains pending.
 - Tide fog / Relay lamps revision: 132 compositor tests passed, one manual
   exporter ignored by default; strict Clippy, formatting, and explicit export
   passed. Tide fog regression proves drift, clearing, and protected sky/near

@@ -13048,7 +13048,7 @@ fn draw_aurora_valley_fog(context: &cairo::Context, time: f64) -> Result<(), cai
 }
 
 fn build_tide_fog_mask() -> Result<cairo::ImageSurface, cairo::Error> {
-    let mut mask = cairo::ImageSurface::create(cairo::Format::A8, 1586, 640)?;
+    let mut mask = cairo::ImageSurface::create(cairo::Format::A8, 1586, 992)?;
     let stride = mask.stride() as usize;
     let interpolate = |x: f64, points: &[(f64, f64)]| {
         let pair = points.windows(2).find(|pair| x <= pair[1].0).unwrap();
@@ -13063,11 +13063,19 @@ fn build_tide_fog_mask() -> Result<cairo::ImageSurface, cairo::Error> {
             );
             let bottom = interpolate(
                 x as f64,
-                &[(0., 385.), (400., 440.), (900., 550.), (1586., 640.)],
+                &[
+                    (0., 500.),
+                    (200., 545.),
+                    (400., 600.),
+                    (600., 710.),
+                    (900., 760.),
+                    (1200., 860.),
+                    (1586., 920.),
+                ],
             );
-            for y in 0..640 {
+            for y in 0..992 {
                 let upper = ((y as f64 - top) / 35.0).clamp(0.0, 1.0);
-                let lower = ((bottom - y as f64) / 45.0).clamp(0.0, 1.0);
+                let lower = ((bottom - y as f64) / 55.0).clamp(0.0, 1.0);
                 data[y * stride + x] = (255.0
                     * upper
                     * upper
@@ -13088,16 +13096,9 @@ fn draw_tide_fog(context: &cairo::Context, time: f64) -> Result<(), cairo::Error
     FOG.with(|fog| {
         let fog = fog.as_ref().map_err(|error| *error)?;
         context.save()?;
-        // Follow the far shore and keep the foreground terraces unobscured.
-        context.move_to(0.0, 325.0);
-        context.line_to(400.0, 350.0);
-        context.line_to(900.0, 385.0);
-        context.line_to(1586.0, 365.0);
-        context.line_to(1586.0, 640.0);
-        context.line_to(900.0, 550.0);
-        context.line_to(400.0, 440.0);
-        context.line_to(0.0, 385.0);
-        context.close_path();
+        // Let the banks spread over the water to the near road. The cached
+        // feathered shoreline mask protects the foreground beyond that road.
+        context.rectangle(0.0, 0.0, 1586.0, 992.0);
         context.clip();
         context.push_group();
         for layer in 0..2 {
@@ -13105,7 +13106,7 @@ fn draw_tide_fog(context: &cairo::Context, time: f64) -> Result<(), cairo::Error
             let drift = time * (2.5 + seed * 1.2) + seed * 570.0;
             context.save()?;
             context.translate(-drift, 325.0 + seed * 35.0);
-            context.scale(2.2, 1.05);
+            context.scale(2.2, 3.2);
             context.set_source_surface(fog, 0.0, 0.0)?;
             context.source().set_extend(cairo::Extend::Repeat);
             context.source().set_filter(cairo::Filter::Bilinear);
@@ -18041,8 +18042,17 @@ mod tests {
         let thick = render(30.0);
         assert!(thick.iter().any(|byte| *byte != 0));
         assert_ne!(thick, render(35.0));
+        // Fog reaches the near water, rather than remaining a far-shore strip.
+        let covered = (600..750)
+            .flat_map(|y| (1000..1400).map(move |x| (x, y)))
+            .filter(|&(x, y)| thick[(y * 1586 + x) * 4 + 3] > 20)
+            .count();
+        assert!(
+            covered > 10000,
+            "near water fog covers only {covered} pixels"
+        );
         assert!(render(80.0).iter().all(|byte| *byte == 0));
-        for (x, y) in [(800, 200), (130, 490), (600, 700), (1200, 850)] {
+        for (x, y) in [(800, 200), (130, 650), (600, 850), (1200, 950)] {
             assert_eq!(&thick[(y * 1586 + x) * 4..(y * 1586 + x + 1) * 4], &[0; 4]);
         }
     }

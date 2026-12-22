@@ -1,5 +1,14 @@
 # Current checkpoint
 
+- Expanded Tide water-to-road fog deployed to Rocky; release/installed hashes
+  match and OLM restarted active. 132 tests, strict Clippy, formatting and
+  render export passed. Tide mean render cost 16.6 ms; live FPS unmeasured.
+  Next action: owner preview review after login.
+
+- Owner requested Tide fog across more water up to the road. Expand its
+  textured banks to the near shoreline, feather along the road, and keep
+  the foreground beyond it clear. Verify coverage and deploy for review.
+
 - Tide irregular shore fog and stronger Relay ship lights deployed to Rocky;
   installed/release hashes match, OLM restarted active. 132 tests, strict Clippy,
   formatting and explicit renderer export passed. Final evidence is recorded in
