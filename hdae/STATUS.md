@@ -1,5 +1,12 @@
 # Current checkpoint
 
+- Solar Journey and Gravity Field implemented in `72d63d0` and deployed to
+  Rocky; installed/release SHA-256 match, attribution installed, OLM restarted
+  active. 136 compositor tests, strict Clippy, formatting, architecture 6/6,
+  QEMU harness and explicit renderer exports passed. Warm render means: gravity
+  13.4 ms, solar 5.3 ms; live FPS unmeasured. VM is at login. Next action is
+  owner preview review; Gate 6.57 remains open, no push or closure authorized.
+
 - Owner accepted fine Tide mist and authorized both replacements directly,
   without mockups: Solar Journey replaces Orbit Garden with textured planets,
   moons, stars, rings and continuous travel; Gravity Field replaces Ember Field

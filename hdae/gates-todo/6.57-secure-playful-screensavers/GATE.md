@@ -245,7 +245,10 @@ current-user unlock through OLM.
   gravity frames were inspected. Warm means at 1280x800: Gravity 13.4 ms,
   Solar 5.3 ms. Live delivered FPS remains unmeasured; old Aurora still exceeds
   16.7 ms. Existing policy/default/selection aliases are preserved (`ember-field`
-  and `orbit-garden`), and Outpost Grid remains default. Deployment pending.
+  and `orbit-garden`), and Outpost Grid remains default. Commit `72d63d0`
+  deployed to Rocky with matching release/installed SHA-256, installed credits
+  and active restarted OLM. Architecture 6/6, QEMU harness and formatting passed.
+  VM is at login; owner visual review remains pending.
 - Fine Tide mist revision: full compositor suite passed 132 tests; after a
   test-only Clippy syntax correction, targeted fog test and strict Clippy passed.
   Explicit export passed and `/private/tmp/outpost-tide-fine.png` was inspected.
