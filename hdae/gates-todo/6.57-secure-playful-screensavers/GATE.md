@@ -11,6 +11,13 @@ current-user unlock through OLM.
 
 ## Approved scope
 
+- Owner approved replacing rectangular sky regions with traced foreground
+  occlusion, fewer stars with a steep brightness distribution, mostly steady
+  light and independently subtle twinkle, atmosphere attenuation, and diffuse
+  distant galaxies. A shared cached mask covers terrain, planets, and Relay
+  structures for all celestial effects; source illumination attenuates stars
+  in haze and aurora. This supersedes the dense uniform star-field revision.
+
 - Owner rejected the sparse star field. Increase each scene from 145 to 1,200
   stars, with varied larger points, brighter visibility, and stronger independent
   twinkling. Preserve the established sky masks and foreground exclusion.
@@ -161,6 +168,17 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+- Foreground-mask correction: 127 compositor tests passed, one exporter ignored
+  by default; strict Clippy, formatting, and explicit render export passed.
+  Tests cover planets, station, mountains, open image edges, deterministic
+  motion, opaque interior pixels, and reduced-motion compatibility. Rendered
+  frames inspected at `/private/tmp/outpost-masked-sky/` show distributed sky
+  coverage and diffuse galaxies. Traced silhouettes are artwork-specific, not
+  general image segmentation; fine-edge visual acceptance remains with owner.
+  Cached A8 masks and sky-bounded compositing reduce per-frame work. Warm mean
+  render timings: Grid 9.8 ms, Tide 12.1 ms, Aurora 17.4 ms, Relay 12.7 ms.
+  Aurora exceeds the 16.7 ms target slightly; these isolated costs are not
+  delivered-frame-rate evidence.
 - Dense-star revision: 126 tests, strict Clippy, formatting, and explicit
   renderer export passed. Final release installed and OLM restarted in Rocky.
   Natural scatter replaces the regular placement pattern found in visual review.

@@ -1,5 +1,16 @@
 # Current checkpoint
 
+- Foreground-aware sky revision deployed to Rocky; 127 tests and strict Clippy
+  passed. Owner review remains pending. Aurora benchmark is 17.4 ms per frame,
+  slightly over the 16.7 ms target; other scenes are below it.
+
+- Owner approved replacing rectangular sky regions with traced foreground
+  occlusion, fewer stars with a steep brightness distribution, mostly steady
+  light and independently subtle twinkle, atmosphere attenuation, and diffuse
+  distant galaxies. A shared cached mask covers terrain, planets, and Relay
+  structures for all celestial effects; source illumination attenuates stars
+  in haze and aurora. This supersedes the dense uniform star-field revision.
+
 - Dense-star correction deployed to Rocky; 126 tests and strict Clippy passed.
   Final visual review confirms natural scatter. Await owner motion review.
 

@@ -12274,16 +12274,341 @@ fn natural_light(time: f64, seed: f64) -> f64 {
         + 0.04 * (time * 7.19 + seed * 1.63).sin()
 }
 
-// Conservative sky-only regions keep celestial detail off terrain, planets,
-// and station structures in the fixed approved artwork.
-fn sky_region(kind: ScreensaverKind) -> (f64, f64, f64, f64) {
+// Silhouettes are traced in the embedded artwork's 1586x992 coordinate space.
+// One cached alpha mask owns occlusion for stars, galaxies, and nebula alike.
+fn sky_horizon(kind: ScreensaverKind) -> &'static [(f64, f64)] {
     match kind {
-        ScreensaverKind::OutpostDrift => (0.46, 0.02, 0.96, 0.16),
-        ScreensaverKind::OutpostTide => (0.34, 0.02, 0.96, 0.20),
-        ScreensaverKind::OutpostAurora => (0.08, 0.02, 0.94, 0.24),
-        ScreensaverKind::OutpostRelay => (0.20, 0.02, 0.95, 0.27),
-        _ => (0.0, 0.0, 0.0, 0.0),
+        ScreensaverKind::OutpostTide => &[
+            (0., 167.),
+            (45., 177.),
+            (120., 179.),
+            (184., 194.),
+            (235., 203.),
+            (249., 218.),
+            (281., 230.),
+            (297., 248.),
+            (336., 251.),
+            (354., 262.),
+            (370., 280.),
+            (400., 288.),
+            (478., 296.),
+            (500., 312.),
+            (530., 324.),
+            (580., 327.),
+            (620., 325.),
+            (660., 329.),
+            (710., 330.),
+            (760., 335.),
+            (820., 330.),
+            (850., 330.),
+            (890., 347.),
+            (940., 349.),
+            (982., 361.),
+            (1030., 369.),
+            (1080., 364.),
+            (1140., 359.),
+            (1200., 354.),
+            (1240., 362.),
+            (1290., 350.),
+            (1340., 341.),
+            (1400., 323.),
+            (1450., 316.),
+            (1500., 320.),
+            (1540., 323.),
+            (1586., 328.),
+        ],
+        ScreensaverKind::OutpostAurora => &[
+            (0., 446.),
+            (100., 447.),
+            (200., 445.),
+            (280., 444.),
+            (334., 438.),
+            (360., 445.),
+            (396., 435.),
+            (423., 444.),
+            (440., 438.),
+            (461., 423.),
+            (481., 420.),
+            (502., 429.),
+            (521., 414.),
+            (535., 425.),
+            (557., 440.),
+            (600., 450.),
+            (642., 438.),
+            (670., 427.),
+            (691., 408.),
+            (704., 407.),
+            (716., 420.),
+            (741., 427.),
+            (762., 439.),
+            (803., 418.),
+            (835., 425.),
+            (860., 413.),
+            (883., 412.),
+            (906., 399.),
+            (927., 387.),
+            (943., 395.),
+            (966., 385.),
+            (988., 405.),
+            (1012., 391.),
+            (1034., 398.),
+            (1052., 382.),
+            (1073., 359.),
+            (1085., 375.),
+            (1096., 369.),
+            (1112., 384.),
+            (1128., 384.),
+            (1145., 404.),
+            (1167., 418.),
+            (1190., 423.),
+            (1215., 435.),
+            (1240., 439.),
+            (1270., 437.),
+            (1300., 443.),
+            (1325., 438.),
+            (1355., 451.),
+            (1390., 455.),
+            (1430., 468.),
+            (1460., 464.),
+            (1495., 462.),
+            (1520., 456.),
+            (1550., 452.),
+            (1586., 448.),
+        ],
+        ScreensaverKind::OutpostDrift => &[
+            (0., 582.),
+            (50., 561.),
+            (100., 544.),
+            (150., 539.),
+            (200., 519.),
+            (240., 520.),
+            (300., 537.),
+            (350., 566.),
+            (400., 550.),
+            (450., 520.),
+            (500., 493.),
+            (530., 485.),
+            (570., 487.),
+            (620., 484.),
+            (665., 477.),
+            (690., 462.),
+            (725., 451.),
+            (765., 454.),
+            (810., 441.),
+            (850., 428.),
+            (880., 412.),
+            (910., 390.),
+            (945., 379.),
+            (980., 359.),
+            (1020., 321.),
+            (1050., 300.),
+            (1080., 289.),
+            (1115., 284.),
+            (1150., 285.),
+            (1190., 273.),
+            (1230., 261.),
+            (1277., 236.),
+            (1320., 243.),
+            (1370., 239.),
+            (1420., 240.),
+            (1470., 229.),
+            (1510., 216.),
+            (1540., 214.),
+            (1586., 222.),
+        ],
+        ScreensaverKind::OutpostRelay => &[
+            (0., 990.),
+            (160., 915.),
+            (320., 823.),
+            (480., 731.),
+            (640., 649.),
+            (800., 575.),
+            (960., 511.),
+            (1120., 457.),
+            (1280., 413.),
+            (1440., 378.),
+            (1586., 357.),
+        ],
+        _ => &[(0., 0.), (1586., 0.)],
     }
+}
+
+fn horizon_at(kind: ScreensaverKind, x: f64) -> f64 {
+    let points = sky_horizon(kind);
+    let pair = points
+        .windows(2)
+        .find(|p| x <= p[1].0)
+        .unwrap_or(&points[points.len() - 2..]);
+    pair[0].1
+        + (pair[1].1 - pair[0].1) * ((x - pair[0].0) / (pair[1].0 - pair[0].0)).clamp(0.0, 1.0)
+}
+
+fn inside_silhouette(x: f64, y: f64, polygon: &[(f64, f64)]) -> bool {
+    let mut inside = false;
+    let mut previous = polygon[polygon.len() - 1];
+    for &point in polygon {
+        if (point.1 > y) != (previous.1 > y)
+            && x < (previous.0 - point.0) * (y - point.1) / (previous.1 - point.1) + point.0
+        {
+            inside = !inside;
+        }
+        previous = point;
+    }
+    inside
+}
+
+fn sky_visibility(kind: ScreensaverKind, x: f64, y: f64) -> f64 {
+    let horizon = horizon_at(kind, x);
+    if y >= horizon {
+        return 0.0;
+    }
+    if kind == ScreensaverKind::OutpostDrift {
+        // The dark hemispheres occlude stars too, not just the lit crescents.
+        for (cx, cy, radius) in [(444.0, 420.0, 286.0), (651.0, 106.0, 36.0)] {
+            if (x - cx).hypot(y - cy) <= radius {
+                return 0.0;
+            }
+        }
+        for (cx, top) in [(637.0, 430.0), (1390.0, 174.0)] {
+            if (x - cx).abs() < 3.0 && y > top {
+                return 0.0;
+            }
+        }
+    }
+    if kind == ScreensaverKind::OutpostRelay {
+        let structures: &[&[(f64, f64)]] = &[
+            &[
+                (0., 0.),
+                (36., 0.),
+                (68., 105.),
+                (94., 220.),
+                (116., 326.),
+                (88., 320.),
+                (56., 214.),
+                (25., 130.),
+                (0., 73.),
+            ],
+            &[
+                (0., 274.),
+                (80., 308.),
+                (163., 358.),
+                (230., 411.),
+                (285., 466.),
+                (331., 526.),
+                (375., 607.),
+                (339., 615.),
+                (292., 535.),
+                (247., 476.),
+                (187., 421.),
+                (117., 377.),
+                (42., 348.),
+                (0., 337.),
+            ],
+            &[
+                (0., 581.),
+                (290., 564.),
+                (456., 548.),
+                (640., 533.),
+                (736., 519.),
+                (752., 531.),
+                (637., 550.),
+                (541., 577.),
+                (500., 637.),
+                (456., 676.),
+                (400., 731.),
+                (340., 848.),
+                (300., 992.),
+                (0., 992.),
+            ],
+            &[
+                (455., 551.),
+                (469., 527.),
+                (487., 508.),
+                (509., 497.),
+                (533., 493.),
+                (558., 499.),
+                (580., 513.),
+                (597., 535.),
+                (602., 548.),
+                (592., 549.),
+                (582., 529.),
+                (564., 512.),
+                (543., 503.),
+                (520., 502.),
+                (497., 514.),
+                (480., 532.),
+                (466., 551.),
+            ],
+            &[
+                (629., 505.),
+                (692., 496.),
+                (704., 485.),
+                (721., 482.),
+                (727., 429.),
+                (732., 332.),
+                (736., 332.),
+                (742., 445.),
+                (747., 482.),
+                (773., 485.),
+                (782., 495.),
+                (844., 505.),
+                (795., 515.),
+                (753., 521.),
+                (743., 576.),
+                (736., 641.),
+                (728., 570.),
+                (723., 522.),
+                (678., 516.),
+            ],
+        ];
+        if structures
+            .iter()
+            .any(|polygon| inside_silhouette(x, y, polygon))
+        {
+            return 0.0;
+        }
+    }
+    // Atmosphere grows denser toward the actual skyline, without an artificial
+    // horizontal cutoff. Open space remains clear right up to the planet limb.
+    let depth = (horizon - y).max(0.0);
+    if kind == ScreensaverKind::OutpostRelay {
+        (depth / 3.0).min(1.0)
+    } else {
+        0.12 + 0.88 * (depth / 180.0).min(1.0)
+    }
+}
+
+fn load_sky_mask(kind: ScreensaverKind, bytes: &[u8]) -> Result<cairo::ImageSurface, cairo::Error> {
+    let image = cairo::ImageSurface::create_from_png(&mut std::io::Cursor::new(bytes))
+        .map_err(|_| cairo::Error::ReadError)?;
+    let mut mask = cairo::ImageSurface::create(cairo::Format::A8, image.width(), image.height())?;
+    let stride = mask.stride() as usize;
+    {
+        let mut target = mask.data().map_err(|_| cairo::Error::ReadError)?;
+        image
+            .with_data(|source| {
+                for y in 0..image.height() as usize {
+                    for x in 0..image.width() as usize {
+                        let offset = y * image.stride() as usize + x * 4;
+                        let pixel =
+                            u32::from_ne_bytes(source[offset..offset + 4].try_into().unwrap());
+                        let r = ((pixel >> 16) & 255) as f64 / 255.0;
+                        let g = ((pixel >> 8) & 255) as f64 / 255.0;
+                        let b = (pixel & 255) as f64 / 255.0;
+                        let mut visibility = sky_visibility(kind, x as f64, y as f64);
+                        if kind != ScreensaverKind::OutpostRelay {
+                            // Existing luminous haze/aurora washes out distant stars.
+                            visibility *= (1.0 - g.max(r).max(b) * 2.4).clamp(0.08, 1.0);
+                        }
+                        let alpha = (visibility * 255.0).round() as u8;
+                        target[y * stride + x] = alpha;
+                    }
+                }
+            })
+            .map_err(|_| cairo::Error::ReadError)?;
+    }
+    mask.mark_dirty();
+    Ok(mask)
 }
 
 fn draw_celestial_sky(
@@ -12293,20 +12618,32 @@ fn draw_celestial_sky(
     kind: ScreensaverKind,
     time: f64,
 ) -> Result<(), cairo::Error> {
-    let (left, top, right, bottom) = sky_region(kind);
-    if right <= left {
-        return Ok(());
+    thread_local! {
+        static MASKS: Result<[cairo::ImageSurface;4], cairo::Error> = (|| Ok([
+            load_sky_mask(ScreensaverKind::OutpostDrift, include_bytes!("../../../design/backgrounds/outpost-survey-scene.png"))?,
+            load_sky_mask(ScreensaverKind::OutpostTide, include_bytes!("../../../design/backgrounds/outpost-tide-scene.png"))?,
+            load_sky_mask(ScreensaverKind::OutpostAurora, include_bytes!("../../../design/backgrounds/outpost-aurora-scene.png"))?,
+            load_sky_mask(ScreensaverKind::OutpostRelay, include_bytes!("../../../design/backgrounds/outpost-relay-scene.png"))?,
+        ]))();
     }
+    let index = match kind {
+        ScreensaverKind::OutpostDrift => 0,
+        ScreensaverKind::OutpostTide => 1,
+        ScreensaverKind::OutpostAurora => 2,
+        ScreensaverKind::OutpostRelay => 3,
+        _ => return Ok(()),
+    };
     context.save()?;
-    context.rectangle(
-        left * width,
-        top * height,
-        (right - left) * width,
-        (bottom - top) * height,
-    );
+    context.scale(width / 1586.0, height / 992.0);
+    let sky_height = sky_horizon(kind)
+        .iter()
+        .map(|p| p.1)
+        .fold(0.0_f64, f64::max);
+    context.rectangle(0.0, 0.0, 1586.0, sky_height);
     context.clip();
-    let sky_x = |u: f64| (left + (right - left) * u) * width;
-    let sky_y = |v: f64| (top + (bottom - top) * v) * height;
+    context.push_group();
+    let sky_x = |u: f64| u * 1586.0;
+    let sky_y = |v: f64| v * 400.0;
     if kind == ScreensaverKind::OutpostRelay {
         // Overlapping soft clouds form one distant nebula; lights drift inside
         // that same envelope, never across the foreground orbital station.
@@ -12341,28 +12678,36 @@ fn draw_celestial_sky(
             context.fill()?;
         }
     }
-    for star in 0..1200 {
+    let count = if kind == ScreensaverKind::OutpostRelay {
+        1100
+    } else {
+        650
+    };
+    for star in 0..count {
         let seed = f64::from(star);
         let u = ((seed * 127.1 + 311.7).sin() * 43_758.545_3).fract().abs();
         let v = ((seed * 269.5 + 183.3).sin() * 43_758.545_3).fract().abs();
-        // Fade the field edges instead of exposing the rectangular sky mask.
-        let edge = (u * 14.0)
-            .min((1.0 - u) * 14.0)
-            .min(v * 12.0)
-            .min((1.0 - v) * 12.0)
-            .min(1.0);
-        let alpha = edge * (0.20 + 0.78 * natural_light(time * 1.1, seed * 2.13));
-        context.set_source_rgba(0.78 + 0.16 * (seed * 1.7).sin().abs(), 0.85, 0.89, alpha);
+        let x = u * 1586.0;
+        let y = v * 992.0;
+        if sky_visibility(kind, x, y) == 0.0 {
+            continue;
+        }
+        let magnitude = ((seed * 74.7 + 92.1).sin() * 19_641.351).fract().abs();
+        // A steep distribution gives many faint stars and very few bright ones.
+        let base = 0.12 + 0.80 * magnitude.powi(5);
+        let amplitude = if star % 9 == 0 { 0.32 } else { 0.07 };
+        let twinkle = 1.0 - amplitude + amplitude * natural_light(time * 0.5, seed * 2.13);
+        let alpha = base * twinkle;
+        context.set_source_rgba(
+            0.82 + 0.16 * magnitude,
+            0.86 + 0.12 * magnitude,
+            0.94,
+            alpha,
+        );
         context.arc(
-            sky_x(u),
-            sky_y(v),
-            if star % 17 == 0 {
-                1.35
-            } else if star % 5 == 0 {
-                0.9
-            } else {
-                0.65
-            },
+            x,
+            y,
+            0.45 + magnitude.powi(4) * 0.65,
             0.0,
             std::f64::consts::TAU,
         );
@@ -12373,33 +12718,23 @@ fn draw_celestial_sky(
         context.translate(sky_x(u), sky_y(v));
         context.rotate(0.6 + index as f64 * 1.8);
         context.scale(1.0, 0.42);
-        // A revolution takes roughly twenty minutes: remote, not a spinning
-        // foreground ornament. Both arms share the same galactic center.
-        context.rotate(time * 0.005 + index as f64);
-        for arm in 0..2 {
-            for segment in 0..64 {
-                let t = f64::from(segment) / 63.0;
-                let radius = 2.0 + t * 23.0;
-                let angle = t * 5.0 + f64::from(arm) * std::f64::consts::PI;
-                context.set_source_rgba(0.65, 0.76, 0.82, (1.0 - t) * 0.09);
-                context.arc(
-                    radius * angle.cos(),
-                    radius * angle.sin(),
-                    1.8,
-                    0.0,
-                    std::f64::consts::TAU,
-                );
-                context.fill()?;
-            }
+        // Distant galaxies read as unresolved soft light, not spiral symbols.
+        context.rotate(time * 0.003 + index as f64);
+        for (radius, alpha) in [(22.0, 0.055), (8.0, 0.10)] {
+            let glow = cairo::RadialGradient::new(0.0, 0.0, 0.0, 0.0, 0.0, radius);
+            glow.add_color_stop_rgba(0.0, 0.78, 0.79, 0.76, alpha);
+            glow.add_color_stop_rgba(1.0, 0.50, 0.62, 0.72, 0.0);
+            context.set_source(&glow)?;
+            context.arc(0.0, 0.0, radius, 0.0, std::f64::consts::TAU);
+            context.fill()?;
         }
-        let core = cairo::RadialGradient::new(0.0, 0.0, 0.0, 0.0, 0.0, 8.0);
-        core.add_color_stop_rgba(0.0, 0.95, 0.84, 0.66, 0.24);
-        core.add_color_stop_rgba(1.0, 0.55, 0.70, 0.80, 0.0);
-        context.set_source(&core)?;
-        context.arc(0.0, 0.0, 8.0, 0.0, std::f64::consts::TAU);
-        context.fill()?;
         context.restore()?;
     }
+    context.pop_group_to_source()?;
+    MASKS.with(|masks| {
+        let masks = masks.as_ref().map_err(|error| *error)?;
+        context.mask_surface(&masks[index], 0.0, 0.0)
+    })?;
     context.restore()?;
     Ok(())
 }
@@ -17306,19 +17641,42 @@ mod tests {
             let first = render(8.0);
             assert_eq!(first, render(8.0));
             assert_ne!(first, render(12.0));
-            let (left, top, right, bottom) = sky_region(kind);
             for y in 0..500 {
                 for x in 0..800 {
-                    if x < (left * 800.0).floor() as usize
-                        || x > (right * 800.0).ceil() as usize
-                        || y < (top * 500.0).floor() as usize
-                        || y > (bottom * 500.0).ceil() as usize
-                    {
+                    let ax = x as f64 * 1586.0 / 800.0;
+                    let ay = y as f64 * 992.0 / 500.0;
+                    // Sample well inside opaque shapes, allowing antialias edges.
+                    if [-3.0, 0.0, 3.0].iter().all(|dx| {
+                        [-3.0, 0.0, 3.0]
+                            .iter()
+                            .all(|dy| sky_visibility(kind, ax + dx, ay + dy) == 0.0)
+                    }) {
                         assert_eq!(&first[(y * 800 + x) * 4..(y * 800 + x + 1) * 4], &[0; 4]);
                     }
                 }
             }
         }
+    }
+
+    #[test]
+    fn sky_masks_cover_foreground_and_reach_image_edges() {
+        use ScreensaverKind::*;
+        for kind in [OutpostDrift, OutpostTide, OutpostAurora, OutpostRelay] {
+            assert!(sky_visibility(kind, 1580.0, 10.0) > 0.0);
+            assert_eq!(sky_visibility(kind, 900.0, 900.0), 0.0);
+        }
+        for (kind, x, y) in [
+            (OutpostDrift, 444., 300.),
+            (OutpostDrift, 651., 106.),
+            (OutpostRelay, 733., 420.),
+            (OutpostRelay, 180., 700.),
+            (OutpostAurora, 1073., 370.),
+            (OutpostTide, 200., 250.),
+        ] {
+            assert_eq!(sky_visibility(kind, x, y), 0.0);
+        }
+        assert!(sky_visibility(OutpostRelay, 900., 450.) > 0.0);
+        assert!(sky_visibility(OutpostTide, 800., 320.) > 0.0);
     }
 
     #[test]
