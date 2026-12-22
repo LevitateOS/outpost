@@ -11,6 +11,26 @@ current-user unlock through OLM.
 
 ## Approved scope
 
+- Owner supplied four Earth realism references during implementation: detailed
+  clouds, oceans/terrain, atmospheric limb, city-lit night side and low orbital
+  perspective. They are visual targets, not assets to redistribute. Revise the
+  photographic material and camera quality against these references; do not
+  equate texture provenance alone with visual acceptance.
+
+- Owner approved a 30-minute Solar Journey: 0–2 minutes approach the central
+  Sun from a starfield and inspect it; 2–26 minutes visit Mercury through
+  Neptune in order with Earth/Moon, Jupiter moon, and Saturn ring exploration;
+  26–30 minutes return past the planets, pass the Sun, retreat and loop.
+  Use continuous original spaceship camera choreography, photographic surfaces,
+  many varied stars/Milky Way, correct relative sizes/distances, and compressed
+  travel time. Saturn includes a close pass adjacent to its rings. The Sun may
+  leave the frame during close exploration to show illuminated surfaces.
+  Preserve all other scenes, preferences, policy and native rendering paths.
+  Planned commits: expedition camera/materials and regressions; verified Rocky
+  deployment checkpoint. Test all joins, complete route clearance, physical
+  scale and 1800-second repeat; inspect exported key shots and profile CPU cost.
+  Human visual/live-motion review remains required before gate closure.
+
 - Owner requests photographic planets from a flying spacecraft perspective,
   near moon/ring passes, and super-smooth motion. Improve surface presentation,
   continuous camera travel and frame cost; include licensed spacecraft moon
@@ -234,6 +254,25 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+- Thirty-minute expedition implementation: 143 compositor tests and strict
+  Clippy passed. New tests cover ordered planetary visits, exact 1800-second
+  camera/render repeat, continuous velocity/orientation at all joins, physical
+  Earth/Moon scale, full-route collision clearance, Saturn ring clearance and
+  world-space frustum culling. A near-side parent planet outside the view could
+  previously project to an enormous dark billboard; the Enceladus shot now
+  rejects it before division, with full-route regression coverage.
+- Earth uses 4096-wide licensed photographic day/cloud/night maps; clouds and
+  occluded city lights are composited once for bounded CPU cost. Thinner
+  atmospheric scattering and a stronger terminator replace the earlier flat
+  globe. Sharp world-space stars replace enlarged blurry stars in the backdrop;
+  filtered Milky Way light remains. Saturn casts a shadow on its rings and the
+  rings shade its cloud tops. The native renderer and persisted IDs are unchanged.
+- Full-scene samples before the visibility fix averaged 4.6–17.5 ms at 1280x800;
+  the Enceladus projection bug was the slowest shot. A later full-route run
+  slowed across every shot to 34–129 ms under a concurrently active guest
+  compositor. Guest had ample memory and no swap; host thermal status showed no
+  warning. The timing difference is not yet attributed. Repeat after deployment
+  with the guest idle at login; do not claim live 60 FPS from these measurements.
 - Flight revision `76b1551` installed in retained Rocky VM; compositor release
   and installed SHA-256 match `cddb1783656bcfb18bac85457d1271aa9717d6d5cbe993c2ff4df1ccea85b06e`.
   Attribution installed; OLM restarted active. VM at login, owner visual and

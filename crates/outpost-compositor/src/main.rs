@@ -12196,12 +12196,16 @@ fn draw_screensaver_scene(
     } else {
         elapsed.as_secs_f64()
     };
-    let background = cairo::LinearGradient::new(0.0, 0.0, width, height);
-    background.add_color_stop_rgb(0.0, 0.012, 0.025, 0.030);
-    background.add_color_stop_rgb(0.55, 0.018, 0.045, 0.048);
-    background.add_color_stop_rgb(1.0, 0.008, 0.014, 0.020);
-    context.set_source(&background)?;
-    context.paint()?;
+    // Solar Journey supplies an opaque sky; avoid painting a hidden gradient
+    // beneath every frame of its CPU-rendered expedition.
+    if kind != ScreensaverKind::OrbitGarden {
+        let background = cairo::LinearGradient::new(0.0, 0.0, width, height);
+        background.add_color_stop_rgb(0.0, 0.012, 0.025, 0.030);
+        background.add_color_stop_rgb(0.55, 0.018, 0.045, 0.048);
+        background.add_color_stop_rgb(1.0, 0.008, 0.014, 0.020);
+        context.set_source(&background)?;
+        context.paint()?;
+    }
 
     match kind {
         ScreensaverKind::EmberField => cosmic::draw_gravity(context, width, height, time)?,
@@ -17939,6 +17943,9 @@ mod tests {
             let first = render(8, false);
             assert_ne!(first, render(10, false));
             assert_eq!(first, render(8, false));
+            if kind == ScreensaverKind::OrbitGarden {
+                assert_eq!(render(0, false), render(1800, false));
+            }
         }
     }
 
@@ -18237,9 +18244,15 @@ mod tests {
                 kind.label(),
                 start.elapsed().as_micros() / 90
             );
-            for second in [
-                0, 16, 44, 88, 160, 232, 304, 376, 448, 520, 592, 664, 736, 808,
-            ] {
+            let samples: &[u64] = if kind == ScreensaverKind::OrbitGarden {
+                &[
+                    0, 30, 60, 85, 160, 260, 340, 400, 430, 530, 630, 780, 895, 965, 1040, 1090,
+                    1140, 1230, 1330, 1480, 1600, 1745, 1790,
+                ]
+            } else {
+                &[8, 16]
+            };
+            for &second in samples {
                 draw_screensaver_scene(&context, rect, kind, Duration::from_secs(second), false)
                     .unwrap();
                 let mut file =

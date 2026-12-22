@@ -1,5 +1,30 @@
 # Current checkpoint
 
+- Expedition implementation and realism revision: 143 tests and strict Clippy
+  pass. The 30-minute route, Earth materials, Saturn pass and off-screen parent
+  planet fix are ready. Exact next action: finish production frame export,
+  install this build in the retained Rocky VM, restart OLM, then measure at
+  idle login because the last timing run slowed globally. Owner visual/live
+  motion review still required; Gate 6.57 remains open.
+
+- Owner approved a 30-minute Solar Journey: 0–2 minutes approach the central
+  Sun from a starfield and inspect it; 2–26 minutes visit Mercury through
+  Neptune in order with Earth/Moon, Jupiter moon, and Saturn ring exploration;
+  26–30 minutes return past the planets, pass the Sun, retreat and loop.
+  Use continuous original spaceship camera choreography, photographic surfaces,
+  many varied stars/Milky Way, correct relative sizes/distances, and compressed
+  travel time. Saturn includes a close pass adjacent to its rings. The Sun may
+  leave the frame during close exploration to show illuminated surfaces.
+  Preserve all other scenes, preferences, policy and native rendering paths.
+  Planned commits: expedition camera/materials and regressions; verified Rocky
+  deployment checkpoint. Test all joins, complete route clearance, physical
+  scale and 1800-second repeat; inspect exported key shots and profile CPU cost.
+  Human visual/live-motion review remains required before gate closure.
+
+- Current action: implement and verify the approved expedition, then deploy to
+  the retained Rocky VM for owner review. Prior deployment below is superseded
+  only after the new build is installed and verified.
+
 - Revision `76b1551` deployed to Rocky: photographic spaceship flybys, four
   moon visits, perspective surfaces, filtered textured rings/shadows, slower
   orbital time and continuous camera velocity. 140 tests, strict Clippy,
