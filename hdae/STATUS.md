@@ -1,5 +1,10 @@
 # Current checkpoint
 
+- Owner accepted the road-twinkle presentation and named it **Outpost Grid**.
+  It is now first in the chooser and remains the default; persisted identifier
+  stays `outpost-drift` for compatibility. Three preview-only generated concepts
+  (Tide, Aurora, Relay) are awaiting owner selection before any implementation.
+
 - Road-light correction supersedes the estimated moving road overlays: sample
   existing amber pixels along the artwork's dotted routes once, then gently dim
   those pixels in place. No new road dots are drawn. A pixel-level regression

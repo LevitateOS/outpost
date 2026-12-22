@@ -24,7 +24,7 @@ pub enum ScreensaverKind {
 }
 
 impl ScreensaverKind {
-    pub const ALL: [Self; 3] = [Self::EmberField, Self::OrbitGarden, Self::OutpostDrift];
+    pub const ALL: [Self; 3] = [Self::OutpostDrift, Self::EmberField, Self::OrbitGarden];
 
     pub fn parse(value: &str) -> Option<Self> {
         match value {
@@ -1935,7 +1935,7 @@ mod tests {
             idle_seconds: 600,
             lock_delay_seconds: None,
         });
-        assert_eq!(effective.kind, ScreensaverKind::OrbitGarden);
+        assert_eq!(effective.kind, ScreensaverKind::OutpostDrift);
         assert_eq!(effective.idle_seconds, 120);
         assert_eq!(effective.lock_delay_seconds, Some(5));
         assert!(policy.restricts_more_than(&MachinePolicy::default()));

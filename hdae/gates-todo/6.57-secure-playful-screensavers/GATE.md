@@ -274,6 +274,18 @@ current-user unlock through OLM.
   `/private/tmp/outpost-abstract-mockup-match-b.png`.
 
 ## Decisions and limitations
+- Owner accepted the corrected existing-light twinkle, named this scene
+  **Outpost Grid**, and requested first position in the chooser. The saved
+  `outpost-drift` identifier is retained. New scene concepts are preview-only,
+  pending owner selection: Tide (dark tidal terraces, amber reflections, mist),
+  Aurora (frozen terrain, teal aurora, amber beacons), Relay (orbital station,
+  planet limb, sparse navigation lights). Built-in image generation produced
+  the three still mockups; no additional screensaver has been implemented.
+  Generated previews under
+  `/Users/gmk/.codex/generated_images/01a253e0-4b07-7aa2-bfae-b0dd5f961cf1/`:
+  `exec-1a0108fa-7003-4159-8a7d-503c1b247ee2.png` (Tide),
+  `exec-fe540e8b-1762-48fc-b02a-67885eea8a77.png` (Aurora),
+  `exec-7d745a30-48a2-4e63-b163-ab933ea816db.png` (Relay).
 - The owner rejected the `fb93168` visual match. The follow-up replaces parallel
   bands and floating contour nests with a shared terrain height field, occluded
   ridges, slope lighting, and routes attached to station coordinates. Fine

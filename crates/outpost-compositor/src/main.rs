@@ -13873,7 +13873,7 @@ fn screensaver_name(screensaver: ScreensaverKind) -> &'static str {
     match screensaver {
         ScreensaverKind::EmberField => "Ember Field",
         ScreensaverKind::OrbitGarden => "Orbit Garden",
-        ScreensaverKind::OutpostDrift => "Outpost",
+        ScreensaverKind::OutpostDrift => "Outpost Grid",
     }
 }
 
@@ -16340,18 +16340,18 @@ mod tests {
         );
         let screensaver_frame =
             overview_system_settings_frame(size, OverviewSystemSettingsPage::Screensavers);
-        let orbit = screensaver_tile_rect(screensaver_frame, 1);
+        let grid = screensaver_tile_rect(screensaver_frame, 0);
         assert_eq!(
             overview_system_setting_action(
                 size,
-                (f64::from(orbit.x + 10), f64::from(orbit.y + 10)).into(),
+                (f64::from(grid.x + 10), f64::from(grid.y + 10)).into(),
                 0x110,
                 OverviewSystemSettingsPage::Screensavers,
                 0,
                 0,
             ),
             Some(OverviewSystemSettingAction::SelectScreensaver(
-                ScreensaverKind::OrbitGarden
+                ScreensaverKind::OutpostDrift
             ))
         );
         let background_frame =
