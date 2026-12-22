@@ -1,5 +1,19 @@
 # Current checkpoint
 
+- Final motion revision rebuilt and deployed successfully with `make qemu-redeploy`.
+
+- Latest owner motion revision: Tide now has stronger water refraction, moving
+  wavelets, and mist; Aurora physically sways its sky curtains while preserving
+  terrain; Relay has a visible arriving/departing shuttle and pulsing lights.
+  Grid has at most one moving dot on each of its two sampled sky rings, fading
+  before terrain. Reduced motion remains the exact still artwork.
+- Rocky verification: 124 compositor tests passed, one manual exporter ignored
+  by default; strict Clippy and formatting passed. Explicit production-renderer
+  export/benchmark passed: warm 1280x800 means Grid 7.6 ms, Tide 9.8 ms, Aurora
+  13.8 ms, Relay 8.2 ms across 90 frames each. These are render costs, not live
+  frame-delivery measurements. Frames at 8 and 16 seconds are retained under
+  `/private/tmp/outpost-motion-review/`. Next action: owner motion review.
+
 - Owner approved Tide, Aurora, and Relay; all three are now implemented and
   deployed alongside Grid, Ember Field, and Orbit Garden. The two-row chooser
   uses the existing scene rendering and hit-test paths. Tide has subtle water

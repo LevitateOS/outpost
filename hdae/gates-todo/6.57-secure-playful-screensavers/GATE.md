@@ -10,6 +10,9 @@ timing while preserving a compositor-owned security boundary and PAM-backed
 current-user unlock through OLM.
 
 ## Approved scope
+- Latest owner refinement: make local motion clearly visible in Tide, Aurora,
+  and Relay; restore at most one moving dot per Grid ring, aligned to the sky
+  arcs and never crossing foreground terrain.
 - Owner approved all three additional scenes: Outpost Tide, Outpost Aurora,
   and Outpost Relay. Integrate their approved artwork into the existing native
   scene/preview path with CPU-backed local motion, reduced-motion stills,
@@ -143,6 +146,17 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+
+- Final motion revision rebuilt and deployed successfully with `make qemu-redeploy`.
+- Latest motion revision: 124 compositor tests passed (one manual exporter
+  ignored by default), strict Clippy and formatting passed on the final code.
+  Grid path regression checks continuity, sky-only bounds, and moving-dot
+  positions; existing scenic tests prove animation independent of camera
+  motion and exact reduced-motion stills. The explicit ignored production
+  renderer export test passed and retained 8/16-second frames in
+  `/private/tmp/outpost-motion-review/`. Warm 90-frame 1280x800 mean render
+  costs: Grid 7624 us, Tide 9819 us, Aurora 13756 us, Relay 8194 us. These
+  isolated render timings do not establish live delivered frame rate.
 - Six-scene revision: Rocky compositor passes 123 tests, platform passes 23,
   and strict compositor Clippy passes. New tests check the three scenes against
   decoded still artwork with reduced motion, independent local animation with
@@ -308,8 +322,9 @@ current-user unlock through OLM.
   `outpost-drift` identifier is retained. New scene concepts are preview-only,
   pending owner selection: Tide (dark tidal terraces, amber reflections, mist),
   Aurora (frozen terrain, teal aurora, amber beacons), Relay (orbital station,
-  planet limb, sparse navigation lights). Built-in image generation produced
-  the three still mockups; no additional screensaver has been implemented.
+  planet limb, sparse navigation lights). These concepts were subsequently
+  approved and implemented; the latest motion revision supersedes the initial
+  subtle effects.
   Generated previews under
   `/Users/gmk/.codex/generated_images/01a253e0-4b07-7aa2-bfae-b0dd5f961cf1/`:
   `exec-1a0108fa-7003-4159-8a7d-503c1b247ee2.png` (Tide),

@@ -12371,9 +12371,36 @@ fn draw_scenic_liveness(
 ) -> Result<(), cairo::Error> {
     let w = f64::from(art.image.width());
     let h = f64::from(art.image.height());
+    if kind == ScreensaverKind::OutpostAurora {
+        // Move the actual light curtains, not just their brightness. The sky
+        // displacement fades out above the first mountain peaks.
+        let fade = cairo::LinearGradient::new(0.0, h * 0.27, 0.0, h * 0.35);
+        fade.add_color_stop_rgba(0.0, 1.0, 1.0, 1.0, 1.0);
+        fade.add_color_stop_rgba(1.0, 1.0, 1.0, 1.0, 0.0);
+        context.save()?;
+        context.rectangle(0.0, 0.0, w, h * 0.35);
+        context.clip();
+        context.push_group();
+        for column in 0..120 {
+            let x = f64::from(column) * w / 120.0;
+            let sway =
+                (time * 0.24 + x * 0.006).sin() * 12.0 + (time * 0.13 + x * 0.014).sin() * 4.0;
+            context.save()?;
+            context.rectangle(x, 0.0, w / 120.0 + 0.1, h * 0.35);
+            context.clip();
+            context.set_source_surface(&art.image, 0.0, sway)?;
+            context.source().set_filter(cairo::Filter::Bilinear);
+            context.source().set_extend(cairo::Extend::Pad);
+            context.paint()?;
+            context.restore()?;
+        }
+        context.pop_group_to_source()?;
+        context.mask(&fade)?;
+        context.restore()?;
+    }
     if kind == ScreensaverKind::OutpostTide {
-        // Tiny smooth horizontal refraction in water only. The shoreline stays
-        // fixed; displacement fades in from the mask edge and the horizon.
+        // Refract the actual reflections inside the water region; the
+        // shoreline and land remain fixed.
         context.save()?;
         context.move_to(w * 0.72, h * 0.48);
         context.line_to(w, h * 0.48);
@@ -12385,14 +12412,34 @@ fn draw_scenic_liveness(
         context.clip();
         for row in 0..90 {
             let y = h * 0.48 + f64::from(row) * 4.0;
-            let shift = (time * 0.65 + y * 0.07).sin() * 1.1;
+            let shift = (time * 0.85 + y * 0.09).sin() * 4.0;
             context.save()?;
             context.rectangle(0.0, y, w, 4.0);
             context.clip();
             context.set_source_surface(&art.image, shift, 0.0)?;
             context.source().set_filter(cairo::Filter::Bilinear);
-            context.paint_with_alpha(0.55)?;
+            context.paint_with_alpha(0.90)?;
             context.restore()?;
+        }
+        for wave in 0..12 {
+            let seed = f64::from(wave);
+            let travel = (time * 0.035 + seed / 12.0).fract();
+            let y = h * (0.49 + travel * 0.29);
+            let x = w * (0.84 + (seed * 2.4).sin() * 0.12);
+            let length = 18.0 + travel * 42.0;
+            let alpha = (travel * std::f64::consts::PI).sin() * 0.20;
+            context.move_to(x - length, y);
+            context.curve_to(
+                x - length * 0.3,
+                y - 1.5,
+                x + length * 0.3,
+                y + 1.5,
+                x + length,
+                y,
+            );
+            context.set_source_rgba(0.38, 0.64, 0.60, alpha);
+            context.set_line_width(0.8);
+            context.stroke()?;
         }
         context.restore()?;
     }
@@ -12400,7 +12447,7 @@ fn draw_scenic_liveness(
     let light = cairo::LinearGradient::new(0.0, 0.0, w, h * 0.25);
     for step in 0..=24 {
         let u = f64::from(step) / 24.0;
-        let dim = 0.19 + 0.17 * (u * 17.0 - time * 0.65).sin();
+        let dim = 0.25 + 0.23 * (u * 17.0 - time * 0.65).sin();
         light.add_color_stop_rgba(u, 0.0, 0.0, 0.0, dim);
     }
     context.set_source(&light)?;
@@ -12409,7 +12456,7 @@ fn draw_scenic_liveness(
         // Low translucent haze, moving independently of the slow camera.
         for layer in 0..3 {
             let phase = f64::from(layer) * 2.1;
-            let x = w * (0.5 + (time * 0.025 + phase).sin() * 0.35);
+            let x = w * (0.5 + (time * 0.07 + phase).sin() * 0.35);
             let y =
                 h * (if kind == ScreensaverKind::OutpostTide {
                     0.43
@@ -12418,9 +12465,9 @@ fn draw_scenic_liveness(
                 }) + phase.sin() * h * 0.015;
             context.save()?;
             context.translate(x, y);
-            context.scale(w * 0.28, h * 0.035);
+            context.scale(w * 0.19, h * 0.028);
             let mist = cairo::RadialGradient::new(0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
-            mist.add_color_stop_rgba(0.0, 0.50, 0.64, 0.60, 0.045);
+            mist.add_color_stop_rgba(0.0, 0.50, 0.64, 0.60, 0.14);
             mist.add_color_stop_rgba(1.0, 0.50, 0.64, 0.60, 0.0);
             context.set_source(&mist)?;
             context.arc(0.0, 0.0, 1.0, 0.0, std::f64::consts::TAU);
@@ -12428,21 +12475,172 @@ fn draw_scenic_liveness(
             context.restore()?;
         }
     } else {
-        let cycle = (time / 38.0).floor();
-        let t = (time % 38.0) / 27.0;
+        // A small shuttle visibly departs the station, then the next one
+        // arrives on the reverse route. Never more than one craft at a time.
+        let cycle = ((time + 6.0) / 42.0).floor();
+        let t = ((time + 6.0) % 42.0) / 36.0;
         if t < 1.0 {
-            let x = w * (0.40 + t * 0.50);
-            let y = h * (0.16 + (cycle * 1.7).sin().abs() * 0.12 + t * 0.03);
+            let outward = (cycle as u64).is_multiple_of(2);
+            let travel = if outward { t } else { 1.0 - t };
+            let x = w * (0.48 + travel * 0.44);
+            let y = h * (0.48 - travel * 0.31);
             let alpha = (t * 12.0).min((1.0 - t) * 12.0).min(1.0);
-            context.set_source_rgba(0.78, 0.84, 0.80, alpha * 0.7);
-            context.set_line_width(1.0);
-            context.move_to(x - 3.0, y);
-            context.line_to(x + 2.0, y);
-            context.stroke()?;
-            context.set_source_rgba(1.0, 0.65, 0.28, alpha * 0.7);
-            context.arc(x - 4.0, y, 1.0, 0.0, std::f64::consts::TAU);
+            let size = 1.0 - travel * 0.45;
+            context.save()?;
+            context.translate(x, y);
+            context.rotate(-0.41 + if outward { 0.0 } else { std::f64::consts::PI });
+            context.scale(size, size);
+            let exhaust = cairo::LinearGradient::new(-22.0, 0.0, -6.0, 0.0);
+            exhaust.add_color_stop_rgba(0.0, 0.25, 0.75, 0.85, 0.0);
+            exhaust.add_color_stop_rgba(1.0, 0.55, 0.90, 1.0, alpha * 0.65);
+            context.set_source(&exhaust)?;
+            context.move_to(-22.0, 0.0);
+            context.line_to(-6.0, -1.7);
+            context.line_to(-6.0, 1.7);
+            context.close_path();
             context.fill()?;
+            context.set_source_rgba(0.68, 0.76, 0.74, alpha);
+            context.move_to(8.0, 0.0);
+            context.line_to(-5.0, -2.3);
+            context.line_to(-9.0, -5.0);
+            context.line_to(-7.0, 0.0);
+            context.line_to(-9.0, 5.0);
+            context.line_to(-5.0, 2.3);
+            context.close_path();
+            context.fill()?;
+            context.set_source_rgba(1.0, 0.65, 0.28, alpha);
+            context.arc(1.5, 0.0, 1.2, 0.0, std::f64::consts::TAU);
+            context.fill()?;
+            context.restore()?;
         }
+    }
+    Ok(())
+}
+
+struct GridArtwork {
+    image: cairo::ImageSurface,
+    road_lights: Vec<(i32, i32)>,
+    orbits: [Vec<(f64, f64)>; 2],
+}
+
+fn grid_orbit_paths(image: &cairo::ImageSurface) -> Result<[Vec<(f64, f64)>; 2], cairo::Error> {
+    // These corridors are exclusively in sky. Sampling the line pixels keeps
+    // the moving dots attached to the artwork instead of an approximate curve.
+    let guides: [&[(i32, i32)]; 2] = [
+        &[
+            (440, 381),
+            (500, 322),
+            (600, 259),
+            (734, 199),
+            (850, 156),
+            (1030, 104),
+            (1200, 67),
+            (1350, 46),
+            (1460, 38),
+            (1550, 37),
+        ],
+        &[
+            (510, 427),
+            (550, 368),
+            (620, 307),
+            (700, 267),
+            (800, 237),
+            (900, 224),
+            (1000, 221),
+            (1100, 229),
+            (1200, 245),
+        ],
+    ];
+    let mut paths = [Vec::new(), Vec::new()];
+    image
+        .with_data(|data| {
+            for (ring, guide) in guides.into_iter().enumerate() {
+                for segment in guide.windows(2) {
+                    let (ax, ay) = segment[0];
+                    let (bx, by) = segment[1];
+                    for x in (ax..bx).step_by(3) {
+                        let expected = f64::from(ay)
+                            + f64::from(x - ax) / f64::from(bx - ax) * f64::from(by - ay);
+                        let score = |y: i32| {
+                            // Median along the arc rejects isolated stars that
+                            // would otherwise pull a moving dot off its ring.
+                            let mut samples = [0.0_f64; 9];
+                            for (index, dx) in (-4..=4).enumerate() {
+                                let sy = y
+                                    + (f64::from(dx) * f64::from(by - ay) / f64::from(bx - ax))
+                                        .round() as i32;
+                                let offset = (sy * image.stride() + (x + dx) * 4) as usize;
+                                let pixel = u32::from_ne_bytes(
+                                    data[offset..offset + 4].try_into().unwrap(),
+                                );
+                                let r = ((pixel >> 16) & 255) as f64;
+                                let g = ((pixel >> 8) & 255) as f64;
+                                let b = (pixel & 255) as f64;
+                                samples[index] = if ring == 0 { r - g } else { g.min(b) - r };
+                            }
+                            samples.sort_by(f64::total_cmp);
+                            samples[4]
+                        };
+                        let center = expected.round() as i32;
+                        let y = (center - 16..=center + 16)
+                            .max_by(|&a, &b| score(a).total_cmp(&score(b)))
+                            .unwrap();
+                        let peak = score(y).max(1.0);
+                        let mut sum = 0.0;
+                        let mut weight = 0.0;
+                        for sample in y - 2..=y + 2 {
+                            let w = (score(sample) - peak * 0.45).max(0.0);
+                            sum += (f64::from(sample) + 0.5) * w;
+                            weight += w;
+                        }
+                        paths[ring].push((
+                            f64::from(x) + 0.5,
+                            if weight > 0.0 { sum / weight } else { expected },
+                        ));
+                    }
+                }
+            }
+        })
+        .map_err(|_| cairo::Error::ReadError)?;
+    Ok(paths)
+}
+
+fn grid_orbit_dot(path: &[(f64, f64)], time: f64, ring: usize) -> (f64, f64, f64) {
+    let phase = (time / (105.0 + ring as f64 * 19.0) + 0.22 + ring as f64 * 0.39).fract();
+    let position = phase * (path.len() - 1) as f64;
+    let index = position.floor() as usize;
+    let next = (index + 1).min(path.len() - 1);
+    let t = position.fract();
+    let (ax, ay) = path[index];
+    let (bx, by) = path[next];
+    (
+        ax + (bx - ax) * t,
+        ay + (by - ay) * t,
+        (phase * 20.0).min((1.0 - phase) * 20.0).min(1.0),
+    )
+}
+
+fn draw_grid_orbit_dots(
+    context: &cairo::Context,
+    paths: &[Vec<(f64, f64)>; 2],
+    time: f64,
+) -> Result<(), cairo::Error> {
+    for (ring, path) in paths.iter().enumerate() {
+        let (x, y, alpha) = grid_orbit_dot(path, time, ring);
+        let (r, g, b) = if ring == 0 {
+            (1.0, 0.76, 0.42)
+        } else {
+            (0.48, 0.93, 0.83)
+        };
+        let glow = cairo::RadialGradient::new(x, y, 0.0, x, y, 7.0);
+        glow.add_color_stop_rgba(0.0, r, g, b, alpha * 0.6);
+        glow.add_color_stop_rgba(1.0, r, g, b, 0.0);
+        context.set_source(&glow)?;
+        context.arc(x, y, 7.0, 0.0, std::f64::consts::TAU);
+        context.fill()?;
+        context.set_source_rgba(r, g, b, alpha);
+        context.arc(x, y, 2.1, 0.0, std::f64::consts::TAU);
+        context.fill()?;
     }
     Ok(())
 }
@@ -12457,16 +12655,19 @@ fn draw_living_outpost(
     // Decode the approved artwork once per rendering thread, never per frame.
     // Settings thumbnails and full-output presentation use this same path.
     thread_local! {
-        static SCENE: Result<(cairo::ImageSurface, Vec<(i32, i32)>), cairo::Error> =
+        static SCENE: Result<GridArtwork, cairo::Error> =
             cairo::ImageSurface::create_from_png(&mut std::io::Cursor::new(
                 include_bytes!("../../../design/backgrounds/outpost-survey-scene.png").as_slice()
             )).map_err(|_| cairo::Error::ReadError).and_then(|scene| {
-                let lights = outpost_road_light_pixels(&scene)?;
-                Ok((scene, lights))
+                let road_lights = outpost_road_light_pixels(&scene)?;
+                let orbits = grid_orbit_paths(&scene)?;
+                Ok(GridArtwork { image: scene, road_lights, orbits })
             });
     }
     SCENE.with(|scene| {
-        let (scene, road_lights) = scene.as_ref().map_err(|error| *error)?;
+        let art = scene.as_ref().map_err(|error| *error)?;
+        let scene = &art.image;
+        let road_lights = &art.road_lights;
         let time = if reduced_motion {
             0.0
         } else {
@@ -12495,6 +12696,7 @@ fn draw_living_outpost(
         context.source().set_filter(cairo::Filter::Bilinear);
         context.paint()?;
         if !reduced_motion {
+            draw_grid_orbit_dots(context, &art.orbits, time)?;
             draw_outpost_road_twinkle(context, road_lights, time)?;
             draw_outpost_traffic(context, image_width, image_height, time)?;
             // Lighting and particles live in artwork coordinates, so they stay
@@ -16935,6 +17137,76 @@ mod tests {
                 create_screensaver_buffer(size, screensaver, Duration::from_millis(12_345), true)
                     .is_ok()
             );
+        }
+    }
+
+    #[test]
+    fn grid_has_one_dot_per_ring_on_sampled_sky_arcs() {
+        let scene = cairo::ImageSurface::create_from_png(&mut std::io::Cursor::new(
+            include_bytes!("../../../design/backgrounds/outpost-survey-scene.png").as_slice(),
+        ))
+        .unwrap();
+        let paths = grid_orbit_paths(&scene).unwrap();
+        assert_eq!(paths.len(), 2);
+        for (ring, path) in paths.iter().enumerate() {
+            assert!(path.len() > 200);
+            for segment in path.windows(2) {
+                assert!(
+                    (segment[1].1 - segment[0].1).abs() < 12.0,
+                    "ring {ring}: {segment:?}"
+                );
+            }
+            for second in 0..300 {
+                let (x, y, alpha) = grid_orbit_dot(path, f64::from(second), ring);
+                assert!(x >= 440.0 && y < 450.0);
+                assert!((0.0..=1.0).contains(&alpha));
+            }
+            assert_ne!(
+                grid_orbit_dot(path, 8.0, ring),
+                grid_orbit_dot(path, 10.0, ring)
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "manual rendering evidence; requires OUTPOST_SCENE_EVIDENCE_DIR"]
+    fn export_scenic_motion_evidence() {
+        let output = std::path::PathBuf::from(std::env::var("OUTPOST_SCENE_EVIDENCE_DIR").unwrap());
+        std::fs::create_dir_all(&output).unwrap();
+        for kind in [
+            ScreensaverKind::OutpostDrift,
+            ScreensaverKind::OutpostTide,
+            ScreensaverKind::OutpostAurora,
+            ScreensaverKind::OutpostRelay,
+        ] {
+            let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 1280, 800).unwrap();
+            let context = cairo::Context::new(&surface).unwrap();
+            let rect = CoreRect::new(0, 0, 1280, 800);
+            draw_screensaver_scene(&context, rect, kind, Duration::from_secs(8), false).unwrap();
+            let start = Instant::now();
+            for frame in 0..90 {
+                draw_screensaver_scene(
+                    &context,
+                    rect,
+                    kind,
+                    Duration::from_millis(8000 + frame * 16),
+                    false,
+                )
+                .unwrap();
+            }
+            println!(
+                "{}: mean render {} us (90 warm 1280x800 frames)",
+                kind.label(),
+                start.elapsed().as_micros() / 90
+            );
+            for second in [8, 16] {
+                draw_screensaver_scene(&context, rect, kind, Duration::from_secs(second), false)
+                    .unwrap();
+                let mut file =
+                    std::fs::File::create(output.join(format!("{}-{second}.png", kind.label())))
+                        .unwrap();
+                surface.write_to_png(&mut file).unwrap();
+            }
         }
     }
 
