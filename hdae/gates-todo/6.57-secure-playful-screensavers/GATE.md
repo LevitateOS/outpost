@@ -50,15 +50,15 @@ current-user unlock through OLM.
   final human checkpoint.
 - [x] Create a dedicated branch from current merged `main`.
 - [x] Define deterministic idle/screensaver/lock and policy-precedence models.
+- [x] Add persisted user preferences and native Settings controls.
+- [x] Add root-owned restrict-only screensaver and timing policy.
+- [x] Implement the three authoritative compositor-owned screensaver scenes.
+- [x] Integrate wake interception, immediate manual lock, delayed lock, reduced
+  motion, and fail-closed recovery with the existing OLM lock flow.
+- [x] Pass host and Rocky functional, policy, recovery, performance, and visual
+  verification.
 
 ## Remaining work
-- [ ] Add persisted user preferences and native Settings controls.
-- [ ] Add root-owned restrict-only screensaver and timing policy.
-- [ ] Implement the three authoritative compositor-owned screensaver scenes.
-- [ ] Integrate wake interception, immediate manual lock, delayed lock, reduced
-  motion, and fail-closed recovery with the existing OLM lock flow.
-- [ ] Pass host and Rocky functional, policy, recovery, performance, and visual
-  verification.
 - [ ] Stop for project-owner visual and interaction review.
 
 ## Acceptance criteria
@@ -121,7 +121,29 @@ current-user unlock through OLM.
   --all-targets -- -D warnings` -> passed.
 - The pure compositor screensaver controller now models monotonic idle start,
   exact immediate/delayed/never locking, consumed first wake input, manual lock,
-  and unlock reset. Linux compositor execution remains pending Rocky build.
+  and unlock reset.
+- Rocky passed the exact branch compositor suite (115/115) and strict Clippy;
+  host Shell passed 48/48, platform passed 23/23, OLM passed 21/21, Greeter
+  passed 4/4, architecture passed 6/6, formatting passed, and the QEMU harness
+  contract passed.
+- The retained Rocky journey rendered Ember Field, Orbit Garden, Outpost Drift,
+  and reduced-motion Outpost Drift; verified first-wake consumption, exact
+  five-second locking, denied bad credentials, accepted current-user PAM
+  credentials, and returned to the same session.
+- Root policy live-restricted the selection to Orbit Garden, required immediate
+  locking, and tightened idle timing without changing the saved Ember Field
+  preference. Removing the policy restored the saved user choice.
+- A five-second pre-idle sample left `output_frames` unchanged. Animated Orbit
+  Garden produced 90 frames in five seconds under the 20 Hz cap. Reduced-motion
+  Outpost Drift produced zero frames and three process CPU ticks in five
+  seconds after settling.
+- Retained visual evidence:
+  `/private/tmp/outpost-gate657-ember.png`,
+  `/private/tmp/outpost-gate657-orbit.png`,
+  `/private/tmp/outpost-gate657-drift.png`,
+  `/private/tmp/outpost-gate657-screen-lock-settings.png`,
+  `/private/tmp/outpost-gate657-lock.png`, and
+  `/private/tmp/outpost-gate657-reduced-motion-final.png`.
 
 ## Decisions and limitations
 - Screensavers are trusted compiled compositor scenes, never external programs.
@@ -139,7 +161,8 @@ current-user unlock through OLM.
 - Planned commits: gate and architecture contract; preference/policy model;
   compositor scenes and state machine; Settings controls; OLM/recovery wiring;
   Rocky evidence and checkpoint
-- Actual commits: pending
+- Actual commits: `a159eea`, `b8895ff`, `6a6c816`, `f43a7b4`, `7ace51c`,
+  `d1ae5f2`, and `75d9d4d`
 
 ## Review policy and outcome
 Human checkpoint. The agent may implement and iterate through deterministic and

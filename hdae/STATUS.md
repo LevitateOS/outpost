@@ -5,12 +5,22 @@
 - Reload after context shift: required
 - Active gate: [6.57 Secure playful
   screensavers](gates-todo/6.57-secure-playful-screensavers/GATE.md), aligned
-  and in implementation
+  and stopped at the required project-owner visual and interaction checkpoint
 - Branch: `hdae/6.57-secure-screensavers` from merged `main` `72a64cd`
 - Scope: three original compositor-owned screensavers; persisted idle-start and
   post-screensaver lock delays; immediate manual lock; same-user PAM/OLM unlock;
   root restrict-only timing and selection policy; reduced motion; fail-closed
   recovery; damage-driven performance; native Settings; and Rocky evidence.
+- Gate 6.57 technical checkpoint: commits through `75d9d4d` implement Ember
+  Field, Orbit Garden, Outpost Drift, native Screen Lock settings, exact lock
+  timing, first-wake consumption, current-user OLM/PAM unlock, restrict-only
+  root policy with saved-choice restoration, and reduced motion. Rocky passed
+  compositor 115/115 and strict Clippy; host Shell 48/48, platform 23/23, OLM
+  21/21, Greeter 4/4, architecture 6/6, formatting, and the QEMU harness passed.
+  Live performance left pre-idle and reduced-motion frame counters unchanged;
+  animated scenes stayed under the 20 Hz cap. The retained VM is running the
+  exact branch build. Next action is owner acceptance or revision of the three
+  scenes, Settings, wake, and lock/unlock journey.
 - Last evidence: Gate 6.56 technical work is complete through `f33b1c7` on the
   branch based on merged `main` `6c61e3f`. Host Shell 46/46, OLM 21/21, tokens
   28/28, Greeter 4/4, strict Clippy, architecture 6/6, and the QEMU harness
@@ -223,8 +233,8 @@
   manual-lock, and unlock behavior. Platform tests passed 23/23 with strict
   Clippy; the macOS host cannot link the Linux-only compositor because libudev
   and libseat are intentionally absent.
-- Exact next action: connect the controller to compositor input, scheduling,
-  OLM locking, and authoritative screensaver rendering, then build on Rocky.
+- Exact next action: project-owner visual and interaction review. Do not close
+  the gate or publish the branch until that checkpoint is accepted explicitly.
 
 ## Parallel work note
 
