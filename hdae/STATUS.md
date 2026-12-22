@@ -58,6 +58,17 @@
   48/48, compositor 118/118, strict Clippy for all three affected crates, and
   exact installed-asset checks. The authenticated VM is retained for owner
   review and removal decisions.
+- Owner review then requested stronger compositional variety while retaining
+  every frontier scene in automatic selection. Commit `bcbaff3` adds Copperline
+  Convoy, Horizon Beacon, Basin Grid, Last Light Porch, Skybridge Crossing, and
+  Nomad Trail, varying the subject from a moving convoy and distant horizon to
+  an aerial settlement, interior viewpoint, canyon crossing, and snow caravan.
+  All seventeen scenery backgrounds are selectable and default-eligible; fresh
+  Workspaces still prefer an unused scene before reuse, while the abstract
+  catalog remains excluded from automatic Workspace selection. Rocky passed
+  tokens 29/29, Shell 48/48, compositor 118/118, and strict Clippy for all
+  three crates. Exact guest checks found all 27 installed PNG assets, including
+  the six new scenes. The rebuilt authenticated review VM is running.
 - Last evidence: Gate 6.56 technical work is complete through `f33b1c7` on the
   branch based on merged `main` `6c61e3f`. Host Shell 46/46, OLM 21/21, tokens
   28/28, Greeter 4/4, strict Clippy, architecture 6/6, and the QEMU harness
