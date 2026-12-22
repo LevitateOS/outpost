@@ -12934,19 +12934,51 @@ fn build_valley_fog() -> Result<cairo::ImageSurface, cairo::Error> {
             for x in 0..640 {
                 let u = x as f64 / 640.0;
                 let v = y as f64 / 191.0;
-                // Crossfade periodic noise at the horizontal seam so wrapping
-                // banks cannot pop or expose a straight texture edge.
-                let cloud = nebula_detail(u * 8.0 + 30.0, v * 4.0 + 20.0) * (1.0 - u)
-                    + nebula_detail((u - 1.0) * 8.0 + 30.0, v * 4.0 + 20.0) * u;
-                let edge = (v * std::f64::consts::PI).sin().powi(2);
-                let alpha = edge * (0.40 + cloud * 0.65).min(0.94);
+                // Domain-warped turbulent patches, with no constant-density
+                // floor or repeating horizontal bands. Large holes remain open.
+                let sample = |u: f64| {
+                    let warp_x = nebula_detail(u * 3.1 + 17.0, v * 2.7 + 61.0);
+                    let warp_y = nebula_detail(u * 2.3 + 83.0, v * 3.4 + 29.0);
+                    let broad =
+                        nebula_detail(u * 5.2 + warp_x * 2.5 + 11.0, v * 3.8 + warp_y * 1.8 + 43.0);
+                    let fine = nebula_detail(
+                        u * 19.0 + warp_y * 3.0 + 31.0,
+                        v * 11.0 + warp_x * 2.0 + 7.0,
+                    );
+                    broad * 0.78 + fine * 0.22
+                };
+                let cloud = sample(u) * (1.0 - u) + sample(u - 1.0) * u;
+                let density = ((cloud - 0.29) / 0.34).clamp(0.0, 1.0);
+                let density = density * density * (3.0 - 2.0 * density);
+                let edge = (v * std::f64::consts::PI).sin().powf(0.7);
+                let alpha = (edge * density * 0.94).clamp(0.0, 0.94);
                 let a = (alpha * 255.0) as u32;
-                let r = (alpha * 157.0) as u32;
-                let g = (alpha * 177.0) as u32;
-                let b = (alpha * 181.0) as u32;
+                let r = (alpha * (170.0 + density * 30.0)) as u32;
+                let g = (alpha * (188.0 + density * 24.0)) as u32;
+                let b = (alpha * (199.0 + density * 20.0)) as u32;
                 let offset = y * stride + x * 4;
                 data[offset..offset + 4]
                     .copy_from_slice(&((a << 24) | (r << 16) | (g << 8) | b).to_ne_bytes());
+            }
+        }
+    }
+    image.mark_dirty();
+    Ok(image)
+}
+
+fn build_valley_fog_mask() -> Result<cairo::ImageSurface, cairo::Error> {
+    let mut image = cairo::ImageSurface::create(cairo::Format::A8, 1586, 992)?;
+    let stride = image.stride() as usize;
+    {
+        let mut data = image.data().map_err(|_| cairo::Error::ReadError)?;
+        for x in 0..1586 {
+            let top = horizon_at(ScreensaverKind::OutpostAurora, x as f64) + 30.0;
+            for y in 0..992 {
+                let upper = ((y as f64 - top) / 65.0).clamp(0.0, 1.0);
+                let upper = upper * upper * (3.0 - 2.0 * upper);
+                let lower = ((514.0 + x as f64 * 8.0 / 34.0 - y as f64) / 36.0).clamp(0.0, 1.0);
+                let lower = lower * lower * (3.0 - 2.0 * lower);
+                data[y * stride + x] = (255.0 * upper * lower) as u8;
             }
         }
     }
@@ -12959,14 +12991,19 @@ fn draw_aurora_valley_fog(context: &cairo::Context, time: f64) -> Result<(), cai
     if density == 0.0 {
         return Ok(());
     }
-    thread_local! { static FOG: Result<cairo::ImageSurface,cairo::Error> = build_valley_fog(); }
+    thread_local! {
+        static FOG: Result<cairo::ImageSurface,cairo::Error> = build_valley_fog();
+        static MASK: Result<cairo::ImageSurface,cairo::Error> = build_valley_fog_mask();
+    }
     FOG.with(|fog| {
         let fog = fog.as_ref().map_err(|error| *error)?;
         context.save()?;
         // The near ridge blocks the valley fog. Distant lower slopes can be
         // submerged, while peaks and the aurora remain clear.
-        context.move_to(0.0, 455.0);
-        context.line_to(1586.0, 455.0);
+        context.move_to(0.0, sky_horizon(ScreensaverKind::OutpostAurora)[0].1 + 30.0);
+        for &(x, y) in sky_horizon(ScreensaverKind::OutpostAurora) {
+            context.line_to(x, y + 30.0);
+        }
         for (x, y) in [
             (1586., 840.),
             (1300., 800.),
@@ -12989,24 +13026,23 @@ fn draw_aurora_valley_fog(context: &cairo::Context, time: f64) -> Result<(), cai
             let drift = time * (2.5 + seed * 1.2) + seed * 570.0;
             context.translate(
                 -drift,
-                455.0 + seed * 35.0 + (time * 0.045 + seed).sin() * 8.0,
+                380.0 + seed * 55.0 + (time * 0.045 + seed).sin() * 8.0,
             );
-            context.scale(3.0, 1.2 + seed * 0.25);
+            context.scale(2.2, 1.45 + seed * 0.25);
             context.set_source_surface(fog, 0.0, 0.0)?;
             context.source().set_extend(cairo::Extend::Repeat);
             context.source().set_filter(cairo::Filter::Bilinear);
-            context.rectangle(drift / 3.0, 0.0, 1586.0 / 3.0, 192.0);
+            context.rectangle(drift / 2.2, 0.0, 1586.0 / 2.2, 192.0);
             context.clip();
-            context.paint_with_alpha(density * (0.90 - seed * 0.18))?;
+            context.paint_with_alpha(density * (1.0 - seed * 0.10))?;
             context.restore()?;
         }
         context.pop_group_to_source()?;
-        // Feather the near-ridge boundary so small tracing differences cannot
-        // produce a straight cut across the textured snow.
-        let edge = cairo::LinearGradient::new(0.0, 480.0, -8.0, 514.0);
-        edge.add_color_stop_rgba(0.0, 1.0, 1.0, 1.0, 1.0);
-        edge.add_color_stop_rgba(1.0, 1.0, 1.0, 1.0, 0.0);
-        context.mask(&edge)?;
+        // Both mountain and near-ridge boundaries dissolve into the fog.
+        MASK.with(|mask| {
+            let mask = mask.as_ref().map_err(|error| *error)?;
+            context.mask_surface(mask, 0.0, 0.0)
+        })?;
         context.restore()
     })
 }

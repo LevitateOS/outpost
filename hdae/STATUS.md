@@ -1,5 +1,21 @@
 # Current checkpoint
 
+- Irregular Aurora fog revision deployed to Rocky. Repeated bands are replaced
+  by warped cloud patches with uneven density and open gaps; feathered terrain
+  masking and the clearing/return cycle remain. 131 tests, strict Clippy, and
+  explicit render export passed. Review image: `/private/tmp/outpost-irregular-fog.png`.
+  Aurora warm mean render cost is 19.6 ms (not live FPS), above the 16.7 ms
+  target. Next action: owner visual/motion review.
+
+- Owner rejected the denser fog bands as too consistent. Replace the band
+  construction with domain-warped turbulent patches, large gaps, uneven opacity,
+  and density-dependent shading. Keep the mountain/ridge masks and slow cycle.
+
+- Owner found Aurora fog too thin. Increase brightness and density, shape it
+  into irregular curling wisps, and raise the banks into the lower mountain
+  valleys. Trace the upper fog boundary beneath mountain peaks; preserve the
+  clearing/return cycle and feathered near-ridge boundary.
+
 - Aurora rolling valley fog deployed to Rocky; 131 tests and strict Clippy
   passed. Owner visual review pending. Aurora render benchmark is now 20.4 ms,
   above the 16.7 ms target; live frame rate has not been measured.

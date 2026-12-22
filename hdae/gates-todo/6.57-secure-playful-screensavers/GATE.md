@@ -11,6 +11,15 @@ current-user unlock through OLM.
 
 ## Approved scope
 
+- Owner rejected the denser fog bands as too consistent. Replace the band
+  construction with domain-warped turbulent patches, large gaps, uneven opacity,
+  and density-dependent shading. Keep the mountain/ridge masks and slow cycle.
+
+- Owner found Aurora fog too thin. Increase brightness and density, shape it
+  into irregular curling wisps, and raise the banks into the lower mountain
+  valleys. Trace the upper fog boundary beneath mountain peaks; preserve the
+  clearing/return cycle and feathered near-ridge boundary.
+
 - Owner requested thick rolling valley fog in Aurora. Two cached textured
   banks drift independently behind the near ridge, fade in over 40 seconds,
   linger for 25, clear over 30, remain absent for 15, and repeat. Lower distant
@@ -189,6 +198,17 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+- Irregular fog correction: 131 compositor tests and strict Clippy passed;
+  explicit production render export passed. Inspected
+  `/private/tmp/outpost-irregular-fog.png`: uneven cloud banks and gaps replace
+  repeated bands. Release installed and OLM restarted in Rocky. Aurora warm
+  mean render cost is 19.6 ms, above the 16.7 ms target; live FPS and owner
+  visual acceptance remain unverified.
+- Denser wispy fog: 131 compositor tests, strict Clippy, formatting, and explicit
+  export passed. Visual inspection caught a sharp upper boundary; a cached
+  feathered A8 mask now blends along mountain slopes and the near ridge. Final
+  preview: `/private/tmp/outpost-wispy-fog-final.png`. Aurora mean render cost
+  is 20.0 ms, still above the 16.7 ms target; owner motion review remains pending.
 - Aurora valley fog: 131 compositor tests passed, one manual export ignored;
   strict Clippy, formatting, and explicit export passed. Regression verifies
   complete clearing, return, smooth timing, drift, and protected peaks/foreground.
