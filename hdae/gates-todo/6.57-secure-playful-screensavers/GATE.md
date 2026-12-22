@@ -11,6 +11,11 @@ current-user unlock through OLM.
 
 ## Approved scope
 
+- Owner requested ship-light activity in Relay. Eight selected groups of
+  existing amber window/deck/mast pixels now flicker or independently dim off
+  for a few seconds on staggered cycles. No new lights or changes to other
+  scenes; reduced-motion remains static.
+
 - Owner requested more visible starfield dynamics. Stars now cycle deeply in
   brightness at independent roughly 2-4.5 second periods, with small shimmering
   variation and occasional soft flares. Core radius responds to brightness.
@@ -179,6 +184,10 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+- Relay ship lights: 130 compositor tests passed, one manual export ignored;
+  strict Clippy and formatting passed. Regression confirms all eight sampled
+  light groups are nonempty, bounded, and independently reach on/off states.
+  Existing reduced-motion and deterministic rendering regressions passed.
 - Stronger star dynamics: 129 compositor tests passed, one manual exporter
   ignored; strict Clippy, formatting, and explicit render export passed. New
   regression checks substantial brightness variation across independent cycles

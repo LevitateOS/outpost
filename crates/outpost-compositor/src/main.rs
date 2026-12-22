@@ -12908,6 +12908,82 @@ fn draw_scenic_outpost(
     })
 }
 
+type RelayLightPixels = Vec<Vec<(i32, i32)>>;
+
+fn relay_light_pixels(image: &cairo::ImageSurface) -> Result<RelayLightPixels, cairo::Error> {
+    // Existing amber windows, deck lights, and mast lamps in artwork coordinates.
+    let regions = [
+        (15, 350, 95, 395),
+        (20, 627, 175, 663),
+        (100, 570, 300, 594),
+        (430, 572, 485, 610),
+        (625, 489, 690, 518),
+        (770, 490, 818, 517),
+        (725, 375, 744, 470),
+        (285, 883, 330, 954),
+    ];
+    let mut groups = vec![Vec::new(); regions.len()];
+    image
+        .with_data(|data| {
+            for (group, (left, top, right, bottom)) in regions.into_iter().enumerate() {
+                for y in top..bottom {
+                    for x in left..right {
+                        let offset = (y * image.stride() + x * 4) as usize;
+                        let pixel =
+                            u32::from_ne_bytes(data[offset..offset + 4].try_into().unwrap());
+                        let r = (pixel >> 16) & 255;
+                        let g = (pixel >> 8) & 255;
+                        let b = pixel & 255;
+                        if r > 90 && g > 38 && r > g * 5 / 4 && g > b * 6 / 5 {
+                            groups[group].push((x, y));
+                        }
+                    }
+                }
+            }
+        })
+        .map_err(|_| cairo::Error::ReadError)?;
+    Ok(groups)
+}
+
+fn relay_light_dimming(time: f64, group: usize) -> f64 {
+    let seed = group as f64;
+    if group.is_multiple_of(3) {
+        // Small uneven lamp flicker, never a synchronized strobe.
+        0.08 + 0.48 * natural_light(time * 1.7, seed * 2.3)
+    } else {
+        let cycle = (time + seed * 3.7) % (11.0 + seed * 2.3);
+        let off_duration = 2.0 + seed * 0.35;
+        let off = (cycle / 0.45)
+            .min((off_duration - cycle) / 0.45)
+            .clamp(0.0, 1.0);
+        0.96 * off + (1.0 - off) * 0.07 * natural_light(time, seed)
+    }
+}
+
+fn draw_relay_ship_lights(context: &cairo::Context, time: f64) -> Result<(), cairo::Error> {
+    thread_local! {
+        static LIGHTS: Result<RelayLightPixels,cairo::Error> = (|| {
+            let image = cairo::ImageSurface::create_from_png(&mut std::io::Cursor::new(
+                include_bytes!("../../../design/backgrounds/outpost-relay-scene.png").as_slice()
+            )).map_err(|_| cairo::Error::ReadError)?;
+            relay_light_pixels(&image)
+        })();
+    }
+    LIGHTS.with(|groups| {
+        let groups = groups.as_ref().map_err(|error| *error)?;
+        context.save()?;
+        context.set_antialias(cairo::Antialias::None);
+        for (group, pixels) in groups.iter().enumerate() {
+            context.set_source_rgba(0.0, 0.0, 0.0, relay_light_dimming(time, group));
+            for &(x, y) in pixels {
+                context.rectangle(f64::from(x), f64::from(y), 1.0, 1.0);
+            }
+            context.fill()?;
+        }
+        context.restore()
+    })
+}
+
 fn draw_scenic_liveness(
     context: &cairo::Context,
     art: &ScenicArtwork,
@@ -12998,6 +13074,9 @@ fn draw_scenic_liveness(
     }
     context.set_source(&light)?;
     context.mask_surface(&art.light_mask, 0.0, 0.0)?;
+    if kind == ScreensaverKind::OutpostRelay {
+        draw_relay_ship_lights(context, time)?;
+    }
     if kind != ScreensaverKind::OutpostRelay {
         // Low translucent haze, moving independently of the slow camera.
         for layer in 0..3 {
@@ -17727,6 +17806,28 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn relay_lamps_sample_existing_lights_and_cycle_independently() {
+        let image = cairo::ImageSurface::create_from_png(&mut std::io::Cursor::new(
+            include_bytes!("../../../design/backgrounds/outpost-relay-scene.png").as_slice(),
+        ))
+        .unwrap();
+        let groups = relay_light_pixels(&image).unwrap();
+        assert_eq!(groups.len(), 8);
+        for (group, pixels) in groups.iter().enumerate() {
+            assert!(!pixels.is_empty(), "empty lamp group {group}");
+            let values: Vec<_> = (0..1200)
+                .map(|step| relay_light_dimming(f64::from(step) / 10.0, group))
+                .collect();
+            assert!(values.iter().all(|v| (0.0..=0.96).contains(v)));
+            if !group.is_multiple_of(3) {
+                assert!(values.iter().any(|v| *v > 0.95));
+                assert!(values.iter().any(|v| *v < 0.08));
+            }
+        }
+        assert_ne!(relay_light_dimming(8.0, 1), relay_light_dimming(8.0, 2));
     }
 
     #[test]

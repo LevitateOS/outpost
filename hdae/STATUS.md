@@ -1,5 +1,13 @@
 # Current checkpoint
 
+- Relay ship-light flicker and independent on/off cycles deployed to Rocky.
+  130 tests and strict Clippy passed; owner visual review remains pending.
+
+- Owner requested ship-light activity in Relay. Eight selected groups of
+  existing amber window/deck/mast pixels now flicker or independently dim off
+  for a few seconds on staggered cycles. No new lights or changes to other
+  scenes; reduced-motion remains static.
+
 - Stronger independent star cycles and soft flares deployed to Rocky; 129
   tests and strict Clippy passed. Next action is owner motion review.
 
