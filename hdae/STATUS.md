@@ -1,5 +1,14 @@
 # Current checkpoint
 
+- Celestial effects deployed successfully to Rocky with `make qemu-redeploy`;
+  126 tests and strict Clippy passed. Owner visual review remains next.
+
+- Owner requested starry skies, twinkling stars, distant slowly rotating
+  galaxies, and a Relay nebula with drifting internal lights. Implemented via
+  the existing Cairo scene path in conservative sky-only regions, with faded
+  star-field edges and roughly twenty-minute galaxy rotations. Reduced-motion
+  presentation retains the approved still artwork.
+
 - Owner requested natural dynamics in existing image lights. Grid beacon glows
   and road lights, plus Tide/Aurora/Relay masked illumination, now combine slow
   brightness drift with smaller irregular flicker and spatially varied phases.

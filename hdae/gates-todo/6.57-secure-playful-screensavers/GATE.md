@@ -11,6 +11,12 @@ current-user unlock through OLM.
 
 ## Approved scope
 
+- Owner requested starry skies, twinkling stars, distant slowly rotating
+  galaxies, and a Relay nebula with drifting internal lights. Implemented via
+  the existing Cairo scene path in conservative sky-only regions, with faded
+  star-field edges and roughly twenty-minute galaxy rotations. Reduced-motion
+  presentation retains the approved still artwork.
+
 - Owner requested natural dynamics in existing image lights. Grid beacon glows
   and road lights, plus Tide/Aurora/Relay masked illumination, now combine slow
   brightness drift with smaller irregular flicker and spatially varied phases.
@@ -151,6 +157,12 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+- Celestial sky revision: Rocky compositor 126 tests passed, one exporter
+  ignored by default; strict Clippy and formatting passed. Explicit exporter
+  passed and frames were visually inspected at `/private/tmp/outpost-sky-review/`.
+  Regression verifies deterministic animation confined to sky regions. Warm
+  90-frame mean CPU render costs at 1280x800: Grid 8.1 ms, Tide 10.9 ms, Aurora
+  15.7 ms, Relay 9.6 ms; these are not live frame-delivery measurements.
 - Natural light revision: 125 compositor tests passed, one manual export test
   ignored; strict Clippy and formatting passed. New regression checks bounded,
   continuous, deterministic, independently phased lighting. Release deployment

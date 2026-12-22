@@ -12274,6 +12274,130 @@ fn natural_light(time: f64, seed: f64) -> f64 {
         + 0.04 * (time * 7.19 + seed * 1.63).sin()
 }
 
+// Conservative sky-only regions keep celestial detail off terrain, planets,
+// and station structures in the fixed approved artwork.
+fn sky_region(kind: ScreensaverKind) -> (f64, f64, f64, f64) {
+    match kind {
+        ScreensaverKind::OutpostDrift => (0.46, 0.02, 0.96, 0.16),
+        ScreensaverKind::OutpostTide => (0.34, 0.02, 0.96, 0.20),
+        ScreensaverKind::OutpostAurora => (0.08, 0.02, 0.94, 0.24),
+        ScreensaverKind::OutpostRelay => (0.20, 0.02, 0.95, 0.27),
+        _ => (0.0, 0.0, 0.0, 0.0),
+    }
+}
+
+fn draw_celestial_sky(
+    context: &cairo::Context,
+    width: f64,
+    height: f64,
+    kind: ScreensaverKind,
+    time: f64,
+) -> Result<(), cairo::Error> {
+    let (left, top, right, bottom) = sky_region(kind);
+    if right <= left {
+        return Ok(());
+    }
+    context.save()?;
+    context.rectangle(
+        left * width,
+        top * height,
+        (right - left) * width,
+        (bottom - top) * height,
+    );
+    context.clip();
+    let sky_x = |u: f64| (left + (right - left) * u) * width;
+    let sky_y = |v: f64| (top + (bottom - top) * v) * height;
+    if kind == ScreensaverKind::OutpostRelay {
+        // Overlapping soft clouds form one distant nebula; lights drift inside
+        // that same envelope, never across the foreground orbital station.
+        let cx = sky_x(0.68);
+        let cy = sky_y(0.45);
+        for cloud in 0..7 {
+            let seed = f64::from(cloud);
+            context.save()?;
+            context.translate(
+                cx + (seed * 1.9).sin() * 75.0,
+                cy + (seed * 2.3).cos() * 16.0,
+            );
+            context.scale(95.0, 28.0);
+            let haze = cairo::RadialGradient::new(0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
+            haze.add_color_stop_rgba(0.0, 0.24 + seed * 0.025, 0.38, 0.55, 0.075);
+            haze.add_color_stop_rgba(1.0, 0.12, 0.32, 0.42, 0.0);
+            context.set_source(&haze)?;
+            context.arc(0.0, 0.0, 1.0, 0.0, std::f64::consts::TAU);
+            context.fill()?;
+            context.restore()?;
+        }
+        for light in 0..6 {
+            let seed = f64::from(light);
+            let x = cx + (time * 0.045 + seed * 2.4).sin() * 92.0;
+            let y = cy + (time * 0.063 + seed * 1.7).cos() * 21.0;
+            let glow = cairo::RadialGradient::new(x, y, 0.0, x, y, 9.0);
+            let alpha = 0.12 + 0.18 * natural_light(time, seed);
+            glow.add_color_stop_rgba(0.0, 0.65, 0.83, 1.0, alpha);
+            glow.add_color_stop_rgba(1.0, 0.35, 0.60, 0.85, 0.0);
+            context.set_source(&glow)?;
+            context.arc(x, y, 9.0, 0.0, std::f64::consts::TAU);
+            context.fill()?;
+        }
+    }
+    for star in 0..145 {
+        let seed = f64::from(star);
+        let u = (seed * 0.618_033_988_75 + 0.13).fract();
+        let v = (seed * 0.414_213_562_37 + 0.27).fract();
+        // Fade the field edges instead of exposing the rectangular sky mask.
+        let edge = (u * 14.0)
+            .min((1.0 - u) * 14.0)
+            .min(v * 12.0)
+            .min((1.0 - v) * 12.0)
+            .min(1.0);
+        let alpha = edge * (0.12 + 0.40 * natural_light(time * 0.7, seed * 2.13));
+        context.set_source_rgba(0.78 + 0.16 * (seed * 1.7).sin().abs(), 0.85, 0.89, alpha);
+        context.arc(
+            sky_x(u),
+            sky_y(v),
+            if star % 13 == 0 { 1.0 } else { 0.55 },
+            0.0,
+            std::f64::consts::TAU,
+        );
+        context.fill()?;
+    }
+    for (index, (u, v)) in [(0.25, 0.42), (0.80, 0.70)].into_iter().enumerate() {
+        context.save()?;
+        context.translate(sky_x(u), sky_y(v));
+        context.rotate(0.6 + index as f64 * 1.8);
+        context.scale(1.0, 0.42);
+        // A revolution takes roughly twenty minutes: remote, not a spinning
+        // foreground ornament. Both arms share the same galactic center.
+        context.rotate(time * 0.005 + index as f64);
+        for arm in 0..2 {
+            for segment in 0..64 {
+                let t = f64::from(segment) / 63.0;
+                let radius = 2.0 + t * 23.0;
+                let angle = t * 5.0 + f64::from(arm) * std::f64::consts::PI;
+                context.set_source_rgba(0.65, 0.76, 0.82, (1.0 - t) * 0.09);
+                context.arc(
+                    radius * angle.cos(),
+                    radius * angle.sin(),
+                    1.8,
+                    0.0,
+                    std::f64::consts::TAU,
+                );
+                context.fill()?;
+            }
+        }
+        let core = cairo::RadialGradient::new(0.0, 0.0, 0.0, 0.0, 0.0, 8.0);
+        core.add_color_stop_rgba(0.0, 0.95, 0.84, 0.66, 0.24);
+        core.add_color_stop_rgba(1.0, 0.55, 0.70, 0.80, 0.0);
+        context.set_source(&core)?;
+        context.arc(0.0, 0.0, 8.0, 0.0, std::f64::consts::TAU);
+        context.fill()?;
+        context.restore()?;
+    }
+    context.restore()?;
+    Ok(())
+}
+
 struct ScenicArtwork {
     image: cairo::ImageSurface,
     light_mask: cairo::ImageSurface,
@@ -12452,6 +12576,7 @@ fn draw_scenic_liveness(
         }
         context.restore()?;
     }
+    draw_celestial_sky(context, w, h, kind, time)?;
     // Vary existing illuminated pixels with independent, smoothly irregular light.
     let light = cairo::LinearGradient::new(0.0, 0.0, w, h * 0.25);
     for step in 0..=96 {
@@ -12705,6 +12830,13 @@ fn draw_living_outpost(
         context.source().set_filter(cairo::Filter::Bilinear);
         context.paint()?;
         if !reduced_motion {
+            draw_celestial_sky(
+                context,
+                image_width,
+                image_height,
+                ScreensaverKind::OutpostDrift,
+                time,
+            )?;
             draw_grid_orbit_dots(context, &art.orbits, time)?;
             draw_outpost_road_twinkle(context, road_lights, time)?;
             draw_outpost_traffic(context, image_width, image_height, time)?;
@@ -17146,6 +17278,40 @@ mod tests {
                 create_screensaver_buffer(size, screensaver, Duration::from_millis(12_345), true)
                     .is_ok()
             );
+        }
+    }
+
+    #[test]
+    fn celestial_effects_move_only_inside_sky_regions() {
+        for kind in [
+            ScreensaverKind::OutpostDrift,
+            ScreensaverKind::OutpostTide,
+            ScreensaverKind::OutpostAurora,
+            ScreensaverKind::OutpostRelay,
+        ] {
+            let render = |time| {
+                let mut surface =
+                    cairo::ImageSurface::create(cairo::Format::ARgb32, 800, 500).unwrap();
+                let context = cairo::Context::new(&surface).unwrap();
+                draw_celestial_sky(&context, 800.0, 500.0, kind, time).unwrap();
+                drop(context);
+                surface.data().unwrap().to_vec()
+            };
+            let first = render(8.0);
+            assert_eq!(first, render(8.0));
+            assert_ne!(first, render(12.0));
+            let (left, top, right, bottom) = sky_region(kind);
+            for y in 0..500 {
+                for x in 0..800 {
+                    if x < (left * 800.0).floor() as usize
+                        || x > (right * 800.0).ceil() as usize
+                        || y < (top * 500.0).floor() as usize
+                        || y > (bottom * 500.0).ceil() as usize
+                    {
+                        assert_eq!(&first[(y * 800 + x) * 4..(y * 800 + x + 1) * 4], &[0; 4]);
+                    }
+                }
+            }
         }
     }
 
