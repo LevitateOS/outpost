@@ -12305,6 +12305,7 @@ fn draw_living_outpost(
         context.source().set_filter(cairo::Filter::Bilinear);
         context.paint()?;
         if !reduced_motion {
+            draw_outpost_traffic(context, image_width, image_height, time)?;
             // Lighting and particles live in artwork coordinates, so they stay
             // attached to the pictured stations throughout camera travel.
             for (index, (u, v)) in [
@@ -12356,6 +12357,111 @@ fn draw_living_outpost(
         context.restore()?;
         Ok(())
     })
+}
+fn outpost_curve(points: [(f64, f64); 4], t: f64) -> (f64, f64) {
+    let s = 1.0 - t;
+    let weights = [s * s * s, 3.0 * s * s * t, 3.0 * s * t * t, t * t * t];
+    points
+        .into_iter()
+        .zip(weights)
+        .fold((0.0, 0.0), |sum, (p, w)| (sum.0 + p.0 * w, sum.1 + p.1 * w))
+}
+
+fn draw_outpost_traffic(
+    context: &cairo::Context,
+    width: f64,
+    height: f64,
+    time: f64,
+) -> Result<(), cairo::Error> {
+    let roads = [
+        [(0.160, 0.782), (0.29, 0.65), (0.38, 0.70), (0.50, 0.58)],
+        [(0.50, 0.58), (0.52, 0.54), (0.38, 0.54), (0.402, 0.492)],
+        [(0.732, 0.531), (0.85, 0.45), (0.62, 0.44), (0.82, 0.39)],
+        [(0.82, 0.39), (1.06, 0.34), (0.94, 0.29), (0.876, 0.247)],
+    ];
+    for (index, road) in roads.into_iter().enumerate() {
+        for dot in 0..60 {
+            let t = f64::from(dot) / 59.0;
+            let phase = (time * 0.045 + index as f64 * 0.27).fract();
+            let distance = (t - phase).abs();
+            let strength = (1.0 - distance.min(1.0 - distance) / 0.075).max(0.0);
+            if strength < 0.01 {
+                continue;
+            }
+            let (x, y) = outpost_curve(road, t);
+            context.arc(
+                x * width,
+                y * height,
+                0.8 + strength * 0.7,
+                0.0,
+                std::f64::consts::TAU,
+            );
+            context.set_source_rgba(1.0, 0.79, 0.42, strength * 0.9);
+            context.fill()?;
+        }
+    }
+    let orbit = [
+        [(0.285, 0.61), (0.15, 0.46), (0.315, 0.29), (0.462, 0.201)],
+        [(0.462, 0.201), (0.66, 0.054), (0.86, 0.023), (1.0, 0.04)],
+    ];
+    for index in 0..3 {
+        let t = (time * 0.008 + f64::from(index) / 3.0).fract();
+        let (x, y) = if t < 0.5 {
+            outpost_curve(orbit[0], t * 2.0)
+        } else {
+            outpost_curve(orbit[1], (t - 0.5) * 2.0)
+        };
+        let alpha = (t * 20.0).min((1.0 - t) * 20.0).min(1.0);
+        let glow =
+            cairo::RadialGradient::new(x * width, y * height, 0.0, x * width, y * height, 10.0);
+        glow.add_color_stop_rgba(0.0, 1.0, 0.78, 0.44, alpha * 0.8);
+        glow.add_color_stop_rgba(1.0, 1.0, 0.51, 0.18, 0.0);
+        context.set_source(&glow)?;
+        context.arc(x * width, y * height, 10.0, 0.0, std::f64::consts::TAU);
+        context.fill()?;
+        context.arc(x * width, y * height, 2.2, 0.0, std::f64::consts::TAU);
+        context.set_source_rgba(1.0, 0.83, 0.55, alpha);
+        context.fill()?;
+    }
+    // Reproducible irregular flights: one small vehicle at most, with a quiet
+    // interval between flights. Cycle-derived seeds vary altitude and heading.
+    let cycle = (time / 31.0).floor();
+    let seed = (cycle * 12.9898 + 4.73).sin().abs();
+    let travel = (time % 31.0) / (18.0 + seed * 7.0);
+    if travel < 1.0 {
+        let direction = if (cycle as u64).is_multiple_of(2) {
+            1.0
+        } else {
+            -1.0
+        };
+        let u = if direction > 0.0 {
+            travel
+        } else {
+            1.0 - travel
+        };
+        let x = width * (-0.03 + u * 1.06);
+        let y = height * (0.12 + seed * 0.16 + (travel * std::f64::consts::PI).sin() * 0.025);
+        let alpha = (travel * 12.0).min((1.0 - travel) * 12.0).min(1.0);
+        context.move_to(x - direction * 12.0, y + 1.0);
+        context.line_to(x - direction * 3.0, y);
+        context.set_line_width(0.8);
+        context.set_source_rgba(0.40, 0.77, 0.71, alpha * 0.22);
+        context.stroke()?;
+        context.move_to(x - 3.0, y);
+        context.line_to(x + 3.0, y);
+        context.set_line_width(1.5);
+        context.set_source_rgba(0.65, 0.79, 0.77, alpha * 0.8);
+        context.stroke()?;
+        context.arc(x, y, 1.2, 0.0, std::f64::consts::TAU);
+        context.set_source_rgba(
+            1.0,
+            0.65,
+            0.25,
+            alpha * (0.65 + 0.35 * (time * 2.3).sin().powi(2)),
+        );
+        context.fill()?;
+    }
+    Ok(())
 }
 fn rounded_rectangle(context: &cairo::Context, rect: CoreRect, radius: f64) {
     let x = f64::from(rect.x);
@@ -16577,6 +16683,27 @@ mod tests {
                 create_screensaver_buffer(size, screensaver, Duration::from_millis(12_345), true)
                     .is_ok()
             );
+        }
+    }
+
+    #[test]
+    fn outpost_traffic_animates_independently_of_the_camera() {
+        let render = |time| {
+            let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 640, 400).unwrap();
+            let context = cairo::Context::new(&surface).unwrap();
+            draw_outpost_traffic(&context, 640.0, 400.0, time).unwrap();
+            drop(context);
+            surface.data().unwrap().to_vec()
+        };
+        let first = render(8.0);
+        assert_eq!(first, render(8.0));
+        let later = render(10.0);
+        // Both sky traffic and ground signals change with a stationary camera.
+        let horizon = 640 * 4 * 160;
+        assert_ne!(first[..horizon], later[..horizon]);
+        assert_ne!(first[horizon..], later[horizon..]);
+        for time in [0.0, 30.999, 31.0, 62.0, 3600.0] {
+            assert_eq!(render(time), render(time));
         }
     }
 

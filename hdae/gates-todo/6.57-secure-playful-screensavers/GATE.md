@@ -130,6 +130,14 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+- Traffic revision adds sparse cycle-varied drone flights, traveling road-dot
+  pulses, and moving orbital lights through the same Cairo renderer. A stationary
+  camera regression checks independent sky and ground animation and deterministic
+  output. Rocky passes 120 tests and strict Clippy. Live traffic sample produced
+  590 frames in 10.001 seconds with no renders over 16 ms and final render 9119 us.
+  Retained image: `/private/tmp/outpost-traffic.png`; orbital curve alignment was
+  refined afterward. Existing baked-in planets remain in the reference image;
+  moving orbital lights are overlays, not individually extracted image layers.
 - Smooth dynamic revision: camera slowed by approximately threefold; four
   independently pulsing beacon lights, rising sparks, and drifting amber
   illumination now animate in image coordinates. Reduced motion stays exact.

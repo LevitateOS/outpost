@@ -1,5 +1,14 @@
 # Current checkpoint
 
+- Latest motion addition: sparse cycle-varied drone flybys, traveling road-dot
+  pulses, and three moving orbital lights, all in the existing Cairo renderer.
+  Reduced motion remains the exact static artwork. Independent traffic rendering
+  has deterministic coverage. Rocky passes 120 tests and strict Clippy. Live
+  traffic sample: 590 frames in 10.001 seconds, no renders over 16 ms, final
+  render 9119 us. Review capture: `/private/tmp/outpost-traffic.png`.
+  The baked-in planets remain part of the artwork; moving orbital lights are
+  overlays. Next action is owner visual review of the deployed revision.
+
 - Latest owner correction: camera speed reduced to roughly one-third; added
   independent beacon light pulses, rising sparks, and drifting terrain light.
   Screensaver pacing targets 60 Hz from frame start and waits for the remaining
