@@ -14,8 +14,8 @@ current-user unlock through OLM.
   field, geometric orbital motion, and a playful drifting Outpost four-square
   mark.
 - Revise the drifting-mark scene into **Outpost**, a calm modern abstract survey
-  field with continuously regenerating contours, moving survey paths, orbital
-  arcs, migrating beacons, and sparse particles. Preserve `outpost-drift` as a
+  field using the owner's approved artwork with a slow CPU-rendered pan and
+  zoom. Preserve `outpost-drift` as a
   saved preference and machine-policy compatibility alias without retaining the
   old visual treatment.
 - Add a reduced-motion-safe static or gently changing presentation for every
@@ -79,8 +79,8 @@ current-user unlock through OLM.
 ## Acceptance criteria
 - Each built-in screensaver is original, selectable, deterministic under an
   injected clock/seed, visually distinct, and rendered only by the compositor.
-- Outpost remains calm in peripheral vision while contours, paths, arcs,
-  beacons, and particles move continuously enough to avoid a fixed composition.
+- Outpost preserves the approved scene's terrain, lighting, texture, and
+  atmosphere while slow pan and zoom move the composition across the output.
 - Screensaver start and delayed lock follow the persisted effective policy
   exactly. Crossing the lock threshold keeps the screensaver visible and marks
   the session as requiring authentication; the consumed wake input reveals the
@@ -130,6 +130,11 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+- Approved-artwork revision: Rocky passes 120 compositor tests and strict
+  Clippy. At the reference dimensions the reduced-motion output is byte-for-byte
+  identical to the decoded reference, remains identical after 120 seconds,
+  and differs from the animated 120-second output. The release renderer is
+  deployed. Live idle capture was deferred because the owner was using apps.
 - Current compositor already owns authoritative output composition, monotonic
   user-activity tracking, manual and idle lock entry, and fail-closed lock-client
   restart.
@@ -244,8 +249,11 @@ current-user unlock through OLM.
 - Screensavers are trusted compiled compositor scenes, never external programs.
 - The configured post-screensaver delay measures from screensaver activation,
   not from the most recent frame or display state.
-- The earlier character and diorama explorations were rejected; no character,
-  landscape artwork, video, or second rendering path remains in Outpost.
+- The owner's request for exact visual fidelity supersedes the procedural
+  approximations. The approved image is embedded and decoded once per rendering
+  thread. Cairo performs slow pan and zoom; individual objects do not animate
+  independently. Reduced motion shows the still reference. No video or second
+  rendering path is used.
 - Wake input is consumed as a security and accidental-action boundary.
 - Gate 6.57 proves the current single-output model; multi-output behavior remains
   deferred to Gate 8.

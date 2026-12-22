@@ -1,5 +1,10 @@
 # Current checkpoint
 
+- Latest owner direction requires exact mockup fidelity. Outpost now embeds
+  the approved survey artwork and presents it through the existing Cairo path
+  with slow pan and zoom and a cached decode. Independent object animation is
+  replaced by composition movement; reduced motion retains the still image.
+
 - Current visual correction: owner rejected the claimed mockup match in
   `fb93168`. The renderer now uses an occluding height field, slope lighting,
   and terrain-following survey routes. The previous match claim is superseded;

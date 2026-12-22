@@ -12290,392 +12290,43 @@ fn draw_living_outpost(
     elapsed: Duration,
     reduced_motion: bool,
 ) -> Result<(), cairo::Error> {
-    let state = abstract_outpost_state(elapsed, reduced_motion);
-    let minimum = width.min(height).max(1.0);
-
-    let background = cairo::LinearGradient::new(0.0, 0.0, width, height);
-    background.add_color_stop_rgb(0.0, 0.018, 0.026, 0.027);
-    background.add_color_stop_rgb(0.52, 0.016, 0.034, 0.033);
-    background.add_color_stop_rgb(1.0, 0.010, 0.018, 0.020);
-    context.set_source(&background)?;
-    context.paint()?;
-
-    for (x, y, radius, red, green, blue, alpha) in [
-        (0.54, 0.64, 0.72, 0.05, 0.30, 0.25, 0.16),
-        (0.74, 0.54, 0.54, 0.45, 0.24, 0.08, 0.10),
-    ] {
-        let x = width * x;
-        let y = height * y;
-        let glow = cairo::RadialGradient::new(x, y, 0.0, x, y, minimum * radius);
-        glow.add_color_stop_rgba(0.0, red, green, blue, alpha);
-        glow.add_color_stop_rgba(1.0, red, green, blue, 0.0);
-        context.arc(x, y, minimum * radius, 0.0, std::f64::consts::TAU);
-        context.set_source(&glow)?;
-        context.fill()?;
+    // Decode the approved artwork once per rendering thread, never per frame.
+    // Settings thumbnails and full-output presentation use this same path.
+    thread_local! {
+        static SCENE: Result<cairo::ImageSurface, cairo::Error> =
+            cairo::ImageSurface::create_from_png(&mut std::io::Cursor::new(
+                include_bytes!("../../../design/backgrounds/outpost-survey-scene.png").as_slice()
+            )).map_err(|_| cairo::Error::ReadError);
     }
-
-    draw_abstract_celestial_field(context, width, height, minimum, state)?;
-
-    context.save()?;
-    context.translate(width * 0.50, height * 0.57);
-    context.rotate(state.rotation);
-    context.translate(
-        -width * 0.50 + width * state.drift_x,
-        -height * 0.57 + height * state.drift_y,
-    );
-
-    draw_abstract_terrain(context, width, height, minimum, state)?;
-    draw_abstract_survey_paths(context, width, height, minimum, state)?;
-    draw_abstract_beacons(context, width, height, minimum, state)?;
-    context.restore()?;
-
-    draw_abstract_particles(context, width, height, minimum, state)?;
-    Ok(())
-}
-
-fn abstract_terrain_y(x: f64, depth: f64, phase: f64) -> f64 {
-    let drift = phase.sin() * 0.025;
-    let peak = |cx: f64, cz: f64, sx: f64, sz: f64| {
-        (-((x - cx - drift) / sx).powi(2) - ((depth - cz) / sz).powi(2)).exp()
-    };
-    let elevation = peak(0.76, 0.15, 0.23, 0.25) * 0.68
-        + peak(0.43, 0.42, 0.19, 0.18) * 0.30
-        + peak(0.74, 0.66, 0.22, 0.22) * 0.48
-        + peak(0.12, 0.84, 0.26, 0.23) * 0.23;
-    let detail =
-        (x * 32.0 + depth * 19.0 + phase * 0.1).sin() * (x * 13.0 - depth * 22.0).cos() * 0.008
-            + (x * 71.0 + depth * 31.0).sin() * 0.0025;
-    0.48 + depth * 0.65 - elevation * 0.48 + detail
-}
-
-fn draw_abstract_terrain(
-    context: &cairo::Context,
-    width: f64,
-    height: f64,
-    minimum: f64,
-    state: AbstractOutpostState,
-) -> Result<(), cairo::Error> {
-    // Back-to-front ribbons share the same height field as the stations and
-    // routes. Filled silhouettes occlude distant contours at ridge crests.
-    for row in 0..100 {
-        let depth = f64::from(row) / 99.0;
-        context.new_path();
-        for point in 0..=160 {
-            let x = -0.08 + f64::from(point) / 160.0 * 1.16;
-            let y = abstract_terrain_y(x, depth, state.contour_phase);
-            if point == 0 {
-                context.move_to(width * x, height * y);
-            } else {
-                context.line_to(width * x, height * y);
-            }
-        }
-        context.line_to(width * 1.08, height * 1.2);
-        context.line_to(-width * 0.08, height * 1.2);
-        context.close_path();
-        let surface = cairo::LinearGradient::new(0.0, 0.0, width, 0.0);
-        for sample in 0..=24 {
-            let x = f64::from(sample) / 24.0;
-            let y = abstract_terrain_y(x, depth, state.contour_phase);
-            let slope = ((y - abstract_terrain_y(x + 0.008, depth, state.contour_phase)) * 45.0)
-                .clamp(0.0, 1.0);
-            surface.add_color_stop_rgb(
-                x,
-                0.025 + slope * 0.085,
-                0.046 + slope * 0.055,
-                0.043 + slope * 0.022,
-            );
-        }
-        context.set_source(&surface)?;
-        context.fill()?;
-
-        // Short slope-lit segments provide local amber highlights and muted
-        // teal shadow contours instead of uniformly illuminated parallel lines.
-        for point in 0..160 {
-            let x = -0.08 + f64::from(point) / 160.0 * 1.16;
-            let next = x + 1.16 / 160.0;
-            let y = abstract_terrain_y(x, depth, state.contour_phase);
-            let ny = abstract_terrain_y(next, depth, state.contour_phase);
-            let slope = ((y - ny) * 90.0).clamp(-1.0, 1.0);
-            let light = slope.max(0.0);
-            context.move_to(width * x, height * y);
-            context.line_to(width * next, height * ny);
-            context.set_line_width((minimum * 0.00085).clamp(0.5, 1.1));
-            context.set_source_rgba(
-                0.24 + light * 0.73,
-                0.44 + light * 0.18,
-                0.38 - light * 0.14,
-                0.12 + light * 0.64,
-            );
-            context.stroke()?;
-        }
-    }
-    Ok(())
-}
-
-fn draw_abstract_survey_paths(
-    context: &cairo::Context,
-    width: f64,
-    height: f64,
-    minimum: f64,
-    state: AbstractOutpostState,
-) -> Result<(), cairo::Error> {
-    let paths = [
-        ((0.13, 0.92), (0.28, 0.70), (0.61, 0.80), (0.50, 0.54)),
-        ((0.50, 0.54), (0.37, 0.36), (0.85, 0.55), (0.74, 0.28)),
-        ((0.74, 0.28), (0.65, 0.18), (1.02, 0.23), (0.88, 0.10)),
-    ];
-    for (index, (start, control_a, control_b, end)) in paths.into_iter().enumerate() {
-        for dot in 0..=34 {
-            let t = f64::from(dot) / 34.0;
-            let (x, y) = cubic_point(start, control_a, control_b, end, t);
-            let y = abstract_terrain_y(x, y, state.contour_phase) - 0.014;
-            let pulse = ((state.survey_phase + index as f64 * 0.29).rem_euclid(1.0) - t).abs();
-            let bright = if pulse.min(1.0 - pulse) < 0.035 {
-                1.0
-            } else {
-                0.0
-            };
-            let radius = (minimum * (0.0018 + bright * 0.0022)).clamp(1.0, 4.2);
-            context.arc(width * x, height * y, radius, 0.0, std::f64::consts::TAU);
-            context.set_source_rgba(1.0, 0.66, 0.31, 0.62 + bright * 0.34);
-            context.fill()?;
-        }
-    }
-    Ok(())
-}
-
-fn cubic_point(
-    start: (f64, f64),
-    control_a: (f64, f64),
-    control_b: (f64, f64),
-    end: (f64, f64),
-    t: f64,
-) -> (f64, f64) {
-    let inverse = 1.0 - t;
-    (
-        inverse.powi(3) * start.0
-            + 3.0 * inverse.powi(2) * t * control_a.0
-            + 3.0 * inverse * t.powi(2) * control_b.0
-            + t.powi(3) * end.0,
-        inverse.powi(3) * start.1
-            + 3.0 * inverse.powi(2) * t * control_a.1
-            + 3.0 * inverse * t.powi(2) * control_b.1
-            + t.powi(3) * end.1,
-    )
-}
-
-fn draw_abstract_celestial_field(
-    context: &cairo::Context,
-    width: f64,
-    height: f64,
-    minimum: f64,
-    state: AbstractOutpostState,
-) -> Result<(), cairo::Error> {
-    let planet_x = width * 0.29;
-    let planet_y = height * 0.28;
-    let planet_radius = minimum * 0.18;
-    let planet = cairo::RadialGradient::new(
-        planet_x - planet_radius * 0.45,
-        planet_y - planet_radius * 0.34,
-        planet_radius * 0.08,
-        planet_x,
-        planet_y,
-        planet_radius,
-    );
-    planet.add_color_stop_rgb(0.0, 0.19, 0.16, 0.12);
-    planet.add_color_stop_rgb(0.72, 0.055, 0.066, 0.062);
-    planet.add_color_stop_rgb(1.0, 0.014, 0.023, 0.024);
-    context.arc(
-        planet_x,
-        planet_y,
-        planet_radius,
-        0.0,
-        std::f64::consts::TAU,
-    );
-    context.set_source(&planet)?;
-    context.fill_preserve()?;
-    context.set_line_width((minimum * 0.0018).clamp(0.8, 1.8));
-    context.set_source_rgba(0.97, 0.57, 0.25, 0.42);
-    context.stroke()?;
-
-    context.save()?;
-    context.arc(
-        planet_x,
-        planet_y,
-        planet_radius,
-        0.0,
-        std::f64::consts::TAU,
-    );
-    context.clip();
-    context.arc(
-        planet_x + planet_radius * 0.36,
-        planet_y + planet_radius * 0.08,
-        planet_radius * 0.96,
-        0.0,
-        std::f64::consts::TAU,
-    );
-    context.set_source_rgba(0.010, 0.018, 0.019, 0.92);
-    context.fill()?;
-    context.restore()?;
-
-    for band in 0..7 {
-        let y = planet_y - planet_radius * 0.68 + f64::from(band) * planet_radius * 0.20;
-        context.move_to(planet_x - planet_radius * 0.78, y);
-        context.curve_to(
-            planet_x - planet_radius * 0.42,
-            y - planet_radius * 0.05,
-            planet_x - planet_radius * 0.18,
-            y + planet_radius * 0.07,
-            planet_x + planet_radius * 0.06,
-            y,
-        );
-        context.set_line_width((minimum * 0.0008).clamp(0.45, 0.9));
-        context.set_source_rgba(0.89, 0.52, 0.23, 0.10);
-        context.stroke()?;
-    }
-
-    let moon_x = width * 0.42;
-    let moon_y = height * 0.09;
-    context.arc(moon_x, moon_y, minimum * 0.033, 0.0, std::f64::consts::TAU);
-    context.set_source_rgba(0.19, 0.19, 0.16, 0.75);
-    context.fill_preserve()?;
-    context.set_source_rgba(0.95, 0.59, 0.28, 0.32);
-    context.stroke()?;
-
-    for (index, (center_x, center_y, scale_x, scale_y, color)) in [
-        (0.78, 0.70, 0.92, 0.77, (0.98, 0.58, 0.24, 0.48)),
-        (0.67, 0.61, 0.72, 0.53, (0.23, 0.66, 0.56, 0.42)),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        context.save()?;
-        context.translate(width * center_x, height * center_y);
-        context.scale(width * scale_x, height * scale_y);
-        context.arc(
-            0.0,
-            0.0,
-            1.0,
-            std::f64::consts::PI * 1.08,
-            std::f64::consts::PI * 1.88,
-        );
-        context.restore()?;
-        context.set_line_width((minimum * 0.0011).clamp(0.6, 1.3));
-        context.set_source_rgba(color.0, color.1, color.2, color.3);
-        context.stroke()?;
-
-        for node in 0..3 {
-            let angle =
-                std::f64::consts::PI * (1.18 + f64::from(node) * 0.25 + state.survey_phase * 0.025);
-            let x = width * center_x + angle.cos() * width * scale_x;
-            let y = height * center_y + angle.sin() * height * scale_y;
-            context.arc(
-                x,
-                y,
-                (minimum * (0.0026 + index as f64 * 0.0005)).clamp(1.3, 3.3),
-                0.0,
-                std::f64::consts::TAU,
-            );
-            context.set_source_rgba(color.0, color.1, color.2, 0.82);
-            context.fill()?;
-        }
-    }
-    Ok(())
-}
-
-fn draw_abstract_beacons(
-    context: &cairo::Context,
-    width: f64,
-    height: f64,
-    minimum: f64,
-    state: AbstractOutpostState,
-) -> Result<(), cairo::Error> {
-    for (index, x) in [0.13, 0.50, 0.74, 0.88].into_iter().enumerate() {
-        let depth = [0.92, 0.54, 0.28, 0.10][index];
-        let y = abstract_terrain_y(x, depth, state.contour_phase) - 0.014;
-        let x = width * x;
-        let y = height * y;
-        let radius = (minimum * 0.080).clamp(30.0, 82.0);
-        let glow = cairo::RadialGradient::new(x, y, 0.0, x, y, radius);
-        glow.add_color_stop_rgba(0.0, 1.0, 0.72, 0.34, 0.34);
-        glow.add_color_stop_rgba(0.22, 0.96, 0.48, 0.14, 0.15);
-        glow.add_color_stop_rgba(1.0, 0.94, 0.34, 0.06, 0.0);
-        context.arc(x, y, radius, 0.0, std::f64::consts::TAU);
-        context.set_source(&glow)?;
-        context.fill()?;
-
-        for ring in 0..6 {
-            context.save()?;
-            context.translate(x, y);
-            context.scale(1.9, 0.47);
-            context.arc(
-                0.0,
-                0.0,
-                minimum * (0.012 + f64::from(ring) * 0.009),
-                0.0,
-                std::f64::consts::TAU,
-            );
-            context.restore()?;
-            context.set_line_width((minimum * 0.0011).clamp(0.6, 1.2));
-            context.set_source_rgba(1.0, 0.60, 0.24, 0.46 - f64::from(ring) * 0.055);
-            context.stroke()?;
-        }
-
-        let beam = cairo::LinearGradient::new(x, y - minimum * 0.10, x, y);
-        beam.add_color_stop_rgba(0.0, 1.0, 0.55, 0.18, 0.0);
-        beam.add_color_stop_rgba(1.0, 1.0, 0.70, 0.30, 0.92);
-        context.move_to(x, y - minimum * (0.045 + index as f64 * 0.011));
-        context.line_to(x, y);
-        context.set_line_width((minimum * 0.0020).clamp(1.0, 2.2));
-        context.set_source(&beam)?;
-        context.stroke()?;
-
-        context.arc(
-            x,
-            y,
-            (minimum * 0.0050).clamp(2.0, 4.5),
-            0.0,
-            std::f64::consts::TAU,
-        );
-        context.set_source_rgba(1.0, 0.78, 0.42, 0.96);
-        context.fill()?;
-    }
-    Ok(())
-}
-
-fn draw_abstract_particles(
-    context: &cairo::Context,
-    width: f64,
-    height: f64,
-    minimum: f64,
-    state: AbstractOutpostState,
-) -> Result<(), cairo::Error> {
-    for index in 0..28 {
-        let seed = f64::from(index);
-        let x = width * (seed * 0.381_966 + state.drift_x * (0.18 + seed * 0.002)).rem_euclid(1.0);
-        let y =
-            height * (seed * 0.236_068 + state.drift_y * (0.23 + seed * 0.003)).rem_euclid(0.78);
-        let radius = (minimum * (0.0009 + (seed % 4.0) * 0.00025)).clamp(0.6, 1.8);
-        context.arc(x, y, radius, 0.0, std::f64::consts::TAU);
-        if index % 5 == 0 {
-            context.set_source_rgba(1.0, 0.61, 0.28, 0.68);
+    SCENE.with(|scene| {
+        let scene = scene.as_ref().map_err(|error| *error)?;
+        let state = abstract_outpost_state(elapsed, reduced_motion);
+        let time = if reduced_motion {
+            0.0
         } else {
-            context.set_source_rgba(0.69, 0.78, 0.70, 0.18 + (seed % 4.0) * 0.045);
-        }
-        context.fill()?;
-    }
-
-    for (x, y) in [(0.21, 0.36), (0.94, 0.13), (0.91, 0.78)] {
-        let size = (minimum * 0.008).clamp(3.0, 7.0);
-        context.move_to(width * x, height * y - size);
-        context.line_to(width * x + size * 0.66, height * y);
-        context.line_to(width * x, height * y + size);
-        context.line_to(width * x - size * 0.66, height * y);
-        context.close_path();
-        context.set_source_rgba(0.96, 0.62, 0.31, 0.58);
-        context.fill()?;
-    }
-    Ok(())
+            elapsed.as_secs_f64()
+        };
+        let image_width = f64::from(scene.width());
+        let image_height = f64::from(scene.height());
+        // Start at the complete reference composition; ease into a slow
+        // photographic pan and zoom without deforming its contour geometry.
+        let zoom = 1.0 + (1.0 - (time * 0.009).cos()) * 0.045;
+        let scale = (width / image_width).max(height / image_height) * zoom;
+        let extra_x = (image_width * scale - width).max(0.0);
+        let extra_y = (image_height * scale - height).max(0.0);
+        let x = -extra_x * (0.5 + state.drift_x * 8.0);
+        let y = -extra_y * (0.5 + (time * 0.007).sin() * 0.25);
+        context.save()?;
+        context.rectangle(0.0, 0.0, width, height);
+        context.clip();
+        context.translate(x, y);
+        context.scale(scale, scale);
+        context.set_source_surface(scene, 0.0, 0.0)?;
+        context.source().set_filter(cairo::Filter::Bilinear);
+        context.paint()?;
+        context.restore()?;
+        Ok(())
+    })
 }
 fn rounded_rectangle(context: &cairo::Context, rect: CoreRect, radius: f64) {
     let x = f64::from(rect.x);
@@ -16898,6 +16549,37 @@ mod tests {
                     .is_ok()
             );
         }
+    }
+
+    #[test]
+    fn outpost_still_preserves_approved_artwork_and_animation_moves_it() {
+        let mut reference = cairo::ImageSurface::create_from_png(&mut std::io::Cursor::new(
+            include_bytes!("../../../design/backgrounds/outpost-survey-scene.png").as_slice(),
+        ))
+        .unwrap();
+        let render = |seconds, reduced| {
+            let mut surface = cairo::ImageSurface::create(
+                cairo::Format::ARgb32,
+                reference.width(),
+                reference.height(),
+            )
+            .unwrap();
+            let context = cairo::Context::new(&surface).unwrap();
+            draw_living_outpost(
+                &context,
+                f64::from(reference.width()),
+                f64::from(reference.height()),
+                Duration::from_secs(seconds),
+                reduced,
+            )
+            .unwrap();
+            drop(context);
+            surface.data().unwrap().to_vec()
+        };
+        let still = render(0, true);
+        assert_eq!(still, render(120, true));
+        assert_ne!(still, render(120, false));
+        assert_eq!(still, reference.data().unwrap().to_vec());
     }
 
     #[test]
