@@ -30,7 +30,8 @@ current-user unlock through OLM.
 - Stop animation when inactive, use bounded frame pacing while active, and
   preserve the existing idle zero-work contract before the configured delay.
 - Persist user choices atomically and expose effective administrator restrictions
-  truthfully in native Settings.
+  truthfully in Overview-owned native Settings. Screen lock is session-wide and
+  must not appear as an individual Workspace setting.
 - Recover fail-closed from screensaver or lock-surface failure, session restart,
   and suspend/resume time discontinuities without revealing a protected session.
 - Add deterministic state-machine, persistence, policy, input, rendering,
@@ -57,6 +58,8 @@ current-user unlock through OLM.
   motion, and fail-closed recovery with the existing OLM lock flow.
 - [x] Pass host and Rocky functional, policy, recovery, performance, and visual
   verification.
+- [x] Move Screen Lock configuration from the Workspace rail to Overview-owned
+  System Settings and repeat deterministic and Rocky visual verification.
 
 ## Remaining work
 - [ ] Stop for project-owner visual and interaction review.
@@ -72,6 +75,8 @@ current-user unlock through OLM.
   current-user OLM unlock surface and returns only after successful PAM.
 - Root policy can restrict selection and tighten timing but cannot be weakened
   by user preferences. Removing policy restores the saved user choices.
+- Overview System Settings is the sole user-facing home for session-wide Screen
+  Lock controls; the Workspace rail retains only Workspace-local configuration.
 - Reduced motion disables rapid travel and flashing while preserving a clear,
   attractive idle presentation.
 - No screensaver work occurs before idle activation. Active animation is frame
@@ -126,6 +131,15 @@ current-user unlock through OLM.
   host Shell passed 48/48, platform passed 23/23, OLM passed 21/21, Greeter
   passed 4/4, architecture passed 6/6, formatting passed, and the QEMU harness
   contract passed.
+- Overview System Settings is now the sole Screen Lock settings path. Rocky
+  passed the compositor suite (116/116), including direct rendering of the
+  Screen Lock and background subpages, plus strict Clippy. Shell passed 48/48
+  and strict Clippy with Screen Lock absent from Workspace Settings.
+- The initial Screen Lock subpage exposed a Cairo surface while its drawing
+  context still owned it, terminating the compositor with `Error:
+  NonExclusive`. Both early-return subpages now release the context before
+  reading the surface, with a deterministic regression test covering the exact
+  failure.
 - The retained Rocky journey rendered Ember Field, Orbit Garden, Outpost Drift,
   and reduced-motion Outpost Drift; verified first-wake consumption, exact
   five-second locking, denied bad credentials, accepted current-user PAM

@@ -56,18 +56,13 @@ const ACCENT_CHOICES: [(&str, &str); 6] = [
 const LAYOUT_CHOICES: [(&str, &str); 2] = [("Tiled", "tiled"), ("Floating", "floating")];
 const FOCUS_CHOICES: [(&str, &str); 2] = [("Click", "click"), ("Pointer", "pointer")];
 const PLACEMENT_CHOICES: [(&str, &str); 2] = [("Stacked", "stacked"), ("Efficient", "efficient")];
-const SCREENSAVER_CHOICES: [(&str, &str); 3] = [
-    ("Ember Field", "ember-field"),
-    ("Orbit Garden", "orbit-garden"),
-    ("Outpost Drift", "outpost-drift"),
-];
 const OUTPOST_AUTHOR_MAINTAINER: &str = "Gregory Kurtzer";
 const FILE_OPEN_DEBOUNCE: Duration = Duration::from_millis(250);
 const MAX_BACKGROUND_SOURCE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_BACKGROUND_PIXELS: i64 = 40_000_000;
 const MAX_BACKGROUND_WIDTH: i32 = 3840;
 const MAX_BACKGROUND_HEIGHT: i32 = 2160;
-const SETTINGS_NAVIGATION: [(&str, &str, &str); 13] = [
+const SETTINGS_NAVIGATION: [(&str, &str, &str); 12] = [
     ("outpost-about-symbolic", "About", "about"),
     ("outpost-display-symbolic", "Appearance", "appearance"),
     ("outpost-audio-symbolic", "Audio", "audio"),
@@ -75,7 +70,6 @@ const SETTINGS_NAVIGATION: [(&str, &str, &str); 13] = [
     ("outpost-time-symbolic", "Date & Time", "date-time"),
     ("outpost-keyboard-symbolic", "Keyboard & Input", "input"),
     ("outpost-battery-symbolic", "Power", "power"),
-    ("outpost-privacy-symbolic", "Screen Lock", "screen-lock"),
     ("outpost-workspace-symbolic", "Workspace", "workspace"),
     (
         "outpost-notifications-symbolic",
@@ -230,9 +224,6 @@ enum PreferenceCommand {
     Layout(usize, &'static str),
     Focus(usize, &'static str),
     Placement(usize, &'static str),
-    Screensaver(&'static str),
-    ScreensaverIdle(u32),
-    ScreensaverLockDelay(&'static str),
 }
 
 impl PreferenceCommand {
@@ -265,13 +256,6 @@ impl PreferenceCommand {
             Self::Focus(workspace, policy) => format!("v1 focus {workspace} {policy}\n"),
             Self::Placement(workspace, placement) => {
                 format!("v1 placement {workspace} {placement}\n")
-            }
-            Self::Screensaver(screensaver) => format!("v1 screensaver {screensaver}\n"),
-            Self::ScreensaverIdle(seconds) => {
-                format!("v1 screensaver-idle-seconds {seconds}\n")
-            }
-            Self::ScreensaverLockDelay(delay) => {
-                format!("v1 screensaver-lock-delay-seconds {delay}\n")
             }
         }
     }
@@ -3183,18 +3167,6 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
         .filter(|percent| APPLICATION_SCALE_STEPS.contains(percent))
         .unwrap_or(100);
     let reduced_motion = env::var("OUTPOST_REDUCED_MOTION").unwrap_or_default() == "enabled";
-    let screensaver = env::var("OUTPOST_SCREENSAVER").unwrap_or_else(|_| "ember-field".to_owned());
-    let screensaver_idle_seconds = env::var("OUTPOST_SCREENSAVER_IDLE_SECONDS")
-        .ok()
-        .and_then(|value| value.parse::<u32>().ok())
-        .unwrap_or(300);
-    let screensaver_lock_delay =
-        env::var("OUTPOST_SCREENSAVER_LOCK_DELAY_SECONDS").unwrap_or_else(|_| "30".to_owned());
-    let allowed_screensavers = env::var("OUTPOST_ALLOWED_SCREENSAVERS")
-        .unwrap_or_else(|_| "ember-field,orbit-garden,outpost-drift".to_owned());
-    let idle_locked = env::var("OUTPOST_SCREENSAVER_IDLE_LOCKED").as_deref() == Ok("yes");
-    let lock_delay_locked =
-        env::var("OUTPOST_SCREENSAVER_LOCK_DELAY_LOCKED").as_deref() == Ok("yes");
     let high_contrast = env::var("OUTPOST_HIGH_CONTRAST").unwrap_or_default() == "enabled";
     let scroll_speed = env::var("OUTPOST_SCROLL_SPEED").unwrap_or_else(|_| "standard".to_owned());
     let natural_scroll =
@@ -3473,113 +3445,6 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
         reduced_motion,
         PreferenceCommand::ReducedMotion,
     ));
-    let screen_lock_page = settings_page(
-        "Screen Lock",
-        "Choose what appears while the desktop is idle and when reauthentication is required.",
-    );
-    let screensaver_choices = SCREENSAVER_CHOICES
-        .into_iter()
-        .filter(|(_, value)| {
-            allowed_screensavers
-                .split(',')
-                .any(|allowed| allowed == *value)
-        })
-        .map(|(label, value)| {
-            (
-                label,
-                PreferenceCommand::Screensaver(value).encode(),
-                screensaver == value,
-            )
-        })
-        .collect::<Vec<_>>();
-    screen_lock_page.append(&setting_dropdown_row_vec(
-        "Screensaver",
-        if screensaver_choices.len() < SCREENSAVER_CHOICES.len() {
-            "Available scenes are limited by administrator policy."
-        } else {
-            "Choose one of Outpost's original compositor-owned idle scenes."
-        },
-        screensaver_choices,
-    ));
-    let idle_row = setting_dropdown_row(
-        "Start after",
-        if idle_locked {
-            "The maximum idle delay is managed by administrator policy."
-        } else {
-            "Start the screensaver after this much time without input."
-        },
-        [
-            (
-                "1 minute",
-                PreferenceCommand::ScreensaverIdle(60).encode(),
-                screensaver_idle_seconds == 60,
-            ),
-            (
-                "5 minutes",
-                PreferenceCommand::ScreensaverIdle(300).encode(),
-                screensaver_idle_seconds == 300,
-            ),
-            (
-                "10 minutes",
-                PreferenceCommand::ScreensaverIdle(600).encode(),
-                screensaver_idle_seconds == 600,
-            ),
-            (
-                "15 minutes",
-                PreferenceCommand::ScreensaverIdle(900).encode(),
-                screensaver_idle_seconds == 900,
-            ),
-            (
-                "30 minutes",
-                PreferenceCommand::ScreensaverIdle(1_800).encode(),
-                screensaver_idle_seconds == 1_800,
-            ),
-            (
-                "1 hour",
-                PreferenceCommand::ScreensaverIdle(3_600).encode(),
-                screensaver_idle_seconds == 3_600,
-            ),
-        ],
-    );
-    idle_row.set_sensitive(!idle_locked);
-    screen_lock_page.append(&idle_row);
-    let lock_delay_row = setting_dropdown_row(
-        "Require unlock",
-        if lock_delay_locked {
-            "The unlock requirement is managed by administrator policy."
-        } else {
-            "Choose when the current user's PAM password is required."
-        },
-        [
-            (
-                "Immediately",
-                PreferenceCommand::ScreensaverLockDelay("0").encode(),
-                screensaver_lock_delay == "0",
-            ),
-            (
-                "After 5 seconds",
-                PreferenceCommand::ScreensaverLockDelay("5").encode(),
-                screensaver_lock_delay == "5",
-            ),
-            (
-                "After 30 seconds",
-                PreferenceCommand::ScreensaverLockDelay("30").encode(),
-                screensaver_lock_delay == "30",
-            ),
-            (
-                "After 5 minutes",
-                PreferenceCommand::ScreensaverLockDelay("300").encode(),
-                screensaver_lock_delay == "300",
-            ),
-            (
-                "Never",
-                PreferenceCommand::ScreensaverLockDelay("never").encode(),
-                screensaver_lock_delay == "never",
-            ),
-        ],
-    );
-    lock_delay_row.set_sensitive(!lock_delay_locked);
-    screen_lock_page.append(&lock_delay_row);
     accessibility_page.append(&accessibility_toggle_row(
         "High contrast",
         "Strengthen boundaries and focus indicators across supported surfaces.",
@@ -3603,7 +3468,6 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
     stack.add_named(&date_time_page, Some("date-time"));
     stack.add_named(&input_page, Some("input"));
     stack.add_named(&power_page, Some("power"));
-    stack.add_named(&screen_lock_page, Some("screen-lock"));
     stack.add_named(&workspace_page, Some("workspace"));
     stack.add_named(&notifications_page, Some("notifications"));
     stack.add_named(&accessibility_page, Some("accessibility"));
@@ -5322,11 +5186,16 @@ mod tests {
             SETTINGS_NAVIGATION[0],
             ("outpost-about-symbolic", "About", "about")
         );
-        assert!(SETTINGS_NAVIGATION.contains(&(
-            "outpost-privacy-symbolic",
-            "Screen Lock",
-            "screen-lock"
-        )));
+        assert!(
+            !SETTINGS_NAVIGATION
+                .iter()
+                .any(|(_, title, _)| *title == "Screen Lock")
+        );
+        assert!(
+            SETTINGS_NAVIGATION
+                .iter()
+                .any(|(_, title, _)| *title == "Workspace")
+        );
     }
 
     #[test]
@@ -5396,18 +5265,6 @@ mod tests {
         assert_eq!(
             PreferenceCommand::HighContrast(false).encode(),
             "v1 high-contrast disabled\n"
-        );
-        assert_eq!(
-            PreferenceCommand::Screensaver("orbit-garden").encode(),
-            "v1 screensaver orbit-garden\n"
-        );
-        assert_eq!(
-            PreferenceCommand::ScreensaverIdle(600).encode(),
-            "v1 screensaver-idle-seconds 600\n"
-        );
-        assert_eq!(
-            PreferenceCommand::ScreensaverLockDelay("never").encode(),
-            "v1 screensaver-lock-delay-seconds never\n"
         );
     }
 

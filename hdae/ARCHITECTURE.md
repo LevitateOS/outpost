@@ -114,6 +114,11 @@ frame loop runs. The first wake event is consumed before ordinary hit testing.
 If locking is due, the existing same-user OLM PAM path remains the sole unlock
 authority and failure keeps Workspace content covered.
 
+Session-wide controls, including screensaver selection and lock timing, are
+owned by Overview System Settings. A Workspace rail may expose only behavior
+scoped to that Workspace; it must not present a second session-lock settings
+path.
+
 ## Invariants
 
 - Exactly one render/preview path exists.

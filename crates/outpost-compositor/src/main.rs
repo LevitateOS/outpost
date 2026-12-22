@@ -2481,6 +2481,10 @@ enum OverviewSystemSettingAction {
     ApplicationScale,
     Scrolling,
     Accessibility,
+    OpenScreenLock,
+    NextScreensaver,
+    NextScreensaverIdle,
+    NextScreensaverLockDelay,
     OpenBackgrounds,
     SelectBackground(usize),
     ImportBackground,
@@ -2495,6 +2499,7 @@ enum OverviewSystemSettingAction {
 enum OverviewSystemSettingsPage {
     #[default]
     Main,
+    ScreenLock,
     Backgrounds,
 }
 
@@ -3101,6 +3106,10 @@ struct OverviewSystemSettingsState {
     natural_scroll: bool,
     reduced_motion: bool,
     high_contrast: bool,
+    screensaver: ScreensaverSettings,
+    allowed_screensavers: Vec<ScreensaverKind>,
+    screensaver_idle_locked: bool,
+    screensaver_lock_delay_locked: bool,
     overview_background: String,
     background_choices: Vec<String>,
     background_page: usize,
@@ -6874,6 +6883,41 @@ impl State {
             .transpose()?;
         if !output_damage.is_empty() || self.output.has_pending_damage() {
             let output_render_started = Instant::now();
+            let overview_system_settings =
+                self.overview_system_settings_open
+                    .then(|| OverviewSystemSettingsState {
+                        page: self.overview_system_settings_page,
+                        appearance: self.preferences.appearance,
+                        application_scale_percent: self.preferences.application_scale_percent,
+                        scroll_speed: self.preferences.scroll_speed,
+                        natural_scroll: self.preferences.natural_scroll,
+                        reduced_motion: self.preferences.reduced_motion,
+                        high_contrast: self.preferences.high_contrast,
+                        screensaver: self.effective_screensaver_settings(),
+                        allowed_screensavers: ScreensaverKind::ALL
+                            .into_iter()
+                            .filter(|screensaver| {
+                                self.machine_policy.screensaver_allowed(*screensaver)
+                            })
+                            .collect(),
+                        screensaver_idle_locked: self
+                            .machine_policy
+                            .maximum_screensaver_idle_seconds()
+                            .is_some()
+                            || self.legacy_lock_idle_seconds.is_some(),
+                        screensaver_lock_delay_locked: self.machine_policy.require_screen_lock()
+                            || self
+                                .machine_policy
+                                .maximum_screensaver_lock_delay_seconds()
+                                .is_some()
+                            || self.legacy_lock_idle_seconds.is_some(),
+                        overview_background: self.preferences.overview_background.clone(),
+                        background_choices: background_choices(),
+                        background_page: self.overview_background_page,
+                        use_for_login: self.overview_background_use_for_login,
+                        login_background_locked: env::var_os("OUTPOST_LOGIN_BACKGROUND_LOCKED")
+                            .is_some(),
+                    });
             self.output.render(
                 &mut self.renderer,
                 &self.workspace_buffers,
@@ -6891,22 +6935,7 @@ impl State {
                 self.workspace_close_confirmation,
                 self.overview_power_open,
                 self.workspace_creation.clone(),
-                self.overview_system_settings_open
-                    .then_some(OverviewSystemSettingsState {
-                        page: self.overview_system_settings_page,
-                        appearance: self.preferences.appearance,
-                        application_scale_percent: self.preferences.application_scale_percent,
-                        scroll_speed: self.preferences.scroll_speed,
-                        natural_scroll: self.preferences.natural_scroll,
-                        reduced_motion: self.preferences.reduced_motion,
-                        high_contrast: self.preferences.high_contrast,
-                        overview_background: self.preferences.overview_background.clone(),
-                        background_choices: background_choices(),
-                        background_page: self.overview_background_page,
-                        use_for_login: self.overview_background_use_for_login,
-                        login_background_locked: env::var_os("OUTPOST_LOGIN_BACKGROUND_LOCKED")
-                            .is_some(),
-                    }),
+                overview_system_settings,
                 screensaver_buffer.as_ref(),
                 session_fade_alpha(
                     self.session_fade_started,
@@ -7697,6 +7726,63 @@ impl State {
                 self.apply_shell_command(&format!(
                     "v1 high-contrast {}",
                     if high_contrast { "enabled" } else { "disabled" }
+                ))
+            }
+            OverviewSystemSettingAction::OpenScreenLock => {
+                self.overview_system_settings_page = OverviewSystemSettingsPage::ScreenLock;
+                Ok(())
+            }
+            OverviewSystemSettingAction::NextScreensaver => {
+                let allowed = ScreensaverKind::ALL
+                    .into_iter()
+                    .filter(|screensaver| self.machine_policy.screensaver_allowed(*screensaver))
+                    .collect::<Vec<_>>();
+                let current = self.effective_screensaver_settings().kind;
+                let next = allowed
+                    .iter()
+                    .position(|screensaver| *screensaver == current)
+                    .map_or(allowed[0], |index| allowed[(index + 1) % allowed.len()]);
+                self.apply_shell_command(&format!("v1 screensaver {}", next.label()))
+            }
+            OverviewSystemSettingAction::NextScreensaverIdle => {
+                if self
+                    .machine_policy
+                    .maximum_screensaver_idle_seconds()
+                    .is_some()
+                    || self.legacy_lock_idle_seconds.is_some()
+                {
+                    return Err("The idle delay is managed by administrator policy.".to_owned());
+                }
+                let current = self.preferences.screensaver_idle_seconds;
+                let next = SCREENSAVER_IDLE_STEPS
+                    .iter()
+                    .position(|seconds| *seconds == current)
+                    .map_or(SCREENSAVER_IDLE_STEPS[0], |index| {
+                        SCREENSAVER_IDLE_STEPS[(index + 1) % SCREENSAVER_IDLE_STEPS.len()]
+                    });
+                self.apply_shell_command(&format!("v1 screensaver-idle-seconds {next}"))
+            }
+            OverviewSystemSettingAction::NextScreensaverLockDelay => {
+                if self.machine_policy.require_screen_lock()
+                    || self
+                        .machine_policy
+                        .maximum_screensaver_lock_delay_seconds()
+                        .is_some()
+                    || self.legacy_lock_idle_seconds.is_some()
+                {
+                    return Err(
+                        "The unlock requirement is managed by administrator policy.".to_owned()
+                    );
+                }
+                let steps = [Some(0), Some(5), Some(30), Some(300), None];
+                let current = self.preferences.screensaver_lock_delay_seconds;
+                let next = steps
+                    .iter()
+                    .position(|delay| *delay == current)
+                    .map_or(steps[0], |index| steps[(index + 1) % steps.len()]);
+                self.apply_shell_command(&format!(
+                    "v1 screensaver-lock-delay-seconds {}",
+                    next.map_or_else(|| "never".to_owned(), |seconds| seconds.to_string())
                 ))
             }
             OverviewSystemSettingAction::OpenBackgrounds => {
@@ -13157,12 +13243,14 @@ fn overview_system_settings_frame(
 ) -> CoreRect {
     let width = match page {
         OverviewSystemSettingsPage::Main => 620,
+        OverviewSystemSettingsPage::ScreenLock => 620,
         OverviewSystemSettingsPage::Backgrounds => 900,
     }
     .min(size.w.saturating_sub(48))
     .max(1);
     let height = match page {
-        OverviewSystemSettingsPage::Main => 472,
+        OverviewSystemSettingsPage::Main => 534,
+        OverviewSystemSettingsPage::ScreenLock => 380,
         OverviewSystemSettingsPage::Backgrounds => 570,
     }
     .min(size.h.saturating_sub(48))
@@ -13203,6 +13291,7 @@ fn overview_system_setting_action(
             OverviewSystemSettingAction::ApplicationScale,
             OverviewSystemSettingAction::Scrolling,
             OverviewSystemSettingAction::Accessibility,
+            OverviewSystemSettingAction::OpenScreenLock,
             OverviewSystemSettingAction::OpenBackgrounds,
         ]
         .into_iter()
@@ -13217,6 +13306,30 @@ fn overview_system_setting_action(
             .contains(point)
             .then_some(action)
         }),
+        OverviewSystemSettingsPage::ScreenLock => {
+            for (index, action) in [
+                OverviewSystemSettingAction::NextScreensaver,
+                OverviewSystemSettingAction::NextScreensaverIdle,
+                OverviewSystemSettingAction::NextScreensaverLockDelay,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if CoreRect::new(
+                    frame.x + 24,
+                    frame.y + 104 + index as i32 * 62,
+                    frame.width - 48,
+                    52,
+                )
+                .contains(point)
+                {
+                    return Some(action);
+                }
+            }
+            CoreRect::new(frame.x + 28, frame.bottom() - 58, 92, 36)
+                .contains(point)
+                .then_some(OverviewSystemSettingAction::Back)
+        }
         OverviewSystemSettingsPage::Backgrounds => {
             let page_start = background_page.saturating_mul(8);
             for index in 0..background_count.min(8) {
@@ -13268,6 +13381,32 @@ fn overview_background_name(selection: &str) -> String {
         .and_then(|name| name.strip_suffix(".png"))
         .unwrap_or(imported);
     format!("Imported {}", &short[..short.len().min(8)])
+}
+
+fn screensaver_name(screensaver: ScreensaverKind) -> &'static str {
+    match screensaver {
+        ScreensaverKind::EmberField => "Ember Field",
+        ScreensaverKind::OrbitGarden => "Orbit Garden",
+        ScreensaverKind::OutpostDrift => "Outpost Drift",
+    }
+}
+
+fn idle_delay_name(seconds: u32) -> String {
+    match seconds {
+        60 => "1 minute".to_owned(),
+        3_600 => "1 hour".to_owned(),
+        seconds if seconds.is_multiple_of(60) => format!("{} minutes", seconds / 60),
+        seconds => format!("{seconds} seconds"),
+    }
+}
+
+fn lock_delay_name(delay: Option<u32>) -> String {
+    match delay {
+        None => "Never".to_owned(),
+        Some(0) => "Immediately".to_owned(),
+        Some(300) => "After 5 minutes".to_owned(),
+        Some(seconds) => format!("After {seconds} seconds"),
+    }
 }
 
 fn draw_overview_background_preview(
@@ -13338,6 +13477,7 @@ fn create_overview_system_settings(
         context.move_to(f64::from(frame.x + 34), f64::from(frame.y + 52));
         context.show_text(match settings.page {
             OverviewSystemSettingsPage::Main => "System Settings",
+            OverviewSystemSettingsPage::ScreenLock => "Screen Lock",
             OverviewSystemSettingsPage::Backgrounds => "Overview background",
         })?;
         context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
@@ -13348,10 +13488,100 @@ fn create_overview_system_settings(
             OverviewSystemSettingsPage::Main => {
                 "User-wide defaults. Workspace behavior remains inside each Workspace."
             }
+            OverviewSystemSettingsPage::ScreenLock => {
+                "Choose the idle scene and when this session requires reauthentication."
+            }
             OverviewSystemSettingsPage::Backgrounds => {
                 "Choose bundled artwork or import a personal image for Overview."
             }
         })?;
+
+        if settings.page == OverviewSystemSettingsPage::ScreenLock {
+            let managed = " · Administrator managed";
+            let rows = [
+                (
+                    "Screensaver",
+                    screensaver_name(settings.screensaver.kind).to_owned(),
+                    settings.allowed_screensavers.len() > 1,
+                ),
+                (
+                    "Start after",
+                    format!(
+                        "{}{}",
+                        idle_delay_name(settings.screensaver.idle_seconds),
+                        if settings.screensaver_idle_locked {
+                            managed
+                        } else {
+                            ""
+                        }
+                    ),
+                    !settings.screensaver_idle_locked,
+                ),
+                (
+                    "Require unlock",
+                    format!(
+                        "{}{}",
+                        lock_delay_name(settings.screensaver.lock_delay_seconds),
+                        if settings.screensaver_lock_delay_locked {
+                            managed
+                        } else {
+                            ""
+                        }
+                    ),
+                    !settings.screensaver_lock_delay_locked,
+                ),
+            ];
+            for (index, (label, value, enabled)) in rows.iter().enumerate() {
+                let y = frame.y + 116 + index as i32 * 62;
+                context.set_source_rgba(0.82, 0.82, 0.77, 0.16);
+                context.set_line_width(1.0);
+                context.move_to(f64::from(frame.x + 34), f64::from(y + 43));
+                context.line_to(f64::from(frame.x + frame.width - 34), f64::from(y + 43));
+                context.stroke()?;
+                context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+                context.set_font_size(15.0);
+                context.set_source_rgb(0.90, 0.88, 0.83);
+                context.move_to(f64::from(frame.x + 34), f64::from(y + 25));
+                context.show_text(label)?;
+                context.select_font_face(
+                    "Sans",
+                    cairo::FontSlant::Normal,
+                    cairo::FontWeight::Normal,
+                );
+                if *enabled {
+                    context.set_source_rgb(0.96, 0.69, 0.28);
+                } else {
+                    context.set_source_rgb(0.67, 0.67, 0.63);
+                }
+                let extents = context.text_extents(value)?;
+                context.move_to(
+                    f64::from(frame.x + frame.width - 34) - extents.width(),
+                    f64::from(y + 25),
+                );
+                context.show_text(value)?;
+            }
+            let back = CoreRect::new(frame.x + 28, frame.bottom() - 58, 92, 36);
+            rounded_rectangle(&context, back, 7.0);
+            context.set_source_rgba(0.14, 0.18, 0.18, 0.98);
+            context.fill()?;
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+            context.set_font_size(12.0);
+            context.set_source_rgb(0.96, 0.94, 0.90);
+            draw_centered_text(&context, back, "Back")?;
+            drop(context);
+            surface.flush();
+            let data = surface.data()?;
+            return Ok(MemoryRenderBuffer::from_slice(
+                &data,
+                Fourcc::Argb8888,
+                (physical_size.w, physical_size.h),
+                1,
+                Transform::Normal,
+                Some(vec![Rectangle::from_size(
+                    (physical_size.w, physical_size.h).into(),
+                )]),
+            ));
+        }
 
         if settings.page == OverviewSystemSettingsPage::Backgrounds {
             let start = settings.background_page.saturating_mul(8);
@@ -13430,6 +13660,7 @@ fn create_overview_system_settings(
             } else {
                 "☐ Also use for login screen"
             })?;
+            drop(context);
             surface.flush();
             let data = surface.data()?;
             return Ok(MemoryRenderBuffer::from_slice(
@@ -13484,6 +13715,15 @@ fn create_overview_system_settings(
                     (false, true) => "High contrast".to_owned(),
                     (true, true) => "Reduced motion · High contrast".to_owned(),
                 },
+            ),
+            (
+                "Screen Lock",
+                format!(
+                    "{} · {} · {}",
+                    screensaver_name(settings.screensaver.kind),
+                    idle_delay_name(settings.screensaver.idle_seconds),
+                    lock_delay_name(settings.screensaver.lock_delay_seconds)
+                ),
             ),
             (
                 "Overview background",
@@ -15421,7 +15661,39 @@ mod tests {
                 0,
                 0,
             ),
+            Some(OverviewSystemSettingAction::OpenScreenLock)
+        );
+        assert_eq!(
+            overview_system_setting_action(
+                size,
+                (
+                    f64::from(frame.x + 80),
+                    f64::from(frame.y + 104 + 5 * 62 + 20),
+                )
+                    .into(),
+                0x110,
+                OverviewSystemSettingsPage::Main,
+                0,
+                0,
+            ),
             Some(OverviewSystemSettingAction::OpenBackgrounds)
+        );
+        let screen_lock_frame =
+            overview_system_settings_frame(size, OverviewSystemSettingsPage::ScreenLock);
+        assert_eq!(
+            overview_system_setting_action(
+                size,
+                (
+                    f64::from(screen_lock_frame.x + 80),
+                    f64::from(screen_lock_frame.y + 104 + 2 * 62 + 20),
+                )
+                    .into(),
+                0x110,
+                OverviewSystemSettingsPage::ScreenLock,
+                0,
+                0,
+            ),
+            Some(OverviewSystemSettingAction::NextScreensaverLockDelay)
         );
         let background_frame =
             overview_system_settings_frame(size, OverviewSystemSettingsPage::Backgrounds);
@@ -15437,6 +15709,37 @@ mod tests {
             ),
             Some(OverviewSystemSettingAction::SelectBackground(8))
         );
+    }
+
+    #[test]
+    fn overview_system_settings_subpages_release_their_drawing_context() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let mut settings = OverviewSystemSettingsState {
+            page: OverviewSystemSettingsPage::ScreenLock,
+            appearance: AppearanceMode::Dark,
+            application_scale_percent: 100,
+            scroll_speed: ScrollSpeed::Standard,
+            natural_scroll: false,
+            reduced_motion: false,
+            high_contrast: false,
+            screensaver: ScreensaverSettings {
+                kind: ScreensaverKind::EmberField,
+                idle_seconds: 300,
+                lock_delay_seconds: Some(30),
+            },
+            allowed_screensavers: ScreensaverKind::ALL.to_vec(),
+            screensaver_idle_locked: false,
+            screensaver_lock_delay_locked: false,
+            overview_background: "ember-reach".to_owned(),
+            background_choices: vec!["ember-reach".to_owned()],
+            background_page: 0,
+            use_for_login: false,
+            login_background_locked: false,
+        };
+        assert!(create_overview_system_settings(size, size, 1.0, settings.clone()).is_ok());
+
+        settings.page = OverviewSystemSettingsPage::Backgrounds;
+        assert!(create_overview_system_settings(size, size, 1.0, settings).is_ok());
     }
 
     #[test]

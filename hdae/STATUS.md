@@ -21,6 +21,13 @@
   animated scenes stayed under the 20 Hz cap. The retained VM is running the
   exact branch build. Next action is owner acceptance or revision of the three
   scenes, Settings, wake, and lock/unlock journey.
+- Owner-directed follow-up moves the session-wide Screen Lock controls out of
+  Workspace Settings and into Overview System Settings. The first deployed
+  subpage revealed a Cairo `NonExclusive` ownership error that exited the
+  compositor; the render path now releases its drawing context before reading
+  the surface. Rocky compositor tests pass 116/116 with a direct subpage-render
+  regression, Shell passes 48/48, and strict Clippy passes for both crates. The
+  corrected release build is deployed in the retained VM for owner review.
 - Last evidence: Gate 6.56 technical work is complete through `f33b1c7` on the
   branch based on merged `main` `6c61e3f`. Host Shell 46/46, OLM 21/21, tokens
   28/28, Greeter 4/4, strict Clippy, architecture 6/6, and the QEMU harness
