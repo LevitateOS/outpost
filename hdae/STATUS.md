@@ -47,6 +47,17 @@
   Rocky passed tokens 29/29, compositor 118/118, strict Clippy, and installed
   asset checks. Commit `ff6b269` is deployed. Three additional generated scenes
   remain preview-only pending owner approval.
+- Owner review approved every preview and requested a broader future-frontier
+  scenery set. Commit `9be895f` adds Dustline Depot, Stormwatch Mesa,
+  Frostline Station, Icebound Beacon, Orbital Frontier, Red Planet Relay,
+  Storm Coast Array, and Violet Solar Ranch. The Workspace chooser and fresh
+  Workspace pool now contain only the eleven scenery backgrounds; abstract
+  artwork remains valid for OLM, Overview, and existing saved selections but
+  is absent from the Workspace chooser. Host tokens passed 29/29 and Shell
+  48/48 with strict Clippy. A fresh Rocky review VM passed tokens 29/29, Shell
+  48/48, compositor 118/118, strict Clippy for all three affected crates, and
+  exact installed-asset checks. The authenticated VM is retained for owner
+  review and removal decisions.
 - Last evidence: Gate 6.56 technical work is complete through `f33b1c7` on the
   branch based on merged `main` `6c61e3f`. Host Shell 46/46, OLM 21/21, tokens
   28/28, Greeter 4/4, strict Clippy, architecture 6/6, and the QEMU harness
