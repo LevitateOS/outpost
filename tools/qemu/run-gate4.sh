@@ -73,6 +73,12 @@ sudo install -m 0644 \
     design/backgrounds/red-planet-relay.png \
     design/backgrounds/storm-coast-array.png \
     design/backgrounds/violet-solar-ranch.png \
+    design/backgrounds/copperline-convoy.png \
+    design/backgrounds/horizon-beacon.png \
+    design/backgrounds/basin-grid.png \
+    design/backgrounds/last-light-porch.png \
+    design/backgrounds/skybridge-crossing.png \
+    design/backgrounds/nomad-trail.png \
     /usr/share/outpost/backgrounds/
 sudo install -m 0755 \
     applications/editor/target/release/outpost-editor \

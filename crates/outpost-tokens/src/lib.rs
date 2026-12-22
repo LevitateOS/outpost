@@ -95,7 +95,7 @@ impl WorkspaceTint {
     }
 }
 
-pub const BACKGROUNDS: [Background; 19] = [
+pub const BACKGROUNDS: [Background; 25] = [
     Background {
         id: "aurora-fold",
         name: "Aurora Fold",
@@ -208,6 +208,42 @@ pub const BACKGROUNDS: [Background; 19] = [
         id: "violet-solar-ranch",
         name: "Violet Solar Ranch",
         tint: WorkspaceTint(112, 75, 119),
+        default_eligible: true,
+    },
+    Background {
+        id: "copperline-convoy",
+        name: "Copperline Convoy",
+        tint: WorkspaceTint(166, 101, 52),
+        default_eligible: true,
+    },
+    Background {
+        id: "horizon-beacon",
+        name: "Horizon Beacon",
+        tint: WorkspaceTint(74, 101, 126),
+        default_eligible: true,
+    },
+    Background {
+        id: "basin-grid",
+        name: "Basin Grid",
+        tint: WorkspaceTint(70, 91, 88),
+        default_eligible: true,
+    },
+    Background {
+        id: "last-light-porch",
+        name: "Last Light Porch",
+        tint: WorkspaceTint(106, 80, 116),
+        default_eligible: true,
+    },
+    Background {
+        id: "skybridge-crossing",
+        name: "Skybridge Crossing",
+        tint: WorkspaceTint(120, 91, 68),
+        default_eligible: true,
+    },
+    Background {
+        id: "nomad-trail",
+        name: "Nomad Trail",
+        tint: WorkspaceTint(67, 104, 126),
         default_eligible: true,
     },
 ];
@@ -1509,7 +1545,7 @@ mod tests {
 
     #[test]
     fn background_catalog_and_import_names_are_bounded() {
-        assert_eq!(BACKGROUNDS.len(), 19);
+        assert_eq!(BACKGROUNDS.len(), 25);
         for item in BACKGROUNDS {
             assert_eq!(background(item.id), Some(item));
         }
@@ -1535,6 +1571,12 @@ mod tests {
                 "red-planet-relay",
                 "storm-coast-array",
                 "violet-solar-ranch",
+                "copperline-convoy",
+                "horizon-beacon",
+                "basin-grid",
+                "last-light-porch",
+                "skybridge-crossing",
+                "nomad-trail",
             ]
         );
     }

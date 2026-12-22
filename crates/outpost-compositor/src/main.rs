@@ -11804,6 +11804,22 @@ fn builtin_background_bytes(id: &str) -> Option<&'static [u8]> {
         "violet-solar-ranch" => Some(include_bytes!(
             "../../../design/backgrounds/violet-solar-ranch.png"
         )),
+        "copperline-convoy" => Some(include_bytes!(
+            "../../../design/backgrounds/copperline-convoy.png"
+        )),
+        "horizon-beacon" => Some(include_bytes!(
+            "../../../design/backgrounds/horizon-beacon.png"
+        )),
+        "basin-grid" => Some(include_bytes!("../../../design/backgrounds/basin-grid.png")),
+        "last-light-porch" => Some(include_bytes!(
+            "../../../design/backgrounds/last-light-porch.png"
+        )),
+        "skybridge-crossing" => Some(include_bytes!(
+            "../../../design/backgrounds/skybridge-crossing.png"
+        )),
+        "nomad-trail" => Some(include_bytes!(
+            "../../../design/backgrounds/nomad-trail.png"
+        )),
         _ => None,
     }
 }
