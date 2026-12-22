@@ -11,6 +11,11 @@ current-user unlock through OLM.
 
 ## Approved scope
 
+- Owner requested more visible starfield dynamics. Stars now cycle deeply in
+  brightness at independent roughly 2-4.5 second periods, with small shimmering
+  variation and occasional soft flares. Core radius responds to brightness.
+  Positions, foreground occlusion, density, and reduced-motion stills are retained.
+
 - Owner requested more stars and stronger pulsation plus a recognizable Relay
   nebula. Increase candidate stars to 1,300 for landscapes/Grid and 2,000 for
   Relay, preserving foreground masking and varied brightness. Replace circular
@@ -174,6 +179,11 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+- Stronger star dynamics: 129 compositor tests passed, one manual exporter
+  ignored; strict Clippy, formatting, and explicit render export passed. New
+  regression checks substantial brightness variation across independent cycles
+  while bounding frame-to-frame changes. Warm means: Grid 9.8 ms, Tide 12.1 ms,
+  Aurora 17.4 ms, Relay 13.8 ms; Aurora remains slightly over 16.7 ms.
 - Nebula/star refinement: 128 compositor tests passed (one manual exporter
   ignored), strict Clippy and formatting passed, explicit renderer export passed.
   Nebula regression verifies deterministic varied alpha texture and time-dependent

@@ -1,5 +1,13 @@
 # Current checkpoint
 
+- Stronger independent star cycles and soft flares deployed to Rocky; 129
+  tests and strict Clippy passed. Next action is owner motion review.
+
+- Owner requested more visible starfield dynamics. Stars now cycle deeply in
+  brightness at independent roughly 2-4.5 second periods, with small shimmering
+  variation and occasional soft flares. Core radius responds to brightness.
+  Positions, foreground occlusion, density, and reduced-motion stills are retained.
+
 - Textured nebula and stronger star pulsation deployed to Rocky; 128 tests
   and strict Clippy passed. Next action is owner visual/motion review.
 

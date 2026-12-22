@@ -12693,6 +12693,22 @@ fn draw_relay_nebula(context: &cairo::Context, time: f64) -> Result<(), cairo::E
     })
 }
 
+fn star_dynamics(time: f64, seed: f64, magnitude: f64) -> (f64, f64) {
+    let phase = seed * 2.13;
+    let pulse = 0.5
+        + 0.5 * (time * (1.4 + magnitude * 1.6) + phase + 0.35 * (time * 0.43 + seed).sin()).sin();
+    let shimmer = 0.85 + 0.15 * (time * 4.7 + seed * 1.31).sin();
+    let flare = if (seed as u32).is_multiple_of(7) {
+        (0.5 + 0.5 * (time * 0.67 + seed * 0.91).sin()).powi(10)
+    } else {
+        0.0
+    };
+    let brightness = ((0.22 + 0.76 * magnitude.powi(3)) * (0.06 + 0.94 * pulse) * shimmer
+        + flare * 0.65)
+        .min(1.0);
+    (brightness, flare)
+}
+
 fn draw_celestial_sky(
     context: &cairo::Context,
     width: f64,
@@ -12744,12 +12760,15 @@ fn draw_celestial_sky(
             continue;
         }
         let magnitude = ((seed * 74.7 + 92.1).sin() * 19_641.351).fract().abs();
-        // A steep distribution gives many faint stars and very few bright ones.
-        let base = 0.18 + 0.80 * magnitude.powi(4);
-        let amplitude = if star % 4 == 0 { 0.85 } else { 0.50 };
-        let twinkle = 1.0 - amplitude
-            + amplitude * (0.5 + 0.5 * (time * (0.7 + magnitude) + seed * 2.13).sin());
-        let alpha = base * twinkle;
+        let (alpha, flare) = star_dynamics(time, seed, magnitude);
+        if flare > 0.05 {
+            let glow = cairo::RadialGradient::new(x, y, 0.0, x, y, 4.5);
+            glow.add_color_stop_rgba(0.0, 0.82, 0.90, 1.0, flare * 0.38);
+            glow.add_color_stop_rgba(1.0, 0.60, 0.76, 1.0, 0.0);
+            context.set_source(&glow)?;
+            context.arc(x, y, 4.5, 0.0, std::f64::consts::TAU);
+            context.fill()?;
+        }
         context.set_source_rgba(
             0.82 + 0.16 * magnitude,
             0.86 + 0.12 * magnitude,
@@ -12759,7 +12778,7 @@ fn draw_celestial_sky(
         context.arc(
             x,
             y,
-            0.45 + magnitude.powi(4) * 0.65,
+            0.50 + magnitude.powi(4) * 0.65 + alpha * 0.35 + flare * 0.45,
             0.0,
             std::f64::consts::TAU,
         );
@@ -17708,6 +17727,21 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn stars_have_visible_independent_brightness_cycles() {
+        for seed in [0.0, 7.0, 23.0, 97.0] {
+            let values: Vec<_> = (0..240)
+                .map(|frame| star_dynamics(f64::from(frame) / 30.0, seed, 0.8).0)
+                .collect();
+            let min = values.iter().copied().fold(1.0_f64, f64::min);
+            let max = values.iter().copied().fold(0.0_f64, f64::max);
+            assert!(max - min > 0.4);
+            assert!(values.iter().all(|v| (0.0..=1.0).contains(v)));
+            assert!(values.windows(2).all(|v| (v[1] - v[0]).abs() < 0.1));
+        }
+        assert_ne!(star_dynamics(8.0, 7.0, 0.8), star_dynamics(8.0, 23.0, 0.8));
     }
 
     #[test]
