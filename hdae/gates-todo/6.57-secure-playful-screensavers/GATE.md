@@ -234,6 +234,10 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+- Flight revision `76b1551` installed in retained Rocky VM; compositor release
+  and installed SHA-256 match `cddb1783656bcfb18bac85457d1271aa9717d6d5cbe993c2ff4df1ccea85b06e`.
+  Attribution installed; OLM restarted active. VM at login, owner visual and
+  live-motion review pending. No push, merge or gate closure.
 - Spaceship refinement: 12-stop route visits all eight planets plus Moon,
   Europa, Ganymede and Enceladus. Close views use lateral motion and perspective
   ray/sphere texture projection, Sun-facing shading and restrained ocean glint.

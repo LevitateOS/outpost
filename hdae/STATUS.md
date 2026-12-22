@@ -1,5 +1,14 @@
 # Current checkpoint
 
+- Revision `76b1551` deployed to Rocky: photographic spaceship flybys, four
+  moon visits, perspective surfaces, filtered textured rings/shadows, slower
+  orbital time and continuous camera velocity. 140 tests, strict Clippy,
+  architecture 6/6, formatting, host readiness and both manual render/timing
+  exports passed. Sampled route means 3.2-14.1 ms, worst p95 14.6 ms; live FPS
+  remains unmeasured. Installed/release hashes match and restarted OLM is active.
+  VM is at login. Next action: owner reviews Solar Journey preview for visual
+  fidelity and live smoothness. Gate 6.57 stays open; no push/closure authorized.
+
 - Owner requests a fully photographic spaceship-style Solar Journey, prominent
   moon/ring flybys and substantially smoother motion. Revise camera trajectory,
   perspective and surface shading; add credited spacecraft-derived moon maps.
