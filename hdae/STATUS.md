@@ -1,5 +1,16 @@
 # Current checkpoint
 
+- Tide irregular shore fog and stronger Relay ship lights deployed to Rocky;
+  installed/release hashes match, OLM restarted active. 132 tests, strict Clippy,
+  formatting and explicit renderer export passed. Final evidence is recorded in
+  Gate 6.57. VM is at login; next action is owner preview review. No closure
+  or publication.
+
+- Owner requested irregular rolling fog for Tide and visible Relay ship-light
+  changes. Reuse the cloud texture over the far shore, protect foreground
+  terraces, and target prominent existing Relay lamps with stronger independent
+  flicker and shorter on/off cycles. Verify render behavior and deploy to Rocky.
+
 - Irregular Aurora fog revision deployed to Rocky. Repeated bands are replaced
   by warped cloud patches with uneven density and open gaps; feathered terrain
   masking and the clearing/return cycle remain. 131 tests, strict Clippy, and

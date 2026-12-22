@@ -11,6 +11,11 @@ current-user unlock through OLM.
 
 ## Approved scope
 
+- Owner requested irregular rolling fog for Tide and visible Relay ship-light
+  changes. Reuse the cloud texture over the far shore, protect foreground
+  terraces, and target prominent existing Relay lamps with stronger independent
+  flicker and shorter on/off cycles. Verify render behavior and deploy to Rocky.
+
 - Owner rejected the denser fog bands as too consistent. Replace the band
   construction with domain-warped turbulent patches, large gaps, uneven opacity,
   and density-dependent shading. Keep the mountain/ridge masks and slow cycle.
@@ -198,6 +203,18 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+- Tide fog / Relay lamps revision: 132 compositor tests passed, one manual
+  exporter ignored by default; strict Clippy, formatting, and explicit export
+  passed. Tide fog regression proves drift, clearing, and protected sky/near
+  terraces. Relay regression verifies over 100 existing lamp pixels change by
+  more than 40 channel levels between rendered frames. Replaced tiny lamp
+  regions with prominent deck lamps, windows, mast and hull lights; stronger
+  independent flicker and 7-14 second switching cycles improve visibility.
+  Final Tide image inspected at `/private/tmp/outpost-tide-fog-final.png` after
+  feathering a hard shore boundary. Warm 1280x800 means: Tide 13.9 ms, Relay
+  14.4 ms, Aurora 20.6 ms. These are render costs, not delivered FPS. Rocky
+  release installed, matching binary hashes verified, and OLM restarted active.
+  Owner visual review remains pending; the VM is at login.
 - Irregular fog correction: 131 compositor tests and strict Clippy passed;
   explicit production render export passed. Inspected
   `/private/tmp/outpost-irregular-fog.png`: uneven cloud banks and gaps replace

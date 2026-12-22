@@ -13047,19 +13047,92 @@ fn draw_aurora_valley_fog(context: &cairo::Context, time: f64) -> Result<(), cai
     })
 }
 
+fn build_tide_fog_mask() -> Result<cairo::ImageSurface, cairo::Error> {
+    let mut mask = cairo::ImageSurface::create(cairo::Format::A8, 1586, 640)?;
+    let stride = mask.stride() as usize;
+    let interpolate = |x: f64, points: &[(f64, f64)]| {
+        let pair = points.windows(2).find(|pair| x <= pair[1].0).unwrap();
+        pair[0].1 + (pair[1].1 - pair[0].1) * (x - pair[0].0) / (pair[1].0 - pair[0].0)
+    };
+    {
+        let mut data = mask.data().map_err(|_| cairo::Error::ReadError)?;
+        for x in 0..1586 {
+            let top = interpolate(
+                x as f64,
+                &[(0., 325.), (400., 350.), (900., 385.), (1586., 365.)],
+            );
+            let bottom = interpolate(
+                x as f64,
+                &[(0., 385.), (400., 440.), (900., 550.), (1586., 640.)],
+            );
+            for y in 0..640 {
+                let upper = ((y as f64 - top) / 35.0).clamp(0.0, 1.0);
+                let lower = ((bottom - y as f64) / 45.0).clamp(0.0, 1.0);
+                data[y * stride + x] = (255.0
+                    * upper
+                    * upper
+                    * (3.0 - 2.0 * upper)
+                    * lower
+                    * lower
+                    * (3.0 - 2.0 * lower)) as u8;
+            }
+        }
+    }
+    mask.mark_dirty();
+    Ok(mask)
+}
+
+fn draw_tide_fog(context: &cairo::Context, time: f64) -> Result<(), cairo::Error> {
+    thread_local! { static FOG: Result<cairo::ImageSurface,cairo::Error> = build_valley_fog(); }
+    thread_local! { static MASK: Result<cairo::ImageSurface,cairo::Error> = build_tide_fog_mask(); }
+    FOG.with(|fog| {
+        let fog = fog.as_ref().map_err(|error| *error)?;
+        context.save()?;
+        // Follow the far shore and keep the foreground terraces unobscured.
+        context.move_to(0.0, 325.0);
+        context.line_to(400.0, 350.0);
+        context.line_to(900.0, 385.0);
+        context.line_to(1586.0, 365.0);
+        context.line_to(1586.0, 640.0);
+        context.line_to(900.0, 550.0);
+        context.line_to(400.0, 440.0);
+        context.line_to(0.0, 385.0);
+        context.close_path();
+        context.clip();
+        context.push_group();
+        for layer in 0..2 {
+            let seed = f64::from(layer);
+            let drift = time * (2.5 + seed * 1.2) + seed * 570.0;
+            context.save()?;
+            context.translate(-drift, 325.0 + seed * 35.0);
+            context.scale(2.2, 1.05);
+            context.set_source_surface(fog, 0.0, 0.0)?;
+            context.source().set_extend(cairo::Extend::Repeat);
+            context.source().set_filter(cairo::Filter::Bilinear);
+            context.rectangle(drift / 2.2, 0.0, 1586.0 / 2.2, 192.0);
+            context.clip();
+            context.paint_with_alpha(aurora_fog_envelope(time) * (0.85 - seed * 0.15))?;
+            context.restore()?;
+        }
+        context.pop_group_to_source()?;
+        MASK.with(|mask| context.mask_surface(mask.as_ref().map_err(|error| *error)?, 0.0, 0.0))?;
+        context.restore()
+    })
+}
+
 type RelayLightPixels = Vec<Vec<(i32, i32)>>;
 
 fn relay_light_pixels(image: &cairo::ImageSurface) -> Result<RelayLightPixels, cairo::Error> {
     // Existing amber windows, deck lights, and mast lamps in artwork coordinates.
     let regions = [
-        (15, 350, 95, 395),
-        (20, 627, 175, 663),
-        (100, 570, 300, 594),
-        (430, 572, 485, 610),
-        (625, 489, 690, 518),
-        (770, 490, 818, 517),
-        (725, 375, 744, 470),
-        (285, 883, 330, 954),
+        (80, 540, 120, 600),
+        (370, 525, 402, 572),
+        (140, 598, 208, 625),
+        (364, 630, 470, 689),
+        (710, 380, 750, 480),
+        (630, 480, 815, 530),
+        (360, 820, 390, 858),
+        (299, 932, 342, 973),
     ];
     let mut groups = vec![Vec::new(); regions.len()];
     image
@@ -13073,7 +13146,7 @@ fn relay_light_pixels(image: &cairo::ImageSurface) -> Result<RelayLightPixels, c
                         let r = (pixel >> 16) & 255;
                         let g = (pixel >> 8) & 255;
                         let b = pixel & 255;
-                        if r > 90 && g > 38 && r > g * 5 / 4 && g > b * 6 / 5 {
+                        if r > 65 && g > 28 && r > g * 23 / 20 && g > b * 6 / 5 {
                             groups[group].push((x, y));
                         }
                     }
@@ -13088,10 +13161,10 @@ fn relay_light_dimming(time: f64, group: usize) -> f64 {
     let seed = group as f64;
     if group.is_multiple_of(3) {
         // Small uneven lamp flicker, never a synchronized strobe.
-        0.08 + 0.48 * natural_light(time * 1.7, seed * 2.3)
+        0.04 + 0.88 * natural_light(time * 2.3, seed * 2.3)
     } else {
-        let cycle = (time + seed * 3.7) % (11.0 + seed * 2.3);
-        let off_duration = 2.0 + seed * 0.35;
+        let cycle = (time + seed * 3.7) % (6.0 + seed * 1.1);
+        let off_duration = 2.0 + seed * 0.20;
         let off = (cycle / 0.45)
             .min((off_duration - cycle) / 0.45)
             .clamp(0.0, 1.0);
@@ -13219,27 +13292,7 @@ fn draw_scenic_liveness(
     if kind == ScreensaverKind::OutpostAurora {
         draw_aurora_valley_fog(context, time)?;
     } else if kind == ScreensaverKind::OutpostTide {
-        // Low translucent haze, moving independently of the slow camera.
-        for layer in 0..3 {
-            let phase = f64::from(layer) * 2.1;
-            let x = w * (0.5 + (time * 0.07 + phase).sin() * 0.35);
-            let y =
-                h * (if kind == ScreensaverKind::OutpostTide {
-                    0.43
-                } else {
-                    0.55
-                }) + phase.sin() * h * 0.015;
-            context.save()?;
-            context.translate(x, y);
-            context.scale(w * 0.19, h * 0.028);
-            let mist = cairo::RadialGradient::new(0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
-            mist.add_color_stop_rgba(0.0, 0.50, 0.64, 0.60, 0.14);
-            mist.add_color_stop_rgba(1.0, 0.50, 0.64, 0.60, 0.0);
-            context.set_source(&mist)?;
-            context.arc(0.0, 0.0, 1.0, 0.0, std::f64::consts::TAU);
-            context.fill()?;
-            context.restore()?;
-        }
+        draw_tide_fog(context, time)?;
     } else {
         // A small shuttle visibly departs the station, then the next one
         // arrives on the reverse route. Never more than one craft at a time.
@@ -17976,6 +18029,25 @@ mod tests {
     }
 
     #[test]
+    fn tide_fog_drifts_clears_and_preserves_sky_and_foreground() {
+        let render = |time| {
+            let mut surface =
+                cairo::ImageSurface::create(cairo::Format::ARgb32, 1586, 992).unwrap();
+            let context = cairo::Context::new(&surface).unwrap();
+            draw_tide_fog(&context, time).unwrap();
+            drop(context);
+            surface.data().unwrap().to_vec()
+        };
+        let thick = render(30.0);
+        assert!(thick.iter().any(|byte| *byte != 0));
+        assert_ne!(thick, render(35.0));
+        assert!(render(80.0).iter().all(|byte| *byte == 0));
+        for (x, y) in [(800, 200), (130, 490), (600, 700), (1200, 850)] {
+            assert_eq!(&thick[(y * 1586 + x) * 4..(y * 1586 + x + 1) * 4], &[0; 4]);
+        }
+    }
+
+    #[test]
     fn relay_lamps_sample_existing_lights_and_cycle_independently() {
         let image = cairo::ImageSurface::create_from_png(&mut std::io::Cursor::new(
             include_bytes!("../../../design/backgrounds/outpost-relay-scene.png").as_slice(),
@@ -17994,6 +18066,31 @@ mod tests {
                 assert!(values.iter().any(|v| *v < 0.08));
             }
         }
+        // Verify visible change in rendered lamp pixels, not just timer values.
+        let render = |time| {
+            let mut surface =
+                cairo::ImageSurface::create(cairo::Format::ARgb32, 1586, 992).unwrap();
+            let context = cairo::Context::new(&surface).unwrap();
+            context.set_source_surface(&image, 0.0, 0.0).unwrap();
+            context.paint().unwrap();
+            draw_relay_ship_lights(&context, time).unwrap();
+            drop(context);
+            surface.data().unwrap().to_vec()
+        };
+        let on = render(0.0);
+        let off = render(5.0);
+        let changed = groups
+            .iter()
+            .flatten()
+            .filter(|&&(x, y)| {
+                let offset = ((y * 1586 + x) * 4) as usize;
+                on[offset..offset + 3]
+                    .iter()
+                    .zip(&off[offset..offset + 3])
+                    .any(|(a, b)| a.abs_diff(*b) > 40)
+            })
+            .count();
+        assert!(changed > 100, "only {changed} lamp pixels changed visibly");
         assert_ne!(relay_light_dimming(8.0, 1), relay_light_dimming(8.0, 2));
     }
 
