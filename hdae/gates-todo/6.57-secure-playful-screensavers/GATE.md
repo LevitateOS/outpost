@@ -11,6 +11,11 @@ current-user unlock through OLM.
 
 ## Approved scope
 
+- Owner requested thick rolling valley fog in Aurora. Two cached textured
+  banks drift independently behind the near ridge, fade in over 40 seconds,
+  linger for 25, clear over 30, remain absent for 15, and repeat. Lower distant
+  slopes can be submerged; peaks and sky remain clear. Reduced-motion stays still.
+
 - Owner requested ship-light activity in Relay. Eight selected groups of
   existing amber window/deck/mast pixels now flicker or independently dim off
   for a few seconds on staggered cycles. No new lights or changes to other
@@ -184,6 +189,13 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+- Aurora valley fog: 131 compositor tests passed, one manual export ignored;
+  strict Clippy, formatting, and explicit export passed. Regression verifies
+  complete clearing, return, smooth timing, drift, and protected peaks/foreground.
+  Initial hard ridge edge found during visual inspection was feathered; corrected
+  evidence is `/private/tmp/outpost-valley-fog-final.png`. Final warm render
+  means: Grid 10.1 ms, Tide 12.4 ms, Aurora 20.4 ms, Relay 14.4 ms. Aurora
+  remains above the 16.7 ms target; these are render costs, not live FPS.
 - Relay ship lights: 130 compositor tests passed, one manual export ignored;
   strict Clippy and formatting passed. Regression confirms all eight sampled
   light groups are nonempty, bounded, and independently reach on/off states.

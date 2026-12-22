@@ -12908,6 +12908,109 @@ fn draw_scenic_outpost(
     })
 }
 
+fn aurora_fog_envelope(time: f64) -> f64 {
+    let phase = (time + 24.0) % 110.0;
+    let smooth = |x: f64| {
+        let x = x.clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
+    };
+    if phase < 40.0 {
+        smooth(phase / 40.0)
+    } else if phase < 65.0 {
+        1.0
+    } else if phase < 95.0 {
+        1.0 - smooth((phase - 65.0) / 30.0)
+    } else {
+        0.0
+    }
+}
+
+fn build_valley_fog() -> Result<cairo::ImageSurface, cairo::Error> {
+    let mut image = cairo::ImageSurface::create(cairo::Format::ARgb32, 640, 192)?;
+    let stride = image.stride() as usize;
+    {
+        let mut data = image.data().map_err(|_| cairo::Error::ReadError)?;
+        for y in 0..192 {
+            for x in 0..640 {
+                let u = x as f64 / 640.0;
+                let v = y as f64 / 191.0;
+                // Crossfade periodic noise at the horizontal seam so wrapping
+                // banks cannot pop or expose a straight texture edge.
+                let cloud = nebula_detail(u * 8.0 + 30.0, v * 4.0 + 20.0) * (1.0 - u)
+                    + nebula_detail((u - 1.0) * 8.0 + 30.0, v * 4.0 + 20.0) * u;
+                let edge = (v * std::f64::consts::PI).sin().powi(2);
+                let alpha = edge * (0.40 + cloud * 0.65).min(0.94);
+                let a = (alpha * 255.0) as u32;
+                let r = (alpha * 157.0) as u32;
+                let g = (alpha * 177.0) as u32;
+                let b = (alpha * 181.0) as u32;
+                let offset = y * stride + x * 4;
+                data[offset..offset + 4]
+                    .copy_from_slice(&((a << 24) | (r << 16) | (g << 8) | b).to_ne_bytes());
+            }
+        }
+    }
+    image.mark_dirty();
+    Ok(image)
+}
+
+fn draw_aurora_valley_fog(context: &cairo::Context, time: f64) -> Result<(), cairo::Error> {
+    let density = aurora_fog_envelope(time);
+    if density == 0.0 {
+        return Ok(());
+    }
+    thread_local! { static FOG: Result<cairo::ImageSurface,cairo::Error> = build_valley_fog(); }
+    FOG.with(|fog| {
+        let fog = fog.as_ref().map_err(|error| *error)?;
+        context.save()?;
+        // The near ridge blocks the valley fog. Distant lower slopes can be
+        // submerged, while peaks and the aurora remain clear.
+        context.move_to(0.0, 455.0);
+        context.line_to(1586.0, 455.0);
+        for (x, y) in [
+            (1586., 840.),
+            (1300., 800.),
+            (1100., 757.),
+            (900., 716.),
+            (700., 667.),
+            (500., 622.),
+            (300., 578.),
+            (150., 550.),
+            (0., 518.),
+        ] {
+            context.line_to(x, y);
+        }
+        context.close_path();
+        context.clip();
+        context.push_group();
+        for layer in 0..2 {
+            context.save()?;
+            let seed = f64::from(layer);
+            let drift = time * (2.5 + seed * 1.2) + seed * 570.0;
+            context.translate(
+                -drift,
+                455.0 + seed * 35.0 + (time * 0.045 + seed).sin() * 8.0,
+            );
+            context.scale(3.0, 1.2 + seed * 0.25);
+            context.set_source_surface(fog, 0.0, 0.0)?;
+            context.source().set_extend(cairo::Extend::Repeat);
+            context.source().set_filter(cairo::Filter::Bilinear);
+            context.rectangle(drift / 3.0, 0.0, 1586.0 / 3.0, 192.0);
+            context.clip();
+            context.paint_with_alpha(density * (0.90 - seed * 0.18))?;
+            context.restore()?;
+        }
+        context.pop_group_to_source()?;
+        // Feather the near-ridge boundary so small tracing differences cannot
+        // produce a straight cut across the textured snow.
+        let edge = cairo::LinearGradient::new(0.0, 480.0, -8.0, 514.0);
+        edge.add_color_stop_rgba(0.0, 1.0, 1.0, 1.0, 1.0);
+        edge.add_color_stop_rgba(1.0, 1.0, 1.0, 1.0, 0.0);
+        context.mask(&edge)?;
+        context.restore()
+    })
+}
+
 type RelayLightPixels = Vec<Vec<(i32, i32)>>;
 
 fn relay_light_pixels(image: &cairo::ImageSurface) -> Result<RelayLightPixels, cairo::Error> {
@@ -13077,7 +13180,9 @@ fn draw_scenic_liveness(
     if kind == ScreensaverKind::OutpostRelay {
         draw_relay_ship_lights(context, time)?;
     }
-    if kind != ScreensaverKind::OutpostRelay {
+    if kind == ScreensaverKind::OutpostAurora {
+        draw_aurora_valley_fog(context, time)?;
+    } else if kind == ScreensaverKind::OutpostTide {
         // Low translucent haze, moving independently of the slow camera.
         for layer in 0..3 {
             let phase = f64::from(layer) * 2.1;
@@ -17805,6 +17910,32 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn aurora_valley_fog_rolls_clears_and_returns_without_covering_peaks() {
+        assert_eq!(aurora_fog_envelope(80.0), 0.0);
+        assert_eq!(aurora_fog_envelope(30.0), 1.0);
+        assert!(aurora_fog_envelope(100.0) > 0.0);
+        let render = |time| {
+            let mut surface =
+                cairo::ImageSurface::create(cairo::Format::ARgb32, 1586, 992).unwrap();
+            let context = cairo::Context::new(&surface).unwrap();
+            draw_aurora_valley_fog(&context, time).unwrap();
+            drop(context);
+            surface.data().unwrap().to_vec()
+        };
+        let thick = render(30.0);
+        assert!(thick.iter().any(|byte| *byte != 0));
+        assert!(render(80.0).iter().all(|byte| *byte == 0));
+        assert_ne!(thick, render(32.0));
+        for (x, y) in [(1073, 359), (800, 200), (50, 700), (800, 900)] {
+            assert_eq!(&thick[(y * 1586 + x) * 4..(y * 1586 + x + 1) * 4], &[0; 4]);
+        }
+        for frame in 0..6600 {
+            let t = f64::from(frame) / 60.0;
+            assert!((aurora_fog_envelope(t) - aurora_fog_envelope(t + 1.0 / 60.0)).abs() < 0.002);
         }
     }
 

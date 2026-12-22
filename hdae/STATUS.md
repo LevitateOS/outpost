@@ -1,5 +1,14 @@
 # Current checkpoint
 
+- Aurora rolling valley fog deployed to Rocky; 131 tests and strict Clippy
+  passed. Owner visual review pending. Aurora render benchmark is now 20.4 ms,
+  above the 16.7 ms target; live frame rate has not been measured.
+
+- Owner requested thick rolling valley fog in Aurora. Two cached textured
+  banks drift independently behind the near ridge, fade in over 40 seconds,
+  linger for 25, clear over 30, remain absent for 15, and repeat. Lower distant
+  slopes can be submerged; peaks and sky remain clear. Reduced-motion stays still.
+
 - Relay ship-light flicker and independent on/off cycles deployed to Rocky.
   130 tests and strict Clippy passed; owner visual review remains pending.
 
