@@ -11,6 +11,11 @@ current-user unlock through OLM.
 
 ## Approved scope
 
+- Owner requests photographic planets from a flying spacecraft perspective,
+  near moon/ring passes, and super-smooth motion. Improve surface presentation,
+  continuous camera travel and frame cost; include licensed spacecraft moon
+  mosaics with credits. Verify every visit and transition before Rocky review.
+
 - Owner requested no Gravity Field trails and substantially more dots. Remove
   trail storage/rendering and increase tracers within the measured CPU budget.
   Replace Solar Journey's independent flybys with one Sun-centered system,
@@ -229,6 +234,35 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+- Spaceship refinement: 12-stop route visits all eight planets plus Moon,
+  Europa, Ganymede and Enceladus. Close views use lateral motion and perspective
+  ray/sphere texture projection, Sun-facing shading and restrained ocean glint.
+  Orbital time is slowed 100-fold from the previous revision; camera direction
+  uses spherical interpolation and all stage joins have matching velocity.
+  Small body render sizes follow projected diameter rather than coarse jumps.
+- New NASA-hosted USGS/JPL/Caltech Voyager moon mosaics and the licensed Solar
+  System Scope ring profile are credited. The partial Triton mosaic was rejected
+  after visual inspection exposed its missing coverage; Ganymede replaces it.
+  Saturn's many annular drawing calls cost about 46 ms per frame during this
+  revision's first profile. One projected ring texture with sphere occlusion and
+  planet shadow reduced that pass to about 9.5 ms before the final quality pass.
+- New regressions cover camera velocity/angular continuity at every stage,
+  collision clearance through the full route, texture-projection angular error,
+  and ring silhouette/occlusion. Existing reduced-motion, persistence, policy,
+  wake and gravity behavior remain unchanged. 140 tests passed; strict Clippy,
+  architecture 6/6, formatting, diff checks and QEMU host readiness passed.
+  Both ignored manual tests were explicitly run: full-route timing and actual
+  production-renderer export. Route timing at 1280x800 across 16 windows of 60
+  frames: means 3.2-14.1 ms; worst window p95 14.6 ms, maximum 14.8 ms. Full scene
+  wrapper averaged 13.7 ms near Earth. These are CPU render costs, not delivered
+  live FPS. Live smoothness and photographic appearance need owner review.
+- Final ring projection matches the planet equator, uses a bounded image sized
+  to visible area and a once-prefiltered radial profile to suppress shimmer.
+  Camera positions use physical radii/distances and simplified orbital phases;
+  scene-time acceleration and photographic mosaic coverage remain documented
+  limitations. Final images retained in Rocky `/tmp/outpost-flight/`; every
+  planet and moon stop was exported, and representative close compositions,
+  parent planets, ring shadows and source imagery were visually inspected.
 - Revision `83e2b13` deployed to retained Rocky VM. Installed compositor matches
   release SHA-256 `f9f0c429ee6bc94e75720bc440fd164d39f8a2aa4768cdf4a803f9a2db609177`;
   credits installed and OLM restarted active. VM at login; owner preview review

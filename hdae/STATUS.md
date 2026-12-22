@@ -1,5 +1,11 @@
 # Current checkpoint
 
+- Owner requests a fully photographic spaceship-style Solar Journey, prominent
+  moon/ring flybys and substantially smoother motion. Revise camera trajectory,
+  perspective and surface shading; add credited spacecraft-derived moon maps.
+  Profile close views and transitions, eliminate abrupt render-detail changes,
+  test camera continuity/collision clearance and deploy for owner review.
+
 - Latest revision `83e2b13` deployed to Rocky: 3,200 gravity dots without trails,
   physical-scale solar travel and photographic maps/Milky Way. 137 tests, strict
   Clippy, architecture 6/6, formatting, host QEMU readiness and renderer exports

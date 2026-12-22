@@ -33,8 +33,28 @@ ratios: https://nssdc.gsfc.nasa.gov/planetary/factsheet/ and
 https://nssdc.gsfc.nasa.gov/planetary/factsheet/sunfact.html . Circular coplanar
 orbits, fixed starting phases and accelerated rotations are illustrative, not a
 dated ephemeris. Earth has its Moon at the corresponding physical scale.
-Camera speed changes deliberately; faint orbit guides and point markers keep
-unresolved bodies readable at whole-system distances. Rings are procedural.
+Camera speed changes deliberately; unresolved bodies remain points at whole-system distances. Ring geometry is procedural; its color/opacity comes from the credited radial map below.
 No NASA or Solar System Scope endorsement is implied. These credits travel
 with the source and install as `/usr/share/outpost/SOLAR-CREDITS.md`; the Solar Journey chooser also names the texture providers
 and license. Runtime performs no downloads.
+
+## Spacecraft moon flybys and ring profile
+
+`europa.png`: USGS, JPL and Caltech Voyager mosaic, from NASA's 3D Resources:
+https://science.nasa.gov/3d-resources/jupiter-europa/
+`enceladus.png`: Voyager mosaic from JPL/Caltech planetary maps, published at
+https://science.nasa.gov/3d-resources/saturn-enceladus/
+`ganymede.png`: USGS, JPL and Caltech Voyager mosaic:
+https://science.nasa.gov/3d-resources/jupiter-ganymede/
+Downloaded 2026-12-22 from each page's JPEG download and converted to PNG.
+Coverage and resolution vary with the original spacecraft observations.
+NASA media guidance: https://www.nasa.gov/nasa-brand-center/images-and-media/
+
+`saturn_ring.png`: Solar System Scope, CC BY 4.0 as above. Original 2048x125 RGBA:
+https://www.solarsystemscope.com/textures/download/2k_saturn_ring_alpha.png
+The radial profile is projected onto the physical ring plane with sphere
+occlusion and the planet's shadow. Planet surfaces use perspective ray/sphere
+intersections and Sun-relative shading. All eight planets retain photographic
+maps; these are rendered reconstructions, not recordings of a real flight.
+The camera visits Earth, Moon, Mars, Jupiter, Europa, Ganymede, Saturn,
+Enceladus, Uranus, Neptune, Mercury and Venus. Orbits and time remain illustrative.
