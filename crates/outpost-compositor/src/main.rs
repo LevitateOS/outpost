@@ -721,7 +721,7 @@ impl Default for Preferences {
             overview_background: "ember-reach".to_owned(),
             application_scale_percent: DEFAULT_APPLICATION_SCALE_PERCENT,
             reduced_motion: false,
-            screensaver: ScreensaverKind::EmberField,
+            screensaver: ScreensaverKind::OutpostDrift,
             screensaver_idle_seconds: 300,
             screensaver_lock_delay_seconds: Some(30),
             high_contrast: false,
@@ -16624,7 +16624,7 @@ mod tests {
     #[test]
     fn screensaver_preferences_are_bounded_persisted_and_safe_by_default() {
         let defaults = Preferences::default();
-        assert_eq!(defaults.screensaver, ScreensaverKind::EmberField);
+        assert_eq!(defaults.screensaver, ScreensaverKind::OutpostDrift);
         assert_eq!(defaults.screensaver_idle_seconds, 300);
         assert_eq!(defaults.screensaver_lock_delay_seconds, Some(30));
 

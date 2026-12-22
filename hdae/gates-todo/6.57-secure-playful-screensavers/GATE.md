@@ -10,6 +10,9 @@ timing while preserving a compositor-owned security boundary and PAM-backed
 current-user unlock through OLM.
 
 ## Approved scope
+- Default to Outpost after five minutes idle, requiring authentication on wake
+  after thirty seconds of screensaver activity; retain other selectable scenes
+  and existing saved user preferences.
 - Add three original built-in compositor-owned scenes: an atmospheric particle
   field, geometric orbital motion, and a playful drifting Outpost four-square
   mark.
@@ -130,6 +133,10 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+- Default-scene revision: preference regression verifies Outpost, 300 seconds
+  idle, and 30 seconds lock delay while preserving saved selections. Rocky
+  passes 120 compositor tests, 23 platform tests, and strict compositor Clippy;
+  release build redeployed successfully.
 - Traffic revision adds sparse cycle-varied drone flights, traveling road-dot
   pulses, and moving orbital lights through the same Cairo renderer. A stationary
   camera regression checks independent sky and ground animation and deterministic

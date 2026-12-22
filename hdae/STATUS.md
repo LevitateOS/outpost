@@ -1,5 +1,9 @@
 # Current checkpoint
 
+- Owner-selected defaults: Outpost, five minutes idle, thirty seconds after
+  screensaver activation before wake requires authentication. Other scenes stay
+  selectable and saved user preferences remain authoritative.
+
 - Latest motion addition: sparse cycle-varied drone flybys, traveling road-dot
   pulses, and three moving orbital lights, all in the existing Cairo renderer.
   Reduced motion remains the exact static artwork. Independent traffic rendering
