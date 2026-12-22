@@ -34,6 +34,11 @@
   that ignores its launch release and consumes the next input. Rocky compositor
   tests pass 117/117 with strict Clippy; the revised release build is deployed
   for visual review.
+- Rapid pointer motion during Workspace-to-Overview zoom no longer applies the
+  final Overview hover geometry over an in-flight card. Hover is cleared for
+  the transition and resolved from the current pointer only after the zoom
+  settles. Rocky compositor tests pass 118/118 with strict Clippy, and the
+  corrected release build is deployed for owner visual review.
 - Last evidence: Gate 6.56 technical work is complete through `f33b1c7` on the
   branch based on merged `main` `6c61e3f`. Host Shell 46/46, OLM 21/21, tokens
   28/28, Greeter 4/4, strict Clippy, architecture 6/6, and the QEMU harness

@@ -7076,6 +7076,18 @@ impl State {
             .is_some_and(|transition| transition.finished(Instant::now()))
         {
             self.view_transition = None;
+            let hovered = overview_hover_during_transition(
+                self.view_mode,
+                false,
+                overview_card_hit(
+                    self.output.size,
+                    &self.workspace_active,
+                    self.pointer_location,
+                ),
+            );
+            if self.view_mode == ViewMode::Overview {
+                self.set_overview_hovered(hovered);
+            }
         }
         if self.view_transition.is_some() {
             self.output_dirty = true;
@@ -7264,16 +7276,10 @@ impl State {
             self.workspace_title_edit = None;
             self.overview_system_settings_open = false;
             self.view_mode = view_mode;
-            let hovered = if view_mode == ViewMode::Overview {
-                overview_card_hit(
-                    self.output.size,
-                    &self.workspace_active,
-                    self.pointer_location,
-                )
-            } else {
-                None
-            };
-            self.set_overview_hovered(hovered);
+            // Overview hover overlays use final card geometry. Activating one
+            // while the card is still zooming can composite a stationary edge
+            // over moving Workspace content, so resolve hover on completion.
+            self.set_overview_hovered(overview_hover_during_transition(view_mode, true, None));
             self.pending_input_at = Some(input_at);
             self.sync_visibility();
             self.update_cursor_shape();
@@ -7669,7 +7675,9 @@ impl State {
             }
             WorkspaceCreationAction::Cancel => {
                 self.workspace_creation = None;
-                self.update_overview_hover();
+                if self.view_transition.is_none() {
+                    self.update_overview_hover();
+                }
                 self.output_dirty = true;
                 self.full_output_damage = true;
                 return Ok(());
@@ -8577,7 +8585,9 @@ impl State {
                 if let Err(error) = self.refresh_notification_toasts(Instant::now()) {
                     tracing::warn!(?error, "could not update notification hover");
                 }
-                self.update_overview_hover();
+                if self.view_transition.is_none() {
+                    self.update_overview_hover();
+                }
                 self.damage_cursor_motion(previous);
                 self.update_interactive_action();
                 self.update_cursor_shape();
@@ -9982,6 +9992,18 @@ fn overview_click_target(
     }
     view_hit(workspaces, active, size, view_mode, point)
         .map(|(workspace, _)| ViewMode::Workspace(workspace))
+}
+
+fn overview_hover_during_transition(
+    view_mode: ViewMode,
+    transition_active: bool,
+    settled_hover: Option<usize>,
+) -> Option<usize> {
+    if view_mode == ViewMode::Overview && !transition_active {
+        settled_hover
+    } else {
+        None
+    }
 }
 
 fn overview_context_target(
@@ -17222,6 +17244,22 @@ mod tests {
         assert!(midpoint[0].rect.size.w > to[0].rect.size.w);
         assert_eq!(transition.frame(started_at + OVERVIEW_ENTER_DURATION), to);
         assert!(transition.finished(started_at + OVERVIEW_ENTER_DURATION));
+    }
+
+    #[test]
+    fn overview_hover_waits_until_zoom_geometry_has_settled() {
+        assert_eq!(
+            overview_hover_during_transition(ViewMode::Overview, true, Some(0)),
+            None
+        );
+        assert_eq!(
+            overview_hover_during_transition(ViewMode::Workspace(0), false, Some(0)),
+            None
+        );
+        assert_eq!(
+            overview_hover_during_transition(ViewMode::Overview, false, Some(0)),
+            Some(0)
+        );
     }
 
     #[test]

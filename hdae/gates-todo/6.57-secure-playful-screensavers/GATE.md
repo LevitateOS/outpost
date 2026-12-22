@@ -154,6 +154,12 @@ current-user unlock through OLM.
   Preview action. Rocky passed compositor tests 117/117 and strict Clippy,
   including tile hit targets, all subpage render paths, and launch-release-safe
   preview dismissal.
+- Rapid pointer motion during the Workspace-to-Overview zoom exposed a static
+  final-card hover overlay while the selected card was still moving. Overview
+  hover is now suppressed during either transition direction and recomputed
+  from the current pointer after the final geometry settles. Rocky passed the
+  compositor suite 118/118 and strict Clippy, including a deterministic
+  regression test for the transition boundary; the release build is deployed.
 - The retained Rocky journey rendered Ember Field, Orbit Garden, Outpost Drift,
   and reduced-motion Outpost Drift; verified first-wake consumption, exact
   five-second locking, denied bad credentials, accepted current-user PAM
