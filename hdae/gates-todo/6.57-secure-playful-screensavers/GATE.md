@@ -11,6 +11,10 @@ current-user unlock through OLM.
 
 ## Approved scope
 
+- Owner rejected the sparse star field. Increase each scene from 145 to 1,200
+  stars, with varied larger points, brighter visibility, and stronger independent
+  twinkling. Preserve the established sky masks and foreground exclusion.
+
 - Owner requested starry skies, twinkling stars, distant slowly rotating
   galaxies, and a Relay nebula with drifting internal lights. Implemented via
   the existing Cairo scene path in conservative sky-only regions, with faded
@@ -157,6 +161,12 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+- Dense-star revision: 126 tests, strict Clippy, formatting, and explicit
+  renderer export passed. Final release installed and OLM restarted in Rocky.
+  Natural scatter replaces the regular placement pattern found in visual review.
+  Mean warm render costs: Grid 8.6 ms, Tide 11.5 ms, Aurora 16.3 ms, Relay
+  10.3 ms; live delivered frame rate is not established by this benchmark.
+  Final review frame: `/private/tmp/outpost-dense-stars-final.png`.
 - Celestial sky revision: Rocky compositor 126 tests passed, one exporter
   ignored by default; strict Clippy and formatting passed. Explicit exporter
   passed and frames were visually inspected at `/private/tmp/outpost-sky-review/`.

@@ -12341,22 +12341,28 @@ fn draw_celestial_sky(
             context.fill()?;
         }
     }
-    for star in 0..145 {
+    for star in 0..1200 {
         let seed = f64::from(star);
-        let u = (seed * 0.618_033_988_75 + 0.13).fract();
-        let v = (seed * 0.414_213_562_37 + 0.27).fract();
+        let u = ((seed * 127.1 + 311.7).sin() * 43_758.545_3).fract().abs();
+        let v = ((seed * 269.5 + 183.3).sin() * 43_758.545_3).fract().abs();
         // Fade the field edges instead of exposing the rectangular sky mask.
         let edge = (u * 14.0)
             .min((1.0 - u) * 14.0)
             .min(v * 12.0)
             .min((1.0 - v) * 12.0)
             .min(1.0);
-        let alpha = edge * (0.12 + 0.40 * natural_light(time * 0.7, seed * 2.13));
+        let alpha = edge * (0.20 + 0.78 * natural_light(time * 1.1, seed * 2.13));
         context.set_source_rgba(0.78 + 0.16 * (seed * 1.7).sin().abs(), 0.85, 0.89, alpha);
         context.arc(
             sky_x(u),
             sky_y(v),
-            if star % 13 == 0 { 1.0 } else { 0.55 },
+            if star % 17 == 0 {
+                1.35
+            } else if star % 5 == 0 {
+                0.9
+            } else {
+                0.65
+            },
             0.0,
             std::f64::consts::TAU,
         );

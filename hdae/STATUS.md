@@ -1,5 +1,12 @@
 # Current checkpoint
 
+- Dense-star correction deployed to Rocky; 126 tests and strict Clippy passed.
+  Final visual review confirms natural scatter. Await owner motion review.
+
+- Owner rejected the sparse star field. Increase each scene from 145 to 1,200
+  stars, with varied larger points, brighter visibility, and stronger independent
+  twinkling. Preserve the established sky masks and foreground exclusion.
+
 - Celestial effects deployed successfully to Rocky with `make qemu-redeploy`;
   126 tests and strict Clippy passed. Owner visual review remains next.
 
