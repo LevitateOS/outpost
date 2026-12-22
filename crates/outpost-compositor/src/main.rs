@@ -5089,6 +5089,23 @@ impl State {
             .active_started_at()
             .filter(|_| !self.preferences.reduced_motion)
             .map(|_| SCREENSAVER_FRAME_INTERVAL);
+        if defer_screensaver_frame(
+            now,
+            self.next_content_frame_at,
+            self.screensaver.active_started_at().is_some(),
+            self.preferences.reduced_motion,
+            self.output_dirty || self.scheduler.frame_needed(),
+            self.full_output_damage || self.pending_input_at.is_some(),
+        ) {
+            return wheel_timeout
+                .into_iter()
+                .chain(notification_timeout)
+                .chain(screensaver_timeout)
+                .chain(animation_timeout)
+                .min()
+                .unwrap_or(Duration::from_secs(1))
+                .min(Duration::from_secs(1));
+        }
         if self.output.flip_pending
             || !compositor_frame_needed(
                 self.output_dirty,
@@ -6757,13 +6774,13 @@ impl State {
         ) {
             return Ok(());
         }
-        if defer_animated_screensaver_frame(
+        if defer_screensaver_frame(
             Instant::now(),
             self.next_content_frame_at,
             self.screensaver.active_started_at().is_some(),
             self.preferences.reduced_motion,
-            self.full_output_damage,
-            self.pending_input_at.is_some(),
+            self.output_dirty || self.scheduler.frame_needed(),
+            self.full_output_damage || self.pending_input_at.is_some(),
         ) {
             return Ok(());
         }
@@ -11190,19 +11207,21 @@ fn frame_pacing_wait(now: Instant, next_content_frame_at: Instant, urgent: bool)
     }
 }
 
-fn defer_animated_screensaver_frame(
+fn defer_screensaver_frame(
     now: Instant,
     next_content_frame_at: Instant,
     active: bool,
     reduced_motion: bool,
-    full_output_damage: bool,
-    pending_input: bool,
+    content_dirty: bool,
+    urgent: bool,
 ) -> bool {
-    active
-        && !reduced_motion
-        && !full_output_damage
-        && !pending_input
-        && now < next_content_frame_at
+    if !active || urgent {
+        return false;
+    }
+    if reduced_motion {
+        return !content_dirty;
+    }
+    now < next_content_frame_at
 }
 
 const fn compositor_frame_needed(
@@ -14445,19 +14464,18 @@ mod tests {
     }
 
     #[test]
-    fn animated_screensaver_frames_are_capped_without_delaying_wake_input() {
+    fn screensaver_frames_are_bounded_without_delaying_wake_input() {
         let now = Instant::now();
         let next = now + SCREENSAVER_FRAME_INTERVAL;
-        assert!(defer_animated_screensaver_frame(
+        assert!(defer_screensaver_frame(
             now, next, true, false, false, false,
         ));
-        assert!(!defer_animated_screensaver_frame(
+        assert!(!defer_screensaver_frame(
             now, next, true, false, false, true,
         ));
-        assert!(!defer_animated_screensaver_frame(
-            now, next, true, true, false, false,
-        ));
-        assert!(!defer_animated_screensaver_frame(
+        assert!(defer_screensaver_frame(now, next, true, true, false, false,));
+        assert!(!defer_screensaver_frame(now, next, true, true, true, false,));
+        assert!(!defer_screensaver_frame(
             next, next, true, false, false, false,
         ));
     }
