@@ -1,5 +1,14 @@
 # Current checkpoint
 
+- Textured nebula and stronger star pulsation deployed to Rocky; 128 tests
+  and strict Clippy passed. Next action is owner visual/motion review.
+
+- Owner requested more stars and stronger pulsation plus a recognizable Relay
+  nebula. Increase candidate stars to 1,300 for landscapes/Grid and 2,000 for
+  Relay, preserving foreground masking and varied brightness. Replace circular
+  cloud/light sprites with cached multiscale gas filaments and dark dust lanes;
+  illumination travels through the nebula texture itself.
+
 - Foreground-aware sky revision deployed to Rocky; 127 tests and strict Clippy
   passed. Owner review remains pending. Aurora benchmark is 17.4 ms per frame,
   slightly over the 16.7 ms target; other scenes are below it.

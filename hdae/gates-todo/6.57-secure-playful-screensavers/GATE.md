@@ -11,6 +11,12 @@ current-user unlock through OLM.
 
 ## Approved scope
 
+- Owner requested more stars and stronger pulsation plus a recognizable Relay
+  nebula. Increase candidate stars to 1,300 for landscapes/Grid and 2,000 for
+  Relay, preserving foreground masking and varied brightness. Replace circular
+  cloud/light sprites with cached multiscale gas filaments and dark dust lanes;
+  illumination travels through the nebula texture itself.
+
 - Owner approved replacing rectangular sky regions with traced foreground
   occlusion, fewer stars with a steep brightness distribution, mostly steady
   light and independently subtle twinkle, atmosphere attenuation, and diffuse
@@ -168,6 +174,13 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+- Nebula/star refinement: 128 compositor tests passed (one manual exporter
+  ignored), strict Clippy and formatting passed, explicit renderer export passed.
+  Nebula regression verifies deterministic varied alpha texture and time-dependent
+  illumination. Rendered Relay frame inspected at
+  `/private/tmp/outpost-nebula-review/outpost-relay-8.png`. Mean warm render costs:
+  Grid 9.6 ms, Tide 11.9 ms, Aurora 17.3 ms, Relay 13.5 ms. Aurora remains
+  slightly above the 16.7 ms target; live frame delivery remains unmeasured.
 - Foreground-mask correction: 127 compositor tests passed, one exporter ignored
   by default; strict Clippy, formatting, and explicit render export passed.
   Tests cover planets, station, mountains, open image edges, deterministic

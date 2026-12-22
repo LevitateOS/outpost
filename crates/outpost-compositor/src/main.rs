@@ -12611,6 +12611,88 @@ fn load_sky_mask(kind: ScreensaverKind, bytes: &[u8]) -> Result<cairo::ImageSurf
     Ok(mask)
 }
 
+// Cached multiscale gas density: domain-warped filaments and dark dust lanes,
+// rather than a collection of circular glow sprites.
+fn nebula_noise(x: f64, y: f64) -> f64 {
+    let ix = x.floor();
+    let iy = y.floor();
+    let sx = x.fract() * x.fract() * (3.0 - 2.0 * x.fract());
+    let sy = y.fract() * y.fract() * (3.0 - 2.0 * y.fract());
+    let hash = |a: f64, b: f64| ((a * 127.1 + b * 311.7).sin() * 43758.5453).fract().abs();
+    let top = hash(ix, iy) * (1.0 - sx) + hash(ix + 1.0, iy) * sx;
+    let bottom = hash(ix, iy + 1.0) * (1.0 - sx) + hash(ix + 1.0, iy + 1.0) * sx;
+    top * (1.0 - sy) + bottom * sy
+}
+
+fn nebula_detail(x: f64, y: f64) -> f64 {
+    let mut value = 0.0;
+    let mut frequency = 1.0;
+    let mut weight = 0.52;
+    for _ in 0..6 {
+        value += nebula_noise(x * frequency + 19.0, y * frequency + 37.0) * weight;
+        frequency *= 2.03;
+        weight *= 0.48;
+    }
+    value
+}
+
+fn build_relay_nebula() -> Result<cairo::ImageSurface, cairo::Error> {
+    let mut image = cairo::ImageSurface::create(cairo::Format::ARgb32, 640, 256)?;
+    let stride = image.stride() as usize;
+    {
+        let mut pixels = image.data().map_err(|_| cairo::Error::ReadError)?;
+        for y in 0..256 {
+            for x in 0..640 {
+                let u = x as f64 / 640.0;
+                let v = y as f64 / 256.0;
+                let warp = nebula_detail(u * 4.0, v * 3.0);
+                let gas = nebula_detail(u * 9.0 + warp * 3.0, v * 5.0 + warp * 2.0);
+                let ridge = (v - 0.52 - (u * 9.0).sin() * 0.13 - (warp - 0.5) * 0.35) / 0.29;
+                let envelope = (-ridge * ridge * 2.0).exp()
+                    * (u * std::f64::consts::PI).sin().powi(2)
+                    * (v * std::f64::consts::PI).sin().powi(2);
+                let dust = nebula_detail(u * 12.0 + 53.0, v * 8.0 + 23.0);
+                let density = ((gas - 0.25) * 2.6).clamp(0.0, 1.0)
+                    * (1.0 - ((dust - 0.48) * 4.0).clamp(0.0, 0.85));
+                let alpha = (envelope * density * 0.88).clamp(0.0, 1.0);
+                let heat = ((gas - 0.40) * 3.0).clamp(0.0, 1.0);
+                let r = ((0.22 + heat * 0.38) * alpha * 255.0) as u32;
+                let g = ((0.38 + heat * 0.24) * alpha * 255.0) as u32;
+                let b = ((0.48 + heat * 0.24) * alpha * 255.0) as u32;
+                let a = (alpha * 255.0) as u32;
+                let offset = y * stride + x * 4;
+                pixels[offset..offset + 4]
+                    .copy_from_slice(&((a << 24) | (r << 16) | (g << 8) | b).to_ne_bytes());
+            }
+        }
+    }
+    image.mark_dirty();
+    Ok(image)
+}
+
+fn draw_relay_nebula(context: &cairo::Context, time: f64) -> Result<(), cairo::Error> {
+    thread_local! { static CLOUD: Result<cairo::ImageSurface,cairo::Error> = build_relay_nebula(); }
+    CLOUD.with(|cloud| {
+        let cloud = cloud.as_ref().map_err(|error| *error)?;
+        context.save()?;
+        context.translate(650.0, 15.0);
+        context.scale(1.30, 1.10);
+        context.set_source_surface(cloud, 0.0, 0.0)?;
+        context.source().set_filter(cairo::Filter::Bilinear);
+        context.paint_with_alpha(0.9 + 0.08 * (time * 0.11).sin())?;
+        // Illumination drifts through the textured gas itself. No round blobs.
+        let light = cairo::LinearGradient::new(0.0, 0.0, 640.0, 100.0);
+        for step in 0..=32 {
+            let u = f64::from(step) / 32.0;
+            let shade = 0.16 + 0.14 * (u * 18.0 - time * 0.28).sin();
+            light.add_color_stop_rgba(u, 0.0, 0.0, 0.0, shade);
+        }
+        context.set_source(&light)?;
+        context.mask_surface(cloud, 0.0, 0.0)?;
+        context.restore()
+    })
+}
+
 fn draw_celestial_sky(
     context: &cairo::Context,
     width: f64,
@@ -12645,43 +12727,12 @@ fn draw_celestial_sky(
     let sky_x = |u: f64| u * 1586.0;
     let sky_y = |v: f64| v * 400.0;
     if kind == ScreensaverKind::OutpostRelay {
-        // Overlapping soft clouds form one distant nebula; lights drift inside
-        // that same envelope, never across the foreground orbital station.
-        let cx = sky_x(0.68);
-        let cy = sky_y(0.45);
-        for cloud in 0..7 {
-            let seed = f64::from(cloud);
-            context.save()?;
-            context.translate(
-                cx + (seed * 1.9).sin() * 75.0,
-                cy + (seed * 2.3).cos() * 16.0,
-            );
-            context.scale(95.0, 28.0);
-            let haze = cairo::RadialGradient::new(0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
-            haze.add_color_stop_rgba(0.0, 0.24 + seed * 0.025, 0.38, 0.55, 0.075);
-            haze.add_color_stop_rgba(1.0, 0.12, 0.32, 0.42, 0.0);
-            context.set_source(&haze)?;
-            context.arc(0.0, 0.0, 1.0, 0.0, std::f64::consts::TAU);
-            context.fill()?;
-            context.restore()?;
-        }
-        for light in 0..6 {
-            let seed = f64::from(light);
-            let x = cx + (time * 0.045 + seed * 2.4).sin() * 92.0;
-            let y = cy + (time * 0.063 + seed * 1.7).cos() * 21.0;
-            let glow = cairo::RadialGradient::new(x, y, 0.0, x, y, 9.0);
-            let alpha = 0.12 + 0.18 * natural_light(time, seed);
-            glow.add_color_stop_rgba(0.0, 0.65, 0.83, 1.0, alpha);
-            glow.add_color_stop_rgba(1.0, 0.35, 0.60, 0.85, 0.0);
-            context.set_source(&glow)?;
-            context.arc(x, y, 9.0, 0.0, std::f64::consts::TAU);
-            context.fill()?;
-        }
+        draw_relay_nebula(context, time)?;
     }
     let count = if kind == ScreensaverKind::OutpostRelay {
-        1100
+        2000
     } else {
-        650
+        1300
     };
     for star in 0..count {
         let seed = f64::from(star);
@@ -12694,9 +12745,10 @@ fn draw_celestial_sky(
         }
         let magnitude = ((seed * 74.7 + 92.1).sin() * 19_641.351).fract().abs();
         // A steep distribution gives many faint stars and very few bright ones.
-        let base = 0.12 + 0.80 * magnitude.powi(5);
-        let amplitude = if star % 9 == 0 { 0.32 } else { 0.07 };
-        let twinkle = 1.0 - amplitude + amplitude * natural_light(time * 0.5, seed * 2.13);
+        let base = 0.18 + 0.80 * magnitude.powi(4);
+        let amplitude = if star % 4 == 0 { 0.85 } else { 0.50 };
+        let twinkle = 1.0 - amplitude
+            + amplitude * (0.5 + 0.5 * (time * (0.7 + magnitude) + seed * 2.13).sin());
         let alpha = base * twinkle;
         context.set_source_rgba(
             0.82 + 0.16 * magnitude,
@@ -17656,6 +17708,30 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn relay_nebula_is_textured_deterministic_and_animated() {
+        let mut a = build_relay_nebula().unwrap();
+        let mut b = build_relay_nebula().unwrap();
+        assert_eq!(a.data().unwrap().to_vec(), b.data().unwrap().to_vec());
+        let data = a.data().unwrap();
+        let alphas: std::collections::BTreeSet<_> = data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|pixel| u32::from_ne_bytes(*pixel) >> 24)
+            .collect();
+        assert!(alphas.len() > 80);
+        assert!(alphas.contains(&0));
+        let render = |time| {
+            let mut image = cairo::ImageSurface::create(cairo::Format::ARgb32, 1586, 992).unwrap();
+            let context = cairo::Context::new(&image).unwrap();
+            draw_relay_nebula(&context, time).unwrap();
+            drop(context);
+            image.data().unwrap().to_vec()
+        };
+        assert_ne!(render(8.0), render(16.0));
     }
 
     #[test]
