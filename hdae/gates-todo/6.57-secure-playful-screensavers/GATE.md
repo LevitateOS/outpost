@@ -10,6 +10,12 @@ timing while preserving a compositor-owned security boundary and PAM-backed
 current-user unlock through OLM.
 
 ## Approved scope
+- Owner approved all three additional scenes: Outpost Tide, Outpost Aurora,
+  and Outpost Relay. Integrate their approved artwork into the existing native
+  scene/preview path with CPU-backed local motion, reduced-motion stills,
+  persisted selection, and restrict-only administrator policy. Keep all six
+  scenes available, with Outpost Grid first and default. Remove the three
+  diamond markers from Grid without changing its established presentation.
 - Default to Outpost after five minutes idle, requiring authentication on wake
   after thirty seconds of screensaver activity; retain other selectable scenes
   and existing saved user preferences.
@@ -58,6 +64,10 @@ current-user unlock through OLM.
 - Multi-output choreography before the Gate 8 display model.
 
 ## Completed work
+- [x] Add approved Tide, Aurora, and Relay artwork and local animation, retain
+  all existing choices, and lay out six tiles with shared hit-test geometry.
+- [x] Remove Grid's diamond markers and orbital dots; obscure sky arcs behind
+  foreground terrain and remove runtime orbital-light overlays.
 - [x] Confirm the Gate 6.57 outcome, timing choices, OLM unlock boundary, and
   final human checkpoint.
 - [x] Create a dedicated branch from current merged `main`.
@@ -133,6 +143,25 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+- Six-scene revision: Rocky compositor passes 123 tests, platform passes 23,
+  and strict compositor Clippy passes. New tests check the three scenes against
+  decoded still artwork with reduced motion, independent local animation with
+  a stationary camera, selection persistence, and every tile's bounds and
+  hit-test at 1280x800, 1024x768, and 800x600. Release build redeployed.
+  Live click-through of all new previews is not verified: QEMU monitor pointer
+  input produced no visible action and native app lookup did not find QEMU.
+- New embedded scene assets: `design/backgrounds/outpost-tide-scene.png`,
+  `outpost-aurora-scene.png`, and `outpost-relay-scene.png`. The approved
+  concept images are used directly. Tide animates small water refraction and
+  low haze, Aurora modulates existing lit curtain pixels with a traveling
+  brightness wave plus haze, Relay varies existing lighting and adds sparse
+  distant flights. Reduced motion disables all effects and camera travel.
+- Built-in image editing removed Grid's three diamond markers, then orbital
+  beads and foreground arc segments, then the remaining lower diagonal dotted
+  arc. The edited image is `design/backgrounds/outpost-survey-scene.png`.
+  Final edit prompt: remove the lower diagonal dotted arc from the lower-left
+  beacon toward the lower right; retain the upward winding beacon roads and
+  keep sky arcs dot-free and behind terrain. Runtime orbital lights are gone.
 - Owner found estimated road overlays misaligned. They are removed; the existing
   artwork's amber road pixels are sampled once and gently dimmed in place with
   offset phases. Regression checks verify that only sampled existing pixels

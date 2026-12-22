@@ -21,16 +21,29 @@ pub enum ScreensaverKind {
     OrbitGarden,
     #[default]
     OutpostDrift,
+    OutpostTide,
+    OutpostAurora,
+    OutpostRelay,
 }
 
 impl ScreensaverKind {
-    pub const ALL: [Self; 3] = [Self::OutpostDrift, Self::EmberField, Self::OrbitGarden];
+    pub const ALL: [Self; 6] = [
+        Self::OutpostDrift,
+        Self::OutpostTide,
+        Self::OutpostAurora,
+        Self::OutpostRelay,
+        Self::EmberField,
+        Self::OrbitGarden,
+    ];
 
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "ember-field" => Some(Self::EmberField),
             "orbit-garden" => Some(Self::OrbitGarden),
             "outpost-drift" => Some(Self::OutpostDrift),
+            "outpost-tide" => Some(Self::OutpostTide),
+            "outpost-aurora" => Some(Self::OutpostAurora),
+            "outpost-relay" => Some(Self::OutpostRelay),
             _ => None,
         }
     }
@@ -40,6 +53,9 @@ impl ScreensaverKind {
             Self::EmberField => "ember-field",
             Self::OrbitGarden => "orbit-garden",
             Self::OutpostDrift => "outpost-drift",
+            Self::OutpostTide => "outpost-tide",
+            Self::OutpostAurora => "outpost-aurora",
+            Self::OutpostRelay => "outpost-relay",
         }
     }
 }

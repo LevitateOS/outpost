@@ -1,5 +1,21 @@
 # Current checkpoint
 
+- Owner approved Tide, Aurora, and Relay; all three are now implemented and
+  deployed alongside Grid, Ember Field, and Orbit Garden. The two-row chooser
+  uses the existing scene rendering and hit-test paths. Tide has subtle water
+  refraction and mist; Aurora has masked illumination waves and haze; Relay
+  has masked lighting and sparse traffic. All retain slow camera travel and
+  exact still artwork in reduced motion. Grid remains first/default.
+- Grid artwork was edited to remove three diamonds, painted orbital beads,
+  and the arc segments crossing foreground terrain. Runtime orbital lights
+  were removed too; road-pixel twinkle and sparse drones remain.
+- Verification: Rocky compositor 123/123, platform 23/23, strict compositor
+  Clippy passed; release redeploy succeeded. A live click-through of every
+  new preview remains unverified because QEMU monitor pointer input had no
+  visible effect and native app lookup could not find the QEMU window.
+  Next action: owner review of all six previews in Overview Settings > Screen
+  Lock. Gate remains open; no publication or closure authorized.
+
 - Owner accepted the road-twinkle presentation and named it **Outpost Grid**.
   It is now first in the chooser and remains the default; persisted identifier
   stays `outpost-drift` for compatibility. Three preview-only generated concepts

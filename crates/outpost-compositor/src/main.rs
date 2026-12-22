@@ -12255,8 +12255,195 @@ fn draw_screensaver_scene(
         ScreensaverKind::OutpostDrift => {
             draw_living_outpost(context, width, height, elapsed, reduced_motion)?;
         }
+        ScreensaverKind::OutpostTide
+        | ScreensaverKind::OutpostAurora
+        | ScreensaverKind::OutpostRelay => {
+            draw_scenic_outpost(context, width, height, kind, elapsed, reduced_motion)?;
+        }
     }
     context.restore()?;
+    Ok(())
+}
+
+struct ScenicArtwork {
+    image: cairo::ImageSurface,
+    light_mask: cairo::ImageSurface,
+}
+
+impl ScenicArtwork {
+    fn load(bytes: &[u8]) -> Result<Self, cairo::Error> {
+        let image = cairo::ImageSurface::create_from_png(&mut std::io::Cursor::new(bytes))
+            .map_err(|_| cairo::Error::ReadError)?;
+        let mut light_mask =
+            cairo::ImageSurface::create(cairo::Format::ARgb32, image.width(), image.height())?;
+        let mask_stride = light_mask.stride() as usize;
+        {
+            let mut target = light_mask.data().map_err(|_| cairo::Error::ReadError)?;
+            image
+                .with_data(|source| {
+                    for y in 0..image.height() as usize {
+                        for x in 0..image.width() as usize {
+                            let offset = y * image.stride() as usize + x * 4;
+                            let pixel =
+                                u32::from_ne_bytes(source[offset..offset + 4].try_into().unwrap());
+                            let r = ((pixel >> 16) & 255) as f64;
+                            let g = ((pixel >> 8) & 255) as f64;
+                            let b = (pixel & 255) as f64;
+                            // Feathered masks follow actual amber lamps/reflections and
+                            // teal atmospheric light, not estimated drawn replacements.
+                            let amber = ((r - 95.0) / 90.0).clamp(0.0, 1.0)
+                                * ((r - g - 15.0) / 35.0).clamp(0.0, 1.0);
+                            let teal = ((g - r - 12.0) / 35.0).clamp(0.0, 1.0)
+                                * ((g - 40.0) / 80.0).clamp(0.0, 1.0)
+                                * ((g - b + 20.0) / 40.0).clamp(0.0, 1.0);
+                            let alpha = (255.0 * amber.max(teal)) as u32;
+                            let dest = y * mask_stride + x * 4;
+                            target[dest..dest + 4].copy_from_slice(&(alpha << 24).to_ne_bytes());
+                        }
+                    }
+                })
+                .map_err(|_| cairo::Error::ReadError)?;
+        }
+        light_mask.mark_dirty();
+        Ok(Self { image, light_mask })
+    }
+}
+
+fn draw_scenic_outpost(
+    context: &cairo::Context,
+    width: f64,
+    height: f64,
+    kind: ScreensaverKind,
+    elapsed: Duration,
+    reduced_motion: bool,
+) -> Result<(), cairo::Error> {
+    thread_local! {
+        static ART: Result<[ScenicArtwork; 3], cairo::Error> = (|| Ok([
+            ScenicArtwork::load(include_bytes!("../../../design/backgrounds/outpost-tide-scene.png"))?,
+            ScenicArtwork::load(include_bytes!("../../../design/backgrounds/outpost-aurora-scene.png"))?,
+            ScenicArtwork::load(include_bytes!("../../../design/backgrounds/outpost-relay-scene.png"))?,
+        ]))();
+    }
+    let index = match kind {
+        ScreensaverKind::OutpostTide => 0,
+        ScreensaverKind::OutpostAurora => 1,
+        ScreensaverKind::OutpostRelay => 2,
+        _ => return Ok(()),
+    };
+    ART.with(|art| {
+        let art = &art.as_ref().map_err(|error| *error)?[index];
+        let time = if reduced_motion {
+            0.0
+        } else {
+            elapsed.as_secs_f64()
+        };
+        let iw = f64::from(art.image.width());
+        let ih = f64::from(art.image.height());
+        let zoom = if reduced_motion {
+            1.0
+        } else {
+            1.12 + (time * 0.04).sin() * 0.06
+        };
+        let scale = (width / iw).max(height / ih) * zoom;
+        let x = -(iw * scale - width).max(0.0) * (0.5 + (time * 0.055).sin() * 0.42);
+        let y = -(ih * scale - height).max(0.0) * (0.5 + (time * 0.043).sin() * 0.4);
+        context.save()?;
+        context.rectangle(0.0, 0.0, width, height);
+        context.clip();
+        context.translate(x, y);
+        context.scale(scale, scale);
+        context.set_source_surface(&art.image, 0.0, 0.0)?;
+        context.source().set_filter(cairo::Filter::Bilinear);
+        context.paint()?;
+        if !reduced_motion {
+            draw_scenic_liveness(context, art, kind, time)?;
+        }
+        context.restore()?;
+        Ok(())
+    })
+}
+
+fn draw_scenic_liveness(
+    context: &cairo::Context,
+    art: &ScenicArtwork,
+    kind: ScreensaverKind,
+    time: f64,
+) -> Result<(), cairo::Error> {
+    let w = f64::from(art.image.width());
+    let h = f64::from(art.image.height());
+    if kind == ScreensaverKind::OutpostTide {
+        // Tiny smooth horizontal refraction in water only. The shoreline stays
+        // fixed; displacement fades in from the mask edge and the horizon.
+        context.save()?;
+        context.move_to(w * 0.72, h * 0.48);
+        context.line_to(w, h * 0.48);
+        context.line_to(w, h * 0.84);
+        context.line_to(w * 0.75, h * 0.74);
+        context.line_to(w * 0.70, h * 0.66);
+        context.line_to(w * 0.52, h * 0.60);
+        context.close_path();
+        context.clip();
+        for row in 0..90 {
+            let y = h * 0.48 + f64::from(row) * 4.0;
+            let shift = (time * 0.65 + y * 0.07).sin() * 1.1;
+            context.save()?;
+            context.rectangle(0.0, y, w, 4.0);
+            context.clip();
+            context.set_source_surface(&art.image, shift, 0.0)?;
+            context.source().set_filter(cairo::Filter::Bilinear);
+            context.paint_with_alpha(0.55)?;
+            context.restore()?;
+        }
+        context.restore()?;
+    }
+    // Smooth waves travel through the artwork's existing illuminated pixels.
+    let light = cairo::LinearGradient::new(0.0, 0.0, w, h * 0.25);
+    for step in 0..=24 {
+        let u = f64::from(step) / 24.0;
+        let dim = 0.19 + 0.17 * (u * 17.0 - time * 0.65).sin();
+        light.add_color_stop_rgba(u, 0.0, 0.0, 0.0, dim);
+    }
+    context.set_source(&light)?;
+    context.mask_surface(&art.light_mask, 0.0, 0.0)?;
+    if kind != ScreensaverKind::OutpostRelay {
+        // Low translucent haze, moving independently of the slow camera.
+        for layer in 0..3 {
+            let phase = f64::from(layer) * 2.1;
+            let x = w * (0.5 + (time * 0.025 + phase).sin() * 0.35);
+            let y =
+                h * (if kind == ScreensaverKind::OutpostTide {
+                    0.43
+                } else {
+                    0.55
+                }) + phase.sin() * h * 0.015;
+            context.save()?;
+            context.translate(x, y);
+            context.scale(w * 0.28, h * 0.035);
+            let mist = cairo::RadialGradient::new(0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
+            mist.add_color_stop_rgba(0.0, 0.50, 0.64, 0.60, 0.045);
+            mist.add_color_stop_rgba(1.0, 0.50, 0.64, 0.60, 0.0);
+            context.set_source(&mist)?;
+            context.arc(0.0, 0.0, 1.0, 0.0, std::f64::consts::TAU);
+            context.fill()?;
+            context.restore()?;
+        }
+    } else {
+        let cycle = (time / 38.0).floor();
+        let t = (time % 38.0) / 27.0;
+        if t < 1.0 {
+            let x = w * (0.40 + t * 0.50);
+            let y = h * (0.16 + (cycle * 1.7).sin().abs() * 0.12 + t * 0.03);
+            let alpha = (t * 12.0).min((1.0 - t) * 12.0).min(1.0);
+            context.set_source_rgba(0.78, 0.84, 0.80, alpha * 0.7);
+            context.set_line_width(1.0);
+            context.move_to(x - 3.0, y);
+            context.line_to(x + 2.0, y);
+            context.stroke()?;
+            context.set_source_rgba(1.0, 0.65, 0.28, alpha * 0.7);
+            context.arc(x - 4.0, y, 1.0, 0.0, std::f64::consts::TAU);
+            context.fill()?;
+        }
+    }
     Ok(())
 }
 
@@ -12470,44 +12657,12 @@ fn draw_outpost_road_twinkle(
     Ok(())
 }
 
-fn outpost_curve(points: [(f64, f64); 4], t: f64) -> (f64, f64) {
-    let s = 1.0 - t;
-    let weights = [s * s * s, 3.0 * s * s * t, 3.0 * s * t * t, t * t * t];
-    points
-        .into_iter()
-        .zip(weights)
-        .fold((0.0, 0.0), |sum, (p, w)| (sum.0 + p.0 * w, sum.1 + p.1 * w))
-}
-
 fn draw_outpost_traffic(
     context: &cairo::Context,
     width: f64,
     height: f64,
     time: f64,
 ) -> Result<(), cairo::Error> {
-    let orbit = [
-        [(0.285, 0.61), (0.15, 0.46), (0.315, 0.29), (0.462, 0.201)],
-        [(0.462, 0.201), (0.66, 0.054), (0.86, 0.023), (1.0, 0.04)],
-    ];
-    for index in 0..3 {
-        let t = (time * 0.008 + f64::from(index) / 3.0).fract();
-        let (x, y) = if t < 0.5 {
-            outpost_curve(orbit[0], t * 2.0)
-        } else {
-            outpost_curve(orbit[1], (t - 0.5) * 2.0)
-        };
-        let alpha = (t * 20.0).min((1.0 - t) * 20.0).min(1.0);
-        let glow =
-            cairo::RadialGradient::new(x * width, y * height, 0.0, x * width, y * height, 10.0);
-        glow.add_color_stop_rgba(0.0, 1.0, 0.78, 0.44, alpha * 0.8);
-        glow.add_color_stop_rgba(1.0, 1.0, 0.51, 0.18, 0.0);
-        context.set_source(&glow)?;
-        context.arc(x * width, y * height, 10.0, 0.0, std::f64::consts::TAU);
-        context.fill()?;
-        context.arc(x * width, y * height, 2.2, 0.0, std::f64::consts::TAU);
-        context.set_source_rgba(1.0, 0.83, 0.55, alpha);
-        context.fill()?;
-    }
     // Reproducible irregular flights: one small vehicle at most, with a quiet
     // interval between flights. Cycle-derived seeds vary altitude and heading.
     let cycle = (time / 31.0).floor();
@@ -13673,7 +13828,7 @@ fn overview_system_settings_frame(
     let height = match page {
         OverviewSystemSettingsPage::Main => 534,
         OverviewSystemSettingsPage::ScreenLock => 520,
-        OverviewSystemSettingsPage::Screensavers => 520,
+        OverviewSystemSettingsPage::Screensavers => 680,
         OverviewSystemSettingsPage::Backgrounds => 570,
     }
     .min(size.h.saturating_sub(48))
@@ -13712,11 +13867,12 @@ fn setting_step_button_rect(card: CoreRect, forward: bool) -> CoreRect {
 fn screensaver_tile_rect(frame: CoreRect, index: usize) -> CoreRect {
     let gap = 14;
     let width = (frame.width - 56 - gap * 2) / 3;
+    let height = (frame.height - 112 - 80 - gap) / 2;
     CoreRect::new(
-        frame.x + 28 + index as i32 * (width + gap),
-        frame.y + 112,
+        frame.x + 28 + (index % 3) as i32 * (width + gap),
+        frame.y + 112 + (index / 3) as i32 * (height + gap),
         width,
-        264,
+        height,
     )
 }
 
@@ -13874,6 +14030,9 @@ fn screensaver_name(screensaver: ScreensaverKind) -> &'static str {
         ScreensaverKind::EmberField => "Ember Field",
         ScreensaverKind::OrbitGarden => "Orbit Garden",
         ScreensaverKind::OutpostDrift => "Outpost Grid",
+        ScreensaverKind::OutpostTide => "Outpost Tide",
+        ScreensaverKind::OutpostAurora => "Outpost Aurora",
+        ScreensaverKind::OutpostRelay => "Outpost Relay",
     }
 }
 
@@ -13882,6 +14041,9 @@ fn screensaver_description(screensaver: ScreensaverKind) -> &'static str {
         ScreensaverKind::EmberField => "Warm drifting sparks",
         ScreensaverKind::OrbitGarden => "Calm geometric motion",
         ScreensaverKind::OutpostDrift => "Living contours and survey paths",
+        ScreensaverKind::OutpostTide => "Shimmering water and drifting mist",
+        ScreensaverKind::OutpostAurora => "Soft light curtains over frozen terrain",
+        ScreensaverKind::OutpostRelay => "Quiet traffic above a distant world",
     }
 }
 
@@ -14126,7 +14288,12 @@ fn create_overview_system_settings(
                 rounded_rectangle(&context, tile, 10.0);
                 context.set_source_rgba(0.08, 0.12, 0.12, 0.98);
                 context.fill()?;
-                let preview = CoreRect::new(tile.x + 8, tile.y + 8, tile.width - 16, 154);
+                let preview = CoreRect::new(
+                    tile.x + 8,
+                    tile.y + 8,
+                    tile.width - 16,
+                    (tile.height - 72).max(1),
+                );
                 draw_screensaver_scene(
                     &context,
                     preview,
@@ -14146,7 +14313,7 @@ fn create_overview_system_settings(
                 context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
                 context.set_font_size(15.0);
                 context.set_source_rgba(0.91, 0.89, 0.84, if allowed { 1.0 } else { 0.48 });
-                context.move_to(f64::from(tile.x + 14), f64::from(tile.y + 192));
+                context.move_to(f64::from(tile.x + 14), f64::from(tile.bottom() - 39));
                 context.show_text(screensaver_name(screensaver))?;
                 context.select_font_face(
                     "Sans",
@@ -14155,7 +14322,7 @@ fn create_overview_system_settings(
                 );
                 context.set_font_size(11.0);
                 context.set_source_rgba(0.64, 0.65, 0.61, if allowed { 1.0 } else { 0.48 });
-                context.move_to(f64::from(tile.x + 14), f64::from(tile.y + 218));
+                context.move_to(f64::from(tile.x + 14), f64::from(tile.bottom() - 17));
                 context.show_text(if allowed {
                     screensaver_description(screensaver)
                 } else {
@@ -16768,6 +16935,86 @@ mod tests {
                 create_screensaver_buffer(size, screensaver, Duration::from_millis(12_345), true)
                     .is_ok()
             );
+        }
+    }
+
+    #[test]
+    fn scenic_screensavers_preserve_stills_and_animate_without_camera_motion() {
+        for (kind, bytes) in [
+            (
+                ScreensaverKind::OutpostTide,
+                include_bytes!("../../../design/backgrounds/outpost-tide-scene.png").as_slice(),
+            ),
+            (
+                ScreensaverKind::OutpostAurora,
+                include_bytes!("../../../design/backgrounds/outpost-aurora-scene.png").as_slice(),
+            ),
+            (
+                ScreensaverKind::OutpostRelay,
+                include_bytes!("../../../design/backgrounds/outpost-relay-scene.png").as_slice(),
+            ),
+        ] {
+            let mut art = ScenicArtwork::load(bytes).unwrap();
+            let width = art.image.width();
+            let height = art.image.height();
+            let render = |seconds, reduced, local_only| {
+                let mut surface =
+                    cairo::ImageSurface::create(cairo::Format::ARgb32, width, height).unwrap();
+                let context = cairo::Context::new(&surface).unwrap();
+                if local_only {
+                    context.set_source_surface(&art.image, 0.0, 0.0).unwrap();
+                    context.paint().unwrap();
+                    draw_scenic_liveness(&context, &art, kind, f64::from(seconds)).unwrap();
+                } else {
+                    draw_scenic_outpost(
+                        &context,
+                        f64::from(width),
+                        f64::from(height),
+                        kind,
+                        Duration::from_secs(u64::from(seconds)),
+                        reduced,
+                    )
+                    .unwrap();
+                }
+                drop(context);
+                surface.data().unwrap().to_vec()
+            };
+            let still = render(0u32, true, false);
+            assert_eq!(still, render(120, true, false), "{kind:?}");
+            assert_ne!(render(8, false, true), render(10, false, true), "{kind:?}");
+            assert_ne!(
+                render(8, false, false),
+                render(10, false, false),
+                "{kind:?}"
+            );
+            assert_eq!(still, art.image.data().unwrap().to_vec(), "{kind:?}");
+            let saved = Preferences::parse(&format!("screensaver={}\n", kind.label()));
+            assert_eq!(Preferences::parse(&saved.serialize()).screensaver, kind);
+        }
+    }
+
+    #[test]
+    fn all_six_screensaver_tiles_are_visible_and_selectable() {
+        for (w, h) in [(1280, 800), (1024, 768), (800, 600)] {
+            let size = Size::<i32, Physical>::from((w, h));
+            let frame =
+                overview_system_settings_frame(size, OverviewSystemSettingsPage::Screensavers);
+            for (index, kind) in ScreensaverKind::ALL.into_iter().enumerate() {
+                let tile = screensaver_tile_rect(frame, index);
+                assert!(tile.x >= frame.x && tile.right() <= frame.right());
+                assert!(tile.y >= frame.y && tile.bottom() < frame.bottom() - 58);
+                assert_eq!(
+                    overview_system_setting_action(
+                        size,
+                        (f64::from(tile.x + 10), f64::from(tile.y + 10)).into(),
+                        0x110,
+                        OverviewSystemSettingsPage::Screensavers,
+                        0,
+                        0
+                    ),
+                    Some(OverviewSystemSettingAction::SelectScreensaver(kind))
+                );
+            }
         }
     }
 
