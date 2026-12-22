@@ -1,5 +1,10 @@
 # Current checkpoint
 
+- Current visual correction: owner rejected the claimed mockup match in
+  `fb93168`. The renderer now uses an occluding height field, slope lighting,
+  and terrain-following survey routes. The previous match claim is superseded;
+  visual fidelity remains subject to review, especially texture and atmosphere.
+
 - Active skill: `hdae-development`
 - Skill path: `.agents/skills/hdae-development/SKILL.md`
 - Reload after context shift: required

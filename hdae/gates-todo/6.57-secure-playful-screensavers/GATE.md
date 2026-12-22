@@ -237,6 +237,10 @@ current-user unlock through OLM.
   `/private/tmp/outpost-abstract-mockup-match-b.png`.
 
 ## Decisions and limitations
+- The owner rejected the `fb93168` visual match. The follow-up replaces parallel
+  bands and floating contour nests with a shared terrain height field, occluded
+  ridges, slope lighting, and routes attached to station coordinates. Fine
+  texture and atmospheric fidelity to the concept remain review limitations.
 - Screensavers are trusted compiled compositor scenes, never external programs.
 - The configured post-screensaver delay measures from screensaver activation,
   not from the most recent frame or display state.
