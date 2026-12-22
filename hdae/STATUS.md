@@ -74,6 +74,17 @@
   `/private/tmp/outpost-abstract-live-a.png` and
   `/private/tmp/outpost-abstract-live-b.png`. The fresh Rocky review VM remains
   open for owner visual acceptance.
+- Owner review rejected that sparse abstract pass as unlike the approved
+  mockup. Commit `fb93168` now matches the reference composition with layered
+  topographic terrain, localized contour nests, illuminated ridge lines, four
+  fixed beacons, animated dotted survey routes, crossing orbital arcs, a
+  crescent planet, moon, and sparse field markers while retaining the single
+  compositor-owned CPU renderer. Rocky compositor tests pass 119/119, strict
+  Clippy passes, architecture passes 6/6, and the QEMU harness contract passes.
+  Live frames four seconds apart differ and are retained at
+  `/private/tmp/outpost-abstract-mockup-match-a.png` and
+  `/private/tmp/outpost-abstract-mockup-match-b.png`. The exact build is running
+  in the retained Rocky review VM for owner visual acceptance.
 - Owner-approved scenery backgrounds Frontier Signal, Canyon Relay, and
   Moonlit Homestead are installed and selectable. New profiles and newly
   created Workspaces now select only from this scenery pool, preferring an

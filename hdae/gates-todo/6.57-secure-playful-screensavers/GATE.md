@@ -225,6 +225,16 @@ current-user unlock through OLM.
   have distinct hashes and are retained at
   `/private/tmp/outpost-abstract-live-a.png` and
   `/private/tmp/outpost-abstract-live-b.png`.
+- Owner review rejected that first abstract pass because its sparse parallel
+  line art did not match the approved mockup. Commit `fb93168` rebuilds the same
+  compositor-owned CPU renderer around the reference composition: layered dark
+  terrain, localized topographic nests, illuminated ridge lines, four fixed
+  survey beacons, dotted moving routes, crossing orbital arcs, a crescent
+  planet, moon, and sparse field markers. Rocky compositor tests pass 119/119,
+  strict Clippy passes, architecture passes 6/6, and the QEMU harness contract
+  passes. Two live frames four seconds apart have distinct hashes and are
+  retained at `/private/tmp/outpost-abstract-mockup-match-a.png` and
+  `/private/tmp/outpost-abstract-mockup-match-b.png`.
 
 ## Decisions and limitations
 - Screensavers are trusted compiled compositor scenes, never external programs.
@@ -246,7 +256,7 @@ current-user unlock through OLM.
   Rocky evidence and checkpoint
 - Actual commits: `a159eea`, `b8895ff`, `6a6c816`, `f43a7b4`, `7ace51c`,
   `d1ae5f2`, `75d9d4d`, `ba4c4bf`, `22204a5`, and `fa9de5a`
-  plus `7cc20ee`, `de5819f`, and `90516d9`
+  plus `7cc20ee`, `de5819f`, `90516d9`, and `fb93168`
 
 ## Review policy and outcome
 Human checkpoint. The agent may implement and iterate through deterministic and
