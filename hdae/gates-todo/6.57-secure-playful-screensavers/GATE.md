@@ -133,6 +133,11 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+- Owner found estimated road overlays misaligned. They are removed; the existing
+  artwork's amber road pixels are sampled once and gently dimmed in place with
+  offset phases. Regression checks verify that only sampled existing pixels
+  change and no pixel is brightened; reduced-motion reference equality remains
+  covered. Rocky passes 121 compositor tests and strict Clippy; release deployed.
 - Default-scene revision: preference regression verifies Outpost, 300 seconds
   idle, and 30 seconds lock delay while preserving saved selections. Rocky
   passes 120 compositor tests, 23 platform tests, and strict compositor Clippy;

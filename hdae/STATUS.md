@@ -1,5 +1,13 @@
 # Current checkpoint
 
+- Road-light correction supersedes the estimated moving road overlays: sample
+  existing amber pixels along the artwork's dotted routes once, then gently dim
+  those pixels in place. No new road dots are drawn. A pixel-level regression
+  verifies all changed pixels belong to that mask and none are brightened.
+  Rocky passes 121 compositor tests and strict Clippy; release deployed.
+  Next action is owner visual review. Drifting haze and planet rim-light changes
+  were suggested as possible future motion, not implemented or approved.
+
 - Owner-selected defaults: Outpost, five minutes idle, thirty seconds after
   screensaver activation before wake requires authentication. Other scenes stay
   selectable and saved user preferences remain authoritative.

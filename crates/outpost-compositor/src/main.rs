@@ -12270,13 +12270,16 @@ fn draw_living_outpost(
     // Decode the approved artwork once per rendering thread, never per frame.
     // Settings thumbnails and full-output presentation use this same path.
     thread_local! {
-        static SCENE: Result<cairo::ImageSurface, cairo::Error> =
+        static SCENE: Result<(cairo::ImageSurface, Vec<(i32, i32)>), cairo::Error> =
             cairo::ImageSurface::create_from_png(&mut std::io::Cursor::new(
                 include_bytes!("../../../design/backgrounds/outpost-survey-scene.png").as_slice()
-            )).map_err(|_| cairo::Error::ReadError);
+            )).map_err(|_| cairo::Error::ReadError).and_then(|scene| {
+                let lights = outpost_road_light_pixels(&scene)?;
+                Ok((scene, lights))
+            });
     }
     SCENE.with(|scene| {
-        let scene = scene.as_ref().map_err(|error| *error)?;
+        let (scene, road_lights) = scene.as_ref().map_err(|error| *error)?;
         let time = if reduced_motion {
             0.0
         } else {
@@ -12305,6 +12308,7 @@ fn draw_living_outpost(
         context.source().set_filter(cairo::Filter::Bilinear);
         context.paint()?;
         if !reduced_motion {
+            draw_outpost_road_twinkle(context, road_lights, time)?;
             draw_outpost_traffic(context, image_width, image_height, time)?;
             // Lighting and particles live in artwork coordinates, so they stay
             // attached to the pictured stations throughout camera travel.
@@ -12358,6 +12362,114 @@ fn draw_living_outpost(
         Ok(())
     })
 }
+// Sample only existing amber pixels near the two dotted roads. Coordinates
+// describe sampling corridors in the approved 1586x992 artwork, not new geometry.
+fn outpost_road_light_pixels(scene: &cairo::ImageSurface) -> Result<Vec<(i32, i32)>, cairo::Error> {
+    let roads: [&[(f64, f64)]; 2] = [
+        &[
+            (272.0, 766.0),
+            (328.0, 755.0),
+            (372.0, 728.0),
+            (412.0, 709.0),
+            (463.0, 696.0),
+            (548.0, 679.0),
+            (592.0, 667.0),
+            (622.0, 655.0),
+            (673.0, 628.0),
+            (720.0, 609.0),
+            (753.0, 598.0),
+            (792.0, 579.0),
+            (799.0, 565.0),
+            (792.0, 553.0),
+            (766.0, 540.0),
+            (712.0, 529.0),
+            (682.0, 524.0),
+            (651.0, 517.0),
+            (641.0, 509.0),
+            (644.0, 503.0),
+        ],
+        &[
+            (1382.0, 258.0),
+            (1363.0, 264.0),
+            (1366.0, 274.0),
+            (1411.0, 283.0),
+            (1460.0, 291.0),
+            (1490.0, 301.0),
+            (1512.0, 313.0),
+            (1520.0, 325.0),
+            (1519.0, 331.0),
+            (1503.0, 346.0),
+            (1462.0, 361.0),
+            (1408.0, 373.0),
+            (1353.0, 383.0),
+            (1295.0, 391.0),
+            (1254.0, 398.0),
+            (1216.0, 408.0),
+            (1190.0, 424.0),
+            (1184.0, 438.0),
+            (1194.0, 454.0),
+            (1212.0, 470.0),
+            (1217.0, 483.0),
+            (1209.0, 498.0),
+            (1190.0, 510.0),
+            (1178.0, 516.0),
+        ],
+    ];
+    let mut lights = Vec::new();
+    scene
+        .with_data(|data| {
+            for y in 0..scene.height() {
+                for x in 0..scene.width() {
+                    let offset = (y * scene.stride() + x * 4) as usize;
+                    let pixel = u32::from_ne_bytes(data[offset..offset + 4].try_into().unwrap());
+                    let r = (pixel >> 16) & 255;
+                    let g = (pixel >> 8) & 255;
+                    let b = pixel & 255;
+                    if r < 145 || g < 75 || r * 100 < g * 115 || g * 100 < b * 110 {
+                        continue;
+                    }
+                    let near_road = roads.iter().any(|road| {
+                        road.windows(2).any(|segment| {
+                            let (ax, ay) = segment[0];
+                            let (bx, by) = segment[1];
+                            let (dx, dy) = (bx - ax, by - ay);
+                            let t = (((f64::from(x) - ax) * dx + (f64::from(y) - ay) * dy)
+                                / (dx * dx + dy * dy))
+                                .clamp(0.0, 1.0);
+                            (f64::from(x) - ax - t * dx).powi(2)
+                                + (f64::from(y) - ay - t * dy).powi(2)
+                                <= 9.0
+                        })
+                    });
+                    if near_road {
+                        lights.push((x, y));
+                    }
+                }
+            }
+        })
+        .map_err(|_| cairo::Error::ReadError)?;
+    Ok(lights)
+}
+
+fn draw_outpost_road_twinkle(
+    context: &cairo::Context,
+    lights: &[(i32, i32)],
+    time: f64,
+) -> Result<(), cairo::Error> {
+    context.save()?;
+    context.set_antialias(cairo::Antialias::None);
+    // Dim the original pixels gently. Never draw extra dots or moving routes.
+    for &(x, y) in lights {
+        let phase = f64::from(x) * 0.043 + f64::from(y) * 0.019;
+        let dim = 0.18 + 0.16 * (time * 0.9 + phase).sin();
+        context.set_source_rgba(0.0, 0.0, 0.0, dim);
+        context.rectangle(f64::from(x), f64::from(y), 1.0, 1.0);
+        context.fill()?;
+    }
+    context.restore()?;
+    Ok(())
+}
+
 fn outpost_curve(points: [(f64, f64); 4], t: f64) -> (f64, f64) {
     let s = 1.0 - t;
     let weights = [s * s * s, 3.0 * s * s * t, 3.0 * s * t * t, t * t * t];
@@ -12373,33 +12485,6 @@ fn draw_outpost_traffic(
     height: f64,
     time: f64,
 ) -> Result<(), cairo::Error> {
-    let roads = [
-        [(0.160, 0.782), (0.29, 0.65), (0.38, 0.70), (0.50, 0.58)],
-        [(0.50, 0.58), (0.52, 0.54), (0.38, 0.54), (0.402, 0.492)],
-        [(0.732, 0.531), (0.85, 0.45), (0.62, 0.44), (0.82, 0.39)],
-        [(0.82, 0.39), (1.06, 0.34), (0.94, 0.29), (0.876, 0.247)],
-    ];
-    for (index, road) in roads.into_iter().enumerate() {
-        for dot in 0..60 {
-            let t = f64::from(dot) / 59.0;
-            let phase = (time * 0.045 + index as f64 * 0.27).fract();
-            let distance = (t - phase).abs();
-            let strength = (1.0 - distance.min(1.0 - distance) / 0.075).max(0.0);
-            if strength < 0.01 {
-                continue;
-            }
-            let (x, y) = outpost_curve(road, t);
-            context.arc(
-                x * width,
-                y * height,
-                0.8 + strength * 0.7,
-                0.0,
-                std::f64::consts::TAU,
-            );
-            context.set_source_rgba(1.0, 0.79, 0.42, strength * 0.9);
-            context.fill()?;
-        }
-    }
     let orbit = [
         [(0.285, 0.61), (0.15, 0.46), (0.315, 0.29), (0.462, 0.201)],
         [(0.462, 0.201), (0.66, 0.054), (0.86, 0.023), (1.0, 0.04)],
@@ -16687,6 +16772,41 @@ mod tests {
     }
 
     #[test]
+    fn road_twinkle_changes_only_existing_amber_road_pixels() {
+        let mut scene = cairo::ImageSurface::create_from_png(&mut std::io::Cursor::new(
+            include_bytes!("../../../design/backgrounds/outpost-survey-scene.png").as_slice(),
+        ))
+        .unwrap();
+        let lights = outpost_road_light_pixels(&scene).unwrap();
+        assert!(lights.len() > 100 && lights.len() < 4000);
+        let stride = scene.stride() as usize;
+        let before = scene.data().unwrap().to_vec();
+        let context = cairo::Context::new(&scene).unwrap();
+        draw_outpost_road_twinkle(&context, &lights, 8.0).unwrap();
+        drop(context);
+        let after = scene.data().unwrap().to_vec();
+        let allowed: std::collections::HashSet<_> = lights
+            .iter()
+            .map(|&(x, y)| y as usize * stride + x as usize * 4)
+            .collect();
+        let mut changed = 0;
+        for (index, (a, b)) in before
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(after.as_chunks::<4>().0.iter())
+            .enumerate()
+        {
+            if a != b {
+                assert!(allowed.contains(&(index * 4)));
+                assert!(a.iter().zip(b).all(|(old, new)| new <= old));
+                changed += 1;
+            }
+        }
+        assert!(changed > 100);
+    }
+
+    #[test]
     fn outpost_traffic_animates_independently_of_the_camera() {
         let render = |time| {
             let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 640, 400).unwrap();
@@ -16698,10 +16818,10 @@ mod tests {
         let first = render(8.0);
         assert_eq!(first, render(8.0));
         let later = render(10.0);
-        // Both sky traffic and ground signals change with a stationary camera.
+        // Sky traffic changes with a stationary camera.
         let horizon = 640 * 4 * 160;
         assert_ne!(first[..horizon], later[..horizon]);
-        assert_ne!(first[horizon..], later[horizon..]);
+
         for time in [0.0, 30.999, 31.0, 62.0, 3600.0] {
             assert_eq!(render(time), render(time));
         }
