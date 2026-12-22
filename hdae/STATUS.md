@@ -1,5 +1,15 @@
 # Current checkpoint
 
+- Revision `1e22077` deployed and Outpost restarted; installed/release and
+  source/asset hashes match. 143 tests and strict Clippy passed. Visual frames
+  show the revised Earth and Saturn ring pass. The 30-minute expedition is
+  implemented, but performance acceptance is partial: the latest guest timings
+  remain much slower than the exact renderer running natively (5–15 ms).
+  Exact next action: after the owner foregrounds the existing QEMU window,
+  rerun the route timing probe to test background-throttling attribution.
+  Do not restart the retained VM or alter host settings without direction.
+  Gate 6.57 remains open for visual/live-motion review. No push or closure.
+
 - Expedition implementation and realism revision: 143 tests and strict Clippy
   pass. The 30-minute route, Earth materials, Saturn pass and off-screen parent
   planet fix are ready. Exact next action: finish production frame export,

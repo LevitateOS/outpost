@@ -254,6 +254,27 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+- Expedition revision `1e22077` is installed in the retained Rocky VM. The
+  installed/release SHA-256 matches
+  `dd029793853d10b229d39396d7ac50ad90593b9db3a3848ac86861c0fdd46053`.
+  Source and all three updated Earth-map hashes also match the checkout.
+  Attribution is installed; OLM restarted active. 143 tests, strict Clippy,
+  formatting, architecture 6/6 and QEMU readiness passed. Production exports
+  completed and corrected Earth/Enceladus/Saturn frames were inspected.
+- Performance acceptance remains partial: the post-restart guest run averaged
+  16.5–100.1 ms per frame across the route, so the slowdown was not eliminated
+  by returning to idle login. An offline macOS harness importing the exact
+  production `cosmic.rs` (same Cairo version, no alternate rendering code)
+  measured 5.0, 14.6, 12.9, 13.9 and 10.5 ms at 0, 60, 400, 1090 and 1230 seconds.
+  Earlier unchanged guest scenes slowed similarly. This establishes a VM/host
+  execution difference but does not attribute it to App Nap or another cause.
+  The UI inventory cannot target the command-line QEMU window. Asked the owner
+  to foreground the existing VM for a controlled follow-up; no VM restart,
+  host setting change, gate closure or push was performed.
+- Final frames are in guest `/tmp/outpost-expedition-final/` and selected local
+  files under `/private/tmp/outpost-expedition-review/`. Earth 430 seconds is
+  the current realism review image. Owner visual and live-motion acceptance
+  remains pending; do not claim a verified live frame rate.
 - Thirty-minute expedition implementation: 143 compositor tests and strict
   Clippy passed. New tests cover ordered planetary visits, exact 1800-second
   camera/render repeat, continuous velocity/orientation at all joins, physical
