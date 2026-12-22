@@ -12259,29 +12259,6 @@ fn draw_screensaver_scene(
     context.restore()?;
     Ok(())
 }
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct AbstractOutpostState {
-    drift_x: f64,
-    drift_y: f64,
-    rotation: f64,
-    contour_phase: f64,
-    survey_phase: f64,
-}
-
-fn abstract_outpost_state(elapsed: Duration, reduced_motion: bool) -> AbstractOutpostState {
-    let time = if reduced_motion {
-        0.0
-    } else {
-        elapsed.as_secs_f64()
-    };
-    AbstractOutpostState {
-        drift_x: (time * 0.017).sin() * 0.035,
-        drift_y: (time * 0.013).cos() * 0.025,
-        rotation: (time * 0.006).sin() * 0.035,
-        contour_phase: (time * 0.021).rem_euclid(std::f64::consts::TAU),
-        survey_phase: (time * 0.018).rem_euclid(1.0),
-    }
-}
 
 fn draw_living_outpost(
     context: &cairo::Context,
@@ -12300,7 +12277,6 @@ fn draw_living_outpost(
     }
     SCENE.with(|scene| {
         let scene = scene.as_ref().map_err(|error| *error)?;
-        let state = abstract_outpost_state(elapsed, reduced_motion);
         let time = if reduced_motion {
             0.0
         } else {
@@ -12308,14 +12284,18 @@ fn draw_living_outpost(
         };
         let image_width = f64::from(scene.width());
         let image_height = f64::from(scene.height());
-        // Start at the complete reference composition; ease into a slow
-        // photographic pan and zoom without deforming its contour geometry.
-        let zoom = 1.0 + (1.0 - (time * 0.009).cos()) * 0.045;
+        // Keep enough overscan for immediately visible, continuous camera
+        // travel. Different pan/zoom periods avoid a shared stationary endpoint.
+        let zoom = if reduced_motion {
+            1.0
+        } else {
+            1.12 + (time * 0.12).sin() * 0.06
+        };
         let scale = (width / image_width).max(height / image_height) * zoom;
         let extra_x = (image_width * scale - width).max(0.0);
         let extra_y = (image_height * scale - height).max(0.0);
-        let x = -extra_x * (0.5 + state.drift_x * 8.0);
-        let y = -extra_y * (0.5 + (time * 0.007).sin() * 0.25);
+        let x = -extra_x * (0.5 + (time * 0.17).sin() * 0.42);
+        let y = -extra_y * (0.5 + (time * 0.13).sin() * 0.40);
         context.save()?;
         context.rectangle(0.0, 0.0, width, height);
         context.clip();
@@ -16579,31 +16559,8 @@ mod tests {
         let still = render(0, true);
         assert_eq!(still, render(120, true));
         assert_ne!(still, render(120, false));
+        assert_ne!(render(0, false), render(2, false));
         assert_eq!(still, reference.data().unwrap().to_vec());
-    }
-
-    #[test]
-    fn abstract_outpost_moves_continuously_and_reduced_motion_is_still() {
-        let reduced = abstract_outpost_state(Duration::from_secs(72), true);
-        assert_eq!(reduced, abstract_outpost_state(Duration::ZERO, false));
-
-        let start = abstract_outpost_state(Duration::ZERO, false);
-        let later = abstract_outpost_state(Duration::from_secs(30), false);
-        assert_ne!(start, later);
-
-        for second in 0..600 {
-            let state = abstract_outpost_state(Duration::from_secs(second), false);
-            assert!((-0.035..=0.035).contains(&state.drift_x));
-            assert!((-0.025..=0.025).contains(&state.drift_y));
-            assert!((-0.035..=0.035).contains(&state.rotation));
-            assert!((0.0..std::f64::consts::TAU).contains(&state.contour_phase));
-            assert!((0.0..1.0).contains(&state.survey_phase));
-        }
-
-        let before = abstract_outpost_state(Duration::from_millis(79_999), false);
-        let after = abstract_outpost_state(Duration::from_millis(80_001), false);
-        assert!((before.drift_x - after.drift_x).abs() < 0.001);
-        assert!((before.contour_phase - after.contour_phase).abs() < 0.001);
     }
 
     #[test]

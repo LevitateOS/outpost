@@ -130,6 +130,11 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+- Owner requested more visible permanent motion: camera travel now starts
+  immediately with 106–118% zoom and independent approximately 37/48/52-second
+  pan/zoom cycles. The renderer regression compares frames two seconds apart;
+  the reduced-motion reference equality remains enforced. Rocky passes all
+  119 tests and strict Clippy after removing the obsolete procedural-state test.
 - Approved-artwork revision: Rocky passes 120 compositor tests and strict
   Clippy. At the reference dimensions the reduced-motion output is byte-for-byte
   identical to the decoded reference, remains identical after 120 seconds,

@@ -1,5 +1,11 @@
 # Current checkpoint
 
+- Owner requested continuously noticeable motion. The normal Outpost scene now
+  pans on roughly 37/48-second horizontal/vertical cycles and zooms between
+  106% and 118% on a 52-second cycle. Motion begins immediately; reduced-motion
+  output retains the exact still reference. Removed the obsolete procedural
+  animation state and its tests; the actual renderer checks two-second motion.
+
 - Latest owner direction requires exact mockup fidelity. Outpost now embeds
   the approved survey artwork and presents it through the existing Cairo path
   with slow pan and zoom and a cached decode. Independent object animation is
