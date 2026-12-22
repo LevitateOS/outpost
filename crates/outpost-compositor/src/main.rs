@@ -11771,6 +11771,15 @@ fn builtin_background_bytes(id: &str) -> Option<&'static [u8]> {
         "moss-circuit" => Some(include_bytes!(
             "../../../design/backgrounds/moss-circuit.png"
         )),
+        "frontier-signal" => Some(include_bytes!(
+            "../../../design/backgrounds/frontier-signal.png"
+        )),
+        "canyon-relay" => Some(include_bytes!(
+            "../../../design/backgrounds/canyon-relay.png"
+        )),
+        "moonlit-homestead" => Some(include_bytes!(
+            "../../../design/backgrounds/moonlit-homestead.png"
+        )),
         _ => None,
     }
 }
@@ -16521,15 +16530,14 @@ mod tests {
     #[test]
     fn new_workspaces_prefer_unused_default_eligible_backgrounds() {
         let selections = vec![
-            "aurora-fold".to_owned(),
-            "ember-reach".to_owned(),
+            "frontier-signal".to_owned(),
+            "canyon-relay".to_owned(),
             "default".to_owned(),
         ];
         let active = vec![true, true, true];
         let selected = choose_workspace_background(&selections, &active, 2, 0);
         assert!(outpost_tokens::background(&selected).is_some());
-        assert_ne!(selected, "aurora-fold");
-        assert_ne!(selected, "ember-reach");
+        assert_eq!(selected, "moonlit-homestead");
         assert!(outpost_tokens::background(&selected).is_some_and(|item| item.default_eligible));
 
         let exhausted = outpost_tokens::BACKGROUNDS
@@ -16557,14 +16565,8 @@ mod tests {
         let second = Preferences::fresh(1);
         assert_eq!(first.overview_background, "ember-reach");
         assert_eq!(second.overview_background, "ember-reach");
-        assert_eq!(
-            first.workspace_backgrounds[0],
-            outpost_tokens::BACKGROUNDS[0].id
-        );
-        assert_eq!(
-            second.workspace_backgrounds[0],
-            outpost_tokens::BACKGROUNDS[1].id
-        );
+        assert_eq!(first.workspace_backgrounds[0], "frontier-signal");
+        assert_eq!(second.workspace_backgrounds[0], "canyon-relay");
 
         let restored = Preferences::parse(
             "overview-background=moonstone-drift\nworkspace.1.background=solar-veil\n",

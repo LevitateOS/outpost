@@ -48,5 +48,8 @@ documents and tests retain valid references without duplicate image data.
 - `backgrounds/workspace-wallpaper.png` — Workspace background
 - `backgrounds/summary-wallpaper.png` — Overview background retained under its
   legacy filename
+- `backgrounds/frontier-signal.png` — sunset frontier signal station
+- `backgrounds/canyon-relay.png` — night canyon relay settlement
+- `backgrounds/moonlit-homestead.png` — moonlit high-desert homestead
 
 Gate 2 determines their final use, color treatment, scaling, and accessibility.

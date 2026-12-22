@@ -62,6 +62,9 @@ sudo install -m 0644 \
     design/backgrounds/violet-strata.png \
     design/backgrounds/tidal-glass.png \
     design/backgrounds/moss-circuit.png \
+    design/backgrounds/frontier-signal.png \
+    design/backgrounds/canyon-relay.png \
+    design/backgrounds/moonlit-homestead.png \
     /usr/share/outpost/backgrounds/
 sudo install -m 0755 \
     applications/editor/target/release/outpost-editor \

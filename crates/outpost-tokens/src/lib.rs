@@ -95,18 +95,18 @@ impl WorkspaceTint {
     }
 }
 
-pub const BACKGROUNDS: [Background; 8] = [
+pub const BACKGROUNDS: [Background; 11] = [
     Background {
         id: "aurora-fold",
         name: "Aurora Fold",
         tint: WorkspaceTint(20, 176, 160),
-        default_eligible: true,
+        default_eligible: false,
     },
     Background {
         id: "ember-reach",
         name: "Ember Reach",
         tint: WorkspaceTint(203, 83, 24),
-        default_eligible: true,
+        default_eligible: false,
     },
     Background {
         id: "moonstone-drift",
@@ -118,19 +118,19 @@ pub const BACKGROUNDS: [Background; 8] = [
         id: "graphite-current",
         name: "Graphite Current",
         tint: WorkspaceTint(90, 94, 100),
-        default_eligible: true,
+        default_eligible: false,
     },
     Background {
         id: "solar-veil",
         name: "Solar Veil",
         tint: WorkspaceTint(224, 165, 52),
-        default_eligible: true,
+        default_eligible: false,
     },
     Background {
         id: "violet-strata",
         name: "Violet Strata",
         tint: WorkspaceTint(144, 85, 190),
-        default_eligible: true,
+        default_eligible: false,
     },
     Background {
         id: "tidal-glass",
@@ -142,6 +142,24 @@ pub const BACKGROUNDS: [Background; 8] = [
         id: "moss-circuit",
         name: "Moss Circuit",
         tint: WorkspaceTint(90, 145, 82),
+        default_eligible: false,
+    },
+    Background {
+        id: "frontier-signal",
+        name: "Frontier Signal",
+        tint: WorkspaceTint(176, 104, 52),
+        default_eligible: true,
+    },
+    Background {
+        id: "canyon-relay",
+        name: "Canyon Relay",
+        tint: WorkspaceTint(80, 101, 130),
+        default_eligible: true,
+    },
+    Background {
+        id: "moonlit-homestead",
+        name: "Moonlit Homestead",
+        tint: WorkspaceTint(103, 91, 83),
         default_eligible: true,
     },
 ];
@@ -1443,7 +1461,7 @@ mod tests {
 
     #[test]
     fn background_catalog_and_import_names_are_bounded() {
-        assert_eq!(BACKGROUNDS.len(), 8);
+        assert_eq!(BACKGROUNDS.len(), 11);
         for item in BACKGROUNDS {
             assert_eq!(background(item.id), Some(item));
         }
@@ -1455,9 +1473,10 @@ mod tests {
             .filter(|background| background.default_eligible)
             .map(|background| background.id)
             .collect::<Vec<_>>();
-        assert_eq!(automatic.len(), 6);
-        assert!(!automatic.contains(&"moonstone-drift"));
-        assert!(!automatic.contains(&"tidal-glass"));
+        assert_eq!(
+            automatic,
+            ["frontier-signal", "canyon-relay", "moonlit-homestead"]
+        );
     }
 
     #[test]
