@@ -12259,154 +12259,28 @@ fn draw_screensaver_scene(
     context.restore()?;
     Ok(())
 }
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum OutpostWeather {
-    Clear,
-    Dust,
-    Rain,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum OutpostWorkerAction {
-    Build,
-    Campfire,
-    FlyDrone,
-    Patrol,
-    Repair,
-    Rest,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum OutpostTraffic {
-    None,
-    Rover(f64),
-    Drone(f64),
-    Shuttle(f64),
+struct AbstractOutpostState {
+    drift_x: f64,
+    drift_y: f64,
+    rotation: f64,
+    contour_phase: f64,
+    survey_phase: f64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct OutpostCamera {
-    center_x: f64,
-    center_y: f64,
-    zoom: f64,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct LivingOutpostState {
-    daylight: f64,
-    weather: OutpostWeather,
-    camera: OutpostCamera,
-    worker_action: OutpostWorkerAction,
-    worker_progress: f64,
-    traffic: OutpostTraffic,
-}
-
-fn living_outpost_state(elapsed: Duration, reduced_motion: bool) -> LivingOutpostState {
-    if reduced_motion {
-        return LivingOutpostState {
-            daylight: 0.28,
-            weather: OutpostWeather::Clear,
-            camera: OutpostCamera {
-                center_x: 0.58,
-                center_y: 0.55,
-                zoom: 1.08,
-            },
-            worker_action: OutpostWorkerAction::Repair,
-            worker_progress: 0.5,
-            traffic: OutpostTraffic::None,
-        };
-    }
-
-    let time = elapsed.as_secs_f64();
-    let solar_angle = time / 600.0 * std::f64::consts::TAU - std::f64::consts::FRAC_PI_2;
-    let daylight = (solar_angle.sin() * 0.5 + 0.5).clamp(0.0, 1.0);
-    let weather_phase = time.rem_euclid(420.0);
-    let weather = if weather_phase < 190.0 || weather_phase >= 380.0 {
-        OutpostWeather::Clear
-    } else if weather_phase < 285.0 {
-        OutpostWeather::Dust
+fn abstract_outpost_state(elapsed: Duration, reduced_motion: bool) -> AbstractOutpostState {
+    let time = if reduced_motion {
+        0.0
     } else {
-        OutpostWeather::Rain
+        elapsed.as_secs_f64()
     };
-
-    let camera = outpost_camera(time);
-    let episode = time.rem_euclid(240.0);
-    let (worker_action, worker_progress) = match episode {
-        phase if phase < 40.0 => (OutpostWorkerAction::Build, phase / 40.0),
-        phase if phase < 80.0 => (OutpostWorkerAction::Patrol, (phase - 40.0) / 40.0),
-        phase if phase < 120.0 => (OutpostWorkerAction::FlyDrone, (phase - 80.0) / 40.0),
-        phase if phase < 160.0 => (OutpostWorkerAction::Repair, (phase - 120.0) / 40.0),
-        phase if phase < 200.0 => (OutpostWorkerAction::Campfire, (phase - 160.0) / 40.0),
-        phase => (OutpostWorkerAction::Rest, (phase - 200.0) / 40.0),
-    };
-
-    let traffic = match episode {
-        phase if (58.0..74.0).contains(&phase) => OutpostTraffic::Rover((phase - 58.0) / 16.0),
-        phase if (88.0..112.0).contains(&phase) => OutpostTraffic::Drone((phase - 88.0) / 24.0),
-        phase if (214.0..230.0).contains(&phase) => OutpostTraffic::Shuttle((phase - 214.0) / 16.0),
-        _ => OutpostTraffic::None,
-    };
-
-    LivingOutpostState {
-        daylight,
-        weather,
-        camera,
-        worker_action,
-        worker_progress,
-        traffic,
+    AbstractOutpostState {
+        drift_x: (time * 0.017).sin() * 0.035,
+        drift_y: (time * 0.013).cos() * 0.025,
+        rotation: (time * 0.006).sin() * 0.035,
+        contour_phase: (time * 0.021).rem_euclid(std::f64::consts::TAU),
+        survey_phase: (time * 0.018).rem_euclid(1.0),
     }
-}
-
-fn outpost_camera(time: f64) -> OutpostCamera {
-    const SHOTS: [OutpostCamera; 4] = [
-        OutpostCamera {
-            center_x: 0.50,
-            center_y: 0.53,
-            zoom: 1.00,
-        },
-        OutpostCamera {
-            center_x: 0.70,
-            center_y: 0.57,
-            zoom: 1.28,
-        },
-        OutpostCamera {
-            center_x: 0.36,
-            center_y: 0.59,
-            zoom: 1.18,
-        },
-        OutpostCamera {
-            center_x: 0.60,
-            center_y: 0.50,
-            zoom: 1.08,
-        },
-    ];
-    let shot_time = 80.0;
-    let position = time.rem_euclid(shot_time * SHOTS.len() as f64) / shot_time;
-    let current = position.floor() as usize;
-    let next = (current + 1) % SHOTS.len();
-    let raw = position.fract();
-    let blend = raw * raw * (3.0 - 2.0 * raw);
-    OutpostCamera {
-        center_x: SHOTS[current].center_x * (1.0 - blend) + SHOTS[next].center_x * blend,
-        center_y: SHOTS[current].center_y * (1.0 - blend) + SHOTS[next].center_y * blend,
-        zoom: SHOTS[current].zoom * (1.0 - blend) + SHOTS[next].zoom * blend,
-    }
-}
-
-fn apply_outpost_camera(
-    context: &cairo::Context,
-    width: f64,
-    height: f64,
-    camera: OutpostCamera,
-    depth: f64,
-) {
-    let zoom = 1.0 + (camera.zoom - 1.0) * depth;
-    let target_x = width * (0.5 + (camera.center_x - 0.5) * depth);
-    let target_y = height * (0.5 + (camera.center_y - 0.5) * depth);
-    context.translate(width * 0.5, height * 0.5);
-    context.scale(zoom, zoom);
-    context.translate(-target_x, -target_y);
 }
 
 fn draw_living_outpost(
@@ -12416,694 +12290,234 @@ fn draw_living_outpost(
     elapsed: Duration,
     reduced_motion: bool,
 ) -> Result<(), cairo::Error> {
-    let state = living_outpost_state(elapsed, reduced_motion);
+    let state = abstract_outpost_state(elapsed, reduced_motion);
     let time = if reduced_motion {
         0.0
     } else {
         elapsed.as_secs_f64()
     };
-    let unit = (width / 1280.0).min(height / 800.0).max(0.1);
-    let night = 1.0 - state.daylight;
+    let minimum = width.min(height).max(1.0);
 
-    let sky = cairo::LinearGradient::new(0.0, 0.0, 0.0, height * 0.74);
-    sky.add_color_stop_rgb(
-        0.0,
-        0.018 + state.daylight * 0.20,
-        0.035 + state.daylight * 0.30,
-        0.070 + state.daylight * 0.38,
-    );
-    sky.add_color_stop_rgb(
-        0.72,
-        0.045 + state.daylight * 0.40,
-        0.080 + state.daylight * 0.23,
-        0.110 + state.daylight * 0.10,
-    );
-    sky.add_color_stop_rgb(
-        1.0,
-        0.12 + state.daylight * 0.48,
-        0.09 + state.daylight * 0.19,
-        0.08 + state.daylight * 0.05,
-    );
-    context.set_source(&sky)?;
+    let background = cairo::LinearGradient::new(0.0, 0.0, width, height);
+    background.add_color_stop_rgb(0.0, 0.010, 0.019, 0.024);
+    background.add_color_stop_rgb(0.48, 0.014, 0.035, 0.038);
+    background.add_color_stop_rgb(1.0, 0.009, 0.013, 0.019);
+    context.set_source(&background)?;
     context.paint()?;
 
-    if night > 0.18 {
-        for index in 0..54 {
-            let seed = f64::from(index);
-            let x = (seed * 193.7).rem_euclid(width);
-            let y = (seed * 83.9).rem_euclid(height * 0.52);
-            let radius = (0.7 + (seed * 0.37).rem_euclid(1.3)) * unit;
-            context.arc(x, y, radius, 0.0, std::f64::consts::TAU);
-            context.set_source_rgba(0.82, 0.91, 0.96, night * 0.72);
-            context.fill()?;
-        }
-    }
-
-    let moon_x = width * 0.16;
-    let moon_y = height * 0.17;
-    context.arc(moon_x, moon_y, 28.0 * unit, 0.0, std::f64::consts::TAU);
-    context.set_source_rgba(0.82, 0.90, 0.92, night * 0.86);
-    context.fill()?;
-
-    draw_outpost_clouds(context, width, height, time, state.weather, unit)?;
-
-    context.save()?;
-    apply_outpost_camera(context, width, height, state.camera, 0.18);
-    draw_outpost_ridge(context, width, height, 0.47, 0.105, 0.125, 0.125)?;
-    context.restore()?;
-
-    context.save()?;
-    apply_outpost_camera(context, width, height, state.camera, 0.42);
-    draw_outpost_ridge(context, width, height, 0.56, 0.050, 0.072, 0.074)?;
-    context.restore()?;
-
-    let haze = cairo::LinearGradient::new(0.0, height * 0.36, 0.0, height * 0.72);
-    haze.add_color_stop_rgba(0.0, 0.72, 0.36, 0.16, 0.0);
-    haze.add_color_stop_rgba(0.58, 0.72, 0.36, 0.16, 0.05 + state.daylight * 0.11);
-    haze.add_color_stop_rgba(1.0, 0.18, 0.14, 0.11, 0.0);
-    context.rectangle(0.0, height * 0.36, width, height * 0.36);
-    context.set_source(&haze)?;
-    context.fill()?;
-
-    context.save()?;
-    apply_outpost_camera(context, width, height, state.camera, 1.0);
-    draw_outpost_ground(context, width, height)?;
-    draw_outpost_settlement(context, width, height, night, unit)?;
-    draw_outpost_worker(context, width, height, state, time, unit)?;
-    draw_outpost_traffic(context, width, height, state.traffic, night, unit)?;
-    draw_outpost_foreground(context, width, height, unit)?;
-    context.restore()?;
-
-    draw_outpost_weather(context, width, height, state.weather, time, unit)?;
-    Ok(())
-}
-
-fn draw_outpost_clouds(
-    context: &cairo::Context,
-    width: f64,
-    height: f64,
-    time: f64,
-    weather: OutpostWeather,
-    unit: f64,
-) -> Result<(), cairo::Error> {
-    let opacity = match weather {
-        OutpostWeather::Clear => 0.20,
-        OutpostWeather::Dust => 0.34,
-        OutpostWeather::Rain => 0.62,
-    };
-    for index in 0..5 {
-        let seed = f64::from(index);
-        let travel = (time * (1.2 + seed * 0.13) + seed * width * 0.27)
-            .rem_euclid(width + 300.0 * unit)
-            - 150.0 * unit;
-        let y = height * (0.12 + seed * 0.065);
-        context.save()?;
-        context.translate(travel, y);
-        context.scale(1.9, 0.55);
-        context.arc(
-            0.0,
-            0.0,
-            (54.0 + seed * 9.0) * unit,
-            0.0,
-            std::f64::consts::TAU,
-        );
-        context.restore()?;
-        context.set_source_rgba(0.18, 0.22, 0.23, opacity);
-        context.fill()?;
-    }
-    Ok(())
-}
-
-fn draw_outpost_ridge(
-    context: &cairo::Context,
-    width: f64,
-    height: f64,
-    baseline: f64,
-    red: f64,
-    green: f64,
-    blue: f64,
-) -> Result<(), cairo::Error> {
-    context.move_to(-width * 0.18, height * baseline);
-    for (x, y) in [
-        (-0.05, baseline - 0.06),
-        (0.12, baseline - 0.16),
-        (0.29, baseline - 0.05),
-        (0.47, baseline - 0.20),
-        (0.64, baseline - 0.07),
-        (0.82, baseline - 0.18),
-        (1.02, baseline - 0.04),
-        (1.18, baseline - 0.14),
+    for (x, y, radius, red, green, blue, alpha) in [
+        (0.23, 0.72, 0.58, 0.04, 0.36, 0.34, 0.18),
+        (0.78, 0.28, 0.48, 0.55, 0.25, 0.06, 0.13),
     ] {
-        context.line_to(width * x, height * y);
-    }
-    context.line_to(width * 1.18, height * 0.72);
-    context.line_to(-width * 0.18, height * 0.72);
-    context.close_path();
-    context.set_source_rgb(red, green, blue);
-    context.fill()?;
-    Ok(())
-}
-
-fn draw_outpost_ground(
-    context: &cairo::Context,
-    width: f64,
-    height: f64,
-) -> Result<(), cairo::Error> {
-    context.move_to(-width * 0.12, height * 0.64);
-    context.curve_to(
-        width * 0.18,
-        height * 0.57,
-        width * 0.39,
-        height * 0.72,
-        width * 0.58,
-        height * 0.63,
-    );
-    context.curve_to(
-        width * 0.76,
-        height * 0.55,
-        width * 0.94,
-        height * 0.70,
-        width * 1.12,
-        height * 0.60,
-    );
-    context.line_to(width * 1.12, height * 1.10);
-    context.line_to(-width * 0.12, height * 1.10);
-    context.close_path();
-    let ground = cairo::LinearGradient::new(0.0, height * 0.60, 0.0, height);
-    ground.add_color_stop_rgb(0.0, 0.15, 0.115, 0.082);
-    ground.add_color_stop_rgb(0.55, 0.075, 0.064, 0.055);
-    ground.add_color_stop_rgb(1.0, 0.022, 0.030, 0.031);
-    context.set_source(&ground)?;
-    context.fill()?;
-
-    context.set_line_width(2.0);
-    for (offset, alpha) in [(0.0, 0.22), (0.045, 0.14), (0.09, 0.08)] {
-        context.move_to(-width * 0.08, height * (0.78 + offset));
-        context.curve_to(
-            width * 0.24,
-            height * (0.69 + offset),
-            width * 0.60,
-            height * (0.84 + offset),
-            width * 1.08,
-            height * (0.72 + offset),
-        );
-        context.set_source_rgba(0.70, 0.40, 0.18, alpha);
-        context.stroke()?;
-    }
-    Ok(())
-}
-
-fn draw_outpost_foreground(
-    context: &cairo::Context,
-    width: f64,
-    height: f64,
-    unit: f64,
-) -> Result<(), cairo::Error> {
-    for (x, y, radius) in [
-        (0.08, 0.91, 22.0),
-        (0.18, 0.86, 10.0),
-        (0.72, 0.93, 18.0),
-        (0.90, 0.88, 13.0),
-        (1.02, 0.96, 30.0),
-    ] {
-        context.save()?;
-        context.translate(width * x, height * y);
-        context.scale(1.8, 0.62);
-        context.arc(0.0, 0.0, radius * unit, 0.0, std::f64::consts::TAU);
-        context.restore()?;
-        context.set_source_rgb(0.030, 0.038, 0.038);
-        context.fill()?;
-    }
-    Ok(())
-}
-
-fn draw_outpost_settlement(
-    context: &cairo::Context,
-    width: f64,
-    height: f64,
-    night: f64,
-    unit: f64,
-) -> Result<(), cairo::Error> {
-    let baseline = height * 0.73;
-    for (x, y, w, h) in [
-        (0.49, 0.59, 0.19, 0.14),
-        (0.66, 0.54, 0.16, 0.19),
-        (0.80, 0.62, 0.15, 0.11),
-    ] {
-        let rect = CoreRect::new(
-            (width * x) as i32,
-            (height * y) as i32,
-            (width * w) as i32,
-            (height * h) as i32,
-        );
-        rounded_rectangle(context, rect, 5.0 * unit);
-        let wall = cairo::LinearGradient::new(
-            f64::from(rect.x),
-            f64::from(rect.y),
-            f64::from(rect.x + rect.width),
-            f64::from(rect.y + rect.height),
-        );
-        wall.add_color_stop_rgb(0.0, 0.095, 0.105, 0.096);
-        wall.add_color_stop_rgb(1.0, 0.038, 0.055, 0.058);
-        context.set_source(&wall)?;
-        context.fill()?;
-        context.move_to(
-            f64::from(rect.x) - 7.0 * unit,
-            f64::from(rect.y) + 5.0 * unit,
-        );
-        context.line_to(
-            f64::from(rect.x) + f64::from(rect.width) * 0.36,
-            f64::from(rect.y) - 13.0 * unit,
-        );
-        context.line_to(
-            f64::from(rect.x + rect.width) + 8.0 * unit,
-            f64::from(rect.y) + 5.0 * unit,
-        );
-        context.close_path();
-        context.set_source_rgb(0.16, 0.15, 0.125);
-        context.fill()?;
-        context.set_source_rgba(0.36, 0.35, 0.29, 0.28);
-        context.set_line_width(unit.max(1.0));
-        for panel in 1..4 {
-            let panel_x = f64::from(rect.x) + f64::from(rect.width * panel / 4);
-            context.move_to(panel_x, f64::from(rect.y) + 9.0 * unit);
-            context.line_to(panel_x, f64::from(rect.y + rect.height));
-        }
-        context.stroke()?;
-    }
-
-    let tower_x = width * 0.72;
-    let tower_top = height * 0.43 + 42.0 * unit;
-    context.rectangle(
-        tower_x - 25.0 * unit,
-        height * 0.43,
-        66.0 * unit,
-        42.0 * unit,
-    );
-    context.set_source_rgb(0.075, 0.095, 0.094);
-    context.fill()?;
-    context.set_source_rgb(0.25, 0.23, 0.18);
-    context.set_line_width(3.0 * unit);
-    context.move_to(tower_x - 18.0 * unit, tower_top);
-    context.line_to(tower_x - 4.0 * unit, baseline);
-    context.move_to(tower_x + 34.0 * unit, tower_top);
-    context.line_to(tower_x + 20.0 * unit, baseline);
-    for rung in 0..3 {
-        let top = tower_top + f64::from(rung) * (baseline - tower_top) / 3.0;
-        let bottom = tower_top + f64::from(rung + 1) * (baseline - tower_top) / 3.0;
-        context.move_to(tower_x - 16.0 * unit, top);
-        context.line_to(tower_x + 25.0 * unit, bottom);
-        context.move_to(tower_x + 32.0 * unit, top);
-        context.line_to(tower_x - 1.0 * unit, bottom);
-    }
-    context.stroke()?;
-    context.move_to(tower_x + 8.0 * unit, height * 0.40);
-    context.line_to(tower_x + 8.0 * unit, height * 0.32);
-    context.set_source_rgb(0.32, 0.34, 0.32);
-    context.set_line_width(2.0 * unit);
-    context.stroke()?;
-
-    context.arc(
-        tower_x + 8.0 * unit,
-        height * 0.32,
-        18.0 * unit,
-        std::f64::consts::PI * 1.10,
-        std::f64::consts::PI * 1.90,
-    );
-    context.set_source_rgb(0.38, 0.40, 0.36);
-    context.set_line_width(3.0 * unit);
-    context.stroke()?;
-
-    let tank_x = width * 0.91;
-    context.rectangle(tank_x, height * 0.57, 62.0 * unit, 74.0 * unit);
-    context.set_source_rgb(0.065, 0.082, 0.080);
-    context.fill()?;
-    context.arc(
-        tank_x + 31.0 * unit,
-        height * 0.57,
-        31.0 * unit,
-        std::f64::consts::PI,
-        std::f64::consts::TAU,
-    );
-    context.set_source_rgb(0.11, 0.12, 0.105);
-    context.fill()?;
-    context.set_source_rgba(0.32, 0.31, 0.26, 0.42);
-    context.set_line_width(2.0 * unit);
-    for band in [0.59, 0.625, 0.66] {
-        context.move_to(tank_x, height * band);
-        context.line_to(tank_x + 62.0 * unit, height * band);
-    }
-    context.move_to(tank_x + 12.0 * unit, height * 0.66);
-    context.line_to(tank_x + 5.0 * unit, baseline);
-    context.move_to(tank_x + 50.0 * unit, height * 0.66);
-    context.line_to(tank_x + 57.0 * unit, baseline);
-    context.stroke()?;
-
-    for panel in 0..3 {
-        let panel_x = width * (0.40 + f64::from(panel) * 0.055);
-        context.save()?;
-        context.translate(panel_x, height * 0.68);
-        context.rotate(-0.16);
-        context.rectangle(0.0, 0.0, 55.0 * unit, 24.0 * unit);
-        context.set_source_rgb(0.055, 0.13, 0.15);
-        context.fill()?;
-        context.rectangle(3.0 * unit, 3.0 * unit, 49.0 * unit, 18.0 * unit);
-        context.set_source_rgba(0.16, 0.48, 0.52, 0.46);
-        context.fill()?;
-        context.restore()?;
-    }
-
-    let light_alpha = 0.34 + night * 0.66;
-    for (x, y) in [
-        (0.525, 0.635),
-        (0.575, 0.635),
-        (0.625, 0.635),
-        (0.695, 0.595),
-        (0.745, 0.595),
-        (0.835, 0.660),
-        (0.885, 0.660),
-    ] {
-        let window_x = width * x;
-        let window_y = height * y;
-        let glow =
-            cairo::RadialGradient::new(window_x, window_y, 0.0, window_x, window_y, 34.0 * unit);
-        glow.add_color_stop_rgba(0.0, 1.0, 0.58, 0.18, light_alpha * 0.36);
-        glow.add_color_stop_rgba(1.0, 1.0, 0.40, 0.08, 0.0);
-        context.arc(window_x, window_y, 34.0 * unit, 0.0, std::f64::consts::TAU);
+        let x = width * x;
+        let y = height * y;
+        let glow = cairo::RadialGradient::new(x, y, 0.0, x, y, minimum * radius);
+        glow.add_color_stop_rgba(0.0, red, green, blue, alpha);
+        glow.add_color_stop_rgba(1.0, red, green, blue, 0.0);
+        context.arc(x, y, minimum * radius, 0.0, std::f64::consts::TAU);
         context.set_source(&glow)?;
         context.fill()?;
-        context.rectangle(
-            window_x - 11.0 * unit,
-            window_y - 7.0 * unit,
-            22.0 * unit,
-            14.0 * unit,
-        );
-        context.set_source_rgba(1.0, 0.63, 0.23, light_alpha);
-        context.fill()?;
     }
 
-    context.move_to(width * 0.46, baseline);
-    context.line_to(width * 0.96, baseline);
-    context.set_source_rgb(0.30, 0.25, 0.18);
-    context.set_line_width(3.0 * unit);
-    context.stroke()?;
-
-    for x in [0.50, 0.61, 0.73, 0.84, 0.93] {
-        context.move_to(width * x, baseline);
-        context.line_to(width * x - 8.0 * unit, baseline + 35.0 * unit);
-    }
-    context.set_source_rgb(0.15, 0.14, 0.11);
-    context.set_line_width(3.0 * unit);
-    context.stroke()?;
-    Ok(())
-}
-
-fn draw_outpost_worker(
-    context: &cairo::Context,
-    width: f64,
-    height: f64,
-    state: LivingOutpostState,
-    time: f64,
-    unit: f64,
-) -> Result<(), cairo::Error> {
-    let base_x = match state.worker_action {
-        OutpostWorkerAction::Build => width * 0.42,
-        OutpostWorkerAction::Campfire => width * 0.34,
-        OutpostWorkerAction::FlyDrone => width * 0.48,
-        OutpostWorkerAction::Patrol => width * (0.24 + state.worker_progress * 0.20),
-        OutpostWorkerAction::Repair => width * 0.43,
-        OutpostWorkerAction::Rest => width * 0.40,
-    };
-    let ground_y = height * 0.79;
-    let bob = if matches!(state.worker_action, OutpostWorkerAction::Patrol) {
-        (time * 5.0).sin().abs() * 2.0 * unit
-    } else {
-        0.0
-    };
-
-    if matches!(state.worker_action, OutpostWorkerAction::Campfire) {
-        let fire_x = base_x + 54.0 * unit;
-        let pulse = 1.0 + (time * 3.0).sin() * 0.08;
-        let glow = cairo::RadialGradient::new(
-            fire_x,
-            ground_y - 11.0 * unit,
-            0.0,
-            fire_x,
-            ground_y - 11.0 * unit,
-            72.0 * unit,
-        );
-        glow.add_color_stop_rgba(0.0, 1.0, 0.48, 0.12, 0.34);
-        glow.add_color_stop_rgba(1.0, 1.0, 0.28, 0.04, 0.0);
-        context.arc(
-            fire_x,
-            ground_y - 11.0 * unit,
-            72.0 * unit,
-            0.0,
-            std::f64::consts::TAU,
-        );
-        context.set_source(&glow)?;
-        context.fill()?;
-        context.move_to(fire_x - 8.0 * unit, ground_y);
-        context.line_to(fire_x, ground_y - 28.0 * unit * pulse);
-        context.line_to(fire_x + 9.0 * unit, ground_y);
-        context.close_path();
-        context.set_source_rgb(1.0, 0.48, 0.10);
-        context.fill()?;
-        context.set_line_width(5.0 * unit);
-        context.move_to(fire_x - 15.0 * unit, ground_y);
-        context.line_to(fire_x + 14.0 * unit, ground_y - 3.0 * unit);
-        context.move_to(fire_x + 15.0 * unit, ground_y);
-        context.line_to(fire_x - 14.0 * unit, ground_y - 3.0 * unit);
-        context.set_source_rgb(0.20, 0.12, 0.07);
-        context.stroke()?;
-    }
-
-    if matches!(state.worker_action, OutpostWorkerAction::Build) {
-        let built = 0.28 + state.worker_progress * 0.72;
-        let frame_x = base_x + 34.0 * unit;
-        context.set_source_rgb(0.27, 0.22, 0.15);
-        context.set_line_width(5.0 * unit);
-        for offset in [0.0, 34.0, 68.0] {
-            context.move_to(frame_x + offset * unit, ground_y);
-            context.line_to(frame_x + offset * unit, ground_y - 58.0 * unit * built);
-        }
-        context.move_to(frame_x, ground_y - 58.0 * unit * built);
-        context.line_to(frame_x + 68.0 * unit, ground_y - 58.0 * unit * built);
-        context.stroke()?;
-    }
-
-    let head_y = ground_y - 39.0 * unit - bob;
-    context.arc(base_x, head_y, 6.0 * unit, 0.0, std::f64::consts::TAU);
-    context.set_source_rgb(0.74, 0.49, 0.29);
-    context.fill()?;
-    context.rectangle(
-        base_x - 10.0 * unit,
-        head_y - 8.0 * unit,
-        20.0 * unit,
-        3.0 * unit,
+    context.save()?;
+    context.translate(width * 0.5, height * 0.5);
+    context.rotate(state.rotation);
+    context.translate(
+        -width * 0.5 + width * state.drift_x,
+        -height * 0.5 + height * state.drift_y,
     );
-    context.set_source_rgb(0.17, 0.12, 0.09);
-    context.fill()?;
-    context.move_to(base_x - 6.0 * unit, head_y - 7.0 * unit);
-    context.line_to(base_x + 5.0 * unit, head_y - 7.0 * unit);
-    context.line_to(base_x + 2.0 * unit, head_y - 14.0 * unit);
-    context.line_to(base_x - 3.0 * unit, head_y - 14.0 * unit);
-    context.close_path();
-    context.fill()?;
-    context.rectangle(
-        base_x - 7.0 * unit,
-        head_y + 7.0 * unit,
-        14.0 * unit,
-        23.0 * unit,
-    );
-    context.set_source_rgb(0.40, 0.24, 0.12);
-    context.fill()?;
-    context.set_source_rgb(0.12, 0.15, 0.15);
-    context.set_line_width(4.0 * unit);
-    let stride = if matches!(state.worker_action, OutpostWorkerAction::Patrol) {
-        (time * 5.0).sin() * 5.0 * unit
-    } else {
-        2.0 * unit
-    };
-    context.move_to(base_x - 3.0 * unit, head_y + 30.0 * unit);
-    context.line_to(base_x - stride, ground_y);
-    context.move_to(base_x + 3.0 * unit, head_y + 30.0 * unit);
-    context.line_to(base_x + stride, ground_y);
-    context.stroke()?;
 
-    match state.worker_action {
-        OutpostWorkerAction::Build => {
-            let hammer = (time * 4.0).sin() * 8.0 * unit;
-            context.move_to(base_x + 5.0 * unit, head_y + 14.0 * unit);
-            context.line_to(base_x + 18.0 * unit, head_y + 5.0 * unit + hammer);
-            context.set_source_rgb(0.70, 0.48, 0.22);
-            context.set_line_width(3.0 * unit);
-            context.stroke()?;
-        }
-        OutpostWorkerAction::Campfire => {
-            context.move_to(base_x + 4.0 * unit, head_y + 17.0 * unit);
-            context.line_to(base_x + 20.0 * unit, head_y + 26.0 * unit);
-            context.set_source_rgb(0.70, 0.48, 0.22);
-            context.set_line_width(3.0 * unit);
-            context.stroke()?;
-        }
-        OutpostWorkerAction::FlyDrone => {
-            context.rectangle(
-                base_x + 7.0 * unit,
-                head_y + 15.0 * unit,
-                18.0 * unit,
-                9.0 * unit,
-            );
-            context.set_source_rgb(0.15, 0.20, 0.20);
-            context.fill()?;
-            context.arc(
-                base_x + 21.0 * unit,
-                head_y + 17.0 * unit,
-                1.8 * unit,
-                0.0,
-                std::f64::consts::TAU,
-            );
-            context.set_source_rgb(0.30, 0.90, 0.78);
-            context.fill()?;
-        }
-        OutpostWorkerAction::Repair => {
-            context.move_to(base_x + 5.0 * unit, head_y + 15.0 * unit);
-            context.line_to(base_x + 20.0 * unit, head_y + 24.0 * unit);
-            context.set_source_rgb(0.70, 0.48, 0.22);
-            context.set_line_width(3.0 * unit);
-            context.stroke()?;
-            context.rectangle(
-                base_x + 18.0 * unit,
-                ground_y - 18.0 * unit,
-                22.0 * unit,
-                18.0 * unit,
-            );
-            context.set_source_rgb(0.09, 0.12, 0.12);
-            context.fill()?;
-        }
-        OutpostWorkerAction::Rest => {
-            context.move_to(base_x + 5.0 * unit, head_y + 13.0 * unit);
-            context.line_to(base_x + 18.0 * unit, head_y + 3.0 * unit);
-            context.set_source_rgb(0.70, 0.48, 0.22);
-            context.set_line_width(3.0 * unit);
-            context.stroke()?;
-        }
-        OutpostWorkerAction::Patrol => {}
-    }
-    Ok(())
-}
-
-fn draw_outpost_traffic(
-    context: &cairo::Context,
-    width: f64,
-    height: f64,
-    traffic: OutpostTraffic,
-    night: f64,
-    unit: f64,
-) -> Result<(), cairo::Error> {
-    match traffic {
-        OutpostTraffic::None => {}
-        OutpostTraffic::Rover(progress) => {
-            let x = width * (-0.10 + progress * 1.20);
-            let y = height * 0.83;
-            rounded_rectangle(
-                context,
-                CoreRect::new(
-                    x as i32,
-                    (y - 30.0 * unit) as i32,
-                    (92.0 * unit) as i32,
-                    (27.0 * unit) as i32,
-                ),
-                5.0 * unit,
-            );
-            context.set_source_rgb(0.075, 0.095, 0.095);
-            context.fill()?;
-            for wheel_x in [x + 18.0 * unit, x + 72.0 * unit] {
-                context.arc(wheel_x, y, 10.0 * unit, 0.0, std::f64::consts::TAU);
-                context.set_source_rgb(0.025, 0.030, 0.030);
-                context.fill()?;
-            }
-            context.rectangle(x + 86.0 * unit, y - 23.0 * unit, 7.0 * unit, 5.0 * unit);
-            context.set_source_rgba(1.0, 0.67, 0.24, 0.72 + night * 0.28);
-            context.fill()?;
-        }
-        OutpostTraffic::Drone(progress) => {
-            let x = width * (0.08 + progress * 0.84);
-            let y = height * (0.30 + (progress * std::f64::consts::PI).sin() * 0.035);
-            context.rectangle(x - 18.0 * unit, y - 5.0 * unit, 36.0 * unit, 10.0 * unit);
-            context.set_source_rgb(0.11, 0.15, 0.15);
-            context.fill()?;
-            context.set_line_width(2.0 * unit);
-            for rotor in [-23.0, 23.0] {
-                context.move_to(x + rotor * unit - 9.0 * unit, y - 9.0 * unit);
-                context.line_to(x + rotor * unit + 9.0 * unit, y - 9.0 * unit);
-            }
-            context.set_source_rgb(0.55, 0.61, 0.60);
-            context.stroke()?;
-            context.arc(x, y + 8.0 * unit, 2.5 * unit, 0.0, std::f64::consts::TAU);
-            context.set_source_rgb(0.22, 0.82, 0.76);
-            context.fill()?;
-        }
-        OutpostTraffic::Shuttle(progress) => {
-            let x = width * (1.12 - progress * 0.50);
-            let y = height * (0.17 + progress * 0.27);
-            context.save()?;
-            context.translate(x, y);
-            context.rotate(-0.08 + progress * 0.08);
-            context.move_to(-58.0 * unit, 0.0);
-            context.line_to(-18.0 * unit, -17.0 * unit);
-            context.line_to(42.0 * unit, -10.0 * unit);
-            context.line_to(62.0 * unit, 0.0);
-            context.line_to(35.0 * unit, 12.0 * unit);
-            context.line_to(-26.0 * unit, 15.0 * unit);
-            context.close_path();
-            context.set_source_rgb(0.10, 0.13, 0.13);
-            context.fill()?;
-            context.rectangle(-2.0 * unit, -13.0 * unit, 25.0 * unit, 8.0 * unit);
-            context.set_source_rgba(0.28, 0.76, 0.72, 0.65);
-            context.fill()?;
-            context.restore()?;
-        }
-    }
-    Ok(())
-}
-
-fn draw_outpost_weather(
-    context: &cairo::Context,
-    width: f64,
-    height: f64,
-    weather: OutpostWeather,
-    time: f64,
-    unit: f64,
-) -> Result<(), cairo::Error> {
-    match weather {
-        OutpostWeather::Clear => {}
-        OutpostWeather::Dust => {
-            for index in 0..24 {
-                let seed = f64::from(index);
-                let x = (seed * 151.0 + time * (18.0 + seed % 6.0)).rem_euclid(width);
-                let y = height * 0.42 + (seed * 53.0).rem_euclid(height * 0.48);
-                context.arc(x, y, (1.2 + seed % 3.0) * unit, 0.0, std::f64::consts::TAU);
-                context.set_source_rgba(0.72, 0.43, 0.20, 0.22);
-                context.fill()?;
-            }
-        }
-        OutpostWeather::Rain => {
-            context.set_line_width(unit.max(0.8));
-            for index in 0..34 {
-                let seed = f64::from(index);
-                let x = (seed * 97.0 + time * 61.0).rem_euclid(width + 80.0) - 40.0;
-                let y = (seed * 67.0 + time * 109.0).rem_euclid(height + 60.0) - 30.0;
+    context.set_line_width((minimum * 0.0017).clamp(0.7, 1.8));
+    for contour in 0..19 {
+        let seed = f64::from(contour);
+        let baseline = height * (-0.02 + seed * 0.058);
+        for point in 0..=48 {
+            let progress = f64::from(point) / 48.0;
+            let x = width * (-0.08 + progress * 1.16);
+            let broad = (progress * 8.2 + seed * 0.31 + state.contour_phase).sin();
+            let detail = (progress * 19.0 - seed * 0.23 - state.contour_phase * 0.62).sin();
+            let y = baseline + height * (broad * 0.028 + detail * 0.009);
+            if point == 0 {
                 context.move_to(x, y);
-                context.line_to(x - 8.0 * unit, y + 24.0 * unit);
+            } else {
+                context.line_to(x, y);
             }
-            context.set_source_rgba(0.58, 0.76, 0.82, 0.32);
-            context.stroke()?;
         }
+        let emphasis = if contour % 4 == 0 { 0.24 } else { 0.105 };
+        context.set_source_rgba(0.22, 0.67, 0.61, emphasis);
+        context.stroke()?;
+    }
+
+    let focus_x = width * (0.30 + state.drift_x * 0.55);
+    let focus_y = height * (0.67 + state.drift_y * 0.45);
+    for ring in 0..8 {
+        let radius = minimum * (0.045 + f64::from(ring) * 0.026);
+        context.save()?;
+        context.translate(focus_x, focus_y);
+        context.scale(1.72, 0.62);
+        context.arc(0.0, 0.0, radius, 0.0, std::f64::consts::TAU);
+        context.restore()?;
+        context.set_source_rgba(0.24, 0.72, 0.66, 0.16 - f64::from(ring) * 0.012);
+        context.stroke()?;
+    }
+    context.restore()?;
+
+    draw_abstract_survey_paths(context, width, height, minimum, state)?;
+    draw_abstract_orbits(context, width, height, minimum, state)?;
+    draw_abstract_beacons(context, width, height, minimum, time)?;
+    draw_abstract_particles(context, width, height, minimum, time)?;
+    Ok(())
+}
+
+fn draw_abstract_survey_paths(
+    context: &cairo::Context,
+    width: f64,
+    height: f64,
+    minimum: f64,
+    state: AbstractOutpostState,
+) -> Result<(), cairo::Error> {
+    let paths = [
+        (
+            (0.04, 0.82),
+            (0.24, 0.48),
+            (0.44, 0.84),
+            (0.68, 0.38),
+            (0.91, 0.50, 0.16, 0.62),
+        ),
+        (
+            (0.10, 0.30),
+            (0.31, 0.58),
+            (0.58, 0.18),
+            (0.92, 0.25),
+            (0.24, 0.72, 0.66, 0.42),
+        ),
+        (
+            (0.18, 0.94),
+            (0.42, 0.72),
+            (0.61, 0.92),
+            (0.96, 0.68),
+            (0.86, 0.48, 0.16, 0.34),
+        ),
+    ];
+    context.set_line_width((minimum * 0.0032).clamp(1.2, 3.2));
+    for (index, (start, control_a, control_b, end, color)) in paths.into_iter().enumerate() {
+        let offset = index as f64 * 0.17;
+        context.set_dash(
+            &[(minimum * 0.034).max(8.0), (minimum * 0.018).max(5.0)],
+            -(state.survey_phase + offset) * minimum * 0.15,
+        );
+        context.move_to(width * start.0, height * start.1);
+        context.curve_to(
+            width * control_a.0,
+            height * control_a.1,
+            width * control_b.0,
+            height * control_b.1,
+            width * end.0,
+            height * end.1,
+        );
+        context.set_source_rgba(color.0, color.1, color.2, color.3);
+        context.stroke()?;
+    }
+    context.set_dash(&[], 0.0);
+    Ok(())
+}
+
+fn draw_abstract_orbits(
+    context: &cairo::Context,
+    width: f64,
+    height: f64,
+    minimum: f64,
+    state: AbstractOutpostState,
+) -> Result<(), cairo::Error> {
+    let center_x = width * 0.73;
+    let center_y = height * 0.32;
+    for (index, scale) in [0.14, 0.22, 0.31].into_iter().enumerate() {
+        let radius = minimum * scale;
+        let rotation = state.contour_phase * (0.11 + index as f64 * 0.025);
+        context.save()?;
+        context.translate(center_x, center_y);
+        context.rotate(-0.38 + index as f64 * 0.21);
+        context.scale(1.72, 0.58);
+        context.arc(
+            0.0,
+            0.0,
+            radius,
+            -std::f64::consts::PI * 0.88 + rotation,
+            std::f64::consts::PI * 0.82 + rotation,
+        );
+        context.restore()?;
+        context.set_line_width((minimum * 0.0018).clamp(0.8, 1.8));
+        context.set_source_rgba(0.31, 0.77, 0.70, 0.16 + index as f64 * 0.035);
+        context.stroke()?;
+
+        let angle = rotation + index as f64 * 1.9;
+        let x = center_x + angle.cos() * radius * 1.72;
+        let y = center_y + angle.sin() * radius * 0.58;
+        context.arc(
+            x,
+            y,
+            (minimum * 0.006).clamp(2.0, 5.0),
+            0.0,
+            std::f64::consts::TAU,
+        );
+        context.set_source_rgba(0.90, 0.57, 0.20, 0.78);
+        context.fill()?;
     }
     Ok(())
 }
 
+fn draw_abstract_beacons(
+    context: &cairo::Context,
+    width: f64,
+    height: f64,
+    minimum: f64,
+    time: f64,
+) -> Result<(), cairo::Error> {
+    for index in 0..7 {
+        let seed = f64::from(index);
+        let x = width * (0.08 + (seed * 0.137 + time * (0.0009 + seed * 0.00007)).rem_euclid(0.84));
+        let y =
+            height * (0.12 + (seed * 0.219 + time * (0.0006 + seed * 0.00005)).rem_euclid(0.72));
+        let pulse = 0.66 + (time * 0.55 + seed * 1.7).sin() * 0.18;
+        let radius = (minimum * 0.030).clamp(12.0, 34.0);
+        let glow = cairo::RadialGradient::new(x, y, 0.0, x, y, radius);
+        glow.add_color_stop_rgba(0.0, 0.98, 0.64, 0.22, 0.30 * pulse);
+        glow.add_color_stop_rgba(0.28, 0.94, 0.44, 0.10, 0.12 * pulse);
+        glow.add_color_stop_rgba(1.0, 0.94, 0.34, 0.06, 0.0);
+        context.arc(x, y, radius, 0.0, std::f64::consts::TAU);
+        context.set_source(&glow)?;
+        context.fill()?;
+        context.arc(
+            x,
+            y,
+            (minimum * 0.0038).clamp(1.5, 3.5),
+            0.0,
+            std::f64::consts::TAU,
+        );
+        context.set_source_rgba(0.98, 0.76, 0.38, 0.82);
+        context.fill()?;
+    }
+    Ok(())
+}
+
+fn draw_abstract_particles(
+    context: &cairo::Context,
+    width: f64,
+    height: f64,
+    minimum: f64,
+    time: f64,
+) -> Result<(), cairo::Error> {
+    for index in 0..24 {
+        let seed = f64::from(index);
+        let x = (seed * 197.0 + time * (1.2 + (seed * 0.11).rem_euclid(0.9))).rem_euclid(width);
+        let y = (seed * 83.0 + time * (0.5 + (seed * 0.07).rem_euclid(0.5))).rem_euclid(height);
+        let radius = (minimum * (0.0012 + (seed % 3.0) * 0.00035)).clamp(0.7, 2.0);
+        context.arc(x, y, radius, 0.0, std::f64::consts::TAU);
+        context.set_source_rgba(0.78, 0.82, 0.78, 0.18 + (seed % 4.0) * 0.035);
+        context.fill()?;
+    }
+    Ok(())
+}
 fn rounded_rectangle(context: &cairo::Context, rect: CoreRect, radius: f64) {
     let x = f64::from(rect.x);
     let y = f64::from(rect.y);
@@ -14437,7 +13851,7 @@ fn screensaver_description(screensaver: ScreensaverKind) -> &'static str {
     match screensaver {
         ScreensaverKind::EmberField => "Warm drifting sparks",
         ScreensaverKind::OrbitGarden => "Calm geometric motion",
-        ScreensaverKind::OutpostDrift => "A quiet frontier at work",
+        ScreensaverKind::OutpostDrift => "Living contours and survey paths",
     }
 }
 
@@ -17328,45 +16742,27 @@ mod tests {
     }
 
     #[test]
-    fn living_outpost_keeps_activity_sparse_and_reduced_motion_still() {
-        let reduced = living_outpost_state(Duration::from_secs(72), true);
-        assert_eq!(reduced.weather, OutpostWeather::Clear);
-        assert_eq!(
-            reduced.camera,
-            OutpostCamera {
-                center_x: 0.58,
-                center_y: 0.55,
-                zoom: 1.08,
-            }
-        );
-        assert_eq!(reduced.worker_action, OutpostWorkerAction::Repair);
-        assert_eq!(reduced.traffic, OutpostTraffic::None);
+    fn abstract_outpost_moves_continuously_and_reduced_motion_is_still() {
+        let reduced = abstract_outpost_state(Duration::from_secs(72), true);
+        assert_eq!(reduced, abstract_outpost_state(Duration::ZERO, false));
 
-        let campfire = living_outpost_state(Duration::from_secs(180), false);
-        assert_eq!(campfire.worker_action, OutpostWorkerAction::Campfire);
-        let drone = living_outpost_state(Duration::from_secs(100), false);
-        assert_eq!(drone.worker_action, OutpostWorkerAction::FlyDrone);
-        assert!(matches!(drone.traffic, OutpostTraffic::Drone(_)));
-        let rover = living_outpost_state(Duration::from_secs(65), false);
-        assert!(matches!(rover.traffic, OutpostTraffic::Rover(_)));
-        let shuttle = living_outpost_state(Duration::from_secs(220), false);
-        assert!(matches!(shuttle.traffic, OutpostTraffic::Shuttle(_)));
+        let start = abstract_outpost_state(Duration::ZERO, false);
+        let later = abstract_outpost_state(Duration::from_secs(30), false);
+        assert_ne!(start, later);
 
-        for second in 0..360 {
-            let state = living_outpost_state(Duration::from_secs(second), false);
-            let active_traffic = usize::from(!matches!(state.traffic, OutpostTraffic::None));
-            assert!(active_traffic <= 1);
-            assert!((0.0..=1.0).contains(&state.daylight));
-            assert!((0.0..=1.0).contains(&state.worker_progress));
-            assert!((0.34..=0.72).contains(&state.camera.center_x));
-            assert!((0.49..=0.60).contains(&state.camera.center_y));
-            assert!((1.0..=1.30).contains(&state.camera.zoom));
+        for second in 0..600 {
+            let state = abstract_outpost_state(Duration::from_secs(second), false);
+            assert!((-0.035..=0.035).contains(&state.drift_x));
+            assert!((-0.025..=0.025).contains(&state.drift_y));
+            assert!((-0.035..=0.035).contains(&state.rotation));
+            assert!((0.0..std::f64::consts::TAU).contains(&state.contour_phase));
+            assert!((0.0..1.0).contains(&state.survey_phase));
         }
 
-        let before_boundary = outpost_camera(79.999);
-        let after_boundary = outpost_camera(80.001);
-        assert!((before_boundary.center_x - after_boundary.center_x).abs() < 0.001);
-        assert!((before_boundary.zoom - after_boundary.zoom).abs() < 0.001);
+        let before = abstract_outpost_state(Duration::from_millis(79_999), false);
+        let after = abstract_outpost_state(Duration::from_millis(80_001), false);
+        assert!((before.drift_x - after.drift_x).abs() < 0.001);
+        assert!((before.contour_phase - after.contour_phase).abs() < 0.001);
     }
 
     #[test]
