@@ -4129,23 +4129,25 @@ fn background_catalog_row(
         env::var_os("OUTPOST_BUNDLED_BACKGROUND_DIR")
             .unwrap_or_else(|| "/usr/share/outpost/backgrounds".into()),
     );
-    let mut choices = vec![(
-        "default".to_owned(),
-        "Outpost Horizon".to_owned(),
-        bundled.join(if target == "workspace-background" {
-            "workspace-wallpaper.png"
-        } else {
-            "summary-wallpaper.png"
-        }),
-        false,
-    )];
-    choices.extend(outpost_tokens::BACKGROUNDS.map(|background| {
-        (
+    let mut choices = Vec::new();
+    if target != "workspace-background" {
+        choices.push((
+            "default".to_owned(),
+            "Outpost Horizon".to_owned(),
+            bundled.join("summary-wallpaper.png"),
+            false,
+        ));
+    }
+    choices.extend(outpost_tokens::BACKGROUNDS.iter().filter_map(|background| {
+        if target == "workspace-background" && !background.default_eligible {
+            return None;
+        }
+        Some((
             background.id.to_owned(),
             background.name.to_owned(),
             bundled.join(format!("{}.png", background.id)),
             false,
-        )
+        ))
     }));
     if let Ok(entries) = fs::read_dir(outpost_tokens::background_library_dir()) {
         for entry in entries.flatten() {
@@ -5504,6 +5506,10 @@ mod tests {
         assert!(source.contains("grid.set_homogeneous(true);"));
         assert!(source.contains("grid.set_min_children_per_line(2);"));
         assert!(source.contains("grid.set_max_children_per_line(3);"));
+        assert!(
+            source.contains("target == \"workspace-background\" && !background.default_eligible")
+        );
+        assert!(source.contains("if target != \"workspace-background\""));
         let show = source
             .split_once("impl SettingsNavigator")
             .expect("settings navigator exists")

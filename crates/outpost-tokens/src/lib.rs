@@ -95,7 +95,7 @@ impl WorkspaceTint {
     }
 }
 
-pub const BACKGROUNDS: [Background; 11] = [
+pub const BACKGROUNDS: [Background; 19] = [
     Background {
         id: "aurora-fold",
         name: "Aurora Fold",
@@ -160,6 +160,54 @@ pub const BACKGROUNDS: [Background; 11] = [
         id: "moonlit-homestead",
         name: "Moonlit Homestead",
         tint: WorkspaceTint(103, 91, 83),
+        default_eligible: true,
+    },
+    Background {
+        id: "dustline-depot",
+        name: "Dustline Depot",
+        tint: WorkspaceTint(151, 92, 60),
+        default_eligible: true,
+    },
+    Background {
+        id: "stormwatch-mesa",
+        name: "Stormwatch Mesa",
+        tint: WorkspaceTint(105, 79, 103),
+        default_eligible: true,
+    },
+    Background {
+        id: "frostline-station",
+        name: "Frostline Station",
+        tint: WorkspaceTint(73, 102, 125),
+        default_eligible: true,
+    },
+    Background {
+        id: "icebound-beacon",
+        name: "Icebound Beacon",
+        tint: WorkspaceTint(62, 98, 127),
+        default_eligible: true,
+    },
+    Background {
+        id: "orbital-frontier",
+        name: "Orbital Frontier",
+        tint: WorkspaceTint(111, 89, 116),
+        default_eligible: true,
+    },
+    Background {
+        id: "red-planet-relay",
+        name: "Red Planet Relay",
+        tint: WorkspaceTint(151, 75, 52),
+        default_eligible: true,
+    },
+    Background {
+        id: "storm-coast-array",
+        name: "Storm Coast Array",
+        tint: WorkspaceTint(55, 100, 104),
+        default_eligible: true,
+    },
+    Background {
+        id: "violet-solar-ranch",
+        name: "Violet Solar Ranch",
+        tint: WorkspaceTint(112, 75, 119),
         default_eligible: true,
     },
 ];
@@ -1461,7 +1509,7 @@ mod tests {
 
     #[test]
     fn background_catalog_and_import_names_are_bounded() {
-        assert_eq!(BACKGROUNDS.len(), 11);
+        assert_eq!(BACKGROUNDS.len(), 19);
         for item in BACKGROUNDS {
             assert_eq!(background(item.id), Some(item));
         }
@@ -1475,7 +1523,19 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(
             automatic,
-            ["frontier-signal", "canyon-relay", "moonlit-homestead"]
+            [
+                "frontier-signal",
+                "canyon-relay",
+                "moonlit-homestead",
+                "dustline-depot",
+                "stormwatch-mesa",
+                "frostline-station",
+                "icebound-beacon",
+                "orbital-frontier",
+                "red-planet-relay",
+                "storm-coast-array",
+                "violet-solar-ranch",
+            ]
         );
     }
 

@@ -11780,6 +11780,30 @@ fn builtin_background_bytes(id: &str) -> Option<&'static [u8]> {
         "moonlit-homestead" => Some(include_bytes!(
             "../../../design/backgrounds/moonlit-homestead.png"
         )),
+        "dustline-depot" => Some(include_bytes!(
+            "../../../design/backgrounds/dustline-depot.png"
+        )),
+        "stormwatch-mesa" => Some(include_bytes!(
+            "../../../design/backgrounds/stormwatch-mesa.png"
+        )),
+        "frostline-station" => Some(include_bytes!(
+            "../../../design/backgrounds/frostline-station.png"
+        )),
+        "icebound-beacon" => Some(include_bytes!(
+            "../../../design/backgrounds/icebound-beacon.png"
+        )),
+        "orbital-frontier" => Some(include_bytes!(
+            "../../../design/backgrounds/orbital-frontier.png"
+        )),
+        "red-planet-relay" => Some(include_bytes!(
+            "../../../design/backgrounds/red-planet-relay.png"
+        )),
+        "storm-coast-array" => Some(include_bytes!(
+            "../../../design/backgrounds/storm-coast-array.png"
+        )),
+        "violet-solar-ranch" => Some(include_bytes!(
+            "../../../design/backgrounds/violet-solar-ranch.png"
+        )),
         _ => None,
     }
 }

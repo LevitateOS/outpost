@@ -65,6 +65,14 @@ sudo install -m 0644 \
     design/backgrounds/frontier-signal.png \
     design/backgrounds/canyon-relay.png \
     design/backgrounds/moonlit-homestead.png \
+    design/backgrounds/dustline-depot.png \
+    design/backgrounds/stormwatch-mesa.png \
+    design/backgrounds/frostline-station.png \
+    design/backgrounds/icebound-beacon.png \
+    design/backgrounds/orbital-frontier.png \
+    design/backgrounds/red-planet-relay.png \
+    design/backgrounds/storm-coast-array.png \
+    design/backgrounds/violet-solar-ranch.png \
     /usr/share/outpost/backgrounds/
 sudo install -m 0755 \
     applications/editor/target/release/outpost-editor \
