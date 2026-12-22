@@ -1,5 +1,13 @@
 # Current checkpoint
 
+- Fine Tide mist and closer road boundary deployed to Rocky, installed/release
+  hashes verified, OLM restarted active. Tests, strict Clippy, formatting and
+  render export passed; next action is owner preview review after login.
+
+- Owner rejected Tide fog as too thick and poorly meeting the road. Reduce
+  bank opacity to fine translucent mist and trace the near road with a narrow
+  feather, replacing the coarse diagonal boundary and wide empty margin.
+
 - Expanded Tide water-to-road fog deployed to Rocky; release/installed hashes
   match and OLM restarted active. 132 tests, strict Clippy, formatting and
   render export passed. Tide mean render cost 16.6 ms; live FPS unmeasured.

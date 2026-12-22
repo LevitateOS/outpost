@@ -11,6 +11,10 @@ current-user unlock through OLM.
 
 ## Approved scope
 
+- Owner rejected Tide fog as too thick and poorly meeting the road. Reduce
+  bank opacity to fine translucent mist and trace the near road with a narrow
+  feather, replacing the coarse diagonal boundary and wide empty margin.
+
 - Owner requested Tide fog across more water up to the road. Expand its
   textured banks to the near shoreline, feather along the road, and keep
   the foreground beyond it clear. Verify coverage and deploy for review.
@@ -207,6 +211,15 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+- Fine Tide mist revision: full compositor suite passed 132 tests; after a
+  test-only Clippy syntax correction, targeted fog test and strict Clippy passed.
+  Explicit export passed and `/private/tmp/outpost-tide-fine.png` was inspected.
+  Bank opacity reduced from 0.85/0.70 to 0.16/0.12; a detailed near-road trace
+  with 10-pixel feather replaces the coarse diagonal and 55-pixel empty margin.
+  Regression bounds composited fog alpha at 65/255 and checks coverage adjacent
+  to the road and absence beyond it. Tide warm render mean is 15.9 ms; this is
+  not delivered FPS. Installed/release hashes match and OLM restarted active.
+  Visual/motion acceptance remains pending.
 - Expanded Tide fog: 132 compositor tests, strict Clippy, formatting and explicit
   renderer export passed. The regression checks substantial near-water coverage
   plus protected sky and foreground; its old shore sample was updated because

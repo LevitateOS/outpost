@@ -13064,18 +13064,29 @@ fn build_tide_fog_mask() -> Result<cairo::ImageSurface, cairo::Error> {
             let bottom = interpolate(
                 x as f64,
                 &[
-                    (0., 500.),
-                    (200., 545.),
-                    (400., 600.),
-                    (600., 710.),
-                    (900., 760.),
-                    (1200., 860.),
-                    (1586., 920.),
+                    (0., 680.),
+                    (100., 692.),
+                    (200., 710.),
+                    (300., 720.),
+                    (400., 729.),
+                    (500., 736.),
+                    (600., 742.),
+                    (700., 745.),
+                    (800., 754.),
+                    (900., 766.),
+                    (1000., 786.),
+                    (1060., 810.),
+                    (1120., 825.),
+                    (1200., 844.),
+                    (1300., 865.),
+                    (1400., 886.),
+                    (1500., 908.),
+                    (1586., 925.),
                 ],
             );
             for y in 0..992 {
                 let upper = ((y as f64 - top) / 35.0).clamp(0.0, 1.0);
-                let lower = ((bottom - y as f64) / 55.0).clamp(0.0, 1.0);
+                let lower = ((bottom - y as f64) / 10.0).clamp(0.0, 1.0);
                 data[y * stride + x] = (255.0
                     * upper
                     * upper
@@ -13112,7 +13123,7 @@ fn draw_tide_fog(context: &cairo::Context, time: f64) -> Result<(), cairo::Error
             context.source().set_filter(cairo::Filter::Bilinear);
             context.rectangle(drift / 2.2, 0.0, 1586.0 / 2.2, 192.0);
             context.clip();
-            context.paint_with_alpha(aurora_fog_envelope(time) * (0.85 - seed * 0.15))?;
+            context.paint_with_alpha(aurora_fog_envelope(time) * (0.16 - seed * 0.04))?;
             context.restore()?;
         }
         context.pop_group_to_source()?;
@@ -18042,17 +18053,24 @@ mod tests {
         let thick = render(30.0);
         assert!(thick.iter().any(|byte| *byte != 0));
         assert_ne!(thick, render(35.0));
+        // Fine mist stays translucent even where the two banks overlap.
+        assert!(thick.as_chunks::<4>().0.iter().all(|pixel| pixel[3] <= 65));
+        let mut mask = build_tide_fog_mask().unwrap();
+        let stride = mask.stride() as usize;
+        let data = mask.data().unwrap();
+        assert!(data[830 * stride + 1200] > 240);
+        assert_eq!(data[850 * stride + 1200], 0);
         // Fog reaches the near water, rather than remaining a far-shore strip.
         let covered = (600..750)
             .flat_map(|y| (1000..1400).map(move |x| (x, y)))
-            .filter(|&(x, y)| thick[(y * 1586 + x) * 4 + 3] > 20)
+            .filter(|&(x, y)| thick[(y * 1586 + x) * 4 + 3] > 5)
             .count();
         assert!(
             covered > 10000,
             "near water fog covers only {covered} pixels"
         );
         assert!(render(80.0).iter().all(|byte| *byte == 0));
-        for (x, y) in [(800, 200), (130, 650), (600, 850), (1200, 950)] {
+        for (x, y) in [(800, 200), (130, 750), (600, 850), (1200, 950)] {
             assert_eq!(&thick[(y * 1586 + x) * 4..(y * 1586 + x + 1) * 4], &[0; 4]);
         }
     }
