@@ -48,6 +48,13 @@
   `/private/tmp/outpost-episode-1.png`, `/private/tmp/outpost-episode-2.png`,
   and `/private/tmp/outpost-episode-3.png`. Gate 6.57 remains at owner visual
   acceptance.
+- Owner review found that the post-screensaver lock deadline exposed the lock
+  UI without wake input. Commit `7cc20ee` now leaves the screensaver visible
+  after authentication becomes required and reveals the greeter only after
+  consuming wake input. Rocky compositor tests pass 119/119 and strict Clippy
+  passes. A live five-second-delay journey showed no greeter after the
+  threshold, then started the greeter only on an injected wake key. The fixed
+  release build is deployed; Gate 6.57 remains at owner acceptance.
 - Owner-approved scenery backgrounds Frontier Signal, Canyon Relay, and
   Moonlit Homestead are installed and selectable. New profiles and newly
   created Workspaces now select only from this scenery pool, preferring an

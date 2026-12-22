@@ -84,8 +84,10 @@ current-user unlock through OLM.
   simultaneous foreground activity, keeps notable arrivals occasional, and
   uses slow lighting and weather changes for most motion.
 - Screensaver start and delayed lock follow the persisted effective policy
-  exactly. `Never` may prevent automatic locking only when administrator policy
-  permits it; manual Lock always locks immediately.
+  exactly. Crossing the lock threshold keeps the screensaver visible and marks
+  the session as requiring authentication; the consumed wake input reveals the
+  lock surface. `Never` may prevent automatic locking only when administrator
+  policy permits it; manual Lock always locks immediately.
 - The first wake input never reaches a Workspace application. An unlocked
   screensaver dismisses to the previous view; a locked session shows only the
   current-user OLM unlock surface and returns only after successful PAM.
@@ -199,6 +201,13 @@ current-user unlock through OLM.
   Retained live captures are `/private/tmp/outpost-episode-1.png`,
   `/private/tmp/outpost-episode-2.png`, and
   `/private/tmp/outpost-episode-3.png`.
+- A live review exposed that the lock-delay deadline immediately replaced the
+  screensaver with authentication UI. Commit `7cc20ee` keeps the active scene
+  visible after the threshold and evaluates elapsed lock time only when wake
+  input arrives. Rocky compositor tests pass 119/119 and strict Clippy passes.
+  With a five-second threshold, the live scene remained visible well past the
+  deadline with no greeter process; the first wake key was consumed and only
+  then started `outpost-greeter` and logged `session lock started`.
 
 ## Decisions and limitations
 - Screensavers are trusted compiled compositor scenes, never external programs.
@@ -220,6 +229,7 @@ current-user unlock through OLM.
   Rocky evidence and checkpoint
 - Actual commits: `a159eea`, `b8895ff`, `6a6c816`, `f43a7b4`, `7ace51c`,
   `d1ae5f2`, `75d9d4d`, `ba4c4bf`, `22204a5`, and `fa9de5a`
+  plus `7cc20ee`
 
 ## Review policy and outcome
 Human checkpoint. The agent may implement and iterate through deterministic and
