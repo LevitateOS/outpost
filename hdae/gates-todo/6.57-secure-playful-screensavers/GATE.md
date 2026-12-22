@@ -229,6 +229,10 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+- Revision `83e2b13` deployed to retained Rocky VM. Installed compositor matches
+  release SHA-256 `f9f0c429ee6bc94e75720bc440fd164d39f8a2aa4768cdf4a803f9a2db609177`;
+  credits installed and OLM restarted active. VM at login; owner preview review
+  is the next action. No push or gate closure.
 - Latest refinement supersedes the earlier independent flybys and gravity trails:
   Gravity Field now renders 3,200 tracers with no history lines. Solar Journey
   uses physical planet radii and AU distances in one Sun-centered coordinate

@@ -1,5 +1,13 @@
 # Current checkpoint
 
+- Latest revision `83e2b13` deployed to Rocky: 3,200 gravity dots without trails,
+  physical-scale solar travel and photographic maps/Milky Way. 137 tests, strict
+  Clippy, architecture 6/6, formatting, host QEMU readiness and renderer exports
+  passed. Release/installed SHA-256 match; OLM restarted active. VM is at login.
+  Warm render means: Gravity 6.9 ms, Solar 17.3 ms (slightly over 16.7 ms target);
+  live FPS unmeasured. Next action: owner previews both scenes in Overview
+  Settings > Screen Lock. Gate 6.57 remains open; no push/closure authorized.
+
 - Owner requested no Gravity Field trails and substantially more dots. Remove
   trail storage/rendering and increase tracers within the measured CPU budget.
   Replace Solar Journey's independent flybys with one Sun-centered system,
