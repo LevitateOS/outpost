@@ -130,6 +130,13 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+- Smooth dynamic revision: camera slowed by approximately threefold; four
+  independently pulsing beacon lights, rising sparks, and drifting amber
+  illumination now animate in image coordinates. Reduced motion stays exact.
+  Pacing changes from 50 ms after render to a 16.667 ms frame-start deadline.
+  Rocky passes 119 tests and strict Clippy. At 1280x800, a ten-second live sample
+  produced 565 frames with zero renders exceeding 16 ms and a final 9747 us
+  render. `/private/tmp/outpost-dynamic.png` records the running presentation.
 - Owner requested more visible permanent motion: camera travel now starts
   immediately with 106–118% zoom and independent approximately 37/48/52-second
   pan/zoom cycles. The renderer regression compares frames two seconds apart;
@@ -256,8 +263,8 @@ current-user unlock through OLM.
   not from the most recent frame or display state.
 - The owner's request for exact visual fidelity supersedes the procedural
   approximations. The approved image is embedded and decoded once per rendering
-  thread. Cairo performs slow pan and zoom; individual objects do not animate
-  independently. Reduced motion shows the still reference. No video or second
+  thread. Cairo performs slow pan and zoom, with independent beacon pulses,
+  sparks, and terrain lighting. Reduced motion shows the still reference. No video or second
   rendering path is used.
 - Wake input is consumed as a security and accidental-action boundary.
 - Gate 6.57 proves the current single-output model; multi-output behavior remains

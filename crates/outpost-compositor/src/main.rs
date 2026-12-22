@@ -148,7 +148,7 @@ const LEGACY_DEMO_PATHS: [&str; 3] = [
     "/run/user/1000/outpost-terminal-grid",
 ];
 const CONTENT_FRAME_INTERVAL: Duration = Duration::from_millis(33);
-const SCREENSAVER_FRAME_INTERVAL: Duration = Duration::from_millis(50);
+const SCREENSAVER_FRAME_INTERVAL: Duration = Duration::from_nanos(16_666_667);
 const SESSION_FADE_IN_DURATION: Duration = Duration::from_millis(600);
 const REDUCED_MOTION_SESSION_FADE_IN_DURATION: Duration = Duration::from_millis(140);
 const WINDOW_BUTTON_LAYOUT: &str = ":minimize,maximize,close";
@@ -5113,7 +5113,7 @@ impl State {
         let animation_timeout = screensaver_animation_active
             .then_some(())
             .filter(|_| !self.preferences.reduced_motion)
-            .map(|_| SCREENSAVER_FRAME_INTERVAL);
+            .map(|_| self.next_content_frame_at.saturating_duration_since(now));
         if defer_screensaver_frame(
             now,
             self.next_content_frame_at,
@@ -6969,7 +6969,7 @@ impl State {
                 ),
                 &output_damage,
             )?;
-            self.next_content_frame_at = Instant::now()
+            self.next_content_frame_at = animation_now
                 + if self.screensaver.active_started_at().is_some()
                     || self.screensaver_preview.is_some()
                 {
@@ -12289,13 +12289,13 @@ fn draw_living_outpost(
         let zoom = if reduced_motion {
             1.0
         } else {
-            1.12 + (time * 0.12).sin() * 0.06
+            1.12 + (time * 0.04).sin() * 0.06
         };
         let scale = (width / image_width).max(height / image_height) * zoom;
         let extra_x = (image_width * scale - width).max(0.0);
         let extra_y = (image_height * scale - height).max(0.0);
-        let x = -extra_x * (0.5 + (time * 0.17).sin() * 0.42);
-        let y = -extra_y * (0.5 + (time * 0.13).sin() * 0.40);
+        let x = -extra_x * (0.5 + (time * 0.055).sin() * 0.42);
+        let y = -extra_y * (0.5 + (time * 0.043).sin() * 0.40);
         context.save()?;
         context.rectangle(0.0, 0.0, width, height);
         context.clip();
@@ -12304,6 +12304,55 @@ fn draw_living_outpost(
         context.set_source_surface(scene, 0.0, 0.0)?;
         context.source().set_filter(cairo::Filter::Bilinear);
         context.paint()?;
+        if !reduced_motion {
+            // Lighting and particles live in artwork coordinates, so they stay
+            // attached to the pictured stations throughout camera travel.
+            for (index, (u, v)) in [
+                (0.160, 0.782),
+                (0.402, 0.492),
+                (0.732, 0.531),
+                (0.876, 0.247),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let cx = image_width * u;
+                let cy = image_height * v;
+                let phase = time * 0.9 + index as f64 * 1.7;
+                let pulse = 0.5 + phase.sin() * 0.5;
+                let radius = image_height * (0.035 + pulse * 0.018);
+                let glow = cairo::RadialGradient::new(cx, cy, 0.0, cx, cy, radius);
+                glow.add_color_stop_rgba(0.0, 1.0, 0.68, 0.28, 0.15 + pulse * 0.45);
+                glow.add_color_stop_rgba(0.2, 1.0, 0.44, 0.10, pulse * 0.16);
+                glow.add_color_stop_rgba(1.0, 1.0, 0.35, 0.08, 0.0);
+                context.set_source(&glow)?;
+                context.arc(cx, cy, radius, 0.0, std::f64::consts::TAU);
+                context.fill()?;
+                for spark in 0..3 {
+                    let travel =
+                        (time * 0.14 + f64::from(spark) / 3.0 + index as f64 * 0.19).fract();
+                    let alpha = (std::f64::consts::PI * travel).sin() * 0.8;
+                    context.arc(
+                        cx + (phase + f64::from(spark)).sin() * 2.0,
+                        cy - travel * image_height * 0.095,
+                        1.2,
+                        0.0,
+                        std::f64::consts::TAU,
+                    );
+                    context.set_source_rgba(1.0, 0.78, 0.43, alpha);
+                    context.fill()?;
+                }
+            }
+            let cx = image_width * (0.58 + (time * 0.06).sin() * 0.20);
+            let cy = image_height * 0.60;
+            let radius = image_height * 0.32;
+            let light = cairo::RadialGradient::new(cx, cy, 0.0, cx, cy, radius);
+            light.add_color_stop_rgba(0.0, 0.85, 0.47, 0.17, 0.045 + (time * 0.23).sin() * 0.025);
+            light.add_color_stop_rgba(1.0, 0.85, 0.47, 0.17, 0.0);
+            context.set_source(&light)?;
+            context.arc(cx, cy, radius, 0.0, std::f64::consts::TAU);
+            context.fill()?;
+        }
         context.restore()?;
         Ok(())
     })

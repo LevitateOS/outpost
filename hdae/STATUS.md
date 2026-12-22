@@ -1,5 +1,13 @@
 # Current checkpoint
 
+- Latest owner correction: camera speed reduced to roughly one-third; added
+  independent beacon light pulses, rising sparks, and drifting terrain light.
+  Screensaver pacing targets 60 Hz from frame start and waits for the remaining
+  deadline instead of adding 50 ms after rendering. Rocky passes 119 tests and
+  strict Clippy. Live 1280x800 sample: 565 frames in 10.001 seconds, no renders
+  over 16 ms during that interval, final render 9747 us. Deployed review frame:
+  `/private/tmp/outpost-dynamic.png`.
+
 - Owner requested continuously noticeable motion. The normal Outpost scene now
   pans on roughly 37/48-second horizontal/vertical cycles and zooms between
   106% and 118% on a 52-second cycle. Motion begins immediately; reduced-motion
