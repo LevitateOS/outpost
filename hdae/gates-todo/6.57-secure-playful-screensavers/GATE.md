@@ -13,13 +13,11 @@ current-user unlock through OLM.
 - Add three original built-in compositor-owned scenes: an atmospheric particle
   field, geometric orbital motion, and a playful drifting Outpost four-square
   mark.
-- Revise the drifting-mark scene into **Outpost**, a restrained living frontier
-  diorama with a small recurring worker, sparse ground and air traffic, gradual
-  day/night lighting, bounded weather, and a layered 2.5D scene with slow
-  cinematic camera movement and depth-based parallax. Worker vignettes include
-  building, tending a fire, piloting a drone, repair, patrol, and rest. Preserve
-  `outpost-drift` as a saved preference and machine-policy compatibility alias
-  without retaining the old visual treatment.
+- Revise the drifting-mark scene into **Outpost**, a calm modern abstract survey
+  field with continuously regenerating contours, moving survey paths, orbital
+  arcs, migrating beacons, and sparse particles. Preserve `outpost-drift` as a
+  saved preference and machine-policy compatibility alias without retaining the
+  old visual treatment.
 - Add a reduced-motion-safe static or gently changing presentation for every
   scene without a second rendering path.
 - Let users select a screensaver, choose an idle-start delay, and choose when
@@ -72,9 +70,8 @@ current-user unlock through OLM.
   System Settings and repeat deterministic and Rocky visual verification.
 - [x] Replace implicit Screen Lock row cycling with a styled timing layout,
   thumbnail chooser, and safe full-screen preview.
-- [x] Revise Outpost into sparse, original character vignettes within a layered
-  2.5D diorama, with continuous camera interpolation and at most one foreground
-  vehicle event.
+- [x] Replace the rejected Outpost diorama with a continuously moving,
+  CPU-rendered abstract survey field through the authoritative compositor path.
 
 ## Remaining work
 - [ ] Stop for project-owner visual and interaction review.
@@ -82,9 +79,8 @@ current-user unlock through OLM.
 ## Acceptance criteria
 - Each built-in screensaver is original, selectable, deterministic under an
   injected clock/seed, visually distinct, and rendered only by the compositor.
-- Outpost remains calm in peripheral vision: its deterministic schedule limits
-  simultaneous foreground activity, keeps notable arrivals occasional, and
-  uses slow lighting and weather changes for most motion.
+- Outpost remains calm in peripheral vision while contours, paths, arcs,
+  beacons, and particles move continuously enough to avoid a fixed composition.
 - Screensaver start and delayed lock follow the persisted effective policy
   exactly. Crossing the lock threshold keeps the screensaver visible and marks
   the session as requiring authentication; the consumed wake input reveals the
@@ -220,13 +216,22 @@ current-user unlock through OLM.
   positions are `/private/tmp/outpost-25d-final-wide.png`,
   `/private/tmp/outpost-25d-final-close.png`, and
   `/private/tmp/outpost-25d-final-opposite.png`.
+- Owner review rejected the 2.5D diorama and selected the modern abstract
+  direction. Commit `90516d9` replaces it with compositor-native Cairo geometry:
+  drifting topographic contours, animated dashed survey routes, orbital arcs,
+  migrating amber beacons, and sparse particles. The `outpost-drift` persisted
+  identifier and policy contract remain unchanged. Rocky compositor tests pass
+  119/119 and strict Clippy passes. Two live frames captured four seconds apart
+  have distinct hashes and are retained at
+  `/private/tmp/outpost-abstract-live-a.png` and
+  `/private/tmp/outpost-abstract-live-b.png`.
 
 ## Decisions and limitations
 - Screensavers are trusted compiled compositor scenes, never external programs.
 - The configured post-screensaver delay measures from screensaver activation,
   not from the most recent frame or display state.
-- The “small character with changing routines” idea is inspiration only;
-  Outpost uses an original frontier worker, scene, actions, and visual identity.
+- The earlier character and diorama explorations were rejected; no character,
+  landscape artwork, video, or second rendering path remains in Outpost.
 - Wake input is consumed as a security and accidental-action boundary.
 - Gate 6.57 proves the current single-output model; multi-output behavior remains
   deferred to Gate 8.
@@ -241,7 +246,7 @@ current-user unlock through OLM.
   Rocky evidence and checkpoint
 - Actual commits: `a159eea`, `b8895ff`, `6a6c816`, `f43a7b4`, `7ace51c`,
   `d1ae5f2`, `75d9d4d`, `ba4c4bf`, `22204a5`, and `fa9de5a`
-  plus `7cc20ee` and `de5819f`
+  plus `7cc20ee`, `de5819f`, and `90516d9`
 
 ## Review policy and outcome
 Human checkpoint. The agent may implement and iterate through deterministic and

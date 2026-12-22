@@ -64,6 +64,16 @@
   `/private/tmp/outpost-25d-final-close.png`, and
   `/private/tmp/outpost-25d-final-opposite.png`. Gate 6.57 remains at owner
   visual acceptance.
+- Owner review rejected the 2.5D diorama and selected a modern abstract Outpost
+  direction. Commit `90516d9` now renders continuously moving topographic
+  contours, survey routes, orbital arcs, migrating beacons, and sparse
+  particles entirely through CPU-backed compositor Cairo primitives. The saved
+  `outpost-drift` identifier remains compatible. Rocky compositor tests pass
+  119/119 and strict Clippy passes; two live frames four seconds apart have
+  distinct hashes and are retained at
+  `/private/tmp/outpost-abstract-live-a.png` and
+  `/private/tmp/outpost-abstract-live-b.png`. The fresh Rocky review VM remains
+  open for owner visual acceptance.
 - Owner-approved scenery backgrounds Frontier Signal, Canyon Relay, and
   Moonlit Homestead are installed and selectable. New profiles and newly
   created Workspaces now select only from this scenery pool, preferring an
