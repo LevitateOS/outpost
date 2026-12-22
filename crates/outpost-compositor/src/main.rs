@@ -12276,10 +12276,19 @@ enum OutpostWeather {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum OutpostWorkerAction {
-    Walk,
+    Build,
+    Campfire,
+    FlyDrone,
+    Patrol,
     Repair,
-    Carry,
     Rest,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum OutpostSceneAngle {
+    Ridge,
+    Yard,
+    Camp,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -12294,6 +12303,7 @@ enum OutpostTraffic {
 struct LivingOutpostState {
     daylight: f64,
     weather: OutpostWeather,
+    scene: OutpostSceneAngle,
     worker_action: OutpostWorkerAction,
     worker_progress: f64,
     traffic: OutpostTraffic,
@@ -12304,6 +12314,7 @@ fn living_outpost_state(elapsed: Duration, reduced_motion: bool) -> LivingOutpos
         return LivingOutpostState {
             daylight: 0.28,
             weather: OutpostWeather::Clear,
+            scene: OutpostSceneAngle::Yard,
             worker_action: OutpostWorkerAction::Repair,
             worker_progress: 0.5,
             traffic: OutpostTraffic::None,
@@ -12322,28 +12333,51 @@ fn living_outpost_state(elapsed: Duration, reduced_motion: bool) -> LivingOutpos
         OutpostWeather::Rain
     };
 
-    let worker_phase = time.rem_euclid(64.0);
-    let (worker_action, worker_progress) = match worker_phase {
-        phase if phase < 18.0 => (OutpostWorkerAction::Walk, phase / 18.0),
-        phase if phase < 34.0 => (OutpostWorkerAction::Repair, (phase - 18.0) / 16.0),
-        phase if phase < 49.0 => (OutpostWorkerAction::Carry, (phase - 34.0) / 15.0),
-        phase => (OutpostWorkerAction::Rest, (phase - 49.0) / 15.0),
+    let episode = time.rem_euclid(150.0);
+    let (scene, worker_action, worker_progress) = match episode {
+        phase if phase < 30.0 => (
+            OutpostSceneAngle::Yard,
+            OutpostWorkerAction::Build,
+            phase / 30.0,
+        ),
+        phase if phase < 60.0 => (
+            OutpostSceneAngle::Camp,
+            OutpostWorkerAction::Campfire,
+            (phase - 30.0) / 30.0,
+        ),
+        phase if phase < 90.0 => (
+            OutpostSceneAngle::Ridge,
+            OutpostWorkerAction::FlyDrone,
+            (phase - 60.0) / 30.0,
+        ),
+        phase if phase < 120.0 => (
+            OutpostSceneAngle::Yard,
+            OutpostWorkerAction::Repair,
+            (phase - 90.0) / 30.0,
+        ),
+        phase if phase < 140.0 => (
+            OutpostSceneAngle::Ridge,
+            OutpostWorkerAction::Patrol,
+            (phase - 120.0) / 20.0,
+        ),
+        phase => (
+            OutpostSceneAngle::Camp,
+            OutpostWorkerAction::Rest,
+            (phase - 140.0) / 10.0,
+        ),
     };
 
-    let traffic_phase = time.rem_euclid(180.0);
-    let traffic = match traffic_phase {
-        phase if (20.0..35.0).contains(&phase) => OutpostTraffic::Rover((phase - 20.0) / 15.0),
-        phase if (58.0..70.0).contains(&phase) => OutpostTraffic::Drone((phase - 58.0) / 12.0),
-        phase if (112.0..128.0).contains(&phase) => OutpostTraffic::Shuttle((phase - 112.0) / 16.0),
-        phase if (150.0..165.0).contains(&phase) => {
-            OutpostTraffic::Rover(1.0 - (phase - 150.0) / 15.0)
-        }
+    let traffic = match episode {
+        phase if (66.0..84.0).contains(&phase) => OutpostTraffic::Drone((phase - 66.0) / 18.0),
+        phase if (101.0..114.0).contains(&phase) => OutpostTraffic::Rover((phase - 101.0) / 13.0),
+        phase if (128.0..139.0).contains(&phase) => OutpostTraffic::Shuttle((phase - 128.0) / 11.0),
         _ => OutpostTraffic::None,
     };
 
     LivingOutpostState {
         daylight,
         weather,
+        scene,
         worker_action,
         worker_progress,
         traffic,
@@ -12408,20 +12442,51 @@ fn draw_living_outpost(
 
     draw_outpost_clouds(context, width, height, time, state.weather, unit)?;
 
-    context.move_to(0.0, height * 0.58);
-    context.line_to(width * 0.16, height * 0.43);
-    context.line_to(width * 0.31, height * 0.55);
-    context.line_to(width * 0.47, height * 0.39);
-    context.line_to(width * 0.61, height * 0.54);
-    context.line_to(width * 0.80, height * 0.41);
-    context.line_to(width, height * 0.55);
+    let ridge = match state.scene {
+        OutpostSceneAngle::Ridge => [
+            (0.00, 0.58),
+            (0.16, 0.43),
+            (0.31, 0.55),
+            (0.47, 0.39),
+            (0.61, 0.54),
+            (0.80, 0.41),
+            (1.00, 0.55),
+        ],
+        OutpostSceneAngle::Yard => [
+            (0.00, 0.52),
+            (0.19, 0.47),
+            (0.37, 0.51),
+            (0.55, 0.45),
+            (0.70, 0.52),
+            (0.86, 0.46),
+            (1.00, 0.52),
+        ],
+        OutpostSceneAngle::Camp => [
+            (0.00, 0.49),
+            (0.18, 0.57),
+            (0.36, 0.48),
+            (0.52, 0.58),
+            (0.69, 0.50),
+            (0.84, 0.59),
+            (1.00, 0.47),
+        ],
+    };
+    context.move_to(width * ridge[0].0, height * ridge[0].1);
+    for (x, y) in &ridge[1..] {
+        context.line_to(width * x, height * y);
+    }
     context.line_to(width, height * 0.68);
     context.line_to(0.0, height * 0.68);
     context.close_path();
     context.set_source_rgba(0.055, 0.080, 0.086, 0.86);
     context.fill()?;
 
-    context.move_to(0.0, height * 0.66);
+    let ground_horizon = match state.scene {
+        OutpostSceneAngle::Ridge => 0.66,
+        OutpostSceneAngle::Yard => 0.61,
+        OutpostSceneAngle::Camp => 0.69,
+    };
+    context.move_to(0.0, height * ground_horizon);
     context.curve_to(
         width * 0.20,
         height * 0.58,
@@ -12447,7 +12512,20 @@ fn draw_living_outpost(
     context.set_source(&ground)?;
     context.fill()?;
 
+    context.save()?;
+    match state.scene {
+        OutpostSceneAngle::Ridge => {}
+        OutpostSceneAngle::Yard => {
+            context.translate(-width * 0.12, height * 0.015);
+            context.scale(1.12, 1.12);
+        }
+        OutpostSceneAngle::Camp => {
+            context.translate(width * 0.30, height * 0.14);
+            context.scale(0.72, 0.72);
+        }
+    }
     draw_outpost_settlement(context, width, height, night, unit)?;
+    context.restore()?;
     draw_outpost_worker(context, width, height, state, time, unit)?;
     draw_outpost_traffic(context, width, height, state.traffic, night, unit)?;
     draw_outpost_weather(context, width, height, state.weather, time, unit)?;
@@ -12591,17 +12669,74 @@ fn draw_outpost_worker(
     unit: f64,
 ) -> Result<(), cairo::Error> {
     let base_x = match state.worker_action {
-        OutpostWorkerAction::Walk => width * (0.27 + state.worker_progress * 0.14),
+        OutpostWorkerAction::Build => width * 0.42,
+        OutpostWorkerAction::Campfire => width * 0.34,
+        OutpostWorkerAction::FlyDrone => width * 0.48,
+        OutpostWorkerAction::Patrol => width * (0.24 + state.worker_progress * 0.20),
         OutpostWorkerAction::Repair => width * 0.43,
-        OutpostWorkerAction::Carry => width * (0.43 + state.worker_progress * 0.10),
-        OutpostWorkerAction::Rest => width * 0.54,
+        OutpostWorkerAction::Rest => width * 0.40,
     };
-    let ground_y = height * 0.775;
-    let bob = if matches!(state.worker_action, OutpostWorkerAction::Walk) {
+    let ground_y = match state.scene {
+        OutpostSceneAngle::Camp => height * 0.82,
+        OutpostSceneAngle::Ridge | OutpostSceneAngle::Yard => height * 0.775,
+    };
+    let bob = if matches!(state.worker_action, OutpostWorkerAction::Patrol) {
         (time * 5.0).sin().abs() * 2.0 * unit
     } else {
         0.0
     };
+
+    if matches!(state.worker_action, OutpostWorkerAction::Campfire) {
+        let fire_x = base_x + 54.0 * unit;
+        let pulse = 1.0 + (time * 3.0).sin() * 0.08;
+        let glow = cairo::RadialGradient::new(
+            fire_x,
+            ground_y - 11.0 * unit,
+            0.0,
+            fire_x,
+            ground_y - 11.0 * unit,
+            72.0 * unit,
+        );
+        glow.add_color_stop_rgba(0.0, 1.0, 0.48, 0.12, 0.34);
+        glow.add_color_stop_rgba(1.0, 1.0, 0.28, 0.04, 0.0);
+        context.arc(
+            fire_x,
+            ground_y - 11.0 * unit,
+            72.0 * unit,
+            0.0,
+            std::f64::consts::TAU,
+        );
+        context.set_source(&glow)?;
+        context.fill()?;
+        context.move_to(fire_x - 8.0 * unit, ground_y);
+        context.line_to(fire_x, ground_y - 28.0 * unit * pulse);
+        context.line_to(fire_x + 9.0 * unit, ground_y);
+        context.close_path();
+        context.set_source_rgb(1.0, 0.48, 0.10);
+        context.fill()?;
+        context.set_line_width(5.0 * unit);
+        context.move_to(fire_x - 15.0 * unit, ground_y);
+        context.line_to(fire_x + 14.0 * unit, ground_y - 3.0 * unit);
+        context.move_to(fire_x + 15.0 * unit, ground_y);
+        context.line_to(fire_x - 14.0 * unit, ground_y - 3.0 * unit);
+        context.set_source_rgb(0.20, 0.12, 0.07);
+        context.stroke()?;
+    }
+
+    if matches!(state.worker_action, OutpostWorkerAction::Build) {
+        let built = 0.28 + state.worker_progress * 0.72;
+        let frame_x = base_x + 34.0 * unit;
+        context.set_source_rgb(0.27, 0.22, 0.15);
+        context.set_line_width(5.0 * unit);
+        for offset in [0.0, 34.0, 68.0] {
+            context.move_to(frame_x + offset * unit, ground_y);
+            context.line_to(frame_x + offset * unit, ground_y - 58.0 * unit * built);
+        }
+        context.move_to(frame_x, ground_y - 58.0 * unit * built);
+        context.line_to(frame_x + 68.0 * unit, ground_y - 58.0 * unit * built);
+        context.stroke()?;
+    }
+
     let head_y = ground_y - 39.0 * unit - bob;
     context.arc(base_x, head_y, 6.0 * unit, 0.0, std::f64::consts::TAU);
     context.set_source_rgb(0.74, 0.49, 0.29);
@@ -12630,7 +12765,7 @@ fn draw_outpost_worker(
     context.fill()?;
     context.set_source_rgb(0.12, 0.15, 0.15);
     context.set_line_width(4.0 * unit);
-    let stride = if matches!(state.worker_action, OutpostWorkerAction::Walk) {
+    let stride = if matches!(state.worker_action, OutpostWorkerAction::Patrol) {
         (time * 5.0).sin() * 5.0 * unit
     } else {
         2.0 * unit
@@ -12642,6 +12777,40 @@ fn draw_outpost_worker(
     context.stroke()?;
 
     match state.worker_action {
+        OutpostWorkerAction::Build => {
+            let hammer = (time * 4.0).sin() * 8.0 * unit;
+            context.move_to(base_x + 5.0 * unit, head_y + 14.0 * unit);
+            context.line_to(base_x + 18.0 * unit, head_y + 5.0 * unit + hammer);
+            context.set_source_rgb(0.70, 0.48, 0.22);
+            context.set_line_width(3.0 * unit);
+            context.stroke()?;
+        }
+        OutpostWorkerAction::Campfire => {
+            context.move_to(base_x + 4.0 * unit, head_y + 17.0 * unit);
+            context.line_to(base_x + 20.0 * unit, head_y + 26.0 * unit);
+            context.set_source_rgb(0.70, 0.48, 0.22);
+            context.set_line_width(3.0 * unit);
+            context.stroke()?;
+        }
+        OutpostWorkerAction::FlyDrone => {
+            context.rectangle(
+                base_x + 7.0 * unit,
+                head_y + 15.0 * unit,
+                18.0 * unit,
+                9.0 * unit,
+            );
+            context.set_source_rgb(0.15, 0.20, 0.20);
+            context.fill()?;
+            context.arc(
+                base_x + 21.0 * unit,
+                head_y + 17.0 * unit,
+                1.8 * unit,
+                0.0,
+                std::f64::consts::TAU,
+            );
+            context.set_source_rgb(0.30, 0.90, 0.78);
+            context.fill()?;
+        }
         OutpostWorkerAction::Repair => {
             context.move_to(base_x + 5.0 * unit, head_y + 15.0 * unit);
             context.line_to(base_x + 20.0 * unit, head_y + 24.0 * unit);
@@ -12657,16 +12826,6 @@ fn draw_outpost_worker(
             context.set_source_rgb(0.09, 0.12, 0.12);
             context.fill()?;
         }
-        OutpostWorkerAction::Carry => {
-            context.rectangle(
-                base_x - 13.0 * unit,
-                head_y + 15.0 * unit,
-                26.0 * unit,
-                16.0 * unit,
-            );
-            context.set_source_rgb(0.24, 0.21, 0.16);
-            context.fill()?;
-        }
         OutpostWorkerAction::Rest => {
             context.move_to(base_x + 5.0 * unit, head_y + 13.0 * unit);
             context.line_to(base_x + 18.0 * unit, head_y + 3.0 * unit);
@@ -12674,7 +12833,7 @@ fn draw_outpost_worker(
             context.set_line_width(3.0 * unit);
             context.stroke()?;
         }
-        OutpostWorkerAction::Walk => {}
+        OutpostWorkerAction::Patrol => {}
     }
     Ok(())
 }
@@ -17017,14 +17176,19 @@ mod tests {
     fn living_outpost_keeps_activity_sparse_and_reduced_motion_still() {
         let reduced = living_outpost_state(Duration::from_secs(72), true);
         assert_eq!(reduced.weather, OutpostWeather::Clear);
+        assert_eq!(reduced.scene, OutpostSceneAngle::Yard);
         assert_eq!(reduced.worker_action, OutpostWorkerAction::Repair);
         assert_eq!(reduced.traffic, OutpostTraffic::None);
 
-        let rover = living_outpost_state(Duration::from_secs(25), false);
-        assert!(matches!(rover.traffic, OutpostTraffic::Rover(_)));
-        let drone = living_outpost_state(Duration::from_secs(63), false);
+        let campfire = living_outpost_state(Duration::from_secs(45), false);
+        assert_eq!(campfire.scene, OutpostSceneAngle::Camp);
+        assert_eq!(campfire.worker_action, OutpostWorkerAction::Campfire);
+        let drone = living_outpost_state(Duration::from_secs(72), false);
+        assert_eq!(drone.worker_action, OutpostWorkerAction::FlyDrone);
         assert!(matches!(drone.traffic, OutpostTraffic::Drone(_)));
-        let shuttle = living_outpost_state(Duration::from_secs(120), false);
+        let rover = living_outpost_state(Duration::from_secs(106), false);
+        assert!(matches!(rover.traffic, OutpostTraffic::Rover(_)));
+        let shuttle = living_outpost_state(Duration::from_secs(133), false);
         assert!(matches!(shuttle.traffic, OutpostTraffic::Shuttle(_)));
 
         for second in 0..360 {
