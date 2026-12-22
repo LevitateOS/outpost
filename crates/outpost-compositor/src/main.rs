@@ -2482,9 +2482,11 @@ enum OverviewSystemSettingAction {
     Scrolling,
     Accessibility,
     OpenScreenLock,
-    NextScreensaver,
-    NextScreensaverIdle,
-    NextScreensaverLockDelay,
+    OpenScreensavers,
+    SelectScreensaver(ScreensaverKind),
+    PreviewScreensaver,
+    ChangeScreensaverIdle(i8),
+    ChangeScreensaverLockDelay(i8),
     OpenBackgrounds,
     SelectBackground(usize),
     ImportBackground,
@@ -2500,6 +2502,7 @@ enum OverviewSystemSettingsPage {
     #[default]
     Main,
     ScreenLock,
+    Screensavers,
     Backgrounds,
 }
 
@@ -3662,6 +3665,7 @@ struct State {
     greeter_mode: bool,
     session_lock: Option<SessionLock>,
     screensaver: screensaver::Controller,
+    screensaver_preview: Option<ScreensaverPreview>,
     legacy_lock_idle_seconds: Option<u32>,
     lock_client: Option<ClientId>,
     display_handle: DisplayHandle,
@@ -3755,6 +3759,24 @@ struct State {
 struct SessionLock {
     child: std::process::Child,
     previous_view: ViewMode,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct ScreensaverPreview {
+    kind: ScreensaverKind,
+    started_at: Instant,
+    ignore_button_release: bool,
+}
+
+impl ScreensaverPreview {
+    fn dismisses_on_input(&mut self, button_release: bool) -> bool {
+        if self.ignore_button_release && button_release {
+            self.ignore_button_release = false;
+            false
+        } else {
+            true
+        }
+    }
 }
 
 fn session_fade_alpha(started_at: Option<Instant>, now: Instant, reduced_motion: bool) -> f32 {
@@ -3887,7 +3909,7 @@ impl State {
     }
 
     fn advance_screensaver(&mut self, now: Instant) {
-        if self.greeter_mode || self.session_lock.is_some() {
+        if self.greeter_mode || self.session_lock.is_some() || self.screensaver_preview.is_some() {
             return;
         }
         if self.screensaver.phase() == screensaver::Phase::Locked {
@@ -5093,15 +5115,16 @@ impl State {
             .screensaver
             .next_deadline(self.effective_screensaver_settings())
             .map(|deadline| deadline.saturating_duration_since(now));
-        let animation_timeout = self
-            .screensaver
-            .active_started_at()
+        let screensaver_animation_active =
+            self.screensaver.active_started_at().is_some() || self.screensaver_preview.is_some();
+        let animation_timeout = screensaver_animation_active
+            .then_some(())
             .filter(|_| !self.preferences.reduced_motion)
             .map(|_| SCREENSAVER_FRAME_INTERVAL);
         if defer_screensaver_frame(
             now,
             self.next_content_frame_at,
-            self.screensaver.active_started_at().is_some(),
+            screensaver_animation_active,
             self.preferences.reduced_motion,
             self.output_dirty || self.scheduler.frame_needed(),
             self.full_output_damage || self.pending_input_at.is_some(),
@@ -6786,7 +6809,7 @@ impl State {
         if defer_screensaver_frame(
             Instant::now(),
             self.next_content_frame_at,
-            self.screensaver.active_started_at().is_some(),
+            self.screensaver.active_started_at().is_some() || self.screensaver_preview.is_some(),
             self.preferences.reduced_motion,
             self.output_dirty || self.scheduler.frame_needed(),
             self.full_output_damage || self.pending_input_at.is_some(),
@@ -6861,7 +6884,8 @@ impl State {
         );
         output_damage.extend(self.cursor_damage.iter().copied());
         let overview_hover = self.overview_hover_frame(animation_now);
-        let screensaver_cover = self.screensaver.active_started_at().is_some()
+        let screensaver_cover = self.screensaver_preview.is_some()
+            || self.screensaver.active_started_at().is_some()
             || (self.screensaver.is_covering()
                 && (self.session_lock.is_none() || !self.lock_surface_ready()));
         if screensaver_cover {
@@ -6871,12 +6895,20 @@ impl State {
             .then(|| {
                 create_screensaver_buffer(
                     self.output.physical_size,
-                    self.effective_screensaver_settings().kind,
-                    self.screensaver
-                        .active_started_at()
-                        .map_or(Duration::ZERO, |started_at| {
-                            animation_now.saturating_duration_since(started_at)
+                    self.screensaver_preview
+                        .map_or(self.effective_screensaver_settings().kind, |preview| {
+                            preview.kind
                         }),
+                    self.screensaver_preview.map_or_else(
+                        || {
+                            self.screensaver
+                                .active_started_at()
+                                .map_or(Duration::ZERO, |started_at| {
+                                    animation_now.saturating_duration_since(started_at)
+                                })
+                        },
+                        |preview| animation_now.saturating_duration_since(preview.started_at),
+                    ),
                     self.preferences.reduced_motion,
                 )
             })
@@ -6945,7 +6977,9 @@ impl State {
                 &output_damage,
             )?;
             self.next_content_frame_at = Instant::now()
-                + if self.screensaver.active_started_at().is_some() {
+                + if self.screensaver.active_started_at().is_some()
+                    || self.screensaver_preview.is_some()
+                {
                     SCREENSAVER_FRAME_INTERVAL
                 } else {
                     CONTENT_FRAME_INTERVAL
@@ -7069,7 +7103,9 @@ impl State {
             self.output_dirty = true;
             self.full_output_damage = true;
         }
-        if self.screensaver.active_started_at().is_some() && !self.preferences.reduced_motion {
+        if (self.screensaver.active_started_at().is_some() || self.screensaver_preview.is_some())
+            && !self.preferences.reduced_motion
+        {
             self.output_dirty = true;
         }
         Ok(())
@@ -7732,19 +7768,28 @@ impl State {
                 self.overview_system_settings_page = OverviewSystemSettingsPage::ScreenLock;
                 Ok(())
             }
-            OverviewSystemSettingAction::NextScreensaver => {
-                let allowed = ScreensaverKind::ALL
-                    .into_iter()
-                    .filter(|screensaver| self.machine_policy.screensaver_allowed(*screensaver))
-                    .collect::<Vec<_>>();
-                let current = self.effective_screensaver_settings().kind;
-                let next = allowed
-                    .iter()
-                    .position(|screensaver| *screensaver == current)
-                    .map_or(allowed[0], |index| allowed[(index + 1) % allowed.len()]);
-                self.apply_shell_command(&format!("v1 screensaver {}", next.label()))
+            OverviewSystemSettingAction::OpenScreensavers => {
+                self.overview_system_settings_page = OverviewSystemSettingsPage::Screensavers;
+                Ok(())
             }
-            OverviewSystemSettingAction::NextScreensaverIdle => {
+            OverviewSystemSettingAction::SelectScreensaver(screensaver) => {
+                if !self.machine_policy.screensaver_allowed(screensaver) {
+                    return Err("That screensaver is disabled by administrator policy.".to_owned());
+                }
+                self.apply_shell_command(&format!("v1 screensaver {}", screensaver.label()))
+            }
+            OverviewSystemSettingAction::PreviewScreensaver => {
+                let now = Instant::now();
+                let settings = self.effective_screensaver_settings();
+                let _ = self.screensaver.input(now, settings);
+                self.screensaver_preview = Some(ScreensaverPreview {
+                    kind: settings.kind,
+                    started_at: now,
+                    ignore_button_release: true,
+                });
+                Ok(())
+            }
+            OverviewSystemSettingAction::ChangeScreensaverIdle(direction) => {
                 if self
                     .machine_policy
                     .maximum_screensaver_idle_seconds()
@@ -7754,15 +7799,10 @@ impl State {
                     return Err("The idle delay is managed by administrator policy.".to_owned());
                 }
                 let current = self.preferences.screensaver_idle_seconds;
-                let next = SCREENSAVER_IDLE_STEPS
-                    .iter()
-                    .position(|seconds| *seconds == current)
-                    .map_or(SCREENSAVER_IDLE_STEPS[0], |index| {
-                        SCREENSAVER_IDLE_STEPS[(index + 1) % SCREENSAVER_IDLE_STEPS.len()]
-                    });
+                let next = adjacent_step(&SCREENSAVER_IDLE_STEPS, current, direction);
                 self.apply_shell_command(&format!("v1 screensaver-idle-seconds {next}"))
             }
-            OverviewSystemSettingAction::NextScreensaverLockDelay => {
+            OverviewSystemSettingAction::ChangeScreensaverLockDelay(direction) => {
                 if self.machine_policy.require_screen_lock()
                     || self
                         .machine_policy
@@ -7776,10 +7816,7 @@ impl State {
                 }
                 let steps = [Some(0), Some(5), Some(30), Some(300), None];
                 let current = self.preferences.screensaver_lock_delay_seconds;
-                let next = steps
-                    .iter()
-                    .position(|delay| *delay == current)
-                    .map_or(steps[0], |index| steps[(index + 1) % steps.len()]);
+                let next = adjacent_step(&steps, current, direction);
                 self.apply_shell_command(&format!(
                     "v1 screensaver-lock-delay-seconds {}",
                     next.map_or_else(|| "never".to_owned(), |seconds| seconds.to_string())
@@ -7821,7 +7858,14 @@ impl State {
                 Ok(())
             }
             OverviewSystemSettingAction::Back => {
-                self.overview_system_settings_page = OverviewSystemSettingsPage::Main;
+                self.overview_system_settings_page = match self.overview_system_settings_page {
+                    OverviewSystemSettingsPage::Screensavers => {
+                        OverviewSystemSettingsPage::ScreenLock
+                    }
+                    OverviewSystemSettingsPage::Main
+                    | OverviewSystemSettingsPage::ScreenLock
+                    | OverviewSystemSettingsPage::Backgrounds => OverviewSystemSettingsPage::Main,
+                };
                 Ok(())
             }
             OverviewSystemSettingAction::Close => {
@@ -8355,6 +8399,25 @@ impl State {
         ) {
             let now = Instant::now();
             let settings = self.effective_screensaver_settings();
+            let button_release = matches!(
+                &event,
+                InputEvent::PointerButton { event } if event.state() == ButtonState::Released
+            );
+            let dismiss_preview = self
+                .screensaver_preview
+                .as_mut()
+                .is_some_and(|preview| preview.dismisses_on_input(button_release));
+            if self.screensaver_preview.is_some() && !dismiss_preview {
+                return;
+            }
+            if dismiss_preview {
+                self.screensaver_preview = None;
+                let _ = self.screensaver.input(now, settings);
+                self.output_dirty = true;
+                self.full_output_damage = true;
+                tracing::info!("screensaver preview dismissed by consumed input");
+                return;
+            }
             match self.screensaver.input(now, settings) {
                 screensaver::InputDisposition::Deliver => {}
                 screensaver::InputDisposition::Consume => {
@@ -11106,6 +11169,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         greeter_mode,
         session_lock: None,
         screensaver: screensaver::Controller::new(Instant::now()),
+        screensaver_preview: None,
         legacy_lock_idle_seconds,
         lock_client: None,
         display_handle,
@@ -12022,91 +12086,13 @@ fn create_screensaver_buffer(
         cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
     {
         let context = cairo::Context::new(&surface)?;
-        let width = f64::from(physical_size.w);
-        let height = f64::from(physical_size.h);
-        let time = if reduced_motion {
-            0.0
-        } else {
-            elapsed.as_secs_f64()
-        };
-        let background = cairo::LinearGradient::new(0.0, 0.0, width, height);
-        background.add_color_stop_rgb(0.0, 0.012, 0.025, 0.030);
-        background.add_color_stop_rgb(0.55, 0.018, 0.045, 0.048);
-        background.add_color_stop_rgb(1.0, 0.008, 0.014, 0.020);
-        context.set_source(&background)?;
-        context.paint()?;
-
-        match kind {
-            ScreensaverKind::EmberField => {
-                for index in 0..36 {
-                    let seed = f64::from(index);
-                    let x = ((seed * 173.0 + time * (7.0 + seed % 5.0)) % (width + 80.0)) - 40.0;
-                    let travel = (seed * 97.0 + time * (10.0 + seed % 7.0)) % (height + 100.0);
-                    let y = height + 30.0 - travel;
-                    let radius = 2.0 + seed % 4.0;
-                    let glow = cairo::RadialGradient::new(x, y, 0.0, x, y, radius * 5.0);
-                    glow.add_color_stop_rgba(0.0, 1.0, 0.72, 0.28, 0.88);
-                    glow.add_color_stop_rgba(0.25, 1.0, 0.38, 0.08, 0.32);
-                    glow.add_color_stop_rgba(1.0, 0.2, 0.03, 0.0, 0.0);
-                    context.arc(x, y, radius * 5.0, 0.0, std::f64::consts::TAU);
-                    context.set_source(&glow)?;
-                    context.fill()?;
-                }
-            }
-            ScreensaverKind::OrbitGarden => {
-                let center = (width / 2.0, height / 2.0);
-                let minimum = width.min(height);
-                for (index, factor) in [0.18, 0.29, 0.41].into_iter().enumerate() {
-                    let radius = minimum * factor;
-                    context.arc(center.0, center.1, radius, 0.0, std::f64::consts::TAU);
-                    context.set_source_rgba(0.25, 0.78, 0.72, 0.18);
-                    context.set_line_width(1.5);
-                    context.stroke()?;
-                    let angle = time * (0.14 + index as f64 * 0.05)
-                        + index as f64 * std::f64::consts::TAU / 3.0;
-                    let x = center.0 + angle.cos() * radius;
-                    let y = center.1 + angle.sin() * radius;
-                    context.arc(x, y, 7.0 + index as f64 * 2.0, 0.0, std::f64::consts::TAU);
-                    context.set_source_rgba(0.44, 0.94, 0.84, 0.82);
-                    context.fill()?;
-                }
-                context.arc(center.0, center.1, 10.0, 0.0, std::f64::consts::TAU);
-                context.set_source_rgb(1.0, 0.67, 0.20);
-                context.fill()?;
-            }
-            ScreensaverKind::OutpostDrift => {
-                let mark_size = width.min(height) * 0.20;
-                let travel_x = (width - mark_size * 1.2).max(1.0);
-                let travel_y = (height - mark_size * 1.2).max(1.0);
-                let x = mark_size * 0.1 + triangle_wave(time * 0.055) * travel_x;
-                let y = mark_size * 0.1 + triangle_wave(time * 0.037 + 0.31) * travel_y;
-                let cell = mark_size * 0.42;
-                let gap = mark_size * 0.16;
-                context.set_line_width((mark_size * 0.018).max(2.0));
-                for row in 0..2 {
-                    for column in 0..2 {
-                        let cell_x = x + f64::from(column) * (cell + gap);
-                        let cell_y = y + f64::from(row) * (cell + gap);
-                        rounded_rectangle(
-                            &context,
-                            CoreRect::new(
-                                cell_x.round() as i32,
-                                cell_y.round() as i32,
-                                cell.round() as i32,
-                                cell.round() as i32,
-                            ),
-                            cell * 0.14,
-                        );
-                        if row == 0 && column == 1 {
-                            context.set_source_rgba(1.0, 0.67, 0.20, 0.88);
-                        } else {
-                            context.set_source_rgba(0.88, 0.93, 0.90, 0.72);
-                        }
-                        context.stroke()?;
-                    }
-                }
-            }
-        }
+        draw_screensaver_scene(
+            &context,
+            CoreRect::new(0, 0, physical_size.w, physical_size.h),
+            kind,
+            elapsed,
+            reduced_motion,
+        )?;
     }
     surface.flush();
     let data = surface.data()?;
@@ -12120,6 +12106,123 @@ fn create_screensaver_buffer(
             (physical_size.w, physical_size.h).into(),
         )]),
     ))
+}
+
+fn draw_screensaver_scene(
+    context: &cairo::Context,
+    rect: CoreRect,
+    kind: ScreensaverKind,
+    elapsed: Duration,
+    reduced_motion: bool,
+) -> Result<(), cairo::Error> {
+    context.save()?;
+    context.rectangle(
+        f64::from(rect.x),
+        f64::from(rect.y),
+        f64::from(rect.width),
+        f64::from(rect.height),
+    );
+    context.clip();
+    context.translate(f64::from(rect.x), f64::from(rect.y));
+    let width = f64::from(rect.width);
+    let height = f64::from(rect.height);
+    let time = if reduced_motion {
+        0.0
+    } else {
+        elapsed.as_secs_f64()
+    };
+    let background = cairo::LinearGradient::new(0.0, 0.0, width, height);
+    background.add_color_stop_rgb(0.0, 0.012, 0.025, 0.030);
+    background.add_color_stop_rgb(0.55, 0.018, 0.045, 0.048);
+    background.add_color_stop_rgb(1.0, 0.008, 0.014, 0.020);
+    context.set_source(&background)?;
+    context.paint()?;
+
+    match kind {
+        ScreensaverKind::EmberField => {
+            for index in 0..36 {
+                let seed = f64::from(index);
+                let x = ((seed * 173.0 + time * (7.0 + seed % 5.0)) % (width + 80.0)) - 40.0;
+                let travel = (seed * 97.0 + time * (10.0 + seed % 7.0)) % (height + 100.0);
+                let y = height + 30.0 - travel;
+                let radius = (2.0 + seed % 4.0).min(width.min(height) * 0.04);
+                let glow = cairo::RadialGradient::new(x, y, 0.0, x, y, radius * 5.0);
+                glow.add_color_stop_rgba(0.0, 1.0, 0.72, 0.28, 0.88);
+                glow.add_color_stop_rgba(0.25, 1.0, 0.38, 0.08, 0.32);
+                glow.add_color_stop_rgba(1.0, 0.2, 0.03, 0.0, 0.0);
+                context.arc(x, y, radius * 5.0, 0.0, std::f64::consts::TAU);
+                context.set_source(&glow)?;
+                context.fill()?;
+            }
+        }
+        ScreensaverKind::OrbitGarden => {
+            let center = (width / 2.0, height / 2.0);
+            let minimum = width.min(height);
+            for (index, factor) in [0.18, 0.29, 0.41].into_iter().enumerate() {
+                let radius = minimum * factor;
+                context.arc(center.0, center.1, radius, 0.0, std::f64::consts::TAU);
+                context.set_source_rgba(0.25, 0.78, 0.72, 0.18);
+                context.set_line_width((minimum * 0.006).clamp(1.0, 1.5));
+                context.stroke()?;
+                let angle = time * (0.14 + index as f64 * 0.05)
+                    + index as f64 * std::f64::consts::TAU / 3.0;
+                let x = center.0 + angle.cos() * radius;
+                let y = center.1 + angle.sin() * radius;
+                context.arc(
+                    x,
+                    y,
+                    (minimum * (0.025 + index as f64 * 0.007)).clamp(3.0, 11.0),
+                    0.0,
+                    std::f64::consts::TAU,
+                );
+                context.set_source_rgba(0.44, 0.94, 0.84, 0.82);
+                context.fill()?;
+            }
+            context.arc(
+                center.0,
+                center.1,
+                (minimum * 0.035).clamp(4.0, 10.0),
+                0.0,
+                std::f64::consts::TAU,
+            );
+            context.set_source_rgb(1.0, 0.67, 0.20);
+            context.fill()?;
+        }
+        ScreensaverKind::OutpostDrift => {
+            let mark_size = width.min(height) * 0.20;
+            let travel_x = (width - mark_size * 1.2).max(1.0);
+            let travel_y = (height - mark_size * 1.2).max(1.0);
+            let x = mark_size * 0.1 + triangle_wave(time * 0.055) * travel_x;
+            let y = mark_size * 0.1 + triangle_wave(time * 0.037 + 0.31) * travel_y;
+            let cell = mark_size * 0.42;
+            let gap = mark_size * 0.16;
+            context.set_line_width((mark_size * 0.018).max(1.0));
+            for row in 0..2 {
+                for column in 0..2 {
+                    let cell_x = x + f64::from(column) * (cell + gap);
+                    let cell_y = y + f64::from(row) * (cell + gap);
+                    rounded_rectangle(
+                        context,
+                        CoreRect::new(
+                            cell_x.round() as i32,
+                            cell_y.round() as i32,
+                            cell.round() as i32,
+                            cell.round() as i32,
+                        ),
+                        cell * 0.14,
+                    );
+                    if row == 0 && column == 1 {
+                        context.set_source_rgba(1.0, 0.67, 0.20, 0.88);
+                    } else {
+                        context.set_source_rgba(0.88, 0.93, 0.90, 0.72);
+                    }
+                    context.stroke()?;
+                }
+            }
+        }
+    }
+    context.restore()?;
+    Ok(())
 }
 
 fn triangle_wave(value: f64) -> f64 {
@@ -13243,19 +13346,60 @@ fn overview_system_settings_frame(
 ) -> CoreRect {
     let width = match page {
         OverviewSystemSettingsPage::Main => 620,
-        OverviewSystemSettingsPage::ScreenLock => 620,
+        OverviewSystemSettingsPage::ScreenLock => 720,
+        OverviewSystemSettingsPage::Screensavers => 900,
         OverviewSystemSettingsPage::Backgrounds => 900,
     }
     .min(size.w.saturating_sub(48))
     .max(1);
     let height = match page {
         OverviewSystemSettingsPage::Main => 534,
-        OverviewSystemSettingsPage::ScreenLock => 380,
+        OverviewSystemSettingsPage::ScreenLock => 520,
+        OverviewSystemSettingsPage::Screensavers => 520,
         OverviewSystemSettingsPage::Backgrounds => 570,
     }
     .min(size.h.saturating_sub(48))
     .max(1);
     CoreRect::new((size.w - width) / 2, (size.h - height) / 2, width, height)
+}
+
+fn screen_lock_screensaver_rect(frame: CoreRect) -> CoreRect {
+    CoreRect::new(frame.x + 28, frame.y + 104, frame.width - 56, 126)
+}
+
+fn screen_lock_timing_rect(frame: CoreRect, index: usize) -> CoreRect {
+    let gap = 14;
+    let width = (frame.width - 56 - gap) / 2;
+    CoreRect::new(
+        frame.x + 28 + index as i32 * (width + gap),
+        frame.y + 246,
+        width,
+        154,
+    )
+}
+
+fn setting_step_button_rect(card: CoreRect, forward: bool) -> CoreRect {
+    CoreRect::new(
+        if forward {
+            card.right() - 48
+        } else {
+            card.x + 16
+        },
+        card.bottom() - 52,
+        36,
+        36,
+    )
+}
+
+fn screensaver_tile_rect(frame: CoreRect, index: usize) -> CoreRect {
+    let gap = 14;
+    let width = (frame.width - 56 - gap * 2) / 3;
+    CoreRect::new(
+        frame.x + 28 + index as i32 * (width + gap),
+        frame.y + 112,
+        width,
+        264,
+    )
 }
 
 fn overview_background_tile_rect(frame: CoreRect, index: usize) -> CoreRect {
@@ -13307,28 +13451,52 @@ fn overview_system_setting_action(
             .then_some(action)
         }),
         OverviewSystemSettingsPage::ScreenLock => {
-            for (index, action) in [
-                OverviewSystemSettingAction::NextScreensaver,
-                OverviewSystemSettingAction::NextScreensaverIdle,
-                OverviewSystemSettingAction::NextScreensaverLockDelay,
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                if CoreRect::new(
-                    frame.x + 24,
-                    frame.y + 104 + index as i32 * 62,
-                    frame.width - 48,
-                    52,
-                )
-                .contains(point)
-                {
-                    return Some(action);
+            if screen_lock_screensaver_rect(frame).contains(point) {
+                return Some(OverviewSystemSettingAction::OpenScreensavers);
+            }
+            for (index, previous, next) in [
+                (
+                    0,
+                    OverviewSystemSettingAction::ChangeScreensaverIdle(-1),
+                    OverviewSystemSettingAction::ChangeScreensaverIdle(1),
+                ),
+                (
+                    1,
+                    OverviewSystemSettingAction::ChangeScreensaverLockDelay(-1),
+                    OverviewSystemSettingAction::ChangeScreensaverLockDelay(1),
+                ),
+            ] {
+                let card = screen_lock_timing_rect(frame, index);
+                if setting_step_button_rect(card, false).contains(point) {
+                    return Some(previous);
+                }
+                if setting_step_button_rect(card, true).contains(point) {
+                    return Some(next);
                 }
             }
             CoreRect::new(frame.x + 28, frame.bottom() - 58, 92, 36)
                 .contains(point)
                 .then_some(OverviewSystemSettingAction::Back)
+        }
+        OverviewSystemSettingsPage::Screensavers => {
+            for (index, screensaver) in ScreensaverKind::ALL.into_iter().enumerate() {
+                if screensaver_tile_rect(frame, index).contains(point) {
+                    return Some(OverviewSystemSettingAction::SelectScreensaver(screensaver));
+                }
+            }
+            let controls_y = frame.bottom() - 58;
+            [
+                (
+                    CoreRect::new(frame.x + 28, controls_y, 92, 36),
+                    OverviewSystemSettingAction::Back,
+                ),
+                (
+                    CoreRect::new(frame.right() - 164, controls_y, 136, 36),
+                    OverviewSystemSettingAction::PreviewScreensaver,
+                ),
+            ]
+            .into_iter()
+            .find_map(|(rect, action)| rect.contains(point).then_some(action))
         }
         OverviewSystemSettingsPage::Backgrounds => {
             let page_start = background_page.saturating_mul(8);
@@ -13388,6 +13556,23 @@ fn screensaver_name(screensaver: ScreensaverKind) -> &'static str {
         ScreensaverKind::EmberField => "Ember Field",
         ScreensaverKind::OrbitGarden => "Orbit Garden",
         ScreensaverKind::OutpostDrift => "Outpost Drift",
+    }
+}
+
+fn screensaver_description(screensaver: ScreensaverKind) -> &'static str {
+    match screensaver {
+        ScreensaverKind::EmberField => "Warm drifting sparks",
+        ScreensaverKind::OrbitGarden => "Calm geometric motion",
+        ScreensaverKind::OutpostDrift => "The Outpost mark in motion",
+    }
+}
+
+fn adjacent_step<T: Copy + PartialEq>(steps: &[T], current: T, direction: i8) -> T {
+    let index = steps.iter().position(|step| *step == current).unwrap_or(0);
+    if direction < 0 {
+        steps[index.saturating_sub(1)]
+    } else {
+        steps[(index + 1).min(steps.len().saturating_sub(1))]
     }
 }
 
@@ -13478,6 +13663,7 @@ fn create_overview_system_settings(
         context.show_text(match settings.page {
             OverviewSystemSettingsPage::Main => "System Settings",
             OverviewSystemSettingsPage::ScreenLock => "Screen Lock",
+            OverviewSystemSettingsPage::Screensavers => "Choose a screensaver",
             OverviewSystemSettingsPage::Backgrounds => "Overview background",
         })?;
         context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
@@ -13491,74 +13677,106 @@ fn create_overview_system_settings(
             OverviewSystemSettingsPage::ScreenLock => {
                 "Choose the idle scene and when this session requires reauthentication."
             }
+            OverviewSystemSettingsPage::Screensavers => {
+                "Select a scene, then preview it full-screen before returning."
+            }
             OverviewSystemSettingsPage::Backgrounds => {
                 "Choose bundled artwork or import a personal image for Overview."
             }
         })?;
 
         if settings.page == OverviewSystemSettingsPage::ScreenLock {
-            let managed = " · Administrator managed";
-            let rows = [
+            let screensaver = screen_lock_screensaver_rect(frame);
+            rounded_rectangle(&context, screensaver, 10.0);
+            context.set_source_rgba(0.08, 0.12, 0.12, 0.98);
+            context.fill()?;
+            let preview = CoreRect::new(screensaver.x + 10, screensaver.y + 10, 176, 106);
+            draw_screensaver_scene(
+                &context,
+                preview,
+                settings.screensaver.kind,
+                Duration::from_millis(12_345),
+                false,
+            )?;
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+            context.set_font_size(18.0);
+            context.set_source_rgb(0.96, 0.94, 0.90);
+            context.move_to(
+                f64::from(screensaver.x + 208),
+                f64::from(screensaver.y + 43),
+            );
+            context.show_text(screensaver_name(settings.screensaver.kind))?;
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+            context.set_font_size(12.0);
+            context.set_source_rgb(0.67, 0.67, 0.63);
+            context.move_to(
+                f64::from(screensaver.x + 208),
+                f64::from(screensaver.y + 68),
+            );
+            context.show_text(screensaver_description(settings.screensaver.kind))?;
+            context.set_source_rgb(0.96, 0.69, 0.28);
+            context.move_to(
+                f64::from(screensaver.x + 208),
+                f64::from(screensaver.y + 96),
+            );
+            context.show_text("Choose screensaver  ›")?;
+
+            for (index, label, description, value, locked) in [
                 (
-                    "Screensaver",
-                    screensaver_name(settings.screensaver.kind).to_owned(),
-                    settings.allowed_screensavers.len() > 1,
-                ),
-                (
+                    0,
                     "Start after",
-                    format!(
-                        "{}{}",
-                        idle_delay_name(settings.screensaver.idle_seconds),
-                        if settings.screensaver_idle_locked {
-                            managed
-                        } else {
-                            ""
-                        }
-                    ),
-                    !settings.screensaver_idle_locked,
+                    "Begin when the session is idle.",
+                    idle_delay_name(settings.screensaver.idle_seconds),
+                    settings.screensaver_idle_locked,
                 ),
                 (
+                    1,
                     "Require unlock",
-                    format!(
-                        "{}{}",
-                        lock_delay_name(settings.screensaver.lock_delay_seconds),
-                        if settings.screensaver_lock_delay_locked {
-                            managed
-                        } else {
-                            ""
-                        }
-                    ),
-                    !settings.screensaver_lock_delay_locked,
+                    "Ask for your password after it starts.",
+                    lock_delay_name(settings.screensaver.lock_delay_seconds),
+                    settings.screensaver_lock_delay_locked,
                 ),
-            ];
-            for (index, (label, value, enabled)) in rows.iter().enumerate() {
-                let y = frame.y + 116 + index as i32 * 62;
-                context.set_source_rgba(0.82, 0.82, 0.77, 0.16);
-                context.set_line_width(1.0);
-                context.move_to(f64::from(frame.x + 34), f64::from(y + 43));
-                context.line_to(f64::from(frame.x + frame.width - 34), f64::from(y + 43));
-                context.stroke()?;
+            ] {
+                let card = screen_lock_timing_rect(frame, index);
+                rounded_rectangle(&context, card, 10.0);
+                context.set_source_rgba(0.08, 0.12, 0.12, 0.98);
+                context.fill()?;
                 context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
                 context.set_font_size(15.0);
                 context.set_source_rgb(0.90, 0.88, 0.83);
-                context.move_to(f64::from(frame.x + 34), f64::from(y + 25));
+                context.move_to(f64::from(card.x + 16), f64::from(card.y + 28));
                 context.show_text(label)?;
                 context.select_font_face(
                     "Sans",
                     cairo::FontSlant::Normal,
                     cairo::FontWeight::Normal,
                 );
-                if *enabled {
-                    context.set_source_rgb(0.96, 0.69, 0.28);
+                context.set_font_size(11.0);
+                context.set_source_rgb(0.62, 0.63, 0.59);
+                context.move_to(f64::from(card.x + 16), f64::from(card.y + 50));
+                context.show_text(if locked {
+                    "Administrator managed"
                 } else {
-                    context.set_source_rgb(0.67, 0.67, 0.63);
+                    description
+                })?;
+                let previous = setting_step_button_rect(card, false);
+                let next = setting_step_button_rect(card, true);
+                for (button, text) in [(previous, "‹"), (next, "›")] {
+                    rounded_rectangle(&context, button, 7.0);
+                    context.set_source_rgba(0.14, 0.18, 0.18, if locked { 0.45 } else { 1.0 });
+                    context.fill()?;
+                    context.set_font_size(20.0);
+                    context.set_source_rgba(0.96, 0.69, 0.28, if locked { 0.42 } else { 1.0 });
+                    draw_centered_text(&context, button, text)?;
                 }
-                let extents = context.text_extents(value)?;
+                context.set_font_size(14.0);
+                context.set_source_rgba(0.96, 0.94, 0.90, if locked { 0.55 } else { 1.0 });
+                let extents = context.text_extents(&value)?;
                 context.move_to(
-                    f64::from(frame.x + frame.width - 34) - extents.width(),
-                    f64::from(y + 25),
+                    f64::from(card.x) + (f64::from(card.width) - extents.width()) / 2.0,
+                    f64::from(card.bottom() - 27),
                 );
-                context.show_text(value)?;
+                context.show_text(&value)?;
             }
             let back = CoreRect::new(frame.x + 28, frame.bottom() - 58, 92, 36);
             rounded_rectangle(&context, back, 7.0);
@@ -13568,6 +13786,95 @@ fn create_overview_system_settings(
             context.set_font_size(12.0);
             context.set_source_rgb(0.96, 0.94, 0.90);
             draw_centered_text(&context, back, "Back")?;
+            drop(context);
+            surface.flush();
+            let data = surface.data()?;
+            return Ok(MemoryRenderBuffer::from_slice(
+                &data,
+                Fourcc::Argb8888,
+                (physical_size.w, physical_size.h),
+                1,
+                Transform::Normal,
+                Some(vec![Rectangle::from_size(
+                    (physical_size.w, physical_size.h).into(),
+                )]),
+            ));
+        }
+
+        if settings.page == OverviewSystemSettingsPage::Screensavers {
+            for (index, screensaver) in ScreensaverKind::ALL.into_iter().enumerate() {
+                let tile = screensaver_tile_rect(frame, index);
+                let allowed = settings.allowed_screensavers.contains(&screensaver);
+                rounded_rectangle(&context, tile, 10.0);
+                context.set_source_rgba(0.08, 0.12, 0.12, 0.98);
+                context.fill()?;
+                let preview = CoreRect::new(tile.x + 8, tile.y + 8, tile.width - 16, 154);
+                draw_screensaver_scene(
+                    &context,
+                    preview,
+                    screensaver,
+                    Duration::from_millis(12_345),
+                    false,
+                )?;
+                rounded_rectangle(&context, tile, 10.0);
+                if screensaver == settings.screensaver.kind {
+                    context.set_source_rgb(1.0, 0.69, 0.28);
+                    context.set_line_width(3.0);
+                } else {
+                    context.set_source_rgba(0.50, 0.52, 0.50, if allowed { 0.75 } else { 0.32 });
+                    context.set_line_width(1.0);
+                }
+                context.stroke()?;
+                context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+                context.set_font_size(15.0);
+                context.set_source_rgba(0.91, 0.89, 0.84, if allowed { 1.0 } else { 0.48 });
+                context.move_to(f64::from(tile.x + 14), f64::from(tile.y + 192));
+                context.show_text(screensaver_name(screensaver))?;
+                context.select_font_face(
+                    "Sans",
+                    cairo::FontSlant::Normal,
+                    cairo::FontWeight::Normal,
+                );
+                context.set_font_size(11.0);
+                context.set_source_rgba(0.64, 0.65, 0.61, if allowed { 1.0 } else { 0.48 });
+                context.move_to(f64::from(tile.x + 14), f64::from(tile.y + 218));
+                context.show_text(if allowed {
+                    screensaver_description(screensaver)
+                } else {
+                    "Disabled by administrator"
+                })?;
+            }
+            let controls_y = frame.bottom() - 58;
+            for (rect, label, accent) in [
+                (
+                    CoreRect::new(frame.x + 28, controls_y, 92, 36),
+                    "Back",
+                    false,
+                ),
+                (
+                    CoreRect::new(frame.right() - 164, controls_y, 136, 36),
+                    "Preview",
+                    true,
+                ),
+            ] {
+                rounded_rectangle(&context, rect, 7.0);
+                context.set_source_rgba(
+                    if accent { 0.63 } else { 0.14 },
+                    if accent { 0.38 } else { 0.18 },
+                    if accent { 0.12 } else { 0.18 },
+                    0.98,
+                );
+                context.fill()?;
+                context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+                context.set_font_size(12.0);
+                context.set_source_rgb(0.96, 0.94, 0.90);
+                draw_centered_text(&context, rect, label)?;
+            }
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+            context.set_font_size(11.0);
+            context.set_source_rgb(0.60, 0.61, 0.58);
+            context.move_to(f64::from(frame.x + 140), f64::from(controls_y + 23));
+            context.show_text("Any key or pointer input exits preview.")?;
             drop(context);
             surface.flush();
             let data = surface.data()?;
@@ -15680,12 +15987,13 @@ mod tests {
         );
         let screen_lock_frame =
             overview_system_settings_frame(size, OverviewSystemSettingsPage::ScreenLock);
+        let screensaver_card = screen_lock_screensaver_rect(screen_lock_frame);
         assert_eq!(
             overview_system_setting_action(
                 size,
                 (
-                    f64::from(screen_lock_frame.x + 80),
-                    f64::from(screen_lock_frame.y + 104 + 2 * 62 + 20),
+                    f64::from(screensaver_card.x + 20),
+                    f64::from(screensaver_card.y + 20)
                 )
                     .into(),
                 0x110,
@@ -15693,7 +16001,40 @@ mod tests {
                 0,
                 0,
             ),
-            Some(OverviewSystemSettingAction::NextScreensaverLockDelay)
+            Some(OverviewSystemSettingAction::OpenScreensavers)
+        );
+        let lock_card = screen_lock_timing_rect(screen_lock_frame, 1);
+        let next_lock_delay = setting_step_button_rect(lock_card, true);
+        assert_eq!(
+            overview_system_setting_action(
+                size,
+                (
+                    f64::from(next_lock_delay.x + 10),
+                    f64::from(next_lock_delay.y + 10),
+                )
+                    .into(),
+                0x110,
+                OverviewSystemSettingsPage::ScreenLock,
+                0,
+                0,
+            ),
+            Some(OverviewSystemSettingAction::ChangeScreensaverLockDelay(1))
+        );
+        let screensaver_frame =
+            overview_system_settings_frame(size, OverviewSystemSettingsPage::Screensavers);
+        let orbit = screensaver_tile_rect(screensaver_frame, 1);
+        assert_eq!(
+            overview_system_setting_action(
+                size,
+                (f64::from(orbit.x + 10), f64::from(orbit.y + 10)).into(),
+                0x110,
+                OverviewSystemSettingsPage::Screensavers,
+                0,
+                0,
+            ),
+            Some(OverviewSystemSettingAction::SelectScreensaver(
+                ScreensaverKind::OrbitGarden
+            ))
         );
         let background_frame =
             overview_system_settings_frame(size, OverviewSystemSettingsPage::Backgrounds);
@@ -15738,8 +16079,22 @@ mod tests {
         };
         assert!(create_overview_system_settings(size, size, 1.0, settings.clone()).is_ok());
 
+        settings.page = OverviewSystemSettingsPage::Screensavers;
+        assert!(create_overview_system_settings(size, size, 1.0, settings.clone()).is_ok());
+
         settings.page = OverviewSystemSettingsPage::Backgrounds;
         assert!(create_overview_system_settings(size, size, 1.0, settings).is_ok());
+    }
+
+    #[test]
+    fn screensaver_preview_ignores_its_launch_release_then_consumes_exit_input() {
+        let mut preview = ScreensaverPreview {
+            kind: ScreensaverKind::EmberField,
+            started_at: Instant::now(),
+            ignore_button_release: true,
+        };
+        assert!(!preview.dismisses_on_input(true));
+        assert!(preview.dismisses_on_input(false));
     }
 
     #[test]

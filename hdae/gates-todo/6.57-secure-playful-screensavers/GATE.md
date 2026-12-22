@@ -32,6 +32,9 @@ current-user unlock through OLM.
 - Persist user choices atomically and expose effective administrator restrictions
   truthfully in Overview-owned native Settings. Screen lock is session-wide and
   must not appear as an individual Workspace setting.
+- Present screensavers through a visual tile chooser with explicit selection
+  and a full-screen, input-dismissed preview. Timing choices use styled,
+  directional controls rather than implicit row cycling.
 - Recover fail-closed from screensaver or lock-surface failure, session restart,
   and suspend/resume time discontinuities without revealing a protected session.
 - Add deterministic state-machine, persistence, policy, input, rendering,
@@ -60,6 +63,8 @@ current-user unlock through OLM.
   verification.
 - [x] Move Screen Lock configuration from the Workspace rail to Overview-owned
   System Settings and repeat deterministic and Rocky visual verification.
+- [x] Replace implicit Screen Lock row cycling with a styled timing layout,
+  thumbnail chooser, and safe full-screen preview.
 
 ## Remaining work
 - [ ] Stop for project-owner visual and interaction review.
@@ -77,6 +82,9 @@ current-user unlock through OLM.
   by user preferences. Removing policy restores the saved user choices.
 - Overview System Settings is the sole user-facing home for session-wide Screen
   Lock controls; the Workspace rail retains only Workspace-local configuration.
+- Screensaver selection is visual and explicit. Preview covers the complete
+  output, ignores its launch-button release, and consumes the next user input
+  before returning to Settings.
 - Reduced motion disables rapid travel and flashing while preserving a clear,
   attractive idle presentation.
 - No screensaver work occurs before idle activation. Active animation is frame
@@ -140,6 +148,12 @@ current-user unlock through OLM.
   NonExclusive`. Both early-return subpages now release the context before
   reading the surface, with a deterministic regression test covering the exact
   failure.
+- The redesigned Screen Lock page renders a visual current-scene card and two
+  styled timing cards. Its nested chooser renders all three compositor scenes
+  as thumbnails, reports policy-disabled choices, and provides a full-screen
+  Preview action. Rocky passed compositor tests 117/117 and strict Clippy,
+  including tile hit targets, all subpage render paths, and launch-release-safe
+  preview dismissal.
 - The retained Rocky journey rendered Ember Field, Orbit Garden, Outpost Drift,
   and reduced-motion Outpost Drift; verified first-wake consumption, exact
   five-second locking, denied bad credentials, accepted current-user PAM

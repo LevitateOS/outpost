@@ -28,6 +28,12 @@
   the surface. Rocky compositor tests pass 116/116 with a direct subpage-render
   regression, Shell passes 48/48, and strict Clippy passes for both crates. The
   corrected release build is deployed in the retained VM for owner review.
+- The next owner review rejected implicit click-to-cycle rows. Screen Lock now
+  uses a visual current-scene card, explicit timing controls, a three-tile
+  chooser, policy-disabled presentation, and an animated full-screen Preview
+  that ignores its launch release and consumes the next input. Rocky compositor
+  tests pass 117/117 with strict Clippy; the revised release build is deployed
+  for visual review.
 - Last evidence: Gate 6.56 technical work is complete through `f33b1c7` on the
   branch based on merged `main` `6c61e3f`. Host Shell 46/46, OLM 21/21, tokens
   28/28, Greeter 4/4, strict Clippy, architecture 6/6, and the QEMU harness
