@@ -39,6 +39,14 @@
   the transition and resolved from the current pointer only after the zoom
   settles. Rocky compositor tests pass 118/118 with strict Clippy, and the
   corrected release build is deployed for owner visual review.
+- Owner-approved scenery backgrounds Frontier Signal, Canyon Relay, and
+  Moonlit Homestead are installed and selectable. New profiles and newly
+  created Workspaces now select only from this scenery pool, preferring an
+  unused scene before reuse; existing saved choices and the manually selectable
+  abstract catalog remain intact. Host passed tokens 29/29 and Shell 48/48;
+  Rocky passed tokens 29/29, compositor 118/118, strict Clippy, and installed
+  asset checks. Commit `ff6b269` is deployed. Three additional generated scenes
+  remain preview-only pending owner approval.
 - Last evidence: Gate 6.56 technical work is complete through `f33b1c7` on the
   branch based on merged `main` `6c61e3f`. Host Shell 46/46, OLM 21/21, tokens
   28/28, Greeter 4/4, strict Clippy, architecture 6/6, and the QEMU harness
