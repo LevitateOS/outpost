@@ -15,9 +15,10 @@ current-user unlock through OLM.
   mark.
 - Revise the drifting-mark scene into **Outpost**, a restrained living frontier
   diorama with a small recurring worker, sparse ground and air traffic, gradual
-  day/night lighting, and bounded weather. Preserve `outpost-drift` as a saved
-  preference and machine-policy compatibility alias without retaining the old
-  visual treatment.
+  day/night lighting, bounded weather, and several quiet scene compositions.
+  Worker vignettes include building, tending a fire, piloting a drone, repair,
+  patrol, and rest. Preserve `outpost-drift` as a saved preference and
+  machine-policy compatibility alias without retaining the old visual treatment.
 - Add a reduced-motion-safe static or gently changing presentation for every
   scene without a second rendering path.
 - Let users select a screensaver, choose an idle-start delay, and choose when
@@ -70,6 +71,8 @@ current-user unlock through OLM.
   System Settings and repeat deterministic and Rocky visual verification.
 - [x] Replace implicit Screen Lock row cycling with a styled timing layout,
   thumbnail chooser, and safe full-screen preview.
+- [x] Revise Outpost into sparse, original character vignettes with three scene
+  compositions and at most one foreground vehicle event.
 
 ## Remaining work
 - [ ] Stop for project-owner visual and interaction review.
@@ -186,6 +189,16 @@ current-user unlock through OLM.
   `/private/tmp/outpost-gate657-screen-lock-settings.png`,
   `/private/tmp/outpost-gate657-lock.png`, and
   `/private/tmp/outpost-gate657-reduced-motion-final.png`.
+- The owner rejected both an over-busy concept and a polished-landscape
+  direction in favor of the original stylized scene. The final Outpost revision
+  cycles deterministic 30-second vignettes across ridge, yard, and camp views.
+  Its worker builds, tends a campfire, pilots a drone, repairs equipment,
+  patrols, or rests; rover and shuttle events remain mutually exclusive.
+- Rocky passed compositor tests 119/119 and strict Clippy for the vignette
+  revision. The exact release build is deployed in the authenticated review VM.
+  Retained live captures are `/private/tmp/outpost-episode-1.png`,
+  `/private/tmp/outpost-episode-2.png`, and
+  `/private/tmp/outpost-episode-3.png`.
 
 ## Decisions and limitations
 - Screensavers are trusted compiled compositor scenes, never external programs.
@@ -206,7 +219,7 @@ current-user unlock through OLM.
   compositor scenes and state machine; Settings controls; OLM/recovery wiring;
   Rocky evidence and checkpoint
 - Actual commits: `a159eea`, `b8895ff`, `6a6c816`, `f43a7b4`, `7ace51c`,
-  `d1ae5f2`, and `75d9d4d`
+  `d1ae5f2`, `75d9d4d`, `ba4c4bf`, `22204a5`, and `fa9de5a`
 
 ## Review policy and outcome
 Human checkpoint. The agent may implement and iterate through deterministic and

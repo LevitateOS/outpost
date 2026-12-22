@@ -39,6 +39,15 @@
   the transition and resolved from the current pointer only after the zoom
   settles. Rocky compositor tests pass 118/118 with strict Clippy, and the
   corrected release build is deployed for owner visual review.
+- The owner-directed Outpost revision now uses the original stylized frontier
+  scene rather than polished landscape artwork. Three quiet compositions cycle
+  through building, campfire, drone-piloting, repair, patrol, and rest
+  vignettes, with at most one rover, drone, or shuttle event at a time. Rocky
+  compositor tests pass 119/119 and strict Clippy passes. Commit `fa9de5a` is
+  deployed in the authenticated review VM; retained captures are
+  `/private/tmp/outpost-episode-1.png`, `/private/tmp/outpost-episode-2.png`,
+  and `/private/tmp/outpost-episode-3.png`. Gate 6.57 remains at owner visual
+  acceptance.
 - Owner-approved scenery backgrounds Frontier Signal, Canyon Relay, and
   Moonlit Homestead are installed and selectable. New profiles and newly
   created Workspaces now select only from this scenery pool, preferring an
