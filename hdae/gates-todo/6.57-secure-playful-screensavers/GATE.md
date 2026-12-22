@@ -15,10 +15,11 @@ current-user unlock through OLM.
   mark.
 - Revise the drifting-mark scene into **Outpost**, a restrained living frontier
   diorama with a small recurring worker, sparse ground and air traffic, gradual
-  day/night lighting, bounded weather, and several quiet scene compositions.
-  Worker vignettes include building, tending a fire, piloting a drone, repair,
-  patrol, and rest. Preserve `outpost-drift` as a saved preference and
-  machine-policy compatibility alias without retaining the old visual treatment.
+  day/night lighting, bounded weather, and a layered 2.5D scene with slow
+  cinematic camera movement and depth-based parallax. Worker vignettes include
+  building, tending a fire, piloting a drone, repair, patrol, and rest. Preserve
+  `outpost-drift` as a saved preference and machine-policy compatibility alias
+  without retaining the old visual treatment.
 - Add a reduced-motion-safe static or gently changing presentation for every
   scene without a second rendering path.
 - Let users select a screensaver, choose an idle-start delay, and choose when
@@ -71,8 +72,9 @@ current-user unlock through OLM.
   System Settings and repeat deterministic and Rocky visual verification.
 - [x] Replace implicit Screen Lock row cycling with a styled timing layout,
   thumbnail chooser, and safe full-screen preview.
-- [x] Revise Outpost into sparse, original character vignettes with three scene
-  compositions and at most one foreground vehicle event.
+- [x] Revise Outpost into sparse, original character vignettes within a layered
+  2.5D diorama, with continuous camera interpolation and at most one foreground
+  vehicle event.
 
 ## Remaining work
 - [ ] Stop for project-owner visual and interaction review.
@@ -193,9 +195,11 @@ current-user unlock through OLM.
   `/private/tmp/outpost-gate657-reduced-motion-final.png`.
 - The owner rejected both an over-busy concept and a polished-landscape
   direction in favor of the original stylized scene. The final Outpost revision
-  cycles deterministic 30-second vignettes across ridge, yard, and camp views.
-  Its worker builds, tends a campfire, pilots a drone, repairs equipment,
-  patrols, or rests; rover and shuttle events remain mutually exclusive.
+  uses four smoothly interpolated camera shots over a 320-second loop. Far
+  ridges, middle terrain, the settlement, and foreground move at separate
+  parallax depths. Its worker builds, tends a campfire, pilots a drone, repairs
+  equipment, patrols, or rests; rover and shuttle events remain mutually
+  exclusive.
 - Rocky passed compositor tests 119/119 and strict Clippy for the vignette
   revision. The exact release build is deployed in the authenticated review VM.
   Retained live captures are `/private/tmp/outpost-episode-1.png`,
@@ -208,6 +212,14 @@ current-user unlock through OLM.
   With a five-second threshold, the live scene remained visible well past the
   deadline with no greeter process; the first wake key was consumed and only
   then started `outpost-greeter` and logged `session lock started`.
+- Commit `de5819f` replaces the flat vignette staging with the compositor-native
+  2.5D diorama. The settlement now includes rooflines, structural bracing,
+  catwalk supports, a water tower, solar equipment, roads, layered terrain,
+  atmospheric haze, and continuous pan/zoom without a second renderer. Rocky
+  compositor tests pass 119/119 and strict Clippy passes. Retained live camera
+  positions are `/private/tmp/outpost-25d-final-wide.png`,
+  `/private/tmp/outpost-25d-final-close.png`, and
+  `/private/tmp/outpost-25d-final-opposite.png`.
 
 ## Decisions and limitations
 - Screensavers are trusted compiled compositor scenes, never external programs.
@@ -229,7 +241,7 @@ current-user unlock through OLM.
   Rocky evidence and checkpoint
 - Actual commits: `a159eea`, `b8895ff`, `6a6c816`, `f43a7b4`, `7ace51c`,
   `d1ae5f2`, `75d9d4d`, `ba4c4bf`, `22204a5`, and `fa9de5a`
-  plus `7cc20ee`
+  plus `7cc20ee` and `de5819f`
 
 ## Review policy and outcome
 Human checkpoint. The agent may implement and iterate through deterministic and

@@ -55,6 +55,15 @@
   passes. A live five-second-delay journey showed no greeter after the
   threshold, then started the greeter only on an injected wake key. The fixed
   release build is deployed; Gate 6.57 remains at owner acceptance.
+- Owner direction replaced the flat Outpost draft with a compositor-native 2.5D
+  diorama. Commit `de5819f` adds four continuously interpolated camera shots,
+  depth-based terrain and settlement parallax, richer frontier structures,
+  atmospheric haze, and the existing sparse worker routines. Rocky compositor
+  tests pass 119/119 and strict Clippy passes. The exact build is deployed;
+  retained review frames are `/private/tmp/outpost-25d-final-wide.png`,
+  `/private/tmp/outpost-25d-final-close.png`, and
+  `/private/tmp/outpost-25d-final-opposite.png`. Gate 6.57 remains at owner
+  visual acceptance.
 - Owner-approved scenery backgrounds Frontier Signal, Canyon Relay, and
   Moonlit Homestead are installed and selectable. New profiles and newly
   created Workspaces now select only from this scenery pool, preferring an
