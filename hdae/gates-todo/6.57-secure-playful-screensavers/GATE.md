@@ -13,6 +13,11 @@ current-user unlock through OLM.
 - Add three original built-in compositor-owned scenes: an atmospheric particle
   field, geometric orbital motion, and a playful drifting Outpost four-square
   mark.
+- Revise the drifting-mark scene into **Outpost**, a restrained living frontier
+  diorama with a small recurring worker, sparse ground and air traffic, gradual
+  day/night lighting, and bounded weather. Preserve `outpost-drift` as a saved
+  preference and machine-policy compatibility alias without retaining the old
+  visual treatment.
 - Add a reduced-motion-safe static or gently changing presentation for every
   scene without a second rendering path.
 - Let users select a screensaver, choose an idle-start delay, and choose when
@@ -72,6 +77,9 @@ current-user unlock through OLM.
 ## Acceptance criteria
 - Each built-in screensaver is original, selectable, deterministic under an
   injected clock/seed, visually distinct, and rendered only by the compositor.
+- Outpost remains calm in peripheral vision: its deterministic schedule limits
+  simultaneous foreground activity, keeps notable arrivals occasional, and
+  uses slow lighting and weather changes for most motion.
 - Screensaver start and delayed lock follow the persisted effective policy
   exactly. `Never` may prevent automatic locking only when administrator policy
   permits it; manual Lock always locks immediately.
@@ -183,6 +191,8 @@ current-user unlock through OLM.
 - Screensavers are trusted compiled compositor scenes, never external programs.
 - The configured post-screensaver delay measures from screensaver activation,
   not from the most recent frame or display state.
+- The “small character with changing routines” idea is inspiration only;
+  Outpost uses an original frontier worker, scene, actions, and visual identity.
 - Wake input is consumed as a security and accidental-action boundary.
 - Gate 6.57 proves the current single-output model; multi-output behavior remains
   deferred to Gate 8.
