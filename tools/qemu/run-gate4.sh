@@ -48,6 +48,7 @@ sudo install -m 0755 \
     crates/outpost-greeter/target/release/outpost-greeter \
     /usr/local/bin/outpost-greeter
 sudo install -d /usr/share/outpost /usr/share/outpost/backgrounds
+sudo install -m 0644 design/solar/CREDITS.md /usr/share/outpost/SOLAR-CREDITS.md
 sudo install -m 0644 \
     design/backgrounds/summary-wallpaper.png \
     /usr/share/outpost/summary-wallpaper.png

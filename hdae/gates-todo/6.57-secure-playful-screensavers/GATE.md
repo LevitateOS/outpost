@@ -11,6 +11,16 @@ current-user unlock through OLM.
 
 ## Approved scope
 
+- Owner accepted fine Tide mist and authorized both replacements directly,
+  without mockups: Solar Journey replaces Orbit Garden with textured planets,
+  moons, stars, rings and continuous travel; Gravity Field replaces Ember Field
+  with mutually attracting massive bodies, tracer particles and moving viewpoint.
+  Preserve persisted identifiers, root policy, reduced motion and shared native
+  preview/render paths. Use licensed NASA-derived textures with credits, bounded
+  CPU work and deterministic physics/render checks. Deploy both to Rocky in this
+  pass, then stop for owner review. Planned commits: licensed scene assets and
+  native render/physics implementation; verification and deployment checkpoint.
+
 - Owner rejected Tide fog as too thick and poorly meeting the road. Reduce
   bank opacity to fine translucent mist and trace the near road with a narrow
   feather, replacing the coarse diagonal boundary and wide empty margin.
@@ -211,6 +221,31 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+- Solar Journey / Gravity Field: 136 compositor tests passed (one manual export
+  ignored by default), strict Clippy and explicit production renderer export
+  passed. New tests cover attractive softened gravity, mutual-force momentum
+  conservation, stability/retained tracer population through 179 seconds,
+  deterministic backwards seeking, all nine texture decodes, opaque planetary
+  silhouettes, exact reduced-motion stills, and animated differences.
+- Solar Journey includes all eight planets, NASA Blue Marble Earth, credited
+  Solar System Scope CC BY 4.0 maps, original Saturn rings, and Moon-textured
+  companions. Bilinear spherical texture sampling, sunlight shading, continuous
+  overlapping flybys and far/near moon ordering run in the shared native path.
+  Distances, sizes, order, rotation/travel times, gas-giant moon appearance and
+  trajectories are illustrative, not ephemeris-accurate. Credits accompany the
+  assets, appear in the chooser description, and install with the compositor.
+- Gravity Field uses three mutually attracting massive bodies and 640 massless
+  tracers, softened inverse-square acceleration and 120 Hz leapfrog integration.
+  Interpolated rendering and 16-sample trails reveal the motion under a slowly
+  rotating perspective. Tracers do not attract each other. The simulation fades
+  and reseeds every three minutes to bound seeking cost and keep the display
+  populated; it is not a scientific arbitrary-duration simulation.
+- Actual rendered frames at 8/16/44/96/170 seconds retained in Rocky under
+  `/tmp/outpost-cosmic-final/`. Earth/Moon, Saturn/rings, early gravity and late
+  gravity frames were inspected. Warm means at 1280x800: Gravity 13.4 ms,
+  Solar 5.3 ms. Live delivered FPS remains unmeasured; old Aurora still exceeds
+  16.7 ms. Existing policy/default/selection aliases are preserved (`ember-field`
+  and `orbit-garden`), and Outpost Grid remains default. Deployment pending.
 - Fine Tide mist revision: full compositor suite passed 132 tests; after a
   test-only Clippy syntax correction, targeted fog test and strict Clippy passed.
   Explicit export passed and `/private/tmp/outpost-tide-fine.png` was inspected.

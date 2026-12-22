@@ -1,4 +1,5 @@
 mod clipboard;
+mod cosmic;
 mod screensaver;
 
 use std::{
@@ -12203,55 +12204,8 @@ fn draw_screensaver_scene(
     context.paint()?;
 
     match kind {
-        ScreensaverKind::EmberField => {
-            for index in 0..36 {
-                let seed = f64::from(index);
-                let x = ((seed * 173.0 + time * (7.0 + seed % 5.0)) % (width + 80.0)) - 40.0;
-                let travel = (seed * 97.0 + time * (10.0 + seed % 7.0)) % (height + 100.0);
-                let y = height + 30.0 - travel;
-                let radius = (2.0 + seed % 4.0).min(width.min(height) * 0.04);
-                let glow = cairo::RadialGradient::new(x, y, 0.0, x, y, radius * 5.0);
-                glow.add_color_stop_rgba(0.0, 1.0, 0.72, 0.28, 0.88);
-                glow.add_color_stop_rgba(0.25, 1.0, 0.38, 0.08, 0.32);
-                glow.add_color_stop_rgba(1.0, 0.2, 0.03, 0.0, 0.0);
-                context.arc(x, y, radius * 5.0, 0.0, std::f64::consts::TAU);
-                context.set_source(&glow)?;
-                context.fill()?;
-            }
-        }
-        ScreensaverKind::OrbitGarden => {
-            let center = (width / 2.0, height / 2.0);
-            let minimum = width.min(height);
-            for (index, factor) in [0.18, 0.29, 0.41].into_iter().enumerate() {
-                let radius = minimum * factor;
-                context.arc(center.0, center.1, radius, 0.0, std::f64::consts::TAU);
-                context.set_source_rgba(0.25, 0.78, 0.72, 0.18);
-                context.set_line_width((minimum * 0.006).clamp(1.0, 1.5));
-                context.stroke()?;
-                let angle = time * (0.14 + index as f64 * 0.05)
-                    + index as f64 * std::f64::consts::TAU / 3.0;
-                let x = center.0 + angle.cos() * radius;
-                let y = center.1 + angle.sin() * radius;
-                context.arc(
-                    x,
-                    y,
-                    (minimum * (0.025 + index as f64 * 0.007)).clamp(3.0, 11.0),
-                    0.0,
-                    std::f64::consts::TAU,
-                );
-                context.set_source_rgba(0.44, 0.94, 0.84, 0.82);
-                context.fill()?;
-            }
-            context.arc(
-                center.0,
-                center.1,
-                (minimum * 0.035).clamp(4.0, 10.0),
-                0.0,
-                std::f64::consts::TAU,
-            );
-            context.set_source_rgb(1.0, 0.67, 0.20);
-            context.fill()?;
-        }
+        ScreensaverKind::EmberField => cosmic::draw_gravity(context, width, height, time)?,
+        ScreensaverKind::OrbitGarden => cosmic::draw_solar(context, width, height, time)?,
         ScreensaverKind::OutpostDrift => {
             draw_living_outpost(context, width, height, elapsed, reduced_motion)?;
         }
@@ -15067,8 +15021,8 @@ fn overview_background_name(selection: &str) -> String {
 
 fn screensaver_name(screensaver: ScreensaverKind) -> &'static str {
     match screensaver {
-        ScreensaverKind::EmberField => "Ember Field",
-        ScreensaverKind::OrbitGarden => "Orbit Garden",
+        ScreensaverKind::EmberField => "Gravity Field",
+        ScreensaverKind::OrbitGarden => "Solar Journey",
         ScreensaverKind::OutpostDrift => "Outpost Grid",
         ScreensaverKind::OutpostTide => "Outpost Tide",
         ScreensaverKind::OutpostAurora => "Outpost Aurora",
@@ -15078,8 +15032,8 @@ fn screensaver_name(screensaver: ScreensaverKind) -> &'static str {
 
 fn screensaver_description(screensaver: ScreensaverKind) -> &'static str {
     match screensaver {
-        ScreensaverKind::EmberField => "Warm drifting sparks",
-        ScreensaverKind::OrbitGarden => "Calm geometric motion",
+        ScreensaverKind::EmberField => "Interacting gravity wells and flowing particle orbits",
+        ScreensaverKind::OrbitGarden => "Planet maps: NASA / Solar System Scope (CC BY 4.0)",
         ScreensaverKind::OutpostDrift => "Living contours and survey paths",
         ScreensaverKind::OutpostTide => "Shimmering water and drifting mist",
         ScreensaverKind::OutpostAurora => "Soft light curtains over frozen terrain",
@@ -17964,6 +17918,31 @@ mod tests {
     }
 
     #[test]
+    fn cosmic_scenes_move_and_reduced_motion_is_exact() {
+        for kind in [ScreensaverKind::EmberField, ScreensaverKind::OrbitGarden] {
+            let render = |seconds, reduced| {
+                let mut surface =
+                    cairo::ImageSurface::create(cairo::Format::ARgb32, 640, 360).unwrap();
+                let context = cairo::Context::new(&surface).unwrap();
+                draw_screensaver_scene(
+                    &context,
+                    CoreRect::new(0, 0, 640, 360),
+                    kind,
+                    Duration::from_secs(seconds),
+                    reduced,
+                )
+                .unwrap();
+                drop(context);
+                surface.data().unwrap().to_vec()
+            };
+            assert_eq!(render(0, true), render(1000, true));
+            let first = render(8, false);
+            assert_ne!(first, render(10, false));
+            assert_eq!(first, render(8, false));
+        }
+    }
+
+    #[test]
     fn built_in_screensavers_render_deterministically_for_normal_and_reduced_motion() {
         let size = Size::<i32, Physical>::from((640, 360));
         for screensaver in ScreensaverKind::ALL {
@@ -18231,6 +18210,8 @@ mod tests {
         let output = std::path::PathBuf::from(std::env::var("OUTPOST_SCENE_EVIDENCE_DIR").unwrap());
         std::fs::create_dir_all(&output).unwrap();
         for kind in [
+            ScreensaverKind::EmberField,
+            ScreensaverKind::OrbitGarden,
             ScreensaverKind::OutpostDrift,
             ScreensaverKind::OutpostTide,
             ScreensaverKind::OutpostAurora,
@@ -18256,7 +18237,7 @@ mod tests {
                 kind.label(),
                 start.elapsed().as_micros() / 90
             );
-            for second in [8, 16] {
+            for second in [8, 16, 44, 96, 170] {
                 draw_screensaver_scene(&context, rect, kind, Duration::from_secs(second), false)
                     .unwrap();
                 let mut file =

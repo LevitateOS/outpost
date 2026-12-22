@@ -1,5 +1,15 @@
 # Current checkpoint
 
+- Owner accepted fine Tide mist and authorized both replacements directly,
+  without mockups: Solar Journey replaces Orbit Garden with textured planets,
+  moons, stars, rings and continuous travel; Gravity Field replaces Ember Field
+  with mutually attracting massive bodies, tracer particles and moving viewpoint.
+  Preserve persisted identifiers, root policy, reduced motion and shared native
+  preview/render paths. Use licensed NASA-derived textures with credits, bounded
+  CPU work and deterministic physics/render checks. Deploy both to Rocky in this
+  pass, then stop for owner review. Planned commits: licensed scene assets and
+  native render/physics implementation; verification and deployment checkpoint.
+
 - Fine Tide mist and closer road boundary deployed to Rocky, installed/release
   hashes verified, OLM restarted active. Tests, strict Clippy, formatting and
   render export passed; next action is owner preview review after login.
