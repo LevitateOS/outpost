@@ -10,6 +10,11 @@ timing while preserving a compositor-owned security boundary and PAM-backed
 current-user unlock through OLM.
 
 ## Approved scope
+
+- Owner requested natural dynamics in existing image lights. Grid beacon glows
+  and road lights, plus Tide/Aurora/Relay masked illumination, now combine slow
+  brightness drift with smaller irregular flicker and spatially varied phases.
+  No new lamps are added; reduced-motion stills remain unchanged.
 - Latest owner refinement: make local motion clearly visible in Tide, Aurora,
   and Relay; restore at most one moving dot per Grid ring, aligned to the sky
   arcs and never crossing foreground terrain.
@@ -146,6 +151,10 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+- Natural light revision: 125 compositor tests passed, one manual export test
+  ignored; strict Clippy and formatting passed. New regression checks bounded,
+  continuous, deterministic, independently phased lighting. Release deployment
+  via `make qemu-redeploy` succeeded. Owner visual review remains pending.
 
 - Final motion revision rebuilt and deployed successfully with `make qemu-redeploy`.
 - Latest motion revision: 124 compositor tests passed (one manual exporter

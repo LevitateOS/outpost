@@ -12265,6 +12265,15 @@ fn draw_screensaver_scene(
     Ok(())
 }
 
+// Continuous, bounded light variation: slow drift with a smaller irregular
+// flicker. Spatial seeds keep lamps out of sync without frame-to-frame noise.
+fn natural_light(time: f64, seed: f64) -> f64 {
+    0.5 + 0.24 * (time * 0.61 + seed).sin()
+        + 0.15 * (time * 1.37 + seed * 2.31).sin()
+        + 0.07 * (time * 4.13 + seed * 0.73).sin()
+        + 0.04 * (time * 7.19 + seed * 1.63).sin()
+}
+
 struct ScenicArtwork {
     image: cairo::ImageSurface,
     light_mask: cairo::ImageSurface,
@@ -12443,11 +12452,11 @@ fn draw_scenic_liveness(
         }
         context.restore()?;
     }
-    // Smooth waves travel through the artwork's existing illuminated pixels.
+    // Vary existing illuminated pixels with independent, smoothly irregular light.
     let light = cairo::LinearGradient::new(0.0, 0.0, w, h * 0.25);
-    for step in 0..=24 {
-        let u = f64::from(step) / 24.0;
-        let dim = 0.25 + 0.23 * (u * 17.0 - time * 0.65).sin();
+    for step in 0..=96 {
+        let u = f64::from(step) / 96.0;
+        let dim = 0.06 + 0.44 * natural_light(time, u * 43.0);
         light.add_color_stop_rgba(u, 0.0, 0.0, 0.0, dim);
     }
     context.set_source(&light)?;
@@ -12713,7 +12722,7 @@ fn draw_living_outpost(
                 let cx = image_width * u;
                 let cy = image_height * v;
                 let phase = time * 0.9 + index as f64 * 1.7;
-                let pulse = 0.5 + phase.sin() * 0.5;
+                let pulse = natural_light(time, index as f64 * 2.7);
                 let radius = image_height * (0.035 + pulse * 0.018);
                 let glow = cairo::RadialGradient::new(cx, cy, 0.0, cx, cy, radius);
                 glow.add_color_stop_rgba(0.0, 1.0, 0.68, 0.28, 0.15 + pulse * 0.45);
@@ -12850,7 +12859,7 @@ fn draw_outpost_road_twinkle(
     // Dim the original pixels gently. Never draw extra dots or moving routes.
     for &(x, y) in lights {
         let phase = f64::from(x) * 0.043 + f64::from(y) * 0.019;
-        let dim = 0.18 + 0.16 * (time * 0.9 + phase).sin();
+        let dim = 0.04 + 0.32 * natural_light(time, phase);
         context.set_source_rgba(0.0, 0.0, 0.0, dim);
         context.rectangle(f64::from(x), f64::from(y), 1.0, 1.0);
         context.fill()?;
@@ -17138,6 +17147,21 @@ mod tests {
                     .is_ok()
             );
         }
+    }
+
+    #[test]
+    fn natural_lights_are_bounded_smooth_and_independent() {
+        for seed in [0.0, 2.7, 19.0, 43.0] {
+            for frame in 0..3600 {
+                let time = f64::from(frame) / 60.0;
+                let light = natural_light(time, seed);
+                assert!((0.0..=1.0).contains(&light));
+                assert!((light - natural_light(time + 1.0 / 60.0, seed)).abs() < 0.02);
+                assert_eq!(light, natural_light(time, seed));
+            }
+        }
+        assert_ne!(natural_light(8.0, 0.0), natural_light(8.0, 2.7));
+        assert_ne!(natural_light(8.0, 0.0), natural_light(8.2, 0.0));
     }
 
     #[test]

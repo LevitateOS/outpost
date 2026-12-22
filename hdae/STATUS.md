@@ -1,5 +1,10 @@
 # Current checkpoint
 
+- Owner requested natural dynamics in existing image lights. Grid beacon glows
+  and road lights, plus Tide/Aurora/Relay masked illumination, now combine slow
+  brightness drift with smaller irregular flicker and spatially varied phases.
+  No new lamps are added; reduced-motion stills remain unchanged.
+
 - Final motion revision rebuilt and deployed successfully with `make qemu-redeploy`.
 
 - Latest owner motion revision: Tide now has stronger water refraction, moving
