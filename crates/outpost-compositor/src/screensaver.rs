@@ -13,7 +13,6 @@ pub enum Phase {
 pub enum Advance {
     None,
     Started,
-    Lock,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -57,9 +56,10 @@ impl Controller {
             Phase::Awake => {
                 Some(self.last_activity + Duration::from_secs(u64::from(settings.idle_seconds)))
             }
-            Phase::Active { started_at } => settings
-                .lock_delay_seconds
-                .map(|seconds| started_at + Duration::from_secs(u64::from(seconds))),
+            // The lock threshold changes how the next wake input is handled;
+            // it must not replace the screensaver with visible lock UI by
+            // itself.
+            Phase::Active { .. } => None,
             Phase::Locked => None,
         }
     }
@@ -71,21 +71,7 @@ impl Controller {
                     >= Duration::from_secs(u64::from(settings.idle_seconds)) =>
             {
                 self.phase = Phase::Active { started_at: now };
-                if settings.lock_delay_seconds == Some(0) {
-                    self.phase = Phase::Locked;
-                    Advance::Lock
-                } else {
-                    Advance::Started
-                }
-            }
-            Phase::Active { started_at }
-                if settings.lock_delay_seconds.is_some_and(|seconds| {
-                    now.saturating_duration_since(started_at)
-                        >= Duration::from_secs(u64::from(seconds))
-                }) =>
-            {
-                self.phase = Phase::Locked;
-                Advance::Lock
+                Advance::Started
             }
             Phase::Awake | Phase::Active { .. } | Phase::Locked => Advance::None,
         }
@@ -139,7 +125,7 @@ mod tests {
     }
 
     #[test]
-    fn idle_start_and_delayed_lock_follow_one_monotonic_clock() {
+    fn idle_start_and_delayed_lock_waits_for_wake_input() {
         let now = Instant::now();
         let mut controller = Controller::new(now);
         assert_eq!(
@@ -157,7 +143,12 @@ mod tests {
         );
         assert_eq!(
             controller.advance(started_at + Duration::from_secs(30), settings(Some(30))),
-            Advance::Lock
+            Advance::None
+        );
+        assert_eq!(controller.phase(), Phase::Active { started_at });
+        assert_eq!(
+            controller.input(started_at + Duration::from_secs(30), settings(Some(30))),
+            InputDisposition::ConsumeAndLock
         );
         assert_eq!(controller.phase(), Phase::Locked);
     }
@@ -196,12 +187,16 @@ mod tests {
     }
 
     #[test]
-    fn immediate_and_never_are_exact() {
+    fn immediate_and_never_are_exact_on_wake() {
         let now = Instant::now();
         let mut immediate = Controller::new(now);
         assert_eq!(
             immediate.advance(now + Duration::from_secs(60), settings(Some(0))),
-            Advance::Lock
+            Advance::Started
+        );
+        assert_eq!(
+            immediate.input(now + Duration::from_secs(60), settings(Some(0))),
+            InputDisposition::ConsumeAndLock
         );
 
         let mut never = Controller::new(now);

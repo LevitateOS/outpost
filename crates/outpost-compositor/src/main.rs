@@ -3931,13 +3931,6 @@ impl State {
                     "screensaver started"
                 );
             }
-            screensaver::Advance::Lock => {
-                self.output_dirty = true;
-                self.full_output_damage = true;
-                if let Err(error) = self.lock_session() {
-                    tracing::error!(%error, "required idle lock failed");
-                }
-            }
         }
     }
 
