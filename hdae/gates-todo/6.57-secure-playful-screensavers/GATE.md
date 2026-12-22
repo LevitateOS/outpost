@@ -11,6 +11,14 @@ current-user unlock through OLM.
 
 ## Approved scope
 
+- Owner requested no Gravity Field trails and substantially more dots. Remove
+  trail storage/rendering and increase tracers within the measured CPU budget.
+  Replace Solar Journey's independent flybys with one Sun-centered system,
+  NASA-based radius/orbit ratios, higher-resolution photographic maps, Earth
+  cloud/night layers, Milky Way backdrop and stars. Camera alternates slow close
+  inspections with fast transfers and whole-system views. Preserve policy,
+  reduced motion, same render/preview path and explicit scientific limitations.
+
 - Owner accepted fine Tide mist and authorized both replacements directly,
   without mockups: Solar Journey replaces Orbit Garden with textured planets,
   moons, stars, rings and continuous travel; Gravity Field replaces Ember Field
@@ -221,6 +229,26 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+- Latest refinement supersedes the earlier independent flybys and gravity trails:
+  Gravity Field now renders 3,200 tracers with no history lines. Solar Journey
+  uses physical planet radii and AU distances in one Sun-centered coordinate
+  system, 2048-pixel photographic maps, Earth cloud/night layers, a mapped
+  Milky Way and world-space stars. Camera spends 24 seconds near each planet,
+  retreats for eight, transfers for six and approaches for eight; Mars/Neptune
+  departures include whole-system views. Saturn is framed farther away to fit
+  its rings; filled annular strips avoid seams. Distant inner labels are hidden
+  to avoid overlap. Simplified circular coplanar orbits, arbitrary initial phases
+  and accelerated time are explicitly documented, not represented as ephemeris.
+- Latest checks: 137 compositor tests passed, one manual exporter ignored by
+  default; strict Clippy passed. Scale ratios, camera continuity, camera staying
+  outside bodies, real production planet silhouettes, physics and reduced-motion
+  regressions passed. Architecture 6/6, host QEMU readiness, formatting and diff
+  checks passed. Explicit production-renderer export passed; Earth, Saturn,
+  whole-system framing and trail-free gravity were inspected. Evidence is in
+  Rocky `/tmp/outpost-cosmic-system/` at 0/8/16/44/78/96/146/170 seconds.
+  Warm 90-frame 1280x800 render means: Gravity 6.9 ms, Solar 17.3 ms. Solar is
+  slightly above the 16.7 ms render target; live delivered FPS is unmeasured.
+  No claim of sustained 60 FPS. Owner motion/visual acceptance remains pending.
 - Solar Journey / Gravity Field: 136 compositor tests passed (one manual export
   ignored by default), strict Clippy and explicit production renderer export
   passed. New tests cover attractive softened gravity, mutual-force momentum

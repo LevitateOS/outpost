@@ -18237,7 +18237,7 @@ mod tests {
                 kind.label(),
                 start.elapsed().as_micros() / 90
             );
-            for second in [8, 16, 44, 96, 170] {
+            for second in [0, 8, 16, 44, 78, 96, 146, 170] {
                 draw_screensaver_scene(&context, rect, kind, Duration::from_secs(second), false)
                     .unwrap();
                 let mut file =

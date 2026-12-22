@@ -72,10 +72,9 @@ struct Gravity {
     tick: usize,
     bodies: [Body; 3],
     dust: Vec<Body>,
-    history: Vec<Vec<V>>,
 }
 const DT: f64 = 1.0 / 120.0;
-const DUST: usize = 640;
+const DUST: usize = 3200;
 fn acceleration(p: V, bodies: &[Body], exclude: Option<usize>) -> V {
     let mut a = V::default();
     for (i, b) in bodies.iter().enumerate() {
@@ -134,12 +133,10 @@ impl Gravity {
                 }
             })
             .collect::<Vec<_>>();
-        let history = vec![dust.iter().map(|b| b.p).collect(); 16];
         Self {
             tick: 0,
             bodies,
             dust,
-            history,
         }
     }
     fn step(&mut self) {
@@ -159,12 +156,6 @@ impl Gravity {
             b.v = b.v.add(acceleration(b.p, &next, Some(i)).mul(DT * 0.5));
         }
         self.tick += 1;
-        if self.tick.is_multiple_of(6) {
-            self.history.rotate_left(1);
-            for (p, b) in self.history.last_mut().unwrap().iter_mut().zip(&self.dust) {
-                *p = b.p;
-            }
-        }
     }
     fn seek(&mut self, t: f64) {
         let target = (t / DT).floor() as usize;
@@ -215,24 +206,11 @@ pub fn draw_gravity(c: &Context, w: f64, h: f64, time: f64) -> Result<(), Error>
             if x < -100.0 || x > w + 100.0 || y < -100.0 || y > h + 100.0 {
                 continue;
             }
-            c.new_path();
-            for (j, snapshot) in g.history.iter().enumerate() {
-                let (tx, ty, _) = project(snapshot[i], w, h, t);
-                if j == 0 {
-                    c.move_to(tx, ty);
-                } else {
-                    c.line_to(tx, ty);
-                }
-            }
-            c.line_to(x, y);
-            c.set_source_rgba(color.0, color.1, color.2, fade * 0.12);
-            c.set_line_width((h / 800.0) * 0.8 * scale);
-            c.stroke()?;
             c.set_source_rgba(color.0, color.1, color.2, fade * (0.45 + noise(i) * 0.5));
             c.arc(
                 x,
                 y,
-                (0.6 + noise(i + 2) * 0.65) * scale * (h / 800.0),
+                (0.45 + noise(i + 2) * 0.65) * scale * (h / 800.0),
                 0.0,
                 TAU,
             );
@@ -331,8 +309,6 @@ const MAPS: [&[u8]; 9] = [
 // Cached sphere geometry avoids trigonometry for every pixel on every frame.
 #[derive(Clone, Copy)]
 struct SpherePixel {
-    u: f64,
-    v: f64,
     normal: V,
     alpha: f64,
 }
@@ -347,43 +323,419 @@ fn sphere_geometry(size: usize) -> Vec<Option<SpherePixel>> {
             }
             let z = (1.0 - rr).sqrt();
             Some(SpherePixel {
-                u: x.atan2(z) / TAU + 0.5,
-                v: y.asin() / PI + 0.5,
                 normal: V::new(x, -y, z),
                 alpha: ((1.0 - rr.sqrt()) * size as f64 * 0.6).min(1.0),
             })
         })
         .collect()
 }
-fn planet_surface(
-    texture: &Texture,
+// Kilometres and astronomical units from NASA's Planetary Fact Sheet.
+// Circular orbits and fixed phases are illustrative; this is not a dated ephemeris.
+const AU_KM: f64 = 149_597_870.7;
+#[derive(Clone, Copy)]
+struct Planet {
+    name: &'static str,
+    map: usize,
+    radius: f64,
+    orbit: f64,
+    period: f64,
+    phase: f64,
+    tilt: f64,
+}
+const PLANETS: [Planet; 8] = [
+    Planet {
+        name: "Mercury",
+        map: 6,
+        radius: 2439.5 / AU_KM,
+        orbit: 0.387,
+        period: 88.0,
+        phase: 0.3,
+        tilt: 0.0006,
+    },
+    Planet {
+        name: "Venus",
+        map: 7,
+        radius: 6052.0 / AU_KM,
+        orbit: 0.723,
+        period: 224.7,
+        phase: 1.5,
+        tilt: 3.096,
+    },
+    Planet {
+        name: "Earth",
+        map: 0,
+        radius: 6378.0 / AU_KM,
+        orbit: 1.0,
+        period: 365.2,
+        phase: 2.3,
+        tilt: 0.409,
+    },
+    Planet {
+        name: "Mars",
+        map: 1,
+        radius: 3396.0 / AU_KM,
+        orbit: 1.524,
+        period: 687.0,
+        phase: 3.0,
+        tilt: 0.440,
+    },
+    Planet {
+        name: "Jupiter",
+        map: 2,
+        radius: 71492.0 / AU_KM,
+        orbit: 5.204,
+        period: 4331.0,
+        phase: 4.2,
+        tilt: 0.054,
+    },
+    Planet {
+        name: "Saturn",
+        map: 3,
+        radius: 60268.0 / AU_KM,
+        orbit: 9.572,
+        period: 10747.0,
+        phase: 5.2,
+        tilt: 0.466,
+    },
+    Planet {
+        name: "Uranus",
+        map: 4,
+        radius: 25559.0 / AU_KM,
+        orbit: 19.165,
+        period: 30589.0,
+        phase: 0.9,
+        tilt: 1.707,
+    },
+    Planet {
+        name: "Neptune",
+        map: 5,
+        radius: 24764.0 / AU_KM,
+        orbit: 30.181,
+        period: 59800.0,
+        phase: 2.8,
+        tilt: 0.494,
+    },
+];
+fn planet_position(index: usize, time: f64) -> V {
+    let p = PLANETS[index];
+    let angle = p.phase + time * 2.0 / p.period * TAU;
+    V::new(p.orbit * angle.cos(), p.orbit * angle.sin(), 0.0)
+}
+impl V {
+    fn length(self) -> f64 {
+        self.dot(self).sqrt()
+    }
+    fn unit(self) -> Self {
+        self.mul(1.0 / self.length().max(1e-15))
+    }
+    fn cross(self, b: Self) -> Self {
+        Self::new(
+            self.y * b.z - self.z * b.y,
+            self.z * b.x - self.x * b.z,
+            self.x * b.y - self.y * b.x,
+        )
+    }
+    fn lerp(self, b: Self, t: f64) -> Self {
+        self.mul(1.0 - t).add(b.mul(t))
+    }
+}
+#[derive(Clone, Copy)]
+struct Camera {
+    eye: V,
+    target: V,
+    right: V,
+    up: V,
+    forward: V,
+}
+impl Camera {
+    fn new(eye: V, target: V) -> Self {
+        let forward = target.sub(eye).unit();
+        let right = forward.cross(V::new(0.0, 0.0, 1.0)).unit();
+        let up = right.cross(forward).unit();
+        Self {
+            eye,
+            target,
+            right,
+            up,
+            forward,
+        }
+    }
+    fn view(self, p: V, w: f64, h: f64) -> Option<(f64, f64, f64)> {
+        let d = p.sub(self.eye);
+        let depth = d.dot(self.forward);
+        if depth <= 1e-10 {
+            return None;
+        }
+        let f = h * 0.95;
+        Some((
+            w * 0.5 + f * d.dot(self.right) / depth,
+            h * 0.5 - f * d.dot(self.up) / depth,
+            depth,
+        ))
+    }
+    fn direction(self, x: f64, y: f64) -> V {
+        self.forward
+            .add(self.right.mul(x))
+            .add(self.up.mul(y))
+            .unit()
+    }
+}
+fn smooth(t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+}
+fn close_direction(index: usize, time: f64) -> V {
+    let sun = planet_position(index, time).mul(-1.0).unit();
+    let tangent = V::new(-sun.y, sun.x, 0.0);
+    let angle = 0.55 + (time * 0.025).sin() * 0.20;
+    sun.mul(angle.cos())
+        .add(tangent.mul(angle.sin()))
+        .add(V::new(0.0, 0.0, 0.32))
+        .unit()
+}
+fn solar_camera(time: f64) -> Camera {
+    // 24 seconds of close inspection, eight seconds retreat, six transfer,
+    // eight approach. Log distance gives fast travel and slow close motion.
+    let clock = time + 92.0; // Begin at Earth, then travel in orbital order.
+    let index = ((clock / 46.0).floor() as usize) % 8;
+    let next = (index + 1) % 8;
+    let phase = clock.rem_euclid(46.0);
+    let here = planet_position(index, time);
+    let there = planet_position(next, time);
+    let close = PLANETS[index].radius * if index == 5 { 5.4 } else { 3.4 };
+    let next_close = PLANETS[next].radius * if next == 5 { 5.4 } else { 3.4 };
+    let overview = index == 3 || index == 7;
+    let wide = if overview {
+        62.0
+    } else {
+        (PLANETS[index].orbit * 0.55).max(0.5)
+    };
+    let next_wide = if overview {
+        62.0
+    } else {
+        (PLANETS[next].orbit * 0.55).max(0.5)
+    };
+    let overview_dir = V::new(0.25, -0.75, 0.62).unit();
+    let dir = close_direction(index, time);
+    let next_dir = close_direction(next, time);
+    let (target, eye) = if phase < 24.0 {
+        (
+            here,
+            here.add(dir.mul(close * (1.0 + 0.06 * (phase * PI / 24.0).sin()))),
+        )
+    } else if phase < 32.0 {
+        let u = smooth((phase - 24.0) / 8.0);
+        let distance = (close.ln() * (1.0 - u) + wide.ln() * u).exp();
+        let target = if overview {
+            here.lerp(V::default(), u)
+        } else {
+            here
+        };
+        let direction = dir
+            .lerp(if overview { overview_dir } else { dir }, u)
+            .unit();
+        (target, target.add(direction.mul(distance)))
+    } else if phase < 38.0 {
+        let u = smooth((phase - 32.0) / 6.0);
+        let start = if overview { V::default() } else { here };
+        let target = start.lerp(there, u);
+        let direction = (if overview { overview_dir } else { dir })
+            .lerp(next_dir, u)
+            .unit();
+        let distance = wide * (1.0 - u) + next_wide * u;
+        (target, target.add(direction.mul(distance)))
+    } else {
+        let u = smooth((phase - 38.0) / 8.0);
+        let distance = (next_wide.ln() * (1.0 - u) + next_close.ln() * u).exp();
+        (there, there.add(next_dir.mul(distance)))
+    };
+    Camera::new(eye, target)
+}
+const SKY_BYTES: &[u8] = include_bytes!("../../../design/solar/stars_milky_way.png");
+const CLOUD_BYTES: &[u8] = include_bytes!("../../../design/solar/earth_clouds.png");
+const NIGHT_BYTES: &[u8] = include_bytes!("../../../design/solar/earth_nightmap.png");
+const SUN_BYTES: &[u8] = include_bytes!("../../../design/solar/sun.png");
+struct SolarAssets {
+    maps: Vec<Texture>,
+    sky: Texture,
+    cloud: Texture,
+    night: Texture,
+    sun: Texture,
+}
+impl SolarAssets {
+    fn load() -> Result<Self, Error> {
+        Ok(Self {
+            maps: MAPS
+                .iter()
+                .map(|b| Texture::load(b))
+                .collect::<Result<_, _>>()?,
+            sky: Texture::load(SKY_BYTES)?,
+            cloud: Texture::load(CLOUD_BYTES)?,
+            night: Texture::load(NIGHT_BYTES)?,
+            sun: Texture::load(SUN_BYTES)?,
+        })
+    }
+}
+fn sky_view(c: &Context, w: f64, h: f64, camera: Camera, sky: &Texture) -> Result<(), Error> {
+    let sw = 384;
+    let sh = (384.0 * h / w).round() as usize;
+    let mut surface = ImageSurface::create(Format::ARgb32, sw as i32, sh as i32)?;
+    let stride = surface.stride() as usize;
+    {
+        let mut data = surface.data().map_err(|_| Error::ReadError)?;
+        for y in 0..sh {
+            for x in 0..sw {
+                let ray = camera.direction(
+                    (x as f64 / sw as f64 - 0.5) * w / (h * 0.95),
+                    (0.5 - y as f64 / sh as f64) / 0.95,
+                );
+                // Rotate the galactic backdrop relative to the ecliptic.
+                let gy = ray.y * 0.5 - ray.z * 0.866;
+                let gz = ray.y * 0.866 + ray.z * 0.5;
+                let rgb = sky.sample(
+                    gy.atan2(ray.x) / TAU + 0.5,
+                    gz.clamp(-1.0, 1.0).asin() / PI + 0.5,
+                );
+                let offset = y * stride + x * 4;
+                data[offset..offset + 4].copy_from_slice(&(0xff000000 | rgb).to_ne_bytes());
+            }
+        }
+    }
+    surface.mark_dirty();
+    c.save()?;
+    c.scale(w / sw as f64, h / sh as f64);
+    c.set_source_surface(&surface, 0.0, 0.0)?;
+    c.source().set_filter(cairo::Filter::Bilinear);
+    c.paint()?;
+    c.restore()?;
+    // Fixed world-space stellar directions: camera turns, stars do not drift independently.
+    for i in 0..1600 {
+        let z = noise(i * 3) * 2.0 - 1.0;
+        let a = noise(i * 3 + 1) * TAU;
+        let rr = (1.0 - z * z).sqrt();
+        let direction = V::new(rr * a.cos(), rr * a.sin(), z);
+        let Some((x, y, _)) = camera.view(camera.eye.add(direction.mul(100000.0)), w, h) else {
+            continue;
+        };
+        if x < 0.0 || x > w || y < 0.0 || y > h {
+            continue;
+        }
+        let bright = 0.20 + noise(i + 7).powi(3) * 0.75;
+        c.set_source_rgba(0.85 + noise(i + 3) * 0.15, 0.88, 1.0, bright);
+        c.arc(x, y, 0.4 + noise(i + 5).powi(4) * 0.9, 0.0, TAU);
+        c.fill()?;
+    }
+    Ok(())
+}
+struct SolarBody {
+    p: V,
+    radius: f64,
+    map: usize,
+    tilt: f64,
+    spin: f64,
+    name: &'static str,
+}
+fn solar_bodies(time: f64) -> Vec<SolarBody> {
+    let mut bodies = PLANETS
+        .iter()
+        .enumerate()
+        .map(|(i, p)| SolarBody {
+            p: planet_position(i, time),
+            radius: p.radius,
+            map: p.map,
+            tilt: p.tilt,
+            spin: time * if p.map == 2 { 0.006 } else { 0.002 },
+            name: p.name,
+        })
+        .collect::<Vec<_>>();
+    // Earth's Moon retains its actual orbital radius and size, not an oversized companion.
+    let a = time * 2.0 / 27.3 * TAU + 0.8;
+    bodies.push(SolarBody {
+        p: planet_position(2, time)
+            .add(V::new(a.cos(), a.sin(), 0.089 * a.sin()).mul(384400.0 / AU_KM)),
+        radius: 1737.5 / AU_KM,
+        map: 8,
+        tilt: 0.116,
+        spin: time * 2.0 / 27.3,
+        name: "Moon",
+    });
+    bodies.push(SolarBody {
+        p: V::default(),
+        radius: 695700.0 / AU_KM,
+        map: 9,
+        tilt: 0.126,
+        spin: time * 0.002,
+        name: "Sun",
+    });
+    bodies
+}
+fn photo_sphere(
+    assets: &SolarAssets,
     geometry: &[Option<SpherePixel>],
     size: usize,
-    rotation: f64,
-    light: V,
-    atmosphere: bool,
+    body: &SolarBody,
+    camera: Camera,
 ) -> Result<ImageSurface, Error> {
     let mut image = ImageSurface::create(Format::ARgb32, size as i32, size as i32)?;
     let stride = image.stride() as usize;
+    let sunlight = body.p.mul(-1.0).unit();
+    let (st, ct) = body.tilt.sin_cos();
+    let texture = if body.map == 9 {
+        &assets.sun
+    } else {
+        &assets.maps[body.map]
+    };
     {
         let mut data = image.data().map_err(|_| Error::ReadError)?;
-        for (i, sample) in geometry.iter().enumerate() {
-            let Some(p) = sample else { continue };
-            let rgb = texture.sample(p.u + rotation, p.v);
-            let diffuse = p.normal.dot(light).max(0.0);
-            let shade = 0.025 + 0.975 * diffuse;
-            let rim = if atmosphere {
-                (1.0 - p.normal.z).powi(4) * diffuse * 0.45
+        for (i, p) in geometry.iter().enumerate() {
+            let Some(p) = p else { continue };
+            let n = camera
+                .right
+                .mul(p.normal.x)
+                .add(camera.up.mul(p.normal.y))
+                .sub(camera.forward.mul(p.normal.z));
+            let ny = n.y * ct + n.z * st;
+            let nz = -n.y * st + n.z * ct;
+            let u = ny.atan2(n.x) / TAU + 0.5 + body.spin;
+            let v = 0.5 - nz.clamp(-1.0, 1.0).asin() / PI;
+            let rgb = texture.sample(u, v);
+            let diffuse = if body.map == 9 {
+                1.0
             } else {
-                0.0
+                n.dot(sunlight).max(0.0)
             };
-            let r = (((rgb >> 16) & 255) as f64 * shade + rim * 28.0) * p.alpha;
-            let g = (((rgb >> 8) & 255) as f64 * shade + rim * 100.0) * p.alpha;
-            let b = ((rgb & 255) as f64 * shade + rim * 170.0) * p.alpha;
+            let shade = 0.012 + 0.988 * diffuse.sqrt();
+            let mut color = [
+                ((rgb >> 16) & 255) as f64,
+                ((rgb >> 8) & 255) as f64,
+                (rgb & 255) as f64,
+            ];
+            if body.map == 0 {
+                let cloud = assets.cloud.sample(u + body.spin * 0.07, v);
+                let cover = ((cloud & 255) as f64 / 255.0).powf(1.3) * 0.88;
+                for channel in &mut color {
+                    *channel = *channel * (1.0 - cover) + 242.0 * cover;
+                }
+                let night = assets.night.sample(u, v);
+                let dark = (1.0 - diffuse * 8.0).clamp(0.0, 1.0) * (1.0 - cover);
+                for (channel, shift) in color.iter_mut().zip([16, 8, 0]) {
+                    *channel = *channel * shade + ((night >> shift) & 255) as f64 * dark * 0.65;
+                }
+            } else {
+                for channel in &mut color {
+                    *channel *= shade;
+                }
+            }
+            if body.map == 0 || body.map == 5 {
+                let rim = (1.0 - p.normal.z).powi(4) * diffuse.sqrt();
+                color[0] += rim * 18.0;
+                color[1] += rim * 65.0;
+                color[2] += rim * 120.0;
+            }
             let pixel = ((p.alpha * 255.0) as u32) << 24
-                | (r.min(255.0) as u32) << 16
-                | (g.min(255.0) as u32) << 8
-                | b.min(255.0) as u32;
+                | ((color[0].min(255.0) * p.alpha) as u32) << 16
+                | ((color[1].min(255.0) * p.alpha) as u32) << 8
+                | (color[2].min(255.0) * p.alpha) as u32;
             let offset = (i / size) * stride + (i % size) * 4;
             data[offset..offset + 4].copy_from_slice(&pixel.to_ne_bytes());
         }
@@ -391,120 +743,169 @@ fn planet_surface(
     image.mark_dirty();
     Ok(image)
 }
-fn rings(c: &Context, r: f64, front: bool, t: f64) -> Result<(), Error> {
-    c.save()?;
-    c.rotate(-0.30 + (t * 0.025).sin() * 0.08);
-    c.scale(1.0, 0.34);
-    for i in 0..72 {
-        let radius = r * (1.30 + i as f64 * 0.013);
-        if (26..32).contains(&i) {
+fn saturn_rings(
+    c: &Context,
+    body: &SolarBody,
+    cam: Camera,
+    w: f64,
+    h: f64,
+    front: bool,
+) -> Result<(), Error> {
+    let axis = V::new(0.0, body.tilt.sin(), body.tilt.cos());
+    let u = V::new(1.0, 0.0, 0.0);
+    let v = axis.cross(u);
+    let mut start = (-u.dot(cam.forward)).atan2(v.dot(cam.forward));
+    let midpoint_depth = u
+        .mul((start + PI * 0.5).cos())
+        .add(v.mul((start + PI * 0.5).sin()))
+        .dot(cam.forward);
+    if (midpoint_depth < 0.0) != front {
+        start += PI;
+    }
+    // Filled annular strips share exact depth-plane endpoints. No broken
+    // polylines or constant screen-space widths at perspective boundaries.
+    for band in 0..128 {
+        let ratio = 1.24 + band as f64 * 0.0085;
+        if (1.94..2.02).contains(&ratio) {
             continue;
         }
-        let alpha = 0.20 + noise(i + 3) * 0.34;
-        c.set_source_rgba(0.78, 0.68, 0.49, alpha);
-        c.set_line_width(r * 0.014);
-        if front {
-            c.arc(0.0, 0.0, radius, 0.0, PI);
-        } else {
-            c.arc(0.0, 0.0, radius, PI, TAU);
+        let brightness = if ratio < 1.52 { 0.24 } else { 0.60 } + noise(band) * 0.15;
+        c.set_source_rgba(brightness, brightness * 0.88, brightness * 0.72, 0.88);
+        for edge in 0..2 {
+            let radius = body.radius * (ratio + if edge == 0 { 0.009 } else { 0.0 });
+            for segment in 0..=96 {
+                let fraction = if edge == 0 { segment } else { 96 - segment } as f64 / 96.0;
+                let angle = start + fraction * PI;
+                let p = body
+                    .p
+                    .add(u.mul(angle.cos() * radius))
+                    .add(v.mul(angle.sin() * radius));
+                if let Some((x, y, _)) = cam.view(p, w, h) {
+                    if edge == 0 && segment == 0 {
+                        c.move_to(x, y);
+                    } else {
+                        c.line_to(x, y);
+                    }
+                }
+            }
+        }
+        c.close_path();
+        c.fill()?;
+    }
+    Ok(())
+}
+fn overview_guides(c: &Context, w: f64, h: f64, cam: Camera) -> Result<(), Error> {
+    let altitude = cam.eye.sub(cam.target).length();
+    let alpha = ((altitude - 0.1) / 3.0).clamp(0.0, 1.0) * 0.16;
+    if alpha <= 0.0 {
+        return Ok(());
+    }
+    c.set_source_rgba(0.55, 0.65, 0.72, alpha);
+    c.set_line_width(0.6);
+    for planet in PLANETS {
+        let mut pen = false;
+        for segment in 0..=256 {
+            let a = segment as f64 / 256.0 * TAU;
+            if let Some((x, y, _)) = cam.view(
+                V::new(planet.orbit * a.cos(), planet.orbit * a.sin(), 0.0),
+                w,
+                h,
+            ) {
+                if x.abs() > w * 8.0 || y.abs() > h * 8.0 {
+                    pen = false;
+                    continue;
+                }
+                if pen {
+                    c.line_to(x, y);
+                } else {
+                    c.move_to(x, y);
+                    pen = true;
+                }
+            } else {
+                pen = false;
+            }
         }
         c.stroke()?;
     }
-    c.restore()
+    Ok(())
 }
 pub fn draw_solar(c: &Context, w: f64, h: f64, time: f64) -> Result<(), Error> {
     thread_local! {
-        static TEXTURES:Result<Vec<Texture>,Error>=MAPS.iter().map(|b|Texture::load(b)).collect();
-        static GEOMETRY:Vec<Option<SpherePixel>>=sphere_geometry(384);
-        static MOON_GEOMETRY:Vec<Option<SpherePixel>>=sphere_geometry(96);
+        static ASSETS:Result<SolarAssets,Error>=SolarAssets::load();
+        static BIG:Vec<Option<SpherePixel>>=sphere_geometry(512);
+        static MEDIUM:Vec<Option<SpherePixel>>=sphere_geometry(256);
+        static SMALL:Vec<Option<SpherePixel>>=sphere_geometry(96);
     }
-    stars(c, w, h, time)?;
-    TEXTURES.with(|textures| {
-        GEOMETRY.with(|geometry| {
-            MOON_GEOMETRY.with(|moon_geometry| {
-                let textures = textures.as_ref().map_err(|e| *e)?;
-                let travel = time + 16.0;
-                let visit = (travel / 36.0).floor() as usize;
-                // Overlapping flybys keep the journey continuous without slide cuts.
-                for offset in [-1_i32, 0, 1] {
-                    let sequence = visit as i64 + i64::from(offset);
-                    let index = sequence.rem_euclid(8) as usize;
-                    let u = (travel - sequence as f64 * 36.0) / 36.0;
-                    if !(-0.18..=1.18).contains(&u) {
-                        continue;
-                    }
-                    let fade = ((u + 0.18) / 0.18).min((1.18 - u) / 0.18).clamp(0.0, 1.0);
-                    let distance = 1.0 + ((u - 0.5) * 4.5).powi(2);
-                    let r = h * (if index == 3 { 0.28 } else { 0.37 }) / distance;
-                    let side = if index.is_multiple_of(2) { 1.0 } else { -1.0 };
-                    let x = w * (0.50 + side * (u - 0.5) * 0.70);
-                    let y = h * (0.49 + (u * PI).sin() * 0.06 * side);
-                    let light = V::new(-0.65, 0.30, 0.70);
-                    let image = planet_surface(
-                        &textures[index],
-                        geometry,
-                        384,
-                        time * (if index == 2 { 0.012 } else { 0.004 }) + index as f64 * 0.17,
-                        light,
-                        index == 0 || index == 5,
-                    )?;
-                    // Render far moons before the opaque planet, near moons after it.
-                    // This gives continuous limb occlusion rather than hiding a whole moon.
-                    let angle = time * 0.055 + index as f64;
-                    let moon = if index == 0 || index == 2 || index == 3 {
-                        Some(planet_surface(
-                            &textures[8],
-                            moon_geometry,
-                            96,
-                            time * 0.002,
-                            light,
-                            false,
-                        )?)
-                    } else {
-                        None
-                    };
-                    let draw_moon = || -> Result<(), Error> {
-                        if let Some(moon) = &moon {
-                            let mr = r * if index == 0 { 0.20 } else { 0.075 };
-                            c.save()?;
-                            c.translate(x + angle.cos() * r * 1.65, y + angle.sin() * r * 0.56);
-                            c.scale(mr / 48.0, mr / 48.0);
-                            c.set_source_surface(moon, -48.0, -48.0)?;
-                            c.source().set_filter(cairo::Filter::Bilinear);
-                            c.paint_with_alpha(fade)?;
-                            c.restore()?;
+    ASSETS.with(|assets| {
+        BIG.with(|big| {
+            MEDIUM.with(|medium| {
+                SMALL.with(|small| {
+                    let assets = assets.as_ref().map_err(|e| *e)?;
+                    let cam = solar_camera(time);
+                    sky_view(c, w, h, cam, &assets.sky)?;
+                    overview_guides(c, w, h, cam)?;
+                    let mut bodies = solar_bodies(time);
+                    bodies.sort_by(|a, b| {
+                        b.p.sub(cam.eye)
+                            .length()
+                            .total_cmp(&a.p.sub(cam.eye).length())
+                    });
+                    for body in bodies {
+                        let Some((x, y, depth)) = cam.view(body.p, w, h) else {
+                            continue;
+                        };
+                        let r = h * 0.95 * body.radius / depth;
+                        if x + r * 2.4 < 0.0
+                            || x - r * 2.4 > w
+                            || y + r * 2.4 < 0.0
+                            || y - r * 2.4 > h
+                        {
+                            continue;
                         }
-                        Ok(())
-                    };
-                    if angle.sin() <= 0.0 {
-                        draw_moon()?;
+                        if r < 0.8 {
+                            // Unresolved bodies remain points; their physical radii are never inflated.
+                            c.set_source_rgba(0.9, 0.85, 0.7, 0.8);
+                            c.arc(x, y, 0.7, 0.0, TAU);
+                            c.fill()?;
+                            if cam.eye.sub(cam.target).length() > 0.3
+                                && body.map != 8
+                                && (body.p.length() > 2.0
+                                    || cam.eye.length() < 10.0
+                                    || body.map == 9)
+                            {
+                                c.set_font_size(11.0);
+                                c.move_to(x + 5.0, y - 5.0);
+                                c.show_text(body.name)?;
+                            }
+                            continue;
+                        }
+                        let (geo, size) = if r > 110.0 {
+                            (big, 512)
+                        } else if r > 40.0 {
+                            (medium, 256)
+                        } else {
+                            (small, 96)
+                        };
+                        let image = photo_sphere(assets, geo, size, &body, cam)?;
+                        if body.map == 3 {
+                            saturn_rings(c, &body, cam, w, h, false)?;
+                        }
+                        if body.map == 9 {
+                            glow(c, x, y, (r * 5.0).max(12.0), (1.0, 0.80, 0.45), 0.6)?;
+                        }
+                        c.save()?;
+                        c.translate(x, y);
+                        c.scale(2.0 * r / size as f64, 2.0 * r / size as f64);
+                        c.set_source_surface(&image, -(size as f64) * 0.5, -(size as f64) * 0.5)?;
+                        c.source().set_filter(cairo::Filter::Bilinear);
+                        c.paint()?;
+                        c.restore()?;
+                        if body.map == 3 {
+                            saturn_rings(c, &body, cam, w, h, true)?;
+                        }
                     }
-                    c.save()?;
-                    c.translate(x, y);
-                    c.push_group();
-                    if index == 3 {
-                        rings(c, r, false, time)?;
-                    }
-                    if index == 0 || index == 5 {
-                        glow(c, 0.0, 0.0, r * 1.065, (0.12, 0.36, 0.65), 0.12)?;
-                    }
-                    c.save()?;
-                    c.scale(2.0 * r / 384.0, 2.0 * r / 384.0);
-                    c.set_source_surface(&image, -192.0, -192.0)?;
-                    c.source().set_filter(cairo::Filter::Bilinear);
-                    c.paint()?;
-                    c.restore()?;
-                    if index == 3 {
-                        rings(c, r, true, time)?;
-                    }
-                    c.pop_group_to_source()?;
-                    c.paint_with_alpha(fade)?;
-                    c.restore()?;
-                    if angle.sin() > 0.0 {
-                        draw_moon()?;
-                    }
-                }
-                Ok(())
+                    Ok(())
+                })
             })
         })
     })
@@ -555,10 +956,33 @@ mod tests {
         );
     }
     #[test]
+    fn solar_scale_and_camera_remain_consistent() {
+        assert!((PLANETS[4].radius / PLANETS[2].radius - 11.209).abs() < 0.01);
+        assert_eq!(PLANETS[2].orbit, 1.0);
+        for second in 0..3680 {
+            let t = second as f64 / 10.0;
+            let camera = solar_camera(t);
+            assert!(camera.eye.length().is_finite());
+            assert!((camera.forward.length() - 1.0).abs() < 1e-9);
+            for body in solar_bodies(t) {
+                assert!(camera.eye.sub(body.p).length() > body.radius);
+            }
+        }
+        for boundary in [24.0, 32.0, 38.0, 46.0, 70.0, 78.0, 84.0, 92.0] {
+            let before = solar_camera(boundary - 0.000001);
+            let after = solar_camera(boundary + 0.000001);
+            assert!(before.eye.sub(after.eye).length() < 0.0001);
+            assert!(before.forward.sub(after.forward).length() < 0.0001);
+        }
+        assert!(solar_camera(78.0).eye.length() > 60.0);
+    }
+    #[test]
     fn planets_are_opaque_inside_and_transparent_outside() {
-        let tex = Texture::load(MAPS[0]).unwrap();
+        let assets = SolarAssets::load().unwrap();
         let geo = sphere_geometry(96);
-        let mut image = planet_surface(&tex, &geo, 96, 0.0, V::new(-0.65, 0.3, 0.7), true).unwrap();
+        let bodies = solar_bodies(0.0);
+        let body = &bodies[2];
+        let mut image = photo_sphere(&assets, &geo, 96, body, solar_camera(0.0)).unwrap();
         let stride = image.stride() as usize;
         let data = image.data().unwrap();
         assert_eq!(data[3], 0);

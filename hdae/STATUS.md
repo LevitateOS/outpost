@@ -1,5 +1,13 @@
 # Current checkpoint
 
+- Owner requested no Gravity Field trails and substantially more dots. Remove
+  trail storage/rendering and increase tracers within the measured CPU budget.
+  Replace Solar Journey's independent flybys with one Sun-centered system,
+  NASA-based radius/orbit ratios, higher-resolution photographic maps, Earth
+  cloud/night layers, Milky Way backdrop and stars. Camera alternates slow close
+  inspections with fast transfers and whole-system views. Preserve policy,
+  reduced motion, same render/preview path and explicit scientific limitations.
+
 - Solar Journey and Gravity Field implemented in `72d63d0` and deployed to
   Rocky; installed/release SHA-256 match, attribution installed, OLM restarted
   active. 136 compositor tests, strict Clippy, formatting, architecture 6/6,
