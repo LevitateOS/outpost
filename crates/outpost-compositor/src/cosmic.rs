@@ -1229,7 +1229,7 @@ fn earlier_progress(phase: f64) -> f64 {
     let phase = phase.clamp(0.0, 1.0);
     phase + 0.35 * phase * (1.0 - phase)
 }
-fn flight_progress(a: (V, V), b: (V, V), phase: f64, launch_rate: f64) -> f64 {
+fn flight_progress(a: (V, V), b: (V, V), phase: f64, launch_rate: f64, fast_cruise: bool) -> f64 {
     // Spend time near each body at its own scale, instead of applying one
     // AU-scale velocity curve that makes the last few radii rush past.
     let length = b.0.sub(a.0).length().max(1e-12);
@@ -1244,7 +1244,16 @@ fn flight_progress(a: (V, V), b: (V, V), phase: f64, launch_rate: f64) -> f64 {
     let approach_scale = 0.6 + 0.2 * ((-near_b.ln() - 10.0) / 6.0).clamp(0.0, 1.0);
     let hi = -near_b.ln() * approach_scale;
     let sigmoid = |x: f64| 1.0 / (1.0 + (-x).exp());
-    let u = smooth(earlier_progress(phase));
+    // Front-load empty-space travel, leaving most of the flight for braking.
+    // The nonzero final clock rate avoids an extra easing tail that looks stopped.
+    let phase = phase.clamp(0.0, 1.0);
+    let clock = if fast_cruise {
+        phase + 0.35 * (1.0 - (-phase / 0.06).exp() - phase * (1.0 - (-1.0f64 / 0.06).exp()))
+    } else {
+        // Short moon/craft hops already last six seconds; preserve their join.
+        earlier_progress(phase)
+    };
+    let u = smooth(clock);
     let cruise =
         ((sigmoid(lo + (hi - lo) * u) - sigmoid(lo)) / (sigmoid(hi) - sigmoid(lo))).clamp(0.0, 1.0);
     // Carry the clearance velocity into cruise. The baseline keeps moving
@@ -1256,8 +1265,9 @@ fn flight_progress(a: (V, V), b: (V, V), phase: f64, launch_rate: f64) -> f64 {
     let launch = launch_rate * baseline;
     launch + (1.0 - launch) * cruise
 }
-fn transfer(a: (V, V), b: (V, V), phase: f64, launch_rate: f64) -> (V, V) {
-    let eye = a.0.lerp(b.0, flight_progress(a, b, phase, launch_rate));
+fn transfer(a: (V, V), b: (V, V), phase: f64, launch_rate: f64, fast_cruise: bool) -> (V, V) {
+    let eye =
+        a.0.lerp(b.0, flight_progress(a, b, phase, launch_rate, fast_cruise));
     (eye, eye.add(b.1.sub(a.0).unit()))
 }
 fn departure_rate(bodies: &[SolarBody], index: usize) -> f64 {
@@ -1350,6 +1360,7 @@ fn solar_camera_at(time: f64, day: f64) -> Camera {
                 ),
                 (t - departure) / transit,
                 departure_rate(&bodies, index),
+                transit >= 20.0,
             )
         }
     };
@@ -1519,12 +1530,38 @@ impl SolarAssets {
         })
     }
 }
+// Cinematic warp-inspired lensing, not a relativistic ray-tracing prediction.
+// One invertible radial mapping keeps diffuse sky and point stars registered.
+fn sky_bend_strength(speed_c: f64) -> f64 {
+    let speed = speed_c.max(1.0).ln();
+    0.12 * (speed / (speed + 3.0)).powi(2)
+}
+fn sky_source_position(x: f64, y: f64, bend: f64) -> (f64, f64) {
+    let scale = 1.0 + bend * (x * x + y * y);
+    (x * scale, y * scale)
+}
+fn sky_display_position(x: f64, y: f64, bend: f64) -> (f64, f64) {
+    if bend == 0.0 {
+        return (x, y);
+    }
+    let source = x.hypot(y);
+    if source < 1e-12 {
+        return (x, y);
+    }
+    // Newton inversion of source = radius + bend * radius^3.
+    let mut radius = source.min((source / bend).cbrt());
+    for _ in 0..6 {
+        radius -= (radius + bend * radius.powi(3) - source) / (1.0 + 3.0 * bend * radius * radius);
+    }
+    (x * radius / source, y * radius / source)
+}
 fn sky_view(
     c: &Context,
     w: f64,
     h: f64,
     camera: Camera,
     assets: &SolarAssets,
+    bend: f64,
 ) -> Result<(), Error> {
     let exposure = SKY_EXPOSURE;
     let sw = 384;
@@ -1535,10 +1572,13 @@ fn sky_view(
         let mut data = surface.data().map_err(|_| Error::ReadError)?;
         for y in 0..sh {
             for x in 0..sw {
-                let ray = camera.direction(
-                    (x as f64 / sw as f64 - 0.5) * w / (h * 0.95 * camera.zoom),
-                    (0.5 - y as f64 / sh as f64) / (0.95 * camera.zoom),
+                let (sx, sy) = sky_source_position(
+                    x as f64 / sw as f64 * 2.0 - 1.0,
+                    1.0 - y as f64 / sh as f64 * 2.0,
+                    bend,
                 );
+                let ray =
+                    camera.direction(sx * w / (h * 1.9 * camera.zoom), sy / (1.9 * camera.zoom));
                 // Rotate the galactic backdrop relative to the ecliptic.
                 let gy = ray.y * 0.5 - ray.z * 0.866;
                 let gz = ray.y * 0.866 + ray.z * 0.5;
@@ -1567,14 +1607,19 @@ fn sky_view(
     c.restore()?;
     // Fixed world-space stellar directions: camera turns, stars do not drift independently.
     // Stars remain subpixel points, distinct from resolved planetary discs.
-    // In vacuum they remain steady. Apparent movement comes only from the ship.
+    // Brightness stays steady; apparent motion includes the approved edge lensing.
     for &(direction, bright, radius) in &assets.stars {
         let depth = direction.dot(camera.forward);
         if depth <= 0.0 {
             continue;
         }
-        let x = w * 0.5 + h * 0.95 * camera.zoom * direction.dot(camera.right) / depth;
-        let y = h * 0.5 - h * 0.95 * camera.zoom * direction.dot(camera.up) / depth;
+        let (x, y) = sky_display_position(
+            h / w * 1.9 * camera.zoom * direction.dot(camera.right) / depth,
+            1.9 * camera.zoom * direction.dot(camera.up) / depth,
+            bend,
+        );
+        let x = w * 0.5 * (1.0 + x);
+        let y = h * 0.5 * (1.0 - y);
         if x < 0.0 || x > w || y < 0.0 || y > h {
             continue;
         }
@@ -2676,7 +2721,14 @@ pub fn draw_solar(c: &Context, w: f64, h: f64, time: f64) -> Result<(), Error> {
             let assets = assets.as_ref().map_err(|e| *e)?;
             let day = solar_epoch(time);
             let cam = solar_camera_at(time, day);
-            sky_view(c, w, h, cam, assets)?;
+            sky_view(
+                c,
+                w,
+                h,
+                cam,
+                assets,
+                sky_bend_strength(travel_speed_c(time, day)),
+            )?;
 
             let scene_bodies = solar_bodies_at(time, day);
             let mut bodies = solar_bodies_at(time, day);
@@ -3301,7 +3353,7 @@ mod tests {
     #[test]
     fn sky_brightness_does_not_adapt_to_sun_direction() {
         let assets = SolarAssets::load().unwrap();
-        let render = |eye: V| {
+        let render = |eye: V, bend: f64| {
             let image = ImageSurface::create(Format::ARgb32, 320, 200).unwrap();
             let context = Context::new(&image).unwrap();
             sky_view(
@@ -3310,6 +3362,7 @@ mod tests {
                 200.0,
                 Camera::new(eye, eye.add(V::new(1.0, 0.0, 0.0))),
                 &assets,
+                bend,
             )
             .unwrap();
             let mut pixels = Vec::new();
@@ -3319,9 +3372,12 @@ mod tests {
             pixels
         };
         assert_eq!(
-            render(V::new(-1.0, 0.0, 0.0)),
-            render(V::new(1.0, 0.0, 0.0))
+            render(V::new(-1.0, 0.0, 0.0), 0.0),
+            render(V::new(1.0, 0.0, 0.0), 0.0)
         );
+        let bent = render(V::default(), sky_bend_strength(100.0));
+        assert_ne!(render(V::default(), 0.0), bent);
+        assert_eq!(render(V::default(), sky_bend_strength(100.0)), bent);
     }
     #[test]
     fn labels_are_readable_and_follow_visibility() {
@@ -3574,7 +3630,13 @@ mod tests {
                 let b = route_pose(&bodies, i, 0.0);
                 for tick in 0..=100 {
                     let phase = TURN_PHASE + (1.0 - TURN_PHASE) * tick as f64 / 100.0;
-                    let (eye, target) = transfer(a, b, phase, departure_rate(&bodies, i - 1));
+                    let (eye, target) = transfer(
+                        a,
+                        b,
+                        phase,
+                        departure_rate(&bodies, i - 1),
+                        transfer_seconds(i - 1) >= 20.0,
+                    );
                     let cam = Camera::new(eye, target);
                     let (x, y, _) = cam.view(bodies[visit.body].p, 1280.0, 800.0).unwrap();
                     let tolerance = if visit.body >= 29 { 0.1 } else { 1e-6 };
@@ -3805,17 +3867,83 @@ mod tests {
         }
     }
     #[test]
+    fn long_flights_peak_early_and_spend_time_on_visible_approach() {
+        for day in [2451545.0, 2461396.5, 2462502.5] {
+            let bodies = solar_bodies_at(0.0, day);
+            for i in 0..VISITS.len() - 1 {
+                if transfer_seconds(i) < 20.0 || VISITS[i + 1].body >= 29 {
+                    continue;
+                }
+                let a = (route_pose(&bodies, i, 1.0).0, bodies[VISITS[i].body].p);
+                let b = (
+                    route_pose(&bodies, i + 1, 0.0).0,
+                    bodies[VISITS[i + 1].body].p,
+                );
+                let launch = departure_rate(&bodies, i);
+                let mut peak = (0, 0.0f64);
+                let mut resolved = 1000;
+                for tick in 1..1000 {
+                    let phase = tick as f64 / 1000.0;
+                    let progress = flight_progress(a, b, phase, launch, true);
+                    let rate =
+                        (flight_progress(a, b, phase + 0.0001, launch, true) - progress) / 0.0001;
+                    if rate > peak.1 {
+                        peak = (tick, rate);
+                    }
+                    let camera = transfer(a, b, phase, launch, true).0;
+                    let target = &bodies[VISITS[i + 1].body];
+                    let diameter = 1520.0 * target.radius / camera.sub(target.p).length();
+                    if diameter >= 6.0 {
+                        resolved = resolved.min(tick);
+                    }
+                }
+                eprintln!(
+                    "flight {} -> {} day {day}: peak {:.1}s, 6px at {:.1}s of {}s",
+                    VISITS[i].body,
+                    VISITS[i + 1].body,
+                    peak.0 as f64 / 1000.0 * transfer_seconds(i),
+                    resolved as f64 / 1000.0 * transfer_seconds(i),
+                    transfer_seconds(i)
+                );
+                assert!(peak.0 < 120, "peak too late: {peak:?}");
+                assert!(resolved < 600, "not enough visible approach: {resolved}");
+            }
+        }
+    }
+    #[test]
+    fn sky_lensing_is_subtle_monotone_and_registered() {
+        assert_eq!(sky_bend_strength(0.0), 0.0);
+        assert_eq!(sky_bend_strength(1.0), 0.0);
+        let mut prior = 0.0;
+        for speed in [1.1, 2.0, 10.0, 100.0, 1000.0, 10000.0] {
+            let bend = sky_bend_strength(speed);
+            assert!(bend > prior && bend < 0.12);
+            prior = bend;
+            assert_eq!(sky_source_position(0.0, 0.0, bend), (0.0, 0.0));
+            for x in [-1.0, -0.5, 0.0, 0.5, 1.0] {
+                for y in [-1.0, -0.5, 0.0, 0.5, 1.0] {
+                    let (sx, sy) = sky_source_position(x, y, bend);
+                    let (dx, dy) = sky_display_position(sx, sy, bend);
+                    assert!((dx - x).abs() < 1e-9 && (dy - y).abs() < 1e-9);
+                }
+            }
+            let center = sky_source_position(0.1, 0.0, bend).0 - 0.1;
+            let edge = sky_source_position(1.0, 0.0, bend).0 - 1.0;
+            assert!(center < edge * 0.002);
+        }
+    }
+    #[test]
     fn flights_ease_at_each_body_scale() {
         let a = (V::new(0.001, 0.0, 0.0), V::default());
         let b = (V::new(10.0, 0.0, 0.0), V::new(10.00001, 0.0, 0.0));
-        assert_eq!(flight_progress(a, b, 0.0, 0.001), 0.0);
-        assert!((flight_progress(a, b, 1.0, 0.001) - 1.0).abs() < 1e-12);
-        assert!(flight_progress(a, b, 0.1, 0.001) > 0.00005);
-        assert!(1.0 - flight_progress(a, b, 0.9, 0.001) < (1.0 - smooth(0.9)) * 0.01);
+        assert_eq!(flight_progress(a, b, 0.0, 0.001, true), 0.0);
+        assert!((flight_progress(a, b, 1.0, 0.001, true) - 1.0).abs() < 1e-12);
+        assert!(flight_progress(a, b, 0.1, 0.001, true) > 0.00005);
+        assert!(1.0 - flight_progress(a, b, 0.9, 0.001, true) < (1.0 - smooth(0.9)) * 0.01);
         let mut speed = f64::MAX;
         for phase in [0.5, 0.6, 0.7, 0.8, 0.9, 0.99] {
-            let next = (flight_progress(a, b, phase + 0.0001, 0.001)
-                - flight_progress(a, b, phase, 0.001))
+            let next = (flight_progress(a, b, phase + 0.0001, 0.001, true)
+                - flight_progress(a, b, phase, 0.001, true))
                 / 0.0001;
             assert!(
                 next < speed,
@@ -3825,7 +3953,7 @@ mod tests {
         }
         let mut prior = 0.0;
         for tick in 0..=1000 {
-            let p = flight_progress(a, b, tick as f64 / 1000.0, 0.001);
+            let p = flight_progress(a, b, tick as f64 / 1000.0, 0.001, true);
             assert!(p >= prior);
             prior = p;
         }
@@ -3838,7 +3966,13 @@ mod tests {
             let b = route_pose(&bodies, i + 1, 0.0);
             for tick in 0..=100 {
                 let phase = tick as f64 / 100.0;
-                let (eye, target) = transfer(a, b, phase, departure_rate(&bodies, i));
+                let (eye, target) = transfer(
+                    a,
+                    b,
+                    phase,
+                    departure_rate(&bodies, i),
+                    transfer_seconds(i) >= 20.0,
+                );
                 if phase <= TURN_PHASE {
                     assert!(eye.sub(a.0).length() < 1e-10);
                 }
@@ -3917,7 +4051,13 @@ mod tests {
                 let b = route_pose(&bodies, index + 1, 0.0);
                 for tick in 0..=100 {
                     let phase = tick as f64 / 100.0;
-                    let (eye, target) = transfer(a, b, phase, departure_rate(&bodies, index));
+                    let (eye, target) = transfer(
+                        a,
+                        b,
+                        phase,
+                        departure_rate(&bodies, index),
+                        transfer_seconds(index) >= 20.0,
+                    );
                     assert!(eye.z >= a.0.z.min(b.0.z) - 1e-10);
                     assert!(eye.z <= a.0.z.max(b.0.z) + 1e-10);
                     assert!(Camera::new(eye, target).right.z.abs() < 1e-10);

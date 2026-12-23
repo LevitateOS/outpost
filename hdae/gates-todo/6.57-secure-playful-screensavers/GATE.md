@@ -1844,3 +1844,45 @@ publication.
   Host/guest renderer and all three Earth asset hashes match. Credits installed.
 - Next: owner visual review. Gate 6.57 remains open; no push, merge or closure.
   Active skill `.agents/skills/hdae-development/SKILL.md`; reload after shifts.
+
+## Rapid cruise and visible approach revision
+- Owner requests faster acceleration to high warp during visually empty travel,
+  followed by a longer visible, progressive slowdown. Keep physical positions,
+  actual-motion speed readout, smooth joins and existing viewing passes.
+- Owner approves subtle speed-dependent tunnel-like bending near the sky edges.
+  Apply one invertible distortion to Milky Way and stars; preserve the center,
+  planetary geometry, labels, steady brightness and foreground occlusion. This
+  is an artistic warp-inspired effect, not a verified prediction of FTL optics.
+- Verify early peak speed, resolved-disc approach time, no Mercury pause,
+  short-hop handoffs, route continuity/clearance, invertible sky registration,
+  bounded edge displacement and native frames. Run Rocky tests/Clippy/release,
+  install in the retained VM and stop for visual review. No push or closure.
+- Planned commit: pacing and edge lensing with tests and deployment evidence.
+  Active skill `.agents/skills/hdae-development/SKILL.md`; reload after shifts.
+
+## Rapid cruise and edge lensing deployed
+- Interplanetary flights now front-load acceleration, retaining nonzero launch
+  velocity and smooth braking/arrival joins. Three fixed epochs peak in 1.4s
+  for ordinary 20s flights and 2.7–2.8s for the 40s Sun/Mercury flight. Targets
+  reach 6px diameter by 39–55% of flight time at 1280x800. Short six-second
+  moon/craft hops retain their prior pacing. Viewing durations are unchanged.
+- One invertible radial mapping bends both stars and Milky Way increasingly
+  toward the edges with actual camera speed, bounded and smooth at light speed.
+  Center, planetary geometry, labels and exposure remain stable. This is an
+  owner-approved artistic tunnel effect, not physical FTL ray tracing.
+- Initial aggressive curves regressed short-hop handoffs and Mercury's final
+  no-pause check; adjusted long-flight clock and preserved short-hop pacing.
+  Existing regression thresholds retained. Host: 67 passed/one manual probe
+  excluded; architecture 6/6; native 1280x800 flight frames inspected, 6.6–9.8ms
+  host render samples (not a VM frame-rate guarantee). Final Rocky: 200 passed,
+  two manual probes excluded; strict Clippy and release passed. Formatting and
+  diff checks passed. Added early-peak/visible-approach and sky registration tests.
+- Installed and restarted OLM at 2026-12-23 17:38:50 UTC; active, clean greeter,
+  running compositor PID 181077. Release/installed/running SHA-256 all match:
+  `3cb7c62d4e6cf6cb17ce21deaa1c906d668c998c720668bbaa3ab2b3b1de8def`.
+  Host/guest renderer hash matches. No VM reboot, push, merge or gate closure.
+- Owner asks why Sun/Mercury is longer than farther legs. Explained that its
+  fixed 40s allocation remains versus ordinary 20s, not distance-based timing;
+  only the acceleration profile changed. Duration correction remains pending
+  direction. Gate 6.57 stays open for visual review. Active skill
+  `.agents/skills/hdae-development/SKILL.md`; reload after context shifts.
