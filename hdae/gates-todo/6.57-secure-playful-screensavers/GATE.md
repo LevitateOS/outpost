@@ -1604,3 +1604,13 @@ publication.
   diff checks passed. Next: retained Rocky install and hash verification,
   then owner visual review. Gate 6.57 remains open, no push or closure.
   Active skill `.agents/skills/hdae-development/SKILL.md`; reload after shifts.
+
+## Context orbit deployment
+- Revision `9ae806c` installed in retained Rocky; OLM restarted active.
+  Release and installed SHA-256 match:
+  `72d097bf0e0d3ee9a74ff34fb7e04441285285485f0967492f51031b385f0626`.
+  Host/guest renderer source hashes match. 186 tests, strict Clippy, release,
+  bounded timing, architecture and formatting checks passed.
+- Next: owner visual review of continuous Sun/moon context, no flare/cutaway,
+  Target Altitude and precise impulse speeds. Gate 6.57 remains open.
+  No push or closure. Reload active HDAE skill and records after context shifts.
