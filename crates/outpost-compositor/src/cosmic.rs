@@ -436,13 +436,12 @@ fn sphere_geometry(size: usize) -> Vec<Option<SpherePixel>> {
         .collect()
 }
 // Kilometres and astronomical units from NASA's Planetary Fact Sheet.
-// Visual body sizes are uniformly enlarged; moon phases remain illustrative.
+// Real body sizes and orbital distances; moon phases remain illustrative.
 const AU_KM: f64 = 149_597_870.7;
-// Inverse of the former 25% orbital compression. Planet centers now use AU
-// distances directly; bodies and local moon systems retain their visual ratios.
-const BODY_SCALE: f64 = 4.0;
+// No cinematic enlargement or orbital compression.
+const BODY_SCALE: f64 = 1.0;
 const MOON_SYSTEM_SCALE: f64 = BODY_SCALE;
-const OPENING_DISTANCE: f64 = 100.0 * BODY_SCALE;
+const OPENING_DISTANCE: f64 = 400.0;
 #[derive(Clone, Copy)]
 struct Planet {
     map: usize,
@@ -597,7 +596,7 @@ const CRUISE_BLEND_PHASE: f64 = 0.4;
 // Finish aiming with clearance, not several seconds before flight begins.
 const AIM_PHASE: f64 = 1.0;
 const FINALE_START: f64 = 700.0;
-const MOON_VISUAL_SCALE: f64 = 1.5;
+const MOON_VISUAL_SCALE: f64 = 1.0;
 const SUN_RADIUS: f64 = 695700.0 / AU_KM * BODY_SCALE;
 #[derive(Clone, Copy)]
 struct Visit {
@@ -741,6 +740,7 @@ fn departure_pose(bodies: &[SolarBody], visit: usize) -> (V, V) {
     let delta = next.p.sub(body.p);
     let radial = V::new(delta.x, delta.y, 0.0).unit();
     let distance = (body.radius * 5.8)
+        .max(viewing_distance(body.radius))
         .min(delta.length() * 0.72)
         .max(body.radius * 2.6);
     // Leave from the nearer flank instead of circling to the near side of
@@ -790,13 +790,26 @@ fn departure_pose(bodies: &[SolarBody], visit: usize) -> (V, V) {
     }
     (eye, body.p)
 }
+// Begin at a common surface altitude; pull back only enough to fit a full
+// disc inside 90% of the vertical view (focal length = 0.95 * height).
+fn viewing_distance(radius: f64) -> f64 {
+    (radius + 20000.0 / AU_KM).max(radius * (1.0 + (0.95f64 / 0.45).powi(2)).sqrt())
+}
 fn arrival_pose(bodies: &[SolarBody], visit: usize) -> (V, V) {
     let body = &bodies[VISITS[visit].body];
     if visit == 0 {
-        return (opening_direction().mul(SUN_RADIUS * 3.6), body.p);
+        return (
+            opening_direction().mul(viewing_distance(SUN_RADIUS)),
+            body.p,
+        );
     }
     let previous = departure_pose(bodies, visit - 1).0;
-    let radius = body.radius * if body.map == 3 { 3.0 } else { 4.0 };
+    // Keep the tilted outer ring clear throughout the level Saturn pass.
+    let radius = viewing_distance(body.radius).max(if body.map == 3 {
+        body.radius * 3.0
+    } else {
+        0.0
+    });
     (body.p.add(previous.sub(body.p).unit().mul(radius)), body.p)
 }
 fn companion(body: usize) -> Option<usize> {
@@ -818,7 +831,12 @@ fn yaw_delta(a: V, b: V) -> f64 {
 fn context_pose(bodies: &[SolarBody], index: usize, other: usize, from: (V, V)) -> (V, V) {
     let body = &bodies[index];
     let away = body.p.sub(bodies[other].p).unit();
-    let radius = body.radius * if body.map == 3 { 3.0 } else { 4.0 };
+    // Keep the tilted outer ring clear throughout the level Saturn pass.
+    let radius = viewing_distance(body.radius).max(if body.map == 3 {
+        body.radius * 3.0
+    } else {
+        0.0
+    });
     [-0.50f64, 0.50]
         .into_iter()
         .map(|angle| {
@@ -886,9 +904,11 @@ fn route_pose(bodies: &[SolarBody], visit: usize, phase: f64) -> (V, V) {
     let (direction, extension) = departure_extension(bodies, visit);
     // Continue into the outgoing ray with nonzero velocity and zero
     // acceleration at the join, rather than easing the clearance to a stop.
-    let eye = orbit_blend(body.p, end, departure, earlier_progress(u))
+    let launch =
+        ((u - departure_ramp_start(visit)) / (1.0 - departure_ramp_start(visit))).clamp(0.0, 1.0);
+    let eye = orbit_blend(body.p, end, departure, (u / 0.8).min(1.0))
         .0
-        .add(direction.mul(extension * (2.0 * u.powi(3) - u.powi(4))));
+        .add(direction.mul(extension * (2.0 * launch.powi(3) - launch.powi(4))));
     let next = bodies[VISITS[visit + 1].body].p;
     let forward = turn_heading(
         end.1.sub(end.0).unit(),
@@ -896,6 +916,10 @@ fn route_pose(bodies: &[SolarBody], visit: usize, phase: f64) -> (V, V) {
         smooth(u / AIM_PHASE),
     );
     (eye, eye.add(forward))
+}
+fn departure_ramp_start(visit: usize) -> f64 {
+    // Clear the foreground limb first, then engage cruise during the turn.
+    if VISITS[visit + 1].body < 8 { 0.5 } else { 0.0 }
 }
 fn departure_extension(bodies: &[SolarBody], visit: usize) -> (V, f64) {
     let body = &bodies[VISITS[visit].body];
@@ -908,9 +932,18 @@ fn departure_extension(bodies: &[SolarBody], visit: usize) -> (V, f64) {
     let arrival = arrival_pose(bodies, visit + 1).0;
     let flight_distance = arrival.sub(departure).length();
     // Reserve enough straight-line distance for braking even on short moon hops.
-    let budget = flight_distance * CLEARANCE_SECONDS * 1.3
-        / (2.0 * transfer_seconds(visit) + CLEARANCE_SECONDS * 1.3);
-    (next.unit(), (arc * 2.0).max(body.radius).min(budget))
+    let ramp_seconds = CLEARANCE_SECONDS * (1.0 - departure_ramp_start(visit));
+    let budget =
+        flight_distance * ramp_seconds * 1.3 / (2.0 * transfer_seconds(visit) + ramp_seconds * 1.3);
+    let cruise_launch = if VISITS[visit + 1].body < 8 {
+        flight_distance * 0.08
+    } else {
+        0.0
+    };
+    (
+        next.unit(),
+        (arc * 2.0).max(body.radius).max(cruise_launch).min(budget),
+    )
 }
 fn turn_heading(a: V, b: V, u: f64) -> V {
     let yaw = a.y.atan2(a.x);
@@ -963,7 +996,9 @@ fn departure_rate(bodies: &[SolarBody], index: usize) -> f64 {
         .0
         .sub(route_pose(bodies, index, 1.0).0)
         .length();
-    (2.0 * extension / CLEARANCE_SECONDS) * transfer_seconds(index) / distance
+    (2.0 * extension / (CLEARANCE_SECONDS * (1.0 - departure_ramp_start(index))))
+        * transfer_seconds(index)
+        / distance
 }
 fn overview_height(bodies: &[SolarBody]) -> f64 {
     bodies
@@ -1019,7 +1054,7 @@ fn solar_camera_at(time: f64, day: f64) -> Camera {
     }
     let (eye, target) = if t < 20.0 {
         let u = smooth(t / 20.0);
-        let d = (OPENING_DISTANCE.ln() * (1.0 - u) + (SUN_RADIUS * 3.6).ln() * u).exp();
+        let d = (OPENING_DISTANCE.ln() * (1.0 - u) + viewing_distance(SUN_RADIUS).ln() * u).exp();
         (opening_direction().mul(d), V::default())
     } else {
         let index = VISITS.iter().position(|v| t < v.end).unwrap();
@@ -2048,7 +2083,7 @@ mod tests {
         }
     }
     #[test]
-    fn true_orbit_distances_preserve_body_scales_and_cinematic_moon() {
+    fn body_sizes_and_orbit_distances_use_real_units() {
         let day = 2461396.5;
         let bodies = solar_bodies_at(0.0, day);
         for (i, body) in bodies.iter().take(8).enumerate() {
@@ -2060,6 +2095,29 @@ mod tests {
         assert!((bodies[9].radius * AU_KM / 695700.0 - BODY_SCALE).abs() < 1e-12);
     }
     #[test]
+    fn real_sizes_and_surface_altitude_preserve_apparent_size() {
+        let bodies = solar_bodies(0.0);
+        let radii = [
+            2439.5, 6052.0, 6378.0, 3396.0, 71492.0, 60268.0, 25559.0, 24764.0, 1737.5, 695700.0,
+            1560.8, 252.1, 2634.1,
+        ];
+        for (body, radius) in bodies.iter().zip(radii) {
+            assert!((body.radius * AU_KM - radius).abs() < 0.01);
+            assert!((viewing_distance(body.radius) - body.radius) * AU_KM >= 19999.99);
+        }
+        let diameter =
+            |radius: f64| 1.9 * radius / (viewing_distance(radius).powi(2) - radius.powi(2)).sqrt();
+        assert!((diameter(SUN_RADIUS) - 0.9).abs() < 1e-12);
+        assert!(diameter(bodies[8].radius) < diameter(bodies[2].radius));
+        assert!(diameter(bodies[2].radius) < diameter(SUN_RADIUS));
+        for i in [0, 1, 2, 3, 8, 10, 11, 12] {
+            assert!(
+                ((viewing_distance(bodies[i].radius) - bodies[i].radius) * AU_KM - 20000.0).abs()
+                    < 1e-6
+            );
+        }
+    }
+    #[test]
     fn physical_sun_scale_and_earth_viewpoints() {
         let bodies = solar_bodies(0.0);
         let angular = |i: usize| {
@@ -2069,7 +2127,7 @@ mod tests {
         };
         let displayed = 2.0 * (SUN_RADIUS / bodies[0].p.length()).asin().to_degrees();
         assert!((displayed / angular(0) - BODY_SCALE).abs() < 0.005);
-        assert!((4.0..6.0).contains(&displayed));
+        assert!((1.0..1.6).contains(&displayed));
         assert!((0.50..0.56).contains(&angular(2)));
         assert!(angular(3) < angular(2));
         assert!(angular(0) > angular(1) && angular(1) > angular(2));
@@ -2309,9 +2367,9 @@ mod tests {
         }
     }
     #[test]
-    fn moon_is_cinematically_enlarged_without_moving_its_orbit() {
+    fn moon_uses_real_size_and_orbital_distance() {
         let bodies = solar_bodies(0.0);
-        assert!((bodies[8].radius / bodies[2].radius - 0.4086).abs() < 0.001);
+        assert!((bodies[8].radius / bodies[2].radius - 0.2724).abs() < 0.001);
         let gap = bodies[8].p.sub(bodies[2].p).length() * AU_KM;
         assert!((gap / (384400.0 * MOON_SYSTEM_SCALE) - 1.0).abs() < 0.005);
     }
@@ -2571,6 +2629,21 @@ mod tests {
         }
     }
     #[test]
+    fn interplanetary_departures_reach_warp_during_the_turn() {
+        for day in [2451545.0, 2461396.5, 2462502.5] {
+            for i in 0..VISITS.len() - 1 {
+                if VISITS[i + 1].body >= 8 {
+                    continue;
+                }
+                let (start, end) = aim_times(i);
+                assert!(
+                    travel_speed_c(start + (end - start) * 0.8, day) > 1.0,
+                    "not at warp before aiming finished: visit {i}, day {day}"
+                );
+            }
+        }
+    }
+    #[test]
     fn low_impulse_departures_accelerate_without_a_cruise_plateau() {
         for day in [2451545.0, 2461396.5, 2462502.5] {
             for (i, visit) in VISITS.iter().enumerate().take(VISITS.len() - 1) {
@@ -2779,6 +2852,8 @@ mod tests {
             if i < 12 {
                 points.push(start + (end - start) * view_phase(i));
                 points.push(aim_times(i).1);
+                points.push(aim_times(i).0 + CLEARANCE_SECONDS * 0.8);
+                points.push(aim_times(i).0 + CLEARANCE_SECONDS * departure_ramp_start(i));
                 for f in [0.0, TURN_PHASE, CRUISE_BLEND_PHASE, 1.0] {
                     points.push(end + transfer_seconds(i) * f);
                 }

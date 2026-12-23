@@ -1413,3 +1413,33 @@ publication.
   covers all four boundaries, half-opacity and full-opacity margins. Next:
   owner visual review. Gate 6.57 stays open; no push or closure. Reload active
   HDAE skill and authoritative project records after context shifts.
+
+## Uniform body scale, real moon distances and warp during turns
+- Owner requests uniform 4x sizes for Sun, planets and moons, confirmed real
+  moon orbital distances instead of the previous 4x orbital spacing. The Moon
+  is currently 6x due to its approved extra 1.5x multiplier. Pending decision:
+  Enceladus real orbit (238000 km) intersects the 4x Saturn (241072 km radius);
+  asked whether to move it outward safely or skip its hidden close-up.
+  Independent authorized motion work: engage long-flight cruise acceleration
+  during the latter half of clearance/aiming, preserving smooth joins. Tests
+  must show warp before aiming ends at three epochs and retain safe paths.
+  Do not deploy orbital changes until the Enceladus decision arrives. Gate
+  6.57 remains open; active skill is `.agents/skills/hdae-development/SKILL.md`.
+
+## Real-size framing decision supersedes enlargement
+- Owner chose real body sizes and real moon distances, resolving the enlarged
+  Saturn/Enceladus overlap. Begin at 20,000 km above each surface; pull back
+  enough to keep large full discs within 90% of frame height, indexing the
+  maximum framing on the Sun. Preserve smaller apparent moons. Retain the
+  authorized acceleration into warp during turns. Verify and deploy for review.
+
+## Real-size camera verification
+- Real-size revision verified: 181 Rocky tests passed (2 manual probes ignored),
+  architecture checks 6/6, formatting and diff checks passed. Native Sun,
+  Earth, Moon and Saturn frames inspected. Sun disc is 90% of frame height;
+  terrestrial bodies/moons use 20,000 km altitude, giants pull back to fit,
+  Saturn retains ring clearance. Departure flank motion finishes before the
+  final acceleration handoff, removing the Saturn-to-Enceladus speed dip.
+  Three-epoch tests confirm warp during interplanetary turns, clear paths and
+  continuous velocity. Next: finish lint/build, install in retained Rocky and
+  return for owner review. Gate 6.57 remains open.

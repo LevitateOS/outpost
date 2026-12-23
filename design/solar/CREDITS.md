@@ -34,10 +34,10 @@ They are not unmodified NASA photographs.
 Planet centers use astronomical-unit distances from the dated model below.
 Body radius ratios derive from NASA fact sheets:
 https://nssdc.gsfc.nasa.gov/planetary/factsheet/ and
-https://nssdc.gsfc.nasa.gov/planetary/factsheet/sunfact.html . All bodies are
-uniformly enlarged 4x for visibility. Local moon systems (radii and gaps) are
-also enlarged 4x, preserving their previous apparent spacing and clearances.
-They are illustrative, not physically sized local systems.
+https://nssdc.gsfc.nasa.gov/planetary/factsheet/sunfact.html . All bodies use real radii and moon orbital distances. Moon phases remain
+illustrative. Viewing begins 20,000 km above each surface, pulling back only
+when needed to fit the full disc within 90% of the frame height. Saturn
+retains extra clearance outside its tilted rings.
 Camera speed changes deliberately; unresolved bodies remain points at whole-system distances. Ring geometry is procedural; its color/opacity comes from the credited radial map below.
 No NASA or Solar System Scope endorsement is implied. These credits travel
 with the source and install as `/usr/share/outpost/SOLAR-CREDITS.md`; the Solar Journey chooser also names the texture providers
@@ -122,5 +122,6 @@ at a constant 75% exposure with the 55% galactic brightness multiplier. Point st
 subpixel points; exposure is artistic so they remain visible near bright bodies.
 No Star Trek imagery, music or shot sequence is included.
 
-The Earth Moon alone is enlarged a further 1.5x for cinematic readability,
-about 41% of Earth's diameter; its orbital position and distance are unchanged.
+The Moon uses its real radius, about 27% of Earth's diameter. Long-flight
+cruise acceleration begins during the latter half of the departure turn, with
+continuous velocity into the straight flight.

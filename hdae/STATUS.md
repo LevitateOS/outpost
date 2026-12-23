@@ -1,5 +1,23 @@
 # Current checkpoint
 
+- Real-size revision verified: 181 Rocky tests passed (2 manual probes ignored),
+  architecture checks 6/6, formatting and diff checks passed. Native Sun,
+  Earth, Moon and Saturn frames inspected. Sun disc is 90% of frame height;
+  terrestrial bodies/moons use 20,000 km altitude, giants pull back to fit,
+  Saturn retains ring clearance. Departure flank motion finishes before the
+  final acceleration handoff, removing the Saturn-to-Enceladus speed dip.
+  Three-epoch tests confirm warp during interplanetary turns, clear paths and
+  continuous velocity. Next: finish lint/build, install in retained Rocky and
+  return for owner review. Gate 6.57 remains open.
+
+- Owner superseded the 4x proposal: all bodies and moon orbits use real sizes
+  and distances. Use 20,000 km surface altitude, pulling back only enough for
+  the Sun/large bodies to fit a 90%-height disc. Small moons remain visibly
+  smaller. Accelerate into warp during long-flight turns. Verify real-unit
+  geometry, framing, clearance and smooth joins, then deploy retained Rocky.
+  Gate 6.57 stays open for owner review. Active skill:
+  `.agents/skills/hdae-development/SKILL.md`; reload after context shifts.
+
 - Revision `b89b698` installed in retained Rocky; OLM restarted active.
   Release/installed SHA-256 matches:
   `05b15eda3749ec615689ab2f8302c6e5ae00d36d306004ae9afe9a8bde9ad7f9`.
