@@ -1750,3 +1750,44 @@ publication.
   are not implemented or deployed. Hubble/Voyager/Cassini are suggestions only.
 - Gate 6.57 remains open; no push, merge, closure or VM reboot. Active skill
   `.agents/skills/hdae-development/SKILL.md`; reload after context shifts.
+
+## Spacecraft geometry and tighter visits approved
+- Owner explicitly approves detailed ISS, Discovery One, Hubble and Voyager
+  geometry in the existing CPU renderer. Cassini is excluded. Reuse camera,
+  lighting, depth/occlusion, labels, asset loading and preview/output entrypoint.
+- Remove Mercury's apparent stationary pause, retaining its viewing duration;
+  replace complete moon circles with a brief parent-framing
+  pass. Tighten the shared in-plane Earth/Moon ellipse for closer passes of both;
+  brief overlap is allowed and the existing sky remains unchanged.
+- Implement bounded bundled meshes/textures and deterministic camera/render
+  tests. Inspect native close-up frames, profile CPU cost, run Rocky regression
+  tests/Clippy/release, deploy and verify the running binary. Human visual review
+  remains required. No push, merge or closure authorized.
+- Planned commits: spacecraft asset preparation; geometry and route integration;
+  verified deployment. Active skill `.agents/skills/hdae-development/SKILL.md`;
+  reload after context shifts.
+
+## Spacecraft and route integration checkpoint
+- Asset commit `8bc0c29` bundles NASA ISS, Hubble and Voyager geometry/materials,
+  with source URLs/checksums and attribution, plus original Discovery One tribute
+  geometry labeled fictional. Spacecraft positions are illustrative, not dated
+  telemetry. Cassini is excluded. No runtime downloads or new dependencies.
+- Shared CPU scene now rasterizes bounded perspective-correct textured meshes;
+  camera-relative coordinates preserve metre-scale craft precision at AU scales.
+  Close Earth rays reuse the existing surface shader and cached camera geometry.
+  Native spacecraft frames inspected; Earth texture detail remains limited at
+  low orbit and Discovery is a modeled tribute, not a film-derived asset.
+- Moon stops now take a shortest parent-framing arc, not a complete circle.
+  Physical phases can leave the final portrait dark. Earth's full circle remains;
+  shared ellipse passes within 40,000 km of both bodies and tracks the near body.
+  Brief overlap is allowed; the distant companion can leave a close-pass frame.
+  Same sky/FOV throughout. Tour is 22m14s including four spacecraft visits.
+- Owner clarified Mercury's problem is an apparent stationary interval, not a
+  long viewing pass. Its original timing is retained. Reproduced an over-eased
+  arrival tail, then removed the double easing and reduced body-scale saturation.
+  Three-epoch regression requires >0.1 Mercury radius movement per three seconds
+  through the final approach and viewing interval. Short spacecraft targets keep
+  stronger braking. Existing continuity/clearance thresholds remain intact.
+- Host: 63 tests passed, one manual timing probe excluded; architecture 6/6,
+  formatting and diff checks passed. Final Rocky verification/deployment pending.
+  Gate remains open for visual review; no push, merge or closure.

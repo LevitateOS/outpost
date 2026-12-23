@@ -1,5 +1,33 @@
 # Current checkpoint
 
+## Spacecraft integration verification
+- Detailed spacecraft, short parent-framing moon passes and tighter shared
+  Earth/Moon ellipse are implemented. Mercury retains its original duration;
+  the over-eased approach pause is corrected with a three-date regression.
+- Host: 63 tests, architecture 6/6, formatting and diff checks passed. Native
+  frames inspected. Final Rocky tests/Clippy/release/timing and installation
+  remain next; prior deployed runtime is still `c731d8f`.
+- See the active Gate 6.57 integration checkpoint for asset provenance,
+  illustrative spacecraft placement and visual limitations. No open decision.
+  Gate remains open for owner review, no push or closure. Active skill
+  `.agents/skills/hdae-development/SKILL.md`; reload after context shifts.
+
+## Spacecraft geometry and tighter visits approved
+- Owner explicitly approves detailed ISS, Discovery One, Hubble and Voyager
+  geometry in the existing CPU renderer. Cassini is excluded. Reuse camera,
+  lighting, depth/occlusion, labels, asset loading and preview/output entrypoint.
+- Remove Mercury's apparent stationary pause, retaining its viewing duration;
+  replace complete moon circles with a brief parent-framing
+  pass. Tighten the shared in-plane Earth/Moon ellipse for closer passes of both;
+  brief overlap is allowed and the existing sky remains unchanged.
+- Implement bounded bundled meshes/textures and deterministic camera/render
+  tests. Inspect native close-up frames, profile CPU cost, run Rocky regression
+  tests/Clippy/release, deploy and verify the running binary. Human visual review
+  remains required. No push, merge or closure authorized.
+- Planned commits: spacecraft asset preparation; geometry and route integration;
+  verified deployment. Active skill `.agents/skills/hdae-development/SKILL.md`;
+  reload after context shifts.
+
 ## Mimas and Earth rim deployed; spacecraft decision pending
 - Installed revision `c731d8f` in retained Rocky and restarted OLM successfully.
   Release, installed and running compositor SHA-256:
