@@ -17944,7 +17944,7 @@ mod tests {
             assert_ne!(first, render(10, false));
             assert_eq!(first, render(8, false));
             if kind == ScreensaverKind::OrbitGarden {
-                assert_eq!(render(0, false), render(1800, false));
+                assert_eq!(render(0, false), render(600, false));
             }
         }
     }
@@ -18253,6 +18253,11 @@ mod tests {
                 &[8, 16]
             };
             for &second in samples {
+                let second = if kind == ScreensaverKind::OrbitGarden {
+                    second / 3
+                } else {
+                    second
+                };
                 draw_screensaver_scene(&context, rect, kind, Duration::from_secs(second), false)
                     .unwrap();
                 let mut file =

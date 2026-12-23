@@ -11,6 +11,16 @@ current-user unlock through OLM.
 
 ## Approved scope
 
+- Owner accepted rendering smoothness and approved a shorter, dramatic ten-minute
+  cinematic tour with compressed orbital gaps, proportional body sizes, paired
+  planet/moon/Sun compositions, and small bottom captions fading in/out.
+  This supersedes the earlier physical-distance/30-minute requirement. Keep the
+  native photographic renderer and existing lock/settings behavior. Verify route
+  continuity/clearance, paired visibility, caption timing and frame cost, export
+  frames, then deploy to retained Rocky for owner visual review. Planned commits:
+  camera/composition/caption revision; deployment evidence. Gate remains open.
+
+
 - Owner supplied four Earth realism references during implementation: detailed
   clouds, oceans/terrain, atmospheric limb, city-lit night side and low orbital
   perspective. They are visual targets, not assets to redistribute. Revise the
@@ -254,6 +264,17 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+- Cinematic revision: 145 compositor tests passed, including comparison-view
+  framing/separate silhouettes, caption fade timing, continuous route joins,
+  full-route clearance and exact ten-minute repeat. Strict release Clippy,
+  formatting/diff checks and architecture 6/6 passed. Production build passed.
+  The 21-position guest timing probe passed: means 4.636–14.400 ms, worst p95
+  18.267 ms and maximum 18.713 ms (Saturn/Enceladus view); not a live FPS claim.
+  Same-renderer frames in `/private/tmp/outpost-cinematic/` inspected for
+  Mercury/Sun, Earth/Moon and Europa/Jupiter composition and fading captions.
+  Original physical-distance camera assertions were replaced only where the
+  owner's approved cinematic spacing changes them; body size ratios, collision
+  clearance and projection safety remain verified. Deployment pending.
 - Foreground follow-up: after the owner acknowledged the request to foreground
   QEMU, reran `cargo test --release --manifest-path
   crates/outpost-compositor/Cargo.toml --locked flight_frame_cost_across_route

@@ -1,5 +1,15 @@
 # Current checkpoint
 
+- Owner accepted rendering smoothness and approved a shorter, dramatic ten-minute
+  cinematic tour with compressed orbital gaps, proportional body sizes, paired
+  planet/moon/Sun compositions, and small bottom captions fading in/out.
+  This supersedes the earlier physical-distance/30-minute requirement. Keep the
+  native photographic renderer and existing lock/settings behavior. Verify route
+  continuity/clearance, paired visibility, caption timing and frame cost, export
+  frames, then deploy to retained Rocky for owner visual review. Planned commits:
+  camera/composition/caption revision; deployment evidence. Gate remains open.
+
+
 - Revision `1e22077` remains deployed with matching installed/source hashes.
   After the owner's acknowledgement of the foreground-QEMU request, the route
   timing test passed in 12.01 seconds. Collected samples (60–1790 seconds)

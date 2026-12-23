@@ -59,12 +59,13 @@ The radial profile is projected onto the physical ring plane with sphere
 occlusion and the planet's shadow. Planet surfaces use perspective ray/sphere
 intersections and Sun-relative shading. All eight planets retain photographic
 maps; these are rendered reconstructions, not recordings of a real flight.
-The 1800-second route approaches the Sun, visits Mercury, Venus, Earth, Moon,
+The 600-second route approaches the Sun, visits Mercury, Venus, Earth, Moon,
 Mars, Jupiter, Europa, Ganymede, Saturn, Enceladus, Uranus and Neptune, then
 returns through every planetary region to a solar pass and retreat. The Saturn
-pass stays above and just outside the A ring. Physical radii and distances are
-retained; time and the camera trajectory are cinematic, not a feasible spacecraft
-flight or an ephemeris. Orbital phases reset only at the distant loop boundary,
+pass stays above and just outside the A ring. Physical body radii and their ratios are retained. Planetary orbital distances
+are compressed nonlinearly and the Earth/Moon gap is reduced sixfold to make
+comparisons legible. Distances, time and camera choreography are cinematic,
+not a feasible spacecraft flight or an ephemeris. Orbital phases reset only at the distant loop boundary,
 where planets are unresolved. The stellar background is fixed in world space;
 its exposure is artistic so stars remain visible alongside illuminated planets.
 No Star Trek imagery, music or shot sequence is included.
