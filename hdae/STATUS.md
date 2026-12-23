@@ -1,5 +1,17 @@
 # Current checkpoint
 
+- Owner approved current-date JPL approximate planetary positions frozen per
+  tour, restored physical distances/apparent sizes, a ten-minute tour giving
+  Earth/Moon about two minutes, gentler continuous flight, small fading labels
+  on visible planets, restrained point stars, and an upper-right orbital map
+  showing camera position/direction with map-only compressed scale. This
+  supersedes the cinematic spacing revision. Keep native renderer and security
+  behavior. Verify ephemerides against independent published reference vectors,
+  angular solar size, camera joins/clearance across dates, visible-label masking,
+  map projection, timing and exported frames; deploy for owner visual review.
+  Planned commits: ephemeris/navigation/camera revision; deployment evidence.
+
+
 - Cinematic revision `b459580` deployed to retained Rocky VM; installed/release
   SHA-256 and source hashes match. OLM restarted active. 145 compositor tests,
   strict Clippy, architecture 6/6, formatting and diff checks passed. Sampled

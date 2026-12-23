@@ -18246,18 +18246,13 @@ mod tests {
             );
             let samples: &[u64] = if kind == ScreensaverKind::OrbitGarden {
                 &[
-                    0, 30, 60, 85, 160, 260, 340, 400, 430, 530, 630, 780, 895, 965, 1040, 1090,
-                    1140, 1230, 1330, 1480, 1600, 1745, 1790,
+                    0, 19, 25, 55, 90, 115, 140, 150, 165, 185, 220, 255, 300, 335, 355, 390, 410,
+                    430, 460, 500, 540, 575, 595,
                 ]
             } else {
                 &[8, 16]
             };
             for &second in samples {
-                let second = if kind == ScreensaverKind::OrbitGarden {
-                    second / 3
-                } else {
-                    second
-                };
                 draw_screensaver_scene(&context, rect, kind, Duration::from_secs(second), false)
                     .unwrap();
                 let mut file =

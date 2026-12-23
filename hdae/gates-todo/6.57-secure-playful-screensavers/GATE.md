@@ -11,6 +11,18 @@ current-user unlock through OLM.
 
 ## Approved scope
 
+- Owner approved current-date JPL approximate planetary positions frozen per
+  tour, restored physical distances/apparent sizes, a ten-minute tour giving
+  Earth/Moon about two minutes, gentler continuous flight, small fading labels
+  on visible planets, restrained point stars, and an upper-right orbital map
+  showing camera position/direction with map-only compressed scale. This
+  supersedes the cinematic spacing revision. Keep native renderer and security
+  behavior. Verify ephemerides against independent published reference vectors,
+  angular solar size, camera joins/clearance across dates, visible-label masking,
+  map projection, timing and exported frames; deploy for owner visual review.
+  Planned commits: ephemeris/navigation/camera revision; deployment evidence.
+
+
 - Owner accepted rendering smoothness and approved a shorter, dramatic ten-minute
   cinematic tour with compressed orbital gaps, proportional body sizes, paired
   planet/moon/Sun compositions, and small bottom captions fading in/out.
@@ -264,6 +276,21 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+- Dated physical-scale revision: 150 compositor tests passed. Independent JPL
+  Horizons barycenter vectors for Earth/Mars/Jupiter at J2000 and 2026-12-22
+  validate the offline elements within declared approximate accuracy. Tests
+  cover date conversion/range, physical solar angular size (Mars smaller than
+  Earth), 130-second Earth/Moon allocation, Earth/Moon/Sun framing, hidden-body
+  label rejection, map direction, and continuous camera/clearance across three
+  epochs. The transfer turn is spread over the whole flight; sampled angular
+  changes stay below one radian/second without single-frame roll snaps.
+  Strict release Clippy, production build, formatting/diff checks and
+  architecture 6/6 passed. The 22-position guest timing probe passed: means
+  4.796–14.774 ms, worst p95 14.955 ms, maximum 15.019 ms. These are render costs,
+  not measured live presentation FPS. Inspected same-renderer Earth daylight,
+  Earth/Sun and Mars/Sun frames with navigation overlays. Deployment pending.
+  Planet positions use the frozen UTC day; moon phases remain illustrative,
+  with physical radii and distances. Only the map compresses distance.
 - Cinematic revision: 145 compositor tests passed, including comparison-view
   framing/separate silhouettes, caption fade timing, continuous route joins,
   full-route clearance and exact ten-minute repeat. Strict release Clippy,
