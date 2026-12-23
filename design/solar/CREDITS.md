@@ -38,7 +38,8 @@ https://nssdc.gsfc.nasa.gov/planetary/factsheet/sunfact.html . All bodies use re
 from logarithmic apparent size: Enceladus 12%, Moon 31%, Earth 44%, Jupiter 68%,
 and Sun 90% of screen height. Saturn's rings are included in its framing extent.
 Planet viewing passes reveal the Sun and system context; moon passes prioritize
-the parent body. Earth and Moon receive full circles and a shared ellipse.
+the parent body. Earth receives a full circle; the Moon gets a short parent-framing pass,
+followed by a shared close ellipse.
 The shortest qualifying direction is selected from the dated geometry. During
 a real parent-planet eclipse, the Moon/parent context is retained and the tour
 moves on rather than drawing the Sun through an occluding body.
@@ -67,8 +68,8 @@ The radial profile is projected onto the physical ring plane with sphere
 occlusion and the planet's shadow. Planet surfaces use perspective ray/sphere
 intersections and Sun-relative shading. All eight planets retain photographic
 maps; these are rendered reconstructions, not recordings of a real flight.
-The 1338-second route visits the Sun, all eight planets and ten selected
-moons, then rises to a perpendicular whole-system overview before returning to
+The 1334-second route visits the Sun, all eight planets, eleven selected
+moons and four spacecraft, then rises to a perpendicular whole-system overview before returning to
 the opening Sun approach. Body radii and center distances use physical units;
 travel time is cinematic. UTC date/time is frozen for each loop and refreshed
 on the next loop or preview reset. Planetary locations use
@@ -248,11 +249,13 @@ Voyager maps of the Uranian moons and Triton have incomplete coverage; unmapped
 terrain is not a claim of observed detail. The Oberon JPEG on NASA's resource
 page incorrectly links to Ariel; the bundled image uses the Oberon TIFF.
 
-The expanded tour is 1338 seconds. Earth and Moon each receive a complete
-viewing circle, followed by a shared in-plane ellipse with natural occlusion.
-Moon views prioritize the parent planet and include illuminated terrain when
-observational coverage permits. The same field of view and sky are
-used throughout. Viewing motion has no stationary dwell between route segments.
+The expanded tour is 1334 seconds. Earth receives a complete viewing circle.
+Moon views use short arcs toward their parent instead of full circles; actual
+illumination can leave a parent-framed portrait dark. The shared in-plane
+Earth/Moon ellipse makes a close pass of each with natural occlusion. The camera
+tracks the nearer body, so the distant companion may leave the frame. The same
+field of view and sky are used throughout. Viewing motion has no stationary
+dwell between route segments.
 
 The five major Uranian moons remain in the catalog with visibility-based labels.
 Their close visits are omitted by owner choice because available Voyager maps
