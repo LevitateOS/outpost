@@ -1168,3 +1168,14 @@ publication.
   Planet centers match dated AU positions and uniform body/local-moon scaling
   preserves the prior apparent sizes. Commit then install after build succeeds;
   retain owner review and the open Gate 6.57 boundary.
+
+## Disc handoff and speed-readout deployment
+- Revision `04d01a2` deployed to retained Rocky; OLM restarted active.
+  Release/installed SHA-256 matches:
+  `b7c47ddadc5223d92b8568e19162f4e2551fb2dc004a27b114ede5e5786efc89`.
+  Host/guest cosmic source hashes match. 168 tests, strict Clippy/build,
+  architecture 6/6, formatting/diff and native approach-frame checks passed.
+  Next: owner visual review of disk-triggered label handoff, stronger smooth
+  cruise pacing and the corner Impulse/Warp readout. Inverse scaling restores
+  true planetary AU positions while retaining enlarged local moon geometry.
+  Gate 6.57 remains open; no push, closure or live FPS claim.
