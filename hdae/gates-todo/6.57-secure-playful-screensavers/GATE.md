@@ -905,6 +905,10 @@ current-user unlock through OLM.
   29.290 ms. These are render costs, not live FPS. Owner motion review remains.
 
 ## Direct navigation and quieter labels
+- Final overview inspection caught unresolved points masking nearby names.
+  Ignore their nonexistent disc silhouettes; regression and native overview
+  render confirm all eight planetary names remain. Final suite: 161 passed;
+  strict Clippy/build passed. This supersedes the 160-test preliminary build.
 - Owner approved replacing persistent labels for every visible planet with a
   maximum of three secondary names for resolved nearby bodies, largest apparent
   bodies first. Primary bottom caption remains. Moon labels still require 3px

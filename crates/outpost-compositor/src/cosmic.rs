@@ -1563,6 +1563,11 @@ fn label_clear_of_bodies(
             return true;
         }
         let r = h * 0.95 * body.radius / (z * z - body.radius * body.radius).sqrt();
+        // Unresolved points have no foreground disc to cover text. Treating
+        // their padding as a silhouette hides neighboring overview names.
+        if r < 0.8 {
+            return true;
+        }
         // Include atmosphere and Saturn's ring silhouette conservatively.
         let r = r * if body.map == 3 { 2.33 } else { 1.04 } + 6.0;
         let dx = x - x.clamp(rect.0, rect.0 + rect.2);
@@ -1930,6 +1935,22 @@ mod tests {
             1280.0,
             800.0
         ));
+    }
+    #[test]
+    fn overview_points_do_not_mask_neighboring_names() {
+        let bodies = solar_bodies(0.0);
+        let cam = solar_camera(565.0);
+        for i in 0..8 {
+            let (x, y, _) = visible_label(i, &bodies, cam, 1280.0, 800.0).unwrap();
+            assert!(label_clear_of_bodies(
+                (x, y - 18.0, 100.0, 22.0),
+                i,
+                &bodies,
+                cam,
+                1280.0,
+                800.0
+            ));
+        }
     }
     #[test]
     fn navigation_omits_unresolved_bodies_except_in_overview() {
