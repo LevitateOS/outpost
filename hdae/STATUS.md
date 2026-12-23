@@ -1,5 +1,15 @@
 # Current checkpoint
 
+- Revision `003de62` deployed to retained Rocky; OLM restarted active.
+  Release/installed SHA-256 matches:
+  `cff0a52ec07a9a6b625a52947d2a0d0de3eb67d644fa2d672a274e58801ca1e8`.
+  Source hash matches host/guest. 179 tests, strict Clippy/release build,
+  architecture 6/6, formatting and diff checks passed. Native Mercury departure
+  frame at 105s shows Warp 1.4 after one second of straight flight, replacing
+  the prior quarter-impulse plateau. Next: owner visual review. Gate 6.57 remains
+  open; no push or closure. Reload the active HDAE skill and project records
+  after context shifts.
+
 - Owner requests rapid acceleration instead of lingering at quarter impulse
   after departure. Reduce the cruise curve's departure-tail exponent from 1.35
   to 0.6; retain the shared nonzero clearance velocity and arrival-side curve.
