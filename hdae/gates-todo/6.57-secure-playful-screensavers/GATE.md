@@ -1246,3 +1246,23 @@ publication.
   architecture 6/6, formatting/diff and native visual checks passed. Next:
   owner review of visible Sun rotation, quarter-impulse/one-decimal Warp labels
   and six-second moon flights. Gate 6.57 remains open; no push or closure.
+
+## Remove the post-turn departure pause
+- Owner reports a pause after aiming. Align acquisition with the end of
+  clearance/flight start (previously aiming ended 40% before clearance did).
+  Add an eased body-scale launch to eliminate the cruise curve's barely moving
+  initial tail, retaining the original arrival braking. Verify forward movement
+  within 0.5s of acquisition at three epochs, six-second moon legs, straight
+  heading and smooth joins; deploy retained Rocky for owner review.
+
+## Immediate-launch verification
+- Immediate-launch revision verified: 173 Rocky tests, strict Clippy,
+  architecture 6/6, formatting/diff passed. Native half-second departure frame
+  shows the rising speed readout. Acquisition now coincides with flight start;
+  each tested departure travels over 0.15 departure-body radii in its first
+  0.5 seconds at three epochs. Added the launch-ramp join to continuity tests.
+  Updated the previous ultra-slow 0.1s launch expectation to check the instant
+  endpoint at 0.001s; the new half-second test protects the requested faster
+  start. Arrival braking and six-second moon transfers remain covered.
+  Release build finishing; next deploy retained Rocky for owner review.
+  Gate 6.57 remains open; no publication or closure.

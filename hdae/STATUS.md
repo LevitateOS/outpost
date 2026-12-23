@@ -1,5 +1,23 @@
 # Current checkpoint
 
+- Immediate-launch revision verified: 173 Rocky tests, strict Clippy,
+  architecture 6/6, formatting/diff passed. Native half-second departure frame
+  shows the rising speed readout. Acquisition now coincides with flight start;
+  each tested departure travels over 0.15 departure-body radii in its first
+  0.5 seconds at three epochs. Added the launch-ramp join to continuity tests.
+  Updated the previous ultra-slow 0.1s launch expectation to check the instant
+  endpoint at 0.001s; the new half-second test protects the requested faster
+  start. Arrival braking and six-second moon transfers remain covered.
+  Release build finishing; next deploy retained Rocky for owner review.
+  Gate 6.57 remains open; no publication or closure.
+
+- Owner reports a pause after aiming. Align acquisition with the end of
+  clearance/flight start (previously aiming ended 40% before clearance did).
+  Add an eased body-scale launch to eliminate the cruise curve's barely moving
+  initial tail, retaining the original arrival braking. Verify forward movement
+  within 0.5s of acquisition at three epochs, six-second moon legs, straight
+  heading and smooth joins; deploy retained Rocky for owner review.
+
 - Revision `e696f71` deployed to retained Rocky; OLM restarted active.
   Release/installed SHA-256 matches:
   `c2bbf318b9c0f0d418fac012b41fc18b78d4f2b71ba5410725de5f4919b5dc13`.

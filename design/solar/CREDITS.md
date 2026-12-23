@@ -91,13 +91,13 @@ overlap each other, including in the overhead view; a foreground body can still
 occlude a background name. Labels never move to avoid collisions.
 Each visit uses the shorter arcs to frame the Sun and an included moon; moon
 visits frame their parent planet. Wider arcs are used only for these contextual
-views, without a prescribed full circuit. The camera aims ahead while clearing
-the old body, accelerating earlier along the clearance segment and subsequent
+views, without a prescribed full circuit. The camera finishes aiming as it clears
+the old body, then launches immediately at a visible body-relative speed along the subsequent
 straight flight (6 seconds to moons, 20 seconds to planets), with no final
 correction. Saved moon travel time is spent in the preceding contextual view;
 arrival and departure viewpoints remain outside the neighboring bodies.
 Travel progress uses a steeper logarithmic body-scale curve for a faster cruise
-peak and slower endpoints, with zero endpoint velocity
+peak and an added body-scale departure ramp, with zero endpoint velocity
 and acceleration, to slow near each body rather than rushing the final approach.
 A small bottom-right readout derives speed from camera displacement in AU per
 second, divided by 299792.458 km/s. Impulse rounds to the nearest quarter step and displays 0, ¼, ½, ¾ or Full

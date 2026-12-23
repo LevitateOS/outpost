@@ -593,7 +593,8 @@ const TRANSFER_SECONDS: f64 = 20.0;
 #[cfg(test)]
 const TURN_PHASE: f64 = 0.0;
 const VIEW_PHASE: f64 = 0.65;
-const AIM_PHASE: f64 = 0.60;
+// Finish aiming with clearance, not several seconds before flight begins.
+const AIM_PHASE: f64 = 1.0;
 const FINALE_START: f64 = 700.0;
 const SUN_RADIUS: f64 = 695700.0 / AU_KM * BODY_SCALE;
 #[derive(Clone, Copy)]
@@ -895,7 +896,14 @@ fn flight_progress(a: (V, V), b: (V, V), phase: f64) -> f64 {
     let hi = -near_b.ln() * 1.35;
     let sigmoid = |x: f64| 1.0 / (1.0 + (-x).exp());
     let u = 1.0 - (1.0 - smooth(earlier_progress(phase))).powi(2);
-    ((sigmoid(lo + (hi - lo) * u) - sigmoid(lo)) / (sigmoid(hi) - sigmoid(lo))).clamp(0.0, 1.0)
+    let cruise =
+        ((sigmoid(lo + (hi - lo) * u) - sigmoid(lo)) / (sigmoid(hi) - sigmoid(lo))).clamp(0.0, 1.0);
+    // Start moving visibly at the departure body's scale instead of waiting
+    // for the AU-scale cruise curve to emerge from its nearly flat tail.
+    // Both curves have zero endpoint velocity/acceleration; once launched,
+    // the original progressive braking remains unchanged apart from scaling.
+    let launch = near_a * smooth(phase / 0.12);
+    launch + (1.0 - launch) * cruise
 }
 fn transfer(a: (V, V), b: (V, V), phase: f64) -> (V, V) {
     let eye = a.0.lerp(b.0, flight_progress(a, b, phase));
@@ -2237,7 +2245,7 @@ mod tests {
                 .map(|tick| travel_speed_c(tick as f64 / 10.0, day))
                 .fold(0.0, f64::max);
             assert!(peak > 1.0);
-            assert!(travel_speed_c(52.1, day) < peak * 0.01);
+            assert!(travel_speed_c(52.001, day) < peak * 0.01);
             assert!(travel_speed_c(71.9, day) < peak * 0.01);
         }
     }
@@ -2330,12 +2338,32 @@ mod tests {
         }
     }
     #[test]
+    fn acquired_heading_launches_immediately_at_a_visible_body_scale() {
+        for day in [2451545.0, 2461396.5, 2462502.5] {
+            let bodies = solar_bodies_at(0.0, day);
+            for (i, pair) in VISITS.windows(2).enumerate() {
+                let departure = pair[0].end - transfer_seconds(i);
+                assert!((aim_times(i).1 - departure).abs() < 1e-9);
+                let start = solar_camera_at(departure, day);
+                let after = solar_camera_at(departure + 0.5, day);
+                assert!(
+                    after.eye.sub(start.eye).length() > bodies[pair[0].body].radius * 0.15,
+                    "imperceptible launch from {} on {}",
+                    pair[0].body,
+                    day
+                );
+                let heading = bodies[pair[1].body].p.sub(start.eye).unit();
+                assert!(after.eye.sub(start.eye).unit().dot(heading) > 0.999999);
+            }
+        }
+    }
+    #[test]
     fn flights_ease_at_each_body_scale() {
         let a = (V::new(0.001, 0.0, 0.0), V::default());
         let b = (V::new(10.0, 0.0, 0.0), V::new(10.00001, 0.0, 0.0));
         assert_eq!(flight_progress(a, b, 0.0), 0.0);
         assert!((flight_progress(a, b, 1.0) - 1.0).abs() < 1e-12);
-        assert!(flight_progress(a, b, 0.1) < smooth(0.1) * 0.01);
+        assert!(flight_progress(a, b, 0.1) > 0.00005);
         assert!(1.0 - flight_progress(a, b, 0.9) < (1.0 - smooth(0.9)) * 0.01);
         let mut speed = f64::MAX;
         for phase in [0.5, 0.6, 0.7, 0.8, 0.9, 0.99] {
@@ -2519,7 +2547,7 @@ mod tests {
             if i < 12 {
                 points.push(start + (end - start) * VIEW_PHASE);
                 points.push(aim_times(i).1);
-                for f in [0.0, TURN_PHASE, 1.0] {
+                for f in [0.0, TURN_PHASE, 0.12, 1.0] {
                     points.push(end + transfer_seconds(i) * f);
                 }
             }
