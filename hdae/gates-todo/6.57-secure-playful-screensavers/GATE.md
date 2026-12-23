@@ -1820,3 +1820,27 @@ publication.
 - Verify texture detail, seam/filter behavior, native Earth/ISS/Hubble frames,
   bounded memory and CPU timing; run compositor tests, Clippy and release before
   installing in retained Rocky. Human visual review remains pending.
+
+## Earth detail verified and deployed
+- Revisions `05187b7` and `2e4ab7e`: NASA January Blue Marble terrain at
+  16384x8192; original cloud/night layers at 8192x4096; exact Earth projection;
+  near-Earth raster width 960 instead of 640. Four bounded shared-data CPU
+  stripes handle close shading and one-time cloud preparation. Native ISS,
+  Hubble and whole-Earth frames inspected: finer coastlines/terrain, unchanged
+  paths and physical geometry. Cloud source detail remains finite at low orbit.
+- Host: 64 module tests plus the new close-Earth deterministic/motion test
+  passed, architecture 6/6, formatting and diff checks passed. Rocky: all 198
+  tests passed (two manual probes excluded), strict Clippy and release passed.
+  Tests ran with one test thread to bound simultaneous high-resolution fixtures.
+- Explicit 1280x800 route timing passed. ISS Earth frame mean 33.2 ms/p95 35.6;
+  Hubble mean 37.5 ms/p95 39.7. An earlier 1280-wide near-body raster cost
+  40.4/44.0 ms mean, so 960 retains 2.25x the old pixels while limiting cost.
+  Benchmark peak RSS 1,599,292 KiB. Jupiter/Discovery samples had transient
+  85–100 ms means during this run, unlike prior unchanged-scene samples;
+  no end-to-end frame-rate guarantee is claimed. Added textures increase memory.
+- Installed in retained Rocky; OLM restarted active at 2026-12-23 17:17:28 UTC.
+  Clean greeter startup; runtime PID 162231. Release/installed/running SHA-256:
+  `008321c57b92d22b52aa52a6222081ea58cba00642727fcc2a1a214954517297`.
+  Host/guest renderer and all three Earth asset hashes match. Credits installed.
+- Next: owner visual review. Gate 6.57 remains open; no push, merge or closure.
+  Active skill `.agents/skills/hdae-development/SKILL.md`; reload after shifts.
