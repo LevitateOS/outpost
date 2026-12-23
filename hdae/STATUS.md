@@ -1,5 +1,14 @@
 # Current checkpoint
 
+- Revision `0b17395` deployed to retained Rocky; OLM restarted active.
+  Release/installed SHA-256 matches
+  `33400ec0e8484e5c11ac149b21c965b811703109975cc450cf9451d441d40e4f`;
+  host/guest cosmic source hashes match. 189 tests, strict Clippy, release build,
+  formatting/diff and native framing checks passed. Next: owner review of the
+  Jupiter horizon, Saturn ring skim and illuminated views with brief Sun pans.
+  Gate 6.57 remains open; no push or closure. Reload active HDAE skill and records
+  after context shifts.
+
 - Giant-planet/daylight revision verified: 189 Rocky tests passed (2 manual
   timing probes ignored), strict Clippy passed. New regressions require Jupiter's
   horizon below the gaze, Saturn's 4,000 km ring-plane skim at 40,000 km surface
