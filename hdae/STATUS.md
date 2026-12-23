@@ -1,5 +1,15 @@
 # Current checkpoint
 
+- Revision `71859ac` installed in retained Rocky; Outpost Login Manager restarted
+  and reports active. Release/installed SHA-256 matches
+  `bf95bd0915e7c9bd1a5b40d57e600be0f129d775078ac074ce87a251ec231429`.
+  Both cosmic and lunar ephemeris source hashes match host/guest. Verification:
+  187 tests, strict Clippy/release build, architecture 6/6, formatting/diff and
+  explicit route timing probe passed. Next: owner visual review of grazing Sun,
+  prominence/surface activity, 40,000 km passes, live altitude and dated Moon.
+  Gate 6.57 remains open; no push or closure. Reload active HDAE skill and
+  project records after context shifts.
+
 - Fixed-altitude/lunar/solar-activity revision verified: 187 Rocky tests passed
   (2 manual probes ignored in the normal suite), strict Clippy and release build
   passed; architecture 6/6, formatting and diff checks passed. Native frames
