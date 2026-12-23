@@ -254,6 +254,17 @@ current-user unlock through OLM.
   scenes, reduced-motion treatment, Settings, wake, and unlock transitions.
 
 ## Evidence
+- Foreground follow-up: after the owner acknowledged the request to foreground
+  QEMU, reran `cargo test --release --manifest-path
+  crates/outpost-compositor/Cargo.toml --locked flight_frame_cost_across_route
+  -- --ignored --nocapture` in the retained guest. Passed in 12.01 seconds.
+  Collected output for samples 60–1790 seconds: mean 4.369–13.076 ms,
+  worst p95 13.629 ms, maximum 14.683 ms at 1280x800. The initial 0-second
+  output was not retained in the collected tool chunk, so excluded from this
+  range. The broad slowdown below was absent without code/runtime changes.
+  This supports an execution-condition explanation but does not prove host
+  background throttling. Live presentation FPS and owner visual acceptance
+  remain unverified. No VM restart or host setting changes were made.
 - Expedition revision `1e22077` is installed in the retained Rocky VM. The
   installed/release SHA-256 matches
   `dd029793853d10b229d39396d7ac50ad90593b9db3a3848ac86861c0fdd46053`.

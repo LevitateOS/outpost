@@ -1,14 +1,14 @@
 # Current checkpoint
 
-- Revision `1e22077` deployed and Outpost restarted; installed/release and
-  source/asset hashes match. 143 tests and strict Clippy passed. Visual frames
-  show the revised Earth and Saturn ring pass. The 30-minute expedition is
-  implemented, but performance acceptance is partial: the latest guest timings
-  remain much slower than the exact renderer running natively (5–15 ms).
-  Exact next action: after the owner foregrounds the existing QEMU window,
-  rerun the route timing probe to test background-throttling attribution.
-  Do not restart the retained VM or alter host settings without direction.
-  Gate 6.57 remains open for visual/live-motion review. No push or closure.
+- Revision `1e22077` remains deployed with matching installed/source hashes.
+  After the owner's acknowledgement of the foreground-QEMU request, the route
+  timing test passed in 12.01 seconds. Collected samples (60–1790 seconds)
+  averaged 4.37–13.08 ms per frame; worst p95 13.63 ms, maximum 14.68 ms.
+  The earlier broad guest slowdown was absent in this run; background throttling
+  is plausible but not established. These are rendering costs, not live FPS.
+  Exact next action: owner reviews Solar Journey preview for Earth fidelity,
+  camera motion and visible stutters. Gate 6.57 remains open for visual/live
+  acceptance. No runtime changes, VM restart, host setting changes or push.
 
 - Expedition implementation and realism revision: 143 tests and strict Clippy
   pass. The 30-minute route, Earth materials, Saturn pass and off-screen parent
