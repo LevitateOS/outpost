@@ -62,7 +62,7 @@ maps; these are rendered reconstructions, not recordings of a real flight.
 The 600-second route approaches the Sun, visits Mercury, Venus, Earth, Moon,
 Mars, Jupiter, Europa, Ganymede, Saturn, Enceladus, Uranus and Neptune, then
 returns through every planetary region to a solar pass and retreat. The Saturn
-pass stays above and just outside the A ring. Physical body radii and orbital
+pass stays level with Saturn and outside the tilted A ring. Physical body radii and orbital
 distances are retained. Travel time and camera
 motion are cinematic, not a feasible spacecraft flight. The current UTC date
 is captured for each ten-minute loop and held fixed throughout it. Planetary
@@ -71,10 +71,12 @@ https://ssd.jpl.nasa.gov/planets/approx_pos.html
 Earth uses the Earth/Moon barycenter approximation; satellite phases are
 illustrative circular orbits at physical distances, not accurate lunar or
 satellite ephemerides. Dates outside 1800–2050 are clamped to the nearest valid
-epoch, which is displayed on the map. UTC is used instead of TDB, appropriate
+epoch. UTC is used instead of TDB, appropriate
 for this visual approximation. Reference tests use independent JPL Horizons
 heliocentric ecliptic vectors for 2000-01-01 and 2026-12-22.
-Only the small navigation map compresses distance (marked not to scale); its
-cyan arrow marks the camera and viewing direction. Background stars are fixed
+The camera stays level with each body, with actual orbital height changes only
+during distant transfers; no artificial climbs or banking. The map is removed.
+Primary subjects have recurring fading bottom captions. The existing Milky Way
+texture uses increased exposure and is drawn behind every body. Background stars are fixed
 subpixel points; exposure is artistic so they remain visible near bright bodies.
 No Star Trek imagery, music or shot sequence is included.

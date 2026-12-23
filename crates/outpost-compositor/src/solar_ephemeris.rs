@@ -179,6 +179,7 @@ pub fn position(index: usize, day: f64) -> [f64; 3] {
         sw * si * x + cw * si * y,
     ]
 }
+#[cfg(test)]
 pub fn date_label(day: f64) -> String {
     // Proleptic Gregorian civil date from Unix days, Howard Hinnant's algorithm.
     let z = (bounded_day(day) - 2440587.5).floor() as i64 + 719468;

@@ -1,5 +1,15 @@
 # Current checkpoint
 
+- Owner requested level Solar Journey flight, bottom primary-body captions that
+  fade in/out, removal of the corner map, and a visible Milky Way behind all
+  bodies. Remove artificial camera altitude, preserve dated orbital positions
+  and physical scale, repeat captions during longer visits, expose the existing
+  galactic texture, and retain only secondary visible-body labels. Verify plane,
+  joins, clearance, captions, rendering and CPU cost; deploy to retained Rocky
+  for visual review. Planned commits: scene revision; deployment evidence.
+  Active skill `.agents/skills/hdae-development/SKILL.md`; reload after context
+  shift required. Next: implement and run regressions. Gate remains open.
+
 - Revision `c3e191f` deployed to the retained Rocky VM. Installed/release and
   all three source hashes match; OLM restarted active. 150 compositor tests,
   strict Clippy, production build, architecture 6/6, formatting/diff checks,

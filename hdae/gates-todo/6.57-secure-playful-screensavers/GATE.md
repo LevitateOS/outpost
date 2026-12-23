@@ -11,6 +11,16 @@ current-user unlock through OLM.
 
 ## Approved scope
 
+- Owner requested level Solar Journey flight, bottom primary-body captions that
+  fade in/out, removal of the corner map, and a visible Milky Way behind all
+  bodies. Remove artificial camera altitude, preserve dated orbital positions
+  and physical scale, repeat captions during longer visits, expose the existing
+  galactic texture, and retain only secondary visible-body labels. Verify plane,
+  joins, clearance, captions, rendering and CPU cost; deploy to retained Rocky
+  for visual review. Planned commits: scene revision; deployment evidence.
+  Active skill `.agents/skills/hdae-development/SKILL.md`; reload after context
+  shift required. Next: implement and run regressions. Gate remains open.
+
 - Owner approved current-date JPL approximate planetary positions frozen per
   tour, restored physical distances/apparent sizes, a ten-minute tour giving
   Earth/Moon about two minutes, gentler continuous flight, small fading labels
@@ -708,6 +718,26 @@ current-user unlock through OLM.
   passes. Two live frames four seconds apart have distinct hashes and are
   retained at `/private/tmp/outpost-abstract-mockup-match-a.png` and
   `/private/tmp/outpost-abstract-mockup-match-b.png`.
+
+## Level-flight revision evidence
+- Removed the transfer lift, Sun opening pitch, elevated comparison poses and
+  Saturn climb. Close visits stay in planes parallel to the ecliptic at each
+  body's true height; only distant transfers change between orbital heights.
+  Moon approaches start outward from their parent. This fixed a regression
+  caught at 422.65 seconds for the 2030 epoch (Saturn approach collision).
+- Removed the corner map and its unused orbit metadata. Primary body names
+  appear at bottom center, fade, and repeat every 24 seconds on longer visits;
+  secondary labels retain visibility/occultation checks.
+- Exposed the existing licensed Milky Way texture threefold in the world-space
+  backdrop. Black remains black; all planets/rings still render in front.
+- Rocky release suite: 152 passed, 2 intentionally ignored manual evidence
+  tests. Strict all-target release Clippy, production build, host architecture
+  6/6, formatting and diff checks passed. Route timing manual test passed:
+  22 sampled means 4.502–14.608 ms, worst p95 14.788 ms, max 16.632 ms.
+  These are CPU rendering costs, not live display FPS. Native exported Earth
+  and Saturn frames reviewed for backdrop, captions and removal of the map.
+- Deployment and final full-scene export pending. Gate remains open for owner
+  visual/live-motion review; tests do not establish subjective smoothness.
 
 ## Decisions and limitations
 - Owner accepted the corrected existing-light twinkle, named this scene
