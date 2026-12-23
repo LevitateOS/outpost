@@ -1,5 +1,14 @@
 # Current checkpoint
 
+- Revision `03be81b` deployed to the retained Rocky VM; release/installed SHA-256
+  `a4b1caa5e666b3600f1a2b785e054f70b943a05e74449ab002306709b382b79c`
+  and both changed source hashes match. OLM restarted active. Level flight,
+  outward moon approaches, recurring bottom captions, no map, and brighter
+  Milky Way are installed. 152 tests, strict Clippy/build, architecture 6/6,
+  formatting/diff, full-scene export and route timing passed. Sampled means
+  4.5–14.6 ms, worst p95 14.8 ms; not a live FPS claim. Next: owner reviews
+  Solar Journey motion and composition. Gate 6.57 remains open; no push/closure.
+
 - Owner requested level Solar Journey flight, bottom primary-body captions that
   fade in/out, removal of the corner map, and a visible Milky Way behind all
   bodies. Remove artificial camera altitude, preserve dated orbital positions
@@ -8,7 +17,7 @@
   joins, clearance, captions, rendering and CPU cost; deploy to retained Rocky
   for visual review. Planned commits: scene revision; deployment evidence.
   Active skill `.agents/skills/hdae-development/SKILL.md`; reload after context
-  shift required. Next: implement and run regressions. Gate remains open.
+  shift required. Implementation and regressions complete; owner review remains.
 
 - Revision `c3e191f` deployed to the retained Rocky VM. Installed/release and
   all three source hashes match; OLM restarted active. 150 compositor tests,

@@ -19,7 +19,7 @@ current-user unlock through OLM.
   joins, clearance, captions, rendering and CPU cost; deploy to retained Rocky
   for visual review. Planned commits: scene revision; deployment evidence.
   Active skill `.agents/skills/hdae-development/SKILL.md`; reload after context
-  shift required. Next: implement and run regressions. Gate remains open.
+  shift required. Implementation and regressions complete; owner review remains.
 
 - Owner approved current-date JPL approximate planetary positions frozen per
   tour, restored physical distances/apparent sizes, a ten-minute tour giving
@@ -736,8 +736,13 @@ current-user unlock through OLM.
   22 sampled means 4.502–14.608 ms, worst p95 14.788 ms, max 16.632 ms.
   These are CPU rendering costs, not live display FPS. Native exported Earth
   and Saturn frames reviewed for backdrop, captions and removal of the map.
-- Deployment and final full-scene export pending. Gate remains open for owner
-  visual/live-motion review; tests do not establish subjective smoothness.
+- Full-scene export passed (`/tmp/outpost-level-tour` in guest); production Earth
+  frame retrieved to `/private/tmp/outpost-level-earth.png` and reviewed.
+  Revision `03be81b` installed in the retained VM; release/installed SHA-256
+  `a4b1caa5e666b3600f1a2b785e054f70b943a05e74449ab002306709b382b79c`
+  matches, as do host/guest changed source hashes. OLM restarted active.
+  Gate remains open for owner visual/live-motion review; tests do not establish
+  subjective smoothness. No push, publication or closure.
 
 ## Decisions and limitations
 - Owner accepted the corrected existing-light twinkle, named this scene
