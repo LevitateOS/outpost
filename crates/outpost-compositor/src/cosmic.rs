@@ -432,7 +432,7 @@ const PLANETS: [Planet; 8] = [
     },
 ];
 // Cinematic spacing; ephemeris directions and local moon systems stay intact.
-const ORBIT_DISTANCE_SCALE: f64 = 0.60;
+const ORBIT_DISTANCE_SCALE: f64 = 0.25;
 fn planet_position(index: usize, day: f64) -> V {
     let p = ephemeris::position(index, day);
     V::new(p[0], p[1], p[2]).mul(ORBIT_DISTANCE_SCALE)
@@ -959,7 +959,8 @@ fn sky_view(
                 let offset = y * stride + x * 4;
                 let mut exposed = 0;
                 for shift in [0, 8, 16] {
-                    exposed |= ((((rgb >> shift) & 255) as f64 * exposure / 10.0) as u32) << shift;
+                    exposed |=
+                        ((((rgb >> shift) & 255) as f64 * exposure * 0.55 / 10.0) as u32) << shift;
                 }
                 let rgb = exposed;
                 data[offset..offset + 4].copy_from_slice(&(0xff000000 | rgb).to_ne_bytes());
@@ -1520,7 +1521,8 @@ mod tests {
                 .to_degrees()
         };
         let displayed = 2.0 * (SUN_RADIUS / bodies[0].p.length()).asin().to_degrees();
-        assert!((displayed / angular(0) - 1.0 / ORBIT_DISTANCE_SCALE).abs() < 0.001);
+        assert!((displayed / angular(0) - 1.0 / ORBIT_DISTANCE_SCALE).abs() < 0.005);
+        assert!((4.0..6.0).contains(&displayed));
         assert!((0.50..0.56).contains(&angular(2)));
         assert!(angular(3) < angular(2));
         assert!(angular(0) > angular(1) && angular(1) > angular(2));

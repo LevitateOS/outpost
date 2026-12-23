@@ -1,5 +1,13 @@
 # Current checkpoint
 
+- Owner requests further compression and a dimmer Milky Way. Set heliocentric
+  spacing to 25% (from 60%), making the Sun about 2.4x wider than the last
+  revision from each planet. Keep radii, local moon spacing, dated directions,
+  level flight and persistent labels. Reduce only galactic backdrop brightness
+  to 55% of the last revision, preserving point-star brightness. Verify full
+  route clearance/continuity, apparent size and rendering, then deploy retained
+  Rocky VM for visual review. No gate closure or publication authorized.
+
 - Revision `f0be884` deployed to retained Rocky VM. Installed/release SHA-256
   `43c3838ec38afff77fc0166d781c6e806d1d807ad87a45a95bd36389d3899a38`
   and host/guest cosmic source hashes match. OLM restarted active. Final 152

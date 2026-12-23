@@ -64,7 +64,7 @@ Mars, Jupiter, Europa, Ganymede, Saturn, Enceladus, Uranus and Neptune, then
 returns through every planetary region to a solar pass and retreat. The Saturn
 pass stays level with Saturn and outside the tilted A ring. Physical body
 radii and local moon distances are retained. Planet-to-Sun distances are
-compressed to 60% for readability, preserving dated directions. Travel time and camera
+compressed to 25% for readability, preserving dated directions. Travel time and camera
 motion are cinematic, not a feasible spacecraft flight. The current UTC date
 is captured for each ten-minute loop and held fixed throughout it. Planetary
 locations use JPL's approximate Keplerian elements (Table 1, 1800–2050):
@@ -80,6 +80,7 @@ during distant transfers; no artificial climbs or banking. The map is removed.
 Primary subjects have persistent bottom captions and secondary body labels
 remain visible while in view and unoccluded. The existing Milky Way
 texture is exposed 10x before filtering, with highlight rolloff, then dimmed
-by up to half toward the Sun. It is drawn behind every body. Background stars are fixed
+by up to half toward the Sun, with overall galactic brightness at 55% of
+that exposure. Point stars retain their separate brightness. It is drawn behind every body. Background stars are fixed
 subpixel points; exposure is artistic so they remain visible near bright bodies.
 No Star Trek imagery, music or shot sequence is included.

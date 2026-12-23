@@ -11,6 +11,14 @@ current-user unlock through OLM.
 
 ## Approved scope
 
+- Owner requests further compression and a dimmer Milky Way. Set heliocentric
+  spacing to 25% (from 60%), making the Sun about 2.4x wider than the last
+  revision from each planet. Keep radii, local moon spacing, dated directions,
+  level flight and persistent labels. Reduce only galactic backdrop brightness
+  to 55% of the last revision, preserving point-star brightness. Verify full
+  route clearance/continuity, apparent size and rendering, then deploy retained
+  Rocky VM for visual review. No gate closure or publication authorized.
+
 - Owner approved modest cinematic distance compression after checking physical
   perspective, persistent labels (superseding fading), and much more visible
   Milky Way/stars, especially away from the Sun. Current epoch physical Sun
