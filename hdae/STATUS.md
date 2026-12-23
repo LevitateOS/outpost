@@ -1,5 +1,15 @@
 # Current checkpoint
 
+- Revision `e4d1dfc` deployed to retained Rocky. Installed/release SHA-256
+  `b973c9a4a51c21ff82b117583553b825669d2237b67ff7191051fb6bee456367`
+  and changed source hashes match; OLM restarted active. Final production build
+  and full-scene export passed (`/tmp/outpost-filtered-tour`); Earth/Sun frame
+  inspected at `/private/tmp/outpost-filtered-earth-sun.png`. 155 tests, strict
+  Clippy, architecture 6/6 and formatting/diff passed. Sampled CPU means
+  5.265–18.444ms, worst p95 18.740ms; no live 60fps claim. Next: owner reviews
+  surface clarity, contextual labels and continuous Earth/Moon/Sun sweep.
+  Gate 6.57 remains open; no push or closure.
+
 - Owner requests clearer planet surfaces, proportionate/contextual labels,
   moon labels only near their parent, and smoother paired-body travel. Add
   area-filtered texture levels with continuous blending to remove minification

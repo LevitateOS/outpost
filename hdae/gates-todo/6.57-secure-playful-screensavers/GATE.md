@@ -746,6 +746,16 @@ current-user unlock through OLM.
   `/private/tmp/outpost-abstract-mockup-match-b.png`.
 
 ## Surface and composition polish evidence
+
+- Revision `e4d1dfc` deployed to retained Rocky. Installed/release SHA-256
+  `b973c9a4a51c21ff82b117583553b825669d2237b67ff7191051fb6bee456367`
+  and changed source hashes match; OLM restarted active. Final production build
+  and full-scene export passed (`/tmp/outpost-filtered-tour`); Earth/Sun frame
+  inspected at `/private/tmp/outpost-filtered-earth-sun.png`. 155 tests, strict
+  Clippy, architecture 6/6 and formatting/diff passed. Sampled CPU means
+  5.265–18.444ms, worst p95 18.740ms; no live 60fps claim. Next: owner reviews
+  surface clarity, contextual labels and continuous Earth/Moon/Sun sweep.
+  Gate 6.57 remains open; no push or closure.
 - Added cached area-filtered mip levels for photographic surfaces, Sun and
   night lights, with continuous trilinear sampling based on sphere resolution.
   Corrected interpolation rounding (constant gray could lose a level under
@@ -762,7 +772,7 @@ current-user unlock through OLM.
   formatting/diff passed. Route timings: sampled means 5.265–18.444ms, worst
   p95 18.740ms, max 22.197ms. Filtering costs more than the prior point sampling;
   these CPU costs do not prove live 60fps. Full production export/build and
-  deployment in progress. Owner live clarity/motion acceptance remains open.
+  deployment passed. Owner live clarity/motion acceptance remains open.
 
 ## Solar readability revision evidence
 
