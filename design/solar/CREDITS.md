@@ -93,20 +93,23 @@ Each visit uses the shorter arcs to frame the Sun and an included moon; moon
 visits frame their parent planet. Wider arcs are used only for these contextual
 views, without a prescribed full circuit. The camera aims ahead while clearing
 the old body, accelerating earlier along the clearance segment and subsequent
-straight 20-second flight, with no final correction;
+straight flight (6 seconds to moons, 20 seconds to planets), with no final
+correction. Saved moon travel time is spent in the preceding contextual view;
 arrival and departure viewpoints remain outside the neighboring bodies.
 Travel progress uses a steeper logarithmic body-scale curve for a faster cruise
 peak and slower endpoints, with zero endpoint velocity
 and acceleration, to slow near each body rather than rushing the final approach.
 A small bottom-right readout derives speed from camera displacement in AU per
-second, divided by 299792.458 km/s. Impulse displays the fraction of c below
-light speed. Warp displays the TNG factor: W=(v/c)^(3/10) through Warp 9.
+second, divided by 299792.458 km/s. Impulse rounds to the nearest quarter step and displays 0, ¼, ½, ¾ or Full
+Impulse, without units or a delimiter. Warp displays the TNG factor: W=(v/c)^(3/10) through Warp 9.
 Above 9, log interpolation of published reference points approaches the Warp 10
 limit; it is an illustrative conversion, not an exact canonical equation.
-The formatted readout never rounds up to Warp 10. Reference scale and Okuda's
+Warp displays one decimal place, capped at 9.9 so it never rounds up to Warp 10. Reference scale and Okuda's
 explanation of the hand-drawn high-warp curve:
 https://www.calormen.com/star_trek/FAQs/warp_velocities-faq.htm
-Travel remains cinematic rather than physically possible. Surface textures
+The Sun rotates visibly once per 130 seconds (six turns per loop) while its
+viewing camera stays still. Rotation and travel remain cinematic rather than
+physically timed. Surface textures
 use area-filtered levels with continuous blending to suppress minification
 shimmer. Earth has extended Sun and Moon viewing time. The existing Milky Way
 texture is exposed 10x before filtering, with highlight rolloff, then shown

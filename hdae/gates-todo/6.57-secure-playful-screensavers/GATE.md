@@ -1209,3 +1209,31 @@ publication.
   architecture 6/6, formatting/diff and native visual checks passed. Next:
   owner reviews TNG-style warp factors, quicker departure acceleration and
   translucent overlapping names. Gate 6.57 remains open; no push or closure.
+
+## Sun rotation, simpler readout and shorter moon flights
+- Owner requests visible Sun rotation, quarter-step impulse labels without c
+  or delimiter, one-decimal Warp labels, and quicker moon navigation. Animate
+  the Sun texture at one turn per 130s (six per loop), preserving the stationary
+  Sun camera. Format 0/quarter/half/three-quarter/full impulse and one-decimal
+  Warp capped at 9.9 to avoid rounding to 10. Shorten moon flights from 20s to
+  12s, giving the saved time to contextual viewing within the existing loop.
+  Quarter impulse is not a new speed cap: existing moon legs can exceed it;
+  the long eased approach is being shortened. Verify texture-frame changes,
+  rounding, camera joins and moon arrival braking, then deploy for review.
+
+- Owner requested less than eight seconds for moon travel; set moon flights
+  to six seconds with the same eased departure/arrival curve. Keep the overall
+  route timing by spending saved transit time in the preceding viewing pass.
+  The 12-second iteration passed 172 tests and native Sun-rotation/readout checks;
+  rerun with the new six-second duration before building/installing.
+
+## Sun motion and six-second moon-flight verification
+- Final six-second moon-flight revision verified: 172 Rocky tests, strict
+  Clippy/release build, architecture 6/6 and formatting/diff passed. Native
+  Sun frames ten seconds apart show surface rotation with a stationary camera;
+  lunar approach and rounded readouts inspected. Tests cover actual rendered
+  Sun-frame differences, quarter-impulse rounding, one-decimal Warp below 10,
+  six-second transfers and gentle arrivals. Updated the duration-dependent
+  Earth-view fixture from 64 to 70 seconds after shortening flights; fixed the
+  test-only strict lint finding. Next: install and restart retained Rocky for
+  owner review. Gate 6.57 remains open; no push or closure.

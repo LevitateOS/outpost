@@ -669,6 +669,15 @@ const VISITS: [Visit; 13] = [
         end: 700.0,
     },
 ];
+fn transfer_seconds(index: usize) -> f64 {
+    if index + 1 == VISITS.len() {
+        0.0
+    } else if matches!(VISITS[index + 1].body, 8 | 10..=12) {
+        6.0
+    } else {
+        TRANSFER_SECONDS
+    }
+}
 fn opening_direction() -> V {
     V::new(0.25, -0.90, 0.0).unit()
 }
@@ -952,7 +961,7 @@ fn solar_camera_at(time: f64, day: f64) -> Camera {
         let index = VISITS.iter().position(|v| t < v.end).unwrap();
         let visit = VISITS[index];
         let start = if index == 0 { 20.0 } else { visit.start };
-        let transit = if index == 12 { 0.0 } else { TRANSFER_SECONDS };
+        let transit = transfer_seconds(index);
         let departure = visit.end - transit;
         if t < departure {
             route_pose(&bodies, index, (t - start) / (departure - start))
@@ -1212,7 +1221,8 @@ fn solar_bodies_at(time: f64, day: f64) -> Vec<SolarBody> {
         radius: SUN_RADIUS,
         map: SUN_MAP,
         tilt: 0.126,
-        spin: time / 2500.0,
+        // Six full cinematic rotations per loop, so the texture loops cleanly.
+        spin: time / 130.0,
     });
     for (parent, radius, orbit, period, phase, map) in [
         (4, 1560.8, 671100.0, 3.551, 3.2, 9),
@@ -1466,7 +1476,7 @@ fn visit_motion_start(index: usize) -> f64 {
 fn aim_times(index: usize) -> (f64, f64) {
     let visit = VISITS[index];
     let start = visit_motion_start(index);
-    let duration = visit.end - TRANSFER_SECONDS - start;
+    let duration = visit.end - transfer_seconds(index) - start;
     (
         start + duration * VIEW_PHASE,
         start + duration * (VIEW_PHASE + (1.0 - VIEW_PHASE) * AIM_PHASE),
@@ -1582,14 +1592,18 @@ fn warp_factor(speed_c: f64) -> f64 {
 }
 fn speed_text(speed_c: f64) -> String {
     if speed_c < 1.0 {
-        format!("Impulse · {:.2} c", speed_c)
+        let quarter = (speed_c.clamp(0.0, 1.0) * 4.0).round() as usize;
+        [
+            "0 Impulse",
+            "¼ Impulse",
+            "½ Impulse",
+            "¾ Impulse",
+            "Full Impulse",
+        ][quarter]
+            .to_owned()
     } else {
-        let factor = warp_factor(speed_c);
-        if factor < 9.0 {
-            format!("Warp {:.2}", factor)
-        } else {
-            format!("Warp {:.4}", factor.min(9.9999))
-        }
+        // One decimal cannot represent the asymptote; never round to Warp 10.
+        format!("Warp {:.1}", warp_factor(speed_c).min(9.9))
     }
 }
 fn draw_travel_speed(c: &Context, w: f64, h: f64, time: f64, day: f64) -> Result<(), Error> {
@@ -1985,7 +1999,7 @@ mod tests {
         assert!((0.50..0.56).contains(&angular(2)));
         assert!(angular(3) < angular(2));
         assert!(angular(0) > angular(1) && angular(1) > angular(2));
-        assert_eq!(VISITS[3].end - VISITS[3].start - TRANSFER_SECONDS, 56.0);
+        assert_eq!(VISITS[3].end - VISITS[3].start - transfer_seconds(3), 70.0);
     }
     #[test]
     fn surface_minification_removes_checkerboard_aliasing() {
@@ -2215,8 +2229,8 @@ mod tests {
     }
     #[test]
     fn speed_readout_uses_camera_distance_and_light_speed_units() {
-        assert_eq!(speed_text(0.25), "Impulse · 0.25 c");
-        assert_eq!(speed_text(12.0), "Warp 2.11");
+        assert_eq!(speed_text(0.25), "¼ Impulse");
+        assert_eq!(speed_text(12.0), "Warp 2.1");
         for day in [2451545.0, 2461396.5, 2462502.5] {
             assert!(travel_speed_c(40.0, day) < 1e-8);
             let peak = (520..720)
@@ -2225,6 +2239,65 @@ mod tests {
             assert!(peak > 1.0);
             assert!(travel_speed_c(52.1, day) < peak * 0.01);
             assert!(travel_speed_c(71.9, day) < peak * 0.01);
+        }
+    }
+    #[test]
+    fn speed_labels_round_to_quarter_impulse_and_one_warp_decimal() {
+        for (speed, text) in [
+            (0.0, "0 Impulse"),
+            (0.124, "0 Impulse"),
+            (0.125, "¼ Impulse"),
+            (0.374, "¼ Impulse"),
+            (0.375, "½ Impulse"),
+            (0.625, "¾ Impulse"),
+            (0.875, "Full Impulse"),
+            (1.0, "Warp 1.0"),
+            (3053.0, "Warp 9.9"),
+            (1e9, "Warp 9.9"),
+        ] {
+            assert_eq!(speed_text(speed), text);
+        }
+    }
+    #[test]
+    fn sun_surface_rotates_visibly_during_the_stationary_view() {
+        let assets = SolarAssets::load().unwrap();
+        let geometry = sphere_geometry(96);
+        let cam = solar_camera(30.0);
+        let pixels = |time| {
+            let image = photo_sphere(&assets, &geometry, 96, &solar_bodies(time)[9], cam).unwrap();
+            let mut data = Vec::new();
+            image
+                .with_data(|bytes| data.extend_from_slice(bytes))
+                .unwrap();
+            data
+        };
+        let a = pixels(25.0);
+        let b = pixels(35.0);
+        assert!(
+            a.as_chunks::<4>()
+                .0
+                .iter()
+                .zip(b.as_chunks::<4>().0.iter())
+                .filter(|(x, y)| x != y)
+                .count()
+                > 96 * 96 / 4
+        );
+        assert!(solar_camera(25.0).eye.sub(solar_camera(35.0).eye).length() < 1e-12);
+    }
+    #[test]
+    fn moon_flights_are_shorter_and_still_arrive_gently() {
+        for (i, pair) in VISITS.windows(2).enumerate() {
+            if !matches!(pair[1].body, 8 | 10..=12) {
+                continue;
+            }
+            let duration = transfer_seconds(i);
+            assert_eq!(duration, 6.0);
+            let departure = pair[0].end - duration;
+            let arrival = solar_camera(pair[0].end).eye;
+            let before = solar_camera(pair[0].end - 0.01).eye;
+            let body = &solar_bodies(0.0)[pair[1].body];
+            assert!(arrival.sub(before).length() < body.radius * 0.001);
+            assert!(solar_camera(departure).eye.sub(arrival).length() > body.radius * 2.0);
         }
     }
     #[test]
@@ -2239,7 +2312,7 @@ mod tests {
         ] {
             assert!((warp_factor(v) - w).abs() < 0.00001);
         }
-        assert_eq!(speed_text(36.9), "Warp 2.95");
+        assert_eq!(speed_text(36.9), "Warp 3.0");
         assert!(!speed_text(1e30).contains("10."));
         let mut previous = 0.0;
         for i in 0..1000 {
@@ -2438,7 +2511,7 @@ mod tests {
         let mut points = vec![0.0, 20.0, 700.0, 720.0, 740.0, 755.0, 780.0];
         for (i, visit) in VISITS.iter().enumerate() {
             let start = if i == 0 { 20.0 } else { visit.start };
-            let end = visit.end - if i == 12 { 0.0 } else { TRANSFER_SECONDS };
+            let end = visit.end - transfer_seconds(i);
             let view_end = if i < 12 { VIEW_PHASE } else { 1.0 };
             for f in [0.4, 0.5, 0.8, 0.9, 1.0] {
                 points.push(start + (end - start) * view_end * f);
@@ -2447,7 +2520,7 @@ mod tests {
                 points.push(start + (end - start) * VIEW_PHASE);
                 points.push(aim_times(i).1);
                 for f in [0.0, TURN_PHASE, 1.0] {
-                    points.push(end + TRANSFER_SECONDS * f);
+                    points.push(end + transfer_seconds(i) * f);
                 }
             }
         }
