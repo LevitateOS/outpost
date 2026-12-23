@@ -1443,40 +1443,59 @@ impl SolarAssets {
         // Composite the photographic cloud layer once in texture space. This
         // buys finer sphere detail without three bilinear lookups per pixel.
         let earth = &mut maps[0];
-        for y in 0..earth.height {
-            for x in 0..earth.width {
-                let i = y * earth.width + x;
-                let u = x as f64 / earth.width as f64;
-                let v = y as f64 / (earth.height - 1) as f64;
-                let cover = ((cloud.sample(u, v) & 255) as f64 / 255.0 * 1.35).min(1.0);
-                let rgb = earth.pixels[i];
-                let ocean =
-                    (((rgb & 255) as f64 - ((rgb >> 16) & 255) as f64) / 35.0).clamp(0.0, 1.0);
-                let mut pixel = 0xff000000;
-                for (shift, water) in [(16, 7.0), (8, 24.0), (0, 46.0)] {
-                    let land = ((rgb >> shift) & 255) as f64;
-                    let surface = land * (1.0 - ocean * 0.20) + water * ocean * 0.20;
-                    pixel |= ((surface * (1.0 - cover) + 248.0 * cover) as u32) << shift;
-                }
-                earth.pixels[i] = pixel;
+        let width = earth.width;
+        let height = earth.height;
+        let chunk_size = earth.pixels.len().div_ceil(4);
+        std::thread::scope(|scope| {
+            for (chunk, pixels) in earth.pixels.chunks_mut(chunk_size).enumerate() {
+                let cloud = &cloud;
+                scope.spawn(move || {
+                    for (offset, pixel) in pixels.iter_mut().enumerate() {
+                        let i = chunk * chunk_size + offset;
+                        let cover = ((cloud.sample(
+                            (i % width) as f64 / width as f64,
+                            (i / width) as f64 / (height - 1) as f64,
+                        ) & 255) as f64
+                            / 255.0
+                            * 1.35)
+                            .min(1.0);
+                        let rgb = *pixel;
+                        let ocean = (((rgb & 255) as f64 - ((rgb >> 16) & 255) as f64) / 35.0)
+                            .clamp(0.0, 1.0);
+                        *pixel = 0xff000000;
+                        for (shift, water) in [(16, 7.0), (8, 24.0), (0, 46.0)] {
+                            let land = ((rgb >> shift) & 255) as f64;
+                            let surface = land * (1.0 - ocean * 0.20) + water * ocean * 0.20;
+                            *pixel |= ((surface * (1.0 - cover) + 248.0 * cover) as u32) << shift;
+                        }
+                    }
+                });
             }
-        }
-        for y in 0..night.height {
-            for x in 0..night.width {
-                let i = y * night.width + x;
-                let cloud = (cloud.sample(
-                    x as f64 / night.width as f64,
-                    y as f64 / (night.height - 1) as f64,
-                ) & 255) as f64
-                    / 255.0;
-                let mut pixel = 0xff000000;
-                for shift in [16, 8, 0] {
-                    pixel |= ((((night.pixels[i] >> shift) & 255) as f64 * (1.0 - cloud)) as u32)
-                        << shift;
-                }
-                night.pixels[i] = pixel;
+        });
+        let width = night.width;
+        let height = night.height;
+        let chunk_size = night.pixels.len().div_ceil(4);
+        std::thread::scope(|scope| {
+            for (chunk, pixels) in night.pixels.chunks_mut(chunk_size).enumerate() {
+                let cloud = &cloud;
+                scope.spawn(move || {
+                    for (offset, pixel) in pixels.iter_mut().enumerate() {
+                        let i = chunk * chunk_size + offset;
+                        let cover = (cloud.sample(
+                            (i % width) as f64 / width as f64,
+                            (i / width) as f64 / (height - 1) as f64,
+                        ) & 255) as f64
+                            / 255.0;
+                        let rgb = *pixel;
+                        *pixel = 0xff000000;
+                        for shift in [16, 8, 0] {
+                            *pixel |=
+                                ((((rgb >> shift) & 255) as f64 * (1.0 - cover)) as u32) << shift;
+                        }
+                    }
+                });
             }
-        }
+        });
         let stars = (0..20000)
             .map(|i| {
                 let z = noise(i * 3) * 2.0 - 1.0;
@@ -2040,7 +2059,7 @@ fn draw_close_body(
     w: f64,
     h: f64,
 ) -> Result<(), Error> {
-    let sw = w.min(if body.map == 0 { 1280.0 } else { 640.0 }).ceil() as usize;
+    let sw = w.min(if body.map == 0 { 960.0 } else { 640.0 }).ceil() as usize;
     let sh = (sw as f64 * h / w).ceil() as usize;
     let mut image = ImageSurface::create(Format::ARgb32, sw as i32, sh as i32)?;
     let stride = image.stride() as usize;

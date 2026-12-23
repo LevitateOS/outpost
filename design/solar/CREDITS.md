@@ -22,7 +22,7 @@ https://www.solarsystemscope.com/textures/download/8k_earth_nightmap.jpg
 Converted to PNG without resizing. These are photographic composites, not live
 weather. The renderer composites clouds once into the day/night maps, preserves
 filtered mip levels, and uses exact angular projection for Earth's finer detail.
-Near-Earth viewport rays render up to 1280 pixels wide (previously 640), in at
+Near-Earth viewport rays render up to 960 pixels wide (previously 640), in at
 most four independent CPU row stripes sharing the same shader. Other bodies'
 sampling, camera paths, night-side atmosphere and physical geometry are unchanged.
 
