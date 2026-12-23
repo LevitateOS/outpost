@@ -11,6 +11,15 @@ current-user unlock through OLM.
 
 ## Approved scope
 
+- Owner requests clearer planet surfaces, proportionate/contextual labels,
+  moon labels only near their parent, and smoother paired-body travel. Add
+  area-filtered texture levels with continuous blending to remove minification
+  shimmer; suppress opening label clusters and unresolved planet labels, scale
+  label fonts by apparent size, retain local moon labels. Make Earth daylight,
+  Moon and Sun viewpoints one continuous sweep without a midpoint stop. Verify
+  anti-aliasing, label context, continuity, clearance and CPU cost; deploy for
+  owner visual review. Keep 25% spacing, dimmer Milky Way and existing lock path.
+
 - Owner requests further compression and a dimmer Milky Way. Set heliocentric
   spacing to 25% (from 60%), making the Sun about 2.4x wider than the last
   revision from each planet. Keep radii, local moon spacing, dated directions,
@@ -735,6 +744,25 @@ current-user unlock through OLM.
   passes. Two live frames four seconds apart have distinct hashes and are
   retained at `/private/tmp/outpost-abstract-mockup-match-a.png` and
   `/private/tmp/outpost-abstract-mockup-match-b.png`.
+
+## Surface and composition polish evidence
+- Added cached area-filtered mip levels for photographic surfaces, Sun and
+  night lights, with continuous trilinear sampling based on sphere resolution.
+  Corrected interpolation rounding (constant gray could lose a level under
+  fractional weights). Checkerboard reduction and level-boundary continuity
+  regressions pass. Close Earth frames inspected for surface clarity.
+- Secondary labels scale 8–22px with apparent size. Opening wide view omits
+  secondary labels, unresolved distant planets are omitted, and moon labels
+  require the current parent system. Subject bottom captions stay visible.
+- Earth daylight, Moon-facing and Sun-facing poses now use a normalized cubic
+  path with a continuous midpoint tangent, instead of stopping at the Moon
+  view. Level flight, clearances, endpoint continuity and paired visibility
+  regressions pass across the existing three-date route suite.
+- Rocky: 155 tests passed, strict release Clippy passed; architecture 6/6,
+  formatting/diff passed. Route timings: sampled means 5.265–18.444ms, worst
+  p95 18.740ms, max 22.197ms. Filtering costs more than the prior point sampling;
+  these CPU costs do not prove live 60fps. Full production export/build and
+  deployment in progress. Owner live clarity/motion acceptance remains open.
 
 ## Solar readability revision evidence
 

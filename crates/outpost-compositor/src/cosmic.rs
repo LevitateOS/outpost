@@ -312,7 +312,62 @@ impl Texture {
                 .zip(weights)
                 .map(|(p, w)| ((p >> shift) & 255) as f64 * w)
                 .sum::<f64>();
-            rgb |= (channel as u32) << shift;
+            rgb |= (channel.round() as u32) << shift;
+        }
+        rgb
+    }
+}
+// Area-filtered texture levels suppress undersampling shimmer on small spheres.
+struct SurfaceTexture {
+    levels: Vec<Texture>,
+}
+impl SurfaceTexture {
+    fn new(source: Texture) -> Self {
+        let mut levels = vec![source];
+        while levels.last().unwrap().width > 32 && levels.last().unwrap().height > 2 {
+            let source = levels.last().unwrap();
+            let width = source.width / 2;
+            let height = source.height / 2;
+            let mut pixels = Vec::with_capacity(width * height);
+            for y in 0..height {
+                for x in 0..width {
+                    let samples = [
+                        source.pixels[2 * y * source.width + 2 * x],
+                        source.pixels[2 * y * source.width + 2 * x + 1],
+                        source.pixels[(2 * y + 1) * source.width + 2 * x],
+                        source.pixels[(2 * y + 1) * source.width + 2 * x + 1],
+                    ];
+                    let mut rgb = 0;
+                    for shift in [0, 8, 16] {
+                        rgb |=
+                            (samples.iter().map(|p| (p >> shift) & 255).sum::<u32>() / 4) << shift;
+                    }
+                    pixels.push(rgb);
+                }
+            }
+            levels.push(Texture {
+                pixels,
+                width,
+                height,
+            });
+        }
+        Self { levels }
+    }
+    fn lod(&self, diameter: usize) -> f64 {
+        (self.levels[0].width as f64 / (PI * diameter as f64))
+            .log2()
+            .clamp(0.0, (self.levels.len() - 1) as f64)
+    }
+    fn sample(&self, u: f64, v: f64, lod: f64) -> u32 {
+        let low = lod.floor() as usize;
+        let high = (low + 1).min(self.levels.len() - 1);
+        let a = self.levels[low].sample(u, v);
+        let b = self.levels[high].sample(u, v);
+        let mut rgb = 0;
+        for shift in [0, 8, 16] {
+            let value = ((a >> shift) & 255) as f64 * (1.0 - lod.fract())
+                + ((b >> shift) & 255) as f64 * lod.fract();
+            rgb |= (value.round() as u32) << shift;
         }
         rgb
     }
@@ -672,6 +727,39 @@ fn orbit_blend(center: V, a: (V, V), b: (V, V), phase: f64) -> (V, V) {
         eye.add(aim.mul(da.length() * (1.0 - u) + db.length() * u)),
     )
 }
+fn through_three(a: V, middle: V, b: V, u: f64) -> V {
+    let tangent = b.sub(a).mul(0.5);
+    let (p, q, m, n, t) = if u < 0.5 {
+        (a, middle, middle.sub(a), tangent, u * 2.0)
+    } else {
+        (middle, b, tangent, b.sub(middle), (u - 0.5) * 2.0)
+    };
+    p.mul(2.0 * t * t * t - 3.0 * t * t + 1.0)
+        .add(m.mul(t * t * t - 2.0 * t * t + t))
+        .add(q.mul(-2.0 * t * t * t + 3.0 * t * t))
+        .add(n.mul(t * t * t - t * t))
+}
+fn orbit_through(center: V, a: (V, V), middle: (V, V), b: (V, V), phase: f64) -> (V, V) {
+    let u = smooth(phase);
+    let offsets = [a.0.sub(center), middle.0.sub(center), b.0.sub(center)];
+    let radial = through_three(offsets[0].unit(), offsets[1].unit(), offsets[2].unit(), u).unit();
+    let distance = through_three(
+        V::new(offsets[0].length(), 0.0, 0.0),
+        V::new(offsets[1].length(), 0.0, 0.0),
+        V::new(offsets[2].length(), 0.0, 0.0),
+        u,
+    )
+    .x;
+    let eye = center.add(radial.mul(distance));
+    let aim = through_three(
+        a.1.sub(a.0).unit(),
+        middle.1.sub(middle.0).unit(),
+        b.1.sub(b.0).unit(),
+        u,
+    )
+    .unit();
+    (eye, eye.add(aim.mul(distance)))
+}
 fn visit_pose(bodies: &[SolarBody], index: usize, phase: f64) -> (V, V) {
     let body = &bodies[index];
     if index == 9 || index == 5 {
@@ -695,11 +783,7 @@ fn visit_pose(bodies: &[SolarBody], index: usize, phase: f64) -> (V, V) {
     if index == 2 {
         // Home gets three connected viewpoints: daylight, Moon-facing, Sun-facing.
         let moon = comparison_pose(bodies, 2, 8);
-        if phase < 0.5 {
-            orbit_blend(body.p, start, moon, phase * 2.0)
-        } else {
-            orbit_blend(body.p, moon, end, (phase - 0.5) * 2.0)
-        }
+        orbit_through(body.p, start, moon, end, phase)
     } else {
         orbit_blend(body.p, start, end, phase)
     }
@@ -855,11 +939,11 @@ fn diffuse_sky(source: Texture) -> Texture {
     }
 }
 struct SolarAssets {
-    maps: Vec<Texture>,
+    maps: Vec<SurfaceTexture>,
     sky: Texture,
     stars: Vec<(V, f64, f64)>,
-    night: Texture,
-    sun: Texture,
+    night: SurfaceTexture,
+    sun: SurfaceTexture,
     rings: Texture,
 }
 impl SolarAssets {
@@ -920,11 +1004,11 @@ impl SolarAssets {
             })
             .collect();
         Ok(Self {
-            maps,
+            maps: maps.into_iter().map(SurfaceTexture::new).collect(),
             sky: diffuse_sky(Texture::load(SKY_BYTES)?),
             stars,
-            night,
-            sun: Texture::load(SUN_BYTES)?,
+            night: SurfaceTexture::new(night),
+            sun: SurfaceTexture::new(Texture::load(SUN_BYTES)?),
             rings: ring_profile(include_bytes!("../../../design/solar/saturn_ring.png"))?,
         })
     }
@@ -1072,6 +1156,8 @@ fn photo_sphere(
     } else {
         &assets.maps[body.map]
     };
+    let lod = texture.lod(size);
+    let night_lod = assets.night.lod(size);
     {
         let mut data = image.data().map_err(|_| Error::ReadError)?;
         for (i, p) in geometry.iter().enumerate() {
@@ -1087,7 +1173,7 @@ fn photo_sphere(
             let nz = -n.y * st + n.z * ct;
             let u = texture_atan2(ny, n.x) / TAU + 0.5 + body.spin;
             let v = 0.5 - texture_asin(nz) / PI;
-            let rgb = texture.sample(u, v);
+            let rgb = texture.sample(u, v, lod);
             let mut diffuse = if body.map == SUN_MAP {
                 1.0
             } else {
@@ -1127,7 +1213,7 @@ fn photo_sphere(
                 }
                 let dark = (1.0 - diffuse * 8.0).clamp(0.0, 1.0);
                 let night = if dark > 0.0 {
-                    assets.night.sample(u, v)
+                    assets.night.sample(u, v, night_lod)
                 } else {
                     0
                 };
@@ -1332,6 +1418,35 @@ fn body_unobscured(index: usize, bodies: &[SolarBody], camera: Camera) -> bool {
         !(along > 0.0 && along < distance && perpendicular < other.radius * other.radius)
     })
 }
+fn label_font(index: usize, time: f64, radius: f64, h: f64) -> Option<f64> {
+    let focus = primary_body(time);
+    if time.rem_euclid(JOURNEY_SECONDS) < 30.0 || focus == Some(index) {
+        return None;
+    }
+    let parent = match index {
+        8 => Some(2),
+        10 | 12 => Some(4),
+        11 => Some(5),
+        _ => None,
+    };
+    if let Some(parent) = parent {
+        let focus_parent = match focus {
+            Some(8) => Some(2),
+            Some(10 | 12) => Some(4),
+            Some(11) => Some(5),
+            _ => focus,
+        };
+        if focus_parent != Some(parent) {
+            return None;
+        }
+    }
+    // Omit unresolvable distant specks; keep Sun and the local moon family named.
+    if radius < 0.65 && index != 9 && parent.is_none() {
+        return None;
+    }
+    let scale = smooth((radius - 1.0) / 35.0);
+    Some((h * (0.011 + 0.008 * scale)).clamp(8.0, 22.0))
+}
 fn draw_navigation(
     c: &Context,
     w: f64,
@@ -1341,9 +1456,7 @@ fn draw_navigation(
     bodies: &[SolarBody],
 ) -> Result<(), Error> {
     c.save()?;
-    let font = (h * 0.014).clamp(9.0, 16.0);
     c.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-    c.set_font_size(font);
     // Label only actual bodies in front of the camera and not occulted by
     // another sphere. No names are attached to backdrop stars.
     let mut occupied: Vec<(f64, f64, f64)> = Vec::new();
@@ -1362,6 +1475,10 @@ fn draw_navigation(
         if x < 0.0 || x > w || y < 0.0 || y > h {
             continue;
         }
+        let Some(font) = label_font(i, time, r, h) else {
+            continue;
+        };
+        c.set_font_size(font);
         let alpha = 0.80;
         let ext = c.text_extents(BODY_NAMES[i])?;
         let tx = (x + r + 8.0).clamp(12.0, w - ext.width() - 18.0);
@@ -1536,6 +1653,51 @@ mod tests {
                 assert!(body_unobscured(i, &bodies, camera));
             }
         }
+    }
+    #[test]
+    fn surface_minification_removes_checkerboard_aliasing() {
+        let source = Texture {
+            width: 128,
+            height: 64,
+            pixels: (0..128 * 64)
+                .map(|i| {
+                    if (i % 128 + i / 128) % 2 == 0 {
+                        0xffffff
+                    } else {
+                        0
+                    }
+                })
+                .collect(),
+        };
+        let map = SurfaceTexture::new(source);
+        let lod = map.lod(16);
+        for i in 0..100 {
+            let rgb = map.sample(i as f64 / 99.0, 0.5, lod);
+            assert_eq!(rgb, 0x7f7f7f);
+        }
+        let a = map.sample(0.3, 0.4, 0.9999);
+        let b = map.sample(0.3, 0.4, 1.0001);
+        assert!(((a & 255) as i32 - (b & 255) as i32).abs() <= 1);
+    }
+    #[test]
+    fn labels_follow_distance_and_local_moon_context() {
+        for i in 0..13 {
+            assert!(label_font(i, 0.0, 50.0, 800.0).is_none());
+        }
+        assert!(label_font(8, 55.0, 20.0, 800.0).is_none());
+        assert!(label_font(8, 140.0, 2.0, 800.0).is_some());
+        assert!(label_font(10, 140.0, 20.0, 800.0).is_none());
+        assert!(label_font(10, 300.0, 2.0, 800.0).is_some());
+        assert!(label_font(3, 140.0, 0.1, 800.0).is_none());
+        assert!(
+            label_font(3, 140.0, 2.0, 800.0).unwrap() < label_font(3, 140.0, 40.0, 800.0).unwrap()
+        );
+    }
+    #[test]
+    fn earth_sweep_does_not_stop_at_lunar_view() {
+        let before = solar_camera(149.99);
+        let after = solar_camera(150.01);
+        assert!(after.eye.sub(before.eye).length() > 1e-9);
     }
     #[test]
     fn labels_reject_hidden_bodies() {

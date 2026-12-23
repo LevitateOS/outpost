@@ -1,5 +1,14 @@
 # Current checkpoint
 
+- Owner requests clearer planet surfaces, proportionate/contextual labels,
+  moon labels only near their parent, and smoother paired-body travel. Add
+  area-filtered texture levels with continuous blending to remove minification
+  shimmer; suppress opening label clusters and unresolved planet labels, scale
+  label fonts by apparent size, retain local moon labels. Make Earth daylight,
+  Moon and Sun viewpoints one continuous sweep without a midpoint stop. Verify
+  anti-aliasing, label context, continuity, clearance and CPU cost; deploy for
+  owner visual review. Keep 25% spacing, dimmer Milky Way and existing lock path.
+
 - Revision `4ac3137` deployed to retained Rocky, OLM restarted active. Release
   and installed SHA-256 match:
   `0e2b887e262a78fdd6d3bbba024270bef0436270770b122030b957ef802ae61c`.

@@ -77,8 +77,11 @@ for this visual approximation. Reference tests use independent JPL Horizons
 heliocentric ecliptic vectors for 2000-01-01 and 2026-12-22.
 The camera stays level with each body, with actual orbital height changes only
 during distant transfers; no artificial climbs or banking. The map is removed.
-Primary subjects have persistent bottom captions and secondary body labels
-remain visible while in view and unoccluded. The existing Milky Way
+Primary subjects have persistent bottom captions. Secondary labels scale with
+apparent size, skip unresolved distant planets and the opening wide view, and
+show moons only during exploration of their parent system. Surface textures
+use area-filtered levels with continuous blending to suppress minification
+shimmer. Earth follows a continuous daylight/Moon/Sun camera sweep. The existing Milky Way
 texture is exposed 10x before filtering, with highlight rolloff, then dimmed
 by up to half toward the Sun, with overall galactic brightness at 55% of
 that exposure. Point stars retain their separate brightness. It is drawn behind every body. Background stars are fixed
