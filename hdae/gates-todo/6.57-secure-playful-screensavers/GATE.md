@@ -737,6 +737,17 @@ current-user unlock through OLM.
   `/private/tmp/outpost-abstract-mockup-match-b.png`.
 
 ## Solar readability revision evidence
+
+- Revision `4ac3137` deployed to retained Rocky, OLM restarted active. Release
+  and installed SHA-256 match:
+  `0e2b887e262a78fdd6d3bbba024270bef0436270770b122030b957ef802ae61c`.
+  Host/guest changed source hashes match. 152 tests, strict Clippy/build,
+  architecture 6/6, formatting/diff checks and route timing passed. Sampled
+  means 5.145–15.441 ms, worst p95 15.698 ms; one maximum 38.209 ms, not live
+  FPS. Native Mercury (64s) and Earth (140s) renders reviewed: larger Sun,
+  dimmer Milky Way, unchanged bright point stars and persistent captions.
+  Next: owner visual review of 25% spacing and 55% galactic brightness.
+  Gate 6.57 remains open; no push or closure.
 - Verified original apparent solar diameter at UTC epoch 2461397.5: Mercury
   0.4665 AU / 1.142 degrees / 15.2 px at 800px height; Earth 0.9837 AU /
   0.542 degrees / 7.2 px. NASA Mercury facts and lithograph corroborate the

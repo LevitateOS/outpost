@@ -1,5 +1,16 @@
 # Current checkpoint
 
+- Revision `4ac3137` deployed to retained Rocky, OLM restarted active. Release
+  and installed SHA-256 match:
+  `0e2b887e262a78fdd6d3bbba024270bef0436270770b122030b957ef802ae61c`.
+  Host/guest changed source hashes match. 152 tests, strict Clippy/build,
+  architecture 6/6, formatting/diff checks and route timing passed. Sampled
+  means 5.145–15.441 ms, worst p95 15.698 ms; one maximum 38.209 ms, not live
+  FPS. Native Mercury (64s) and Earth (140s) renders reviewed: larger Sun,
+  dimmer Milky Way, unchanged bright point stars and persistent captions.
+  Next: owner visual review of 25% spacing and 55% galactic brightness.
+  Gate 6.57 remains open; no push or closure.
+
 - Owner requests further compression and a dimmer Milky Way. Set heliocentric
   spacing to 25% (from 60%), making the Sun about 2.4x wider than the last
   revision from each planet. Keep radii, local moon spacing, dated directions,
