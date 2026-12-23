@@ -1,5 +1,13 @@
 # Current checkpoint
 
+- Revision `32d1477` deployed to retained Rocky; OLM restarted active.
+  Release/installed SHA-256 matches:
+  `68751dab66adf59836aa25eb677c95cb361fff3d4df5cfb66024ca75eb80b9ec`.
+  Changed source hash matches host/guest. 169 tests, strict Clippy/build,
+  architecture 6/6, formatting/diff and native visual checks passed. Next:
+  owner reviews TNG-style warp factors, quicker departure acceleration and
+  translucent overlapping names. Gate 6.57 remains open; no push or closure.
+
 - TNG conversion, earlier departure and translucent overlap verified: 169
   Rocky tests, strict Clippy, architecture 6/6 and formatting/diff passed.
   Native cruise and overhead frames inspected. Tests cover published warp
