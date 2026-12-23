@@ -1443,3 +1443,14 @@ publication.
   Three-epoch tests confirm warp during interplanetary turns, clear paths and
   continuous velocity. Next: finish lint/build, install in retained Rocky and
   return for owner review. Gate 6.57 remains open.
+
+## Real-size framing deployment
+- Revision `a165a5f` installed in retained Rocky; OLM restarted active.
+  Release/installed SHA-256 matches:
+  `234257abbee830e0fb27cfeebe323faf86723d3b5c2db61bbde2f7805c2ae045`.
+  Source hash matches host/guest. 181 tests, strict Clippy/release build,
+  architecture 6/6, formatting/diff and native framing checks passed.
+  Next: owner visual review of real sizes, 20,000 km baseline/full-disc
+  pullback, and warp acceleration during turns. Gate 6.57 remains open;
+  no push or closure. Reload active HDAE skill and project records after
+  context shifts.

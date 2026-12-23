@@ -1,5 +1,15 @@
 # Current checkpoint
 
+- Revision `a165a5f` installed in retained Rocky; OLM restarted active.
+  Release/installed SHA-256 matches:
+  `234257abbee830e0fb27cfeebe323faf86723d3b5c2db61bbde2f7805c2ae045`.
+  Source hash matches host/guest. 181 tests, strict Clippy/release build,
+  architecture 6/6, formatting/diff and native framing checks passed.
+  Next: owner visual review of real sizes, 20,000 km baseline/full-disc
+  pullback, and warp acceleration during turns. Gate 6.57 remains open;
+  no push or closure. Reload active HDAE skill and project records after
+  context shifts.
+
 - Real-size revision verified: 181 Rocky tests passed (2 manual probes ignored),
   architecture checks 6/6, formatting and diff checks passed. Native Sun,
   Earth, Moon and Saturn frames inspected. Sun disc is 90% of frame height;
