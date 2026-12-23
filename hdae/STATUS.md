@@ -1,5 +1,29 @@
 # Current checkpoint
 
+## Single Earth circle and fixed shared oval
+- Owner rejected the extra Earth sweep and deformed shared orbit. Earth now
+  makes exactly one revolution, without adding the context sweep. Shared motion
+  uses fixed axes and constant elevation; remove angle-dependent radial fitting.
+  Retain angular-midpoint camera aim and both full discs throughout the path.
+- Remove Target Altitude and its unused helpers; bottom-right HUD is speed only.
+- Verify ellipse equation/coplanarity/tangent continuity, exact Earth winding,
+  full-path visibility across dates/aspects, route regressions and native frames.
+  Deploy retained VM for owner review; gate remains open, no push or closure.
+
+- Rocky: 212 tests passed, three manual probes excluded. Strict Clippy and
+  release build passed; host/guest source hashes match. Test-only navigation
+  helpers are excluded from production after removing the altitude display.
+- Deployed to the retained VM and restarted OLM. Release, installed and live
+  executable SHA-256 match
+  `d7573d18f81ecd2c8a6d492df8e46d104ac582a593f069d77052d1d127b96f3d`.
+  Evidence: guest `/tmp/oval-tests.log`, `/tmp/oval-clippy.log`,
+  `/tmp/oval-build.log`; native frames `/private/tmp/outpost-cinematic/284.0.png`,
+  `312.0.png`, `342.0.png`. Gate remains open for owner motion review.
+  Next action: owner verifies the single Earth circle and fixed shared oval.
+  Active skill `.agents/skills/hdae-development/SKILL.md`; reload after context
+  shifts. No push, merge or closure.
+
+
 ## Closer shared Earth–Moon ellipse
 - Owner requests a closer ellipse while keeping both full bodies in view. Use
   the landscape horizontal field (1.08 radians versus 0.76) and reduce the end

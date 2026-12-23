@@ -2159,3 +2159,35 @@ publication.
 - Release deployed and OLM restarted successfully. Release, installed and running
   binary SHA-256 match `bc7d612e50a9d6f378ff7a7acf2989834beeabf6436f4d42541207da007738f8`.
   Next action: owner visual review of the tighter shared pass.
+
+## Single Earth circle and fixed shared oval
+- Owner rejected the extra Earth sweep and deformed shared orbit. Earth now
+  makes exactly one revolution, without adding the context sweep. Shared motion
+  uses fixed axes and constant elevation; remove angle-dependent radial fitting.
+  Retain angular-midpoint camera aim and both full discs throughout the path.
+- Remove Target Altitude and its unused helpers; bottom-right HUD is speed only.
+- Verify ellipse equation/coplanarity/tangent continuity, exact Earth winding,
+  full-path visibility across dates/aspects, route regressions and native frames.
+  Deploy retained VM for owner review; gate remains open, no push or closure.
+
+- Fixed oval dimensions selected with 35,000 km end offset, 0.90-separation
+  transverse radius and constant 0.04-separation elevation. The earlier 30,000 km
+  offset clipped the 4:3 margin and was rejected. Geometry now satisfies the
+  ellipse equation and tangent-continuity checks without dynamic radial fitting.
+- Host: 73 tests passed, one manual timing probe excluded. Exact single Earth
+  winding and both full discs through the shared path/bridges pass across three
+  dates and 4:3/16:10/16:9. Earth sees Sun context during its one lap instead
+  of adding a context sweep at the end. Native frames show speed-only HUD.
+
+- Rocky: 212 tests passed, three manual probes excluded. Strict Clippy and
+  release build passed; host/guest source hashes match. Test-only navigation
+  helpers are excluded from production after removing the altitude display.
+- Deployed to the retained VM and restarted OLM. Release, installed and live
+  executable SHA-256 match
+  `d7573d18f81ecd2c8a6d492df8e46d104ac582a593f069d77052d1d127b96f3d`.
+  Evidence: guest `/tmp/oval-tests.log`, `/tmp/oval-clippy.log`,
+  `/tmp/oval-build.log`; native frames `/private/tmp/outpost-cinematic/284.0.png`,
+  `312.0.png`, `342.0.png`. Gate remains open for owner motion review.
+  Next action: owner verifies the single Earth circle and fixed shared oval.
+  Active skill `.agents/skills/hdae-development/SKILL.md`; reload after context
+  shifts. No push, merge or closure.

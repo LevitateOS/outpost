@@ -984,7 +984,7 @@ fn viewing_pose(bodies: &[SolarBody], visit: usize, phase: f64) -> (V, V) {
         0.6
     } else if index == 2 {
         let context = context_sweep(bodies, index, radial);
-        context.signum() * TAU + context
+        context.signum() * TAU
     } else {
         context_sweep(bodies, index, radial)
     };
@@ -1034,8 +1034,8 @@ fn parent_viewing_pose(
     let eye = body.p.add(dir.mul(viewing_distance(body.radius)));
     (eye, if index >= 29 { eye.sub(dir) } else { body.p })
 }
-// Elevated shared ellipse: both real bodies stay separately visible. Fit the
-// angular pair, not an interpolated point that abandons the distant companion.
+// A fixed elevated oval, without per-frame radial fitting that deforms the path.
+// Aim between the two angular directions to retain both full discs in view.
 fn earth_moon_pair_pose(bodies: &[SolarBody], angle: f64) -> (V, V) {
     let earth = &bodies[2];
     let moon = &bodies[8];
@@ -1044,29 +1044,10 @@ fn earth_moon_pair_pose(bodies: &[SolarBody], angle: f64) -> (V, V) {
     let outward = separation.unit();
     let side = V::new(-outward.y, outward.x, 0.0).unit();
     let up = outward.cross(side).unit();
-    let center = earth.p.lerp(moon.p, 0.5);
-    let offset = outward
-        .mul((gap * 0.5 + 20000.0 / AU_KM) * angle.cos())
-        .add(side.mul(gap * 0.70 * angle.sin()))
-        .add(up.mul(gap * (0.04 + 0.015 * angle.sin())));
-    let mut scale = 1.0;
-    // Smoothly pull back where angular separation needs more room. Using the
-    // horizontal span uses the landscape frame instead of its narrower height.
-    // Both discs retain a margin even on the supported 4:3 output.
-    for _ in 0..4 {
-        let eye = center.add(offset.mul(scale));
-        let a = earth.p.sub(eye);
-        let b = moon.p.sub(eye);
-        let span = a.unit().dot(b.unit()).clamp(-1.0, 1.0).acos()
-            + 2.0
-                * (earth.radius / a.length())
-                    .asin()
-                    .max((moon.radius / b.length()).asin());
-        let ratio = span / 1.08;
-        let excess = ratio - 1.0;
-        scale *= 1.0 + 0.5 * (excess + (excess * excess + 0.0004).sqrt());
-    }
-    let eye = center.add(offset.mul(scale));
+    let center = earth.p.lerp(moon.p, 0.5).add(up.mul(gap * 0.04));
+    let eye = center
+        .add(outward.mul((gap * 0.5 + 35000.0 / AU_KM) * angle.cos()))
+        .add(side.mul(gap * 0.90 * angle.sin()));
     let direction = earth.p.sub(eye).unit().add(moon.p.sub(eye).unit()).unit();
     (eye, eye.add(direction))
 }
@@ -2424,6 +2405,7 @@ fn aim_times(index: usize) -> (f64, f64) {
         start + duration * (view_phase(index) + (1.0 - view_phase(index)) * AIM_PHASE),
     )
 }
+#[cfg(test)]
 fn primary_body(time: f64) -> Option<usize> {
     let t = time.rem_euclid(JOURNEY_SECONDS);
     let index = VISITS.iter().position(|v| t >= v.start && t < v.end)?;
@@ -2439,6 +2421,7 @@ fn destination_body(time: f64) -> Option<usize> {
     (index + 1 < VISITS.len() && t >= aim_times(index).0).then(|| VISITS[index + 1].body)
 }
 // Navigation follows the destination as soon as the turn begins.
+#[cfg(test)]
 fn navigation_subject(time: f64) -> Option<usize> {
     destination_body(time).or_else(|| primary_body(time))
 }
@@ -2501,24 +2484,6 @@ fn speed_text(speed_c: f64) -> String {
         format!("Warp {:.1}", warp_factor(speed_c).min(9.9))
     }
 }
-fn subject_altitude(time: f64, day: f64) -> Option<(usize, f64)> {
-    let index = navigation_subject(time)?;
-    let bodies = solar_bodies_at(time, day);
-    let body = &bodies[index];
-    let altitude = (viewing_distance(body.radius) - body.radius) * AU_KM;
-    Some((index, altitude.max(0.0)))
-}
-fn grouped_km(km: f64) -> String {
-    let digits = format!("{:.0}", km.max(0.0));
-    let mut result = String::new();
-    for (i, ch) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            result.push(',');
-        }
-        result.push(ch);
-    }
-    result
-}
 fn sun_halo(c: &Context, x: f64, y: f64, r: f64) -> Result<(), Error> {
     // Optical glare, not an inflated physical disc. Bounded core and broad,
     // faint falloff stay continuous as the solar disc resolves on approach.
@@ -2526,18 +2491,7 @@ fn sun_halo(c: &Context, x: f64, y: f64, r: f64) -> Result<(), Error> {
     glow(c, x, y, 8.0 + r * 1.8, (1.0, 0.95, 0.80), 0.35)
 }
 fn draw_travel_speed(c: &Context, w: f64, h: f64, time: f64, day: f64) -> Result<(), Error> {
-    let mut text = speed_text(travel_speed_c(time, day));
-    if let Some((index, altitude)) = subject_altitude(time, day) {
-        text.push_str(&format!(
-            " · Target Altitude ({}): {}",
-            BODY_NAMES[index],
-            if altitude < 1.0 {
-                format!("{:.0} m", altitude * 1000.0)
-            } else {
-                format!("{} km", grouped_km(altitude))
-            }
-        ));
-    }
+    let text = speed_text(travel_speed_c(time, day));
     c.save()?;
     c.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
     c.set_font_size((h * 0.015).clamp(10.0, 16.0));
@@ -3015,35 +2969,24 @@ mod tests {
         assert!(frozen_epoch(&mut state, 0.0, 44100.0) > next);
     }
     #[test]
-    fn target_altitude_is_constant_through_approach_and_view() {
-        let day = 2461396.5;
-        for (t, body) in [
-            (24.0, 9),
-            (VISITS.iter().find(|v| v.body == 0).unwrap().start + 8.0, 0),
-            (VISITS.iter().find(|v| v.body == 2).unwrap().start + 6.0, 2),
-            (VISITS.iter().find(|v| v.body == 8).unwrap().start + 10.0, 8),
-        ] {
-            let (index, altitude) = subject_altitude(t, day).unwrap();
-            assert_eq!(index, body);
-            let radius = solar_bodies_at(t, day)[body].radius;
-            let expected = (viewing_distance(radius) - radius) * AU_KM;
-            assert!((altitude - expected).abs() < 1.0, "{t}: {altitude}");
+    fn shared_path_is_a_single_planar_ellipse_with_smooth_tangent() {
+        let bodies = solar_bodies_at(0.0, 2461396.5);
+        let at = |angle| earth_moon_pair_pose(&bodies, angle).0;
+        let center = at(0.0).lerp(at(PI), 0.5);
+        let a = at(0.0).sub(center);
+        let b = at(PI * 0.5).sub(center);
+        let normal = a.cross(b).unit();
+        for tick in 0..=720 {
+            let angle = tick as f64 * TAU / 720.0;
+            let p = at(angle).sub(center);
+            let x = p.dot(a.unit()) / a.length();
+            let y = p.dot(b.unit()) / b.length();
+            assert!((x * x + y * y - 1.0).abs() < 1e-9);
+            assert!(p.dot(normal).abs() < 1e-12);
+            let before = at(angle).sub(at(angle - 0.001)).unit();
+            let after = at(angle + 0.001).sub(at(angle)).unit();
+            assert!(before.dot(after) > 0.99999);
         }
-        for i in 0..VISITS.len() - 1 {
-            let t = aim_times(i).0;
-            assert_eq!(subject_altitude(t, day).unwrap().0, VISITS[i + 1].body);
-            let start = VISITS[i].end - transfer_seconds(i);
-            let target = subject_altitude(t, day).unwrap().1;
-            for n in 0..=20 {
-                let altitude =
-                    subject_altitude(start + (VISITS[i].end - start) * n as f64 / 20.0, day)
-                        .unwrap()
-                        .1;
-                assert!((altitude - target).abs() < 1e-6);
-            }
-        }
-        assert_eq!(grouped_km(20000.2), "20,000");
-        assert_eq!(grouped_km(123456789.0), "123,456,789");
     }
     #[test]
     fn shared_ellipse_uses_closer_end_passes_and_landscape_width() {
@@ -3053,7 +2996,7 @@ mod tests {
             let center = bodies[2].p.lerp(bodies[8].p, 0.5);
             for (angle, body) in [(0.0, 8), (PI, 2)] {
                 let (eye, _) = earth_moon_pair_pose(&bodies, angle);
-                assert!((eye.sub(bodies[body].p).length() - bodies[body].radius) * AU_KM < 35000.0);
+                assert!((eye.sub(bodies[body].p).length() - bodies[body].radius) * AU_KM < 40000.0);
             }
             for angle in [PI * 0.5, PI * 1.5] {
                 let (eye, target) = earth_moon_pair_pose(&bodies, angle);
@@ -3079,7 +3022,7 @@ mod tests {
                 angle += yaw_delta(previous, current);
                 previous = current;
             }
-            assert!(angle.abs() >= TAU && angle.abs() < 2.0 * TAU);
+            assert!((angle.abs() - TAU).abs() < 1e-8);
             let moon_visit = VISITS.iter().position(|v| v.body == 8).unwrap();
             for tick in 0..=1520 {
                 let (eye, target) = viewing_pose(
@@ -3095,7 +3038,10 @@ mod tests {
                             projected_label(i, &bodies, cam, w, h).unwrap_or_else(|| {
                                 panic!("body {i} hidden at shared-ellipse tick {tick}, day {day}")
                             });
-                        assert!(x - r > 12.0 && x + r < w - 12.0);
+                        assert!(
+                            x - r > 12.0 && x + r < w - 12.0,
+                            "day {day} tick {tick} body {i} screen {w}x{h} x={x} y={y} r={r}"
+                        );
                         assert!(y - r > 12.0 && y + r < h - 12.0);
                     }
                 }
@@ -3444,6 +3390,16 @@ mod tests {
                     continue;
                 }
                 let context = moon_parent(visit.body).unwrap_or(9);
+                // Earth ends at its arrival heading after exactly one lap;
+                // Sun context must occur during that lap, not add a second sweep.
+                if visit.body == 2 {
+                    assert!((0..=360).any(|tick| {
+                        let (eye, target) = viewing_pose(&bodies, i, tick as f64 / 360.0);
+                        projected_label(context, &bodies, Camera::new(eye, target), 1280.0, 800.0)
+                            .is_some()
+                    }));
+                    continue;
+                }
                 let (eye, target) = viewing_pose(&bodies, i, 1.0);
                 assert!(
                     projected_label(context, &bodies, Camera::new(eye, target), 1280.0, 800.0)
