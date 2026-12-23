@@ -1,5 +1,16 @@
 # Current checkpoint
 
+- Revision `286ccea` installed in retained Rocky; OLM restarted active.
+  Release/installed SHA-256 matches:
+  `158eeacac58fdf2dc1515db83cfba874414ab429341a83e2e4a4322b4f7d66d9`.
+  Source SHA-256 matches host/guest. 173 tests, strict Clippy/release build,
+  architecture 6/6, formatting/diff and native frame inspection passed.
+  Next: owner reviews Sun camera motion, destination caption at turn start,
+  shorter moving clearance/faster launch, fractional low impulse and Full stop.
+  Gate 6.57 stays open; no push or closure. Active skill remains
+  `.agents/skills/hdae-development/SKILL.md`; reload it and project records
+  after a context shift.
+
 - Verified the Sun camera arc, immediate destination captions, six-second
   moving clearance and faster launch ramp, and nonzero fractional low-speed
   readout: 173 Rocky tests passed (2 manual probes ignored), architecture 6/6,
