@@ -1,5 +1,14 @@
 # Current checkpoint
 
+- Owner approved modest cinematic distance compression after checking physical
+  perspective, persistent labels (superseding fading), and much more visible
+  Milky Way/stars, especially away from the Sun. Current epoch physical Sun
+  diameters: Mercury 1.142 degrees, Earth 0.542 degrees. Use 60% heliocentric
+  spacing with unchanged body sizes/local moon distances and dated directions;
+  expose the galactic texture 5x toward Sun, 10x away with highlight rolloff,
+  and brighten point stars. Verify scale/route/labels/exposure and CPU cost,
+  then deploy for owner review. Planned commits: readability; deployment.
+
 - Revision `03be81b` deployed to the retained Rocky VM; release/installed SHA-256
   `a4b1caa5e666b3600f1a2b785e054f70b943a05e74449ab002306709b382b79c`
   and both changed source hashes match. OLM restarted active. Level flight,

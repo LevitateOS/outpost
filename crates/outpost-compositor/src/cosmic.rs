@@ -431,9 +431,11 @@ const PLANETS: [Planet; 8] = [
         tilt: 0.494,
     },
 ];
+// Cinematic spacing; ephemeris directions and local moon systems stay intact.
+const ORBIT_DISTANCE_SCALE: f64 = 0.60;
 fn planet_position(index: usize, day: f64) -> V {
     let p = ephemeris::position(index, day);
-    V::new(p[0], p[1], p[2])
+    V::new(p[0], p[1], p[2]).mul(ORBIT_DISTANCE_SCALE)
 }
 
 impl V {
@@ -812,9 +814,13 @@ fn solar_bodies(time: f64) -> Vec<SolarBody> {
     solar_bodies_at(time, 2461396.5)
 }
 // Raise the faint dust lanes without lifting empty space or enlarging stars.
-fn galactic_exposure(rgb: u32) -> u32 {
-    let channel = |shift: u32| (((rgb >> shift) & 255u32) * 3).min(255);
-    (channel(16) << 16) | (channel(8) << 8) | channel(0)
+fn sky_exposure(camera: Camera) -> f64 {
+    let facing_sun = camera.forward.dot(camera.eye.mul(-1.0).unit());
+    10.0 - 5.0 * smooth((facing_sun - 0.35) / 0.55)
+}
+fn galactic_channel(value: f64, exposure: f64) -> u32 {
+    let value = value * exposure;
+    (value / (1.0 + value / 255.0)) as u32
 }
 const SKY_BYTES: &[u8] = include_bytes!("../../../design/solar/stars_milky_way.png");
 const CLOUD_BYTES: &[u8] = include_bytes!("../../../design/solar/earth_clouds.png");
@@ -833,7 +839,11 @@ fn diffuse_sky(source: Texture) -> Texture {
             block.sort_unstable_by_key(|p| (p & 255) + ((p >> 8) & 255) + ((p >> 16) & 255));
             let mut rgb = 0xff000000;
             for shift in [0, 8, 16] {
-                rgb |= (block[..10].iter().map(|p| (p >> shift) & 255).sum::<u32>() / 10) << shift;
+                // Expose before quantizing: faint dust lanes otherwise become
+                // broad colored steps when amplified in the per-frame renderer.
+                let mean =
+                    block[..10].iter().map(|p| (p >> shift) & 255).sum::<u32>() as f64 / 10.0;
+                rgb |= galactic_channel(mean, 10.0) << shift;
             }
             pixels.push(rgb);
         }
@@ -904,8 +914,8 @@ impl SolarAssets {
                 let rr = (1.0 - z * z).sqrt();
                 (
                     V::new(rr * a.cos(), rr * a.sin(), z),
-                    0.12 + noise(i + 7).powi(6) * 0.80,
-                    0.25 + noise(i + 5).powi(12) * 0.45,
+                    0.35 + noise(i + 7).powi(4) * 0.65,
+                    0.45 + noise(i + 5).powi(10) * 0.45,
                 )
             })
             .collect();
@@ -926,6 +936,7 @@ fn sky_view(
     camera: Camera,
     assets: &SolarAssets,
 ) -> Result<(), Error> {
+    let exposure = sky_exposure(camera);
     let sw = 384;
     let sh = (384.0 * h / w).round() as usize;
     let mut surface = ImageSurface::create(Format::ARgb32, sw as i32, sh as i32)?;
@@ -946,7 +957,11 @@ fn sky_view(
                     texture_asin(gz) / PI + 0.5,
                 );
                 let offset = y * stride + x * 4;
-                let rgb = galactic_exposure(rgb);
+                let mut exposed = 0;
+                for shift in [0, 8, 16] {
+                    exposed |= ((((rgb >> shift) & 255) as f64 * exposure / 10.0) as u32) << shift;
+                }
+                let rgb = exposed;
                 data[offset..offset + 4].copy_from_slice(&(0xff000000 | rgb).to_ne_bytes());
             }
         }
@@ -972,7 +987,7 @@ fn sky_view(
         if x < 0.0 || x > w || y < 0.0 || y > h {
             continue;
         }
-        c.set_source_rgba(0.91, 0.94, 1.0, bright);
+        c.set_source_rgba(0.91, 0.94, 1.0, bright * (0.55 + exposure * 0.045));
         c.arc(x, y, radius, 0.0, TAU);
         c.fill()?;
     }
@@ -1263,17 +1278,9 @@ fn primary_body(time: f64) -> Option<usize> {
 fn solar_caption(time: f64) -> (&'static str, f64) {
     let t = time.rem_euclid(JOURNEY_SECONDS);
     if let Some(visit) = VISITS.iter().find(|v| t >= v.start && t < v.end) {
-        let age = (t - visit.start).rem_euclid(24.0);
-        let departure = visit.end - if visit.body == 7 { 0.0 } else { 10.0 };
-        let alpha = smooth((age - 2.0) / 2.0)
-            * (1.0 - smooth((age - 10.0) / 3.0))
-            * (1.0 - smooth((t - departure + 3.0) / 3.0));
-        (BODY_NAMES[visit.body], alpha)
+        (BODY_NAMES[visit.body], 1.0)
     } else {
-        (
-            "Homeward to the Sun",
-            smooth((t - 520.0) / 2.0) * (1.0 - smooth((t - 530.0) / 3.0)),
-        )
+        ("Homeward to the Sun", 1.0)
     }
 }
 fn draw_solar_caption(c: &Context, w: f64, h: f64, time: f64) -> Result<(), Error> {
@@ -1338,8 +1345,6 @@ fn draw_navigation(
     c.set_font_size(font);
     // Label only actual bodies in front of the camera and not occulted by
     // another sphere. No names are attached to backdrop stars.
-    let pulse = time.rem_euclid(24.0);
-    let fade = smooth((pulse - 1.0) / 2.0) * (1.0 - smooth((pulse - 15.0) / 3.0));
     let mut occupied: Vec<(f64, f64, f64)> = Vec::new();
     for i in std::iter::once(9).chain(0..9).chain(10..bodies.len()) {
         let body = &bodies[i];
@@ -1353,18 +1358,17 @@ fn draw_navigation(
             continue;
         }
         let r = h * 0.95 * body.radius / (depth * depth - body.radius * body.radius).sqrt();
-        let edge = (x.min(w - x).min(y).min(h - y) - 12.0) / 35.0;
-        let alpha = fade * smooth(edge) * 0.70;
-        if alpha <= 0.001 || r > h * 0.45 {
+        if x < 0.0 || x > w || y < 0.0 || y > h {
             continue;
         }
+        let alpha = 0.80;
         let ext = c.text_extents(BODY_NAMES[i])?;
-        let tx = (x + r + 8.0).min(w - ext.width() - 18.0);
-        let ty = (y - 5.0).clamp(font + 18.0, h - font * 3.0);
-        if occupied.iter().any(|&(ox, oy, ow)| {
+        let tx = (x + r + 8.0).clamp(12.0, w - ext.width() - 18.0);
+        let mut ty = (y - 5.0).clamp(font + 18.0, h - font * 3.0);
+        while occupied.iter().any(|&(ox, oy, ow)| {
             (ty - oy).abs() < font * 1.5 && tx < ox + ow + 12.0 && tx + ext.width() + 12.0 > ox
         }) {
-            continue;
+            ty += if y < h * 0.5 { font * 1.6 } else { -font * 1.6 };
         }
         occupied.push((tx, ty, ext.width()));
         c.set_source_rgba(0.0, 0.0, 0.0, alpha);
@@ -1510,7 +1514,13 @@ mod tests {
     #[test]
     fn physical_sun_scale_and_earth_viewpoints() {
         let bodies = solar_bodies(0.0);
-        let angular = |i: usize| 2.0 * (SUN_RADIUS / bodies[i].p.length()).asin().to_degrees();
+        let angular = |i: usize| {
+            2.0 * (SUN_RADIUS / (bodies[i].p.length() / ORBIT_DISTANCE_SCALE))
+                .asin()
+                .to_degrees()
+        };
+        let displayed = 2.0 * (SUN_RADIUS / bodies[0].p.length()).asin().to_degrees();
+        assert!((displayed / angular(0) - 1.0 / ORBIT_DISTANCE_SCALE).abs() < 0.001);
         assert!((0.50..0.56).contains(&angular(2)));
         assert!(angular(3) < angular(2));
         assert!(angular(0) > angular(1) && angular(1) > angular(2));
@@ -1594,27 +1604,22 @@ mod tests {
     }
     #[test]
     fn galactic_exposure_preserves_black_and_reveals_faint_detail() {
-        assert_eq!(galactic_exposure(0), 0);
-        assert_eq!(galactic_exposure(0x102030), 0x306090);
-        assert_eq!(galactic_exposure(0xffffff), 0xffffff);
+        assert_eq!(galactic_channel(0.0, 10.0), 0);
+        assert!(galactic_channel(16.0, 10.0) > galactic_channel(16.0, 5.0));
+        assert!(galactic_channel(0.5, 10.0) > 0);
+        let eye = V::new(1.0, 0.0, 0.0);
+        assert_eq!(sky_exposure(Camera::new(eye, V::default())), 5.0);
+        assert_eq!(sky_exposure(Camera::new(eye, eye.mul(2.0))), 10.0);
     }
     #[test]
-    fn captions_fade_and_leave_the_screen_clear_between_stops() {
-        for visit in VISITS {
-            let start = visit.start;
-            assert_eq!(solar_caption(start).1, 0.0);
-            assert!(solar_caption(start + 3.0).1 > 0.0);
-            assert_eq!(solar_caption(start + 6.0).1, 1.0);
-            assert!(solar_caption(start + 11.0).1 < 1.0);
-            assert_eq!(solar_caption(start + 14.0).1, 0.0);
+    fn subject_captions_remain_visible_throughout_the_tour() {
+        for tick in 0..6000 {
+            assert_eq!(solar_caption(tick as f64 / 10.0).1, 1.0);
         }
         assert_eq!(solar_caption(116.0), ("Earth", 1.0));
         assert_eq!(solar_caption(140.0), ("Earth", 1.0));
-        assert_eq!(solar_caption(164.0), ("Earth", 1.0));
-        assert_eq!(solar_caption(195.0).1, 0.0);
         assert_eq!(primary_body(116.0), Some(2));
         assert_eq!(solar_caption(0.0), solar_caption(600.0));
-        assert_eq!(solar_caption(599.0).1, 0.0);
     }
     #[test]
     fn gravity_is_mutual_stable_and_reproducible() {

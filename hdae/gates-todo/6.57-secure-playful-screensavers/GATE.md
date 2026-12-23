@@ -11,6 +11,15 @@ current-user unlock through OLM.
 
 ## Approved scope
 
+- Owner approved modest cinematic distance compression after checking physical
+  perspective, persistent labels (superseding fading), and much more visible
+  Milky Way/stars, especially away from the Sun. Current epoch physical Sun
+  diameters: Mercury 1.142 degrees, Earth 0.542 degrees. Use 60% heliocentric
+  spacing with unchanged body sizes/local moon distances and dated directions;
+  expose the galactic texture 5x toward Sun, 10x away with highlight rolloff,
+  and brighten point stars. Verify scale/route/labels/exposure and CPU cost,
+  then deploy for owner review. Planned commits: readability; deployment.
+
 - Owner requested level Solar Journey flight, bottom primary-body captions that
   fade in/out, removal of the corner map, and a visible Milky Way behind all
   bodies. Remove artificial camera altitude, preserve dated orbital positions
@@ -718,6 +727,27 @@ current-user unlock through OLM.
   passes. Two live frames four seconds apart have distinct hashes and are
   retained at `/private/tmp/outpost-abstract-mockup-match-a.png` and
   `/private/tmp/outpost-abstract-mockup-match-b.png`.
+
+## Solar readability revision evidence
+- Verified original apparent solar diameter at UTC epoch 2461397.5: Mercury
+  0.4665 AU / 1.142 degrees / 15.2 px at 800px height; Earth 0.9837 AU /
+  0.542 degrees / 7.2 px. NASA Mercury facts and lithograph corroborate the
+  orbital-size variation: https://science.nasa.gov/mercury/facts/ and
+  https://www.nasa.gov/wp-content/uploads/2009/12/mercury_lithograph.pdf .
+- Owner-authorized artistic spacing is 60% of heliocentric vectors, preserving
+  dated directions, physical body radii and local moon distances. Physical
+  ephemeris reference tests remain unchanged; apparent-size tests distinguish
+  physical and displayed scale. Main captions persist; secondary labels no
+  longer pulse or disappear for overlap, instead stacking within the view.
+- Milky Way exposure occurs before quantization/filtering to avoid amplified
+  bands. 10x exposure with highlight rolloff, dimmed by up to half toward the
+  Sun; brighter varied point stars. Same world-space background/render path.
+- Initial revised suite: 152 tests passed, strict release Clippy/build and
+  architecture 6/6 passed. Route timing passed: sampled means 5.028–17.055 ms;
+  one Sun sample p95 37.489 ms/max 37.561 ms, other p95 values <=15.332 ms.
+  This is CPU cost, not measured live FPS. Final label-edge adjustment is being
+  rebuilt and tested; deployment pending. Native Earth frame reviewed with
+  smoother visible galactic detail, brighter stars and persistent labels.
 
 ## Level-flight revision evidence
 - Removed the transfer lift, Sun opening pitch, elevated comparison poses and

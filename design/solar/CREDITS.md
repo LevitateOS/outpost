@@ -62,8 +62,9 @@ maps; these are rendered reconstructions, not recordings of a real flight.
 The 600-second route approaches the Sun, visits Mercury, Venus, Earth, Moon,
 Mars, Jupiter, Europa, Ganymede, Saturn, Enceladus, Uranus and Neptune, then
 returns through every planetary region to a solar pass and retreat. The Saturn
-pass stays level with Saturn and outside the tilted A ring. Physical body radii and orbital
-distances are retained. Travel time and camera
+pass stays level with Saturn and outside the tilted A ring. Physical body
+radii and local moon distances are retained. Planet-to-Sun distances are
+compressed to 60% for readability, preserving dated directions. Travel time and camera
 motion are cinematic, not a feasible spacecraft flight. The current UTC date
 is captured for each ten-minute loop and held fixed throughout it. Planetary
 locations use JPL's approximate Keplerian elements (Table 1, 1800–2050):
@@ -76,7 +77,9 @@ for this visual approximation. Reference tests use independent JPL Horizons
 heliocentric ecliptic vectors for 2000-01-01 and 2026-12-22.
 The camera stays level with each body, with actual orbital height changes only
 during distant transfers; no artificial climbs or banking. The map is removed.
-Primary subjects have recurring fading bottom captions. The existing Milky Way
-texture uses increased exposure and is drawn behind every body. Background stars are fixed
+Primary subjects have persistent bottom captions and secondary body labels
+remain visible while in view and unoccluded. The existing Milky Way
+texture is exposed 10x before filtering, with highlight rolloff, then dimmed
+by up to half toward the Sun. It is drawn behind every body. Background stars are fixed
 subpixel points; exposure is artistic so they remain visible near bright bodies.
 No Star Trek imagery, music or shot sequence is included.
