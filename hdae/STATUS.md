@@ -1,5 +1,12 @@
 # Current checkpoint
 
+- Cinematic revision `b459580` deployed to retained Rocky VM; installed/release
+  SHA-256 and source hashes match. OLM restarted active. 145 compositor tests,
+  strict Clippy, architecture 6/6, formatting and diff checks passed. Sampled
+  render means 4.6–14.4 ms; worst p95 18.3 ms in Saturn/moon view.
+  Exact next action: owner previews Solar Journey for ten-minute pacing, paired
+  body composition and fading captions. Gate 6.57 remains open; no push/closure.
+
 - Owner accepted rendering smoothness and approved a shorter, dramatic ten-minute
   cinematic tour with compressed orbital gaps, proportional body sizes, paired
   planet/moon/Sun compositions, and small bottom captions fading in/out.

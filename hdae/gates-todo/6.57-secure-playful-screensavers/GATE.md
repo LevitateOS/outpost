@@ -274,7 +274,11 @@ current-user unlock through OLM.
   Mercury/Sun, Earth/Moon and Europa/Jupiter composition and fading captions.
   Original physical-distance camera assertions were replaced only where the
   owner's approved cinematic spacing changes them; body size ratios, collision
-  clearance and projection safety remain verified. Deployment pending.
+  clearance and projection safety remain verified. Revision `b459580` installed
+  in retained Rocky VM; release/installed SHA-256 both
+  `f6b92e09748041e8561e212569bf124db8da3c1a00579e2789f7a686dec4a560`.
+  Source hashes match, scene attribution updated, OLM restarted active.
+  Owner review of pacing, compositions and captions remains pending.
 - Foreground follow-up: after the owner acknowledged the request to foreground
   QEMU, reran `cargo test --release --manifest-path
   crates/outpost-compositor/Cargo.toml --locked flight_frame_cost_across_route
