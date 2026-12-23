@@ -1046,12 +1046,13 @@ fn earth_moon_pair_pose(bodies: &[SolarBody], angle: f64) -> (V, V) {
     let up = outward.cross(side).unit();
     let center = earth.p.lerp(moon.p, 0.5);
     let offset = outward
-        .mul((gap * 0.5 + 40000.0 / AU_KM) * angle.cos())
+        .mul((gap * 0.5 + 20000.0 / AU_KM) * angle.cos())
         .add(side.mul(gap * 0.70 * angle.sin()))
         .add(up.mul(gap * (0.04 + 0.015 * angle.sin())));
     let mut scale = 1.0;
     // Smoothly pull back where angular separation needs more room. Using the
-    // narrower vertical field leaves room on all supported landscape outputs.
+    // horizontal span uses the landscape frame instead of its narrower height.
+    // Both discs retain a margin even on the supported 4:3 output.
     for _ in 0..4 {
         let eye = center.add(offset.mul(scale));
         let a = earth.p.sub(eye);
@@ -1061,7 +1062,7 @@ fn earth_moon_pair_pose(bodies: &[SolarBody], angle: f64) -> (V, V) {
                 * (earth.radius / a.length())
                     .asin()
                     .max((moon.radius / b.length()).asin());
-        let ratio = span / 0.76;
+        let ratio = span / 1.08;
         let excess = ratio - 1.0;
         scale *= 1.0 + 0.5 * (excess + (excess * excess + 0.0004).sqrt());
     }
@@ -3043,6 +3044,26 @@ mod tests {
         }
         assert_eq!(grouped_km(20000.2), "20,000");
         assert_eq!(grouped_km(123456789.0), "123,456,789");
+    }
+    #[test]
+    fn shared_ellipse_uses_closer_end_passes_and_landscape_width() {
+        for day in [2451545.0, 2461396.5, 2462502.5] {
+            let bodies = solar_bodies_at(0.0, day);
+            let gap = bodies[8].p.sub(bodies[2].p).length();
+            let center = bodies[2].p.lerp(bodies[8].p, 0.5);
+            for (angle, body) in [(0.0, 8), (PI, 2)] {
+                let (eye, _) = earth_moon_pair_pose(&bodies, angle);
+                assert!((eye.sub(bodies[body].p).length() - bodies[body].radius) * AU_KM < 35000.0);
+            }
+            for angle in [PI * 0.5, PI * 1.5] {
+                let (eye, target) = earth_moon_pair_pose(&bodies, angle);
+                assert!(eye.sub(center).length() < gap * 0.95);
+                let cam = Camera::new(eye, target);
+                let a = projected_label(2, &bodies, cam, 1280.0, 800.0).unwrap();
+                let b = projected_label(8, &bodies, cam, 1280.0, 800.0).unwrap();
+                assert!((a.0 - b.0).abs() > 750.0);
+            }
+        }
     }
     #[test]
     fn earth_circle_short_moon_pass_and_close_shared_ellipse() {

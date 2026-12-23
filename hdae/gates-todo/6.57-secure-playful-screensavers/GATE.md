@@ -2137,3 +2137,25 @@ publication.
   Evidence: `/private/tmp/outpost-cinematic/180.0.png`, guest
   `/tmp/quality-tests.log`, `/tmp/quality-worker.log`. Gate remains open for
   owner motion/quality review. No push or closure. Next: owner visual check.
+
+## Closer shared Earth–Moon ellipse
+- Owner requests a closer ellipse while keeping both full bodies in view. Use
+  the landscape horizontal field (1.08 radians versus 0.76) and reduce the end
+  offset from 40,000 to 20,000 km. Retain elevation, smooth pullback and angular
+  midpoint tracking. No changes to sizes, distances or other routes.
+- Verify full-disc visibility through the entire path and bridges across three
+  dates and 4:3/16:10/16:9 outputs, closer endpoint/broadside bounds, regression
+  and native frames; deploy for owner review. Gate stays open, no push/closure.
+
+- Verified full-path visibility (including both bridges) across three dates and
+  4:3, 16:10 and 16:9 framing. End passes are roughly 23–31k km above the nearby
+  surface in the tested dates; broadside camera radius stays below 95% of the
+  Earth–Moon separation. Native frames at 284/312/342s inspected.
+- Rocky: 212 tests passed, three manual probes excluded; strict Clippy passed.
+  Next: install the completed release and verify running binary; owner review
+  remains required. Active skill .agents/skills/hdae-development/SKILL.md; reload
+  after context shifts. No push or closure.
+
+- Release deployed and OLM restarted successfully. Release, installed and running
+  binary SHA-256 match `bc7d612e50a9d6f378ff7a7acf2989834beeabf6436f4d42541207da007738f8`.
+  Next action: owner visual review of the tighter shared pass.
