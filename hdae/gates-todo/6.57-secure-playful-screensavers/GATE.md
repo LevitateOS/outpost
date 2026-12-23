@@ -905,6 +905,13 @@ current-user unlock through OLM.
   29.290 ms. These are render costs, not live FPS. Owner motion review remains.
 
 ## Direct navigation and quieter labels
+- Final revision `f8a33da` (with `69cce06`) deployed to retained Rocky; OLM
+  restarted active. Release/installed SHA-256 matches:
+  `19bd6b8eaa0bf3f072583d79a79329373d55a4d394aa4337980377672724f9fb`.
+  Host/guest cosmic source hashes match. Final 161 tests and strict Clippy/build
+  passed. Next: owner review of quieter labels and turn-then-direct navigation.
+  Gate 6.57 remains open; no push, closure or live FPS claim.
+
 - Final overview inspection caught unresolved points masking nearby names.
   Ignore their nonexistent disc silhouettes; regression and native overview
   render confirm all eight planetary names remain. Final suite: 161 passed;

@@ -1,5 +1,13 @@
 # Current checkpoint
 
+- Final revision `f8a33da` (with `69cce06`) deployed to retained Rocky; OLM
+  restarted active. Release/installed SHA-256 matches:
+  `19bd6b8eaa0bf3f072583d79a79329373d55a4d394aa4337980377672724f9fb`.
+  Host/guest cosmic source hashes match. Final 161 tests and strict Clippy/build
+  passed. Next: owner review of quieter labels and turn-then-direct navigation.
+  Gate 6.57 remains open; no push, closure or live FPS claim.
+
+
 - Direct-flight and quieter-label revision verified: 160 Rocky tests, strict
   Clippy/build, architecture 6/6, formatting/diff, scene export and route timing
   passed. Next: deploy retained VM, then owner visual review. Gate 6.57 open.
