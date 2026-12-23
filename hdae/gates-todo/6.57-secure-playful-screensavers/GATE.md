@@ -881,6 +881,12 @@ current-user unlock through OLM.
   subjective smoothness. No push, publication or closure.
 
 ## Whole-system finale verification
+- Revision `69aaa08` deployed to retained Rocky; OLM restarted active.
+  Release/installed SHA-256 matches:
+  `06d6931e55ccf4d25308198da111a64ed617521de4ed298c2a6927f2c8f704ac`.
+  Host/guest cosmic source hashes match. Next: owner visual review of the
+  overhead finale and loop transition. Gate 6.57 stays open; no push or closure.
+
 - Replaced reverse planet visits with Neptune retreat, overhead centering,
   a 15-second perpendicular overview, and a smooth withdrawal to the Sun approach.
 - Rocky release suite: 157 passed, 2 manual tests ignored. Strict release
