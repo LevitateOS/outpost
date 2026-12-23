@@ -48,5 +48,22 @@ documents and tests retain valid references without duplicate image data.
 - `backgrounds/workspace-wallpaper.png` — Workspace background
 - `backgrounds/summary-wallpaper.png` — Overview background retained under its
   legacy filename
+- `backgrounds/frontier-signal.png` — sunset frontier signal station
+- `backgrounds/canyon-relay.png` — night canyon relay settlement
+- `backgrounds/moonlit-homestead.png` — moonlit high-desert homestead
+- `backgrounds/dustline-depot.png` — warm desert rail depot
+- `backgrounds/stormwatch-mesa.png` — violet stormwatch settlement
+- `backgrounds/frostline-station.png` — frozen frontier station
+- `backgrounds/icebound-beacon.png` — polar communications beacon
+- `backgrounds/orbital-frontier.png` — off-world ringed-planet outpost
+- `backgrounds/red-planet-relay.png` — rust-red planetary relay
+- `backgrounds/storm-coast-array.png` — remote ocean-cliff sensor station
+- `backgrounds/violet-solar-ranch.png` — indigo desert solar ranch
+- `backgrounds/copperline-convoy.png` — frontier train and rover convoy
+- `backgrounds/horizon-beacon.png` — distant centered salt-flat beacon
+- `backgrounds/basin-grid.png` — aerial geothermal settlement
+- `backgrounds/last-light-porch.png` — framed station-to-valley view
+- `backgrounds/skybridge-crossing.png` — inhabited canyon bridge
+- `backgrounds/nomad-trail.png` — polar rover caravan
 
 Gate 2 determines their final use, color treatment, scaling, and accessibility.

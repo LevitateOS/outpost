@@ -48,6 +48,7 @@ sudo install -m 0755 \
     crates/outpost-greeter/target/release/outpost-greeter \
     /usr/local/bin/outpost-greeter
 sudo install -d /usr/share/outpost /usr/share/outpost/backgrounds
+sudo install -m 0644 design/solar/CREDITS.md /usr/share/outpost/SOLAR-CREDITS.md
 sudo install -m 0644 \
     design/backgrounds/summary-wallpaper.png \
     /usr/share/outpost/summary-wallpaper.png
@@ -62,6 +63,23 @@ sudo install -m 0644 \
     design/backgrounds/violet-strata.png \
     design/backgrounds/tidal-glass.png \
     design/backgrounds/moss-circuit.png \
+    design/backgrounds/frontier-signal.png \
+    design/backgrounds/canyon-relay.png \
+    design/backgrounds/moonlit-homestead.png \
+    design/backgrounds/dustline-depot.png \
+    design/backgrounds/stormwatch-mesa.png \
+    design/backgrounds/frostline-station.png \
+    design/backgrounds/icebound-beacon.png \
+    design/backgrounds/orbital-frontier.png \
+    design/backgrounds/red-planet-relay.png \
+    design/backgrounds/storm-coast-array.png \
+    design/backgrounds/violet-solar-ranch.png \
+    design/backgrounds/copperline-convoy.png \
+    design/backgrounds/horizon-beacon.png \
+    design/backgrounds/basin-grid.png \
+    design/backgrounds/last-light-porch.png \
+    design/backgrounds/skybridge-crossing.png \
+    design/backgrounds/nomad-trail.png \
     /usr/share/outpost/backgrounds/
 sudo install -m 0755 \
     applications/editor/target/release/outpost-editor \

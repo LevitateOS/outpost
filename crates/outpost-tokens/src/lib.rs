@@ -95,18 +95,18 @@ impl WorkspaceTint {
     }
 }
 
-pub const BACKGROUNDS: [Background; 8] = [
+pub const BACKGROUNDS: [Background; 25] = [
     Background {
         id: "aurora-fold",
         name: "Aurora Fold",
         tint: WorkspaceTint(20, 176, 160),
-        default_eligible: true,
+        default_eligible: false,
     },
     Background {
         id: "ember-reach",
         name: "Ember Reach",
         tint: WorkspaceTint(203, 83, 24),
-        default_eligible: true,
+        default_eligible: false,
     },
     Background {
         id: "moonstone-drift",
@@ -118,19 +118,19 @@ pub const BACKGROUNDS: [Background; 8] = [
         id: "graphite-current",
         name: "Graphite Current",
         tint: WorkspaceTint(90, 94, 100),
-        default_eligible: true,
+        default_eligible: false,
     },
     Background {
         id: "solar-veil",
         name: "Solar Veil",
         tint: WorkspaceTint(224, 165, 52),
-        default_eligible: true,
+        default_eligible: false,
     },
     Background {
         id: "violet-strata",
         name: "Violet Strata",
         tint: WorkspaceTint(144, 85, 190),
-        default_eligible: true,
+        default_eligible: false,
     },
     Background {
         id: "tidal-glass",
@@ -142,6 +142,108 @@ pub const BACKGROUNDS: [Background; 8] = [
         id: "moss-circuit",
         name: "Moss Circuit",
         tint: WorkspaceTint(90, 145, 82),
+        default_eligible: false,
+    },
+    Background {
+        id: "frontier-signal",
+        name: "Frontier Signal",
+        tint: WorkspaceTint(176, 104, 52),
+        default_eligible: true,
+    },
+    Background {
+        id: "canyon-relay",
+        name: "Canyon Relay",
+        tint: WorkspaceTint(80, 101, 130),
+        default_eligible: true,
+    },
+    Background {
+        id: "moonlit-homestead",
+        name: "Moonlit Homestead",
+        tint: WorkspaceTint(103, 91, 83),
+        default_eligible: true,
+    },
+    Background {
+        id: "dustline-depot",
+        name: "Dustline Depot",
+        tint: WorkspaceTint(151, 92, 60),
+        default_eligible: true,
+    },
+    Background {
+        id: "stormwatch-mesa",
+        name: "Stormwatch Mesa",
+        tint: WorkspaceTint(105, 79, 103),
+        default_eligible: true,
+    },
+    Background {
+        id: "frostline-station",
+        name: "Frostline Station",
+        tint: WorkspaceTint(73, 102, 125),
+        default_eligible: true,
+    },
+    Background {
+        id: "icebound-beacon",
+        name: "Icebound Beacon",
+        tint: WorkspaceTint(62, 98, 127),
+        default_eligible: true,
+    },
+    Background {
+        id: "orbital-frontier",
+        name: "Orbital Frontier",
+        tint: WorkspaceTint(111, 89, 116),
+        default_eligible: true,
+    },
+    Background {
+        id: "red-planet-relay",
+        name: "Red Planet Relay",
+        tint: WorkspaceTint(151, 75, 52),
+        default_eligible: true,
+    },
+    Background {
+        id: "storm-coast-array",
+        name: "Storm Coast Array",
+        tint: WorkspaceTint(55, 100, 104),
+        default_eligible: true,
+    },
+    Background {
+        id: "violet-solar-ranch",
+        name: "Violet Solar Ranch",
+        tint: WorkspaceTint(112, 75, 119),
+        default_eligible: true,
+    },
+    Background {
+        id: "copperline-convoy",
+        name: "Copperline Convoy",
+        tint: WorkspaceTint(166, 101, 52),
+        default_eligible: true,
+    },
+    Background {
+        id: "horizon-beacon",
+        name: "Horizon Beacon",
+        tint: WorkspaceTint(74, 101, 126),
+        default_eligible: true,
+    },
+    Background {
+        id: "basin-grid",
+        name: "Basin Grid",
+        tint: WorkspaceTint(70, 91, 88),
+        default_eligible: true,
+    },
+    Background {
+        id: "last-light-porch",
+        name: "Last Light Porch",
+        tint: WorkspaceTint(106, 80, 116),
+        default_eligible: true,
+    },
+    Background {
+        id: "skybridge-crossing",
+        name: "Skybridge Crossing",
+        tint: WorkspaceTint(120, 91, 68),
+        default_eligible: true,
+    },
+    Background {
+        id: "nomad-trail",
+        name: "Nomad Trail",
+        tint: WorkspaceTint(67, 104, 126),
         default_eligible: true,
     },
 ];
@@ -1443,7 +1545,7 @@ mod tests {
 
     #[test]
     fn background_catalog_and_import_names_are_bounded() {
-        assert_eq!(BACKGROUNDS.len(), 8);
+        assert_eq!(BACKGROUNDS.len(), 25);
         for item in BACKGROUNDS {
             assert_eq!(background(item.id), Some(item));
         }
@@ -1455,9 +1557,28 @@ mod tests {
             .filter(|background| background.default_eligible)
             .map(|background| background.id)
             .collect::<Vec<_>>();
-        assert_eq!(automatic.len(), 6);
-        assert!(!automatic.contains(&"moonstone-drift"));
-        assert!(!automatic.contains(&"tidal-glass"));
+        assert_eq!(
+            automatic,
+            [
+                "frontier-signal",
+                "canyon-relay",
+                "moonlit-homestead",
+                "dustline-depot",
+                "stormwatch-mesa",
+                "frostline-station",
+                "icebound-beacon",
+                "orbital-frontier",
+                "red-planet-relay",
+                "storm-coast-array",
+                "violet-solar-ranch",
+                "copperline-convoy",
+                "horizon-beacon",
+                "basin-grid",
+                "last-light-porch",
+                "skybridge-crossing",
+                "nomad-trail",
+            ]
+        );
     }
 
     #[test]

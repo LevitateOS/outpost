@@ -1,4 +1,7 @@
 mod clipboard;
+mod cosmic;
+mod screensaver;
+mod screensaver_worker;
 
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
@@ -31,8 +34,8 @@ use outpost_core::{
 use outpost_login_manager::{MAX_LOGIN_BACKGROUND_BYTES, write_login_background_request};
 use outpost_platform::{
     ApplicationId as PlatformApplicationId, Capability, FolderShare, MachinePolicy, NetworkAccess,
-    PermissionBroker, PortalDecision, PortalRequest, RequestState, RootAccess,
-    SealedWorkspacePolicy, SelinuxState, ShareAccess, WorkspaceCapability,
+    PermissionBroker, PortalDecision, PortalRequest, RequestState, RootAccess, ScreensaverKind,
+    ScreensaverSettings, SealedWorkspacePolicy, SelinuxState, ShareAccess, WorkspaceCapability,
     WorkspaceId as PlatformWorkspaceId, WorkspacePolicy, WorkspaceProfile, discover_selinux,
     load_machine_policy,
 };
@@ -147,6 +150,7 @@ const LEGACY_DEMO_PATHS: [&str; 3] = [
     "/run/user/1000/outpost-terminal-grid",
 ];
 const CONTENT_FRAME_INTERVAL: Duration = Duration::from_millis(33);
+const SCREENSAVER_FRAME_INTERVAL: Duration = Duration::from_nanos(16_666_667);
 const SESSION_FADE_IN_DURATION: Duration = Duration::from_millis(600);
 const REDUCED_MOTION_SESSION_FADE_IN_DURATION: Duration = Duration::from_millis(140);
 const WINDOW_BUTTON_LAYOUT: &str = ":minimize,maximize,close";
@@ -155,6 +159,8 @@ const APPLICATION_MONOSPACE_FONT_NAME: &str = "Monospace 10";
 const DEFAULT_APPLICATION_SCALE_PERCENT: u16 = 100;
 const APPLICATION_SCALE_STEPS: [u16; 3] = [85, 100, 115];
 const ZOOM_STEPS: [u16; 7] = [100, 125, 150, 175, 200, 225, 250];
+const SCREENSAVER_IDLE_STEPS: [u32; 6] = [60, 300, 600, 900, 1_800, 3_600];
+const SCREENSAVER_LOCK_DELAY_STEPS: [u32; 4] = [0, 5, 30, 300];
 const NOTIFICATION_TOAST_WIDTH: i32 = 304;
 const NOTIFICATION_TOAST_HEIGHT: i32 = 68;
 const NOTIFICATION_EXPANDED_WIDTH: i32 = 420;
@@ -165,6 +171,19 @@ const NOTIFICATION_CLOSE_SIZE: i32 = 28;
 const MAX_VISIBLE_NOTIFICATIONS: usize = 4;
 const PANEL_BACKDROP_COLOR: outpost_tokens::Color = outpost_tokens::Color(0, 0, 0, 150);
 const OVERVIEW_RESOURCE_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
+
+fn load_optional_machine_policy(
+    path: &Path,
+    trusted_uid: u32,
+) -> io::Result<(MachinePolicy, bool)> {
+    match load_machine_policy(path, trusted_uid) {
+        Ok(policy) => Ok((policy, true)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            Ok((MachinePolicy::default(), false))
+        }
+        Err(error) => Err(error),
+    }
+}
 
 fn parse_application_scale_percent(value: &str) -> Option<u16> {
     value
@@ -179,6 +198,24 @@ fn parse_enabled_state(value: &str) -> Option<bool> {
         "disabled" => Some(false),
         _ => None,
     }
+}
+
+fn parse_screensaver_idle_seconds(value: &str) -> Option<u32> {
+    value
+        .parse::<u32>()
+        .ok()
+        .filter(|seconds| SCREENSAVER_IDLE_STEPS.contains(seconds))
+}
+
+fn parse_screensaver_lock_delay(value: &str) -> Option<Option<u32>> {
+    if value == "never" {
+        return Some(None);
+    }
+    value
+        .parse::<u32>()
+        .ok()
+        .filter(|seconds| SCREENSAVER_LOCK_DELAY_STEPS.contains(seconds))
+        .map(Some)
 }
 
 fn application_scale_value(percent: u16) -> String {
@@ -652,6 +689,9 @@ struct Preferences {
     overview_background: String,
     application_scale_percent: u16,
     reduced_motion: bool,
+    screensaver: ScreensaverKind,
+    screensaver_idle_seconds: u32,
+    screensaver_lock_delay_seconds: Option<u32>,
     high_contrast: bool,
     scroll_speed: ScrollSpeed,
     natural_scroll: bool,
@@ -683,6 +723,9 @@ impl Default for Preferences {
             overview_background: "ember-reach".to_owned(),
             application_scale_percent: DEFAULT_APPLICATION_SCALE_PERCENT,
             reduced_motion: false,
+            screensaver: ScreensaverKind::OutpostDrift,
+            screensaver_idle_seconds: 300,
+            screensaver_lock_delay_seconds: Some(30),
             high_contrast: false,
             scroll_speed: ScrollSpeed::Standard,
             natural_scroll: true,
@@ -872,6 +915,21 @@ impl Preferences {
                     "disabled" => preferences.reduced_motion = false,
                     _ => {}
                 },
+                "screensaver" => {
+                    if let Some(screensaver) = ScreensaverKind::parse(value.trim()) {
+                        preferences.screensaver = screensaver;
+                    }
+                }
+                "screensaver-idle-seconds" => {
+                    if let Some(seconds) = parse_screensaver_idle_seconds(value.trim()) {
+                        preferences.screensaver_idle_seconds = seconds;
+                    }
+                }
+                "screensaver-lock-delay-seconds" => {
+                    if let Some(delay) = parse_screensaver_lock_delay(value.trim()) {
+                        preferences.screensaver_lock_delay_seconds = delay;
+                    }
+                }
                 "high-contrast" => match value.trim() {
                     "enabled" => preferences.high_contrast = true,
                     "disabled" => preferences.high_contrast = false,
@@ -927,7 +985,7 @@ impl Preferences {
 
     fn serialize(&self) -> String {
         let mut contents = format!(
-            "version=1\nappearance={}\ntheme={}\naccent={}\nworkspace-background={}\noverview-background={}\napplication-scale-percent={}\nreduced-motion={}\nhigh-contrast={}\nscroll-speed={}\nnatural-scroll={}\nnotification-location={}\nnotification-duration={}\nclock-format={}\nfavorite-applications={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace-count={}\n",
+            "version=1\nappearance={}\ntheme={}\naccent={}\nworkspace-background={}\noverview-background={}\napplication-scale-percent={}\nreduced-motion={}\nscreensaver={}\nscreensaver-idle-seconds={}\nscreensaver-lock-delay-seconds={}\nhigh-contrast={}\nscroll-speed={}\nnatural-scroll={}\nnotification-location={}\nnotification-duration={}\nclock-format={}\nfavorite-applications={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace-count={}\n",
             self.appearance.label(),
             self.theme.id(),
             self.accent.id(),
@@ -942,6 +1000,10 @@ impl Preferences {
             } else {
                 "disabled"
             },
+            self.screensaver.label(),
+            self.screensaver_idle_seconds,
+            self.screensaver_lock_delay_seconds
+                .map_or_else(|| "never".to_owned(), |seconds| seconds.to_string()),
             if self.high_contrast {
                 "enabled"
             } else {
@@ -1474,6 +1536,9 @@ fn spawn_workspace_shell(
     workspace: usize,
     wayland_display: &OsStr,
     preferences: &Preferences,
+    effective_screensaver: ScreensaverSettings,
+    machine_policy: &MachinePolicy,
+    legacy_lock_idle_seconds: Option<u32>,
 ) -> io::Result<std::process::Child> {
     let index = workspace.saturating_sub(1);
     let tint = workspace_tint(
@@ -1485,6 +1550,12 @@ fn spawn_workspace_shell(
     );
     publish_workspace_tint(index, tint)?;
     let mut shell_command = Command::new("outpost-shell");
+    let allowed_screensavers = ScreensaverKind::ALL
+        .into_iter()
+        .filter(|screensaver| machine_policy.screensaver_allowed(*screensaver))
+        .map(ScreensaverKind::label)
+        .collect::<Vec<_>>()
+        .join(",");
     shell_command
         .arg(workspace.to_string())
         .env("WAYLAND_DISPLAY", wayland_display)
@@ -1516,6 +1587,49 @@ fn spawn_workspace_shell(
                 "enabled"
             } else {
                 "disabled"
+            },
+        )
+        .env("OUTPOST_SCREENSAVER", effective_screensaver.kind.label())
+        .env(
+            "OUTPOST_SCREENSAVER_IDLE_SECONDS",
+            effective_screensaver.idle_seconds.to_string(),
+        )
+        .env(
+            "OUTPOST_SCREENSAVER_LOCK_DELAY_SECONDS",
+            effective_screensaver
+                .lock_delay_seconds
+                .map_or_else(|| "never".to_owned(), |seconds| seconds.to_string()),
+        )
+        .env("OUTPOST_ALLOWED_SCREENSAVERS", allowed_screensavers)
+        .env(
+            "OUTPOST_SCREENSAVER_SELECTION_LOCKED",
+            if machine_policy.screensaver_allowed(preferences.screensaver) {
+                "no"
+            } else {
+                "yes"
+            },
+        )
+        .env(
+            "OUTPOST_SCREENSAVER_IDLE_LOCKED",
+            if machine_policy.maximum_screensaver_idle_seconds().is_some()
+                || legacy_lock_idle_seconds.is_some()
+            {
+                "yes"
+            } else {
+                "no"
+            },
+        )
+        .env(
+            "OUTPOST_SCREENSAVER_LOCK_DELAY_LOCKED",
+            if machine_policy.require_screen_lock()
+                || machine_policy
+                    .maximum_screensaver_lock_delay_seconds()
+                    .is_some()
+                || legacy_lock_idle_seconds.is_some()
+            {
+                "yes"
+            } else {
+                "no"
             },
         )
         .env(
@@ -2369,6 +2483,12 @@ enum OverviewSystemSettingAction {
     ApplicationScale,
     Scrolling,
     Accessibility,
+    OpenScreenLock,
+    OpenScreensavers,
+    SelectScreensaver(ScreensaverKind),
+    PreviewScreensaver,
+    ChangeScreensaverIdle(i8),
+    ChangeScreensaverLockDelay(i8),
     OpenBackgrounds,
     SelectBackground(usize),
     ImportBackground,
@@ -2383,6 +2503,8 @@ enum OverviewSystemSettingAction {
 enum OverviewSystemSettingsPage {
     #[default]
     Main,
+    ScreenLock,
+    Screensavers,
     Backgrounds,
 }
 
@@ -2989,6 +3111,10 @@ struct OverviewSystemSettingsState {
     natural_scroll: bool,
     reduced_motion: bool,
     high_contrast: bool,
+    screensaver: ScreensaverSettings,
+    allowed_screensavers: Vec<ScreensaverKind>,
+    screensaver_idle_locked: bool,
+    screensaver_lock_delay_locked: bool,
     overview_background: String,
     background_choices: Vec<String>,
     background_page: usize,
@@ -3110,6 +3236,7 @@ impl DirectOutput {
         overview_power_open: bool,
         workspace_creation: Option<WorkspaceCreationState>,
         overview_system_settings: Option<OverviewSystemSettingsState>,
+        screensaver: Option<&MemoryRenderBuffer>,
         session_fade_alpha: f32,
         damage: &[Rectangle<i32, Physical>],
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -3351,6 +3478,19 @@ impl DirectOutput {
                 )
             })
             .transpose()?;
+        let screensaver = screensaver
+            .map(|buffer| {
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    (0.0, 0.0),
+                    buffer,
+                    None,
+                    Some(Rectangle::from_size(self.physical_size.to_logical(1)).to_f64()),
+                    Some(self.size.to_logical(1)),
+                    Kind::Unspecified,
+                )
+            })
+            .transpose()?;
         let session_transition = (session_fade_alpha > 0.0)
             .then(|| {
                 MemoryRenderBufferRenderElement::from_buffer(
@@ -3491,6 +3631,9 @@ impl DirectOutput {
             }
             draw_render_elements(&mut frame, self.scale, &dnd_icon, &damage)?;
             draw_render_elements(&mut frame, self.scale, &surface_cursor, &damage)?;
+            if let Some(screensaver) = screensaver {
+                draw_render_elements(&mut frame, self.scale, &[screensaver], &damage)?;
+            }
             if let Some(transition) = session_transition {
                 draw_render_elements(&mut frame, self.scale, &[transition], &damage)?;
             }
@@ -3523,8 +3666,9 @@ impl Drop for DirectOutput {
 struct State {
     greeter_mode: bool,
     session_lock: Option<SessionLock>,
-    last_user_activity: Instant,
-    lock_idle_timeout: Option<Duration>,
+    screensaver: screensaver::Controller,
+    screensaver_preview: Option<ScreensaverPreview>,
+    legacy_lock_idle_seconds: Option<u32>,
     lock_client: Option<ClientId>,
     display_handle: DisplayHandle,
     wayland_display: OsString,
@@ -3619,6 +3763,24 @@ struct SessionLock {
     previous_view: ViewMode,
 }
 
+#[derive(Clone, Copy, Debug)]
+struct ScreensaverPreview {
+    kind: ScreensaverKind,
+    started_at: Instant,
+    ignore_button_release: bool,
+}
+
+impl ScreensaverPreview {
+    fn dismisses_on_input(&mut self, button_release: bool) -> bool {
+        if self.ignore_button_release && button_release {
+            self.ignore_button_release = false;
+            false
+        } else {
+            true
+        }
+    }
+}
+
 fn session_fade_alpha(started_at: Option<Instant>, now: Instant, reduced_motion: bool) -> f32 {
     let Some(started_at) = started_at else {
         return 0.0;
@@ -3657,10 +3819,42 @@ struct ClipboardReadResult {
 }
 
 impl State {
+    fn requested_screensaver_settings(&self) -> ScreensaverSettings {
+        ScreensaverSettings {
+            kind: self.preferences.screensaver,
+            idle_seconds: self.preferences.screensaver_idle_seconds,
+            lock_delay_seconds: self.preferences.screensaver_lock_delay_seconds,
+        }
+    }
+
+    fn effective_screensaver_settings(&self) -> ScreensaverSettings {
+        let mut settings = self
+            .machine_policy
+            .restrict_screensaver(self.requested_screensaver_settings());
+        if let Some(maximum_idle) = self.legacy_lock_idle_seconds {
+            settings.idle_seconds = settings.idle_seconds.min(maximum_idle);
+            settings.lock_delay_seconds = Some(0);
+        }
+        settings
+    }
+
+    fn lock_surface_ready(&self) -> bool {
+        self.lock_client.as_ref().is_some_and(|client| {
+            self.surfaces.iter().any(|record| {
+                record.workspace == 0
+                    && matches!(record.role, SurfaceRole::Modal(_))
+                    && &record.client == client
+            })
+        })
+    }
+
     fn lock_session(&mut self) -> Result<(), String> {
         if self.greeter_mode || self.session_lock.is_some() {
             return Ok(());
         }
+        self.screensaver.lock();
+        self.output_dirty = true;
+        self.full_output_damage = true;
         let child = spawn_session_locker(&self.wayland_display)
             .map_err(|error| format!("The screen lock could not be started: {error}"))?;
         let previous_view = self.view_mode;
@@ -3697,7 +3891,7 @@ impl State {
             self.workspace_models[0].set_modal(None);
             self.workspace_models[0].set_rail_width(outpost_tokens::RAIL_WIDTH);
             self.view_mode = previous_view;
-            self.last_user_activity = Instant::now();
+            self.screensaver.unlock(Instant::now());
             self.output_dirty = true;
             self.full_output_damage = true;
             tracing::info!("session lock released after PAM reauthentication");
@@ -3716,14 +3910,29 @@ impl State {
         }
     }
 
-    fn enforce_idle_lock(&mut self, now: Instant) {
-        if self.session_lock.is_none()
-            && self
-                .lock_idle_timeout
-                .is_some_and(|timeout| now.duration_since(self.last_user_activity) >= timeout)
-            && let Err(error) = self.lock_session()
-        {
-            tracing::error!(%error, "required idle lock failed");
+    fn advance_screensaver(&mut self, now: Instant) {
+        if self.greeter_mode || self.session_lock.is_some() || self.screensaver_preview.is_some() {
+            return;
+        }
+        if self.screensaver.phase() == screensaver::Phase::Locked {
+            self.output_dirty = true;
+            self.full_output_damage = true;
+            if let Err(error) = self.lock_session() {
+                tracing::error!(%error, "required session lock restart failed closed");
+            }
+            return;
+        }
+        let settings = self.effective_screensaver_settings();
+        match self.screensaver.advance(now, settings) {
+            screensaver::Advance::None => {}
+            screensaver::Advance::Started => {
+                self.output_dirty = true;
+                self.full_output_damage = true;
+                tracing::info!(
+                    screensaver = self.effective_screensaver_settings().kind.label(),
+                    "screensaver started"
+                );
+            }
         }
     }
 
@@ -4191,18 +4400,14 @@ impl State {
             return;
         }
         self.last_machine_policy_check = now;
-        let (candidate, present) = match load_machine_policy(Path::new(MACHINE_POLICY_PATH), 0) {
-            Ok(policy) => (policy, true),
-            Err(error)
-                if error.kind() == io::ErrorKind::NotFound && !self.machine_policy_present =>
-            {
-                (MachinePolicy::default(), false)
-            }
-            Err(error) => {
-                tracing::error!(?error, "administrator policy reload failed closed");
-                return;
-            }
-        };
+        let (candidate, present) =
+            match load_optional_machine_policy(Path::new(MACHINE_POLICY_PATH), 0) {
+                Ok(policy) => policy,
+                Err(error) => {
+                    tracing::error!(?error, "administrator policy reload failed closed");
+                    return;
+                }
+            };
         if candidate == self.machine_policy && present == self.machine_policy_present {
             return;
         }
@@ -4211,7 +4416,8 @@ impl State {
             return;
         }
         let restrictive = candidate.restricts_more_than(&self.machine_policy);
-        let running = if restrictive {
+        let workspace_restrictive = candidate.restricts_workspace_more_than(&self.machine_policy);
+        let running = if workspace_restrictive {
             self.workspace_supervisors
                 .iter()
                 .enumerate()
@@ -4220,7 +4426,7 @@ impl State {
         } else {
             Vec::new()
         };
-        if restrictive {
+        if workspace_restrictive {
             for &workspace in &running {
                 if let Err(error) = self.stop_workspace_supervisor(workspace) {
                     tracing::error!(
@@ -4235,7 +4441,7 @@ impl State {
         self.machine_policy = candidate;
         self.machine_policy_present = present;
         self.workspace_creation = None;
-        if restrictive {
+        if workspace_restrictive {
             for workspace in running {
                 match self.start_workspace_supervisor(workspace) {
                     Ok(pid) => tracing::info!(
@@ -4256,6 +4462,7 @@ impl State {
                 now,
             );
         }
+        self.restart_workspace_shells_for_policy();
         tracing::info!(
             restrictive,
             policy_present = present,
@@ -4263,6 +4470,37 @@ impl State {
         );
         self.output_dirty = true;
         self.full_output_damage = true;
+    }
+
+    fn restart_workspace_shells_for_policy(&mut self) {
+        if self.greeter_mode {
+            return;
+        }
+        let settings = self.effective_screensaver_settings();
+        for workspace in 0..self.workspace_shells.len() {
+            if let Some(mut shell) = self.workspace_shells[workspace].take() {
+                let _ = shell.kill();
+                let _ = shell.wait();
+            }
+            if !self.workspace_active[workspace] {
+                continue;
+            }
+            match spawn_workspace_shell(
+                workspace + 1,
+                &self.wayland_display,
+                &self.preferences,
+                settings,
+                &self.machine_policy,
+                self.legacy_lock_idle_seconds,
+            ) {
+                Ok(shell) => self.workspace_shells[workspace] = Some(shell),
+                Err(error) => tracing::error!(
+                    ?error,
+                    workspace = workspace + 1,
+                    "could not restart Shell after administrator policy update"
+                ),
+            }
+        }
     }
 
     fn start_workspace_supervisor(&mut self, workspace: usize) -> io::Result<u32> {
@@ -4858,17 +5096,51 @@ impl State {
     }
 
     fn render_timeout(&self) -> Duration {
-        let wheel_timeout = self.wheel_animation.map(|animation| {
-            animation
-                .next_frame_at
-                .saturating_duration_since(Instant::now())
-        });
+        let timeout = self.render_timeout_base();
+        if screensaver_worker::pending() {
+            timeout.min(SCREENSAVER_FRAME_INTERVAL)
+        } else {
+            timeout
+        }
+    }
+    fn render_timeout_base(&self) -> Duration {
+        let now = Instant::now();
+        let wheel_timeout = self
+            .wheel_animation
+            .map(|animation| animation.next_frame_at.saturating_duration_since(now));
         let notification_timeout = self
             .notification_toasts
             .iter()
             .filter(|toast| !toast.hovered)
             .map(|toast| toast.remaining)
             .min();
+        let screensaver_timeout = self
+            .screensaver
+            .next_deadline(self.effective_screensaver_settings())
+            .map(|deadline| deadline.saturating_duration_since(now));
+        let screensaver_animation_active =
+            self.screensaver.active_started_at().is_some() || self.screensaver_preview.is_some();
+        let animation_timeout = screensaver_animation_active
+            .then_some(())
+            .filter(|_| !self.preferences.reduced_motion)
+            .map(|_| self.next_content_frame_at.saturating_duration_since(now));
+        if defer_screensaver_frame(
+            now,
+            self.next_content_frame_at,
+            screensaver_animation_active,
+            self.preferences.reduced_motion,
+            self.output_dirty || self.scheduler.frame_needed(),
+            self.full_output_damage || self.pending_input_at.is_some(),
+        ) {
+            return wheel_timeout
+                .into_iter()
+                .chain(notification_timeout)
+                .chain(screensaver_timeout)
+                .chain(animation_timeout)
+                .min()
+                .unwrap_or(Duration::from_secs(1))
+                .min(Duration::from_secs(1));
+        }
         if self.output.flip_pending
             || !compositor_frame_needed(
                 self.output_dirty,
@@ -4879,6 +5151,8 @@ impl State {
             return wheel_timeout
                 .into_iter()
                 .chain(notification_timeout)
+                .chain(screensaver_timeout)
+                .chain(animation_timeout)
                 .min()
                 .unwrap_or(Duration::from_secs(1))
                 .min(Duration::from_secs(1));
@@ -4886,8 +5160,12 @@ impl State {
         if self.frame_is_urgent() {
             return Duration::ZERO;
         }
-        let frame_timeout = frame_pacing_wait(Instant::now(), self.next_content_frame_at, false);
-        wheel_timeout.map_or(frame_timeout, |timeout| timeout.min(frame_timeout))
+        let frame_timeout = frame_pacing_wait(now, self.next_content_frame_at, false);
+        wheel_timeout
+            .into_iter()
+            .chain(screensaver_timeout)
+            .chain(animation_timeout)
+            .fold(frame_timeout, Duration::min)
     }
 
     fn advance_wheel_animation(&mut self) {
@@ -5954,6 +6232,37 @@ impl State {
                 tracing::info!(enabled, "shell changed reduced motion");
                 Ok(())
             }
+            ["v1", "screensaver", screensaver] => {
+                let screensaver = ScreensaverKind::parse(screensaver)
+                    .ok_or_else(|| "The requested screensaver is not available.".to_owned())?;
+                self.preferences.screensaver = screensaver;
+                self.persist_preferences();
+                self.output_dirty = true;
+                self.full_output_damage = true;
+                tracing::info!(
+                    screensaver = screensaver.label(),
+                    "shell changed screensaver"
+                );
+                Ok(())
+            }
+            ["v1", "screensaver-idle-seconds", seconds] => {
+                let seconds = parse_screensaver_idle_seconds(seconds).ok_or_else(|| {
+                    "The requested screensaver idle delay is not available.".to_owned()
+                })?;
+                self.preferences.screensaver_idle_seconds = seconds;
+                self.persist_preferences();
+                tracing::info!(seconds, "shell changed screensaver idle delay");
+                Ok(())
+            }
+            ["v1", "screensaver-lock-delay-seconds", delay] => {
+                let delay = parse_screensaver_lock_delay(delay).ok_or_else(|| {
+                    "The requested screen lock delay is not available.".to_owned()
+                })?;
+                self.preferences.screensaver_lock_delay_seconds = delay;
+                self.persist_preferences();
+                tracing::info!(?delay, "shell changed post-screensaver lock delay");
+                Ok(())
+            }
             ["v1", "high-contrast", state] => {
                 let enabled = parse_enabled_state(state).ok_or_else(|| {
                     "The requested contrast preference is not available.".to_owned()
@@ -6477,6 +6786,16 @@ impl State {
     }
 
     fn render_if_dirty(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if self.screensaver_preview.is_none()
+            && !self.screensaver.is_covering()
+            && !self.overview_system_settings_open
+        {
+            screensaver_worker::reset();
+        } else if screensaver_worker::poll() {
+            self.output.overview_system_settings_state = None;
+            self.output_dirty = true;
+            self.full_output_damage = true;
+        }
         self.prune_dead_surfaces();
         let now = Instant::now();
         self.refresh_notification_toasts(now)?;
@@ -6497,6 +6816,16 @@ impl State {
             self.output_dirty,
             self.scheduler.frame_needed(),
             self.output.has_pending_damage(),
+        ) {
+            return Ok(());
+        }
+        if defer_screensaver_frame(
+            Instant::now(),
+            self.next_content_frame_at,
+            self.screensaver.active_started_at().is_some() || self.screensaver_preview.is_some(),
+            self.preferences.reduced_motion,
+            self.output_dirty || self.scheduler.frame_needed(),
+            self.full_output_damage || self.pending_input_at.is_some(),
         ) {
             return Ok(());
         }
@@ -6568,8 +6897,72 @@ impl State {
         );
         output_damage.extend(self.cursor_damage.iter().copied());
         let overview_hover = self.overview_hover_frame(animation_now);
+        let screensaver_cover = self.screensaver_preview.is_some()
+            || self.screensaver.active_started_at().is_some()
+            || (self.screensaver.is_covering()
+                && (self.session_lock.is_none() || !self.lock_surface_ready()));
+        if screensaver_cover {
+            output_damage.push(Rectangle::from_size(self.output.physical_size));
+        }
+        let screensaver_buffer = screensaver_cover
+            .then(|| {
+                create_screensaver_buffer(
+                    self.output.physical_size,
+                    self.screensaver_preview
+                        .map_or(self.effective_screensaver_settings().kind, |preview| {
+                            preview.kind
+                        }),
+                    self.screensaver_preview.map_or_else(
+                        || {
+                            self.screensaver
+                                .active_started_at()
+                                .map_or(Duration::ZERO, |started_at| {
+                                    animation_now.saturating_duration_since(started_at)
+                                })
+                        },
+                        |preview| animation_now.saturating_duration_since(preview.started_at),
+                    ),
+                    self.preferences.reduced_motion,
+                )
+            })
+            .transpose()?;
         if !output_damage.is_empty() || self.output.has_pending_damage() {
             let output_render_started = Instant::now();
+            let overview_system_settings =
+                self.overview_system_settings_open
+                    .then(|| OverviewSystemSettingsState {
+                        page: self.overview_system_settings_page,
+                        appearance: self.preferences.appearance,
+                        application_scale_percent: self.preferences.application_scale_percent,
+                        scroll_speed: self.preferences.scroll_speed,
+                        natural_scroll: self.preferences.natural_scroll,
+                        reduced_motion: self.preferences.reduced_motion,
+                        high_contrast: self.preferences.high_contrast,
+                        screensaver: self.effective_screensaver_settings(),
+                        allowed_screensavers: ScreensaverKind::ALL
+                            .into_iter()
+                            .filter(|screensaver| {
+                                self.machine_policy.screensaver_allowed(*screensaver)
+                            })
+                            .collect(),
+                        screensaver_idle_locked: self
+                            .machine_policy
+                            .maximum_screensaver_idle_seconds()
+                            .is_some()
+                            || self.legacy_lock_idle_seconds.is_some(),
+                        screensaver_lock_delay_locked: self.machine_policy.require_screen_lock()
+                            || self
+                                .machine_policy
+                                .maximum_screensaver_lock_delay_seconds()
+                                .is_some()
+                            || self.legacy_lock_idle_seconds.is_some(),
+                        overview_background: self.preferences.overview_background.clone(),
+                        background_choices: background_choices(),
+                        background_page: self.overview_background_page,
+                        use_for_login: self.overview_background_use_for_login,
+                        login_background_locked: env::var_os("OUTPOST_LOGIN_BACKGROUND_LOCKED")
+                            .is_some(),
+                    });
             self.output.render(
                 &mut self.renderer,
                 &self.workspace_buffers,
@@ -6587,22 +6980,8 @@ impl State {
                 self.workspace_close_confirmation,
                 self.overview_power_open,
                 self.workspace_creation.clone(),
-                self.overview_system_settings_open
-                    .then_some(OverviewSystemSettingsState {
-                        page: self.overview_system_settings_page,
-                        appearance: self.preferences.appearance,
-                        application_scale_percent: self.preferences.application_scale_percent,
-                        scroll_speed: self.preferences.scroll_speed,
-                        natural_scroll: self.preferences.natural_scroll,
-                        reduced_motion: self.preferences.reduced_motion,
-                        high_contrast: self.preferences.high_contrast,
-                        overview_background: self.preferences.overview_background.clone(),
-                        background_choices: background_choices(),
-                        background_page: self.overview_background_page,
-                        use_for_login: self.overview_background_use_for_login,
-                        login_background_locked: env::var_os("OUTPOST_LOGIN_BACKGROUND_LOCKED")
-                            .is_some(),
-                    }),
+                overview_system_settings,
+                screensaver_buffer.as_ref(),
                 session_fade_alpha(
                     self.session_fade_started,
                     animation_now,
@@ -6610,7 +6989,14 @@ impl State {
                 ),
                 &output_damage,
             )?;
-            self.next_content_frame_at = Instant::now() + CONTENT_FRAME_INTERVAL;
+            self.next_content_frame_at = animation_now
+                + if self.screensaver.active_started_at().is_some()
+                    || self.screensaver_preview.is_some()
+                {
+                    SCREENSAVER_FRAME_INTERVAL
+                } else {
+                    CONTENT_FRAME_INTERVAL
+                };
             self.cursor_damage.clear();
             if let CursorImageStatus::Surface(surface) = &self.cursor_image {
                 let elapsed = self.start_time.elapsed().as_millis() as u32;
@@ -6703,6 +7089,18 @@ impl State {
             .is_some_and(|transition| transition.finished(Instant::now()))
         {
             self.view_transition = None;
+            let hovered = overview_hover_during_transition(
+                self.view_mode,
+                false,
+                overview_card_hit(
+                    self.output.size,
+                    &self.workspace_active,
+                    self.pointer_location,
+                ),
+            );
+            if self.view_mode == ViewMode::Overview {
+                self.set_overview_hovered(hovered);
+            }
         }
         if self.view_transition.is_some() {
             self.output_dirty = true;
@@ -6729,6 +7127,11 @@ impl State {
         if self.overview_hover_animation.is_some() && !self.preferences.reduced_motion {
             self.output_dirty = true;
             self.full_output_damage = true;
+        }
+        if (self.screensaver.active_started_at().is_some() || self.screensaver_preview.is_some())
+            && !self.preferences.reduced_motion
+        {
+            self.output_dirty = true;
         }
         Ok(())
     }
@@ -6886,16 +7289,10 @@ impl State {
             self.workspace_title_edit = None;
             self.overview_system_settings_open = false;
             self.view_mode = view_mode;
-            let hovered = if view_mode == ViewMode::Overview {
-                overview_card_hit(
-                    self.output.size,
-                    &self.workspace_active,
-                    self.pointer_location,
-                )
-            } else {
-                None
-            };
-            self.set_overview_hovered(hovered);
+            // Overview hover overlays use final card geometry. Activating one
+            // while the card is still zooming can composite a stationary edge
+            // over moving Workspace content, so resolve hover on completion.
+            self.set_overview_hovered(overview_hover_during_transition(view_mode, true, None));
             self.pending_input_at = Some(input_at);
             self.sync_visibility();
             self.update_cursor_shape();
@@ -7103,8 +7500,15 @@ impl State {
             &self.preferences.workspace_backgrounds[index],
         )
         .map_err(|error| format!("The Workspace graphics could not be created: {error}"))?;
-        let mut shell = spawn_workspace_shell(index + 1, &self.wayland_display, &self.preferences)
-            .map_err(|error| format!("The Workspace shell could not be started: {error}"))?;
+        let mut shell = spawn_workspace_shell(
+            index + 1,
+            &self.wayland_display,
+            &self.preferences,
+            self.effective_screensaver_settings(),
+            &self.machine_policy,
+            self.legacy_lock_idle_seconds,
+        )
+        .map_err(|error| format!("The Workspace shell could not be started: {error}"))?;
         let shell_pid = shell.id();
 
         self.workspace_models.push(workspace);
@@ -7284,7 +7688,9 @@ impl State {
             }
             WorkspaceCreationAction::Cancel => {
                 self.workspace_creation = None;
-                self.update_overview_hover();
+                if self.view_transition.is_none() {
+                    self.update_overview_hover();
+                }
                 self.output_dirty = true;
                 self.full_output_damage = true;
                 return Ok(());
@@ -7379,6 +7785,64 @@ impl State {
                     if high_contrast { "enabled" } else { "disabled" }
                 ))
             }
+            OverviewSystemSettingAction::OpenScreenLock => {
+                self.overview_system_settings_page = OverviewSystemSettingsPage::ScreenLock;
+                Ok(())
+            }
+            OverviewSystemSettingAction::OpenScreensavers => {
+                self.overview_system_settings_page = OverviewSystemSettingsPage::Screensavers;
+                Ok(())
+            }
+            OverviewSystemSettingAction::SelectScreensaver(screensaver) => {
+                if !self.machine_policy.screensaver_allowed(screensaver) {
+                    return Err("That screensaver is disabled by administrator policy.".to_owned());
+                }
+                self.apply_shell_command(&format!("v1 screensaver {}", screensaver.label()))
+            }
+            OverviewSystemSettingAction::PreviewScreensaver => {
+                let now = Instant::now();
+                let settings = self.effective_screensaver_settings();
+                let _ = self.screensaver.input(now, settings);
+                self.screensaver_preview = Some(ScreensaverPreview {
+                    kind: settings.kind,
+                    started_at: now,
+                    ignore_button_release: true,
+                });
+                Ok(())
+            }
+            OverviewSystemSettingAction::ChangeScreensaverIdle(direction) => {
+                if self
+                    .machine_policy
+                    .maximum_screensaver_idle_seconds()
+                    .is_some()
+                    || self.legacy_lock_idle_seconds.is_some()
+                {
+                    return Err("The idle delay is managed by administrator policy.".to_owned());
+                }
+                let current = self.preferences.screensaver_idle_seconds;
+                let next = adjacent_step(&SCREENSAVER_IDLE_STEPS, current, direction);
+                self.apply_shell_command(&format!("v1 screensaver-idle-seconds {next}"))
+            }
+            OverviewSystemSettingAction::ChangeScreensaverLockDelay(direction) => {
+                if self.machine_policy.require_screen_lock()
+                    || self
+                        .machine_policy
+                        .maximum_screensaver_lock_delay_seconds()
+                        .is_some()
+                    || self.legacy_lock_idle_seconds.is_some()
+                {
+                    return Err(
+                        "The unlock requirement is managed by administrator policy.".to_owned()
+                    );
+                }
+                let steps = [Some(0), Some(5), Some(30), Some(300), None];
+                let current = self.preferences.screensaver_lock_delay_seconds;
+                let next = adjacent_step(&steps, current, direction);
+                self.apply_shell_command(&format!(
+                    "v1 screensaver-lock-delay-seconds {}",
+                    next.map_or_else(|| "never".to_owned(), |seconds| seconds.to_string())
+                ))
+            }
             OverviewSystemSettingAction::OpenBackgrounds => {
                 self.overview_system_settings_page = OverviewSystemSettingsPage::Backgrounds;
                 self.overview_background_page = 0;
@@ -7415,7 +7879,14 @@ impl State {
                 Ok(())
             }
             OverviewSystemSettingAction::Back => {
-                self.overview_system_settings_page = OverviewSystemSettingsPage::Main;
+                self.overview_system_settings_page = match self.overview_system_settings_page {
+                    OverviewSystemSettingsPage::Screensavers => {
+                        OverviewSystemSettingsPage::ScreenLock
+                    }
+                    OverviewSystemSettingsPage::Main
+                    | OverviewSystemSettingsPage::ScreenLock
+                    | OverviewSystemSettingsPage::Backgrounds => OverviewSystemSettingsPage::Main,
+                };
                 Ok(())
             }
             OverviewSystemSettingAction::Close => {
@@ -7943,13 +8414,48 @@ impl State {
     }
 
     fn process_input(&mut self, event: InputEvent<LibinputInputBackend>) {
-        if self.session_lock.is_none()
-            && !matches!(
+        if !matches!(
+            &event,
+            InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }
+        ) {
+            let now = Instant::now();
+            let settings = self.effective_screensaver_settings();
+            let button_release = matches!(
                 &event,
-                InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }
-            )
-        {
-            self.last_user_activity = Instant::now();
+                InputEvent::PointerButton { event } if event.state() == ButtonState::Released
+            );
+            let dismiss_preview = self
+                .screensaver_preview
+                .as_mut()
+                .is_some_and(|preview| preview.dismisses_on_input(button_release));
+            if self.screensaver_preview.is_some() && !dismiss_preview {
+                return;
+            }
+            if dismiss_preview {
+                self.screensaver_preview = None;
+                let _ = self.screensaver.input(now, settings);
+                self.output_dirty = true;
+                self.full_output_damage = true;
+                tracing::info!("screensaver preview dismissed by consumed input");
+                return;
+            }
+            match self.screensaver.input(now, settings) {
+                screensaver::InputDisposition::Deliver => {}
+                screensaver::InputDisposition::Consume => {
+                    self.output_dirty = true;
+                    self.full_output_damage = true;
+                    tracing::info!("screensaver dismissed by consumed wake input");
+                    return;
+                }
+                screensaver::InputDisposition::ConsumeAndLock => {
+                    self.output_dirty = true;
+                    self.full_output_damage = true;
+                    if let Err(error) = self.lock_session() {
+                        tracing::error!(%error, "wake at lock boundary failed closed");
+                    }
+                    return;
+                }
+            }
         }
         match event {
             InputEvent::DeviceAdded { mut device } => {
@@ -8092,7 +8598,9 @@ impl State {
                 if let Err(error) = self.refresh_notification_toasts(Instant::now()) {
                     tracing::warn!(?error, "could not update notification hover");
                 }
-                self.update_overview_hover();
+                if self.view_transition.is_none() {
+                    self.update_overview_hover();
+                }
                 self.damage_cursor_motion(previous);
                 self.update_interactive_action();
                 self.update_cursor_shape();
@@ -9499,6 +10007,18 @@ fn overview_click_target(
         .map(|(workspace, _)| ViewMode::Workspace(workspace))
 }
 
+fn overview_hover_during_transition(
+    view_mode: ViewMode,
+    transition_active: bool,
+    settled_hover: Option<usize>,
+) -> Option<usize> {
+    if view_mode == ViewMode::Overview && !transition_active {
+        settled_hover
+    } else {
+        None
+    }
+}
+
 fn overview_context_target(
     workspaces: &[Workspace],
     active: &[bool],
@@ -10400,6 +10920,34 @@ delegate_viewporter!(State);
 delegate_xdg_shell!(State);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if env::args().nth(1).as_deref() == Some("--screensaver-renderer") {
+        return screensaver_worker::run(|request| {
+            let mut surface = cairo::ImageSurface::create(
+                cairo::Format::ARgb32,
+                request.width as i32,
+                request.height as i32,
+            )
+            .map_err(|e| io::Error::other(e.to_string()))?;
+            {
+                let context =
+                    cairo::Context::new(&surface).map_err(|e| io::Error::other(e.to_string()))?;
+                draw_screensaver_scene(
+                    &context,
+                    CoreRect::new(0, 0, request.width as i32, request.height as i32),
+                    ScreensaverKind::ALL[request.kind as usize],
+                    Duration::from_millis(request.millis),
+                    request.reduced,
+                )
+                .map_err(|e| io::Error::other(e.to_string()))?;
+            }
+            surface.flush();
+            let data = surface
+                .data()
+                .map_err(|e| io::Error::other(e.to_string()))?;
+            Ok(data.to_vec())
+        })
+        .map_err(Into::into);
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -10416,13 +10964,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let preferences_path = preferences_path();
     let mut preferences = Preferences::load(&preferences_path)?;
     let (machine_policy, machine_policy_present) =
-        match load_machine_policy(Path::new(MACHINE_POLICY_PATH), 0) {
-            Ok(policy) => (policy, true),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                (MachinePolicy::default(), false)
-            }
-            Err(error) => return Err(error.into()),
-        };
+        load_optional_machine_policy(Path::new(MACHINE_POLICY_PATH), 0)?;
     let selinux_state = discover_selinux()?;
     selinux_state
         .satisfies(&machine_policy)
@@ -10532,6 +11074,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         .is_some_and(|lock| lock.child.id() == pid)
                     {
                         state.lock_client = Some(client.id());
+                        state.output_dirty = true;
+                        state.full_output_damage = true;
                     }
                     state.client_workspaces.insert(client.id(), workspace);
                     tracing::info!(
@@ -10667,11 +11211,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let clipboard_cache = ClipboardCache::open(clipboard_cache_path())?;
     let clipboard_results = Arc::new(Mutex::new(Vec::new()));
-    let lock_idle_timeout = env::var("OUTPOST_LOCK_IDLE_SECONDS")
+    let legacy_lock_idle_seconds = env::var("OUTPOST_LOCK_IDLE_SECONDS")
         .ok()
-        .and_then(|value| value.parse::<u64>().ok())
-        .filter(|seconds| (30..=86_400).contains(seconds))
-        .map(Duration::from_secs);
+        .and_then(|value| value.parse::<u32>().ok())
+        .filter(|seconds| (30..=86_400).contains(seconds));
     let workspace_buffers = (0..workspace_count)
         .map(|index| {
             create_workspace_buffers(
@@ -10688,8 +11231,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut state = State {
         greeter_mode,
         session_lock: None,
-        last_user_activity: Instant::now(),
-        lock_idle_timeout,
+        screensaver: screensaver::Controller::new(Instant::now()),
+        screensaver_preview: None,
+        legacy_lock_idle_seconds,
         lock_client: None,
         display_handle,
         wayland_display: socket_name.clone(),
@@ -10833,7 +11377,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if greeter_mode {
             break;
         }
-        let shell = spawn_workspace_shell(workspace, &socket_name, &state.preferences)?;
+        let shell = spawn_workspace_shell(
+            workspace,
+            &socket_name,
+            &state.preferences,
+            state.effective_screensaver_settings(),
+            &state.machine_policy,
+            state.legacy_lock_idle_seconds,
+        )?;
         tracing::info!(
             pid = shell.id(),
             workspace,
@@ -10848,7 +11399,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     loop {
         event_loop.dispatch(Some(state.render_timeout()), &mut state)?;
-        state.enforce_idle_lock(Instant::now());
+        state.advance_screensaver(Instant::now());
         state.advance_session_lock();
         state.advance_overview_background_import();
         state.reload_machine_policy_if_needed(Instant::now());
@@ -10867,6 +11418,23 @@ fn frame_pacing_wait(now: Instant, next_content_frame_at: Instant, urgent: bool)
     } else {
         next_content_frame_at.saturating_duration_since(now)
     }
+}
+
+fn defer_screensaver_frame(
+    now: Instant,
+    next_content_frame_at: Instant,
+    active: bool,
+    reduced_motion: bool,
+    content_dirty: bool,
+    urgent: bool,
+) -> bool {
+    if !active || urgent {
+        return false;
+    }
+    if reduced_motion {
+        return !content_dirty;
+    }
+    now < next_content_frame_at
 }
 
 const fn compositor_frame_needed(
@@ -11244,6 +11812,55 @@ fn builtin_background_bytes(id: &str) -> Option<&'static [u8]> {
         "moss-circuit" => Some(include_bytes!(
             "../../../design/backgrounds/moss-circuit.png"
         )),
+        "frontier-signal" => Some(include_bytes!(
+            "../../../design/backgrounds/frontier-signal.png"
+        )),
+        "canyon-relay" => Some(include_bytes!(
+            "../../../design/backgrounds/canyon-relay.png"
+        )),
+        "moonlit-homestead" => Some(include_bytes!(
+            "../../../design/backgrounds/moonlit-homestead.png"
+        )),
+        "dustline-depot" => Some(include_bytes!(
+            "../../../design/backgrounds/dustline-depot.png"
+        )),
+        "stormwatch-mesa" => Some(include_bytes!(
+            "../../../design/backgrounds/stormwatch-mesa.png"
+        )),
+        "frostline-station" => Some(include_bytes!(
+            "../../../design/backgrounds/frostline-station.png"
+        )),
+        "icebound-beacon" => Some(include_bytes!(
+            "../../../design/backgrounds/icebound-beacon.png"
+        )),
+        "orbital-frontier" => Some(include_bytes!(
+            "../../../design/backgrounds/orbital-frontier.png"
+        )),
+        "red-planet-relay" => Some(include_bytes!(
+            "../../../design/backgrounds/red-planet-relay.png"
+        )),
+        "storm-coast-array" => Some(include_bytes!(
+            "../../../design/backgrounds/storm-coast-array.png"
+        )),
+        "violet-solar-ranch" => Some(include_bytes!(
+            "../../../design/backgrounds/violet-solar-ranch.png"
+        )),
+        "copperline-convoy" => Some(include_bytes!(
+            "../../../design/backgrounds/copperline-convoy.png"
+        )),
+        "horizon-beacon" => Some(include_bytes!(
+            "../../../design/backgrounds/horizon-beacon.png"
+        )),
+        "basin-grid" => Some(include_bytes!("../../../design/backgrounds/basin-grid.png")),
+        "last-light-porch" => Some(include_bytes!(
+            "../../../design/backgrounds/last-light-porch.png"
+        )),
+        "skybridge-crossing" => Some(include_bytes!(
+            "../../../design/backgrounds/skybridge-crossing.png"
+        )),
+        "nomad-trail" => Some(include_bytes!(
+            "../../../design/backgrounds/nomad-trail.png"
+        )),
         _ => None,
     }
 }
@@ -11571,6 +12188,1636 @@ fn create_session_transition_overlay(
     ))
 }
 
+fn screensaver_pixels(
+    size: Size<i32, Physical>,
+    kind: ScreensaverKind,
+    elapsed: Duration,
+    reduced: bool,
+) -> Option<std::rc::Rc<Vec<u8>>> {
+    screensaver_worker::frame(screensaver_worker::Request {
+        width: size.w.max(0) as u32,
+        height: size.h.max(0) as u32,
+        kind: ScreensaverKind::ALL
+            .iter()
+            .position(|k| *k == kind)
+            .unwrap() as u32,
+        millis: elapsed.as_millis().min(u64::MAX as u128) as u64,
+        reduced,
+    })
+}
+fn create_screensaver_buffer(
+    size: Size<i32, Physical>,
+    kind: ScreensaverKind,
+    elapsed: Duration,
+    reduced: bool,
+) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
+    if let Some(pixels) = screensaver_pixels(size, kind, elapsed, reduced) {
+        return Ok(MemoryRenderBuffer::from_slice(
+            &pixels,
+            Fourcc::Argb8888,
+            (size.w, size.h),
+            1,
+            Transform::Normal,
+            Some(vec![Rectangle::from_size((size.w, size.h).into())]),
+        ));
+    }
+    // This cover is compositor-owned: renderer failure never exposes a locked Workspace.
+    create_session_transition_overlay(size)
+}
+fn draw_isolated_screensaver(
+    context: &cairo::Context,
+    rect: CoreRect,
+    kind: ScreensaverKind,
+    elapsed: Duration,
+    reduced: bool,
+) -> Result<(), cairo::Error> {
+    context.save()?;
+    context.rectangle(
+        rect.x as f64,
+        rect.y as f64,
+        rect.width as f64,
+        rect.height as f64,
+    );
+    context.clip();
+    context.set_source_rgb(0.01, 0.02, 0.025);
+    context.paint()?;
+    if let Some(pixels) =
+        screensaver_pixels((rect.width, rect.height).into(), kind, elapsed, reduced)
+    {
+        let surface = cairo::ImageSurface::create_for_data(
+            (*pixels).clone(),
+            cairo::Format::ARgb32,
+            rect.width,
+            rect.height,
+            rect.width * 4,
+        )?;
+        context.set_source_surface(&surface, rect.x as f64, rect.y as f64)?;
+        context.paint()?;
+    }
+    context.restore()
+}
+
+#[cfg(test)]
+fn create_screensaver_buffer_local(
+    physical_size: Size<i32, Physical>,
+    kind: ScreensaverKind,
+    elapsed: Duration,
+    reduced_motion: bool,
+) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
+    let mut surface =
+        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
+    {
+        let context = cairo::Context::new(&surface)?;
+        draw_screensaver_scene(
+            &context,
+            CoreRect::new(0, 0, physical_size.w, physical_size.h),
+            kind,
+            elapsed,
+            reduced_motion,
+        )?;
+    }
+    surface.flush();
+    let data = surface.data()?;
+    Ok(MemoryRenderBuffer::from_slice(
+        &data,
+        Fourcc::Argb8888,
+        (physical_size.w, physical_size.h),
+        1,
+        Transform::Normal,
+        Some(vec![Rectangle::from_size(
+            (physical_size.w, physical_size.h).into(),
+        )]),
+    ))
+}
+
+fn draw_screensaver_scene(
+    context: &cairo::Context,
+    rect: CoreRect,
+    kind: ScreensaverKind,
+    elapsed: Duration,
+    reduced_motion: bool,
+) -> Result<(), cairo::Error> {
+    context.save()?;
+    context.rectangle(
+        f64::from(rect.x),
+        f64::from(rect.y),
+        f64::from(rect.width),
+        f64::from(rect.height),
+    );
+    context.clip();
+    context.translate(f64::from(rect.x), f64::from(rect.y));
+    let width = f64::from(rect.width);
+    let height = f64::from(rect.height);
+    let time = if reduced_motion {
+        0.0
+    } else {
+        elapsed.as_secs_f64()
+    };
+    // Solar Journey supplies an opaque sky; avoid painting a hidden gradient
+    // beneath every frame of its CPU-rendered expedition.
+    if kind != ScreensaverKind::OrbitGarden {
+        let background = cairo::LinearGradient::new(0.0, 0.0, width, height);
+        background.add_color_stop_rgb(0.0, 0.012, 0.025, 0.030);
+        background.add_color_stop_rgb(0.55, 0.018, 0.045, 0.048);
+        background.add_color_stop_rgb(1.0, 0.008, 0.014, 0.020);
+        context.set_source(&background)?;
+        context.paint()?;
+    }
+
+    match kind {
+        ScreensaverKind::EmberField => cosmic::draw_gravity(context, width, height, time)?,
+        ScreensaverKind::OrbitGarden => cosmic::draw_solar(context, width, height, time)?,
+        ScreensaverKind::OutpostDrift => {
+            draw_living_outpost(context, width, height, elapsed, reduced_motion)?;
+        }
+        ScreensaverKind::OutpostTide
+        | ScreensaverKind::OutpostAurora
+        | ScreensaverKind::OutpostRelay => {
+            draw_scenic_outpost(context, width, height, kind, elapsed, reduced_motion)?;
+        }
+    }
+    context.restore()?;
+    Ok(())
+}
+
+// Continuous, bounded light variation: slow drift with a smaller irregular
+// flicker. Spatial seeds keep lamps out of sync without frame-to-frame noise.
+fn natural_light(time: f64, seed: f64) -> f64 {
+    0.5 + 0.24 * (time * 0.61 + seed).sin()
+        + 0.15 * (time * 1.37 + seed * 2.31).sin()
+        + 0.07 * (time * 4.13 + seed * 0.73).sin()
+        + 0.04 * (time * 7.19 + seed * 1.63).sin()
+}
+
+// Silhouettes are traced in the embedded artwork's 1586x992 coordinate space.
+// One cached alpha mask owns occlusion for stars, galaxies, and nebula alike.
+fn sky_horizon(kind: ScreensaverKind) -> &'static [(f64, f64)] {
+    match kind {
+        ScreensaverKind::OutpostTide => &[
+            (0., 167.),
+            (45., 177.),
+            (120., 179.),
+            (184., 194.),
+            (235., 203.),
+            (249., 218.),
+            (281., 230.),
+            (297., 248.),
+            (336., 251.),
+            (354., 262.),
+            (370., 280.),
+            (400., 288.),
+            (478., 296.),
+            (500., 312.),
+            (530., 324.),
+            (580., 327.),
+            (620., 325.),
+            (660., 329.),
+            (710., 330.),
+            (760., 335.),
+            (820., 330.),
+            (850., 330.),
+            (890., 347.),
+            (940., 349.),
+            (982., 361.),
+            (1030., 369.),
+            (1080., 364.),
+            (1140., 359.),
+            (1200., 354.),
+            (1240., 362.),
+            (1290., 350.),
+            (1340., 341.),
+            (1400., 323.),
+            (1450., 316.),
+            (1500., 320.),
+            (1540., 323.),
+            (1586., 328.),
+        ],
+        ScreensaverKind::OutpostAurora => &[
+            (0., 446.),
+            (100., 447.),
+            (200., 445.),
+            (280., 444.),
+            (334., 438.),
+            (360., 445.),
+            (396., 435.),
+            (423., 444.),
+            (440., 438.),
+            (461., 423.),
+            (481., 420.),
+            (502., 429.),
+            (521., 414.),
+            (535., 425.),
+            (557., 440.),
+            (600., 450.),
+            (642., 438.),
+            (670., 427.),
+            (691., 408.),
+            (704., 407.),
+            (716., 420.),
+            (741., 427.),
+            (762., 439.),
+            (803., 418.),
+            (835., 425.),
+            (860., 413.),
+            (883., 412.),
+            (906., 399.),
+            (927., 387.),
+            (943., 395.),
+            (966., 385.),
+            (988., 405.),
+            (1012., 391.),
+            (1034., 398.),
+            (1052., 382.),
+            (1073., 359.),
+            (1085., 375.),
+            (1096., 369.),
+            (1112., 384.),
+            (1128., 384.),
+            (1145., 404.),
+            (1167., 418.),
+            (1190., 423.),
+            (1215., 435.),
+            (1240., 439.),
+            (1270., 437.),
+            (1300., 443.),
+            (1325., 438.),
+            (1355., 451.),
+            (1390., 455.),
+            (1430., 468.),
+            (1460., 464.),
+            (1495., 462.),
+            (1520., 456.),
+            (1550., 452.),
+            (1586., 448.),
+        ],
+        ScreensaverKind::OutpostDrift => &[
+            (0., 582.),
+            (50., 561.),
+            (100., 544.),
+            (150., 539.),
+            (200., 519.),
+            (240., 520.),
+            (300., 537.),
+            (350., 566.),
+            (400., 550.),
+            (450., 520.),
+            (500., 493.),
+            (530., 485.),
+            (570., 487.),
+            (620., 484.),
+            (665., 477.),
+            (690., 462.),
+            (725., 451.),
+            (765., 454.),
+            (810., 441.),
+            (850., 428.),
+            (880., 412.),
+            (910., 390.),
+            (945., 379.),
+            (980., 359.),
+            (1020., 321.),
+            (1050., 300.),
+            (1080., 289.),
+            (1115., 284.),
+            (1150., 285.),
+            (1190., 273.),
+            (1230., 261.),
+            (1277., 236.),
+            (1320., 243.),
+            (1370., 239.),
+            (1420., 240.),
+            (1470., 229.),
+            (1510., 216.),
+            (1540., 214.),
+            (1586., 222.),
+        ],
+        ScreensaverKind::OutpostRelay => &[
+            (0., 990.),
+            (160., 915.),
+            (320., 823.),
+            (480., 731.),
+            (640., 649.),
+            (800., 575.),
+            (960., 511.),
+            (1120., 457.),
+            (1280., 413.),
+            (1440., 378.),
+            (1586., 357.),
+        ],
+        _ => &[(0., 0.), (1586., 0.)],
+    }
+}
+
+fn horizon_at(kind: ScreensaverKind, x: f64) -> f64 {
+    let points = sky_horizon(kind);
+    let pair = points
+        .windows(2)
+        .find(|p| x <= p[1].0)
+        .unwrap_or(&points[points.len() - 2..]);
+    pair[0].1
+        + (pair[1].1 - pair[0].1) * ((x - pair[0].0) / (pair[1].0 - pair[0].0)).clamp(0.0, 1.0)
+}
+
+fn inside_silhouette(x: f64, y: f64, polygon: &[(f64, f64)]) -> bool {
+    let mut inside = false;
+    let mut previous = polygon[polygon.len() - 1];
+    for &point in polygon {
+        if (point.1 > y) != (previous.1 > y)
+            && x < (previous.0 - point.0) * (y - point.1) / (previous.1 - point.1) + point.0
+        {
+            inside = !inside;
+        }
+        previous = point;
+    }
+    inside
+}
+
+fn sky_visibility(kind: ScreensaverKind, x: f64, y: f64) -> f64 {
+    let horizon = horizon_at(kind, x);
+    if y >= horizon {
+        return 0.0;
+    }
+    if kind == ScreensaverKind::OutpostDrift {
+        // The dark hemispheres occlude stars too, not just the lit crescents.
+        for (cx, cy, radius) in [(444.0, 420.0, 286.0), (651.0, 106.0, 36.0)] {
+            if (x - cx).hypot(y - cy) <= radius {
+                return 0.0;
+            }
+        }
+        for (cx, top) in [(637.0, 430.0), (1390.0, 174.0)] {
+            if (x - cx).abs() < 3.0 && y > top {
+                return 0.0;
+            }
+        }
+    }
+    if kind == ScreensaverKind::OutpostRelay {
+        let structures: &[&[(f64, f64)]] = &[
+            &[
+                (0., 0.),
+                (36., 0.),
+                (68., 105.),
+                (94., 220.),
+                (116., 326.),
+                (88., 320.),
+                (56., 214.),
+                (25., 130.),
+                (0., 73.),
+            ],
+            &[
+                (0., 274.),
+                (80., 308.),
+                (163., 358.),
+                (230., 411.),
+                (285., 466.),
+                (331., 526.),
+                (375., 607.),
+                (339., 615.),
+                (292., 535.),
+                (247., 476.),
+                (187., 421.),
+                (117., 377.),
+                (42., 348.),
+                (0., 337.),
+            ],
+            &[
+                (0., 581.),
+                (290., 564.),
+                (456., 548.),
+                (640., 533.),
+                (736., 519.),
+                (752., 531.),
+                (637., 550.),
+                (541., 577.),
+                (500., 637.),
+                (456., 676.),
+                (400., 731.),
+                (340., 848.),
+                (300., 992.),
+                (0., 992.),
+            ],
+            &[
+                (455., 551.),
+                (469., 527.),
+                (487., 508.),
+                (509., 497.),
+                (533., 493.),
+                (558., 499.),
+                (580., 513.),
+                (597., 535.),
+                (602., 548.),
+                (592., 549.),
+                (582., 529.),
+                (564., 512.),
+                (543., 503.),
+                (520., 502.),
+                (497., 514.),
+                (480., 532.),
+                (466., 551.),
+            ],
+            &[
+                (629., 505.),
+                (692., 496.),
+                (704., 485.),
+                (721., 482.),
+                (727., 429.),
+                (732., 332.),
+                (736., 332.),
+                (742., 445.),
+                (747., 482.),
+                (773., 485.),
+                (782., 495.),
+                (844., 505.),
+                (795., 515.),
+                (753., 521.),
+                (743., 576.),
+                (736., 641.),
+                (728., 570.),
+                (723., 522.),
+                (678., 516.),
+            ],
+        ];
+        if structures
+            .iter()
+            .any(|polygon| inside_silhouette(x, y, polygon))
+        {
+            return 0.0;
+        }
+    }
+    // Atmosphere grows denser toward the actual skyline, without an artificial
+    // horizontal cutoff. Open space remains clear right up to the planet limb.
+    let depth = (horizon - y).max(0.0);
+    if kind == ScreensaverKind::OutpostRelay {
+        (depth / 3.0).min(1.0)
+    } else {
+        0.12 + 0.88 * (depth / 180.0).min(1.0)
+    }
+}
+
+fn load_sky_mask(kind: ScreensaverKind, bytes: &[u8]) -> Result<cairo::ImageSurface, cairo::Error> {
+    let image = cairo::ImageSurface::create_from_png(&mut std::io::Cursor::new(bytes))
+        .map_err(|_| cairo::Error::ReadError)?;
+    let mut mask = cairo::ImageSurface::create(cairo::Format::A8, image.width(), image.height())?;
+    let stride = mask.stride() as usize;
+    {
+        let mut target = mask.data().map_err(|_| cairo::Error::ReadError)?;
+        image
+            .with_data(|source| {
+                for y in 0..image.height() as usize {
+                    for x in 0..image.width() as usize {
+                        let offset = y * image.stride() as usize + x * 4;
+                        let pixel =
+                            u32::from_ne_bytes(source[offset..offset + 4].try_into().unwrap());
+                        let r = ((pixel >> 16) & 255) as f64 / 255.0;
+                        let g = ((pixel >> 8) & 255) as f64 / 255.0;
+                        let b = (pixel & 255) as f64 / 255.0;
+                        let mut visibility = sky_visibility(kind, x as f64, y as f64);
+                        if kind != ScreensaverKind::OutpostRelay {
+                            // Existing luminous haze/aurora washes out distant stars.
+                            visibility *= (1.0 - g.max(r).max(b) * 2.4).clamp(0.08, 1.0);
+                        }
+                        let alpha = (visibility * 255.0).round() as u8;
+                        target[y * stride + x] = alpha;
+                    }
+                }
+            })
+            .map_err(|_| cairo::Error::ReadError)?;
+    }
+    mask.mark_dirty();
+    Ok(mask)
+}
+
+// Cached multiscale gas density: domain-warped filaments and dark dust lanes,
+// rather than a collection of circular glow sprites.
+fn nebula_noise(x: f64, y: f64) -> f64 {
+    let ix = x.floor();
+    let iy = y.floor();
+    let sx = x.fract() * x.fract() * (3.0 - 2.0 * x.fract());
+    let sy = y.fract() * y.fract() * (3.0 - 2.0 * y.fract());
+    let hash = |a: f64, b: f64| ((a * 127.1 + b * 311.7).sin() * 43758.5453).fract().abs();
+    let top = hash(ix, iy) * (1.0 - sx) + hash(ix + 1.0, iy) * sx;
+    let bottom = hash(ix, iy + 1.0) * (1.0 - sx) + hash(ix + 1.0, iy + 1.0) * sx;
+    top * (1.0 - sy) + bottom * sy
+}
+
+fn nebula_detail(x: f64, y: f64) -> f64 {
+    let mut value = 0.0;
+    let mut frequency = 1.0;
+    let mut weight = 0.52;
+    for _ in 0..6 {
+        value += nebula_noise(x * frequency + 19.0, y * frequency + 37.0) * weight;
+        frequency *= 2.03;
+        weight *= 0.48;
+    }
+    value
+}
+
+fn build_relay_nebula() -> Result<cairo::ImageSurface, cairo::Error> {
+    let mut image = cairo::ImageSurface::create(cairo::Format::ARgb32, 640, 256)?;
+    let stride = image.stride() as usize;
+    {
+        let mut pixels = image.data().map_err(|_| cairo::Error::ReadError)?;
+        for y in 0..256 {
+            for x in 0..640 {
+                let u = x as f64 / 640.0;
+                let v = y as f64 / 256.0;
+                let warp = nebula_detail(u * 4.0, v * 3.0);
+                let gas = nebula_detail(u * 9.0 + warp * 3.0, v * 5.0 + warp * 2.0);
+                let ridge = (v - 0.52 - (u * 9.0).sin() * 0.13 - (warp - 0.5) * 0.35) / 0.29;
+                let envelope = (-ridge * ridge * 2.0).exp()
+                    * (u * std::f64::consts::PI).sin().powi(2)
+                    * (v * std::f64::consts::PI).sin().powi(2);
+                let dust = nebula_detail(u * 12.0 + 53.0, v * 8.0 + 23.0);
+                let density = ((gas - 0.25) * 2.6).clamp(0.0, 1.0)
+                    * (1.0 - ((dust - 0.48) * 4.0).clamp(0.0, 0.85));
+                let alpha = (envelope * density * 0.88).clamp(0.0, 1.0);
+                let heat = ((gas - 0.40) * 3.0).clamp(0.0, 1.0);
+                let r = ((0.22 + heat * 0.38) * alpha * 255.0) as u32;
+                let g = ((0.38 + heat * 0.24) * alpha * 255.0) as u32;
+                let b = ((0.48 + heat * 0.24) * alpha * 255.0) as u32;
+                let a = (alpha * 255.0) as u32;
+                let offset = y * stride + x * 4;
+                pixels[offset..offset + 4]
+                    .copy_from_slice(&((a << 24) | (r << 16) | (g << 8) | b).to_ne_bytes());
+            }
+        }
+    }
+    image.mark_dirty();
+    Ok(image)
+}
+
+fn draw_relay_nebula(context: &cairo::Context, time: f64) -> Result<(), cairo::Error> {
+    thread_local! { static CLOUD: Result<cairo::ImageSurface,cairo::Error> = build_relay_nebula(); }
+    CLOUD.with(|cloud| {
+        let cloud = cloud.as_ref().map_err(|error| *error)?;
+        context.save()?;
+        context.translate(650.0, 15.0);
+        context.scale(1.30, 1.10);
+        context.set_source_surface(cloud, 0.0, 0.0)?;
+        context.source().set_filter(cairo::Filter::Bilinear);
+        context.paint_with_alpha(0.9 + 0.08 * (time * 0.11).sin())?;
+        // Illumination drifts through the textured gas itself. No round blobs.
+        let light = cairo::LinearGradient::new(0.0, 0.0, 640.0, 100.0);
+        for step in 0..=32 {
+            let u = f64::from(step) / 32.0;
+            let shade = 0.16 + 0.14 * (u * 18.0 - time * 0.28).sin();
+            light.add_color_stop_rgba(u, 0.0, 0.0, 0.0, shade);
+        }
+        context.set_source(&light)?;
+        context.mask_surface(cloud, 0.0, 0.0)?;
+        context.restore()
+    })
+}
+
+fn star_dynamics(time: f64, seed: f64, magnitude: f64) -> (f64, f64) {
+    let phase = seed * 2.13;
+    let pulse = 0.5
+        + 0.5 * (time * (1.4 + magnitude * 1.6) + phase + 0.35 * (time * 0.43 + seed).sin()).sin();
+    let shimmer = 0.85 + 0.15 * (time * 4.7 + seed * 1.31).sin();
+    let flare = if (seed as u32).is_multiple_of(7) {
+        (0.5 + 0.5 * (time * 0.67 + seed * 0.91).sin()).powi(10)
+    } else {
+        0.0
+    };
+    let brightness = ((0.22 + 0.76 * magnitude.powi(3)) * (0.06 + 0.94 * pulse) * shimmer
+        + flare * 0.65)
+        .min(1.0);
+    (brightness, flare)
+}
+
+fn draw_celestial_sky(
+    context: &cairo::Context,
+    width: f64,
+    height: f64,
+    kind: ScreensaverKind,
+    time: f64,
+) -> Result<(), cairo::Error> {
+    thread_local! {
+        static MASKS: Result<[cairo::ImageSurface;4], cairo::Error> = (|| Ok([
+            load_sky_mask(ScreensaverKind::OutpostDrift, include_bytes!("../../../design/backgrounds/outpost-survey-scene.png"))?,
+            load_sky_mask(ScreensaverKind::OutpostTide, include_bytes!("../../../design/backgrounds/outpost-tide-scene.png"))?,
+            load_sky_mask(ScreensaverKind::OutpostAurora, include_bytes!("../../../design/backgrounds/outpost-aurora-scene.png"))?,
+            load_sky_mask(ScreensaverKind::OutpostRelay, include_bytes!("../../../design/backgrounds/outpost-relay-scene.png"))?,
+        ]))();
+    }
+    let index = match kind {
+        ScreensaverKind::OutpostDrift => 0,
+        ScreensaverKind::OutpostTide => 1,
+        ScreensaverKind::OutpostAurora => 2,
+        ScreensaverKind::OutpostRelay => 3,
+        _ => return Ok(()),
+    };
+    context.save()?;
+    context.scale(width / 1586.0, height / 992.0);
+    let sky_height = sky_horizon(kind)
+        .iter()
+        .map(|p| p.1)
+        .fold(0.0_f64, f64::max);
+    context.rectangle(0.0, 0.0, 1586.0, sky_height);
+    context.clip();
+    context.push_group();
+    let sky_x = |u: f64| u * 1586.0;
+    let sky_y = |v: f64| v * 400.0;
+    if kind == ScreensaverKind::OutpostRelay {
+        draw_relay_nebula(context, time)?;
+    }
+    let count = if kind == ScreensaverKind::OutpostRelay {
+        2000
+    } else {
+        1300
+    };
+    for star in 0..count {
+        let seed = f64::from(star);
+        let u = ((seed * 127.1 + 311.7).sin() * 43_758.545_3).fract().abs();
+        let v = ((seed * 269.5 + 183.3).sin() * 43_758.545_3).fract().abs();
+        let x = u * 1586.0;
+        let y = v * 992.0;
+        if sky_visibility(kind, x, y) == 0.0 {
+            continue;
+        }
+        let magnitude = ((seed * 74.7 + 92.1).sin() * 19_641.351).fract().abs();
+        let (alpha, flare) = star_dynamics(time, seed, magnitude);
+        if flare > 0.05 {
+            let glow = cairo::RadialGradient::new(x, y, 0.0, x, y, 4.5);
+            glow.add_color_stop_rgba(0.0, 0.82, 0.90, 1.0, flare * 0.38);
+            glow.add_color_stop_rgba(1.0, 0.60, 0.76, 1.0, 0.0);
+            context.set_source(&glow)?;
+            context.arc(x, y, 4.5, 0.0, std::f64::consts::TAU);
+            context.fill()?;
+        }
+        context.set_source_rgba(
+            0.82 + 0.16 * magnitude,
+            0.86 + 0.12 * magnitude,
+            0.94,
+            alpha,
+        );
+        context.arc(
+            x,
+            y,
+            0.50 + magnitude.powi(4) * 0.65 + alpha * 0.35 + flare * 0.45,
+            0.0,
+            std::f64::consts::TAU,
+        );
+        context.fill()?;
+    }
+    for (index, (u, v)) in [(0.25, 0.42), (0.80, 0.70)].into_iter().enumerate() {
+        context.save()?;
+        context.translate(sky_x(u), sky_y(v));
+        context.rotate(0.6 + index as f64 * 1.8);
+        context.scale(1.0, 0.42);
+        // Distant galaxies read as unresolved soft light, not spiral symbols.
+        context.rotate(time * 0.003 + index as f64);
+        for (radius, alpha) in [(22.0, 0.055), (8.0, 0.10)] {
+            let glow = cairo::RadialGradient::new(0.0, 0.0, 0.0, 0.0, 0.0, radius);
+            glow.add_color_stop_rgba(0.0, 0.78, 0.79, 0.76, alpha);
+            glow.add_color_stop_rgba(1.0, 0.50, 0.62, 0.72, 0.0);
+            context.set_source(&glow)?;
+            context.arc(0.0, 0.0, radius, 0.0, std::f64::consts::TAU);
+            context.fill()?;
+        }
+        context.restore()?;
+    }
+    context.pop_group_to_source()?;
+    MASKS.with(|masks| {
+        let masks = masks.as_ref().map_err(|error| *error)?;
+        context.mask_surface(&masks[index], 0.0, 0.0)
+    })?;
+    context.restore()?;
+    Ok(())
+}
+
+struct ScenicArtwork {
+    image: cairo::ImageSurface,
+    light_mask: cairo::ImageSurface,
+}
+
+impl ScenicArtwork {
+    fn load(bytes: &[u8]) -> Result<Self, cairo::Error> {
+        let image = cairo::ImageSurface::create_from_png(&mut std::io::Cursor::new(bytes))
+            .map_err(|_| cairo::Error::ReadError)?;
+        let mut light_mask =
+            cairo::ImageSurface::create(cairo::Format::ARgb32, image.width(), image.height())?;
+        let mask_stride = light_mask.stride() as usize;
+        {
+            let mut target = light_mask.data().map_err(|_| cairo::Error::ReadError)?;
+            image
+                .with_data(|source| {
+                    for y in 0..image.height() as usize {
+                        for x in 0..image.width() as usize {
+                            let offset = y * image.stride() as usize + x * 4;
+                            let pixel =
+                                u32::from_ne_bytes(source[offset..offset + 4].try_into().unwrap());
+                            let r = ((pixel >> 16) & 255) as f64;
+                            let g = ((pixel >> 8) & 255) as f64;
+                            let b = (pixel & 255) as f64;
+                            // Feathered masks follow actual amber lamps/reflections and
+                            // teal atmospheric light, not estimated drawn replacements.
+                            let amber = ((r - 95.0) / 90.0).clamp(0.0, 1.0)
+                                * ((r - g - 15.0) / 35.0).clamp(0.0, 1.0);
+                            let teal = ((g - r - 12.0) / 35.0).clamp(0.0, 1.0)
+                                * ((g - 40.0) / 80.0).clamp(0.0, 1.0)
+                                * ((g - b + 20.0) / 40.0).clamp(0.0, 1.0);
+                            let alpha = (255.0 * amber.max(teal)) as u32;
+                            let dest = y * mask_stride + x * 4;
+                            target[dest..dest + 4].copy_from_slice(&(alpha << 24).to_ne_bytes());
+                        }
+                    }
+                })
+                .map_err(|_| cairo::Error::ReadError)?;
+        }
+        light_mask.mark_dirty();
+        Ok(Self { image, light_mask })
+    }
+}
+
+fn draw_scenic_outpost(
+    context: &cairo::Context,
+    width: f64,
+    height: f64,
+    kind: ScreensaverKind,
+    elapsed: Duration,
+    reduced_motion: bool,
+) -> Result<(), cairo::Error> {
+    thread_local! {
+        static ART: Result<[ScenicArtwork; 3], cairo::Error> = (|| Ok([
+            ScenicArtwork::load(include_bytes!("../../../design/backgrounds/outpost-tide-scene.png"))?,
+            ScenicArtwork::load(include_bytes!("../../../design/backgrounds/outpost-aurora-scene.png"))?,
+            ScenicArtwork::load(include_bytes!("../../../design/backgrounds/outpost-relay-scene.png"))?,
+        ]))();
+    }
+    let index = match kind {
+        ScreensaverKind::OutpostTide => 0,
+        ScreensaverKind::OutpostAurora => 1,
+        ScreensaverKind::OutpostRelay => 2,
+        _ => return Ok(()),
+    };
+    ART.with(|art| {
+        let art = &art.as_ref().map_err(|error| *error)?[index];
+        let time = if reduced_motion {
+            0.0
+        } else {
+            elapsed.as_secs_f64()
+        };
+        let iw = f64::from(art.image.width());
+        let ih = f64::from(art.image.height());
+        let zoom = if reduced_motion {
+            1.0
+        } else {
+            1.12 + (time * 0.04).sin() * 0.06
+        };
+        let scale = (width / iw).max(height / ih) * zoom;
+        let x = -(iw * scale - width).max(0.0) * (0.5 + (time * 0.055).sin() * 0.42);
+        let y = -(ih * scale - height).max(0.0) * (0.5 + (time * 0.043).sin() * 0.4);
+        context.save()?;
+        context.rectangle(0.0, 0.0, width, height);
+        context.clip();
+        context.translate(x, y);
+        context.scale(scale, scale);
+        context.set_source_surface(&art.image, 0.0, 0.0)?;
+        context.source().set_filter(cairo::Filter::Bilinear);
+        context.paint()?;
+        if !reduced_motion {
+            draw_scenic_liveness(context, art, kind, time)?;
+        }
+        context.restore()?;
+        Ok(())
+    })
+}
+
+fn aurora_fog_envelope(time: f64) -> f64 {
+    let phase = (time + 24.0) % 110.0;
+    let smooth = |x: f64| {
+        let x = x.clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
+    };
+    if phase < 40.0 {
+        smooth(phase / 40.0)
+    } else if phase < 65.0 {
+        1.0
+    } else if phase < 95.0 {
+        1.0 - smooth((phase - 65.0) / 30.0)
+    } else {
+        0.0
+    }
+}
+
+fn build_valley_fog() -> Result<cairo::ImageSurface, cairo::Error> {
+    let mut image = cairo::ImageSurface::create(cairo::Format::ARgb32, 640, 192)?;
+    let stride = image.stride() as usize;
+    {
+        let mut data = image.data().map_err(|_| cairo::Error::ReadError)?;
+        for y in 0..192 {
+            for x in 0..640 {
+                let u = x as f64 / 640.0;
+                let v = y as f64 / 191.0;
+                // Domain-warped turbulent patches, with no constant-density
+                // floor or repeating horizontal bands. Large holes remain open.
+                let sample = |u: f64| {
+                    let warp_x = nebula_detail(u * 3.1 + 17.0, v * 2.7 + 61.0);
+                    let warp_y = nebula_detail(u * 2.3 + 83.0, v * 3.4 + 29.0);
+                    let broad =
+                        nebula_detail(u * 5.2 + warp_x * 2.5 + 11.0, v * 3.8 + warp_y * 1.8 + 43.0);
+                    let fine = nebula_detail(
+                        u * 19.0 + warp_y * 3.0 + 31.0,
+                        v * 11.0 + warp_x * 2.0 + 7.0,
+                    );
+                    broad * 0.78 + fine * 0.22
+                };
+                let cloud = sample(u) * (1.0 - u) + sample(u - 1.0) * u;
+                let density = ((cloud - 0.29) / 0.34).clamp(0.0, 1.0);
+                let density = density * density * (3.0 - 2.0 * density);
+                let edge = (v * std::f64::consts::PI).sin().powf(0.7);
+                let alpha = (edge * density * 0.94).clamp(0.0, 0.94);
+                let a = (alpha * 255.0) as u32;
+                let r = (alpha * (170.0 + density * 30.0)) as u32;
+                let g = (alpha * (188.0 + density * 24.0)) as u32;
+                let b = (alpha * (199.0 + density * 20.0)) as u32;
+                let offset = y * stride + x * 4;
+                data[offset..offset + 4]
+                    .copy_from_slice(&((a << 24) | (r << 16) | (g << 8) | b).to_ne_bytes());
+            }
+        }
+    }
+    image.mark_dirty();
+    Ok(image)
+}
+
+fn build_valley_fog_mask() -> Result<cairo::ImageSurface, cairo::Error> {
+    let mut image = cairo::ImageSurface::create(cairo::Format::A8, 1586, 992)?;
+    let stride = image.stride() as usize;
+    {
+        let mut data = image.data().map_err(|_| cairo::Error::ReadError)?;
+        for x in 0..1586 {
+            let top = horizon_at(ScreensaverKind::OutpostAurora, x as f64) + 30.0;
+            for y in 0..992 {
+                let upper = ((y as f64 - top) / 65.0).clamp(0.0, 1.0);
+                let upper = upper * upper * (3.0 - 2.0 * upper);
+                let lower = ((514.0 + x as f64 * 8.0 / 34.0 - y as f64) / 36.0).clamp(0.0, 1.0);
+                let lower = lower * lower * (3.0 - 2.0 * lower);
+                data[y * stride + x] = (255.0 * upper * lower) as u8;
+            }
+        }
+    }
+    image.mark_dirty();
+    Ok(image)
+}
+
+fn draw_aurora_valley_fog(context: &cairo::Context, time: f64) -> Result<(), cairo::Error> {
+    let density = aurora_fog_envelope(time);
+    if density == 0.0 {
+        return Ok(());
+    }
+    thread_local! {
+        static FOG: Result<cairo::ImageSurface,cairo::Error> = build_valley_fog();
+        static MASK: Result<cairo::ImageSurface,cairo::Error> = build_valley_fog_mask();
+    }
+    FOG.with(|fog| {
+        let fog = fog.as_ref().map_err(|error| *error)?;
+        context.save()?;
+        // The near ridge blocks the valley fog. Distant lower slopes can be
+        // submerged, while peaks and the aurora remain clear.
+        context.move_to(0.0, sky_horizon(ScreensaverKind::OutpostAurora)[0].1 + 30.0);
+        for &(x, y) in sky_horizon(ScreensaverKind::OutpostAurora) {
+            context.line_to(x, y + 30.0);
+        }
+        for (x, y) in [
+            (1586., 840.),
+            (1300., 800.),
+            (1100., 757.),
+            (900., 716.),
+            (700., 667.),
+            (500., 622.),
+            (300., 578.),
+            (150., 550.),
+            (0., 518.),
+        ] {
+            context.line_to(x, y);
+        }
+        context.close_path();
+        context.clip();
+        context.push_group();
+        for layer in 0..2 {
+            context.save()?;
+            let seed = f64::from(layer);
+            let drift = time * (2.5 + seed * 1.2) + seed * 570.0;
+            context.translate(
+                -drift,
+                380.0 + seed * 55.0 + (time * 0.045 + seed).sin() * 8.0,
+            );
+            context.scale(2.2, 1.45 + seed * 0.25);
+            context.set_source_surface(fog, 0.0, 0.0)?;
+            context.source().set_extend(cairo::Extend::Repeat);
+            context.source().set_filter(cairo::Filter::Bilinear);
+            context.rectangle(drift / 2.2, 0.0, 1586.0 / 2.2, 192.0);
+            context.clip();
+            context.paint_with_alpha(density * (1.0 - seed * 0.10))?;
+            context.restore()?;
+        }
+        context.pop_group_to_source()?;
+        // Both mountain and near-ridge boundaries dissolve into the fog.
+        MASK.with(|mask| {
+            let mask = mask.as_ref().map_err(|error| *error)?;
+            context.mask_surface(mask, 0.0, 0.0)
+        })?;
+        context.restore()
+    })
+}
+
+fn build_tide_fog_mask() -> Result<cairo::ImageSurface, cairo::Error> {
+    let mut mask = cairo::ImageSurface::create(cairo::Format::A8, 1586, 992)?;
+    let stride = mask.stride() as usize;
+    let interpolate = |x: f64, points: &[(f64, f64)]| {
+        let pair = points.windows(2).find(|pair| x <= pair[1].0).unwrap();
+        pair[0].1 + (pair[1].1 - pair[0].1) * (x - pair[0].0) / (pair[1].0 - pair[0].0)
+    };
+    {
+        let mut data = mask.data().map_err(|_| cairo::Error::ReadError)?;
+        for x in 0..1586 {
+            let top = interpolate(
+                x as f64,
+                &[(0., 325.), (400., 350.), (900., 385.), (1586., 365.)],
+            );
+            let bottom = interpolate(
+                x as f64,
+                &[
+                    (0., 680.),
+                    (100., 692.),
+                    (200., 710.),
+                    (300., 720.),
+                    (400., 729.),
+                    (500., 736.),
+                    (600., 742.),
+                    (700., 745.),
+                    (800., 754.),
+                    (900., 766.),
+                    (1000., 786.),
+                    (1060., 810.),
+                    (1120., 825.),
+                    (1200., 844.),
+                    (1300., 865.),
+                    (1400., 886.),
+                    (1500., 908.),
+                    (1586., 925.),
+                ],
+            );
+            for y in 0..992 {
+                let upper = ((y as f64 - top) / 35.0).clamp(0.0, 1.0);
+                let lower = ((bottom - y as f64) / 10.0).clamp(0.0, 1.0);
+                data[y * stride + x] = (255.0
+                    * upper
+                    * upper
+                    * (3.0 - 2.0 * upper)
+                    * lower
+                    * lower
+                    * (3.0 - 2.0 * lower)) as u8;
+            }
+        }
+    }
+    mask.mark_dirty();
+    Ok(mask)
+}
+
+fn draw_tide_fog(context: &cairo::Context, time: f64) -> Result<(), cairo::Error> {
+    thread_local! { static FOG: Result<cairo::ImageSurface,cairo::Error> = build_valley_fog(); }
+    thread_local! { static MASK: Result<cairo::ImageSurface,cairo::Error> = build_tide_fog_mask(); }
+    FOG.with(|fog| {
+        let fog = fog.as_ref().map_err(|error| *error)?;
+        context.save()?;
+        // Let the banks spread over the water to the near road. The cached
+        // feathered shoreline mask protects the foreground beyond that road.
+        context.rectangle(0.0, 0.0, 1586.0, 992.0);
+        context.clip();
+        context.push_group();
+        for layer in 0..2 {
+            let seed = f64::from(layer);
+            let drift = time * (2.5 + seed * 1.2) + seed * 570.0;
+            context.save()?;
+            context.translate(-drift, 325.0 + seed * 35.0);
+            context.scale(2.2, 3.2);
+            context.set_source_surface(fog, 0.0, 0.0)?;
+            context.source().set_extend(cairo::Extend::Repeat);
+            context.source().set_filter(cairo::Filter::Bilinear);
+            context.rectangle(drift / 2.2, 0.0, 1586.0 / 2.2, 192.0);
+            context.clip();
+            context.paint_with_alpha(aurora_fog_envelope(time) * (0.16 - seed * 0.04))?;
+            context.restore()?;
+        }
+        context.pop_group_to_source()?;
+        MASK.with(|mask| context.mask_surface(mask.as_ref().map_err(|error| *error)?, 0.0, 0.0))?;
+        context.restore()
+    })
+}
+
+type RelayLightPixels = Vec<Vec<(i32, i32)>>;
+
+fn relay_light_pixels(image: &cairo::ImageSurface) -> Result<RelayLightPixels, cairo::Error> {
+    // Existing amber windows, deck lights, and mast lamps in artwork coordinates.
+    let regions = [
+        (80, 540, 120, 600),
+        (370, 525, 402, 572),
+        (140, 598, 208, 625),
+        (364, 630, 470, 689),
+        (710, 380, 750, 480),
+        (630, 480, 815, 530),
+        (360, 820, 390, 858),
+        (299, 932, 342, 973),
+    ];
+    let mut groups = vec![Vec::new(); regions.len()];
+    image
+        .with_data(|data| {
+            for (group, (left, top, right, bottom)) in regions.into_iter().enumerate() {
+                for y in top..bottom {
+                    for x in left..right {
+                        let offset = (y * image.stride() + x * 4) as usize;
+                        let pixel =
+                            u32::from_ne_bytes(data[offset..offset + 4].try_into().unwrap());
+                        let r = (pixel >> 16) & 255;
+                        let g = (pixel >> 8) & 255;
+                        let b = pixel & 255;
+                        if r > 65 && g > 28 && r > g * 23 / 20 && g > b * 6 / 5 {
+                            groups[group].push((x, y));
+                        }
+                    }
+                }
+            }
+        })
+        .map_err(|_| cairo::Error::ReadError)?;
+    Ok(groups)
+}
+
+fn relay_light_dimming(time: f64, group: usize) -> f64 {
+    let seed = group as f64;
+    if group.is_multiple_of(3) {
+        // Small uneven lamp flicker, never a synchronized strobe.
+        0.04 + 0.88 * natural_light(time * 2.3, seed * 2.3)
+    } else {
+        let cycle = (time + seed * 3.7) % (6.0 + seed * 1.1);
+        let off_duration = 2.0 + seed * 0.20;
+        let off = (cycle / 0.45)
+            .min((off_duration - cycle) / 0.45)
+            .clamp(0.0, 1.0);
+        0.96 * off + (1.0 - off) * 0.07 * natural_light(time, seed)
+    }
+}
+
+fn draw_relay_ship_lights(context: &cairo::Context, time: f64) -> Result<(), cairo::Error> {
+    thread_local! {
+        static LIGHTS: Result<RelayLightPixels,cairo::Error> = (|| {
+            let image = cairo::ImageSurface::create_from_png(&mut std::io::Cursor::new(
+                include_bytes!("../../../design/backgrounds/outpost-relay-scene.png").as_slice()
+            )).map_err(|_| cairo::Error::ReadError)?;
+            relay_light_pixels(&image)
+        })();
+    }
+    LIGHTS.with(|groups| {
+        let groups = groups.as_ref().map_err(|error| *error)?;
+        context.save()?;
+        context.set_antialias(cairo::Antialias::None);
+        for (group, pixels) in groups.iter().enumerate() {
+            context.set_source_rgba(0.0, 0.0, 0.0, relay_light_dimming(time, group));
+            for &(x, y) in pixels {
+                context.rectangle(f64::from(x), f64::from(y), 1.0, 1.0);
+            }
+            context.fill()?;
+        }
+        context.restore()
+    })
+}
+
+fn draw_scenic_liveness(
+    context: &cairo::Context,
+    art: &ScenicArtwork,
+    kind: ScreensaverKind,
+    time: f64,
+) -> Result<(), cairo::Error> {
+    let w = f64::from(art.image.width());
+    let h = f64::from(art.image.height());
+    if kind == ScreensaverKind::OutpostAurora {
+        // Move the actual light curtains, not just their brightness. The sky
+        // displacement fades out above the first mountain peaks.
+        let fade = cairo::LinearGradient::new(0.0, h * 0.27, 0.0, h * 0.35);
+        fade.add_color_stop_rgba(0.0, 1.0, 1.0, 1.0, 1.0);
+        fade.add_color_stop_rgba(1.0, 1.0, 1.0, 1.0, 0.0);
+        context.save()?;
+        context.rectangle(0.0, 0.0, w, h * 0.35);
+        context.clip();
+        context.push_group();
+        for column in 0..120 {
+            let x = f64::from(column) * w / 120.0;
+            let sway =
+                (time * 0.24 + x * 0.006).sin() * 12.0 + (time * 0.13 + x * 0.014).sin() * 4.0;
+            context.save()?;
+            context.rectangle(x, 0.0, w / 120.0 + 0.1, h * 0.35);
+            context.clip();
+            context.set_source_surface(&art.image, 0.0, sway)?;
+            context.source().set_filter(cairo::Filter::Bilinear);
+            context.source().set_extend(cairo::Extend::Pad);
+            context.paint()?;
+            context.restore()?;
+        }
+        context.pop_group_to_source()?;
+        context.mask(&fade)?;
+        context.restore()?;
+    }
+    if kind == ScreensaverKind::OutpostTide {
+        // Refract the actual reflections inside the water region; the
+        // shoreline and land remain fixed.
+        context.save()?;
+        context.move_to(w * 0.72, h * 0.48);
+        context.line_to(w, h * 0.48);
+        context.line_to(w, h * 0.84);
+        context.line_to(w * 0.75, h * 0.74);
+        context.line_to(w * 0.70, h * 0.66);
+        context.line_to(w * 0.52, h * 0.60);
+        context.close_path();
+        context.clip();
+        for row in 0..90 {
+            let y = h * 0.48 + f64::from(row) * 4.0;
+            let shift = (time * 0.85 + y * 0.09).sin() * 4.0;
+            context.save()?;
+            context.rectangle(0.0, y, w, 4.0);
+            context.clip();
+            context.set_source_surface(&art.image, shift, 0.0)?;
+            context.source().set_filter(cairo::Filter::Bilinear);
+            context.paint_with_alpha(0.90)?;
+            context.restore()?;
+        }
+        for wave in 0..12 {
+            let seed = f64::from(wave);
+            let travel = (time * 0.035 + seed / 12.0).fract();
+            let y = h * (0.49 + travel * 0.29);
+            let x = w * (0.84 + (seed * 2.4).sin() * 0.12);
+            let length = 18.0 + travel * 42.0;
+            let alpha = (travel * std::f64::consts::PI).sin() * 0.20;
+            context.move_to(x - length, y);
+            context.curve_to(
+                x - length * 0.3,
+                y - 1.5,
+                x + length * 0.3,
+                y + 1.5,
+                x + length,
+                y,
+            );
+            context.set_source_rgba(0.38, 0.64, 0.60, alpha);
+            context.set_line_width(0.8);
+            context.stroke()?;
+        }
+        context.restore()?;
+    }
+    draw_celestial_sky(context, w, h, kind, time)?;
+    // Vary existing illuminated pixels with independent, smoothly irregular light.
+    let light = cairo::LinearGradient::new(0.0, 0.0, w, h * 0.25);
+    for step in 0..=96 {
+        let u = f64::from(step) / 96.0;
+        let dim = 0.06 + 0.44 * natural_light(time, u * 43.0);
+        light.add_color_stop_rgba(u, 0.0, 0.0, 0.0, dim);
+    }
+    context.set_source(&light)?;
+    context.mask_surface(&art.light_mask, 0.0, 0.0)?;
+    if kind == ScreensaverKind::OutpostRelay {
+        draw_relay_ship_lights(context, time)?;
+    }
+    if kind == ScreensaverKind::OutpostAurora {
+        draw_aurora_valley_fog(context, time)?;
+    } else if kind == ScreensaverKind::OutpostTide {
+        draw_tide_fog(context, time)?;
+    } else {
+        // A small shuttle visibly departs the station, then the next one
+        // arrives on the reverse route. Never more than one craft at a time.
+        let cycle = ((time + 6.0) / 42.0).floor();
+        let t = ((time + 6.0) % 42.0) / 36.0;
+        if t < 1.0 {
+            let outward = (cycle as u64).is_multiple_of(2);
+            let travel = if outward { t } else { 1.0 - t };
+            let x = w * (0.48 + travel * 0.44);
+            let y = h * (0.48 - travel * 0.31);
+            let alpha = (t * 12.0).min((1.0 - t) * 12.0).min(1.0);
+            let size = 1.0 - travel * 0.45;
+            context.save()?;
+            context.translate(x, y);
+            context.rotate(-0.41 + if outward { 0.0 } else { std::f64::consts::PI });
+            context.scale(size, size);
+            let exhaust = cairo::LinearGradient::new(-22.0, 0.0, -6.0, 0.0);
+            exhaust.add_color_stop_rgba(0.0, 0.25, 0.75, 0.85, 0.0);
+            exhaust.add_color_stop_rgba(1.0, 0.55, 0.90, 1.0, alpha * 0.65);
+            context.set_source(&exhaust)?;
+            context.move_to(-22.0, 0.0);
+            context.line_to(-6.0, -1.7);
+            context.line_to(-6.0, 1.7);
+            context.close_path();
+            context.fill()?;
+            context.set_source_rgba(0.68, 0.76, 0.74, alpha);
+            context.move_to(8.0, 0.0);
+            context.line_to(-5.0, -2.3);
+            context.line_to(-9.0, -5.0);
+            context.line_to(-7.0, 0.0);
+            context.line_to(-9.0, 5.0);
+            context.line_to(-5.0, 2.3);
+            context.close_path();
+            context.fill()?;
+            context.set_source_rgba(1.0, 0.65, 0.28, alpha);
+            context.arc(1.5, 0.0, 1.2, 0.0, std::f64::consts::TAU);
+            context.fill()?;
+            context.restore()?;
+        }
+    }
+    Ok(())
+}
+
+struct GridArtwork {
+    image: cairo::ImageSurface,
+    road_lights: Vec<(i32, i32)>,
+    orbits: [Vec<(f64, f64)>; 2],
+}
+
+fn grid_orbit_paths(image: &cairo::ImageSurface) -> Result<[Vec<(f64, f64)>; 2], cairo::Error> {
+    // These corridors are exclusively in sky. Sampling the line pixels keeps
+    // the moving dots attached to the artwork instead of an approximate curve.
+    let guides: [&[(i32, i32)]; 2] = [
+        &[
+            (440, 381),
+            (500, 322),
+            (600, 259),
+            (734, 199),
+            (850, 156),
+            (1030, 104),
+            (1200, 67),
+            (1350, 46),
+            (1460, 38),
+            (1550, 37),
+        ],
+        &[
+            (510, 427),
+            (550, 368),
+            (620, 307),
+            (700, 267),
+            (800, 237),
+            (900, 224),
+            (1000, 221),
+            (1100, 229),
+            (1200, 245),
+        ],
+    ];
+    let mut paths = [Vec::new(), Vec::new()];
+    image
+        .with_data(|data| {
+            for (ring, guide) in guides.into_iter().enumerate() {
+                for segment in guide.windows(2) {
+                    let (ax, ay) = segment[0];
+                    let (bx, by) = segment[1];
+                    for x in (ax..bx).step_by(3) {
+                        let expected = f64::from(ay)
+                            + f64::from(x - ax) / f64::from(bx - ax) * f64::from(by - ay);
+                        let score = |y: i32| {
+                            // Median along the arc rejects isolated stars that
+                            // would otherwise pull a moving dot off its ring.
+                            let mut samples = [0.0_f64; 9];
+                            for (index, dx) in (-4..=4).enumerate() {
+                                let sy = y
+                                    + (f64::from(dx) * f64::from(by - ay) / f64::from(bx - ax))
+                                        .round() as i32;
+                                let offset = (sy * image.stride() + (x + dx) * 4) as usize;
+                                let pixel = u32::from_ne_bytes(
+                                    data[offset..offset + 4].try_into().unwrap(),
+                                );
+                                let r = ((pixel >> 16) & 255) as f64;
+                                let g = ((pixel >> 8) & 255) as f64;
+                                let b = (pixel & 255) as f64;
+                                samples[index] = if ring == 0 { r - g } else { g.min(b) - r };
+                            }
+                            samples.sort_by(f64::total_cmp);
+                            samples[4]
+                        };
+                        let center = expected.round() as i32;
+                        let y = (center - 16..=center + 16)
+                            .max_by(|&a, &b| score(a).total_cmp(&score(b)))
+                            .unwrap();
+                        let peak = score(y).max(1.0);
+                        let mut sum = 0.0;
+                        let mut weight = 0.0;
+                        for sample in y - 2..=y + 2 {
+                            let w = (score(sample) - peak * 0.45).max(0.0);
+                            sum += (f64::from(sample) + 0.5) * w;
+                            weight += w;
+                        }
+                        paths[ring].push((
+                            f64::from(x) + 0.5,
+                            if weight > 0.0 { sum / weight } else { expected },
+                        ));
+                    }
+                }
+            }
+        })
+        .map_err(|_| cairo::Error::ReadError)?;
+    Ok(paths)
+}
+
+fn grid_orbit_dot(path: &[(f64, f64)], time: f64, ring: usize) -> (f64, f64, f64) {
+    let phase = (time / (105.0 + ring as f64 * 19.0) + 0.22 + ring as f64 * 0.39).fract();
+    let position = phase * (path.len() - 1) as f64;
+    let index = position.floor() as usize;
+    let next = (index + 1).min(path.len() - 1);
+    let t = position.fract();
+    let (ax, ay) = path[index];
+    let (bx, by) = path[next];
+    (
+        ax + (bx - ax) * t,
+        ay + (by - ay) * t,
+        (phase * 20.0).min((1.0 - phase) * 20.0).min(1.0),
+    )
+}
+
+fn draw_grid_orbit_dots(
+    context: &cairo::Context,
+    paths: &[Vec<(f64, f64)>; 2],
+    time: f64,
+) -> Result<(), cairo::Error> {
+    for (ring, path) in paths.iter().enumerate() {
+        let (x, y, alpha) = grid_orbit_dot(path, time, ring);
+        let (r, g, b) = if ring == 0 {
+            (1.0, 0.76, 0.42)
+        } else {
+            (0.48, 0.93, 0.83)
+        };
+        let glow = cairo::RadialGradient::new(x, y, 0.0, x, y, 7.0);
+        glow.add_color_stop_rgba(0.0, r, g, b, alpha * 0.6);
+        glow.add_color_stop_rgba(1.0, r, g, b, 0.0);
+        context.set_source(&glow)?;
+        context.arc(x, y, 7.0, 0.0, std::f64::consts::TAU);
+        context.fill()?;
+        context.set_source_rgba(r, g, b, alpha);
+        context.arc(x, y, 2.1, 0.0, std::f64::consts::TAU);
+        context.fill()?;
+    }
+    Ok(())
+}
+
+fn draw_living_outpost(
+    context: &cairo::Context,
+    width: f64,
+    height: f64,
+    elapsed: Duration,
+    reduced_motion: bool,
+) -> Result<(), cairo::Error> {
+    // Decode the approved artwork once per rendering thread, never per frame.
+    // Settings thumbnails and full-output presentation use this same path.
+    thread_local! {
+        static SCENE: Result<GridArtwork, cairo::Error> =
+            cairo::ImageSurface::create_from_png(&mut std::io::Cursor::new(
+                include_bytes!("../../../design/backgrounds/outpost-survey-scene.png").as_slice()
+            )).map_err(|_| cairo::Error::ReadError).and_then(|scene| {
+                let road_lights = outpost_road_light_pixels(&scene)?;
+                let orbits = grid_orbit_paths(&scene)?;
+                Ok(GridArtwork { image: scene, road_lights, orbits })
+            });
+    }
+    SCENE.with(|scene| {
+        let art = scene.as_ref().map_err(|error| *error)?;
+        let scene = &art.image;
+        let road_lights = &art.road_lights;
+        let time = if reduced_motion {
+            0.0
+        } else {
+            elapsed.as_secs_f64()
+        };
+        let image_width = f64::from(scene.width());
+        let image_height = f64::from(scene.height());
+        // Keep enough overscan for immediately visible, continuous camera
+        // travel. Different pan/zoom periods avoid a shared stationary endpoint.
+        let zoom = if reduced_motion {
+            1.0
+        } else {
+            1.12 + (time * 0.04).sin() * 0.06
+        };
+        let scale = (width / image_width).max(height / image_height) * zoom;
+        let extra_x = (image_width * scale - width).max(0.0);
+        let extra_y = (image_height * scale - height).max(0.0);
+        let x = -extra_x * (0.5 + (time * 0.055).sin() * 0.42);
+        let y = -extra_y * (0.5 + (time * 0.043).sin() * 0.40);
+        context.save()?;
+        context.rectangle(0.0, 0.0, width, height);
+        context.clip();
+        context.translate(x, y);
+        context.scale(scale, scale);
+        context.set_source_surface(scene, 0.0, 0.0)?;
+        context.source().set_filter(cairo::Filter::Bilinear);
+        context.paint()?;
+        if !reduced_motion {
+            draw_celestial_sky(
+                context,
+                image_width,
+                image_height,
+                ScreensaverKind::OutpostDrift,
+                time,
+            )?;
+            draw_grid_orbit_dots(context, &art.orbits, time)?;
+            draw_outpost_road_twinkle(context, road_lights, time)?;
+            draw_outpost_traffic(context, image_width, image_height, time)?;
+            // Lighting and particles live in artwork coordinates, so they stay
+            // attached to the pictured stations throughout camera travel.
+            for (index, (u, v)) in [
+                (0.160, 0.782),
+                (0.402, 0.492),
+                (0.732, 0.531),
+                (0.876, 0.247),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let cx = image_width * u;
+                let cy = image_height * v;
+                let phase = time * 0.9 + index as f64 * 1.7;
+                let pulse = natural_light(time, index as f64 * 2.7);
+                let radius = image_height * (0.035 + pulse * 0.018);
+                let glow = cairo::RadialGradient::new(cx, cy, 0.0, cx, cy, radius);
+                glow.add_color_stop_rgba(0.0, 1.0, 0.68, 0.28, 0.15 + pulse * 0.45);
+                glow.add_color_stop_rgba(0.2, 1.0, 0.44, 0.10, pulse * 0.16);
+                glow.add_color_stop_rgba(1.0, 1.0, 0.35, 0.08, 0.0);
+                context.set_source(&glow)?;
+                context.arc(cx, cy, radius, 0.0, std::f64::consts::TAU);
+                context.fill()?;
+                for spark in 0..3 {
+                    let travel =
+                        (time * 0.14 + f64::from(spark) / 3.0 + index as f64 * 0.19).fract();
+                    let alpha = (std::f64::consts::PI * travel).sin() * 0.8;
+                    context.arc(
+                        cx + (phase + f64::from(spark)).sin() * 2.0,
+                        cy - travel * image_height * 0.095,
+                        1.2,
+                        0.0,
+                        std::f64::consts::TAU,
+                    );
+                    context.set_source_rgba(1.0, 0.78, 0.43, alpha);
+                    context.fill()?;
+                }
+            }
+            let cx = image_width * (0.58 + (time * 0.06).sin() * 0.20);
+            let cy = image_height * 0.60;
+            let radius = image_height * 0.32;
+            let light = cairo::RadialGradient::new(cx, cy, 0.0, cx, cy, radius);
+            light.add_color_stop_rgba(0.0, 0.85, 0.47, 0.17, 0.045 + (time * 0.23).sin() * 0.025);
+            light.add_color_stop_rgba(1.0, 0.85, 0.47, 0.17, 0.0);
+            context.set_source(&light)?;
+            context.arc(cx, cy, radius, 0.0, std::f64::consts::TAU);
+            context.fill()?;
+        }
+        context.restore()?;
+        Ok(())
+    })
+}
+// Sample only existing amber pixels near the two dotted roads. Coordinates
+// describe sampling corridors in the approved 1586x992 artwork, not new geometry.
+fn outpost_road_light_pixels(scene: &cairo::ImageSurface) -> Result<Vec<(i32, i32)>, cairo::Error> {
+    let roads: [&[(f64, f64)]; 2] = [
+        &[
+            (272.0, 766.0),
+            (328.0, 755.0),
+            (372.0, 728.0),
+            (412.0, 709.0),
+            (463.0, 696.0),
+            (548.0, 679.0),
+            (592.0, 667.0),
+            (622.0, 655.0),
+            (673.0, 628.0),
+            (720.0, 609.0),
+            (753.0, 598.0),
+            (792.0, 579.0),
+            (799.0, 565.0),
+            (792.0, 553.0),
+            (766.0, 540.0),
+            (712.0, 529.0),
+            (682.0, 524.0),
+            (651.0, 517.0),
+            (641.0, 509.0),
+            (644.0, 503.0),
+        ],
+        &[
+            (1382.0, 258.0),
+            (1363.0, 264.0),
+            (1366.0, 274.0),
+            (1411.0, 283.0),
+            (1460.0, 291.0),
+            (1490.0, 301.0),
+            (1512.0, 313.0),
+            (1520.0, 325.0),
+            (1519.0, 331.0),
+            (1503.0, 346.0),
+            (1462.0, 361.0),
+            (1408.0, 373.0),
+            (1353.0, 383.0),
+            (1295.0, 391.0),
+            (1254.0, 398.0),
+            (1216.0, 408.0),
+            (1190.0, 424.0),
+            (1184.0, 438.0),
+            (1194.0, 454.0),
+            (1212.0, 470.0),
+            (1217.0, 483.0),
+            (1209.0, 498.0),
+            (1190.0, 510.0),
+            (1178.0, 516.0),
+        ],
+    ];
+    let mut lights = Vec::new();
+    scene
+        .with_data(|data| {
+            for y in 0..scene.height() {
+                for x in 0..scene.width() {
+                    let offset = (y * scene.stride() + x * 4) as usize;
+                    let pixel = u32::from_ne_bytes(data[offset..offset + 4].try_into().unwrap());
+                    let r = (pixel >> 16) & 255;
+                    let g = (pixel >> 8) & 255;
+                    let b = pixel & 255;
+                    if r < 145 || g < 75 || r * 100 < g * 115 || g * 100 < b * 110 {
+                        continue;
+                    }
+                    let near_road = roads.iter().any(|road| {
+                        road.windows(2).any(|segment| {
+                            let (ax, ay) = segment[0];
+                            let (bx, by) = segment[1];
+                            let (dx, dy) = (bx - ax, by - ay);
+                            let t = (((f64::from(x) - ax) * dx + (f64::from(y) - ay) * dy)
+                                / (dx * dx + dy * dy))
+                                .clamp(0.0, 1.0);
+                            (f64::from(x) - ax - t * dx).powi(2)
+                                + (f64::from(y) - ay - t * dy).powi(2)
+                                <= 9.0
+                        })
+                    });
+                    if near_road {
+                        lights.push((x, y));
+                    }
+                }
+            }
+        })
+        .map_err(|_| cairo::Error::ReadError)?;
+    Ok(lights)
+}
+
+fn draw_outpost_road_twinkle(
+    context: &cairo::Context,
+    lights: &[(i32, i32)],
+    time: f64,
+) -> Result<(), cairo::Error> {
+    context.save()?;
+    context.set_antialias(cairo::Antialias::None);
+    // Dim the original pixels gently. Never draw extra dots or moving routes.
+    for &(x, y) in lights {
+        let phase = f64::from(x) * 0.043 + f64::from(y) * 0.019;
+        let dim = 0.04 + 0.32 * natural_light(time, phase);
+        context.set_source_rgba(0.0, 0.0, 0.0, dim);
+        context.rectangle(f64::from(x), f64::from(y), 1.0, 1.0);
+        context.fill()?;
+    }
+    context.restore()?;
+    Ok(())
+}
+
+fn draw_outpost_traffic(
+    context: &cairo::Context,
+    width: f64,
+    height: f64,
+    time: f64,
+) -> Result<(), cairo::Error> {
+    // Reproducible irregular flights: one small vehicle at most, with a quiet
+    // interval between flights. Cycle-derived seeds vary altitude and heading.
+    let cycle = (time / 31.0).floor();
+    let seed = (cycle * 12.9898 + 4.73).sin().abs();
+    let travel = (time % 31.0) / (18.0 + seed * 7.0);
+    if travel < 1.0 {
+        let direction = if (cycle as u64).is_multiple_of(2) {
+            1.0
+        } else {
+            -1.0
+        };
+        let u = if direction > 0.0 {
+            travel
+        } else {
+            1.0 - travel
+        };
+        let x = width * (-0.03 + u * 1.06);
+        let y = height * (0.12 + seed * 0.16 + (travel * std::f64::consts::PI).sin() * 0.025);
+        let alpha = (travel * 12.0).min((1.0 - travel) * 12.0).min(1.0);
+        context.move_to(x - direction * 12.0, y + 1.0);
+        context.line_to(x - direction * 3.0, y);
+        context.set_line_width(0.8);
+        context.set_source_rgba(0.40, 0.77, 0.71, alpha * 0.22);
+        context.stroke()?;
+        context.move_to(x - 3.0, y);
+        context.line_to(x + 3.0, y);
+        context.set_line_width(1.5);
+        context.set_source_rgba(0.65, 0.79, 0.77, alpha * 0.8);
+        context.stroke()?;
+        context.arc(x, y, 1.2, 0.0, std::f64::consts::TAU);
+        context.set_source_rgba(
+            1.0,
+            0.65,
+            0.25,
+            alpha * (0.65 + 0.35 * (time * 2.3).sin().powi(2)),
+        );
+        context.fill()?;
+    }
+    Ok(())
+}
 fn rounded_rectangle(context: &cairo::Context, rect: CoreRect, radius: f64) {
     let x = f64::from(rect.x);
     let y = f64::from(rect.y);
@@ -12687,17 +14934,61 @@ fn overview_system_settings_frame(
 ) -> CoreRect {
     let width = match page {
         OverviewSystemSettingsPage::Main => 620,
+        OverviewSystemSettingsPage::ScreenLock => 720,
+        OverviewSystemSettingsPage::Screensavers => 900,
         OverviewSystemSettingsPage::Backgrounds => 900,
     }
     .min(size.w.saturating_sub(48))
     .max(1);
     let height = match page {
-        OverviewSystemSettingsPage::Main => 472,
+        OverviewSystemSettingsPage::Main => 534,
+        OverviewSystemSettingsPage::ScreenLock => 520,
+        OverviewSystemSettingsPage::Screensavers => 680,
         OverviewSystemSettingsPage::Backgrounds => 570,
     }
     .min(size.h.saturating_sub(48))
     .max(1);
     CoreRect::new((size.w - width) / 2, (size.h - height) / 2, width, height)
+}
+
+fn screen_lock_screensaver_rect(frame: CoreRect) -> CoreRect {
+    CoreRect::new(frame.x + 28, frame.y + 104, frame.width - 56, 126)
+}
+
+fn screen_lock_timing_rect(frame: CoreRect, index: usize) -> CoreRect {
+    let gap = 14;
+    let width = (frame.width - 56 - gap) / 2;
+    CoreRect::new(
+        frame.x + 28 + index as i32 * (width + gap),
+        frame.y + 246,
+        width,
+        154,
+    )
+}
+
+fn setting_step_button_rect(card: CoreRect, forward: bool) -> CoreRect {
+    CoreRect::new(
+        if forward {
+            card.right() - 48
+        } else {
+            card.x + 16
+        },
+        card.bottom() - 52,
+        36,
+        36,
+    )
+}
+
+fn screensaver_tile_rect(frame: CoreRect, index: usize) -> CoreRect {
+    let gap = 14;
+    let width = (frame.width - 56 - gap * 2) / 3;
+    let height = (frame.height - 112 - 80 - gap) / 2;
+    CoreRect::new(
+        frame.x + 28 + (index % 3) as i32 * (width + gap),
+        frame.y + 112 + (index / 3) as i32 * (height + gap),
+        width,
+        height,
+    )
 }
 
 fn overview_background_tile_rect(frame: CoreRect, index: usize) -> CoreRect {
@@ -12733,6 +15024,7 @@ fn overview_system_setting_action(
             OverviewSystemSettingAction::ApplicationScale,
             OverviewSystemSettingAction::Scrolling,
             OverviewSystemSettingAction::Accessibility,
+            OverviewSystemSettingAction::OpenScreenLock,
             OverviewSystemSettingAction::OpenBackgrounds,
         ]
         .into_iter()
@@ -12747,6 +15039,54 @@ fn overview_system_setting_action(
             .contains(point)
             .then_some(action)
         }),
+        OverviewSystemSettingsPage::ScreenLock => {
+            if screen_lock_screensaver_rect(frame).contains(point) {
+                return Some(OverviewSystemSettingAction::OpenScreensavers);
+            }
+            for (index, previous, next) in [
+                (
+                    0,
+                    OverviewSystemSettingAction::ChangeScreensaverIdle(-1),
+                    OverviewSystemSettingAction::ChangeScreensaverIdle(1),
+                ),
+                (
+                    1,
+                    OverviewSystemSettingAction::ChangeScreensaverLockDelay(-1),
+                    OverviewSystemSettingAction::ChangeScreensaverLockDelay(1),
+                ),
+            ] {
+                let card = screen_lock_timing_rect(frame, index);
+                if setting_step_button_rect(card, false).contains(point) {
+                    return Some(previous);
+                }
+                if setting_step_button_rect(card, true).contains(point) {
+                    return Some(next);
+                }
+            }
+            CoreRect::new(frame.x + 28, frame.bottom() - 58, 92, 36)
+                .contains(point)
+                .then_some(OverviewSystemSettingAction::Back)
+        }
+        OverviewSystemSettingsPage::Screensavers => {
+            for (index, screensaver) in ScreensaverKind::ALL.into_iter().enumerate() {
+                if screensaver_tile_rect(frame, index).contains(point) {
+                    return Some(OverviewSystemSettingAction::SelectScreensaver(screensaver));
+                }
+            }
+            let controls_y = frame.bottom() - 58;
+            [
+                (
+                    CoreRect::new(frame.x + 28, controls_y, 92, 36),
+                    OverviewSystemSettingAction::Back,
+                ),
+                (
+                    CoreRect::new(frame.right() - 164, controls_y, 136, 36),
+                    OverviewSystemSettingAction::PreviewScreensaver,
+                ),
+            ]
+            .into_iter()
+            .find_map(|(rect, action)| rect.contains(point).then_some(action))
+        }
         OverviewSystemSettingsPage::Backgrounds => {
             let page_start = background_page.saturating_mul(8);
             for index in 0..background_count.min(8) {
@@ -12798,6 +15138,55 @@ fn overview_background_name(selection: &str) -> String {
         .and_then(|name| name.strip_suffix(".png"))
         .unwrap_or(imported);
     format!("Imported {}", &short[..short.len().min(8)])
+}
+
+fn screensaver_name(screensaver: ScreensaverKind) -> &'static str {
+    match screensaver {
+        ScreensaverKind::EmberField => "Gravity Field",
+        ScreensaverKind::OrbitGarden => "Solar Journey",
+        ScreensaverKind::OutpostDrift => "Outpost Grid",
+        ScreensaverKind::OutpostTide => "Outpost Tide",
+        ScreensaverKind::OutpostAurora => "Outpost Aurora",
+        ScreensaverKind::OutpostRelay => "Outpost Relay",
+    }
+}
+
+fn screensaver_description(screensaver: ScreensaverKind) -> &'static str {
+    match screensaver {
+        ScreensaverKind::EmberField => "Interacting gravity wells and flowing particle orbits",
+        ScreensaverKind::OrbitGarden => "Planet maps: NASA / Solar System Scope (CC BY 4.0)",
+        ScreensaverKind::OutpostDrift => "Living contours and survey paths",
+        ScreensaverKind::OutpostTide => "Shimmering water and drifting mist",
+        ScreensaverKind::OutpostAurora => "Soft light curtains over frozen terrain",
+        ScreensaverKind::OutpostRelay => "Quiet traffic above a distant world",
+    }
+}
+
+fn adjacent_step<T: Copy + PartialEq>(steps: &[T], current: T, direction: i8) -> T {
+    let index = steps.iter().position(|step| *step == current).unwrap_or(0);
+    if direction < 0 {
+        steps[index.saturating_sub(1)]
+    } else {
+        steps[(index + 1).min(steps.len().saturating_sub(1))]
+    }
+}
+
+fn idle_delay_name(seconds: u32) -> String {
+    match seconds {
+        60 => "1 minute".to_owned(),
+        3_600 => "1 hour".to_owned(),
+        seconds if seconds.is_multiple_of(60) => format!("{} minutes", seconds / 60),
+        seconds => format!("{seconds} seconds"),
+    }
+}
+
+fn lock_delay_name(delay: Option<u32>) -> String {
+    match delay {
+        None => "Never".to_owned(),
+        Some(0) => "Immediately".to_owned(),
+        Some(300) => "After 5 minutes".to_owned(),
+        Some(seconds) => format!("After {seconds} seconds"),
+    }
 }
 
 fn draw_overview_background_preview(
@@ -12868,6 +15257,8 @@ fn create_overview_system_settings(
         context.move_to(f64::from(frame.x + 34), f64::from(frame.y + 52));
         context.show_text(match settings.page {
             OverviewSystemSettingsPage::Main => "System Settings",
+            OverviewSystemSettingsPage::ScreenLock => "Screen Lock",
+            OverviewSystemSettingsPage::Screensavers => "Choose a screensaver",
             OverviewSystemSettingsPage::Backgrounds => "Overview background",
         })?;
         context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
@@ -12878,10 +15269,226 @@ fn create_overview_system_settings(
             OverviewSystemSettingsPage::Main => {
                 "User-wide defaults. Workspace behavior remains inside each Workspace."
             }
+            OverviewSystemSettingsPage::ScreenLock => {
+                "Choose the idle scene and when this session requires reauthentication."
+            }
+            OverviewSystemSettingsPage::Screensavers => {
+                "Select a scene, then preview it full-screen before returning."
+            }
             OverviewSystemSettingsPage::Backgrounds => {
                 "Choose bundled artwork or import a personal image for Overview."
             }
         })?;
+
+        if settings.page == OverviewSystemSettingsPage::ScreenLock {
+            let screensaver = screen_lock_screensaver_rect(frame);
+            rounded_rectangle(&context, screensaver, 10.0);
+            context.set_source_rgba(0.08, 0.12, 0.12, 0.98);
+            context.fill()?;
+            let preview = CoreRect::new(screensaver.x + 10, screensaver.y + 10, 176, 106);
+            draw_isolated_screensaver(
+                &context,
+                preview,
+                settings.screensaver.kind,
+                Duration::from_millis(12_345),
+                false,
+            )?;
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+            context.set_font_size(18.0);
+            context.set_source_rgb(0.96, 0.94, 0.90);
+            context.move_to(
+                f64::from(screensaver.x + 208),
+                f64::from(screensaver.y + 43),
+            );
+            context.show_text(screensaver_name(settings.screensaver.kind))?;
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+            context.set_font_size(12.0);
+            context.set_source_rgb(0.67, 0.67, 0.63);
+            context.move_to(
+                f64::from(screensaver.x + 208),
+                f64::from(screensaver.y + 68),
+            );
+            context.show_text(screensaver_description(settings.screensaver.kind))?;
+            context.set_source_rgb(0.96, 0.69, 0.28);
+            context.move_to(
+                f64::from(screensaver.x + 208),
+                f64::from(screensaver.y + 96),
+            );
+            context.show_text("Choose screensaver  ›")?;
+
+            for (index, label, description, value, locked) in [
+                (
+                    0,
+                    "Start after",
+                    "Begin when the session is idle.",
+                    idle_delay_name(settings.screensaver.idle_seconds),
+                    settings.screensaver_idle_locked,
+                ),
+                (
+                    1,
+                    "Require unlock",
+                    "Ask for your password after it starts.",
+                    lock_delay_name(settings.screensaver.lock_delay_seconds),
+                    settings.screensaver_lock_delay_locked,
+                ),
+            ] {
+                let card = screen_lock_timing_rect(frame, index);
+                rounded_rectangle(&context, card, 10.0);
+                context.set_source_rgba(0.08, 0.12, 0.12, 0.98);
+                context.fill()?;
+                context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+                context.set_font_size(15.0);
+                context.set_source_rgb(0.90, 0.88, 0.83);
+                context.move_to(f64::from(card.x + 16), f64::from(card.y + 28));
+                context.show_text(label)?;
+                context.select_font_face(
+                    "Sans",
+                    cairo::FontSlant::Normal,
+                    cairo::FontWeight::Normal,
+                );
+                context.set_font_size(11.0);
+                context.set_source_rgb(0.62, 0.63, 0.59);
+                context.move_to(f64::from(card.x + 16), f64::from(card.y + 50));
+                context.show_text(if locked {
+                    "Administrator managed"
+                } else {
+                    description
+                })?;
+                let previous = setting_step_button_rect(card, false);
+                let next = setting_step_button_rect(card, true);
+                for (button, text) in [(previous, "‹"), (next, "›")] {
+                    rounded_rectangle(&context, button, 7.0);
+                    context.set_source_rgba(0.14, 0.18, 0.18, if locked { 0.45 } else { 1.0 });
+                    context.fill()?;
+                    context.set_font_size(20.0);
+                    context.set_source_rgba(0.96, 0.69, 0.28, if locked { 0.42 } else { 1.0 });
+                    draw_centered_text(&context, button, text)?;
+                }
+                context.set_font_size(14.0);
+                context.set_source_rgba(0.96, 0.94, 0.90, if locked { 0.55 } else { 1.0 });
+                let extents = context.text_extents(&value)?;
+                context.move_to(
+                    f64::from(card.x) + (f64::from(card.width) - extents.width()) / 2.0,
+                    f64::from(card.bottom() - 27),
+                );
+                context.show_text(&value)?;
+            }
+            let back = CoreRect::new(frame.x + 28, frame.bottom() - 58, 92, 36);
+            rounded_rectangle(&context, back, 7.0);
+            context.set_source_rgba(0.14, 0.18, 0.18, 0.98);
+            context.fill()?;
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+            context.set_font_size(12.0);
+            context.set_source_rgb(0.96, 0.94, 0.90);
+            draw_centered_text(&context, back, "Back")?;
+            drop(context);
+            surface.flush();
+            let data = surface.data()?;
+            return Ok(MemoryRenderBuffer::from_slice(
+                &data,
+                Fourcc::Argb8888,
+                (physical_size.w, physical_size.h),
+                1,
+                Transform::Normal,
+                Some(vec![Rectangle::from_size(
+                    (physical_size.w, physical_size.h).into(),
+                )]),
+            ));
+        }
+
+        if settings.page == OverviewSystemSettingsPage::Screensavers {
+            for (index, screensaver) in ScreensaverKind::ALL.into_iter().enumerate() {
+                let tile = screensaver_tile_rect(frame, index);
+                let allowed = settings.allowed_screensavers.contains(&screensaver);
+                rounded_rectangle(&context, tile, 10.0);
+                context.set_source_rgba(0.08, 0.12, 0.12, 0.98);
+                context.fill()?;
+                let preview = CoreRect::new(
+                    tile.x + 8,
+                    tile.y + 8,
+                    tile.width - 16,
+                    (tile.height - 72).max(1),
+                );
+                draw_isolated_screensaver(
+                    &context,
+                    preview,
+                    screensaver,
+                    Duration::from_millis(12_345),
+                    false,
+                )?;
+                rounded_rectangle(&context, tile, 10.0);
+                if screensaver == settings.screensaver.kind {
+                    context.set_source_rgb(1.0, 0.69, 0.28);
+                    context.set_line_width(3.0);
+                } else {
+                    context.set_source_rgba(0.50, 0.52, 0.50, if allowed { 0.75 } else { 0.32 });
+                    context.set_line_width(1.0);
+                }
+                context.stroke()?;
+                context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+                context.set_font_size(15.0);
+                context.set_source_rgba(0.91, 0.89, 0.84, if allowed { 1.0 } else { 0.48 });
+                context.move_to(f64::from(tile.x + 14), f64::from(tile.bottom() - 39));
+                context.show_text(screensaver_name(screensaver))?;
+                context.select_font_face(
+                    "Sans",
+                    cairo::FontSlant::Normal,
+                    cairo::FontWeight::Normal,
+                );
+                context.set_font_size(11.0);
+                context.set_source_rgba(0.64, 0.65, 0.61, if allowed { 1.0 } else { 0.48 });
+                context.move_to(f64::from(tile.x + 14), f64::from(tile.bottom() - 17));
+                context.show_text(if allowed {
+                    screensaver_description(screensaver)
+                } else {
+                    "Disabled by administrator"
+                })?;
+            }
+            let controls_y = frame.bottom() - 58;
+            for (rect, label, accent) in [
+                (
+                    CoreRect::new(frame.x + 28, controls_y, 92, 36),
+                    "Back",
+                    false,
+                ),
+                (
+                    CoreRect::new(frame.right() - 164, controls_y, 136, 36),
+                    "Preview",
+                    true,
+                ),
+            ] {
+                rounded_rectangle(&context, rect, 7.0);
+                context.set_source_rgba(
+                    if accent { 0.63 } else { 0.14 },
+                    if accent { 0.38 } else { 0.18 },
+                    if accent { 0.12 } else { 0.18 },
+                    0.98,
+                );
+                context.fill()?;
+                context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+                context.set_font_size(12.0);
+                context.set_source_rgb(0.96, 0.94, 0.90);
+                draw_centered_text(&context, rect, label)?;
+            }
+            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+            context.set_font_size(11.0);
+            context.set_source_rgb(0.60, 0.61, 0.58);
+            context.move_to(f64::from(frame.x + 140), f64::from(controls_y + 23));
+            context.show_text("Any key or pointer input exits preview.")?;
+            drop(context);
+            surface.flush();
+            let data = surface.data()?;
+            return Ok(MemoryRenderBuffer::from_slice(
+                &data,
+                Fourcc::Argb8888,
+                (physical_size.w, physical_size.h),
+                1,
+                Transform::Normal,
+                Some(vec![Rectangle::from_size(
+                    (physical_size.w, physical_size.h).into(),
+                )]),
+            ));
+        }
 
         if settings.page == OverviewSystemSettingsPage::Backgrounds {
             let start = settings.background_page.saturating_mul(8);
@@ -12960,6 +15567,7 @@ fn create_overview_system_settings(
             } else {
                 "☐ Also use for login screen"
             })?;
+            drop(context);
             surface.flush();
             let data = surface.data()?;
             return Ok(MemoryRenderBuffer::from_slice(
@@ -13014,6 +15622,15 @@ fn create_overview_system_settings(
                     (false, true) => "High contrast".to_owned(),
                     (true, true) => "Reduced motion · High contrast".to_owned(),
                 },
+            ),
+            (
+                "Screen Lock",
+                format!(
+                    "{} · {} · {}",
+                    screensaver_name(settings.screensaver.kind),
+                    idle_delay_name(settings.screensaver.idle_seconds),
+                    lock_delay_name(settings.screensaver.lock_delay_seconds)
+                ),
             ),
             (
                 "Overview background",
@@ -13994,6 +16611,23 @@ mod tests {
     }
 
     #[test]
+    fn screensaver_frames_are_bounded_without_delaying_wake_input() {
+        let now = Instant::now();
+        let next = now + SCREENSAVER_FRAME_INTERVAL;
+        assert!(defer_screensaver_frame(
+            now, next, true, false, false, false,
+        ));
+        assert!(!defer_screensaver_frame(
+            now, next, true, false, false, true,
+        ));
+        assert!(defer_screensaver_frame(now, next, true, true, false, false,));
+        assert!(!defer_screensaver_frame(now, next, true, true, true, false,));
+        assert!(!defer_screensaver_frame(
+            next, next, true, false, false, false,
+        ));
+    }
+
+    #[test]
     fn queued_damage_for_the_inactive_scanout_schedules_a_followup_frame() {
         assert!(compositor_frame_needed(false, false, true));
         assert!(!compositor_frame_needed(false, false, false));
@@ -14934,7 +17568,73 @@ mod tests {
                 0,
                 0,
             ),
+            Some(OverviewSystemSettingAction::OpenScreenLock)
+        );
+        assert_eq!(
+            overview_system_setting_action(
+                size,
+                (
+                    f64::from(frame.x + 80),
+                    f64::from(frame.y + 104 + 5 * 62 + 20),
+                )
+                    .into(),
+                0x110,
+                OverviewSystemSettingsPage::Main,
+                0,
+                0,
+            ),
             Some(OverviewSystemSettingAction::OpenBackgrounds)
+        );
+        let screen_lock_frame =
+            overview_system_settings_frame(size, OverviewSystemSettingsPage::ScreenLock);
+        let screensaver_card = screen_lock_screensaver_rect(screen_lock_frame);
+        assert_eq!(
+            overview_system_setting_action(
+                size,
+                (
+                    f64::from(screensaver_card.x + 20),
+                    f64::from(screensaver_card.y + 20)
+                )
+                    .into(),
+                0x110,
+                OverviewSystemSettingsPage::ScreenLock,
+                0,
+                0,
+            ),
+            Some(OverviewSystemSettingAction::OpenScreensavers)
+        );
+        let lock_card = screen_lock_timing_rect(screen_lock_frame, 1);
+        let next_lock_delay = setting_step_button_rect(lock_card, true);
+        assert_eq!(
+            overview_system_setting_action(
+                size,
+                (
+                    f64::from(next_lock_delay.x + 10),
+                    f64::from(next_lock_delay.y + 10),
+                )
+                    .into(),
+                0x110,
+                OverviewSystemSettingsPage::ScreenLock,
+                0,
+                0,
+            ),
+            Some(OverviewSystemSettingAction::ChangeScreensaverLockDelay(1))
+        );
+        let screensaver_frame =
+            overview_system_settings_frame(size, OverviewSystemSettingsPage::Screensavers);
+        let grid = screensaver_tile_rect(screensaver_frame, 0);
+        assert_eq!(
+            overview_system_setting_action(
+                size,
+                (f64::from(grid.x + 10), f64::from(grid.y + 10)).into(),
+                0x110,
+                OverviewSystemSettingsPage::Screensavers,
+                0,
+                0,
+            ),
+            Some(OverviewSystemSettingAction::SelectScreensaver(
+                ScreensaverKind::OutpostDrift
+            ))
         );
         let background_frame =
             overview_system_settings_frame(size, OverviewSystemSettingsPage::Backgrounds);
@@ -14950,6 +17650,51 @@ mod tests {
             ),
             Some(OverviewSystemSettingAction::SelectBackground(8))
         );
+    }
+
+    #[test]
+    fn overview_system_settings_subpages_release_their_drawing_context() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let mut settings = OverviewSystemSettingsState {
+            page: OverviewSystemSettingsPage::ScreenLock,
+            appearance: AppearanceMode::Dark,
+            application_scale_percent: 100,
+            scroll_speed: ScrollSpeed::Standard,
+            natural_scroll: false,
+            reduced_motion: false,
+            high_contrast: false,
+            screensaver: ScreensaverSettings {
+                kind: ScreensaverKind::EmberField,
+                idle_seconds: 300,
+                lock_delay_seconds: Some(30),
+            },
+            allowed_screensavers: ScreensaverKind::ALL.to_vec(),
+            screensaver_idle_locked: false,
+            screensaver_lock_delay_locked: false,
+            overview_background: "ember-reach".to_owned(),
+            background_choices: vec!["ember-reach".to_owned()],
+            background_page: 0,
+            use_for_login: false,
+            login_background_locked: false,
+        };
+        assert!(create_overview_system_settings(size, size, 1.0, settings.clone()).is_ok());
+
+        settings.page = OverviewSystemSettingsPage::Screensavers;
+        assert!(create_overview_system_settings(size, size, 1.0, settings.clone()).is_ok());
+
+        settings.page = OverviewSystemSettingsPage::Backgrounds;
+        assert!(create_overview_system_settings(size, size, 1.0, settings).is_ok());
+    }
+
+    #[test]
+    fn screensaver_preview_ignores_its_launch_release_then_consumes_exit_input() {
+        let mut preview = ScreensaverPreview {
+            kind: ScreensaverKind::EmberField,
+            started_at: Instant::now(),
+            ignore_button_release: true,
+        };
+        assert!(!preview.dismisses_on_input(true));
+        assert!(preview.dismisses_on_input(false));
     }
 
     #[test]
@@ -15125,6 +17870,9 @@ mod tests {
             overview_background: "imported:project-sky.png".to_owned(),
             application_scale_percent: 115,
             reduced_motion: true,
+            screensaver: ScreensaverKind::OutpostDrift,
+            screensaver_idle_seconds: 900,
+            screensaver_lock_delay_seconds: None,
             high_contrast: true,
             scroll_speed: ScrollSpeed::Fast,
             natural_scroll: false,
@@ -15241,6 +17989,579 @@ mod tests {
     }
 
     #[test]
+    fn screensaver_preferences_are_bounded_persisted_and_safe_by_default() {
+        let defaults = Preferences::default();
+        assert_eq!(defaults.screensaver, ScreensaverKind::OutpostDrift);
+        assert_eq!(defaults.screensaver_idle_seconds, 300);
+        assert_eq!(defaults.screensaver_lock_delay_seconds, Some(30));
+
+        let preferences = Preferences::parse(
+            "screensaver=orbit-garden\nscreensaver-idle-seconds=600\nscreensaver-lock-delay-seconds=never\n",
+        );
+        assert_eq!(preferences.screensaver, ScreensaverKind::OrbitGarden);
+        assert_eq!(preferences.screensaver_idle_seconds, 600);
+        assert_eq!(preferences.screensaver_lock_delay_seconds, None);
+        let round_trip = Preferences::parse(&preferences.serialize());
+        assert_eq!(round_trip.screensaver, preferences.screensaver);
+        assert_eq!(
+            round_trip.screensaver_idle_seconds,
+            preferences.screensaver_idle_seconds
+        );
+        assert_eq!(
+            round_trip.screensaver_lock_delay_seconds,
+            preferences.screensaver_lock_delay_seconds
+        );
+
+        let invalid = Preferences::parse(
+            "screensaver=downloaded\nscreensaver-idle-seconds=0\nscreensaver-lock-delay-seconds=60\n",
+        );
+        assert_eq!(invalid.screensaver, defaults.screensaver);
+        assert_eq!(
+            invalid.screensaver_idle_seconds,
+            defaults.screensaver_idle_seconds
+        );
+        assert_eq!(
+            invalid.screensaver_lock_delay_seconds,
+            defaults.screensaver_lock_delay_seconds
+        );
+    }
+
+    #[test]
+    fn removing_machine_policy_restores_unrestricted_defaults() {
+        let path = std::env::temp_dir().join(format!(
+            "outpost-absent-machine-policy-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let (policy, present) = load_optional_machine_policy(&path, 0).unwrap();
+        assert!(!present);
+        assert_eq!(policy, MachinePolicy::default());
+    }
+
+    #[test]
+    fn cosmic_scenes_move_and_reduced_motion_is_exact() {
+        for kind in [ScreensaverKind::EmberField, ScreensaverKind::OrbitGarden] {
+            let render = |seconds, reduced| {
+                let mut surface =
+                    cairo::ImageSurface::create(cairo::Format::ARgb32, 640, 360).unwrap();
+                let context = cairo::Context::new(&surface).unwrap();
+                draw_screensaver_scene(
+                    &context,
+                    CoreRect::new(0, 0, 640, 360),
+                    kind,
+                    Duration::from_secs(seconds),
+                    reduced,
+                )
+                .unwrap();
+                drop(context);
+                surface.data().unwrap().to_vec()
+            };
+            assert_eq!(render(0, true), render(1000, true));
+            let first = render(8, false);
+            assert_ne!(first, render(10, false));
+            assert_eq!(first, render(8, false));
+            if kind == ScreensaverKind::OrbitGarden {
+                assert_eq!(
+                    render(0, false),
+                    render(cosmic::JOURNEY_SECONDS as u64, false)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn built_in_screensavers_render_deterministically_for_normal_and_reduced_motion() {
+        let size = Size::<i32, Physical>::from((640, 360));
+        for screensaver in ScreensaverKind::ALL {
+            assert!(
+                create_screensaver_buffer_local(
+                    size,
+                    screensaver,
+                    Duration::from_millis(12_345),
+                    false
+                )
+                .is_ok()
+            );
+            assert!(
+                create_screensaver_buffer_local(
+                    size,
+                    screensaver,
+                    Duration::from_millis(12_345),
+                    true
+                )
+                .is_ok()
+            );
+        }
+    }
+
+    #[test]
+    fn celestial_effects_move_only_inside_sky_regions() {
+        for kind in [
+            ScreensaverKind::OutpostDrift,
+            ScreensaverKind::OutpostTide,
+            ScreensaverKind::OutpostAurora,
+            ScreensaverKind::OutpostRelay,
+        ] {
+            let render = |time| {
+                let mut surface =
+                    cairo::ImageSurface::create(cairo::Format::ARgb32, 800, 500).unwrap();
+                let context = cairo::Context::new(&surface).unwrap();
+                draw_celestial_sky(&context, 800.0, 500.0, kind, time).unwrap();
+                drop(context);
+                surface.data().unwrap().to_vec()
+            };
+            let first = render(8.0);
+            assert_eq!(first, render(8.0));
+            assert_ne!(first, render(12.0));
+            for y in 0..500 {
+                for x in 0..800 {
+                    let ax = x as f64 * 1586.0 / 800.0;
+                    let ay = y as f64 * 992.0 / 500.0;
+                    // Sample well inside opaque shapes, allowing antialias edges.
+                    if [-3.0, 0.0, 3.0].iter().all(|dx| {
+                        [-3.0, 0.0, 3.0]
+                            .iter()
+                            .all(|dy| sky_visibility(kind, ax + dx, ay + dy) == 0.0)
+                    }) {
+                        assert_eq!(&first[(y * 800 + x) * 4..(y * 800 + x + 1) * 4], &[0; 4]);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn aurora_valley_fog_rolls_clears_and_returns_without_covering_peaks() {
+        assert_eq!(aurora_fog_envelope(80.0), 0.0);
+        assert_eq!(aurora_fog_envelope(30.0), 1.0);
+        assert!(aurora_fog_envelope(100.0) > 0.0);
+        let render = |time| {
+            let mut surface =
+                cairo::ImageSurface::create(cairo::Format::ARgb32, 1586, 992).unwrap();
+            let context = cairo::Context::new(&surface).unwrap();
+            draw_aurora_valley_fog(&context, time).unwrap();
+            drop(context);
+            surface.data().unwrap().to_vec()
+        };
+        let thick = render(30.0);
+        assert!(thick.iter().any(|byte| *byte != 0));
+        assert!(render(80.0).iter().all(|byte| *byte == 0));
+        assert_ne!(thick, render(32.0));
+        for (x, y) in [(1073, 359), (800, 200), (50, 700), (800, 900)] {
+            assert_eq!(&thick[(y * 1586 + x) * 4..(y * 1586 + x + 1) * 4], &[0; 4]);
+        }
+        for frame in 0..6600 {
+            let t = f64::from(frame) / 60.0;
+            assert!((aurora_fog_envelope(t) - aurora_fog_envelope(t + 1.0 / 60.0)).abs() < 0.002);
+        }
+    }
+
+    #[test]
+    fn tide_fog_drifts_clears_and_preserves_sky_and_foreground() {
+        let render = |time| {
+            let mut surface =
+                cairo::ImageSurface::create(cairo::Format::ARgb32, 1586, 992).unwrap();
+            let context = cairo::Context::new(&surface).unwrap();
+            draw_tide_fog(&context, time).unwrap();
+            drop(context);
+            surface.data().unwrap().to_vec()
+        };
+        let thick = render(30.0);
+        assert!(thick.iter().any(|byte| *byte != 0));
+        assert_ne!(thick, render(35.0));
+        // Fine mist stays translucent even where the two banks overlap.
+        assert!(thick.as_chunks::<4>().0.iter().all(|pixel| pixel[3] <= 65));
+        let mut mask = build_tide_fog_mask().unwrap();
+        let stride = mask.stride() as usize;
+        let data = mask.data().unwrap();
+        assert!(data[830 * stride + 1200] > 240);
+        assert_eq!(data[850 * stride + 1200], 0);
+        // Fog reaches the near water, rather than remaining a far-shore strip.
+        let covered = (600..750)
+            .flat_map(|y| (1000..1400).map(move |x| (x, y)))
+            .filter(|&(x, y)| thick[(y * 1586 + x) * 4 + 3] > 5)
+            .count();
+        assert!(
+            covered > 10000,
+            "near water fog covers only {covered} pixels"
+        );
+        assert!(render(80.0).iter().all(|byte| *byte == 0));
+        for (x, y) in [(800, 200), (130, 750), (600, 850), (1200, 950)] {
+            assert_eq!(&thick[(y * 1586 + x) * 4..(y * 1586 + x + 1) * 4], &[0; 4]);
+        }
+    }
+
+    #[test]
+    fn relay_lamps_sample_existing_lights_and_cycle_independently() {
+        let image = cairo::ImageSurface::create_from_png(&mut std::io::Cursor::new(
+            include_bytes!("../../../design/backgrounds/outpost-relay-scene.png").as_slice(),
+        ))
+        .unwrap();
+        let groups = relay_light_pixels(&image).unwrap();
+        assert_eq!(groups.len(), 8);
+        for (group, pixels) in groups.iter().enumerate() {
+            assert!(!pixels.is_empty(), "empty lamp group {group}");
+            let values: Vec<_> = (0..1200)
+                .map(|step| relay_light_dimming(f64::from(step) / 10.0, group))
+                .collect();
+            assert!(values.iter().all(|v| (0.0..=0.96).contains(v)));
+            if !group.is_multiple_of(3) {
+                assert!(values.iter().any(|v| *v > 0.95));
+                assert!(values.iter().any(|v| *v < 0.08));
+            }
+        }
+        // Verify visible change in rendered lamp pixels, not just timer values.
+        let render = |time| {
+            let mut surface =
+                cairo::ImageSurface::create(cairo::Format::ARgb32, 1586, 992).unwrap();
+            let context = cairo::Context::new(&surface).unwrap();
+            context.set_source_surface(&image, 0.0, 0.0).unwrap();
+            context.paint().unwrap();
+            draw_relay_ship_lights(&context, time).unwrap();
+            drop(context);
+            surface.data().unwrap().to_vec()
+        };
+        let on = render(0.0);
+        let off = render(5.0);
+        let changed = groups
+            .iter()
+            .flatten()
+            .filter(|&&(x, y)| {
+                let offset = ((y * 1586 + x) * 4) as usize;
+                on[offset..offset + 3]
+                    .iter()
+                    .zip(&off[offset..offset + 3])
+                    .any(|(a, b)| a.abs_diff(*b) > 40)
+            })
+            .count();
+        assert!(changed > 100, "only {changed} lamp pixels changed visibly");
+        assert_ne!(relay_light_dimming(8.0, 1), relay_light_dimming(8.0, 2));
+    }
+
+    #[test]
+    fn stars_have_visible_independent_brightness_cycles() {
+        for seed in [0.0, 7.0, 23.0, 97.0] {
+            let values: Vec<_> = (0..240)
+                .map(|frame| star_dynamics(f64::from(frame) / 30.0, seed, 0.8).0)
+                .collect();
+            let min = values.iter().copied().fold(1.0_f64, f64::min);
+            let max = values.iter().copied().fold(0.0_f64, f64::max);
+            assert!(max - min > 0.4);
+            assert!(values.iter().all(|v| (0.0..=1.0).contains(v)));
+            assert!(values.windows(2).all(|v| (v[1] - v[0]).abs() < 0.1));
+        }
+        assert_ne!(star_dynamics(8.0, 7.0, 0.8), star_dynamics(8.0, 23.0, 0.8));
+    }
+
+    #[test]
+    fn relay_nebula_is_textured_deterministic_and_animated() {
+        let mut a = build_relay_nebula().unwrap();
+        let mut b = build_relay_nebula().unwrap();
+        assert_eq!(a.data().unwrap().to_vec(), b.data().unwrap().to_vec());
+        let data = a.data().unwrap();
+        let alphas: std::collections::BTreeSet<_> = data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|pixel| u32::from_ne_bytes(*pixel) >> 24)
+            .collect();
+        assert!(alphas.len() > 80);
+        assert!(alphas.contains(&0));
+        let render = |time| {
+            let mut image = cairo::ImageSurface::create(cairo::Format::ARgb32, 1586, 992).unwrap();
+            let context = cairo::Context::new(&image).unwrap();
+            draw_relay_nebula(&context, time).unwrap();
+            drop(context);
+            image.data().unwrap().to_vec()
+        };
+        assert_ne!(render(8.0), render(16.0));
+    }
+
+    #[test]
+    fn sky_masks_cover_foreground_and_reach_image_edges() {
+        use ScreensaverKind::*;
+        for kind in [OutpostDrift, OutpostTide, OutpostAurora, OutpostRelay] {
+            assert!(sky_visibility(kind, 1580.0, 10.0) > 0.0);
+            assert_eq!(sky_visibility(kind, 900.0, 900.0), 0.0);
+        }
+        for (kind, x, y) in [
+            (OutpostDrift, 444., 300.),
+            (OutpostDrift, 651., 106.),
+            (OutpostRelay, 733., 420.),
+            (OutpostRelay, 180., 700.),
+            (OutpostAurora, 1073., 370.),
+            (OutpostTide, 200., 250.),
+        ] {
+            assert_eq!(sky_visibility(kind, x, y), 0.0);
+        }
+        assert!(sky_visibility(OutpostRelay, 900., 450.) > 0.0);
+        assert!(sky_visibility(OutpostTide, 800., 320.) > 0.0);
+    }
+
+    #[test]
+    fn natural_lights_are_bounded_smooth_and_independent() {
+        for seed in [0.0, 2.7, 19.0, 43.0] {
+            for frame in 0..3600 {
+                let time = f64::from(frame) / 60.0;
+                let light = natural_light(time, seed);
+                assert!((0.0..=1.0).contains(&light));
+                assert!((light - natural_light(time + 1.0 / 60.0, seed)).abs() < 0.02);
+                assert_eq!(light, natural_light(time, seed));
+            }
+        }
+        assert_ne!(natural_light(8.0, 0.0), natural_light(8.0, 2.7));
+        assert_ne!(natural_light(8.0, 0.0), natural_light(8.2, 0.0));
+    }
+
+    #[test]
+    fn grid_has_one_dot_per_ring_on_sampled_sky_arcs() {
+        let scene = cairo::ImageSurface::create_from_png(&mut std::io::Cursor::new(
+            include_bytes!("../../../design/backgrounds/outpost-survey-scene.png").as_slice(),
+        ))
+        .unwrap();
+        let paths = grid_orbit_paths(&scene).unwrap();
+        assert_eq!(paths.len(), 2);
+        for (ring, path) in paths.iter().enumerate() {
+            assert!(path.len() > 200);
+            for segment in path.windows(2) {
+                assert!(
+                    (segment[1].1 - segment[0].1).abs() < 12.0,
+                    "ring {ring}: {segment:?}"
+                );
+            }
+            for second in 0..300 {
+                let (x, y, alpha) = grid_orbit_dot(path, f64::from(second), ring);
+                assert!(x >= 440.0 && y < 450.0);
+                assert!((0.0..=1.0).contains(&alpha));
+            }
+            assert_ne!(
+                grid_orbit_dot(path, 8.0, ring),
+                grid_orbit_dot(path, 10.0, ring)
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "manual rendering evidence; requires OUTPOST_SCENE_EVIDENCE_DIR"]
+    fn export_scenic_motion_evidence() {
+        let output = std::path::PathBuf::from(std::env::var("OUTPOST_SCENE_EVIDENCE_DIR").unwrap());
+        std::fs::create_dir_all(&output).unwrap();
+        for kind in [
+            ScreensaverKind::EmberField,
+            ScreensaverKind::OrbitGarden,
+            ScreensaverKind::OutpostDrift,
+            ScreensaverKind::OutpostTide,
+            ScreensaverKind::OutpostAurora,
+            ScreensaverKind::OutpostRelay,
+        ] {
+            let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 1280, 800).unwrap();
+            let context = cairo::Context::new(&surface).unwrap();
+            let rect = CoreRect::new(0, 0, 1280, 800);
+            draw_screensaver_scene(&context, rect, kind, Duration::from_secs(8), false).unwrap();
+            let start = Instant::now();
+            for frame in 0..90 {
+                draw_screensaver_scene(
+                    &context,
+                    rect,
+                    kind,
+                    Duration::from_millis(8000 + frame * 16),
+                    false,
+                )
+                .unwrap();
+            }
+            println!(
+                "{}: mean render {} us (90 warm 1280x800 frames)",
+                kind.label(),
+                start.elapsed().as_micros() / 90
+            );
+            let samples: &[u64] = if kind == ScreensaverKind::OrbitGarden {
+                &[
+                    0, 19, 40, 60, 70, 100, 150, 190, 210, 230, 260, 290, 340, 390, 440, 490, 530,
+                    550, 590, 640, 690, 720, 745, 775,
+                ]
+            } else {
+                &[8, 16]
+            };
+            for &second in samples {
+                draw_screensaver_scene(&context, rect, kind, Duration::from_secs(second), false)
+                    .unwrap();
+                let mut file =
+                    std::fs::File::create(output.join(format!("{}-{second}.png", kind.label())))
+                        .unwrap();
+                surface.write_to_png(&mut file).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn scenic_screensavers_preserve_stills_and_animate_without_camera_motion() {
+        for (kind, bytes) in [
+            (
+                ScreensaverKind::OutpostTide,
+                include_bytes!("../../../design/backgrounds/outpost-tide-scene.png").as_slice(),
+            ),
+            (
+                ScreensaverKind::OutpostAurora,
+                include_bytes!("../../../design/backgrounds/outpost-aurora-scene.png").as_slice(),
+            ),
+            (
+                ScreensaverKind::OutpostRelay,
+                include_bytes!("../../../design/backgrounds/outpost-relay-scene.png").as_slice(),
+            ),
+        ] {
+            let mut art = ScenicArtwork::load(bytes).unwrap();
+            let width = art.image.width();
+            let height = art.image.height();
+            let render = |seconds, reduced, local_only| {
+                let mut surface =
+                    cairo::ImageSurface::create(cairo::Format::ARgb32, width, height).unwrap();
+                let context = cairo::Context::new(&surface).unwrap();
+                if local_only {
+                    context.set_source_surface(&art.image, 0.0, 0.0).unwrap();
+                    context.paint().unwrap();
+                    draw_scenic_liveness(&context, &art, kind, f64::from(seconds)).unwrap();
+                } else {
+                    draw_scenic_outpost(
+                        &context,
+                        f64::from(width),
+                        f64::from(height),
+                        kind,
+                        Duration::from_secs(u64::from(seconds)),
+                        reduced,
+                    )
+                    .unwrap();
+                }
+                drop(context);
+                surface.data().unwrap().to_vec()
+            };
+            let still = render(0u32, true, false);
+            assert_eq!(still, render(120, true, false), "{kind:?}");
+            assert_ne!(render(8, false, true), render(10, false, true), "{kind:?}");
+            assert_ne!(
+                render(8, false, false),
+                render(10, false, false),
+                "{kind:?}"
+            );
+            assert_eq!(still, art.image.data().unwrap().to_vec(), "{kind:?}");
+            let saved = Preferences::parse(&format!("screensaver={}\n", kind.label()));
+            assert_eq!(Preferences::parse(&saved.serialize()).screensaver, kind);
+        }
+    }
+
+    #[test]
+    fn all_six_screensaver_tiles_are_visible_and_selectable() {
+        for (w, h) in [(1280, 800), (1024, 768), (800, 600)] {
+            let size = Size::<i32, Physical>::from((w, h));
+            let frame =
+                overview_system_settings_frame(size, OverviewSystemSettingsPage::Screensavers);
+            for (index, kind) in ScreensaverKind::ALL.into_iter().enumerate() {
+                let tile = screensaver_tile_rect(frame, index);
+                assert!(tile.x >= frame.x && tile.right() <= frame.right());
+                assert!(tile.y >= frame.y && tile.bottom() < frame.bottom() - 58);
+                assert_eq!(
+                    overview_system_setting_action(
+                        size,
+                        (f64::from(tile.x + 10), f64::from(tile.y + 10)).into(),
+                        0x110,
+                        OverviewSystemSettingsPage::Screensavers,
+                        0,
+                        0
+                    ),
+                    Some(OverviewSystemSettingAction::SelectScreensaver(kind))
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn road_twinkle_changes_only_existing_amber_road_pixels() {
+        let mut scene = cairo::ImageSurface::create_from_png(&mut std::io::Cursor::new(
+            include_bytes!("../../../design/backgrounds/outpost-survey-scene.png").as_slice(),
+        ))
+        .unwrap();
+        let lights = outpost_road_light_pixels(&scene).unwrap();
+        assert!(lights.len() > 100 && lights.len() < 4000);
+        let stride = scene.stride() as usize;
+        let before = scene.data().unwrap().to_vec();
+        let context = cairo::Context::new(&scene).unwrap();
+        draw_outpost_road_twinkle(&context, &lights, 8.0).unwrap();
+        drop(context);
+        let after = scene.data().unwrap().to_vec();
+        let allowed: std::collections::HashSet<_> = lights
+            .iter()
+            .map(|&(x, y)| y as usize * stride + x as usize * 4)
+            .collect();
+        let mut changed = 0;
+        for (index, (a, b)) in before
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(after.as_chunks::<4>().0.iter())
+            .enumerate()
+        {
+            if a != b {
+                assert!(allowed.contains(&(index * 4)));
+                assert!(a.iter().zip(b).all(|(old, new)| new <= old));
+                changed += 1;
+            }
+        }
+        assert!(changed > 100);
+    }
+
+    #[test]
+    fn outpost_traffic_animates_independently_of_the_camera() {
+        let render = |time| {
+            let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 640, 400).unwrap();
+            let context = cairo::Context::new(&surface).unwrap();
+            draw_outpost_traffic(&context, 640.0, 400.0, time).unwrap();
+            drop(context);
+            surface.data().unwrap().to_vec()
+        };
+        let first = render(8.0);
+        assert_eq!(first, render(8.0));
+        let later = render(10.0);
+        // Sky traffic changes with a stationary camera.
+        let horizon = 640 * 4 * 160;
+        assert_ne!(first[..horizon], later[..horizon]);
+
+        for time in [0.0, 30.999, 31.0, 62.0, 3600.0] {
+            assert_eq!(render(time), render(time));
+        }
+    }
+
+    #[test]
+    fn outpost_still_preserves_approved_artwork_and_animation_moves_it() {
+        let mut reference = cairo::ImageSurface::create_from_png(&mut std::io::Cursor::new(
+            include_bytes!("../../../design/backgrounds/outpost-survey-scene.png").as_slice(),
+        ))
+        .unwrap();
+        let render = |seconds, reduced| {
+            let mut surface = cairo::ImageSurface::create(
+                cairo::Format::ARgb32,
+                reference.width(),
+                reference.height(),
+            )
+            .unwrap();
+            let context = cairo::Context::new(&surface).unwrap();
+            draw_living_outpost(
+                &context,
+                f64::from(reference.width()),
+                f64::from(reference.height()),
+                Duration::from_secs(seconds),
+                reduced,
+            )
+            .unwrap();
+            drop(context);
+            surface.data().unwrap().to_vec()
+        };
+        let still = render(0, true);
+        assert_eq!(still, render(120, true));
+        assert_ne!(still, render(120, false));
+        assert_ne!(render(0, false), render(2, false));
+        assert_eq!(still, reference.data().unwrap().to_vec());
+    }
+
+    #[test]
     fn workspace_titles_are_bounded_persisted_and_migrate_from_legacy_preferences() {
         assert_eq!(default_workspace_name(0), "Workspace 1");
         assert_eq!(
@@ -15281,15 +18602,14 @@ mod tests {
     #[test]
     fn new_workspaces_prefer_unused_default_eligible_backgrounds() {
         let selections = vec![
-            "aurora-fold".to_owned(),
-            "ember-reach".to_owned(),
+            "frontier-signal".to_owned(),
+            "canyon-relay".to_owned(),
             "default".to_owned(),
         ];
         let active = vec![true, true, true];
         let selected = choose_workspace_background(&selections, &active, 2, 0);
         assert!(outpost_tokens::background(&selected).is_some());
-        assert_ne!(selected, "aurora-fold");
-        assert_ne!(selected, "ember-reach");
+        assert_eq!(selected, "moonlit-homestead");
         assert!(outpost_tokens::background(&selected).is_some_and(|item| item.default_eligible));
 
         let exhausted = outpost_tokens::BACKGROUNDS
@@ -15317,14 +18637,8 @@ mod tests {
         let second = Preferences::fresh(1);
         assert_eq!(first.overview_background, "ember-reach");
         assert_eq!(second.overview_background, "ember-reach");
-        assert_eq!(
-            first.workspace_backgrounds[0],
-            outpost_tokens::BACKGROUNDS[0].id
-        );
-        assert_eq!(
-            second.workspace_backgrounds[0],
-            outpost_tokens::BACKGROUNDS[1].id
-        );
+        assert_eq!(first.workspace_backgrounds[0], "frontier-signal");
+        assert_eq!(second.workspace_backgrounds[0], "canyon-relay");
 
         let restored = Preferences::parse(
             "overview-background=moonstone-drift\nworkspace.1.background=solar-veil\n",
@@ -16004,6 +19318,22 @@ mod tests {
         assert!(midpoint[0].rect.size.w > to[0].rect.size.w);
         assert_eq!(transition.frame(started_at + OVERVIEW_ENTER_DURATION), to);
         assert!(transition.finished(started_at + OVERVIEW_ENTER_DURATION));
+    }
+
+    #[test]
+    fn overview_hover_waits_until_zoom_geometry_has_settled() {
+        assert_eq!(
+            overview_hover_during_transition(ViewMode::Overview, true, Some(0)),
+            None
+        );
+        assert_eq!(
+            overview_hover_during_transition(ViewMode::Workspace(0), false, Some(0)),
+            None
+        );
+        assert_eq!(
+            overview_hover_during_transition(ViewMode::Overview, false, Some(0)),
+            Some(0)
+        );
     }
 
     #[test]

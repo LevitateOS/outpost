@@ -3696,6 +3696,15 @@ fn setting_dropdown_row<const N: usize>(
     detail: &str,
     choices: [(&'static str, String, bool); N],
 ) -> GtkBox {
+    setting_dropdown_row_vec(title, detail, choices.into_iter().collect())
+}
+
+fn setting_dropdown_row_vec(
+    title: &str,
+    detail: &str,
+    choices: Vec<(&'static str, String, bool)>,
+) -> GtkBox {
+    assert!(!choices.is_empty(), "setting dropdown requires a choice");
     let row = GtkBox::new(Orientation::Vertical, 4);
     row.add_css_class("outpost-setting-row");
     let heading = GtkBox::new(Orientation::Horizontal, 12);
@@ -4120,23 +4129,25 @@ fn background_catalog_row(
         env::var_os("OUTPOST_BUNDLED_BACKGROUND_DIR")
             .unwrap_or_else(|| "/usr/share/outpost/backgrounds".into()),
     );
-    let mut choices = vec![(
-        "default".to_owned(),
-        "Outpost Horizon".to_owned(),
-        bundled.join(if target == "workspace-background" {
-            "workspace-wallpaper.png"
-        } else {
-            "summary-wallpaper.png"
-        }),
-        false,
-    )];
-    choices.extend(outpost_tokens::BACKGROUNDS.map(|background| {
-        (
+    let mut choices = Vec::new();
+    if target != "workspace-background" {
+        choices.push((
+            "default".to_owned(),
+            "Outpost Horizon".to_owned(),
+            bundled.join("summary-wallpaper.png"),
+            false,
+        ));
+    }
+    choices.extend(outpost_tokens::BACKGROUNDS.iter().filter_map(|background| {
+        if target == "workspace-background" && !background.default_eligible {
+            return None;
+        }
+        Some((
             background.id.to_owned(),
             background.name.to_owned(),
             bundled.join(format!("{}.png", background.id)),
             false,
-        )
+        ))
     }));
     if let Ok(entries) = fs::read_dir(outpost_tokens::background_library_dir()) {
         for entry in entries.flatten() {
@@ -5177,6 +5188,16 @@ mod tests {
             SETTINGS_NAVIGATION[0],
             ("outpost-about-symbolic", "About", "about")
         );
+        assert!(
+            !SETTINGS_NAVIGATION
+                .iter()
+                .any(|(_, title, _)| *title == "Screen Lock")
+        );
+        assert!(
+            SETTINGS_NAVIGATION
+                .iter()
+                .any(|(_, title, _)| *title == "Workspace")
+        );
     }
 
     #[test]
@@ -5485,6 +5506,10 @@ mod tests {
         assert!(source.contains("grid.set_homogeneous(true);"));
         assert!(source.contains("grid.set_min_children_per_line(2);"));
         assert!(source.contains("grid.set_max_children_per_line(3);"));
+        assert!(
+            source.contains("target == \"workspace-background\" && !background.default_eligible")
+        );
+        assert!(source.contains("if target != \"workspace-background\""));
         let show = source
             .split_once("impl SettingsNavigator")
             .expect("settings navigator exists")
