@@ -465,7 +465,7 @@ const PLANETS: [Planet; 8] = [
     Planet {
         map: 0,
         radius: 6378.0 / AU_KM * BODY_SCALE,
-        tilt: 0.409,
+        tilt: -23.43928 * PI / 180.0,
     },
     Planet {
         map: 1,
@@ -726,7 +726,9 @@ fn close_pose(body: &SolarBody, phase: f64) -> (V, V) {
     )
 }
 fn orbit_blend(center: V, a: (V, V), b: (V, V), phase: f64) -> (V, V) {
-    let u = smooth(phase);
+    orbit_blend_progress(center, a, b, smooth(phase))
+}
+fn orbit_blend_progress(center: V, a: (V, V), b: (V, V), u: f64) -> (V, V) {
     let da = a.0.sub(center);
     let db = b.0.sub(center);
     let angle = da.y.atan2(da.x);
@@ -841,6 +843,28 @@ fn arrival_pose(bodies: &[SolarBody], visit: usize) -> (V, V) {
 fn yaw_delta(a: V, b: V) -> f64 {
     (b.y.atan2(b.x) - a.y.atan2(a.x) + PI).rem_euclid(TAU) - PI
 }
+fn viewing_seconds(visit: usize) -> f64 {
+    let duration = VISITS[visit].end - transfer_seconds(visit) - visit_motion_start(visit);
+    if visit + 1 == VISITS.len() {
+        duration
+    } else {
+        duration - CLEARANCE_SECONDS
+    }
+}
+fn orbit_progress(phase: f64, duration: f64) -> f64 {
+    // One-second acceleration, steady orbit, one-second braking. Do not spread
+    // the near-stationary quintic ramp across a minute-long viewing pass.
+    let ramp = 1.0f64.min(duration * 0.2);
+    let t = phase.clamp(0.0, 1.0) * duration;
+    let integral = |u: f64| 2.5 * u.powi(4) - 3.0 * u.powi(5) + u.powi(6);
+    if t < ramp {
+        ramp * integral(t / ramp) / (duration - ramp)
+    } else if t > duration - ramp {
+        1.0 - ramp * integral((duration - t) / ramp) / (duration - ramp)
+    } else {
+        (t - ramp * 0.5) / (duration - ramp)
+    }
+}
 fn viewing_pose(bodies: &[SolarBody], visit: usize, phase: f64) -> (V, V) {
     let index = VISITS[visit].body;
     let body = &bodies[index];
@@ -855,11 +879,16 @@ fn viewing_pose(bodies: &[SolarBody], visit: usize, phase: f64) -> (V, V) {
             angle.sin() * radial.length(),
             0.0,
         ));
-        return orbit_blend(body.p, start, (end, body.p), phase);
+        return orbit_blend_progress(
+            body.p,
+            start,
+            (end, body.p),
+            orbit_progress(phase, viewing_seconds(visit)),
+        );
     }
     let radial = start.0.sub(body.p);
     let sweep = context_sweep(bodies, index, radial);
-    let u = smooth(phase);
+    let u = orbit_progress(phase, viewing_seconds(visit));
     let yaw = radial.y.atan2(radial.x) + sweep * u;
     let z = radial.z / radial.length() * (1.0 - u);
     let xy = (1.0 - z * z).sqrt();
@@ -1369,7 +1398,11 @@ fn solar_bodies_at(time: f64, day: f64) -> Vec<SolarBody> {
             radius: p.radius,
             map: p.map,
             tilt: p.tilt,
-            spin: time * if p.map == 2 { 0.0008 } else { 0.0003 },
+            spin: if p.map == 0 {
+                -ephemeris::greenwich_sidereal_angle(day + time / 86400.0) / TAU
+            } else {
+                time * if p.map == 2 { 0.0008 } else { 0.0003 }
+            },
         })
         .collect::<Vec<_>>();
     // Earth's Moon uses the same frozen UTC epoch as the planets, with
@@ -1812,21 +1845,10 @@ fn warp_factor(speed_c: f64) -> f64 {
 fn speed_text(speed_c: f64) -> String {
     if speed_c <= 1e-10 {
         "Full stop".to_owned()
-    } else if speed_c < 0.000001 {
-        format!("{speed_c:.2e} Impulse")
-    } else if speed_c < 0.125 {
-        let places = (2.0 - speed_c.log10().floor()).clamp(3.0, 8.0) as usize;
-        format!("{speed_c:.places$} Impulse")
+    } else if speed_c < 0.005 {
+        "<0.01 Impulse".to_owned()
     } else if speed_c < 1.0 {
-        let quarter = (speed_c.clamp(0.0, 1.0) * 4.0).round() as usize;
-        [
-            "Full stop",
-            "¼ Impulse",
-            "½ Impulse",
-            "¾ Impulse",
-            "Full Impulse",
-        ][quarter]
-            .to_owned()
+        format!("{speed_c:.2} Impulse")
     } else {
         // One decimal cannot represent the asymptote; never round to Warp 10.
         format!("Warp {:.1}", warp_factor(speed_c).min(9.9))
@@ -1836,7 +1858,7 @@ fn subject_altitude(time: f64, day: f64) -> Option<(usize, f64)> {
     let index = navigation_subject(time)?;
     let bodies = solar_bodies_at(time, day);
     let body = &bodies[index];
-    let altitude = (solar_camera_at(time, day).eye.sub(body.p).length() - body.radius) * AU_KM;
+    let altitude = (viewing_distance(body.radius) - body.radius) * AU_KM;
     Some((index, altitude.max(0.0)))
 }
 fn grouped_km(km: f64) -> String {
@@ -2300,7 +2322,7 @@ mod tests {
         assert!(frozen_epoch(&mut state, 0.0, 44100.0) > next);
     }
     #[test]
-    fn altitude_readout_follows_destination_and_true_camera_distance() {
+    fn target_altitude_is_constant_through_approach_and_view() {
         let day = 2461396.5;
         for (t, body) in [(24.0, 9), (80.0, 0), (182.0, 2), (265.0, 8)] {
             let (index, altitude) = subject_altitude(t, day).unwrap();
@@ -2313,18 +2335,58 @@ mod tests {
             let t = aim_times(i).0;
             assert_eq!(subject_altitude(t, day).unwrap().0, VISITS[i + 1].body);
             let start = VISITS[i].end - transfer_seconds(i);
-            let mut last = f64::MAX;
+            let target = subject_altitude(t, day).unwrap().1;
             for n in 0..=20 {
                 let altitude =
                     subject_altitude(start + (VISITS[i].end - start) * n as f64 / 20.0, day)
                         .unwrap()
                         .1;
-                assert!(altitude <= last + 1.0);
-                last = altitude;
+                assert!((altitude - target).abs() < 1e-6);
             }
         }
         assert_eq!(grouped_km(20000.2), "20,000");
         assert_eq!(grouped_km(123456789.0), "123,456,789");
+    }
+    #[test]
+    fn earth_orientation_matches_utc_and_seasons() {
+        let j2000 = 2451545.0;
+        assert!(
+            (ephemeris::greenwich_sidereal_angle(j2000).to_degrees() - 280.46061837).abs() < 1e-8
+        );
+        let longitude = |day: f64| {
+            let earth = &solar_bodies_at(0.0, day)[2];
+            let n = earth.p.mul(-1.0).unit();
+            let y = n.y * earth.tilt.cos() + n.z * earth.tilt.sin();
+            (y.atan2(n.x) + earth.spin * TAU + PI).rem_euclid(TAU) - PI
+        };
+        assert!(longitude(j2000).abs().to_degrees() < 4.0); // Greenwich near noon.
+        assert!((longitude(j2000 - 0.5).abs().to_degrees() - 180.0).abs() < 4.0);
+        let first = solar_bodies_at(0.0, j2000)[2].spin;
+        let later = solar_bodies_at(60.0, j2000)[2].spin;
+        assert!(((first - later) * TAU - TAU * 60.0 / 86164.09).abs() < 1e-7);
+        for (day, sign) in [(2460483.5, 1.0), (2460665.5, -1.0)] {
+            let earth = &solar_bodies_at(0.0, day)[2];
+            let sun = earth.p.mul(-1.0).unit();
+            let declination = (-sun.y * earth.tilt.sin() + sun.z * earth.tilt.cos()).asin();
+            assert!(declination.to_degrees() * sign > 23.0);
+        }
+    }
+    #[test]
+    fn viewing_motion_reaches_cruise_within_one_second() {
+        for duration in [6.0, 26.0, 64.0] {
+            assert_eq!(orbit_progress(0.0, duration), 0.0);
+            assert_eq!(orbit_progress(1.0, duration), 1.0);
+            assert!(orbit_progress(1.0 / duration, duration) >= 0.5 / duration);
+            let dt = 0.0001;
+            let speed = |t| {
+                (orbit_progress((t + dt) / duration, duration)
+                    - orbit_progress((t - dt) / duration, duration))
+                    / (2.0 * dt)
+            };
+            assert!(speed(0.0) < 1e-8 && speed(duration) < 1e-8);
+            assert!((speed(1.0) - speed(2.0)).abs() < 1e-6);
+            assert!((speed(duration - 1.0) - speed(duration - 2.0)).abs() < 1e-6);
+        }
     }
     #[test]
     fn body_sizes_and_orbit_distances_use_real_units() {
@@ -2763,7 +2825,7 @@ mod tests {
     }
     #[test]
     fn speed_readout_uses_camera_distance_and_light_speed_units() {
-        assert_eq!(speed_text(0.25), "¼ Impulse");
+        assert_eq!(speed_text(0.25), "0.25 Impulse");
         assert_eq!(speed_text(12.0), "Warp 2.1");
         for day in [2451545.0, 2461396.5, 2462502.5] {
             assert!(travel_speed_c(745.0, day) < 1e-8);
@@ -2776,18 +2838,18 @@ mod tests {
         }
     }
     #[test]
-    fn speed_labels_round_to_quarter_impulse_and_one_warp_decimal() {
+    fn speed_labels_use_two_decimals_and_preserve_nonzero_motion() {
         for (speed, text) in [
             (0.0, "Full stop"),
-            (0.124, "0.124 Impulse"),
-            (0.00001, "0.0000100 Impulse"),
-            (0.00999, "0.00999 Impulse"),
-            (0.01, "0.0100 Impulse"),
-            (0.125, "¼ Impulse"),
-            (0.374, "¼ Impulse"),
-            (0.375, "½ Impulse"),
-            (0.625, "¾ Impulse"),
-            (0.875, "Full Impulse"),
+            (0.124, "0.12 Impulse"),
+            (0.00001, "<0.01 Impulse"),
+            (0.00999, "0.01 Impulse"),
+            (0.01, "0.01 Impulse"),
+            (0.125, "0.12 Impulse"),
+            (0.374, "0.37 Impulse"),
+            (0.375, "0.38 Impulse"),
+            (0.625, "0.62 Impulse"),
+            (0.875, "0.88 Impulse"),
             (1.0, "Warp 1.0"),
             (3053.0, "Warp 9.9"),
             (1e9, "Warp 9.9"),

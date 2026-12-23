@@ -1614,3 +1614,30 @@ publication.
 - Next: owner visual review of continuous Sun/moon context, no flare/cutaway,
   Target Altitude and precise impulse speeds. Gate 6.57 remains open.
   No push or closure. Reload active HDAE skill and records after context shifts.
+
+## UTC Earth and steady target readout
+- Owner requests Earth aligned to actual time of day, fixed arrival Target
+  Altitude, two-decimal impulse, and a shorter arrival-to-orbit pause.
+- Implement UTC sidereal orientation and correct ecliptic/equatorial Earth tilt;
+  show planned surface altitude, use <0.01 for moving below rounding precision,
+  and bound orbit acceleration/braking to one second. Validate dated orientation,
+  seasonal lighting, constant target HUD, smooth immediate orbit and route joins.
+  Then deploy retained Rocky for owner review. Gate remains open.
+
+## UTC Earth and target HUD verification
+- Earth now uses UTC-based Greenwich mean sidereal rotation, advancing in real
+  time from the loop epoch, and corrected ecliptic-to-equatorial obliquity.
+  GMST substitutes UTC for UT1 and omits precession/nutation refinements; this
+  remains a visual approximation, not a precision navigation model.
+- Target Altitude is the planned viewing altitude and stays constant through
+  approach and orbit. Impulse uses two decimals, <0.01 for tiny motion, Full stop
+  only for effectively zero speed. Orbit acceleration/braking lasts one second
+  instead of being stretched over the whole viewing period.
+- Rocky: 188 tests, strict Clippy and release build passed. New checks cover
+  J2000 sidereal reference, Greenwich noon/midnight, real-time spin rate, solstice
+  illumination, constant target altitude and prompt smooth orbit speed. Existing
+  three-date visibility, clearance and route continuity checks pass. Architecture
+  6/6, formatting/diff and native frame inspection passed.
+- Next: retained Rocky installation and hash comparison, then owner visual review.
+  Gate 6.57 remains open; no push or closure. Reload active HDAE skill and records
+  after context shifts.

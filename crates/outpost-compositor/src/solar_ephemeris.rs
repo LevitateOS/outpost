@@ -2,6 +2,16 @@
 //! https://ssd.jpl.nasa.gov/planets/approx_pos.html
 //! J2000 ecliptic coordinates in AU. UTC-day input is sufficient for this
 //! visual approximation; this is not a navigation ephemeris. Earth is EM barycenter.
+// Meeus GMST, UTC substituted for UT1 (adequate for visual time-of-day).
+// https://astrogreg.com/snippets/greenwichMeanSiderealTimeMeeus.html
+pub fn greenwich_sidereal_angle(day: f64) -> f64 {
+    let days = day - 2451545.0;
+    let t = days / 36525.0;
+    (280.46061837 + 360.98564736629 * days + 0.000387933 * t * t - t * t * t / 38710000.0)
+        .rem_euclid(360.0)
+        .to_radians()
+}
+
 const ELEMENTS: [[[f64; 6]; 2]; 8] = [
     [
         [

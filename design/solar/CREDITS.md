@@ -42,8 +42,8 @@ and included system companions have appeared, without a separate cutaway.
 The shortest qualifying direction is selected from the dated geometry. During
 a real parent-planet eclipse, the Moon/parent context is retained and the tour
 moves on rather than drawing the Sun through an occluding body.
-The corner readout says Target Altitude and reports actual camera altitude relative to the named subject,
-changing to the destination when departure aiming begins. No gravity meter is shown.
+The corner readout says Target Altitude and reports the fixed planned viewing
+altitude above the named destination, changing when departure aiming begins. No gravity meter is shown.
 Camera speed changes deliberately; unresolved bodies remain points at whole-system distances. Ring geometry is procedural; its color/opacity comes from the credited radial map below.
 No NASA or Solar System Scope endorsement is implied. These credits travel
 with the source and install as `/usr/share/outpost/SOLAR-CREDITS.md`; the Solar Journey chooser also names the texture providers
@@ -118,10 +118,10 @@ flight share velocity and zero acceleration at their join; the baseline remains
 until cruise takes over, then brakes smoothly to zero on arrival. Short-hop
 velocity is bounded by the remaining flight distance.
 A small bottom-right readout derives speed from camera displacement in AU per
-second, divided by 299792.458 km/s. Impulse rounds to the nearest quarter step above one-eighth impulse. Below
-that it displays small speeds with at least three significant decimal digits
-(and scientific notation below one millionth impulse). Only effectively zero
-speed, at or below 1e-10 impulse, displays Full stop. No c unit or delimiter is shown. Warp displays the TNG factor: W=(v/c)^(3/10) through Warp 9.
+second, divided by 299792.458 km/s. Impulse uses two decimal places;
+nonzero motion below 0.005 displays <0.01 Impulse rather than rounding to a stop.
+Only effectively zero speed (at or below 1e-10 impulse) displays Full stop.
+No c unit or delimiter is shown. Warp displays the TNG factor: W=(v/c)^(3/10) through Warp 9.
 Above 9, log interpolation of published reference points approaches the Warp 10
 limit; it is an illustrative conversion, not an exact canonical equation.
 Warp displays one decimal place, capped at 9.9 so it never rounds up to Warp 10. Reference scale and Okuda's
@@ -131,7 +131,14 @@ The Sun viewing camera moves through a smooth, level 45-degree arc. Its
 surface retains only the earlier subtle rotation (one turn per 2500s). Rotation and travel remain cinematic rather than
 physically timed. Surface textures
 use area-filtered levels with continuous blending to suppress minification
-shimmer. Earth has extended Sun and Moon viewing time. The existing Milky Way
+shimmer. Earth has extended Sun and Moon viewing time. Each orbit reaches steady angular
+motion with a one-second smooth ramp, rather than easing across the entire visit.
+Earth surface longitude follows UTC-based Greenwich mean sidereal rotation,
+with the ecliptic-to-equatorial tilt sign fixed for seasonal illumination.
+It advances at real time from the epoch captured at each loop, not an artistic
+spin rate. UTC substitutes for UT1; precession/nutation refinements are omitted
+in this visual J2000 model. Formula reference:
+https://astrogreg.com/snippets/greenwichMeanSiderealTimeMeeus.html . The existing Milky Way
 texture is exposed 10x before filtering, with highlight rolloff, then shown
 at a constant 75% exposure with the 55% galactic brightness multiplier. Point stars retain their separate brightness. It is drawn behind every body. Background stars are fixed
 subpixel points; exposure is artistic so they remain visible near bright bodies.
