@@ -1402,3 +1402,14 @@ publication.
   readout and parent-system moon filtering. Verify edge-alpha endpoints and
   intermediate values, navigation regressions and native frames, then deploy
   retained Rocky for review. Gate 6.57 remains open.
+
+## Above-body labels and edge-fade deployment
+- Revision `b89b698` installed in retained Rocky; OLM restarted active.
+  Release/installed SHA-256 matches:
+  `05b15eda3749ec615689ab2f8302c6e5ae00d36d306004ae9afe9a8bde9ad7f9`.
+  Source hash matches host/guest. 179 tests, strict Clippy/release build and
+  formatting/diff checks passed. Native frame confirms no bottom subject
+  caption, with above-body names and the speed readout retained. Edge regression
+  covers all four boundaries, half-opacity and full-opacity margins. Next:
+  owner visual review. Gate 6.57 stays open; no push or closure. Reload active
+  HDAE skill and authoritative project records after context shifts.
