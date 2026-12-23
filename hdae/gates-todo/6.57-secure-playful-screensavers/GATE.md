@@ -1237,3 +1237,12 @@ publication.
   Earth-view fixture from 64 to 70 seconds after shortening flights; fixed the
   test-only strict lint finding. Next: install and restart retained Rocky for
   owner review. Gate 6.57 remains open; no push or closure.
+
+## Sun rotation and shorter moon-flight deployment
+- Revision `e696f71` deployed to retained Rocky; OLM restarted active.
+  Release/installed SHA-256 matches:
+  `c2bbf318b9c0f0d418fac012b41fc18b78d4f2b71ba5410725de5f4919b5dc13`.
+  Changed source hash matches host/guest. 172 tests, strict Clippy/build,
+  architecture 6/6, formatting/diff and native visual checks passed. Next:
+  owner review of visible Sun rotation, quarter-impulse/one-decimal Warp labels
+  and six-second moon flights. Gate 6.57 remains open; no push or closure.
