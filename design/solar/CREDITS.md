@@ -92,17 +92,19 @@ occlude a background name. Labels never move to avoid collisions.
 Each visit uses the shorter arcs to frame the Sun and an included moon; moon
 visits frame their parent planet. Wider arcs are used only for these contextual
 views, without a prescribed full circuit. The camera turns and clears the old body over six seconds, regardless of
-the viewing duration, then launches immediately at a visible body-relative speed along the subsequent
+the viewing duration, carrying nonzero velocity from the nearer flank into the subsequent
 straight flight (6 seconds to moons, 20 seconds to planets), with no final
 correction. Saved moon travel time is spent in the preceding contextual view;
 arrival and departure viewpoints remain outside the neighboring bodies.
 Travel progress uses a steeper logarithmic body-scale curve for a faster cruise
-peak and a quicker body-scale departure ramp (1.2s for planets, 0.36s for moons), with zero endpoint velocity
-and acceleration, to slow near each body rather than rushing the final approach.
+peak and a continuous baseline velocity through departure. The clearance and
+flight share velocity and zero acceleration at their join; the baseline remains
+until cruise takes over, then brakes smoothly to zero on arrival. Short-hop
+velocity is bounded by the remaining flight distance.
 A small bottom-right readout derives speed from camera displacement in AU per
 second, divided by 299792.458 km/s. Impulse rounds to the nearest quarter step above one-eighth impulse. Below
-that it displays a decimal fraction (or <0.001), never zero while moving. A
-stationary camera displays Full stop. No c unit or delimiter is shown. Warp displays the TNG factor: W=(v/c)^(3/10) through Warp 9.
+that it displays a decimal fraction down to 0.01. Speeds below 0.01 are treated
+as zero and display Full stop. No c unit or delimiter is shown. Warp displays the TNG factor: W=(v/c)^(3/10) through Warp 9.
 Above 9, log interpolation of published reference points approaches the Warp 10
 limit; it is an illustrative conversion, not an exact canonical equation.
 Warp displays one decimal place, capped at 9.9 so it never rounds up to Warp 10. Reference scale and Okuda's

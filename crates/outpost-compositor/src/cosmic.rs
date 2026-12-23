@@ -593,7 +593,7 @@ const TRANSFER_SECONDS: f64 = 20.0;
 #[cfg(test)]
 const TURN_PHASE: f64 = 0.0;
 const CLEARANCE_SECONDS: f64 = 6.0;
-const LAUNCH_PHASE: f64 = 0.06;
+const CRUISE_BLEND_PHASE: f64 = 0.4;
 // Finish aiming with clearance, not several seconds before flight begins.
 const AIM_PHASE: f64 = 1.0;
 const FINALE_START: f64 = 700.0;
@@ -742,6 +742,24 @@ fn departure_pose(bodies: &[SolarBody], visit: usize) -> (V, V) {
     let distance = (body.radius * 5.8)
         .min(delta.length() * 0.72)
         .max(body.radius * 2.6);
+    // Leave from the nearer flank instead of circling to the near side of
+    // the destination. This preserves room to keep moving on short moon hops.
+    let from = viewing_pose(bodies, visit, 1.0).0.sub(body.p);
+    let radial = [-PI / 3.0, PI / 3.0]
+        .into_iter()
+        .map(|angle| {
+            V::new(
+                radial.x * angle.cos() - radial.y * angle.sin(),
+                radial.x * angle.sin() + radial.y * angle.cos(),
+                0.0,
+            )
+        })
+        .min_by(|a, b| {
+            yaw_delta(from, *a)
+                .abs()
+                .total_cmp(&yaw_delta(from, *b).abs())
+        })
+        .unwrap();
     let mut eye = body.p.add(radial.mul(distance));
     // Moon departures must clear their parent before committing to the direct
     // interplanetary leg. Shift only the clearance endpoint, never bend flight.
@@ -863,13 +881,13 @@ fn route_pose(bodies: &[SolarBody], visit: usize, phase: f64) -> (V, V) {
     }
     let u = (phase - view_end) / (1.0 - view_end);
     let end = viewing_pose(bodies, visit, 1.0);
-    let eye = orbit_blend(
-        body.p,
-        end,
-        departure_pose(bodies, visit),
-        earlier_progress(u),
-    )
-    .0;
+    let departure = departure_pose(bodies, visit);
+    let (direction, extension) = departure_extension(bodies, visit);
+    // Continue into the outgoing ray with nonzero velocity and zero
+    // acceleration at the join, rather than easing the clearance to a stop.
+    let eye = orbit_blend(body.p, end, departure, earlier_progress(u))
+        .0
+        .add(direction.mul(extension * (2.0 * u.powi(3) - u.powi(4))));
     let next = bodies[VISITS[visit + 1].body].p;
     let forward = turn_heading(
         end.1.sub(end.0).unit(),
@@ -877,6 +895,21 @@ fn route_pose(bodies: &[SolarBody], visit: usize, phase: f64) -> (V, V) {
         smooth(u / AIM_PHASE),
     );
     (eye, eye.add(forward))
+}
+fn departure_extension(bodies: &[SolarBody], visit: usize) -> (V, f64) {
+    let body = &bodies[VISITS[visit].body];
+    let start = viewing_pose(bodies, visit, 1.0).0.sub(body.p);
+    let departure = departure_pose(bodies, visit).0;
+    let end = departure.sub(body.p);
+    let next = bodies[VISITS[visit + 1].body].p.sub(departure);
+    let arc = yaw_delta(start, end).abs() * start.length().max(end.length())
+        + (end.length() - start.length()).abs();
+    let arrival = arrival_pose(bodies, visit + 1).0;
+    let flight_distance = arrival.sub(departure).length();
+    // Reserve enough straight-line distance for braking even on short moon hops.
+    let budget = flight_distance * CLEARANCE_SECONDS * 1.3
+        / (2.0 * transfer_seconds(visit) + CLEARANCE_SECONDS * 1.3);
+    (next.unit(), (arc * 2.0).max(body.radius).min(budget))
 }
 fn turn_heading(a: V, b: V, u: f64) -> V {
     let yaw = a.y.atan2(a.x);
@@ -894,7 +927,7 @@ fn earlier_progress(phase: f64) -> f64 {
     let phase = phase.clamp(0.0, 1.0);
     phase + 0.35 * phase * (1.0 - phase)
 }
-fn flight_progress(a: (V, V), b: (V, V), phase: f64) -> f64 {
+fn flight_progress(a: (V, V), b: (V, V), phase: f64, launch_rate: f64) -> f64 {
     // Spend time near each body at its own scale, instead of applying one
     // AU-scale velocity curve that makes the last few radii rush past.
     let length = b.0.sub(a.0).length().max(1e-12);
@@ -908,16 +941,26 @@ fn flight_progress(a: (V, V), b: (V, V), phase: f64) -> f64 {
     let u = 1.0 - (1.0 - smooth(earlier_progress(phase))).powi(2);
     let cruise =
         ((sigmoid(lo + (hi - lo) * u) - sigmoid(lo)) / (sigmoid(hi) - sigmoid(lo))).clamp(0.0, 1.0);
-    // Start moving visibly at the departure body's scale instead of waiting
-    // for the AU-scale cruise curve to emerge from its nearly flat tail.
-    // Both curves have zero endpoint velocity/acceleration; once launched,
-    // the original progressive braking remains unchanged apart from scaling.
-    let launch = near_a * smooth(phase / LAUNCH_PHASE);
+    // Carry the clearance velocity into cruise. The baseline keeps moving
+    // until cruise has taken over, then brakes smoothly with the approach.
+    // Its derivative is 1 before the blend, then 1-smooth(u), ending at zero.
+    let tail = ((phase - CRUISE_BLEND_PHASE) / (1.0 - CRUISE_BLEND_PHASE)).clamp(0.0, 1.0);
+    let baseline = phase
+        - (1.0 - CRUISE_BLEND_PHASE) * (2.5 * tail.powi(4) - 3.0 * tail.powi(5) + tail.powi(6));
+    let launch = launch_rate * baseline;
     launch + (1.0 - launch) * cruise
 }
-fn transfer(a: (V, V), b: (V, V), phase: f64) -> (V, V) {
-    let eye = a.0.lerp(b.0, flight_progress(a, b, phase));
+fn transfer(a: (V, V), b: (V, V), phase: f64, launch_rate: f64) -> (V, V) {
+    let eye = a.0.lerp(b.0, flight_progress(a, b, phase, launch_rate));
     (eye, b.1)
+}
+fn departure_rate(bodies: &[SolarBody], index: usize) -> f64 {
+    let extension = departure_extension(bodies, index).1;
+    let distance = route_pose(bodies, index + 1, 0.0)
+        .0
+        .sub(route_pose(bodies, index, 1.0).0)
+        .length();
+    (2.0 * extension / CLEARANCE_SECONDS) * transfer_seconds(index) / distance
 }
 fn overview_height(bodies: &[SolarBody]) -> f64 {
     bodies
@@ -988,6 +1031,7 @@ fn solar_camera_at(time: f64, day: f64) -> Camera {
                 (route_pose(&bodies, index, 1.0).0, bodies[visit.body].p),
                 route_pose(&bodies, index + 1, 0.0),
                 (t - departure) / transit,
+                departure_rate(&bodies, index),
             )
         }
     };
@@ -1611,10 +1655,8 @@ fn warp_factor(speed_c: f64) -> f64 {
     (10.0 - 0.0001 * 199516.0 / speed_c).min(10.0 - f64::EPSILON * 8.0)
 }
 fn speed_text(speed_c: f64) -> String {
-    if speed_c <= 1e-12 {
+    if speed_c < 0.01 {
         "Full stop".to_owned()
-    } else if speed_c < 0.001 {
-        "<0.001 Impulse".to_owned()
     } else if speed_c < 0.125 {
         format!("{:.3} Impulse", speed_c)
     } else if speed_c < 1.0 {
@@ -2226,7 +2268,7 @@ mod tests {
                 let b = route_pose(&bodies, i, 0.0);
                 for tick in 0..=100 {
                     let phase = TURN_PHASE + (1.0 - TURN_PHASE) * tick as f64 / 100.0;
-                    let (eye, target) = transfer(a, b, phase);
+                    let (eye, target) = transfer(a, b, phase, departure_rate(&bodies, i - 1));
                     let cam = Camera::new(eye, target);
                     let (x, y, _) = cam.view(bodies[visit.body].p, 1280.0, 800.0).unwrap();
                     assert!((x - 640.0).abs() < 1e-6 && (y - 400.0).abs() < 1e-6);
@@ -2268,7 +2310,7 @@ mod tests {
                 .map(|tick| travel_speed_c(tick as f64 / 10.0, day))
                 .fold(0.0, f64::max);
             assert!(peak > 1.0);
-            assert!(travel_speed_c(52.001, day) < peak * 0.01);
+            assert!(travel_speed_c(52.001, day) > 0.0);
             assert!(travel_speed_c(71.9, day) < peak * 0.01);
         }
     }
@@ -2277,7 +2319,8 @@ mod tests {
         for (speed, text) in [
             (0.0, "Full stop"),
             (0.124, "0.124 Impulse"),
-            (0.00001, "<0.001 Impulse"),
+            (0.00001, "Full stop"),
+            (0.00999, "Full stop"),
             (0.01, "0.010 Impulse"),
             (0.125, "¼ Impulse"),
             (0.374, "¼ Impulse"),
@@ -2367,7 +2410,8 @@ mod tests {
                 let start = solar_camera_at(departure, day);
                 let after = solar_camera_at(departure + 0.5, day);
                 assert!(
-                    after.eye.sub(start.eye).length() > bodies[pair[0].body].radius * 0.15,
+                    after.eye.sub(start.eye).length()
+                        > travel_speed_c(departure, day) * 299792.458 / AU_KM * 0.49,
                     "imperceptible launch from {} on {}",
                     pair[0].body,
                     day
@@ -2378,17 +2422,68 @@ mod tests {
         }
     }
     #[test]
+    fn departure_keeps_moving_through_turn_and_cruise_handoffs() {
+        for day in [2451545.0, 2461396.5, 2462502.5] {
+            let bodies = solar_bodies_at(0.0, day);
+            for (i, visit) in VISITS.iter().enumerate().take(VISITS.len() - 1) {
+                let departure = visit.end - transfer_seconds(i);
+                let join_speed = travel_speed_c(departure, day);
+                assert!(join_speed > 0.0);
+                assert!(departure_rate(&bodies, i) <= 1.300001);
+                let mut peak = 0.0f64;
+                let mut lowest = 1.0f64;
+                for tick in 0..=300 {
+                    let t = departure - 1.0 + 2.0 * tick as f64 / 300.0;
+                    let speed = travel_speed_c(t, day);
+                    if peak > 0.0 {
+                        lowest = lowest.min(speed / peak);
+                    }
+                    peak = peak.max(speed);
+                }
+                assert!(
+                    lowest > 0.75,
+                    "handoff speed trough for {} at {day}: {lowest}",
+                    visit.body
+                );
+                let speeds: Vec<_> = (0..=200)
+                    .map(|tick| {
+                        travel_speed_c(departure + transfer_seconds(i) * tick as f64 / 200.0, day)
+                    })
+                    .collect();
+                let peak_index = speeds
+                    .iter()
+                    .enumerate()
+                    .max_by(|a, b| a.1.total_cmp(b.1))
+                    .unwrap()
+                    .0;
+                let mut previous_peak = speeds[0];
+                for speed in &speeds[..=peak_index] {
+                    assert!(
+                        *speed >= previous_peak * 0.98,
+                        "cruise handoff dip for {} at {day}",
+                        visit.body
+                    );
+                    previous_peak = previous_peak.max(*speed);
+                }
+                let before = travel_speed_c(departure - 0.001, day);
+                let after = travel_speed_c(departure + 0.001, day);
+                assert!((before - after).abs() < join_speed * 0.01);
+            }
+        }
+    }
+    #[test]
     fn flights_ease_at_each_body_scale() {
         let a = (V::new(0.001, 0.0, 0.0), V::default());
         let b = (V::new(10.0, 0.0, 0.0), V::new(10.00001, 0.0, 0.0));
-        assert_eq!(flight_progress(a, b, 0.0), 0.0);
-        assert!((flight_progress(a, b, 1.0) - 1.0).abs() < 1e-12);
-        assert!(flight_progress(a, b, 0.1) > 0.00005);
-        assert!(1.0 - flight_progress(a, b, 0.9) < (1.0 - smooth(0.9)) * 0.01);
+        assert_eq!(flight_progress(a, b, 0.0, 0.001), 0.0);
+        assert!((flight_progress(a, b, 1.0, 0.001) - 1.0).abs() < 1e-12);
+        assert!(flight_progress(a, b, 0.1, 0.001) > 0.00005);
+        assert!(1.0 - flight_progress(a, b, 0.9, 0.001) < (1.0 - smooth(0.9)) * 0.01);
         let mut speed = f64::MAX;
         for phase in [0.5, 0.6, 0.7, 0.8, 0.9, 0.99] {
-            let next =
-                (flight_progress(a, b, phase + 0.0001) - flight_progress(a, b, phase)) / 0.0001;
+            let next = (flight_progress(a, b, phase + 0.0001, 0.001)
+                - flight_progress(a, b, phase, 0.001))
+                / 0.0001;
             assert!(
                 next < speed,
                 "braking must be progressive throughout the final half"
@@ -2397,7 +2492,7 @@ mod tests {
         }
         let mut prior = 0.0;
         for tick in 0..=1000 {
-            let p = flight_progress(a, b, tick as f64 / 1000.0);
+            let p = flight_progress(a, b, tick as f64 / 1000.0, 0.001);
             assert!(p >= prior);
             prior = p;
         }
@@ -2410,7 +2505,7 @@ mod tests {
             let b = route_pose(&bodies, i + 1, 0.0);
             for tick in 0..=100 {
                 let phase = tick as f64 / 100.0;
-                let (eye, target) = transfer(a, b, phase);
+                let (eye, target) = transfer(a, b, phase, departure_rate(&bodies, i));
                 if phase <= TURN_PHASE {
                     assert!(eye.sub(a.0).length() < 1e-10);
                 }
@@ -2466,7 +2561,10 @@ mod tests {
                 for tick in 0..=100 {
                     let phase = tick as f64 / 100.0;
                     let (eye, _) = route_pose(&bodies, index, phase);
-                    assert!((eye.z - bodies[visit.body].p.z).abs() < bodies[visit.body].radius);
+                    let end_z = route_pose(&bodies, index, 1.0).0.z;
+                    let body_z = bodies[visit.body].p.z;
+                    assert!(eye.z >= body_z.min(end_z) - bodies[visit.body].radius);
+                    assert!(eye.z <= body_z.max(end_z) + bodies[visit.body].radius);
                 }
             }
             for index in 0..VISITS.len() - 1 {
@@ -2474,7 +2572,7 @@ mod tests {
                 let b = route_pose(&bodies, index + 1, 0.0);
                 for tick in 0..=100 {
                     let phase = tick as f64 / 100.0;
-                    let (eye, target) = transfer(a, b, phase);
+                    let (eye, target) = transfer(a, b, phase, departure_rate(&bodies, index));
                     assert!(eye.z >= a.0.z.min(b.0.z) - 1e-10);
                     assert!(eye.z <= a.0.z.max(b.0.z) + 1e-10);
                     assert!(Camera::new(eye, target).right.z.abs() < 1e-10);
@@ -2567,7 +2665,7 @@ mod tests {
             if i < 12 {
                 points.push(start + (end - start) * view_phase(i));
                 points.push(aim_times(i).1);
-                for f in [0.0, TURN_PHASE, LAUNCH_PHASE, 1.0] {
+                for f in [0.0, TURN_PHASE, CRUISE_BLEND_PHASE, 1.0] {
                     points.push(end + transfer_seconds(i) * f);
                 }
             }

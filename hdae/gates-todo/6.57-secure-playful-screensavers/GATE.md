@@ -1307,3 +1307,25 @@ publication.
   Gate 6.57 stays open; no push or closure. Active skill remains
   `.agents/skills/hdae-development/SKILL.md`; reload it and project records
   after a context shift.
+
+## Continuous departure velocity correction
+- Owner reports turn speed dropping nearly to zero before accelerating again.
+  Root cause: clearance eased to zero; the separate launch pulse also faded
+  before cruise. Replace both with a shared nonzero departure velocity and
+  continuous cruise baseline. Use the nearer departure flank and bound speed
+  by remaining distance for short moon hops. Keep endpoint acceleration smooth
+  and arrival braking. Treat speed below 0.01 impulse as Full stop.
+  Three-epoch regressions check handoff velocity, no near-stop trough, onward
+  cruise acceleration, body clearance, level flight and all existing joins.
+  Gate 6.57 remains open; deploy retained Rocky for owner visual review.
+
+## Continuous departure verification
+- Continuous-departure verification passed: 174 Rocky tests, strict Clippy
+  and release build; architecture 6/6, formatting and diff checks passed.
+  Three-epoch tests cover nonzero matched velocity at the turn/flight join,
+  bounded handoff speed variation, no cruise acceleration trough before peak,
+  collision clearance, straight flight and smooth arrival. The prior zero-speed
+  launch expectation is replaced by carry-through velocity coverage. Clearance
+  may begin following the actual inclined outgoing ray, with no artificial
+  altitude excursion. Native Mercury-departure frames at 103.5s and 105s retain
+  quarter impulse through the handoff. Next: install retained Rocky for review.
