@@ -608,7 +608,7 @@ fn smooth(t: f64) -> f64 {
 }
 const SUN_MAP: usize = usize::MAX;
 // Continuous viewing passes, with extra Earth/Moon circles and major moon stops.
-pub(super) const JOURNEY_SECONDS: f64 = 1338.0;
+pub(super) const JOURNEY_SECONDS: f64 = 1384.0;
 const TRANSFER_SECONDS: f64 = 20.0;
 #[cfg(test)]
 const TURN_PHASE: f64 = 0.0;
@@ -616,7 +616,7 @@ const CLEARANCE_SECONDS: f64 = 6.0;
 const CRUISE_BLEND_PHASE: f64 = 0.4;
 // Finish aiming with clearance, not several seconds before flight begins.
 const AIM_PHASE: f64 = 1.0;
-const FINALE_START: f64 = 1258.0;
+const FINALE_START: f64 = 1304.0;
 const MOON_VISUAL_SCALE: f64 = 1.0;
 const SUN_RADIUS: f64 = 695700.0 / AU_KM * BODY_SCALE;
 #[derive(Clone, Copy)]
@@ -625,7 +625,7 @@ struct Visit {
     start: f64,
     end: f64,
 }
-const VISITS: [Visit; 19] = [
+const VISITS: [Visit; 20] = [
     Visit {
         body: 9,
         start: 0.0,
@@ -687,39 +687,44 @@ const VISITS: [Visit; 19] = [
         end: 900.0,
     },
     Visit {
-        body: 11,
+        body: 15,
         start: 900.0,
         end: 946.0,
     },
     Visit {
-        body: 18,
+        body: 11,
         start: 946.0,
         end: 992.0,
     },
     Visit {
-        body: 28,
+        body: 18,
         start: 992.0,
         end: 1038.0,
     },
     Visit {
-        body: 19,
+        body: 28,
         start: 1038.0,
-        end: 1098.0,
+        end: 1084.0,
+    },
+    Visit {
+        body: 19,
+        start: 1084.0,
+        end: 1144.0,
     },
     Visit {
         body: 6,
-        start: 1098.0,
-        end: 1158.0,
+        start: 1144.0,
+        end: 1204.0,
     },
     Visit {
         body: 7,
-        start: 1158.0,
-        end: 1218.0,
+        start: 1204.0,
+        end: 1264.0,
     },
     Visit {
         body: 25,
-        start: 1218.0,
-        end: 1258.0,
+        start: 1264.0,
+        end: 1304.0,
     },
 ];
 fn transfer_seconds(index: usize) -> f64 {
@@ -2511,6 +2516,10 @@ fn draw_navigation(
     }
     c.restore()
 }
+// Keep a trace of night-side airglow, with the stronger rim on the lit side.
+fn atmosphere_strength(sunlight: f64) -> f64 {
+    0.05 + 0.95 * sunlight.clamp(0.0, 1.0)
+}
 pub fn draw_solar(c: &Context, w: f64, h: f64, time: f64) -> Result<(), Error> {
     thread_local! {
         static ASSETS:Result<SolarAssets,Error>=SolarAssets::load();
@@ -2589,9 +2598,28 @@ pub fn draw_solar(c: &Context, w: f64, h: f64, time: f64) -> Result<(), Error> {
                     atmosphere.add_color_stop_rgba(0.0, 0.20, 0.48, 0.95, 0.36);
                     atmosphere.add_color_stop_rgba(0.35, 0.15, 0.40, 0.90, 0.12);
                     atmosphere.add_color_stop_rgba(1.0, 0.08, 0.20, 0.50, 0.0);
-                    c.set_source(&atmosphere)?;
+                    // The scattering rim follows sunlight, rather than forming
+                    // an equally bright blue outline on the night hemisphere.
+                    let sunlight = body.p.mul(-1.0).unit();
+                    let sx = sunlight.dot(cam.right);
+                    let sy = -sunlight.dot(cam.up);
+                    let projected = sx.hypot(sy).max(1e-6);
+                    let extent = r / projected;
+                    let mask = cairo::LinearGradient::new(
+                        x - sx / projected * extent,
+                        y - sy / projected * extent,
+                        x + sx / projected * extent,
+                        y + sy / projected * extent,
+                    );
+                    for (offset, light) in [(0.0, -1.0), (0.5, 0.0), (1.0, 1.0)] {
+                        mask.add_color_stop_rgba(offset, 1.0, 1.0, 1.0, atmosphere_strength(light));
+                    }
+                    c.save()?;
                     c.arc(x, y, r * 1.035, 0.0, TAU);
-                    c.fill()?;
+                    c.clip();
+                    c.set_source(&atmosphere)?;
+                    c.mask(&mask)?;
+                    c.restore()?;
                 }
                 c.save()?;
                 c.translate(x, y);
@@ -2738,6 +2766,18 @@ mod tests {
                 previous = Some(eye);
             }
         }
+    }
+    #[test]
+    fn earth_night_rim_is_dim_and_mimas_has_a_close_visit() {
+        assert_eq!(atmosphere_strength(-1.0), 0.05);
+        assert_eq!(atmosphere_strength(0.0), 0.05);
+        assert_eq!(atmosphere_strength(1.0), 1.0);
+        assert!(atmosphere_strength(-0.5) < atmosphere_strength(0.5) * 0.1);
+        let mimas = VISITS.iter().position(|v| v.body == 15).unwrap();
+        assert_eq!(VISITS[mimas - 1].body, 5);
+        assert_eq!(moon_parent(15), Some(5));
+        assert!(viewing_seconds(mimas) > 20.0);
+        assert_eq!(solar_bodies(0.0)[15].map, 14);
     }
     #[test]
     fn major_moon_catalog_has_distinct_maps_and_real_separations() {

@@ -1713,3 +1713,27 @@ publication.
   Gate 6.57 remains open. No push, merge, closure, or VM reboot.
 - Active skill `.agents/skills/hdae-development/SKILL.md`; reload skill and
   authoritative records after a context shift.
+
+## Spacecraft, Mimas and Earth rim follow-up
+- Owner requests photorealistic ISS and Discovery One visits, a Mimas close
+  visit, and a quieter Earth night-side blue rim. No other spacecraft added.
+- Mimas uses the existing credited spacecraft mosaic. Night-side atmosphere
+  follows sunlight without altering city lights or sky exposure. Verify route
+  clearance/continuity, lit terrain, rendering and regression tests.
+- Spacecraft geometry in the shared CPU renderer is awaiting owner direction;
+  do not introduce an independent preview or runtime render path.
+- Planned commits: Mimas/rim correction; spacecraft assets/rendering/route once
+  aligned; retained Rocky verification and deployment. Gate stays open.
+- Active skill `.agents/skills/hdae-development/SKILL.md`; reload after shifts.
+
+## Mimas and night-side atmosphere verification
+- Mimas close visit added after Saturn using its existing photographic mosaic;
+  native frame inspection shows Herschel crater. Tour is now 1384 seconds.
+- Earth outer atmosphere follows projected sunlight: night-side strength is 5%
+  of the prior uniform rim. City lights and the galactic sky are unchanged.
+- Host production-module tests: 59 passed, one manual probe ignored. Architecture
+  6/6; formatting/diff checks pass. Native Earth and Mimas frames inspected.
+- Rocky compositor suite: 192 passed, two manual probes ignored. Strict Clippy
+  and release build passed; deployment is next.
+- Spacecraft remain pending owner confirmation of detailed geometry support in
+  the same CPU renderer. No substitute or unapproved additional craft added.
