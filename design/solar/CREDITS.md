@@ -79,10 +79,13 @@ heliocentric ecliptic vectors for 2000-01-01 and 2026-12-22.
 The camera stays level with each body, with actual orbital height changes only
 during distant transfers. The finale deliberately rises perpendicular to the
 ecliptic for the whole-system overview; its camera orientation changes smoothly. The map is removed.
-Primary subjects have bottom captions while visible. Every planet
-has a readable label when on-screen and unoccluded. Moons additionally must
-resolve to at least three pixels across before their names appear.
-Displaced labels have subtle leader lines and remain inside the viewport.
+Primary subjects have bottom captions while visible. At most three secondary
+names identify resolved nearby bodies, with larger apparent bodies prioritized.
+Moons must resolve to at least three pixels across. Labels are omitted when
+crowded or when their text would overlap a foreground body. The overhead hold
+retains all planetary names with separated labels and subtle leader lines.
+Each transfer turns toward its destination before a straight, eased flight;
+arrival and departure viewpoints remain outside the neighboring bodies.
 Surface textures
 use area-filtered levels with continuous blending to suppress minification
 shimmer. Earth follows a continuous daylight/Moon/Sun camera sweep. The existing Milky Way

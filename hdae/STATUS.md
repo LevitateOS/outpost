@@ -1,5 +1,16 @@
 # Current checkpoint
 
+- Direct-flight and quieter-label revision verified: 160 Rocky tests, strict
+  Clippy/build, architecture 6/6, formatting/diff, scene export and route timing
+  passed. Next: deploy retained VM, then owner visual review. Gate 6.57 open.
+
+- Owner approved quieter labels: prioritize resolved nearby bodies, limit secondary
+  names, reject overlapping labels and labels covering foreground silhouettes.
+  Preserve whole-system overview labels. Transfers turn toward the destination
+  before direct flight and ease into the next visit. Verify collision clearance,
+  continuity, label geometry and Rocky rendering; deploy for owner review.
+
+
 - Revision `69aaa08` deployed to retained Rocky; OLM restarted active.
   Release/installed SHA-256 matches:
   `06d6931e55ccf4d25308198da111a64ed617521de4ed298c2a6927f2c8f704ac`.

@@ -791,40 +791,81 @@ fn visit_pose(bodies: &[SolarBody], index: usize, phase: f64) -> (V, V) {
         orbit_blend(body.p, start, end, phase)
     }
 }
-fn transfer(a: (V, V), b: (V, V), phase: f64) -> (V, V) {
-    let (eye, _) = transfer_position(a, b, phase);
-    // Spread the turn over the whole flight, not only the short midpoint.
-    // This removes the rapid swivel between otherwise smooth zoom legs.
-    let forward =
-        a.1.sub(a.0)
-            .unit()
-            .spherical_lerp(b.1.sub(b.0).unit(), smooth(phase));
-    (eye, eye.add(forward))
-}
-fn transfer_position(a: (V, V), b: (V, V), phase: f64) -> (V, V) {
-    let da = a.0.sub(a.1);
-    let db = b.0.sub(b.1);
-    let wide = a.1.sub(b.1).length().max(da.length()).max(db.length()) * 1.8;
-    // Logarithmic distance keeps each approach legible across six orders of
-    // magnitude. Heights follow only the actual inclined orbital endpoints.
-    let (mut eye, target) = if phase < 0.32 {
-        let u = smooth(phase / 0.32);
-        let d = (da.length().ln() * (1.0 - u) + wide.ln() * u).exp();
-        (a.1.add(da.unit().mul(d)), a.1)
-    } else if phase < 0.68 {
-        let u = smooth((phase - 0.32) / 0.36);
-        let target = a.1.lerp(b.1, u);
-        let dir = da.unit().spherical_lerp(db.unit(), u);
-        (target.add(dir.mul(wide)), target)
-    } else {
-        let u = smooth((phase - 0.68) / 0.32);
-        let d = (wide.ln() * (1.0 - u) + db.length().ln() * u).exp();
-        (b.1.add(db.unit().mul(d)), b.1)
+// Join the sightseeing sweep to a departure/arrival on the destination-facing
+// hemisphere. This keeps the straight transfer outside both endpoint bodies.
+fn route_pose(bodies: &[SolarBody], visit: usize, phase: f64) -> (V, V) {
+    let index = VISITS[visit].body;
+    let body = &bodies[index];
+    let facing = |other: usize| {
+        let delta = bodies[other].p.sub(body.p);
+        let radial = V::new(delta.x, delta.y, 0.0).unit();
+        // Stay inside the destination orbit for close moons (notably Enceladus),
+        // so the direct flight cannot pass through the moon before arrival.
+        let distance = (body.radius * 5.8)
+            .min(delta.length() * 0.72)
+            .max(body.radius * 2.6);
+        (body.p.add(radial.mul(distance)), body.p)
     };
-    // Never amplify a small viewing pitch into an enormous vertical excursion.
-    let height_phase = smooth((phase - 0.32) / 0.36);
-    eye.z = a.0.z * (1.0 - height_phase) + b.0.z * height_phase;
-    (eye, target)
+    let start = if visit == 0 {
+        visit_pose(bodies, index, 0.0)
+    } else {
+        facing(VISITS[visit - 1].body)
+    };
+    let end = if visit + 1 == VISITS.len() {
+        visit_pose(bodies, index, 1.0)
+    } else {
+        facing(VISITS[visit + 1].body)
+    };
+    if VISITS[visit].end - VISITS[visit].start <= 20.0 {
+        return orbit_blend(body.p, start, end, phase);
+    }
+    if VISITS[visit].end - VISITS[visit].start <= 40.0 {
+        let middle = visit_pose(bodies, index, 0.5);
+        return if phase < 0.5 {
+            orbit_blend(body.p, start, middle, phase * 2.0)
+        } else {
+            orbit_blend(body.p, middle, end, (phase - 0.5) * 2.0)
+        };
+    }
+    if phase < 0.2 {
+        orbit_blend(body.p, start, visit_pose(bodies, index, 0.0), phase / 0.2)
+    } else if phase > 0.8 {
+        orbit_blend(
+            body.p,
+            visit_pose(bodies, index, 1.0),
+            end,
+            (phase - 0.8) / 0.2,
+        )
+    } else {
+        visit_pose(bodies, index, (phase - 0.2) / 0.6)
+    }
+}
+fn turn_heading(a: V, b: V, u: f64) -> V {
+    let yaw = a.y.atan2(a.x);
+    let delta = (b.y.atan2(b.x) - yaw + PI).rem_euclid(TAU) - PI;
+    let pitch = a.z.clamp(-1.0, 1.0).asin() * (1.0 - u) + b.z.clamp(-1.0, 1.0).asin() * u;
+    V::new(
+        (yaw + delta * u).cos() * pitch.cos(),
+        (yaw + delta * u).sin() * pitch.cos(),
+        pitch.sin(),
+    )
+}
+fn transfer(a: (V, V), b: (V, V), phase: f64) -> (V, V) {
+    let heading = b.0.sub(a.0).unit();
+    let (eye, forward) = if phase < 0.65 {
+        (
+            a.0,
+            turn_heading(a.1.sub(a.0).unit(), heading, smooth(phase / 0.65)),
+        )
+    } else if phase < 0.95 {
+        (a.0.lerp(b.0, smooth((phase - 0.65) / 0.30)), heading)
+    } else {
+        (
+            b.0,
+            turn_heading(heading, b.1.sub(b.0).unit(), smooth((phase - 0.95) / 0.05)),
+        )
+    };
+    (eye, eye.add(forward))
 }
 fn overview_height(bodies: &[SolarBody]) -> f64 {
     bodies
@@ -889,11 +930,11 @@ fn solar_camera_at(time: f64, day: f64) -> Camera {
         let transit = if index == 12 { 0.0 } else { 10.0 };
         let departure = visit.end - transit;
         if t < departure {
-            visit_pose(&bodies, visit.body, (t - start) / (departure - start))
+            route_pose(&bodies, index, (t - start) / (departure - start))
         } else {
             transfer(
-                visit_pose(&bodies, visit.body, 1.0),
-                visit_pose(&bodies, VISITS[index + 1].body, 0.0),
+                route_pose(&bodies, index, 1.0),
+                route_pose(&bodies, index + 1, 0.0),
                 (t - departure) / transit,
             )
         }
@@ -1505,6 +1546,53 @@ fn label_baseline(x: f64, preferred: f64, width: f64, h: f64, occupied: &[(f64, 
     }
     preferred
 }
+fn label_clear_of_bodies(
+    rect: (f64, f64, f64, f64),
+    index: usize,
+    bodies: &[SolarBody],
+    cam: Camera,
+    w: f64,
+    h: f64,
+) -> bool {
+    let depth = bodies[index].p.sub(cam.eye).dot(cam.forward);
+    bodies.iter().all(|body| {
+        let Some((x, y, z)) = cam.view(body.p, w, h) else {
+            return true;
+        };
+        if z > depth || z <= body.radius {
+            return true;
+        }
+        let r = h * 0.95 * body.radius / (z * z - body.radius * body.radius).sqrt();
+        // Include atmosphere and Saturn's ring silhouette conservatively.
+        let r = r * if body.map == 3 { 2.33 } else { 1.04 } + 6.0;
+        let dx = x - x.clamp(rect.0, rect.0 + rect.2);
+        let dy = y - y.clamp(rect.1, rect.1 + rect.3);
+        dx * dx + dy * dy > r * r
+    })
+}
+fn navigation_candidates(
+    time: f64,
+    bodies: &[SolarBody],
+    cam: Camera,
+    w: f64,
+    h: f64,
+) -> Vec<(usize, f64, f64, f64)> {
+    let overview = (560.0..575.0).contains(&time.rem_euclid(JOURNEY_SECONDS));
+    let mut candidates: Vec<_> = (0..bodies.len())
+        .filter_map(|i| {
+            if primary_body(time) == Some(i) {
+                return None;
+            }
+            let (x, y, r) = visible_label(i, bodies, cam, w, h)?;
+            if !overview && i != 9 && r < 0.8 {
+                return None;
+            }
+            Some((i, x, y, r))
+        })
+        .collect();
+    candidates.sort_by(|a, b| b.3.total_cmp(&a.3).then(a.0.cmp(&b.0)));
+    candidates
+}
 fn draw_navigation(
     c: &Context,
     w: f64,
@@ -1518,20 +1606,36 @@ fn draw_navigation(
     // Label only actual bodies in front of the camera and not occulted by
     // another sphere. No names are attached to backdrop stars.
     let mut occupied: Vec<(f64, f64, f64)> = Vec::new();
-    for i in std::iter::once(9).chain(0..9).chain(10..bodies.len()) {
-        if primary_body(time) == Some(i) {
-            continue;
+    let overview = (560.0..575.0).contains(&time.rem_euclid(JOURNEY_SECONDS));
+    for (i, x, y, r) in navigation_candidates(time, bodies, cam, w, h) {
+        if occupied.len() >= if overview { 9 } else { 3 } {
+            break;
         }
-        let Some((x, y, r)) = visible_label(i, bodies, cam, w, h) else {
-            continue;
-        };
         let font = label_font(r, h);
         c.set_font_size(font);
         let alpha = 0.95;
         let ext = c.text_extents(BODY_NAMES[i])?;
         let tx = (x + r + 8.0).clamp(2.0, (w - ext.width() - 2.0).max(2.0));
         let ty = label_baseline(tx, y - 5.0, ext.width(), h, &occupied);
-        if (ty - y).abs() > font * 1.5 {
+        if !overview && (ty - y).abs() > font * 2.0 {
+            continue;
+        }
+        if !label_clear_of_bodies(
+            (tx - 2.0, ty - font, ext.width() + 4.0, font + 4.0),
+            i,
+            bodies,
+            cam,
+            w,
+            h,
+        ) {
+            continue;
+        }
+        if occupied.iter().any(|&(ox, oy, ow)| {
+            (ty - oy).abs() < font * 1.6 && tx < ox + ow + 12.0 && tx + ext.width() + 12.0 > ox
+        }) {
+            continue;
+        }
+        if overview && (ty - y).abs() > font * 1.5 {
             c.set_source_rgba(0.72, 0.78, 0.86, 0.40);
             c.set_line_width(0.7);
             c.move_to(x.clamp(2.0, w - 2.0), y.clamp(2.0, h - 2.0));
@@ -1699,14 +1803,25 @@ mod tests {
         assert!(angular(3) < angular(2));
         assert!(angular(0) > angular(1) && angular(1) > angular(2));
         assert_eq!(VISITS[4].end - VISITS[3].start, 130.0);
-        for (time, companion) in [(150.0, 8), (189.0, 9), (229.0, 2)] {
-            let camera = solar_camera(time);
-            let focus = if time < 200.0 { 2 } else { 8 };
-            for i in [focus, companion] {
-                let (x, y, _) = camera.view(bodies[i].p, 1280.0, 800.0).unwrap();
-                assert!(x > 0.0 && x < 1280.0 && y > 0.0 && y < 800.0, "{time}: {i}");
-                assert!(body_unobscured(i, &bodies, camera));
-            }
+        for (start, end, focus, companion) in [(110, 190, 2, 8), (110, 190, 2, 9), (200, 230, 8, 2)]
+        {
+            assert!(
+                (start * 10..end * 10).any(|tick| {
+                    let camera = solar_camera(tick as f64 / 10.0);
+                    [focus, companion].iter().all(|&i| {
+                        camera
+                            .view(bodies[i].p, 1280.0, 800.0)
+                            .is_some_and(|(x, y, _)| {
+                                x > 0.0
+                                    && x < 1280.0
+                                    && y > 0.0
+                                    && y < 800.0
+                                    && body_unobscured(i, &bodies, camera)
+                            })
+                    })
+                }),
+                "missing paired view {focus}/{companion}"
+            );
         }
     }
     #[test]
@@ -1790,6 +1905,66 @@ mod tests {
         assert!(after.eye.sub(before.eye).length() > 1e-9);
     }
     #[test]
+    fn label_rectangle_hides_before_background_body_is_occulted() {
+        let mut bodies = solar_bodies(0.0);
+        bodies.truncate(2);
+        bodies[0].p = V::new(3.0, 0.0, 0.0);
+        bodies[0].radius = 1.0;
+        bodies[1].p = V::new(6.0, 2.5, 0.0);
+        bodies[1].radius = 0.01;
+        let cam = Camera::new(V::default(), V::new(1.0, 0.0, 0.0));
+        assert!(body_unobscured(1, &bodies, cam));
+        assert!(!label_clear_of_bodies(
+            (500.0, 390.0, 150.0, 20.0),
+            1,
+            &bodies,
+            cam,
+            1280.0,
+            800.0
+        ));
+        assert!(label_clear_of_bodies(
+            (10.0, 10.0, 100.0, 20.0),
+            1,
+            &bodies,
+            cam,
+            1280.0,
+            800.0
+        ));
+    }
+    #[test]
+    fn navigation_omits_unresolved_bodies_except_in_overview() {
+        let bodies = solar_bodies(0.0);
+        let cam = solar_camera(0.0);
+        assert!(
+            navigation_candidates(0.0, &bodies, cam, 1280.0, 800.0)
+                .iter()
+                .all(|v| v.0 == 9 || v.3 >= 0.8)
+        );
+        let top = solar_camera(565.0);
+        let candidates = navigation_candidates(565.0, &bodies, top, 1280.0, 800.0);
+        assert!((0..8).all(|i| candidates.iter().any(|v| v.0 == i)));
+    }
+    #[test]
+    fn transfers_turn_first_then_follow_a_straight_line() {
+        let bodies = solar_bodies(0.0);
+        for i in 0..VISITS.len() - 1 {
+            let a = route_pose(&bodies, i, 1.0);
+            let b = route_pose(&bodies, i + 1, 0.0);
+            for tick in 0..=100 {
+                let phase = tick as f64 / 100.0;
+                let (eye, target) = transfer(a, b, phase);
+                if phase <= 0.65 {
+                    assert!(eye.sub(a.0).length() < 1e-10);
+                }
+                if (0.65..0.95).contains(&phase) {
+                    let heading = b.0.sub(a.0).unit();
+                    assert!(eye.sub(a.0).cross(heading).length() < 1e-10);
+                    assert!(target.sub(eye).unit().dot(heading) > 0.999999);
+                }
+            }
+        }
+    }
+    #[test]
     fn labels_reject_hidden_bodies() {
         let body = |x, r| SolarBody {
             p: V::new(x, 0.0, 0.0),
@@ -1845,10 +2020,10 @@ mod tests {
                     assert!(eye.z >= a.0.z.min(b.0.z) - 1e-10);
                     assert!(eye.z <= a.0.z.max(b.0.z) + 1e-10);
                     assert!(Camera::new(eye, target).right.z.abs() < 1e-10);
-                    if phase <= 0.32 {
+                    if phase <= 0.65 {
                         assert!((eye.z - a.0.z).abs() < 1e-10);
                     }
-                    if phase >= 0.68 {
+                    if phase >= 0.95 {
                         assert!((eye.z - b.0.z).abs() < 1e-10);
                     }
                 }
@@ -1925,8 +2100,20 @@ mod tests {
     fn route_boundaries() -> Vec<f64> {
         let mut points = vec![0.0, 20.0, 150.0, 520.0, 540.0, 560.0, 575.0, 600.0];
         for visit in &VISITS[..12] {
-            for f in [0.0, 0.32, 0.68, 1.0] {
+            for f in [0.0, 0.65, 0.95, 1.0] {
                 points.push(visit.end - 10.0 + f * 10.0);
+            }
+        }
+        for (i, visit) in VISITS.iter().enumerate() {
+            let start = if i == 0 { 20.0 } else { visit.start };
+            let end = visit.end - if i == 12 { 0.0 } else { 10.0 };
+            let phases: &[f64] = if visit.end - visit.start <= 40.0 {
+                &[0.5]
+            } else {
+                &[0.2, 0.8]
+            };
+            for phase in phases {
+                points.push(start + (end - start) * phase);
             }
         }
         points

@@ -11,6 +11,13 @@ current-user unlock through OLM.
 
 ## Approved scope
 
+- Owner approved quieter labels: prioritize resolved nearby bodies, limit secondary
+  names, reject overlapping labels and labels covering foreground silhouettes.
+  Preserve whole-system overview labels. Transfers turn toward the destination
+  before direct flight and ease into the next visit. Verify collision clearance,
+  continuity, label geometry and Rocky rendering; deploy for owner review.
+
+
 - Owner replaces the reverse planet visits with a whole-system finale: leave
   Neptune, rise perpendicular to the ecliptic, pull back to frame all planets,
   hold a labeled overview for 15 seconds, then withdraw and return directly to
@@ -896,6 +903,27 @@ current-user unlock through OLM.
   return visits. Native overview frame inspected.
 - Route CPU sampling: means 5.199–18.370 ms, worst p95 18.674 ms; maximum
   29.290 ms. These are render costs, not live FPS. Owner motion review remains.
+
+## Direct navigation and quieter labels
+- Owner approved replacing persistent labels for every visible planet with a
+  maximum of three secondary names for resolved nearby bodies, largest apparent
+  bodies first. Primary bottom caption remains. Moon labels still require 3px
+  diameter. Overlapping text and text crossing foreground body silhouettes are
+  suppressed; the whole-system hold retains its planetary labels.
+- Transfers turn in place toward the destination, travel along a straight eased
+  segment, then settle into the next view. Departure/arrival hemispheres align
+  with the route; Saturn departure stays inside Enceladus's orbit. Outbound
+  visits and overhead finale retain the ten-minute loop.
+- Initial checks caught fast short sweeps and a Saturn/Enceladus crossing.
+  Corrected with spherical sweeps, level yaw turns and bounded departure radius.
+  Final Rocky release suite: 160 passed, 2 manual tests ignored; strict Clippy,
+  release build, architecture 6/6, formatting/diff passed. New tests cover text
+  rectangles near foreground bodies, unresolved labels and turn-before-direct
+  travel; dated route clearance and join tests pass. Paired-body view assertions
+  now search each visit because the viewing times changed.
+- Production scene export passed (`/tmp/outpost-direct-flight`); native Earth
+  frame reviewed. Route render means 4.921–16.576ms, worst p95 17.283ms,
+  one maximum 39.685ms. Render cost is not live FPS. Owner visual review remains.
 
 ## Decisions and limitations
 - Owner accepted the corrected existing-light twinkle, named this scene
