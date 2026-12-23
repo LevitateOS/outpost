@@ -1882,8 +1882,15 @@ impl<'a> BodyShading<'a> {
         } = *self;
         let ny = n.y * ct + n.z * st;
         let nz = -n.y * st + n.z * ct;
-        let u = texture_atan2(ny, n.x) / TAU + 0.5 + body.spin;
-        let v = 0.5 - texture_asin(nz) / PI;
+        // Close Earth detail exceeds the precision budget of the 4K angular
+        // approximation; retain exact projection for its 16K photographic map.
+        let (longitude, latitude) = if body.map == 0 {
+            (ny.atan2(n.x), nz.clamp(-1.0, 1.0).asin())
+        } else {
+            (texture_atan2(ny, n.x), texture_asin(nz))
+        };
+        let u = longitude / TAU + 0.5 + body.spin;
+        let v = 0.5 - latitude / PI;
         let rgb = if body.map == SUN_MAP {
             // Reproject a real, flattened SDO white-light disc onto the sphere.
             // The world-fixed patch moves with the surface, not with the camera.
@@ -2033,12 +2040,13 @@ fn draw_close_body(
     w: f64,
     h: f64,
 ) -> Result<(), Error> {
-    let sw = w.min(640.0).ceil() as usize;
+    let sw = w.min(if body.map == 0 { 1280.0 } else { 640.0 }).ceil() as usize;
     let sh = (sw as f64 * h / w).ceil() as usize;
     let mut image = ImageSurface::create(Format::ARgb32, sw as i32, sh as i32)?;
     let stride = image.stride() as usize;
     let eye = cam.eye.sub(body.p).mul(1.0 / body.radius);
-    let rays = viewport_rays(sw, sh, w / h, cam.zoom);
+    let ray_storage = viewport_rays(sw, sh, w / h, cam.zoom);
+    let rays = ray_storage.as_slice();
     let apparent = (h * 1.9 * cam.zoom / (eye.dot(eye) - 1.0).max(1e-12).sqrt()).ceil() as usize;
     let mut shading = BodyShading::new(assets, body, sw.max(apparent));
     if body.map == SUN_MAP {
@@ -2046,26 +2054,42 @@ fn draw_close_body(
     }
     {
         let mut data = image.data().map_err(|_| Error::ReadError)?;
-        for y in 0..sh {
-            for x in 0..sw {
-                let local = rays[y * sw + x];
-                let ray = cam
-                    .right
-                    .mul(local.x)
-                    .add(cam.up.mul(local.y))
-                    .add(cam.forward.mul(local.z));
-                let along = -eye.dot(ray);
-                let disc = along * along - eye.dot(eye) + 1.0;
-                if along <= 0.0 || disc < 0.0 {
-                    continue;
+        let render_rows = |data: &mut [u8], first_row: usize| {
+            for (row, bytes) in data.chunks_mut(stride).enumerate() {
+                let y = first_row + row;
+                for x in 0..sw {
+                    let local = rays[y * sw + x];
+                    let ray = cam
+                        .right
+                        .mul(local.x)
+                        .add(cam.up.mul(local.y))
+                        .add(cam.forward.mul(local.z));
+                    let along = -eye.dot(ray);
+                    let disc = along * along - eye.dot(eye) + 1.0;
+                    if along <= 0.0 || disc < 0.0 {
+                        continue;
+                    }
+                    let n = eye.add(ray.mul(along - disc.sqrt()));
+                    let pixel = shading.sample(ray, n, n.dot(ray.mul(-1.0)).max(0.0), 1.0);
+                    bytes[x * 4..x * 4 + 4].copy_from_slice(&pixel.to_ne_bytes());
                 }
-                let n = eye.add(ray.mul(along - disc.sqrt()));
-                let pixel = shading.sample(ray, n, n.dot(ray.mul(-1.0)).max(0.0), 1.0);
-                let i = y * stride + x * 4;
-                data[i..i + 4].copy_from_slice(&pixel.to_ne_bytes());
             }
+        };
+        // Bounded independent row stripes share the same shader and immutable
+        // texture data. Cairo access stays on the compositor thread.
+        if body.map == 0 && sw > 640 {
+            let rows = sh.div_ceil(4);
+            std::thread::scope(|scope| {
+                for (i, stripe) in data.chunks_mut(rows * stride).enumerate() {
+                    let render_rows = &render_rows;
+                    scope.spawn(move || render_rows(stripe, i * rows));
+                }
+            });
+        } else {
+            render_rows(&mut data, 0);
         }
     }
+
     image.mark_dirty();
     c.save()?;
     c.scale(w / sw as f64, h / sh as f64);
@@ -2914,6 +2938,49 @@ mod tests {
                 );
             }
         }
+    }
+    #[test]
+    fn close_earth_stripes_are_deterministic_and_follow_camera_motion() {
+        let assets = SolarAssets::load().unwrap();
+        let day = 2461396.5;
+        let render = |t| {
+            let body = &solar_bodies_at(t, day)[2];
+            let image = ImageSurface::create(Format::ARgb32, 1280, 800).unwrap();
+            let c = Context::new(&image).unwrap();
+            draw_close_body(&c, &assets, body, solar_camera_at(t, day), 1280.0, 800.0).unwrap();
+            let mut pixels = Vec::new();
+            image
+                .with_data(|bytes| pixels.extend_from_slice(bytes))
+                .unwrap();
+            pixels
+        };
+        let a = render(289.0);
+        assert_eq!(a, render(289.0));
+        assert_ne!(a, render(290.0));
+        assert!(a.as_chunks::<4>().0.iter().filter(|p| p[3] != 0).count() > 400_000);
+    }
+    #[test]
+    fn earth_source_retains_real_detail_above_the_old_four_k_map() {
+        let map = SurfaceTexture::new(Texture::load(MAPS[0]).unwrap());
+        assert_eq!((map.levels[0].width, map.levels[0].height), (16384, 8192));
+        let clouds = Texture::load(CLOUD_BYTES).unwrap();
+        assert_eq!((clouds.width, clouds.height), (8192, 4096));
+        // Sample real land near the Nile: the new source must contain detail
+        // that would actually disappear at the previous 4096-wide resolution.
+        let mut difference = 0.0;
+        for y in 0..96 {
+            for x in 0..96 {
+                let u = 0.575 + x as f64 / 16384.0;
+                let v = 0.35 + y as f64 / 8192.0;
+                let fine = map.sample(u, v, 0.0);
+                let coarse = map.sample(u, v, 2.0);
+                for shift in [0, 8, 16] {
+                    difference +=
+                        (((fine >> shift) & 255) as f64 - ((coarse >> shift) & 255) as f64).abs();
+                }
+            }
+        }
+        assert!(difference / (96.0 * 96.0 * 3.0) > 1.0);
     }
     #[test]
     fn mercury_approach_and_view_do_not_pause() {

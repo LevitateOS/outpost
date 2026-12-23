@@ -120,6 +120,9 @@ loading has strict size/index checks and no network or external model parser.
 The meshes share the astronomical camera, lighting, body ordering, labels and
 normal preview/output entrypoint. No independent renderer or GPU dependency is
 introduced. Spacecraft placement is illustrative, as recorded in solar credits.
+Close Earth views may shade at most four independent CPU row stripes against
+shared immutable textures; Cairo and scene ownership stay on the compositor
+thread. Workers exist only for that active frame, with no idle work.
 
 Session-wide controls, including screensaver selection and lock timing, are
 owned by Overview System Settings. A Workspace rail may expose only behavior

@@ -1811,3 +1811,12 @@ publication.
 - Next: owner visual review in the retained VM. Gate 6.57 remains open; no push,
   merge, closure or VM reboot. Active skill
   `.agents/skills/hdae-development/SKILL.md`; reload after context shifts.
+
+## Earth close-pass detail revision
+- Owner requests finer photographic Earth surface detail. Replace reduced 4K
+  terrain with higher-resolution NASA Blue Marble imagery, retain finer clouds,
+  and increase close-view sampling in the same CPU surface shader. Preserve
+  camera paths, real scale, dated orientation, night lighting and quiet atmosphere.
+- Verify texture detail, seam/filter behavior, native Earth/ISS/Hubble frames,
+  bounded memory and CPU timing; run compositor tests, Clippy and release before
+  installing in retained Rocky. Human visual review remains pending.

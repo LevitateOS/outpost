@@ -1,5 +1,16 @@
 # Current checkpoint
 
+## Earth close-pass detail revision
+- Owner requests finer photographic Earth surface detail. Replace reduced 4K
+  terrain with higher-resolution NASA Blue Marble imagery, retain finer clouds,
+  and increase close-view sampling in the same CPU surface shader. Preserve
+  camera paths, real scale, dated orientation, night lighting and quiet atmosphere.
+- Verify texture detail, seam/filter behavior, native Earth/ISS/Hubble frames,
+  bounded memory and CPU timing; run compositor tests, Clippy and release before
+  installing in retained Rocky. Human visual review remains pending.
+- Next: prepare credited imagery and measure native close-pass quality/cost.
+  Active skill `.agents/skills/hdae-development/SKILL.md`; reload after shifts.
+
 ## Spacecraft and continuous-approach deployment
 - Renderer revision `3fef839`, credits `3d5258a`, and asset preparation `8bc0c29`
   installed in retained Rocky. OLM restarted active at 2026-12-23 17:05:14 UTC;

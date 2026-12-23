@@ -2,18 +2,29 @@
 
 ## Earth
 
-`earth.png`, `earth_clouds.png`, `earth_nightmap.png`: Solar System Scope's
-NASA Blue Marble-derived Earth day, cloud and night maps, CC BY 4.0:
+`earth.png`: NASA Earth Observatory Blue Marble Next Generation, January 2004
+with topographic shading. Credit: Reto Stöckli / NASA Goddard Space Flight Center.
+https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography/
+Source (21600x10800, 2km/pixel at equator):
+https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography/january/world.topo.200401.3x21600x10800.jpg
+Source SHA-256: `da0b85bfeaeb2287a322b0a69375e96387e5e1da8ededd7a51352a5507c4821c`.
+Converted with `sips -z 8192 16384 -s format png` to 16384x8192. This replaces
+the reduced 4096x2048 terrain map; it is observed surface detail, not generated
+noise or an enlargement of the old map. January's vegetation/snow is static,
+not live or matched to the tour date.
+
+`earth_clouds.png`, `earth_nightmap.png`: Solar System Scope's NASA-derived
+cloud and night maps, CC BY 4.0, retained at their full 8192x4096 resolution:
 https://www.solarsystemscope.com/textures/
 https://creativecommons.org/licenses/by/4.0/
-Downloaded from the 8k Earth links on that page and converted to 4096x2048 PNG
-for bounded resident memory:
-https://www.solarsystemscope.com/textures/download/8k_earth_daymap.jpg
 https://www.solarsystemscope.com/textures/download/8k_earth_clouds.jpg
 https://www.solarsystemscope.com/textures/download/8k_earth_nightmap.jpg
-These replace the earlier 2048-wide NASA SVS 2915 land mosaic. The renderer
-combines cloud opacity, ocean reflection, night-side cities and atmospheric
-scattering with the photographic maps. They are composites, not live imagery.
+Converted to PNG without resizing. These are photographic composites, not live
+weather. The renderer composites clouds once into the day/night maps, preserves
+filtered mip levels, and uses exact angular projection for Earth's finer detail.
+Near-Earth viewport rays render up to 1280 pixels wide (previously 640), in at
+most four independent CPU row stripes sharing the same shader. Other bodies'
+sampling, camera paths, night-side atmosphere and physical geometry are unchanged.
 
 ## Other planets and Moon
 
