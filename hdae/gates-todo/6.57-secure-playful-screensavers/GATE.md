@@ -1022,6 +1022,14 @@ current-user unlock through OLM.
   anchors, dated clearance/turn continuity, paired views and the full loop.
 
 ## Stable labels with front-to-back overlap
+- Revision `7a73445` deployed to retained Rocky; OLM restarted active.
+  Release/installed SHA-256 matches:
+  `31e39e0666c8977a1e14457f5533466fe4f9370477a3c509736f3ec3eaaf13e0`.
+  Changed source hashes match host/guest. 165 tests, strict Clippy/build,
+  architecture 6/6, formatting/diff and native visual check passed. Next:
+  owner review of fixed labels and front-to-back suppression. Gate 6.57 open;
+  no push or closure.
+
 - Removed vertical avoidance and leader lines. Each label has one fixed anchor
   centered above its object. If occupied or covered by a foreground silhouette,
   it is suppressed until that same anchor is clear.
