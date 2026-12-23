@@ -86,22 +86,27 @@ four-pixel disc. Its name then moves to the bottom through arrival and viewing,
 until the next resolved destination takes over. At most three secondary
 names identify visible bodies, prioritizing the next destination and then larger
 apparent bodies. Destination names remain eligible even when unresolved;
-other moons must resolve to at least three pixels across. Labels stay fixed above their objects. Overlap hides the farther label until
-its original position is clear; labels never move to avoid another label or
-foreground silhouette. This rule also applies to the overhead view.
+other moons must resolve to at least three pixels across. Floating labels remain fixed above their objects at 55% opacity. Labels may
+overlap each other, including in the overhead view; a foreground body can still
+occlude a background name. Labels never move to avoid collisions.
 Each visit uses the shorter arcs to frame the Sun and an included moon; moon
 visits frame their parent planet. Wider arcs are used only for these contextual
 views, without a prescribed full circuit. The camera aims ahead while clearing
-the old body, then follows a straight 20-second flight with no final correction;
+the old body, accelerating earlier along the clearance segment and subsequent
+straight 20-second flight, with no final correction;
 arrival and departure viewpoints remain outside the neighboring bodies.
 Travel progress uses a steeper logarithmic body-scale curve for a faster cruise
 peak and slower endpoints, with zero endpoint velocity
 and acceleration, to slow near each body rather than rushing the final approach.
 A small bottom-right readout derives speed from camera displacement in AU per
-second, divided by 299792.458 km/s. It reads Impulse below light speed and Warp
-at or above it, with the numeric value explicitly in multiples of c. These are
-cinematic categories, not a claimed Star Trek warp-factor formula or physically
-possible travel. Surface textures
+second, divided by 299792.458 km/s. Impulse displays the fraction of c below
+light speed. Warp displays the TNG factor: W=(v/c)^(3/10) through Warp 9.
+Above 9, log interpolation of published reference points approaches the Warp 10
+limit; it is an illustrative conversion, not an exact canonical equation.
+The formatted readout never rounds up to Warp 10. Reference scale and Okuda's
+explanation of the hand-drawn high-warp curve:
+https://www.calormen.com/star_trek/FAQs/warp_velocities-faq.htm
+Travel remains cinematic rather than physically possible. Surface textures
 use area-filtered levels with continuous blending to suppress minification
 shimmer. Earth has extended Sun and Moon viewing time. The existing Milky Way
 texture is exposed 10x before filtering, with highlight rolloff, then shown

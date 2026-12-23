@@ -843,7 +843,13 @@ fn route_pose(bodies: &[SolarBody], visit: usize, phase: f64) -> (V, V) {
     }
     let u = (phase - VIEW_PHASE) / (1.0 - VIEW_PHASE);
     let end = viewing_pose(bodies, visit, 1.0);
-    let eye = orbit_blend(body.p, end, departure_pose(bodies, visit), u).0;
+    let eye = orbit_blend(
+        body.p,
+        end,
+        departure_pose(bodies, visit),
+        earlier_progress(u),
+    )
+    .0;
     let next = bodies[VISITS[visit + 1].body].p;
     let forward = turn_heading(
         end.1.sub(end.0).unit(),
@@ -862,6 +868,12 @@ fn turn_heading(a: V, b: V, u: f64) -> V {
         pitch.sin(),
     )
 }
+// Advance the departure without changing either endpoint or the smooth
+// position/velocity/acceleration joins supplied by the eased route segments.
+fn earlier_progress(phase: f64) -> f64 {
+    let phase = phase.clamp(0.0, 1.0);
+    phase + 0.35 * phase * (1.0 - phase)
+}
 fn flight_progress(a: (V, V), b: (V, V), phase: f64) -> f64 {
     // Spend time near each body at its own scale, instead of applying one
     // AU-scale velocity curve that makes the last few radii rush past.
@@ -873,7 +885,7 @@ fn flight_progress(a: (V, V), b: (V, V), phase: f64) -> f64 {
     let lo = near_a.ln() * 1.35;
     let hi = -near_b.ln() * 1.35;
     let sigmoid = |x: f64| 1.0 / (1.0 + (-x).exp());
-    let u = 1.0 - (1.0 - smooth(phase)).powi(2);
+    let u = 1.0 - (1.0 - smooth(earlier_progress(phase))).powi(2);
     ((sigmoid(lo + (hi - lo) * u) - sigmoid(lo)) / (sigmoid(hi) - sigmoid(lo))).clamp(0.0, 1.0)
 }
 fn transfer(a: (V, V), b: (V, V), phase: f64) -> (V, V) {
@@ -1542,11 +1554,42 @@ fn travel_speed_c(time: f64, day: f64) -> f64 {
     let b = solar_camera_at(time + dt, day).eye;
     b.sub(a).length() * AU_KM / (2.0 * dt * LIGHT_KM_PER_SECOND)
 }
+fn warp_factor(speed_c: f64) -> f64 {
+    // TNG: v/c = W^(10/3) through Warp 9. Above 9, the published
+    // scale was drawn, not specified by a single canonical equation.
+    let warp9 = 9.0f64.powf(10.0 / 3.0);
+    if speed_c <= warp9 {
+        return speed_c.max(0.0).powf(0.3);
+    }
+    let anchors: [(f64, f64); 6] = [
+        (9.0, warp9),
+        (9.2, 1649.0),
+        (9.6, 1909.0),
+        (9.9, 3053.0),
+        (9.99, 7912.0),
+        (9.9999, 199516.0),
+    ];
+    for pair in anchors.windows(2) {
+        let [(a, va), (b, vb)] = [pair[0], pair[1]];
+        if speed_c <= vb {
+            let t = (speed_c / va).ln() / (vb / va).ln();
+            // Interpolate the remaining gap to 10 on a log scale. This is
+            // an illustrative monotonic interpolation of the published points.
+            return 10.0 - ((10.0 - a).ln() * (1.0 - t) + (10.0 - b).ln() * t).exp();
+        }
+    }
+    (10.0 - 0.0001 * 199516.0 / speed_c).min(10.0 - f64::EPSILON * 8.0)
+}
 fn speed_text(speed_c: f64) -> String {
     if speed_c < 1.0 {
         format!("Impulse · {:.2} c", speed_c)
     } else {
-        format!("Warp · {:.1} c", speed_c)
+        let factor = warp_factor(speed_c);
+        if factor < 9.0 {
+            format!("Warp {:.2}", factor)
+        } else {
+            format!("Warp {:.4}", factor.min(9.9999))
+        }
     }
 }
 fn draw_travel_speed(c: &Context, w: f64, h: f64, time: f64, day: f64) -> Result<(), Error> {
@@ -1719,7 +1762,6 @@ fn place_navigation_label(
     bodies: &[SolarBody],
     cam: Camera,
     viewport: (f64, f64),
-    occupied: &[(f64, f64, f64)],
 ) -> Option<(f64, f64)> {
     let (width, font) = rect_size;
     let (x, y, r) = anchor;
@@ -1730,11 +1772,6 @@ fn place_navigation_label(
     }
     let ty = y - r * 1.06 - 16.0;
     if ty < font + 4.0 || ty > h - font * 2.0 {
-        return None;
-    }
-    if occupied.iter().any(|&(ox, oy, ow)| {
-        (ty - oy).abs() < font * 1.6 && tx < ox + ow + 12.0 && tx + width + 12.0 > ox
-    }) {
         return None;
     }
     if label_clear_of_bodies(
@@ -1749,20 +1786,6 @@ fn place_navigation_label(
     }
     None
 }
-fn label_depth_order(
-    candidates: &[(usize, f64, f64, f64)],
-    bodies: &[SolarBody],
-    cam: Camera,
-) -> Vec<usize> {
-    let mut order: Vec<_> = (0..candidates.len()).collect();
-    order.sort_by(|&a, &b| {
-        let depth = |rank: usize| bodies[candidates[rank].0].p.sub(cam.eye).dot(cam.forward);
-        depth(a)
-            .total_cmp(&depth(b))
-            .then(candidates[a].0.cmp(&candidates[b].0))
-    });
-    order
-}
 fn draw_navigation(
     c: &Context,
     w: f64,
@@ -1775,36 +1798,26 @@ fn draw_navigation(
     c.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
     // Label only actual bodies in front of the camera and not occulted by
     // another sphere. No names are attached to backdrop stars.
-    let mut occupied: Vec<(f64, f64, f64)> = Vec::new();
     let overview = (740.0..755.0).contains(&time.rem_euclid(JOURNEY_SECONDS));
     let candidates = navigation_candidates(time, bodies, cam, w, h);
     let mut placed = Vec::new();
-    // Resolve collisions front-to-back before applying the display budget.
-    // A destination never displaces an overlapping nearer body's name.
-    for rank in label_depth_order(&candidates, bodies, cam) {
-        let (i, x, y, r) = candidates[rank];
+    // Names may overlap, without displacing or suppressing each other.
+    for (rank, &(i, x, y, r)) in candidates.iter().enumerate() {
         let font = label_font(r, h);
         c.set_font_size(font);
         let ext = c.text_extents(BODY_NAMES[i])?;
-        let Some((tx, ty)) = place_navigation_label(
-            (ext.width(), font),
-            (x, y, r),
-            i,
-            bodies,
-            cam,
-            (w, h),
-            &occupied,
-        ) else {
+        let Some((tx, ty)) =
+            place_navigation_label((ext.width(), font), (x, y, r), i, bodies, cam, (w, h))
+        else {
             continue;
         };
-        occupied.push((tx, ty, ext.width()));
         placed.push((rank, i, x, y, r, tx, ty));
     }
     placed.sort_by_key(|label| label.0);
     for (_, i, x, y, r, tx, ty) in placed.into_iter().take(if overview { 9 } else { 3 }) {
         c.set_font_size(label_font(r, h));
-        let alpha = 0.95;
-        c.set_source_rgba(0.0, 0.0, 0.0, alpha);
+        let alpha = 0.55;
+        c.set_source_rgba(0.0, 0.0, 0.0, alpha * 0.35);
         c.move_to(tx + 1.0, ty + 1.0);
         c.show_text(BODY_NAMES[i])?;
         c.set_source_rgba(0.90, 0.93, 0.98, alpha);
@@ -2117,55 +2130,35 @@ mod tests {
         }
     }
     #[test]
-    fn labels_stay_centered_above_their_objects() {
-        let bodies = solar_bodies(0.0);
-        let cam = solar_camera(745.0);
-        let (x, y, r) = visible_label(6, &bodies, cam, 1280.0, 800.0).unwrap();
-        let first = place_navigation_label(
-            (100.0, 14.0),
-            (x, y, r),
-            6,
-            &bodies,
-            cam,
-            (1280.0, 800.0),
-            &[],
-        )
-        .unwrap();
-        assert!(
-            place_navigation_label(
-                (100.0, 14.0),
-                (x, y, r),
-                6,
-                &bodies,
-                cam,
-                (1280.0, 800.0),
-                &[(first.0, first.1, 100.0)]
-            )
-            .is_none()
-        );
-        let restored = place_navigation_label(
-            (100.0, 14.0),
-            (x, y, r),
-            6,
-            &bodies,
-            cam,
-            (1280.0, 800.0),
-            &[],
-        )
-        .unwrap();
-        assert_eq!(first, restored);
-        assert!((first.0 + 50.0 - x).abs() < 1e-10 && first.1 < y - r);
-    }
-    #[test]
-    fn overlapping_labels_resolve_by_depth_not_destination_priority() {
+    fn translucent_labels_accept_overlapping_fixed_rectangles() {
         let mut bodies = solar_bodies(0.0);
-        bodies[0].p = V::new(10.0, 0.0, 0.0);
-        bodies[1].p = V::new(3.0, 0.0, 0.0);
+        bodies.truncate(2);
+        bodies[0].p = V::new(10.0, -0.03, 0.0);
+        bodies[1].p = V::new(20.0, 0.06, 0.0);
+        for b in &mut bodies {
+            b.radius = 1e-6;
+        }
         let cam = Camera::new(V::default(), V::new(1.0, 0.0, 0.0));
-        // The far destination is first in presentation priority, but the near
-        // body must reserve the fixed label position before it.
-        let candidates = vec![(0, 640.0, 400.0, 1.0), (1, 640.0, 400.0, 1.0)];
-        assert_eq!(label_depth_order(&candidates, &bodies, cam), vec![1, 0]);
+        let candidates = navigation_candidates(745.0, &bodies, cam, 1280.0, 800.0);
+        assert_eq!(candidates.len(), 2);
+        let rects: Vec<_> = candidates
+            .iter()
+            .map(|&(i, x, y, r)| {
+                let pos = place_navigation_label(
+                    (100.0, 14.0),
+                    (x, y, r),
+                    i,
+                    &bodies,
+                    cam,
+                    (1280.0, 800.0),
+                )
+                .unwrap();
+                assert!((pos.0 + 50.0 - x).abs() < 1e-10 && pos.1 < y - r);
+                pos
+            })
+            .collect();
+        assert!((rects[0].0 - rects[1].0).abs() < 100.0);
+        assert!((rects[0].1 - rects[1].1).abs() < 14.0);
     }
     #[test]
     fn viewing_passes_do_not_complete_a_circuit_and_approaches_stay_centered() {
@@ -2223,7 +2216,7 @@ mod tests {
     #[test]
     fn speed_readout_uses_camera_distance_and_light_speed_units() {
         assert_eq!(speed_text(0.25), "Impulse · 0.25 c");
-        assert_eq!(speed_text(12.0), "Warp · 12.0 c");
+        assert_eq!(speed_text(12.0), "Warp 2.11");
         for day in [2451545.0, 2461396.5, 2462502.5] {
             assert!(travel_speed_c(40.0, day) < 1e-8);
             let peak = (520..720)
@@ -2232,6 +2225,35 @@ mod tests {
             assert!(peak > 1.0);
             assert!(travel_speed_c(52.1, day) < peak * 0.01);
             assert!(travel_speed_c(71.9, day) < peak * 0.01);
+        }
+    }
+    #[test]
+    fn tng_warp_factors_are_nonlinear_and_never_display_ten() {
+        for (v, w) in [
+            (1.0, 1.0),
+            (1024.0, 8.0),
+            (1516.381107, 9.0),
+            (1909.0, 9.6),
+            (3053.0, 9.9),
+            (7912.0, 9.99),
+        ] {
+            assert!((warp_factor(v) - w).abs() < 0.00001);
+        }
+        assert_eq!(speed_text(36.9), "Warp 2.95");
+        assert!(!speed_text(1e30).contains("10."));
+        let mut previous = 0.0;
+        for i in 0..1000 {
+            let factor = warp_factor(10.0f64.powf(i as f64 / 100.0));
+            assert!(factor >= previous && factor < 10.0);
+            previous = factor;
+        }
+    }
+    #[test]
+    fn departure_advances_earlier_without_changing_endpoints() {
+        assert_eq!(earlier_progress(0.0), 0.0);
+        assert_eq!(earlier_progress(1.0), 1.0);
+        for phase in [0.05, 0.1, 0.2, 0.3] {
+            assert!(smooth(earlier_progress(phase)) > smooth(phase) * 1.3);
         }
     }
     #[test]

@@ -1179,3 +1179,24 @@ publication.
   cruise pacing and the corner Impulse/Warp readout. Inverse scaling restores
   true planetary AU positions while retaining enlarged local moon geometry.
   Gate 6.57 remains open; no push, closure or live FPS claim.
+
+## TNG warp scale, earlier departure and translucent labels
+- Owner requests real TNG warp factors, faster initial departure and translucent
+  overlapping floating labels. Use W=(v/c)^(3/10) through Warp 9; interpolate
+  published higher-speed reference points below 10, documenting approximation.
+  Advance clearance/flight progress earlier while keeping eased endpoints and
+  early braking. Remove label-label suppression, retain fixed anchors, body
+  occlusion and existing name budget; use 55% text opacity and a light shadow.
+  Verify warp anchors/monotonicity, route joins and overlap, then deploy retained
+  Rocky. Gate 6.57 remains open for owner review.
+
+## Warp conversion and translucent-label verification
+- TNG conversion, earlier departure and translucent overlap verified: 169
+  Rocky tests, strict Clippy, architecture 6/6 and formatting/diff passed.
+  Native cruise and overhead frames inspected. Tests cover published warp
+  anchors, monotonic factors below 10, earlier departure progress, fixed
+  overlapping label rectangles and all existing camera joins/clearances.
+  High-warp interpolation is explicitly documented as approximate. The existing
+  13-minute route, disc-triggered caption handoff and body occlusion remain.
+  Release build is finishing; next install and restart retained Rocky, then
+  owner visual review. Gate 6.57 remains open, with no publication authorized.
