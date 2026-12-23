@@ -59,7 +59,7 @@ The radial profile is projected onto the physical ring plane with sphere
 occlusion and the planet's shadow. Planet surfaces use perspective ray/sphere
 intersections and Sun-relative shading. All eight planets retain photographic
 maps; these are rendered reconstructions, not recordings of a real flight.
-The 600-second route approaches the Sun, visits Mercury, Venus, Earth, Moon,
+The 780-second route approaches the Sun, visits Mercury, Venus, Earth, Moon,
 Mars, Jupiter, Europa, Ganymede, Saturn, Enceladus, Uranus and Neptune, then
 rises above Neptune into a perpendicular whole-system view, holds all eight
 planet positions for 15 seconds, withdraws, and loops into the Sun approach. The Saturn
@@ -67,7 +67,7 @@ pass stays level with Saturn and outside the tilted A ring. Physical body
 radii and local moon distances are retained. Planet-to-Sun distances are
 compressed to 25% for readability, preserving dated directions. Travel time and camera
 motion are cinematic, not a feasible spacecraft flight. The current UTC date
-is captured for each ten-minute loop and held fixed throughout it. Planetary
+is captured for each thirteen-minute loop and held fixed throughout it. Planetary
 locations use JPL's approximate Keplerian elements (Table 1, 1800–2050):
 https://ssd.jpl.nasa.gov/planets/approx_pos.html
 Earth uses the Earth/Moon barycenter approximation; satellite phases are
@@ -76,16 +76,18 @@ satellite ephemerides. Dates outside 1800–2050 are clamped to the nearest vali
 epoch. UTC is used instead of TDB, appropriate
 for this visual approximation. Reference tests use independent JPL Horizons
 heliocentric ecliptic vectors for 2000-01-01 and 2026-12-22.
-The camera stays level with each body, with actual orbital height changes only
-during distant transfers. The finale deliberately rises perpendicular to the
+Orbits stay parallel to the solar-system plane; their small arrival height
+offsets come from the direct line between the actual inclined body positions. The finale deliberately rises perpendicular to the
 ecliptic for the whole-system overview; its camera orientation changes smoothly. The map is removed.
 Primary subjects have bottom captions while visible. At most three secondary
 names identify visible bodies, prioritizing the next destination and then larger
 apparent bodies. Destination names remain eligible even when unresolved;
-other moons must resolve to at least three pixels across. Labels try alternate
-positions clear of foreground silhouettes and other names. The overhead hold
+other moons must resolve to at least three pixels across. Labels stay centered above their objects, shifting only upward to clear
+foreground silhouettes or other names. The overhead hold
 retains all planetary names with separated labels and subtle leader lines.
-Each transfer turns toward its destination before a straight, eased flight;
+Each 20-second transfer turns toward the destination center before a straight
+13.5-second flight, with no final steering correction. Each visit includes a
+330-degree centered orbit before preparing departure;
 arrival and departure viewpoints remain outside the neighboring bodies.
 Travel progress uses a logarithmic body-scale curve, with zero endpoint velocity
 and acceleration, to slow near each body rather than rushing the final approach.

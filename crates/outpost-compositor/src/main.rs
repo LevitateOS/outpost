@@ -17944,7 +17944,7 @@ mod tests {
             assert_ne!(first, render(10, false));
             assert_eq!(first, render(8, false));
             if kind == ScreensaverKind::OrbitGarden {
-                assert_eq!(render(0, false), render(600, false));
+                assert_eq!(render(0, false), render(780, false));
             }
         }
     }
@@ -18246,8 +18246,8 @@ mod tests {
             );
             let samples: &[u64] = if kind == ScreensaverKind::OrbitGarden {
                 &[
-                    0, 19, 25, 55, 90, 115, 140, 150, 165, 185, 220, 255, 300, 335, 355, 390, 410,
-                    430, 460, 500, 540, 575, 595,
+                    0, 19, 40, 60, 70, 100, 150, 190, 210, 230, 260, 290, 340, 390, 440, 490, 530,
+                    550, 590, 640, 690, 720, 745, 775,
                 ]
             } else {
                 &[8, 16]

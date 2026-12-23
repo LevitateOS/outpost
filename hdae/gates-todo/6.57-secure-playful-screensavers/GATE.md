@@ -11,6 +11,17 @@ current-user unlock through OLM.
 
 ## Approved scope
 
+- Owner approved extending the tour to 12–14 minutes for earlier braking and
+  near-full orbits. Implement a 13-minute loop: 20-second transfers (6.5-second
+  turn, 13.5-second flight), 32-second visits with 56 seconds at Earth, and the
+  existing 80-second overhead finale. Aim at the destination center throughout
+  flight, with collinear arrival points and no final correction. Each stop makes
+  a 330-degree centered sweep before preparing departure. Labels remain centered
+  above their own objects; crowding can move them upward, never sideways.
+  Verify coverage, braking, centered approaches, continuity/clearance and label
+  anchors; deploy retained Rocky for owner visual review.
+
+
 - Owner reports missing labels and abrupt approaches. Restore visible planet
   candidates within the existing three-name limit, prioritize the transfer
   destination (including unresolved destination moons), and try clear label
@@ -971,6 +982,26 @@ current-user unlock through OLM.
   Clippy/build, architecture 6/6, formatting/diff passed. Regression checks cover
   destination priority/placement for every transfer, monotonic travel pacing,
   slower endpoints, visibility/occlusion and the existing dated route checks.
+
+## Centered approaches, near-full orbits and fixed label anchors
+- Owner approved a 12–14 minute loop. The route is now 780 seconds: 32-second
+  visits (56 at Earth), 20-second transfers with 6.5-second turns and 13.5-second
+  flights, followed by the unchanged 80-second overhead finale.
+- Each visit makes a centered 330-degree sweep before preparing departure.
+  Arrival points are collinear with the destination center, so the flight has
+  no final heading correction. Logarithmic travel pacing begins braking earlier;
+  regression checks require progressively decreasing speed over the final half.
+- Floating labels remain horizontally centered above their bodies. Crowding
+  shifts them upward only; no left/right placement alternatives remain. Native
+  Mercury approach and whole-system frames reviewed for anchoring/composition.
+- Replaced obsolete sightseeing curves with the orbital route; departure arcs
+  interpolate in the solar-system plane. Updated route-dependent fixtures and
+  the exact repeat test from 600 to 780 seconds. Ring occlusion uses an explicit
+  camera fixture; current orbit clearance is checked separately.
+- Final Rocky suite: 164 passed, 2 manual evidence tests ignored; strict release
+  Clippy and architecture 6/6 passed. Formatting/diff passed. Tests cover 330-degree
+  sweeps, exact screen-center approaches, progressive braking, fixed label
+  anchors, dated clearance/turn continuity, paired views and the full loop.
 
 ## Decisions and limitations
 - Owner accepted the corrected existing-light twinkle, named this scene

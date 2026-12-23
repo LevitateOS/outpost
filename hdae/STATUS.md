@@ -1,5 +1,21 @@
 # Current checkpoint
 
+- Centered 13-minute orbital route verified: 164 Rocky tests, strict Clippy,
+  architecture 6/6 and formatting/diff pass. Native Mercury and overview frames
+  inspected. Finish release/export/timing and deploy for owner visual review.
+  Gate 6.57 remains open.
+
+- Owner approved extending the tour to 12–14 minutes for earlier braking and
+  near-full orbits. Implement a 13-minute loop: 20-second transfers (6.5-second
+  turn, 13.5-second flight), 32-second visits with 56 seconds at Earth, and the
+  existing 80-second overhead finale. Aim at the destination center throughout
+  flight, with collinear arrival points and no final correction. Each stop makes
+  a 330-degree centered sweep before preparing departure. Labels remain centered
+  above their own objects; crowding can move them upward, never sideways.
+  Verify coverage, braking, centered approaches, continuity/clearance and label
+  anchors; deploy retained Rocky for owner visual review.
+
+
 - Revision `362cbd3` deployed to retained Rocky; OLM restarted active.
   Release/installed SHA-256 matches:
   `bf8c1c97cfbaaa96d4302cdac503cf90d02e270ddcfdf55ab0b45a727c9d9d06`.
