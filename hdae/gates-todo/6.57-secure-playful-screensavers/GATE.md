@@ -758,6 +758,16 @@ current-user unlock through OLM.
   `/private/tmp/outpost-abstract-mockup-match-b.png`.
 
 ## Visible labels and steady sky evidence
+
+- Revision `52910f5` deployed to retained Rocky; OLM restarted active.
+  Installed/release SHA-256 matches:
+  `270a4d3282253dd0ea9dfc9761346f58b724d46e7711119bf69b3f4fd00c2464`.
+  Changed source host/guest hashes match. Final 156 tests, strict Clippy/build,
+  architecture 6/6, formatting/diff and production scene export passed
+  (`/tmp/outpost-visible-labels-final`). Readable visible planet labels, resolved
+  moon labels (>=3px diameter), and fixed sky exposure are installed. Native
+  Earth render confirms distant Jupiter moons omitted while Jupiter stays named.
+  Next: owner visual review. Gate 6.57 open; no push, closure or live FPS claim.
 - Removed opening/distance/parent-system suppression. Every on-screen,
   unoccluded body is labeled, with the primary subject at the bottom. Labels
   have a 14px minimum, higher contrast, size scaling, bounded placement and
@@ -769,7 +779,7 @@ current-user unlock through OLM.
   labels. Final suite 156 passed, including small-preview bounds and the
   owner clarification: moon labels require 3px apparent diameter. Jupiter
   remains labeled from Earth while Europa/Ganymede do not. Strict Clippy/build,
-  architecture 6/6 and formatting/diff pass. Deployment pending; no closure.
+  architecture 6/6 and formatting/diff pass. Deployed for review; no closure.
 
 ## Surface and composition polish evidence
 

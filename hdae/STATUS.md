@@ -1,5 +1,15 @@
 # Current checkpoint
 
+- Revision `52910f5` deployed to retained Rocky; OLM restarted active.
+  Installed/release SHA-256 matches:
+  `270a4d3282253dd0ea9dfc9761346f58b724d46e7711119bf69b3f4fd00c2464`.
+  Changed source host/guest hashes match. Final 156 tests, strict Clippy/build,
+  architecture 6/6, formatting/diff and production scene export passed
+  (`/tmp/outpost-visible-labels-final`). Readable visible planet labels, resolved
+  moon labels (>=3px diameter), and fixed sky exposure are installed. Native
+  Earth render confirms distant Jupiter moons omitted while Jupiter stays named.
+  Next: owner visual review. Gate 6.57 open; no push, closure or live FPS claim.
+
 - Owner clarified moon visibility: omit labels for unresolved distant moons
   (e.g. Jupiter's moons from Earth). Require at least 3px apparent diameter
   plus viewport visibility and no occlusion; planet labels retain no size cutoff.
