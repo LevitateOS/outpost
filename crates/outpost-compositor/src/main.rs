@@ -1,6 +1,7 @@
 mod clipboard;
 mod cosmic;
 mod screensaver;
+mod screensaver_worker;
 
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
@@ -5095,6 +5096,14 @@ impl State {
     }
 
     fn render_timeout(&self) -> Duration {
+        let timeout = self.render_timeout_base();
+        if screensaver_worker::pending() {
+            timeout.min(SCREENSAVER_FRAME_INTERVAL)
+        } else {
+            timeout
+        }
+    }
+    fn render_timeout_base(&self) -> Duration {
         let now = Instant::now();
         let wheel_timeout = self
             .wheel_animation
@@ -6777,6 +6786,16 @@ impl State {
     }
 
     fn render_if_dirty(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if self.screensaver_preview.is_none()
+            && !self.screensaver.is_covering()
+            && !self.overview_system_settings_open
+        {
+            screensaver_worker::reset();
+        } else if screensaver_worker::poll() {
+            self.output.overview_system_settings_state = None;
+            self.output_dirty = true;
+            self.full_output_damage = true;
+        }
         self.prune_dead_surfaces();
         let now = Instant::now();
         self.refresh_notification_toasts(now)?;
@@ -10901,6 +10920,34 @@ delegate_viewporter!(State);
 delegate_xdg_shell!(State);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if env::args().nth(1).as_deref() == Some("--screensaver-renderer") {
+        return screensaver_worker::run(|request| {
+            let mut surface = cairo::ImageSurface::create(
+                cairo::Format::ARgb32,
+                request.width as i32,
+                request.height as i32,
+            )
+            .map_err(|e| io::Error::other(e.to_string()))?;
+            {
+                let context =
+                    cairo::Context::new(&surface).map_err(|e| io::Error::other(e.to_string()))?;
+                draw_screensaver_scene(
+                    &context,
+                    CoreRect::new(0, 0, request.width as i32, request.height as i32),
+                    ScreensaverKind::ALL[request.kind as usize],
+                    Duration::from_millis(request.millis),
+                    request.reduced,
+                )
+                .map_err(|e| io::Error::other(e.to_string()))?;
+            }
+            surface.flush();
+            let data = surface
+                .data()
+                .map_err(|e| io::Error::other(e.to_string()))?;
+            Ok(data.to_vec())
+        })
+        .map_err(Into::into);
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -12141,7 +12188,77 @@ fn create_session_transition_overlay(
     ))
 }
 
+fn screensaver_pixels(
+    size: Size<i32, Physical>,
+    kind: ScreensaverKind,
+    elapsed: Duration,
+    reduced: bool,
+) -> Option<std::rc::Rc<Vec<u8>>> {
+    screensaver_worker::frame(screensaver_worker::Request {
+        width: size.w.max(0) as u32,
+        height: size.h.max(0) as u32,
+        kind: ScreensaverKind::ALL
+            .iter()
+            .position(|k| *k == kind)
+            .unwrap() as u32,
+        millis: elapsed.as_millis().min(u64::MAX as u128) as u64,
+        reduced,
+    })
+}
 fn create_screensaver_buffer(
+    size: Size<i32, Physical>,
+    kind: ScreensaverKind,
+    elapsed: Duration,
+    reduced: bool,
+) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
+    if let Some(pixels) = screensaver_pixels(size, kind, elapsed, reduced) {
+        return Ok(MemoryRenderBuffer::from_slice(
+            &pixels,
+            Fourcc::Argb8888,
+            (size.w, size.h),
+            1,
+            Transform::Normal,
+            Some(vec![Rectangle::from_size((size.w, size.h).into())]),
+        ));
+    }
+    // This cover is compositor-owned: renderer failure never exposes a locked Workspace.
+    create_session_transition_overlay(size)
+}
+fn draw_isolated_screensaver(
+    context: &cairo::Context,
+    rect: CoreRect,
+    kind: ScreensaverKind,
+    elapsed: Duration,
+    reduced: bool,
+) -> Result<(), cairo::Error> {
+    context.save()?;
+    context.rectangle(
+        rect.x as f64,
+        rect.y as f64,
+        rect.width as f64,
+        rect.height as f64,
+    );
+    context.clip();
+    context.set_source_rgb(0.01, 0.02, 0.025);
+    context.paint()?;
+    if let Some(pixels) =
+        screensaver_pixels((rect.width, rect.height).into(), kind, elapsed, reduced)
+    {
+        let surface = cairo::ImageSurface::create_for_data(
+            (*pixels).clone(),
+            cairo::Format::ARgb32,
+            rect.width,
+            rect.height,
+            rect.width * 4,
+        )?;
+        context.set_source_surface(&surface, rect.x as f64, rect.y as f64)?;
+        context.paint()?;
+    }
+    context.restore()
+}
+
+#[cfg(test)]
+fn create_screensaver_buffer_local(
     physical_size: Size<i32, Physical>,
     kind: ScreensaverKind,
     elapsed: Duration,
@@ -15169,7 +15286,7 @@ fn create_overview_system_settings(
             context.set_source_rgba(0.08, 0.12, 0.12, 0.98);
             context.fill()?;
             let preview = CoreRect::new(screensaver.x + 10, screensaver.y + 10, 176, 106);
-            draw_screensaver_scene(
+            draw_isolated_screensaver(
                 &context,
                 preview,
                 settings.screensaver.kind,
@@ -15292,7 +15409,7 @@ fn create_overview_system_settings(
                     tile.width - 16,
                     (tile.height - 72).max(1),
                 );
-                draw_screensaver_scene(
+                draw_isolated_screensaver(
                     &context,
                     preview,
                     screensaver,
@@ -17957,12 +18074,22 @@ mod tests {
         let size = Size::<i32, Physical>::from((640, 360));
         for screensaver in ScreensaverKind::ALL {
             assert!(
-                create_screensaver_buffer(size, screensaver, Duration::from_millis(12_345), false)
-                    .is_ok()
+                create_screensaver_buffer_local(
+                    size,
+                    screensaver,
+                    Duration::from_millis(12_345),
+                    false
+                )
+                .is_ok()
             );
             assert!(
-                create_screensaver_buffer(size, screensaver, Duration::from_millis(12_345), true)
-                    .is_ok()
+                create_screensaver_buffer_local(
+                    size,
+                    screensaver,
+                    Duration::from_millis(12_345),
+                    true
+                )
+                .is_ok()
             );
         }
     }

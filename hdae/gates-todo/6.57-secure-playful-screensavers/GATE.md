@@ -2064,3 +2064,53 @@ publication.
 - Next: owner visual review of motion strength. Gate 6.57 stays open; no push,
   merge or closure. Active skill `.agents/skills/hdae-development/SKILL.md`;
   reload required after context shifts.
+
+## Remove spacecraft and isolate renderer failures
+- Owner reports Earth flicker and a desktop exit near ISS. Remove ISS, Hubble,
+  Discovery and Voyager from catalog, route and runtime mesh loading. Natural
+  moons remain. Diagnose Earth sampling without discarding photographic assets.
+- Renderer errors currently propagate through the compositor frame loop. A
+  separate unprivileged renderer process is proposed; lock/input authority stays
+  in compositor with a safe cover on renderer failure. Architecture confirmation
+  requested asynchronously; do not implement the process change until answered.
+- Available journal has no recorded panic, OOM, segfault or coredump for this
+  report; do not claim a proven cause. Continue source-level failure analysis.
+
+- Owner approved both removal and process isolation ("Do both!"). Implement one
+  unprivileged child using the existing scene renderer for full-screen and tiles.
+  Bounded shared pixels plus nonblocking request/reply; lock/input stay entirely
+  in compositor. Failures retain a safe cover, stop retry storms and log cause.
+  Bound memory, queue/cache sizes and renderer timeout; no new dependencies.
+
+## Renderer isolation verified and deployed
+- Removed ISS, Hubble, Discovery and Voyager from Solar Journey runtime data,
+  routes, labels and mesh loading. Natural moons remain. Commit `e492dfa` also
+  corrects Earth mip selection to the actual render resolution and adds limb
+  filtering; original photographic textures remain. Host 70 tests passed (one
+  manual probe excluded); native Earth frames at 200.0/200.1/200.2s inspected.
+  Final flicker acceptance still requires owner motion review.
+- One unprivileged renderer child serves full-screen and settings tiles. Requests
+  and opaque frames are bounded; shared memory cannot shrink/grow; compositor
+  input/lock/device descriptors do not cross exec. Memory is capped at 2 GiB.
+  Initial loads have 20s per scene; subsequent frames have 2s. Failures retain
+  an opaque frame/cover and stop retries until the view/session is reset.
+- Rocky full compositor suite: 209 passed, two manual probes excluded before
+  the added production integration probe. Final worker suite: seven passed,
+  including all six real scenes, native child crash/abort, error, malformed reply,
+  timeout, sealed memory and cached-frame retention. Solar cold load 2.60s,
+  next sampled 1280x800 frame 9.18ms; this is not a sustained FPS guarantee.
+  Strict Clippy, release build, formatting, diff and architecture 6/6 passed.
+- Installed release and live compositor SHA-256 match:
+  `4f11bc6f6629c5a49e2f986b6db9bb23cddc182bd76fc707b42172654234662b`.
+  Live compositor PID 232943 survived child SIGABRT and a SIGSTOP hang. The
+  latter was killed after its deadline; wake input opened the locked-session
+  password form, and normal authentication restored the same desktop process.
+  Original Never lock-delay preference restored after the immediate-lock test.
+  Evidence: `/private/tmp/outpost-isolation-recovered.png`,
+  `/private/tmp/outpost-isolation-locked.png`, guest `/tmp/isolation-worker-tests.log`.
+- Available journal did not establish the original ISS crash cause. These tests
+  establish renderer-failure containment, not immunity to kernel/driver failures
+  or arbitrary compositor defects. Ordinary applications already run separately.
+- Gate 6.57 remains open for owner review. No push, merge or closure. Active
+  skill `.agents/skills/hdae-development/SKILL.md`; reload after context shifts.
+  Next action: owner verifies spacecraft removal, Earth motion and preview/wake.

@@ -105,8 +105,10 @@ default; their persisted selections remain independent. Bright bundled artwork
 remains explicitly selectable but is excluded from automatic Workspace
 assignment.
 
-Screensavers are trusted compositor-owned output layers, not applications or
-plugins. A monotonic state machine derives inactive, active, lock-pending, and
+Screensavers are trusted output layers, not plugins. Their shared scene renderer
+runs in a separate unprivileged child process and returns bounded pixels only;
+the compositor exclusively owns lock state, input and the opaque failure cover.
+A monotonic state machine derives inactive, active, lock-pending, and
 locked state from the last accepted user activity, persisted user preferences,
 and a root-owned restrict-only ceiling. While active, a bounded animation
 deadline damages only the output layer; when inactive, no screensaver timer or
@@ -114,16 +116,15 @@ frame loop runs. The first wake event is consumed before ordinary hit testing.
 If locking is due, the existing same-user OLM PAM path remains the sole unlock
 authority and failure keeps Workspace content covered.
 
-Solar Journey includes owner-approved bundled spacecraft triangle meshes in its
-existing CPU scene. Offline conversion bounds geometry and textures; runtime
-loading has strict size/index checks and no network or external model parser.
-The meshes share the astronomical camera, lighting, body ordering, labels and
-normal preview/output entrypoint. No independent renderer or GPU dependency is
-introduced. Spacecraft placement is illustrative, as recorded in solar credits.
-Close Earth views may shade at most four independent CPU row stripes against
-shared immutable textures; Cairo and scene ownership stay on the compositor
-thread. Workers exist only for that active frame or one-time cloud preparation, with
-no idle work.
+Solar Journey contains only natural bodies. Archived spacecraft assets are not
+loaded. The same CPU renderer serves full-screen output and settings thumbnails
+in the child process. A bounded shared frame and nonblocking reply transfer only
+scene pixels, never Workspace contents. Invalid replies, child exit and timeouts
+retain the last opaque frame or a compositor-owned opaque cover. No automatic
+restart loop runs after failure; closing the preview/session view resets it.
+The child has a 2 GiB address-space limit and no inherited compositor device or
+authentication descriptors. Close Earth views use at most four row workers
+within that child, sharing immutable textures; no GPU dependency is introduced.
 
 Session-wide controls, including screensaver selection and lock timing, are
 owned by Overview System Settings. A Workspace rail may expose only behavior
@@ -140,8 +141,8 @@ path.
 - No upstream product patches.
 - No hidden Workspace presentation on the visible output.
 - No periodic capture or redraw when content is unchanged.
-- Screensavers execute only as bounded built-in compositor scenes. No external
-  screensaver process receives output contents, input, or unlock authority.
+- Screensavers execute only as bounded built-in scenes in the renderer child.
+  That child receives no output contents, input, or unlock authority.
 - A wake event that changes screensaver or lock state is never forwarded to a
   Workspace client.
 - No global mutable selection shared across Workspaces.
