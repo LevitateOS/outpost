@@ -1,5 +1,27 @@
 # Current checkpoint
 
+- Fixed-altitude/lunar/solar-activity revision verified: 187 Rocky tests passed
+  (2 manual probes ignored in the normal suite), strict Clippy and release build
+  passed; architecture 6/6, formatting and diff checks passed. Native frames
+  confirm the grazing Sun horizon, active surface/prominences and full Earth–Moon
+  comparison. Three-epoch tests cover clear paths and continuous camera motion.
+  Explicit 1280x800 route benchmark passed: sampled Sun approach mean 15.9 ms,
+  p95 16.2 ms; heaviest sampled Saturn view mean 20.7 ms, p95 21.4 ms. This is
+  rendering cost, not an end-to-end frame-rate guarantee. Surface detail uses
+  a small cached tile; near-body rays share the existing photographic shader.
+  Next: install and verify hashes in retained Rocky, then owner visual review.
+  Gate 6.57 remains open. Active skill `.agents/skills/hdae-development/SKILL.md`;
+  reload skill and project checkpoint after context shifts. No push or closure.
+
+- Approved follow-up: fixed 40,000 km surface altitude (including the Sun),
+  live destination altitude beside speed, no gravity readout, a distant narrow-FOV
+  Earth–Moon comparison, and soft solar glare. Replace the Moon's illustrative
+  circle with a dated perturbed elliptical orbit, using fractional UTC and a
+  frozen epoch refreshed each tour. Body information panel remains future work.
+  Verify ephemeris reference, loop refresh, framing/projection, paths and HUD;
+  deploy retained Rocky for review. Gate 6.57 remains open; active skill is
+  `.agents/skills/hdae-development/SKILL.md`, reload after context shifts.
+
 - Revision `a165a5f` installed in retained Rocky; OLM restarted active.
   Release/installed SHA-256 matches:
   `234257abbee830e0fb27cfeebe323faf86723d3b5c2db61bbde2f7805c2ae045`.
@@ -1256,3 +1278,10 @@ The owner rejected the prior visual match. Build 236ba2d now runs in
 Rocky Workspace 1. The [gate record](gates-todo/5.6-pinball-3d/GATE.md)
 includes the updated frames, tests and remaining visual differences.
 Next step is owner comparison and playtest. Gate 5.6 remains open.
+
+## Solar activity follow-up
+- Owner requests visible solar eruptions and a more realistic close surface. Add
+  restrained, anchored prominence loops with gradual motion and fine cellular
+  convection over the photographic map. Preserve bounded CPU rendering, surface
+  occlusion, and the grazing view. Verify deterministic animation and inspect
+  native frames before installing. Gate remains open for owner review.

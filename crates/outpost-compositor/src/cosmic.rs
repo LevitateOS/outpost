@@ -362,6 +362,9 @@ impl SurfaceTexture {
         let low = lod.floor() as usize;
         let high = (low + 1).min(self.levels.len() - 1);
         let a = self.levels[low].sample(u, v);
+        if lod.fract() == 0.0 {
+            return a;
+        }
         let b = self.levels[high].sample(u, v);
         let mut rgb = 0;
         for shift in [0, 8, 16] {
@@ -530,6 +533,7 @@ struct Camera {
     right: V,
     up: V,
     forward: V,
+    zoom: f64,
 }
 impl Camera {
     fn new(eye: V, target: V) -> Self {
@@ -550,6 +554,7 @@ impl Camera {
             right,
             up,
             forward,
+            zoom: 1.0,
         }
     }
     fn view(self, p: V, w: f64, h: f64) -> Option<(f64, f64, f64)> {
@@ -558,7 +563,7 @@ impl Camera {
         if depth <= 1e-10 {
             return None;
         }
-        let f = h * 0.95;
+        let f = h * 0.95 * self.zoom;
         Some((
             w * 0.5 + f * d.dot(self.right) / depth,
             h * 0.5 - f * d.dot(self.up) / depth,
@@ -568,8 +573,8 @@ impl Camera {
     fn sphere_visible(self, center: V, radius: f64, w: f64, h: f64) -> bool {
         let delta = center.sub(self.eye);
         let depth = delta.dot(self.forward);
-        let tx = w / (h * 1.9);
-        let ty = 1.0 / 1.9;
+        let tx = w / (h * 1.9 * self.zoom);
+        let ty = 1.0 / (1.9 * self.zoom);
         depth + radius > 0.0
             && delta.dot(self.right).abs() <= depth * tx + radius * (1.0 + tx * tx).sqrt()
             && delta.dot(self.up).abs() <= depth * ty + radius * (1.0 + ty * ty).sqrt()
@@ -674,6 +679,8 @@ const VISITS: [Visit; 13] = [
 fn transfer_seconds(index: usize) -> f64 {
     if index + 1 == VISITS.len() {
         0.0
+    } else if index == 0 {
+        40.0 // Six seconds close to the Sun, then turn and depart.
     } else if matches!(VISITS[index + 1].body, 8 | 10..=12) {
         6.0
     } else {
@@ -724,13 +731,18 @@ fn orbit_blend(center: V, a: (V, V), b: (V, V), phase: f64) -> (V, V) {
     let db = b.0.sub(center);
     let angle = da.y.atan2(da.x);
     let delta = (db.y.atan2(db.x) - angle + PI).rem_euclid(TAU) - PI;
-    let radius = da.x.hypot(da.y) * (1.0 - u) + db.x.hypot(db.y) * u;
+    let radius = da.length() * (1.0 - u) + db.length() * u;
+    let z = da.z / da.length() * (1.0 - u) + db.z / db.length() * u;
+    let xy = (1.0 - z * z).sqrt();
     (
-        center.add(V::new(
-            (angle + delta * u).cos() * radius,
-            (angle + delta * u).sin() * radius,
-            da.z * (1.0 - u) + db.z * u,
-        )),
+        center.add(
+            V::new(
+                (angle + delta * u).cos() * xy,
+                (angle + delta * u).sin() * xy,
+                z,
+            )
+            .mul(radius),
+        ),
         center,
     )
 }
@@ -790,10 +802,9 @@ fn departure_pose(bodies: &[SolarBody], visit: usize) -> (V, V) {
     }
     (eye, body.p)
 }
-// Begin at a common surface altitude; pull back only enough to fit a full
-// disc inside 90% of the vertical view (focal length = 0.95 * height).
+// Equal physical surface altitude for every close viewing pass.
 fn viewing_distance(radius: f64) -> f64 {
-    (radius + 20000.0 / AU_KM).max(radius * (1.0 + (0.95f64 / 0.45).powi(2)).sqrt())
+    radius + 40000.0 / AU_KM
 }
 fn arrival_pose(bodies: &[SolarBody], visit: usize) -> (V, V) {
     let body = &bodies[VISITS[visit].body];
@@ -804,13 +815,9 @@ fn arrival_pose(bodies: &[SolarBody], visit: usize) -> (V, V) {
         );
     }
     let previous = departure_pose(bodies, visit - 1).0;
-    // Keep the tilted outer ring clear throughout the level Saturn pass.
-    let radius = viewing_distance(body.radius).max(if body.map == 3 {
-        body.radius * 3.0
-    } else {
-        0.0
-    });
-    (body.p.add(previous.sub(body.p).unit().mul(radius)), body.p)
+    let radius = viewing_distance(body.radius);
+    let direction = previous.sub(body.p).unit();
+    (body.p.add(direction.mul(radius)), body.p)
 }
 fn companion(body: usize) -> Option<usize> {
     match body {
@@ -831,13 +838,9 @@ fn yaw_delta(a: V, b: V) -> f64 {
 fn context_pose(bodies: &[SolarBody], index: usize, other: usize, from: (V, V)) -> (V, V) {
     let body = &bodies[index];
     let away = body.p.sub(bodies[other].p).unit();
-    // Keep the tilted outer ring clear throughout the level Saturn pass.
-    let radius = viewing_distance(body.radius).max(if body.map == 3 {
-        body.radius * 3.0
-    } else {
-        0.0
-    });
-    [-0.50f64, 0.50]
+    let radius = viewing_distance(body.radius);
+    let offset = (body.radius / radius).asin().max(0.38) + 0.12;
+    [-offset, offset]
         .into_iter()
         .map(|angle| {
             let radial = V::new(
@@ -854,6 +857,21 @@ fn context_pose(bodies: &[SolarBody], index: usize, other: usize, from: (V, V)) 
                 .total_cmp(&yaw_delta(from.0.sub(body.p), b.0.sub(body.p)).abs())
         })
         .unwrap()
+}
+fn saturn_clear_pose(body: &SolarBody, pose: (V, V), reference: V) -> (V, V) {
+    let axis = V::new(0.0, -body.tilt.sin(), body.tilt.cos());
+    let sign = if reference.dot(axis) >= 0.0 {
+        1.0
+    } else {
+        -1.0
+    };
+    let radial = pose.0.sub(body.p);
+    let xy = V::new(radial.x, radial.y, 0.0).unit();
+    (
+        body.p
+            .add(V::new(xy.x * 0.8, xy.y * 0.8, sign * 0.6).mul(viewing_distance(body.radius))),
+        body.p,
+    )
 }
 fn viewing_pose(bodies: &[SolarBody], visit: usize, phase: f64) -> (V, V) {
     let index = VISITS[visit].body;
@@ -876,6 +894,26 @@ fn viewing_pose(bodies: &[SolarBody], visit: usize, phase: f64) -> (V, V) {
     if matches!(index, 8 | 10..=12) {
         let parent = context_pose(bodies, index, companion(index).unwrap(), start);
         return orbit_blend(body.p, start, parent, phase / 0.8);
+    }
+    if index == 5 {
+        let lifted = saturn_clear_pose(body, start, start.0.sub(body.p));
+        let sun = saturn_clear_pose(
+            body,
+            context_pose(bodies, index, 9, lifted),
+            start.0.sub(body.p),
+        );
+        let moon = saturn_clear_pose(
+            body,
+            context_pose(bodies, index, 11, sun),
+            start.0.sub(body.p),
+        );
+        return if phase < 0.2 {
+            orbit_blend(body.p, start, lifted, phase / 0.2)
+        } else if phase < 0.6 {
+            orbit_blend(body.p, lifted, sun, (phase - 0.2) / 0.35)
+        } else {
+            orbit_blend(body.p, sun, moon, (phase - 0.6) / 0.35)
+        };
     }
     let sun = context_pose(bodies, index, 9, start);
     if let Some(other) = companion(index) {
@@ -1073,28 +1111,131 @@ fn solar_camera_at(time: f64, day: f64) -> Camera {
             )
         }
     };
-    Camera::new(eye, target)
+    let cam = contextual_camera(Camera::new(eye, target), &bodies, t);
+    comparison_camera(cam, &bodies, t)
+}
+fn contextual_camera(base: Camera, bodies: &[SolarBody], t: f64) -> Camera {
+    if t < 32.0 {
+        let blend = smooth((t - 12.0) / 8.0) * (1.0 - smooth((t - 26.0) / 6.0));
+        let inward = base.eye.mul(-1.0).unit();
+        let tangent = V::new(-inward.y, inward.x, 0.0).unit();
+        let angle = (SUN_RADIUS / base.eye.length()).clamp(0.0, 1.0).asin();
+        let horizon = inward.mul(angle.cos()).add(tangent.mul(angle.sin()));
+        return Camera::new(
+            base.eye,
+            base.eye.add(base.forward.spherical_lerp(horizon, blend)),
+        );
+    }
+    let Some(index) = VISITS
+        .iter()
+        .position(|v| t >= v.start && t < aim_times_for_view(v.body))
+    else {
+        return base;
+    };
+    let body = VISITS[index].body;
+    if body >= 8 {
+        return base;
+    }
+    let start = VISITS[index].start;
+    let end = if index + 1 < VISITS.len() {
+        aim_times(index).0
+    } else {
+        VISITS[index].end
+    };
+    let phase = (t - start) / (end - start);
+    let (other, blend) = if phase < 0.5 {
+        (
+            9,
+            smooth(phase / 0.25) * (1.0 - smooth((phase - 0.4) / 0.1)),
+        )
+    } else if let Some(other) = companion(body) {
+        (
+            other,
+            smooth((phase - 0.5) / 0.25) * (1.0 - smooth((phase - 0.9) / 0.1)),
+        )
+    } else {
+        return base;
+    };
+    let toward = bodies[other].p.sub(base.eye).unit();
+    let offset = base.forward.spherical_lerp(toward, blend * 0.5);
+    Camera::new(base.eye, base.eye.add(offset))
+}
+fn aim_times_for_view(body: usize) -> f64 {
+    let index = VISITS.iter().position(|v| v.body == body).unwrap();
+    if index + 1 == VISITS.len() {
+        VISITS[index].end
+    } else {
+        aim_times(index).0
+    }
+}
+// A telephoto Earth–Moon view keeps physical geometry intact. It briefly
+// moves well outside the pair and looks nearly along their separation, so
+// perspective differs little and the two discs can be compared side by side.
+fn comparison_camera(base: Camera, bodies: &[SolarBody], t: f64) -> Camera {
+    let blend = smooth((t - 190.0) / 12.0) * (1.0 - smooth((t - 212.0) / 12.0));
+    if blend <= 0.0 {
+        return base;
+    }
+    let earth = bodies[2].p;
+    let moon = bodies[8].p;
+    let gap = moon.sub(earth).length();
+    let axis = V::new(moon.x - earth.x, moon.y - earth.y, 0.0).unit();
+    let side = V::new(-axis.y, axis.x, 0.0);
+    let sign = if earth.mul(-1.0).dot(axis) > 0.0 {
+        1.0
+    } else {
+        -1.0
+    };
+    let middle = earth.lerp(moon, 0.5);
+    let offset = axis.mul(sign * 10.0 * gap).add(side.mul(0.35 * gap));
+    let compare_eye = V::new(middle.x + offset.x, middle.y + offset.y, earth.z);
+    let start = base.eye.sub(earth);
+    let finish = compare_eye.sub(earth);
+    let radius = (start.length().ln() * (1.0 - blend) + finish.length().ln() * blend).exp();
+    let anchor = viewing_pose(bodies, 3, 14.0 / (aim_times(3).0 - 176.0))
+        .0
+        .sub(earth);
+    let origin = anchor.y.atan2(anchor.x);
+    let angle =
+        origin + yaw_delta(anchor, start) * (1.0 - blend) + yaw_delta(anchor, finish) * blend;
+    let z = start.z / start.length() * (1.0 - blend) + finish.z / finish.length() * blend;
+    let xy = (1.0 - z * z).sqrt();
+    let eye = earth.add(V::new(angle.cos() * xy, angle.sin() * xy, z).mul(radius));
+    let entry = contextual_camera(Camera::new(earth.add(anchor), earth), bodies, 190.0);
+    let finish_forward = middle.sub(compare_eye).unit();
+    let heading = entry.forward.y.atan2(entry.forward.x)
+        + yaw_delta(entry.forward, base.forward) * (1.0 - blend)
+        + yaw_delta(entry.forward, finish_forward) * blend;
+    let pitch = base.forward.z.asin() * (1.0 - blend) + finish_forward.z.asin() * blend;
+    let forward = V::new(
+        heading.cos() * pitch.cos(),
+        heading.sin() * pitch.cos(),
+        pitch.sin(),
+    );
+    let mut cam = Camera::new(eye, eye.add(forward));
+    cam.zoom = (70.0f64.ln() * blend).exp();
+    cam
 }
 // Cache the UTC epoch through each tour; preview resets and a new loop capture
 // a fresh date. Tests inject their epoch rather than depending on wall time.
+fn frozen_epoch(state: &mut Option<(f64, u64, f64)>, time: f64, unix: f64) -> f64 {
+    let cycle = (time.max(0.0) / JOURNEY_SECONDS).floor() as u64;
+    if state
+        .as_ref()
+        .is_none_or(|(last, old, _)| time < *last || cycle != *old)
+    {
+        *state = Some((time, cycle, ephemeris::day_from_unix(unix)));
+    }
+    let value = state.as_mut().unwrap();
+    value.0 = time;
+    value.2
+}
 fn solar_epoch(time: f64) -> f64 {
     thread_local! { static EPOCH: RefCell<Option<(f64,u64,f64)>> = const { RefCell::new(None) }; }
-    EPOCH.with(|state| {
-        let mut state = state.borrow_mut();
-        let cycle = (time.max(0.0) / JOURNEY_SECONDS).floor() as u64;
-        if state
-            .as_ref()
-            .is_none_or(|(last, old, _)| time < *last || cycle != *old)
-        {
-            let unix = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0.0, |d| d.as_secs_f64());
-            *state = Some((time, cycle, ephemeris::day_from_unix(unix)));
-        }
-        let value = state.as_mut().unwrap();
-        value.0 = time;
-        value.2
-    })
+    let unix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64());
+    EPOCH.with(|state| frozen_epoch(&mut state.borrow_mut(), time, unix))
 }
 #[cfg(test)]
 fn solar_camera(time: f64) -> Camera {
@@ -1149,6 +1290,7 @@ struct SolarAssets {
     stars: Vec<(V, f64, f64)>,
     night: SurfaceTexture,
     sun: SurfaceTexture,
+    granules: SurfaceTexture,
     rings: Texture,
 }
 impl SolarAssets {
@@ -1214,6 +1356,21 @@ impl SolarAssets {
             stars,
             night: SurfaceTexture::new(night),
             sun: SurfaceTexture::new(Texture::load(SUN_BYTES)?),
+            granules: SurfaceTexture::new(Texture {
+                width: 512,
+                height: 512,
+                pixels: (0..512 * 512)
+                    .map(|i| {
+                        let value = solar_granulation(
+                            (i % 512) as f64 / 512.0 * 32.0 / 7800.0,
+                            (i / 512) as f64 / 512.0 * 32.0 / 3900.0,
+                            0.0,
+                        );
+                        let channel = (value * 200.0).clamp(0.0, 255.0) as u32;
+                        0xff000000 | (channel * 0x010101)
+                    })
+                    .collect(),
+            }),
             rings: ring_profile(include_bytes!("../../../design/solar/saturn_ring.png"))?,
         })
     }
@@ -1235,8 +1392,8 @@ fn sky_view(
         for y in 0..sh {
             for x in 0..sw {
                 let ray = camera.direction(
-                    (x as f64 / sw as f64 - 0.5) * w / (h * 0.95),
-                    (0.5 - y as f64 / sh as f64) / 0.95,
+                    (x as f64 / sw as f64 - 0.5) * w / (h * 0.95 * camera.zoom),
+                    (0.5 - y as f64 / sh as f64) / (0.95 * camera.zoom),
                 );
                 // Rotate the galactic backdrop relative to the ecliptic.
                 let gy = ray.y * 0.5 - ray.z * 0.866;
@@ -1272,8 +1429,8 @@ fn sky_view(
         if depth <= 0.0 {
             continue;
         }
-        let x = w * 0.5 + h * 0.95 * direction.dot(camera.right) / depth;
-        let y = h * 0.5 - h * 0.95 * direction.dot(camera.up) / depth;
+        let x = w * 0.5 + h * 0.95 * camera.zoom * direction.dot(camera.right) / depth;
+        let y = h * 0.5 - h * 0.95 * camera.zoom * direction.dot(camera.up) / depth;
         if x < 0.0 || x > w || y < 0.0 || y > h {
             continue;
         }
@@ -1303,14 +1460,11 @@ fn solar_bodies_at(time: f64, day: f64) -> Vec<SolarBody> {
             spin: time * if p.map == 2 { 0.0008 } else { 0.0003 },
         })
         .collect::<Vec<_>>();
-    // Satellite phases and enlarged local moon systems are illustrative.
-    // Planet positions use the frozen JPL epoch; moons are not precise ephemerides.
-    let a = (day - 2451545.0) / 27.321661 * TAU + 5.4;
+    // Earth's Moon uses the same frozen UTC epoch as the planets, with
+    // elliptical motion and principal perturbations in J2000 coordinates.
+    let lunar = ephemeris::moon_position(day);
     bodies.push(SolarBody {
-        p: planet_position(2, day).add(
-            V::new(a.cos(), 0.089f64.cos() * a.sin(), 0.089f64.sin() * a.sin())
-                .mul(384400.0 / AU_KM * MOON_SYSTEM_SCALE),
-        ),
+        p: planet_position(2, day).add(V::new(lunar[0], lunar[1], lunar[2])),
         radius: 1737.5 / AU_KM * BODY_SCALE * MOON_VISUAL_SCALE,
         map: 8,
         tilt: 0.116,
@@ -1343,6 +1497,227 @@ fn solar_bodies_at(time: f64, day: f64) -> Vec<SolarBody> {
     }
     bodies
 }
+// Fine cellular convection supplements the photographic map at close range.
+// Fixed surface coordinates and slowly evolving cells avoid screen-space noise.
+fn solar_granulation(u: f64, v: f64, time: f64) -> f64 {
+    let x = u * 7800.0 + 0.35 * (v * 3900.0 * TAU / 32.0).sin();
+    let y = v * 3900.0 + 0.35 * (u * 7800.0 * TAU / 32.0).cos();
+    let hash = |x: i32, y: i32| {
+        let mut h = (x.rem_euclid(32) as u32).wrapping_mul(374761393)
+            ^ (y.rem_euclid(32) as u32).wrapping_mul(668265263);
+        h = (h ^ (h >> 13)).wrapping_mul(1274126177);
+        (h ^ (h >> 16)) as f64 / u32::MAX as f64
+    };
+    let mut first = 10.0f64;
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            let ix = x.floor() as i32 + dx;
+            let iy = y.floor() as i32 + dy;
+            let seed = hash(ix, iy);
+            let px = ix as f64 + 0.5 + (seed - 0.5) * 0.7;
+            let py = iy as f64 + 0.5 + (hash(iy, ix + 17) - 0.5) * 0.7;
+            let d = (x - px).powi(2) + (y - py).powi(2);
+            if d < first {
+                first = d;
+            }
+        }
+    }
+    let lane = (-first * 3.5).exp();
+    let evolution = 0.045 * (time * 0.22 + x * TAU / 32.0 + y * TAU / 32.0).sin();
+    0.84 + lane * 0.23 + evolution
+}
+fn prominence_point(anchor: V, side: V, phase: f64, strand: f64, time: f64) -> V {
+    let arch = (PI * phase).sin();
+    let width = 0.027 + strand * 0.0005;
+    let height = 0.035
+        + strand * 0.0008
+        + 0.003 * (time * 0.13).sin()
+        + 0.0012 * (phase * 19.0 + strand * 0.7 - time * 0.3).sin();
+    anchor
+        .add(side.mul((phase * 2.0 - 1.0) * width))
+        .unit()
+        .mul(SUN_RADIUS * (1.0 + arch * height))
+}
+fn solar_prominences(c: &Context, cam: Camera, w: f64, h: f64, time: f64) -> Result<(), Error> {
+    if h * 0.95 * cam.zoom * SUN_RADIUS / cam.eye.length() < 3.0 {
+        return Ok(());
+    }
+    // Stable active regions at the close-pass horizon, not attached to the camera.
+    let reference = solar_camera_at(23.0, 2451545.0);
+    let eye = reference.eye.mul(1.0 / SUN_RADIUS);
+    let anchor = eye
+        .add(reference.forward.mul(-eye.dot(reference.forward)))
+        .unit();
+    let side = V::new(0.0, 0.0, 1.0).sub(anchor.mul(anchor.z)).unit();
+    c.save()?;
+    c.set_line_cap(cairo::LineCap::Round);
+    for (i, offset) in [-0.16f64, 0.035, 0.24].iter().enumerate() {
+        let root = anchor.mul(offset.cos()).add(side.mul(offset.sin())).unit();
+        let tangent = side.sub(root.mul(side.dot(root))).unit();
+        for strand in 0..12 {
+            for glow in [true, false] {
+                let alpha = (0.75 + 0.25 * (time * 0.19 + i as f64 * 2.1).sin())
+                    * if glow { 0.018 } else { 0.12 };
+                c.set_source_rgba(1.0, if glow { 0.14 } else { 0.36 }, 0.055, alpha);
+                c.set_line_width(if glow { 12.0 } else { 1.5 });
+                let mut connected = false;
+                for step in 0..=64 {
+                    let point = prominence_point(
+                        root,
+                        tangent,
+                        step as f64 / 64.0,
+                        strand as f64,
+                        time + i as f64 * 8.0,
+                    );
+                    if let Some((x, y, _)) = cam.view(point, w, h) {
+                        if connected {
+                            c.line_to(x, y);
+                        } else {
+                            c.move_to(x, y);
+                        }
+                        connected = true;
+                    } else {
+                        connected = false;
+                    }
+                }
+                c.stroke()?;
+            }
+        }
+    }
+    c.restore()
+}
+
+struct BodyShading<'a> {
+    assets: &'a SolarAssets,
+    body: &'a SolarBody,
+    texture: &'a SurfaceTexture,
+    lod: f64,
+    night_lod: f64,
+    detail: f64,
+    activity: f64,
+    sunlight: V,
+    st: f64,
+    ct: f64,
+}
+impl<'a> BodyShading<'a> {
+    fn new(assets: &'a SolarAssets, body: &'a SolarBody, size: usize) -> Self {
+        let texture = if body.map == SUN_MAP {
+            &assets.sun
+        } else {
+            &assets.maps[body.map]
+        };
+        let (st, ct) = body.tilt.sin_cos();
+        Self {
+            assets,
+            body,
+            texture,
+            lod: texture.lod(size),
+            night_lod: assets.night.lod(size),
+            detail: 0.0,
+            activity: 0.5 + 0.5 * (body.spin * 550.0).sin(),
+            sunlight: body.p.mul(-1.0).unit(),
+            st,
+            ct,
+        }
+    }
+    fn sample(&self, ray: V, n: V, limb: f64, alpha: f64) -> u32 {
+        let Self {
+            assets,
+            body,
+            texture,
+            lod,
+            night_lod,
+            detail,
+            activity,
+            sunlight,
+            st,
+            ct,
+        } = *self;
+        let ny = n.y * ct + n.z * st;
+        let nz = -n.y * st + n.z * ct;
+        let u = texture_atan2(ny, n.x) / TAU + 0.5 + body.spin;
+        let v = 0.5 - texture_asin(nz) / PI;
+        let rgb = texture.sample(u, v, lod);
+        let mut diffuse = if body.map == SUN_MAP {
+            1.0
+        } else {
+            n.dot(sunlight).max(0.0)
+        };
+        if body.map == 3 {
+            // Rings also shadow the cloud tops. Trace toward the same Sun
+            // that illuminates the ring plane, using its actual opacity.
+            let axis = V::new(0.0, -st, ct);
+            let denominator = sunlight.dot(axis);
+            if denominator.abs() > 1e-8 {
+                let distance = -n.dot(axis) / denominator;
+                let radius = n.add(sunlight.mul(distance)).length();
+                if distance > 0.0 && (1.11..2.33).contains(&radius) {
+                    let f = (radius - 1.11) / 1.22 * (assets.rings.width - 1) as f64;
+                    let a = assets.rings.pixels[f as usize] >> 24;
+                    let b = assets.rings.pixels[(f as usize + 1).min(assets.rings.width - 1)] >> 24;
+                    let opacity = (a as f64 * (1.0 - f.fract()) + b as f64 * f.fract()) / 255.0;
+                    diffuse *= 1.0 - 0.92 * opacity;
+                }
+            }
+        }
+        let shade = 0.012 + 0.988 * diffuse.sqrt();
+        let mut color = [
+            ((rgb >> 16) & 255) as f64,
+            ((rgb >> 8) & 255) as f64,
+            (rgb & 255) as f64,
+        ];
+        if body.map == 0 {
+            let ocean = (((rgb & 255) as f64 - ((rgb >> 16) & 255) as f64) / 35.0).clamp(0.0, 1.0);
+            let half = sunlight.sub(ray).unit();
+            let specular = n.dot(half).max(0.0).powi(80) * ocean * 38.0;
+            for channel in &mut color {
+                *channel += specular;
+            }
+            let dark = (1.0 - diffuse * 8.0).clamp(0.0, 1.0);
+            let night = if dark > 0.0 {
+                assets.night.sample(u, v, night_lod)
+            } else {
+                0
+            };
+            for (channel, shift) in color.iter_mut().zip([16, 8, 0]) {
+                *channel = *channel * shade + ((night >> shift) & 255) as f64 * dark * 0.65;
+            }
+        } else {
+            for channel in &mut color {
+                *channel *= shade;
+            }
+        }
+        if body.map == 0 || body.map == 5 {
+            let rim = (1.0 - limb).powi(4) * diffuse.sqrt();
+            color[0] += rim * 12.0;
+            color[1] += rim * 38.0;
+            color[2] += rim * 72.0;
+        }
+        if body.map == SUN_MAP {
+            let granules = if detail > 0.0 {
+                let gu = u * 7800.0 / 32.0;
+                let gv = v * 3900.0 / 32.0;
+                let a = (assets.granules.sample(gu, gv.rem_euclid(1.0), 0.0) & 255) as f64 / 200.0;
+                let b = (assets
+                    .granules
+                    .sample(gu + 0.0015, (gv + 0.001).rem_euclid(1.0), 0.0)
+                    & 255) as f64
+                    / 200.0;
+                1.0 + detail * smooth(limb / 0.18) * (a * (1.0 - activity) + b * activity - 1.0)
+            } else {
+                1.0
+            };
+            let limb = (0.55 + 0.45 * limb.sqrt()) * granules;
+            color[0] *= limb;
+            color[1] = (color[1] * 1.18 + 14.0) * limb;
+            color[2] = (color[2] * 1.30 + 18.0) * limb;
+        }
+        ((alpha * 255.0) as u32) << 24
+            | ((color[0].min(255.0) * alpha) as u32) << 16
+            | ((color[1].min(255.0) * alpha) as u32) << 8
+            | (color[2].min(255.0) * alpha) as u32
+    }
+}
 fn photo_sphere(
     assets: &SolarAssets,
     geometry: &[Option<SpherePixel>],
@@ -1352,20 +1727,12 @@ fn photo_sphere(
 ) -> Result<ImageSurface, Error> {
     let mut image = ImageSurface::create(Format::ARgb32, size as i32, size as i32)?;
     let stride = image.stride() as usize;
-    let sunlight = body.p.mul(-1.0).unit();
-    let (st, ct) = body.tilt.sin_cos();
+    let shading = BodyShading::new(assets, body, size);
     let toward = body.p.sub(camera.eye).unit();
     let right = toward.cross(camera.up).unit();
     let up = right.cross(toward).unit();
     let distance = body.p.sub(camera.eye).length() / body.radius;
     let tangent_radius = 1.0 / (distance * distance - 1.0).sqrt();
-    let texture = if body.map == SUN_MAP {
-        &assets.sun
-    } else {
-        &assets.maps[body.map]
-    };
-    let lod = texture.lod(size);
-    let night_lod = assets.night.lod(size);
     {
         let mut data = image.data().map_err(|_| Error::ReadError)?;
         for (i, p) in geometry.iter().enumerate() {
@@ -1377,84 +1744,61 @@ fn photo_sphere(
             let along = distance * ray.dot(toward);
             let hit = along - (along * along - distance * distance + 1.0).max(0.0).sqrt();
             let n = ray.mul(hit).sub(toward.mul(distance));
-            let ny = n.y * ct + n.z * st;
-            let nz = -n.y * st + n.z * ct;
-            let u = texture_atan2(ny, n.x) / TAU + 0.5 + body.spin;
-            let v = 0.5 - texture_asin(nz) / PI;
-            let rgb = texture.sample(u, v, lod);
-            let mut diffuse = if body.map == SUN_MAP {
-                1.0
-            } else {
-                n.dot(sunlight).max(0.0)
-            };
-            if body.map == 3 {
-                // Rings also shadow the cloud tops. Trace toward the same Sun
-                // that illuminates the ring plane, using its actual opacity.
-                let axis = V::new(0.0, -st, ct);
-                let denominator = sunlight.dot(axis);
-                if denominator.abs() > 1e-8 {
-                    let distance = -n.dot(axis) / denominator;
-                    let radius = n.add(sunlight.mul(distance)).length();
-                    if distance > 0.0 && (1.11..2.33).contains(&radius) {
-                        let f = (radius - 1.11) / 1.22 * (assets.rings.width - 1) as f64;
-                        let a = assets.rings.pixels[f as usize] >> 24;
-                        let b =
-                            assets.rings.pixels[(f as usize + 1).min(assets.rings.width - 1)] >> 24;
-                        let opacity = (a as f64 * (1.0 - f.fract()) + b as f64 * f.fract()) / 255.0;
-                        diffuse *= 1.0 - 0.92 * opacity;
-                    }
-                }
-            }
-            let shade = 0.012 + 0.988 * diffuse.sqrt();
-            let mut color = [
-                ((rgb >> 16) & 255) as f64,
-                ((rgb >> 8) & 255) as f64,
-                (rgb & 255) as f64,
-            ];
-            if body.map == 0 {
-                let ocean =
-                    (((rgb & 255) as f64 - ((rgb >> 16) & 255) as f64) / 35.0).clamp(0.0, 1.0);
-                let half = sunlight.sub(ray).unit();
-                let specular = n.dot(half).max(0.0).powi(80) * ocean * 38.0;
-                for channel in &mut color {
-                    *channel += specular;
-                }
-                let dark = (1.0 - diffuse * 8.0).clamp(0.0, 1.0);
-                let night = if dark > 0.0 {
-                    assets.night.sample(u, v, night_lod)
-                } else {
-                    0
-                };
-                for (channel, shift) in color.iter_mut().zip([16, 8, 0]) {
-                    *channel = *channel * shade + ((night >> shift) & 255) as f64 * dark * 0.65;
-                }
-            } else {
-                for channel in &mut color {
-                    *channel *= shade;
-                }
-            }
-            if body.map == 0 || body.map == 5 {
-                let rim = (1.0 - p.normal.z).powi(4) * diffuse.sqrt();
-                color[0] += rim * 12.0;
-                color[1] += rim * 38.0;
-                color[2] += rim * 72.0;
-            }
-            if body.map == SUN_MAP {
-                let limb = 0.55 + 0.45 * p.normal.z.sqrt();
-                color[0] *= limb;
-                color[1] = (color[1] * 1.18 + 14.0) * limb;
-                color[2] = (color[2] * 1.30 + 18.0) * limb;
-            }
-            let pixel = ((p.alpha * 255.0) as u32) << 24
-                | ((color[0].min(255.0) * p.alpha) as u32) << 16
-                | ((color[1].min(255.0) * p.alpha) as u32) << 8
-                | (color[2].min(255.0) * p.alpha) as u32;
+            let pixel = shading.sample(ray, n, p.normal.z, p.alpha);
             let offset = (i / size) * stride + (i % size) * 4;
             data[offset..offset + 4].copy_from_slice(&pixel.to_ne_bytes());
         }
     }
     image.mark_dirty();
     Ok(image)
+}
+// The same surface shader on viewport rays handles near/off-axis horizons.
+// A projected circular sprite cannot represent a limb crossing the camera plane.
+fn draw_close_body(
+    c: &Context,
+    assets: &SolarAssets,
+    body: &SolarBody,
+    cam: Camera,
+    w: f64,
+    h: f64,
+) -> Result<(), Error> {
+    let sw = w.min(640.0).ceil() as usize;
+    let sh = (sw as f64 * h / w).ceil() as usize;
+    let mut image = ImageSurface::create(Format::ARgb32, sw as i32, sh as i32)?;
+    let stride = image.stride() as usize;
+    let eye = cam.eye.sub(body.p).mul(1.0 / body.radius);
+    let mut shading = BodyShading::new(assets, body, sw);
+    if body.map == SUN_MAP {
+        shading.lod = 0.0;
+        shading.detail = smooth((2.5 - eye.length()) / 1.0);
+    }
+    {
+        let mut data = image.data().map_err(|_| Error::ReadError)?;
+        for y in 0..sh {
+            for x in 0..sw {
+                let ray = cam.direction(
+                    ((x as f64 + 0.5) / sw as f64 - 0.5) * w / (h * 0.95 * cam.zoom),
+                    (0.5 - (y as f64 + 0.5) / sh as f64) / (0.95 * cam.zoom),
+                );
+                let along = -eye.dot(ray);
+                let disc = along * along - eye.dot(eye) + 1.0;
+                if along <= 0.0 || disc < 0.0 {
+                    continue;
+                }
+                let n = eye.add(ray.mul(along - disc.sqrt()));
+                let pixel = shading.sample(ray, n, n.dot(ray.mul(-1.0)).max(0.0), 1.0);
+                let i = y * stride + x * 4;
+                data[i..i + 4].copy_from_slice(&pixel.to_ne_bytes());
+            }
+        }
+    }
+    image.mark_dirty();
+    c.save()?;
+    c.scale(w / sw as f64, h / sh as f64);
+    c.set_source_surface(&image, 0.0, 0.0)?;
+    c.source().set_filter(cairo::Filter::Bilinear);
+    c.paint()?;
+    c.restore()
 }
 fn ring_intersection(eye: V, axis: V, ray: V) -> Option<f64> {
     let denominator = ray.dot(axis);
@@ -1520,7 +1864,10 @@ fn saturn_rings(
             for x in 0..sw {
                 let px = left + (x as f64 + 0.5) * width / sw as f64;
                 let py = top + (y as f64 + 0.5) * height / sh as f64;
-                let ray = cam.direction((px - w * 0.5) / (h * 0.95), (h * 0.5 - py) / (h * 0.95));
+                let ray = cam.direction(
+                    (px - w * 0.5) / (h * 0.95 * cam.zoom),
+                    (h * 0.5 - py) / (h * 0.95 * cam.zoom),
+                );
                 let Some(distance) = ring_intersection(eye, axis, ray) else {
                     continue;
                 };
@@ -1672,8 +2019,39 @@ fn speed_text(speed_c: f64) -> String {
         format!("Warp {:.1}", warp_factor(speed_c).min(9.9))
     }
 }
+fn subject_altitude(time: f64, day: f64) -> Option<(usize, f64)> {
+    let index = navigation_subject(time)?;
+    let bodies = solar_bodies_at(time, day);
+    let body = &bodies[index];
+    let altitude = (solar_camera_at(time, day).eye.sub(body.p).length() - body.radius) * AU_KM;
+    Some((index, altitude.max(0.0)))
+}
+fn grouped_km(km: f64) -> String {
+    let digits = format!("{:.0}", km.max(0.0));
+    let mut result = String::new();
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            result.push(',');
+        }
+        result.push(ch);
+    }
+    result
+}
+fn sun_halo(c: &Context, x: f64, y: f64, r: f64) -> Result<(), Error> {
+    // Optical glare, not an inflated physical disc. Bounded core and broad,
+    // faint falloff stay continuous as the solar disc resolves on approach.
+    glow(c, x, y, 24.0 + r * 5.0, (1.0, 0.84, 0.58), 0.18)?;
+    glow(c, x, y, 8.0 + r * 1.8, (1.0, 0.95, 0.80), 0.35)
+}
 fn draw_travel_speed(c: &Context, w: f64, h: f64, time: f64, day: f64) -> Result<(), Error> {
-    let text = speed_text(travel_speed_c(time, day));
+    let mut text = speed_text(travel_speed_c(time, day));
+    if let Some((index, altitude)) = subject_altitude(time, day) {
+        text.push_str(&format!(
+            " · {}: {} km altitude",
+            BODY_NAMES[index],
+            grouped_km(altitude)
+        ));
+    }
     c.save()?;
     c.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
     c.set_font_size((h * 0.015).clamp(10.0, 16.0));
@@ -1749,7 +2127,8 @@ fn projected_label(
     if depth <= body.radius {
         return None;
     }
-    let r = h * 0.95 * body.radius / (depth * depth - body.radius * body.radius).sqrt();
+    let r =
+        h * 0.95 * camera.zoom * body.radius / (depth * depth - body.radius * body.radius).sqrt();
     if x + r < 0.0 || x - r > w || y + r < 0.0 || y - r > h {
         return None;
     }
@@ -1779,7 +2158,7 @@ fn label_visibility(
         if z > depth || z <= body.radius {
             continue;
         }
-        let r = h * 0.95 * body.radius / (z * z - body.radius * body.radius).sqrt();
+        let r = h * 0.95 * cam.zoom * body.radius / (z * z - body.radius * body.radius).sqrt();
         if r < 0.8 {
             continue;
         }
@@ -1803,8 +2182,10 @@ fn label_visibility(
                 for px in (0..=expanded.2.ceil() as usize).step_by(3) {
                     let sx = expanded.0 + px as f64;
                     let sy = expanded.1 + py as f64;
-                    let ray =
-                        cam.direction((sx - w * 0.5) / (h * 0.95), (h * 0.5 - sy) / (h * 0.95));
+                    let ray = cam.direction(
+                        (sx - w * 0.5) / (h * 0.95 * cam.zoom),
+                        (h * 0.5 - sy) / (h * 0.95 * cam.zoom),
+                    );
                     if ring_intersection(eye, axis, ray)
                         .is_some_and(|d| d * body.radius * ray.dot(cam.forward) < depth)
                     {
@@ -1974,6 +2355,9 @@ pub fn draw_solar(c: &Context, w: f64, h: f64, time: f64) -> Result<(), Error> {
                     .total_cmp(&a.p.sub(cam.eye).length())
             });
             for body in bodies {
+                if body.map == SUN_MAP && cam.sphere_visible(body.p, body.radius * 1.08, w, h) {
+                    solar_prominences(c, cam, w, h, time)?;
+                }
                 // Cull in world space before perspective division. A nearby
                 // parent planet beside the ship can have depth < radius even
                 // though it is entirely outside the view; it must not become
@@ -1984,10 +2368,19 @@ pub fn draw_solar(c: &Context, w: f64, h: f64, time: f64) -> Result<(), Error> {
                     }
                     continue;
                 }
+                let delta = body.p.sub(cam.eye);
+                if delta.length() < body.radius * 2.5 || delta.dot(cam.forward) <= body.radius * 1.1
+                {
+                    draw_close_body(c, assets, &body, cam, w, h)?;
+                    if body.map == 3 {
+                        saturn_rings(c, &body, cam, w, h, &assets.rings)?;
+                    }
+                    continue;
+                }
                 let Some((x, y, depth)) = cam.view(body.p, w, h) else {
                     continue;
                 };
-                let r = h * 0.95 * body.radius
+                let r = h * 0.95 * cam.zoom * body.radius
                     / (depth * depth - body.radius * body.radius)
                         .max(1e-24)
                         .sqrt();
@@ -1997,7 +2390,7 @@ pub fn draw_solar(c: &Context, w: f64, h: f64, time: f64) -> Result<(), Error> {
                 if r < 0.8 {
                     // Unresolved bodies remain points; their physical radii are never inflated.
                     if body.map == SUN_MAP {
-                        glow(c, x, y, 14.0 + r * 3.0, (1.0, 0.80, 0.45), 0.28)?;
+                        sun_halo(c, x, y, r)?;
                         c.set_source_rgb(1.0, 0.97, 0.90);
                         c.arc(x, y, 1.4 - 0.6 * (r / 0.8), 0.0, TAU);
                     } else {
@@ -2017,7 +2410,7 @@ pub fn draw_solar(c: &Context, w: f64, h: f64, time: f64) -> Result<(), Error> {
                 };
                 let size = image.width() as usize;
                 if body.map == SUN_MAP {
-                    glow(c, x, y, 14.0 + r * 3.0, (1.0, 0.80, 0.45), 0.28)?;
+                    sun_halo(c, x, y, r)?;
                 } else if body.map == 0 {
                     let atmosphere = cairo::RadialGradient::new(x, y, r * 0.99, x, y, r * 1.035);
                     atmosphere.add_color_stop_rgba(0.0, 0.20, 0.48, 0.95, 0.36);
@@ -2083,6 +2476,61 @@ mod tests {
         }
     }
     #[test]
+    fn epoch_preserves_time_and_refreshes_only_at_loop_or_reset() {
+        let mut state = None;
+        let first = frozen_epoch(&mut state, 0.0, 43200.0);
+        assert_eq!(first, 2440588.0);
+        assert_eq!(frozen_epoch(&mut state, 100.0, 43300.0), first);
+        let next = frozen_epoch(&mut state, JOURNEY_SECONDS, 43980.0);
+        assert!(next > first);
+        assert_eq!(
+            frozen_epoch(&mut state, JOURNEY_SECONDS + 10.0, 44000.0),
+            next
+        );
+        assert!(frozen_epoch(&mut state, 0.0, 44100.0) > next);
+    }
+    #[test]
+    fn altitude_readout_follows_destination_and_true_camera_distance() {
+        let day = 2461396.5;
+        for (t, body) in [(24.0, 9), (80.0, 0), (182.0, 2), (265.0, 8)] {
+            let (index, altitude) = subject_altitude(t, day).unwrap();
+            assert_eq!(index, body);
+            assert!((altitude - 40000.0).abs() < 1.0, "{t}: {altitude}");
+        }
+        for i in 0..VISITS.len() - 1 {
+            let t = aim_times(i).0;
+            assert_eq!(subject_altitude(t, day).unwrap().0, VISITS[i + 1].body);
+            let start = VISITS[i].end - transfer_seconds(i);
+            let mut last = f64::MAX;
+            for n in 0..=20 {
+                let altitude =
+                    subject_altitude(start + (VISITS[i].end - start) * n as f64 / 20.0, day)
+                        .unwrap()
+                        .1;
+                assert!(altitude <= last + 1.0);
+                last = altitude;
+            }
+        }
+        assert_eq!(grouped_km(40000.2), "40,000");
+        assert_eq!(grouped_km(123456789.0), "123,456,789");
+    }
+    #[test]
+    fn comparison_preserves_physical_pair_and_projects_both_discs() {
+        for day in [2451545.0, 2461396.5, 2462502.5] {
+            let bodies = solar_bodies_at(206.0, day);
+            let cam = solar_camera_at(206.0, day);
+            assert!(cam.zoom > 60.0);
+            let earth = projected_label(2, &bodies, cam, 1280.0, 800.0).unwrap();
+            let moon = projected_label(8, &bodies, cam, 1280.0, 800.0).unwrap();
+            assert!(earth.2 > 50.0 && moon.2 > 12.0);
+            assert!((moon.2 / earth.2 - 0.2724).abs() < 0.04);
+            assert!((earth.0 - moon.0).hypot(earth.1 - moon.1) > earth.2 + moon.2);
+            for (x, y, r) in [earth, moon] {
+                assert!(x - r > 20.0 && x + r < 1260.0 && y - r > 20.0 && y + r < 780.0);
+            }
+        }
+    }
+    #[test]
     fn body_sizes_and_orbit_distances_use_real_units() {
         let day = 2461396.5;
         let bodies = solar_bodies_at(0.0, day);
@@ -2103,16 +2551,16 @@ mod tests {
         ];
         for (body, radius) in bodies.iter().zip(radii) {
             assert!((body.radius * AU_KM - radius).abs() < 0.01);
-            assert!((viewing_distance(body.radius) - body.radius) * AU_KM >= 19999.99);
+            assert!((viewing_distance(body.radius) - body.radius) * AU_KM >= 39999.99);
         }
         let diameter =
             |radius: f64| 1.9 * radius / (viewing_distance(radius).powi(2) - radius.powi(2)).sqrt();
-        assert!((diameter(SUN_RADIUS) - 0.9).abs() < 1e-12);
+        assert!(diameter(SUN_RADIUS) > 5.0);
         assert!(diameter(bodies[8].radius) < diameter(bodies[2].radius));
         assert!(diameter(bodies[2].radius) < diameter(SUN_RADIUS));
         for i in [0, 1, 2, 3, 8, 10, 11, 12] {
             assert!(
-                ((viewing_distance(bodies[i].radius) - bodies[i].radius) * AU_KM - 20000.0).abs()
+                ((viewing_distance(bodies[i].radius) - bodies[i].radius) * AU_KM - 40000.0).abs()
                     < 1e-6
             );
         }
@@ -2371,7 +2819,7 @@ mod tests {
         let bodies = solar_bodies(0.0);
         assert!((bodies[8].radius / bodies[2].radius - 0.2724).abs() < 0.001);
         let gap = bodies[8].p.sub(bodies[2].p).length() * AU_KM;
-        assert!((gap / (384400.0 * MOON_SYSTEM_SCALE) - 1.0).abs() < 0.005);
+        assert!((350000.0..410000.0).contains(&gap));
     }
     #[test]
     fn translucent_labels_accept_overlapping_fixed_rectangles() {
@@ -2445,7 +2893,17 @@ mod tests {
                 {
                     let seen = (0..=100).any(|tick| {
                         let (eye, target) = viewing_pose(&bodies, i, tick as f64 / 100.0);
-                        let cam = Camera::new(eye, target);
+                        let start = visit_motion_start(i);
+                        let end = if i + 1 < VISITS.len() {
+                            aim_times(i).0
+                        } else {
+                            visit.end
+                        };
+                        let cam = contextual_camera(
+                            Camera::new(eye, target),
+                            &bodies,
+                            start + (end - start) * tick as f64 / 100.0,
+                        );
                         projected_label(other, &bodies, cam, 1280.0, 800.0).is_some()
                     });
                     assert!(
@@ -2463,7 +2921,7 @@ mod tests {
         assert_eq!(speed_text(12.0), "Warp 2.1");
         for day in [2451545.0, 2461396.5, 2462502.5] {
             assert!(travel_speed_c(745.0, day) < 1e-8);
-            let peak = (520..720)
+            let peak = (320..720)
                 .map(|tick| travel_speed_c(tick as f64 / 10.0, day))
                 .fold(0.0, f64::max);
             assert!(peak > 1.0);
@@ -2760,8 +3218,18 @@ mod tests {
                     let (eye, _) = route_pose(&bodies, index, phase);
                     let end_z = route_pose(&bodies, index, 1.0).0.z;
                     let body_z = bodies[visit.body].p.z;
-                    assert!(eye.z >= body_z.min(end_z) - bodies[visit.body].radius);
-                    assert!(eye.z <= body_z.max(end_z) + bodies[visit.body].radius);
+                    let allowance = viewing_distance(bodies[visit.body].radius)
+                        * if visit.body == 5 { 0.65 } else { 0.2 };
+                    assert!(
+                        eye.z >= body_z.min(end_z) - allowance,
+                        "low z for {}",
+                        visit.body
+                    );
+                    assert!(
+                        eye.z <= body_z.max(end_z) + allowance,
+                        "high z for {}",
+                        visit.body
+                    );
                 }
             }
             for index in 0..VISITS.len() - 1 {
@@ -2841,7 +3309,9 @@ mod tests {
         }
     }
     fn route_boundaries() -> Vec<f64> {
-        let mut points = vec![0.0, 20.0, 700.0, 720.0, 740.0, 755.0, 780.0];
+        let mut points = vec![
+            0.0, 20.0, 190.0, 202.0, 212.0, 224.0, 700.0, 720.0, 740.0, 755.0, 780.0,
+        ];
         for (i, visit) in VISITS.iter().enumerate() {
             let start = if i == 0 { 20.0 } else { visit.start };
             let end = visit.end - transfer_seconds(i);
@@ -2885,11 +3355,7 @@ mod tests {
         assert!((PLANETS[4].radius / PLANETS[2].radius - 11.209).abs() < 0.01);
         let bodies = solar_bodies(400.0);
         assert!((bodies[2].radius / bodies[8].radius * MOON_VISUAL_SCALE - 3.6708).abs() < 0.001);
-        assert!(
-            (bodies[8].p.sub(bodies[2].p).length() * AU_KM / (384400.0 * MOON_SYSTEM_SCALE) - 1.0)
-                .abs()
-                < 0.005
-        );
+        assert!((350000.0..410000.0).contains(&(bodies[8].p.sub(bodies[2].p).length() * AU_KM)));
         for tick in 0..7800 {
             let t = tick as f64 / 10.0;
             let camera = solar_camera(t);
@@ -2975,37 +3441,76 @@ mod tests {
         }
     }
     #[test]
-    fn off_axis_parent_planet_cannot_cover_the_starfield() {
-        for tick in 0..7800 {
-            let t = tick as f64 / 10.0;
-            let camera = solar_camera(t);
-            for body in solar_bodies(t) {
-                if camera.sphere_visible(body.p, body.radius, 1280.0, 800.0) {
-                    assert!(
-                        body.p.sub(camera.eye).dot(camera.forward) > body.radius,
-                        "projection approaches near plane at {t}, map {}",
-                        body.map
-                    );
+    fn solar_activity_is_anchored_bounded_and_smooth() {
+        let anchor = V::new(1.0, 0.0, 0.0);
+        let side = V::new(0.0, 0.0, 1.0);
+        for strand in 0..12 {
+            for step in 0..=64 {
+                let phase = step as f64 / 64.0;
+                let p = prominence_point(anchor, side, phase, strand as f64, 23.0);
+                assert!((SUN_RADIUS * 0.999999..SUN_RADIUS * 1.06).contains(&p.length()));
+                let next = prominence_point(anchor, side, phase, strand as f64, 23.02);
+                assert!(next.sub(p).length() < SUN_RADIUS * 0.0001);
+                if step == 0 || step == 64 {
+                    assert!((p.length() - SUN_RADIUS).abs() < 1e-12);
                 }
             }
         }
+        let mut variation = 0.0f64;
+        for i in 0..100 {
+            let u = i as f64 / 101.0;
+            let a = solar_granulation(u, 0.42, 23.0);
+            assert!((0.79..1.12).contains(&a));
+            assert_eq!(a, solar_granulation(u, 0.42, 23.0));
+            assert!((a - solar_granulation(u, 0.42, 23.02)).abs() < 0.001);
+            variation = variation.max((a - solar_granulation(u, 0.42, 33.0)).abs());
+        }
+        assert!(variation > 0.03);
+    }
+    #[test]
+    fn grazing_sun_renders_a_horizon_instead_of_a_full_screen_billboard() {
+        let assets = SolarAssets::load().unwrap();
+        let bodies = solar_bodies(23.0);
+        let cam = solar_camera(23.0);
+        assert!((cam.eye.length() * AU_KM - 695700.0 - 40000.0).abs() < 1.0);
+        let mut image = ImageSurface::create(Format::ARgb32, 320, 200).unwrap();
+        {
+            let c = Context::new(&image).unwrap();
+            draw_close_body(&c, &assets, &bodies[9], cam, 320.0, 200.0).unwrap();
+        }
+        let data = image.data().unwrap();
+        let opaque = data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| u32::from_ne_bytes(**p) >> 24 > 128)
+            .count();
+        let fraction = opaque as f64 / (320.0 * 200.0);
+        assert!(
+            (0.35..0.60).contains(&fraction),
+            "surface coverage {fraction}"
+        );
     }
     #[test]
     fn saturn_pass_skims_rings_without_crossing_them() {
-        let mut nearest = f64::MAX;
-        for tick in 5120..5370 {
-            let t = tick as f64 / 10.0;
-            let bodies = solar_bodies(t);
-            let saturn = &bodies[5];
-            let delta = solar_camera(t).eye.sub(saturn.p).mul(1.0 / saturn.radius);
-            let axis = V::new(0.0, -saturn.tilt.sin(), saturn.tilt.cos());
-            let height = delta.dot(axis);
-            assert!(delta.z.abs() < 0.5);
-            let radius = delta.sub(axis.mul(height)).length();
-            assert!(radius > 2.33);
-            nearest = nearest.min(radius);
+        for day in [2451545.0, 2461396.5, 2462502.5] {
+            for tick in 5120..5640 {
+                let t = tick as f64 / 10.0;
+                let bodies = solar_bodies_at(t, day);
+                let saturn = &bodies[5];
+                let delta = solar_camera_at(t, day)
+                    .eye
+                    .sub(saturn.p)
+                    .mul(1.0 / saturn.radius);
+                let axis = V::new(0.0, -saturn.tilt.sin(), saturn.tilt.cos());
+                let height = delta.dot(axis);
+                let radius = delta.sub(axis.mul(height)).length();
+                assert!(
+                    radius < 1.11 || radius > 2.33 || height.abs() > 0.005,
+                    "ring crossing at {t} on {day}: {radius} {height}"
+                );
+            }
         }
-        assert!(nearest < 3.05);
     }
     #[test]
     fn ring_projection_occludes_the_far_side_and_has_clear_exterior() {

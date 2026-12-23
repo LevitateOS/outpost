@@ -34,10 +34,11 @@ They are not unmodified NASA photographs.
 Planet centers use astronomical-unit distances from the dated model below.
 Body radius ratios derive from NASA fact sheets:
 https://nssdc.gsfc.nasa.gov/planetary/factsheet/ and
-https://nssdc.gsfc.nasa.gov/planetary/factsheet/sunfact.html . All bodies use real radii and moon orbital distances. Moon phases remain
-illustrative. Viewing begins 20,000 km above each surface, pulling back only
-when needed to fit the full disc within 90% of the frame height. Saturn
-retains extra clearance outside its tilted rings.
+https://nssdc.gsfc.nasa.gov/planetary/factsheet/sunfact.html . All bodies use real radii. Close passes use a fixed 40,000 km surface
+altitude, including a six-second grazing view beside the Sun's curved limb.
+Saturn's viewing arc rises clear of its tilted rings at the same surface altitude.
+The corner readout reports actual camera altitude relative to the named subject,
+changing to the destination when departure aiming begins. No gravity meter is shown.
 Camera speed changes deliberately; unresolved bodies remain points at whole-system distances. Ring geometry is procedural; its color/opacity comes from the credited radial map below.
 No NASA or Solar System Scope endorsement is implied. These credits travel
 with the source and install as `/usr/share/outpost/SOLAR-CREDITS.md`; the Solar Journey chooser also names the texture providers
@@ -64,22 +65,29 @@ maps; these are rendered reconstructions, not recordings of a real flight.
 The 780-second route approaches the Sun, visits Mercury, Venus, Earth, Moon,
 Mars, Jupiter, Europa, Ganymede, Saturn, Enceladus, Uranus and Neptune, then
 rises above Neptune into a perpendicular whole-system view, holds all eight
-planet positions for 15 seconds, withdraws, and loops into the Sun approach. The Saturn
-pass stays level with Saturn and outside the tilted A ring. The former 25% orbital compression is inverted: planet centers now use real
-AU distances, while bodies, local moon systems and the distant opening are
-enlarged fourfold to preserve the approved appearance. Travel time and camera
-motion are cinematic, not a feasible spacecraft flight. The current UTC date
-is captured for each thirteen-minute loop and held fixed throughout it. Planetary
-locations use JPL's approximate Keplerian elements (Table 1, 1800–2050):
+planet positions for 15 seconds, withdraws, and loops into the Sun approach. Planet centers, body radii and moon distances use real physical units.
+Travel time and camera motion are cinematic, not a feasible spacecraft flight.
+Fractional UTC date/time is captured at the start of each thirteen-minute loop
+and held fixed until the next loop (or preview reset). Planetary locations use
+JPL's approximate Keplerian elements (Table 1, 1800–2050):
 https://ssd.jpl.nasa.gov/planets/approx_pos.html
-Earth uses the Earth/Moon barycenter approximation; satellite phases are
-illustrative enlarged circular orbits, not accurate lunar or
-satellite ephemerides. Dates outside 1800–2050 are clamped to the nearest valid
-epoch. UTC is used instead of TDB, appropriate
-for this visual approximation. Reference tests use independent JPL Horizons
-heliocentric ecliptic vectors for 2000-01-01 and 2026-12-22.
-Orbits stay parallel to the solar-system plane; their small arrival height
-offsets come from the direct line between the actual inclined body positions. The finale deliberately rises perpendicular to the
+Earth uses the Earth/Moon barycenter approximation. Earth's Moon uses a
+perturbed elliptical geocentric orbit, including changing node/perigee and the
+principal solar perturbations, precessed to the J2000 ecliptic frame. Formulae:
+https://www.stjarnhimlen.se/comp/ppcomp.html (sections 4, 6–9).
+A published numerical example provides a regression reference:
+https://www.stjarnhimlen.se/comp/tutorial.html (1990-04-19, section 8).
+Other satellite phases remain illustrative; their distances and sizes are real.
+Dates outside 1800–2050 are clamped to the nearest valid epoch. UTC is used
+instead of TDB, appropriate for this visual approximation. Planet reference
+tests use independent JPL Horizons heliocentric ecliptic vectors.
+A brief Earth–Moon comparison uses a distant, narrow-angle camera with both
+bodies in view and unchanged physical geometry. The same projection zoom is
+used for sky, surface rendering, rings and labels. Solar glare is a soft optical
+effect around the physical disc; it does not change the Sun's radius.
+Most viewing arcs stay parallel to the solar-system plane; Saturn's arc clears
+its ring plane. Small arrival height offsets come from the direct line between
+the actual inclined body positions. The finale deliberately rises perpendicular to the
 ecliptic for the whole-system overview; its camera orientation changes smoothly. The map is removed.
 There is no bottom subject caption. All visible planet names remain above
 their bodies, including the primary
@@ -125,3 +133,12 @@ No Star Trek imagery, music or shot sequence is included.
 The Moon uses its real radius, about 27% of Earth's diameter. Long-flight
 cruise acceleration begins during the latter half of the departure turn, with
 continuous velocity into the straight flight.
+
+### Close solar activity
+
+The close pass supplements the photographic solar map with bounded procedural
+convection and slowly evolving, surface-anchored prominence strands. These are
+artistic reconstructions, not current solar observations or a plasma simulation.
+The warm exposure combines surface detail and visible loops for readability.
+References: [NASA solar facts](https://science.nasa.gov/sun/facts/) and
+[NASA solar prominences](https://www.nasa.gov/image-article/what-solar-prominence/).

@@ -1454,3 +1454,41 @@ publication.
   pullback, and warp acceleration during turns. Gate 6.57 remains open;
   no push or closure. Reload active HDAE skill and project records after
   context shifts.
+
+## Dated Moon and fixed-altitude tour
+- Approved follow-up: fixed 40,000 km surface altitude (including the Sun),
+  live destination altitude beside speed, no gravity readout, a distant narrow-FOV
+  Earth–Moon comparison, and soft solar glare. Replace the Moon's illustrative
+  circle with a dated perturbed elliptical orbit, using fractional UTC and a
+  frozen epoch refreshed each tour. Body information panel remains future work.
+  Verify ephemeris reference, loop refresh, framing/projection, paths and HUD;
+  deploy retained Rocky for review. Gate 6.57 remains open; active skill is
+  `.agents/skills/hdae-development/SKILL.md`, reload after context shifts.
+
+## Grazing solar horizon
+- Owner requested a Sun flyby beside its curved horizon rather than looking
+  straight at the surface. Keep 40,000 km altitude, roughly half surface and
+  half space, with eased approach/departure. Near-body viewport rays reuse the
+  same photographic surface shader; no new assets, renderer, or dependencies.
+  Add a surface-coverage regression and retain route continuity checks.
+
+## Solar activity follow-up
+- Owner requests visible solar eruptions and a more realistic close surface. Add
+  restrained, anchored prominence loops with gradual motion and fine cellular
+  convection over the photographic map. Preserve bounded CPU rendering, surface
+  occlusion, and the grazing view. Verify deterministic animation and inspect
+  native frames before installing. Gate remains open for owner review.
+
+## Fixed-altitude lunar and solar activity verification
+- Fixed-altitude/lunar/solar-activity revision verified: 187 Rocky tests passed
+  (2 manual probes ignored in the normal suite), strict Clippy and release build
+  passed; architecture 6/6, formatting and diff checks passed. Native frames
+  confirm the grazing Sun horizon, active surface/prominences and full Earth–Moon
+  comparison. Three-epoch tests cover clear paths and continuous camera motion.
+  Explicit 1280x800 route benchmark passed: sampled Sun approach mean 15.9 ms,
+  p95 16.2 ms; heaviest sampled Saturn view mean 20.7 ms, p95 21.4 ms. This is
+  rendering cost, not an end-to-end frame-rate guarantee. Surface detail uses
+  a small cached tile; near-body rays share the existing photographic shader.
+  Next: install and verify hashes in retained Rocky, then owner visual review.
+  Gate 6.57 remains open. Active skill `.agents/skills/hdae-development/SKILL.md`;
+  reload skill and project checkpoint after context shifts. No push or closure.
