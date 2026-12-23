@@ -36,7 +36,11 @@ Body radius ratios derive from NASA fact sheets:
 https://nssdc.gsfc.nasa.gov/planetary/factsheet/ and
 https://nssdc.gsfc.nasa.gov/planetary/factsheet/sunfact.html . All bodies use real radii. Close passes use a fixed 40,000 km surface
 altitude, including a six-second grazing view beside the Sun's curved limb.
-Saturn's viewing arc rises clear of its tilted rings at the same surface altitude.
+Jupiter's pass gently frames its curved cloud horizon below the camera.
+Saturn's viewing arc skims 4,000 km from its tilted ring plane at the same
+40,000 km surface altitude, clearing the outer A ring before departure.
+Solar-context viewpoints favor the illuminated hemisphere; a brief eased camera
+pan shows the Sun without holding the planet in a dark-side composition.
 The corner readout reports actual camera altitude relative to the named subject,
 changing to the destination when departure aiming begins. No gravity meter is shown.
 Camera speed changes deliberately; unresolved bodies remain points at whole-system distances. Ring geometry is procedural; its color/opacity comes from the credited radial map below.

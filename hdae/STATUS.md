@@ -1,5 +1,15 @@
 # Current checkpoint
 
+- Giant-planet/daylight revision verified: 189 Rocky tests passed (2 manual
+  timing probes ignored), strict Clippy passed. New regressions require Jupiter's
+  horizon below the gaze, Saturn's 4,000 km ring-plane skim at 40,000 km surface
+  altitude, and illuminated solar-context positions. Existing three-date tests
+  retain clear paths, Sun/moon visibility and smooth velocity/orientation joins.
+  Native Jupiter/Saturn frames inspected. Next: finish release build, install
+  retained Rocky and verify hashes; owner visual acceptance remains pending.
+  Active skill `.agents/skills/hdae-development/SKILL.md`; reload after context
+  shifts. Gate 6.57 remains open; no push or closure.
+
 - Revision `71859ac` installed in retained Rocky; Outpost Login Manager restarted
   and reports active. Release/installed SHA-256 matches
   `bf95bd0915e7c9bd1a5b40d57e600be0f129d775078ac074ce87a251ec231429`.
@@ -1295,3 +1305,19 @@ Next step is owner comparison and playtest. Gate 5.6 remains open.
   convection over the photographic map. Preserve bounded CPU rendering, surface
   occlusion, and the grazing view. Verify deterministic animation and inspect
   native frames before installing. Gate remains open for owner review.
+
+## Giant-planet flybys
+- Owner requests Jupiter below the camera during a horizon flyby, and a close
+  Saturn ring pass. Add a gently blended Jupiter horizon segment, retaining later
+  Sun/moon context. Keep Saturn at 40,000 km surface altitude while passing
+  4,000 km above/below its tilted ring plane, on the arrival side. Do not cross
+  dense bands. Verify clearance, smooth route joins and native framing; deploy
+  retained Rocky for visual review. Gate 6.57 remains open.
+
+## Illuminated views and brief Sun context
+- Owner prefers the illuminated hemisphere for viewing, with a passing Sun
+  glimpse rather than a held dark-side composition. Place solar-context viewing
+  positions on the lit side of the terminator and use a smoothly peaked camera
+  pan without a dwell. Preserve Sun/companion visibility. Transport the finale
+  camera basis explicitly so changed arrival bearings cannot cause a pole flip.
+  Validate day-side geometry and continuous orientation across dated tours.

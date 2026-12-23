@@ -1503,3 +1503,30 @@ publication.
   prominence/surface activity, 40,000 km passes, live altitude and dated Moon.
   Gate 6.57 remains open; no push or closure. Reload active HDAE skill and
   project records after context shifts.
+
+## Giant-planet flybys
+- Owner requests Jupiter below the camera during a horizon flyby, and a close
+  Saturn ring pass. Add a gently blended Jupiter horizon segment, retaining later
+  Sun/moon context. Keep Saturn at 40,000 km surface altitude while passing
+  4,000 km above/below its tilted ring plane, on the arrival side. Do not cross
+  dense bands. Verify clearance, smooth route joins and native framing; deploy
+  retained Rocky for visual review. Gate 6.57 remains open.
+
+## Illuminated views and brief Sun context
+- Owner prefers the illuminated hemisphere for viewing, with a passing Sun
+  glimpse rather than a held dark-side composition. Place solar-context viewing
+  positions on the lit side of the terminator and use a smoothly peaked camera
+  pan without a dwell. Preserve Sun/companion visibility. Transport the finale
+  camera basis explicitly so changed arrival bearings cannot cause a pole flip.
+  Validate day-side geometry and continuous orientation across dated tours.
+
+## Giant-planet and daylight verification
+- Giant-planet/daylight revision verified: 189 Rocky tests passed (2 manual
+  timing probes ignored), strict Clippy passed. New regressions require Jupiter's
+  horizon below the gaze, Saturn's 4,000 km ring-plane skim at 40,000 km surface
+  altitude, and illuminated solar-context positions. Existing three-date tests
+  retain clear paths, Sun/moon visibility and smooth velocity/orientation joins.
+  Native Jupiter/Saturn frames inspected. Next: finish release build, install
+  retained Rocky and verify hashes; owner visual acceptance remains pending.
+  Active skill `.agents/skills/hdae-development/SKILL.md`; reload after context
+  shifts. Gate 6.57 remains open; no push or closure.

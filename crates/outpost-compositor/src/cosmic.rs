@@ -751,7 +751,7 @@ fn departure_pose(bodies: &[SolarBody], visit: usize) -> (V, V) {
     let next = &bodies[VISITS[visit + 1].body];
     let delta = next.p.sub(body.p);
     let radial = V::new(delta.x, delta.y, 0.0).unit();
-    let distance = (body.radius * 5.8)
+    let mut distance = (body.radius * 5.8)
         .max(viewing_distance(body.radius))
         .min(delta.length() * 0.72)
         .max(body.radius * 2.6);
@@ -773,6 +773,11 @@ fn departure_pose(bodies: &[SolarBody], visit: usize) -> (V, V) {
                 .total_cmp(&yaw_delta(from, *b).abs())
         })
         .unwrap();
+    if body.map == 3 {
+        let axis = V::new(0.0, -body.tilt.sin(), body.tilt.cos());
+        let planar = radial.sub(axis.mul(radial.dot(axis))).length();
+        distance = distance.max(body.radius * 3.0 / planar);
+    }
     let mut eye = body.p.add(radial.mul(distance));
     // Moon departures must clear their parent before committing to the direct
     // interplanetary leg. Shift only the clearance endpoint, never bend flight.
@@ -839,7 +844,13 @@ fn context_pose(bodies: &[SolarBody], index: usize, other: usize, from: (V, V)) 
     let body = &bodies[index];
     let away = body.p.sub(bodies[other].p).unit();
     let radius = viewing_distance(body.radius);
-    let offset = (body.radius / radius).asin().max(0.38) + 0.12;
+    let offset = if other == 9 {
+        // Stay on the illuminated side of the terminator; glimpse the Sun
+        // with a brief camera pan rather than parking behind the planet.
+        PI * 0.5 + 0.25
+    } else {
+        (body.radius / radius).asin().max(0.38) + 0.12
+    };
     [-offset, offset]
         .into_iter()
         .map(|angle| {
@@ -866,10 +877,13 @@ fn saturn_clear_pose(body: &SolarBody, pose: (V, V), reference: V) -> (V, V) {
         -1.0
     };
     let radial = pose.0.sub(body.p);
-    let xy = V::new(radial.x, radial.y, 0.0).unit();
+    let along_ring = radial.sub(axis.mul(radial.dot(axis))).unit();
+    let height = 4000.0 / AU_KM;
+    let distance = viewing_distance(body.radius);
     (
         body.p
-            .add(V::new(xy.x * 0.8, xy.y * 0.8, sign * 0.6).mul(viewing_distance(body.radius))),
+            .add(along_ring.mul((distance * distance - height * height).sqrt()))
+            .add(axis.mul(sign * height)),
         body.p,
     )
 }
@@ -907,13 +921,28 @@ fn viewing_pose(bodies: &[SolarBody], visit: usize, phase: f64) -> (V, V) {
             context_pose(bodies, index, 11, sun),
             start.0.sub(body.p),
         );
-        return if phase < 0.2 {
+        let pose = if phase < 0.2 {
             orbit_blend(body.p, start, lifted, phase / 0.2)
         } else if phase < 0.6 {
             orbit_blend(body.p, lifted, sun, (phase - 0.2) / 0.35)
         } else {
             orbit_blend(body.p, sun, moon, (phase - 0.6) / 0.35)
         };
+        // Interpolating ecliptic latitude can dip through a tilted ring plane.
+        // Keep the arc on the arrival side at a controlled ring-plane height.
+        let axis = V::new(0.0, -body.tilt.sin(), body.tilt.cos());
+        let a = start.0.sub(body.p).dot(axis);
+        let b = lifted.0.sub(body.p).dot(axis);
+        let height = a + (b - a) * smooth(phase / 0.2);
+        let radial = pose.0.sub(body.p);
+        let planar = radial.sub(axis.mul(radial.dot(axis))).unit();
+        let distance = viewing_distance(body.radius);
+        return (
+            body.p
+                .add(planar.mul((distance * distance - height * height).sqrt()))
+                .add(axis.mul(height)),
+            body.p,
+        );
     }
     let sun = context_pose(bodies, index, 9, start);
     if let Some(other) = companion(index) {
@@ -944,9 +973,19 @@ fn route_pose(bodies: &[SolarBody], visit: usize, phase: f64) -> (V, V) {
     // acceleration at the join, rather than easing the clearance to a stop.
     let launch =
         ((u - departure_ramp_start(visit)) / (1.0 - departure_ramp_start(visit))).clamp(0.0, 1.0);
-    let eye = orbit_blend(body.p, end, departure, (u / 0.8).min(1.0))
+    let mut eye = orbit_blend(body.p, end, departure, (u / 0.8).min(1.0))
         .0
         .add(direction.mul(extension * (2.0 * launch.powi(3) - launch.powi(4))));
+    if body.map == 3 {
+        // Retain the skim height until outside the A ring; only then descend
+        // onto the outgoing interplanetary plane, with a smooth release.
+        let axis = V::new(0.0, -body.tilt.sin(), body.tilt.cos());
+        let radial = eye.sub(body.p);
+        let planar = radial.sub(axis.mul(radial.dot(axis))).length();
+        let keep = 1.0 - smooth((planar / body.radius - 2.4) / 0.2);
+        let height = end.0.sub(body.p).dot(axis);
+        eye = eye.add(axis.mul((height - radial.dot(axis)) * keep));
+    }
     let next = bodies[VISITS[visit + 1].body].p;
     let forward = turn_heading(
         end.1.sub(end.0).unit(),
@@ -1063,7 +1102,14 @@ fn overview_camera(bodies: &[SolarBody], t: f64) -> Camera {
             .sub(start)
             .unit()
             .spherical_lerp(vertical.mul(-1.0), u);
-        Camera::with_pole(eye, eye.add(forward), vertical.spherical_lerp(top_up, u))
+        // Transport a perpendicular basis, then ease the final roll. Blending
+        // unrelated pole vectors can become parallel to the gaze and flip.
+        let right = target.sub(start).unit().cross(vertical).unit();
+        let transported_up = right.cross(forward).unit();
+        let final_up = right.cross(vertical.mul(-1.0)).unit();
+        let roll = top_up.dot(right).atan2(top_up.dot(final_up)) * u;
+        let pole = transported_up.mul(roll.cos()).add(right.mul(roll.sin()));
+        Camera::with_pole(eye, eye.add(forward), pole)
     } else if t < 740.0 {
         let u = smooth((t - 720.0) / 20.0);
         let target = bodies[7].p.mul(1.0 - u);
@@ -1143,21 +1189,46 @@ fn contextual_camera(base: Camera, bodies: &[SolarBody], t: f64) -> Camera {
         VISITS[index].end
     };
     let phase = (t - start) / (end - start);
-    let (other, blend) = if phase < 0.5 {
+    let sun_end = if body == 4 { 0.6 } else { 0.5 };
+    let (other, blend) = if phase < sun_end {
         (
             9,
-            smooth(phase / 0.25) * (1.0 - smooth((phase - 0.4) / 0.1)),
+            if body == 4 {
+                smooth((phase - 0.2) / 0.2) * (1.0 - smooth((phase - 0.4) / 0.2))
+            } else {
+                smooth(phase / 0.25) * (1.0 - smooth((phase - 0.25) / 0.25))
+            },
         )
     } else if let Some(other) = companion(body) {
         (
             other,
-            smooth((phase - 0.5) / 0.25) * (1.0 - smooth((phase - 0.9) / 0.1)),
+            smooth((phase - sun_end) / (0.8 - sun_end)) * (1.0 - smooth((phase - 0.9) / 0.1)),
         )
     } else {
         return base;
     };
     let toward = bodies[other].p.sub(base.eye).unit();
-    let offset = base.forward.spherical_lerp(toward, blend * 0.5);
+    let mut offset = base.forward.spherical_lerp(
+        toward,
+        blend
+            * if other == 9 {
+                0.85
+            } else if body == 5 {
+                0.7
+            } else {
+                0.5
+            },
+    );
+    if body == 4 {
+        // Pitch gently above Jupiter's limb: clouds below, space above,
+        // then resume the Sun/moon context before the departure turn.
+        let inward = bodies[body].p.sub(base.eye).unit();
+        let up = V::new(0.0, 0.0, 1.0).sub(inward.mul(inward.z)).unit();
+        let angle = (bodies[body].radius / bodies[body].p.sub(base.eye).length()).asin();
+        let horizon = inward.mul(angle.cos()).add(up.mul(angle.sin()));
+        let skim = smooth(phase / 0.18) * (1.0 - smooth((phase - 0.25) / 0.10));
+        offset = offset.spherical_lerp(horizon, skim);
+    }
     Camera::new(base.eye, base.eye.add(offset))
 }
 fn aim_times_for_view(body: usize) -> f64 {
@@ -2882,6 +2953,39 @@ mod tests {
         }
     }
     #[test]
+    fn solar_context_positions_favor_the_lit_hemisphere() {
+        for day in [2451545.0, 2461396.5, 2462502.5] {
+            let bodies = solar_bodies_at(0.0, day);
+            for (visit, stop) in VISITS.iter().enumerate().filter(|(_, v)| v.body < 8) {
+                let planet = &bodies[stop.body];
+                let pose = context_pose(&bodies, stop.body, 9, arrival_pose(&bodies, visit));
+                let lit = pose.0.sub(planet.p).unit().dot(planet.p.mul(-1.0).unit());
+                assert!(lit > 0.20, "dark solar context for {}", stop.body);
+            }
+        }
+    }
+    #[test]
+    fn giant_flybys_frame_jupiter_below_and_skim_saturn_rings() {
+        for day in [2451545.0, 2461396.5, 2462502.5] {
+            let bodies = solar_bodies_at(366.0, day);
+            let cam = solar_camera_at(366.0, day);
+            let inward = bodies[4].p.sub(cam.eye).unit();
+            let angle = (bodies[4].radius / bodies[4].p.sub(cam.eye).length()).asin();
+            assert!((cam.forward.dot(inward) - angle.cos()).abs() < 1e-6);
+            assert!(cam.forward.z > inward.z);
+            let (_, y, _) = cam.view(bodies[4].p, 1280.0, 800.0).unwrap();
+            assert!(y > 800.0, "Jupiter must sit below its horizon");
+            let visit = VISITS.iter().position(|v| v.body == 5).unwrap();
+            let saturn = &bodies[5];
+            let axis = V::new(0.0, -saturn.tilt.sin(), saturn.tilt.cos());
+            for phase in [0.2, 0.4, 0.6, 0.8, 1.0] {
+                let eye = viewing_pose(&bodies, visit, phase).0.sub(saturn.p);
+                assert!((eye.dot(axis).abs() * AU_KM - 4000.0).abs() < 0.01);
+                assert!(((eye.length() - saturn.radius) * AU_KM - 40000.0).abs() < 0.01);
+            }
+        }
+    }
+    #[test]
     fn contextual_passes_show_the_sun_and_companions() {
         for day in [2451545.0, 2461396.5, 2462502.5] {
             let bodies = solar_bodies_at(0.0, day);
@@ -3218,8 +3322,12 @@ mod tests {
                     let (eye, _) = route_pose(&bodies, index, phase);
                     let end_z = route_pose(&bodies, index, 1.0).0.z;
                     let body_z = bodies[visit.body].p.z;
-                    let allowance = viewing_distance(bodies[visit.body].radius)
-                        * if visit.body == 5 { 0.65 } else { 0.2 };
+                    let allowance = if visit.body == 5 {
+                        eye.sub(bodies[visit.body].p).length() * bodies[visit.body].tilt.sin()
+                            + 4000.0 / AU_KM
+                    } else {
+                        viewing_distance(bodies[visit.body].radius) * 0.2
+                    };
                     assert!(
                         eye.z >= body_z.min(end_z) - allowance,
                         "low z for {}",
