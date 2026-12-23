@@ -1,5 +1,18 @@
 # Current checkpoint
 
+- Whole-system finale verified: 157 Rocky tests, strict Clippy/build,
+  architecture 6/6, formatting/diff and scene export passed. Route render
+  means 5.199–18.370 ms (not live FPS). Next: deploy and owner visual review.
+  Gate 6.57 remains open.
+
+- Owner replaces the reverse planet visits with a whole-system finale: leave
+  Neptune, rise perpendicular to the ecliptic, pull back to frame all planets,
+  hold a labeled overview for 15 seconds, then withdraw and return directly to
+  the opening Sun approach. Keep the ten-minute loop and outbound route.
+  The overhead finale explicitly supersedes level-flight restrictions there.
+  Verify joins/roll, clearance, complete planet visibility and no return visits;
+  export frames/profile and deploy retained Rocky for owner visual review.
+
 - Revision `52910f5` deployed to retained Rocky; OLM restarted active.
   Installed/release SHA-256 matches:
   `270a4d3282253dd0ea9dfc9761346f58b724d46e7711119bf69b3f4fd00c2464`.

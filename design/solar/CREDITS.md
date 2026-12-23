@@ -61,7 +61,8 @@ intersections and Sun-relative shading. All eight planets retain photographic
 maps; these are rendered reconstructions, not recordings of a real flight.
 The 600-second route approaches the Sun, visits Mercury, Venus, Earth, Moon,
 Mars, Jupiter, Europa, Ganymede, Saturn, Enceladus, Uranus and Neptune, then
-returns through every planetary region to a solar pass and retreat. The Saturn
+rises above Neptune into a perpendicular whole-system view, holds all eight
+planet positions for 15 seconds, withdraws, and loops into the Sun approach. The Saturn
 pass stays level with Saturn and outside the tilted A ring. Physical body
 radii and local moon distances are retained. Planet-to-Sun distances are
 compressed to 25% for readability, preserving dated directions. Travel time and camera
@@ -76,7 +77,8 @@ epoch. UTC is used instead of TDB, appropriate
 for this visual approximation. Reference tests use independent JPL Horizons
 heliocentric ecliptic vectors for 2000-01-01 and 2026-12-22.
 The camera stays level with each body, with actual orbital height changes only
-during distant transfers; no artificial climbs or banking. The map is removed.
+during distant transfers. The finale deliberately rises perpendicular to the
+ecliptic for the whole-system overview; its camera orientation changes smoothly. The map is removed.
 Primary subjects have bottom captions while visible. Every planet
 has a readable label when on-screen and unoccluded. Moons additionally must
 resolve to at least three pixels across before their names appear.

@@ -536,6 +536,10 @@ impl Camera {
         } else {
             V::new(0.0, 0.0, 1.0)
         };
+        Self::with_pole(eye, target, pole)
+    }
+    fn with_pole(eye: V, target: V, pole: V) -> Self {
+        let forward = target.sub(eye).unit();
         let right = forward.cross(pole).unit();
         let up = right.cross(forward).unit();
         Self {
@@ -655,7 +659,6 @@ const VISITS: [Visit; 13] = [
         end: 520.0,
     },
 ];
-const RETURN_BODIES: [usize; 9] = [7, 6, 5, 4, 3, 2, 1, 0, 9];
 fn opening_direction() -> V {
     V::new(0.25, -0.90, 0.0).unit()
 }
@@ -823,14 +826,63 @@ fn transfer_position(a: (V, V), b: (V, V), phase: f64) -> (V, V) {
     eye.z = a.0.z * (1.0 - height_phase) + b.0.z * height_phase;
     (eye, target)
 }
+fn overview_height(bodies: &[SolarBody]) -> f64 {
+    bodies
+        .iter()
+        .take(8)
+        .map(|b| b.p.length())
+        .fold(0.0, f64::max)
+        * 3.2
+}
+fn overview_camera(bodies: &[SolarBody], t: f64) -> Camera {
+    let vertical = V::new(0.0, 0.0, 1.0);
+    let top_up = opening_direction().mul(-1.0);
+    let height = overview_height(bodies);
+    if t < 540.0 {
+        // Leave Neptune once, rise above its plane and turn into the overhead view.
+        let u = smooth((t - 520.0) / 20.0);
+        let (start, target) = visit_pose(bodies, 7, 1.0);
+        let offset = start.sub(bodies[7].p);
+        let radius = (offset.length().ln() * (1.0 - u) + height.ln() * u).exp();
+        let eye = bodies[7]
+            .p
+            .add(offset.unit().spherical_lerp(vertical, u).mul(radius));
+        let forward = target
+            .sub(start)
+            .unit()
+            .spherical_lerp(vertical.mul(-1.0), u);
+        Camera::with_pole(eye, eye.add(forward), vertical.spherical_lerp(top_up, u))
+    } else if t < 560.0 {
+        let u = smooth((t - 540.0) / 20.0);
+        let target = bodies[7].p.mul(1.0 - u);
+        Camera::with_pole(target.add(vertical.mul(height)), target, top_up)
+    } else if t < 575.0 {
+        // Fifteen seconds at a true right angle, with every planetary position visible.
+        Camera::with_pole(vertical.mul(height), V::default(), top_up)
+    } else {
+        // Pull all the way out and gently recover the opening heading; the next
+        // loop approaches the Sun directly, without revisiting the planets.
+        let u = smooth((t - 575.0) / 25.0);
+        let direction = vertical.spherical_lerp(opening_direction(), u);
+        let radius = (height.ln() * (1.0 - u) + 100.0f64.ln() * u).exp();
+        Camera::with_pole(
+            direction.mul(radius),
+            V::default(),
+            top_up.spherical_lerp(vertical, u),
+        )
+    }
+}
 fn solar_camera_at(time: f64, day: f64) -> Camera {
     let t = time.rem_euclid(JOURNEY_SECONDS);
     let bodies = solar_bodies_at(t, day);
+    if t >= 520.0 {
+        return overview_camera(&bodies, t);
+    }
     let (eye, target) = if t < 20.0 {
         let u = smooth(t / 20.0);
         let d = (100.0f64.ln() * (1.0 - u) + (SUN_RADIUS * 3.6).ln() * u).exp();
         (opening_direction().mul(d), V::default())
-    } else if t < 520.0 {
+    } else {
         let index = VISITS.iter().position(|v| t < v.end).unwrap();
         let visit = VISITS[index];
         let start = if index == 0 { 20.0 } else { visit.start };
@@ -845,26 +897,6 @@ fn solar_camera_at(time: f64, day: f64) -> Camera {
                 (t - departure) / transit,
             )
         }
-    } else if t < 570.0 {
-        let leg = ((t - 520.0) / 6.25).floor() as usize;
-        let phase = (t - 520.0 - leg as f64 * 6.25) / 6.25;
-        transfer(
-            visit_pose(&bodies, RETURN_BODIES[leg], 1.0),
-            visit_pose(&bodies, RETURN_BODIES[leg + 1], 1.0),
-            phase,
-        )
-    } else if t < 580.0 {
-        let u = smooth((t - 570.0) / 10.0);
-        let (start, _) = close_pose(&bodies[9], 1.0);
-        let dir = start.unit().spherical_lerp(opening_direction(), u);
-        (
-            dir.mul(SUN_RADIUS * (3.6 + 2.0 * (PI * u).sin().powi(2))),
-            V::default(),
-        )
-    } else {
-        let u = smooth((t - 580.0) / 20.0);
-        let d = ((SUN_RADIUS * 3.6).ln() * (1.0 - u) + 100.0f64.ln() * u).exp();
-        (opening_direction().mul(d), V::default())
     };
     Camera::new(eye, target)
 }
@@ -1365,7 +1397,14 @@ fn solar_caption(time: f64) -> (&'static str, f64) {
     if let Some(visit) = VISITS.iter().find(|v| t >= v.start && t < v.end) {
         (BODY_NAMES[visit.body], 1.0)
     } else {
-        ("Homeward to the Sun", 1.0)
+        (
+            if t < 575.0 {
+                "The Solar System"
+            } else {
+                "Returning to the Sun"
+            },
+            1.0,
+        )
     }
 }
 fn draw_solar_caption(c: &Context, w: f64, h: f64, time: f64) -> Result<(), Error> {
@@ -1884,15 +1923,10 @@ mod tests {
         }
     }
     fn route_boundaries() -> Vec<f64> {
-        let mut points = vec![0.0, 20.0, 150.0, 570.0, 580.0, 600.0];
+        let mut points = vec![0.0, 20.0, 150.0, 520.0, 540.0, 560.0, 575.0, 600.0];
         for visit in &VISITS[..12] {
             for f in [0.0, 0.32, 0.68, 1.0] {
                 points.push(visit.end - 10.0 + f * 10.0);
-            }
-        }
-        for leg in 0..8 {
-            for f in [0.0, 0.32, 0.68, 1.0] {
-                points.push(520.0 + (leg as f64 + f) * 6.25);
             }
         }
         points
@@ -1973,6 +2007,38 @@ mod tests {
         assert!(solar_camera(20.0).eye.length() < SUN_RADIUS * 4.0);
         // Sun stays centered in the distant opening and closing view.
         assert!(solar_camera(0.0).forward.dot(opening_direction()) < -0.9999);
+    }
+    #[test]
+    fn ending_holds_entire_system_overhead_without_return_visits() {
+        for day in [2451545.0, 2461396.5, 2462502.5] {
+            let bodies = solar_bodies_at(0.0, day);
+            for t in [560.0, 565.0, 574.9] {
+                let cam = solar_camera_at(t, day);
+                assert!(cam.forward.dot(V::new(0.0, 0.0, -1.0)) > 0.999999);
+                for i in 0..8 {
+                    let (x, y, _) = visible_label(i, &bodies, cam, 1280.0, 800.0).unwrap();
+                    assert!(x > 40.0 && x < 1240.0 && y > 40.0 && y < 760.0);
+                }
+            }
+            let mut prior = 0.0;
+            for tick in 5200..6000 {
+                let t = tick as f64 / 10.0;
+                let cam = solar_camera_at(t, day);
+                let nearest = bodies
+                    .iter()
+                    .take(8)
+                    .map(|b| cam.eye.sub(b.p).length())
+                    .fold(f64::MAX, f64::min);
+                // Retreat monotonically from Neptune, then stay at overview
+                // distance while centering over the inclined planetary orbits.
+                if t < 540.0 {
+                    assert!(nearest + 1e-7 >= prior, "return descent at {t} day {day}");
+                } else {
+                    assert!(nearest > overview_height(&bodies) * 0.95);
+                }
+                prior = nearest;
+            }
+        }
     }
     #[test]
     fn off_axis_parent_planet_cannot_cover_the_starfield() {

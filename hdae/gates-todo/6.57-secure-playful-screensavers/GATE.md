@@ -11,6 +11,14 @@ current-user unlock through OLM.
 
 ## Approved scope
 
+- Owner replaces the reverse planet visits with a whole-system finale: leave
+  Neptune, rise perpendicular to the ecliptic, pull back to frame all planets,
+  hold a labeled overview for 15 seconds, then withdraw and return directly to
+  the opening Sun approach. Keep the ten-minute loop and outbound route.
+  The overhead finale explicitly supersedes level-flight restrictions there.
+  Verify joins/roll, clearance, complete planet visibility and no return visits;
+  export frames/profile and deploy retained Rocky for owner visual review.
+
 - Owner clarified moon visibility: omit labels for unresolved distant moons
   (e.g. Jupiter's moons from Earth). Require at least 3px apparent diameter
   plus viewport visibility and no occlusion; planet labels retain no size cutoff.
@@ -871,6 +879,17 @@ current-user unlock through OLM.
   matches, as do host/guest changed source hashes. OLM restarted active.
   Gate remains open for owner visual/live-motion review; tests do not establish
   subjective smoothness. No push, publication or closure.
+
+## Whole-system finale verification
+- Replaced reverse planet visits with Neptune retreat, overhead centering,
+  a 15-second perpendicular overview, and a smooth withdrawal to the Sun approach.
+- Rocky release suite: 157 passed, 2 manual tests ignored. Strict release
+  Clippy/build, architecture 6/6, formatting/diff and production scene export
+  passed (`/tmp/outpost-overhead-finale`). Three dated route fixtures verify
+  clearance, continuous camera orientation, all eight visible planets and no
+  return visits. Native overview frame inspected.
+- Route CPU sampling: means 5.199–18.370 ms, worst p95 18.674 ms; maximum
+  29.290 ms. These are render costs, not live FPS. Owner motion review remains.
 
 ## Decisions and limitations
 - Owner accepted the corrected existing-light twinkle, named this scene
