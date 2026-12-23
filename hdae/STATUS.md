@@ -1,5 +1,14 @@
 # Current checkpoint
 
+- Revision `f0be884` deployed to retained Rocky VM. Installed/release SHA-256
+  `43c3838ec38afff77fc0166d781c6e806d1d807ad87a45a95bd36389d3899a38`
+  and host/guest cosmic source hashes match. OLM restarted active. Final 152
+  tests, strict Clippy/build, architecture 6/6, format/diff checks, route timing
+  and full production scene export passed. 60% orbital spacing, persistent
+  labels, brighter stars and smooth exposed Milky Way installed. Timing had
+  one Sun-view outlier (37.6 ms); no live FPS claim. Next: owner visual review
+  of scale/label readability/sky exposure. Gate 6.57 remains open, no push.
+
 - Owner approved modest cinematic distance compression after checking physical
   perspective, persistent labels (superseding fading), and much more visible
   Milky Way/stars, especially away from the Sun. Current epoch physical Sun

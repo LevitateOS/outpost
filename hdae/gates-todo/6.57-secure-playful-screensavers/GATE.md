@@ -745,9 +745,14 @@ current-user unlock through OLM.
 - Initial revised suite: 152 tests passed, strict release Clippy/build and
   architecture 6/6 passed. Route timing passed: sampled means 5.028–17.055 ms;
   one Sun sample p95 37.489 ms/max 37.561 ms, other p95 values <=15.332 ms.
-  This is CPU cost, not measured live FPS. Final label-edge adjustment is being
-  rebuilt and tested; deployment pending. Native Earth frame reviewed with
-  smoother visible galactic detail, brighter stars and persistent labels.
+  This is CPU cost, not measured live FPS. Final label-edge adjustment passed
+  all 152 tests, strict Clippy and production build; full scene export passed
+  in `/tmp/outpost-readable-tour`. Native Earth frame reviewed with smoother
+  visible galactic detail, brighter stars and persistent labels.
+- Revision `f0be884` deployed; release/installed SHA-256
+  `43c3838ec38afff77fc0166d781c6e806d1d807ad87a45a95bd36389d3899a38`
+  matches and changed source hashes match host/guest. OLM restarted active.
+  Owner visual/live review remains required. No push or closure.
 
 ## Level-flight revision evidence
 - Removed the transfer lift, Sun opening pitch, elevated comparison poses and
