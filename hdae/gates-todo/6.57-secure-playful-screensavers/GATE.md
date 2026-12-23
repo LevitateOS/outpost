@@ -1641,3 +1641,13 @@ publication.
 - Next: retained Rocky installation and hash comparison, then owner visual review.
   Gate 6.57 remains open; no push or closure. Reload active HDAE skill and records
   after context shifts.
+
+## UTC Earth and target HUD deployment
+- Revision `64dbf2b` installed in retained Rocky; OLM restarted active.
+  Release/installed SHA-256 matches
+  `599d1d26be653e9422676eeef35534609f2eeae639547c3ed629dafe9b4d748b`;
+  both renderer and ephemeris source hashes match host/guest. 188 tests,
+  strict Clippy, release, architecture and formatting checks passed.
+- Next: owner visual review of UTC Earth orientation, steady Target Altitude,
+  two-decimal impulse and earlier orbit motion. Gate remains open; no push or
+  closure. Reload active HDAE skill and records after context shifts.
