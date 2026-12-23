@@ -1791,3 +1791,23 @@ publication.
 - Host: 63 tests passed, one manual timing probe excluded; architecture 6/6,
   formatting and diff checks passed. Final Rocky verification/deployment pending.
   Gate remains open for visual review; no push, merge or closure.
+
+## Spacecraft and continuous-approach deployment
+- Renderer revision `3fef839`, credits `3d5258a`, and asset preparation `8bc0c29`
+  installed in retained Rocky. OLM restarted active at 2026-12-23 17:05:14 UTC;
+  clean greeter startup, running compositor PID 159452. Release, installed and
+  running executable SHA-256 all match:
+  `783b6922c797d7baee704259ba0f8b149227696d87f1b5262fea1edfd4590f9d`.
+- Host/guest renderer, mesh module and every spacecraft asset hash match.
+  Final Rocky suite: 196 passed, two manual probes excluded; strict Clippy and
+  release passed. Explicit full-route CPU probe passed at 1280x800: ISS mean
+  26.9 ms/p95 27.2 ms; Hubble mean 32.0 ms/p95 32.2 ms; Discovery mean 18.3 ms;
+  Voyager mean 8.5 ms. Close Earth rendering is the main added cost. These are
+  render costs, not a 60fps or end-to-end smoothness guarantee.
+- Mercury keeps its original viewing duration; the over-eased approach stall
+  is fixed. Four spacecraft visits, short parent-framing moon passes and the
+  tighter Earth/Moon ellipse are available for owner review. Native frames
+  inspected. No Cassini spacecraft, live spacecraft ephemerides or film assets.
+- Next: owner visual review in the retained VM. Gate 6.57 remains open; no push,
+  merge, closure or VM reboot. Active skill
+  `.agents/skills/hdae-development/SKILL.md`; reload after context shifts.
