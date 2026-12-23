@@ -1127,3 +1127,14 @@ publication.
   near-plane failure is fixed. No production rendering-path changes.
 - Keep the 13-minute loop and overhead finale. Owner motion/visual review is
   still required; no gate closure or publication.
+
+## Contextual viewing deployment
+- Revision `7434a22` deployed to retained Rocky; OLM restarted active.
+  Release/installed SHA-256 matches:
+  `b66aa7c49d0939df570eee3c85f640c423d300f0e186ccd06313b617cdb08073`.
+  Changed source hash matches host/guest. 166 tests, strict Clippy/build,
+  architecture 6/6, formatting/diff and native paired-view inspection passed.
+  Bounded route timing probe completed: means 5.426–122.454ms, worst p95
+  175.621ms, max 547.877ms. Variable timing is not live smoothness acceptance.
+  Next: owner review of contextual passes, departures and bottom-caption handoff.
+  Gate 6.57 remains open; no push or closure.
