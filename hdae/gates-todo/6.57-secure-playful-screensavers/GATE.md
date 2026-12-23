@@ -1373,3 +1373,13 @@ publication.
   review of 50% larger Moon, persistent planet names, parent-system moon names
   and occlusion fades. Gate 6.57 stays open; no push or closure. Reload active
   `.agents/skills/hdae-development/SKILL.md` and HDAE records after context shifts.
+
+## Immediate cruise acceleration
+- Owner requests rapid acceleration instead of lingering at quarter impulse
+  after departure. Reduce the cruise curve's departure-tail exponent from 1.35
+  to 0.6; retain the shared nonzero clearance velocity and arrival-side curve.
+  New three-epoch regression requires low-impulse planet departures to exceed
+  1.5x handoff speed within 0.5s and 3x within 1s. All 179 Rocky tests passed,
+  including continuous handoffs, progressive braking and camera clearance.
+  Next lint/build, native departure frames and retained-VM deployment; Gate
+  6.57 stays open for visual review.

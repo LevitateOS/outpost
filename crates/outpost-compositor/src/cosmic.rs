@@ -936,7 +936,9 @@ fn flight_progress(a: (V, V), b: (V, V), phase: f64, launch_rate: f64) -> f64 {
     let near_b = (b.0.sub(b.1).length() / length).clamp(1e-7, 0.25);
     // A steeper continuous bell of speed: quieter endpoints, a faster cruise
     // peak, and the existing early braking through the final half.
-    let lo = near_a.ln() * 1.35;
+    // A shallower departure tail gets cruise pulling immediately, rather
+    // than holding the carried clearance speed for several seconds.
+    let lo = near_a.ln() * 0.6;
     let hi = -near_b.ln() * 1.35;
     let sigmoid = |x: f64| 1.0 / (1.0 + (-x).exp());
     let u = 1.0 - (1.0 - smooth(earlier_progress(phase))).powi(2);
@@ -2584,6 +2586,31 @@ mod tests {
                 let before = travel_speed_c(departure - 0.001, day);
                 let after = travel_speed_c(departure + 0.001, day);
                 assert!((before - after).abs() < join_speed * 0.01);
+            }
+        }
+    }
+    #[test]
+    fn low_impulse_departures_accelerate_without_a_cruise_plateau() {
+        for day in [2451545.0, 2461396.5, 2462502.5] {
+            for (i, visit) in VISITS.iter().enumerate().take(VISITS.len() - 1) {
+                if transfer_seconds(i) < 20.0 {
+                    continue;
+                }
+                let start = visit.end - transfer_seconds(i);
+                let speed = travel_speed_c(start, day);
+                if speed >= 1.0 {
+                    continue;
+                }
+                assert!(
+                    travel_speed_c(start + 0.5, day) > speed * 1.5,
+                    "slow half-second launch from {} on {day}",
+                    visit.body
+                );
+                assert!(
+                    travel_speed_c(start + 1.0, day) > speed * 3.0,
+                    "low impulse plateau from {} on {day}",
+                    visit.body
+                );
             }
         }
     }

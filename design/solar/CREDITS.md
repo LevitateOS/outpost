@@ -97,7 +97,8 @@ straight flight (6 seconds to moons, 20 seconds to planets), with no final
 correction. Saved moon travel time is spent in the preceding contextual view;
 arrival and departure viewpoints remain outside the neighboring bodies.
 Travel progress uses a steeper logarithmic body-scale curve for a faster cruise
-peak and a continuous baseline velocity through departure. The clearance and
+peak and a continuous baseline velocity through departure. The shallower
+departure tail starts cruise acceleration promptly instead of holding low impulse. The clearance and
 flight share velocity and zero acceleration at their join; the baseline remains
 until cruise takes over, then brakes smoothly to zero on arrival. Short-hop
 velocity is bounded by the remaining flight distance.

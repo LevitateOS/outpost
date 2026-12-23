@@ -1,5 +1,14 @@
 # Current checkpoint
 
+- Owner requests rapid acceleration instead of lingering at quarter impulse
+  after departure. Reduce the cruise curve's departure-tail exponent from 1.35
+  to 0.6; retain the shared nonzero clearance velocity and arrival-side curve.
+  New three-epoch regression requires low-impulse planet departures to exceed
+  1.5x handoff speed within 0.5s and 3x within 1s. All 179 Rocky tests passed,
+  including continuous handoffs, progressive braking and camera clearance.
+  Next lint/build, native departure frames and retained-VM deployment; Gate
+  6.57 stays open for visual review.
+
 - Revision `2fb301c` installed in retained Rocky; OLM restarted active.
   Release/installed SHA-256 matches:
   `93c365421810cd77888fdae287dfa4c219c44b00a80b919213a9a87bd05999d3`.
