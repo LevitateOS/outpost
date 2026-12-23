@@ -31,11 +31,13 @@ They are not unmodified NASA photographs.
 
 ## Presentation
 
-Planet radii and orbital distances use the same AU scale, with NASA fact-sheet
-ratios: https://nssdc.gsfc.nasa.gov/planetary/factsheet/ and
-https://nssdc.gsfc.nasa.gov/planetary/factsheet/sunfact.html . Circular coplanar
-orbits, fixed starting phases and accelerated rotations are illustrative, not a
-dated ephemeris. Earth has its Moon at the corresponding physical scale.
+Planet centers use astronomical-unit distances from the dated model below.
+Body radius ratios derive from NASA fact sheets:
+https://nssdc.gsfc.nasa.gov/planetary/factsheet/ and
+https://nssdc.gsfc.nasa.gov/planetary/factsheet/sunfact.html . All bodies are
+uniformly enlarged 4x for visibility. Local moon systems (radii and gaps) are
+also enlarged 4x, preserving their previous apparent spacing and clearances.
+They are illustrative, not physically sized local systems.
 Camera speed changes deliberately; unresolved bodies remain points at whole-system distances. Ring geometry is procedural; its color/opacity comes from the credited radial map below.
 No NASA or Solar System Scope endorsement is implied. These credits travel
 with the source and install as `/usr/share/outpost/SOLAR-CREDITS.md`; the Solar Journey chooser also names the texture providers
@@ -63,15 +65,15 @@ The 780-second route approaches the Sun, visits Mercury, Venus, Earth, Moon,
 Mars, Jupiter, Europa, Ganymede, Saturn, Enceladus, Uranus and Neptune, then
 rises above Neptune into a perpendicular whole-system view, holds all eight
 planet positions for 15 seconds, withdraws, and loops into the Sun approach. The Saturn
-pass stays level with Saturn and outside the tilted A ring. Physical body
-radii and local moon distances are retained. Planet-to-Sun distances are
-compressed to 25% for readability, preserving dated directions. Travel time and camera
+pass stays level with Saturn and outside the tilted A ring. The former 25% orbital compression is inverted: planet centers now use real
+AU distances, while bodies, local moon systems and the distant opening are
+enlarged fourfold to preserve the approved appearance. Travel time and camera
 motion are cinematic, not a feasible spacecraft flight. The current UTC date
 is captured for each thirteen-minute loop and held fixed throughout it. Planetary
 locations use JPL's approximate Keplerian elements (Table 1, 1800–2050):
 https://ssd.jpl.nasa.gov/planets/approx_pos.html
 Earth uses the Earth/Moon barycenter approximation; satellite phases are
-illustrative circular orbits at physical distances, not accurate lunar or
+illustrative enlarged circular orbits, not accurate lunar or
 satellite ephemerides. Dates outside 1800–2050 are clamped to the nearest valid
 epoch. UTC is used instead of TDB, appropriate
 for this visual approximation. Reference tests use independent JPL Horizons
@@ -79,7 +81,9 @@ heliocentric ecliptic vectors for 2000-01-01 and 2026-12-22.
 Orbits stay parallel to the solar-system plane; their small arrival height
 offsets come from the direct line between the actual inclined body positions. The finale deliberately rises perpendicular to the
 ecliptic for the whole-system overview; its camera orientation changes smoothly. The map is removed.
-The acquired subject keeps its bottom caption until the next acquisition, including travel. Its floating name is suppressed. At most three secondary
+The destination keeps its floating name until it is acquired and resolves to a
+four-pixel disc. Its name then moves to the bottom through arrival and viewing,
+until the next resolved destination takes over. At most three secondary
 names identify visible bodies, prioritizing the next destination and then larger
 apparent bodies. Destination names remain eligible even when unresolved;
 other moons must resolve to at least three pixels across. Labels stay fixed above their objects. Overlap hides the farther label until
@@ -90,9 +94,14 @@ visits frame their parent planet. Wider arcs are used only for these contextual
 views, without a prescribed full circuit. The camera aims ahead while clearing
 the old body, then follows a straight 20-second flight with no final correction;
 arrival and departure viewpoints remain outside the neighboring bodies.
-Travel progress uses a logarithmic body-scale curve, with zero endpoint velocity
+Travel progress uses a steeper logarithmic body-scale curve for a faster cruise
+peak and slower endpoints, with zero endpoint velocity
 and acceleration, to slow near each body rather than rushing the final approach.
-Surface textures
+A small bottom-right readout derives speed from camera displacement in AU per
+second, divided by 299792.458 km/s. It reads Impulse below light speed and Warp
+at or above it, with the numeric value explicitly in multiples of c. These are
+cinematic categories, not a claimed Star Trek warp-factor formula or physically
+possible travel. Surface textures
 use area-filtered levels with continuous blending to suppress minification
 shimmer. Earth has extended Sun and Moon viewing time. The existing Milky Way
 texture is exposed 10x before filtering, with highlight rolloff, then shown

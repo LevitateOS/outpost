@@ -1,5 +1,38 @@
 # Current checkpoint
 
+- Final combined regression suite: 168 Rocky tests passed, 2 manual evidence
+  tests ignored; strict Clippy, architecture 6/6, formatting/diff passed. Release
+  build is finishing. Native Mercury point/disc frames confirm the above-body
+  name persists while unresolved, then hands off to the bottom caption. The
+  speed readout transitions from Warp during cruise to Impulse near arrival.
+  Planet centers match dated AU positions and uniform body/local-moon scaling
+  preserves the prior apparent sizes. Commit then install after build succeeds;
+  retain owner review and the open Gate 6.57 boundary.
+
+- Owner clarified inverse scaling of the existing system. Restore true planetary
+  AU positions and multiply all bodies, moon systems and opening/return distance
+  by four, preserving current visual geometry and clearances. Explained that
+  this preserves the apparent Earth–Moon gap and scales its local orbit too.
+  Speed is camera displacement in AU per second, shown as Impulse/Warp with c
+  units. Implement and verify together with disc-triggered captions and pacing.
+
+- Owner approved Impulse/Warp speed readout and requested real orbital distances
+  with uniformly enlarged bodies. Matching current views requires roughly 4x
+  radii, which puts Enceladus inside Saturn. Await choice: minimum moon-orbit
+  clearance adjustments, or smaller uniform enlargement with exact orbits.
+  Speed readout uses actual camera displacement in AU, expressed in multiples
+  of c; Impulse below c, Warp at/above c. Label/pacing tests passed (166); speed
+  readout verification pending. Do not deploy an assumed scaling choice.
+
+- Owner requests keeping the destination label above it until its rendered disc
+  reaches a visible size, then handing it to the bottom caption. Implement a
+  shared 4px-diameter threshold and verify one-way handoff on every approach.
+  Strengthen the smooth travel speed peak while retaining gradual body-scale
+  departure and early braking. Earth–Moon spacing is currently physical
+  (384400 km); planet orbits alone use 25% spacing. Await owner choice on any
+  lunar-spacing change and on an optional cinematic Impulse/Warp indicator.
+  Verify/deploy the authorized label and pacing changes independently.
+
 - Revision `7434a22` deployed to retained Rocky; OLM restarted active.
   Release/installed SHA-256 matches:
   `b66aa7c49d0939df570eee3c85f640c423d300f0e186ccd06313b617cdb08073`.

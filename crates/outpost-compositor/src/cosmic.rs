@@ -436,8 +436,13 @@ fn sphere_geometry(size: usize) -> Vec<Option<SpherePixel>> {
         .collect()
 }
 // Kilometres and astronomical units from NASA's Planetary Fact Sheet.
-// Circular orbits and fixed phases are illustrative; this is not a dated ephemeris.
+// Visual body sizes are uniformly enlarged; moon phases remain illustrative.
 const AU_KM: f64 = 149_597_870.7;
+// Inverse of the former 25% orbital compression. Planet centers now use AU
+// distances directly; bodies and local moon systems retain their visual ratios.
+const BODY_SCALE: f64 = 4.0;
+const MOON_SYSTEM_SCALE: f64 = BODY_SCALE;
+const OPENING_DISTANCE: f64 = 100.0 * BODY_SCALE;
 #[derive(Clone, Copy)]
 struct Planet {
     map: usize,
@@ -447,50 +452,49 @@ struct Planet {
 const PLANETS: [Planet; 8] = [
     Planet {
         map: 6,
-        radius: 2439.5 / AU_KM,
+        radius: 2439.5 / AU_KM * BODY_SCALE,
         tilt: 0.0006,
     },
     Planet {
         map: 7,
-        radius: 6052.0 / AU_KM,
+        radius: 6052.0 / AU_KM * BODY_SCALE,
         tilt: 3.096,
     },
     Planet {
         map: 0,
-        radius: 6378.0 / AU_KM,
+        radius: 6378.0 / AU_KM * BODY_SCALE,
         tilt: 0.409,
     },
     Planet {
         map: 1,
-        radius: 3396.0 / AU_KM,
+        radius: 3396.0 / AU_KM * BODY_SCALE,
         tilt: 0.440,
     },
     Planet {
         map: 2,
-        radius: 71492.0 / AU_KM,
+        radius: 71492.0 / AU_KM * BODY_SCALE,
         tilt: 0.054,
     },
     Planet {
         map: 3,
-        radius: 60268.0 / AU_KM,
+        radius: 60268.0 / AU_KM * BODY_SCALE,
         tilt: 0.466,
     },
     Planet {
         map: 4,
-        radius: 25559.0 / AU_KM,
+        radius: 25559.0 / AU_KM * BODY_SCALE,
         tilt: 1.707,
     },
     Planet {
         map: 5,
-        radius: 24764.0 / AU_KM,
+        radius: 24764.0 / AU_KM * BODY_SCALE,
         tilt: 0.494,
     },
 ];
-// Cinematic spacing; ephemeris directions and local moon systems stay intact.
-const ORBIT_DISTANCE_SCALE: f64 = 0.25;
+// Dated planet centers use their uncompressed astronomical-unit positions.
 fn planet_position(index: usize, day: f64) -> V {
     let p = ephemeris::position(index, day);
-    V::new(p[0], p[1], p[2]).mul(ORBIT_DISTANCE_SCALE)
+    V::new(p[0], p[1], p[2])
 }
 
 impl V {
@@ -591,7 +595,7 @@ const TURN_PHASE: f64 = 0.0;
 const VIEW_PHASE: f64 = 0.65;
 const AIM_PHASE: f64 = 0.60;
 const FINALE_START: f64 = 700.0;
-const SUN_RADIUS: f64 = 695700.0 / AU_KM;
+const SUN_RADIUS: f64 = 695700.0 / AU_KM * BODY_SCALE;
 #[derive(Clone, Copy)]
 struct Visit {
     body: usize,
@@ -864,8 +868,10 @@ fn flight_progress(a: (V, V), b: (V, V), phase: f64) -> f64 {
     let length = b.0.sub(a.0).length().max(1e-12);
     let near_a = (a.0.sub(a.1).length() / length).clamp(1e-7, 0.25);
     let near_b = (b.0.sub(b.1).length() / length).clamp(1e-7, 0.25);
-    let lo = near_a.ln();
-    let hi = -near_b.ln();
+    // A steeper continuous bell of speed: quieter endpoints, a faster cruise
+    // peak, and the existing early braking through the final half.
+    let lo = near_a.ln() * 1.35;
+    let hi = -near_b.ln() * 1.35;
     let sigmoid = |x: f64| 1.0 / (1.0 + (-x).exp());
     let u = 1.0 - (1.0 - smooth(phase)).powi(2);
     ((sigmoid(lo + (hi - lo) * u) - sigmoid(lo)) / (sigmoid(hi) - sigmoid(lo))).clamp(0.0, 1.0)
@@ -912,7 +918,7 @@ fn overview_camera(bodies: &[SolarBody], t: f64) -> Camera {
         // loop approaches the Sun directly, without revisiting the planets.
         let u = smooth((t - 755.0) / 25.0);
         let direction = vertical.spherical_lerp(opening_direction(), u);
-        let radius = (height.ln() * (1.0 - u) + 100.0f64.ln() * u).exp();
+        let radius = (height.ln() * (1.0 - u) + OPENING_DISTANCE.ln() * u).exp();
         Camera::with_pole(
             direction.mul(radius),
             V::default(),
@@ -928,7 +934,7 @@ fn solar_camera_at(time: f64, day: f64) -> Camera {
     }
     let (eye, target) = if t < 20.0 {
         let u = smooth(t / 20.0);
-        let d = (100.0f64.ln() * (1.0 - u) + (SUN_RADIUS * 3.6).ln() * u).exp();
+        let d = (OPENING_DISTANCE.ln() * (1.0 - u) + (SUN_RADIUS * 3.6).ln() * u).exp();
         (opening_direction().mul(d), V::default())
     } else {
         let index = VISITS.iter().position(|v| t < v.end).unwrap();
@@ -1176,15 +1182,15 @@ fn solar_bodies_at(time: f64, day: f64) -> Vec<SolarBody> {
             spin: time * if p.map == 2 { 0.0008 } else { 0.0003 },
         })
         .collect::<Vec<_>>();
-    // Satellite phases are illustrative circular orbits, with physical radii/gaps.
+    // Satellite phases and enlarged local moon systems are illustrative.
     // Planet positions use the frozen JPL epoch; moons are not precise ephemerides.
     let a = (day - 2451545.0) / 27.321661 * TAU + 5.4;
     bodies.push(SolarBody {
         p: planet_position(2, day).add(
             V::new(a.cos(), 0.089f64.cos() * a.sin(), 0.089f64.sin() * a.sin())
-                .mul(384400.0 / AU_KM),
+                .mul(384400.0 / AU_KM * MOON_SYSTEM_SCALE),
         ),
-        radius: 1737.5 / AU_KM,
+        radius: 1737.5 / AU_KM * BODY_SCALE,
         map: 8,
         tilt: 0.116,
         spin: time * 0.02 / 27.3,
@@ -1203,9 +1209,11 @@ fn solar_bodies_at(time: f64, day: f64) -> Vec<SolarBody> {
     ] {
         let angle = (day - 2451545.0) / period * TAU + phase;
         bodies.push(SolarBody {
-            p: planet_position(parent, day)
-                .add(V::new(angle.cos(), angle.sin(), 0.05 * angle.sin()).mul(orbit / AU_KM)),
-            radius: radius / AU_KM,
+            p: planet_position(parent, day).add(
+                V::new(angle.cos(), angle.sin(), 0.05 * angle.sin())
+                    .mul(orbit / AU_KM * MOON_SYSTEM_SCALE),
+            ),
+            radius: radius / AU_KM * BODY_SCALE,
             map,
             tilt: 0.0,
             spin: angle / TAU,
@@ -1466,9 +1474,30 @@ fn destination_body(time: f64) -> Option<usize> {
     let index = VISITS.iter().position(|v| t >= v.start && t < v.end)?;
     (index + 1 < VISITS.len() && t >= aim_times(index).0).then(|| VISITS[index + 1].body)
 }
-fn solar_caption(time: f64) -> (&'static str, f64) {
+// A four-pixel diameter is visibly a disc rather than a star-like point.
+// Use the same decision for the floating name and the bottom caption.
+fn caption_body(time: f64, bodies: &[SolarBody], cam: Camera, w: f64, h: f64) -> Option<usize> {
+    let primary = primary_body(time)?;
     let t = time.rem_euclid(JOURNEY_SECONDS);
-    if let Some(index) = primary_body(time) {
+    let visit = VISITS.iter().find(|v| t >= v.start && t < v.end)?;
+    if primary != visit.body
+        && !projected_label(primary, bodies, cam, w, h).is_some_and(|(_, _, radius)| radius >= 2.0)
+    {
+        Some(visit.body)
+    } else {
+        Some(primary)
+    }
+}
+#[cfg(test)]
+fn solar_caption(time: f64) -> (&'static str, f64) {
+    caption_text(
+        time,
+        caption_body(time, &solar_bodies(time), solar_camera(time), 1280.0, 800.0),
+    )
+}
+fn caption_text(time: f64, primary: Option<usize>) -> (&'static str, f64) {
+    let t = time.rem_euclid(JOURNEY_SECONDS);
+    if let Some(index) = primary {
         (BODY_NAMES[index], 1.0)
     } else {
         (
@@ -1481,8 +1510,14 @@ fn solar_caption(time: f64) -> (&'static str, f64) {
         )
     }
 }
-fn draw_solar_caption(c: &Context, w: f64, h: f64, time: f64) -> Result<(), Error> {
-    let (label, alpha) = solar_caption(time);
+fn draw_solar_caption(
+    c: &Context,
+    w: f64,
+    h: f64,
+    time: f64,
+    primary: Option<usize>,
+) -> Result<(), Error> {
+    let (label, alpha) = caption_text(time, primary);
     if alpha <= 0.0 {
         return Ok(());
     }
@@ -1498,6 +1533,36 @@ fn draw_solar_caption(c: &Context, w: f64, h: f64, time: f64) -> Result<(), Erro
     c.set_source_rgba(0.87, 0.89, 0.93, alpha * 0.90);
     c.move_to(x, y);
     c.show_text(label)?;
+    c.restore()
+}
+const LIGHT_KM_PER_SECOND: f64 = 299_792.458;
+fn travel_speed_c(time: f64, day: f64) -> f64 {
+    let dt = 0.05;
+    let a = solar_camera_at(time - dt, day).eye;
+    let b = solar_camera_at(time + dt, day).eye;
+    b.sub(a).length() * AU_KM / (2.0 * dt * LIGHT_KM_PER_SECOND)
+}
+fn speed_text(speed_c: f64) -> String {
+    if speed_c < 1.0 {
+        format!("Impulse · {:.2} c", speed_c)
+    } else {
+        format!("Warp · {:.1} c", speed_c)
+    }
+}
+fn draw_travel_speed(c: &Context, w: f64, h: f64, time: f64, day: f64) -> Result<(), Error> {
+    let text = speed_text(travel_speed_c(time, day));
+    c.save()?;
+    c.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+    c.set_font_size((h * 0.015).clamp(10.0, 16.0));
+    let extents = c.text_extents(&text)?;
+    let x = w - extents.width() - extents.x_bearing() - (w * 0.025).max(16.0);
+    let y = h - (h * 0.045).max(20.0);
+    c.set_source_rgba(0.0, 0.0, 0.0, 0.6);
+    c.move_to(x + 1.0, y + 1.0);
+    c.show_text(&text)?;
+    c.set_source_rgba(0.75, 0.79, 0.84, 0.75);
+    c.move_to(x, y);
+    c.show_text(&text)?;
     c.restore()
 }
 const BODY_NAMES: [&str; 13] = [
@@ -1628,7 +1693,7 @@ fn navigation_candidates(
     let destination = destination_body(time);
     let mut candidates: Vec<_> = (0..bodies.len())
         .filter_map(|i| {
-            if primary_body(time) == Some(i) {
+            if caption_body(time, bodies, cam, w, h) == Some(i) {
                 return None;
             }
             let (x, y, r) = if destination == Some(i) {
@@ -1837,7 +1902,8 @@ pub fn draw_solar(c: &Context, w: f64, h: f64, time: f64) -> Result<(), Error> {
                 }
             }
             draw_navigation(c, w, h, time, cam, &scene_bodies)?;
-            draw_solar_caption(c, w, h, time)?;
+            draw_travel_speed(c, w, h, time, day)?;
+            draw_solar_caption(c, w, h, time, caption_body(time, &scene_bodies, cam, w, h))?;
             Ok(())
         })
     })
@@ -1881,15 +1947,27 @@ mod tests {
         }
     }
     #[test]
+    fn true_orbit_distances_preserve_uniformly_enlarged_body_ratios() {
+        let day = 2461396.5;
+        let bodies = solar_bodies_at(0.0, day);
+        for (i, body) in bodies.iter().take(8).enumerate() {
+            let p = ephemeris::position(i, day);
+            assert!(body.p.sub(V::new(p[0], p[1], p[2])).length() < 1e-12);
+        }
+        assert!((bodies[2].radius * AU_KM / 6378.0 - BODY_SCALE).abs() < 1e-12);
+        assert!((bodies[8].radius * AU_KM / 1737.5 - BODY_SCALE).abs() < 1e-12);
+        assert!((bodies[9].radius * AU_KM / 695700.0 - BODY_SCALE).abs() < 1e-12);
+    }
+    #[test]
     fn physical_sun_scale_and_earth_viewpoints() {
         let bodies = solar_bodies(0.0);
         let angular = |i: usize| {
-            2.0 * (SUN_RADIUS / (bodies[i].p.length() / ORBIT_DISTANCE_SCALE))
+            2.0 * ((SUN_RADIUS / BODY_SCALE) / bodies[i].p.length())
                 .asin()
                 .to_degrees()
         };
         let displayed = 2.0 * (SUN_RADIUS / bodies[0].p.length()).asin().to_degrees();
-        assert!((displayed / angular(0) - 1.0 / ORBIT_DISTANCE_SCALE).abs() < 0.005);
+        assert!((displayed / angular(0) - BODY_SCALE).abs() < 0.005);
         assert!((4.0..6.0).contains(&displayed));
         assert!((0.50..0.56).contains(&angular(2)));
         assert!(angular(3) < angular(2));
@@ -2015,12 +2093,26 @@ mod tests {
         assert!((0..8).all(|i| candidates.iter().any(|v| v.0 == i)));
         for (i, pair) in VISITS.windows(2).enumerate() {
             let acquired = aim_times(i).1;
-            for time in [acquired, pair[0].end - 0.01, pair[0].end + 0.01] {
+            let mut transferred = false;
+            for tick in 0..=200 {
+                let time = acquired + (pair[0].end - acquired) * tick as f64 / 200.0;
                 let cam = solar_camera(time);
                 let candidates = navigation_candidates(time, &bodies, cam, 1280.0, 800.0);
-                assert!(!candidates.iter().any(|c| c.0 == pair[1].body));
-                assert_eq!(solar_caption(time).0, BODY_NAMES[pair[1].body]);
+                let resolved = projected_label(pair[1].body, &bodies, cam, 1280.0, 800.0)
+                    .is_some_and(|(_, _, r)| r >= 2.0);
+                if resolved {
+                    transferred = true;
+                    assert!(!candidates.iter().any(|c| c.0 == pair[1].body));
+                    assert_eq!(solar_caption(time).0, BODY_NAMES[pair[1].body]);
+                } else {
+                    assert!(!transferred, "caption must not bounce back during approach");
+                    assert_eq!(solar_caption(time).0, BODY_NAMES[pair[0].body]);
+                    if projected_label(pair[1].body, &bodies, cam, 1280.0, 800.0).is_some() {
+                        assert!(candidates.iter().any(|c| c.0 == pair[1].body));
+                    }
+                }
             }
+            assert!(transferred);
             assert_eq!(solar_caption(acquired - 0.001).0, BODY_NAMES[pair[0].body]);
         }
     }
@@ -2126,6 +2218,20 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+    #[test]
+    fn speed_readout_uses_camera_distance_and_light_speed_units() {
+        assert_eq!(speed_text(0.25), "Impulse · 0.25 c");
+        assert_eq!(speed_text(12.0), "Warp · 12.0 c");
+        for day in [2451545.0, 2461396.5, 2462502.5] {
+            assert!(travel_speed_c(40.0, day) < 1e-8);
+            let peak = (520..720)
+                .map(|tick| travel_speed_c(tick as f64 / 10.0, day))
+                .fold(0.0, f64::max);
+            assert!(peak > 1.0);
+            assert!(travel_speed_c(52.1, day) < peak * 0.01);
+            assert!(travel_speed_c(71.9, day) < peak * 0.01);
         }
     }
     #[test]
@@ -2349,7 +2455,11 @@ mod tests {
         assert!((PLANETS[4].radius / PLANETS[2].radius - 11.209).abs() < 0.01);
         let bodies = solar_bodies(400.0);
         assert!((bodies[2].radius / bodies[8].radius - 3.6708).abs() < 0.001);
-        assert!((bodies[8].p.sub(bodies[2].p).length() * AU_KM / 384400.0 - 1.0).abs() < 0.005);
+        assert!(
+            (bodies[8].p.sub(bodies[2].p).length() * AU_KM / (384400.0 * MOON_SYSTEM_SCALE) - 1.0)
+                .abs()
+                < 0.005
+        );
         for tick in 0..7800 {
             let t = tick as f64 / 10.0;
             let camera = solar_camera(t);

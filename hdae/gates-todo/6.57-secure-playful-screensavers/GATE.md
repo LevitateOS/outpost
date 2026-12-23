@@ -1138,3 +1138,33 @@ publication.
   175.621ms, max 547.877ms. Variable timing is not live smoothness acceptance.
   Next: owner review of contextual passes, departures and bottom-caption handoff.
   Gate 6.57 remains open; no push or closure.
+
+## Disc-triggered caption and travel pacing revision
+- Owner requests keeping the destination label above it until its rendered disc
+  reaches a visible size, then handing it to the bottom caption. Implement a
+  shared 4px-diameter threshold and verify one-way handoff on every approach.
+  Strengthen the smooth travel speed peak while retaining gradual body-scale
+  departure and early braking. Earth–Moon spacing is currently physical
+  (384400 km); planet orbits alone use 25% spacing. Await owner choice on any
+  lunar-spacing change and on an optional cinematic Impulse/Warp indicator.
+  Verify/deploy the authorized label and pacing changes independently.
+
+- Owner approved the speed indicator and clarified inverse scaling of the current
+  scene. Planet centers use true AU coordinates; all body radii, local moon
+  systems and the opening distance increase fourfold, preserving geometry.
+  This preserves the apparent Earth–Moon gap, as explained to the owner, rather
+  than pretending its enlarged orbit is a physically accurate lunar distance.
+- Speed is measured from camera displacement in AU/sec and displayed at bottom
+  right in multiples of c: Impulse below c, Warp at/above c. No invented warp
+  factor is presented as a physical speed. Verify scale identities, units,
+  smooth endpoints, disc-based handoff, and existing route clearance/joins.
+
+## Disc handoff, inverse-scale and speed verification
+- Final combined regression suite: 168 Rocky tests passed, 2 manual evidence
+  tests ignored; strict Clippy, architecture 6/6, formatting/diff passed. Release
+  build is finishing. Native Mercury point/disc frames confirm the above-body
+  name persists while unresolved, then hands off to the bottom caption. The
+  speed readout transitions from Warp during cruise to Impulse near arrival.
+  Planet centers match dated AU positions and uniform body/local-moon scaling
+  preserves the prior apparent sizes. Commit then install after build succeeds;
+  retain owner review and the open Gate 6.57 boundary.
