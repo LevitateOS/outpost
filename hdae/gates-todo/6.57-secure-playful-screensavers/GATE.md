@@ -1737,3 +1737,16 @@ publication.
   and release build passed; deployment is next.
 - Spacecraft remain pending owner confirmation of detailed geometry support in
   the same CPU renderer. No substitute or unapproved additional craft added.
+
+## Mimas and Earth rim deployed; spacecraft decision pending
+- Installed revision `c731d8f` in retained Rocky and restarted OLM successfully.
+  Release, installed and running compositor SHA-256:
+  `79ead8bffe8a508e4424528e583f578c615f014dbff96ee35393f45dd7076f1a`.
+  Host and guest renderer hashes match. Startup journal shows a clean greeter.
+- Rocky: 192 tests, strict Clippy and release build passed. Host: 59 renderer
+  tests and six architecture checks passed; native Earth/Mimas images inspected.
+- Next: owner direction on detailed spacecraft geometry in the existing CPU
+  renderer, then ISS and Discovery One asset/rendering/route work. These craft
+  are not implemented or deployed. Hubble/Voyager/Cassini are suggestions only.
+- Gate 6.57 remains open; no push, merge, closure or VM reboot. Active skill
+  `.agents/skills/hdae-development/SKILL.md`; reload after context shifts.
