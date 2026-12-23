@@ -310,7 +310,7 @@ current-user unlock through OLM.
   CPU-rendered abstract survey field through the authoritative compositor path.
 
 ## Remaining work
-- [ ] Stop for project-owner visual and interaction review.
+- [x] Project owner accepted the retained-VM result and requested PR submission.
 
 ## Acceptance criteria
 - Each built-in screensaver is original, selectable, deterministic under an
@@ -2191,3 +2191,20 @@ publication.
   Next action: owner verifies the single Earth circle and fixed shared oval.
   Active skill `.agents/skills/hdae-development/SKILL.md`; reload after context
   shifts. No push, merge or closure.
+
+## Owner acceptance and PR delivery
+The owner accepted the current result ("perfect for now") and authorized PR
+submission. Final implementation supersedes historical intermediate directions:
+six selectable scenes; rendering in the isolated unprivileged worker using the
+same native renderer; compositor retains input/locking and safe fallback. Solar
+Journey omits man-made spacecraft, uses one Earth circle and a fixed shared
+Earth-Moon oval, and displays speed without Target Altitude.
+
+Final evidence: 212 Rocky compositor tests passed (three manual probes excluded),
+strict Clippy and release build passed, native framing/ellipse tests passed, and
+the deployed executable matches the tested release. Earlier gate evidence covers
+policy, persistence, wake/PAM, previews, reduced motion, transitions and failure
+containment, including live worker abort/hang recovery. Sampled render timings
+are not a guarantee of sustained presentation FPS. Owner visual review completes
+the remaining checkpoint. Gate accepted; submit the branch for review, without
+merging or closing GitHub items.

@@ -1,5 +1,13 @@
 # Current checkpoint
 
+## Gate 6.57 accepted; PR submission authorized
+- Owner accepted the retained-VM screensaver result and requested the PR.
+- Gate record moved to `hdae/gates-done/6.57-secure-playful-screensavers/GATE.md`.
+- Final evidence: 212 Rocky tests, strict Clippy/release, source and deployed
+  executable identity, native path/framing checks and owner visual acceptance.
+- Submit `hdae/6.57-secure-screensavers` to `main`; no merge or GitHub closure.
+- Earlier checkpoints below are historical and superseded by this acceptance.
+
 ## Single Earth circle and fixed shared oval
 - Owner rejected the extra Earth sweep and deformed shared orbit. Earth now
   makes exactly one revolution, without adding the context sweep. Shared motion
