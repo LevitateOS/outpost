@@ -11,6 +11,13 @@ current-user unlock through OLM.
 
 ## Approved scope
 
+- Owner requires fixed label positions: no vertical or sideways avoidance.
+  Hide overlapping rear labels until their fixed positions are clear. Resolve
+  collisions by camera depth before destination/display priority; retain body
+  silhouette occlusion. Remove displacement leader lines. Verify suppression,
+  identical reappearance anchors and front-to-back ordering; deploy retained VM.
+
+
 - Owner approved extending the tour to 12–14 minutes for earlier braking and
   near-full orbits. Implement a 13-minute loop: 20-second transfers (6.5-second
   turn, 13.5-second flight), 32-second visits with 56 seconds at Earth, and the
@@ -1013,6 +1020,20 @@ current-user unlock through OLM.
   Clippy and architecture 6/6 passed. Formatting/diff passed. Tests cover 330-degree
   sweeps, exact screen-center approaches, progressive braking, fixed label
   anchors, dated clearance/turn continuity, paired views and the full loop.
+
+## Stable labels with front-to-back overlap
+- Removed vertical avoidance and leader lines. Each label has one fixed anchor
+  centered above its object. If occupied or covered by a foreground silhouette,
+  it is suppressed until that same anchor is clear.
+- Resolve eligible label rectangles in camera-depth order before applying the
+  destination/display priority and name budget. An overlapping nearer name wins
+  even when the farther object is the next destination. The same rule applies
+  to the overview; crowded planet names can be hidden there.
+- Rocky release suite: 165 passed, 2 manual evidence tests ignored. Strict release
+  Clippy/build, architecture 6/6, formatting/diff passed. Regressions verify
+  depth ordering, overlap suppression and identical anchors after reappearance.
+  Native overview render reviewed: no stacked or displaced names. Orbit timing
+  and camera paths are unchanged. Next: deploy and owner visual review.
 
 ## Decisions and limitations
 - Owner accepted the corrected existing-light twinkle, named this scene

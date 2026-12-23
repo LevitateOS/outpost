@@ -82,9 +82,9 @@ ecliptic for the whole-system overview; its camera orientation changes smoothly.
 Primary subjects have bottom captions while visible. At most three secondary
 names identify visible bodies, prioritizing the next destination and then larger
 apparent bodies. Destination names remain eligible even when unresolved;
-other moons must resolve to at least three pixels across. Labels stay centered above their objects, shifting only upward to clear
-foreground silhouettes or other names. The overhead hold
-retains all planetary names with separated labels and subtle leader lines.
+other moons must resolve to at least three pixels across. Labels stay fixed above their objects. Overlap hides the farther label until
+its original position is clear; labels never move to avoid another label or
+foreground silhouette. This rule also applies to the overhead view.
 Each 20-second transfer turns toward the destination center before a straight
 13.5-second flight, with no final steering correction. Each visit includes a
 330-degree centered orbit before preparing departure;

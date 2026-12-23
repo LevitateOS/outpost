@@ -1572,31 +1572,40 @@ fn place_navigation_label(
     if tx < 4.0 || tx + width > w - 4.0 {
         return None;
     }
-    let edge = r * 1.06 + 16.0;
-    // Keep the horizontal anchor fixed on the object's center. Crowding may
-    // move a name upward, never to the other side of its object.
-    for attempt in 0usize..=24 {
-        let ty = y - edge - attempt as f64 * font * 1.6;
-        if ty < font + 4.0 || ty > h - font * 2.0 {
-            continue;
-        }
-        if occupied.iter().any(|&(ox, oy, ow)| {
-            (ty - oy).abs() < font * 1.6 && tx < ox + ow + 12.0 && tx + width + 12.0 > ox
-        }) {
-            continue;
-        }
-        if label_clear_of_bodies(
-            (tx - 2.0, ty - font, width + 4.0, font + 4.0),
-            index,
-            bodies,
-            cam,
-            w,
-            h,
-        ) {
-            return Some((tx, ty));
-        }
+    let ty = y - r * 1.06 - 16.0;
+    if ty < font + 4.0 || ty > h - font * 2.0 {
+        return None;
+    }
+    if occupied.iter().any(|&(ox, oy, ow)| {
+        (ty - oy).abs() < font * 1.6 && tx < ox + ow + 12.0 && tx + width + 12.0 > ox
+    }) {
+        return None;
+    }
+    if label_clear_of_bodies(
+        (tx - 2.0, ty - font, width + 4.0, font + 4.0),
+        index,
+        bodies,
+        cam,
+        w,
+        h,
+    ) {
+        return Some((tx, ty));
     }
     None
+}
+fn label_depth_order(
+    candidates: &[(usize, f64, f64, f64)],
+    bodies: &[SolarBody],
+    cam: Camera,
+) -> Vec<usize> {
+    let mut order: Vec<_> = (0..candidates.len()).collect();
+    order.sort_by(|&a, &b| {
+        let depth = |rank: usize| bodies[candidates[rank].0].p.sub(cam.eye).dot(cam.forward);
+        depth(a)
+            .total_cmp(&depth(b))
+            .then(candidates[a].0.cmp(&candidates[b].0))
+    });
+    order
 }
 fn draw_navigation(
     c: &Context,
@@ -1612,13 +1621,14 @@ fn draw_navigation(
     // another sphere. No names are attached to backdrop stars.
     let mut occupied: Vec<(f64, f64, f64)> = Vec::new();
     let overview = (740.0..755.0).contains(&time.rem_euclid(JOURNEY_SECONDS));
-    for (i, x, y, r) in navigation_candidates(time, bodies, cam, w, h) {
-        if occupied.len() >= if overview { 9 } else { 3 } {
-            break;
-        }
+    let candidates = navigation_candidates(time, bodies, cam, w, h);
+    let mut placed = Vec::new();
+    // Resolve collisions front-to-back before applying the display budget.
+    // A destination never displaces an overlapping nearer body's name.
+    for rank in label_depth_order(&candidates, bodies, cam) {
+        let (i, x, y, r) = candidates[rank];
         let font = label_font(r, h);
         c.set_font_size(font);
-        let alpha = 0.95;
         let ext = c.text_extents(BODY_NAMES[i])?;
         let Some((tx, ty)) = place_navigation_label(
             (ext.width(), font),
@@ -1631,14 +1641,13 @@ fn draw_navigation(
         ) else {
             continue;
         };
-        if overview && (ty - y).abs() > font * 1.5 {
-            c.set_source_rgba(0.72, 0.78, 0.86, 0.40);
-            c.set_line_width(0.7);
-            c.move_to(x.clamp(2.0, w - 2.0), y.clamp(2.0, h - 2.0));
-            c.line_to(tx + ext.width() * 0.5, ty + 3.0);
-            c.stroke()?;
-        }
         occupied.push((tx, ty, ext.width()));
+        placed.push((rank, i, x, y, r, tx, ty));
+    }
+    placed.sort_by_key(|label| label.0);
+    for (_, i, x, y, r, tx, ty) in placed.into_iter().take(if overview { 9 } else { 3 }) {
+        c.set_font_size(label_font(r, h));
+        let alpha = 0.95;
         c.set_source_rgba(0.0, 0.0, 0.0, alpha);
         c.move_to(tx + 1.0, ty + 1.0);
         c.show_text(BODY_NAMES[i])?;
@@ -1942,20 +1951,6 @@ mod tests {
             let cam = solar_camera(time);
             let candidates = navigation_candidates(time, &bodies, cam, 1280.0, 800.0);
             assert_eq!(candidates.first().map(|c| c.0), Some(pair[1].body));
-            let (i, x, y, r) = candidates[0];
-            assert!(
-                place_navigation_label(
-                    (100.0, label_font(r, 800.0)),
-                    (x, y, r),
-                    i,
-                    &bodies,
-                    cam,
-                    (1280.0, 800.0),
-                    &[]
-                )
-                .is_some(),
-                "destination {i} at {time}, anchor {x}/{y}/{r}"
-            );
         }
     }
     #[test]
@@ -1973,19 +1968,41 @@ mod tests {
             &[],
         )
         .unwrap();
-        let next = place_navigation_label(
+        assert!(
+            place_navigation_label(
+                (100.0, 14.0),
+                (x, y, r),
+                6,
+                &bodies,
+                cam,
+                (1280.0, 800.0),
+                &[(first.0, first.1, 100.0)]
+            )
+            .is_none()
+        );
+        let restored = place_navigation_label(
             (100.0, 14.0),
             (x, y, r),
             6,
             &bodies,
             cam,
             (1280.0, 800.0),
-            &[(first.0, first.1, 100.0)],
+            &[],
         )
         .unwrap();
-        assert!((first.0 + 50.0 - x).abs() < 1e-10);
-        assert_eq!(first.0, next.0);
-        assert!(next.1 < first.1 && first.1 < y - r);
+        assert_eq!(first, restored);
+        assert!((first.0 + 50.0 - x).abs() < 1e-10 && first.1 < y - r);
+    }
+    #[test]
+    fn overlapping_labels_resolve_by_depth_not_destination_priority() {
+        let mut bodies = solar_bodies(0.0);
+        bodies[0].p = V::new(10.0, 0.0, 0.0);
+        bodies[1].p = V::new(3.0, 0.0, 0.0);
+        let cam = Camera::new(V::default(), V::new(1.0, 0.0, 0.0));
+        // The far destination is first in presentation priority, but the near
+        // body must reserve the fixed label position before it.
+        let candidates = vec![(0, 640.0, 400.0, 1.0), (1, 640.0, 400.0, 1.0)];
+        assert_eq!(label_depth_order(&candidates, &bodies, cam), vec![1, 0]);
     }
     #[test]
     fn every_visit_orbits_330_degrees_and_every_approach_stays_centered() {

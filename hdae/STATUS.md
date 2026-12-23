@@ -1,5 +1,16 @@
 # Current checkpoint
 
+- Fixed label overlap verified: 165 Rocky tests, strict Clippy/build, architecture
+  6/6, formatting/diff passed. Native overview inspected. Next: deploy retained
+  VM and owner visual review. Gate 6.57 remains open.
+
+- Owner requires fixed label positions: no vertical or sideways avoidance.
+  Hide overlapping rear labels until their fixed positions are clear. Resolve
+  collisions by camera depth before destination/display priority; retain body
+  silhouette occlusion. Remove displacement leader lines. Verify suppression,
+  identical reappearance anchors and front-to-back ordering; deploy retained VM.
+
+
 - Revision `54da16d` deployed to retained Rocky; OLM restarted active.
   Release/installed SHA-256 matches:
   `68d080b6afc8701480730a54945004427f7f5b4cfa384ea4bdcfc72e57f2cf3a`.
