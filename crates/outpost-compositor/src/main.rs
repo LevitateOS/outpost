@@ -17944,7 +17944,10 @@ mod tests {
             assert_ne!(first, render(10, false));
             assert_eq!(first, render(8, false));
             if kind == ScreensaverKind::OrbitGarden {
-                assert_eq!(render(0, false), render(780, false));
+                assert_eq!(
+                    render(0, false),
+                    render(cosmic::JOURNEY_SECONDS as u64, false)
+                );
             }
         }
     }

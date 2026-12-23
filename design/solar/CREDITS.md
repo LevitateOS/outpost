@@ -67,7 +67,7 @@ The radial profile is projected onto the physical ring plane with sphere
 occlusion and the planet's shadow. Planet surfaces use perspective ray/sphere
 intersections and Sun-relative shading. All eight planets retain photographic
 maps; these are rendered reconstructions, not recordings of a real flight.
-The 1536-second route visits the Sun, all eight planets and fourteen selected
+The 1338-second route visits the Sun, all eight planets and ten selected
 moons, then rises to a perpendicular whole-system overview before returning to
 the opening Sun approach. Body radii and center distances use physical units;
 travel time is cinematic. UTC date/time is frozen for each loop and refreshed
@@ -248,8 +248,13 @@ Voyager maps of the Uranian moons and Triton have incomplete coverage; unmapped
 terrain is not a claim of observed detail. The Oberon JPEG on NASA's resource
 page incorrectly links to Ariel; the bundled image uses the Oberon TIFF.
 
-The expanded tour is 1536 seconds. Earth and Moon each receive a complete
+The expanded tour is 1338 seconds. Earth and Moon each receive a complete
 viewing circle, followed by a shared in-plane ellipse with natural occlusion.
 Moon views prioritize the parent planet and include illuminated terrain when
 observational coverage permits. The same field of view and sky are
 used throughout. Viewing motion has no stationary dwell between route segments.
+
+The five major Uranian moons remain in the catalog with visibility-based labels.
+Their close visits are omitted by owner choice because available Voyager maps
+primarily cover the currently dark southern terrain. No invented northern
+features are substituted for missing observations.

@@ -1651,3 +1651,52 @@ publication.
 - Next: owner visual review of UTC Earth orientation, steady Target Altitude,
   two-decimal impulse and earlier orbit motion. Gate remains open; no push or
   closure. Reload active HDAE skill and records after context shifts.
+
+## Earth–Moon circles and major moons (in progress)
+- Owner approved full Earth and Moon viewing circles, followed by a shared
+  elliptical orbit in the orbital plane with brief overlap allowed. Extend the
+  tour as needed and minimize stationary pauses. Preserve the existing sky.
+- Verify Earth obliquity, add photographic major moons and parent-focused moon
+  viewing, and validate route clearance, continuous movement, framing and cost.
+- Next: implement and test the expanded catalog and camera route, then deploy
+  the retained Rocky VM for owner review. No push or gate closure.
+- Active skill `.agents/skills/hdae-development/SKILL.md`; reload it and the
+  authoritative HDAE records after context shifts.
+
+## Major-moon route verification in progress
+- Earth obliquity regression confirms 23.43928 degrees with no doubled tilt.
+  Earth and Moon each have a 90-second full circle, followed by an 80-second
+  shared in-plane ellipse with smooth connecting paths and unchanged sky/FOV.
+- Catalog contains 20 moons. Ten receive close visits: Moon, Io, Europa,
+  Ganymede, Callisto, Enceladus, Rhea, Titan (explicit infrared view), Iapetus,
+  and Triton. Uranus's five major moons retain visibility-based labels, but
+  close visits are omitted by explicit owner decision due to poor imagery.
+  Phobos/Deimos and smaller Saturn moons remain context objects.
+- Route lasts 1338 seconds (22m18s). No stationary planet/moon viewing holds;
+  short bounded ramps preserve smooth motion. Parent-first moon passes also
+  include a lit hemisphere. The shared Earth/Moon ellipse allows real overlap.
+- Asset commit `b551f5d`; all maps are bundled, credited spacecraft mosaics.
+  Titan's map is real Cassini near-infrared, not a visible-light photograph.
+  Other satellite phases remain illustrative; only Earth's Moon has the dated
+  perturbation model. Coverage limitations remain documented in solar credits.
+- Host production-module suite: 58 passed, 1 manual timing probe ignored.
+  Architecture contract: 6 passed. Native frames inspected. Final Rocky suite,
+  strict Clippy, release build and timing probe are next, then install/hash-check
+  in the retained VM. Gate 6.57 stays open for owner visual review; no push.
+- Active skill `.agents/skills/hdae-development/SKILL.md`; reload skill and
+  authoritative HDAE files after context shifts.
+
+## Major-moon route verified
+- Rocky: 191 automated compositor tests passed; two manual probes excluded from
+  the normal run. Strict Clippy and release build passed. Explicit route timing
+  probe passed at 1280x800: Sun mean 21.6 ms/p95 22.0 ms, other sampled means
+  5.2–14.4 ms. These are render costs, not end-to-end frame-rate guarantees.
+- Host production-module tests: 58 passed. Architecture: 6 passed. Formatting
+  and diff checks pass. Native Earth/Moon, joint ellipse and new moon frames
+  inspected. Three-date tests cover full circles, shared framing, real-distance
+  catalog, parent visibility, lit terrain, clearance, continuity and speed.
+- Fixed a short-hop departure regression exposed by the expanded catalog.
+  No stationary viewing holds were added. Sun/sky/exposure remain unchanged.
+- Next: install and verify retained Rocky binary/source hashes, then owner
+  visual review. Gate stays open; no push, merge or closure.
+- Active skill `.agents/skills/hdae-development/SKILL.md`; reload after shifts.
