@@ -5,7 +5,8 @@
 - Gate record moved to `hdae/gates-done/6.57-secure-playful-screensavers/GATE.md`.
 - Final evidence: 212 Rocky tests, strict Clippy/release, source and deployed
   executable identity, native path/framing checks and owner visual acceptance.
-- Submit `hdae/6.57-secure-screensavers` to `main`; no merge or GitHub closure.
+- Submitted PR #22: https://github.com/gmkurtzer/outpost/pull/22
+- Branch `hdae/6.57-secure-screensavers` targets `main`; no merge or GitHub closure.
 - Earlier checkpoints below are historical and superseded by this acceptance.
 
 ## Single Earth circle and fixed shared oval
