@@ -1700,3 +1700,16 @@ publication.
 - Next: install and verify retained Rocky binary/source hashes, then owner
   visual review. Gate stays open; no push, merge or closure.
 - Active skill `.agents/skills/hdae-development/SKILL.md`; reload after shifts.
+
+## Major-moon route deployed
+- Revision `20bfa6a` installed in retained Rocky; OLM restarted and remains active.
+  Release, installed and running compositor hashes all match:
+  `7a2f25abee15a37ea047b2a720175d495082b4a4e3758b9ebdc63b4b156175e1`.
+  Host/guest cosmic.rs, main.rs and solar_ephemeris.rs hashes match. Updated
+  credits installed. Startup journal shows the new greeter without errors.
+- 191 automated tests, strict Clippy, release build, explicit render timing,
+  host renderer tests and architecture checks passed. Next: owner visual review
+  of full Earth/Moon circles, shared in-plane ellipse and ten moon close visits.
+  Gate 6.57 remains open. No push, merge, closure, or VM reboot.
+- Active skill `.agents/skills/hdae-development/SKILL.md`; reload skill and
+  authoritative records after a context shift.
