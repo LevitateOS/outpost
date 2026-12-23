@@ -946,6 +946,16 @@ current-user unlock through OLM.
   one maximum 39.685ms. Render cost is not live FPS. Owner visual review remains.
 
 ## Destination labels and gentler approaches
+- Revision `362cbd3` deployed to retained Rocky; OLM restarted active.
+  Release/installed SHA-256 matches:
+  `bf8c1c97cfbaaa96d4302cdac503cf90d02e270ddcfdf55ab0b45a727c9d9d06`.
+  Host/guest changed source hashes match. 162 tests, strict Clippy/build,
+  architecture 6/6 and formatting/diff passed. Production export succeeded at
+  `/tmp/outpost-gentle-approach`; transient load slowed several unchanged scenes,
+  then route timing returned to means 4.978–16.397ms, worst p95 16.837ms.
+  These are render costs, not live FPS. Next: owner reviews destination labels
+  and approach pacing. Gate 6.57 remains open; no push or closure.
+
 - Owner reported labels had effectively disappeared and requested a named next
   destination plus more gradual acceleration/deceleration. Removed the planet
   size cutoff while retaining the three-name limit; destination takes priority,
