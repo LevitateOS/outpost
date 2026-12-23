@@ -1,5 +1,17 @@
 # Current checkpoint
 
+- Owner clarified moon visibility: omit labels for unresolved distant moons
+  (e.g. Jupiter's moons from Earth). Require at least 3px apparent diameter
+  plus viewport visibility and no occlusion; planet labels retain no size cutoff.
+
+- Owner supersedes contextual label suppression: label every visible planet
+  and moon, omit only off-screen/occluded bodies. Raise minimum label size to
+  14px with brighter text, keep clustered labels within view and connect
+  displaced names to bodies. Keep primary subject caption when visible.
+  Replace direction-dependent sky exposure with constant 7.5 (midpoint of the
+  prior range), preserving the 55% Milky Way multiplier. Verify label visibility,
+  placement, rendered brightness and regression suite; deploy for owner review.
+
 - Revision `e4d1dfc` deployed to retained Rocky. Installed/release SHA-256
   `b973c9a4a51c21ff82b117583553b825669d2237b67ff7191051fb6bee456367`
   and changed source hashes match; OLM restarted active. Final production build

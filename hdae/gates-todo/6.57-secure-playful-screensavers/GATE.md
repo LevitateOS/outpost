@@ -11,6 +11,18 @@ current-user unlock through OLM.
 
 ## Approved scope
 
+- Owner clarified moon visibility: omit labels for unresolved distant moons
+  (e.g. Jupiter's moons from Earth). Require at least 3px apparent diameter
+  plus viewport visibility and no occlusion; planet labels retain no size cutoff.
+
+- Owner supersedes contextual label suppression: label every visible planet
+  and moon, omit only off-screen/occluded bodies. Raise minimum label size to
+  14px with brighter text, keep clustered labels within view and connect
+  displaced names to bodies. Keep primary subject caption when visible.
+  Replace direction-dependent sky exposure with constant 7.5 (midpoint of the
+  prior range), preserving the 55% Milky Way multiplier. Verify label visibility,
+  placement, rendered brightness and regression suite; deploy for owner review.
+
 - Owner requests clearer planet surfaces, proportionate/contextual labels,
   moon labels only near their parent, and smoother paired-body travel. Add
   area-filtered texture levels with continuous blending to remove minification
@@ -744,6 +756,20 @@ current-user unlock through OLM.
   passes. Two live frames four seconds apart have distinct hashes and are
   retained at `/private/tmp/outpost-abstract-mockup-match-a.png` and
   `/private/tmp/outpost-abstract-mockup-match-b.png`.
+
+## Visible labels and steady sky evidence
+- Removed opening/distance/parent-system suppression. Every on-screen,
+  unoccluded body is labeled, with the primary subject at the bottom. Labels
+  have a 14px minimum, higher contrast, size scaling, bounded placement and
+  subtle connectors when displaced by overlap. Small preview bounds are safe.
+- Sky exposure is constant 7.5, retaining the 55% Milky Way multiplier.
+  A pixel-exact regression renders the same sky with the Sun on opposite sides
+  of the camera and confirms identical output. Visibility and thirteen-label
+  layout checks pass; reviewed Earth render has readable Moon/Mars/Jupiter
+  labels. Final suite 156 passed, including small-preview bounds and the
+  owner clarification: moon labels require 3px apparent diameter. Jupiter
+  remains labeled from Earth while Europa/Ganymede do not. Strict Clippy/build,
+  architecture 6/6 and formatting/diff pass. Deployment pending; no closure.
 
 ## Surface and composition polish evidence
 

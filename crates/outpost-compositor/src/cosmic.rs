@@ -898,10 +898,8 @@ fn solar_bodies(time: f64) -> Vec<SolarBody> {
     solar_bodies_at(time, 2461396.5)
 }
 // Raise the faint dust lanes without lifting empty space or enlarging stars.
-fn sky_exposure(camera: Camera) -> f64 {
-    let facing_sun = camera.forward.dot(camera.eye.mul(-1.0).unit());
-    10.0 - 5.0 * smooth((facing_sun - 0.35) / 0.55)
-}
+// A fixed exposure avoids visible adaptation as the camera passes the Sun.
+const SKY_EXPOSURE: f64 = 7.5;
 fn galactic_channel(value: f64, exposure: f64) -> u32 {
     let value = value * exposure;
     (value / (1.0 + value / 255.0)) as u32
@@ -1020,7 +1018,7 @@ fn sky_view(
     camera: Camera,
     assets: &SolarAssets,
 ) -> Result<(), Error> {
-    let exposure = sky_exposure(camera);
+    let exposure = SKY_EXPOSURE;
     let sw = 384;
     let sh = (384.0 * h / w).round() as usize;
     let mut surface = ImageSurface::create(Format::ARgb32, sw as i32, sh as i32)?;
@@ -1418,34 +1416,55 @@ fn body_unobscured(index: usize, bodies: &[SolarBody], camera: Camera) -> bool {
         !(along > 0.0 && along < distance && perpendicular < other.radius * other.radius)
     })
 }
-fn label_font(index: usize, time: f64, radius: f64, h: f64) -> Option<f64> {
-    let focus = primary_body(time);
-    if time.rem_euclid(JOURNEY_SECONDS) < 30.0 || focus == Some(index) {
+fn label_font(radius: f64, h: f64) -> f64 {
+    let scale = smooth((radius - 1.0) / 35.0);
+    (h * 0.0175).clamp(14.0, 20.0) * (1.0 + 0.15 * scale)
+}
+fn visible_label(
+    index: usize,
+    bodies: &[SolarBody],
+    camera: Camera,
+    w: f64,
+    h: f64,
+) -> Option<(f64, f64, f64)> {
+    let body = &bodies[index];
+    if !body_unobscured(index, bodies, camera) {
         return None;
     }
-    let parent = match index {
-        8 => Some(2),
-        10 | 12 => Some(4),
-        11 => Some(5),
-        _ => None,
-    };
-    if let Some(parent) = parent {
-        let focus_parent = match focus {
-            Some(8) => Some(2),
-            Some(10 | 12) => Some(4),
-            Some(11) => Some(5),
-            _ => focus,
-        };
-        if focus_parent != Some(parent) {
-            return None;
+    let (x, y, depth) = camera.view(body.p, w, h)?;
+    if depth <= body.radius {
+        return None;
+    }
+    let r = h * 0.95 * body.radius / (depth * depth - body.radius * body.radius).sqrt();
+    // A moon must resolve to at least three pixels across, not just be
+    // geometrically present somewhere among distant star-like points.
+    if matches!(index, 8 | 10..=12) && r < 1.5 {
+        return None;
+    }
+    if x + r < 0.0 || x - r > w || y + r < 0.0 || y - r > h {
+        return None;
+    }
+    Some((x, y, r))
+}
+fn label_baseline(x: f64, preferred: f64, width: f64, h: f64, occupied: &[(f64, f64, f64)]) -> f64 {
+    // Search both sides of the anchor so clustered labels stay inside the view.
+    let step = label_font(40.0, h) * 1.6;
+    let low = step.min(h * 0.3);
+    let high = (h - step * 2.0).max(low);
+    let preferred = preferred.clamp(low, high);
+    for i in 0..=(h / step) as usize * 2 {
+        let offset = i.div_ceil(2) as f64 * step * if i % 2 == 0 { 1.0 } else { -1.0 };
+        let y = preferred + offset;
+        if y < low || y > high {
+            continue;
+        }
+        if !occupied.iter().any(|&(ox, oy, ow)| {
+            (y - oy).abs() < step * 0.95 && x < ox + ow + 12.0 && x + width + 12.0 > ox
+        }) {
+            return y;
         }
     }
-    // Omit unresolvable distant specks; keep Sun and the local moon family named.
-    if radius < 0.65 && index != 9 && parent.is_none() {
-        return None;
-    }
-    let scale = smooth((radius - 1.0) / 35.0);
-    Some((h * (0.011 + 0.008 * scale)).clamp(8.0, 22.0))
+    preferred
 }
 fn draw_navigation(
     c: &Context,
@@ -1461,38 +1480,30 @@ fn draw_navigation(
     // another sphere. No names are attached to backdrop stars.
     let mut occupied: Vec<(f64, f64, f64)> = Vec::new();
     for i in std::iter::once(9).chain(0..9).chain(10..bodies.len()) {
-        let body = &bodies[i];
-        if primary_body(time) == Some(i) || !body_unobscured(i, bodies, cam) {
+        if primary_body(time) == Some(i) {
             continue;
         }
-        let Some((x, y, depth)) = cam.view(body.p, w, h) else {
+        let Some((x, y, r)) = visible_label(i, bodies, cam, w, h) else {
             continue;
         };
-        if depth <= body.radius {
-            continue;
-        }
-        let r = h * 0.95 * body.radius / (depth * depth - body.radius * body.radius).sqrt();
-        if x < 0.0 || x > w || y < 0.0 || y > h {
-            continue;
-        }
-        let Some(font) = label_font(i, time, r, h) else {
-            continue;
-        };
+        let font = label_font(r, h);
         c.set_font_size(font);
-        let alpha = 0.80;
+        let alpha = 0.95;
         let ext = c.text_extents(BODY_NAMES[i])?;
-        let tx = (x + r + 8.0).clamp(12.0, w - ext.width() - 18.0);
-        let mut ty = (y - 5.0).clamp(font + 18.0, h - font * 3.0);
-        while occupied.iter().any(|&(ox, oy, ow)| {
-            (ty - oy).abs() < font * 1.5 && tx < ox + ow + 12.0 && tx + ext.width() + 12.0 > ox
-        }) {
-            ty += if y < h * 0.5 { font * 1.6 } else { -font * 1.6 };
+        let tx = (x + r + 8.0).clamp(2.0, (w - ext.width() - 2.0).max(2.0));
+        let ty = label_baseline(tx, y - 5.0, ext.width(), h, &occupied);
+        if (ty - y).abs() > font * 1.5 {
+            c.set_source_rgba(0.72, 0.78, 0.86, 0.40);
+            c.set_line_width(0.7);
+            c.move_to(x.clamp(2.0, w - 2.0), y.clamp(2.0, h - 2.0));
+            c.line_to(tx - 3.0, ty - font * 0.3);
+            c.stroke()?;
         }
         occupied.push((tx, ty, ext.width()));
         c.set_source_rgba(0.0, 0.0, 0.0, alpha);
         c.move_to(tx + 1.0, ty + 1.0);
         c.show_text(BODY_NAMES[i])?;
-        c.set_source_rgba(0.78, 0.83, 0.90, alpha);
+        c.set_source_rgba(0.90, 0.93, 0.98, alpha);
         c.move_to(tx, ty);
         c.show_text(BODY_NAMES[i])?;
         if r < 1.0 {
@@ -1587,7 +1598,12 @@ pub fn draw_solar(c: &Context, w: f64, h: f64, time: f64) -> Result<(), Error> {
                 }
             }
             draw_navigation(c, w, h, time, cam, &scene_bodies)?;
-            draw_solar_caption(c, w, h, time)
+            if primary_body(time)
+                .is_none_or(|i| visible_label(i, &scene_bodies, cam, w, h).is_some())
+            {
+                draw_solar_caption(c, w, h, time)?;
+            }
+            Ok(())
         })
     })
 }
@@ -1680,18 +1696,53 @@ mod tests {
         assert!(((a & 255) as i32 - (b & 255) as i32).abs() <= 1);
     }
     #[test]
-    fn labels_follow_distance_and_local_moon_context() {
-        for i in 0..13 {
-            assert!(label_font(i, 0.0, 50.0, 800.0).is_none());
-        }
-        assert!(label_font(8, 55.0, 20.0, 800.0).is_none());
-        assert!(label_font(8, 140.0, 2.0, 800.0).is_some());
-        assert!(label_font(10, 140.0, 20.0, 800.0).is_none());
-        assert!(label_font(10, 300.0, 2.0, 800.0).is_some());
-        assert!(label_font(3, 140.0, 0.1, 800.0).is_none());
-        assert!(
-            label_font(3, 140.0, 2.0, 800.0).unwrap() < label_font(3, 140.0, 40.0, 800.0).unwrap()
+    fn sky_brightness_does_not_adapt_to_sun_direction() {
+        let assets = SolarAssets::load().unwrap();
+        let render = |eye: V| {
+            let image = ImageSurface::create(Format::ARgb32, 320, 200).unwrap();
+            let context = Context::new(&image).unwrap();
+            sky_view(
+                &context,
+                320.0,
+                200.0,
+                Camera::new(eye, eye.add(V::new(1.0, 0.0, 0.0))),
+                &assets,
+            )
+            .unwrap();
+            let mut pixels = Vec::new();
+            image
+                .with_data(|bytes| pixels.extend_from_slice(bytes))
+                .unwrap();
+            pixels
+        };
+        assert_eq!(
+            render(V::new(-1.0, 0.0, 0.0)),
+            render(V::new(1.0, 0.0, 0.0))
         );
+    }
+    #[test]
+    fn labels_are_readable_and_follow_visibility() {
+        assert!(label_font(0.001, 800.0) >= 14.0);
+        assert!(label_font(40.0, 800.0) > label_font(0.001, 800.0));
+        let bodies = solar_bodies(150.0);
+        let camera = solar_camera(150.0);
+        assert!(visible_label(8, &bodies, camera, 1280.0, 800.0).is_some());
+        assert!(visible_label(10, &bodies, camera, 1280.0, 800.0).is_none());
+        assert!(visible_label(12, &bodies, camera, 1280.0, 800.0).is_none());
+        let away = Camera::new(camera.eye, camera.eye.add(camera.forward.mul(-1.0)));
+        assert!(visible_label(8, &bodies, away, 1280.0, 800.0).is_none());
+        assert!(label_baseline(5.0, 10.0, 40.0, 30.0, &[]).is_finite());
+        let mut occupied = Vec::new();
+        for _ in 0..13 {
+            let y = label_baseline(600.0, 400.0, 100.0, 800.0, &occupied);
+            assert!(y > 0.0 && y < 760.0);
+            assert!(
+                occupied
+                    .iter()
+                    .all(|&(_, other, _)| (y - other).abs() > 20.0)
+            );
+            occupied.push((600.0, y, 100.0));
+        }
     }
     #[test]
     fn earth_sweep_does_not_stop_at_lunar_view() {
@@ -1771,9 +1822,6 @@ mod tests {
         assert_eq!(galactic_channel(0.0, 10.0), 0);
         assert!(galactic_channel(16.0, 10.0) > galactic_channel(16.0, 5.0));
         assert!(galactic_channel(0.5, 10.0) > 0);
-        let eye = V::new(1.0, 0.0, 0.0);
-        assert_eq!(sky_exposure(Camera::new(eye, V::default())), 5.0);
-        assert_eq!(sky_exposure(Camera::new(eye, eye.mul(2.0))), 10.0);
     }
     #[test]
     fn subject_captions_remain_visible_throughout_the_tour() {
