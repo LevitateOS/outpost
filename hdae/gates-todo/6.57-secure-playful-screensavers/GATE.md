@@ -1329,3 +1329,13 @@ publication.
   may begin following the actual inclined outgoing ray, with no artificial
   altitude excursion. Native Mercury-departure frames at 103.5s and 105s retain
   quarter impulse through the handoff. Next: install retained Rocky for review.
+
+## Continuous departure deployment
+- Revision `12263a2` installed in retained Rocky; OLM restarted active.
+  Release/installed SHA-256 matches:
+  `106e08b27df5549a426f7dd45a40b332afd3a61ddbf1b8ff62190c490a93fec2`.
+  Source hash matches host/guest. 174 tests, strict Clippy/build, architecture,
+  formatting/diff and native departure-frame checks passed. Next: owner reviews
+  continuous departure and Full stop below 0.01 impulse. Gate 6.57 remains open;
+  no push or closure. Reload `.agents/skills/hdae-development/SKILL.md` and
+  authoritative HDAE records after context shifts.
