@@ -2002,3 +2002,33 @@ publication.
   framing and elevated shared Earth/Moon ellipse. No VM reboot or remote push.
 - Next: owner visual review of the passes; Gate 6.57 remains open. Active skill
   `.agents/skills/hdae-development/SKILL.md`; reload required after shifts.
+
+## Companion labels wait for arrival
+- Owner reports ISS/Hubble/Moon labels overlapping Earth during approach.
+  Planet names remain visible, but their companions must wait until arrival.
+- Separate label-system eligibility from the early navigation destination:
+  enable moons/satellites only in the arrived system, retain them on local hops,
+  and hide them when departing for another system. Camera and mesh paths unchanged.
+- Add arrival/departure regression coverage, run compositor checks and deploy
+  retained Rocky VM. Gate remains open for owner review.
+
+- Host renderer/camera suite: 73 passed, one manual probe excluded. Native
+  Earth-approach frame inspected: Earth remains labeled without companions.
+  Unoptimized Rocky full-suite rendering was stopped due to excessive runtime;
+  optimized full-suite validation is running instead. Do not claim debug passage.
+
+## Arrival-only companion labels deployed
+- Planet names remain visible in transit. Moon and planet-associated spacecraft
+  labels activate only after arrival in their parent system, remain eligible on
+  local hops, and hide on inter-system departure. Navigation targets no longer
+  prematurely enable companion labels. Camera and geometry unchanged.
+- Host 73 tests passed; optimized Rocky 206 tests passed, two manual probes
+  excluded. Strict Clippy, release, formatting and diff checks passed. Native
+  Earth-approach image confirms the companion-label cluster is absent.
+- Installed/restarted OLM 2026-12-23 18:44:58 UTC; active, clean greeter; PID
+  230284. Release/installed/running SHA-256:
+  `ff648182c448af7d9206ad679d461fb86a09e3f65ed08af9328b3300d9152aa1`.
+  Host/guest renderer SHA-256:
+  `7427e1226a47529984154533ecb3fddb1ccbe734fb4f9c40e12ba065994eebd7`.
+- Next: owner visual review. Gate 6.57 stays open; no VM reboot, push or closure.
+  Active skill `.agents/skills/hdae-development/SKILL.md`; reload after shifts.

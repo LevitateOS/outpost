@@ -2374,7 +2374,15 @@ fn moon_label_allowed(index: usize, time: f64) -> bool {
     let Some(parent) = moon_parent(index) else {
         return true;
     };
-    navigation_subject(time).map(|subject| moon_parent(subject).unwrap_or(subject)) == Some(parent)
+    // The navigation target changes during the departure turn; that does not
+    // mean we have arrived in its system. Unlock companion labels only for
+    // the system currently being visited, including local moon/craft hops.
+    let t = time.rem_euclid(JOURNEY_SECONDS);
+    let Some(visit) = VISITS.iter().find(|v| t >= v.start && t < v.end) else {
+        return false;
+    };
+    let system = |body| moon_parent(body).unwrap_or(body);
+    system(visit.body) == parent && destination_body(time).is_none_or(|next| system(next) == parent)
 }
 const LIGHT_KM_PER_SECOND: f64 = 299_792.458;
 fn travel_speed_c(time: f64, day: f64) -> f64 {
@@ -3694,6 +3702,37 @@ mod tests {
         for time in [30.0, 186.0, 370.0, FINALE_START + 45.0] {
             let candidates = navigation_candidates(time, &bodies, cam, 1280.0, 800.0);
             assert!((0..8).all(|i| candidates.iter().any(|c| c.0 == i)));
+        }
+    }
+    #[test]
+    fn companion_labels_wait_for_planet_arrival_and_hide_on_departure() {
+        for (i, visit) in VISITS.iter().enumerate().filter(|(_, v)| v.body < 8) {
+            for body in 8..BODY_NAMES.len() {
+                if moon_parent(body) != Some(visit.body) {
+                    continue;
+                }
+                for tick in 0..100 {
+                    let previous = i - 1;
+                    let start = aim_times(previous).0;
+                    let t = start + (visit.start - start) * tick as f64 / 100.0;
+                    assert!(
+                        !moon_label_allowed(body, t),
+                        "early companion {body} at {t}"
+                    );
+                }
+                assert!(moon_label_allowed(body, visit.start));
+            }
+        }
+        // Local hops retain the arrived system; leaving it hides all companions.
+        for (i, visit) in VISITS.iter().enumerate().take(VISITS.len() - 1) {
+            let parent = moon_parent(visit.body).unwrap_or(visit.body);
+            let next = VISITS[i + 1].body;
+            let local = moon_parent(next).unwrap_or(next) == parent;
+            for body in 8..BODY_NAMES.len() {
+                if moon_parent(body) == Some(parent) {
+                    assert_eq!(moon_label_allowed(body, aim_times(i).0 + 0.01), local);
+                }
+            }
         }
     }
     #[test]
