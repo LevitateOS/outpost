@@ -1,5 +1,13 @@
 # Current checkpoint
 
+- Revision `b0e33fc` deployed to retained Rocky; OLM restarted active.
+  Release/installed SHA-256 matches:
+  `1bf1d149f1722d3ffeef4fa5d381809fb6bb0c4e53a002764e4be8e5ef0b505b`.
+  Changed source hash matches host/guest. 173 tests, strict Clippy/build,
+  architecture 6/6, formatting/diff and native launch-frame check passed.
+  Next: owner review of immediate acceleration after aiming. Gate 6.57 remains
+  open; no push or closure.
+
 - Immediate-launch revision verified: 173 Rocky tests, strict Clippy,
   architecture 6/6, formatting/diff passed. Native half-second departure frame
   shows the rising speed readout. Acquisition now coincides with flight start;
