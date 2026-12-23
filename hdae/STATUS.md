@@ -1,5 +1,12 @@
 # Current checkpoint
 
+- Owner prefers the persistent above-body names: remove the bottom subject
+  caption entirely. Add a smooth 32-pixel fade at all four screen edges while
+  retaining fixed label anchors and body/ring occlusion fades. Keep the speed
+  readout and parent-system moon filtering. Verify edge-alpha endpoints and
+  intermediate values, navigation regressions and native frames, then deploy
+  retained Rocky for review. Gate 6.57 remains open.
+
 - Revision `003de62` deployed to retained Rocky; OLM restarted active.
   Release/installed SHA-256 matches:
   `cff0a52ec07a9a6b625a52947d2a0d0de3eb67d644fa2d672a274e58801ca1e8`.

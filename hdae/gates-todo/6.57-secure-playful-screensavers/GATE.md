@@ -1394,3 +1394,11 @@ publication.
   the prior quarter-impulse plateau. Next: owner visual review. Gate 6.57 remains
   open; no push or closure. Reload the active HDAE skill and project records
   after context shifts.
+
+## Above-body labels only and viewport fades
+- Owner prefers the persistent above-body names: remove the bottom subject
+  caption entirely. Add a smooth 32-pixel fade at all four screen edges while
+  retaining fixed label anchors and body/ring occlusion fades. Keep the speed
+  readout and parent-system moon filtering. Verify edge-alpha endpoints and
+  intermediate values, navigation regressions and native frames, then deploy
+  retained Rocky for review. Gate 6.57 remains open.

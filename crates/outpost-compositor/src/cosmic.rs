@@ -1565,8 +1565,8 @@ fn destination_body(time: f64) -> Option<usize> {
     let index = VISITS.iter().position(|v| t >= v.start && t < v.end)?;
     (index + 1 < VISITS.len() && t >= aim_times(index).0).then(|| VISITS[index + 1].body)
 }
-// The bottom caption announces the destination as soon as the turn begins.
-fn caption_body(time: f64) -> Option<usize> {
+// Navigation follows the destination as soon as the turn begins.
+fn navigation_subject(time: f64) -> Option<usize> {
     destination_body(time).or_else(|| primary_body(time))
 }
 fn moon_label_allowed(index: usize, time: f64) -> bool {
@@ -1576,57 +1576,13 @@ fn moon_label_allowed(index: usize, time: f64) -> bool {
         11 => 5,
         _ => return true,
     };
-    let system = caption_body(time).map(|subject| match subject {
+    let system = navigation_subject(time).map(|subject| match subject {
         8 => 2,
         10 | 12 => 4,
         11 => 5,
         _ => subject,
     });
     system == Some(parent)
-}
-#[cfg(test)]
-fn solar_caption(time: f64) -> (&'static str, f64) {
-    caption_text(time, caption_body(time))
-}
-fn caption_text(time: f64, primary: Option<usize>) -> (&'static str, f64) {
-    let t = time.rem_euclid(JOURNEY_SECONDS);
-    if let Some(index) = primary {
-        (BODY_NAMES[index], 1.0)
-    } else {
-        (
-            if t < 755.0 {
-                "The Solar System"
-            } else {
-                "Returning to the Sun"
-            },
-            1.0,
-        )
-    }
-}
-fn draw_solar_caption(
-    c: &Context,
-    w: f64,
-    h: f64,
-    time: f64,
-    primary: Option<usize>,
-) -> Result<(), Error> {
-    let (label, alpha) = caption_text(time, primary);
-    if alpha <= 0.0 {
-        return Ok(());
-    }
-    c.save()?;
-    c.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-    c.set_font_size((h * 0.019).clamp(11.0, 22.0));
-    let extents = c.text_extents(label)?;
-    let x = (w - extents.width()) * 0.5 - extents.x_bearing();
-    let y = h - (h * 0.045).max(20.0);
-    c.set_source_rgba(0.0, 0.0, 0.0, alpha * 0.65);
-    c.move_to(x + 1.0, y + 1.0);
-    c.show_text(label)?;
-    c.set_source_rgba(0.87, 0.89, 0.93, alpha * 0.90);
-    c.move_to(x, y);
-    c.show_text(label)?;
-    c.restore()
 }
 const LIGHT_KM_PER_SECOND: f64 = 299_792.458;
 fn travel_speed_c(time: f64, day: f64) -> f64 {
@@ -1871,6 +1827,16 @@ fn navigation_candidates(
     });
     candidates
 }
+fn label_edge_alpha(position: (f64, f64), size: (f64, f64), viewport: (f64, f64)) -> f64 {
+    let (x, baseline) = position;
+    let (width, font) = size;
+    let (w, h) = viewport;
+    let margin = (x - 4.0)
+        .min(w - 4.0 - x - width)
+        .min(baseline - font - 4.0)
+        .min(h - font * 2.0 - baseline);
+    smooth(margin / 32.0)
+}
 fn place_navigation_label(
     rect_size: (f64, f64),
     anchor: (f64, f64, f64),
@@ -1883,11 +1849,8 @@ fn place_navigation_label(
     let (x, y, r) = anchor;
     let (w, h) = viewport;
     let tx = x - width * 0.5;
-    if tx < 4.0 || tx + width > w - 4.0 {
-        return None;
-    }
     let ty = y - r * 1.06 - 16.0;
-    if ty < font + 4.0 || ty > h - font * 2.0 {
+    if label_edge_alpha((tx, ty), (width, font), (w, h)) <= 0.0 {
         return None;
     }
     if label_clear_of_bodies(
@@ -1934,6 +1897,7 @@ fn draw_navigation(
         let font = label_font(r, h);
         let width = c.text_extents(BODY_NAMES[i])?.width();
         let alpha = 0.55
+            * label_edge_alpha((tx, ty), (width, font), (w, h))
             * label_visibility(
                 (tx - 2.0, ty - font, width + 4.0, font + 4.0),
                 i,
@@ -2041,7 +2005,6 @@ pub fn draw_solar(c: &Context, w: f64, h: f64, time: f64) -> Result<(), Error> {
             }
             draw_navigation(c, w, h, time, cam, &scene_bodies)?;
             draw_travel_speed(c, w, h, time, day)?;
-            draw_solar_caption(c, w, h, time, caption_body(time))?;
             Ok(())
         })
     })
@@ -2241,10 +2204,10 @@ mod tests {
                 if resolved {
                     transferred = true;
                     assert!(candidates.iter().any(|c| c.0 == pair[1].body));
-                    assert_eq!(solar_caption(time).0, BODY_NAMES[pair[1].body]);
+                    assert_eq!(navigation_subject(time), Some(pair[1].body));
                 } else {
                     assert!(!transferred, "caption must not bounce back during approach");
-                    assert_eq!(solar_caption(time).0, BODY_NAMES[pair[1].body]);
+                    assert_eq!(navigation_subject(time), Some(pair[1].body));
                     if projected_label(pair[1].body, &bodies, cam, 1280.0, 800.0).is_some() {
                         assert!(candidates.iter().any(|c| c.0 == pair[1].body));
                     }
@@ -2252,12 +2215,30 @@ mod tests {
             }
             assert!(transferred);
             let turn = aim_times(i).0;
-            assert_eq!(solar_caption(turn - 0.001).0, BODY_NAMES[pair[0].body]);
+            assert_eq!(navigation_subject(turn - 0.001), Some(pair[0].body));
             for tick in 0..=100 {
                 let time = turn + (pair[0].end - turn) * tick as f64 / 100.0;
-                assert_eq!(solar_caption(time).0, BODY_NAMES[pair[1].body]);
+                assert_eq!(navigation_subject(time), Some(pair[1].body));
             }
         }
+    }
+    #[test]
+    fn body_labels_fade_at_every_screen_edge_without_moving() {
+        let size = (80.0, 16.0);
+        let viewport = (1280.0, 800.0);
+        for gap in [0.0, 8.0, 16.0, 24.0, 32.0] {
+            let expected = smooth(gap / 32.0);
+            for position in [
+                (4.0 + gap, 400.0),
+                (1196.0 - gap, 400.0),
+                (600.0, 20.0 + gap),
+                (600.0, 768.0 - gap),
+            ] {
+                assert!((label_edge_alpha(position, size, viewport) - expected).abs() < 1e-12);
+            }
+        }
+        assert_eq!(label_edge_alpha((600.0, 400.0), size, viewport), 1.0);
+        assert_eq!(label_edge_alpha((-10.0, 400.0), size, viewport), 0.0);
     }
     #[test]
     fn label_occlusion_fades_before_the_limb_and_recovers_symmetrically() {
@@ -2735,16 +2716,6 @@ mod tests {
         assert_eq!(galactic_channel(0.0, 10.0), 0);
         assert!(galactic_channel(16.0, 10.0) > galactic_channel(16.0, 5.0));
         assert!(galactic_channel(0.5, 10.0) > 0);
-    }
-    #[test]
-    fn subject_captions_remain_visible_throughout_the_tour() {
-        for tick in 0..7800 {
-            assert_eq!(solar_caption(tick as f64 / 10.0).1, 1.0);
-        }
-        assert_eq!(solar_caption(186.0), ("Earth", 1.0));
-        assert_eq!(solar_caption(210.0), ("Earth", 1.0));
-        assert_eq!(primary_body(186.0), Some(2));
-        assert_eq!(solar_caption(0.0), solar_caption(JOURNEY_SECONDS));
     }
     #[test]
     fn gravity_is_mutual_stable_and_reproducible() {

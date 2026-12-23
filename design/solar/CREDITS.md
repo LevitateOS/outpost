@@ -81,14 +81,15 @@ heliocentric ecliptic vectors for 2000-01-01 and 2026-12-22.
 Orbits stay parallel to the solar-system plane; their small arrival height
 offsets come from the direct line between the actual inclined body positions. The finale deliberately rises perpendicular to the
 ecliptic for the whole-system overview; its camera orientation changes smoothly. The map is removed.
-The bottom caption changes to the next destination when the turn begins and
-remains through arrival and viewing. All visible planet names remain above their bodies, including the primary
+There is no bottom subject caption. All visible planet names remain above
+their bodies, including the primary
 subject, with no three-label limit. Moon names are restricted to the parent
 system currently being visited (including its moon close-ups). Destination names remain eligible even when unresolved;
 other moons must resolve to at least three pixels across. Floating labels remain fixed above their objects at 55% opacity. Labels may
 overlap each other, including in the overhead view; a foreground body can still
 occlude a background name. A smooth 16-pixel limb/ring margin fades names
-out before occlusion and back in as they emerge. Labels never move to avoid collisions.
+out before occlusion and back in as they emerge. A 32-pixel screen-edge margin
+also fades labels before they leave the viewport. Labels never move to avoid collisions.
 Each visit uses the shorter arcs to frame the Sun and an included moon; moon
 visits frame their parent planet. Wider arcs are used only for these contextual
 views, without a prescribed full circuit. The camera turns and clears the old body over six seconds, regardless of
