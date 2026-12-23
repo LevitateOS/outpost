@@ -984,6 +984,17 @@ current-user unlock through OLM.
   slower endpoints, visibility/occlusion and the existing dated route checks.
 
 ## Centered approaches, near-full orbits and fixed label anchors
+- Revision `54da16d` deployed to retained Rocky; OLM restarted active.
+  Release/installed SHA-256 matches:
+  `68d080b6afc8701480730a54945004427f7f5b4cfa384ea4bdcfc72e57f2cf3a`.
+  Both changed source hashes match host/guest. 164 tests, strict Clippy/build,
+  architecture 6/6 and formatting/diff passed. Production export succeeded at
+  `/tmp/outpost-centered-orbits`. Timing was variable across unchanged scenes
+  as well: route means 4.875–115.116ms, worst p95 134.910ms, max 202.665ms;
+  later samples returned to 4.875–15.080ms. This is not a live FPS acceptance.
+  Next: owner review of braking, centered orbits and above-object labels.
+  Gate 6.57 remains open; no push or closure.
+
 - Owner approved a 12–14 minute loop. The route is now 780 seconds: 32-second
   visits (56 at Earth), 20-second transfers with 6.5-second turns and 13.5-second
   flights, followed by the unchanged 80-second overhead finale.
