@@ -592,7 +592,8 @@ const JOURNEY_SECONDS: f64 = 780.0;
 const TRANSFER_SECONDS: f64 = 20.0;
 #[cfg(test)]
 const TURN_PHASE: f64 = 0.0;
-const VIEW_PHASE: f64 = 0.65;
+const CLEARANCE_SECONDS: f64 = 6.0;
+const LAUNCH_PHASE: f64 = 0.06;
 // Finish aiming with clearance, not several seconds before flight begins.
 const AIM_PHASE: f64 = 1.0;
 const FINALE_START: f64 = 700.0;
@@ -822,8 +823,16 @@ fn viewing_pose(bodies: &[SolarBody], visit: usize, phase: f64) -> (V, V) {
     let body = &bodies[index];
     let start = arrival_pose(bodies, visit);
     if index == 9 {
-        // The Sun needs no circuit: linger, then aim ahead during clearance.
-        return start;
+        // Move the viewpoint through a restrained 45-degree arc, keeping the
+        // Sun centered and the camera level with the planetary plane.
+        let radial = start.0.sub(body.p);
+        let angle = radial.y.atan2(radial.x) + PI / 4.0;
+        let end = body.p.add(V::new(
+            angle.cos() * radial.length(),
+            angle.sin() * radial.length(),
+            0.0,
+        ));
+        return orbit_blend(body.p, start, (end, body.p), phase);
     }
     // Moon visits frame their parent; the planet visit supplies the Sun view.
     // Do not turn a moon eclipse into an artificial view through its parent.
@@ -848,10 +857,11 @@ fn route_pose(bodies: &[SolarBody], visit: usize, phase: f64) -> (V, V) {
     if visit + 1 == VISITS.len() {
         return viewing_pose(bodies, visit, phase);
     }
-    if phase <= VIEW_PHASE {
-        return viewing_pose(bodies, visit, phase / VIEW_PHASE);
+    let view_end = view_phase(visit);
+    if phase <= view_end {
+        return viewing_pose(bodies, visit, phase / view_end);
     }
-    let u = (phase - VIEW_PHASE) / (1.0 - VIEW_PHASE);
+    let u = (phase - view_end) / (1.0 - view_end);
     let end = viewing_pose(bodies, visit, 1.0);
     let eye = orbit_blend(
         body.p,
@@ -902,7 +912,7 @@ fn flight_progress(a: (V, V), b: (V, V), phase: f64) -> f64 {
     // for the AU-scale cruise curve to emerge from its nearly flat tail.
     // Both curves have zero endpoint velocity/acceleration; once launched,
     // the original progressive braking remains unchanged apart from scaling.
-    let launch = near_a * smooth(phase / 0.12);
+    let launch = near_a * smooth(phase / LAUNCH_PHASE);
     launch + (1.0 - launch) * cruise
 }
 fn transfer(a: (V, V), b: (V, V), phase: f64) -> (V, V) {
@@ -1229,8 +1239,8 @@ fn solar_bodies_at(time: f64, day: f64) -> Vec<SolarBody> {
         radius: SUN_RADIUS,
         map: SUN_MAP,
         tilt: 0.126,
-        // Six full cinematic rotations per loop, so the texture loops cleanly.
-        spin: time / 130.0,
+        // Subtle surface rotation; the viewing motion comes from the camera.
+        spin: time / 2500.0,
     });
     for (parent, radius, orbit, period, phase, map) in [
         (4, 1560.8, 671100.0, 3.551, 3.2, 9),
@@ -1481,13 +1491,17 @@ fn visit_motion_start(index: usize) -> f64 {
         VISITS[index].start
     }
 }
+fn view_phase(index: usize) -> f64 {
+    let duration = VISITS[index].end - transfer_seconds(index) - visit_motion_start(index);
+    1.0 - CLEARANCE_SECONDS.min(duration) / duration
+}
 fn aim_times(index: usize) -> (f64, f64) {
     let visit = VISITS[index];
     let start = visit_motion_start(index);
     let duration = visit.end - transfer_seconds(index) - start;
     (
-        start + duration * VIEW_PHASE,
-        start + duration * (VIEW_PHASE + (1.0 - VIEW_PHASE) * AIM_PHASE),
+        start + duration * view_phase(index),
+        start + duration * (view_phase(index) + (1.0 - view_phase(index)) * AIM_PHASE),
     )
 }
 fn primary_body(time: f64) -> Option<usize> {
@@ -1504,26 +1518,24 @@ fn destination_body(time: f64) -> Option<usize> {
     let index = VISITS.iter().position(|v| t >= v.start && t < v.end)?;
     (index + 1 < VISITS.len() && t >= aim_times(index).0).then(|| VISITS[index + 1].body)
 }
-// A four-pixel diameter is visibly a disc rather than a star-like point.
-// Use the same decision for the floating name and the bottom caption.
-fn caption_body(time: f64, bodies: &[SolarBody], cam: Camera, w: f64, h: f64) -> Option<usize> {
-    let primary = primary_body(time)?;
-    let t = time.rem_euclid(JOURNEY_SECONDS);
-    let visit = VISITS.iter().find(|v| t >= v.start && t < v.end)?;
-    if primary != visit.body
-        && !projected_label(primary, bodies, cam, w, h).is_some_and(|(_, _, radius)| radius >= 2.0)
+// The bottom caption announces the destination as soon as the turn begins.
+fn caption_body(time: f64) -> Option<usize> {
+    destination_body(time).or_else(|| primary_body(time))
+}
+// Keep the floating destination name until it is visibly a four-pixel disc.
+fn floating_subject(time: f64, bodies: &[SolarBody], cam: Camera, w: f64, h: f64) -> Option<usize> {
+    let subject = caption_body(time)?;
+    if destination_body(time) == Some(subject)
+        && !projected_label(subject, bodies, cam, w, h).is_some_and(|(_, _, r)| r >= 2.0)
     {
-        Some(visit.body)
+        None
     } else {
-        Some(primary)
+        Some(subject)
     }
 }
 #[cfg(test)]
 fn solar_caption(time: f64) -> (&'static str, f64) {
-    caption_text(
-        time,
-        caption_body(time, &solar_bodies(time), solar_camera(time), 1280.0, 800.0),
-    )
+    caption_text(time, caption_body(time))
 }
 fn caption_text(time: f64, primary: Option<usize>) -> (&'static str, f64) {
     let t = time.rem_euclid(JOURNEY_SECONDS);
@@ -1599,10 +1611,16 @@ fn warp_factor(speed_c: f64) -> f64 {
     (10.0 - 0.0001 * 199516.0 / speed_c).min(10.0 - f64::EPSILON * 8.0)
 }
 fn speed_text(speed_c: f64) -> String {
-    if speed_c < 1.0 {
+    if speed_c <= 1e-12 {
+        "Full stop".to_owned()
+    } else if speed_c < 0.001 {
+        "<0.001 Impulse".to_owned()
+    } else if speed_c < 0.125 {
+        format!("{:.3} Impulse", speed_c)
+    } else if speed_c < 1.0 {
         let quarter = (speed_c.clamp(0.0, 1.0) * 4.0).round() as usize;
         [
-            "0 Impulse",
+            "Full stop",
             "¼ Impulse",
             "½ Impulse",
             "¾ Impulse",
@@ -1758,7 +1776,7 @@ fn navigation_candidates(
     let destination = destination_body(time);
     let mut candidates: Vec<_> = (0..bodies.len())
         .filter_map(|i| {
-            if caption_body(time, bodies, cam, w, h) == Some(i) {
+            if floating_subject(time, bodies, cam, w, h) == Some(i) {
                 return None;
             }
             let (x, y, r) = if destination == Some(i) {
@@ -1938,7 +1956,7 @@ pub fn draw_solar(c: &Context, w: f64, h: f64, time: f64) -> Result<(), Error> {
             }
             draw_navigation(c, w, h, time, cam, &scene_bodies)?;
             draw_travel_speed(c, w, h, time, day)?;
-            draw_solar_caption(c, w, h, time, caption_body(time, &scene_bodies, cam, w, h))?;
+            draw_solar_caption(c, w, h, time, caption_body(time))?;
             Ok(())
         })
     })
@@ -2141,14 +2159,19 @@ mod tests {
                     assert_eq!(solar_caption(time).0, BODY_NAMES[pair[1].body]);
                 } else {
                     assert!(!transferred, "caption must not bounce back during approach");
-                    assert_eq!(solar_caption(time).0, BODY_NAMES[pair[0].body]);
+                    assert_eq!(solar_caption(time).0, BODY_NAMES[pair[1].body]);
                     if projected_label(pair[1].body, &bodies, cam, 1280.0, 800.0).is_some() {
                         assert!(candidates.iter().any(|c| c.0 == pair[1].body));
                     }
                 }
             }
             assert!(transferred);
-            assert_eq!(solar_caption(acquired - 0.001).0, BODY_NAMES[pair[0].body]);
+            let turn = aim_times(i).0;
+            assert_eq!(solar_caption(turn - 0.001).0, BODY_NAMES[pair[0].body]);
+            for tick in 0..=100 {
+                let time = turn + (pair[0].end - turn) * tick as f64 / 100.0;
+                assert_eq!(solar_caption(time).0, BODY_NAMES[pair[1].body]);
+            }
         }
     }
     #[test]
@@ -2189,7 +2212,7 @@ mod tests {
             let mut last = route_pose(&bodies, i, 0.0).0.sub(bodies[visit.body].p);
             let mut rotation = 0.0;
             for tick in 1..=100 {
-                let phase = tick as f64 / 100.0 * if i == 12 { 1.0 } else { VIEW_PHASE };
+                let phase = tick as f64 / 100.0 * if i == 12 { 1.0 } else { view_phase(i) };
                 let (eye, target) = route_pose(&bodies, i, phase);
                 let radial = eye.sub(bodies[visit.body].p);
                 rotation +=
@@ -2240,7 +2263,7 @@ mod tests {
         assert_eq!(speed_text(0.25), "¼ Impulse");
         assert_eq!(speed_text(12.0), "Warp 2.1");
         for day in [2451545.0, 2461396.5, 2462502.5] {
-            assert!(travel_speed_c(40.0, day) < 1e-8);
+            assert!(travel_speed_c(745.0, day) < 1e-8);
             let peak = (520..720)
                 .map(|tick| travel_speed_c(tick as f64 / 10.0, day))
                 .fold(0.0, f64::max);
@@ -2252,8 +2275,10 @@ mod tests {
     #[test]
     fn speed_labels_round_to_quarter_impulse_and_one_warp_decimal() {
         for (speed, text) in [
-            (0.0, "0 Impulse"),
-            (0.124, "0 Impulse"),
+            (0.0, "Full stop"),
+            (0.124, "0.124 Impulse"),
+            (0.00001, "<0.001 Impulse"),
+            (0.01, "0.010 Impulse"),
             (0.125, "¼ Impulse"),
             (0.374, "¼ Impulse"),
             (0.375, "½ Impulse"),
@@ -2267,30 +2292,21 @@ mod tests {
         }
     }
     #[test]
-    fn sun_surface_rotates_visibly_during_the_stationary_view() {
-        let assets = SolarAssets::load().unwrap();
-        let geometry = sphere_geometry(96);
-        let cam = solar_camera(30.0);
-        let pixels = |time| {
-            let image = photo_sphere(&assets, &geometry, 96, &solar_bodies(time)[9], cam).unwrap();
-            let mut data = Vec::new();
-            image
-                .with_data(|bytes| data.extend_from_slice(bytes))
-                .unwrap();
-            data
-        };
-        let a = pixels(25.0);
-        let b = pixels(35.0);
+    fn sun_view_moves_the_camera_through_a_level_partial_arc() {
+        let bodies = solar_bodies(0.0);
+        let start = viewing_pose(&bodies, 0, 0.0).0;
+        let end = viewing_pose(&bodies, 0, 1.0).0;
+        assert!((yaw_delta(start, end).abs() - PI / 4.0).abs() < 1e-12);
+        for tick in 0..=100 {
+            let (eye, target) = viewing_pose(&bodies, 0, tick as f64 / 100.0);
+            assert!(eye.z.abs() < 1e-12);
+            assert!((eye.length() - start.length()).abs() < 1e-12);
+            assert!(target.length() < 1e-12);
+        }
+        assert!(solar_camera(25.0).eye.sub(solar_camera(35.0).eye).length() > SUN_RADIUS * 0.5);
         assert!(
-            a.as_chunks::<4>()
-                .0
-                .iter()
-                .zip(b.as_chunks::<4>().0.iter())
-                .filter(|(x, y)| x != y)
-                .count()
-                > 96 * 96 / 4
+            (solar_bodies(35.0)[9].spin - solar_bodies(25.0)[9].spin - 10.0 / 2500.0).abs() < 1e-12
         );
-        assert!(solar_camera(25.0).eye.sub(solar_camera(35.0).eye).length() < 1e-12);
     }
     #[test]
     fn moon_flights_are_shorter_and_still_arrive_gently() {
@@ -2344,6 +2360,10 @@ mod tests {
             for (i, pair) in VISITS.windows(2).enumerate() {
                 let departure = pair[0].end - transfer_seconds(i);
                 assert!((aim_times(i).1 - departure).abs() < 1e-9);
+                assert!((departure - aim_times(i).0 - CLEARANCE_SECONDS).abs() < 1e-9);
+                let turning = solar_camera_at(aim_times(i).0, day);
+                let moving = solar_camera_at(aim_times(i).0 + 1.0, day);
+                assert!(moving.eye.sub(turning.eye).length() > bodies[pair[0].body].radius * 0.05);
                 let start = solar_camera_at(departure, day);
                 let after = solar_camera_at(departure + 0.5, day);
                 assert!(
@@ -2540,14 +2560,14 @@ mod tests {
         for (i, visit) in VISITS.iter().enumerate() {
             let start = if i == 0 { 20.0 } else { visit.start };
             let end = visit.end - transfer_seconds(i);
-            let view_end = if i < 12 { VIEW_PHASE } else { 1.0 };
+            let view_end = if i < 12 { view_phase(i) } else { 1.0 };
             for f in [0.4, 0.5, 0.8, 0.9, 1.0] {
                 points.push(start + (end - start) * view_end * f);
             }
             if i < 12 {
-                points.push(start + (end - start) * VIEW_PHASE);
+                points.push(start + (end - start) * view_phase(i));
                 points.push(aim_times(i).1);
-                for f in [0.0, TURN_PHASE, 0.12, 1.0] {
+                for f in [0.0, TURN_PHASE, LAUNCH_PHASE, 1.0] {
                     points.push(end + transfer_seconds(i) * f);
                 }
             }

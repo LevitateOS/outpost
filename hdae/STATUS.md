@@ -1,5 +1,23 @@
 # Current checkpoint
 
+- Verified the Sun camera arc, immediate destination captions, six-second
+  moving clearance and faster launch ramp, and nonzero fractional low-speed
+  readout: 173 Rocky tests passed (2 manual probes ignored), architecture 6/6,
+  formatting and diff checks passed. Native frames at 25s/35s show the changing
+  Sun viewpoint and background; 49s announces Mercury during the turn, and
+  71.9s shows <0.001 Impulse during final approach. Three-epoch route tests
+  retain collision clearance and smooth joins. Next: install the release in
+  retained Rocky and leave Gate 6.57 open for owner visual review.
+
+- Owner correction: move the Sun camera through a gentle 45-degree arc and
+  restore subtle surface rotation. Switch the bottom caption to the destination
+  at turn start, keeping its floating name until resolved. Bound moving
+  clearance/aiming to six seconds and halve the initial launch ramp to remove
+  perceived departure delay. Show fractional low impulse instead of rounded
+  zero, and Full stop only when stationary. Verify camera joins/clearance at
+  three epochs, caption timing, speed text and existing regressions; deploy
+  retained Rocky for owner review. Gate 6.57 remains open.
+
 - Revision `b0e33fc` deployed to retained Rocky; OLM restarted active.
   Release/installed SHA-256 matches:
   `1bf1d149f1722d3ffeef4fa5d381809fb6bb0c4e53a002764e4be8e5ef0b505b`.

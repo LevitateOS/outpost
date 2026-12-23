@@ -81,9 +81,9 @@ heliocentric ecliptic vectors for 2000-01-01 and 2026-12-22.
 Orbits stay parallel to the solar-system plane; their small arrival height
 offsets come from the direct line between the actual inclined body positions. The finale deliberately rises perpendicular to the
 ecliptic for the whole-system overview; its camera orientation changes smoothly. The map is removed.
-The destination keeps its floating name until it is acquired and resolves to a
-four-pixel disc. Its name then moves to the bottom through arrival and viewing,
-until the next resolved destination takes over. At most three secondary
+The bottom caption changes to the next destination when the turn begins and
+remains through arrival and viewing. Its floating name also stays above the
+destination until it resolves to a four-pixel disc. At most three secondary
 names identify visible bodies, prioritizing the next destination and then larger
 apparent bodies. Destination names remain eligible even when unresolved;
 other moons must resolve to at least three pixels across. Floating labels remain fixed above their objects at 55% opacity. Labels may
@@ -91,24 +91,25 @@ overlap each other, including in the overhead view; a foreground body can still
 occlude a background name. Labels never move to avoid collisions.
 Each visit uses the shorter arcs to frame the Sun and an included moon; moon
 visits frame their parent planet. Wider arcs are used only for these contextual
-views, without a prescribed full circuit. The camera finishes aiming as it clears
-the old body, then launches immediately at a visible body-relative speed along the subsequent
+views, without a prescribed full circuit. The camera turns and clears the old body over six seconds, regardless of
+the viewing duration, then launches immediately at a visible body-relative speed along the subsequent
 straight flight (6 seconds to moons, 20 seconds to planets), with no final
 correction. Saved moon travel time is spent in the preceding contextual view;
 arrival and departure viewpoints remain outside the neighboring bodies.
 Travel progress uses a steeper logarithmic body-scale curve for a faster cruise
-peak and an added body-scale departure ramp, with zero endpoint velocity
+peak and a quicker body-scale departure ramp (1.2s for planets, 0.36s for moons), with zero endpoint velocity
 and acceleration, to slow near each body rather than rushing the final approach.
 A small bottom-right readout derives speed from camera displacement in AU per
-second, divided by 299792.458 km/s. Impulse rounds to the nearest quarter step and displays 0, ¼, ½, ¾ or Full
-Impulse, without units or a delimiter. Warp displays the TNG factor: W=(v/c)^(3/10) through Warp 9.
+second, divided by 299792.458 km/s. Impulse rounds to the nearest quarter step above one-eighth impulse. Below
+that it displays a decimal fraction (or <0.001), never zero while moving. A
+stationary camera displays Full stop. No c unit or delimiter is shown. Warp displays the TNG factor: W=(v/c)^(3/10) through Warp 9.
 Above 9, log interpolation of published reference points approaches the Warp 10
 limit; it is an illustrative conversion, not an exact canonical equation.
 Warp displays one decimal place, capped at 9.9 so it never rounds up to Warp 10. Reference scale and Okuda's
 explanation of the hand-drawn high-warp curve:
 https://www.calormen.com/star_trek/FAQs/warp_velocities-faq.htm
-The Sun rotates visibly once per 130 seconds (six turns per loop) while its
-viewing camera stays still. Rotation and travel remain cinematic rather than
+The Sun viewing camera moves through a smooth, level 45-degree arc. Its
+surface retains only the earlier subtle rotation (one turn per 2500s). Rotation and travel remain cinematic rather than
 physically timed. Surface textures
 use area-filtered levels with continuous blending to suppress minification
 shimmer. Earth has extended Sun and Moon viewing time. The existing Milky Way

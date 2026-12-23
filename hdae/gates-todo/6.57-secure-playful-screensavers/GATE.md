@@ -1275,3 +1275,23 @@ publication.
   architecture 6/6, formatting/diff and native launch-frame check passed.
   Next: owner review of immediate acceleration after aiming. Gate 6.57 remains
   open; no push or closure.
+
+## Sun camera, destination caption and departure correction
+- Owner correction: move the Sun camera through a gentle 45-degree arc and
+  restore subtle surface rotation. Switch the bottom caption to the destination
+  at turn start, keeping its floating name until resolved. Bound moving
+  clearance/aiming to six seconds and halve the initial launch ramp to remove
+  perceived departure delay. Show fractional low impulse instead of rounded
+  zero, and Full stop only when stationary. Verify camera joins/clearance at
+  three epochs, caption timing, speed text and existing regressions; deploy
+  retained Rocky for owner review. Gate 6.57 remains open.
+
+## Camera, caption and departure verification
+- Verified the Sun camera arc, immediate destination captions, six-second
+  moving clearance and faster launch ramp, and nonzero fractional low-speed
+  readout: 173 Rocky tests passed (2 manual probes ignored), architecture 6/6,
+  formatting and diff checks passed. Native frames at 25s/35s show the changing
+  Sun viewpoint and background; 49s announces Mercury during the turn, and
+  71.9s shows <0.001 Impulse during final approach. Three-epoch route tests
+  retain collision clearance and smooth joins. Next: install the release in
+  retained Rocky and leave Gate 6.57 open for owner visual review.
