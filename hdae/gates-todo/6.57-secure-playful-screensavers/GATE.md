@@ -1540,3 +1540,27 @@ publication.
   Jupiter horizon, Saturn ring skim and illuminated views with brief Sun pans.
   Gate 6.57 remains open; no push or closure. Reload active HDAE skill and records
   after context shifts.
+
+## Full-disc framing revision
+- Owner supersedes fixed 20k/40k altitude and horizon flybys: fit every subject
+  fully on screen, with logarithmic height from smallest visited moon 12% to
+  Sun 90%. Saturn includes rings. Keep real radii/orbits and report actual
+  surface distance. One restrained continuous viewing arc replaces separate
+  look-away/look-back poses. Upgrade Sun to photographic SDO white-light detail.
+- In progress: run framing, clearance and continuity tests, inspect native
+  images, then deploy retained Rocky. Gate remains open for owner review.
+  Active skill `.agents/skills/hdae-development/SKILL.md`; reload after shifts.
+
+## Full-disc framing verification
+- 187 Rocky compositor tests passed (two manual probes ignored), strict Clippy
+  and release build passed. New tests cover logarithmic framing including rings,
+  centered monotonic viewing arcs, and live distance; existing three-date
+  clearance and camera-continuity checks pass. Obsolete fixed-altitude/horizon
+  assertions were replaced to match the owner's new direction.
+- Native Sun, Mercury, Earth, Moon, Jupiter, Saturn and Enceladus frames inspected.
+  Photographic SDO Sun replaces generated surface cells. Architecture 6/6,
+  formatting and diff checks pass. Explicit 1280x800 route timing probe passed:
+  sampled Sun approach mean 24.5 ms / p95 24.9 ms; other samples mean 5–13.5 ms.
+  These are rendering costs, not end-to-end frame-rate guarantees.
+- Next: install the release into retained Rocky and verify source/binary hashes;
+  owner visual acceptance remains pending. No push or gate closure.

@@ -34,13 +34,11 @@ They are not unmodified NASA photographs.
 Planet centers use astronomical-unit distances from the dated model below.
 Body radius ratios derive from NASA fact sheets:
 https://nssdc.gsfc.nasa.gov/planetary/factsheet/ and
-https://nssdc.gsfc.nasa.gov/planetary/factsheet/sunfact.html . All bodies use real radii. Close passes use a fixed 40,000 km surface
-altitude, including a six-second grazing view beside the Sun's curved limb.
-Jupiter's pass gently frames its curved cloud horizon below the camera.
-Saturn's viewing arc skims 4,000 km from its tilted ring plane at the same
-40,000 km surface altitude, clearing the outer A ring before departure.
-Solar-context viewpoints favor the illuminated hemisphere; a brief eased camera
-pan shows the Sun without holding the planet in a dark-side composition.
+https://nssdc.gsfc.nasa.gov/planetary/factsheet/sunfact.html . All bodies use real radii and orbital distances. Viewing distance is chosen
+from logarithmic apparent size: Enceladus 12%, Moon 31%, Earth 44%, Jupiter 68%,
+and Sun 90% of screen height. Saturn's rings are included in its framing extent.
+Each viewing pass follows one restrained continuous arc toward the brighter
+hemisphere, with no separate look-away/look-back sequence.
 The corner readout reports actual camera altitude relative to the named subject,
 changing to the destination when departure aiming begins. No gravity meter is shown.
 Camera speed changes deliberately; unresolved bodies remain points at whole-system distances. Ring geometry is procedural; its color/opacity comes from the credited radial map below.
@@ -102,12 +100,12 @@ overlap each other, including in the overhead view; a foreground body can still
 occlude a background name. A smooth 16-pixel limb/ring margin fades names
 out before occlusion and back in as they emerge. A 32-pixel screen-edge margin
 also fades labels before they leave the viewport. Labels never move to avoid collisions.
-Each visit uses the shorter arcs to frame the Sun and an included moon; moon
-visits frame their parent planet. Wider arcs are used only for these contextual
-views, without a prescribed full circuit. The camera turns and clears the old body over six seconds, regardless of
+Each normal visit uses a restrained 26-degree arc (45 degrees for the Sun).
+The distant Earth–Moon comparison retains its narrow-field joint view.
+The camera turns and clears the old body over six seconds, regardless of
 the viewing duration, carrying nonzero velocity from the nearer flank into the subsequent
 straight flight (6 seconds to moons, 20 seconds to planets), with no final
-correction. Saved moon travel time is spent in the preceding contextual view;
+correction. Saved moon travel time is spent in the preceding viewing pass;
 arrival and departure viewpoints remain outside the neighboring bodies.
 Travel progress uses a steeper logarithmic body-scale curve for a faster cruise
 peak and a continuous baseline velocity through departure. The shallower
@@ -138,11 +136,16 @@ The Moon uses its real radius, about 27% of Earth's diameter. Long-flight
 cruise acceleration begins during the latter half of the departure turn, with
 continuous velocity into the straight flight.
 
-### Close solar activity
+### Photographic Sun and solar activity
 
-The close pass supplements the photographic solar map with bounded procedural
-convection and slowly evolving, surface-anchored prominence strands. These are
-artistic reconstructions, not current solar observations or a plasma simulation.
-The warm exposure combines surface detail and visible loops for readability.
-References: [NASA solar facts](https://science.nasa.gov/sun/facts/) and
-[NASA solar prominences](https://www.nasa.gov/image-article/what-solar-prominence/).
+`sun_sdo.png`: NASA/SDO HMI flattened white-light intensity observation at
+6173 Angstroms, 2026-08-31 00:00 UTC, converted from JPEG to PNG.
+Courtesy of NASA/SDO and the AIA, EVE, and HMI science teams.
+Source: https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/31/20260831_000000_4096_HMIIF.jpg
+The renderer reprojects this observed disc onto a sphere with a warm scientific
+palette and limb darkening. It is a photographic reconstruction, not a complete
+observed 360-degree surface or live data. It replaces the earlier generated
+cellular detail and enhanced solar map in the active renderer.
+Surface-anchored prominence strands evolve gradually; these remain artistic
+reconstructions rather than a plasma simulation.
+Reference: https://www.nasa.gov/image-article/what-solar-prominence/
