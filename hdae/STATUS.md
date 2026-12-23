@@ -1,5 +1,16 @@
 # Current checkpoint
 
+## Full-disc framing deployment
+- Revision `a8bba1b` installed in retained Rocky; OLM restarted and reports active.
+  Release/installed SHA-256 matches:
+  `ce7c82c01600bd8eda4881d2e28cfcfaa569dde960397b9387eb04860716038b`.
+  Host/guest renderer and SDO asset hashes match. 187 tests, strict Clippy,
+  release build, explicit timing probe and architecture 6/6 passed.
+- Next: owner review of full-disc size progression, photographic Sun and single
+  continuous viewing arcs. Gate 6.57 remains open. No push or closure.
+  Active skill `.agents/skills/hdae-development/SKILL.md`; reload skill and
+  authoritative checkpoint after context shifts.
+
 ## Full-disc framing verification
 - 187 Rocky compositor tests passed (two manual probes ignored), strict Clippy
   and release build passed. New tests cover logarithmic framing including rings,
