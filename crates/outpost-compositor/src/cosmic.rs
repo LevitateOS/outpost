@@ -1605,6 +1605,69 @@ fn sky_display_position(x: f64, y: f64, bend: f64) -> (f64, f64) {
     }
     (x * radius / source, y * radius / source)
 }
+// A restrained peripheral motion cue, drawn behind the same opaque bodies.
+// Integrate velocity rather than multiplying absolute time by changing speed.
+#[derive(Default)]
+struct PeripheralFlow {
+    last: Option<f64>,
+    phase: f64,
+    rate: f64,
+}
+fn peripheral_strength(speed_c: f64) -> f64 {
+    let log = speed_c.max(1.0).ln();
+    log / (log + 3.0)
+}
+impl PeripheralFlow {
+    fn advance(&mut self, time: f64, speed_c: f64) -> f64 {
+        let rate = 0.065 * peripheral_strength(speed_c);
+        match self.last {
+            Some(last) if (0.0..=0.5).contains(&(time - last)) => {
+                self.phase =
+                    (self.phase + (time - last) * (self.rate + rate) * 0.5).rem_euclid(1.0);
+            }
+            _ => self.phase = 0.0, // Preview seek/reset, never a normal frame.
+        }
+        self.last = Some(time);
+        self.rate = rate;
+        self.phase
+    }
+}
+fn peripheral_star(index: usize, phase: f64) -> (f64, f64, f64) {
+    let angle = noise(index * 5 + 103) * TAU;
+    let dx = angle.cos();
+    let dy = angle.sin();
+    let edge = dx.abs().max(dy.abs());
+    let u = (noise(index * 7 + 211) + phase).rem_euclid(1.0);
+    // Outer 18% of each side only, with invisible birth and wrap at the edge.
+    let distance = 0.64 + 0.39 * u;
+    let alpha = smooth(u / 0.2) * (1.0 - smooth((u - 0.8) / 0.2));
+    (dx / edge * distance, dy / edge * distance, alpha)
+}
+fn draw_peripheral_flow(c: &Context, w: f64, h: f64, time: f64, speed: f64) -> Result<(), Error> {
+    thread_local! { static FLOW: RefCell<PeripheralFlow> = RefCell::new(PeripheralFlow::default()); }
+    let phase = FLOW.with(|flow| flow.borrow_mut().advance(time, speed));
+    let strength = peripheral_strength(speed);
+    if strength == 0.0 {
+        return Ok(());
+    }
+    c.save()?;
+    c.rectangle(0.0, 0.0, w, h);
+    c.clip();
+    for i in 0..144 {
+        let (x, y, alpha) = peripheral_star(i, phase);
+        let brightness = (0.3 + 0.5 * noise(i + 901).powi(2)) * alpha * strength;
+        c.set_source_rgba(0.88, 0.93, 1.0, brightness);
+        c.arc(
+            w * (1.0 + x) * 0.5,
+            h * (1.0 - y) * 0.5,
+            0.55 + 0.4 * noise(i + 73),
+            0.0,
+            TAU,
+        );
+        c.fill()?;
+    }
+    c.restore()
+}
 fn sky_view(
     c: &Context,
     w: f64,
@@ -2783,14 +2846,10 @@ pub fn draw_solar(c: &Context, w: f64, h: f64, time: f64) -> Result<(), Error> {
             let assets = assets.as_ref().map_err(|e| *e)?;
             let day = solar_epoch(time);
             let cam = solar_camera_at(time, day);
-            sky_view(
-                c,
-                w,
-                h,
-                cam,
-                assets,
-                sky_bend_strength(travel_speed_c(time, day)),
-            )?;
+            let speed = travel_speed_c(time, day);
+            sky_view(c, w, h, cam, assets, sky_bend_strength(speed))?;
+
+            draw_peripheral_flow(c, w, h, time, speed)?;
 
             let scene_bodies = solar_bodies_at(time, day);
             let mut bodies = solar_bodies_at(time, day);
@@ -4121,6 +4180,60 @@ mod tests {
                 assert!(resolved < 600, "not enough visible approach: {resolved}");
             }
         }
+    }
+    #[test]
+    fn peripheral_motion_changes_edge_pixels_without_touching_center() {
+        let render = |time, speed| {
+            let image = ImageSurface::create(Format::ARgb32, 320, 200).unwrap();
+            draw_peripheral_flow(&Context::new(&image).unwrap(), 320.0, 200.0, time, speed)
+                .unwrap();
+            let mut pixels = Vec::new();
+            image
+                .with_data(|data| pixels.extend_from_slice(data))
+                .unwrap();
+            pixels
+        };
+        let a = render(0.0, 100.0);
+        for t in [0.25, 0.5, 0.75] {
+            render(t, 100.0);
+        }
+        let b = render(1.0, 100.0);
+        assert_ne!(a, b);
+        assert_eq!(b, render(1.0, 100.0));
+        for y in 40..160 {
+            for x in 64..256 {
+                assert_eq!(&b[(y * 320 + x) * 4..(y * 320 + x + 1) * 4], &[0; 4]);
+            }
+        }
+        assert!(render(0.0, 0.0).iter().all(|pixel| *pixel == 0));
+    }
+    #[test]
+    fn peripheral_stars_stay_at_edges_and_flow_without_speed_change_jumps() {
+        for i in 0..144 {
+            for step in 0..100 {
+                let (x, y, alpha) = peripheral_star(i, step as f64 / 100.0);
+                assert!(x.abs().max(y.abs()) >= 0.64 - 1e-12);
+                assert!((0.0..=1.0).contains(&alpha));
+            }
+        }
+        let mut slow = PeripheralFlow::default();
+        let mut fast = PeripheralFlow::default();
+        slow.advance(0.0, 2.0);
+        fast.advance(0.0, 100.0);
+        for i in 1..=60 {
+            slow.advance(i as f64 / 60.0, 2.0);
+            fast.advance(i as f64 / 60.0, 100.0);
+        }
+        assert!(fast.phase > slow.phase && fast.phase < 0.065);
+        let before = slow.phase;
+        assert_eq!(slow.advance(1.0, 1000.0), before);
+        let after = slow.advance(1.0 + 1.0 / 60.0, 1000.0);
+        assert!(after - before < 0.065 / 60.0);
+        let mut still = PeripheralFlow::default();
+        still.advance(0.0, 0.0);
+        assert_eq!(still.advance(0.1, 0.0), 0.0);
+        assert_eq!(peripheral_strength(1.0), 0.0);
+        assert_eq!(slow.advance(0.0, 0.0), 0.0);
     }
     #[test]
     fn sky_lensing_is_subtle_monotone_and_registered() {

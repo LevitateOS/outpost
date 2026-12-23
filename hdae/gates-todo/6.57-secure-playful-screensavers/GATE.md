@@ -2032,3 +2032,35 @@ publication.
   `7427e1226a47529984154533ecb3fddb1ccbe734fb4f9c40e12ba065994eebd7`.
 - Next: owner visual review. Gate 6.57 stays open; no VM reboot, push or closure.
   Active skill `.agents/skills/hdae-development/SKILL.md`; reload after shifts.
+
+## Subtle peripheral stellar motion
+- Owner requests small moving stars only at screen edges, faster with travel
+  speed, without streaks or trails. Add a bounded 144-point cue in the existing
+  solar sky path, behind opaque bodies, leaving the central 64% untouched.
+- Integrate a capped speed-dependent phase to avoid jumps during acceleration;
+  fade point births/exits. Preserve fixed background exposure and existing lensing.
+- Verify edge bounds, velocity scaling, stationary behavior and phase continuity;
+  render motion samples, run regressions, deploy retained VM for visual review.
+
+- Host full regression suite passed 74 tests (one manual probe excluded), then
+  both peripheral-motion tests passed after adding the pixel-level assertion.
+  Center pixels remain untouched; edge pixels change over time; speed changes
+  do not reposition the phase. Native travel frames inspected, 7.0–7.3 ms host
+  samples (not a VM frame-rate guarantee). Rocky full validation is running.
+
+## Peripheral stellar motion deployed
+- Added restrained outward-moving star points only at screen edges. Motion
+  scales with actual superluminal travel speed and is capped; integrated phase
+  avoids acceleration jumps. Points fade at entry/exit with no trails or lines.
+  The center stays clear and foreground bodies occlude the cue normally.
+- Rocky: 208 tests passed, two manual probes excluded; strict Clippy and release
+  passed. Host regression/pixel-motion checks, native frames, formatting and diff
+  checks passed. This remains a cinematic motion cue, not physical FTL optics.
+- Installed/restarted OLM 2026-12-23 18:51:05 UTC; active, clean greeter, PID
+  231112. Release/installed/running SHA-256 matches:
+  `1eac9ec22cb9235c64abcd6f97ba442657bb950252e98152cc874f96b40090c2`.
+  Host/guest renderer SHA-256 matches:
+  `057e52d037d511a225c439f894e2a82c3238dd4a447f90f047d57404500a5081`.
+- Next: owner visual review of motion strength. Gate 6.57 stays open; no push,
+  merge or closure. Active skill `.agents/skills/hdae-development/SKILL.md`;
+  reload required after context shifts.
