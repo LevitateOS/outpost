@@ -1,5 +1,14 @@
 # Current checkpoint
 
+- Revision `c3e191f` deployed to the retained Rocky VM. Installed/release and
+  all three source hashes match; OLM restarted active. 150 compositor tests,
+  strict Clippy, production build, architecture 6/6, formatting/diff checks,
+  full scene export and route timing passed. Sampled means 4.8–14.8 ms,
+  worst p95 15.0 ms; live FPS not claimed. Date-based planets, true distances,
+  Earth/Moon 130 seconds, fading labels and route map are ready for review.
+  Exact next action: owner previews Solar Journey for motion, scale and map
+  readability. Moon phases remain illustrative. Gate 6.57 open; no push/closure.
+
 - Owner approved current-date JPL approximate planetary positions frozen per
   tour, restored physical distances/apparent sizes, a ten-minute tour giving
   Earth/Moon about two minutes, gentler continuous flight, small fading labels

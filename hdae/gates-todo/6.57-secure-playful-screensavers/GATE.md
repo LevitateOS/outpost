@@ -288,7 +288,13 @@ current-user unlock through OLM.
   architecture 6/6 passed. The 22-position guest timing probe passed: means
   4.796–14.774 ms, worst p95 14.955 ms, maximum 15.019 ms. These are render costs,
   not measured live presentation FPS. Inspected same-renderer Earth daylight,
-  Earth/Sun and Mars/Sun frames with navigation overlays. Deployment pending.
+  Earth/Sun and Mars/Sun frames with navigation overlays. Revision `c3e191f`
+  deployed in retained Rocky VM; production and installed SHA-256 both
+  `08a512fd6b9a7c775ea87211b66679f07b6fd40461d730ebf6372f9740cdac16`.
+  All three source hashes match. OLM restarted active. Production frame exporter
+  passed; guest frames `/tmp/outpost-dated-tour/`, local reviewed Earth frames
+  `/private/tmp/outpost-cinematic/orbit-garden-115.png` and `orbit-garden-185.png`.
+  Owner visual/live-motion acceptance remains pending; gate stays open.
   Planet positions use the frozen UTC day; moon phases remain illustrative,
   with physical radii and distances. Only the map compresses distance.
 - Cinematic revision: 145 compositor tests passed, including comparison-view
