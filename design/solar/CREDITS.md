@@ -79,21 +79,22 @@ heliocentric ecliptic vectors for 2000-01-01 and 2026-12-22.
 Orbits stay parallel to the solar-system plane; their small arrival height
 offsets come from the direct line between the actual inclined body positions. The finale deliberately rises perpendicular to the
 ecliptic for the whole-system overview; its camera orientation changes smoothly. The map is removed.
-Primary subjects have bottom captions while visible. At most three secondary
+The acquired subject keeps its bottom caption until the next acquisition, including travel. Its floating name is suppressed. At most three secondary
 names identify visible bodies, prioritizing the next destination and then larger
 apparent bodies. Destination names remain eligible even when unresolved;
 other moons must resolve to at least three pixels across. Labels stay fixed above their objects. Overlap hides the farther label until
 its original position is clear; labels never move to avoid another label or
 foreground silhouette. This rule also applies to the overhead view.
-Each 20-second transfer turns toward the destination center before a straight
-13.5-second flight, with no final steering correction. Each visit includes a
-330-degree centered orbit before preparing departure;
+Each visit uses the shorter arcs to frame the Sun and an included moon; moon
+visits frame their parent planet. Wider arcs are used only for these contextual
+views, without a prescribed full circuit. The camera aims ahead while clearing
+the old body, then follows a straight 20-second flight with no final correction;
 arrival and departure viewpoints remain outside the neighboring bodies.
 Travel progress uses a logarithmic body-scale curve, with zero endpoint velocity
 and acceleration, to slow near each body rather than rushing the final approach.
 Surface textures
 use area-filtered levels with continuous blending to suppress minification
-shimmer. Earth follows a continuous daylight/Moon/Sun camera sweep. The existing Milky Way
+shimmer. Earth has extended Sun and Moon viewing time. The existing Milky Way
 texture is exposed 10x before filtering, with highlight rolloff, then shown
 at a constant 75% exposure with the 55% galactic brightness multiplier. Point stars retain their separate brightness. It is drawn behind every body. Background stars are fixed
 subpixel points; exposure is artistic so they remain visible near bright bodies.

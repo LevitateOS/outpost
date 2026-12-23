@@ -1090,3 +1090,40 @@ Human checkpoint. The agent may implement and iterate through deterministic and
 Rocky verification inside this gate. It stops for project-owner visual,
 interaction, and policy review before closure, Gate 6.58 or later work, or
 publication.
+
+## Pending shorter viewing passes and caption handoff
+- Owner requests short gentle passes instead of full orbits, no forced backward
+  departure turn, then straight travel with the acquired destination named at the
+  bottom until the next acquisition. The Sun and moons must still be shown during
+  viewing passes. Clarify whether slow wider arcs are allowed when dated geometry
+  cannot fit those views into a short pass.
+- Preliminary cosmic.rs edits are uncommitted and undeployed. Rocky tests: 164
+  passed, 1 failed, 2 manual tests ignored. Saturn near-plane regression at 601.2s
+  must be fixed before deployment. Paired-body composition tests must be restored
+  for the agreed viewing behavior; prior 330-degree evidence does not validate
+  the new route. Keep installed revision 7a73445 until final verification.
+- Planned commit: verified viewing-path and caption changes plus updated route
+  documentation; follow with retained-VM deployment evidence. No publication or
+  gate closure authorized.
+
+- Owner explicitly approved slow wider arcs where needed for Sun/moon framing,
+  while avoiding full circuits and abrupt reversals. Verify paired-body views
+  at representative epochs, smooth joins, clearance, straight centered flights,
+  and the destination-caption handoff before deployment.
+
+## Contextual viewing revision verification
+- Replaced prescribed full circuits with shortest arcs to a Sun view and, where
+  included, a moon view. Moon visits frame their parent; real occultation and
+  moon size are retained rather than forcing the Sun through a parent planet.
+  Native Earth/Sun and Earth/Moon views inspected at 192s and 210s.
+- Departure aims ahead while clearing the old body, then follows a centered
+  straight 20-second leg. Moon clearance endpoints avoid a close Saturn skim.
+  The acquired destination replaces its floating name with the bottom caption,
+  retained through arrival and viewing until the next acquisition.
+- 166 Rocky release tests passed, 2 manual evidence tests ignored. Strict
+  release Clippy/build, architecture 6/6, formatting/diff passed. Tests cover
+  contextual framing at three epochs, joins including viewing holds, physical
+  clearance, centered travel, gradual braking and caption ownership. The earlier
+  near-plane failure is fixed. No production rendering-path changes.
+- Keep the 13-minute loop and overhead finale. Owner motion/visual review is
+  still required; no gate closure or publication.

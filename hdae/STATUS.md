@@ -1,5 +1,32 @@
 # Current checkpoint
 
+- Contextual camera passes verified: 166 Rocky tests, strict release Clippy/build,
+  architecture 6/6 and formatting/diff passed. Native Earth/Sun, Earth/Moon and
+  approach-caption frames inspected. Wider arcs take the shorter side needed
+  for context; moon visits frame their parent. Clearance endpoints avoid
+  grazing Saturn before straight flights. Finish bounded render-cost probe,
+  commit and deploy to retained VM for owner review. Gate 6.57 remains open.
+
+- Owner approved slow wider arcs when needed to show the Sun and moons.
+  Implement contextual viewing stops, retain gentle look-ahead departures and
+  bottom-caption handoff; verify framing, clearance and smoothness before
+  retained-VM deployment. This resolves the pending framing question below.
+
+- Pending camera revision: owner requests short viewing passes, no full orbit or
+  forced 180-degree departure reversal, straight travel once aimed, and a bottom
+  destination caption retained until the next acquisition. Owner additionally
+  requires the viewing passes to show the Sun and moons before departure.
+  Clarification needed: may a slow wider viewing arc be used where the dated
+  geometry cannot show those bodies within a short arc? Do not assume simultaneous
+  visibility or weaken the motion constraint. Current cosmic.rs edits are a
+  preliminary short-pass implementation, not committed or deployed. Rocky release
+  tests: 164 passed, 1 failed, 2 ignored; off_axis_parent_planet_cannot_cover_the_starfield
+  fails at 601.2s (Saturn projection near plane). Installed revision remains
+  7a73445. Next: resolve framing priority, implement/test paired-body views and
+  correct the near-plane failure, then Clippy/build and retained-VM deployment.
+  Active skill: .agents/skills/hdae-development/SKILL.md; reload after context
+  shift required. Gate 6.57 remains open for owner visual review.
+
 - Revision `7a73445` deployed to retained Rocky; OLM restarted active.
   Release/installed SHA-256 matches:
   `31e39e0666c8977a1e14457f5533466fe4f9370477a3c509736f3ec3eaaf13e0`.
