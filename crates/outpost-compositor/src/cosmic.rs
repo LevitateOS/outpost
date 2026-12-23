@@ -440,16 +440,33 @@ struct SpherePixel {
 fn sphere_geometry(size: usize) -> Vec<Option<SpherePixel>> {
     (0..size * size)
         .map(|i| {
-            let x = (i % size) as f64 * 2.0 / (size - 1) as f64 - 1.0;
-            let y = (i / size) as f64 * 2.0 / (size - 1) as f64 - 1.0;
-            let rr = x * x + y * y;
-            if rr >= 1.0 {
+            let x = ((i % size) as f64 + 0.5) * 2.0 / size as f64 - 1.0;
+            let y = ((i / size) as f64 + 0.5) * 2.0 / size as f64 - 1.0;
+            let radius = x.hypot(y);
+            let alpha = if (radius - 1.0).abs() < 2.0 / size as f64 {
+                let mut covered = 0;
+                for sy in 0..4 {
+                    for sx in 0..4 {
+                        let dx = x + ((sx as f64 + 0.5) / 4.0 - 0.5) * 2.0 / size as f64;
+                        let dy = y + ((sy as f64 + 0.5) / 4.0 - 0.5) * 2.0 / size as f64;
+                        covered += usize::from(dx * dx + dy * dy < 1.0);
+                    }
+                }
+                covered as f64 / 16.0
+            } else {
+                f64::from(radius < 1.0)
+            };
+            if alpha == 0.0 {
                 return None;
             }
-            let z = (1.0 - rr).sqrt();
+            // Boundary samples outside the disc shade at its tangent; alpha
+            // represents covered subpixels, never an enlarged opaque silhouette.
+            let scale = radius.max(1.0);
+            let x = x / scale;
+            let y = y / scale;
             Some(SpherePixel {
-                normal: V::new(x, -y, z),
-                alpha: ((1.0 - rr.sqrt()) * size as f64 * 0.6).min(1.0),
+                normal: V::new(x, -y, (1.0 - x * x - y * y).max(0.0).sqrt()),
+                alpha,
             })
         })
         .collect()
@@ -2157,7 +2174,7 @@ fn viewport_rays(sw: usize, sh: usize, aspect: f64, zoom: f64) -> std::rc::Rc<Ve
 }
 fn uses_viewport_projection(body: &SolarBody, cam: Camera) -> bool {
     let delta = body.p.sub(cam.eye);
-    // Earth stays on perspective viewport rays throughout Earth/ISS/Hubble
+    // Earth stays on perspective viewport rays throughout Earth
     // close passes; no circular-sprite handoff near the horizon.
     delta.length() < body.radius * if body.map == 0 { 64.0 } else { 2.0 }
         || delta.dot(cam.forward) <= body.radius * 1.1
@@ -2172,7 +2189,7 @@ fn draw_close_body(
     w: f64,
     h: f64,
 ) -> Result<(), Error> {
-    let sw = w.min(if body.map == 0 { 960.0 } else { 640.0 }).ceil() as usize;
+    let sw = w.ceil() as usize;
     let sh = (sw as f64 * h / w).ceil() as usize;
     let mut image = ImageSurface::create(Format::ARgb32, sw as i32, sh as i32)?;
     let stride = image.stride() as usize;
@@ -2185,6 +2202,8 @@ fn draw_close_body(
     if body.map == SUN_MAP {
         shading.lod = 0.0;
     }
+    let eye_squared = eye.dot(eye);
+    let edge_band = 3.0 * eye_squared.sqrt() / (sh as f64 * 0.95 * cam.zoom);
     {
         let mut data = image.data().map_err(|_| Error::ReadError)?;
         let render_rows = |data: &mut [u8], first_row: usize| {
@@ -2198,19 +2217,59 @@ fn draw_close_body(
                         .add(cam.up.mul(local.y))
                         .add(cam.forward.mul(local.z));
                     let along = -eye.dot(ray);
-                    let disc = along * along - eye.dot(eye) + 1.0;
-                    if along <= 0.0 || disc < 0.0 {
+                    let disc = along * along - eye_squared + 1.0;
+                    if along <= 0.0 || disc < -edge_band {
                         continue;
                     }
-                    let n = eye.add(ray.mul(along - disc.sqrt()));
-                    let pixel = shading.sample(ray, n, n.dot(ray.mul(-1.0)).max(0.0), 1.0);
+                    let sample = |ray: V| {
+                        let along = -eye.dot(ray);
+                        let disc = along * along - eye_squared + 1.0;
+                        if along <= 0.0 || disc < 0.0 {
+                            return 0;
+                        }
+                        let n = eye.add(ray.mul(along - disc.sqrt()));
+                        shading.sample(ray, n, n.dot(ray.mul(-1.0)).max(0.0), 1.0)
+                    };
+                    let pixel = if disc.abs() <= edge_band {
+                        // Supersample only the silhouette, leaving interior
+                        // surface detail sharp and the starfield untouched.
+                        let mut channels = [0u32; 4];
+                        for sy in 0..4 {
+                            for sx in 0..4 {
+                                let local = V::new(
+                                    ((x as f64 + (sx as f64 + 0.5) / 4.0) / sw as f64 - 0.5)
+                                        * (w / h)
+                                        / (0.95 * cam.zoom),
+                                    (0.5 - (y as f64 + (sy as f64 + 0.5) / 4.0) / sh as f64)
+                                        / (0.95 * cam.zoom),
+                                    1.0,
+                                )
+                                .unit();
+                                let ray = cam
+                                    .right
+                                    .mul(local.x)
+                                    .add(cam.up.mul(local.y))
+                                    .add(cam.forward.mul(local.z));
+                                let p = sample(ray);
+                                for (channel, shift) in channels.iter_mut().zip([0, 8, 16, 24]) {
+                                    *channel += (p >> shift) & 255;
+                                }
+                            }
+                        }
+                        channels
+                            .iter()
+                            .zip([0, 8, 16, 24])
+                            .fold(0, |p, (v, shift)| p | ((v / 16) << shift))
+                    } else {
+                        sample(ray)
+                    };
                     bytes[x * 4..x * 4 + 4].copy_from_slice(&pixel.to_ne_bytes());
                 }
             }
         };
         // Bounded independent row stripes share the same shader and immutable
-        // texture data. Cairo access stays on the compositor thread.
-        if body.map == 0 && sw > 640 {
+        // texture data. Cairo access stays on the renderer child’s main thread.
+        if sw > 640 {
             let rows = sh.div_ceil(4);
             std::thread::scope(|scope| {
                 for (i, stripe) in data.chunks_mut(rows * stride).enumerate() {
@@ -2842,7 +2901,7 @@ pub fn draw_solar(c: &Context, w: f64, h: f64, time: f64) -> Result<(), Error> {
                 }
                 // Match small bodies to their projected pixel diameter, one pixel
                 // at a time. No large discrete detail jumps during approach.
-                let size = (2.0 * r).ceil().clamp(32.0, 448.0) as usize;
+                let size = (2.0 * r).ceil().clamp(32.0, 2048.0) as usize;
                 let image = if size == 448 {
                     photo_sphere(assets, big, size, &body, cam)?
                 } else {
@@ -3074,6 +3133,44 @@ mod tests {
         assert_eq!(a, render(289.0));
         assert_ne!(a, render(290.0));
         assert!(a.as_chunks::<4>().0.iter().filter(|p| p[3] != 0).count() > 400_000);
+    }
+    #[test]
+    fn sphere_silhouettes_have_subpixel_coverage_without_growing() {
+        for size in [32, 129, 700] {
+            let pixels = sphere_geometry(size);
+            let area: f64 = pixels.iter().flatten().map(|p| p.alpha).sum();
+            let ideal = PI * (size as f64 * 0.5).powi(2);
+            assert!((area - ideal).abs() < size as f64 * 0.08);
+            assert!(
+                pixels
+                    .iter()
+                    .flatten()
+                    .filter(|p| p.alpha > 0.0 && p.alpha < 1.0)
+                    .count()
+                    > size
+            );
+            assert_eq!(pixels[(size / 2) * size + size / 2].unwrap().alpha, 1.0);
+        }
+    }
+    #[test]
+    fn viewport_silhouette_has_partial_pixels_and_opaque_interior() {
+        let assets = SolarAssets::load().unwrap();
+        let body = &solar_bodies_at(180.0, 2461396.5)[2];
+        let cam = Camera::new(body.p.add(V::new(body.radius * 4.0, 0.0, 0.0)), body.p);
+        let image = ImageSurface::create(Format::ARgb32, 800, 600).unwrap();
+        let c = Context::new(&image).unwrap();
+        draw_close_body(&c, &assets, body, cam, 800.0, 600.0).unwrap();
+        image
+            .with_data(|bytes| {
+                let alpha: Vec<u8> = bytes.as_chunks::<4>().0.iter().map(|p| p[3]).collect();
+                assert_eq!(alpha[300 * 800 + 400], 255);
+                assert_eq!(alpha[0], 0);
+                assert!(alpha.iter().filter(|a| **a > 0 && **a < 255).count() > 400);
+                let area = alpha.iter().map(|a| *a as f64 / 255.0).sum::<f64>();
+                let radius = 600.0 * 0.95 / 15.0f64.sqrt();
+                assert!((area - PI * radius * radius).abs() < 100.0);
+            })
+            .unwrap();
     }
     #[test]
     fn earth_source_retains_real_detail_above_the_old_four_k_map() {

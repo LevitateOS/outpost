@@ -2114,3 +2114,26 @@ publication.
 - Gate 6.57 remains open for owner review. No push, merge or closure. Active
   skill `.agents/skills/hdae-development/SKILL.md`; reload after context shifts.
   Next action: owner verifies spacecraft removal, Earth motion and preview/wake.
+
+## Native planet detail and silhouette antialiasing
+- Owner approved display-resolution body rendering and edge antialiasing. Remove
+  close-layer 960/640 limits; increase projected-disc limit from 448 to 2048
+  (enough for normal 4K framing). Keep texture mip filtering and process isolation.
+- Use 4x4 silhouette coverage sampling, preserve opaque sharp interiors and
+  photographic maps. Validate coverage/area, native Earth frames, CPU cost,
+  full regression and isolated real renderer before retained-VM deployment.
+- Gate remains open for owner visual acceptance; no push or closure.
+
+- Completed: native-size close layers and projected discs up to 2048 pixels;
+  4x4 silhouette sampling for both projection paths. Full photographic assets
+  and mip filtering retained, with no blur over body interiors or starfield.
+- Host: 70 regression tests plus two new coverage/area tests passed. Native
+  Earth/Sun/Jupiter/Saturn frames inspected; sampled host frames 10–20ms.
+  Rocky: 211 tests passed, strict Clippy and release passed. All six production
+  worker scenes passed under the existing 2 GiB bound; warm Earth frame 17.37ms
+  at 1280x800 (single sample, not a sustained frame-rate guarantee).
+- Deployed to retained VM and restarted OLM. Release/installed/running SHA-256:
+  `75f8974a1f54527918add0ec6c74641b50a229d1189f0076f607b32b358ef86c`.
+  Evidence: `/private/tmp/outpost-cinematic/180.0.png`, guest
+  `/tmp/quality-tests.log`, `/tmp/quality-worker.log`. Gate remains open for
+  owner motion/quality review. No push or closure. Next: owner visual check.
