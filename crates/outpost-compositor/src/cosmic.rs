@@ -2,8 +2,6 @@
 use cairo::{Context, Error, Format, ImageSurface};
 #[path = "solar_ephemeris.rs"]
 mod ephemeris;
-#[path = "spacecraft.rs"]
-mod spacecraft;
 use std::{
     cell::RefCell,
     f64::consts::{PI, TAU},
@@ -611,7 +609,7 @@ fn smooth(t: f64) -> f64 {
 const SUN_MAP: usize = usize::MAX;
 const CRAFT_MAP: usize = 100;
 // Continuous viewing passes, with extra Earth/Moon circles and major moon stops.
-pub(super) const JOURNEY_SECONDS: f64 = 1214.0;
+pub(super) const JOURNEY_SECONDS: f64 = 1136.0;
 const TRANSFER_SECONDS: f64 = 20.0;
 #[cfg(test)]
 const TURN_PHASE: f64 = 0.0;
@@ -619,7 +617,7 @@ const CLEARANCE_SECONDS: f64 = 6.0;
 const CRUISE_BLEND_PHASE: f64 = 0.4;
 // Finish aiming with clearance, not several seconds before flight begins.
 const AIM_PHASE: f64 = 1.0;
-const FINALE_START: f64 = 1134.0;
+const FINALE_START: f64 = 1056.0;
 const MOON_VISUAL_SCALE: f64 = 1.0;
 const SUN_RADIUS: f64 = 695700.0 / AU_KM * BODY_SCALE;
 #[derive(Clone, Copy)]
@@ -628,7 +626,7 @@ struct Visit {
     start: f64,
     end: f64,
 }
-const VISITS: [Visit; 24] = [
+const VISITS: [Visit; 20] = [
     Visit {
         body: 9,
         start: 0.0,
@@ -650,104 +648,84 @@ const VISITS: [Visit; 24] = [
         end: 258.0,
     },
     Visit {
-        body: 29,
-        start: 258.0,
-        end: 274.0,
-    },
-    Visit {
-        body: 30,
-        start: 274.0,
-        end: 290.0,
-    },
-    Visit {
         body: 8,
-        start: 290.0,
-        end: 480.0,
+        start: 258.0,
+        end: 448.0,
     },
     Visit {
         body: 3,
-        start: 480.0,
-        end: 532.0,
+        start: 448.0,
+        end: 500.0,
     },
     Visit {
         body: 4,
-        start: 532.0,
-        end: 592.0,
-    },
-    Visit {
-        body: 31,
-        start: 592.0,
-        end: 608.0,
+        start: 500.0,
+        end: 560.0,
     },
     Visit {
         body: 13,
-        start: 608.0,
-        end: 638.0,
+        start: 560.0,
+        end: 590.0,
     },
     Visit {
         body: 10,
-        start: 638.0,
-        end: 668.0,
+        start: 590.0,
+        end: 620.0,
     },
     Visit {
         body: 12,
-        start: 668.0,
-        end: 698.0,
+        start: 620.0,
+        end: 650.0,
     },
     Visit {
         body: 14,
-        start: 698.0,
-        end: 742.0,
+        start: 650.0,
+        end: 694.0,
     },
     Visit {
         body: 5,
-        start: 742.0,
-        end: 802.0,
+        start: 694.0,
+        end: 754.0,
     },
     Visit {
         body: 15,
-        start: 802.0,
-        end: 832.0,
+        start: 754.0,
+        end: 784.0,
     },
     Visit {
         body: 11,
-        start: 832.0,
-        end: 862.0,
+        start: 784.0,
+        end: 814.0,
     },
     Visit {
         body: 18,
-        start: 862.0,
-        end: 892.0,
+        start: 814.0,
+        end: 844.0,
     },
     Visit {
         body: 28,
-        start: 892.0,
-        end: 922.0,
+        start: 844.0,
+        end: 874.0,
     },
     Visit {
         body: 19,
-        start: 922.0,
-        end: 966.0,
+        start: 874.0,
+        end: 918.0,
     },
     Visit {
         body: 6,
-        start: 966.0,
-        end: 1026.0,
+        start: 918.0,
+        end: 978.0,
     },
     Visit {
         body: 7,
-        start: 1026.0,
-        end: 1086.0,
+        start: 978.0,
+        end: 1038.0,
     },
     Visit {
         body: 25,
-        start: 1086.0,
-        end: 1130.0,
-    },
-    Visit {
-        body: 32,
-        start: 1130.0,
-        end: 1134.0,
+        start: 1038.0,
+        end: 1056.0,
     },
 ];
 fn transfer_seconds(index: usize) -> f64 {
@@ -1103,9 +1081,9 @@ fn lunar_viewing_pose(bodies: &[SolarBody], start: (V, V), seconds: f64) -> (V, 
 
 fn context_companions(index: usize) -> &'static [usize] {
     match index {
-        2 => &[8, 29, 30],
+        2 => &[8],
         3 => &[26, 27],
-        4 => &[13, 10, 12, 14, 31],
+        4 => &[13, 10, 12, 14],
         5 => &[15, 11, 16, 17, 18, 28, 19],
         6 => &[20, 21, 22, 23, 24],
         7 => &[25],
@@ -1491,7 +1469,6 @@ struct SolarAssets {
     night: SurfaceTexture,
     sun: SurfaceTexture,
     rings: Texture,
-    spacecraft: Vec<spacecraft::Mesh>,
 }
 impl SolarAssets {
     fn load() -> Result<Self, Error> {
@@ -1575,7 +1552,6 @@ impl SolarAssets {
             stars,
             night: SurfaceTexture::new(night),
             sun: SurfaceTexture::new(Texture::load(SUN_BYTES)?),
-            spacecraft: spacecraft::load()?,
             rings: ring_profile(include_bytes!("../../../design/solar/saturn_ring.png"))?,
         })
     }
@@ -1907,10 +1883,8 @@ const MOONS: [MoonSpec; 19] = [
     },
 ];
 fn moon_parent(index: usize) -> Option<usize> {
-    if index == 8 || index == 29 || index == 30 {
+    if index == 8 {
         Some(2)
-    } else if index == 31 {
-        Some(4)
     } else {
         index
             .checked_sub(10)
@@ -1982,39 +1956,6 @@ fn solar_bodies_at(time: f64, day: f64) -> Vec<SolarBody> {
             spin: angle / TAU,
         });
     }
-    // Illustrative encounter locations, frozen with the loop epoch. These are
-    // not live ISS/Hubble orbital predictions or a Voyager navigation solution.
-    for (parent, altitude, angle, radius) in [
-        (2, 420.0, 0.35_f64, 0.07167209),
-        (2, 540.0, -0.35, 0.008720294),
-        (4, 120000.0, 0.6, 0.061),
-    ] {
-        let sun = bodies[parent].p.mul(-1.0).unit();
-        let radial = V::new(
-            sun.x * angle.cos() - sun.y * angle.sin(),
-            sun.x * angle.sin() + sun.y * angle.cos(),
-            0.0,
-        )
-        .unit();
-        bodies.push(SolarBody {
-            p: bodies[parent]
-                .p
-                .add(radial.mul(bodies[parent].radius + altitude / AU_KM)),
-            radius: radius / AU_KM,
-            map: CRAFT_MAP + bodies.len() - 29,
-            tilt: radial.y.atan2(radial.x) + 0.7,
-            spin: 0.0,
-        });
-    }
-    // A distant outbound Voyager encounter; deliberately marked illustrative in credits.
-    let outward = bodies[7].p.unit();
-    bodies.push(SolarBody {
-        p: outward.mul(170.0),
-        radius: 0.010052501 / AU_KM,
-        map: CRAFT_MAP + 3,
-        tilt: outward.y.atan2(outward.x) + 0.6,
-        spin: 0.0,
-    });
     bodies
 }
 struct BodyShading<'a> {
@@ -2066,6 +2007,13 @@ impl<'a> BodyShading<'a> {
         } else {
             (texture_atan2(ny, n.x), texture_asin(nz))
         };
+        let footprint = if body.map == 0 {
+            -limb.max(0.05).log2() * 0.5
+        } else {
+            0.0
+        };
+        let lod = (lod + footprint).min((texture.levels.len() - 1) as f64);
+        let night_lod = (night_lod + footprint).min((assets.night.levels.len() - 1) as f64);
         let u = longitude / TAU + 0.5 + body.spin;
         let v = 0.5 - latitude / PI;
         let rgb = if body.map == SUN_MAP {
@@ -2231,8 +2179,9 @@ fn draw_close_body(
     let eye = cam.eye.sub(body.p).mul(1.0 / body.radius);
     let ray_storage = viewport_rays(sw, sh, w / h, cam.zoom);
     let rays = ray_storage.as_slice();
-    let apparent = (h * 1.9 * cam.zoom / (eye.dot(eye) - 1.0).max(1e-12).sqrt()).ceil() as usize;
-    let mut shading = BodyShading::new(assets, body, sw.max(apparent));
+    let apparent =
+        (sh as f64 * 1.9 * cam.zoom / (eye.dot(eye) - 1.0).max(1e-12).sqrt()).ceil() as usize;
+    let mut shading = BodyShading::new(assets, body, apparent.max(1));
     if body.map == SUN_MAP {
         shading.lod = 0.0;
     }
@@ -2543,7 +2492,7 @@ fn draw_travel_speed(c: &Context, w: f64, h: f64, time: f64, day: f64) -> Result
     c.show_text(&text)?;
     c.restore()
 }
-const BODY_NAMES: [&str; 33] = [
+const BODY_NAMES: [&str; 29] = [
     "Mercury",
     "Venus",
     "Earth",
@@ -2573,10 +2522,6 @@ const BODY_NAMES: [&str; 33] = [
     "Phobos",
     "Deimos",
     "Titan (infrared)",
-    "International Space Station",
-    "Hubble",
-    "Discovery One (fictional)",
-    "Voyager 1",
 ];
 fn body_unobscured(index: usize, bodies: &[SolarBody], camera: Camera) -> bool {
     let ray = bodies[index].p.sub(camera.eye);
@@ -2859,23 +2804,6 @@ pub fn draw_solar(c: &Context, w: f64, h: f64, time: f64) -> Result<(), Error> {
                     .total_cmp(&a.p.sub(cam.eye).length())
             });
             for body in bodies {
-                if (CRAFT_MAP..CRAFT_MAP + 4).contains(&body.map) {
-                    if cam.sphere_visible(body.p, body.radius, w, h) {
-                        spacecraft::draw(
-                            c,
-                            &assets.spacecraft[body.map - CRAFT_MAP],
-                            &body,
-                            cam,
-                            w,
-                            h,
-                        )?;
-                    }
-                    continue;
-                }
-                // Cull in world space before perspective division. A nearby
-                // parent planet beside the ship can have depth < radius even
-                // though it is entirely outside the view; it must not become
-                // an enormous billboard covering the starfield.
                 if !cam.sphere_visible(body.p, body.radius, w, h) {
                     if body.map == 3 && cam.sphere_visible(body.p, body.radius * 2.33, w, h) {
                         saturn_rings(c, &body, cam, w, h, &assets.rings)?;
@@ -3189,13 +3117,9 @@ mod tests {
     }
 
     #[test]
-    fn spacecraft_presence_and_close_ray_cache_preserve_scene_geometry() {
-        assert_eq!(VISITS.iter().filter(|v| v.body >= 29).count(), 4);
-        for (i, visit) in VISITS.iter().enumerate().filter(|(_, v)| v.body >= 29) {
-            assert_eq!(viewing_seconds(i), 4.0, "brief flyby {}", visit.body);
-        }
-        let bodies = solar_bodies(0.0);
-        assert_eq!(bodies.len(), 33); // Real meshes remain present during brief flybys.
+    fn natural_bodies_only_and_close_ray_cache_preserve_scene_geometry() {
+        assert!(VISITS.iter().all(|visit| visit.body < 29));
+        assert_eq!(solar_bodies(0.0).len(), 29);
         let rays = viewport_rays(64, 40, 1.6, 1.0);
         let cam = Camera::new(V::new(1.0, 2.0, 3.0), V::default());
         for y in 0..40 {
@@ -3230,7 +3154,7 @@ mod tests {
     fn major_moon_catalog_has_distinct_maps_and_real_separations() {
         let bodies = solar_bodies(0.0);
         assert_eq!(bodies.len(), BODY_NAMES.len());
-        assert_eq!(context_companions(4).len(), 5);
+        assert_eq!(context_companions(4).len(), 4);
         assert_eq!(context_companions(5).len(), 7);
         assert_eq!(context_companions(6).len(), 5);
         assert!(VISITS.iter().all(|v| moon_parent(v.body) != Some(6)));
@@ -3410,101 +3334,6 @@ mod tests {
                     visit.body
                 );
             }
-        }
-    }
-    #[test]
-    fn earth_projection_does_not_switch_during_spacecraft_approaches() {
-        for day in [2451545.0, 2461396.5, 2462502.5] {
-            let bodies = solar_bodies_at(0.0, day);
-            for body in [29, 30] {
-                let visit = VISITS.iter().find(|v| v.body == body).unwrap();
-                let mut largest_step = 0.0f64;
-                for tick in 0..=480 {
-                    let t = visit.start - 6.0 + tick as f64 / 60.0;
-                    let cam = solar_camera_at(t, day);
-                    assert!(uses_viewport_projection(&bodies[2], cam));
-                    let next = solar_camera_at(t + 1.0 / 60.0, day);
-                    assert!(cam.forward.dot(next.forward) > 0.9999);
-                    let radius = |camera: Camera| {
-                        let d = camera.eye.sub(bodies[body].p).length();
-                        760.0 * bodies[body].radius / (d * d - bodies[body].radius.powi(2)).sqrt()
-                    };
-                    largest_step = largest_step.max((radius(cam) - radius(next)).abs());
-                }
-                eprintln!("craft {body}, day {day}: maximum 60Hz radius change {largest_step}");
-                assert!(
-                    largest_step < 4.0,
-                    "spacecraft expands abruptly: {largest_step}"
-                );
-            }
-        }
-    }
-    #[test]
-    fn spacecraft_flybys_resolve_meshes_and_keep_moving() {
-        for day in [2451545.0, 2461396.5, 2462502.5] {
-            let bodies = solar_bodies_at(0.0, day);
-            for (i, visit) in VISITS.iter().enumerate().filter(|(_, v)| v.body >= 29) {
-                assert_eq!(viewing_seconds(i), 4.0);
-                for tick in 1..39 {
-                    let t = visit.start + tick as f64 / 10.0;
-                    let cam = solar_camera_at(t, day);
-                    let (_, _, radius) = projected_label(visit.body, &bodies, cam, 1280.0, 800.0)
-                        .expect("actual spacecraft mesh must be unobscured");
-                    assert!(
-                        (25.0..55.0).contains(&radius),
-                        "resolved modest mesh {}: {radius}",
-                        visit.body
-                    );
-                    assert!(
-                        navigation_candidates(t, &bodies, cam, 1280.0, 800.0)
-                            .iter()
-                            .any(|c| c.0 == visit.body)
-                    );
-                    let next = solar_camera_at(t + 0.1, day);
-                    assert!(
-                        next.eye.sub(cam.eye).length() > bodies[visit.body].radius * 0.05,
-                        "hovering at spacecraft {}",
-                        visit.body
-                    );
-                }
-            }
-        }
-    }
-    #[test]
-    fn spacecraft_presence_labels_remain_visible_in_parent_passes() {
-        for day in [2451545.0, 2461396.5, 2462502.5] {
-            let bodies = solar_bodies_at(0.0, day);
-            for (parent, crafts) in [(2, &[29, 30][..]), (4, &[31][..])] {
-                let visit = VISITS.iter().position(|v| v.body == parent).unwrap();
-                let mut seen = vec![false; crafts.len()];
-                for tick in 0..=360 {
-                    let time = VISITS[visit].start + viewing_seconds(visit) * tick as f64 / 360.0;
-                    let cam = solar_camera_at(time, day);
-                    let candidates = navigation_candidates(time, &bodies, cam, 1280.0, 800.0);
-                    for (seen, craft) in seen.iter_mut().zip(crafts) {
-                        *seen |= candidates.iter().any(|c| c.0 == *craft);
-                    }
-                    if parent == 2 {
-                        assert!(uses_viewport_projection(&bodies[2], cam));
-                    }
-                }
-                assert!(
-                    seen.iter().all(|v| *v),
-                    "missing spacecraft labels around {parent} on {day}"
-                );
-            }
-            let cam = Camera::new(bodies[7].p, bodies[32].p);
-            assert!(
-                navigation_candidates(
-                    VISITS.iter().find(|v| v.body == 7).unwrap().start,
-                    &bodies,
-                    cam,
-                    1280.0,
-                    800.0
-                )
-                .iter()
-                .any(|c| c.0 == 32)
-            );
         }
     }
     #[test]

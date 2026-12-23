@@ -80,7 +80,7 @@ occlusion and the planet's shadow. Planet surfaces use perspective ray/sphere
 intersections and Sun-relative shading. All eight planets retain photographic
 maps; these are rendered reconstructions, not recordings of a real flight.
 The 1334-second route visits the Sun, all eight planets, eleven selected
-moons and four spacecraft, then rises to a perpendicular whole-system overview before returning to
+moons, then rises to a perpendicular whole-system overview before returning to
 the opening Sun approach. Body radii and center distances use physical units;
 travel time is cinematic. UTC date/time is frozen for each loop and refreshed
 on the next loop or preview reset. Planetary locations use
@@ -273,7 +273,10 @@ Their close visits are omitted by owner choice because available Voyager maps
 primarily cover the currently dark southern terrain. No invented northern
 features are substituted for missing observations.
 
-## Spacecraft geometry
+## Archived spacecraft geometry (not loaded or shown)
+
+Removed from Solar Journey at the owner's request. The following provenance
+records describe retained source assets only.
 
 The following NASA models are converted offline into indexed meshes and material
 atlases by `tools/solar/prepare-spacecraft.py` (numpy, Pillow, DracoPy tooling;
