@@ -611,7 +611,7 @@ fn smooth(t: f64) -> f64 {
 const SUN_MAP: usize = usize::MAX;
 const CRAFT_MAP: usize = 100;
 // Continuous viewing passes, with extra Earth/Moon circles and major moon stops.
-pub(super) const JOURNEY_SECONDS: f64 = 1334.0;
+pub(super) const JOURNEY_SECONDS: f64 = 1314.0;
 const TRANSFER_SECONDS: f64 = 20.0;
 #[cfg(test)]
 const TURN_PHASE: f64 = 0.0;
@@ -619,7 +619,7 @@ const CLEARANCE_SECONDS: f64 = 6.0;
 const CRUISE_BLEND_PHASE: f64 = 0.4;
 // Finish aiming with clearance, not several seconds before flight begins.
 const AIM_PHASE: f64 = 1.0;
-const FINALE_START: f64 = 1254.0;
+const FINALE_START: f64 = 1234.0;
 const MOON_VISUAL_SCALE: f64 = 1.0;
 const SUN_RADIUS: f64 = 695700.0 / AU_KM * BODY_SCALE;
 #[derive(Clone, Copy)]
@@ -632,129 +632,127 @@ const VISITS: [Visit; 24] = [
     Visit {
         body: 9,
         start: 0.0,
-        end: 72.0,
+        end: 52.0,
     },
     Visit {
         body: 0,
-        start: 72.0,
-        end: 124.0,
+        start: 52.0,
+        end: 104.0,
     },
     Visit {
         body: 1,
-        start: 124.0,
-        end: 176.0,
+        start: 104.0,
+        end: 156.0,
     },
     Visit {
         body: 2,
-        start: 176.0,
-        end: 278.0,
+        start: 156.0,
+        end: 258.0,
     },
     Visit {
         body: 29,
-        start: 278.0,
-        end: 318.0,
+        start: 258.0,
+        end: 298.0,
     },
     Visit {
         body: 30,
-        start: 318.0,
-        end: 358.0,
+        start: 298.0,
+        end: 338.0,
     },
     Visit {
         body: 8,
-        start: 358.0,
-        end: 548.0,
+        start: 338.0,
+        end: 528.0,
     },
     Visit {
         body: 3,
-        start: 548.0,
-        end: 600.0,
+        start: 528.0,
+        end: 580.0,
     },
     Visit {
         body: 4,
-        start: 600.0,
-        end: 660.0,
+        start: 580.0,
+        end: 640.0,
     },
     Visit {
         body: 31,
-        start: 660.0,
-        end: 700.0,
+        start: 640.0,
+        end: 680.0,
     },
     Visit {
         body: 13,
-        start: 700.0,
-        end: 730.0,
+        start: 680.0,
+        end: 710.0,
     },
     Visit {
         body: 10,
-        start: 730.0,
-        end: 760.0,
+        start: 710.0,
+        end: 740.0,
     },
     Visit {
         body: 12,
-        start: 760.0,
-        end: 790.0,
+        start: 740.0,
+        end: 770.0,
     },
     Visit {
         body: 14,
-        start: 790.0,
-        end: 834.0,
+        start: 770.0,
+        end: 814.0,
     },
     Visit {
         body: 5,
-        start: 834.0,
-        end: 894.0,
+        start: 814.0,
+        end: 874.0,
     },
     Visit {
         body: 15,
-        start: 894.0,
-        end: 924.0,
+        start: 874.0,
+        end: 904.0,
     },
     Visit {
         body: 11,
-        start: 924.0,
-        end: 954.0,
+        start: 904.0,
+        end: 934.0,
     },
     Visit {
         body: 18,
-        start: 954.0,
-        end: 984.0,
+        start: 934.0,
+        end: 964.0,
     },
     Visit {
         body: 28,
-        start: 984.0,
-        end: 1014.0,
+        start: 964.0,
+        end: 994.0,
     },
     Visit {
         body: 19,
-        start: 1014.0,
-        end: 1058.0,
+        start: 994.0,
+        end: 1038.0,
     },
     Visit {
         body: 6,
-        start: 1058.0,
-        end: 1118.0,
+        start: 1038.0,
+        end: 1098.0,
     },
     Visit {
         body: 7,
-        start: 1118.0,
-        end: 1178.0,
+        start: 1098.0,
+        end: 1158.0,
     },
     Visit {
         body: 25,
-        start: 1178.0,
-        end: 1222.0,
+        start: 1158.0,
+        end: 1202.0,
     },
     Visit {
         body: 32,
-        start: 1222.0,
-        end: 1254.0,
+        start: 1202.0,
+        end: 1234.0,
     },
 ];
 fn transfer_seconds(index: usize) -> f64 {
     if index + 1 == VISITS.len() {
         0.0
-    } else if index == 0 {
-        40.0 // Six seconds close to the Sun, then turn and depart.
     } else if moon_parent(VISITS[index + 1].body).is_some() {
         6.0
     } else {
@@ -1382,6 +1380,11 @@ fn frozen_epoch(state: &mut Option<(f64, u64, f64)>, time: f64, unix: f64) -> f6
 }
 fn solar_epoch(time: f64) -> f64 {
     thread_local! { static EPOCH: RefCell<Option<(f64,u64,f64)>> = const { RefCell::new(None) }; }
+    // Pixel comparisons need one injected epoch, including across tour resets.
+    // Production still captures the real clock once per loop.
+    #[cfg(test)]
+    let unix = (2461396.5 - 2440587.5) * 86400.0;
+    #[cfg(not(test))]
     let unix = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0.0, |d| d.as_secs_f64());
@@ -2912,8 +2915,8 @@ mod tests {
         let day = 2461396.5;
         for (t, body) in [
             (24.0, 9),
-            (80.0, 0),
-            (182.0, 2),
+            (VISITS.iter().find(|v| v.body == 0).unwrap().start + 8.0, 0),
+            (VISITS.iter().find(|v| v.body == 2).unwrap().start + 6.0, 2),
             (VISITS.iter().find(|v| v.body == 8).unwrap().start + 10.0, 8),
         ] {
             let (index, altitude) = subject_altitude(t, day).unwrap();
@@ -3651,12 +3654,16 @@ mod tests {
         assert_eq!(speed_text(12.0), "Warp 2.1");
         for day in [2451545.0, 2461396.5, 2462502.5] {
             assert!(travel_speed_c(FINALE_START + 45.0, day) < 1e-8);
-            let peak = (320..720)
-                .map(|tick| travel_speed_c(tick as f64 / 10.0, day))
+            let arrival = VISITS[1].start;
+            let departure = arrival - transfer_seconds(0);
+            let peak = (0..200)
+                .map(|tick| {
+                    travel_speed_c(departure + tick as f64 / 200.0 * transfer_seconds(0), day)
+                })
                 .fold(0.0, f64::max);
             assert!(peak > 1.0);
-            assert!(travel_speed_c(52.001, day) > 0.0);
-            assert!(travel_speed_c(71.9, day) < peak * 0.01);
+            assert!(travel_speed_c(departure + 0.001, day) > 0.0);
+            assert!(travel_speed_c(arrival - 0.1, day) < peak * 0.01);
         }
     }
     #[test]
@@ -3865,6 +3872,24 @@ mod tests {
                 );
             }
         }
+    }
+    #[test]
+    fn planet_transfers_take_twenty_seconds_and_moon_hops_six() {
+        for (i, pair) in VISITS.windows(2).enumerate() {
+            assert_eq!(pair[0].end, pair[1].start);
+            let expected = if moon_parent(pair[1].body).is_some() {
+                6.0
+            } else {
+                20.0
+            };
+            assert_eq!(transfer_seconds(i), expected);
+            assert!((pair[1].start - aim_times(i).1 - expected).abs() < 1e-9);
+        }
+        // Shorten the first flight, not the Sun's existing viewing pass.
+        assert_eq!(VISITS[1].start, 52.0);
+        assert!((viewing_seconds(0) - 6.0).abs() < 1e-9);
+        assert_eq!(VISITS.last().unwrap().end, FINALE_START);
+        assert_eq!(JOURNEY_SECONDS - FINALE_START, 80.0);
     }
     #[test]
     fn long_flights_peak_early_and_spend_time_on_visible_approach() {

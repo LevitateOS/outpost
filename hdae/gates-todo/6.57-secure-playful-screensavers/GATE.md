@@ -1886,3 +1886,31 @@ publication.
   only the acceleration profile changed. Duration correction remains pending
   direction. Gate 6.57 stays open for visual review. Active skill
   `.agents/skills/hdae-development/SKILL.md`; reload after context shifts.
+
+## Uniform planetary transfer timing approved
+- Owner selects 20-second travel for all planets and faster moon transfers.
+  Remove the special 40-second Sun/Mercury allocation; retain six-second moon
+  and nearby craft transfers. Shift subsequent visits/finale earlier by 20s,
+  preserving viewing passes, clearance turns, acceleration curve and sky lensing.
+- Add timing/contiguous-schedule regression, rerun camera continuity, clearance,
+  braking and rendering tests, then Rocky Clippy/release and retained-VM deploy.
+  Gate 6.57 stays open for visual review; no push or closure. Active skill
+  `.agents/skills/hdae-development/SKILL.md`; reload after context shifts.
+
+## Uniform transfer timing deployed
+- All planetary transfers use 20s, including Sun/Mercury. Moon and nearby
+  spacecraft hops retain 6s. Shifted later visit/finale times by 20s while
+  preserving viewing passes, turns, rapid acceleration and edge lensing.
+  Full tour is now 21m54s. Added contiguous-schedule and duration assertions.
+- Host camera/renderer checks passed after replacing stale absolute test times
+  with visit-relative samples. Native 1280x800 Mercury approach inspected.
+  Rocky exposed a wall-clock-dependent pixel comparison across tour resets;
+  tests now inject a fixed epoch, while production still refreshes real UTC
+  once per loop. Final Rocky: 201 tests passed, two manual probes excluded;
+  strict Clippy, release build, formatting and diff checks passed.
+- Installed in retained Rocky and restarted OLM active at 2026-12-23 17:45:26 UTC.
+  Clean greeter, compositor PID 182417. Release/installed/running SHA-256 match:
+  `6f071cbe3771aea7baab1282afd10b12a83d6b4b91c854bb60e0689e551236bf`.
+  Host/guest renderer hashes match. No VM reboot, push, merge or closure.
+- Next: owner visual review; Gate 6.57 remains open. Active skill
+  `.agents/skills/hdae-development/SKILL.md`; reload after context shifts.
