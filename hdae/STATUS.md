@@ -1,5 +1,65 @@
 # Current checkpoint
 
+## Brief visible spacecraft flybys deployed
+- ISS, Hubble, Discovery One and Voyager retain real 3D meshes and labels in
+  four-second moving passes, at about 12% screen height, without a stationary
+  viewing hold. Earth-centered spacecraft departures avoid clipping Earth.
+- Host: 72 tests and six architecture checks passed. Rocky: 205 tests passed,
+  two manual probes excluded; strict Clippy and release build passed. Formatting
+  and diff checks passed. Native frames for all four encounters inspected.
+- Installed and restarted OLM at 2026-12-23 18:23:26 UTC. Active, clean greeter;
+  compositor PID 201984. Release/installed/running SHA-256 all match:
+  `5bdc9cc668449c2fdb3a1e4bae449336bb4fc271714acee5c2c4c07f3103df00`.
+  Host/guest renderer SHA-256 matches:
+  `6ba831e71a6670c0fea36eb49c716a899896c7898546339acb035adaf2be77ad`.
+- Includes prior verified Earth projection continuity, Sun/parent endpoint
+  framing and elevated shared Earth/Moon ellipse. No VM reboot or remote push.
+- Next: owner visual review of the passes; Gate 6.57 remains open. Active skill
+  `.agents/skills/hdae-development/SKILL.md`; reload required after shifts.
+
+## Spacecraft flybys verified on host
+- All four encounters now make four-second lateral passes at approximately
+  12% screen height, retaining real mesh geometry and labels. The pass uses
+  0.2-second velocity ramps with no stationary viewing interval or orbit.
+- Clearance around Earth uses Earth-centered arcs for spacecraft departures;
+  the first craft-centered attempt cut inside the clearance boundary and was
+  rejected by regression tests. Stable unit look directions avoid cancellation
+  at Voyager's astronomical coordinates. Parent-framing checks remain mandatory
+  for moons; spacecraft instead have visible-mesh and moving-pass checks.
+- Host: 72 tests passed, one manual timing probe excluded; six architecture
+  checks passed. Native ISS/Hubble/Discovery/Voyager frames inspected; actual
+  mesh silhouettes and labels visible. Host frame samples 7.2–13.2 ms, not a
+  Rocky frame-rate guarantee. Earth projection continuity, dated route clearance,
+  shared Earth/Moon full framing and Sun/parent endpoint checks pass.
+- Tour is 20m14s; ordinary planetary/moon intervals preserved. Planned signed
+  commit: brief visible spacecraft flybys with route tests and deployment proof.
+- Rocky tests/Clippy/release running; do not claim deployed yet. Gate stays open.
+
+## Visible spacecraft flybys approved
+- Owner clarifies that ISS, Hubble, Discovery and Voyager must be visibly rendered
+  as their real 3D meshes, not merely distant presence markers. Include brief
+  moving passes without hovering, tightly framing or orbiting the spacecraft.
+- Supersedes removal of spacecraft from the route. Use four-second lateral
+  passes at about 12% screen height, with short velocity ramps; preserve planetary
+  and moon viewing intervals and previously approved shared Earth/Moon framing.
+- Verify all four meshes are resolved and unobscured during their actual routes,
+  camera continuity/clearance and bounded pass time; inspect native frames, run
+  host/Rocky regressions, deploy retained VM and stop for visual review.
+- Active skill `.agents/skills/hdae-development/SKILL.md`; reload after shifts.
+
+## Spacecraft presence only, including Voyager
+- Owner extends the no-close-stop direction to Voyager. Remove all four
+  spacecraft visits while retaining their geometry and unobscured labels.
+  ISS/Hubble/Discovery are marked during their parent-system passes even when
+  unresolved; Voyager is marked when in view. No tight zoom or dedicated dwell.
+- Preserve each retained body's viewing interval, 20s planet/6s moon transfer
+  timing and shared Earth/Moon framing. End at Triton before the existing
+  overhead finale; remove its obsolete Voyager turn/flight allocation. Tour
+  becomes 18m56s. Revalidate final schedule, framing, labels and render path
+  before installing. Earlier 203-test evidence predates this final route edit.
+- Active skill `.agents/skills/hdae-development/SKILL.md`; reload after shifts.
+
+
 ## Continuous spacecraft approaches and shared-body framing
 - Owner requests perfectly smooth ISS/Hubble approaches (remove those close
   visits if smoothness cannot be achieved), no isolated dark-side viewing
