@@ -1,5 +1,23 @@
 # Current checkpoint
 
+- Verified enlarged Moon, persistent visible planet names, parent-system
+  moon labels and smooth occlusion fades: 178 Rocky tests passed (2 manual
+  probes ignored), strict Clippy/release build, architecture 6/6, formatting
+  and diff checks passed. Native Earth, Moon, lunar approach and overview
+  frames inspected. Tests cover 1.5x Moon radius with unchanged orbit, visible
+  planet-name lifetime, parent-system filtering, fade endpoints/intermediate
+  opacity, and existing three-epoch camera clearance/continuity. Next install
+  retained Rocky, then owner review. Gate 6.57 remains open.
+
+- Owner requests persistent visible planet labels and moon labels only in
+  their parent system. Remove primary-subject suppression and the three-name
+  cap; retain offscreen/body occlusion and fixed translucent anchors. Moon
+  close-ups retain the current parent system. Owner explicitly chose enlarging
+  the Moon relative to Earth: apply 1.5x visual radius (about 41% Earth diameter)
+  without moving its orbit. Verify label lifetime/system filtering, radius and
+  orbital distance, camera clearances and smoothness, then deploy retained Rocky.
+  Gate 6.57 remains open for visual review.
+
 - Revision `12263a2` installed in retained Rocky; OLM restarted active.
   Release/installed SHA-256 matches:
   `106e08b27df5549a426f7dd45a40b332afd3a61ddbf1b8ff62190c490a93fec2`.

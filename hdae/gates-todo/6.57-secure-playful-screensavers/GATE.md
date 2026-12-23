@@ -1339,3 +1339,27 @@ publication.
   continuous departure and Full stop below 0.01 impulse. Gate 6.57 remains open;
   no push or closure. Reload `.agents/skills/hdae-development/SKILL.md` and
   authoritative HDAE records after context shifts.
+
+## Persistent planet names and larger Moon
+- Owner requests persistent visible planet labels and moon labels only in
+  their parent system. Remove primary-subject suppression and the three-name
+  cap; retain offscreen/body occlusion and fixed translucent anchors. Moon
+  close-ups retain the current parent system. Owner explicitly chose enlarging
+  the Moon relative to Earth: apply 1.5x visual radius (about 41% Earth diameter)
+  without moving its orbit. Verify label lifetime/system filtering, radius and
+  orbital distance, camera clearances and smoothness, then deploy retained Rocky.
+  Gate 6.57 remains open for visual review.
+
+- Additional owner request: fade labels at foreground-body occlusion. Use a
+  deterministic smooth limb/ring clearance alpha, zero behind bodies, with
+  fade/occlusion regression coverage.
+
+## Moon and persistent-label verification
+- Verified enlarged Moon, persistent visible planet names, parent-system
+  moon labels and smooth occlusion fades: 178 Rocky tests passed (2 manual
+  probes ignored), strict Clippy/release build, architecture 6/6, formatting
+  and diff checks passed. Native Earth, Moon, lunar approach and overview
+  frames inspected. Tests cover 1.5x Moon radius with unchanged orbit, visible
+  planet-name lifetime, parent-system filtering, fade endpoints/intermediate
+  opacity, and existing three-epoch camera clearance/continuity. Next install
+  retained Rocky, then owner review. Gate 6.57 remains open.

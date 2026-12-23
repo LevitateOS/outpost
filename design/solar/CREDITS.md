@@ -82,13 +82,13 @@ Orbits stay parallel to the solar-system plane; their small arrival height
 offsets come from the direct line between the actual inclined body positions. The finale deliberately rises perpendicular to the
 ecliptic for the whole-system overview; its camera orientation changes smoothly. The map is removed.
 The bottom caption changes to the next destination when the turn begins and
-remains through arrival and viewing. Its floating name also stays above the
-destination until it resolves to a four-pixel disc. At most three secondary
-names identify visible bodies, prioritizing the next destination and then larger
-apparent bodies. Destination names remain eligible even when unresolved;
+remains through arrival and viewing. All visible planet names remain above their bodies, including the primary
+subject, with no three-label limit. Moon names are restricted to the parent
+system currently being visited (including its moon close-ups). Destination names remain eligible even when unresolved;
 other moons must resolve to at least three pixels across. Floating labels remain fixed above their objects at 55% opacity. Labels may
 overlap each other, including in the overhead view; a foreground body can still
-occlude a background name. Labels never move to avoid collisions.
+occlude a background name. A smooth 16-pixel limb/ring margin fades names
+out before occlusion and back in as they emerge. Labels never move to avoid collisions.
 Each visit uses the shorter arcs to frame the Sun and an included moon; moon
 visits frame their parent planet. Wider arcs are used only for these contextual
 views, without a prescribed full circuit. The camera turns and clears the old body over six seconds, regardless of
@@ -119,3 +119,6 @@ texture is exposed 10x before filtering, with highlight rolloff, then shown
 at a constant 75% exposure with the 55% galactic brightness multiplier. Point stars retain their separate brightness. It is drawn behind every body. Background stars are fixed
 subpixel points; exposure is artistic so they remain visible near bright bodies.
 No Star Trek imagery, music or shot sequence is included.
+
+The Earth Moon alone is enlarged a further 1.5x for cinematic readability,
+about 41% of Earth's diameter; its orbital position and distance are unchanged.

@@ -597,6 +597,7 @@ const CRUISE_BLEND_PHASE: f64 = 0.4;
 // Finish aiming with clearance, not several seconds before flight begins.
 const AIM_PHASE: f64 = 1.0;
 const FINALE_START: f64 = 700.0;
+const MOON_VISUAL_SCALE: f64 = 1.5;
 const SUN_RADIUS: f64 = 695700.0 / AU_KM * BODY_SCALE;
 #[derive(Clone, Copy)]
 struct Visit {
@@ -1273,7 +1274,7 @@ fn solar_bodies_at(time: f64, day: f64) -> Vec<SolarBody> {
             V::new(a.cos(), 0.089f64.cos() * a.sin(), 0.089f64.sin() * a.sin())
                 .mul(384400.0 / AU_KM * MOON_SYSTEM_SCALE),
         ),
-        radius: 1737.5 / AU_KM * BODY_SCALE,
+        radius: 1737.5 / AU_KM * BODY_SCALE * MOON_VISUAL_SCALE,
         map: 8,
         tilt: 0.116,
         spin: time * 0.02 / 27.3,
@@ -1566,16 +1567,20 @@ fn destination_body(time: f64) -> Option<usize> {
 fn caption_body(time: f64) -> Option<usize> {
     destination_body(time).or_else(|| primary_body(time))
 }
-// Keep the floating destination name until it is visibly a four-pixel disc.
-fn floating_subject(time: f64, bodies: &[SolarBody], cam: Camera, w: f64, h: f64) -> Option<usize> {
-    let subject = caption_body(time)?;
-    if destination_body(time) == Some(subject)
-        && !projected_label(subject, bodies, cam, w, h).is_some_and(|(_, _, r)| r >= 2.0)
-    {
-        None
-    } else {
-        Some(subject)
-    }
+fn moon_label_allowed(index: usize, time: f64) -> bool {
+    let parent = match index {
+        8 => 2,
+        10 | 12 => 4,
+        11 => 5,
+        _ => return true,
+    };
+    let system = caption_body(time).map(|subject| match subject {
+        8 => 2,
+        10 | 12 => 4,
+        11 => 5,
+        _ => subject,
+    });
+    system == Some(parent)
 }
 #[cfg(test)]
 fn solar_caption(time: f64) -> (&'static str, f64) {
@@ -1757,6 +1762,74 @@ fn projected_label(
     }
     Some((x, y, r))
 }
+fn label_visibility(
+    rect: (f64, f64, f64, f64),
+    index: usize,
+    bodies: &[SolarBody],
+    cam: Camera,
+    w: f64,
+    h: f64,
+) -> f64 {
+    const FADE_PIXELS: f64 = 16.0;
+    let Some((subject_x, subject_y, depth)) = cam.view(bodies[index].p, w, h) else {
+        return 0.0;
+    };
+    let mut clearance = FADE_PIXELS;
+    for (other_index, body) in bodies.iter().enumerate() {
+        let extent = body.radius * if body.map == 3 { 2.33 } else { 1.04 };
+        if !cam.sphere_visible(body.p, extent, w, h) {
+            continue;
+        }
+        let Some((x, y, z)) = cam.view(body.p, w, h) else {
+            continue;
+        };
+        if z > depth || z <= body.radius {
+            continue;
+        }
+        let r = h * 0.95 * body.radius / (z * z - body.radius * body.radius).sqrt();
+        if r < 0.8 {
+            continue;
+        }
+        if other_index != index {
+            // Fade before the object's center itself becomes occulted, even
+            // when the text rectangle is still above the foreground limb.
+            clearance = clearance.min((subject_x - x).hypot(subject_y - y) - r * 1.04);
+        }
+        if body.map == 3 {
+            // Sample the actual ring plane around the text, including its fade
+            // margin. Do not treat the whole ring radius as an opaque sphere.
+            let eye = cam.eye.sub(body.p).mul(1.0 / body.radius);
+            let axis = V::new(0.0, -body.tilt.sin(), body.tilt.cos());
+            let expanded = (
+                rect.0 - FADE_PIXELS,
+                rect.1 - FADE_PIXELS,
+                rect.2 + FADE_PIXELS * 2.0,
+                rect.3 + FADE_PIXELS * 2.0,
+            );
+            for py in (0..=expanded.3.ceil() as usize).step_by(3) {
+                for px in (0..=expanded.2.ceil() as usize).step_by(3) {
+                    let sx = expanded.0 + px as f64;
+                    let sy = expanded.1 + py as f64;
+                    let ray =
+                        cam.direction((sx - w * 0.5) / (h * 0.95), (h * 0.5 - sy) / (h * 0.95));
+                    if ring_intersection(eye, axis, ray)
+                        .is_some_and(|d| d * body.radius * ray.dot(cam.forward) < depth)
+                    {
+                        let gap = (sx - sx.clamp(rect.0, rect.0 + rect.2))
+                            .hypot(sy - sy.clamp(rect.1, rect.1 + rect.3));
+                        clearance = clearance.min(gap);
+                    }
+                }
+            }
+        }
+        if other_index != index {
+            let dx = x - x.clamp(rect.0, rect.0 + rect.2);
+            let dy = y - y.clamp(rect.1, rect.1 + rect.3);
+            clearance = clearance.min(dx.hypot(dy) - (r * 1.04 + 6.0));
+        }
+    }
+    smooth(clearance / FADE_PIXELS)
+}
 fn label_clear_of_bodies(
     rect: (f64, f64, f64, f64),
     index: usize,
@@ -1765,48 +1838,7 @@ fn label_clear_of_bodies(
     w: f64,
     h: f64,
 ) -> bool {
-    let depth = bodies[index].p.sub(cam.eye).dot(cam.forward);
-    bodies.iter().all(|body| {
-        let extent = body.radius * if body.map == 3 { 2.33 } else { 1.04 };
-        if !cam.sphere_visible(body.p, extent, w, h) {
-            return true;
-        }
-        let Some((x, y, z)) = cam.view(body.p, w, h) else {
-            return true;
-        };
-        if z > depth || z <= body.radius {
-            return true;
-        }
-        let r = h * 0.95 * body.radius / (z * z - body.radius * body.radius).sqrt();
-        // Unresolved points have no foreground disc to cover text. Treating
-        // their padding as a silhouette hides neighboring overview names.
-        if r < 0.8 {
-            return true;
-        }
-        // Use the actual ring plane, not a solid circle around Saturn. The
-        // latter can incorrectly mask the entire sky during a nearby flyby.
-        if body.map == 3 {
-            let eye = cam.eye.sub(body.p).mul(1.0 / body.radius);
-            let axis = V::new(0.0, -body.tilt.sin(), body.tilt.cos());
-            for py in (0..=rect.3.ceil() as usize).step_by(3) {
-                for px in (0..=rect.2.ceil() as usize).step_by(3) {
-                    let ray = cam.direction(
-                        (rect.0 + px as f64 - w * 0.5) / (h * 0.95),
-                        (h * 0.5 - rect.1 - py as f64) / (h * 0.95),
-                    );
-                    if ring_intersection(eye, axis, ray)
-                        .is_some_and(|d| d * body.radius * ray.dot(cam.forward) < depth)
-                    {
-                        return false;
-                    }
-                }
-            }
-        }
-        let r = r * 1.04 + 6.0;
-        let dx = x - x.clamp(rect.0, rect.0 + rect.2);
-        let dy = y - y.clamp(rect.1, rect.1 + rect.3);
-        dx * dx + dy * dy > r * r
-    })
+    label_visibility(rect, index, bodies, cam, w, h) > 0.0
 }
 fn navigation_candidates(
     time: f64,
@@ -1818,7 +1850,7 @@ fn navigation_candidates(
     let destination = destination_body(time);
     let mut candidates: Vec<_> = (0..bodies.len())
         .filter_map(|i| {
-            if floating_subject(time, bodies, cam, w, h) == Some(i) {
+            if !moon_label_allowed(i, time) {
                 return None;
             }
             let (x, y, r) = if destination == Some(i) {
@@ -1880,7 +1912,6 @@ fn draw_navigation(
     c.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
     // Label only actual bodies in front of the camera and not occulted by
     // another sphere. No names are attached to backdrop stars.
-    let overview = (740.0..755.0).contains(&time.rem_euclid(JOURNEY_SECONDS));
     let candidates = navigation_candidates(time, bodies, cam, w, h);
     let mut placed = Vec::new();
     // Names may overlap, without displacing or suppressing each other.
@@ -1896,9 +1927,19 @@ fn draw_navigation(
         placed.push((rank, i, x, y, r, tx, ty));
     }
     placed.sort_by_key(|label| label.0);
-    for (_, i, x, y, r, tx, ty) in placed.into_iter().take(if overview { 9 } else { 3 }) {
+    for (_, i, x, y, r, tx, ty) in placed {
         c.set_font_size(label_font(r, h));
-        let alpha = 0.55;
+        let font = label_font(r, h);
+        let width = c.text_extents(BODY_NAMES[i])?.width();
+        let alpha = 0.55
+            * label_visibility(
+                (tx - 2.0, ty - font, width + 4.0, font + 4.0),
+                i,
+                bodies,
+                cam,
+                w,
+                h,
+            );
         c.set_source_rgba(0.0, 0.0, 0.0, alpha * 0.35);
         c.move_to(tx + 1.0, ty + 1.0);
         c.show_text(BODY_NAMES[i])?;
@@ -2042,7 +2083,7 @@ mod tests {
         }
     }
     #[test]
-    fn true_orbit_distances_preserve_uniformly_enlarged_body_ratios() {
+    fn true_orbit_distances_preserve_body_scales_and_cinematic_moon() {
         let day = 2461396.5;
         let bodies = solar_bodies_at(0.0, day);
         for (i, body) in bodies.iter().take(8).enumerate() {
@@ -2050,7 +2091,7 @@ mod tests {
             assert!(body.p.sub(V::new(p[0], p[1], p[2])).length() < 1e-12);
         }
         assert!((bodies[2].radius * AU_KM / 6378.0 - BODY_SCALE).abs() < 1e-12);
-        assert!((bodies[8].radius * AU_KM / 1737.5 - BODY_SCALE).abs() < 1e-12);
+        assert!((bodies[8].radius * AU_KM / 1737.5 - BODY_SCALE * MOON_VISUAL_SCALE).abs() < 1e-12);
         assert!((bodies[9].radius * AU_KM / 695700.0 - BODY_SCALE).abs() < 1e-12);
     }
     #[test]
@@ -2197,7 +2238,7 @@ mod tests {
                     .is_some_and(|(_, _, r)| r >= 2.0);
                 if resolved {
                     transferred = true;
-                    assert!(!candidates.iter().any(|c| c.0 == pair[1].body));
+                    assert!(candidates.iter().any(|c| c.0 == pair[1].body));
                     assert_eq!(solar_caption(time).0, BODY_NAMES[pair[1].body]);
                 } else {
                     assert!(!transferred, "caption must not bounce back during approach");
@@ -2215,6 +2256,81 @@ mod tests {
                 assert_eq!(solar_caption(time).0, BODY_NAMES[pair[1].body]);
             }
         }
+    }
+    #[test]
+    fn label_occlusion_fades_before_the_limb_and_recovers_symmetrically() {
+        let mut bodies = solar_bodies(0.0);
+        bodies.truncate(2);
+        bodies[0].p = V::new(10.0, 0.0, 0.0);
+        bodies[0].radius = 1.0;
+        bodies[0].map = 0;
+        bodies[1].p = V::new(20.0, 8.0, 0.0);
+        bodies[1].radius = 0.1;
+        let cam = Camera::new(V::default(), V::new(1.0, 0.0, 0.0));
+        let (x, y, z) = cam.view(bodies[0].p, 1280.0, 800.0).unwrap();
+        let limb = 800.0 * 0.95 / (z * z - 1.0).sqrt() * 1.04 + 6.0;
+        let alpha = |gap: f64| {
+            label_visibility(
+                (x + limb + gap, y - 5.0, 40.0, 10.0),
+                1,
+                &bodies,
+                cam,
+                1280.0,
+                800.0,
+            )
+        };
+        assert_eq!(alpha(-1.0), 0.0);
+        assert!(alpha(0.0) < 1e-12);
+        assert!(alpha(4.0) > 0.0 && alpha(4.0) < alpha(8.0));
+        assert!((alpha(8.0) - 0.5).abs() < 1e-10);
+        assert_eq!(alpha(16.0), 1.0);
+        assert!((alpha(4.0) + alpha(12.0) - 1.0).abs() < 1e-10);
+    }
+    #[test]
+    fn visible_planet_labels_persist_during_viewing_and_travel() {
+        let bodies = solar_bodies(0.0);
+        for tick in 0..780 {
+            let time = tick as f64;
+            let cam = solar_camera(time);
+            let candidates = navigation_candidates(time, &bodies, cam, 1280.0, 800.0);
+            for index in (0..8).chain(std::iter::once(9)) {
+                assert_eq!(
+                    candidates.iter().any(|c| c.0 == index),
+                    projected_label(index, &bodies, cam, 1280.0, 800.0).is_some()
+                );
+            }
+        }
+        let cam = solar_camera(745.0);
+        // The same camera must label all eight planets even outside overview.
+        for time in [30.0, 186.0, 370.0, 745.0] {
+            let candidates = navigation_candidates(time, &bodies, cam, 1280.0, 800.0);
+            assert!((0..8).all(|i| candidates.iter().any(|c| c.0 == i)));
+        }
+    }
+    #[test]
+    fn moon_names_are_limited_to_their_parent_system() {
+        for (time, allowed) in [
+            (30.0, vec![]),
+            (186.0, vec![8]),
+            (260.0, vec![8]),
+            (370.0, vec![10, 12]),
+            (420.0, vec![10, 12]),
+            (530.0, vec![11]),
+            (580.0, vec![11]),
+            (640.0, vec![]),
+            (745.0, vec![]),
+        ] {
+            for index in [8, 10, 11, 12] {
+                assert_eq!(moon_label_allowed(index, time), allowed.contains(&index));
+            }
+        }
+    }
+    #[test]
+    fn moon_is_cinematically_enlarged_without_moving_its_orbit() {
+        let bodies = solar_bodies(0.0);
+        assert!((bodies[8].radius / bodies[2].radius - 0.4086).abs() < 0.001);
+        let gap = bodies[8].p.sub(bodies[2].p).length() * AU_KM;
+        assert!((gap / (384400.0 * MOON_SYSTEM_SCALE) - 1.0).abs() < 0.005);
     }
     #[test]
     fn translucent_labels_accept_overlapping_fixed_rectangles() {
@@ -2695,7 +2811,7 @@ mod tests {
     fn solar_scale_and_camera_remain_consistent() {
         assert!((PLANETS[4].radius / PLANETS[2].radius - 11.209).abs() < 0.01);
         let bodies = solar_bodies(400.0);
-        assert!((bodies[2].radius / bodies[8].radius - 3.6708).abs() < 0.001);
+        assert!((bodies[2].radius / bodies[8].radius * MOON_VISUAL_SCALE - 3.6708).abs() < 0.001);
         assert!(
             (bodies[8].p.sub(bodies[2].p).length() * AU_KM / (384400.0 * MOON_SYSTEM_SCALE) - 1.0)
                 .abs()
