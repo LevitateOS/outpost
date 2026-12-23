@@ -1,5 +1,23 @@
 # Current checkpoint
 
+## Continuous spacecraft approaches and shared-body framing
+- Owner requests perfectly smooth ISS/Hubble approaches (remove those close
+  visits if smoothness cannot be achieved), no isolated dark-side viewing
+  pauses, and both Earth/Moon bodies continuously visible on the shared ellipse.
+- Owner explicitly approves tilting/elevating that ellipse; this supersedes
+  the prior level path and permitted overlap. Preserve actual sizes/distances,
+  shared background and projection, 20s planetary/6s moon transfers.
+- Diagnose Earth sprite/viewport projection handoff, keep one existing
+  perspective shader through spacecraft approaches; revise lunar parent offset
+  and bridges, and frame the full elevated pair through its ellipse. Planet
+  viewing endpoints must retain Sun context; moon endpoints retain parents.
+- Verify camera joins/clearance, parent endpoint visibility, full paired-body
+  visibility across frames/aspects/epochs, native spacecraft approach images and
+  bounded render cost. Run host/Rocky regressions, Clippy and release, deploy
+  retained VM, then stop for owner visual review. No push or gate closure.
+- Active skill `.agents/skills/hdae-development/SKILL.md`; reload after shifts.
+
+
 ## Uniform transfer timing deployed
 - All planetary transfers use 20s, including Sun/Mercury. Moon and nearby
   spacecraft hops retain 6s. Shifted later visit/finale times by 20s while

@@ -1914,3 +1914,32 @@ publication.
   Host/guest renderer hashes match. No VM reboot, push, merge or closure.
 - Next: owner visual review; Gate 6.57 remains open. Active skill
   `.agents/skills/hdae-development/SKILL.md`; reload after context shifts.
+
+## Continuous spacecraft approaches and shared-body framing
+- Owner requests perfectly smooth ISS/Hubble approaches (remove those close
+  visits if smoothness cannot be achieved), no isolated dark-side viewing
+  pauses, and both Earth/Moon bodies continuously visible on the shared ellipse.
+- Owner explicitly approves tilting/elevating that ellipse; this supersedes
+  the prior level path and permitted overlap. Preserve actual sizes/distances,
+  shared background and projection, 20s planetary/6s moon transfers.
+- Diagnose Earth sprite/viewport projection handoff, keep one existing
+  perspective shader through spacecraft approaches; revise lunar parent offset
+  and bridges, and frame the full elevated pair through its ellipse. Planet
+  viewing endpoints must retain Sun context; moon endpoints retain parents.
+- Verify camera joins/clearance, parent endpoint visibility, full paired-body
+  visibility across frames/aspects/epochs, native spacecraft approach images and
+  bounded render cost. Run host/Rocky regressions, Clippy and release, deploy
+  retained VM, then stop for owner visual review. No push or gate closure.
+- Active skill `.agents/skills/hdae-development/SKILL.md`; reload after shifts.
+
+## Shared framing verified; close spacecraft visits superseded
+- Native Earth/ISS and shared Earth/Moon frames inspected. Shared ellipse and
+  bridges keep both complete discs unoccluded at three epochs and 4:3, 16:10,
+  16:9; Sun/parent viewing endpoints and continuous camera joins pass. Host
+  70 tests plus six architecture checks passed. Rocky 203 tests, strict Clippy
+  and release passed. CPU probe completed; Earth viewing mean 9.1ms, ISS/Hubble
+  36.1/39.9ms, with later system-wide timing variability; no frame-rate guarantee.
+- Not deployed: owner now removes dedicated ISS/Hubble/Discovery close stops.
+  Keep their geometry and parent-system presence labels in Earth/Jupiter passes;
+  retain Voyager. Recompute schedule while preserving 20s planet/6s moon hops
+  and viewing intervals. Revalidate final route before deployment.

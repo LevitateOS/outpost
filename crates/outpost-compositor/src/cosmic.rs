@@ -977,7 +977,8 @@ fn viewing_pose(bodies: &[SolarBody], visit: usize, phase: f64) -> (V, V) {
     let sweep = if index >= 29 {
         0.6
     } else if index == 2 {
-        TAU
+        let context = context_sweep(bodies, index, radial);
+        context.signum() * TAU + context
     } else {
         context_sweep(bodies, index, radial)
     };
@@ -1009,54 +1010,84 @@ fn parent_viewing_pose(
     let radial = start.0.sub(body.p);
     let away = body.p.sub(bodies[parent].p).unit();
     let a = radial.unit();
-    let tangent = away.sub(a.mul(away.dot(a))).unit();
-    let angle = a.dot(away).clamp(-1.0, 1.0).acos() - 0.16;
+    let toward = away.sub(a.mul(away.dot(a)));
+    let tangent = if toward.length() < 1e-10 {
+        V::new(-a.y, a.x, 0.0).unit()
+    } else {
+        toward.unit()
+    };
+    // Leave clear angular space between the moon's limb and its parent.
+    let parent_angle = (bodies[parent].radius / body.p.sub(bodies[parent].p).length()).asin();
+    let offset = if index >= 29 {
+        0.16
+    } else {
+        (body.radius / viewing_distance(body.radius)).asin() + parent_angle + 0.09
+    };
+    let angle = a.dot(away).clamp(-1.0, 1.0).acos() - offset;
     let dir = a.mul((angle * u).cos()).add(tangent.mul((angle * u).sin()));
     let eye = body.p.add(dir.mul(viewing_distance(body.radius)));
     (eye, if index >= 29 { eye.sub(dir) } else { body.p })
 }
-// Parent-framing lunar pass, then a close level ellipse with both real centers
-// inside it. At each end we pass near that body; brief overlap is intentional.
-fn lunar_viewing_pose(bodies: &[SolarBody], start: (V, V), seconds: f64) -> (V, V) {
-    let moon = &bodies[8];
+// Elevated shared ellipse: both real bodies stay separately visible. Fit the
+// angular pair, not an interpolated point that abandons the distant companion.
+fn earth_moon_pair_pose(bodies: &[SolarBody], angle: f64) -> (V, V) {
     let earth = &bodies[2];
-    if seconds <= 28.0 {
-        return parent_viewing_pose(bodies, 8, 2, start, orbit_progress(seconds / 28.0, 28.0));
+    let moon = &bodies[8];
+    let separation = moon.p.sub(earth.p);
+    let gap = separation.length();
+    let outward = separation.unit();
+    let side = V::new(-outward.y, outward.x, 0.0).unit();
+    let up = outward.cross(side).unit();
+    let center = earth.p.lerp(moon.p, 0.5);
+    let offset = outward
+        .mul((gap * 0.5 + 40000.0 / AU_KM) * angle.cos())
+        .add(side.mul(gap * 0.70 * angle.sin()))
+        .add(up.mul(gap * (0.04 + 0.015 * angle.sin())));
+    let mut scale = 1.0;
+    // Smoothly pull back where angular separation needs more room. Using the
+    // narrower vertical field leaves room on all supported landscape outputs.
+    for _ in 0..4 {
+        let eye = center.add(offset.mul(scale));
+        let a = earth.p.sub(eye);
+        let b = moon.p.sub(eye);
+        let span = a.unit().dot(b.unit()).clamp(-1.0, 1.0).acos()
+            + 2.0
+                * (earth.radius / a.length())
+                    .asin()
+                    .max((moon.radius / b.length()).asin());
+        let ratio = span / 0.76;
+        let excess = ratio - 1.0;
+        scale *= 1.0 + 0.5 * (excess + (excess * excess + 0.0004).sqrt());
+    }
+    let eye = center.add(offset.mul(scale));
+    let direction = earth.p.sub(eye).unit().add(moon.p.sub(eye).unit()).unit();
+    (eye, eye.add(direction))
+}
+fn lunar_viewing_pose(bodies: &[SolarBody], start: (V, V), seconds: f64) -> (V, V) {
+    if seconds <= 12.0 {
+        return parent_viewing_pose(bodies, 8, 2, start, orbit_progress(seconds / 12.0, 12.0));
     }
     let portrait = parent_viewing_pose(bodies, 8, 2, start, 1.0);
-    let separation = moon.p.sub(earth.p);
-    let outward = V::new(separation.x, separation.y, 0.0).unit();
-    let tangent = V::new(-outward.y, outward.x, 0.0);
-    let center = moon.p.lerp(earth.p, 0.5);
-    let gap = V::new(separation.x, separation.y, 0.0).length();
-    let margin = viewing_distance(earth.radius).max(viewing_distance(moon.radius));
-    let major = gap * 0.5 + margin;
-    let minor = gap * 0.20;
-    let near = moon.p.add(outward.mul(viewing_distance(moon.radius)));
-    let far = center.add(outward.mul(major));
+    let pair = earth_moon_pair_pose(bodies, 0.0);
     let bridge = |u: f64| {
-        let u = smooth(u);
-        (near.lerp(far, u), moon.p)
+        let eye = portrait.0.lerp(pair.0, u);
+        let direction = portrait
+            .1
+            .sub(portrait.0)
+            .unit()
+            .spherical_lerp(pair.1.sub(pair.0).unit(), u);
+        (eye, eye.add(direction))
     };
-    if seconds < 38.0 {
-        return orbit_blend(moon.p, portrait, (near, moon.p), (seconds - 28.0) / 10.0);
+    if seconds < 24.0 {
+        return bridge(orbit_progress((seconds - 12.0) / 12.0, 12.0));
     }
-    if seconds < 56.0 {
-        return bridge((seconds - 38.0) / 18.0);
-    }
-    if seconds < 136.0 {
-        let angle = TAU * orbit_progress((seconds - 56.0) / 80.0, 80.0);
-        return (
-            center
-                .add(outward.mul(major * angle.cos()))
-                .add(tangent.mul(minor * angle.sin())),
-            earth.p.lerp(moon.p, (1.0 + angle.cos()) * 0.5),
+    if seconds < 144.0 {
+        return earth_moon_pair_pose(
+            bodies,
+            TAU * orbit_progress((seconds - 24.0) / 120.0, 120.0),
         );
     }
-    if seconds < 154.0 {
-        return bridge(1.0 - (seconds - 136.0) / 18.0);
-    }
-    orbit_blend(moon.p, (near, moon.p), portrait, (seconds - 154.0) / 10.0)
+    bridge(1.0 - orbit_progress((seconds - 144.0) / 20.0, 20.0))
 }
 
 fn context_companions(index: usize) -> &'static [usize] {
@@ -2097,6 +2128,13 @@ fn viewport_rays(sw: usize, sh: usize, aspect: f64, zoom: f64) -> std::rc::Rc<Ve
         rays
     })
 }
+fn uses_viewport_projection(body: &SolarBody, cam: Camera) -> bool {
+    let delta = body.p.sub(cam.eye);
+    // Earth stays on perspective viewport rays throughout Earth/ISS/Hubble
+    // close passes; no circular-sprite handoff near the horizon.
+    delta.length() < body.radius * if body.map == 0 { 64.0 } else { 2.0 }
+        || delta.dot(cam.forward) <= body.radius * 1.1
+}
 // The same surface shader on viewport rays handles near/off-axis horizons.
 // A projected circular sprite cannot represent a limb crossing the camera plane.
 fn draw_close_body(
@@ -2764,9 +2802,7 @@ pub fn draw_solar(c: &Context, w: f64, h: f64, time: f64) -> Result<(), Error> {
                     }
                     continue;
                 }
-                let delta = body.p.sub(cam.eye);
-                if delta.length() < body.radius * 2.0 || delta.dot(cam.forward) <= body.radius * 1.1
-                {
+                if uses_viewport_projection(&body, cam) {
                     draw_close_body(c, assets, &body, cam, w, h)?;
                     if body.map == 3 {
                         saturn_rings(c, &body, cam, w, h, &assets.rings)?;
@@ -2955,30 +2991,26 @@ mod tests {
                 angle += yaw_delta(previous, current);
                 previous = current;
             }
-            assert!((angle - TAU).abs() < 1e-8);
+            assert!(angle.abs() >= TAU && angle.abs() < 2.0 * TAU);
             let moon_visit = VISITS.iter().position(|v| v.body == 8).unwrap();
-            let mut nearest = [f64::INFINITY; 2];
-            for tick in 0..=800 {
+            for tick in 0..=1520 {
                 let (eye, target) = viewing_pose(
                     &bodies,
                     moon_visit,
-                    (56.0 + tick as f64 / 10.0) / viewing_seconds(moon_visit),
+                    (12.0 + tick as f64 / 10.0) / viewing_seconds(moon_visit),
                 );
-                let center = bodies[2].p.lerp(bodies[8].p, 0.5);
-                assert!((eye.z - center.z).abs() < 1e-12);
-                assert_eq!(Camera::new(eye, target).zoom, 1.0);
-                for (j, i) in [2, 8].into_iter().enumerate() {
-                    let distance = eye.sub(bodies[i].p).length();
-                    nearest[j] = nearest[j].min(distance);
-                    assert!(distance > bodies[i].radius * 1.1);
+                let cam = Camera::new(eye, target);
+                assert_eq!(cam.zoom, 1.0);
+                for (w, h) in [(1280.0, 800.0), (1024.0, 768.0), (1920.0, 1080.0)] {
+                    for i in [2, 8] {
+                        let (x, y, r) =
+                            projected_label(i, &bodies, cam, w, h).unwrap_or_else(|| {
+                                panic!("body {i} hidden at shared-ellipse tick {tick}, day {day}")
+                            });
+                        assert!(x - r > 12.0 && x + r < w - 12.0);
+                        assert!(y - r > 12.0 && y + r < h - 12.0);
+                    }
                 }
-            }
-            for gap in nearest {
-                assert!(
-                    gap * AU_KM < 40000.0,
-                    "pass remained distant: {}",
-                    gap * AU_KM
-                );
             }
             assert_eq!(viewing_seconds(1), 26.0);
             for (i, v) in VISITS
@@ -2987,7 +3019,7 @@ mod tests {
                 .filter(|(_, v)| moon_parent(v.body).is_some() && v.body < 29)
             {
                 let duration = if v.body == 8 {
-                    28.0
+                    12.0
                 } else {
                     viewing_seconds(i)
                 };
@@ -3241,7 +3273,7 @@ mod tests {
                 for tick in 0..100 {
                     let t =
                         visit_motion_start(i) + (end - visit_motion_start(i)) * tick as f64 / 100.0;
-                    if visit.body == 8 && t > visit.start + 28.0 {
+                    if visit.body == 8 && t > visit.start + 12.0 {
                         continue;
                     }
                     let bodies = solar_bodies_at(t, day);
@@ -3267,7 +3299,7 @@ mod tests {
                 let mut direction: f64 = 0.0;
                 for tick in 0..=100 {
                     let phase = tick as f64 / 100.0;
-                    if item.body == 8 && phase * viewing_seconds(visit) > 28.0 {
+                    if item.body == 8 && phase * viewing_seconds(visit) > 12.0 {
                         continue;
                     }
                     let (eye, target) = viewing_pose(&bodies, visit, phase);
@@ -3289,6 +3321,52 @@ mod tests {
                     assert!(x - radius >= 0.0 && x + radius <= 1280.0);
                     assert!(y - radius >= 39.99 && y + radius <= 760.01);
                 }
+            }
+        }
+    }
+    #[test]
+    fn viewing_endpoints_keep_sun_or_parent_in_sight() {
+        for day in [2451545.0, 2461396.5, 2462502.5] {
+            let bodies = solar_bodies_at(0.0, day);
+            for (i, visit) in VISITS.iter().enumerate() {
+                if visit.body == 9 || visit.body >= 29 {
+                    continue;
+                }
+                let context = moon_parent(visit.body).unwrap_or(9);
+                let (eye, target) = viewing_pose(&bodies, i, 1.0);
+                assert!(
+                    projected_label(context, &bodies, Camera::new(eye, target), 1280.0, 800.0)
+                        .is_some(),
+                    "missing context {context} at body {} day {day}",
+                    visit.body
+                );
+            }
+        }
+    }
+    #[test]
+    fn earth_projection_does_not_switch_during_spacecraft_approaches() {
+        for day in [2451545.0, 2461396.5, 2462502.5] {
+            let bodies = solar_bodies_at(0.0, day);
+            for body in [29, 30] {
+                let visit = VISITS.iter().find(|v| v.body == body).unwrap();
+                let mut largest_step = 0.0f64;
+                for tick in 0..=480 {
+                    let t = visit.start - 6.0 + tick as f64 / 60.0;
+                    let cam = solar_camera_at(t, day);
+                    assert!(uses_viewport_projection(&bodies[2], cam));
+                    let next = solar_camera_at(t + 1.0 / 60.0, day);
+                    assert!(cam.forward.dot(next.forward) > 0.9999);
+                    let radius = |camera: Camera| {
+                        let d = camera.eye.sub(bodies[body].p).length();
+                        760.0 * bodies[body].radius / (d * d - bodies[body].radius.powi(2)).sqrt()
+                    };
+                    largest_step = largest_step.max((radius(cam) - radius(next)).abs());
+                }
+                eprintln!("craft {body}, day {day}: maximum 60Hz radius change {largest_step}");
+                assert!(
+                    largest_step < 4.0,
+                    "spacecraft expands abruptly: {largest_step}"
+                );
             }
         }
     }
@@ -4168,7 +4246,7 @@ mod tests {
             JOURNEY_SECONDS,
         ];
         let moon_start = VISITS.iter().find(|v| v.body == 8).unwrap().start;
-        points.extend([28.0, 38.0, 56.0, 136.0, 154.0, 164.0].map(|s| moon_start + s));
+        points.extend([12.0, 24.0, 144.0, 164.0].map(|s| moon_start + s));
         for (i, visit) in VISITS.iter().enumerate() {
             let start = if i == 0 { 20.0 } else { visit.start };
             let end = visit.end - transfer_seconds(i);
