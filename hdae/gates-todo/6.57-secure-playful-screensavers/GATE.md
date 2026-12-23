@@ -1575,3 +1575,32 @@ publication.
   continuous viewing arcs. Gate 6.57 remains open. No push or closure.
   Active skill `.agents/skills/hdae-development/SKILL.md`; reload skill and
   authoritative checkpoint after context shifts.
+
+## Context orbit refinement
+- Owner requests no flares, no Earth–Moon telephoto cutaway, and continuous
+  subject-centered orbits until Sun and system companions have come into view.
+  Preserve full-disc framing and starfield. Rename distance to Target Altitude;
+  show small nonzero impulse speeds rather than rounding to Full stop.
+- Implementing and validating three-date visibility, monotonic arcs, clear paths,
+  joins, HUD precision and render cost; then redeploy retained Rocky for review.
+  Gate 6.57 remains open, no push or closure.
+
+## Context orbit verification
+- Removed solar prominence drawing and the Earth–Moon zoom cutaway. Cached,
+  dated orbit plans choose a continuous direction that reveals companions and
+  finishes with the Sun in view. Full-disc framing and fixed field of view remain.
+  Real parent eclipses retain occlusion and finish available context without
+  a futile lap. HUD now says Target Altitude and resolves tiny impulse speeds.
+- New viewing angles exposed two departure regressions; restored visible initial
+  clearance and sufficient carried speed into short-hop cruise. Existing tests
+  retain their speed, continuity and collision thresholds.
+- Rocky: 186 tests passed (two manual probes ignored), strict Clippy and release
+  build passed. Three-date tests cover available Sun/companion visibility,
+  genuine eclipse exceptions, centered monotonic orbits, constant Earth FOV,
+  clearance, heading and velocity joins. Native frames inspected: no flares,
+  continuous Earth stars, Sun at the edge after context, precise low-speed HUD.
+- Explicit 1280x800 route timing probe passed: sampled Sun mean 19.6 ms/p95
+  19.8 ms; other sampled means 4.8–13.6 ms. Architecture 6/6, formatting and
+  diff checks passed. Next: retained Rocky install and hash verification,
+  then owner visual review. Gate 6.57 remains open, no push or closure.
+  Active skill `.agents/skills/hdae-development/SKILL.md`; reload after shifts.

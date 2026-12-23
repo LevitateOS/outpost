@@ -37,9 +37,12 @@ https://nssdc.gsfc.nasa.gov/planetary/factsheet/ and
 https://nssdc.gsfc.nasa.gov/planetary/factsheet/sunfact.html . All bodies use real radii and orbital distances. Viewing distance is chosen
 from logarithmic apparent size: Enceladus 12%, Moon 31%, Earth 44%, Jupiter 68%,
 and Sun 90% of screen height. Saturn's rings are included in its framing extent.
-Each viewing pass follows one restrained continuous arc toward the brighter
-hemisphere, with no separate look-away/look-back sequence.
-The corner readout reports actual camera altitude relative to the named subject,
+Each viewing pass follows one continuous subject-centered orbit until the Sun
+and included system companions have appeared, without a separate cutaway.
+The shortest qualifying direction is selected from the dated geometry. During
+a real parent-planet eclipse, the Moon/parent context is retained and the tour
+moves on rather than drawing the Sun through an occluding body.
+The corner readout says Target Altitude and reports actual camera altitude relative to the named subject,
 changing to the destination when departure aiming begins. No gravity meter is shown.
 Camera speed changes deliberately; unresolved bodies remain points at whole-system distances. Ring geometry is procedural; its color/opacity comes from the credited radial map below.
 No NASA or Solar System Scope endorsement is implied. These credits travel
@@ -100,8 +103,9 @@ overlap each other, including in the overhead view; a foreground body can still
 occlude a background name. A smooth 16-pixel limb/ring margin fades names
 out before occlusion and back in as they emerge. A 32-pixel screen-edge margin
 also fades labels before they leave the viewport. Labels never move to avoid collisions.
-Each normal visit uses a restrained 26-degree arc (45 degrees for the Sun).
-The distant Earth–Moon comparison retains its narrow-field joint view.
+The Sun retains its 45-degree camera arc. Other orbit lengths depend on the
+dated Sun and companion bearings. The field of view stays fixed throughout;
+there is no Earth–Moon telephoto cutaway.
 The camera turns and clears the old body over six seconds, regardless of
 the viewing duration, carrying nonzero velocity from the nearer flank into the subsequent
 straight flight (6 seconds to moons, 20 seconds to planets), with no final
@@ -115,8 +119,9 @@ until cruise takes over, then brakes smoothly to zero on arrival. Short-hop
 velocity is bounded by the remaining flight distance.
 A small bottom-right readout derives speed from camera displacement in AU per
 second, divided by 299792.458 km/s. Impulse rounds to the nearest quarter step above one-eighth impulse. Below
-that it displays a decimal fraction down to 0.01. Speeds below 0.01 are treated
-as zero and display Full stop. No c unit or delimiter is shown. Warp displays the TNG factor: W=(v/c)^(3/10) through Warp 9.
+that it displays small speeds with at least three significant decimal digits
+(and scientific notation below one millionth impulse). Only effectively zero
+speed, at or below 1e-10 impulse, displays Full stop. No c unit or delimiter is shown. Warp displays the TNG factor: W=(v/c)^(3/10) through Warp 9.
 Above 9, log interpolation of published reference points approaches the Warp 10
 limit; it is an illustrative conversion, not an exact canonical equation.
 Warp displays one decimal place, capped at 9.9 so it never rounds up to Warp 10. Reference scale and Okuda's
@@ -146,6 +151,4 @@ The renderer reprojects this observed disc onto a sphere with a warm scientific
 palette and limb darkening. It is a photographic reconstruction, not a complete
 observed 360-degree surface or live data. It replaces the earlier generated
 cellular detail and enhanced solar map in the active renderer.
-Surface-anchored prominence strands evolve gradually; these remain artistic
-reconstructions rather than a plasma simulation.
-Reference: https://www.nasa.gov/image-article/what-solar-prominence/
+The previously drawn prominence strands have been removed at owner request.
