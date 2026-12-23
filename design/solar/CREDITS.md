@@ -37,8 +37,8 @@ https://nssdc.gsfc.nasa.gov/planetary/factsheet/ and
 https://nssdc.gsfc.nasa.gov/planetary/factsheet/sunfact.html . All bodies use real radii and orbital distances. Viewing distance is chosen
 from logarithmic apparent size: Enceladus 12%, Moon 31%, Earth 44%, Jupiter 68%,
 and Sun 90% of screen height. Saturn's rings are included in its framing extent.
-Each viewing pass follows one continuous subject-centered orbit until the Sun
-and included system companions have appeared, without a separate cutaway.
+Planet viewing passes reveal the Sun and system context; moon passes prioritize
+the parent body. Earth and Moon receive full circles and a shared ellipse.
 The shortest qualifying direction is selected from the dated geometry. During
 a real parent-planet eclipse, the Moon/parent context is retained and the tour
 moves on rather than drawing the Sun through an occluding body.
@@ -67,13 +67,11 @@ The radial profile is projected onto the physical ring plane with sphere
 occlusion and the planet's shadow. Planet surfaces use perspective ray/sphere
 intersections and Sun-relative shading. All eight planets retain photographic
 maps; these are rendered reconstructions, not recordings of a real flight.
-The 780-second route approaches the Sun, visits Mercury, Venus, Earth, Moon,
-Mars, Jupiter, Europa, Ganymede, Saturn, Enceladus, Uranus and Neptune, then
-rises above Neptune into a perpendicular whole-system view, holds all eight
-planet positions for 15 seconds, withdraws, and loops into the Sun approach. Planet centers, body radii and moon distances use real physical units.
-Travel time and camera motion are cinematic, not a feasible spacecraft flight.
-Fractional UTC date/time is captured at the start of each thirteen-minute loop
-and held fixed until the next loop (or preview reset). Planetary locations use
+The 1536-second route visits the Sun, all eight planets and fourteen selected
+moons, then rises to a perpendicular whole-system overview before returning to
+the opening Sun approach. Body radii and center distances use physical units;
+travel time is cinematic. UTC date/time is frozen for each loop and refreshed
+on the next loop or preview reset. Planetary locations use
 JPL's approximate Keplerian elements (Table 1, 1800–2050):
 https://ssd.jpl.nasa.gov/planets/approx_pos.html
 Earth uses the Earth/Moon barycenter approximation. Earth's Moon uses a
@@ -86,9 +84,7 @@ Other satellite phases remain illustrative; their distances and sizes are real.
 Dates outside 1800–2050 are clamped to the nearest valid epoch. UTC is used
 instead of TDB, appropriate for this visual approximation. Planet reference
 tests use independent JPL Horizons heliocentric ecliptic vectors.
-A brief Earth–Moon comparison uses a distant, narrow-angle camera with both
-bodies in view and unchanged physical geometry. The same projection zoom is
-used for sky, surface rendering, rings and labels. Solar glare is a soft optical
+The Earth–Moon comparison keeps the standard field of view and sky projection. Solar glare is a soft optical
 effect around the physical disc; it does not change the Sun's radius.
 Most viewing arcs stay parallel to the solar-system plane; Saturn's arc clears
 its ring plane. Small arrival height offsets come from the direct line between
@@ -159,3 +155,101 @@ palette and limb darkening. It is a photographic reconstruction, not a complete
 observed 360-degree surface or live data. It replaces the earlier generated
 cellular detail and enhanced solar map in the active renderer.
 The previously drawn prominence strands have been removed at owner request.
+
+`io.png`: NASA/JPL/Caltech/USGS spacecraft mosaic,
+https://science.nasa.gov/3d-resources/jupiter-io-a/
+Source: https://assets.science.nasa.gov/content/dam/science/cds/3d/resources/image/jupiter---io-(a)/Jupiter%20-%20Io%20(A).jpg
+Converted to PNG; spacecraft coverage and resolution vary.
+
+`callisto.png`: NASA/JPL/Caltech/USGS spacecraft mosaic,
+https://science.nasa.gov/3d-resources/jupiter-callisto/
+Source: https://assets.science.nasa.gov/content/dam/science/cds/3d/resources/image/jupiter---callisto/Jupiter%20-%20Callisto.jpg
+Converted to PNG; spacecraft coverage and resolution vary.
+
+`mimas.png`: NASA/JPL/Caltech/USGS spacecraft mosaic,
+https://science.nasa.gov/3d-resources/saturn-mimas/
+Source: https://assets.science.nasa.gov/content/dam/science/cds/3d/resources/image/saturn---mimas/Saturn%20-%20Mimas.jpg
+Converted to PNG; spacecraft coverage and resolution vary.
+
+`tethys.png`: NASA/JPL/Caltech/USGS spacecraft mosaic,
+https://science.nasa.gov/3d-resources/saturn-tethys/
+Source: https://assets.science.nasa.gov/content/dam/science/cds/3d/resources/image/saturn---tethys/Saturn%20-%20Tethys.jpg
+Converted to PNG; spacecraft coverage and resolution vary.
+
+`dione.png`: NASA/JPL/Caltech/USGS spacecraft mosaic,
+https://science.nasa.gov/3d-resources/saturn-dione/
+Source: https://assets.science.nasa.gov/content/dam/science/cds/3d/resources/image/saturn---dione/Saturn%20-%20Dione.jpg
+Converted to PNG; spacecraft coverage and resolution vary.
+
+`rhea.png`: NASA/JPL/Caltech/USGS spacecraft mosaic,
+https://science.nasa.gov/3d-resources/saturn-rhea/
+Source: https://assets.science.nasa.gov/content/dam/science/cds/3d/resources/image/saturn---rhea/Saturn%20-%20Rhea.jpg
+Converted to PNG; spacecraft coverage and resolution vary.
+
+`iapetus.png`: NASA/JPL/Caltech/USGS spacecraft mosaic,
+https://science.nasa.gov/3d-resources/saturn-iapetus/
+Source: https://assets.science.nasa.gov/content/dam/science/cds/3d/resources/image/saturn---iapetus/Saturn%20-%20Iapetus.jpg
+Converted to PNG; spacecraft coverage and resolution vary.
+
+`miranda.png`: NASA/JPL/Caltech/USGS spacecraft mosaic,
+https://science.nasa.gov/3d-resources/uranus-miranda/
+Source: https://assets.science.nasa.gov/content/dam/science/cds/3d/resources/image/uranus---miranda/Uranus%20-%20Miranda.jpg
+Converted to PNG; spacecraft coverage and resolution vary.
+
+`ariel.png`: NASA/JPL/Caltech/USGS spacecraft mosaic,
+https://science.nasa.gov/3d-resources/uranus-ariel/
+Source: https://assets.science.nasa.gov/content/dam/science/cds/3d/resources/image/uranus---ariel/Uranus%20-%20Ariel.jpg
+Converted to PNG; spacecraft coverage and resolution vary.
+
+`umbriel.png`: NASA/JPL/Caltech/USGS spacecraft mosaic,
+https://science.nasa.gov/3d-resources/uranus-umbriel/
+Source: https://assets.science.nasa.gov/content/dam/science/cds/3d/resources/image/uranus---umbriel/Uranus%20-%20Umbriel.jpg
+Converted to PNG; spacecraft coverage and resolution vary.
+
+`titania.png`: NASA/JPL/Caltech/USGS spacecraft mosaic,
+https://science.nasa.gov/3d-resources/uranus-titania/
+Source: https://assets.science.nasa.gov/content/dam/science/cds/3d/resources/image/uranus---titania/Uranus%20-%20Titania.jpg
+Converted to PNG; spacecraft coverage and resolution vary.
+
+`oberon.png`: NASA/JPL/Caltech/USGS spacecraft mosaic,
+https://science.nasa.gov/3d-resources/uranus-oberon/
+Source: https://assets.science.nasa.gov/content/dam/science/cds/3d/resources/image/uranus---oberon/Uranus%20-%20Oberon.tif
+Converted to PNG; spacecraft coverage and resolution vary.
+
+`triton.png`: NASA/JPL/Caltech/USGS spacecraft mosaic,
+https://science.nasa.gov/3d-resources/neptune-triton/
+Source: https://assets.science.nasa.gov/content/dam/science/cds/3d/resources/image/neptune---triton/Neptune%20-%20Triton.jpg
+Converted to PNG; spacecraft coverage and resolution vary.
+
+`phobos.png`: NASA/JPL/Caltech/USGS spacecraft mosaic,
+https://science.nasa.gov/3d-resources/mars-phobos/
+Source: https://assets.science.nasa.gov/content/dam/science/cds/3d/resources/image/mars---phobos/Mars%20-%20Phobos.jpg
+Converted to PNG; spacecraft coverage and resolution vary.
+
+`deimos.png`: NASA/JPL/Caltech/USGS spacecraft mosaic,
+https://science.nasa.gov/3d-resources/mars-deimos/
+Source: https://assets.science.nasa.gov/content/dam/science/cds/3d/resources/image/mars---deimos/Mars%20-%20Deimos.jpg
+Converted to PNG; spacecraft coverage and resolution vary.
+
+`titan.png`: NASA/JPL-Caltech/Space Science Institute, Cassini ISS PIA22770,
+https://science.nasa.gov/photojournal/titan-mosaic-the-surface-under-the-haze/
+https://assets.science.nasa.gov/content/dam/science/psd/photojournal/pia/pia22/pia22770/PIA22770.jpg
+Real 938 nm near-infrared global mosaic, resized to 2048x1024 PNG. The view is
+explicitly labeled infrared; it is not Titan's visible-light appearance.
+
+Expanded satellite mean radii, orbital distances and periods:
+https://ssd.jpl.nasa.gov/sats/phys_par/
+https://ssd.jpl.nasa.gov/sats/elem/sep.html
+Only Earth's Moon has a perturbed date-based ephemeris. Other satellite phases
+are illustrative and are not precise predictions. Major satellite orbital
+planes follow their parent tilt, with a retrograde Triton approximation.
+Phobos and Deimos are distant context markers, not spherical close-up visits.
+Voyager maps of the Uranian moons and Triton have incomplete coverage; unmapped
+terrain is not a claim of observed detail. The Oberon JPEG on NASA's resource
+page incorrectly links to Ariel; the bundled image uses the Oberon TIFF.
+
+The expanded tour is 1536 seconds. Earth and Moon each receive a complete
+viewing circle, followed by a shared in-plane ellipse with natural occlusion.
+Moon views prioritize the parent planet and include illuminated terrain when
+observational coverage permits. The same field of view and sky are
+used throughout. Viewing motion has no stationary dwell between route segments.
