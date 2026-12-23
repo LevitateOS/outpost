@@ -1,5 +1,19 @@
 # Current checkpoint
 
+- Destination labels and body-scale approach pacing verified: 162 Rocky tests,
+  strict Clippy/build, architecture 6/6, formatting/diff passed. Native Moon
+  approach reviewed. Finish render evidence and deploy for owner visual review;
+  Gate 6.57 remains open.
+
+- Owner reports missing labels and abrupt approaches. Restore visible planet
+  candidates within the existing three-name limit, prioritize the transfer
+  destination (including unresolved destination moons), and try clear label
+  positions around the body. Use body-scale logarithmic travel pacing to slow
+  departure/arrival while retaining straight flight, turn-first motion and the
+  ten-minute loop. Verify destination labels, occlusion and route continuity;
+  deploy retained Rocky for owner review.
+
+
 - Final revision `f8a33da` (with `69cce06`) deployed to retained Rocky; OLM
   restarted active. Release/installed SHA-256 matches:
   `19bd6b8eaa0bf3f072583d79a79329373d55a4d394aa4337980377672724f9fb`.

@@ -11,6 +11,15 @@ current-user unlock through OLM.
 
 ## Approved scope
 
+- Owner reports missing labels and abrupt approaches. Restore visible planet
+  candidates within the existing three-name limit, prioritize the transfer
+  destination (including unresolved destination moons), and try clear label
+  positions around the body. Use body-scale logarithmic travel pacing to slow
+  departure/arrival while retaining straight flight, turn-first motion and the
+  ten-minute loop. Verify destination labels, occlusion and route continuity;
+  deploy retained Rocky for owner review.
+
+
 - Owner approved quieter labels: prioritize resolved nearby bodies, limit secondary
   names, reject overlapping labels and labels covering foreground silhouettes.
   Preserve whole-system overview labels. Transfers turn toward the destination
@@ -935,6 +944,23 @@ current-user unlock through OLM.
 - Production scene export passed (`/tmp/outpost-direct-flight`); native Earth
   frame reviewed. Route render means 4.921–16.576ms, worst p95 17.283ms,
   one maximum 39.685ms. Render cost is not live FPS. Owner visual review remains.
+
+## Destination labels and gentler approaches
+- Owner reported labels had effectively disappeared and requested a named next
+  destination plus more gradual acceleration/deceleration. Removed the planet
+  size cutoff while retaining the three-name limit; destination takes priority,
+  including unresolved destination moons. Other moons retain the 3px rule.
+- Labels search alternate positions around silhouettes instead of immediately
+  disappearing. Saturn's actual ray/ring intersection is shared with rendering;
+  its rings no longer incorrectly mask a solid disc of sky.
+- Straight flight progress now uses the departure/arrival body scales in a
+  normalized logarithmic curve, preserving zero endpoint speed/acceleration
+  while slowing the last few radii. Turn-first motion and ten-minute overview
+  finale remain. Native Moon approach confirms a readable destination label.
+- Rocky release suite: 162 passed, 2 manual tests ignored. Strict release
+  Clippy/build, architecture 6/6, formatting/diff passed. Regression checks cover
+  destination priority/placement for every transfer, monotonic travel pacing,
+  slower endpoints, visibility/occlusion and the existing dated route checks.
 
 ## Decisions and limitations
 - Owner accepted the corrected existing-light twinkle, named this scene

@@ -850,6 +850,18 @@ fn turn_heading(a: V, b: V, u: f64) -> V {
         pitch.sin(),
     )
 }
+fn flight_progress(a: (V, V), b: (V, V), phase: f64) -> f64 {
+    // Spend time near each body at its own scale, instead of applying one
+    // AU-scale velocity curve that makes the last few radii rush past.
+    let length = b.0.sub(a.0).length().max(1e-12);
+    let near_a = (a.0.sub(a.1).length() / length).clamp(1e-7, 0.25);
+    let near_b = (b.0.sub(b.1).length() / length).clamp(1e-7, 0.25);
+    let lo = near_a.ln();
+    let hi = -near_b.ln();
+    let sigmoid = |x: f64| 1.0 / (1.0 + (-x).exp());
+    let u = smooth(phase);
+    ((sigmoid(lo + (hi - lo) * u) - sigmoid(lo)) / (sigmoid(hi) - sigmoid(lo))).clamp(0.0, 1.0)
+}
 fn transfer(a: (V, V), b: (V, V), phase: f64) -> (V, V) {
     let heading = b.0.sub(a.0).unit();
     let (eye, forward) = if phase < 0.65 {
@@ -858,7 +870,10 @@ fn transfer(a: (V, V), b: (V, V), phase: f64) -> (V, V) {
             turn_heading(a.1.sub(a.0).unit(), heading, smooth(phase / 0.65)),
         )
     } else if phase < 0.95 {
-        (a.0.lerp(b.0, smooth((phase - 0.65) / 0.30)), heading)
+        (
+            a.0.lerp(b.0, flight_progress(a, b, (phase - 0.65) / 0.30)),
+            heading,
+        )
     } else {
         (
             b.0,
@@ -1319,6 +1334,18 @@ fn photo_sphere(
     image.mark_dirty();
     Ok(image)
 }
+fn ring_intersection(eye: V, axis: V, ray: V) -> Option<f64> {
+    let denominator = ray.dot(axis);
+    if denominator.abs() < 1e-9 {
+        return None;
+    }
+    let distance = -eye.dot(axis) / denominator;
+    if distance <= 0.0 {
+        return None;
+    }
+    let radius = eye.add(ray.mul(distance)).length();
+    (1.11..2.33).contains(&radius).then_some(distance)
+}
 fn saturn_rings(
     c: &Context,
     body: &SolarBody,
@@ -1363,7 +1390,6 @@ fn saturn_rings(
     let stride = image.stride() as usize;
     // Work in planet radii to avoid subtracting nearly equal AU coordinates.
     let eye = cam.eye.sub(body.p).mul(1.0 / body.radius);
-    let numerator = -eye.dot(axis);
     let sunlight = body.p.mul(-1.0).unit();
     let lighting = 0.42 + 0.58 * axis.dot(sunlight).abs().sqrt();
     {
@@ -1373,19 +1399,11 @@ fn saturn_rings(
                 let px = left + (x as f64 + 0.5) * width / sw as f64;
                 let py = top + (y as f64 + 0.5) * height / sh as f64;
                 let ray = cam.direction((px - w * 0.5) / (h * 0.95), (h * 0.5 - py) / (h * 0.95));
-                let denominator = ray.dot(axis);
-                if denominator.abs() < 1e-9 {
+                let Some(distance) = ring_intersection(eye, axis, ray) else {
                     continue;
-                }
-                let distance = numerator / denominator;
-                if distance <= 0.0 {
-                    continue;
-                }
+                };
                 let point = eye.add(ray.mul(distance));
                 let radius = point.length();
-                if !(1.11..2.33).contains(&radius) {
-                    continue;
-                }
                 // The opaque sphere hides rings on its far side.
                 let along = -eye.dot(ray);
                 let discriminant = along * along - eye.dot(eye) + 1.0;
@@ -1432,6 +1450,13 @@ fn primary_body(time: f64) -> Option<usize> {
         .iter()
         .find(|v| t >= v.start && t < v.end)
         .map(|v| v.body)
+}
+fn destination_body(time: f64) -> Option<usize> {
+    let t = time.rem_euclid(JOURNEY_SECONDS);
+    VISITS
+        .windows(2)
+        .find(|pair| t >= pair[0].end - 10.0 && t < pair[0].end)
+        .map(|pair| pair[1].body)
 }
 fn solar_caption(time: f64) -> (&'static str, f64) {
     let t = time.rem_euclid(JOURNEY_SECONDS);
@@ -1507,6 +1532,19 @@ fn visible_label(
     w: f64,
     h: f64,
 ) -> Option<(f64, f64, f64)> {
+    let point = projected_label(index, bodies, camera, w, h)?;
+    if matches!(index, 8 | 10..=12) && point.2 < 1.5 {
+        return None;
+    }
+    Some(point)
+}
+fn projected_label(
+    index: usize,
+    bodies: &[SolarBody],
+    camera: Camera,
+    w: f64,
+    h: f64,
+) -> Option<(f64, f64, f64)> {
     let body = &bodies[index];
     if !body_unobscured(index, bodies, camera) {
         return None;
@@ -1516,11 +1554,6 @@ fn visible_label(
         return None;
     }
     let r = h * 0.95 * body.radius / (depth * depth - body.radius * body.radius).sqrt();
-    // A moon must resolve to at least three pixels across, not just be
-    // geometrically present somewhere among distant star-like points.
-    if matches!(index, 8 | 10..=12) && r < 1.5 {
-        return None;
-    }
     if x + r < 0.0 || x - r > w || y + r < 0.0 || y - r > h {
         return None;
     }
@@ -1556,6 +1589,10 @@ fn label_clear_of_bodies(
 ) -> bool {
     let depth = bodies[index].p.sub(cam.eye).dot(cam.forward);
     bodies.iter().all(|body| {
+        let extent = body.radius * if body.map == 3 { 2.33 } else { 1.04 };
+        if !cam.sphere_visible(body.p, extent, w, h) {
+            return true;
+        }
         let Some((x, y, z)) = cam.view(body.p, w, h) else {
             return true;
         };
@@ -1568,8 +1605,26 @@ fn label_clear_of_bodies(
         if r < 0.8 {
             return true;
         }
-        // Include atmosphere and Saturn's ring silhouette conservatively.
-        let r = r * if body.map == 3 { 2.33 } else { 1.04 } + 6.0;
+        // Use the actual ring plane, not a solid circle around Saturn. The
+        // latter can incorrectly mask the entire sky during a nearby flyby.
+        if body.map == 3 {
+            let eye = cam.eye.sub(body.p).mul(1.0 / body.radius);
+            let axis = V::new(0.0, -body.tilt.sin(), body.tilt.cos());
+            for py in (0..=rect.3.ceil() as usize).step_by(3) {
+                for px in (0..=rect.2.ceil() as usize).step_by(3) {
+                    let ray = cam.direction(
+                        (rect.0 + px as f64 - w * 0.5) / (h * 0.95),
+                        (h * 0.5 - rect.1 - py as f64) / (h * 0.95),
+                    );
+                    if ring_intersection(eye, axis, ray)
+                        .is_some_and(|d| d * body.radius * ray.dot(cam.forward) < depth)
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+        let r = r * 1.04 + 6.0;
         let dx = x - x.clamp(rect.0, rect.0 + rect.2);
         let dy = y - y.clamp(rect.1, rect.1 + rect.3);
         dx * dx + dy * dy > r * r
@@ -1582,21 +1637,70 @@ fn navigation_candidates(
     w: f64,
     h: f64,
 ) -> Vec<(usize, f64, f64, f64)> {
-    let overview = (560.0..575.0).contains(&time.rem_euclid(JOURNEY_SECONDS));
+    let destination = destination_body(time);
     let mut candidates: Vec<_> = (0..bodies.len())
         .filter_map(|i| {
             if primary_body(time) == Some(i) {
                 return None;
             }
-            let (x, y, r) = visible_label(i, bodies, cam, w, h)?;
-            if !overview && i != 9 && r < 0.8 {
-                return None;
-            }
+            let (x, y, r) = if destination == Some(i) {
+                projected_label(i, bodies, cam, w, h)?
+            } else {
+                visible_label(i, bodies, cam, w, h)?
+            };
             Some((i, x, y, r))
         })
         .collect();
-    candidates.sort_by(|a, b| b.3.total_cmp(&a.3).then(a.0.cmp(&b.0)));
+    candidates.sort_by(|a, b| {
+        (destination != Some(a.0))
+            .cmp(&(destination != Some(b.0)))
+            .then(b.3.total_cmp(&a.3))
+            .then(a.0.cmp(&b.0))
+    });
     candidates
+}
+fn place_navigation_label(
+    rect_size: (f64, f64),
+    anchor: (f64, f64, f64),
+    index: usize,
+    bodies: &[SolarBody],
+    cam: Camera,
+    viewport: (f64, f64),
+    occupied: &[(f64, f64, f64)],
+) -> Option<(f64, f64)> {
+    let (width, font) = rect_size;
+    let (x, y, r) = anchor;
+    let (w, h) = viewport;
+    let edge = r * if bodies[index].map == 3 { 2.4 } else { 1.06 } + 16.0;
+    for attempt in 0usize..=24 {
+        let shift =
+            attempt.div_ceil(2) as f64 * font * 1.6 * if attempt % 2 == 0 { 1.0 } else { -1.0 };
+        for (tx, preferred) in [
+            (x + edge, y - 5.0),
+            (x - edge - width, y - 5.0),
+            (x - width * 0.5, y - edge),
+            (x - width * 0.5, y + edge + font),
+        ] {
+            let tx = tx.clamp(4.0, (w - width - 4.0).max(4.0));
+            let ty = label_baseline(tx, preferred + shift, width, h, occupied);
+            if occupied.iter().any(|&(ox, oy, ow)| {
+                (ty - oy).abs() < font * 1.6 && tx < ox + ow + 12.0 && tx + width + 12.0 > ox
+            }) {
+                continue;
+            }
+            if label_clear_of_bodies(
+                (tx - 2.0, ty - font, width + 4.0, font + 4.0),
+                index,
+                bodies,
+                cam,
+                w,
+                h,
+            ) {
+                return Some((tx, ty));
+            }
+        }
+    }
+    None
 }
 fn draw_navigation(
     c: &Context,
@@ -1620,26 +1724,17 @@ fn draw_navigation(
         c.set_font_size(font);
         let alpha = 0.95;
         let ext = c.text_extents(BODY_NAMES[i])?;
-        let tx = (x + r + 8.0).clamp(2.0, (w - ext.width() - 2.0).max(2.0));
-        let ty = label_baseline(tx, y - 5.0, ext.width(), h, &occupied);
-        if !overview && (ty - y).abs() > font * 2.0 {
-            continue;
-        }
-        if !label_clear_of_bodies(
-            (tx - 2.0, ty - font, ext.width() + 4.0, font + 4.0),
+        let Some((tx, ty)) = place_navigation_label(
+            (ext.width(), font),
+            (x, y, r),
             i,
             bodies,
             cam,
-            w,
-            h,
-        ) {
+            (w, h),
+            &occupied,
+        ) else {
             continue;
-        }
-        if occupied.iter().any(|&(ox, oy, ow)| {
-            (ty - oy).abs() < font * 1.6 && tx < ox + ow + 12.0 && tx + ext.width() + 12.0 > ox
-        }) {
-            continue;
-        }
+        };
         if overview && (ty - y).abs() > font * 1.5 {
             c.set_source_rgba(0.72, 0.78, 0.86, 0.40);
             c.set_line_width(0.7);
@@ -1953,17 +2048,46 @@ mod tests {
         }
     }
     #[test]
-    fn navigation_omits_unresolved_bodies_except_in_overview() {
+    fn navigation_restores_planets_and_prioritizes_the_destination() {
         let bodies = solar_bodies(0.0);
-        let cam = solar_camera(0.0);
-        assert!(
-            navigation_candidates(0.0, &bodies, cam, 1280.0, 800.0)
-                .iter()
-                .all(|v| v.0 == 9 || v.3 >= 0.8)
-        );
         let top = solar_camera(565.0);
         let candidates = navigation_candidates(565.0, &bodies, top, 1280.0, 800.0);
         assert!((0..8).all(|i| candidates.iter().any(|v| v.0 == i)));
+        for pair in VISITS.windows(2) {
+            let time = pair[0].end - 3.5;
+            let cam = solar_camera(time);
+            let candidates = navigation_candidates(time, &bodies, cam, 1280.0, 800.0);
+            assert_eq!(candidates.first().map(|c| c.0), Some(pair[1].body));
+            let (i, x, y, r) = candidates[0];
+            assert!(
+                place_navigation_label(
+                    (100.0, label_font(r, 800.0)),
+                    (x, y, r),
+                    i,
+                    &bodies,
+                    cam,
+                    (1280.0, 800.0),
+                    &[]
+                )
+                .is_some(),
+                "destination {i} at {time}, anchor {x}/{y}/{r}"
+            );
+        }
+    }
+    #[test]
+    fn flights_ease_at_each_body_scale() {
+        let a = (V::new(0.001, 0.0, 0.0), V::default());
+        let b = (V::new(10.0, 0.0, 0.0), V::new(10.00001, 0.0, 0.0));
+        assert_eq!(flight_progress(a, b, 0.0), 0.0);
+        assert!((flight_progress(a, b, 1.0) - 1.0).abs() < 1e-12);
+        assert!(flight_progress(a, b, 0.1) < smooth(0.1) * 0.01);
+        assert!(1.0 - flight_progress(a, b, 0.9) < (1.0 - smooth(0.9)) * 0.01);
+        let mut prior = 0.0;
+        for tick in 0..=1000 {
+            let p = flight_progress(a, b, tick as f64 / 1000.0);
+            assert!(p >= prior);
+            prior = p;
+        }
     }
     #[test]
     fn transfers_turn_first_then_follow_a_straight_line() {

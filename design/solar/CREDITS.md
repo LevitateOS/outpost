@@ -80,12 +80,15 @@ The camera stays level with each body, with actual orbital height changes only
 during distant transfers. The finale deliberately rises perpendicular to the
 ecliptic for the whole-system overview; its camera orientation changes smoothly. The map is removed.
 Primary subjects have bottom captions while visible. At most three secondary
-names identify resolved nearby bodies, with larger apparent bodies prioritized.
-Moons must resolve to at least three pixels across. Labels are omitted when
-crowded or when their text would overlap a foreground body. The overhead hold
+names identify visible bodies, prioritizing the next destination and then larger
+apparent bodies. Destination names remain eligible even when unresolved;
+other moons must resolve to at least three pixels across. Labels try alternate
+positions clear of foreground silhouettes and other names. The overhead hold
 retains all planetary names with separated labels and subtle leader lines.
 Each transfer turns toward its destination before a straight, eased flight;
 arrival and departure viewpoints remain outside the neighboring bodies.
+Travel progress uses a logarithmic body-scale curve, with zero endpoint velocity
+and acceleration, to slow near each body rather than rushing the final approach.
 Surface textures
 use area-filtered levels with continuous blending to suppress minification
 shimmer. Earth follows a continuous daylight/Moon/Sun camera sweep. The existing Milky Way
