@@ -630,7 +630,7 @@ pub(super) const JOURNEY_SECONDS: f64 = 1136.0;
 const TRANSFER_SECONDS: f64 = 20.0;
 #[cfg(test)]
 const TURN_PHASE: f64 = 0.0;
-const CLEARANCE_SECONDS: f64 = 6.0;
+const CLEARANCE_SECONDS: f64 = 8.0;
 const CRUISE_BLEND_PHASE: f64 = 0.4;
 // Finish aiming with clearance, not several seconds before flight begins.
 const AIM_PHASE: f64 = 1.0;
@@ -792,9 +792,6 @@ fn close_pose(body: &SolarBody, phase: f64) -> (V, V) {
         body.p.add(tangent.mul(body.radius * 0.18 * (PI * u).sin())),
     )
 }
-fn orbit_blend(center: V, a: (V, V), b: (V, V), phase: f64) -> (V, V) {
-    orbit_blend_progress(center, a, b, smooth(phase))
-}
 fn orbit_blend_progress(center: V, a: (V, V), b: (V, V), u: f64) -> (V, V) {
     let da = a.0.sub(center);
     let db = b.0.sub(center);
@@ -815,7 +812,82 @@ fn orbit_blend_progress(center: V, a: (V, V), b: (V, V), u: f64) -> (V, V) {
         center,
     )
 }
+// Preserve the last visible turn rather than reversing to take a shorter route.
+fn viewing_turn(bodies: &[SolarBody], visit: usize) -> f64 {
+    let a = viewing_pose(bodies, visit, 0.98);
+    let b = viewing_pose(bodies, visit, 0.99);
+    let delta = yaw_delta(a.1.sub(a.0), b.1.sub(b.0));
+    if delta.abs() < 1e-10 {
+        1.0
+    } else {
+        delta.signum()
+    }
+}
+fn directed_yaw(a: V, b: V, sign: f64) -> f64 {
+    let delta = yaw_delta(a, b);
+    if delta * sign < -1e-10 {
+        delta + sign * TAU
+    } else {
+        delta
+    }
+}
+// Integrate a positive daylight weight along the actual orbit. Dark-side
+// passages continue moving; illuminated views receive most of the viewing time.
+fn daylight_progress(a: V, tangent: V, sun: V, sweep: f64, phase: f64) -> f64 {
+    if sweep.abs() < 1e-8 {
+        return phase;
+    }
+    let c = a.dot(sun);
+    let d = tangent.dot(sun);
+    let integral =
+        |u: f64| u + 0.8 * (c * (sweep * u).sin() + d * (1.0 - (sweep * u).cos())) / sweep;
+    let target = phase * integral(1.0);
+    let (mut lo, mut hi) = (0.0, 1.0);
+    for _ in 0..48 {
+        let mid = (lo + hi) * 0.5;
+        if integral(mid) < target {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    if phase <= 0.0 {
+        0.0
+    } else if phase >= 1.0 {
+        1.0
+    } else {
+        (lo + hi) * 0.5
+    }
+}
 fn departure_pose(bodies: &[SolarBody], visit: usize) -> (V, V) {
+    type Cache = (Vec<u64>, Vec<Option<(V, V)>>);
+    thread_local! { static DEPARTURES: RefCell<Cache> = RefCell::new((Vec::new(), vec![None; VISITS.len()])); }
+    let key: Vec<_> = bodies
+        .iter()
+        .flat_map(|b| {
+            [
+                b.p.x.to_bits(),
+                b.p.y.to_bits(),
+                b.p.z.to_bits(),
+                b.radius.to_bits(),
+            ]
+        })
+        .collect();
+    let cached = DEPARTURES.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if cache.0 != key {
+            *cache = (key, vec![None; VISITS.len()]);
+        }
+        cache.1[visit]
+    });
+    if let Some(pose) = cached {
+        return pose;
+    }
+    let pose = uncached_departure_pose(bodies, visit);
+    DEPARTURES.with(|cache| cache.borrow_mut().1[visit] = Some(pose));
+    pose
+}
+fn uncached_departure_pose(bodies: &[SolarBody], visit: usize) -> (V, V) {
     let body = &bodies[VISITS[visit].body];
     let next = &bodies[VISITS[visit + 1].body];
     let delta = next.p.sub(body.p);
@@ -827,6 +899,7 @@ fn departure_pose(bodies: &[SolarBody], visit: usize) -> (V, V) {
     // Leave from the nearer flank instead of circling to the near side of
     // the destination. This preserves room to keep moving on short moon hops.
     let from = viewing_pose(bodies, visit, 1.0).0.sub(body.p);
+    let sign = viewing_turn(bodies, visit);
     let radial = [-PI / 3.0, PI / 3.0]
         .into_iter()
         .map(|angle| {
@@ -837,9 +910,9 @@ fn departure_pose(bodies: &[SolarBody], visit: usize) -> (V, V) {
             )
         })
         .min_by(|a, b| {
-            yaw_delta(from, *a)
+            directed_yaw(from, *a, sign)
                 .abs()
-                .total_cmp(&yaw_delta(from, *b).abs())
+                .total_cmp(&directed_yaw(from, *b, sign).abs())
         })
         .unwrap();
     if body.map == 3 {
@@ -989,6 +1062,8 @@ fn viewing_pose(bodies: &[SolarBody], visit: usize, phase: f64) -> (V, V) {
         context_sweep(bodies, index, radial)
     };
     let u = orbit_progress(phase, viewing_seconds(visit));
+    let a = V::new(radial.x, radial.y, 0.0).unit();
+    let u = daylight_progress(a, V::new(-a.y, a.x, 0.0), body.p.mul(-1.0).unit(), sweep, u);
     let yaw = radial.y.atan2(radial.x) + sweep * u;
     let z = radial.z / radial.length() * (1.0 - u);
     let xy = (1.0 - z * z).sqrt();
@@ -1030,6 +1105,7 @@ fn parent_viewing_pose(
         (body.radius / viewing_distance(body.radius)).asin() + parent_angle + 0.09
     };
     let angle = a.dot(away).clamp(-1.0, 1.0).acos() - offset;
+    let u = daylight_progress(a, tangent, body.p.mul(-1.0).unit(), angle, u);
     let dir = a.mul((angle * u).cos()).add(tangent.mul((angle * u).sin()));
     let eye = body.p.add(dir.mul(viewing_distance(body.radius)));
     (eye, if index >= 29 { eye.sub(dir) } else { body.p })
@@ -1075,7 +1151,9 @@ fn lunar_viewing_pose(bodies: &[SolarBody], start: (V, V), seconds: f64) -> (V, 
             TAU * orbit_progress((seconds - 24.0) / 120.0, 120.0),
         );
     }
-    bridge(1.0 - orbit_progress((seconds - 144.0) / 20.0, 20.0))
+    let visit = VISITS.iter().position(|v| v.body == 8).unwrap();
+    let exit_seconds = viewing_seconds(visit) - 144.0;
+    bridge(1.0 - orbit_progress((seconds - 144.0) / exit_seconds, exit_seconds))
 }
 
 fn context_companions(index: usize) -> &'static [usize] {
@@ -1121,12 +1199,14 @@ fn context_sweep(bodies: &[SolarBody], index: usize, radial: V) -> f64 {
     let mut fallback = (0usize, 0.45f64);
     for sign in [-1.0, 1.0] {
         let mut seen = vec![false; companions.len()];
+        let mut saw_daylight = false;
         for tick in 0..=360 {
             let sweep = sign * tick as f64 * TAU / 360.0;
             let yaw = start + sweep;
             let eye = body
                 .p
                 .add(V::new(yaw.cos(), yaw.sin(), 0.0).mul(radial.length()));
+            saw_daylight |= eye.sub(body.p).unit().dot(body.p.mul(-1.0).unit()) > 0.5;
             let cam = Camera::new(eye, body.p);
             let visible = |other| {
                 projected_label(other, bodies, cam, 1280.0, 800.0).is_some_and(|(x, y, r)| {
@@ -1143,7 +1223,7 @@ fn context_sweep(bodies: &[SolarBody], index: usize, radial: V) -> f64 {
             {
                 fallback = (seen_count, sweep);
             }
-            if tick >= 8 && visible(moon_parent(index).unwrap_or(9)) {
+            if tick >= 8 && saw_daylight && visible(moon_parent(index).unwrap_or(9)) {
                 let score = 1 + seen.iter().filter(|v| **v).count();
                 if score > best.0 || score == best.0 && sweep.abs() < best.1.abs() {
                     best = (score, sweep);
@@ -1185,21 +1265,31 @@ fn route_pose(bodies: &[SolarBody], visit: usize, phase: f64) -> (V, V) {
     } else if moon_parent(VISITS[visit + 1].body).is_some() {
         earlier_progress((u / 0.65).min(1.0))
     } else {
-        (u / 0.8).min(1.0)
+        (u / 0.6).min(1.0)
     };
     let center = if VISITS[visit].body >= 29 {
         moon_parent(VISITS[visit].body).map_or(body.p, |i| bodies[i].p)
     } else {
         body.p
     };
-    let eye = orbit_blend(center, end, departure, clearance)
-        .0
+    let sign = viewing_turn(bodies, visit);
+    let da = end.0.sub(center);
+    let db = departure.0.sub(center);
+    let q = smooth(clearance);
+    let yaw = da.y.atan2(da.x) + directed_yaw(da, db, sign) * q;
+    let z = da.z / da.length() * (1.0 - q) + db.z / db.length() * q;
+    let xy = (1.0 - z * z).sqrt();
+    let eye = center
+        .add(
+            V::new(yaw.cos() * xy, yaw.sin() * xy, z)
+                .mul(da.length() * (1.0 - q) + db.length() * q),
+        )
         .add(direction.mul(extension * (2.0 * launch.powi(3) - launch.powi(4))));
-    let next = bodies[VISITS[visit + 1].body].p;
-    let forward = turn_heading(
+    let forward = turn_heading_directed(
         end.1.sub(end.0).unit(),
-        next.sub(eye).unit(),
-        smooth(u / AIM_PHASE),
+        direction,
+        orbit_progress(u / AIM_PHASE, CLEARANCE_SECONDS),
+        sign,
     );
     (eye, eye.add(forward))
 }
@@ -1235,9 +1325,9 @@ fn departure_extension(bodies: &[SolarBody], visit: usize) -> (V, f64) {
             .min(budget),
     )
 }
-fn turn_heading(a: V, b: V, u: f64) -> V {
+fn turn_heading_directed(a: V, b: V, u: f64, sign: f64) -> V {
     let yaw = a.y.atan2(a.x);
-    let delta = (b.y.atan2(b.x) - yaw + PI).rem_euclid(TAU) - PI;
+    let delta = directed_yaw(a, b, sign);
     let pitch = a.z.clamp(-1.0, 1.0).asin() * (1.0 - u) + b.z.clamp(-1.0, 1.0).asin() * u;
     V::new(
         (yaw + delta * u).cos() * pitch.cos(),
@@ -1963,6 +2053,7 @@ struct BodyShading<'a> {
     texture: &'a SurfaceTexture,
     lod: f64,
     night_lod: f64,
+    pixel_footprint: f64,
     sunlight: V,
     st: f64,
     ct: f64,
@@ -1981,6 +2072,7 @@ impl<'a> BodyShading<'a> {
             texture,
             lod: texture.lod(size),
             night_lod: assets.night.lod(size),
+            pixel_footprint: 2.0 / size as f64,
             sunlight: body.p.mul(-1.0).unit(),
             st,
             ct,
@@ -1993,6 +2085,7 @@ impl<'a> BodyShading<'a> {
             texture,
             lod,
             night_lod,
+            pixel_footprint,
             sunlight,
             st,
             ct,
@@ -2037,11 +2130,21 @@ impl<'a> BodyShading<'a> {
             if denominator.abs() > 1e-8 {
                 let distance = -n.dot(axis) / denominator;
                 let radius = n.add(sunlight.mul(distance)).length();
-                if distance > 0.0 && (1.11..2.33).contains(&radius) {
-                    let f = (radius - 1.11) / 1.22 * (assets.rings.width - 1) as f64;
-                    let a = assets.rings.pixels[f as usize] >> 24;
-                    let b = assets.rings.pixels[(f as usize + 1).min(assets.rings.width - 1)] >> 24;
-                    let opacity = (a as f64 * (1.0 - f.fract()) + b as f64 * f.fract()) / 255.0;
+                if distance > 0.0 {
+                    let footprint = pixel_footprint / denominator.abs().max(0.03) / limb.max(0.1);
+                    let mut opacity = 0.0;
+                    for tap in 0..8 {
+                        let r = radius + ((tap as f64 + 0.5) / 8.0 - 0.5) * footprint;
+                        if (1.11..2.33).contains(&r) {
+                            let f = (r - 1.11) / 1.22 * (assets.rings.width - 1) as f64;
+                            let a = assets.rings.pixels[f as usize] >> 24;
+                            let b = assets.rings.pixels
+                                [(f as usize + 1).min(assets.rings.width - 1)]
+                                >> 24;
+                            opacity += (a as f64 * (1.0 - f.fract()) + b as f64 * f.fract())
+                                / (255.0 * 8.0);
+                        }
+                    }
                     diffuse *= 1.0 - 0.92 * opacity;
                 }
             }
@@ -2284,6 +2387,9 @@ fn ring_intersection(eye: V, axis: V, ray: V) -> Option<f64> {
     let radius = eye.add(ray.mul(distance)).length();
     (1.11..2.33).contains(&radius).then_some(distance)
 }
+fn shadow_coverage(signed_distance: f64, footprint: f64) -> f64 {
+    1.0 - smooth((0.5 + signed_distance / footprint).clamp(0.0, 1.0))
+}
 fn saturn_rings(
     c: &Context,
     body: &SolarBody,
@@ -2362,8 +2468,18 @@ fn saturn_rings(
                     [texture.height / 2 * texture.width + (ix + 1).min(texture.width - 1)];
                 // Cast the planet's actual shadow onto the ring plane.
                 let toward_sun = point.dot(sunlight);
-                let shadow = toward_sun < 0.0 && point.dot(point) - toward_sun * toward_sun < 1.0;
-                let shade = lighting * if shadow { 0.06 } else { 1.0 };
+                let perpendicular = point.sub(sunlight.mul(toward_sun)).length();
+                let footprint = (distance * width
+                    / sw as f64
+                    / (h * 0.95 * cam.zoom)
+                    / ray.dot(axis).abs().max(0.03))
+                .max(1e-6);
+                let shadow = if toward_sun < 0.0 {
+                    shadow_coverage(perpendicular - 1.0, footprint)
+                } else {
+                    0.0
+                };
+                let shade = lighting * (1.0 - 0.94 * shadow);
                 let mut pixel = 0;
                 for shift in [0, 8, 16, 24] {
                     let channel = ((a >> shift) & 255) as f64 * (1.0 - frac)
@@ -2969,6 +3085,53 @@ mod tests {
         assert!(frozen_epoch(&mut state, 0.0, 44100.0) > next);
     }
     #[test]
+    fn shadow_edges_have_fractional_pixel_coverage() {
+        assert_eq!(shadow_coverage(-1.0, 0.1), 1.0);
+        assert_eq!(shadow_coverage(1.0, 0.1), 0.0);
+        assert!((shadow_coverage(0.0, 0.1) - 0.5).abs() < 1e-12);
+        let mut last = 1.0;
+        for i in 0..=100 {
+            let value = shadow_coverage(-0.05 + i as f64 * 0.001, 0.1);
+            assert!(value <= last && last - value < 0.02);
+            last = value;
+        }
+    }
+    #[test]
+    fn daylight_weight_spends_more_time_on_illuminated_hemisphere() {
+        let a = V::new(1.0, 0.0, 0.0);
+        let tangent = V::new(0.0, 1.0, 0.0);
+        for sweep in [-TAU, TAU] {
+            let lit = (0..1000)
+                .filter(|i| {
+                    let u = daylight_progress(a, tangent, a, sweep, *i as f64 / 1000.0);
+                    (sweep * u).cos() > 0.0
+                })
+                .count();
+            assert!(lit > 700, "lit samples {lit}");
+        }
+    }
+    #[test]
+    fn departures_keep_the_existing_camera_turn_direction() {
+        for day in [2451545.0, 2461396.5, 2462502.5] {
+            let bodies = solar_bodies_at(0.0, day);
+            for i in 0..VISITS.len() - 1 {
+                let sign = viewing_turn(&bodies, i);
+                let start = view_phase(i);
+                let mut last = route_pose(&bodies, i, start);
+                for tick in 1..=200 {
+                    let current =
+                        route_pose(&bodies, i, start + (1.0 - start) * tick as f64 / 200.0);
+                    let delta = yaw_delta(last.1.sub(last.0), current.1.sub(current.0));
+                    assert!(
+                        delta * sign >= -1e-8,
+                        "reverse departure {i} day {day} tick {tick}"
+                    );
+                    last = current;
+                }
+            }
+        }
+    }
+    #[test]
     fn shared_path_is_a_single_planar_ellipse_with_smooth_tangent() {
         let bodies = solar_bodies_at(0.0, 2461396.5);
         let at = |angle| earth_moon_pair_pose(&bodies, angle).0;
@@ -3046,7 +3209,7 @@ mod tests {
                     }
                 }
             }
-            assert_eq!(viewing_seconds(1), 26.0);
+            assert_eq!(viewing_seconds(1), 24.0);
             for (i, v) in VISITS
                 .iter()
                 .enumerate()
@@ -3211,7 +3374,7 @@ mod tests {
         let mimas = VISITS.iter().position(|v| v.body == 15).unwrap();
         assert_eq!(VISITS[mimas - 1].body, 5);
         assert_eq!(moon_parent(15), Some(5));
-        assert_eq!(viewing_seconds(mimas), 18.0);
+        assert_eq!(viewing_seconds(mimas), 16.0);
         assert_eq!(solar_bodies(0.0)[15].map, 14);
     }
     #[test]
@@ -3444,7 +3607,7 @@ mod tests {
         assert!((0.50..0.56).contains(&angular(2)));
         assert!(angular(3) < angular(2));
         assert!(angular(0) > angular(1) && angular(1) > angular(2));
-        assert_eq!(viewing_seconds(3), 90.0);
+        assert_eq!(viewing_seconds(3), 88.0);
     }
     #[test]
     fn surface_minification_removes_checkerboard_aliasing() {
@@ -4034,9 +4197,9 @@ mod tests {
             assert_eq!(transfer_seconds(i), expected);
             assert!((pair[1].start - aim_times(i).1 - expected).abs() < 1e-9);
         }
-        // Shorten the first flight, not the Sun's existing viewing pass.
+        // Preserve twenty-second flight; allow eight seconds for a directed turn.
         assert_eq!(VISITS[1].start, 52.0);
-        assert!((viewing_seconds(0) - 6.0).abs() < 1e-9);
+        assert!((viewing_seconds(0) - 4.0).abs() < 1e-9);
         assert_eq!(VISITS.last().unwrap().end, FINALE_START);
         assert_eq!(JOURNEY_SECONDS - FINALE_START, 80.0);
     }

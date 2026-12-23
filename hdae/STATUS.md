@@ -1,5 +1,13 @@
 # Current checkpoint
 
+## Solar viewing polish for PR #22
+- Owner authorized shadow antialiasing, same-direction departure turns and
+  daylight preference, followed by push to the open PR.
+- Follow-up: `hdae/gates-todo/6.575-solar-view-polish/GATE.md`.
+- Verified: 215 Rocky tests, 76 host renderer tests, strict Clippy and release.
+- Deployed and running binary verified; PR #22 update authorized.
+- Follow-up remains open for visual review; accepted 6.57 record unchanged.
+
 ## Gate 6.57 accepted; PR submission authorized
 - Owner accepted the retained-VM screensaver result and requested the PR.
 - Gate record moved to `hdae/gates-done/6.57-secure-playful-screensavers/GATE.md`.
