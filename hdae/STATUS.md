@@ -1,5 +1,14 @@
 # Current checkpoint
 
+- Revision `2fb301c` installed in retained Rocky; OLM restarted active.
+  Release/installed SHA-256 matches:
+  `93c365421810cd77888fdae287dfa4c219c44b00a80b919213a9a87bd05999d3`.
+  Source hash matches host/guest. 178 tests, strict Clippy/build, architecture
+  6/6, formatting/diff and native frame checks passed. Next: owner visual
+  review of 50% larger Moon, persistent planet names, parent-system moon names
+  and occlusion fades. Gate 6.57 stays open; no push or closure. Reload active
+  `.agents/skills/hdae-development/SKILL.md` and HDAE records after context shifts.
+
 - Verified enlarged Moon, persistent visible planet names, parent-system
   moon labels and smooth occlusion fades: 178 Rocky tests passed (2 manual
   probes ignored), strict Clippy/release build, architecture 6/6, formatting
