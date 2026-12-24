@@ -5,7 +5,9 @@
   camera departure. Code and new regression implemented; preview counter-pan
   corrected with a longer blend and an additional turn-direction assertion.
 - Host suite: 60 passed, two ignored; strict all-target Clippy passes.
-- Next: inspect 30 fps native-renderer preview covering tour seconds 52–120.
+- Reviewed 30 fps native-renderer preview covering tour seconds 52–120, with
+  denser departure samples. No counter-pan observed. Next: owner visual review
+  of .cache/outpost-rpm/solar-flight-review/forward-sun-departure-final.mp4.
 - VM still has RPM 9994fd6e6f70; no new deployment or push.
 - Skill: .agents/skills/hdae-development/SKILL.md; reload after context shift.
 

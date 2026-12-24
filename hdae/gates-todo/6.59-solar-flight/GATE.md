@@ -368,3 +368,9 @@ revealed a counter-pan before tangent capture. Replaced it with a 48-second
 blend so the gaze adjustment stays slower than the orbital heading change.
 Added a direction regression across the solar departure arc: the camera must
 not reverse against the path's turning sense. All 60 host tests still pass.
+
+Final preview: `.cache/outpost-rpm/solar-flight-review/forward-sun-departure-final.mp4`
+(68 seconds, 960x600, 30 fps, exact native renderer; tour seconds 52–120).
+Reviewed the full transition with additional 1 Hz samples over departure;
+no counter-pan observed. Source commits 6a2903b and d979210; subjective acceptance
+pending. VM retains previous RPM; no redeployment or push in this preview pass.
