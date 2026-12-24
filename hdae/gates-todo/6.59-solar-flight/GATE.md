@@ -234,3 +234,18 @@ transfer is straight and the Moon remains framed at arrival. This short clip
 does not cover the entire longer lunar orbit; full motion acceptance remains
 with the owner. No VM installation is claimed. Next: owner review of geometry
 and provisional timing, then Rocky validation when the VM is available.
+
+## Full-tour VM run requested
+Owner requested verifying Moon departure against the next destination (Mars),
+then producing and running the full simulation in the VM. The common-tangent
+regression was rerun successfully, including the Moon-to-Mars segment. Fresh
+`make qemu-test` is building RPM e58de85297e7; log:
+`.cache/outpost-rpm/solar-flight-vm-review.log`. Automatic disposable-account
+login and Solar Journey selection are queued in
+`/private/tmp/solar-flight/start-vm-tour.py`, with evidence in
+`.cache/outpost-rpm/solar-tour-launch.log`. VM run is not yet verified.
+Full 2190-second, 30fps native rendering is running into
+`/private/tmp/solar-flight/full-tour-frames`; encoding is queued for
+`.cache/outpost-rpm/solar-flight-review/full-solar-tour.mp4`.
+Next: verify RPM installation, authenticated session and screensaver-start log;
+then verify completed video duration. No push or gate closure.

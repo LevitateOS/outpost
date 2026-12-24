@@ -1,5 +1,13 @@
 # Current checkpoint
 
+## Full-tour run in progress
+Owner authorized fresh VM launch and full simulation. Moon next stop is Mars;
+straight common-tangent regression passed again. RPM build and full native
+render are running; automatic guest login/start and video encoding are queued.
+See the final section of gate 6.59 for commands, logs and pending verification.
+Do not claim the screensaver is running until solar-tour-launch.log confirms it.
+
+
 ## Shared tangent course update
 - Active gate: gates-todo/6.59-solar-flight/GATE.md; branch hdae/solar-flight.
 - Latest owner direction: choose arrival/departure tangent sides together to
