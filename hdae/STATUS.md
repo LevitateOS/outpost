@@ -1,5 +1,13 @@
 # Current checkpoint
 
+## Starfield translation check
+- Pixel regression confirms camera translation alone leaves the distant sky
+  identical, with and without a fixed warp bend; rotation changes it as expected.
+- No runtime change. Existing speed-dependent warp bending and peripheral flow
+  remain. Await clarification whether the observed motion is at warp edges or
+  during orbital camera turning before altering the approved effects.
+- Targeted host release test passes; active gate and VM build remain below.
+
 ## Corrected solar tour running for review
 - Active gate: gates-todo/6.59-solar-flight/GATE.md; branch hdae/solar-flight.
 - Signed code: b30c23a (steady revolutions/departures), 9994fd6 (projection fix).

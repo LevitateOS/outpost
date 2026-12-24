@@ -2230,6 +2230,37 @@ mod tests {
         assert!(a.as_chunks::<4>().0.iter().filter(|p| p[3] != 0).count() > 400_000);
     }
     #[test]
+    fn distant_sky_ignores_camera_translation_but_tracks_rotation() {
+        let assets = SolarAssets::load().unwrap();
+        let camera = Camera::new(V::new(1.0, 2.0, 3.0), V::new(2.0, 2.0, 3.0));
+        let render = |camera, bend| {
+            let image = ImageSurface::create(Format::ARgb32, 240, 150).unwrap();
+            let c = Context::new(&image).unwrap();
+            sky_view(&c, 240.0, 150.0, camera, &assets, bend).unwrap();
+            let mut pixels = Vec::new();
+            image
+                .with_data(|data| pixels.extend_from_slice(data))
+                .unwrap();
+            pixels
+        };
+        for bend in [0.0, 0.1] {
+            let reference = render(camera, bend);
+            for offset in [V::new(0.0, 1000.0, 0.0), V::new(500.0, 0.0, 200.0)] {
+                let translated = Camera {
+                    eye: camera.eye.add(offset),
+                    ..camera
+                };
+                assert_eq!(
+                    reference,
+                    render(translated, bend),
+                    "stellar parallax from translation"
+                );
+            }
+            let rotated = Camera::new(camera.eye, camera.eye.add(V::new(0.0, 1.0, 0.0)));
+            assert_ne!(reference, render(rotated, bend));
+        }
+    }
+    #[test]
     fn sun_departure_has_no_single_frame_disc_expansion() {
         let image = ImageSurface::create(Format::ARgb32, 240, 150).unwrap();
         let c = Context::new(&image).unwrap();

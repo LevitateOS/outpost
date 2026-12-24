@@ -340,3 +340,10 @@ performance baseline. Final logs retained under .cache/outpost-rpm/
 solar-flight-review/projection-native-{tests,clippy,quiet-timing}.log.
 The corrected full tour is running for owner visual review. Gate stays open;
 no push, PR update or closure performed.
+
+## Starfield translation diagnosis
+- Added `distant_sky_ignores_camera_translation_but_tracks_rotation`: pixel-identical
+  sky under lateral/depth translation at fixed attitude, both unbent and bent;
+  rotating the camera changes the sky. Targeted host release test passes.
+- No runtime change or redeployment. Warp bending/peripheral flow still produce
+  artistic motion; clarify which motion the owner observes before changing them.
