@@ -1,13 +1,17 @@
 # Current checkpoint
 
-## Steady-orbit correction in progress
-- Owner approved one revolution plus departure arc, fewer than two total.
-- Head-on Sun, uniform orbit angle and pre-aimed tangent departures implemented.
-- Giant-to-moon transfers shortened to 12 seconds; no stationary departure state.
-- Host release: 57 passed, two manual probes ignored; strict Clippy passes.
+## Camera-plunge report awaiting localization
 - Active gate: gates-todo/6.59-solar-flight/GATE.md; branch hdae/solar-flight.
-- VM is running the prior RPM e58de85297e7; updated deployment is pending.
-- Next: finish matching native preview and RPM redeploy, verify guest tests/run.
+- Implemented one revolution plus exit arc, steady orbit angle, head-on Sun,
+  pre-aimed moving departure; signed code commit b30c23a.
+- Host: 57 tests pass, two ignored. Rocky: 196 pass, four ignored. Strict Clippy
+  passes on both. RPM b30c23a4ebe5 installed and verified in the running VM.
+- Owner reports a Sun plunge/jump at the start of the departure preview.
+  Sampled exact linked 35-second clip has not reproduced that description.
+  Asked for timestamp; do not dismiss the report or claim visual acceptance.
+- Automatic tour launch paused; VM returned to greeter by restarting OLM.
+- Next: identify the reported frame/clip with owner, reproduce the camera defect,
+  fix and validate before launching the tour again. No push or gate closure.
 - Skill: .agents/skills/hdae-development/SKILL.md; reload after context shifts.
 
 

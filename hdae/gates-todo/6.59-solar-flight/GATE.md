@@ -1,9 +1,11 @@
 # Continuous solar flight
 
 ## Approved scope
-Owner approved a continuous Sun skim, prompt accelerating departures, fast
-planet transfers with a long visible approach, gentle gliding/rolling orientation,
-daylight-biased planet encounters and moving moon flybys instead of moon stops.
+Owner approved head-on Sun viewing, one revolution plus the tangent departure
+arc (less than two revolutions), steady orbit progression, and smooth moving
+transfers. Aim toward the next destination before leaving the current arc.
+The latest correction below supersedes the earlier Sun skim and daylight dwell
+weighting; retain the coupled choice of tangent sides and gentle gliding/rolling.
 PR #23 is merged (5dce788); work resumes separately on hdae/solar-flight.
 Preserve photographic rendering, real ephemerides/sizes, natural-body catalog,
 labels, peripheral motion and isolated renderer/lock/input boundaries.
@@ -285,3 +287,23 @@ formatting and diff checks pass. Logs: /private/tmp/steady-approved-tests.log
 and /private/tmp/steady-approved-clippy.log. Native Sun arrival reviewed; final
 matching preview generation and RPM installation are pending. New loop duration
 is 2174 seconds (36:14). Numerical verification does not replace owner review.
+
+Native Rocky verification on the exact b30c23a RPM source passed: 196 compositor
+tests, four manual probes ignored, and strict all-target Clippy. Logs retained
+in .cache/outpost-rpm/solar-flight-review/steady-native-{tests,clippy}.log.
+Final 30fps previews: steady-sun-arrival-final.mp4 (23 seconds) and
+steady-sun-departure-final.mp4 (35 seconds) in the same directory. Sampled
+arrival frames stay centered through the transition; departure frames show
+the Sun leaving once while Mercury becomes centered before acceleration.
+RPM installation/restart verification is still pending at this checkpoint.
+
+## Owner reports Sun plunge in preview
+RPM b30c23a4ebe5 installed and verified; OLM restarted successfully. Owner then
+reported a plunge/jump into the Sun at the start of the departure preview.
+Automatic review launch was stopped and the VM returned to its greeter.
+The exact linked 35-second file (steady-sun-departure-final.mp4) was inspected
+at dense early samples and across the remaining transfer; those samples show
+one leftward Sun exit, not a surface crossing. Timestamp clarification is
+pending. This does not invalidate the user's observation or establish visual
+acceptance. Next: locate and reproduce the exact reported transition before
+further route edits/relaunch. Numerical passes alone do not resolve this report.
