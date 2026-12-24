@@ -137,3 +137,11 @@ live desktop, and the headless VM powered off. Log:
 `.cache/outpost-rpm/qemu-clean-test.log`; build log: `qemu-build.log`.
 GUI mode uses the same build/install/boot path and retains the VM for owner review.
 Host package/snapshot/harness checks pass. Next: owner review; no push or PR.
+
+
+## PR delivery
+Owner authorized submission of `build/rpms` to `main`. Submitted PR #23:
+https://github.com/gmkurtzer/outpost/pull/23
+RPM staging/snapshot/scriptlet/dependency and QEMU harness checks passed again
+before submission. Gate remains open for owner review and merge. Solar flight-path
+work is deferred until after that merge; no flight-path implementation included.

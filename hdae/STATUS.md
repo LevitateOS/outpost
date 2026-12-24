@@ -1,5 +1,15 @@
 # Current checkpoint
 
+## RPM PR submitted
+- Owner authorized submitting `build/rpms`; PR #23 targets `main`:
+  https://github.com/gmkurtzer/outpost/pull/23
+- RPM staging, snapshot, scriptlet/dependency and QEMU harness checks passed again
+  before submission. Prior real Rocky build/install evidence remains below.
+- Gate 6.58 remains open pending owner review/merge. No merge performed.
+- Solar flight-path redesign is deferred until the owner merges this PR.
+  No flight-path changes were made.
+
+
 ## Screensaver preview click dismissal
 - Owner requested click-to-exit preview instead of pointer movement.
 - Preview consumes a complete click; motion, wheel and keyboard input leave it
