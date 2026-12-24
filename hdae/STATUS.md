@@ -6,7 +6,10 @@
   overlay, with only repository configuration and QEMU drivers before DNF install.
 - Shared installer retains package identity/ownership/scriptlet checks. GUI stays
   open for review; headless override authenticates, verifies and shuts down.
-- Contract checks pass. Next: `OUTPOST_QEMU_RPM_TEST_HEADLESS=1 make qemu-rpm-test`.
+- Contract checks and real headless clean-install run pass from `42ed314e9b81`.
+  Used port 2224 to preserve an existing VM. Built both RPMs, installed in raw
+  Rocky, verified package integrity, rebooted to OLM and authenticated successfully.
+- Evidence: `.cache/outpost-rpm/qemu-clean-test.log`; next: owner review.
 - Active gate 6.58; skill `.agents/skills/hdae-development/SKILL.md`, reload after shifts.
 - No push, PR or gate closure authorized.
 

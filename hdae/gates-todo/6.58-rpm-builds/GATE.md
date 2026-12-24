@@ -123,3 +123,17 @@ base/source/compiler, reboot to the packaged greeter, and leave the GUI for revi
 A headless override authenticates/checks desktop readiness and shuts down.
 Contract/source/package checks pass; next: fresh end-to-end clean install run.
 Same branch and owner review boundary; no push or PR authorized.
+
+
+Clean-install evidence: signed implementation `42ed314e9b81`.
+`OUTPOST_QEMU_SSH_PORT=2224 OUTPOST_QEMU_RPM_TEST_HEADLESS=1 make qemu-rpm-test`
+exited 0. Default port 2222 was already in use; the existing VM was untouched.
+Both source/binary RPMs were rebuilt and retrieved to the ignored project root.
+Builder was discarded; install overlay used the original cloud image, asserted
+no prepared-base marker, source checkout, Outpost or compilers, and let DNF
+resolve the runtime dependencies. RPM ownership/integrity/mode and boot-selection
+checks passed. OLM started automatically after reboot, authentication reached a
+live desktop, and the headless VM powered off. Log:
+`.cache/outpost-rpm/qemu-clean-test.log`; build log: `qemu-build.log`.
+GUI mode uses the same build/install/boot path and retains the VM for owner review.
+Host package/snapshot/harness checks pass. Next: owner review; no push or PR.
