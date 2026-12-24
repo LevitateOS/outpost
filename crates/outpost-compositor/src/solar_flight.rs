@@ -9,8 +9,16 @@ pub(super) const BODIES: [usize; 20] = [
     9, 0, 1, 2, 8, 3, 4, 13, 10, 12, 14, 5, 15, 11, 18, 28, 19, 6, 7, 25,
 ];
 const OPENING: f64 = 20.0;
+const SOLAR_TURN_LEAD: f64 = 26.0;
+const SOLAR_TURN_BLEND: f64 = 22.0;
 const fn viewing(body: usize) -> f64 {
-    if body == 9 || body < 8 { 88.0 } else { 80.0 }
+    if body == 9 {
+        40.0
+    } else if body < 8 {
+        88.0
+    } else {
+        80.0
+    }
 }
 // Include moving sublight clearance before the fast transfer. Nearby giant
 // planet moons use shorter transfers so clearance does not become a long wait.
@@ -43,6 +51,11 @@ fn start(index: usize) -> f64 {
         + (0..index)
             .map(|i| viewing(BODIES[i]) + transit(i))
             .sum::<f64>()
+}
+#[cfg(test)]
+pub(super) fn solar_departure_window() -> (f64, f64) {
+    let end = OPENING + viewing(9);
+    (end - SOLAR_TURN_LEAD - 2.0, end + 1.0)
 }
 #[cfg(test)]
 pub(super) fn encounter_time(body: usize) -> f64 {
@@ -441,12 +454,10 @@ impl Geometry {
         for i in 0..BODIES.len() {
             let center = bodies[BODIES[i]].p;
             let (from, incoming) = if i == 0 {
-                let n = legs[0].from.sub(center).unit();
-                let v = legs[0].direction();
-                (
-                    center.add(n.mul(1.15f64.cos()).sub(v.mul(1.15f64.sin())).mul(radii[0])),
-                    n.mul(1.15f64.sin()).add(v.mul(1.15f64.cos())),
-                )
+                // The Sun has no preceding planet constraining its entry.
+                // Start on the departure tangent so one revolution returns
+                // directly to Mercury's leg without an extra trailing arc.
+                (legs[0].from, legs[0].direction())
             } else {
                 (legs[i - 1].to, legs[i - 1].direction())
             };
@@ -611,7 +622,7 @@ impl Plan {
             let cleared = a.add(entry.mul(near_a));
             let approach = b.sub(entry.mul(near_b));
             let leg = transit(i);
-            let clearance_phase = (if body == 9 { 0.18_f64 } else { 0.30_f64 })
+            let clearance_phase = (if body == 9 { 0.08_f64 } else { 0.30_f64 })
                 .min(near_a / (exit_speed * 1.5 * leg));
             let clock = |phase: f64| {
                 if phase <= 0.30 {
@@ -773,14 +784,17 @@ impl Plan {
                 let begin = start(i);
                 let end = begin + viewing(body);
                 let lead = if body == 9 {
-                    56.0
+                    SOLAR_TURN_LEAD
                 } else if moon_parent(body).is_some() {
                     6.0
                 } else {
                     8.0
                 };
                 if i == 0 {
-                    tracking = tracking.max(1.0 - ease((t - end + lead + 6.0) / 6.0));
+                    // The solar gaze already eases smoothly onto the tangent.
+                    // Keep its short tracking filter through the faster exit;
+                    // the broad transit filter otherwise lags behind the turn.
+                    tracking = tracking.max(1.0 - ease((t - end - 3.0) / 6.0));
                     continue;
                 }
                 let braking = (transit(i - 1) * 0.38).min(8.0);
@@ -842,7 +856,10 @@ impl Plan {
             // curved path. Face the actual flight tangent before the straight
             // leg, so the departure reads as forward flight rather than a pan.
             let heading = path.at(t + 0.01).sub(path.at(t - 0.01)).unit();
-            let forward = subject.spherical_lerp(heading, ease((t - end + 56.0) / 48.0));
+            let forward = subject.spherical_lerp(
+                heading,
+                ease((t - end + SOLAR_TURN_LEAD) / SOLAR_TURN_BLEND),
+            );
             // Once on the straight leg, capture Mercury's bearing gently. The
             // tangent already points almost directly at it at this distance.
             return forward.spherical_lerp(toward(BODIES[i + 1]), ease((t - end) / 3.0));
@@ -893,7 +910,7 @@ mod tests {
         for day in DAYS {
             let bodies = solar_bodies_at(0.0, day);
             let g = Geometry::new(&bodies);
-            for arc in &g.arcs {
+            for (index, arc) in g.arcs.iter().enumerate() {
                 let mut total = 0.0;
                 let mut last = arc.at(0.0).sub(arc.center);
                 let mut step: Option<f64> = None;
@@ -909,6 +926,9 @@ mod tests {
                     last = p;
                 }
                 assert!((TAU - 1e-7..2.0 * TAU).contains(&total));
+                if index == 0 {
+                    assert!((total - TAU).abs() < 1e-7, "extra solar departure arc");
+                }
             }
         }
     }
@@ -1175,8 +1195,8 @@ mod tests {
             let end = start(0) + viewing(9);
             // Turning toward the flight tangent must not briefly counter-pan
             // against the orbit, which reads as a sideways slide then reversal.
-            for n in 0..(54 * 60) {
-                let t = end - 56.0 + n as f64 / 60.0;
+            for n in 0..((SOLAR_TURN_LEAD - 2.0) * 60.0) as usize {
+                let t = end - SOLAR_TURN_LEAD + n as f64 / 60.0;
                 let a = plan.camera(t).forward;
                 let b = plan.camera(t + 1.0 / 60.0).forward;
                 let v0 = plan.path.at(t + 0.01).sub(plan.path.at(t - 0.01));
@@ -1268,6 +1288,28 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+    #[test]
+    fn solar_departure_reaches_warp_promptly() {
+        for day in DAYS {
+            let plan = Plan::build(day);
+            let end = start(0) + viewing(9);
+            let c = super::super::LIGHT_KM_PER_SECOND / super::super::AU_KM;
+            let warp = (0..=180)
+                .find(|n| {
+                    let t = end + *n as f64 / 60.0;
+                    plan.path
+                        .at(t + 0.001)
+                        .sub(plan.path.at(t - 0.001))
+                        .length()
+                        / 0.002
+                        > c
+                })
+                .expect("Sun departure must reach warp within three seconds");
+            let turn_to_warp = SOLAR_TURN_LEAD + warp as f64 / 60.0;
+            assert!(turn_to_warp <= 29.0);
+            println!("Sun turn to warp: {turn_to_warp:.2}s, day {day}");
         }
     }
     #[test]

@@ -2265,8 +2265,9 @@ mod tests {
         let image = ImageSurface::create(Format::ARgb32, 240, 150).unwrap();
         let c = Context::new(&image).unwrap();
         let mut previous: Option<f64> = None;
-        for frame in 0..=270 {
-            let t = 100.0 + frame as f64 / 30.0;
+        let (begin, end) = flight::solar_departure_window();
+        for frame in 0..=((end - begin) * 30.0) as usize {
+            let t = begin + frame as f64 / 30.0;
             draw_solar(&c, 240.0, 150.0, t).unwrap();
             let mut area = 0.0;
             image
@@ -2286,6 +2287,9 @@ mod tests {
                         / (240.0 * 150.0);
                 })
                 .unwrap();
+            if frame == 0 {
+                assert!(area > 0.1, "regression must start with the Sun visible");
+            }
             if let Some(last) = previous {
                 assert!(
                     (area - last).abs() < 0.04,

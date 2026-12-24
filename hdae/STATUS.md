@@ -1,15 +1,14 @@
 # Current checkpoint
 
-## Forward-facing Sun departure preview
-- Active gate 6.59 on hdae/solar-flight; owner approved earlier tangent-facing
-  camera departure. Code and new regression implemented; preview counter-pan
-  corrected with a longer blend and an additional turn-direction assertion.
-- Host suite: 60 passed, two ignored; strict all-target Clippy passes.
-- Reviewed 30 fps native-renderer preview covering tour seconds 52–120, with
-  denser departure samples. No counter-pan observed. Next: owner visual review
-  of .cache/outpost-rpm/solar-flight-review/forward-sun-departure-final.mp4.
-- VM still has RPM 9994fd6e6f70; no new deployment or push.
-- Skill: .agents/skills/hdae-development/SKILL.md; reload after context shift.
+## Tighter solar departure preview
+- Active gate 6.59, branch hdae/solar-flight. Owner approved the smooth departure
+  and requested faster Mercury alignment/acceleration.
+- Sun now makes exactly one revolution, with no trailing arc; 40-second viewing
+  slot and a 26-second departure turn-to-warp sequence.
+- Host suite: 61 passed, two ignored; strict all-target Clippy passes.
+- Next: review native 30 fps preview covering tour seconds 30–80.
+- VM retains RPM 9994fd6e6f70; no new deployment/push.
+- Skill .agents/skills/hdae-development/SKILL.md; reload after context shift.
 
 ## Corrected solar tour running for review
 - Active gate: gates-todo/6.59-solar-flight/GATE.md; branch hdae/solar-flight.

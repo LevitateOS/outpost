@@ -374,3 +374,21 @@ Final preview: `.cache/outpost-rpm/solar-flight-review/forward-sun-departure-fin
 Reviewed the full transition with additional 1 Hz samples over departure;
 no counter-pan observed. Source commits 6a2903b and d979210; subjective acceptance
 pending. VM retains previous RPM; no redeployment or push in this preview pass.
+
+## Prompt solar alignment and acceleration
+Owner accepted the smooth tangent-facing view but requested a tighter arc and
+much earlier alignment/warp. Sun entry now shares Mercury's departure tangent,
+so its single revolution ends directly on the outbound leg (no extra 1.15-radian
+arc). Solar viewing time is 40 seconds rather than 88; the gaze transition begins
+26 seconds before departure and blends over 22. Keep the short attitude filter
+through the solar exit to avoid transit-filter lag. Sublight clearance allocation
+is shortened from 18% to 8% of the 20-second transfer. Other viewing/transit
+durations and natural-body dimensions remain unchanged.
+
+Host suite: 61 passed, two ignored; strict all-target Clippy passes. New timing
+regression measures 26 seconds from departure turn to warp across all three
+epochs; exact-one-revolution Sun regression and prior direction/clearance checks
+pass. Sun pixel regression now derives its interval from the route and requires
+a visible Sun at its start, rather than testing stale absolute timestamps.
+Logs: /private/tmp/solar-prompt-{tests,clippy}.log.
+Preview rendering in progress; VM remains on previous RPM. No push/closure.
